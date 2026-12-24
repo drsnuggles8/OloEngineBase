@@ -135,7 +135,7 @@ namespace OloEngine
             case ReSTIRGIFallbackReason::AccelerationStructureEmpty:
                 return "no TLAS has been built yet, so no bounce ray could be traced";
             case ReSTIRGIFallbackReason::AccelerationStructureWithheld:
-                return "the TLAS is withheld: vegetation could not be traced complete within its budget, or its producer failed (see olo_rt_scene_stats vegetation.pressure)";
+                return "the TLAS is withheld because it would miss part of the scene: vegetation could not be traced complete within its budget or its producer failed (see olo_rt_scene_stats vegetation.pressure), or a structure could not be built (sceneComplete)";
             case ReSTIRGIFallbackReason::GPUSceneUnavailable:
                 return "the GPU Scene tables are unavailable, so a bounce vertex could not be shaded";
             case ReSTIRGIFallbackReason::TargetUnavailable:

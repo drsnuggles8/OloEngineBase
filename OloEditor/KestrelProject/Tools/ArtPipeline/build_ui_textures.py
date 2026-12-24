@@ -58,6 +58,14 @@ def read_registry():
     return entries
 
 
+def handle_of(path, used):
+    """A new file's handle comes from its path."""
+    handle = int.from_bytes(hashlib.sha256(path.encode()).digest()[:8], "little") | 1
+    if handle in used:
+        raise SystemExit(f"{path}: its handle is taken")
+    return handle
+
+
 def main():
     entries = read_registry()
     known = {path: handle for handle, _, path in entries}
@@ -69,9 +77,7 @@ def main():
         image.save(PROJECT / path, quality=88)
         (PROJECT / f"{path}.oloimport").write_text(IMPORT, encoding="utf-8", newline="\n")
         if path not in known:
-            handle = int.from_bytes(hashlib.sha256(path.encode()).digest()[:8], "little") | 1
-            if handle in used:
-                raise SystemExit(f"{path}: its handle is taken")
+            handle = handle_of(path, used)
             entries.append((handle, TEXTURE_2D, path))
             known[path] = handle
             used.add(handle)

@@ -614,7 +614,7 @@ namespace OloEngine
         ar << l.ExclusionSplatmapChannel << l.ExclusionThreshold;
         ar << l.ClumpStrength << l.ClumpScale << l.ClumpFalloff << l.ClumpScaleInfluence;
         ar << l.ClumpGroup;
-        ar << l.GroundOffset << l.SlopeSinkFactor;
+        ar << l.GroundOffset << l.SlopeSinkFactor << l.CoverRadius << l.FaceDownhill << l.FollowsForest;
 
         if (ar.IsLoading())
         {
@@ -625,6 +625,9 @@ namespace OloEngine
             // more trusted than a .olo. Kept textually parallel to that
             // deserializer so a future edit to one is visibly missing from
             // the other.
+            if (!std::isfinite(l.CoverRadius))
+                l.CoverRadius = 0.0f;
+            l.CoverRadius = std::clamp(l.CoverRadius, 0.0f, 500.0f);
             if (!std::isfinite(l.SlopeFeather))
                 l.SlopeFeather = 0.0f;
             l.SlopeFeather = std::clamp(l.SlopeFeather, 0.0f, 90.0f);
@@ -678,7 +681,7 @@ namespace OloEngine
             l.InteractionResponse =
                 std::isfinite(l.InteractionResponse) ? std::clamp(l.InteractionResponse, 0.0f, 8.0f) : 1.0f;
         // LOD transitions + coverage-preserving density (issue #1237).
-        ar << l.LodTransitionSpread << l.LodHysteresis << l.LodStochasticCoverage;
+        ar << l.LodTransitionSpread << l.LodHysteresis << l.LodStochasticCoverage << l.LodSolidFade;
         ar << l.UseDensityLod;
         ar << l.DensityLodStartDistance << l.DensityLodEndDistance;
         ar << l.DensityLodMinFraction << l.DensityLodFadeFraction << l.DensityLodMaxScale;
@@ -729,6 +732,7 @@ namespace OloEngine
         ar << r.MinHeight << r.MaxHeight << r.HeightBlend;
         ar << r.MinSlopeDeg << r.MaxSlopeDeg << r.SlopeBlend;
         ar << r.Strength;
+        ar << r.SlopeNoiseDeg;
     }
 
     // ========================================================================
@@ -1651,7 +1655,8 @@ namespace OloEngine
         ar << c.m_ShadowDepthBiasTexels;
         ar << c.m_ShadowNormalBias;
         ar << c.m_MaxShadowDistance << c.m_CascadeSplitLambda << c.m_CascadeDebugVisualization;
-        ar << c.m_RayTracedShadows; // #1056
+        ar << c.m_ShadowNormalBiasTexels << c.m_FirstCascadeDistance; // #2215
+        ar << c.m_RayTracedShadows;                                   // #1056
     }
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, DestructibleComponent& c)
@@ -2464,6 +2469,7 @@ namespace OloEngine
                 sanitize(r.MaxSlopeDeg, 0.0f, 90.0f, 90.0f);
                 sanitize(r.SlopeBlend, 0.0f, 90.0f, 0.0f);
                 sanitize(r.Strength, 0.0f, 16.0f, 1.0f);
+                sanitize(r.SlopeNoiseDeg, 0.0f, 45.0f, 0.0f);
                 if (r.MinHeight > r.MaxHeight)
                     std::swap(r.MinHeight, r.MaxHeight);
                 if (r.MinSlopeDeg > r.MaxSlopeDeg)

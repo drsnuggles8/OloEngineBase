@@ -10,7 +10,7 @@ namespace Kestrel.UI
     // running speed; in Map & Notebook they are written on a strip of paper and one is ringed. Laid out from the right edge at the player's text size (#2097).
     internal sealed class HudSpeed
     {
-        public const int Buttons = 7; // by SimSpeed: pause, five levels (#1842), watch (#2182), which stands beside pause
+        public const int Buttons = 7; // by SimSpeed: pause, five levels (#1842), watch (#2182)
 
         private readonly WidgetVisibility m_Visibility;
         private readonly Entity m_Panel, m_Track, m_Marker, m_Lamp, m_Advance;
@@ -80,7 +80,7 @@ namespace Kestrel.UI
             bool available = view.ClockAvailable;
             SimSpeed speed = available ? view.Speed : (SimSpeed)(-1);
             bool marker = available && (!view.Advancing || view.Speed != SimSpeed.Paused);
-            int most = Math.Min((int)SimSpeed.Speed5, (int)view.MaxSpeed);
+            int most = Math.Min(Buttons - 1, SpeedControl.Slot(view.MaxSpeed)); // the last place on the track in use
             var now = (state, speed, available, marker, most, UiText.Drawn, KestrelStyle.Version, HudLayout.Revision, beside, below);
             if (now.Equals(m_Laid))
                 return;
@@ -92,7 +92,7 @@ namespace Kestrel.UI
             if (m_State != null && m_State.Text != state)
                 m_State.Text = state;
             for (int i = 0; i < Buttons; ++i)
-                m_Visibility.SetShown(m_Buttons[i], available && (i <= most || (SimSpeed)i == SimSpeed.Watch));
+                m_Visibility.SetShown(m_Buttons[i], available && SpeedControl.Slot((SimSpeed)i) <= most);
             m_Visibility.SetShown(m_Advance, available);
             KestrelChrome.Strong(m_State);
             KestrelChrome.Strong(m_AdvanceLabel);
@@ -155,7 +155,7 @@ namespace Kestrel.UI
                 m_Visibility.Place(m_Buttons[i], new Vector2(x + 3 + pitch * SpeedControl.Slot((SimSpeed)i), middle - segment * 0.5f), new Vector2(segment, segment));
                 m_Visibility.Place(m_Labels[i]?.Entity, Vector2.Zero, new Vector2(segment, segment));
             }
-            int running = SpeedControl.Slot((SimSpeed)Math.Max(0, (int)speed));
+            int running = SpeedControl.Slot(speed);
             m_Visibility.Place(m_Marker, new Vector2(x + 3 + pitch * running + (segment - 6) * 0.5f, middle + trackHeight * 0.5f - 1), new Vector2(6, 1.5f));
             x += trackWidth + 6;
             m_Visibility.Place(m_Advance, new Vector2(x, middle - trackHeight * 0.5f), new Vector2(advance, trackHeight));
@@ -165,22 +165,20 @@ namespace Kestrel.UI
 
         private void LayDiscs(SimSpeed speed, int most, bool available)
         {
-            float g = UiText.Growth;
             KestrelChrome.Clear(m_Panel?.GetComponent<UIPanelComponent>());
             // The larger, ringed disc marks the running speed here; the marker keeps the theme's accent.
             KestrelChrome.Pill(m_Marker?.GetComponent<UIPanelComponent>(), KestrelStyle.Accent, Vector4.Zero);
             m_Visibility.SetShown(m_Marker, false);
             m_Visibility.SetShown(m_Labels[0]?.Entity, false);
             m_Visibility.SetShown(m_PauseIcon, true);
-            float disc = KestrelChrome.Px(44) * g, running = KestrelChrome.Px(54) * g, gap = KestrelChrome.Px(5);
+            float grown = HudLayout.Instrument(0.52f), disc = KestrelChrome.Px(44) * grown, running = KestrelChrome.Px(54) * grown, gap = KestrelChrome.Px(5);
             bool paper = KestrelChrome.IsNotebook;
             KestrelChrome.Part(m_Advance?.GetComponent<UIButtonComponent>(), m_AdvanceLabel, paper ? UiPart.Button : UiPart.Arm, false);
             float advanceHeight = UiText.Line(m_AdvanceLabel) + KestrelChrome.Px(16), tip = paper ? KestrelChrome.Px(6) : Math.Min(advanceHeight * 0.42f, KestrelChrome.Px(34));
             float before = KestrelChrome.Px(paper ? 20 : 15), strip = paper ? KestrelChrome.Px(10) : 0;
             float advance = available ? before + UiText.Width(m_AdvanceLabel) + KestrelChrome.Px(8) + tip : 0;
             float discs = 2 * strip;
-            int slots = most < 0 ? 0 : SpeedControl.Slot((SimSpeed)most) + 1;
-            for (int slot = 0; slot < slots; ++slot)
+            for (int slot = 0; slot <= most; ++slot)
                 discs += (speed == SpeedControl.At(slot) ? running : disc) + gap;
             // The state in words on its own plate, before the discs; under them where the row is full.
             float pad = KestrelChrome.Px(14), lamp = KestrelChrome.Px(11);
@@ -201,7 +199,7 @@ namespace Kestrel.UI
                 m_Visibility.Place(m_Dial, new Vector2(x, middle - tall * 0.5f), new Vector2(discs - gap, tall));
             }
             x += strip;
-            for (int slot = 0; slot < slots; ++slot)
+            for (int slot = 0; slot <= most; ++slot)
             {
                 int i = (int)SpeedControl.At(slot);
                 bool on = (int)speed == i;
@@ -210,7 +208,7 @@ namespace Kestrel.UI
                 if (paper && !on)
                     Bare(m_Buttons[i]?.GetComponent<UIButtonComponent>());
                 if (m_Labels[i] != null)
-                    m_Labels[i].FontSize = KestrelChrome.BodyType * (on ? 1.35f : 1.12f);
+                    m_Labels[i].FontSize = KestrelChrome.BodyType * (on ? 1.35f : 1.12f) * grown / UiText.Growth; // with the disc, as on the dial
                 m_Visibility.Place(m_Buttons[i], new Vector2(x, middle - size * 0.5f), new Vector2(size, size));
                 m_Visibility.Place(m_Labels[i]?.Entity, Vector2.Zero, new Vector2(size, size));
                 if (i == 0)
@@ -259,7 +257,7 @@ namespace Kestrel.UI
             KestrelChrome.Dress(m_DialPlate?.GetComponent<UIPanelComponent>(), UiPart.Disc, UiPaint.Plain);
             float plateRadius = radius * 0.6f;
             m_Visibility.Place(m_DialPlate, new Vector2(radius - plateRadius, up - plateRadius), new Vector2(2 * plateRadius, 2 * plateRadius));
-            int running = SpeedControl.Slot((SimSpeed)Math.Max(0, (int)speed));
+            int running = Math.Min(Buttons - 1, SpeedControl.Slot(speed));
             var hand = m_Hand?.GetComponent<UIPanelComponent>();
             if (hand != null)
             {
@@ -276,8 +274,7 @@ namespace Kestrel.UI
             m_Visibility.Place(m_Hub, new Vector2(radius - hub * 0.5f, up - hub * 0.5f), new Vector2(hub, hub));
 
             float size = radius * 0.32f;
-            int slots = most < 0 ? 0 : SpeedControl.Slot((SimSpeed)most) + 1;
-            for (int slot = 0; slot < slots; ++slot)
+            for (int slot = 0; slot <= most; ++slot)
             {
                 int i = (int)SpeedControl.At(slot);
                 bool on = (int)speed == i;

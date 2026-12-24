@@ -17,8 +17,7 @@
 //
 // The player's theme is one setting, UserSettings' Interface.Theme (per user, beside the display
 // and graphics settings), by the theme's Key: the Settings screen's Interface tab writes it with
-// the other settings, the C# HUD's Theme popover through PlayerSettings.SaveUiTheme, and the HUD
-// follows a change on its next update (PlayerSettings.Revision).
+// the other settings, and the HUD follows a change on its next update (PlayerSettings.Revision).
 namespace Kestrel::Menu
 {
     // KestrelForm: how the theme's parts are cut (MenuForm.h).
@@ -63,6 +62,9 @@ namespace Kestrel::Menu
         glm::vec4 AccentHover{};
         glm::vec4 AccentSoft{};
 
+        // The Closed and Test states' own colours: the pointers' signs (PointerShapes.h).
+        glm::vec4 StateClosed{};
+        glm::vec4 StateTest{};
         // Warnings use the Test (caution) state colours: a soft fill, a border and readable ink.
         glm::vec4 StateTestSoft{};
         glm::vec4 StateTestBorder{};
@@ -95,6 +97,10 @@ namespace Kestrel::Menu
     // setting): its Key or its KestrelThemeId name, case-insensitive, around spaces. Glacier
     // Instrument, the default, for an empty or unknown key.
     [[nodiscard]] const Theme& ThemeFor(std::string_view key);
+    // The style of the main menu with its New game and Load pages (#2208): light ink on a dark evening
+    // picture, in Jost, whatever theme the player chose. It is not one of the themes: nothing in the
+    // game uses it and Settings does not offer it.
+    [[nodiscard]] const Theme& FrontTheme();
     // Whether `key` names one of the themes.
     [[nodiscard]] bool IsThemeKey(std::string_view key);
 } // namespace Kestrel::Menu

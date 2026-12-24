@@ -271,7 +271,8 @@ def snow_roof(b: Builder, roof, depth: float, seed: float, over: float = 0.07, h
         y -= 0.55 * beyond + (0.03 * max(0.0, wild(z_mid / 0.3, 1.0, seed + 17)) if beyond > 0 else 0.0)  # what hangs out sags
         y -= 0.35 * max(0.0, z - roof.z1, roof.z0 - z)
         ridge = smooth01(1 - s / 0.60) if two else 0.0  # the ridge is buried and round
-        y += (1 - hidden) * (-0.05 * ridge * ridge + 0.05 * ridge * wild(z / 0.9, 0.3, seed + 18))
+        # At the gable the snow is thinner than the dip: there it may only sink by a share of itself, or the ridge boards look out.
+        y += (1 - hidden) * max(-0.7 * t, -0.05 * ridge * ridge + 0.05 * ridge * wild(z / 0.9, 0.3, seed + 18))
         return (x if kind != "ridge" else 0.0 if two else x, y, z)
 
     b.sheet(point, len(rows) - 1, len(columns) - 1, SNOW, facing=(0, 1, 0))

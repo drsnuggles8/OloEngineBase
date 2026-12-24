@@ -400,6 +400,7 @@ endif()
 CPMAddPackage(NAME lua
   GIT_REPOSITORY https://github.com/lua/lua.git
   VERSION 5.4.7
+  GIT_TAG 1ab3208a1fceb12fca8f24ba57d6e13c5bff15e3  # v5.4.7
   DOWNLOAD_ONLY YES)
 if(lua_ADDED)
   file(GLOB lua_sources ${lua_SOURCE_DIR}/*.c)

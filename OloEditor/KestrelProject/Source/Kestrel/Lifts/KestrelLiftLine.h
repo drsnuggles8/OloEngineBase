@@ -186,6 +186,13 @@ namespace Kestrel::LiftLine
     [[nodiscard]] Result Engineer(const Geometry& geometry, std::span<const glm::vec2> points, f64 margin,
                                   const OloEngine::TerrainProfile::HeightQuery& ground, const Blocked& blocked, const Breaks& breaks = {});
 
+    // Whether an engineered line still keeps its type's rules on ground that changed
+    // between the distances `from` and `to` along it (#2157): the rope clearances of
+    // every span reaching there and a surface lift's gradient. Empty when it does,
+    // otherwise the reason. The supports' own ground is the caller's to hold.
+    [[nodiscard]] std::optional<std::string> CheckGround(const Layout& line, const Geometry& geometry, f64 from, f64 to,
+                                                         const OloEngine::TerrainProfile::HeightQuery& ground, const Breaks& breaks);
+
     // The rope's height (world) at a distance along an engineered line: loaded
     // hangs as the type's catenary, empty is the straight chord between the two
     // supports (the highest the rope can be).

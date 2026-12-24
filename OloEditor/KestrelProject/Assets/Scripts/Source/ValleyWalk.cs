@@ -27,9 +27,22 @@ namespace Kestrel
             return Text(way, seconds);
         }
 
+        /// <summary>Why nobody comes to a first lift at an absolute point, or "" where guests walk to it.</summary>
+        internal static string NoGuests(float x, float z)
+        {
+            var way = (Way)InternalCalls.Guests_GetWalk(x, z, out uint seconds);
+            return NoGuests(way, seconds);
+        }
+
+        internal static string NoGuests(Way way, uint seconds) =>
+            way == Way.TooFar ? $"No guests: {Minutes(seconds)} min on foot from the coach, too far to walk" :
+            way == Way.None ? "No guests: nobody walks up here from the coach" : "";
+
+        private static uint Minutes(uint seconds) => seconds <= 60 ? 1 : (seconds + 59) / 60;
+
         internal static string Text(Way way, uint seconds)
         {
-            uint minutes = seconds <= 60 ? 1 : (seconds + 59) / 60;
+            uint minutes = Minutes(seconds);
             switch (way)
             {
                 case Way.OnFoot:

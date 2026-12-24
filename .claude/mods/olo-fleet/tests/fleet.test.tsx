@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { FleetPr, FleetSnapshot } from '../types'
-import { becameHolder, currentShape, describeHolder, gpuLine, parseFleetStatus, slugOf, statusLine, summaryMarkdown, transitions } from '../hooks/fleet'
+import { becameHolder, currentShape, describeHolder, gpuLine, holderNotice, parseFleetStatus, slugOf, statusLine, summaryMarkdown, transitions } from '../hooks/fleet'
 import { FLEET_STATUS } from './fleet-status.fixture'
 
 // The fixture was recorded at 12:50:13 local (+01:00): the holder claimed 10 min at 12:50.
@@ -113,6 +113,9 @@ test('a shareable co-holder sees GPU: YOURS too, and /fleet lists the sharer', (
   expect(statusLine(snap, 'feature/pso', NOW)).toContain('GPU: YOURS, shared with fleet-gpu-window-session-state-1884 (correctness, ~17 min left)')
   expect(statusLine(snap, 'master', NOW)).toContain('GPU: fleet-gpu-window-session-state-1884 + pso (correctness')
   expect(becameHolder(parseFleetStatus(RECORDED, NOW).gpu, snap.gpu, 'pso')).toBe(true)
+  // Each one is told to acknowledge its own claim, not the one it shares the box with.
+  expect(holderNotice(snap.gpu, 'pso')).toContain('`fleet.py gpu ack pso`')
+  expect(holderNotice(snap.gpu, 'fleet-gpu-window-session-state-1884')).toContain('`fleet.py gpu ack fleet-gpu-window-session-state-1884`')
   expect(summaryMarkdown(snap, NOW)).toContain('- sharing: pso, correctness, 20 min from 12:52 (~17 min left)')
 })
 
@@ -129,6 +132,18 @@ test('#1920 item 5: a side claim --for this worktree reads as YOURS there, and o
     raw.snapshot.gpu.holder = { slug: 'pso-check', kind: 'correctness', minutes: 20, since: '2026-11-29T12:52:00+01:00' }
   }), NOW)
   expect(statusLine(plain, 'feature/pso', NOW)).toContain('GPU: pso-check (correctness')
+})
+
+test('#2158: a timing claim whose clock waits for gpu start shows its minutes, not a countdown', () => {
+  const claim = { slug: 'pso', kind: 'timing', minutes: 20, since: '2026-11-29T09:00:00+01:00', clock: 'quiet' }
+  const read = (holder: object) => {
+    const json = variant(raw => {
+      raw.snapshot.gpu.holder = holder as typeof raw.snapshot.gpu.holder
+    })
+    return statusLine(parseFleetStatus(json, NOW), 'master', NOW)
+  }
+  expect(read(claim)).toContain('GPU: pso (timing, 20 min, not started)')
+  expect(read({ ...claim, since: '2026-11-29T12:52:00+01:00', quiet_at: '2026-11-29T12:52:00+01:00' })).toContain('min left)')
 })
 
 test('#1920 item 2: a reservation between chained runs reads as reserved, not as a run', () => {

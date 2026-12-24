@@ -49,6 +49,8 @@ namespace Kestrel::Menu
                 .Accent = Hex(0x56B4E9),
                 .AccentHover = Hex(0x80CBF4),
                 .AccentSoft = Rgba(86, 180, 233, 0.16f),
+                .StateClosed = Hex(0xE05252),
+                .StateTest = Hex(0xE6A82E),
                 .StateTestSoft = Rgba(230, 168, 46, 0.15f),
                 .StateTestBorder = Rgba(230, 168, 46, 0.52f),
                 .StateTestText = Hex(0xF5CA6B),
@@ -92,6 +94,8 @@ namespace Kestrel::Menu
                 .Accent = Hex(0x123D78),
                 .AccentHover = Hex(0x1C57A4),
                 .AccentSoft = Hex(0xDDE6F2),
+                .StateClosed = Hex(0xAE1F19),
+                .StateTest = Hex(0xF2BB13),
                 .StateTestSoft = Hex(0xFBEFC4),
                 .StateTestBorder = Hex(0x171310),
                 .StateTestText = Hex(0x6B4A00),
@@ -135,6 +139,8 @@ namespace Kestrel::Menu
                 .Accent = Hex(0xD9B25A),
                 .AccentHover = Hex(0xF0CF80),
                 .AccentSoft = Rgba(217, 178, 90, 0.22f),
+                .StateClosed = Hex(0xB5301C),
+                .StateTest = Hex(0xEFAE35),
                 .StateTestSoft = Rgba(239, 174, 53, 0.16f),
                 .StateTestBorder = Rgba(239, 174, 53, 0.60f),
                 .StateTestText = Hex(0xFFE3A0),
@@ -178,6 +184,8 @@ namespace Kestrel::Menu
                 .Accent = Hex(0x3A4F86),
                 .AccentHover = Hex(0x35508F),
                 .AccentSoft = Hex(0xDFE1E2),
+                .StateClosed = Hex(0xA81F17),
+                .StateTest = Hex(0xD9A426),
                 .StateTestSoft = Hex(0xFBEBB8),
                 .StateTestBorder = Hex(0x7A5410),
                 .StateTestText = Hex(0x6A4706),
@@ -203,6 +211,56 @@ namespace Kestrel::Menu
                                                               { return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y)); });
         }
     } // namespace
+
+    const Theme& FrontTheme()
+    {
+        // The panels are see-through: the picture stays visible behind a list or a field.
+        static const Theme s_Front{
+            .Key = "front",
+            .IdName = "Front",
+            .DisplayName = "Main menu",
+            .Summary = "Light letters on the evening picture",
+            .IsLight = false,
+            .Style = Form::Instrument,
+            .Surface = Rgba(14, 20, 30, 0.90f),
+            .SurfaceRaised = Rgba(38, 46, 60, 0.72f),
+            .SurfaceInset = Rgba(8, 14, 24, 0.62f),
+            .Hover = Rgba(66, 74, 90, 0.86f),
+            .Pressed = Rgba(92, 84, 66, 0.92f),
+            .ActiveFill = Rgba(255, 200, 97, 0.95f),
+            .ActiveBorder = Rgba(255, 222, 160, 0.80f),
+            .DisabledFill = Rgba(20, 26, 36, 0.60f),
+            .Border = Rgba(255, 240, 210, 0.26f),
+            .BorderSubtle = Rgba(255, 240, 210, 0.16f),
+            .BorderStrong = Rgba(255, 240, 210, 0.44f),
+            .Text = Hex(0xFDF6E8),
+            .TextMuted = Hex(0xE3DCCD),
+            .TextDisabled = Hex(0xB4AEA2),
+            .TextInverse = Hex(0x141009),
+            .ActiveText = Hex(0x1C1408),
+            .Accent = Hex(0xFFD27A),
+            .AccentHover = Hex(0xFFE2A6),
+            .AccentSoft = Rgba(255, 200, 97, 0.18f),
+            .StateTestSoft = Rgba(70, 48, 12, 0.88f),
+            .StateTestBorder = Rgba(230, 168, 46, 0.62f),
+            .StateTestText = Hex(0xFFD98A),
+            .StateNeutralBorder = Rgba(255, 240, 210, 0.22f),
+            .DisplayFont = "assets/fonts/jost/Jost-Bold.ttf",
+            .BodyFont = "assets/fonts/jost/Jost-Medium.ttf",
+            .NumericFont = "assets/fonts/jost/Jost-Medium.ttf",
+            .HeadingSize = 40.0f,
+            .BodySize = 19.0f,
+            .MicroLabelSize = 13.0f,
+            .MicroLabelTracking = 0.04f,
+            .PanelRadius = 6.0f,
+            .ControlRadius = 4.0f,
+            .BorderWidth = 1.0f,
+            .PanelPadding = 14.0f,
+            .SectionGap = 14.0f,
+            .RowGap = 7.0f,
+        };
+        return s_Front;
+    }
 
     std::span<const Theme> Themes()
     {

@@ -639,7 +639,8 @@ namespace OloEngine
                                          const std::string& slotName,
                                          const std::string& displayName,
                                          const std::vector<u8>& thumbnailPNG,
-                                         SaveLoadCompletionCallback callback)
+                                         SaveLoadCompletionCallback callback,
+                                         const f32 playtimeSeconds)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -677,7 +678,7 @@ namespace OloEngine
         }
 
         std::string name = displayName.empty() ? slotName : displayName;
-        return SaveAsync(scene, slotName, name, SaveSlotType::Manual, thumbnailPNG, callback);
+        return SaveAsync(scene, slotName, name, SaveSlotType::Manual, thumbnailPNG, callback, nullptr, 0, playtimeSeconds);
     }
 
     namespace
@@ -713,7 +714,7 @@ namespace OloEngine
 
     SaveLoadResult SaveGameManager::SaveRotating(Scene& scene, const std::string& prefix, const std::string& displayName,
                                                  SaveSlotType slotType, const std::vector<u8>& thumbnailPNG,
-                                                 SaveLoadCompletionCallback callback, SlotFlags& inFlight)
+                                                 SaveLoadCompletionCallback callback, SlotFlags& inFlight, const f32 playtimeSeconds)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -786,7 +787,7 @@ namespace OloEngine
                 continue;
             }
             const auto result = SaveAsync(scene, slotName, displayName, slotType, thumbnailPNG, callback, [&busy]()
-                                          { busy.store(false, std::memory_order_release); }, newest + 1);
+                                          { busy.store(false, std::memory_order_release); }, newest + 1, playtimeSeconds);
             // Early failure before the worker launched: release the slot.
             if (result != SaveLoadResult::Pending)
                 busy.store(false, std::memory_order_release);
@@ -807,7 +808,7 @@ namespace OloEngine
 
         const std::string prefix = std::string(kQuickSavePrefix) + (options.Group.empty() ? std::string{} : options.Group + "_");
         return SaveRotating(scene, prefix, options.DisplayName.empty() ? "Quick Save" : options.DisplayName,
-                            SaveSlotType::QuickSave, thumbnailPNG, std::move(callback), s_QuickSaveInFlight);
+                            SaveSlotType::QuickSave, thumbnailPNG, std::move(callback), s_QuickSaveInFlight, options.PlaytimeSeconds);
     }
 
     std::string SaveGameManager::QuickSaveGroupOf(const std::string_view slotName)
@@ -1374,7 +1375,8 @@ namespace OloEngine
                                               std::vector<u8> thumbnailPNG,
                                               SaveLoadCompletionCallback callback,
                                               std::function<void()> onWorkerComplete,
-                                              const i64 notBefore)
+                                              const i64 notBefore,
+                                              const f32 playtimeSeconds)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -1417,6 +1419,7 @@ namespace OloEngine
                                     std::chrono::system_clock::now().time_since_epoch())
                                     .count();
         metadata.TimestampUTC = std::max(metadata.TimestampUTC, notBefore);
+        metadata.PlaytimeSeconds = playtimeSeconds;
         metadata.SlotType = slotType;
         metadata.ThumbnailAvailable = !thumbnailPNG.empty();
 

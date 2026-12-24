@@ -22,7 +22,11 @@
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/PisteMarks.h"
+#include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -124,13 +128,30 @@ namespace Kestrel::Tests
         ASSERT_NE(sites.begin(), sites.end()) << "KestrelStart.olo has no construction site";
         sites.get<KestrelConstructionComponent>(*sites.begin()).OpeningCapital = 1'000'000;
         scene->PinGameContent();
-        scene->PrepareNewGameWorld({});
+        // Midwinter, with the snow of the autumn before it: runs need it to open (#2169).
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
         auto& clock = Clock::Ensure(*scene);
         clock.Pacing.Speed = 0;
         clock.StepBudgetMicroseconds = 0;
         scene->OnUpdateRuntime(Timestep{ 0.0f });
 
-        // First Descent's tow and blue run, and a black branch that leaves the run and stays closed.
+        // A clear, dry day whatever the seed brings: in fog the runs cannot be seen from afar, and
+        // the pictures would compare fog with fog.
+        {
+            auto* weather = Weather::Find(*scene);
+            ASSERT_NE(weather, nullptr);
+            auto& today = weather->Today;
+            for (auto* sky : { &today.Station, &today.Summit })
+            {
+                sky->TemperatureC = -8.0f;
+                sky->PrecipitationMm = 0.0f;
+                sky->CloudFraction = 0.05f;
+                sky->RelativeHumidity = 0.5f;
+                sky->WindMetresPerSecond = 2.0f;
+            }
+        }
+
+        // First Descent's tow and blue run, and a black branch that leaves the run away from the tow and stays closed.
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
         const auto built = LiftTool::FindBuilt(*scene, C::Find(*scene)->Records[0].Id);
         ASSERT_TRUE(built);
@@ -143,8 +164,8 @@ namespace Kestrel::Tests
         branch.From = C::Find(*scene)->Records.Last().Trail.FirstNode + 1;
         branch.Count = 3;
         branch.Points[0] = run.Points[1];
-        branch.Points[1] = { run.Points[1].X + 6'000, run.Points[1].Z + 7'000 };
-        branch.Points[2] = { run.Points[1].X + 8'000, run.Points[1].Z + 18'000 };
+        branch.Points[1] = { run.Points[1].X - 6'000, run.Points[1].Z + 7'000 };
+        branch.Points[2] = { run.Points[1].X - 8'000, run.Points[1].Z + 18'000 };
         std::fill_n(branch.WidthsCm.begin(), branch.Count, 1'400u);
         std::ranges::copy(std::string_view("Steep Larch"), branch.Name.begin());
         const auto quote = C::GetTrailPreview(*scene, branch);
@@ -168,8 +189,8 @@ namespace Kestrel::Tests
         const auto capture = [&](const View& view, const std::string& name, bool marks) -> std::vector<u8>
         {
             scene->SetRenderingEnabled(true);
-            // Two images a frame: every mark this view needs is there after a few of them.
-            for (int i = 0; i < 14; ++i)
+            // Two images a frame: every mark this view needs is there after a few of them. The exposure takes longer.
+            for (int i = 0; i < 90; ++i)
             {
                 device.Frame([&]
                              {
@@ -178,6 +199,7 @@ namespace Kestrel::Tests
                     transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0, 1, 0)));
                     // The module's frame presentation needs a running application, which this process has not.
                     GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
+                    WinterLook::Present(*scene, 1.0f / 60.0f); // the simulation's snow on the ground
                     // The control: the same frame, lift and all, with the marks alone faded out.
                     for (const auto& [segment, entry] : GuestCrowd::MarkFrame(*scene)->BySegment)
                         for (u32 detail = 0; detail < PisteMarks::kDetails; ++detail)
@@ -270,6 +292,8 @@ namespace Kestrel::Tests
         clock.StepBudgetMicroseconds = 0;
         clock.Pacing.Speed = 0;
         scene->OnUpdateRuntime(Timestep{ 0.0f });
+        // By day, as a player draws it: the world begins at midnight.
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, 10 * 3'600, 0));
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
         const auto built = LiftTool::FindBuilt(*scene, C::Find(*scene)->Records[0].Id);
         ASSERT_TRUE(built);
@@ -290,6 +314,7 @@ namespace Kestrel::Tests
                 device.Frame([&]
                              {
                     GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
+                    WinterLook::Present(*scene, 1.0f / 60.0f); // the simulation's snow on the ground
                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
                 if (film && ++frames % 2 == 0)
                     (void)save(std::format("Film_{:04}", frames / 2));

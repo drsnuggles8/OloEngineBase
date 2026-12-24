@@ -88,6 +88,12 @@ namespace OloEngine
         return variant ? variant : s_Data.DecalGBufferShader;
     }
 
+    void Renderer3D::SetDecalReceiver(CommandPacket* packet, i32 receiverEntityID)
+    {
+        if (auto* command = packet ? packet->GetCommandData<DrawDecalCommand>() : nullptr)
+            command->receiverEntityID = receiverEntityID;
+    }
+
     CommandPacket* Renderer3D::DrawDecal(
         const glm::mat4& decalTransform,
         const glm::mat4& inverseDecalTransform,
@@ -234,7 +240,7 @@ namespace OloEngine
         u32 indirectOffsetBytes,
         const glm::vec4& lodTransition0,
         const glm::vec4& lodTransition1,
-        f32 cardNormalLane, RHI::ResourceHandle plantParent, RHI::ResourceHandle plantTable)
+        f32 cardNormalLane, RHI::ResourceHandle plantParent, RHI::ResourceHandle plantTable, u32 firstInstance)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -351,6 +357,7 @@ namespace OloEngine
         cmd->meshHandoverStart = meshHandoverStart;
         cmd->meshHandoverEnd = meshHandoverEnd;
         cmd->cardNormalLane = cardNormalLane;
+        cmd->firstInstance = firstInstance;
 
         // Leaf material (issue #1234). Copied for EVERY draw of the layer —
         // the authored mesh, the flat card and the impostor card alike — so a
@@ -370,6 +377,7 @@ namespace OloEngine
         cmd->leafTransmissionPower = leaf.TransmissionPower;
         cmd->leafTransmissionWrap = leaf.TransmissionWrap;
         cmd->leafTransmissionAmbient = leaf.TransmissionAmbient;
+        cmd->snowBySlope = leaf.SnowBySlope;
         // Intern the layer-constant half of the lobe so the DEFERRED path can
         // name it per pixel (issue #1234). A non-leaf layer resolves to
         // kFoliageLeafSlotNone for free — Resolve() short-circuits on strength
@@ -389,6 +397,7 @@ namespace OloEngine
             cmd->impostorStartDistance = impostor.StartDistance;
             cmd->impostorBand = impostor.TransitionBand;
             cmd->impostorRadius = impostor.Radius;
+            cmd->impostorCenter = impostor.Center;
             cmd->impostorParallaxScale = impostor.ParallaxScale;
         }
 

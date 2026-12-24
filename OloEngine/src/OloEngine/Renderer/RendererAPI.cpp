@@ -17,10 +17,10 @@ namespace OloEngine
 
     void RendererAPI::BindTexture(u32 slot, RHI::ResourceHandle texture, const RHI::SamplerDesc& /*sampler*/)
     {
-        // Default: the two-arg bind. GL's slot path samples with the texture
-        // OBJECT's parameters and always has — an explicit desc is only
-        // actionable on a backend whose samplers are separate objects (the
-        // Vulkan override). Out of line because RendererAPI.h forward-declares
+        // Default: the two-arg bind, which is all a backend without sampler
+        // objects (and the test mock) can do. Vulkan honours the whole desc; GL's
+        // slot path samples with the texture OBJECT's parameters and honours an
+        // anisotropy request only. Out of line because RendererAPI.h forward-declares
         // SamplerDesc rather than paying for RHIResources.h everywhere.
         BindTexture(slot, texture);
     }

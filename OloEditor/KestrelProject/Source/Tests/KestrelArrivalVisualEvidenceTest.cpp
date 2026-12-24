@@ -1,0 +1,285 @@
+// OLO_TEST_LAYER: L6
+
+// The way into the start valley and out of it as the game shows it (#2209): the road with its
+// gallery, a coach at the stop, the village, people on foot and somebody hurt on the sled, on a
+// clear winter morning of First Descent.
+// Run in its own process with OLO_KESTREL_ARRIVAL=vulkan or gl. Nothing is shown on screen.
+// Writes PNGs into git-ignored OloEditor/assets/tests/visual/arrival/.
+// OLO_KESTREL_ARRIVAL_FILM=morning or evening writes numbered frames of the stop at the watch
+// speed instead, 15 a second.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelConstructionTestSupport.h"
+#include "KestrelVisualCapture.h"
+#include "Kestrel/Arrival/KestrelArrival.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/LiftVisuals.h"
+#include "Kestrel/Presentation/WinterLook.h"
+#include "Kestrel/Simulation/FirstDescentLab.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+
+#include "OloEngine/Core/Environment.h"
+#include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Scene/SceneTransition.h"
+
+#include <glm/gtc/quaternion.hpp>
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <format>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    namespace
+    {
+        using namespace OloEngine;
+        using namespace ConstructionFixture;
+        namespace A = Arrival;
+
+        constexpr u64 kDay = 24 * 3'600;
+        constexpr u64 kFirstDay = 55; // from 6 January 1960
+        constexpr int kWarmupFrames = 90;
+
+        struct View
+        {
+            std::string Name;
+            glm::vec3 Eye{ 0.0f };
+            glm::vec3 Target{ 0.0f };
+        };
+
+        glm::vec2 Metres(A::Point point)
+        {
+            return glm::vec2(static_cast<f32>(point.X), static_cast<f32>(point.Z)) * 0.01f;
+        }
+    } // namespace
+
+    TEST(KestrelArrivalEvidence, RoadStopVillageAndPeopleInTheStartValley)
+    {
+        const auto mode = Env::Get("OLO_KESTREL_ARRIVAL");
+        if (!mode || mode->empty())
+            GTEST_SKIP() << "Set OLO_KESTREL_ARRIVAL=vulkan or gl to capture the arrival in the start valley";
+        ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
+        const bool vulkan = *mode == "vulkan";
+        const auto film = Env::Get("OLO_KESTREL_ARRIVAL_FILM").value_or("");
+        ASSERT_TRUE(film.empty() || film == "morning" || film == "evening") << film;
+
+        VisualCaptureDevice device;
+        ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL arrival in the start valley"));
+
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+        // The HUD's scripts do not run here, so its canvases would only show placeholders.
+        TArray<Entity> canvases;
+        for (const auto entity : scene->GetAllEntitiesWith<UICanvasComponent>())
+            canvases.Add(Entity{ entity, scene.Raw() });
+        for (Entity canvas : canvases)
+            scene->DestroyEntity(canvas);
+        scene->PinGameContent();
+        auto& start = Clock::Ensure(*scene);
+        start.StartYear = 1960;
+        start.StartMonth = 1;
+        start.StartDay = 6;
+        scene->PrepareNewGameWorld({});
+        auto& clock = Clock::Ensure(*scene);
+        clock.Pacing.Speed = 0;
+        clock.StepBudgetMicroseconds = 0;
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kMorning, 0));
+        ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+        const auto* site = C::Find(*scene);
+        const auto built = LiftTool::FindBuilt(*scene, site->Records.Last().Id);
+        ASSERT_TRUE(built);
+        ASSERT_NO_FATAL_FAILURE(Apply(*scene, PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *built)));
+        const u64 piste = site->Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ built->Record }));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + site->TestDurationSeconds, 0));
+        for (const u64 id : { built->Record, piste })
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ id }));
+
+        // A clear day, seen at 11:17 while a coach stands at the stop.
+        u64 today = 0;
+        for (u64 day = kFirstDay; day < kFirstDay + 40 && today == 0; ++day)
+        {
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, day * kDay + 11 * 3'600, 0));
+            const auto sky = Weather::Sample(*scene, { FirstDescent::Metres(FirstDescent::kBase).x, 0.0f, FirstDescent::Metres(FirstDescent::kBase).y });
+            ASSERT_TRUE(sky);
+            if (sky->CloudFraction < 0.2f && Climate::Kind(*sky) == Climate::Precipitation::None)
+                today = day * kDay;
+        }
+        ASSERT_NE(today, 0u) << "no clear morning in 40 days";
+
+        scene->SetGridVisible(false);
+        scene->SetWorldAxisHelperVisible(false);
+        scene->SetLightGizmosVisible(false);
+        scene->SetIs3DModeEnabled(true);
+        scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
+        Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
+        SceneTransition::ApplySceneRenderSettings(*scene);
+        scene->SetRenderingEnabled(true);
+
+        Entity camera = scene->GetPrimaryCameraEntity();
+        ASSERT_TRUE(camera);
+        const auto frame = [&](const View& view, f32 step)
+        {
+            auto& transform = camera.GetComponent<TransformComponent>();
+            transform.Translation = scene->AbsoluteToRebased(view.Eye);
+            transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0, 1, 0)));
+            GuestCrowd::Present(*scene, step, true);
+            WinterLook::Present(*scene, step); // the simulation's snow on the ground
+            if (const auto* lifts = GuestCrowd::LiftFrame(*scene))
+            {
+                for (const auto& [id, cable] : lifts->Lines)
+                {
+                    // These are HUD.
+                    if (auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(cable.Symbol)))
+                    {
+                        entity->GetComponent<UIImageComponent>().m_IconName.clear();
+                        entity->GetComponent<UIPanelComponent>() = {};
+                        entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
+                    }
+                }
+            }
+            scene->OnUpdateRuntime(Timestep{ step });
+        };
+        const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/arrival";
+        const auto shoot = [&](const View& view, const std::string& suffix)
+        {
+            for (int i = 0; i < kWarmupFrames; ++i)
+                ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                     { frame(view, 1.0f / 60.0f); }));
+            const auto file = directory / (view.Name + suffix + (vulkan ? "_Vulkan.png" : "_OpenGL.png"));
+            const auto pixels = CaptureUIComposite(file);
+            ASSERT_FALSE(pixels.empty()) << view.Name;
+            const f64 luminance = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
+            std::cout << "[Arrival] " << file.string() << " mean_luminance=" << luminance << '\n';
+            EXPECT_GT(luminance, 20.0) << view.Name << " is black";
+            EXPECT_LT(luminance, 250.0) << view.Name << " is blown out";
+        };
+
+        const auto groundAt = [&](glm::vec2 at)
+        { return C::GroundHeight(*scene, at).value_or(0.0f); };
+        const auto onGround = [&](glm::vec2 at)
+        { return glm::vec3(at.x, groundAt(at), at.y); };
+        // As a person sees it, `distance` metres away towards `from`, and as the player does.
+        const auto standing = [&](std::string name, glm::vec3 target, glm::vec2 from, f32 distance)
+        {
+            const glm::vec2 at = glm::vec2(target.x, target.z) + distance * glm::normalize(from);
+            return View{ std::move(name), onGround(at) + glm::vec3(0.0f, 1.8f, 0.0f), target + glm::vec3(0.0f, 1.5f, 0.0f) };
+        };
+        const auto strategy = [&](std::string name, glm::vec3 focus, f32 distance)
+        { return View{ std::move(name), focus + distance * glm::vec3(0.0f, std::sin(0.7f), std::cos(0.7f)), focus }; };
+
+        const glm::vec3 stop = onGround(Metres(A::Places::kStop));
+        if (!film.empty())
+        {
+            const auto minutes = [&](u64 hour, u64 minute)
+            { return today + kDay + (hour * 60 + minute) * 60; };
+            const auto [from, to] = film == "morning" ? std::pair{ minutes(8, 5), minutes(8, 50) } : std::pair{ minutes(16, 25), minutes(17, 26) };
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, from, 0));
+            const View view = strategy("Film", stop, 95.0f);
+            for (int i = 0; i < kWarmupFrames; ++i)
+                ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                     { frame(view, 1.0f / 60.0f); }));
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
+            for (u32 i = 0; i < 2'000 && Clock::Now(*scene) < to; ++i)
+            {
+                ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                     { frame(view, 1.0f / 15.0f); }));
+                ASSERT_FALSE(CaptureUIComposite(directory / film / std::format("{:05}.png", i)).empty());
+            }
+            EXPECT_GE(Clock::Now(*scene), to);
+            return;
+        }
+
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, today + (11 * 60 + 17) * 60, 0));
+        std::vector<View> views;
+        views.push_back({ "Opening", FirstDescent::kOverlook, FirstDescent::OverlookTarget() });
+        views.push_back(strategy("Stop_Strategy120m", stop, 120.0f));
+        views.push_back(strategy("Stop_Strategy35m", stop, 35.0f));
+        views.push_back(standing("Stop_EyeHeight", stop, { 1.0f, 0.6f }, 26.0f));
+        const auto& road = A::Places::kRoad;
+        const auto along = [&](sizet index)
+        { return onGround(Metres(road[index])); };
+        const auto way = [&](sizet index)
+        { return Metres(road[index + 1]) - Metres(road[index]); };
+        views.push_back(strategy("Road_Strategy300m", along(30), 300.0f));
+        views.push_back(strategy("Road_Strategy900m", along(30), 900.0f));
+        views.push_back(standing("Road_EyeHeight", along(30), way(30), 22.0f));
+        views.push_back(standing("Gallery_EyeHeight", along(1), way(1), 45.0f));
+        const glm::vec3 village = onGround(Metres(A::Places::kGate));
+        views.push_back(strategy("Village_Strategy220m", village, 220.0f));
+        views.push_back(standing("Village_EyeHeight", village, { 1.0f, 0.2f }, 40.0f));
+        for (const View& view : views)
+            ASSERT_NO_FATAL_FAILURE(shoot(view, ""));
+        // The other rendering paths, for the stop with its coach.
+        const RenderingPath authored = scene->GetRenderingPath();
+        for (const RenderingPath path : { RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred })
+        {
+            scene->SetRenderingPath(path);
+            SceneTransition::ApplySceneRenderSettings(*scene);
+            ASSERT_NO_FATAL_FAILURE(shoot(views[2], std::string("_") + std::string(ToToken(path))));
+        }
+        scene->SetRenderingPath(authored);
+        SceneTransition::ApplySceneRenderSettings(*scene);
+
+        // Somebody falls; the patrol brings them down the run, and a sled goes on to the stop.
+        const auto& guests = *Guests::Find(*scene);
+        const auto skier = [&]() -> u64
+        {
+            for (const auto& guest : guests.Present)
+            {
+                if (guest.Act == Guests::Activity::Skiing && guest.Day.Injured == 0 && guest.WakeAt > Clock::Now(*scene) + 30)
+                    return guest.Where;
+            }
+            return 0;
+        };
+        const auto minute = [&]
+        { ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) / 60 * 60 + 60, 0)); };
+        for (u32 i = 0; i < 120 && skier() == 0; ++i)
+            ASSERT_NO_FATAL_FAILURE(minute());
+        ASSERT_NE(skier(), 0u);
+        ASSERT_NO_FATAL_FAILURE(Apply(*scene, Guests::kInjureSkierCommand, Guests::InjureSkierCommand{ skier() }));
+        const auto brought = [&]() -> const Guests::Guest*
+        {
+            for (const auto& guest : guests.Present)
+            {
+                if (guest.Act == Guests::Activity::Brought)
+                    return &guest;
+            }
+            return nullptr;
+        };
+        for (u32 i = 0; i < 120 && !brought(); ++i)
+            ASSERT_NO_FATAL_FAILURE(minute());
+        ASSERT_TRUE(brought()) << "nobody is on a sled";
+        for (int i = 0; i < 4; ++i)
+            ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                 { frame(views[1], 1.0f / 60.0f); }));
+        std::optional<glm::vec3> sled;
+        const u64 serial = brought()->Id & ~Lifts::kGuestRiderBit;
+        for (const auto& body : GuestCrowd::Members(*scene))
+        {
+            for (const auto& member : body)
+            {
+                if (member.StableID == serial)
+                    sled = scene->RebasedToAbsolute(glm::vec3(member.Transform[3]));
+            }
+        }
+        ASSERT_TRUE(sled) << "whoever is on the sled is drawn";
+        ASSERT_NO_FATAL_FAILURE(shoot(strategy("Sled_Strategy25m", *sled, 25.0f), ""));
+        ASSERT_NO_FATAL_FAILURE(shoot(standing("Sled_EyeHeight", *sled, { 1.0f, 0.5f }, 6.0f), ""));
+    }
+} // namespace Kestrel::Tests

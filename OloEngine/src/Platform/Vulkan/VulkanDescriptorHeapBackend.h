@@ -91,9 +91,9 @@ namespace OloEngine
         [[nodiscard]] auto NullDescriptor(RHI::ViewUsage usage, RHI::NullSamplerKind kind) const -> u64 override;
         [[nodiscard]] auto NullStorageDescriptor(RHI::Format format) const -> u64 override;
 
-        // Shader-side heap indexing (amendment (95)): byte offsets into the
+        // Shader-side heap indexing (amendment (95)): indices into the
         // resource / sampler heap for a shader that declares
-        // `layout(descriptor_heap, descriptor_stride = 1)` arrays. Resolved
+        // `layout(descriptor_heap)` arrays. Resolved
         // through the same slot cache the draw path binds textures through
         // (VulkanRendererAPI::BindTexture), so a texture the raster frame
         // samples and one a ray-query shader samples are one descriptor.

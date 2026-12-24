@@ -108,8 +108,9 @@ namespace Kestrel::Arrival
         constexpr i32 kSide = 2 * kReach + 1;
         constexpr i32 kStepCm = 1'000;
         constexpr u32 kNever = ~0u;
-        // Nobody walks longer than this, tenths of a second.
-        constexpr u32 kFarthest = 20 * 60 * 10;
+        // Nobody walks longer than this, tenths of a second: covers any village house
+        // to any valley station within kWalkLimitSeconds of the coach stop.
+        constexpr u32 kFarthest = 35 * 60 * 10;
         // People walk on the road where there is one: elsewhere a way counts for a fifth more.
         constexpr u32 kOffRoadShare = 12;
         constexpr u32 kRoadShare = 10;
@@ -330,21 +331,38 @@ namespace Kestrel::Arrival
         return valley;
     }
 
+    namespace
+    {
+        // `again`: somebody asks once more if it cannot be read now.
+        void Read(const Scene& scene, KestrelConstructionComponent& site, bool again)
+        {
+            if (site.Walks || site.Parcel != FirstDescent::kParcel || !site.TerrainFingerprint)
+                return;
+            std::shared_ptr<const Valley> read;
+            const auto verdict = Construction::WithAuthoredHeights(scene, site, [&](const Construction::GroundHeightQuery& height)
+                                                                   { read = ReadValley(height); });
+            if (!read && again)
+                return;
+            if (!read)
+            {
+                OLO_ERROR("[Kestrel.Arrival] The valley's ground cannot be read ({}): no guests can walk to a lift.",
+                          verdict.Accepted ? "there is none at the coach stop" : verdict.Reason);
+                // Said once: an unreadable valley stays without guests until the next world.
+                read = std::make_shared<Valley>();
+            }
+            site.Walks = std::move(read);
+        }
+    } // namespace
+
     void Prepare(const Scene& scene, KestrelConstructionComponent& site)
     {
-        if (site.Walks || site.Parcel != FirstDescent::kParcel || !site.TerrainFingerprint)
-            return;
-        std::shared_ptr<const Valley> read;
-        const auto verdict = Construction::WithAuthoredHeights(scene, site, [&](const Construction::GroundHeightQuery& height)
-                                                               { read = ReadValley(height); });
-        if (!read)
-        {
-            OLO_ERROR("[Kestrel.Arrival] The valley's ground cannot be read ({}): no guests can walk to a lift.",
-                      verdict.Accepted ? "there is none at the coach stop" : verdict.Reason);
-            // Said once: an unreadable valley stays without guests until the next world.
-            read = std::make_shared<Valley>();
-        }
-        site.Walks = std::move(read);
+        Read(scene, site, false);
+    }
+
+    void PrepareForPicture(Scene& scene)
+    {
+        if (auto* site = const_cast<KestrelConstructionComponent*>(Construction::Find(std::as_const(scene))))
+            Read(scene, *site, true);
     }
 
     void Prepare(Scene& scene)

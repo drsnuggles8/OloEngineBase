@@ -4,10 +4,13 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Core/CanonicalHasher.h"
@@ -476,6 +479,11 @@ namespace Kestrel::FunRunVisuals
         seen.WriteU64(site->Revision);
         seen.WriteU64(PisteNetwork::RevisionOf(scene));
         seen.WriteU64(field ? field->Hours : 0);
+        // The first picture can come before the climate and the content are there.
+        const auto* climate = Weather::Find(scene);
+        seen.WriteU32(climate && climate->Microclimate ? 1u : 0u);
+        const auto content = Content::ForScene(scene);
+        seen.WriteU64(content ? content->GetFingerprint().Value : 0);
         if (guests)
         {
             for (const auto& state : guests->FunRuns)

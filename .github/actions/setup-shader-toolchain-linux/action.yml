@@ -275,8 +275,8 @@ runs:
         #version 460 core
         #extension GL_EXT_descriptor_heap : require
         #extension GL_EXT_nonuniform_qualifier : require
-        layout(descriptor_heap, descriptor_stride = 1) uniform texture2D g_T[];
-        layout(descriptor_heap, descriptor_stride = 1) uniform sampler g_S[];
+        layout(descriptor_heap) uniform texture2D g_T[];
+        layout(descriptor_heap) uniform sampler g_S[];
         layout(location = 0) out vec4 o_Color;
         void main()
         {

@@ -1,11 +1,12 @@
-"""Cut the UI themes' fonts from their sources (#2095).
+"""Cut the UI themes' and the main menu's fonts from their sources (#2095, #2208).
 
     python build_fonts.py
 
 The engine draws the glyph a character maps to and applies no OpenType features. Alegreya Sans and
 Vollkorn map 0-9 to old-style figures, which jump above and below the line in a row of amounts, so
 these cuts map them to the lining, tabular figures the same files contain. Vollkorn and
-Caveat are variable fonts; their cuts are the bold instances. Nothing else changes. Sources, unmodified, with
+Caveat are variable fonts; their cuts are the bold instances. Jost is variable too: the main menu uses a
+medium and a bold instance, and its figures are lining already. Nothing else changes. Sources, unmodified, with
 their licences: docs/experience/mockups/2026-12-ui-shapes/fonts/. Needs fonttools.
 """
 
@@ -27,6 +28,8 @@ CUTS = [
     ("caveat", "Caveat.ttf", "Caveat-Bold.ttf", 700, False),
     ("patrick-hand", "PatrickHand-Regular.ttf", "PatrickHand-Regular.ttf", None, False),
     ("courier-prime", "CourierPrime-Bold.ttf", "CourierPrime-Bold.ttf", None, False),
+    ("jost", "Jost.ttf", "Jost-Medium.ttf", 500, False),
+    ("jost", "Jost.ttf", "Jost-Bold.ttf", 700, False),
 ]
 
 

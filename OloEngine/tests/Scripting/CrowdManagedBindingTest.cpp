@@ -4,6 +4,7 @@
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
+#include "TestPaths.h"
 #include <gtest/gtest.h>
 #include <filesystem>
 

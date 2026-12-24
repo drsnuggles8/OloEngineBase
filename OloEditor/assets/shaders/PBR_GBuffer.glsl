@@ -273,6 +273,7 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
 // Snow as a material layer (issue #1451) — the forward shaders' functions,
 // so a deferred pixel carries the same snow. Brings the Snow UBO (13).
 #include "include/SnowLayer.glsl"
+#include "include/SurfaceFacing.glsl"
 
 // Corneal refraction uses the relative view direction. Snow adds back u_RenderOrigin.
 #include "include/CameraCommon.glsl"
@@ -303,7 +304,7 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
 // Everything else it reads — the G-Buffer targets it WRITES, the instance block
 // — is not a sampler.
 #ifdef OLO_MATERIAL_VULKAN_HEAP_READER
-// The heap arrays and OLO_HEAP_MATERIAL_TEX_2D; guarded internally by
+// The heap arrays and OLO_HEAP_SURFACE_TEX_2D; guarded internally by
 // `#ifdef OLO_VULKAN`, so it contributes nothing on any other route.
 #include "include/DescriptorHeapTextures.glsl"
 #include "include/MaterialShaderHeapTable.glsl"
@@ -311,12 +312,12 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
 // ONE SAMPLER LANE FOR ALL FIVE: every material 2D descriptor is minted with
 // HeapBinding::MaterialTexture2DSampler(), so the sampler offset is
 // frame-uniform rather than per-material (amendment (96)).
-#define u_AlbedoMap OLO_HEAP_MATERIAL_TEX_2D(matHeapTextures.x, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_MetallicRoughnessMap OLO_HEAP_MATERIAL_TEX_2D(matHeapTextures.y, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_NormalMap OLO_HEAP_MATERIAL_TEX_2D(matHeapTextures.z, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_AOMap OLO_HEAP_MATERIAL_TEX_2D(matHeapTextures.w, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_EmissiveMap OLO_HEAP_MATERIAL_TEX_2D(matHeapEmissive, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_ThicknessMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_THICKNESS_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
+#define u_AlbedoMap OLO_HEAP_SURFACE_TEX_2D(matHeapTextures.x)
+#define u_MetallicRoughnessMap OLO_HEAP_SURFACE_TEX_2D(matHeapTextures.y)
+#define u_NormalMap OLO_HEAP_SURFACE_TEX_2D(matHeapTextures.z)
+#define u_AOMap OLO_HEAP_SURFACE_TEX_2D(matHeapTextures.w)
+#define u_EmissiveMap OLO_HEAP_SURFACE_TEX_2D(matHeapEmissive)
+#define u_ThicknessMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_THICKNESS_OFFSET)
 #elif defined(OLO_BINDLESS)
 #define OLO_MATERIAL_HEAP_READER 1
 #define u_AlbedoMap OLO_MATERIAL_TEX_2D(OLO_MATERIAL_ALBEDO_OFFSET)
@@ -393,8 +394,8 @@ void main()
 #endif
     {
 #ifdef OLO_VULKAN
-        matHeapTextures = heapRecord.Textures;
-        matHeapEmissive = heapRecord.Emissive;
+        matHeapTextures = oloHeapSurfaceTextures(heapRecord);
+        matHeapEmissive = oloHeapSurfaceEmissive(heapRecord);
         gpuSceneMaterial.Flags = heapRecord.Flags;
 #endif
         matBaseColorFactor   = gpuSceneMaterial.BaseColorFactor;
@@ -462,8 +463,10 @@ void main()
     // material and the snow-FILLED normal go into the G-Buffer and the
     // weight into RT3.a; the lighting pass rebuilds the shading normal and
     // adds the sparkle from those.
+    // Which side of the surface this fragment shows (include/SurfaceFacing.glsl).
+    bool backFace = oloIsBackFace(gl_FrontFacing, instances[v_InstanceIndex].Transform);
     vec3 snowWorldPos = v_WorldPos + u_RenderOrigin;
-    float snowWeight = oloSnowLayerCoverage(snowWorldPos, v_Normal);
+    float snowWeight = oloSnowLayerCoverage(snowWorldPos, backFace ? -v_Normal : v_Normal);
     oloSnowLayerBlendMaterial(snowWeight, albedo, metallic, roughness, ao, emissive);
 
     // sanitizeSurfaceNormal, not normalize: a zero-length or NaN interpolated normal
@@ -482,6 +485,9 @@ void main()
         else
             N = OLO_MAT_NORMAL(u_NormalMap, v_TexCoord, v_WorldPos, v_Normal, matNormalScale);
     }
+
+    // The side being shown, after the map and before anything reads the normal.
+    N = oloFacingNormal(N, v_Normal, backFace);
 
     // THE VARIANCE FILTER (issue #1243), applied HERE so the ROUGHNESS WRITTEN
     // INTO THE G-BUFFER is already filtered and the deferred lighting pass

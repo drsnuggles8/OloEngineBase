@@ -70,13 +70,15 @@ namespace Kestrel
             Require(demand.StartsWith("Today 612 considered a visit: 390 came, 222 stayed at home.") &&
                     demand.Contains("In your favour: the weekend, clear weather.") &&
                     demand.Contains("Against: thin snow, a day pass above the usual price."), demand);
-            Require(FinanceText.Demand(Demand(0, 0, season: 0), 500, 500).Contains("ski season is over"), "off season is said");
+            Require(FinanceText.Demand(Demand(0, 0, season: 0), 500, 500).Contains("not ski season"), "off season is said, before the first season and after one");
             Require(!FinanceText.Demand(Demand(1, 1), 500, 500).Contains("pass"), "no season-pass holders and the usual price: nothing to say of either");
             Require(!FinanceText.Demand(Demand(1, 1), null, 500).Contains("price"), "a price nobody was asked is no reason");
             var earlier = new BusinessDay(false, 0, 2, 1, 1, 0, 600, GuestComplaint.None, 0, 500, 0, 0, 0);
             Require(FinanceText.PriceAsked(Demand(0, 0), Pass(800, 500), earlier) == 800, "before anyone decides, the price in force is the one that waits for them");
             Require(FinanceText.PriceAsked(Demand(1, 1, asked: 2), Pass(800, 500), earlier) == 500, "a new price is no reason for those who decided before it");
             Require(FinanceText.PriceAsked(Demand(1, 1), Pass(800, 500), earlier) == null, "season-pass holders were asked nothing");
+            string stranded = FinanceText.Demand(Demand(0, 40, weekday: 16_500), 800, 500, nobodyReaches: true);
+            Require(stranded.Contains("coach stop") && !stranded.Contains("Against"), "a lift nobody gets to is the reason, not the weekday or the price");
             Require(FinanceText.Demand(null, null, null).Contains("unavailable"), "a world without an economy is said");
             Require(FinanceText.PassNote(Pass(300, 500)).StartsWith("Below the usual 5: more buy\nSold today 12, 36"), FinanceText.PassNote(Pass(300, 500)));
 

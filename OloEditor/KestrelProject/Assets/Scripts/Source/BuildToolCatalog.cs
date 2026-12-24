@@ -16,9 +16,6 @@ namespace Kestrel
         /// availability locks is left out, so neither a key nor the menu reaches it.</summary>
         public BuildingDefinition[] Buildings { get; private set; } = Array.Empty<BuildingDefinition>();
 
-        /// <summary>The tool line the status shows, or the reason there are no tools.</summary>
-        public string ToolList { get; private set; } = "";
-
         /// <summary>Why there are no buildings, or null.</summary>
         public string Problem { get; private set; }
 
@@ -71,18 +68,12 @@ namespace Kestrel
             if (Problem != null)
             {
                 Buildings = Array.Empty<BuildingDefinition>();
-                ToolList = $"No buildings: {Problem}";
                 return;
             }
 
-            var tools = new System.Text.StringBuilder();
             for (int i = 0; i < Buildings.Length; ++i)
-            {
-                tools.Append(i == 0 ? "" : "   ").Append(ToolLabel(i)).Append(' ').Append(Buildings[i].Name);
                 if (Buildings[i].Id == selectedId)
                     Selected = i;
-            }
-            ToolList = tools.ToString();
         }
 
         /// <summary>Reads the buildings again if the content was rebuilt or the availability

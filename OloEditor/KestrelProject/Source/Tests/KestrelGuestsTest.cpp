@@ -18,9 +18,12 @@
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -352,9 +355,51 @@ namespace Kestrel::Tests
             visitor.Budget = 500;
             guests.Present.Add(visitor);
             guests.Wakes.Add({ visitor.WakeAt, visitor.Id });
+            std::ranges::make_heap(guests.Wakes, [](const G::Wake& a, const G::Wake& b)
+                                   { return a.At != b.At ? a.At > b.At : a.Id > b.Id; });
             ++guests.ArrivedToday;
             G::Recount(guests);
             return guests.Present.Last();
+        }
+
+        // Two open ski schools (#1859), one a minute's skiing from home and one four, with or
+        // without a run back from the near one. It is nine o'clock.
+        struct Schools
+        {
+            static constexpr f32 kNearX = 60.0f, kFarX = 600.0f, kZ = 85.0f; // metres
+            u64 Near = 0;
+            u64 Far = 0;
+        };
+
+        Schools TwoSchools(Scene& scene, bool wayBack)
+        {
+            constexpr std::string_view tech = "kestrel.tech.ski_school";
+            Apply(scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(tech), ContentInteger(tech, "ResearchCost") });
+            Schools schools;
+            schools.Near = PlaceFood(scene, SkiSchool::kBuilding, Schools::kNearX, Schools::kZ);
+            schools.Far = PlaceFood(scene, SkiSchool::kBuilding, Schools::kFarX, Schools::kZ);
+            Mountain mountain(scene);
+            mountain.Node(20, 6'000, 10'000);
+            mountain.Node(30, 60'000, 10'000);
+            mountain.Run(221, kHome, 20, 60, 1);
+            if (wayBack)
+                mountain.Run(222, 20, kHome, 60, 1);
+            mountain.Run(231, kHome, 30, 240, 1);
+            mountain.Run(232, 30, kHome, 240, 1);
+            RunUntil(scene, At(9));
+            for (const u64 school : { schools.Near, schools.Far })
+                Apply(scene, C::kOpen, C::ObjectCommand{ school });
+            return schools;
+        }
+
+        // A beginner who wants a lesson and can pay for one.
+        G::Guest& OneLearner(Scene& scene)
+        {
+            G::Guest& guest = OneVisitor(scene);
+            guest.Skill = 100;
+            guest.Challenge = G::Tuning::kChallengeSpread;
+            guest.Budget = 2'000;
+            return guest;
         }
 
         // Three lifts serving one rank each: blue (10), red (20), black (30), each
@@ -427,6 +472,126 @@ namespace Kestrel::Tests
         RunUntil(*m_Scene, At(12));
         EXPECT_GT(lift->BoardedToday, boarded);
         ExpectConserved(*m_Scene);
+    }
+
+    // #2191: a carrier takes whoever joined before it passes, also inside a clock tick. Every
+    // boarding of a morning, against a queue worked out from the seconds the guests joined in
+    // and the carriers' interval alone: first come, first served, on the first carrier after
+    // its second with a seat left. Nobody misses a seat here (the disruption is off). How long
+    // the tick is makes no difference to the rule, nor a ride that ends in the tick it began.
+    TEST_F(KestrelGuests, AGuestHasTheFirstCarrierAfterItsSecondBehindThoseWhoCameBefore)
+    {
+        struct Case
+        {
+            const char* Name;
+            std::string_view Type;
+            u32 Length;
+            u32 Visitors;
+            u32 TickSeconds;
+            bool Busy;
+        };
+        constexpr std::array cases{ Case{ "quiet T-bar", "kestrel.lift.t_bar", 600, 40, 60, false },
+                                    Case{ "busy T-bar", "kestrel.lift.t_bar", 600, 3'000, 60, true },
+                                    Case{ "quiet rope tow of 27 s", "kestrel.lift.rope_tow", 60, 30, 60, false },
+                                    Case{ "double chair, ticks of 15 minutes", "kestrel.lift.double_chair", 600, 40, 900, false } };
+        for (const Case& run : cases)
+        {
+            SCOPED_TRACE(run.Name);
+            m_Scene = Scene::Create();
+            m_Scene->SetRenderingEnabled(false);
+            m_Scene->PinGameContent();
+            StartWorld(*m_Scene, run.TickSeconds);
+            Mountain mountain(*m_Scene);
+            mountain.Node(10, 20'000, 10'000);
+            mountain.Node(11, 20'000, 90'000);
+            mountain.Lift(100, 10, 11, run.Type, run.Length);
+            mountain.Run(200, kHome, 10, 60, 1);
+            mountain.Run(201, 10, kHome, 60, 1);
+            mountain.Run(202, 11, 10, 300, 1);
+            Apply(*m_Scene, L::kSetLoadingDisruptionCommand, L::LoadingDisruptionCommand{ 0, 0 });
+            Arrivals(*m_Scene, run.Visitors);
+            G::Ensure(*m_Scene).RecordActs = true;
+            RunUntil(*m_Scene, At(12));
+
+            const auto content = GameModuleHost::GetActiveContent();
+            const auto machine = L::MachineOf(*content->Database->Find(run.Type));
+            ASSERT_TRUE(machine);
+            const L::Lift& lift = *L::FindLift(*L::Find(*m_Scene), 100);
+            const u64 ride = *L::RideSecondsOf(*m_Scene, lift);
+            const u64 interval = machine->IntervalMs;
+            const u64 grid = (At(12) * 1'000 - lift.CarrierPhaseMs) % interval; // carriers pass at grid + n x interval
+
+            // Who joined, in the order they did, and when each came off again: its next act.
+            struct Ride
+            {
+                u64 Guest = 0;
+                u64 Joined = 0;
+                u64 Off = 0; // 0: still with the lift
+            };
+            std::vector<Ride> rides;
+            std::map<u64, sizet> with;
+            for (const G::ActRecord& act : GuestsOf(*m_Scene).Acts)
+            {
+                if (const auto it = with.find(act.After.Id); it != with.end())
+                {
+                    rides[it->second].Off = act.At;
+                    with.erase(it);
+                }
+                if (act.After.Act != G::Activity::WithLift)
+                    continue;
+                with.emplace(act.After.Id, rides.size());
+                rides.push_back({ act.After.Id, act.At, 0 });
+            }
+
+            u64 carrier = 0;
+            u32 taken = 0;
+            u32 known = 0, wrong = 0, sameTick = 0, offInTick = 0, inTheHour = 0;
+            u64 waited = 0;
+            for (const Ride& trip : rides)
+            {
+                const u64 joined = trip.Joined * 1'000;
+                const u64 first = joined < grid ? grid : joined + interval - (joined - grid) % interval;
+                if (first > carrier)
+                {
+                    carrier = first;
+                    taken = 0;
+                }
+                else if (taken == machine->CarrierCapacity)
+                {
+                    carrier += interval;
+                    taken = 0;
+                }
+                ++taken;
+                if (trip.Off == 0)
+                    continue;
+                const u64 boarded = trip.Off - ride;
+                ++known;
+                waited += boarded - trip.Joined;
+                sameTick += boarded / run.TickSeconds == trip.Joined / run.TickSeconds;
+                offInTick += trip.Off / run.TickSeconds == trip.Joined / run.TickSeconds;
+                inTheHour += boarded >= At(10) && boarded < At(11);
+                if (boarded != carrier / 1'000 && ++wrong <= 5)
+                    ADD_FAILURE() << "guest " << (trip.Guest & ~L::kGuestRiderBit) << " joined at " << trip.Joined << " s and boarded at " << boarded
+                                  << " s, not at " << carrier / 1'000 << " s";
+            }
+            EXPECT_EQ(wrong, 0u) << "of " << known;
+            ASSERT_GT(known, 100u);
+            const f64 average = static_cast<f64>(waited) / known;
+            RecordProperty(std::string(run.Name) + ", average wait in s", std::to_string(average));
+            if (run.Busy)
+            {
+                EXPECT_GT(average, 120.0) << "control: there is a real queue";
+                EXPECT_NEAR(inTheHour, L::MachineCapacityPerHour(*machine), 2.0) << "a full lift carries what it did";
+            }
+            else
+            {
+                EXPECT_GT(sameTick, known / 2) << "most do not see the tick end";
+                EXPECT_LT(average, 1.5 * static_cast<f64>(interval) / 1'000.0) << "half a carrier's interval, and now and then somebody in front";
+            }
+            if (ride < run.TickSeconds)
+                EXPECT_GT(offInTick, 0u) << "up and off inside one tick";
+            ExpectConserved(*m_Scene);
+        }
     }
 
     // Acceptance (as amended): choice is skill-weighted and safety-bounded, and
@@ -664,9 +829,28 @@ namespace Kestrel::Tests
         // Test riders far beyond the tow's capacity, so its queue outlasts the night.
         Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 101, 60'000, 0, 0 });
         Arrivals(*m_Scene, 300);
+        (void)Reputation::Ensure(*m_Scene);
         RunUntil(*m_Scene, At(23, 59));
         ASSERT_GT(G::CensusOf(GuestsOf(*m_Scene)).WithLifts, 0u) << "guests are still in the queue before midnight";
+        // Their queues count with the day's, as long as they were (#1860): hours, the worst there is,
+        // also for one who boards in the last minute.
+        Reputation::Inputs whole = Reputation::Find(*m_Scene)->Today;
+        u64 queuing = 0;
+        for (const u64 id : RidersByLift(*m_Scene).at(101))
+        {
+            const bool boarded = (id & L::kGuestRiderBit) == 0 ||
+                                 std::ranges::any_of(L::FindLift(*L::Find(*m_Scene), 101)->Line, [id](const L::Rider& rider)
+                                                     { return rider.Id == id; });
+            if (boarded)
+                continue;
+            Reputation::CountTurnedAway(&whole);
+            ++queuing;
+        }
+        ASSERT_GT(queuing, 0u);
+        const auto expected = Reputation::CountsOf(&GuestsOf(*m_Scene), whole);
         RunUntil(*m_Scene, At(24, 1));
+        constexpr auto kWaits = static_cast<sizet>(Reputation::Cause::LongWaits);
+        EXPECT_EQ(Reputation::Find(*m_Scene)->Memory.Causes[kWaits], expected.Causes[kWaits] * Reputation::kEvidenceScale + expected.Fractions[kWaits]);
         const auto& guests = GuestsOf(*m_Scene);
         EXPECT_EQ(G::CensusOf(guests).Present, 0u);
         EXPECT_GT(guests.RecoveredOvernight, 0u);
@@ -812,7 +996,7 @@ namespace Kestrel::Tests
         const u64 controlDiverted = day(*control, false);
         EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 101)->QueueLength(), 200u) << "the first lift's queue is long";
         EXPECT_GT(diverted, 20u) << "the long queue sends guests on to the other lift";
-        EXPECT_GT(diverted, controlDiverted * 2) << "far more than on a day without the queue";
+        EXPECT_GT(diverted * 2, controlDiverted * 3) << "by half more than on a day without the queue, whose own waits are short (#2191)";
         EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 102)->BoardedToday, L::FindLift(*L::Find(*control), 102)->BoardedToday);
         RecordProperty("diverted_long_queue_vs_control", std::format("{} vs {}", diverted, controlDiverted));
     }
@@ -1253,6 +1437,72 @@ namespace Kestrel::Tests
         EXPECT_LT(ice, packed);
     }
 
+    // The snow goes at the nearer school while a guest is on its way there: the board says
+    // so, and it goes on to the one that can teach. No construction record changed.
+    TEST_F(KestrelGuests, ASchoolWithoutSnowHidesNoSchoolThatCanTeach)
+    {
+        StartWorld(*m_Scene, 60, 8 * 60 + 30, true);
+        const auto schools = TwoSchools(*m_Scene, true);
+        auto world = Simulation::WorldEntity(*m_Scene);
+        ASSERT_TRUE(world.HasComponent<KestrelSnowpackComponent>()) << "the georeferenced parcel must have a snow field";
+        auto& field = world.GetComponent<KestrelSnowpackComponent>().Mountain;
+        const auto cover = [&](f32 x, const Snowpack::Column& snow)
+        {
+            const auto cell = [](f32 metres)
+            { return static_cast<i32>(metres / 8192.0f * static_cast<f32>(Snow::kResolution)); };
+            const i32 index = field.Grid.Index(cell(x), cell(Schools::kZ));
+            field.Grid[index].Snow = snow;
+            field.Wear[index] = 0;
+        };
+        const auto teaches = [&](u64 id)
+        { return std::ranges::any_of(SkiSchool::SchoolsOf(*m_Scene), [&](const SkiSchool::School& school)
+                                     { return school.Id == id && SkiSchool::CanTeach(*m_Scene, school); }); };
+        cover(Schools::kNearX, { .Old = 60'000 });
+        cover(Schools::kFarX, { .Old = 60'000 });
+        ASSERT_TRUE(teaches(schools.Near) && teaches(schools.Far));
+        const auto& guest = OneLearner(*m_Scene);
+        RunUntil(*m_Scene, At(9, 1));
+        ASSERT_EQ(guest.Where, 221u) << "to the nearer one";
+
+        cover(Schools::kNearX, {});
+        ASSERT_TRUE(!teaches(schools.Near) && teaches(schools.Far));
+        RunUntil(*m_Scene, At(9, 12));
+        EXPECT_EQ(guest.Act, G::Activity::Learning);
+        EXPECT_EQ(guest.Day.Facility, schools.Far);
+    }
+
+    // A patrol comes and a school loses its instructors in one minute. The two together must
+    // not look to the guests' tables like what was there before.
+    TEST_F(KestrelGuests, APatrolThatComesAsASchoolClosesHidesNeitherChange)
+    {
+        StartWorld(*m_Scene);
+        const auto schools = TwoSchools(*m_Scene, true);
+        const u64 first = OneLearner(*m_Scene).Id;
+        RunUntil(*m_Scene, At(9, 1));
+        ASSERT_EQ(G::FindGuest(*G::Find(*m_Scene), first)->Where, 221u) << "to the nearer one";
+
+        Apply(*m_Scene, Patrol::kSetPatrolCommand, Patrol::SetPatrolCommand{ 0, 1, 0, 0 });
+        // The number the tables take for the patrol is then the nearer school's ID.
+        Patrol::Ensure(*m_Scene).SweepRevision = schools.Near - 1;
+        Apply(*m_Scene, SkiSchool::kSetInstructorsCommand, SkiSchool::SetInstructorsCommand{ schools.Near, 0, 0 });
+        const u64 second = OneLearner(*m_Scene).Id;
+        RunUntil(*m_Scene, At(9, 2));
+        EXPECT_EQ(G::FindGuest(*G::Find(*m_Scene), second)->Where, 231u) << "to the one that teaches";
+    }
+
+    // Nor does one nobody gets home from (G-14).
+    TEST_F(KestrelGuests, ASchoolWithNoWayHomeHidesNoSchoolThatHasOne)
+    {
+        StartWorld(*m_Scene);
+        const auto schools = TwoSchools(*m_Scene, false);
+        const auto& guest = OneLearner(*m_Scene);
+        RunUntil(*m_Scene, At(9, 1));
+        EXPECT_EQ(guest.Where, 231u);
+        RunUntil(*m_Scene, At(9, 12));
+        EXPECT_EQ(guest.Act, G::Activity::Learning);
+        EXPECT_EQ(guest.Day.Facility, schools.Far);
+    }
+
     TEST_F(KestrelGuests, AnInjuredSkierWithNoMoneyIsRecoveredWithoutACharge)
     {
         StartWorld(*m_Scene);
@@ -1427,8 +1677,8 @@ namespace Kestrel::Tests
         }
         u32 savedVersion = 0;
         std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
-        ASSERT_EQ(savedVersion, 2u) << "the format version leads the block";
-        for (const u32 other : { 0u, 1u, 3u })
+        ASSERT_EQ(savedVersion, 3u) << "the format version leads the block";
+        for (const u32 other : { 0u, 2u, 4u })
         {
             auto foreign = bytes;
             std::memcpy(foreign.data(), &other, sizeof(other));

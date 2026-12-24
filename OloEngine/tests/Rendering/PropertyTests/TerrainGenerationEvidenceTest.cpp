@@ -37,8 +37,10 @@
 #include "OloEngine/Renderer/ResourceHandle.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Components.h"
+#include "OloEngine/Terrain/Editor/TerrainPaintBrush.h"
 #include "OloEngine/Terrain/TerrainGenerator.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Utils/PlatformUtils.h"
@@ -297,5 +299,63 @@ namespace OloEngine::Tests
         const BandingStats top = AnalyzeBanding(topDown);
         EXPECT_GE(top.DistinctBuckets, 6)
             << "top-down view shows too few distinct colours (" << top.DistinctBuckets << ")";
+    }
+
+    // Paint on a terrain whose weights the rules write, not saved yet. Play and a
+    // quick load build the ground again; neither may paint the rules over it (#2193).
+    TEST_F(TerrainGenerationEvidenceTest, UnsavedPaintSurvivesPlayAndAQuickLoad)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.5f, 2000.0f);
+        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        camera.SetPose(glm::vec3(128.0f, 160.0f, 380.0f), 0.0f, 0.48f);
+        RunEditorFrames(camera, 2);
+
+        const UUID ground = m_TerrainEntity.GetUUID();
+        const auto terrainOf = [ground](Scene& scene) -> TerrainComponent&
+        { return scene.TryGetEntityWithUUID(ground)->GetComponent<TerrainComponent>(); };
+        const auto weightsOf = [](const Ref<TerrainMaterial>& material) -> const TArray<u8>&
+        { return std::as_const(*material).GetSplatmapData(0); };
+
+        Ref<TerrainMaterial> edited = terrainOf(GetScene()).m_Material;
+        ASSERT_TRUE(edited && edited->HasCPUSplatmaps());
+        const TArray<u8> generated = weightsOf(edited);
+        TerrainPaintSettings brush;
+        brush.Radius = 60.0f;
+        brush.Strength = 1.0f;
+        brush.Falloff = 0.0f;
+        brush.TargetLayer = 3;
+        const auto dirty = TerrainPaintBrush::Apply(*edited, brush, glm::vec3(128.0f, 0.0f, 128.0f), 256.0f, 256.0f, 1.0f);
+        edited->UploadSplatmapRegion(0, dirty.X, dirty.Y, dirty.Width, dirty.Height);
+        const TArray<u8> painted = weightsOf(edited);
+        ASSERT_FALSE(painted == generated) << "the brush did not paint";
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(GetScene());
+
+        Ref<Scene> editScene = GetSceneRef();
+        Ref<Scene> play = Scene::Copy(editScene);
+        play->SetIs3DModeEnabled(true);
+        play->OnViewportResize(kWidth, kHeight);
+        play->SetRenderingEnabled(true);
+        RunEditorFramesOn(*play, camera, 2);
+        ASSERT_TRUE(terrainOf(*play).m_ChunkManager) << "the copy was never built";
+        EXPECT_TRUE(weightsOf(terrainOf(*play).m_Material) == painted) << "Play dropped the unsaved paint";
+        EXPECT_TRUE(weightsOf(edited) == painted) << "Play painted over the edit scene's material";
+
+        // A checkpoint of the same ground.
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(GetScene(), save));
+        RunEditorFrames(camera, 2);
+        ASSERT_TRUE(terrainOf(GetScene()).m_ChunkManager) << "the restored terrain was never built";
+        EXPECT_TRUE(weightsOf(terrainOf(GetScene()).m_Material) == painted) << "the quick load dropped the unsaved paint";
+
+        // A checkpoint of other ground than the scene now has: the rules write
+        // its weights, and into maps of its own.
+        const Ref<TerrainMaterial> live = terrainOf(GetScene()).m_Material;
+        terrainOf(GetScene()).m_ProceduralSeed += 1;
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(GetScene(), save));
+        RunEditorFrames(camera, 2);
+        EXPECT_TRUE(weightsOf(terrainOf(GetScene()).m_Material) == generated) << "the checkpoint's ground has another ground's weights";
+        EXPECT_TRUE(weightsOf(live) == painted) << "the load painted over the material the editor holds";
+        m_TerrainEntity = *GetScene().TryGetEntityWithUUID(ground);
     }
 } // namespace OloEngine::Tests

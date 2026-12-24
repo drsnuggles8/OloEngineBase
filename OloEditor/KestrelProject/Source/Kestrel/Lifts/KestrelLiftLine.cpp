@@ -849,6 +849,11 @@ namespace Kestrel::LiftLine
                 return Refuse(Refusal::Clearance, std::format("The rope would hang {:.1f} m above the ground {:.0f} m from the bottom station and a {} "
                                                               "allows {:.1f} m. Lower the towers with [, or move the line.",
                                                               nearest.Value, nearest.At, name, geometry.MaxClearance));
+            // The ground levelled for the top station reaches out under the rope that climbs to it (#2157).
+            if (horizontal < 2.0 * geometry.MinSpan)
+                return Refuse(Refusal::Clearance, std::format("The rope comes too close to the ground {:.0f} m from the bottom station: "
+                                                              "{:.1f} m, and a {} needs {:.1f} m. Make the line at least {:.0f} m long, so that a tower can hold the rope up.",
+                                                              nearest.At, nearest.Value, name, nearest.Needed, 2.0 * geometry.MinSpan));
             return Refuse(Refusal::Clearance, std::format("The rope comes too close to the ground {:.0f} m from the bottom station: "
                                                           "{:.1f} m, and a {} needs {:.1f} m. Move the line, or place a tower there with Shift-click.",
                                                           nearest.At, nearest.Value, name, nearest.Needed));
@@ -987,6 +992,58 @@ namespace Kestrel::LiftLine
         Result result;
         result.Line = std::move(line);
         return result;
+    }
+
+    std::optional<std::string> CheckGround(const Layout& line, const Geometry& geometry, f64 from, f64 to,
+                                           const TerrainProfile::HeightQuery& ground, const Breaks& breaks)
+    {
+        const std::string_view name = geometry.Name.ToView();
+        TArray<f64> extra;
+        for (const Support& support : line.Supports)
+            extra.Add(std::clamp(support.Distance, 0.0, line.Horizontal));
+        if (breaks)
+            breaks(line.Bottom, line.Top, extra);
+        const std::array<glm::dvec2, 2> ends{ line.Bottom, line.Top };
+        const auto profile = TerrainProfile::SampleLine(ends, kProfileStep, ground, 1u << 20, std::span(extra.GetData(), static_cast<sizet>(extra.Num())));
+        if (!profile || !profile->IsComplete())
+            return std::format("the ground under the {} could not be read", name);
+        const Samples& samples = profile->Samples;
+        const i32 last = samples.Num() - 1;
+        if (!geometry.Aerial)
+        {
+            const auto steepest = TerrainProfile::SteepestGradient(std::span(samples.GetData(), static_cast<sizet>(samples.Num())), kGradientBaseline);
+            if (steepest.Gradient > geometry.MaxGradient + kEpsilon)
+                return std::format("the {}'s track would be {:.0f} % steep, and {:.0f} % is the most", name, Percent(steepest.Gradient),
+                                   Percent(geometry.MaxGradient));
+        }
+        TArray<Interval> intervals;
+        intervals.Init(Interval{}, std::max(0, last));
+        for (i32 k = 0; k < last; ++k)
+        {
+            const auto middle = ground(0.5 * (samples[k].Position + samples[k + 1].Position));
+            if (!middle)
+                return std::format("the ground under the {} could not be read", name);
+            const f64 departure = *middle - 0.5 * (samples[k].Height + samples[k + 1].Height);
+            intervals[k] = { std::max(0.0, departure), std::max(0.0, -departure) };
+        }
+        u64 work = 0;
+        i32 start = 0;
+        for (i32 i = 1; i < line.Supports.Num(); ++i)
+        {
+            const Support& lower = line.Supports[i - 1];
+            const Support& upper = line.Supports[i];
+            i32 end = start;
+            while (end < last && samples[end].Distance < upper.Distance - 1.0e-3)
+                ++end;
+            if (upper.Distance >= from && lower.Distance <= to && end > start)
+            {
+                const SpanCheck check = CheckSpan(geometry, samples, intervals, start, lower, end, upper, work);
+                if (check.Fail == Refusal::Clearance)
+                    return std::format("the {}'s rope would pass {:.1f} m above the ground {:.0f} m along its line", name, check.Value, check.At);
+            }
+            start = end;
+        }
+        return std::nullopt;
     }
 
     f64 RopeHeightAt(const Layout& line, const Geometry& geometry, f64 distance, bool loaded)

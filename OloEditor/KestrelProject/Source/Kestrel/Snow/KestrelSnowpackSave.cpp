@@ -19,13 +19,13 @@ namespace Kestrel::Snow
 
     namespace
     {
-        constexpr u32 kBlockVersion = 3;
+        constexpr u32 kBlockVersion = 4;
 
         void SerializeOperations(FArchive& ar, Field& field)
         {
             i32 count = field.Operations.Num();
             ar << count;
-            constexpr u64 bytesPerRow = 4 * sizeof(u64) + 5 * sizeof(u32);
+            constexpr u64 bytesPerRow = 4 * sizeof(u64) + 8 * sizeof(u32);
             if (ar.IsError() || count < 0 || count > (1 << 20) ||
                 (ar.IsLoading() && !CountFitsRemainingBytes(ar, static_cast<u64>(count) * bytesPerRow)))
             {
@@ -39,10 +39,12 @@ namespace Kestrel::Snow
                 auto kind = static_cast<u32>(op.Kind);
                 auto priority = static_cast<u32>(op.Order);
                 auto result = static_cast<u32>(op.Result);
-                ar << op.Id << op.Asset << kind << priority << result << op.Water << op.Units << op.WetTenths << op.Cost;
+                auto cover = static_cast<u32>(op.Cover);
+                ar << op.Id << op.Asset << kind << priority << result << op.Water << op.Units << op.WetTenths << op.Cost << cover << op.SnowMm << op.OpensInDays;
                 op.Kind = static_cast<Service>(kind);
                 op.Order = static_cast<Priority>(priority);
                 op.Result = static_cast<Outcome>(result);
+                op.Cover = static_cast<RunCover>(cover);
                 // Station bounds [-470, 440] °C, half a station span of altitude
                 // extrapolation, up to 85 °C hourly variation and local cooling.
                 constexpr i32 maxWetTenths = 11'000;
@@ -50,7 +52,10 @@ namespace Kestrel::Snow
                     op.Order > Priority::First || (op.Kind != Service::Piste && op.Kind != Service::TobogganRun && op.Order != Priority::Normal) ||
                     op.Result > Outcome::Deep || op.Water > (op.Kind == Service::Reservoir ? kTankMg : 0) ||
                     op.Units < 0 || op.Units > kResolution * kResolution || op.WetTenths < -maxWetTenths || op.WetTenths > maxWetTenths ||
-                    op.Cost < 0 || op.Cost > 100LL * kResolution * kResolution)
+                    op.Cost < 0 || op.Cost > 100LL * kResolution * kResolution ||
+                    op.Cover > RunCover::Thin || (op.Kind != Service::Piste && op.Cover != RunCover::Unmeasured) || op.SnowMm < 0 ||
+                    (op.Cover == RunCover::Unmeasured && op.SnowMm != 0) || op.OpensInDays < 0 || op.OpensInDays > 366 ||
+                    (op.Cover != RunCover::Thin && op.OpensInDays != 0))
                 {
                     ar.SetError();
                     return;
@@ -214,6 +219,9 @@ namespace Kestrel::Snow
             hash.WriteI32(op.Units);
             hash.WriteI32(op.WetTenths);
             hash.WriteI64(op.Cost);
+            hash.WriteU32(static_cast<u32>(op.Cover));
+            hash.WriteI32(op.SnowMm);
+            hash.WriteI32(op.OpensInDays);
         }
         hash.WriteU64(field->Hours);
         for (const auto water : field->Drainage)

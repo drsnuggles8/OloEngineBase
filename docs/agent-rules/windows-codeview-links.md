@@ -15,6 +15,10 @@ number below is in [windows-link-measurements.md](windows-link-measurements.md) 
   The ThinLTO backend count follows `/threads:` (7 here); `/opt:lldltojobs=2` cut one ASan link
   to 24.9 GiB (-8.7%) at the same wall time. That is one sample, so it is a lever to measure
   before two ThinLTO links must share the host, not a default.
+- **Release and Dist links keep a ThinLTO cache** in `<build tree>/thinlto-cache`, at most
+  `OLO_THINLTO_CACHE_SIZE` (8 GB). A link generates code again only for modules whose bitcode,
+  imports or flags changed, and the output is the same. `-DOLO_THINLTO_CACHE_DIR=` turns it off, for
+  a measurement of the full link.
 - **Build the core tests with `dev-cached-core`** when the change does not touch USD import.
   It sets `OLO_WITH_USD=OFF`; USD is force-linked into every executable with `/WHOLEARCHIVE`, no
   test depends on it, and CI already builds without it. Its Debug test link peaked at 10,207 MiB
@@ -26,7 +30,9 @@ number below is in [windows-link-measurements.md](windows-link-measurements.md) 
   peaks at 8.9 GiB, 64% of the full link: the engine archives reference each other in a cycle
   (Scene and the asset layer call the renderer and the gameplay systems, and those call back), so
   any test that reaches `Scene` pulls in nearly everything. N binaries would pay that floor N
-  times. Breaking the cycle is a layering redesign (#1574).
+  times. 436 of the 1,296 test objects do not reach it, but links are not what builds wait for:
+  [build-layers-and-rebuilds-1574.md](../analysis/build-layers-and-rebuilds-1574.md) has the layers
+  and what to cut first.
 - **The repeated engine archives on the link line cost nothing on `lld-link`.** Listing each
   once left peak working set unchanged. They come from `LINK_INTERFACE_MULTIPLICITY 3`, which
   GNU `ld` (the `linux-gcc` presets) needs for the three-part cycle; leave it.

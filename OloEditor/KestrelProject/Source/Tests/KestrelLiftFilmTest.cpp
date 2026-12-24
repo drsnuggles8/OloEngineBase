@@ -19,23 +19,11 @@
 
 #include "OloEnginePCH.h"
 
-#include "KestrelConstructionTestSupport.h"
-#include "KestrelVisualCapture.h"
-#include "Kestrel/Guests/KestrelGuests.h"
-#include "Kestrel/Lifts/KestrelLiftTool.h"
-#include "Kestrel/Lifts/KestrelLifts.h"
+#include "KestrelFilmTestSupport.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
-#include "Kestrel/Presentation/GuestCrowd.h"
-#include "Kestrel/Research/KestrelResearch.h"
-#include "Kestrel/Simulation/FirstDescent.h"
 
 #include "OloEngine/Core/Environment.h"
-#include "OloEngine/Renderer/Renderer3D.h"
-#include "OloEngine/Scene/Components.h"
-#include "OloEngine/Scene/SceneSerializer.h"
-#include "OloEngine/Scene/SceneTransition.h"
 
-#include <glm/gtc/quaternion.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -53,10 +41,8 @@ namespace Kestrel::Tests
 {
     namespace
     {
-        using namespace OloEngine;
-        using namespace ConstructionFixture;
+        using namespace Film;
 
-        constexpr u64 kDay = 24 * 3600;
         constexpr glm::vec2 kLiftBottom{ 341.0f, -1791.0f };
         constexpr glm::vec2 kLiftTop{ 372.0f, -1914.0f }; // short: who is filmed getting on is filmed getting off
         constexpr f32 kPisteAside = 28.0f;                // 22 % at the steepest; at 39 m it would be 31 and too much for a blue run
@@ -64,7 +50,7 @@ namespace Kestrel::Tests
         constexpr f32 kStep = 0.1f;
         constexpr u32 kFrames = 2'000;    // 200 s: 20 people on the slowest type, some of whom miss a seat
         constexpr u64 kFillSeconds = 120; // the slowest ride and more, so the first frame has people getting off
-        constexpr int kWarmupFrames = 90;
+        constexpr std::array<u16, 3> kSkills{ 100, 400, 700 };
 
         struct Filmed
         {
@@ -78,28 +64,6 @@ namespace Kestrel::Tests
             { "double_chair", "kestrel.lift.double_chair", 3.5f },
             { "rope_tow", "kestrel.lift.rope_tow", 2.0f },
         } };
-
-        // Half the size, as a JPEG: a film of one station is 2,000 frames.
-        void SaveFrame(const std::filesystem::path& file, const std::vector<u8>& pixels)
-        {
-            constexpr u32 width = kCaptureWidth / 2;
-            constexpr u32 height = kCaptureHeight / 2;
-            std::vector<u8> half(static_cast<sizet>(width) * height * 3);
-            for (u32 y = 0; y < height; ++y)
-            {
-                for (u32 x = 0; x < width; ++x)
-                {
-                    for (u32 channel = 0; channel < 3; ++channel)
-                    {
-                        const auto at = [&](u32 px, u32 py)
-                        { return static_cast<u32>(pixels[(static_cast<sizet>(py) * kCaptureWidth + px) * 4 + channel]); };
-                        const u32 sum = at(2 * x, 2 * y) + at(2 * x + 1, 2 * y) + at(2 * x, 2 * y + 1) + at(2 * x + 1, 2 * y + 1);
-                        half[(static_cast<sizet>(y) * width + x) * 3 + channel] = static_cast<u8>(sum / 4);
-                    }
-                }
-            }
-            ASSERT_NE(stbi_write_jpg(file.string().c_str(), width, height, 3, half.data(), 88), 0) << file;
-        }
 
         TEST(KestrelLiftFilm, PeopleGetOnAndOffAtEyeHeight)
         {
@@ -116,51 +80,10 @@ namespace Kestrel::Tests
 
             VisualCaptureDevice device;
             ASSERT_NO_FATAL_FAILURE(device.Start(*mode == "vulkan", "KESTREL lift film"));
-            auto scene = Scene::Create();
-            scene->SetRenderingEnabled(false);
-            ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
-            TArray<Entity> canvases;
-            for (const auto entity : scene->GetAllEntitiesWith<UICanvasComponent>())
-                canvases.Add(Entity{ entity, scene.Raw() });
-            for (Entity canvas : canvases)
-                scene->DestroyEntity(canvas);
-            auto sites = scene->GetAllEntitiesWith<KestrelConstructionComponent>();
-            ASSERT_NE(sites.begin(), sites.end());
-            sites.get<KestrelConstructionComponent>(*sites.begin()).OpeningCapital = 30'000'000;
-            scene->PinGameContent();
-            auto& start = Clock::Ensure(*scene);
-            start.StartYear = 1960;
-            start.StartMonth = 1;
-            start.StartDay = 6;
-            scene->PrepareNewGameWorld({});
-            auto& clock = Clock::Ensure(*scene);
-            clock.Pacing.Speed = 0;
-            clock.StepBudgetMicroseconds = 0;
-            scene->OnUpdateRuntime(Timestep{ 0.0f });
-
-            // As a player builds it, with the operator the lift hires.
-            const auto content = GameModuleHost::GetActiveContent();
-            ASSERT_TRUE(content && content->Database);
-            for (const std::string_view tech : { "kestrel.tech.t_bar", "kestrel.tech.chairlift", "kestrel.tech.double_chairlift" })
-            {
-                const auto* definition = content->Database->Find(tech);
-                ASSERT_NE(definition, nullptr) << tech;
-                ASSERT_NO_FATAL_FAILURE(Apply(*scene, Research::kResearchCommand,
-                                              Research::ResearchCommand{ ContentRef::FromId(tech), definition->GetInteger("ResearchCost").value() }));
-            }
-            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kMorning, 0));
-            auto line = Shaped(*scene, C::Kind::Lift, kind->Type, { kLiftBottom, kLiftTop }, kind->Corridor);
-            const auto quote = C::QuotePlacement(*scene, line);
-            ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
-            line.Uses = quote.Required;
-            ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, line));
-            const u64 record = C::Find(*scene)->Records.Last().Id;
-            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ record }));
-            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + C::Find(*scene)->TestDurationSeconds, 0));
-            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ record }));
-            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, 55 * kDay + 11 * 3600, 0));
-            for (int i = 0; i < 12; ++i)
-                scene->OnUpdateRuntime(Timestep{ 1.0f }); // the shown sun follows a time jump at a capped pace
+            Ref<Scene> scene;
+            ASSERT_NO_FATAL_FAILURE(OpenValley(scene));
+            u64 record = 0;
+            ASSERT_NO_FATAL_FAILURE(OpenLift(*scene, Shaped(*scene, C::Kind::Lift, kind->Type, { kLiftBottom, kLiftTop }, kind->Corridor), record));
 
             // The piste back down, around the foot of the lift, as First Descent has it.
             const auto built = LiftTool::FindBuilt(*scene, record);
@@ -192,63 +115,12 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ C::Find(*scene)->Records.Last().Id }));
             }
 
-            // Its queue: guests of every skill, waiting since a while.
-            const u64 now = Clock::Now(*scene);
-            ASSERT_EQ(Lifts::Find(*scene)->Operated.Num(), 1);
-            const u64 segment = Lifts::Find(*scene)->Operated[0].Id;
-            auto& guests = Guests::Ensure(*scene);
-            guests.Present.Reset();
-            guests.Active = {};
-            guests.MoodSum = 0;
-            for (u32 i = 0; i < kGuests; ++i)
-            {
-                Guests::Guest guest;
-                guest.Id = Lifts::kGuestRiderBit | (i + 1);
-                guest.Act = Guests::Activity::WithLift;
-                guest.Home = built->Bottom;
-                guest.Where = segment;
-                guest.Since = now - 600;
-                guest.StaminaSeconds = 3'600;
-                guest.Mood = 1'000;
-                guest.Skill = static_cast<u16>(100 + 300 * (i % 3));
-                ASSERT_TRUE(Lifts::Join(*scene, segment, guest.Id, static_cast<Lifts::Skill>(i % 3)));
-                guests.MoodSum += guest.Mood;
-                guests.Present.Add(guest);
-            }
-            guests.NextSerial = kGuests + 1;
-            guests.Active[static_cast<u32>(Guests::Activity::WithLift)] = kGuests;
-            ++guests.Revision;
-            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, now + kFillSeconds, 0));
-            // The watch speed as the player picks it, paused while the picture settles.
-            ASSERT_NO_FATAL_FAILURE(Apply(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
-            ASSERT_NO_FATAL_FAILURE(Apply(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 }));
-            ASSERT_TRUE(Clock::IsWatching(clock));
-
-            scene->SetGridVisible(false);
-            scene->SetWorldAxisHelperVisible(false);
-            scene->SetLightGizmosVisible(false);
-            scene->SetIs3DModeEnabled(true);
-            scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
-            Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
-            SceneTransition::ApplySceneRenderSettings(*scene);
-            scene->SetRenderingEnabled(true);
+            ASSERT_NO_FATAL_FAILURE(FillLift(*scene, *built, kGuests, kSkills, kFillSeconds));
+            auto& clock = *Clock::Find(*scene);
+            StartPicture(*scene);
             Entity camera = scene->GetPrimaryCameraEntity();
             ASSERT_TRUE(camera);
 
-            const auto hideLabels = [&]()
-            {
-                for (const auto& [id, cable] : GuestCrowd::LiftFrame(*scene)->Lines)
-                {
-                    for (const u64 label : cable.Labels)
-                    {
-                        if (auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(label)))
-                        {
-                            entity->GetComponent<UITextComponent>().m_Text.clear();
-                            entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
-                        }
-                    }
-                }
-            };
             const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/liftfilm" / std::format("{}_{}", kind->Key, *mode);
             std::filesystem::create_directories(directory);
 
@@ -265,9 +137,7 @@ namespace Kestrel::Tests
                                                : point(cable.Top.Clear.x + 5.0f, cable.Top.Clear.z - 5.5f, 1.7f);
                 const glm::vec3 target = end == 0 ? point(cable.Bottom.Mark.x - 0.5f, cable.Bottom.Mark.z - 2.0f, 1.3f + cable.Bottom.Mark.y)
                                                   : point(cable.Top.HalfGauge, -1.0f, 1.5f);
-                auto& transform = camera.GetComponent<TransformComponent>();
-                transform.Translation = scene->AbsoluteToRebased(eye);
-                transform.SetRotation(glm::quatLookAt(glm::normalize(target - eye), glm::vec3(0, 1, 0)));
+                Aim(*scene, camera, eye, target);
             };
             GuestCrowd::Present(*scene, 0.0f, true);
             look();
@@ -275,8 +145,7 @@ namespace Kestrel::Tests
             {
                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                      {
-                    GuestCrowd::Present(*scene, 0.0f, true);
-                    hideLabels();
+                    Show(*scene, 0.0f);
                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
             }
             // Resumed without a command: applying one updates the scene, which now renders, outside a frame.
@@ -289,8 +158,7 @@ namespace Kestrel::Tests
             {
                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                      {
-                    GuestCrowd::Present(*scene, kStep, true);
-                    hideLabels();
+                    Show(*scene, kStep);
                     scene->OnUpdateRuntime(Timestep{ kStep }); }));
                 for (const auto& [id, pose] : GuestCrowd::LiftFrame(*scene)->Riders)
                 {

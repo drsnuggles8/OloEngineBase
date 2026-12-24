@@ -126,7 +126,7 @@ TEST(CommandBucketBenchmark, ParallelSubmitAndMerge)
     config.EnableBatching = false;
     CommandBucket bucket(config);
     bucket.SetAllocator(&allocator);
-    bucket.PrepareForParallelSubmission();
+    bucket.PrepareForParallelSubmission(numWorkers * perWorker);
 
     auto rng = MakeTestRNG();
     std::uniform_int_distribution<u32> shaderDist(1, 32);
@@ -146,11 +146,11 @@ TEST(CommandBucketBenchmark, ParallelSubmitAndMerge)
             meta.m_SortKey = MakeSyntheticOpaqueKey(0, ViewLayerType::ThreeD, shader, 1, depth);
             auto* packet = allocator.CreateCommandPacket(cmd, meta);
             ASSERT_NE(packet, nullptr);
-            bucket.SubmitPacketParallel(packet, w);
+            bucket.SubmitPacketParallel(packet, (w * perWorker) + i);
         }
     }
 
-    bucket.MergeThreadLocalCommands();
+    bucket.MergeParallelCommands();
     auto mergeTime = Clock::now();
 
     bucket.SortCommands();

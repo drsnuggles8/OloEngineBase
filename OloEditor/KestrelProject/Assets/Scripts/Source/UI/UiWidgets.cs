@@ -151,40 +151,76 @@ namespace Kestrel.UI
             return Math.Min(viewport.X / reference.X, viewport.Y / reference.Y);
         }
 
-        public static bool Contains(Entity widget, Vector2 cursor, Vector2 viewport, Vector2 reference)
+        public static bool Contains(Entity widget, Vector2 cursor, Vector2 viewport, Vector2 reference) =>
+            Contains(widget, null, cursor, viewport, reference);
+
+        /// <summary>The pixel rect of a widget under zero or more ancestors (canvas-to-parent order),
+        /// applying each ancestor's layout rect and any UIScrollViewComponent offset and clip.</summary>
+        public static bool Contains(Entity widget, Entity[] ancestors, Vector2 cursor, Vector2 viewport, Vector2 reference)
         {
+            if (viewport.X <= 0 || viewport.Y <= 0)
+                return false;
             var rect = widget?.GetComponent<UIRectTransformComponent>();
             if (rect == null)
                 return false;
             float scale = Scale(viewport, reference);
-            var canvas = new Vector2(viewport.X / scale, viewport.Y / scale);
-            Vector2 anchorMin = rect.AnchorMin, anchorMax = rect.AnchorMax, pivot = rect.Pivot, size = rect.SizeDelta;
-            Vector2 localScale = rect.Scale;
-            float minX = anchorMin.X * canvas.X, minY = anchorMin.Y * canvas.Y;
-            float maxX = anchorMax.X * canvas.X, maxY = anchorMax.Y * canvas.Y;
-            Vector2 offset = rect.AnchoredPosition;
+            float px = cursor.X / scale, py = cursor.Y / scale;
+            Vector2 pos = Vector2.Zero;
+            Vector2 size = new Vector2(viewport.X / scale, viewport.Y / scale);
+            if (ancestors != null)
+            {
+                foreach (Entity ancestor in ancestors)
+                {
+                    var ancestorRect = ancestor?.GetComponent<UIRectTransformComponent>();
+                    if (ancestorRect == null)
+                        return false;
+                    (pos, size) = Resolve(pos, size, ancestorRect);
+                    var scroll = ancestor.GetComponent<UIScrollViewComponent>();
+                    if (scroll != null)
+                    {
+                        if (px < pos.X || py < pos.Y || px >= pos.X + size.X || py >= pos.Y + size.Y)
+                            return false;
+                        Vector2 offset = scroll.ScrollPosition;
+                        pos = new Vector2(pos.X - offset.X, pos.Y - offset.Y);
+                    }
+                }
+            }
+            (pos, size) = Resolve(pos, size, rect);
+            return px >= pos.X && py >= pos.Y && px < pos.X + size.X && py < pos.Y + size.Y;
+        }
+
+        private static (Vector2 Pos, Vector2 Size) Resolve(Vector2 parentPos, Vector2 parentSize, UIRectTransformComponent rect) =>
+            Resolve(parentPos, parentSize, rect.AnchorMin, rect.AnchorMax, rect.AnchoredPosition, rect.SizeDelta, rect.Pivot, rect.Scale);
+
+        internal static (Vector2 Pos, Vector2 Size) Resolve(
+            Vector2 parentPos, Vector2 parentSize,
+            Vector2 anchorMin, Vector2 anchorMax, Vector2 anchoredPosition, Vector2 sizeDelta, Vector2 pivot, Vector2 localScale)
+        {
+            float minX = parentPos.X + anchorMin.X * parentSize.X;
+            float minY = parentPos.Y + anchorMin.Y * parentSize.Y;
+            float maxX = parentPos.X + anchorMax.X * parentSize.X;
+            float maxY = parentPos.Y + anchorMax.Y * parentSize.Y;
             float x0, y0, w, h;
             if (Math.Abs(anchorMin.X - anchorMax.X) < 1e-5f && Math.Abs(anchorMin.Y - anchorMax.Y) < 1e-5f)
             {
-                w = size.X * localScale.X;
-                h = size.Y * localScale.Y;
-                x0 = minX + offset.X - pivot.X * w;
-                y0 = minY + offset.Y - pivot.Y * h;
+                w = sizeDelta.X * localScale.X;
+                h = sizeDelta.Y * localScale.Y;
+                x0 = minX + anchoredPosition.X - pivot.X * w;
+                y0 = minY + anchoredPosition.Y - pivot.Y * h;
             }
             else
             {
                 // Stretched: resolve, then scale around the pivot, as ResolveRect does.
-                x0 = minX + offset.X - size.X * pivot.X;
-                y0 = minY + offset.Y - size.Y * pivot.Y;
-                float uw = maxX + offset.X + size.X * (1 - pivot.X) - x0;
-                float uh = maxY + offset.Y + size.Y * (1 - pivot.Y) - y0;
+                x0 = minX + anchoredPosition.X - sizeDelta.X * pivot.X;
+                y0 = minY + anchoredPosition.Y - sizeDelta.Y * pivot.Y;
+                float uw = maxX + anchoredPosition.X + sizeDelta.X * (1 - pivot.X) - x0;
+                float uh = maxY + anchoredPosition.Y + sizeDelta.Y * (1 - pivot.Y) - y0;
                 w = uw * localScale.X;
                 h = uh * localScale.Y;
                 x0 += (uw - w) * pivot.X;
                 y0 += (uh - h) * pivot.Y;
             }
-            float px = cursor.X / scale, py = cursor.Y / scale;
-            return px >= x0 && py >= y0 && px < x0 + w && py < y0 + h;
+            return (new Vector2(x0, y0), new Vector2(w, h));
         }
     }
 }

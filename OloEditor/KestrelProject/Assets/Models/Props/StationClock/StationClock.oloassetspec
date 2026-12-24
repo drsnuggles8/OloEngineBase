@@ -63,7 +63,7 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: ClockHourHand.gltf
       Kind: WallProp
-      Size: [0.04, 0.2, 0.0]
+      Size: [0.04, 0.2, 0.004]
       Footprint: [-0.05, 0.0, 0.05, 0.05]
       CloseUps:
         - [0.06, 0.09, 0.34, 0, 0.07, 0, 40]
@@ -77,7 +77,7 @@ AssetSpec:
           part of the small props' session, about 30 minutes for 27 parts.
     - Mesh: ClockMinuteHand.gltf
       Kind: WallProp
-      Size: [0.03, 0.31, 0.0]
+      Size: [0.03, 0.31, 0.004]
       Footprint: [-0.05, 0.0, 0.05, 0.05]
       CloseUps:
         - [0.04, 0.11, 0.26, 0, 0.11, 0, 40]

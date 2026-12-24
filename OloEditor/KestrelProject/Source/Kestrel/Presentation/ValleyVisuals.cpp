@@ -188,12 +188,73 @@ namespace Kestrel::ValleyVisuals
             return static_cast<f32>(left > kBrakeSeconds ? speed * (whole - left) : length - speed * left * left / (2.0 * kBrakeSeconds));
         }
 
+        // How much of a point is on the made road, which is level across, and not on the open
+        // ground of the turning circle: 0 there, 1 a little way out.
+        [[nodiscard]] f32 OnBed(const World& world, glm::vec2 point)
+        {
+            return Ease((glm::distance(point, glm::vec2(world.Circle.x, world.Circle.z)) - kTurnGround) / kTurnGround);
+        }
+
+        // The snow of the road over the ground at `point`, metres, and 0 beside it; it ends over
+        // `edge` metres.
+        [[nodiscard]] f32 RoadRise(const World& world, const GroundAt& ground, glm::vec2 point, f32 edge)
+        {
+            const f32 bed = OnBed(world, point);
+            f32 rise = kRoadRise * (1.0f - Ease((glm::distance(point, glm::vec2(world.Circle.x, world.Circle.z)) - kTurnGround) / edge));
+            f32 nearest = std::numeric_limits<f32>::max();
+            for (i32 i = 1; i < world.Road.Points.Num(); ++i)
+            {
+                const glm::vec3 &from = world.Road.Points[i - 1], &to = world.Road.Points[i];
+                const glm::vec2 a(from.x, from.z), way = glm::vec2(to.x, to.z) - a;
+                const f32 f = std::clamp(glm::dot(point - a, way) / std::max(glm::dot(way, way), 1e-6f), 0.0f, 1.0f);
+                const f32 away = glm::distance(point, a + f * way) - (world.Road.Along[i] < world.StopAlong ? kHalfRoad : kHalfTrack);
+                if (away >= nearest || away >= edge)
+                    continue;
+                nearest = away;
+                const f32 over = bed * std::max(glm::mix(from.y, to.y, f) - ground(point), 0.0f) + kRoadRise;
+                rise = std::max(rise, over * (1.0f - Ease(away / edge)));
+            }
+            return rise;
+        }
+
+        // The road is level across. On a hillside it lies on a bank, as high as the ground at
+        // its upper edge, and evens out the bumps along it.
+        void LevelRoad(Track& road, const GroundAt& ground)
+        {
+            constexpr i32 kReach = 6; // points either way
+            const i32 count = road.Points.Num();
+            TArray<f32> top;
+            for (i32 i = 0; i < count; ++i)
+            {
+                const glm::vec3& at = road.Points[i];
+                const glm::vec3 left = LeftOf(road.At(road.Along[i]).Forward);
+                f32 highest = at.y;
+                for (f32 aside = -kHalfRoad; aside <= kHalfRoad; aside += 1.0f)
+                    highest = std::max(highest, ground({ at.x + left.x * aside, at.z + left.z * aside }));
+                top.Add(highest);
+            }
+            Track level;
+            for (i32 i = 0; i < count; ++i)
+            {
+                f32 sum = 0.0f, weight = 0.0f;
+                for (i32 k = std::max(i - kReach, 0); k <= std::min(i + kReach, count - 1); ++k)
+                {
+                    const f32 share = static_cast<f32>(kReach + 1 - std::abs(k - i));
+                    sum += share * top[k];
+                    weight += share;
+                }
+                level.Add({ road.Points[i].x, std::max(top[i], sum / weight), road.Points[i].z });
+            }
+            road = std::move(level);
+        }
+
         void LayRoad(World& world, const GroundAt& ground)
         {
             TArray<glm::vec2> middle;
             for (const Arrival::Point point : Arrival::Places::kRoad)
                 middle.Add(Metres(point));
             world.Road = Laid(Rounded(std::move(middle), 2, kRoadStep), ground);
+            LevelRoad(world.Road, ground);
             const glm::vec2 circle = Metres(Arrival::Places::kStop);
             world.Circle = { circle.x, ground(circle), circle.y };
             world.StopAlong = NearestAlong(world.Road, circle);
@@ -225,7 +286,7 @@ namespace Kestrel::ValleyVisuals
                 lane(along, -kLane);
             lane(0.0f, -kLane);
             const auto drivable = [&](glm::vec2 point)
-            { return ground(point) + kRoadRise; };
+            { return ground(point) + std::max(RoadRise(world, ground, point, 0.6f), kRoadRise); };
             world.Drive = Laid(Rounded(std::move(way), 2, kDriveStep), drivable);
             const f32 half = 0.5f * world.Drive.Length();
             // The top of the circle, not the same spot on the way in or out.
@@ -310,7 +371,8 @@ namespace Kestrel::ValleyVisuals
                 const i32 last = std::min(first + kChunk, road.Points.Num() - 1);
                 const glm::vec3 origin = road.Points[first];
                 MeshDraft surface, banks;
-                const auto strip = [&](MeshDraft& draft, std::span<const glm::vec2> profile)
+                // A profile is metres to the left and metres over the road, or over the ground.
+                const auto strip = [&](MeshDraft& draft, std::span<const glm::vec3> profile)
                 {
                     const auto columns = static_cast<u32>(profile.size());
                     const auto base = static_cast<u32>(draft.Vertices.Num());
@@ -321,7 +383,9 @@ namespace Kestrel::ValleyVisuals
                         for (u32 j = 0; j < columns; ++j)
                         {
                             const glm::vec3 point = at.Position + left * profile[j].x;
-                            const f32 height = ground({ point.x, point.z }) + profile[j].y;
+                            const f32 under = ground({ point.x, point.z });
+                            const f32 bed = profile[j].z * OnBed(world, { point.x, point.z });
+                            const f32 height = under + bed * (at.Position.y - under) + profile[j].y;
                             draft.Vertices.Add(Vertex{ glm::vec3(point.x, height, point.z) - origin, {}, { road.Along[i] * 0.25f, profile[j].x * 0.25f } });
                         }
                     }
@@ -338,12 +402,12 @@ namespace Kestrel::ValleyVisuals
                 const bool lower = road.Along[first] < world.StopAlong;
                 const f32 half = lower ? kHalfRoad : kHalfTrack;
                 const f32 high = lower ? 0.55f : 0.35f;
-                strip(surface, std::array{ glm::vec2(-half, kRoadRise), glm::vec2(0.0f, kRoadRise), glm::vec2(half, kRoadRise) });
+                strip(surface, std::array{ glm::vec3(-half, kRoadRise, 1.0f), glm::vec3(0.0f, kRoadRise, 1.0f), glm::vec3(half, kRoadRise, 1.0f) });
                 // No banks where the coaches turn and people cross.
                 if (road.Along[last] < world.StopAlong - kTurnFrom || road.Along[first] > world.StopAlong + kTurnFrom)
                 {
-                    strip(banks, std::array{ glm::vec2(-half - 1.9f, -0.5f), glm::vec2(-half - 0.6f, high), glm::vec2(-half, kRoadRise - 0.02f) });
-                    strip(banks, std::array{ glm::vec2(half, kRoadRise - 0.02f), glm::vec2(half + 0.6f, high), glm::vec2(half + 1.9f, -0.5f) });
+                    strip(banks, std::array{ glm::vec3(-half - 2.6f, -0.5f, 0.0f), glm::vec3(-half - 0.6f, high, 1.0f), glm::vec3(-half, kRoadRise - 0.02f, 1.0f) });
+                    strip(banks, std::array{ glm::vec3(half, kRoadRise - 0.02f, 1.0f), glm::vec3(half + 0.6f, high, 1.0f), glm::vec3(half + 2.6f, -0.5f, 0.0f) });
                 }
                 AddMesh(scene, world, "Valley road", std::move(surface), origin, kDriven, 0.82f);
                 AddMesh(scene, world, "Valley road banks", std::move(banks), origin, kBank, 0.9f);
@@ -544,13 +608,21 @@ namespace Kestrel::ValleyVisuals
 
         // ── People ──────────────────────────────────────────────────────────
 
+        // How the ground lies along a way, level across it.
+        [[nodiscard]] glm::vec3 UpOf(const glm::vec3& forward)
+        {
+            return glm::normalize(glm::cross(forward, LeftOf(forward)));
+        }
+
         [[nodiscard]] Spot PlatformSpot(const World& world, u64 guest)
         {
             const f32 radius = kPlatform * std::sqrt(Unit(guest, 41));
             const f32 angle = 2.0f * kPi * Unit(guest, 42);
             const glm::vec2 offset(std::sin(angle) * radius, std::cos(angle) * radius);
             const glm::vec3& middle = world.Platform.Position;
-            return { { middle.x + offset.x, middle.y + glm::dot(offset, world.PlatformGrade), middle.z + offset.y },
+            const f32 out = glm::length(glm::vec2(middle.x + offset.x - world.Circle.x, middle.z + offset.y - world.Circle.z));
+            const f32 rise = kRoadRise * (1.0f - Ease((out - kTurnGround) / 0.6f));
+            return { { middle.x + offset.x, middle.y + glm::dot(offset, world.PlatformGrade) + rise, middle.z + offset.y },
                      world.Platform.Yaw + 1.6f * (Unit(guest, 43) - 0.5f) };
         }
 
@@ -625,7 +697,8 @@ namespace Kestrel::ValleyVisuals
         return { glm::mix(Points[next - 1], Points[next], f), glm::dot(delta, delta) > 1e-8f ? glm::normalize(delta) : glm::vec3(0.0f, 0.0f, 1.0f) };
     }
 
-    void PlaceCoaches(const World& world, const KestrelGuestsComponent* guests, const CalendarConfig& config, f64 now, TArray<Coach>& out)
+    void PlaceCoaches(const World& world, const KestrelGuestsComponent* guests, const CalendarConfig& config, f64 now, TArray<Coach>& out,
+                      std::span<const Guests::CoachRun> ahead)
     {
         out.Reset();
         if (!world.Valley || world.Drive.Points.Num() < 2 || now < 0.0)
@@ -643,6 +716,12 @@ namespace Kestrel::ValleyVisuals
                 const auto found = std::ranges::find(guests->Coaches, run.At, &Guests::CoachRun::At);
                 known = found != guests->Coaches.end() ? &*found : nullptr;
             }
+            const Guests::CoachRun* forecast = nullptr;
+            if (!ahead.empty())
+            {
+                const auto found = std::ranges::find(ahead, run.At, &Guests::CoachRun::At);
+                forecast = found != ahead.end() ? &*found : nullptr;
+            }
             const f64 stops = static_cast<f64>(run.At), leaves = static_cast<f64>(run.Leaves);
             f32 front = world.StandsAt;
             if (now < stops)
@@ -656,9 +735,16 @@ namespace Kestrel::ValleyVisuals
                 if (now - leaves > static_cast<f64>(Arrival::Tuning::kRideSeconds))
                     front += static_cast<f32>(now - leaves - Arrival::Tuning::kRideSeconds) * out2 / static_cast<f32>(Arrival::Tuning::kRideSeconds);
             }
-            const bool inSkis = known && known->In > 0 && now < stops + Arrival::Tuning::kAlightSeconds + 0.5 * Arrival::Tuning::kSkisSeconds;
-            const bool outSkis = known && known->Out > 0 && now >= leaves - 30.0;
-            const u32 count = std::clamp(known ? known->Coaches : 1u, 1u, kMostCoaches);
+            const u32 incoming = std::max(known ? known->In : 0u, forecast ? forecast->In : 0u);
+            const u32 outgoing = std::max(known ? known->Out : 0u, forecast ? forecast->Out : 0u);
+            const bool inSkis = incoming > 0 && now < stops + Arrival::Tuning::kAlightSeconds + 0.5 * Arrival::Tuning::kSkisSeconds;
+            const bool outSkis = outgoing > 0 && now >= leaves - 30.0;
+            u32 coaches = known ? known->Coaches : 0u;
+            if (coaches == 0 && forecast)
+                coaches = forecast->Coaches;
+            if (coaches == 0 && incoming > 0)
+                coaches = (incoming + Arrival::Tuning::kCoachSeats - 1) / Arrival::Tuning::kCoachSeats;
+            const u32 count = std::clamp(coaches, 1u, kMostCoaches);
             for (u32 i = 0; i < count; ++i)
             {
                 const f32 along = std::clamp(front - static_cast<f32>(i) * kConvoyGap, kHiddenAt, last);
@@ -685,7 +771,7 @@ namespace Kestrel::ValleyVisuals
             return std::nullopt;
         const f64 since = static_cast<f64>(guest.Since), until = static_cast<f64>(guest.WakeAt);
         // What is known only from the end of a tick begins then, and still ends in its second.
-        const f64 begin = seen.AtOnce ? since : std::clamp(seen.From, since, since + 0.5 * (until - since));
+        const f64 begin = seen.AtOnce ? since : std::clamp(seen.From, since, until);
         const f64 passed = std::max(now - begin, 0.0);
         switch (guest.About)
         {
@@ -752,7 +838,7 @@ namespace Kestrel::ValleyVisuals
             // Set down where it then waits.
             const Spot end = PlatformSpot(world, guest.Id);
             const f32 w = Ease(1.0f - (length - distance) / std::min(kJoin, 0.45f * length));
-            return Figure{ { glm::mix(at.Position, end.Position, w), YawOf(at.Forward) }, Look::Lie };
+            return Figure{ { glm::mix(at.Position, end.Position, w), YawOf(at.Forward) }, Look::Lie, distance, UpOf(at.Forward) };
         }
         const bool fromHouse = HouseAt(guest.Where) != nullptr, toHouse = HouseAt(guest.Destination) != nullptr;
         if ((fromHouse && distance < kIndoors) || (toHouse && length - distance < kIndoors))
@@ -789,6 +875,8 @@ namespace Kestrel::ValleyVisuals
             figure.At.Yaw = MixAngle(to->Yaw, figure.At.Yaw, Ease((length - distance) / 1.2f));
         figure.Pose = now > begin && now < until ? Look::Walk : Look::Stand;
         figure.Walked = distance;
+        if (figure.Pose == Look::Walk)
+            figure.Up = UpOf(track.At(distance).Forward);
         return figure;
     }
 
@@ -850,65 +938,57 @@ namespace Kestrel::ValleyVisuals
             BuildVillage(scene, world, ground); });
     }
 
-    void LayWays(const Scene& scene, World& world, const KestrelGuestsComponent& guests)
+    namespace
     {
-        const auto* site = Construction::Find(scene);
-        if (!world.Valley || !site)
-            return;
-        // A new building stands in somebody's way: everybody goes round it.
-        if (world.WaysKey != site->Revision)
-        {
-            world.WaysKey = site->Revision;
-            world.Ways.clear();
-            world.Points.clear();
-        }
-        const auto ground = [&](glm::vec2 point)
-        { return Construction::ReadGroundHeight(scene, *site, glm::clamp(point, glm::vec2(-4'999.0f), glm::vec2(4'999.0f))).value_or(0.0f); };
-        const auto clear = [&](glm::vec2 point, glm::vec2 from, glm::vec2 to)
-        {
-            for (const auto& record : site->Records)
-            {
-                if (!record.Present || record.Kind != Construction::Kind::Building)
-                    continue;
-                const glm::vec2 middle(record.Center.x, record.Center.z);
-                const glm::vec2 half = 0.5f * glm::vec2(record.Size.x, record.Size.z) + 1.3f;
-                const glm::vec2 offset = point - middle;
-                const glm::vec2 inside = half - glm::abs(offset);
-                if (inside.x <= 0.0f || inside.y <= 0.0f || glm::distance(point, from) < 2.0f || glm::distance(point, to) < 2.0f)
-                    continue;
-                if (inside.x < inside.y)
-                    point.x += std::copysign(inside.x, offset.x);
-                else
-                    point.y += std::copysign(inside.y, offset.y);
-            }
-            // Beside the coaches' road, not on it.
-            f32 least = kRoadside;
-            glm::vec2 away(0.0f);
-            for (i32 i = 0; i < world.Road.Points.Num() && world.Road.Along[i] < world.StopAlong - kTurnFrom; ++i)
-            {
-                const glm::vec2 offset = point - glm::vec2(world.Road.Points[i].x, world.Road.Points[i].z);
-                if (const f32 distance = glm::length(offset); distance < least)
-                {
-                    least = distance;
-                    const glm::vec3 left = LeftOf(world.Road.At(world.Road.Along[i]).Forward);
-                    away = distance > 0.2f ? offset / distance : glm::vec2(left.x, left.z);
-                }
-            }
-            return point + away * (kRoadside - least);
-        };
-        for (const auto& guest : guests.Present)
+        void LayGuestWay(const Scene& scene, const KestrelConstructionComponent& site, World& world, const Guests::Guest& guest)
         {
             const bool goes = guest.Act == Guests::Activity::Walking || guest.Act == Guests::Activity::Brought;
             if (!goes && guest.About != Guests::Errand::Paying)
-                continue;
+                return;
+            const std::pair key{ guest.Where, guest.Destination };
+            if (world.Points.contains(guest.Where) && (!goes || (world.Points.contains(guest.Destination) && world.Ways.contains(key))))
+                return;
+            const auto ground = [&](glm::vec2 point)
+            { return Construction::ReadGroundHeight(scene, site, glm::clamp(point, glm::vec2(-4'999.0f), glm::vec2(4'999.0f))).value_or(0.0f); };
             for (const u64 place : { guest.Where, goes ? guest.Destination : guest.Where })
             {
                 if (!world.Points.contains(place))
                     world.Points.emplace(place, ground(Metres(Arrival::Unpack(place))));
             }
-            const std::pair key{ guest.Where, guest.Destination };
             if (!goes || world.Ways.contains(key))
-                continue;
+                return;
+            const auto clear = [&](glm::vec2 point, glm::vec2 from, glm::vec2 to)
+            {
+                for (const auto& record : site.Records)
+                {
+                    if (!record.Present || record.Kind != Construction::Kind::Building)
+                        continue;
+                    const glm::vec2 middle(record.Center.x, record.Center.z);
+                    const glm::vec2 half = 0.5f * glm::vec2(record.Size.x, record.Size.z) + 1.3f;
+                    const glm::vec2 offset = point - middle;
+                    const glm::vec2 inside = half - glm::abs(offset);
+                    if (inside.x <= 0.0f || inside.y <= 0.0f || glm::distance(point, from) < 2.0f || glm::distance(point, to) < 2.0f)
+                        continue;
+                    if (inside.x < inside.y)
+                        point.x += std::copysign(inside.x, offset.x);
+                    else
+                        point.y += std::copysign(inside.y, offset.y);
+                }
+                // Beside the coaches' road, not on it.
+                f32 least = kRoadside;
+                glm::vec2 away(0.0f);
+                for (i32 i = 0; i < world.Road.Points.Num() && world.Road.Along[i] < world.StopAlong - kTurnFrom; ++i)
+                {
+                    const glm::vec2 offset = point - glm::vec2(world.Road.Points[i].x, world.Road.Points[i].z);
+                    if (const f32 distance = glm::length(offset); distance < least)
+                    {
+                        least = distance;
+                        const glm::vec3 left = LeftOf(world.Road.At(world.Road.Along[i]).Forward);
+                        away = distance > 0.2f ? offset / distance : glm::vec2(left.x, left.z);
+                    }
+                }
+                return point + away * (kRoadside - least);
+            };
             const auto from = Arrival::Unpack(guest.Where), to = Arrival::Unpack(guest.Destination);
             const glm::vec2 begins = Metres(from), ends = Metres(to);
             TArray<glm::vec2> line;
@@ -959,8 +1039,39 @@ namespace Kestrel::ValleyVisuals
             auto rounded = Rounded(std::move(kept), 2, kWayStep);
             for (i32 i = 1; i + 1 < rounded.Num(); ++i)
                 rounded[i] = clear(rounded[i], begins, ends);
-            world.Ways.emplace(key, Laid(rounded, ground));
+            world.Ways.emplace(key, Laid(rounded, [&](glm::vec2 point)
+                                         { return ground(point) + RoadRise(world, ground, point, 2.5f); }));
         }
+    } // namespace
+
+    void LayWay(const Scene& scene, World& world, const Guests::Guest& guest)
+    {
+        const auto* site = Construction::Find(scene);
+        if (!world.Valley || !site)
+            return;
+        if (world.WaysKey != site->Revision)
+        {
+            world.WaysKey = site->Revision;
+            world.Ways.clear();
+            world.Points.clear();
+        }
+        LayGuestWay(scene, *site, world, guest);
+    }
+
+    void LayWays(const Scene& scene, World& world, const KestrelGuestsComponent& guests)
+    {
+        const auto* site = Construction::Find(scene);
+        if (!world.Valley || !site)
+            return;
+        // A new building stands in somebody's way: everybody goes round it.
+        if (world.WaysKey != site->Revision)
+        {
+            world.WaysKey = site->Revision;
+            world.Ways.clear();
+            world.Points.clear();
+        }
+        for (const auto& guest : guests.Present)
+            LayGuestWay(scene, *site, world, guest);
     }
 
     void Draw(Scene& scene, World& world, std::span<const Coach> coaches, std::span<const Sled> sleds)
@@ -984,7 +1095,8 @@ namespace Kestrel::ValleyVisuals
         }
         for (const Sled& sled : sleds)
         {
-            const auto frame = FrameOf(sled.At.Position - origin, sled.At.Yaw, sled.Pitch);
+            const glm::vec3 ahead = glm::normalize(glm::cross(LeftOf(Heading(sled.At.Yaw)), sled.Up));
+            const glm::mat4 frame(glm::vec4(glm::cross(sled.Up, ahead), 0.0f), glm::vec4(sled.Up, 0.0f), glm::vec4(ahead, 0.0f), glm::vec4(sled.At.Position - origin, 1.0f));
             const u64 id = 1'000'000 + (sled.Guest & 0xFFFF'FFFFull) * 8;
             for (sizet i = 0; i < kSled.size(); ++i)
                 instances.Add(BoxAt(id + i, frame, kSled[i]));

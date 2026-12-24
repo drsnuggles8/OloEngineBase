@@ -210,15 +210,20 @@ namespace OloEngine::RayTracing
 
     void VegetationSurfaceCache::Shutdown()
     {
-        m_Jobs.Reset();
-        m_Inputs.Reset();
-        m_Entries.clear();
+        ReleaseWorld();
         m_Shader.Reset();
         m_Params.Reset();
         m_Wind.Reset();
+        m_Enabled = false;
+    }
+
+    void VegetationSurfaceCache::ReleaseWorld()
+    {
+        m_Jobs.Reset();
+        m_Inputs.Reset();
+        m_Entries.clear();
         m_Stats = {};
         m_StagedBytes = 0u;
-        m_Enabled = false;
         m_PreviousComplete = true;
         m_PreviousLeftOut = false;
         m_PreviousSignature = 0u;

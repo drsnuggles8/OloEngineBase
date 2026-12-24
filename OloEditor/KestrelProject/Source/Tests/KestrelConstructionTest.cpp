@@ -673,7 +673,7 @@ namespace Kestrel::Tests
         ledger.NextAssetId = std::numeric_limits<u64>::max();
         auto replacement = Request(30, "kestrel.building.ticket_office");
         replacement.Object = 1;
-        requireRollback(C::kModify, replacement, "The ledger's fixed-asset ID space is exhausted.");
+        requireRollback(C::kModify, replacement, "Fault: the ledger has no free asset ID.");
         ledger.NextAssetId = nextAsset;
 
         constexpr Ledger::LedgerMonth february{ 1950, 2 };
@@ -706,6 +706,8 @@ namespace Kestrel::Tests
                                                                  "    Name: Hut\n    MenuOrder: 1\n    Size: [7, 4, 7]\n    Cost: "
                                                               << amount << '\n';
         };
+        // The rules for level ground, which every placement reads (#2157).
+        std::filesystem::copy_file(ProjectDirectory() / "Assets/Content/Works.olocontent", temp / "Assets" / "Works.olocontent");
         price(251);
         auto playing = Scene::Create();
         playing->SetRenderingEnabled(false);

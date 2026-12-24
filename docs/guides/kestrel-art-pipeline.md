@@ -75,24 +75,39 @@ to be, with three reference assets and the budgets' reasons, in the
    A new model also gets a line in `KestrelArtPackDeliveryTest.cpp`, which proves that its maps reach
    the asset pack.
 
-   The sheets' light is flat. To see the reference assets in the game's own valley, sun and sky,
+   The sheets' light is flat. To see a model in the game beside the same picture in Blender, with numbers, use
+   `pairs.py` ([guide](kestrel-blender-pairs.md)). To see the reference assets in the game's own valley, sun and sky,
    run `Kestrel-Tests --gtest_filter=KestrelReferenceAssetsInGame.*` with `OLO_KESTREL_INGAME=vulkan` or
    `gl`; it also shows the offices and a second lift, built by the game, on a slope.
    `OLO_KESTREL_INGAME_LIFT=rope_tow`, `t_bar` or `double_chair` shows lifts of that type instead. `KestrelVillageInGame.*`, with the same variable and in a process of its own, puts
    ski school, Gasthof, church and farmhouses there under snow. `KestrelSlopesInGame.*` takes
    terrace, signs, groomer and snow gun with the cameras of their Blender pictures, or with
    `OLO_KESTREL_INGAME_SCENE=rope_tow`, `t_bar`, `single_chair` or `double_chair` that lift with its station models. The PNGs go to `OloEditor/assets/tests/visual/ingame/`.
-5. Register the new models and library maps; a new file's handle comes from its path, so two branches give it the same one.
+   The markers, signposts and ropes that the game places and writes on:
+   `Kestrel-Tests --gtest_filter=KestrelPisteSignsEvidence.*` with `OLO_KESTREL_SIGNS=vulkan` or `gl`, into
+   `OloEditor/assets/tests/visual/signs/`. `OLO_KESTREL_SIGNS_COST=1` measures a
+   thousand markers and 60 signposts instead, with and without all work for signs.
+   The road, the coaches, the village and the people between them and the lifts (#2209):
+   `KestrelArrivalEvidence.*` with `OLO_KESTREL_ARRIVAL=vulkan` or `gl`, into `OloEditor/assets/tests/visual/arrival/`;
+   `OLO_KESTREL_ARRIVAL_FILM=morning` or `evening` writes the frames of a film instead.
+5. Register the new models, the pictures they name and the library maps, or a packed game finds the pictures only on the PC that packed it. A new file's handle comes from its path, so two branches give it the same one.
    Git cannot merge the registry: take one side and join the other with `--merge`.
 
    ```powershell
    python OloEditor/KestrelProject/Tools/ArtPipeline/register_assets.py
    ```
 
-   A building gets its model handle in `Buildings.olocontent` (`Mesh:`).
+   A building gets its model handle in `Buildings.olocontent` (`Mesh:`, and `SnowMesh:` for the one with snow on its roof).
 
 A model that is not generated (a scan, a purchased model) skips step 1 and needs a register
 entry and a `NOTICE` before it is committed.
+
+**Trees, rock and ground** (#2166) are built by their own scripts: `kestrel_needles.py` and `kestrel_conifer.py` (trees, no
+Blender), `Assets/Models/Rock/Crag/build_crag.py` and `build_rocks.py` (rock) and `build_ground.py` (snow-free ground layers and rock sheets). Scans are
+fetched into a cache outside the repository and checked against `nature_pins.json`. `preview_nature.py` renders them at eye
+height on the CPU, and `KestrelEnvironmentInGame` (Kestrel-Tests, `OLO_KESTREL_ENVIRONMENT=vulkan` or `gl`) photographs them in
+the start valley. What they must look like: [environment quality
+standard](../../OloEditor/KestrelProject/docs/content/environment-quality-standard.md).
 
 ## What the validator checks
 
@@ -142,6 +157,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | LiftStation | 48,000 | 1024 | 24 MiB | 3 | 1.5–16 m | BaseAnchor |
 | Building | 80,000 | 1024 | 24 MiB | 3 | 0.3–32 m | BaseCentre |
 | Prop | 16,000 | 1024 | 8 MiB | 3 | 0.2–6 m | BaseCentre |
+| SmallProp | 2,500 | 1024 | 8 MiB | 2 | 0.2–6 m | BaseCentre |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 | AnchoredProp | 15,000 | 1024 | 8 MiB | 2 | 0.8–6 m | BaseAnchor |
 | Stake | 80 | 1024 | 8 MiB | 1 | 0.8–3 m | BaseAnchor |
@@ -152,15 +168,19 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | Vehicle | 60,000 | 1024 | 8 MiB | 3 | 1–4 m | BaseCentre |
 | Drag | 14,000 | 1024 | 8 MiB | 3 | 0.2–1 m | BaseAnchor |
 | Hose | 5,400 | 1024 | 8 MiB | 2 | 0.05–0.5 m | BaseCentre |
+| Tree | 13,000 | 2048 | 12 MiB | 1 (the middle level is its own mesh) | unit height | BaseAnchor |
+| Rock | 15,000 | 4096 | 48 MiB, shared by all rock | 3 | 0.8–16 m | BaseAnchor |
+| RockFace | 9,000 | 2048 | 12 MiB | 1 | 1.0–4.0 m | BaseAnchor |
+| GroundCover | 450 | 256 | 1 MiB | 1 | 0.95–1.05 (unit height) | BaseAnchor |
 
 A `Prop`'s pivot is the middle of all of it, snow and all. Where the pivot has to be the place it stands (a signpost, a flag, a
 pair of skis in the snow), the part is an `AnchoredProp`; a `Mast` is the same for what is tall and let 1.3 m into the ground.
 
-Library maps have limits of their own: no map larger than 2048, 240 MiB for the whole folder (229 MiB on 2026-12-23). In
-the packed game a second building with the same materials costs no texture memory, because its maps are found by
-their asset handle, and each handle is loaded once; so every library map must be in `AssetRegistry.oar`. A run from
-loose files (the editor, the test binary) loads a map again for every model that names it, and uncompressed: read in the
-source on 2026-12-23 (`Model::LoadMaterialTextures`, `RealizeTexture`), not measured. Judge texture memory in a packed build.
+Library maps have limits of their own: no map larger than 2048, 240 MiB for the whole folder (229 MiB on 2026-12-23).
+Every library map must be in `AssetRegistry.oar`: the packed game finds a map by its asset handle and loads each handle
+once, so a second building with the same materials costs no texture memory. In a run from loose files (the editor, the
+test binary), models that name one file also share its texture (`Texture2D::CreateShared`), but the maps are uncompressed
+there and take three to four times the memory. Judge texture memory in a packed build.
 
 ## Trim sheets
 

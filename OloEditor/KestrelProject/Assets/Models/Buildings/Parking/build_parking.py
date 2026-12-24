@@ -33,13 +33,15 @@ def lines(half, coarse, fine):
     return sorted(out)
 
 
-def surface(b, xs, zs, height, material):
-    """The yard as one sheet over the grid, `material(x, z)` for each cell."""
-    verts = [[b.bm.verts.new(art.to_blender(b.world((x, height(x, z), z)))) for x in xs] for z in zs]
+def surface(b, xs, zs, height, material, warp=lambda x, z: (x, z)):
+    """The yard as one sheet over the grid, `material(x, z)` for each cell; `warp` moves the grid's points sideways."""
+    at = [[warp(x, z) for x in xs] for z in zs]
+    verts = [[b.bm.verts.new(art.to_blender(b.world((x, height(x, z), z)))) for x, z in row] for row in at]
     for j in range(len(zs) - 1):
         for i in range(len(xs) - 1):
             face = b.bm.faces.new([verts[j + 1][i], verts[j + 1][i + 1], verts[j][i + 1], verts[j][i]])
-            b._paint([face], material((xs[i] + xs[i + 1]) / 2, (zs[j] + zs[j + 1]) / 2), True)
+            corners = (at[j][i], at[j][i + 1], at[j + 1][i], at[j + 1][i + 1])
+            b._paint([face], material(sum(x for x, _ in corners) / 4, sum(z for _, z in corners) / 4), True)
 
 
 def rut(z, deep):
@@ -101,11 +103,22 @@ def winter() -> art.Builder:
     b = art.Builder(finish=True)
     border(b, top=-0.02)  # the snow runs out over it
 
+    def foot(x, z):
+        """How far the foot of the ridge behind a row wanders in z, and that of the heap in x: slowly, the grid is half a metre."""
+        return 0.35 * kit.ripple(x * 0.18, 0.0, 3.0 if z > 0 else 7.0), 0.5 * kit.ripple(z * 0.16, 1.0, 5.0)
+
+    def warp(x, z):
+        """The grid follows the feet, so that packed and settled snow meet in a line and not in steps of one cell."""
+        along, heap = foot(x, z)
+        near = kit.smooth01((abs(z) - 8.0) / 1.8) * (1 - kit.smooth01((abs(z) - 10.6) / 1.1))
+        far = kit.smooth01((x - 10.6) / 2.2) * (1 - kit.smooth01((x - 14.0) / 1.7))
+        return x + heap * far, z + along * near * (1 if z > 0 else -1)
+
     def ridge(x, z):
         """0 in the yard, up to 1 on a ridge: behind both rows, and heaped at the closed end of the aisle."""
-        wander = 0.35 * kit.ripple(x * 0.5, 0.0, 3.0 if z > 0 else 7.0)
+        wander, closed = foot(x, z)
         back = kit.smooth01((abs(z) - (STOP - 0.15 + wander)) / 0.75) * kit.smooth01((HZ + 0.10 - abs(z)) / 0.75)
-        heap = kit.smooth01((x - (HX - 2.6 + 0.5 * kit.ripple(z * 0.6, 1.0, 5.0))) / 0.9) * kit.smooth01((HX - 0.05 - x) / 0.6) * kit.smooth01((HZ - 0.4 - abs(z)) / 0.5)
+        heap = kit.smooth01((x - (HX - 2.6 + closed)) / 0.9) * kit.smooth01((HX - 0.05 - x) / 0.6) * kit.smooth01((HZ - 0.4 - abs(z)) / 0.5)
         return max(back * kit.smooth01((HX - 0.1 - abs(x)) / 0.5), heap)
 
     def height(x, z):
@@ -115,7 +128,7 @@ def winter() -> art.Builder:
         flat = 0.085 + (0.022 * kit.ripple(x * 0.5, z * 0.5, 6.0) + rut(z, 0.050 * (0.75 + 0.25 * kit.ripple(x * 0.4, z, 8.0))) * kit.smooth01((HX - 3.2 - x) / 1.5)) * kit.smooth01(edge / 0.6)
         return min(0.56, (flat + r * (0.40 + clods)) * kit.smooth01(edge / 0.5) - 0.012 * (1 - kit.smooth01(edge / 0.2)))
 
-    surface(b, sorted({*lines(HX, 0.46, ()), *(s * v for s in (-1, 1) for v in (15.62, 15.80))}), sorted({*lines(HZ, 1.0, RUTS), *(s * v for s in (-1, 1) for v in (9.7, 10.1, 10.4, 10.75, 11.1, 11.4, 11.62, 11.80))}), height, lambda x, z: "SnowSettled" if ridge(x, z) > 0.12 else "SnowPacked")
+    surface(b, sorted({*lines(HX, 0.46, ()), *(s * v for s in (-1, 1) for v in (15.62, 15.80))}), sorted({*lines(HZ, 1.0, RUTS), *(s * v for s in (-1, 1) for v in (9.7, 10.1, 10.4, 10.75, 11.1, 11.4, 11.62, 11.80))}), height, lambda x, z: "SnowSettled" if ridge(x, z) > 0.12 else "SnowPacked", warp)
     # Lumps the plough broke off, along the foot of the ridges.
     rng = random.Random(1960)
     for _ in range(20):

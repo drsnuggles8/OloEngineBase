@@ -7,6 +7,7 @@
 
 #include "KestrelConstructionTestSupport.h"
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/PisteMarks.h"
@@ -60,6 +61,23 @@ namespace Kestrel::Tests
                 return 0.0f;
             const auto x = static_cast<i32>(uv.x * static_cast<f32>(image.Pixels.Width)), y = static_cast<i32>(uv.y * static_cast<f32>(image.Pixels.Height));
             return static_cast<f32>(image.Pixels.Rgba[(y * static_cast<i32>(image.Pixels.Width) + x) * 4 + 3]) / 255.0f;
+        }
+
+        // The red of what a mark lays on the snow, linear: 0.45 and more is prepared snow and its passes, a blue
+        // run's line has 0.10. How much is covered does not tell them apart: a pass covers two thirds. 1 where nothing is.
+        f32 RedOf(const GroundMarkImage& image, glm::vec2 place)
+        {
+            const f32 cover = Coverage(image, place);
+            if (cover < 0.15f)
+                return 1.0f;
+            const glm::vec2 offset = place - image.Centre;
+            const auto texel = [](f32 along, f32 size, u32 count)
+            { return static_cast<i32>((along / size + 0.5f) * static_cast<f32>(count)); };
+            const i32 x = texel(glm::dot(offset, image.Axis), image.Size.x, image.Pixels.Width);
+            const i32 y = texel(glm::dot(offset, glm::vec2(-image.Axis.y, image.Axis.x)), image.Size.y, image.Pixels.Height);
+            // A dye is stored with its colour multiplied by its cover, as sRGB.
+            const f32 stored = static_cast<f32>(image.Pixels.Rgba[(y * static_cast<i32>(image.Pixels.Width) + x) * 4]) / 255.0f;
+            return (stored <= 0.04045f ? stored / 12.92f : std::pow((stored + 0.055f) / 1.055f, 2.4f)) / cover;
         }
     } // namespace
 
@@ -133,6 +151,60 @@ namespace Kestrel::Tests
         EXPECT_GT(painted, 900);
         // The middle of the joint has the fill and no line across it.
         EXPECT_LT(Coverage(images[0], { 89.5f, 100.0f }) + Coverage(images[1], { 89.5f, 100.0f }) + Coverage(images[3], { 89.5f, 100.0f }), 0.6f);
+    }
+
+    // A run from a lift's top station to its valley one: its ground reaches both, and its lines open towards
+    // them. They used to close in a ring round every station.
+    TEST_F(KestrelPisteMarks, ARunsLinesOpenTowardsTheLiftAtBothEnds)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        const glm::vec2 bottom(200.0f, 150.0f), top(60.0f, 150.0f);
+        const std::array<glm::vec2, 2> rope{ bottom, top };
+        auto tow = C::ShapeAt(C::Kind::Lift, ContentRef::FromId("kestrel.lift.rope_tow"), 0, rope, 3.0f);
+        const auto quote = C::QuotePlacement(*m_Scene, tow);
+        ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+        tow.QuotedCost = quote.Cost;
+        tow.Uses = quote.Required;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, LiftTool::kBuildCommand, tow));
+        const auto lift = LiftTool::FindBuilt(*m_Scene, site.Records.Last().Id);
+        ASSERT_TRUE(lift);
+        ASSERT_NO_FATAL_FAILURE(Build(*m_Scene, "Larch Meadow", "kestrel.piste_rule.eu_blue", { { 6000, 15000 }, { 6000, 10000 }, { 20000, 10000 }, { 20000, 15000 } }, 1000,
+                                      lift->Top, lift->Bottom));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ site.Records.Last().Id }));
+        const auto bands = PisteMarks::BuildBands(*m_Scene);
+        ASSERT_GE(bands.Num(), 1);
+        // The two distances at which the run's ground is snow; from afar all of it has the run's colour.
+        for (const u32 detail : { 0u, 1u })
+        {
+            SCOPED_TRACE(detail);
+            std::vector<GroundMarkImage> images;
+            for (i32 i = 0; i < bands.Num(); ++i)
+                images.push_back(PisteMarks::Bake(bands, i, detail));
+            const auto red = [&](glm::vec2 place)
+            {
+                f32 least = 1.0f;
+                for (const auto& image : images)
+                    least = std::min(least, RedOf(image, place));
+                return least;
+            };
+            for (const glm::vec2 station : { bottom, top })
+            {
+                f32 line = 1.0f, ground = 1.0f;
+                for (f32 turn = 0.0f; turn < 6.28f; turn += 0.1f)
+                {
+                    const glm::vec2 way(std::cos(turn), std::sin(turn));
+                    line = std::min(line, red(station + 4.75f * way));
+                    f32 cover = 0.0f;
+                    for (const auto& image : images)
+                        cover = std::max(cover, Coverage(image, station + 3.0f * way));
+                    ground = std::min(ground, cover);
+                }
+                EXPECT_GT(line, 0.4f) << "a line round the station at " << station.x;
+                EXPECT_GT(ground, 0.2f) << "the prepared snow reaches it";
+            }
+            EXPECT_LT(red({ 130.0f, 95.25f }), 0.25f) << "control: the line along the run";
+            EXPECT_LT(red({ 130.0f, 104.75f }), 0.25f);
+        }
     }
 
     // The kept images are the marks' whole cost: one stretch 300 m long stays small in every detail.

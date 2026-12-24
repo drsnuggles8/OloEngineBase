@@ -159,15 +159,17 @@ float cloudBeerPowder(float opticalDepth, float powderStrength)
 }
 
 // How far the clouds in front of scene geometry fade for a camera at this
-// absolute height (issue #2151): 0 up to the layer's base, so a view from below
-// is unchanged, then a ramp to the authored amount. The ramp ends at 5 % of the
-// layer because the density profile has barely started there: the clouds the
-// camera is entering never hide the ground while it runs.
+// absolute height (issue #2151): 0 well below the layer, so a view from below is
+// unchanged, then a ramp to the authored amount that ends at the layer's base.
+// There is no cloud below the camera until then. A ramp that began at the base
+// left the camera in unfaded cloud for the few frames a zoom takes to cross it,
+// and the picture flashed grey. Seen from inside the ramp, only a summit that
+// stands in the clouds shows the difference.
 const float kCloudGroundFadeBand = 0.05;
 float cloudGroundFade(float cameraWorldY)
 {
     float heightAboveBase = (cameraWorldY - u_CloudLayer.x) * u_CloudLayer.z;
-    return u_CloudSunColor.w * smoothstep(0.0, kCloudGroundFadeBand, heightAboveBase);
+    return u_CloudSunColor.w * smoothstep(-kCloudGroundFadeBand, 0.0, heightAboveBase);
 }
 
 // Ray/slab intersection with the cloud layer. Returns (tEnter, tExit) along

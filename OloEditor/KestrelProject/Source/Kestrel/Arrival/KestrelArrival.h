@@ -55,8 +55,8 @@ namespace Kestrel::Arrival
         // Of every hundred guests, those who live or stay in the village.
         inline constexpr u32 kVillagePercent = 40;
         inline constexpr u32 kCoachSeats = 29;
-        // Between the edge of the map and the stop, either way: 5 km at 35 km/h.
-        inline constexpr u32 kRideSeconds = 9 * 60;
+        // Between the edge of the map and the stop, either way: 2 km of mountain road at 25 km/h.
+        inline constexpr u32 kRideSeconds = 5 * 60;
         // The first coach is at the stop this long before the lifts open, the others
         // follow at this interval, and each stands for this long.
         inline constexpr u32 kFirstBefore = 15 * 60;
@@ -147,6 +147,9 @@ namespace Kestrel::Arrival
     // Reads the start valley's ground once its terrain is there. Nothing for other sites.
     void Prepare(const OloEngine::Scene& scene, KestrelConstructionComponent& site);
     void Prepare(OloEngine::Scene& scene);
+    // The same for the picture, which can come before the first step after a load: ground that
+    // cannot be read yet is no error, the next step asks again.
+    void PrepareForPicture(OloEngine::Scene& scene);
     // Null where guests have no place to come from.
     [[nodiscard]] const Valley* Of(const OloEngine::Scene& scene);
     [[nodiscard]] const Valley* Of(const KestrelConstructionComponent* site);

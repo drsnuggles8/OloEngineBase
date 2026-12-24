@@ -76,16 +76,21 @@ namespace Kestrel::Tests
                        "    Size: [7, 4, 7]\n    Cost: 250\n"
                        "  - Type: Building\n    Id: kestrel.building.post\n    SchemaVersion: 2\n    Name: Post\n    MenuOrder: 2\n"
                        "    Size: [0.1, 1, 0.1]\n    Cost: 1\n"
-                       "  - Type: LiftType\n    Id: kestrel.lift.test_line\n    SchemaVersion: 4\n    Name: Test line\n    Kind: Surface\n"
+                       "  - Type: LiftType\n    Id: kestrel.lift.test_line\n    SchemaVersion: 5\n    Name: Test line\n    Kind: Surface\n"
                        "    CarrierCapacity: 1\n    RopeSpeed: 2.5\n    CarrierSpacing: 15.0\n    RatedCapacity: 600\n"
                        "    BeginnerLoading: 70\n    IntermediateLoading: 90\n    ExpertLoading: 100\n    UnloadSeconds: 2\n"
-                       "    PowerKilowatts: 20\n    EnergyCostPerHour: 1\n    MaintenanceCostPerHour: 1\n    BaseCost: 1000\n    CostPerMetre: 10\n"
+                       "    PowerKilowatts: 20\n    EnergyCostPerHour: 1\n    MaintenanceCostPerHour: 1\n    BaseCost: 928\n    CostPerMetre: 10\n"
                        "    MaxGradientPercent: 50\n    MinSpanMetres: 10\n    MaxSpanMetres: 150\n    StationRopeHeightMetres: 5\n"
                        "    MinTowerHeightMetres: 5\n    MaxTowerHeightMetres: 10\n    MinRopeClearanceMetres: 1\n    MaxRopeClearanceMetres: 12\n"
                        "    CatenaryMetres: 1000\n    CarrierDropMetres: 2\n    SwingDegrees: 0\n    CrossingClearanceMetres: 3\n"
                        "    MaxTowerSlopePercent: 100\n    CorridorHalfWidthMetres: 2\n    CostPerTower: 0\n"
+                       "    StationPadWidthMetres: 4\n    StationPadLengthMetres: 4\n    MaxStationSlopePercent: 50\n"
+                       "    BottomClearDownhillMetres: 3\n    BottomClearUphillMetres: 3\n    BottomClearLeftMetres: 3\n    BottomClearRightMetres: 3\n"
+                       "    TopClearDownhillMetres: 3\n    TopClearUphillMetres: 3\n    TopClearLeftMetres: 3\n    TopClearRightMetres: 3\n"
                        "  - Type: Work\n    Id: kestrel.work.trail\n    SchemaVersion: 1\n    Name: Trail\n    Kind: Trail\n    BaseCost: 100\n    UnitCost: 2\n"
                        "  - Type: Work\n    Id: kestrel.work.grade\n    SchemaVersion: 1\n    Name: Grading\n    Kind: Grade\n    BaseCost: 200\n    UnitCost: 4\n"
+                       "  - Type: Pad\n    Id: kestrel.pad.standard\n    SchemaVersion: 1\n    Name: Level ground\n    Grading: [kestrel.work.grade]\n    Clearing: [kestrel.work.clear]\n"
+                       "    MarginMetres: 1\n    MaxBankPercent: 100\n    MaxCutMetres: 3\n    MaxFillMetres: 3\n"
                        "  - Type: Work\n    Id: kestrel.work.clear\n    SchemaVersion: 1\n    Name: Clearing\n    Kind: Clear\n    BaseCost: 50\n    UnitCost: 1\n";
                 EXPECT_TRUE(Project::Load(m_Directory / "Kestrel.oloproj"));
                 const auto content = GameModuleHost::GetActiveContent();
@@ -225,7 +230,7 @@ namespace Kestrel::Tests
         auto& site = SetupConstructionSite(*m_Scene);
         ASSERT_EQ(Cash(*m_Scene), 1'000'000);
         const auto lift = LiftLine(*m_Scene, 40.0f);
-        EXPECT_EQ(lift.QuotedCost, 200'000) << "BaseCost 1,000 and 100 m at 10, in minor units";
+        EXPECT_EQ(lift.QuotedCost, 200'000) << "BaseCost 928, 100 m at 10 and 72 square metres of forest at its stations, in minor units";
         Apply(*m_Scene, C::kPlace, lift);
         ASSERT_EQ(site.Records.Num(), 1);
         const C::Record& record = site.Records[0];
@@ -341,24 +346,24 @@ namespace Kestrel::Tests
         };
         Apply(*m_Scene, C::kPlace, Request(30.0f));
         Apply(*m_Scene, C::kPlace, LiftLine(*m_Scene, 80.0f));
-        refusal(Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.test_line", { { 30, 20 }, { 30, 100 } }, 2.0f), "overlaps an existing building");
-        refusal(Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.test_line", { { 60, 60 }, { 100, 60 } }, 2.0f), "two surface lifts cannot cross");
-        refusal(Shaped(*m_Scene, C::Kind::Trail, "kestrel.work.trail", { { 30, 20 }, { 30, 100 } }, 3.0f), "overlaps an existing building");
+        refusal(Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.test_line", { { 30, 20 }, { 30, 100 } }, 2.0f), "building already stands here");
+        refusal(Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.test_line", { { 60, 60 }, { 100, 60 } }, 2.0f), "riders of both stand on the snow");
+        refusal(Shaped(*m_Scene, C::Kind::Trail, "kestrel.work.trail", { { 30, 20 }, { 30, 100 } }, 3.0f), "building already stands here");
         // A trail passes under a lift.
         Apply(*m_Scene, C::kPlace, Shaped(*m_Scene, C::Kind::Trail, "kestrel.work.trail", { { 60, 60 }, { 100, 60 } }, 3.0f));
         refusal(Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.test_line", { { 120, 40 } }, 2.0f), "at least two points");
-        refusal(Shaped(*m_Scene, C::Kind::Trail, "kestrel.lift.test_line", { { 120, 40 }, { 120, 80 } }, 2.0f), "trail definition is unavailable");
+        refusal(Shaped(*m_Scene, C::Kind::Trail, "kestrel.lift.test_line", { { 120, 40 }, { 120, 80 } }, 2.0f), "piste cannot be built");
         refusal(Shaped(*m_Scene, C::Kind::Clear, "kestrel.work.clear", { { 120, 40 }, { 130, 50 }, { 120, 60 }, { 125, 50 } }), "convex");
         refusal(Shaped(*m_Scene, C::Kind::Grade, "kestrel.work.grade", { { 300, 40 }, { 320, 40 }, { 310, 60 } }), "over the edge");
         auto stale = LiftLine(*m_Scene, 200.0f);
         stale.QuotedCost += 1;
-        refusal(stale, "price changed");
+        refusal(stale, "price has just changed");
         auto payload = LiftLine(*m_Scene, 200.0f);
         payload.Points[5] = { 1.0f, 1.0f };
         refusal(payload, "payload are invalid");
         Apply(*m_Scene, C::kPlace, Square(*m_Scene, C::Kind::Clear, "kestrel.work.clear", 200, 200, 10)); // 4
         refusal(Square(*m_Scene, C::Kind::Clear, "kestrel.work.clear", 205, 205, 10), "must name that clearing");
-        refusal(Square(*m_Scene, C::Kind::Clear, "kestrel.work.clear", 205, 205, 10, 0.0f, { 0, 0, 4 }), "overlaps an existing forest clearing");
+        refusal(Square(*m_Scene, C::Kind::Clear, "kestrel.work.clear", 205, 205, 10, 0.0f, { 0, 0, 4 }), "forest here is already cleared");
     }
 
     // ── Terrain and forest deltas, transactionally ────────────────────────────
@@ -719,15 +724,15 @@ namespace Kestrel::Tests
         auto& cleared = site.Records[3];
         ASSERT_EQ(grading.Kind, C::Kind::Grade);
         const auto graded = StateDigest::Compute(*m_Scene);
-        grading.Terrain.Offsets[0] += 0.25f;
+        grading.Terrain[0].Offsets[0] += 0.25f;
         EXPECT_NE(StateDigest::Compute(*m_Scene), graded) << "the terrain delta is digested";
-        grading.Terrain.Offsets[0] -= 0.25f;
+        grading.Terrain[0].Offsets[0] -= 0.25f;
         EXPECT_EQ(StateDigest::Compute(*m_Scene), graded);
 
         // A delta on a record that cannot carry one is a malformed save.
         cleared.Terrain = grading.Terrain;
         EXPECT_TRUE(SaveGameSerializer::CaptureSceneState(*m_Scene).empty()) << "a clearing with a terrain delta is refused";
-        cleared.Terrain = {};
+        cleared.Terrain.Reset();
         EXPECT_FALSE(SaveGameSerializer::CaptureSceneState(*m_Scene).empty());
     }
 } // namespace Kestrel::Tests

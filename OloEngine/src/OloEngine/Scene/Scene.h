@@ -16,6 +16,7 @@
 #include "OloEngine/Scene/BoneAttachment.h"
 #include "OloEngine/Scene/Pose.h"
 #include "OloEngine/Scene/Streaming/StreamingSettings.h"
+#include "OloEngine/Scene/SceneViewDriver.h"
 #include "OloEngine/Scene/WorldOriginSettings.h"
 #include "OloEngine/Scene/SceneLightmap.h"
 #include "OloEngine/Scene/SpatialAcceleration.h"
@@ -37,6 +38,7 @@
 #include "OloEngine/Groom/GroomBindingBuilder.h"
 
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -64,12 +66,14 @@ namespace OloEngine
     class Material;
     class MaterialOverrideCache;
     class Skeleton;
+    class SnowSurfaceMap;
     class Texture2D;
     class Prefab;
     class JoltScene;
     class FluidWorld;
     class SceneStreamer;
     class CrowdRenderer;
+    class ModelRecordCache;
     struct CrowdVisibilityCounts;
     struct IKTargetComponent;
     struct TerrainComponent;
@@ -998,6 +1002,16 @@ namespace OloEngine
             return m_LightmapRuntime;
         }
 
+        // The snow a game's simulation puts on the ground and in the trees
+        // (issue #2165): presentation, never saved, copied or digested. Null, the
+        // default, leaves snow to the procedural cover. Shown while
+        // GetSnowSettings().Surface.Enabled.
+        void SetSnowSurface(Ref<SnowSurfaceMap> surface);
+        [[nodiscard]] const Ref<SnowSurfaceMap>& GetSnowSurface() const
+        {
+            return m_SnowSurface;
+        }
+
         void SetSnowSettings(const SnowSettings& settings)
         {
             m_SnowSettings = settings;
@@ -1483,6 +1497,17 @@ namespace OloEngine
         [[nodiscard]] GameplayEventBus& GetGameplayEvents();
         [[nodiscard]] const GameplayEventBus& GetGameplayEvents() const;
 
+        // Moves the running scene's camera at the display's rate (SceneViewDriver.h). Stepped at the
+        // top of every runtime frame's rendering half and dropped on OnRuntimeStop.
+        void SetViewDriver(std::unique_ptr<SceneViewDriver> driver)
+        {
+            m_ViewDriver = std::move(driver);
+        }
+        [[nodiscard]] SceneViewDriver* GetViewDriver()
+        {
+            return m_ViewDriver.get();
+        }
+
         // Runtime UI navigation + widget-event state (focus target, OnClick /
         // OnValueChanged / OnSubmit delegates). Runtime-only — never serialized
         // or copied, Clear()ed on OnRuntimeStop. Driven by UINavigationSystem
@@ -1851,6 +1876,7 @@ namespace OloEngine
             glm::vec3 SceneOrigin;
         };
         std::optional<RuntimeCameraView> m_LastRenderedRuntimeView;
+        std::unique_ptr<SceneViewDriver> m_ViewDriver;
         bool m_IsRunning = false;
         StartupScriptCall* m_ActiveStartupScript = nullptr;
         bool m_BlockCheckpointLoad = false;
@@ -1949,6 +1975,7 @@ namespace OloEngine
         PostProcessSettings m_PostProcessSettings;              // Post-processing settings
         RenderingPath m_RenderingPath = RenderingPath::Forward; // Authored rendering path (issue #1601)
         SnowSettings m_SnowSettings;                            // Snow rendering settings
+        Ref<SnowSurfaceMap> m_SnowSurface;                      // Published by the game, runtime only
         FogSettings m_FogSettings;                              // Fog & atmospheric scattering settings
         WindSettings m_WindSettings;                            // Wind simulation settings
         SnowAccumulationSettings m_SnowAccumulationSettings;    // Snow accumulation & deformation
@@ -1980,6 +2007,7 @@ namespace OloEngine
         // registry in place. The incoming staging scene supplies its token.
         UUID m_GPUSceneOwnerToken;
         std::unique_ptr<CrowdRenderer> m_CrowdRenderer;
+        std::unique_ptr<ModelRecordCache> m_ModelRecords;
 
         // Per-entity previous positions for velocity estimation (snow ejecta)
         TMap<u64, glm::vec3> m_RuntimeSnowPrevPositions;

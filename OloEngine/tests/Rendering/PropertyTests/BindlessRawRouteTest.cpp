@@ -14,6 +14,7 @@
 #include "Platform/OpenGL/OpenGLComputeShader.h"
 #include "Platform/OpenGL/OpenGLDescriptorHeap.h"
 #include "Platform/OpenGL/OpenGLShader.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 

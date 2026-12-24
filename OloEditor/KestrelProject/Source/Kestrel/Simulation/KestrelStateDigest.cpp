@@ -9,10 +9,13 @@
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -43,10 +46,13 @@ namespace Kestrel::StateDigest
         constexpr std::string_view kGuestsSection = "Kestrel.Guests";
         constexpr std::string_view kLedgerSection = "Kestrel.Ledger";
         constexpr std::string_view kLiftsSection = "Kestrel.Lifts";
+        constexpr std::string_view kPatrolSection = Patrol::kDigestSection;
         constexpr std::string_view kPisteNetworkSection = "Kestrel.PisteNetwork";
         constexpr std::string_view kProbeSection = "Kestrel.Probe";
+        constexpr std::string_view kReputationSection = Reputation::kDigestSection;
         constexpr std::string_view kResearchSection = "Kestrel.Research";
         constexpr std::string_view kSimulationSection = "Kestrel.Simulation";
+        constexpr std::string_view kSkiSchoolSection = SkiSchool::kDigestSection;
         constexpr std::string_view kSnowSection = Snow::kChannel;
         constexpr std::string_view kWeatherSection = "Kestrel.Weather";
 
@@ -64,7 +70,8 @@ namespace Kestrel::StateDigest
             "TestDurationSeconds:u32,TestCost:u32,DemolitionCost:u32,NextId:u64,"
             "Records:u32[Id:u64,Asset:u64,Kind:u8,Definition:string,Points:u32[f32[2]],HalfWidth:f32,TargetHeight:f32,"
             "Center:f32[3],Size:f32[3],Paid:i64,Parcel:u64,RightHolder:u64,Foundation:u64,Support:u64,TerrainSource:u64,ForestSource:u64,"
-            "TerrainX0:u32,TerrainZ0:u32,TerrainWidth:u32,TerrainDepth:u32,TerrainOffsets:u32[f32],ForestSamples:u32[u32],"
+            "Terrain:u32[X0:u32,Z0:u32,Width:u32,Depth:u32,Offsets:u32[f32]],GroundSources:u32[u64],"
+            "ForestSamples:u32[u32],ForestAreas:u32[Points:u32[f32[2]]],"
             "Piste:u64,if(Piste)[Name:string,Advertised:string,From:u64,To:u64,FromOwner:u64,ToOwner:u64,FirstNode:u64,FirstSegment:u64,WidthsCm:u32[u32]],"
             "Supports:u32[Distance:f32,Ground:f32,Height:f32],BuiltAt:u64,TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool],Undo:u32[u64],Redo:u32[u64];"
             "Kestrel.Economy:Present:u8,DistressSetting:u32,NextLoanId:u64,ActiveSeasonPassHolders:u64,"
@@ -99,20 +106,31 @@ namespace Kestrel::StateDigest
             "Kestrel.Lifts:Staffing:u8,LoadingDisruption:bool,NextTestRider:u64,UnpostedEnergy:i64,UnpostedMaintenance:i64,"
             "OperatorLimit:u32,WageRemainder:u64,UnpostedWages:i64,"
             "Lifts:u64[Id:u64,Type:string,ConstructionObject:u64,LengthMetres:u32,RiseMetres:u32,RegisteredAt:u64,"
-            "DemandPerHour:u32,BeginnerPercent:u32,IntermediatePercent:u32,DemandCredit:u64[3],CarrierPhaseMs:u32,LoadCredit:u32,"
+            "DemandPerHour:u32,BeginnerPercent:u32,IntermediatePercent:u32,DemandCredit:u64[3],CarrierPhaseMs:u32,LoadCredit:u32,FrontOfferedMs:u64,FrontOfferedSeat:u32,"
             "Queue:u64[Rider],Line:u64[Rider],EnergyRemainder:u64,MaintenanceRemainder:u64,BoardedToday:u64,DeliveredToday:u64,"
             "TurnedAwayToday:u64,SeatsOfferedToday:u64,SeatsMissedToday:u64,WaitSecondsToday:u64,CostToday:i64,"
             "RecentMinutes:u64[Minute:u64,Riders:u32]],Rider=[Id:u64,Since:u64,Level:u8];"
+            "Kestrel.Patrol:Present:u8,AutomaticCrew:bool,Patrollers:u32,Sweeps:u32,Started:bool,NextTask:u64,Today:Day,Yesterday:Day,"
+            "WageRemainder:u64,WagesToday:i64,UnpostedWages:i64,Crew:u64[At:u64,Since:u64,Until:u64,Subject:u64,Does:u8],"
+            "Tasks:u64[Id:u64,Subject:u64,Segment:u64,Node:u64,End:u64,BeyondSeconds:u32,X:i32,Z:i32,WorkSeconds:u32,"
+            "ReportedAt:u64,ReachedAt:u64,DoneAt:u64,Patroller:u32,Kind:u8,State:u8],Runs:u64[Segment:u64,At:u64,Order:u8,State:u8],"
+            "Controls:u64[Sector:u64,DoneAt:u64],Day=[Reached:u64,OutsideHelp:u64,WaitedSeconds:u64,WorstSeconds:u32];"
             "Kestrel.PisteNetwork:Nodes:u64[Id:u64,X:i32,Z:i32,Kind:u8,ConstructionObject:u64],"
             "Corridors:u64[Link,Samples:u64[X:i32,Z:i32,Height:i32,Width:u32]],Lifts:u64[Link],"
             "Pistes:u64[Id:u64,Segments:u64[u64],Name:string,Assessed:string,Advertised:string,Current:string],"
             "Occupancy:u64[Id:u64,Count:u32],Link=[Id:u64,From:u64,To:u64,TravelSeconds:u32,Capacity:u32,ConstructionObject:u64];"
             "Kestrel.Probe:Probes:u64[EntityId:u64,Rate:f32,Accumulated:f32,Ticks:u32,RateSince:u64,AccumulatedAtRateSince:f32,TicksAtRateSince:u32];"
+            "Kestrel.Reputation:Present:u8,Runs:u64,BareRuns:u64,IcyRuns:u64,CrudRuns:u64,SoftRuns:u64,TooHardRuns:u64,CrowdedRuns:u64,"
+            "Waits:u64,LongWaitSeconds:u64,MemoryGuests:u64,MemoryRuns:u64,MemoryCauses:u64[16],GuestsRated:u64,"
+            "Days:u64[DayStart:u64,Guests:u64,Rating:u32,DayRating:u32,Scores:u32[6]];"
             "Kestrel.Research:Researched:u64[Node:string,ResearchedAt:u64,Paid:i64];"
             "Kestrel.Simulation:WorldSeed:u64,Domains:u32[Name:string,State:u64,Increment:u64];"
+            "Kestrel.SkiSchool:HasPrice:u8,LessonPrice:i64,UnpostedIncome:i64,UnpostedWages:i64,WageRemainder:u64,WagesToday:i64,"
+            "Staff:u64[Building:u64,Instructors:u32],"
+            "Pupils:u64[Guest:u64,School:u64,Paid:i64,SkillBefore:u16,Gain:u16,Place:u16,State:u8];"
             "Kestrel.Snowpack:Present:u8,Splits:i32[i32],Cells[1600+15*Splits]:Fresh:i32,Old:i32,Liquid:i32,Crust:i32,"
             "FreshDensity:i32,OldDensity:i32,Temperature:i32,DryHours:i32,Wear:i32,"
-            "Operations:i32[Id:u64,Asset:u64,Kind:u32,Priority:u32,Result:u32,Water:u64,Units:i32,WetTenths:i32,Cost:i64],"
+            "Operations:i32[Id:u64,Asset:u64,Kind:u32,Priority:u32,Result:u32,Water:u64,Units:i32,WetTenths:i32,Cost:i64,Cover:u32,SnowMm:i32,OpensInDays:i32],"
             "Hours:u64,Drainage:u64[1600],Wind[min(Hours,72)][1600]:Incoming:u32,Outgoing:u32;"
             "Kestrel.Weather:HasGeoReference:u8,LatitudeDegrees:f32,LongitudeDegrees:f32,BaseElevationMetres:f32,"
             "NorthOffsetDegrees:f32,MirrorAzimuth:u8,HasAuthoredOrigin:u8,AuthoredOrigin:f32[3],Present:u8,DayStart:u64,TriedClimateLoad:u8,"
@@ -127,10 +145,10 @@ namespace Kestrel::StateDigest
             "Conditions[TemperatureC:f32,PrecipitationMm:f32,WindMetresPerSecond:f32,RelativeHumidity:f32,CloudFraction:f32,"
             "WindDirection:u8,GustMetresPerSecond:f32][2];");
 
-        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kEconomySection, kGuestsSection, kLedgerSection, kLiftsSection, kPisteNetworkSection, kProbeSection, kResearchSection, kSimulationSection, kSnowSection, kWeatherSection };
+        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kEconomySection, kGuestsSection, kLedgerSection, kLiftsSection, kPatrolSection, kPisteNetworkSection, kProbeSection, kReputationSection, kResearchSection, kSimulationSection, kSkiSchoolSection, kSnowSection, kWeatherSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 13> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 17> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
             { "KestrelConstructionComponent", kConstructionSection, {} },
             { "KestrelEconomyComponent", kEconomySection, {} },
@@ -138,10 +156,14 @@ namespace Kestrel::StateDigest
             { "KestrelGuestsComponent", kGuestsSection, {} },
             { "KestrelLedgerComponent", kLedgerSection, {} },
             { "KestrelLiftsComponent", kLiftsSection, {} },
+            { "KestrelPatrolComponent", kPatrolSection, {} },
             { "KestrelPisteNetworkComponent", kPisteNetworkSection, {} },
             { "KestrelProbeComponent", kProbeSection, {} },
+            { "KestrelReputationComponent", kReputationSection, {} },
             { "KestrelResearchComponent", kResearchSection, {} },
+            { "KestrelSignEditsComponent", {}, "presentation: where the player wants a sign; no rule reads it (#2186)" },
             { "KestrelSimulationComponent", kSimulationSection, {} },
+            { "KestrelSkiSchoolComponent", kSkiSchoolSection, {} },
             { "KestrelSnowpackComponent", kSnowSection, {} },
             { "KestrelWeatherComponent", kWeatherSection, {} },
         } };
@@ -418,10 +440,13 @@ namespace Kestrel::StateDigest
             SectionWriter{ kGuestsSection, &Guests::Digest },
             SectionWriter{ kLedgerSection, &DigestLedger },
             SectionWriter{ kLiftsSection, &Lifts::Digest },
+            SectionWriter{ kPatrolSection, &Patrol::Digest },
             SectionWriter{ kPisteNetworkSection, &DigestPisteNetwork },
             SectionWriter{ kProbeSection, &DigestProbes },
+            SectionWriter{ kReputationSection, &Reputation::Digest },
             SectionWriter{ kResearchSection, &Research::Digest },
             SectionWriter{ kSimulationSection, &DigestSimulation },
+            SectionWriter{ kSkiSchoolSection, &SkiSchool::Digest },
             SectionWriter{ kSnowSection, &Snow::Digest },
             SectionWriter{ kWeatherSection, &DigestWeather },
         };

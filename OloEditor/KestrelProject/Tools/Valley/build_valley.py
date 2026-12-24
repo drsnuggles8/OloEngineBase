@@ -1,7 +1,8 @@
 """KESTREL's valley road, coach stop and village (#2209): where they are on the start valley's real terrain.
 
 Writes Source/Kestrel/Arrival/KestrelValleyPlaces.h from Assets/Terrain/SliceValley/SliceValley_Height.png.
-The road follows the flattest ground from the valley's lower edge past the stop and the village to its upper edge.
+The game starts on a shelf high above the valley floor (D-28). The road comes over the map's edge at that height,
+follows the flattest ground to the stop beside the shelf and goes on below the first run to the village, where it ends.
 
     python build_valley.py          writes the header
     python build_valley.py --check  fails when the committed header is not what this script writes
@@ -22,14 +23,16 @@ HEADER = PROJECT / "Source/Kestrel/Arrival/KestrelValleyPlaces.h"
 # As Scenes/KestrelStart.olo places the terrain: 10 km a side around the origin, 1,500 m high.
 SIDE, RISE, NODES = 10_000.0, 1_500.0, 1025
 CELL = SIDE / (NODES - 1)
-LOWER_EDGE, UPPER_EDGE = (5000.0, -576.0), (-5000.0, -2959.0)
-FIRST_LIFT = (342.0, -1816.0)  # FirstDescent::kBase
-VILLAGE = (-166.0, -2119.0)  # the middle of the flattest 160 m square near the road
-STEEPEST_ROAD = 0.08
+EDGE = (4995.0, -3300.0)  # where the way to the shelf climbs least
+FIRST_LIFT = (3545.0, -2805.0)  # FirstDescent::kBase
+FIRST_RUN = [FIRST_LIFT, (3545.0, -3059.0), (3495.0, -3060.0), (3483.0, -2804.0)]  # FirstDescent::kRun
+VILLAGE = (3240.0, -2745.0)  # gentle ground at the shelf's height, near the road
+ROAD_END = (3130.0, -2730.0)
+STEEPEST_ROAD = 0.11
 HOUSES = 16
 
 NEIGHBOURS = [(i, j, math.hypot(i, j) * CELL) for i in range(-2, 3) for j in range(-2, 3) if (i, j) != (0, 0) and math.gcd(i, j) == 1]
-FIRST_ROW, LAST_ROW = 80, 520  # the valley floor's part of the map
+FIRST_ROW, LAST_ROW = 80, 420  # the shelf's part of the map
 
 
 def read_heights():
@@ -49,10 +52,21 @@ def cell_of(point):
     return int(round((point[1] + SIDE / 2) / CELL)) - FIRST_ROW, int(round((point[0] + SIDE / 2) / CELL))
 
 
+def from_first_run(x, z):
+    """Metres to the ground the first lift and its run need."""
+    line = resample(np.array(FIRST_RUN + FIRST_RUN[:1]), 5)
+    return np.hypot(line[:, 0] - x, line[:, 1] - z).min()
+
+
 def flattest_way(heights, start, end):
     dz, dx = np.gradient(heights, CELL)
     rows = heights[FIRST_ROW:LAST_ROW].tolist()
     price = (1 + 14 * np.hypot(dx, dz)[FIRST_ROW:LAST_ROW]).tolist()
+    for row in range(FIRST_ROW, LAST_ROW):
+        for column in range(NODES):
+            x, z = column * CELL - SIDE / 2, row * CELL - SIDE / 2
+            if abs(x - FIRST_LIFT[0]) < 130 and abs(z - FIRST_LIFT[1] + 130) < 220 and from_first_run(x, z) < 42:
+                price[row - FIRST_ROW][column] = math.inf
     height, width = len(rows), NODES
     best, before = {start: 0.0}, {}
     pending = [(0.0, start)]
@@ -110,12 +124,12 @@ def simplified(line, tolerance):
 
 
 def find_stop(heights):
-    """The flattest circle of 18 m within 150 to 245 m of the first lift."""
+    """The flattest circle of 18 m within 90 to 180 m of the first lift, clear of its run."""
     turn = np.linspace(0, 2 * np.pi, 24, endpoint=False)
     best = None
-    for x in range(420, 600, 5):
-        for z in range(-1760, -1620, 5):
-            if not 150 < math.hypot(x - FIRST_LIFT[0], z - FIRST_LIFT[1]) < 245:
+    for x in range(3365, 3730, 5):
+        for z in range(-2985, -2620, 5):
+            if not 90 < math.hypot(x - FIRST_LIFT[0], z - FIRST_LIFT[1]) < 180 or from_first_run(x, z) < 60:
                 continue
             rings = [ground(heights, x + r * np.cos(turn), z + r * np.sin(turn)) for r in (9, 18)]
             level = np.r_[rings[0], rings[1], ground(heights, x, z)]
@@ -128,9 +142,9 @@ def find_houses(heights, road, tangent):
     middle = int(np.hypot(road[:, 0] - VILLAGE[0], road[:, 1] - VILLAGE[1]).argmin())
     corners = np.array([[-7, -7], [7, -7], [7, 7], [-7, 7], [0, 0]])
     sites = []
-    for k in range(middle - 13, middle + 14):
+    for k in range(max(middle - 16, 0), min(middle + 17, len(tangent))):
         for side in (-1, 1):
-            for away in (17, 40):
+            for away in (17, 40, 63):
                 across = np.array([-tangent[k][1], tangent[k][0]]) * side
                 at = road[k] + across * away
                 level = ground(heights, *(at + corners).T)
@@ -138,7 +152,7 @@ def find_houses(heights, road, tangent):
     chosen = []
     for site in sorted(sites):
         clear = all(math.hypot(site[1] - other[1], site[2] - other[2]) > 24 for other in chosen)
-        if site[0] < 2.6 and clear and np.hypot(road[:, 0] - site[1], road[:, 1] - site[2]).min() > 13:
+        if site[0] < 3.6 and clear and np.hypot(road[:, 0] - site[1], road[:, 1] - site[2]).min() > 13:
             chosen.append(site)
     return chosen[:HOUSES], road[middle]
 
@@ -161,9 +175,9 @@ def find_church(heights, road, houses, gate):
 def build():
     heights = read_heights()
     _, x, z = find_stop(heights)
-    lower = smoothed(resample(flattest_way(heights, cell_of(LOWER_EDGE), cell_of((x, z))), 10), 40)
-    upper = smoothed(resample(flattest_way(heights, cell_of((x, z)), cell_of(UPPER_EDGE)), 10), 40)
-    knots = np.round(simplified(smoothed(np.vstack([lower, upper[1:]]), 6), 1.2), 1)
+    lower = smoothed(resample(flattest_way(heights, cell_of(EDGE), cell_of((x, z))), 10), 3)
+    upper = smoothed(resample(flattest_way(heights, cell_of((x, z)), cell_of(ROAD_END)), 10), 3)
+    knots = np.round(simplified(smoothed(np.vstack([[(SIDE / 2, lower[0][1])], lower, upper[1:]]), 3), 0.8), 1)
     road = resample(knots, 10)
     tangent = np.diff(road, axis=0)
     tangent /= np.hypot(*tangent.T)[:, None]
@@ -179,8 +193,8 @@ def build():
         "// Written by Tools/Valley/build_valley.py from the start valley's height map (#2209). Do not edit:",
         "// change the script and run it again.",
         "//",
-        "// Absolute world centimetres. The road runs from the valley's lower edge, where the coaches come from,",
-        "// past the coach stop and the village to the upper edge.",
+        "// Absolute world centimetres. The road runs from the map's edge, where the coaches come from, past the",
+        "// coach stop to the village.",
         "",
         '#include "Kestrel/Network/KestrelPisteNetwork.h"',
         "",

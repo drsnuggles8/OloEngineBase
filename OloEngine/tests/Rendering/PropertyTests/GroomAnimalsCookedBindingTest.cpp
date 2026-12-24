@@ -38,6 +38,7 @@
 #include "OloEngine/Groom/GroomSurfaceFrame.h"
 #include "OloEngine/Renderer/AnimatedModel.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "TestPaths.h"
 
 #include <algorithm>
 #include <cmath>
@@ -49,10 +50,6 @@
 #include <string>
 #include <type_traits>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {

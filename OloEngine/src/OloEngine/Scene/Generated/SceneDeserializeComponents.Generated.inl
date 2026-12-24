@@ -444,6 +444,10 @@ if (auto node = entity["DirectionalLightComponent"]; node)
         comp.m_MaxShadowDistance = v;
     if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["CascadeSplitLambda"], v))
         comp.m_CascadeSplitLambda = v;
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["ShadowNormalBiasTexels"], v))
+        comp.m_ShadowNormalBiasTexels = std::clamp(v, static_cast<f32>(0.0f), static_cast<f32>(8.0f));
+    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["FirstCascadeDistance"], v))
+        comp.m_FirstCascadeDistance = std::clamp(v, static_cast<f32>(0.0f), static_cast<f32>(1000.0f));
 }
 
 if (auto node = entity["DiscoverableComponent"]; node)

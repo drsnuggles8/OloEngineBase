@@ -74,8 +74,9 @@ namespace Kestrel::ValleyVisuals
     struct Sled
     {
         u64 Guest = 0;
-        Spot At;
-        f32 Pitch = 0.0f;
+        Spot At;                          // on the snow
+        glm::vec3 Up{ 0.0f, 1.0f, 0.0f }; // the snow's
+        bool OnRun = false;               // still on the run it fell on, with the ski patrol
     };
 
     struct World
@@ -105,7 +106,7 @@ namespace Kestrel::ValleyVisuals
 
     // The coaches on the map at `now`, whether anybody sits in them or not.
     void PlaceCoaches(const World& world, const KestrelGuestsComponent* guests, const CalendarConfig& config, f64 now,
-                      OloEngine::TArray<Coach>& out);
+                      OloEngine::TArray<Coach>& out, std::span<const Guests::CoachRun> ahead = {});
 
     // How somebody on the way in or out is drawn.
     enum class Look : u8
@@ -118,7 +119,8 @@ namespace Kestrel::ValleyVisuals
     {
         Spot At;
         Look Pose = Look::Stand;
-        f32 Walked = 0.0f; // metres on this way, for the step
+        f32 Walked = 0.0f;                // metres on this way, for the step
+        glm::vec3 Up{ 0.0f, 1.0f, 0.0f }; // the ground's
     };
 
     // What Person needs besides the record: from which second the picture may show it, the
@@ -138,6 +140,8 @@ namespace Kestrel::ValleyVisuals
     void Refresh(const OloEngine::Scene& scene, World& world);
     // Lays the ways `guests` are on. Before Person.
     void LayWays(const OloEngine::Scene& scene, World& world, const KestrelGuestsComponent& guests);
+    // Lays the way for a single guest record (e.g. from LookAhead). Before Person.
+    void LayWay(const OloEngine::Scene& scene, World& world, const Guests::Guest& guest);
     // Puts road, gallery, stop and village into the scene when they are not there.
     void Build(OloEngine::Scene& scene, World& world);
     // Writes the coaches and sleds of this frame.

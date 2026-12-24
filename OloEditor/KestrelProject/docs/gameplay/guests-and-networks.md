@@ -3,7 +3,8 @@
 Status: consolidated v1.0 draft, adopted into the repository 2026-11-27 as documentation only (nothing here is implemented or human-playtested by adoption). Approved directions below are full-game design unless explicitly scoped; candidate algorithms, exact values and validation plans are not approved implementation mandates.
 
 The [day visitor simulation](guests.md) implements route choice (#1745), breaks at constructed
-facilities, run accidents, abstract recovery and reasoned satisfaction (#1746), and the
+facilities, run accidents, abstract recovery and reasoned satisfaction (#1746), the
+[ski patrol](patrol.md) implements opening sweeps and staffed crash response (#1857), and the
 [resort economy](economy.md#native-module-contract-1751) implements daily demand with the
 [G-03](#g-03) no-visit alternative and returning satisfied visitors (#1751). The tuning and
 player experience still need human validation.
@@ -204,9 +205,9 @@ A basic functional ski school is in the vertical slice, after the first external
 
 The rest of G-07's disruption is built after guests: falls happen on surface lifts only, and a slow unload causes a brief rope stop. Their rates are EXP-05 tunables. Provenance: [owner decisions of 2026-12-11 on PR #2016](https://github.com/drsnuggles8/OloEngineBase/pull/2016#issuecomment-7619019634), item 2.
 
-<a id="d-25"></a>
+<a id="d-29"></a>
 
-### D-25
+### D-29
 
 **Disposition:** Accepted (owner decision, 2026-12-23); refines [G-01](#g-01) and [G-05](#g-05) for the start valley.
 

@@ -7,18 +7,18 @@ namespace Kestrel.UI
     /// <summary>What on the left edge is chosen now, and what else moves its layout.</summary>
     internal readonly struct RailState : IEquatable<RailState>
     {
-        public readonly bool Build, Finance, Research, Theme, Problems;
+        public readonly bool Build, Finance, Research, Resort, Problems;
         public readonly MapOverlay Map;
         public readonly int ProblemCount;
         public readonly float Growth;
         public readonly int Style, Layout;
 
-        public RailState(bool build, bool finance, bool research, bool theme, bool problems, MapOverlay map, int problemCount)
+        public RailState(bool build, bool finance, bool research, bool resort, bool problems, MapOverlay map, int problemCount)
         {
             Build = build;
             Finance = finance;
             Research = research;
-            Theme = theme;
+            Resort = resort;
             Problems = problems;
             Map = map;
             ProblemCount = problemCount;
@@ -28,11 +28,11 @@ namespace Kestrel.UI
         }
 
         public bool Equals(RailState other) =>
-            Build == other.Build && Finance == other.Finance && Research == other.Research && Theme == other.Theme && Problems == other.Problems &&
+            Build == other.Build && Finance == other.Finance && Research == other.Research && Resort == other.Resort && Problems == other.Problems &&
             Map == other.Map && ProblemCount == other.ProblemCount && Math.Abs(Growth - other.Growth) < 0.001f && Style == other.Style && Layout == other.Layout;
     }
 
-    // The tools and maps on the left edge, Finance, Research and Theme, and the problems sign
+    // The tools and maps on the left edge, Finance, Research and Resort, and the problems sign
     // (#2095, #2097). The buttons and their clicks belong to the panels they open; this puts them
     // in place for the active form and text size. In Glacier Instrument the tools and maps are two
     // small cards and the three panel buttons follow the top bar. In Enamel signs every one is an
@@ -93,7 +93,7 @@ namespace Kestrel.UI
             Add("Dock Build", "building", m_Dock, false);
             Add("Finance Button", "funds", null, false);
             Add("Research Button", "research", null, false);
-            Add("Theme Button", "theme", null, false);
+            Add("Resort Button", "resort", null, false);
             foreach (string map in new[] { "Slope", "Runs", "Depth", "Quality", "Guests" })
                 Add("Dock " + map, map.ToLowerInvariant(), m_Maps, true);
             m_Problems = find("Problems Button");
@@ -138,7 +138,7 @@ namespace Kestrel.UI
             else
                 LayCards(state, barRight, barBottom, speedLeft, speedBottom);
             // Laying out can move the shared edges, which is part of the state.
-            m_Laid = new RailState(state.Build, state.Finance, state.Research, state.Theme, state.Problems, state.Map, state.ProblemCount);
+            m_Laid = new RailState(state.Build, state.Finance, state.Research, state.Resort, state.Problems, state.Map, state.ProblemCount);
             m_IsLaid = true;
         }
 
@@ -147,7 +147,7 @@ namespace Kestrel.UI
             "building" => state.Build,
             "funds" => state.Finance,
             "research" => state.Research,
-            "theme" => state.Theme,
+            "resort" => state.Resort,
             "slope" => state.Map == MapOverlay.Slope,
             "runs" => state.Map == MapOverlay.RunDifficulty,
             "depth" => state.Map == MapOverlay.SnowDepth,
@@ -162,7 +162,7 @@ namespace Kestrel.UI
             float g = UiText.Growth;
             foreach (Item item in m_Items)
                 StyleCard(item, IsOn(state, item));
-            // Finance, Research and Theme follow the readouts while there is room before the speeds,
+            // Finance, Research and Resort follow the readouts while there is room before the speeds,
             // else they stand in a row of their own below.
             float x = barRight + KestrelStyle.PanelGap, y = 9, below = barBottom, height = 31;
             var beside = m_Items.FindAll(item => item.Holder == null);
@@ -195,7 +195,7 @@ namespace Kestrel.UI
                 if (item.Holder != null)
                     column = Math.Max(column, UiText.Width(item.Label) + 16);
             column = Math.Max(column, UiText.Width(m_ProblemsLabel) + 16);
-            float bottom = HudLayout.ToolsBottom - KestrelStyle.PanelGap;
+            float bottom = HudLayout.StripTop - KestrelStyle.PanelGap;
             float left = HudLayout.Margin, at = top;
             at = LayCard(state, m_Dock, m_DockTitle, false, left, at, column, icon, 44, 7) + KestrelStyle.PanelGap;
             float maps = CardHeight(true, icon, 38, 5);
@@ -273,7 +273,7 @@ namespace Kestrel.UI
         }
 
         private static float PanelButtonWidth(Item item) =>
-            Math.Max(item.IconName == "theme" ? 62 : item.IconName == "funds" ? 66 : 70, UiText.Width(item.Label) + 20);
+            Math.Max(item.IconName == "resort" ? 62 : item.IconName == "funds" ? 66 : 70, UiText.Width(item.Label) + 20);
 
         private float ButtonHeight(Item item, float icon, float authored) => authored + (icon - 14) + (UiText.Line(item.Label, 14) - 14);
 
@@ -316,7 +316,7 @@ namespace Kestrel.UI
             KestrelChrome.Clear(m_Dock?.GetComponent<UIPanelComponent>());
             KestrelChrome.Clear(m_Maps?.GetComponent<UIPanelComponent>());
             float top = Math.Max(HudLayout.AuthoredTop, barBottom + KestrelChrome.Px(24));
-            float bottom = HudLayout.ToolsBottom - KestrelChrome.Px(24);
+            float bottom = HudLayout.StripTop - KestrelChrome.Px(24);
             float icon = KestrelChrome.Px(26) * g, height = 0, label = 0;
             foreach (Item item in m_Items)
             {
@@ -387,7 +387,8 @@ namespace Kestrel.UI
             }
             if (!tabs)
                 Pole(left + KestrelChrome.Px(17), top - KestrelChrome.Px(20), foot + KestrelChrome.Px(28));
-            float railRight = x + width + shift + longer + KestrelChrome.Px(8);
+            // At the largest text the tools take several columns: a panel then covers the last, but stays on the screen.
+            float railRight = Math.Min(x + width + shift + longer + KestrelChrome.Px(8), 0.4f * HudLayout.Canvas.X);
             if (tabs)
             {
                 LaySlip(state, signTop, top, railRight);
@@ -475,7 +476,7 @@ namespace Kestrel.UI
             KestrelChrome.Clear(m_Dock?.GetComponent<UIPanelComponent>());
             KestrelChrome.Clear(m_Maps?.GetComponent<UIPanelComponent>());
             float top = Math.Max(HudLayout.AuthoredTop, barBottom + KestrelChrome.Px(26));
-            float bottom = HudLayout.ToolsBottom - KestrelChrome.Px(24), first = top + KestrelChrome.Px(9);
+            float bottom = HudLayout.StripTop - KestrelChrome.Px(24), first = top + KestrelChrome.Px(9);
             float knob = KestrelChrome.Px(40) * HudLayout.Instrument(KnobGrowth), height = knob + KestrelChrome.Px(9), label = 0;
             foreach (Item item in m_Items)
             {

@@ -39,7 +39,8 @@ namespace Kestrel::Construction
         { return static_cast<f32>(widthsCm[i]) / 200.0f; };
         line.Knots.Add({ points[0], half(0) });
         line.Points.Add(0);
-        if (!smooth || count == 2)
+        // One point is what two drawn on top of each other leave.
+        if (!smooth || count <= 2)
         {
             for (sizet i = 1; i < count; ++i)
             {

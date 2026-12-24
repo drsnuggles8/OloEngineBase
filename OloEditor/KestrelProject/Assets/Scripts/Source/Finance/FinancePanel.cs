@@ -603,11 +603,12 @@ namespace Kestrel
 
             float note = UiText.Wrap(m_Note, full - (form ? KestrelChrome.Px(28) : 0), 28), foot = 4 + note + (form ? KestrelChrome.Px(22) : 6);
             float top = form ? HudLayout.LeftTop : Math.Max(48, HudLayout.LeftTop - 4);
-            // Results are the longest table in the game: the panel may cover the status feed, as it does today.
-            float room = Math.Max(HudLayout.RoomBelow(top), HudLayout.Canvas.Y - HudLayout.Margin - top);
+            // Results are the longest table in the game: the panel takes the whole height, and the feed waits.
+            float across = form ? left : Math.Max(left, Math.Min(372, HudLayout.Canvas.X - HudLayout.Margin - width));
+            float room = HudLayout.Canvas.Y - (across < HudLayout.CornerRight ? HudLayout.CornerBand : HudLayout.Margin) - top;
             float end = m_Frame.Fit(y, at, foot, room);
             Place(m_Note?.Entity, pad + (form ? KestrelChrome.Px(28) : 0), end + 4, full - (form ? KestrelChrome.Px(28) : 0), note);
-            m_Frame.MoveTo(form ? left : Math.Max(left, Math.Min(372, HudLayout.Canvas.X - HudLayout.Margin - width)), top);
+            m_Frame.MoveTo(across, top);
         }
 
         private float LayTabs(float x, float y, float full, bool form)
@@ -882,7 +883,7 @@ namespace Kestrel
                 SetInteractable(m_PassMore[i], row != null);
             }
             BusinessDay? today = m_Days.Count > 0 && !m_Days.Row(m_Days.Count - 1).Closed ? m_Days.Row(m_Days.Count - 1) : (BusinessDay?)null;
-            SetText(m_Headline, FinanceText.Demand(m_Demand.Current, FinanceText.PriceAsked(m_Demand.Current, Pass(0), today), Pass(0)?.ReferencePrice));
+            SetText(m_Headline, FinanceText.Demand(m_Demand.Current, FinanceText.PriceAsked(m_Demand.Current, Pass(0), today), Pass(0)?.ReferencePrice, view is IReachView { NobodyReachesALift: true }));
 
             ResortCalendar? calendar = view?.Calendar;
             for (int column = 0; column < DayColumns; ++column)

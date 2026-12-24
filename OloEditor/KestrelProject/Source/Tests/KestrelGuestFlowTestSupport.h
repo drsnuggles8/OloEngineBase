@@ -29,14 +29,14 @@ namespace Kestrel::Tests
         ASSERT_EQ(outcome.Status, OloEngine::GameCommandStatus::Applied) << command << ": " << outcome.Reason;
     }
 
-    inline void BuildFirstDescent(OloEngine::Ref<OloEngine::Scene>& scene)
+    inline void BuildFirstDescent(OloEngine::Ref<OloEngine::Scene>& scene, const OloEngine::GameNewWorldParams& start = BareJanuary())
     {
         ResetWaterSystems();
         scene = OloEngine::Scene::Create();
         ASSERT_TRUE(OloEngine::SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
         scene->SetRenderingEnabled(false);
         scene->PinGameContent();
-        scene->PrepareNewGameWorld({});
+        scene->PrepareNewGameWorld(start);
         Clock::Ensure(*scene).Pacing.Speed = 0;
         scene->OnUpdateRuntime(OloEngine::Timestep{ 0.0f });
         ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));

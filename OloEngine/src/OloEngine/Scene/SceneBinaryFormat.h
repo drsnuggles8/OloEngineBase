@@ -122,9 +122,10 @@ namespace OloEngine
         // v10 (#1929): UIDataComponent joins the binary component blocks.
         // v11 (#2078): additional fields on four UI widgets.
         // v12 (#2086): CrowdAnimationComponent gains m_ShadowCascadeMask.
-        // v13 (#2095): outlines on UI panels and buttons, wrapped text, counted icons.
-        constexpr u32 CurrentVersion = 13;
-        constexpr u32 MinSupportedVersion = 13;
+        // v15 (#2215): the directional light gains two shadow fields (13 and 14 belong to open branches).
+        // v16 (#2095): outlines on UI panels and buttons, wrapped text, counted icons.
+        constexpr u32 CurrentVersion = 16;
+        constexpr u32 MinSupportedVersion = 16;
 
         // Per-entity storage kind (the u8 that prefixes each EntityRecord).
         enum EntityKind : u8

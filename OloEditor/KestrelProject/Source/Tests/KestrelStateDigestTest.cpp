@@ -66,7 +66,8 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(25); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: trail authoring (#1742); 21: economy (#1751); 22: operator contracts (#1750); 23: snow operations (#1738); 24: market size and business days (#1866); 25: the guests' coaches (#2209)
+            static_assert(StateDigest::kVersion == 29, "a new digest version: bring this definition up to it, then this line");
+            hasher.WriteU32(29); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: trail authoring (#1742); 21: economy (#1751); 22: operator contracts (#1750); 23: snow operations (#1738); 24: market size and business days (#1866); 25: boarding by the second (#2191); 26: patrol (#1857), reputation (#1860) and ski school (#1859); 27: level pads (#2157); 28: each run's snow (#2169); 29: the guests' coaches (#2209)
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -174,6 +175,9 @@ namespace Kestrel::Tests
             hasher.WriteU64(0);
             hasher.WriteI64(0);
             hasher.WriteU64(0);
+            // Version 26: the ski patrol (#1857), absent in these scenes.
+            hasher.BeginSection("Kestrel.Patrol");
+            hasher.WriteU8(0);
             hasher.BeginSection("Kestrel.PisteNetwork");
             for (int emptyRecordSet = 0; emptyRecordSet < 5; ++emptyRecordSet)
                 hasher.WriteU64(0);
@@ -192,6 +196,9 @@ namespace Kestrel::Tests
                 hasher.WriteF32(0.0f);
                 hasher.WriteU32(0);
             }
+            // Version 26: the reputation (#1860), absent in these scenes.
+            hasher.BeginSection("Kestrel.Reputation");
+            hasher.WriteU8(0);
             // Version 12: the researched list (#1752), empty in these scenes.
             hasher.BeginSection("Kestrel.Research");
             hasher.WriteU64(0);
@@ -204,6 +211,17 @@ namespace Kestrel::Tests
                 hasher.WriteU64(rng.Domains[i].State);
                 hasher.WriteU64(rng.Domains[i].Increment);
             }
+            // Version 26: the ski school (#1859), the empty record in these scenes: no price
+            // set, nothing unposted, no staffing and no pupil.
+            hasher.BeginSection("Kestrel.SkiSchool");
+            hasher.WriteU8(0);
+            hasher.WriteI64(0);
+            hasher.WriteI64(0);
+            hasher.WriteI64(0);
+            hasher.WriteU64(0);
+            hasher.WriteI64(0);
+            hasher.WriteU64(0);
+            hasher.WriteU64(0);
             hasher.BeginSection("Kestrel.Snowpack");
             hasher.WriteU8(0); // No terrain in these fixtures.
             hasher.BeginSection("Kestrel.Weather");
@@ -305,7 +323,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v24@50ec1012b7d7c1c2:bcc49f407d746de0");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v29@7318826925e8a99f:77876129132e6604");
         RecordProperty("canonical_digest", golden.ToString());
     }
 

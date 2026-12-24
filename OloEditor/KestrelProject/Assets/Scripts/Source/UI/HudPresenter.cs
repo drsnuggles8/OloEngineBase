@@ -103,7 +103,12 @@ namespace Kestrel.UI
         public static string Guests(int guests) => $"Guests {Number(guests)}";
 
         public static string Rating(float rating) =>
-            $"Rating {Math.Round(float.IsNaN(rating) ? 0 : Math.Max(0, Math.Min(5, rating)), 1).ToString("0.0", s_Culture)} / 5";
+            $"Rating {ReputationText.Stars(float.IsNaN(rating) ? 0 : rating)} / 5";
+
+        /// <summary>The rating after its caption: the stars, or why there are none.</summary>
+        public static string RatingValue(IResortStateView view) =>
+            view.Rating is float rating ? Rating(rating).Substring("Rating ".Length)
+            : view is NativeResort native ? native.MissingRating : "unavailable";
 
         /// <summary>The configured indicators on one line, in a fixed order.</summary>
         public static string Indicators(IResortStateView view, HudIndicators shown)
@@ -118,7 +123,7 @@ namespace Kestrel.UI
             if ((shown & HudIndicators.Guests) != 0)
                 parts.Add(view.Guests is int guests ? Guests(guests) : "Guests unavailable");
             if ((shown & HudIndicators.Rating) != 0)
-                parts.Add(view.Rating is float rating ? Rating(rating) : "Rating unavailable");
+                parts.Add("Rating " + RatingValue(view));
             return string.Join("   |   ", parts);
         }
 
@@ -145,26 +150,6 @@ namespace Kestrel.UI
 
         public static string AdvanceRefusal(IResortStateView view) =>
             string.IsNullOrEmpty(view.AdvanceRefusal) ? null : $"Advance refused: {view.AdvanceRefusal}";
-
-        /// <summary>Every refused command the player should read, on one line, or null.</summary>
-        public static string CommandRefusals(IResortStateView view)
-        {
-            string speed = SpeedRefusal(view), advance = AdvanceRefusal(view);
-            if (speed == null)
-                return advance;
-            return advance == null ? speed : $"{speed}   |   {advance}";
-        }
-
-        /// <summary>Give a live lift report the full feed width. Only the
-        /// short empty states share a row with the notification status.</summary>
-        public static (string Lifts, string Notices) ServiceAvailability(IResortStateView view)
-        {
-            string lifts = view.Lifts == null ? "Lifts unavailable" : LiftOperations(view.Lifts);
-            string notifications = view.Notifications == null ? "Notifications unavailable" : null;
-            if (notifications != null && (view.Lifts == null || view.Lifts.Count == 0))
-                return ($"{lifts}   |   {notifications}", null);
-            return (lifts, notifications);
-        }
 
         /// <summary>The resort's lifts in one line: how many run, how many riders
         /// they carry against their capacity, and the longest queue with its wait.
@@ -208,6 +193,7 @@ namespace Kestrel.UI
         {
             NotificationKind.Problem => new StatusBadge("!", "Problem", BadgeTone.Alert),
             NotificationKind.Warning => new StatusBadge("?", "Warning", BadgeTone.Caution),
+            NotificationKind.Hint => new StatusBadge(">", "Next", BadgeTone.Good),
             _ => new StatusBadge("i", "Info", BadgeTone.Neutral)
         };
 
@@ -233,6 +219,17 @@ namespace Kestrel.UI
                 ? $"{Number(lift.QueueLength)} skiers waiting for evacuation"
                 : $"Queue {Number(lift.QueueLength)}, wait {Number(lift.WaitMinutes)} min");
             return text.ToString();
+        }
+
+        /// <summary>A lift under the pointer, on two lines: its name and state, then who waits and rides or why
+        /// it stands still.</summary>
+        public static string LiftHover(ILiftView lift)
+        {
+            string head = $"{lift.Name}   {LiftBadge(lift.Status).Label}";
+            if (lift.Status == LiftStatus.Running || lift.QueueLength > 0)
+                return $"{head}\n{Number(lift.QueueLength)} waiting, {Number(lift.WaitMinutes)} min   {Number(lift.RidersPerHour)} riders/h";
+            string cause = lift.StatusCause;
+            return string.IsNullOrEmpty(cause) ? head : $"{head}\n{char.ToUpperInvariant(cause[0])}{cause.Substring(1)}";
         }
 
         /// <summary>Operational and financial detail, shown on demand (U-05, U-09).</summary>
@@ -305,9 +302,12 @@ namespace Kestrel.UI
             ? "Test complete   Ctrl+G open"
             : $"Testing   {remaining} sim s left";
 
+        /// <summary>What Construction_GetOperation answers for a bottom station guests cannot walk to.</summary>
+        internal const uint TooFarForGuests = 2;
+
         internal static string Connection(uint link, LiftCause cause)
         {
-            if (link == 2)
+            if (link == TooFarForGuests)
                 return "Too far to walk, and no run leads here";
             if (link == 1)
                 return "Missing piste from top to base";
@@ -401,11 +401,18 @@ namespace Kestrel.UI
         }
     }
 
-    /// <summary>Which notifications the feed shows: newest first, dismissed ones
-    /// gone, at most <see cref="Rows"/>.</summary>
+    /// <summary>Which events the feed shows: newest first, dismissed ones gone, at most <see cref="Rows"/>.
+    /// Good news leaves by itself; a warning or a problem stays until the player opens it or newer ones push
+    /// it out, or for a while when the list of problems keeps it (<see cref="ResortNotification.Passes"/>).</summary>
     public sealed class NotificationFeed
     {
+        /// <summary>Real seconds an <see cref="NotificationKind.Info"/> row is shown.</summary>
+        internal const float InfoSeconds = 20;
+        /// <summary>And one that passes though it is a warning.</summary>
+        internal const float PassingSeconds = 60;
+
         private readonly HashSet<int> m_Dismissed = new HashSet<int>();
+        private readonly Dictionary<int, float> m_Shown = new Dictionary<int, float>();
         private readonly List<ResortNotification> m_Visible = new List<ResortNotification>();
         private readonly List<ResortNotification> m_Scratch = new List<ResortNotification>();
 
@@ -420,6 +427,20 @@ namespace Kestrel.UI
         public void Dismiss(int notificationId) => m_Dismissed.Add(notificationId);
 
         public int DismissedCount => m_Dismissed.Count;
+
+        /// <summary>Once per frame, in real time: how long each visible row has been there.</summary>
+        public void Tick(float seconds)
+        {
+            foreach (ResortNotification row in m_Visible)
+            {
+                if (row.Kind != NotificationKind.Info && !row.Passes)
+                    continue;
+                m_Shown.TryGetValue(row.Id, out float shown);
+                m_Shown[row.Id] = shown += seconds;
+                if (shown >= (row.Passes ? PassingSeconds : InfoSeconds))
+                    m_Dismissed.Add(row.Id);
+            }
+        }
 
         /// <summary>Recompute the visible rows; true when they changed.</summary>
         public bool Update(IReadOnlyList<ResortNotification> all)
@@ -461,8 +482,8 @@ namespace Kestrel.UI
         /// <summary>Where a level stands on the speed track: pause, watch, then the numbers.</summary>
         public static int Slot(SimSpeed speed) => speed == SimSpeed.Paused ? 0 : speed == SimSpeed.Watch ? 1 : (int)speed + 1;
 
-        /// <summary>The level at a place on the speed track: the inverse of Slot.</summary>
-        public static SimSpeed At(int slot) => slot == 0 ? SimSpeed.Paused : slot == 1 ? SimSpeed.Watch : (SimSpeed)(slot - 1);
+        /// <summary>The level at a place on the track: the inverse of <see cref="Slot"/>.</summary>
+        public static SimSpeed At(int slot) => slot <= 0 ? SimSpeed.Paused : slot == 1 ? SimSpeed.Watch : (SimSpeed)(slot - 1);
 
         /// <summary>One level slower or faster, down to the watch speed. Paused (by the player or by a stop
         /// condition) stays paused: resuming is TogglePause's job, so neither key

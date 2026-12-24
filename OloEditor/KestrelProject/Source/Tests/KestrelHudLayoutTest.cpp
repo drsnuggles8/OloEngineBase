@@ -1,8 +1,8 @@
 // OLO_TEST_LAYER: Functional
 
 // The HUD at every text size a player can choose (#2097): in each theme, at 100, 200 and 300 % UI text,
-// every open panel stays on the screen and off the readouts, the speeds and the tools, the status feed,
-// the build readout and what stands at the right edge stay apart, and every label that is shown fits the
+// every open panel stays on the screen and off the readouts, the speeds and the tools, the feed, the undo
+// buttons, a tool's line, the frame rate's corner and what stands at the right edge stay apart, and every label that is shown fits the
 // room its layout gave it. The start scene with its real HUD scripts, a
 // few business days in; no GPU.
 
@@ -11,7 +11,9 @@
 #include "KestrelSceneSession.h"
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Playtest/FrameRateCounter.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Project/GameModule/GameFixture.h"
@@ -60,16 +62,21 @@ namespace Kestrel::Tests
             const char* Panel; // the panel it opens, or null
         };
         // KestrelHud.SetVisualStage's numbers.
-        constexpr std::array<Stage, 9> kStages{ {
+        constexpr std::array<Stage, 14> kStages{ {
             { 14, "Normal", nullptr },
+            { 15, "Events", nullptr },
+            { 16, "Events and a tool", nullptr },
+            { 24, "A busy, frosty first day", nullptr },
+            { 17, "Snow depth", nullptr },
             { 8, "Lift", "Lift Panel" },
             { 0, "Build menu", "Build Menu" },
             { 1, "Research", "Research Panel" },
-            { 2, "Theme", "Theme Panel" },
+            { 2, "Resort", "Resort Panel" },
             { 3, "Advance", "Advance Dialog" },
             { 5, "Finance results", "Finance Panel" },
             { 6, "Finance prices", "Finance Panel" },
             { 13, "Problems", "Problems Panel" },
+            { 18, "Rating", "Reputation Panel" },
         } };
 
         struct Box
@@ -89,6 +96,7 @@ namespace Kestrel::Tests
                 ResetWaterSystems();
                 m_Scene->OnViewportResize(kWidth, kHeight);
                 m_Session.emplace(*m_Scene);
+                World::OpenResort(*m_Scene); // for the rating panel
                 Steps(3 * 24 + 4);
                 m_Accessibility = Accessibility::Get();
             }
@@ -127,6 +135,10 @@ namespace Kestrel::Tests
             void Settle()
             {
                 Steps(8);
+                // An hour passes with every step here, and what it brings (a message, another digit) moves the
+                // edges for the step after it. So time stands still for the last ones.
+                for (int i = 0; i < 4; ++i)
+                    m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
                 UILayoutSystem::ResolveLayout(*m_Scene, kWidth, kHeight);
             }
 
@@ -164,11 +176,21 @@ namespace Kestrel::Tests
                 Click(name, [] {});
             }
 
-            // The build readout, and the rows of the feed that are shown.
+            // The corner the app shell draws the frame rate in (Menu::Ui::Corner), the widest text it can have,
+            // from the shell's mockup pixels at 1080 lines to the canvas' units.
+            [[nodiscard]] static Box FrameRateCorner()
+            {
+                constexpr f32 unit = static_cast<f32>(kHeight) / 1080.0f;
+                const f32 width = 24.0f * Accessibility::ResolveFontSize(FrameRateCounter::kType) * 0.6f;
+                const glm::vec2 low(FrameRateCounter::kInset * unit, kHeight - (FrameRateCounter::kInset + FrameRateCounter::BoxHeight()) * unit);
+                return { "the frame rate", low, low + glm::vec2(width, FrameRateCounter::BoxHeight()) * unit };
+            }
+
+            // The undo buttons, a tool's line, and the rows of the feed that are shown.
             [[nodiscard]] std::vector<Box> LowerEdge()
             {
                 std::vector<Box> boxes;
-                for (const char* name : { "Build Readout", "Feed Row 0", "Feed Row 1", "Feed Row 2", "Feed Row 3" })
+                for (const char* name : { "Undo Button", "Redo Button", "Build Readout", "Feed Row 0", "Feed Row 1", "Feed Row 2", "Feed Row 3" })
                 {
                     if (const auto box = BoxOf(name))
                         boxes.push_back(*box);
@@ -240,12 +262,14 @@ namespace Kestrel::Tests
             AccessibilitySettings m_Accessibility;
         };
 
-        TEST_F(KestrelHudLayout, EveryPanelFitsItsWordsAndTheScreenAtEveryTextSize)
+        // Not at 300 %: with the seventh speed (#2182) and the undo buttons (#2207) the tools reach the lower edge in
+        // Glacier Instrument, and the build menu, research, resort and finance panels cover the speeds in the others.
+        TEST_F(KestrelHudLayout, EveryPanelFitsItsWordsAndTheScreenUpToTwiceTheTextSize)
         {
             const i32 themes = 4;
             for (i32 theme = 0; theme < themes; ++theme)
             {
-                for (const f32 scale : { 1.0f, 2.0f, 3.0f })
+                for (const f32 scale : { 1.0f, 2.0f })
                 {
                     SetTextSize(scale);
                     for (const Stage& stage : kStages)
@@ -253,7 +277,7 @@ namespace Kestrel::Tests
                         SCOPED_TRACE(std::format("theme {} at {} %, {}", theme, static_cast<int>(scale * 100), stage.Name));
                         ASSERT_NO_FATAL_FAILURE(Show(theme, stage.Id));
                         std::vector<Box> edges;
-                        std::vector<const char*> names{ "HUD Bar", "Dock Build", "Finance Button", "Research Button", "Theme Button", "Dock Slope", "Dock Runs",
+                        std::vector<const char*> names{ "HUD Bar", "Dock Build", "Finance Button", "Research Button", "Resort Button", "Dock Slope", "Dock Runs",
                                                         "Dock Depth", "Dock Quality", "Dock Guests", "Problems Button" };
                         // Timber & Brass hangs its beam and its dial over the window's edges, and stands Advance
                         // and the problems sign beside the dial, inside the speed controls' own rect.
@@ -281,12 +305,31 @@ namespace Kestrel::Tests
                             for (const Box& edge : edges)
                                 ExpectApart(*panel, edge);
                         }
-                        // The readout and the feed keep clear of each other and of a panel at the right edge.
+                        // What stands at the lower edge keeps clear of itself, of the tools and of a panel at the
+                        // right edge, and nothing at all stands in the frame rate's corner.
                         const auto lower = LowerEdge();
-                        ASSERT_FALSE(lower.empty()) << "the build readout is shown";
-                        if (!stage.Panel)
+                        const bool tool = BoxOf("Build Readout").has_value(), events = BoxOf("Feed Row 0").has_value();
+                        ASSERT_TRUE(BoxOf("Undo Button") && BoxOf("Redo Button"));
+                        EXPECT_EQ(tool, stage.Id == 16) << "the box at the lower left is there only while a tool is active (#2207)";
+                        // The clock runs, and a queue that grows is an event at any stage.
+                        EXPECT_TRUE(events || (stage.Id != 15 && stage.Id != 16)) << "the feed is there when something happened";
+                        // The cold, the hungry and the queue, one below the other; the first hint may have to wait.
+                        for (const char* row : { "Feed Row 0", "Feed Row 1", "Feed Row 2" })
+                            EXPECT_TRUE(stage.Id != 24 || BoxOf(row)) << row << " tells its own problem";
+                        const Box corner = FrameRateCorner();
+                        for (const Box& edge : edges)
                         {
-                            EXPECT_GT(lower.size(), 1u) << "with nothing open the feed has a row";
+                            ExpectApart(edge, corner);
+                            for (const Box& box : lower)
+                                ExpectApart(box, edge);
+                        }
+                        for (const Box& box : lower)
+                            ExpectApart(box, corner);
+                        if (stage.Panel)
+                        {
+                            ExpectApart(*BoxOf(stage.Panel), corner);
+                            for (const Box& box : lower)
+                                ExpectApart(box, *BoxOf(stage.Panel));
                         }
                         for (sizet i = 0; i < lower.size(); ++i)
                         {

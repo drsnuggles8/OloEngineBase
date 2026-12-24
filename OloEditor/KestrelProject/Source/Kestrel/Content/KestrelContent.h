@@ -37,6 +37,8 @@ namespace Kestrel::Content
     inline constexpr i64 kMaxHourlyLiftCost = 500'000'000'000;
     // Construction works priced by size: trails, grading and forest clearing (#1990).
     inline constexpr std::string_view kWork = "Work";
+    // The level ground under a building or a lift station (#2157).
+    inline constexpr std::string_view kPad = "Pad";
     inline constexpr std::string_view kPisteRule = "PisteRule";
     // A kind of fun run: what may be built, what it costs and which lifts carry its guests (#2185).
     inline constexpr std::string_view kFunRun = "FunRun";
@@ -45,6 +47,7 @@ namespace Kestrel::Content
     inline constexpr std::string_view kLoanProduct = "LoanProduct";
     inline constexpr i64 kMaxOperatorWage = 1'000'000; // minor units per hour
     inline constexpr std::string_view kEconomyModel = "EconomyModel";
+    inline constexpr std::string_view kSkiSchoolModel = "SkiSchoolModel";
     inline constexpr std::string_view kClimateMonth = "ClimateMonth";
     inline constexpr std::string_view kClimateStation = "ClimateStation";
 

@@ -23,6 +23,7 @@ new run, or the record to change. The C# struct in `RunTool.cs` mirrors it field
 | Its own loops stay 7 m apart | *The run meets itself here. Keep its loops farther apart.* |
 | No piste, building, lift or other run in its corridor of 10 m to either side | *A toboggan run cannot cross a piste. Lead it past the piste.* |
 | The road and the village of the start valley stay free | *The road and the village stay free. Lead the run past them.* |
+| Nothing built beside it later moves its ground ([level pads](construction-transactions.md)) | *This would move the ground under the toboggan run X. Build farther away from it.* |
 | Changed only while closed | *Close this run before you change it.* |
 
 **Too fast, too steep or too high a wave is a warning and never a refusal** (the owner's first answer).
@@ -95,8 +96,8 @@ sledders still use the seated chairlift pose and wear skis until the animations 
 
 ## Save and digest
 
-Construction block 9 stores each run's name, wall and wave heights, laid line and pieces. Guest block 4 stores each sledder's
-`Outing`, the sled hire's money, and for each run its wear, next start, credits and day. The state digest (version 26) covers
+Construction block 10 stores each run's name, wall and wave heights, laid line and pieces. Guest block 4 stores each sledder's
+`Outing`, the sled hire's money, and for each run its wear, next start, credits and day. The state digest (version 30) covers
 the same fields.
 
 ## Tests

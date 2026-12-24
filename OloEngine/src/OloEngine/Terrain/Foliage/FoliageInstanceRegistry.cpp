@@ -1,9 +1,12 @@
 #include "OloEnginePCH.h"
 #include "FoliageInstanceRegistry.h"
 
+#include "OloEngine/Task/ParallelFor.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -92,7 +95,11 @@ namespace OloEngine
     {
         OLO_CORE_ASSERT(!m_Generating, "Cannot seed an active foliage generation");
         if (includeRecords)
+        {
             m_Records = published.m_Records;
+            m_ByPlacement = published.m_ByPlacement;
+            // Not m_ById: BeginGeneration, which must follow, rebuilds it.
+        }
         m_LayerKeysByName = published.m_LayerKeysByName;
         m_NextLayerKey = published.m_NextLayerKey;
         m_NextId = published.m_NextId;
@@ -129,22 +136,56 @@ namespace OloEngine
 
         // Everything live becomes a candidate for survival. Whatever is still
         // here at EndGeneration was not re-emitted, and retires.
-        m_Previous.clear();
-        m_Previous.reserve(m_Records.Num());
-        for (const auto& record : m_Records)
-        {
-            m_Previous.emplace(record.m_Key, PreviousRecord{ record.m_Id, record.m_StateHash, record.Pose() });
-        }
+        m_Previous = std::move(m_Records);
+        m_PreviousByPlacement = std::move(m_ByPlacement);
+        m_PreviousTaken.Init(false, m_PreviousByPlacement.Num());
+        m_PreviousCursor = 0;
 
         m_Records.Reset();
+        m_Records.Reserve(m_Previous.Num());
         ++m_RecordsEpoch;
-        m_ById.clear();
-        m_ByPlacement.clear();
+        m_ById.Reset();
+        m_ByPlacement.Reset();
         m_BufferRows.Reset();
         m_LastDelta.m_Added.Reset();
         m_LastDelta.m_Retired.Reset();
         m_LastDelta.m_Survived = 0;
         m_LastDelta.m_Updated = 0;
+    }
+
+    const FoliageInstanceRecord* FoliageInstanceRegistry::TakePrevious(const FoliagePlacementKey& key)
+    {
+        const auto precedes = [this](u32 index, const FoliagePlacementKey& wanted)
+        { return FoliagePlacementPrecedes(m_Previous[static_cast<i32>(index)].m_Key, wanted); };
+        // Both generations run in cell order, so the match is at the cursor or a
+        // few retired cells after it. Anything else is a search.
+        constexpr i32 kStepsBeforeSearch = 8;
+        const i32 count = m_PreviousByPlacement.Num();
+        i32 at = m_PreviousCursor;
+        bool found = false;
+        if (at == 0 || precedes(m_PreviousByPlacement[at - 1], key))
+        {
+            for (i32 step = 0; !found && step < kStepsBeforeSearch; ++step)
+            {
+                found = at >= count || !precedes(m_PreviousByPlacement[at], key);
+                if (!found)
+                    ++at;
+            }
+        }
+        if (!found)
+        {
+            const u32* const first = m_PreviousByPlacement.GetData();
+            at = static_cast<i32>(std::lower_bound(first, first + count, key, precedes) - first);
+        }
+        m_PreviousCursor = at;
+        if (at >= count || m_PreviousTaken[at])
+            return nullptr;
+        const auto& record = m_Previous[static_cast<i32>(m_PreviousByPlacement[at])];
+        if (!(record.m_Key == key))
+            return nullptr;
+        m_PreviousTaken[at] = true;
+        m_PreviousCursor = at + 1;
+        return &record;
     }
 
     u32 FoliageInstanceRegistry::AcquireLayerKey(const std::string& name, u32 nameOrdinal)
@@ -258,16 +299,15 @@ namespace OloEngine
         // material) may move — and if they did, that is an UPDATE the
         // generation counter has to reflect. Otherwise it is a new plant and
         // gets a fresh id.
-        if (const auto it = m_Previous.find(key); it != m_Previous.end())
+        if (const auto* previous = TakePrevious(key))
         {
-            record.m_Id = it->second.m_Id;
+            record.m_Id = previous->m_Id;
             record.m_Survived = true;
-            record.m_PreviousPose = it->second.m_Pose;
-            if (it->second.m_StateHash != record.m_StateHash)
+            record.m_PreviousPose = previous->Pose();
+            if (previous->m_StateHash != record.m_StateHash)
             {
                 ++m_LastDelta.m_Updated;
             }
-            m_Previous.erase(it);
             ++m_LastDelta.m_Survived;
         }
         else
@@ -302,28 +342,38 @@ namespace OloEngine
 
         // Whatever was not re-emitted is gone. Ids are monotonic, so these can
         // never be handed out again — retirement is permanent by construction.
-        m_LastDelta.m_Retired.Reserve(m_Previous.size());
-        for (const auto& [key, previous] : m_Previous)
+        for (i32 i = 0; i < m_PreviousByPlacement.Num(); ++i)
         {
-            m_LastDelta.m_Retired.Add(previous.m_Id);
+            if (!m_PreviousTaken[i])
+                m_LastDelta.m_Retired.Add(m_Previous[static_cast<i32>(m_PreviousByPlacement[i])].m_Id);
         }
-        m_Previous.clear();
+        m_Previous.Empty();
+        m_PreviousByPlacement.Empty();
+        m_PreviousTaken.Empty();
+        m_PreviousCursor = 0;
 
-        // Deterministic order so a delta is comparable run to run; the hash
-        // map's iteration order is not.
+        // By id, so a delta is comparable run to run.
         std::ranges::sort(std::span(m_LastDelta.m_Retired.GetData(), static_cast<sizet>(m_LastDelta.m_Retired.Num())));
         std::ranges::sort(std::span(m_LastDelta.m_Added.GetData(), static_cast<sizet>(m_LastDelta.m_Added.Num())));
 
-        m_ById.reserve(m_Records.Num());
-        m_ByPlacement.reserve(m_Records.Num());
-        for (u32 i = 0; i < static_cast<u32>(m_Records.Num()); ++i)
+        const auto index = [this](TArray<u32>& order, const auto& precedes)
         {
-            const auto& record = m_Records[i];
-            [[maybe_unused]] const auto idInserted = m_ById.emplace(record.m_Id, i).second;
-            OLO_CORE_ASSERT(idInserted, "FoliageInstanceRegistry: duplicate instance id");
-            [[maybe_unused]] const auto keyInserted = m_ByPlacement.emplace(record.m_Key, i).second;
-            OLO_CORE_ASSERT(keyInserted, "FoliageInstanceRegistry: duplicate placement key in one generation");
-        }
+            order.SetNumUninitialized(m_Records.Num());
+            for (i32 i = 0; i < order.Num(); ++i)
+                order[i] = static_cast<u32>(i);
+            const std::span<u32> all(order.GetData(), static_cast<sizet>(order.Num()));
+            if (!std::ranges::is_sorted(all, precedes))
+                std::ranges::sort(all, precedes);
+            // Neither ids nor placements repeat within one generation.
+            return std::ranges::adjacent_find(all, [&precedes](u32 a, u32 b)
+                                              { return !precedes(a, b); }) == all.end();
+        };
+        [[maybe_unused]] const bool idsDiffer = index(m_ById, [this](u32 a, u32 b)
+                                                      { return m_Records[static_cast<i32>(a)].m_Id < m_Records[static_cast<i32>(b)].m_Id; });
+        OLO_CORE_ASSERT(idsDiffer, "FoliageInstanceRegistry: duplicate instance id");
+        [[maybe_unused]] const bool placementsDiffer = index(m_ByPlacement, [this](u32 a, u32 b)
+                                                             { return FoliagePlacementPrecedes(m_Records[static_cast<i32>(a)].m_Key, m_Records[static_cast<i32>(b)].m_Key); });
+        OLO_CORE_ASSERT(placementsDiffer, "FoliageInstanceRegistry: duplicate placement key in one generation");
 
         RebuildGroups();
 
@@ -466,67 +516,120 @@ namespace OloEngine
         m_Groups.Reset();
         m_GroupMemberBytes = 0;
 
-        std::unordered_map<GroupKey, u32, GroupKeyHash> groupLookup;
-        groupLookup.reserve(m_Records.Num() / 8 + 1);
+        // A forest has close to a million plants in many small groups. First which
+        // group each plant is in, then the groups' members in one array, then the
+        // groups fill their lists side by side. A row of cells stays in one group
+        // for several plants, so most of them need no lookup.
+        const auto cellOf = [](const glm::vec3& position)
+        {
+            // A plant without a place gets the last cell that an i32 holds: far from
+            // every real one, so it spoils no other group's bounds.
+            const glm::vec2 cell = glm::floor(glm::vec2(position.x, position.z) / kGroupSize);
+            constexpr f32 kNowhere = -2147483648.0f;
+            return std::abs(cell.x) < -kNowhere && std::abs(cell.y) < -kNowhere ? cell : glm::vec2(kNowhere);
+        };
+        glm::vec2 lo(std::numeric_limits<f32>::max());
+        glm::vec2 hi(std::numeric_limits<f32>::lowest());
+        u32 layerCount = 0;
+        for (const auto& record : m_Records)
+        {
+            const glm::vec2 cell = cellOf(record.m_Position);
+            lo = glm::min(lo, cell);
+            hi = glm::max(hi, cell);
+            layerCount = std::max(layerCount, record.m_LayerIndex + 1u);
+        }
+        // Cell -> group + 1, for every layer: a plain grid, because the plants of
+        // one terrain are close together. Plants scattered over more cells than
+        // this (65 km at one layer) go through the hash map.
+        constexpr f64 kMaxGridCells = 1 << 24;
+        const glm::dvec2 extent = m_Records.IsEmpty() ? glm::dvec2(0.0) : glm::dvec2(hi) - glm::dvec2(lo) + 1.0;
+        const bool useGrid = extent.x * extent.y * layerCount <= kMaxGridCells;
+        const u32 columns = useGrid ? static_cast<u32>(extent.x) : 0u;
+        const u32 rows = useGrid ? static_cast<u32>(extent.y) : 0u;
+        TArray<u32> grid(static_cast<i32>(columns * rows * layerCount), 0u);
+        std::unordered_map<GroupKey, u32, GroupKeyHash> scattered;
 
+        TArray<i32> sizes;
+        GroupKey current;
+        u32 currentGroup = 0;
         for (auto& record : m_Records)
         {
-            const auto cellX = static_cast<i32>(std::floor(record.m_Position.x / kGroupSize));
-            const auto cellZ = static_cast<i32>(std::floor(record.m_Position.z / kGroupSize));
-
-            const GroupKey key{ .m_LayerIndex = record.m_LayerIndex, .m_CellX = cellX, .m_CellZ = cellZ };
-
-            auto it = groupLookup.find(key);
-            if (it == groupLookup.end())
+            const glm::vec2 cell = cellOf(record.m_Position);
+            const GroupKey key{ .m_LayerIndex = record.m_LayerIndex, .m_CellX = static_cast<i32>(cell.x), .m_CellZ = static_cast<i32>(cell.y) };
+            if (sizes.IsEmpty() || !(key == current))
             {
-                FoliageSpatialGroup group;
-                group.m_LayerIndex = record.m_LayerIndex;
-                group.m_Cell = glm::ivec2(cellX, cellZ);
-                group.m_LocalBounds = record.m_LocalBounds;
-                m_Groups.Add(std::move(group));
-                it = groupLookup.emplace(key, static_cast<u32>(m_Groups.Num() - 1)).first;
+                current = key;
+                u32& group = useGrid ? grid[static_cast<i32>((key.m_LayerIndex * rows + static_cast<u32>(cell.y - lo.y)) * columns + static_cast<u32>(cell.x - lo.x))]
+                                     : scattered[key];
+                if (group == 0u)
+                {
+                    FoliageSpatialGroup added;
+                    added.m_LayerIndex = key.m_LayerIndex;
+                    added.m_Cell = glm::ivec2(key.m_CellX, key.m_CellZ);
+                    added.m_LocalBounds = record.m_LocalBounds;
+                    m_Groups.Add(std::move(added));
+                    sizes.Add(0);
+                    group = static_cast<u32>(m_Groups.Num());
+                }
+                currentGroup = group - 1u;
             }
-            else
-            {
-                m_Groups[it->second].m_LocalBounds = m_Groups[it->second].m_LocalBounds.Union(record.m_LocalBounds);
-            }
-
-            auto& group = m_Groups[it->second];
-            group.m_Instances.Add(record.m_Id);
-            if (record.m_Representation == FoliageRepresentation::Unsupported)
-            {
-                ++group.m_UnsupportedCount;
-            }
-            else
-            {
-                ++group.m_RepresentedCount;
-            }
-            record.m_GroupIndex = it->second;
+            record.m_GroupIndex = currentGroup;
+            ++sizes[static_cast<i32>(currentGroup)];
         }
-
-        // Ascending canonical ID, once per rebuild. Record order follows slot
-        // reuse, so consumers that key off identity — the ray-tracing producer
-        // groups plants into BLASes by it — would otherwise re-sort a copy
-        // every frame to get a stable grouping.
-        for (auto& group : m_Groups)
+        TArray<i32> ends; // each group's start, moved to its end by the loop below
+        ends.Reserve(sizes.Num());
+        i32 end = 0;
+        for (const i32 size : sizes)
         {
-            std::sort(group.m_Instances.GetData(), group.m_Instances.GetData() + group.m_Instances.Num());
-            group.m_RecordIndices.Reset();
-            group.m_RecordIndices.Reserve(group.m_Instances.Num());
-            for (const FoliageInstanceId id : group.m_Instances)
-                group.m_RecordIndices.Add(m_ById.at(id));
-            m_GroupMemberBytes += group.m_Instances.GetAllocatedSize() + group.m_RecordIndices.GetAllocatedSize();
+            ends.Add(end);
+            end += size;
         }
+        TArray<u32> members; // record indices, group by group
+        members.SetNumUninitialized(m_Records.Num());
+        for (i32 i = 0; i < m_Records.Num(); ++i)
+            members[ends[static_cast<i32>(m_Records[i].m_GroupIndex)]++] = static_cast<u32>(i);
+
+        ParallelFor("FoliageGroups", m_Groups.Num(), 256, [&](i32 index)
+                    {
+            auto& group = m_Groups[index];
+            const std::span<u32> own(members.GetData() + (ends[index] - sizes[index]), static_cast<sizet>(sizes[index]));
+            // Ascending canonical ID, once per rebuild. Record order follows slot
+            // reuse, so consumers that key off identity — the ray-tracing producer
+            // groups plants into BLASes by it — would otherwise re-sort a copy
+            // every frame to get a stable grouping. Most groups are in order already.
+            const auto byId = [this](u32 a, u32 b)
+            { return m_Records[static_cast<i32>(a)].m_Id < m_Records[static_cast<i32>(b)].m_Id; };
+            if (!std::ranges::is_sorted(own, byId))
+                std::ranges::sort(own, byId);
+            group.m_Instances.Reserve(sizes[index]);
+            group.m_RecordIndices.Reserve(sizes[index]);
+            for (const u32 member : own)
+            {
+                const auto& record = m_Records[static_cast<i32>(member)];
+                group.m_LocalBounds = group.m_LocalBounds.Union(record.m_LocalBounds);
+                group.m_Instances.Add(record.m_Id);
+                group.m_RecordIndices.Add(member);
+                if (record.m_Representation == FoliageRepresentation::Unsupported)
+                {
+                    ++group.m_UnsupportedCount;
+                }
+                else
+                {
+                    ++group.m_RepresentedCount;
+                }
+            } });
+        for (const auto& group : m_Groups)
+            m_GroupMemberBytes += group.m_Instances.GetAllocatedSize() + group.m_RecordIndices.GetAllocatedSize();
 
         RecomputeWorldBounds();
     }
 
     void FoliageInstanceRegistry::RecomputeWorldBounds()
     {
-        for (auto& group : m_Groups)
-        {
-            group.m_WorldBounds = group.m_LocalBounds.Transform(m_TerrainTransform);
-        }
+        ParallelFor("FoliageGroupBounds", m_Groups.Num(), 1024, [this](i32 index)
+                    {
+            auto& group = m_Groups[index];
+            group.m_WorldBounds = group.m_LocalBounds.Transform(m_TerrainTransform); });
     }
 
     void FoliageInstanceRegistry::Clear()
@@ -543,12 +646,15 @@ namespace OloEngine
 
         m_Records.Reset();
         ++m_RecordsEpoch;
-        m_ById.clear();
-        m_ByPlacement.clear();
+        m_ById.Reset();
+        m_ByPlacement.Reset();
         m_Groups.Reset();
         m_GroupMemberBytes = 0;
         m_BufferRows.Reset();
-        m_Previous.clear();
+        m_Previous.Reset();
+        m_PreviousByPlacement.Reset();
+        m_PreviousTaken.Reset();
+        m_PreviousCursor = 0;
         m_Generating = false;
         m_InLayer = false;
 
@@ -583,14 +689,18 @@ namespace OloEngine
 
     const FoliageInstanceRecord* FoliageInstanceRegistry::Find(FoliageInstanceId id) const
     {
-        const auto it = m_ById.find(id);
-        return it == m_ById.end() ? nullptr : &m_Records[it->second];
+        const u32* const end = m_ById.GetData() + m_ById.Num();
+        const u32* const it = std::lower_bound(static_cast<const u32*>(m_ById.GetData()), end, id, [this](u32 index, FoliageInstanceId wanted)
+                                               { return m_Records[static_cast<i32>(index)].m_Id < wanted; });
+        return it != end && m_Records[static_cast<i32>(*it)].m_Id == id ? &m_Records[static_cast<i32>(*it)] : nullptr;
     }
 
     FoliageInstanceId FoliageInstanceRegistry::FindByPlacement(const FoliagePlacementKey& key) const
     {
-        const auto it = m_ByPlacement.find(key);
-        return it == m_ByPlacement.end() ? kInvalidFoliageInstanceId : m_Records[it->second].m_Id;
+        const u32* const end = m_ByPlacement.GetData() + m_ByPlacement.Num();
+        const u32* const it = std::lower_bound(static_cast<const u32*>(m_ByPlacement.GetData()), end, key, [this](u32 index, const FoliagePlacementKey& wanted)
+                                               { return FoliagePlacementPrecedes(m_Records[static_cast<i32>(index)].m_Key, wanted); });
+        return it != end && m_Records[static_cast<i32>(*it)].m_Key == key ? m_Records[static_cast<i32>(*it)].m_Id : kInvalidFoliageInstanceId;
     }
 
     FoliageInstanceId FoliageInstanceRegistry::GetIdForBufferRow(u32 layerIndex, u32 row) const

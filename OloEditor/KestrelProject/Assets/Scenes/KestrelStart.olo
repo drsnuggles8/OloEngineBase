@@ -1,16 +1,55 @@
 Scene: KestrelStart
 Version: 2
 GameModule: Kestrel
-# The strategy camera flies above the cloud deck: keep the resort visible from there (#2151).
-# KestrelShell.olo carries the same value, so the menu stays on screen while this scene loads.
-PostProcessSettings: { CloudGroundFade: 1.0 }
+# Sunlit snow has to reach white and the forest's shade has to stay dark (#2166).
+PostProcessSettings:
+  # The curve the models are judged under in Blender (AgX), and its exposure: twice that of ACES for the same white (#2215).
+  TonemapOperator: 4
+  Exposure: 1.3
+  # A white mountain and a green one are six times apart: the exposure follows, within limits that keep night dark.
+  AutoExposureEnabled: true
+  AutoExposureCompensation: 3.6
+  AutoExposureMinExposure: 0.7
+  AutoExposureMaxExposure: 2.5
+  Gamma: 2.2
+  # Counted before the exposure, and the glow begins 0.5 below it. Snow that faces the sun reaches 2.2 at
+  # SunIntensityMax 6.5: were that enough to glow, it would wash out whoever stands before it. Raise both together.
+  BloomThreshold: 2.7
+  # The strategy camera flies above the cloud deck: keep the resort visible from there (#2151).
+  # KestrelShell.olo carries the same render settings, so the menu stays on screen while this scene loads.
+  CloudGroundFade: 1.0
+# The mountain's snow comes from the simulation (#2165, OloEditor/KestrelProject/docs/experience/winter-look.md).
+# Surface.Enabled switches on that map; the procedural height-and-slope cover stays off.
+SnowSettings:
+  Enabled: false
+  SparkleIntensity: 0.8
+  SparkleDensity: 80
+  Surface:
+    Enabled: true
+    Powder: { Albedo: [0.93, 0.94, 0.95], Roughness: 0.90, Relief: 1 }
+    Packed: { Albedo: [0.87, 0.89, 0.91], Roughness: 0.78, Relief: 1 }
+    Groomed: { Albedo: [0.90, 0.91, 0.92], Roughness: 0.70, Relief: 1 }
+    Tracked: { Albedo: [0.83, 0.85, 0.88], Roughness: 0.80, Relief: 1 }
+    # Smoother than this, a low sun on ice and wet snow burns out in white blobs, in the first view too. From 0.50 snow glitters.
+    Ice: { Albedo: [0.66, 0.73, 0.79], Roughness: 0.42, Relief: 1 }
+    Wet: { Albedo: [0.74, 0.76, 0.78], Roughness: 0.54, Relief: 1 }
+    SlopeStart: 0.66
+    SlopeFull: 0.50
+    HalfCoverDepth: 0.06
+    WindDirectionDegrees: 70
+    CorduroySpacing: 0.045
+    GroomerWidth: 5.5
+    TreeSnow: 1
+    TreeAlbedo: [0.90, 0.92, 0.94]
+# The strategy camera has no lens that gets wet: no flakes or streaks across the picture (#2204).
+PrecipitationSettings: { ScreenStreaksEnabled: false, LensImpactsEnabled: false }
 Entities:
   - Entity: 173000000000001
     TagComponent:
       Tag: Strategy Camera
     TransformComponent:
-      Translation: [362, 570, -1666]
-      Rotation: [-1, 0, 0]
+      Translation: [3545, 1002.8, -3303.3]
+      Rotation: [-0.45, 3.1415927, 0]
       Scale: [1, 1, 1]
     CameraComponent:
       Camera:
@@ -48,26 +87,367 @@ Entities:
       TargetTriangleSize: 10
       VirtualTextureEnabled: true
       VTAdaptiveEnabled: true
-      VTCacheTilesWide: 16
-      VTMaxTileBakesPerFrame: 8
+      # 10 km in 8 sectors of 512 pages: 2 cm texels; closer the shader reads the layers themselves. 64 pages gave 15 cm.
+      VTVirtualPagesWide: 1024
+      VTMaxImagePagesWide: 512
+      VTCacheTilesWide: 32
+      VTMaxTileBakesPerFrame: 16
       VTCompressedCache: true
       AutoMaterial: true
-      SplatmapGenResolution: 1024
-      LayerResolution: 256
+      # 2.4 m cells: at 5 m the edges between grass, stones and rock are smooth blobs.
+      SplatmapGenResolution: 4096
+      LayerResolution: 1024
+      # Meadow, rock where it is too steep for soil, scree in the band between them and above the trees.
       LayerRules:
-        - { LayerIndex: 0, MinHeight: 0, MaxHeight: 1, MinSlopeDeg: 0, MaxSlopeDeg: 34, SlopeBlend: 9, Strength: 1 }
-        - { LayerIndex: 1, MinHeight: 0, MaxHeight: 1, MinSlopeDeg: 34, MaxSlopeDeg: 90, SlopeBlend: 9, Strength: 1 }
-        - { LayerIndex: 2, MinHeight: 0.60, MaxHeight: 1, HeightBlend: 0.1, MinSlopeDeg: 0, MaxSlopeDeg: 48, SlopeBlend: 8, Strength: 5 }
+        - { LayerIndex: 0, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 0, MaxSlopeDeg: 40, SlopeBlend: 2, Strength: 1, SlopeNoiseDeg: 20 }
+        - { LayerIndex: 2, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 39, MaxSlopeDeg: 43, SlopeBlend: 2, Strength: 0.35, SlopeNoiseDeg: 20 }
+        - { LayerIndex: 1, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 44, MaxSlopeDeg: 90, SlopeBlend: 2, Strength: 1, SlopeNoiseDeg: 20 }
+        - { LayerIndex: 2, MinHeight: 0.74, MaxHeight: 1, HeightBlend: 0.12, MinSlopeDeg: 14, MaxSlopeDeg: 43, SlopeBlend: 6, Strength: 3, SlopeNoiseDeg: 20 }
+        # Dry and dark growth in patches, by the noise alone: a mountainside is not one green.
+        - { LayerIndex: 3, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 0, MaxSlopeDeg: 20, SlopeBlend: 5, Strength: 1.6, SlopeNoiseDeg: 45 }
+        - { LayerIndex: 4, MinHeight: 0, MaxHeight: 1, HeightBlend: 0.08, MinSlopeDeg: 30, MaxSlopeDeg: 42, SlopeBlend: 4, Strength: 1.6, SlopeNoiseDeg: 45 }
       Layers:
-        - { Name: Winter meadow, BaseColor: [0.78, 0.84, 0.91], Roughness: 0.94, TilingScale: 1200 }
-        - { Name: Rock, BaseColor: [0.31, 0.28, 0.26], Roughness: 0.87, TilingScale: 800 }
-        - { Name: Snow, BaseColor: [0.88, 0.91, 0.96], Roughness: 0.71, TilingScale: 1600 }
+        - Name: Meadow
+          AlbedoPath: Assets/Terrain/Ground/Meadow_Color.jpg
+          NormalPath: Assets/Terrain/Ground/Meadow_Normal.jpg
+          ARMPath: Assets/Terrain/Ground/Meadow_ARM.png
+          BaseColor: [0.52, 0.80, 0.38]
+          TilingScale: 5000
+        - Name: Cliff
+          AlbedoPath: Assets/Terrain/Ground/Scree_Color.jpg
+          NormalPath: Assets/Terrain/Ground/Scree_Normal.jpg
+          ARMPath: Assets/Terrain/Ground/Scree_ARM.png
+          BaseColor: [0.60, 0.57, 0.49]
+          TilingScale: 1900
+        - Name: Scree
+          AlbedoPath: Assets/Terrain/Ground/Scree_Color.jpg
+          NormalPath: Assets/Terrain/Ground/Scree_Normal.jpg
+          ARMPath: Assets/Terrain/Ground/Scree_ARM.png
+          BaseColor: [0.70, 0.70, 0.58]
+          TilingScale: 5555
+        - Name: DryMeadow
+          AlbedoPath: Assets/Terrain/Ground/Meadow_Color.jpg
+          NormalPath: Assets/Terrain/Ground/Meadow_Normal.jpg
+          ARMPath: Assets/Terrain/Ground/Meadow_ARM.png
+          BaseColor: [0.76, 0.86, 0.52]
+          TilingScale: 3300
+        - Name: Heath
+          AlbedoPath: Assets/Terrain/Ground/Meadow_Color.jpg
+          NormalPath: Assets/Terrain/Ground/Meadow_Normal.jpg
+          ARMPath: Assets/Terrain/Ground/Meadow_ARM.png
+          BaseColor: [0.46, 0.62, 0.36]
+          TilingScale: 2700
     FoliageComponent:
       Enabled: true
       Layers:
-        - Name: Spruce
-          MeshPath: Assets/Models/Conifers/Spruce.obj
-          Density: 0.009
+        # Scanned rock covers all steep ground: the pieces overlap, look downhill and dive into the ground at
+        # their edges; what fell off lies below (#2166, Assets/Models/Rock/Faces/README.md).
+        - Name: RockBlocks
+          MeshPath: Assets/Models/Rock/Faces/RockBlocks.gltf
+          NormalMapPath: Assets/Models/Rock/Faces/RockBlocks_Normal.jpg
+          AlphaCutoff: 0.5
+          Density: 0.0062
+          SplatmapChannel: 1
+          MinSlopeAngle: 40
+          MaxSlopeAngle: 80
+          SlopeFeather: 3
+          GroundOffset: 0
+          FaceDownhill: true
+          FollowsForest: false
+          MinHeight: 1
+          MaxHeight: 1
+          MinScale: 0.8
+          MaxScale: 2.0
+          ViewDistance: 3500
+          FadeStartDistance: 3010
+          UseAuthoredMesh: true
+          MeshViewDistance: 420
+          MeshFadeStartDistance: 357
+          LodStochasticCoverage: true
+          UseImpostor: true
+          ImpostorStartDistance: 357
+          ImpostorTransitionBand: 63
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 2048
+          WindStrength: 0
+          InteractionResponse: 0
+          BaseColor: [0.80, 0.79, 0.77]
+          Roughness: 0.95
+          CastShadows: true
+        - Name: RockBlocksMirror
+          MeshPath: Assets/Models/Rock/Faces/RockBlocksMirror.gltf
+          NormalMapPath: Assets/Models/Rock/Faces/RockBlocks_Normal.jpg
+          AlphaCutoff: 0.5
+          Density: 0.0062
+          SplatmapChannel: 1
+          MinSlopeAngle: 40
+          MaxSlopeAngle: 80
+          SlopeFeather: 3
+          GroundOffset: 0
+          FaceDownhill: true
+          FollowsForest: false
+          MinHeight: 1
+          MaxHeight: 1
+          MinScale: 0.8
+          MaxScale: 2.0
+          ViewDistance: 3500
+          FadeStartDistance: 3010
+          UseAuthoredMesh: true
+          MeshViewDistance: 420
+          MeshFadeStartDistance: 357
+          LodStochasticCoverage: true
+          UseImpostor: true
+          ImpostorStartDistance: 357
+          ImpostorTransitionBand: 63
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 2048
+          WindStrength: 0
+          InteractionResponse: 0
+          BaseColor: [0.80, 0.79, 0.77]
+          Roughness: 0.95
+          CastShadows: true
+        - Name: RockBlocksSmall
+          MeshPath: Assets/Models/Rock/Faces/RockBlocks.gltf
+          NormalMapPath: Assets/Models/Rock/Faces/RockBlocks_Normal.jpg
+          AlphaCutoff: 0.5
+          Density: 0.022
+          SplatmapChannel: 1
+          MinSlopeAngle: 38
+          MaxSlopeAngle: 80
+          SlopeFeather: 4
+          GroundOffset: 0
+          FaceDownhill: true
+          FollowsForest: false
+          MinHeight: 1
+          MaxHeight: 1
+          MinScale: 0.4
+          MaxScale: 0.8
+          ViewDistance: 1500
+          FadeStartDistance: 1290
+          UseAuthoredMesh: true
+          MeshViewDistance: 160
+          MeshFadeStartDistance: 136
+          LodStochasticCoverage: true
+          UseImpostor: true
+          ImpostorStartDistance: 136
+          ImpostorTransitionBand: 24
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 1024
+          WindStrength: 0
+          InteractionResponse: 0
+          BaseColor: [0.80, 0.79, 0.77]
+          Roughness: 0.95
+          CastShadows: true
+        - Name: RockStone
+          MeshPath: Assets/Models/Rock/Faces/RockStone.gltf
+          NormalMapPath: Assets/Models/Rock/Faces/RockStone_Normal.jpg
+          AlphaCutoff: 0.5
+          Density: 0.005
+          MinSlopeAngle: 34
+          MaxSlopeAngle: 60
+          SlopeFeather: 4
+          GroundOffset: -0.35
+          FaceDownhill: false
+          FollowsForest: false
+          MinHeight: 1
+          MaxHeight: 1
+          MinScale: 0.4
+          MaxScale: 1.3
+          ViewDistance: 900
+          FadeStartDistance: 774
+          UseAuthoredMesh: true
+          MeshViewDistance: 130
+          MeshFadeStartDistance: 110
+          LodStochasticCoverage: true
+          UseImpostor: true
+          ImpostorStartDistance: 110
+          ImpostorTransitionBand: 20
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 1024
+          WindStrength: 0
+          InteractionResponse: 0
+          BaseColor: [0.80, 0.79, 0.77]
+          Roughness: 0.95
+          CastShadows: true
+        - Name: RockBoulder
+          MeshPath: Assets/Models/Rock/Faces/RockBoulder.gltf
+          NormalMapPath: Assets/Models/Rock/Faces/RockBoulder_Normal.jpg
+          AlphaCutoff: 0.5
+          Density: 0.006
+          SplatmapChannel: 2
+          MinSlopeAngle: 22
+          MaxSlopeAngle: 42
+          SlopeFeather: 4
+          GroundOffset: -0.25
+          FaceDownhill: false
+          FollowsForest: false
+          MinHeight: 1
+          MaxHeight: 1
+          MinScale: 0.2
+          MaxScale: 1.3
+          ViewDistance: 900
+          FadeStartDistance: 774
+          UseAuthoredMesh: true
+          MeshViewDistance: 130
+          MeshFadeStartDistance: 110
+          LodStochasticCoverage: true
+          UseImpostor: true
+          ImpostorStartDistance: 110
+          ImpostorTransitionBand: 20
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 1024
+          WindStrength: 0
+          InteractionResponse: 0
+          BaseColor: [0.80, 0.79, 0.77]
+          Roughness: 0.95
+          CastShadows: true
+        - Name: SpruceStand
+          MeshPath: Assets/Models/Conifers/Spruce/SpruceStand.gltf
+          NormalMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasNormal.png
+          ThicknessMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasThickness.png
+          AlphaCutoff: 0.5
+          Density: 0.0095
+          MaxSlopeAngle: 43
+          SlopeFeather: 6
+          UseAltitudeBand: true
+          MinAltitude: -500
+          MaxAltitude: 1080
+          AltitudeFeather: 165
+          ClumpScale: 45
+          ClumpScaleInfluence: 0.30
+          MinHeight: 20
+          MaxHeight: 27
+          GroundOffset: 0
+          MinScale: 0.95
+          MaxScale: 1.05
+          ViewDistance: 3000
+          FadeStartDistance: 2200
+          LodTransitionSpread: 12
+          LodStochasticCoverage: true
+          LodSolidFade: true
+          UseDensityLod: true
+          DensityLodStartDistance: 550
+          DensityLodEndDistance: 2600
+          DensityLodMinFraction: 0.30
+          DensityLodFadeFraction: 0.15
+          DensityLodMaxScale: 1.25
+          UseAuthoredMesh: true
+          MeshViewDistance: 120
+          MeshFadeStartDistance: 85
+          WindStrength: 0.12
+          WindStiffness: 0.85
+          BaseColor: [0.64, 0.84, 0.70]
+          Roughness: 1.0
+          TransmissionStrength: 0.12
+          TransmissionColor: [0.30, 0.40, 0.10]
+          Thickness: 0.45
+          TransmissionAmbient: 0.12
+          UseImpostor: true
+          ImpostorStartDistance: 80
+          ImpostorTransitionBand: 35
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 2048
+          CastShadows: true
+        - Name: SpruceEdge
+          MeshPath: Assets/Models/Conifers/Spruce/SpruceEdge.gltf
+          NormalMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasNormal.png
+          ThicknessMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasThickness.png
+          AlphaCutoff: 0.5
+          Density: 0.0126
+          MaxSlopeAngle: 43
+          SlopeFeather: 6
+          UseAltitudeBand: true
+          MinAltitude: -500
+          MaxAltitude: 1080
+          AltitudeFeather: 165
+          ClumpScale: 45
+          ClumpScaleInfluence: 0.30
+          MinHeight: 16
+          MaxHeight: 25
+          GroundOffset: 0
+          MinScale: 0.95
+          MaxScale: 1.05
+          ViewDistance: 3000
+          FadeStartDistance: 2200
+          LodTransitionSpread: 12
+          LodStochasticCoverage: true
+          LodSolidFade: true
+          UseDensityLod: true
+          DensityLodStartDistance: 550
+          DensityLodEndDistance: 2600
+          DensityLodMinFraction: 0.30
+          DensityLodFadeFraction: 0.15
+          DensityLodMaxScale: 1.25
+          UseAuthoredMesh: true
+          MeshViewDistance: 120
+          MeshFadeStartDistance: 85
+          WindStrength: 0.12
+          WindStiffness: 0.85
+          BaseColor: [0.64, 0.84, 0.70]
+          Roughness: 1.0
+          TransmissionStrength: 0.12
+          TransmissionColor: [0.30, 0.40, 0.10]
+          Thickness: 0.45
+          TransmissionAmbient: 0.12
+          UseImpostor: true
+          ImpostorStartDistance: 80
+          ImpostorTransitionBand: 35
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 2048
+          CastShadows: true
+        - Name: SpruceYoung
+          MeshPath: Assets/Models/Conifers/Spruce/SpruceYoung.gltf
+          NormalMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasNormal.png
+          ThicknessMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasThickness.png
+          AlphaCutoff: 0.5
+          Density: 0.0043
+          MaxSlopeAngle: 43
+          SlopeFeather: 6
+          UseAltitudeBand: true
+          MinAltitude: -500
+          MaxAltitude: 1080
+          AltitudeFeather: 165
+          ClumpScale: 45
+          ClumpScaleInfluence: 0.30
+          MinHeight: 3
+          MaxHeight: 9
+          GroundOffset: 0
+          MinScale: 0.95
+          MaxScale: 1.05
+          ViewDistance: 3000
+          FadeStartDistance: 2200
+          LodTransitionSpread: 12
+          LodStochasticCoverage: true
+          LodSolidFade: true
+          UseDensityLod: true
+          DensityLodStartDistance: 550
+          DensityLodEndDistance: 2600
+          DensityLodMinFraction: 0.30
+          DensityLodFadeFraction: 0.15
+          DensityLodMaxScale: 1.25
+          UseAuthoredMesh: true
+          MeshViewDistance: 120
+          MeshFadeStartDistance: 85
+          WindStrength: 0.12
+          WindStiffness: 0.85
+          BaseColor: [0.64, 0.84, 0.70]
+          Roughness: 1.0
+          TransmissionStrength: 0.12
+          TransmissionColor: [0.30, 0.40, 0.10]
+          Thickness: 0.45
+          TransmissionAmbient: 0.12
+          UseImpostor: true
+          ImpostorStartDistance: 80
+          ImpostorTransitionBand: 35
+          ImpostorFramesPerAxis: 8
+          ImpostorAtlasResolution: 2048
+          CastShadows: true
+        - Name: SpruceSnag
+          MeshPath: Assets/Models/Conifers/Spruce/SpruceSnag.gltf
+          NormalMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasNormal.png
+          ThicknessMapPath: Assets/Models/Conifers/Spruce/SpruceAtlasThickness.png
+          AlphaCutoff: 0.5
+          Density: 0.0005
           MaxSlopeAngle: 43
           SlopeFeather: 6
           UseAltitudeBand: true
@@ -77,18 +457,19 @@ Entities:
           ClumpScale: 45
           ClumpScaleInfluence: 0.30
           MinHeight: 11
-          MaxHeight: 24
-          GroundOffset: -0.45
-          MinScale: 0.80
-          MaxScale: 1.22
-          ViewDistance: 1400
-          FadeStartDistance: 900
+          MaxHeight: 17
+          GroundOffset: 0
+          MinScale: 0.95
+          MaxScale: 1.05
+          ViewDistance: 3000
+          FadeStartDistance: 2200
           LodTransitionSpread: 12
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 550
-          DensityLodEndDistance: 1350
-          DensityLodMinFraction: 0.35
+          DensityLodEndDistance: 2600
+          DensityLodMinFraction: 0.30
           DensityLodFadeFraction: 0.15
           DensityLodMaxScale: 1.25
           UseAuthoredMesh: true
@@ -96,110 +477,219 @@ Entities:
           MeshFadeStartDistance: 85
           WindStrength: 0.12
           WindStiffness: 0.85
-          BaseColor: [1, 1, 1]
-          Roughness: 0.84
-          TransmissionStrength: 0.14
-          TransmissionColor: [0.18, 0.36, 0.14]
+          BaseColor: [0.64, 0.84, 0.70]
+          Roughness: 1.0
+          TransmissionStrength: 0.12
+          TransmissionColor: [0.30, 0.40, 0.10]
           Thickness: 0.45
           TransmissionAmbient: 0.12
           UseImpostor: true
           ImpostorStartDistance: 80
           ImpostorTransitionBand: 35
           ImpostorFramesPerAxis: 8
-          ImpostorAtlasResolution: 1024
+          ImpostorAtlasResolution: 2048
           CastShadows: true
-        - Name: Larch
-          MeshPath: Assets/Models/Conifers/Larch.obj
-          Density: 0.003
-          MaxSlopeAngle: 43
+        # What stands on the ground around the camera (Tools/ArtPipeline/build_ground_cover.py).
+        - Name: Grass
+          MeshPath: Assets/Models/GroundCover/Grass.obj
+          AlphaCutoff: 0.3
+          Density: 16
+          SplatmapChannel: 0
+          CoverRadius: 26
+          MaxSlopeAngle: 48
           SlopeFeather: 6
-          UseAltitudeBand: true
-          MinAltitude: -500
-          MaxAltitude: 1230
-          AltitudeFeather: 165
-          ClumpScale: 45
-          ClumpScaleInfluence: 0.25
-          MinHeight: 10
-          MaxHeight: 22
-          GroundOffset: -0.45
-          MinScale: 0.80
-          MaxScale: 1.20
-          ViewDistance: 1400
-          FadeStartDistance: 900
-          LodTransitionSpread: 12
-          LodStochasticCoverage: true
-          UseDensityLod: true
-          DensityLodStartDistance: 550
-          DensityLodEndDistance: 1350
-          DensityLodMinFraction: 0.35
-          DensityLodFadeFraction: 0.15
-          DensityLodMaxScale: 1.25
+          SlopeSinkFactor: 0
+          ClumpStrength: 0.0
+          ClumpScale: 6
+          ClumpScaleInfluence: 0.5
+          MinHeight: 0.24
+          MaxHeight: 0.44
+          MinScale: 0.8
+          MaxScale: 1.25
+          ViewDistance: 26
+          FadeStartDistance: 18
           UseAuthoredMesh: true
-          MeshViewDistance: 120
-          MeshFadeStartDistance: 85
-          WindStrength: 0.12
-          WindStiffness: 0.85
-          BaseColor: [1, 1, 1]
-          Roughness: 0.84
-          TransmissionStrength: 0.14
-          TransmissionColor: [0.28, 0.38, 0.14]
-          Thickness: 0.45
-          TransmissionAmbient: 0.12
-          UseImpostor: true
-          ImpostorStartDistance: 80
-          ImpostorTransitionBand: 35
-          ImpostorFramesPerAxis: 8
-          ImpostorAtlasResolution: 1024
-          CastShadows: true
-        - Name: Pine
-          MeshPath: Assets/Models/Conifers/Pine.obj
-          Density: 0.003
-          MaxSlopeAngle: 43
+          MeshViewDistance: 82
+          MeshFadeStartDistance: 72
+          LodStochasticCoverage: true
+          WindStrength: 0.1
+          WindStiffness: 0.3
+          BaseColor: [0.66, 0.68, 0.84]
+          Roughness: 1.0
+          TransmissionStrength: 0.2
+          TransmissionColor: [0.42, 0.55, 0.14]
+          Thickness: 0.25
+          TransmissionAmbient: 0.1
+          CastShadows: false
+        - Name: GrassFar
+          MeshPath: Assets/Models/GroundCover/GrassFar.obj
+          AlphaCutoff: 0.3
+          Density: 5
+          SplatmapChannel: 0
+          CoverRadius: 80
+          MaxSlopeAngle: 48
           SlopeFeather: 6
-          UseAltitudeBand: true
-          MinAltitude: -500
-          MaxAltitude: 1300
-          AltitudeFeather: 165
-          ClumpScale: 40
-          ClumpScaleInfluence: 0.25
-          MinHeight: 8
-          MaxHeight: 18
-          GroundOffset: -0.45
-          MinScale: 0.82
-          MaxScale: 1.22
-          ViewDistance: 1400
-          FadeStartDistance: 900
-          LodTransitionSpread: 12
-          LodStochasticCoverage: true
-          UseDensityLod: true
-          DensityLodStartDistance: 550
-          DensityLodEndDistance: 1350
-          DensityLodMinFraction: 0.35
-          DensityLodFadeFraction: 0.15
-          DensityLodMaxScale: 1.25
+          SlopeSinkFactor: 0
+          ClumpStrength: 0.0
+          ClumpScale: 6
+          ClumpScaleInfluence: 0.5
+          MinHeight: 0.26
+          MaxHeight: 0.44
+          MinScale: 0.8
+          MaxScale: 1.25
+          ViewDistance: 80
+          FadeStartDistance: 55
           UseAuthoredMesh: true
-          MeshViewDistance: 120
+          MeshViewDistance: 145
+          MeshFadeStartDistance: 135
+          LodStochasticCoverage: true
+          WindStrength: 0.1
+          WindStiffness: 0.3
+          BaseColor: [0.66, 0.68, 0.84]
+          Roughness: 1.0
+          TransmissionStrength: 0.2
+          TransmissionColor: [0.42, 0.55, 0.14]
+          Thickness: 0.25
+          TransmissionAmbient: 0.1
+          CastShadows: false
+        - Name: DryGrass
+          MeshPath: Assets/Models/GroundCover/DryGrass.obj
+          AlphaCutoff: 0.3
+          Density: 7
+          SplatmapChannel: 3
+          CoverRadius: 40
+          MaxSlopeAngle: 48
+          SlopeFeather: 6
+          SlopeSinkFactor: 0
+          ClumpStrength: 0.0
+          ClumpScale: 6
+          ClumpScaleInfluence: 0.5
+          MinHeight: 0.28
+          MaxHeight: 0.5
+          MinScale: 0.8
+          MaxScale: 1.25
+          ViewDistance: 40
+          FadeStartDistance: 24
+          UseAuthoredMesh: true
+          MeshViewDistance: 90
+          MeshFadeStartDistance: 80
+          LodStochasticCoverage: true
+          WindStrength: 0.1
+          WindStiffness: 0.3
+          BaseColor: [0.62, 0.66, 0.70]
+          Roughness: 1.0
+          TransmissionStrength: 0.2
+          TransmissionColor: [0.42, 0.55, 0.14]
+          Thickness: 0.25
+          TransmissionAmbient: 0.1
+          CastShadows: false
+        - Name: DryGrassFar
+          MeshPath: Assets/Models/GroundCover/GrassFar.obj
+          AlphaCutoff: 0.3
+          Density: 3.5
+          SplatmapChannel: 3
+          CoverRadius: 80
+          MaxSlopeAngle: 48
+          SlopeFeather: 6
+          SlopeSinkFactor: 0
+          ClumpStrength: 0.0
+          ClumpScale: 6
+          ClumpScaleInfluence: 0.5
+          MinHeight: 0.18
+          MaxHeight: 0.32
+          MinScale: 0.8
+          MaxScale: 1.25
+          ViewDistance: 80
+          FadeStartDistance: 45
+          UseAuthoredMesh: true
+          MeshViewDistance: 145
+          MeshFadeStartDistance: 135
+          LodStochasticCoverage: true
+          WindStrength: 0.1
+          WindStiffness: 0.3
+          BaseColor: [1.0, 0.84, 1.0]
+          Roughness: 1.0
+          TransmissionStrength: 0.2
+          TransmissionColor: [0.42, 0.55, 0.14]
+          Thickness: 0.25
+          TransmissionAmbient: 0.1
+          CastShadows: false
+        - Name: Heath
+          MeshPath: Assets/Models/GroundCover/Heath.obj
+          AlphaCutoff: 0.3
+          Density: 3
+          SplatmapChannel: 4
+          CoverRadius: 45
+          MaxSlopeAngle: 48
+          SlopeFeather: 6
+          SlopeSinkFactor: 0.05
+          ClumpStrength: 0.0
+          ClumpScale: 6
+          ClumpScaleInfluence: 0.5
+          MinHeight: 0.16
+          MaxHeight: 0.3
+          MinScale: 0.8
+          MaxScale: 1.25
+          ViewDistance: 45
+          FadeStartDistance: 27
+          UseAuthoredMesh: true
+          MeshViewDistance: 95
           MeshFadeStartDistance: 85
-          WindStrength: 0.12
-          WindStiffness: 0.85
-          BaseColor: [1, 1, 1]
-          Roughness: 0.84
-          TransmissionStrength: 0.14
-          TransmissionColor: [0.16, 0.36, 0.22]
-          Thickness: 0.45
-          TransmissionAmbient: 0.12
-          UseImpostor: true
-          ImpostorStartDistance: 80
-          ImpostorTransitionBand: 35
-          ImpostorFramesPerAxis: 8
-          ImpostorAtlasResolution: 1024
-          CastShadows: true
+          LodStochasticCoverage: true
+          WindStrength: 0.1
+          WindStiffness: 0.3
+          BaseColor: [0.95, 0.85, 1.0]
+          Roughness: 1.0
+          TransmissionStrength: 0.2
+          TransmissionColor: [0.42, 0.55, 0.14]
+          Thickness: 0.25
+          TransmissionAmbient: 0.1
+          CastShadows: false
+        - Name: Flowers
+          MeshPath: Assets/Models/GroundCover/Flowers.obj
+          AlphaCutoff: 0.3
+          Density: 0.9
+          SplatmapChannel: 0
+          CoverRadius: 30
+          MaxSlopeAngle: 48
+          SlopeFeather: 6
+          SlopeSinkFactor: 0
+          ClumpStrength: 0.9
+          ClumpScale: 9
+          ClumpScaleInfluence: 0.5
+          MinHeight: 0.2
+          MaxHeight: 0.34
+          MinScale: 0.8
+          MaxScale: 1.25
+          ViewDistance: 30
+          FadeStartDistance: 18
+          UseAuthoredMesh: true
+          MeshViewDistance: 80
+          MeshFadeStartDistance: 70
+          LodStochasticCoverage: true
+          WindStrength: 0.1
+          WindStiffness: 0.3
+          BaseColor: [1.0, 1.0, 1.0]
+          Roughness: 1.0
+          TransmissionStrength: 0.2
+          TransmissionColor: [0.42, 0.55, 0.14]
+          Thickness: 0.25
+          TransmissionAmbient: 0.1
+          CastShadows: false
     KestrelGeoReferenceComponent:
       LatitudeDegrees: 47.36
       LongitudeDegrees: 12.68
       BaseElevationMetres: 800.0
       NorthOffsetDegrees: 180.0
       MirrorAzimuth: true
+  # The day a new game starts (#2169). The fixed id of the world's simulation entity.
+  - Entity: 5423832947860261971
+    TagComponent:
+      Tag: KESTREL Simulation
+    KestrelClockComponent:
+      StartYear: 1950
+      StartMonth: 11
+      StartDay: 1
   - Entity: 185000000000001
     TagComponent:
       Tag: Construction Site
@@ -218,18 +708,24 @@ Entities:
     DirectionalLightComponent:
       Direction: [-0.50, -0.77, -0.39]
       Color: [1, 0.95, 0.86]
-      Intensity: 2.1
+      Intensity: 6.5
       CastShadows: true
       MaxShadowDistance: 1800
-      ShadowDepthBiasTexels: 8
-      ShadowNormalBias: 0.1
-      CascadeSplitLambda: 0.8
+      # The finest shadows reach 25 m for a viewer on the ground, so a texel is 1.6 cm and a door lamp throws its
+      # shadow (#2215). The offset is in texels of each cascade: metres that clear the far ones erase small shadows here.
+      FirstCascadeDistance: 25
+      ShadowDepthBiasTexels: 1
+      ShadowNormalBias: 0
+      ShadowNormalBiasTexels: 2.5
     ProceduralSkyComponent:
       EnableSkybox: true
       EnableIBL: true
+      IBLIntensity: 0.7
+      Turbidity: 2
       CubemapResolution: 128
     TimeOfDayComponent:
-      SunIntensityMax: 2.1
+      SunIntensityMax: 6.5
+      SkyExposureDay: 0.07
       RebakeQuantumGameMinutes: 10
       LatitudeDegrees: 47.36
       NorthOffsetDegrees: 180.0
@@ -241,7 +737,14 @@ Entities:
     WeatherStateComponent:
       Enabled: true
       TransitionDuration: 2.5
-      # Kilometre-scale sight lines need a thinner veil than the engine presets.
+      # Kilometre-scale sight lines need a thinner veil than the engine presets. A clear day has one too (owner,
+      # 2026-12-24): without it the mountains behind the valley are black. It grows with the square of the distance,
+      # and stops early: it is far brighter than the ground, and more of it hides a valley seen from high above.
+      PresetClear:
+        FogEnabled: true
+        FogDensity: 0.00006
+        FogColor: [0.50, 0.62, 0.80]
+        FogMaxOpacity: 0.08
       PresetOvercast:
         FogDensity: 0.00015
         FogMaxOpacity: 0.35
@@ -254,6 +757,7 @@ Entities:
     KestrelWeatherComponent:
       CloudBaseAltitudeMetres: 2600
       CloudTopAltitudeMetres: 3700
+      SnowFromMonth: 10
   - Entity: 173000000000005
     TagComponent:
       Tag: Build HUD
@@ -262,7 +766,11 @@ Entities:
       Children:
         - 173000000000006
         - 173000000000008
-        - 173000000000007
+        - 220900000000001
+        - 220900000000002
+        - 220900000000003
+        - 220900000000004
+        - 220900000000005
     UICanvasComponent:
       RenderMode: 0
       ScaleMode: 1
@@ -301,27 +809,90 @@ Entities:
       SizeDelta: [784, 48]
       Pivot: [0, 1]
     UITextComponent:
-      Text: "Undo 0   Redo 0"
+      Text: ""
       FontSize: 17
       Color: [1, 1, 1, 1]
       Alignment: 6
-  - Entity: 173000000000007
+  - Entity: 220900000000001
     TagComponent:
-      Tag: Build Controls
+      Tag: Arrival Bus
     RelationshipComponent:
       ParentHandle: 173000000000005
       Children: []
     UIRectTransformComponent:
-      AnchorMin: [0, 1]
-      AnchorMax: [0, 1]
-      AnchoredPosition: [24, -24]
-      SizeDelta: [784, 54]
-      Pivot: [0, 1]
-    UITextComponent:
-      Text: "WASD / edge pan   ·   Middle drag pan   ·   Right drag orbit   ·   Wheel zoom   ·   Space pause   ·   - / = speed\nL lift   ·   T piste   ·   1-5 buildings   ·   Esc cancel   ·   Ctrl+Z undo   ·   Ctrl+Y redo\nBuild > Built   ·   Ctrl+T test lift   ·   Ctrl+G open   ·   Ctrl+L close   ·   Ctrl+Del demolish"
-      FontSize: 17
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      TextureHandle: 5125287047701402223
       Color: [1, 1, 1, 1]
-      Alignment: 6
+      IconName: ""
+  - Entity: 220900000000002
+    TagComponent:
+      Tag: Arrival Bus Left
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      TextureHandle: 8800517733892279917
+      Color: [1, 1, 1, 1]
+      IconName: ""
+  - Entity: 220900000000003
+    TagComponent:
+      Tag: Arrival Bus Right
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      TextureHandle: 12189842799002031961
+      Color: [1, 1, 1, 1]
+      IconName: ""
+  - Entity: 220900000000004
+    TagComponent:
+      Tag: Arrival Bus Up
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      TextureHandle: 8876141368757264151
+      Color: [1, 1, 1, 1]
+      IconName: ""
+  - Entity: 220900000000005
+    TagComponent:
+      Tag: Arrival Bus Down
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      TextureHandle: 12992425238598458801
+      Color: [1, 1, 1, 1]
+      IconName: ""
   - Entity: 173000000001001
     TagComponent:
       Tag: Kestrel HUD
@@ -337,6 +908,8 @@ Entities:
         - 173000000001200
         - 186600000001000
         - 173000000001300
+        - 220700000000001
+        - 220700000000003
         - 209500000000011
         - 209500000000014
         - 173000000002001
@@ -349,6 +922,7 @@ Entities:
         - 173000000001202
         - 173000000001302
         - 186600000001002
+        - 186000000001001
         - 173000000001050
         - 209500000000099
     UICanvasComponent:
@@ -374,6 +948,7 @@ Entities:
         - 209500000000017
         - 209500000000018
         - 209500000000019
+        - 186000000001000
         - 209500000000020
         - 209500000000021
         - 209500000000022
@@ -461,7 +1036,6 @@ Entities:
         - 174000000000084
         - 173000000001017
         - 173000000001018
-        - 173000000001019
         - 173000000001048
     UIRectTransformComponent:
       AnchorMin: [1, 0]
@@ -755,23 +1329,6 @@ Entities:
       FontSize: 13
       Color: [1, 1, 1, 1]
       Alignment: 3
-  - Entity: 173000000001019
-    TagComponent:
-      Tag: HUD Keys
-    RelationshipComponent:
-      ParentHandle: 173000000001004
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [8, 34]
-      SizeDelta: [256, 10]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: "Space pause   - slower   = faster"
-      FontSize: 11
-      Color: [1, 1, 1, 1]
-      Alignment: 3
   - Entity: 173000000001048
     TagComponent:
       Tag: Advance Button
@@ -984,6 +1541,42 @@ Entities:
       Tag: Advance Target Label 3
     RelationshipComponent:
       ParentHandle: 173000000001058
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "First run opens"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001101
+    TagComponent:
+      Tag: Advance Target 4
+    RelationshipComponent:
+      ParentHandle: 209500000000095
+      Children:
+        - 173000000001102
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 83]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001102
+    TagComponent:
+      Tag: Advance Target Label 4
+    RelationshipComponent:
+      ParentHandle: 173000000001101
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -4322,7 +4915,7 @@ Entities:
       BackgroundColor: [0.5, 0.5, 0.5, 1]
   - Entity: 173000000002051
     TagComponent:
-      Tag: Legend Glyph 0
+      Tag: Legend Pattern 0
     RelationshipComponent:
       ParentHandle: 173000000002050
       Children: []
@@ -4332,11 +4925,9 @@ Entities:
       AnchoredPosition: [0, 0]
       SizeDelta: [22, 12]
       Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 11
-      Color: [1, 1, 1, 1]
-      Alignment: 4
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
   - Entity: 173000000002052
     TagComponent:
       Tag: Legend Label 0
@@ -4385,7 +4976,7 @@ Entities:
       BackgroundColor: [0.5, 0.5, 0.5, 1]
   - Entity: 173000000002055
     TagComponent:
-      Tag: Legend Glyph 1
+      Tag: Legend Pattern 1
     RelationshipComponent:
       ParentHandle: 173000000002054
       Children: []
@@ -4395,11 +4986,9 @@ Entities:
       AnchoredPosition: [0, 0]
       SizeDelta: [22, 12]
       Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 11
-      Color: [1, 1, 1, 1]
-      Alignment: 4
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
   - Entity: 173000000002056
     TagComponent:
       Tag: Legend Label 1
@@ -4448,7 +5037,7 @@ Entities:
       BackgroundColor: [0.5, 0.5, 0.5, 1]
   - Entity: 173000000002059
     TagComponent:
-      Tag: Legend Glyph 2
+      Tag: Legend Pattern 2
     RelationshipComponent:
       ParentHandle: 173000000002058
       Children: []
@@ -4458,11 +5047,9 @@ Entities:
       AnchoredPosition: [0, 0]
       SizeDelta: [22, 12]
       Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 11
-      Color: [1, 1, 1, 1]
-      Alignment: 4
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
   - Entity: 173000000002060
     TagComponent:
       Tag: Legend Label 2
@@ -4511,7 +5098,7 @@ Entities:
       BackgroundColor: [0.5, 0.5, 0.5, 1]
   - Entity: 173000000002063
     TagComponent:
-      Tag: Legend Glyph 3
+      Tag: Legend Pattern 3
     RelationshipComponent:
       ParentHandle: 173000000002062
       Children: []
@@ -4521,11 +5108,9 @@ Entities:
       AnchoredPosition: [0, 0]
       SizeDelta: [22, 12]
       Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 11
-      Color: [1, 1, 1, 1]
-      Alignment: 4
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
   - Entity: 173000000002064
     TagComponent:
       Tag: Legend Label 3
@@ -4574,7 +5159,7 @@ Entities:
       BackgroundColor: [0.5, 0.5, 0.5, 1]
   - Entity: 173000000002067
     TagComponent:
-      Tag: Legend Glyph 4
+      Tag: Legend Pattern 4
     RelationshipComponent:
       ParentHandle: 173000000002066
       Children: []
@@ -4584,11 +5169,9 @@ Entities:
       AnchoredPosition: [0, 0]
       SizeDelta: [22, 12]
       Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 11
-      Color: [1, 1, 1, 1]
-      Alignment: 4
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
   - Entity: 173000000002068
     TagComponent:
       Tag: Legend Label 4
@@ -4637,7 +5220,7 @@ Entities:
       BackgroundColor: [0.5, 0.5, 0.5, 1]
   - Entity: 173000000002071
     TagComponent:
-      Tag: Legend Glyph 5
+      Tag: Legend Pattern 5
     RelationshipComponent:
       ParentHandle: 173000000002070
       Children: []
@@ -4647,11 +5230,9 @@ Entities:
       AnchoredPosition: [0, 0]
       SizeDelta: [22, 12]
       Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 11
-      Color: [1, 1, 1, 1]
-      Alignment: 4
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
   - Entity: 173000000002072
     TagComponent:
       Tag: Legend Label 5
@@ -4700,7 +5281,7 @@ Entities:
       BackgroundColor: [0.5, 0.5, 0.5, 1]
   - Entity: 173000000002075
     TagComponent:
-      Tag: Legend Glyph 6
+      Tag: Legend Pattern 6
     RelationshipComponent:
       ParentHandle: 173000000002074
       Children: []
@@ -4710,11 +5291,9 @@ Entities:
       AnchoredPosition: [0, 0]
       SizeDelta: [22, 12]
       Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 11
-      Color: [1, 1, 1, 1]
-      Alignment: 4
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
   - Entity: 173000000002076
     TagComponent:
       Tag: Legend Label 6
@@ -7863,7 +8442,7 @@ Entities:
       Alignment: 0
   - Entity: 173000000001300
     TagComponent:
-      Tag: Theme Button
+      Tag: Resort Button
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
@@ -7884,7 +8463,7 @@ Entities:
       Interactable: true
   - Entity: 173000000001301
     TagComponent:
-      Tag: Theme Button Label
+      Tag: Resort Button Label
     RelationshipComponent:
       ParentHandle: 173000000001300
       Children: []
@@ -7895,13 +8474,13 @@ Entities:
       SizeDelta: [62, 31]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "Theme"
+      Text: "Resort"
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
   - Entity: 173000000001302
     TagComponent:
-      Tag: Theme Panel
+      Tag: Resort Panel
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
@@ -7927,7 +8506,7 @@ Entities:
       BackgroundColor: [0.08, 0.1, 0.12, 0.8]
   - Entity: 173000000001303
     TagComponent:
-      Tag: Theme Title
+      Tag: Resort Title
     RelationshipComponent:
       ParentHandle: 173000000001302
       Children: []
@@ -7938,13 +8517,13 @@ Entities:
       SizeDelta: [234, 24]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "UI Theme"
+      Text: "Resort"
       FontSize: 17
       Color: [1, 1, 1, 1]
       Alignment: 3
   - Entity: 173000000001304
     TagComponent:
-      Tag: Theme Close
+      Tag: Resort Close
     RelationshipComponent:
       ParentHandle: 173000000001302
       Children:
@@ -7964,7 +8543,7 @@ Entities:
       Interactable: true
   - Entity: 173000000001305
     TagComponent:
-      Tag: Theme Close Label
+      Tag: Resort Close Label
     RelationshipComponent:
       ParentHandle: 173000000001304
       Children: []
@@ -7981,7 +8560,7 @@ Entities:
       Alignment: 4
   - Entity: 173000000001306
     TagComponent:
-      Tag: Theme Subtitle
+      Tag: Resort Subtitle
     RelationshipComponent:
       ParentHandle: 173000000001302
       Children: []
@@ -7992,35 +8571,29 @@ Entities:
       SizeDelta: [264, 16]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "Applies live; saved in player preferences"
+      Text: ""
       FontSize: 10
       Color: [1, 1, 1, 1]
       Alignment: 3
   - Entity: 173000000001307
     TagComponent:
-      Tag: Theme Option 0
+      Tag: Resort Rule 0
     RelationshipComponent:
       ParentHandle: 209500000000080
-      Children:
-        - 173000000001308
-        - 173000000001309
+      Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [14, 54]
       SizeDelta: [264, 36]
       Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
   - Entity: 173000000001308
     TagComponent:
-      Tag: Theme Option Label 0
+      Tag: Resort Name 0
     RelationshipComponent:
-      ParentHandle: 173000000001307
+      ParentHandle: 209500000000080
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -8029,15 +8602,15 @@ Entities:
       SizeDelta: [248, 17]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "> Glacier Instrument"
+      Text: ""
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 3
   - Entity: 173000000001309
     TagComponent:
-      Tag: Theme Option Hint 0
+      Tag: Resort Text 0
     RelationshipComponent:
-      ParentHandle: 173000000001307
+      ParentHandle: 209500000000080
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -8046,35 +8619,29 @@ Entities:
       SizeDelta: [248, 14]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "Frosted slate-glass with ice-cyan telemetry"
+      Text: ""
       FontSize: 10
       Color: [1, 1, 1, 1]
       Alignment: 3
   - Entity: 173000000001310
     TagComponent:
-      Tag: Theme Option 1
+      Tag: Resort Rule 1
     RelationshipComponent:
       ParentHandle: 209500000000080
-      Children:
-        - 173000000001311
-        - 173000000001312
+      Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [14, 96]
       SizeDelta: [264, 36]
       Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
   - Entity: 173000000001311
     TagComponent:
-      Tag: Theme Option Label 1
+      Tag: Resort Name 1
     RelationshipComponent:
-      ParentHandle: 173000000001310
+      ParentHandle: 209500000000080
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -8083,15 +8650,15 @@ Entities:
       SizeDelta: [248, 17]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "  Alpine Enamel"
+      Text: ""
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 3
   - Entity: 173000000001312
     TagComponent:
-      Tag: Theme Option Hint 1
+      Tag: Resort Text 1
     RelationshipComponent:
-      ParentHandle: 173000000001310
+      ParentHandle: 209500000000080
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -8100,35 +8667,29 @@ Entities:
       SizeDelta: [248, 14]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "Light porcelain plaques with Alpine cobalt accent"
+      Text: ""
       FontSize: 10
       Color: [1, 1, 1, 1]
       Alignment: 3
   - Entity: 173000000001313
     TagComponent:
-      Tag: Theme Option 2
+      Tag: Resort Rule 2
     RelationshipComponent:
       ParentHandle: 209500000000080
-      Children:
-        - 173000000001314
-        - 173000000001315
+      Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [14, 138]
       SizeDelta: [264, 36]
       Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
   - Entity: 173000000001314
     TagComponent:
-      Tag: Theme Option Label 2
+      Tag: Resort Name 2
     RelationshipComponent:
-      ParentHandle: 173000000001313
+      ParentHandle: 209500000000080
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -8137,15 +8698,15 @@ Entities:
       SizeDelta: [248, 17]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "  Timber & Brass"
+      Text: ""
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 3
   - Entity: 173000000001315
     TagComponent:
-      Tag: Theme Option Hint 2
+      Tag: Resort Text 2
     RelationshipComponent:
-      ParentHandle: 173000000001313
+      ParentHandle: 209500000000080
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -8154,11 +8715,10 @@ Entities:
       SizeDelta: [248, 14]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "Smoked Alpine larch with brushed-brass inlay"
+      Text: ""
       FontSize: 10
       Color: [1, 1, 1, 1]
       Alignment: 3
-
   - Entity: 174000000000001
     TagComponent:
       Tag: HUD Clock Icon
@@ -9957,7 +10517,7 @@ Entities:
       IconName: ""
   - Entity: 209500000000010
     TagComponent:
-      Tag: Theme Button Icon
+      Tag: Resort Button Icon
     RelationshipComponent:
       ParentHandle: 173000000001300
       Children: []
@@ -11042,7 +11602,7 @@ Entities:
       Alignment: 4
   - Entity: 209500000000076
     TagComponent:
-      Tag: Theme Close Icon
+      Tag: Resort Close Icon
     RelationshipComponent:
       ParentHandle: 173000000001304
       Children: []
@@ -11057,7 +11617,7 @@ Entities:
       IconName: ""
   - Entity: 209500000000077
     TagComponent:
-      Tag: Theme Panel Plate
+      Tag: Resort Panel Plate
     RelationshipComponent:
       ParentHandle: 173000000001302
       Children: []
@@ -11071,7 +11631,7 @@ Entities:
       BackgroundColor: [0, 0, 0, 0]
   - Entity: 209500000000078
     TagComponent:
-      Tag: Theme Panel Badge
+      Tag: Resort Panel Badge
     RelationshipComponent:
       ParentHandle: 173000000001302
       Children:
@@ -11086,7 +11646,7 @@ Entities:
       BackgroundColor: [0, 0, 0, 0]
   - Entity: 209500000000079
     TagComponent:
-      Tag: Theme Panel Badge Icon
+      Tag: Resort Panel Badge Icon
     RelationshipComponent:
       ParentHandle: 209500000000078
       Children: []
@@ -11101,14 +11661,28 @@ Entities:
       IconName: ""
   - Entity: 209500000000080
     TagComponent:
-      Tag: Theme Panel Body
+      Tag: Resort Panel Body
     RelationshipComponent:
       ParentHandle: 173000000001302
       Children:
         - 173000000001307
+        - 173000000001308
+        - 173000000001309
         - 173000000001310
+        - 173000000001311
+        - 173000000001312
         - 173000000001313
+        - 173000000001314
+        - 173000000001315
         - 209500000000249
+        - 209500000000250
+        - 209500000000251
+        - 209500000000900
+        - 209500000000901
+        - 209500000000902
+        - 209500000000903
+        - 209500000000904
+        - 209500000000905
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -11126,7 +11700,7 @@ Entities:
       ScrollbarTrackColor: [0, 0, 0, 0]
   - Entity: 209500000000081
     TagComponent:
-      Tag: Theme Panel Fade
+      Tag: Resort Panel Fade
     RelationshipComponent:
       ParentHandle: 173000000001302
       Children: []
@@ -11140,7 +11714,7 @@ Entities:
       BackgroundColor: [0, 0, 0, 0]
   - Entity: 209500000000082
     TagComponent:
-      Tag: Theme Panel More
+      Tag: Resort Panel More
     RelationshipComponent:
       ParentHandle: 173000000001302
       Children:
@@ -11159,7 +11733,7 @@ Entities:
       Interactable: true
   - Entity: 209500000000083
     TagComponent:
-      Tag: Theme Panel More Label
+      Tag: Resort Panel More Label
     RelationshipComponent:
       ParentHandle: 209500000000082
       Children: []
@@ -11485,6 +12059,7 @@ Entities:
         - 173000000001054
         - 173000000001056
         - 173000000001058
+        - 173000000001101
         - 173000000001060
         - 173000000001061
         - 173000000001063
@@ -13078,7 +13653,7 @@ Entities:
       BackgroundColor: [0, 0, 0, 0]
   - Entity: 209500000000188
     TagComponent:
-      Tag: Theme Button Knob
+      Tag: Resort Button Knob
     RelationshipComponent:
       ParentHandle: 173000000001300
       Children: []
@@ -13386,7 +13961,7 @@ Entities:
       BackgroundColor: [0, 0, 0, 0]
   - Entity: 209500000000210
     TagComponent:
-      Tag: Theme Panel Roof 0
+      Tag: Resort Panel Roof 0
     RelationshipComponent:
       ParentHandle: 173000000001302
       Children: []
@@ -13400,7 +13975,7 @@ Entities:
       BackgroundColor: [0, 0, 0, 0]
   - Entity: 209500000000211
     TagComponent:
-      Tag: Theme Panel Roof 1
+      Tag: Resort Panel Roof 1
     RelationshipComponent:
       ParentHandle: 173000000001302
       Children: []
@@ -13414,7 +13989,7 @@ Entities:
       BackgroundColor: [0, 0, 0, 0]
   - Entity: 209500000000212
     TagComponent:
-      Tag: Theme Panel Roof 2
+      Tag: Resort Panel Roof 2
     RelationshipComponent:
       ParentHandle: 173000000001302
       Children: []
@@ -13428,7 +14003,7 @@ Entities:
       BackgroundColor: [0, 0, 0, 0]
   - Entity: 209500000000213
     TagComponent:
-      Tag: Theme Panel Roof 3
+      Tag: Resort Panel Roof 3
     RelationshipComponent:
       ParentHandle: 173000000001302
       Children: []
@@ -13954,29 +14529,23 @@ Entities:
       Alignment: 4
   - Entity: 209500000000249
     TagComponent:
-      Tag: Theme Option 3
+      Tag: Resort Rule 3
     RelationshipComponent:
       ParentHandle: 209500000000080
-      Children:
-        - 209500000000250
-        - 209500000000251
+      Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [0, 0]
       SizeDelta: [10, 10]
       Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0, 0, 0, 0]
-      HoveredColor: [0, 0, 0, 0]
-      PressedColor: [0, 0, 0, 0]
-      DisabledColor: [0, 0, 0, 0]
-      Interactable: true
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
   - Entity: 209500000000250
     TagComponent:
-      Tag: Theme Option Label 3
+      Tag: Resort Name 3
     RelationshipComponent:
-      ParentHandle: 209500000000249
+      ParentHandle: 209500000000080
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -13991,9 +14560,9 @@ Entities:
       Alignment: 3
   - Entity: 209500000000251
     TagComponent:
-      Tag: Theme Option Hint 3
+      Tag: Resort Text 3
     RelationshipComponent:
-      ParentHandle: 209500000000249
+      ParentHandle: 209500000000080
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14036,3 +14605,1425 @@ Entities:
     UIPanelComponent:
       BackgroundColor: [0, 0, 0, 0]
       BackgroundTextureHandle: 16924578869206214279
+  - Entity: 220700000000001
+    TagComponent:
+      Tag: Undo Button
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 220700000000002
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [24, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 220700000000002
+    TagComponent:
+      Tag: Undo Button Icon
+    RelationshipComponent:
+      ParentHandle: 220700000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [14, 14]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 220700000000003
+    TagComponent:
+      Tag: Redo Button
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 220700000000004
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [24, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 220700000000004
+    TagComponent:
+      Tag: Redo Button Icon
+    RelationshipComponent:
+      ParentHandle: 220700000000003
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [14, 14]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 186000000001000
+    TagComponent:
+      Tag: Reputation Button
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [526, 5]
+      SizeDelta: [100, 21]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 186000000001001
+    TagComponent:
+      Tag: Reputation Panel
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 186000000001100
+        - 186000000001101
+        - 186000000001102
+        - 186000000001103
+        - 186000000001104
+        - 186000000001105
+        - 186000000001002
+        - 186000000001003
+        - 186000000001007
+        - 186000000001107
+        - 186000000001108
+        - 186000000001109
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [372, 48]
+      SizeDelta: [470, 448]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 186000000001002
+    TagComponent:
+      Tag: Reputation Title
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 8]
+      SizeDelta: [300, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Resort rating"
+      FontSize: 16
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001003
+    TagComponent:
+      Tag: Reputation Close
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children:
+        - 186000000001004
+        - 186000000001111
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [380, 8]
+      SizeDelta: [76, 22]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 186000000001004
+    TagComponent:
+      Tag: Reputation Close Label
+    RelationshipComponent:
+      ParentHandle: 186000000001003
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [76, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Close"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 186000000001005
+    TagComponent:
+      Tag: Reputation Score
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 36]
+      SizeDelta: [84, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 16
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001006
+    TagComponent:
+      Tag: Reputation Bar
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [104, 42]
+      SizeDelta: [190, 12]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0.1, 0.1, 0.1, 0.8]
+      FillColor: [1, 1, 1, 1]
+      Segments: 5
+      SegmentGap: 1
+      CornerRadius: 1.5
+  - Entity: 186000000001007
+    TagComponent:
+      Tag: Reputation Trend
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [304, 36]
+      SizeDelta: [152, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001008
+    TagComponent:
+      Tag: Reputation Headline
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 62]
+      SizeDelta: [442, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001009
+    TagComponent:
+      Tag: Reputation Scores Caption
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 88]
+      SizeDelta: [200, 14]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "REPUTATION"
+      FontSize: 7
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001010
+    TagComponent:
+      Tag: Reputation Today Caption
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [396, 88]
+      SizeDelta: [60, 14]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "TODAY"
+      FontSize: 7
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001011
+    TagComponent:
+      Tag: Reputation Name 0
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 104]
+      SizeDelta: [130, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001012
+    TagComponent:
+      Tag: Reputation Bar 0
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [148, 111]
+      SizeDelta: [180, 8]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0.1, 0.1, 0.1, 0.8]
+      FillColor: [1, 1, 1, 1]
+      Segments: 5
+      SegmentGap: 1
+      CornerRadius: 1.5
+  - Entity: 186000000001013
+    TagComponent:
+      Tag: Reputation Score 0
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [338, 104]
+      SizeDelta: [40, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001014
+    TagComponent:
+      Tag: Reputation Today 0
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [396, 104]
+      SizeDelta: [60, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001015
+    TagComponent:
+      Tag: Reputation Name 1
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 126]
+      SizeDelta: [130, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001016
+    TagComponent:
+      Tag: Reputation Bar 1
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [148, 133]
+      SizeDelta: [180, 8]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0.1, 0.1, 0.1, 0.8]
+      FillColor: [1, 1, 1, 1]
+      Segments: 5
+      SegmentGap: 1
+      CornerRadius: 1.5
+  - Entity: 186000000001017
+    TagComponent:
+      Tag: Reputation Score 1
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [338, 126]
+      SizeDelta: [40, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001018
+    TagComponent:
+      Tag: Reputation Today 1
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [396, 126]
+      SizeDelta: [60, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001019
+    TagComponent:
+      Tag: Reputation Name 2
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 148]
+      SizeDelta: [130, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001020
+    TagComponent:
+      Tag: Reputation Bar 2
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [148, 155]
+      SizeDelta: [180, 8]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0.1, 0.1, 0.1, 0.8]
+      FillColor: [1, 1, 1, 1]
+      Segments: 5
+      SegmentGap: 1
+      CornerRadius: 1.5
+  - Entity: 186000000001021
+    TagComponent:
+      Tag: Reputation Score 2
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [338, 148]
+      SizeDelta: [40, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001022
+    TagComponent:
+      Tag: Reputation Today 2
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [396, 148]
+      SizeDelta: [60, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001023
+    TagComponent:
+      Tag: Reputation Name 3
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 170]
+      SizeDelta: [130, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001024
+    TagComponent:
+      Tag: Reputation Bar 3
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [148, 177]
+      SizeDelta: [180, 8]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0.1, 0.1, 0.1, 0.8]
+      FillColor: [1, 1, 1, 1]
+      Segments: 5
+      SegmentGap: 1
+      CornerRadius: 1.5
+  - Entity: 186000000001025
+    TagComponent:
+      Tag: Reputation Score 3
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [338, 170]
+      SizeDelta: [40, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001026
+    TagComponent:
+      Tag: Reputation Today 3
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [396, 170]
+      SizeDelta: [60, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001027
+    TagComponent:
+      Tag: Reputation Name 4
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 192]
+      SizeDelta: [130, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001028
+    TagComponent:
+      Tag: Reputation Bar 4
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [148, 199]
+      SizeDelta: [180, 8]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0.1, 0.1, 0.1, 0.8]
+      FillColor: [1, 1, 1, 1]
+      Segments: 5
+      SegmentGap: 1
+      CornerRadius: 1.5
+  - Entity: 186000000001029
+    TagComponent:
+      Tag: Reputation Score 4
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [338, 192]
+      SizeDelta: [40, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001030
+    TagComponent:
+      Tag: Reputation Today 4
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [396, 192]
+      SizeDelta: [60, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001031
+    TagComponent:
+      Tag: Reputation Name 5
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 214]
+      SizeDelta: [130, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001032
+    TagComponent:
+      Tag: Reputation Bar 5
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [148, 221]
+      SizeDelta: [180, 8]
+      Pivot: [0, 0]
+    UIProgressBarComponent:
+      Value: 0
+      MinValue: 0
+      MaxValue: 1
+      FillMethod: 0
+      BackgroundColor: [0.1, 0.1, 0.1, 0.8]
+      FillColor: [1, 1, 1, 1]
+      Segments: 5
+      SegmentGap: 1
+      CornerRadius: 1.5
+  - Entity: 186000000001033
+    TagComponent:
+      Tag: Reputation Score 5
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [338, 214]
+      SizeDelta: [40, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001034
+    TagComponent:
+      Tag: Reputation Today 5
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [396, 214]
+      SizeDelta: [60, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001035
+    TagComponent:
+      Tag: Reputation Drivers Caption
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 246]
+      SizeDelta: [300, 14]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 7
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001036
+    TagComponent:
+      Tag: Reputation Driver 0
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children:
+        - 186000000001037
+        - 186000000001038
+        - 186000000001039
+        - 186000000001040
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 264]
+      SizeDelta: [442, 35]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 186000000001037
+    TagComponent:
+      Tag: Reputation Driver Text 0
+    RelationshipComponent:
+      ParentHandle: 186000000001036
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 2]
+      SizeDelta: [310, 17]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001038
+    TagComponent:
+      Tag: Reputation Driver Note 0
+    RelationshipComponent:
+      ParentHandle: 186000000001036
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 17]
+      SizeDelta: [310, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001039
+    TagComponent:
+      Tag: Reputation Driver Cost 0
+    RelationshipComponent:
+      ParentHandle: 186000000001036
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [326, 0]
+      SizeDelta: [44, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001040
+    TagComponent:
+      Tag: Reputation Driver Map 0
+    RelationshipComponent:
+      ParentHandle: 186000000001036
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [378, 0]
+      SizeDelta: [56, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001041
+    TagComponent:
+      Tag: Reputation Driver 1
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children:
+        - 186000000001042
+        - 186000000001043
+        - 186000000001044
+        - 186000000001045
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 302]
+      SizeDelta: [442, 35]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 186000000001042
+    TagComponent:
+      Tag: Reputation Driver Text 1
+    RelationshipComponent:
+      ParentHandle: 186000000001041
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 2]
+      SizeDelta: [310, 17]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001043
+    TagComponent:
+      Tag: Reputation Driver Note 1
+    RelationshipComponent:
+      ParentHandle: 186000000001041
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 17]
+      SizeDelta: [310, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001044
+    TagComponent:
+      Tag: Reputation Driver Cost 1
+    RelationshipComponent:
+      ParentHandle: 186000000001041
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [326, 0]
+      SizeDelta: [44, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001045
+    TagComponent:
+      Tag: Reputation Driver Map 1
+    RelationshipComponent:
+      ParentHandle: 186000000001041
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [378, 0]
+      SizeDelta: [56, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001046
+    TagComponent:
+      Tag: Reputation Driver 2
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children:
+        - 186000000001047
+        - 186000000001048
+        - 186000000001049
+        - 186000000001050
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 340]
+      SizeDelta: [442, 35]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 186000000001047
+    TagComponent:
+      Tag: Reputation Driver Text 2
+    RelationshipComponent:
+      ParentHandle: 186000000001046
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 2]
+      SizeDelta: [310, 17]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001048
+    TagComponent:
+      Tag: Reputation Driver Note 2
+    RelationshipComponent:
+      ParentHandle: 186000000001046
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 17]
+      SizeDelta: [310, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001049
+    TagComponent:
+      Tag: Reputation Driver Cost 2
+    RelationshipComponent:
+      ParentHandle: 186000000001046
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [326, 0]
+      SizeDelta: [44, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001050
+    TagComponent:
+      Tag: Reputation Driver Map 2
+    RelationshipComponent:
+      ParentHandle: 186000000001046
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [378, 0]
+      SizeDelta: [56, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001051
+    TagComponent:
+      Tag: Reputation Driver 3
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children:
+        - 186000000001052
+        - 186000000001053
+        - 186000000001054
+        - 186000000001055
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 378]
+      SizeDelta: [442, 35]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 186000000001052
+    TagComponent:
+      Tag: Reputation Driver Text 3
+    RelationshipComponent:
+      ParentHandle: 186000000001051
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 2]
+      SizeDelta: [310, 17]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001053
+    TagComponent:
+      Tag: Reputation Driver Note 3
+    RelationshipComponent:
+      ParentHandle: 186000000001051
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 17]
+      SizeDelta: [310, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001054
+    TagComponent:
+      Tag: Reputation Driver Cost 3
+    RelationshipComponent:
+      ParentHandle: 186000000001051
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [326, 0]
+      SizeDelta: [44, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001055
+    TagComponent:
+      Tag: Reputation Driver Map 3
+    RelationshipComponent:
+      ParentHandle: 186000000001051
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [378, 0]
+      SizeDelta: [56, 35]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 186000000001056
+    TagComponent:
+      Tag: Reputation Praise
+    RelationshipComponent:
+      ParentHandle: 186000000001107
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [14, 420]
+      SizeDelta: [442, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 209500000000900
+    TagComponent:
+      Tag: Resort Rule 4
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000901
+    TagComponent:
+      Tag: Resort Name 4
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 209500000000902
+    TagComponent:
+      Tag: Resort Text 4
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 209500000000903
+    TagComponent:
+      Tag: Resort Rule 5
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000904
+    TagComponent:
+      Tag: Resort Name 5
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 209500000000905
+    TagComponent:
+      Tag: Resort Text 5
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 186000000001100
+    TagComponent:
+      Tag: Reputation Panel Plate
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001101
+    TagComponent:
+      Tag: Reputation Panel Roof 0
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001102
+    TagComponent:
+      Tag: Reputation Panel Roof 1
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001103
+    TagComponent:
+      Tag: Reputation Panel Roof 2
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001104
+    TagComponent:
+      Tag: Reputation Panel Roof 3
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001105
+    TagComponent:
+      Tag: Reputation Panel Badge
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children:
+        - 186000000001106
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001106
+    TagComponent:
+      Tag: Reputation Panel Badge Icon
+    RelationshipComponent:
+      ParentHandle: 186000000001105
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 186000000001107
+    TagComponent:
+      Tag: Reputation Panel Body
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children:
+        - 186000000001005
+        - 186000000001006
+        - 186000000001008
+        - 186000000001009
+        - 186000000001010
+        - 186000000001011
+        - 186000000001012
+        - 186000000001013
+        - 186000000001014
+        - 186000000001015
+        - 186000000001016
+        - 186000000001017
+        - 186000000001018
+        - 186000000001019
+        - 186000000001020
+        - 186000000001021
+        - 186000000001022
+        - 186000000001023
+        - 186000000001024
+        - 186000000001025
+        - 186000000001026
+        - 186000000001027
+        - 186000000001028
+        - 186000000001029
+        - 186000000001030
+        - 186000000001031
+        - 186000000001032
+        - 186000000001033
+        - 186000000001034
+        - 186000000001035
+        - 186000000001036
+        - 186000000001041
+        - 186000000001046
+        - 186000000001051
+        - 186000000001056
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIScrollViewComponent:
+      ScrollPosition: [0, 0]
+      ContentSize: [0, 0]
+      ScrollDirection: 0
+      ScrollSpeed: 28
+      ShowHorizontalScrollbar: false
+      ShowVerticalScrollbar: false
+      ScrollbarColor: [0.4, 0.4, 0.4, 0.6]
+      ScrollbarTrackColor: [0, 0, 0, 0]
+  - Entity: 186000000001108
+    TagComponent:
+      Tag: Reputation Panel Fade
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001109
+    TagComponent:
+      Tag: Reputation Panel More
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children:
+        - 186000000001110
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 186000000001110
+    TagComponent:
+      Tag: Reputation Panel More Label
+    RelationshipComponent:
+      ParentHandle: 186000000001109
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 186000000001111
+    TagComponent:
+      Tag: Reputation Close Icon
+    RelationshipComponent:
+      ParentHandle: 186000000001003
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
