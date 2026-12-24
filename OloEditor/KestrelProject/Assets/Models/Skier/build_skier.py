@@ -203,7 +203,7 @@ def carriers(seconds):
         lead += 2.2 * ease((seconds - 8.15) / 2.2)
         if seconds > 9:
             lead += .85 * (seconds - 9)
-        track_z = position[2] if is_chair else pelvis[2] + .025
+        track_z = position[2] - .110 if is_chair else pelvis[2] + .025
         z = track_z + lead
         height = pelvis[1] - (.070 if is_chair else .105)
         height += .34 * ease((seconds - 8.15) / 2.2)

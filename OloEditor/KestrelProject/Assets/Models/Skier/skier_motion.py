@@ -305,10 +305,12 @@ def wait(phase):
 
 
 def chair(phase):
-    """Sitting in the chair with the skis hanging: they swing a little, the poles lie across the knees."""
+    """Sitting in the chair with the skis hanging: they swing a little, the poles lie across the knees. The hips on the
+    slats and back against the planks, which lean forward with somebody's weight on the chair: so does the trunk, and on
+    the single chair the hanger goes up a hand's breadth behind the head."""
     swing = sin(tau * phase)
     late = sin(tau * (phase - .13))
-    return Style(height=.595, z=-.200, hip_pitch=-.10, pitch=.05 + .012 * late, yaw=.02 * swing, nod=.08 + .02 * late,
+    return Style(height=.530, z=-.310, hip_pitch=-.10, pitch=.12 + .008 * late, yaw=.02 * swing, nod=.05 + .02 * late,
                  look=.10 * late, roll=.010 * swing,
                  left=Leg(x=.118, y=.015, z=.250 + .035 * swing, tip=.030 - .05 * late, yaw=.03),
                  right=Leg(x=-.118, y=.010, z=.262 - .030 * late, tip=.040 + .045 * swing, yaw=-.02),
@@ -415,7 +417,7 @@ def board(name, phase, stem=BAR_STEM):
         return follows(body, "left_arm", phase, stem, BAR_REACH, .87, .16, 1.0)
     # Sits down into the seat before the feet leave the snow.
     seated = chair(0)
-    onto = ready.blend(seated, .5).but(height=.640, z=-.230, pitch=.30, look=.45, nod=.12, left=Leg(x=.120, z=.120), right=Leg(x=-.115, z=.100),
+    onto = ready.blend(seated, .5).but(height=.610, z=-.265, pitch=.32, look=.45, nod=.12, left=Leg(x=.120, z=.120), right=Leg(x=-.115, z=.100),
                                             left_arm=Arm(x=.310, y=-.330, z=.210, px=.86, py=-.50, pz=.12, elbow=.20))
     return poses(phase, (HALF, ready), (.76, onto), (1, seated))
 
