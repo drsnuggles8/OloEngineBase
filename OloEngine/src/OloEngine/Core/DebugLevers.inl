@@ -238,8 +238,8 @@ OLO_LEVER_INT(RendererMemoryBudgetMb, "OLO_RENDERER_MEMORY_BUDGET_MB", 1,
 OLO_LEVER_INT(CrowdNearPoseBudgetMb, "OLO_CROWD_NEAR_POSE_BUDGET_MB", 0,
               "What the near guests' posed vertices of all bodies and clips may hold together, in MiB. A clip "
               "that finds no room is skinned from its bones instead, with the same picture; 0 skins every near "
-              "guest from its bones. Unset, it is an eighth of the renderer's memory budget, or 1024 where the "
-              "backend reports none (OpenGL). CrowdRenderer::SetNearPoseBudget (tests) wins over this.")
+              "guest from its bones. Unset, it is an eighth of the renderer's memory budget, or 1024 while none "
+              "is known (OpenGL, or OLO_RENDERER_MEMORY_ADMISSION_OFF). CrowdRenderer::SetNearPoseBudget (tests) wins over this.")
 OLO_LEVER_EXACT(RendererMemoryAdmissionOff, "OLO_RENDERER_MEMORY_ADMISSION_OFF",
                 "Admit every requested quality configuration whatever the memory budget says (#1343): no "
                 "reduction, no recovery, no admission block in the memory report. The A/B control for a "

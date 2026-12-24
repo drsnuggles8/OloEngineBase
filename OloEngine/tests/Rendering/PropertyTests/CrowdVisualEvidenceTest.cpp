@@ -706,6 +706,39 @@ namespace OloEngine::Tests
         EXPECT_EQ(RendererProfiler::GetInstance().GetLastCompletedFrameData().m_AnimatedSubmeshPackets, 6u);
     }
 
+    // The clip an owner changes to replaces the batch of the one it leaves, and takes over its room.
+    TEST_F(CrowdVisualEvidence, AReplacedClipLeavesItsNearRoomToItsSuccessor)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& members = Owner.GetComponent<InstancedMeshComponent>();
+        members.CastShadows = false;
+        members.Instances = Placements;
+        auto& animation = Owner.GetComponent<AnimationStateComponent>();
+        ASSERT_GE(animation.m_AvailableClips.size(), 3u);
+        const auto play = [&](i32 clip)
+        {
+            animation.m_CurrentClipIndex = clip;
+            animation.m_CurrentClip = animation.m_AvailableClips[static_cast<sizet>(clip)];
+            animation.m_CurrentTime = 0.0f;
+        };
+        EditorCamera camera(45.0f, 640.0f / 360.0f, 0.05f, 1400.0f);
+        camera.SetViewportSize(640, 360);
+        camera.SetPose({ 0, 4, 12 }, 0, std::atan2(4.0f, 20.0f));
+        Frame frame;
+        const NearPoseBudgetScope open(1024ull * 1024ull * 1024ull);
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        const u64 walk = CrowdRenderer::GetNearPoseBytes();
+        ASSERT_GT(walk, 0u);
+        play(2); // the run, a longer clip
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        const u64 run = CrowdRenderer::GetNearPoseBytes();
+        ASSERT_GT(run, walk) << "the walk's own are gone, the run's are more";
+        CrowdRenderer::SetNearPoseBudget(run);
+        play(1);
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        EXPECT_EQ(CrowdRenderer::GetNearPoseBytes(), walk) << "the run held the whole budget and gave it back first";
+    }
+
     TEST_F(CrowdVisualEvidence, PatchedMaterialReachesAtlasAndIndividualDraws)
     {
         OLO_ENSURE_GPU_OR_SKIP();

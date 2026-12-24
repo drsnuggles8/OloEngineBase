@@ -40,12 +40,12 @@ Two limits hold the same tables down (#1748). Neither changes the picture, and t
   poses and each ray tracing copy paid for all of them. The far tier always kept its own only. A body's clips now also share one
   mid and one far mesh, which depend on the body alone.
 - **Near tier: one budget for all bodies and clips.** `CrowdRenderer::GetNearPoseBudget` is an eighth of the renderer's memory
-  budget, or 1 GiB where the backend reports none (OpenGL); `OLO_CROWD_NEAR_POSE_BUDGET_MB` sets it, and 0 is step 0's arm B without
+  budget, or 1 GiB while none is known (OpenGL); `OLO_CROWD_NEAR_POSE_BUDGET_MB` sets it, and 0 is step 0's arm B without
   a patch. A clip that finds no room is skinned from its bones. What was granted stays until the batch goes, so a clip that
   comes back computes nothing.
 
-What a clip holds in main memory stays as long as its body is drawn at all. On the card it goes when the clip has not been drawn for
-600 frames (`CrowdRenderer::FinishView`).
+What a clip holds in main memory stays as long as its body is drawn at all, and so do the 18 ray tracing copies on the card. The lists
+and tables on the card go when the clip has not been drawn for 600 frames (`CrowdRenderer::FinishView`).
 
 `KestrelCrowdMemory.*` (`Kestrel-Tests`, opt-in) measures a resort with all four lifts, ten minutes at the watch speed.
 

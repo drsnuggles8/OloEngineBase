@@ -1,6 +1,7 @@
 // OLO_TEST_LAYER: cullinglod
 #include "OloEnginePCH.h"
 
+#include "OloEngine/Animation/MorphTargets/MorphTargetSet.h"
 #include "OloEngine/Renderer/Crowd/CrowdGeometry.h"
 
 #include <gtest/gtest.h>
@@ -64,9 +65,8 @@ namespace OloEngine::Tests
         EXPECT_TRUE(BakeCrowdVertexFrames(*geometry, 1, clip, 6).Records.IsEmpty());
     }
 
-    // Every pose of the middle tier stores each of its vertices, so it carries the
-    // drawn ones only: each unchanged from the source, in the source's order.
-    TEST(CrowdMidGeometry, KeepsTheVerticesItsTrianglesUseAndNoOthers)
+    // Two flat sheets of one square metre, 24 x 24 cells each: a part, a material and two bones apiece.
+    static Ref<MeshSource> MakeTwoSheets()
     {
         constexpr u32 cells = 24, stride = cells + 1;
         TArray<Vertex> vertices;
@@ -105,7 +105,34 @@ namespace OloEngine::Tests
         source->GetBoneInfluences() = MoveTemp(weights);
         source->GetLightmapUVs() = MoveTemp(lightmap);
         source->SetSubmeshes(parts);
+        return source;
+    }
 
+    // Morph deltas address the source's vertices by number.
+    TEST(CrowdMidGeometry, AMorphingMeshKeepsEveryVertex)
+    {
+        auto source = MakeTwoSheets();
+        MorphTarget raised;
+        raised.Name = "Raised";
+        raised.Vertices.resize(static_cast<sizet>(source->GetVertices().Num()));
+        auto targets = Ref<MorphTargetSet>::Create();
+        ASSERT_TRUE(targets->AddTarget(std::move(raised)));
+        source->SetMorphTargets(targets);
+        ASSERT_TRUE(source->HasMorphTargets());
+
+        const auto mid = MakeCrowdMidGeometry(source);
+        ASSERT_TRUE(mid);
+        ASSERT_LT(mid->GetIndices().Num(), source->GetIndices().Num());
+        ASSERT_EQ(mid->GetVertices().Num(), source->GetVertices().Num());
+        EXPECT_EQ(mid->GetSubmeshes()[1].m_BaseVertex, source->GetSubmeshes()[1].m_BaseVertex);
+        EXPECT_TRUE(mid->HasMorphTargets());
+    }
+
+    // Every pose of the middle tier stores each of its vertices, so it carries the
+    // drawn ones only: each unchanged from the source, in the source's order.
+    TEST(CrowdMidGeometry, KeepsTheVerticesItsTrianglesUseAndNoOthers)
+    {
+        const auto source = MakeTwoSheets();
         const auto mid = MakeCrowdMidGeometry(source);
         ASSERT_TRUE(mid);
         ASSERT_LT(mid->GetIndices().Num(), source->GetIndices().Num());
@@ -146,6 +173,20 @@ namespace OloEngine::Tests
                 EXPECT_EQ(source->GetBoneInfluences()[static_cast<i32>(from)].m_BoneIDs[0], mid->GetBoneInfluences()[static_cast<i32>(v)].m_BoneIDs[0]);
                 ++from;
             }
+        }
+        // Its triangles still name their own corners: each faces forward, and together they cover the sheet.
+        for (const Submesh& part : mid->GetSubmeshes())
+        {
+            f32 covered = 0.0f;
+            for (u32 i = 0; i < part.m_IndexCount; i += 3)
+            {
+                const auto corner = [&](u32 c)
+                { return mid->GetVertices()[static_cast<i32>(mid->GetIndices()[static_cast<i32>(part.m_BaseIndex + i + c)])].Position; };
+                const f32 area = 0.5f * glm::cross(corner(1) - corner(0), corner(2) - corner(0)).z;
+                EXPECT_GT(area, 0.0f);
+                covered += area;
+            }
+            EXPECT_NEAR(covered, 1.0f, 1e-3f);
         }
         EXPECT_EQ(nextVertex, static_cast<u32>(mid->GetVertices().Num()));
         EXPECT_TRUE(std::ranges::all_of(uses, [](u32 count)

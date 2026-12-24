@@ -14,6 +14,7 @@
 #include "OloEnginePCH.h"
 
 #include "KestrelFilmTestSupport.h"
+#include "Kestrel/Network/KestrelTrailFit.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/GuestMotion.h"
@@ -244,7 +245,6 @@ namespace Kestrel::Tests
             };
             GuestCrowd::Present(*scene, 0.0f, true);
             look();
-            Report(*scene, 0.0, batches);
             Clock::Find(*scene)->Pacing.Speed = Clock::kWatchSpeed;
             const u32 framesPerMinute = static_cast<u32>(std::lround(60.0f / kStep));
             for (u32 frame = 1; frame <= minutes * framesPerMinute; ++frame)
