@@ -1336,6 +1336,16 @@ namespace Kestrel::Tests
                     if (here && GuestCrowd::MapGuest(guest, View, now, 0.0f, proxy))
                         drawn.emplace(i, proxy);
                 }
+                // As BuildMembers does near the camera: on the ground as it is.
+                if (const auto* site = Construction::Find(World))
+                {
+                    (void)Construction::WithGroundHeights(World, *site, Construction::TerrainRead::Preview,
+                                                          [&](const Construction::GroundHeightQuery& ground, const Construction::GroundCellCrossings&, const LiftLine::BandCeiling&)
+                                                          {
+                                                              for (auto& [id, proxy] : drawn)
+                                                                  GuestCrowd::FollowGround(ground, 1.0f, proxy);
+                                                          });
+                }
                 return drawn;
             }
         };
@@ -1551,8 +1561,9 @@ namespace Kestrel::Tests
                                 const glm::vec3 tip(member.Transform * glm::vec4(0.0f, 0.0f, end, 1.0f));
                                 if (const auto ground = Construction::ReadGroundHeight(*m_Scene, *site, { tip.x, tip.z }))
                                 {
-                                    buried = std::max(buried, std::abs(tip.y - *ground));
-                                    rough += std::abs(tip.y - *ground) > 0.03f;
+                                    // Over it is no fault: on the edge of levelled ground a stiff ski's end is in the air.
+                                    buried = std::max(buried, *ground - tip.y);
+                                    rough += *ground - tip.y > 0.03f;
                                     ++onSnow;
                                 }
                             }
@@ -1597,8 +1608,8 @@ namespace Kestrel::Tests
                 EXPECT_GE(left.size(), 20u);
                 EXPECT_EQ(steepest > 0.05f, slope) << "whoever is on the snow has the skis on it: " << steepest;
                 // A ski is stiff: it bridges the edge of a station's levelled ground.
-                EXPECT_LT(buried, 0.12f) << "metres a ski's end is under the snow or over it";
-                EXPECT_LT(20 * rough, onSnow + 1) << "ends more than 3 cm off, of " << onSnow;
+                EXPECT_LT(buried, 0.12f) << "metres a ski's end is under the snow";
+                EXPECT_LT(20 * rough, onSnow + 1) << "ends more than 3 cm under it, of " << onSnow;
                 EXPECT_TRUE(type.contains("chair") || onSnow > 1'000u);
                 // Everybody holds what draws them up, with the hand on that side.
                 using enum GuestCrowd::Clip;
