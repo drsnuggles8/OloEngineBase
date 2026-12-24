@@ -47,6 +47,9 @@ namespace Kestrel::Content
             // "0" (the default) is no model: the tinted build box, which is how a mod adds a
             // building before it has art. Presentation: the simulation never reads it.
             schema.Fields.Add(F::String("Mesh").Presentation().Optional(ContentValue::MakeString("0")));
+            // The same building with snow on its roof, drawn while snow lies where it stands
+            // (#2165). "0" (the default): it looks the same all year.
+            schema.Fields.Add(F::String("SnowMesh").Presentation().Optional(ContentValue::MakeString("0")));
             schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
             return schema;
         }

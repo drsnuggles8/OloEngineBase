@@ -141,6 +141,7 @@ namespace OloEngine::Tests
         scene.ExtractRigidInstances(7, {}, 5, members, indices, palette);
         const auto first = scene.EndExtraction();
         ASSERT_EQ(first.m_Stats.m_Instances.m_Live, 130u);
+        EXPECT_EQ(first.m_Stats.m_CrowdRayRecords, 130u);
         ASSERT_EQ(first.m_InstanceDirtyRanges.Num(), 1);
         EXPECT_EQ(first.m_InstanceDirtyRanges[0], (GPUSceneDirtyRange{ 0, 130 }));
         const auto handle = scene.FindInstance(key);
@@ -160,6 +161,10 @@ namespace OloEngine::Tests
         scene.ExtractInstance(key, last);
         scene.Reset();
         EXPECT_FALSE(scene.IsInstanceHandleLive(handle));
+        // The count is the frame's, not a total: no bulk rows, no crowd records.
+        scene.BeginExtraction(1, {});
+        scene.ExtractInstance(key, last);
+        EXPECT_EQ(scene.EndExtraction().m_Stats.m_CrowdRayRecords, 0u);
     }
 
     TEST(GPUScene, InterleavedCrowdRangesMatchScalarRecordsAcrossReorderAndProxyChanges)

@@ -738,12 +738,13 @@ Entities:
       Enabled: true
       TransitionDuration: 2.5
       # Kilometre-scale sight lines need a thinner veil than the engine presets. A clear day has one too (owner,
-      # 2026-12-24): without it the mountains behind the valley are black. It grows with the square of the distance.
+      # 2026-12-24): without it the mountains behind the valley are black. It grows with the square of the distance,
+      # and stops early: it is far brighter than the ground, and more of it hides a valley seen from high above.
       PresetClear:
         FogEnabled: true
         FogDensity: 0.00006
         FogColor: [0.50, 0.62, 0.80]
-        FogMaxOpacity: 0.35
+        FogMaxOpacity: 0.08
       PresetOvercast:
         FogDensity: 0.00015
         FogMaxOpacity: 0.35

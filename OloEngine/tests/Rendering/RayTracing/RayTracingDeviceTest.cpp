@@ -110,6 +110,9 @@ namespace OloEngine::Tests
         {
             glm::vec4 DistanceAndBarycentrics{ -1.0f, 0.0f, 0.0f, 0.0f };
             glm::uvec4 Ids{ 0u };
+            // zw = x and y of the hit instance's translation, from
+            // RayTracingProbe.comp only; VegetationExperimentProbe.comp leaves
+            // them 0. z is LegacyDirectBasisNormal.w (#2167).
             glm::vec4 UVAndPad{ 0.0f };
             // #1326: xyz = the world shading normal through the shared
             // inverse-transpose, w = the instance's winding sign (-1 when the
@@ -916,7 +919,7 @@ namespace OloEngine::Tests
 
         // Two instances of one BLAS:
         //   0 — identity, mask 0x01, OPAQUE
-        //   1 — translated +5 in x, mask 0x02, NON-opaque (the alpha candidate)
+        //   1 — translated (5, 2, -3), mask 0x02, NON-opaque (the alpha candidate)
         RT::InstanceRecord identity{};
         identity.Geometry = key;
         identity.CustomIndex = 0;
@@ -932,8 +935,8 @@ namespace OloEngine::Tests
         // encoding GPU Scene produces, written by hand here so a transpose in
         // the backend cannot be hidden by reusing the backend's own packer.
         translated.Transform[0] = glm::vec4(1.0f, 0.0f, 0.0f, 5.0f);
-        translated.Transform[1] = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
-        translated.Transform[2] = glm::vec4(0.0f, 0.0f, 1.0f, 0.0f);
+        translated.Transform[1] = glm::vec4(0.0f, 1.0f, 0.0f, 2.0f);
+        translated.Transform[2] = glm::vec4(0.0f, 0.0f, 1.0f, -3.0f);
 
         const std::array<RT::BlasBuildRequest, 1> builds{ build };
         const std::array<RT::InstanceRecord, 2> instances{ identity, translated };
@@ -995,9 +998,9 @@ namespace OloEngine::Tests
             ProbeRay{ glm::vec4(2.0f, 2.0f, 1.0f, 0.001f), glm::vec4(0.0f, 0.0f, -1.0f, 10.0f) },
             // 2 — at the TRANSLATED instance's copy: HIT instance 1 at t = 1.
             //     This is the transformed-geometry case; the same BLAS is hit
-            //     five units away only because the instance transform is
+            //     that far away only because the instance transform is
             //     applied, so a transposed matrix produces a miss here.
-            ProbeRay{ glm::vec4(5.25f, 0.25f, 1.0f, 0.001f), glm::vec4(0.0f, 0.0f, -1.0f, 10.0f) },
+            ProbeRay{ glm::vec4(5.25f, 2.25f, -2.0f, 0.001f), glm::vec4(0.0f, 0.0f, -1.0f, 10.0f) },
             // 3 — pointing AWAY from the geometry: MISS. Guards against a
             //     traversal that ignores ray direction.
             ProbeRay{ glm::vec4(0.25f, 0.25f, 1.0f, 0.001f), glm::vec4(0.0f, 0.0f, 1.0f, 10.0f) },
@@ -1066,11 +1069,17 @@ namespace OloEngine::Tests
         EXPECT_NEAR(hits[1].DistanceAndBarycentrics.w, 0.0f, kTol) << "ray 1 should have missed";
         EXPECT_LT(hits[1].DistanceAndBarycentrics.x, 0.0f) << "a miss reports a negative distance";
 
-        // Transformed geometry: the same BLAS, hit five units away.
+        // Transformed geometry: the same BLAS, hit where the instance stands.
         EXPECT_NEAR(hits[2].DistanceAndBarycentrics.w, 1.0f, kTol) << "ray 2 should have hit the translated instance";
         EXPECT_NEAR(hits[2].DistanceAndBarycentrics.x, 1.0f, kTol) << "ray 2 distance";
         EXPECT_EQ(hits[2].Ids.x, 1u) << "ray 2 must report the translated instance";
         EXPECT_EQ(hits[2].Ids.z, 1u) << "ray 2 must resolve the MASKED material";
+        // The instance's own translation, non-zero and different on every axis:
+        // what names the object once its slot is gone (#2167).
+        EXPECT_NEAR(hits[2].UVAndPad.z, 5.0f, kTol) << "ray 2 instance origin x";
+        EXPECT_NEAR(hits[2].UVAndPad.w, 2.0f, kTol) << "ray 2 instance origin y";
+        EXPECT_NEAR(hits[2].LegacyDirectBasisNormal.w, -3.0f, kTol) << "ray 2 instance origin z";
+        EXPECT_NEAR(hits[0].UVAndPad.z, 0.0f, kTol) << "ray 0 instance origin x";
 
         // Backwards ray.
         EXPECT_NEAR(hits[3].DistanceAndBarycentrics.w, 0.0f, kTol) << "ray 3 points away and must miss";

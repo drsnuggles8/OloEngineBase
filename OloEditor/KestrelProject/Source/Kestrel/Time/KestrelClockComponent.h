@@ -74,6 +74,9 @@ namespace Kestrel
         // Presentation only. The shown sun is behind the calendar's hour and moving
         // toward it at its cap (an as-fast-as-possible advance, a restored save).
         bool SolarHandoff = false;
+        // Presentation only. The shown sun stands at the calendar's hour at once instead of running after it:
+        // for a night nobody is to see (a new game's first, NewGameMorning). Holds for one frame.
+        bool SunAtOnce = false;
         // A host's drive (GameReplayDrive, issue #1849): a trace replay or the
         // fixture runner caps simulated time at DriveLimit and may pace it itself.
         // DrivePace: 0 the world's own pacing, 1 as fast as possible, 2 speed

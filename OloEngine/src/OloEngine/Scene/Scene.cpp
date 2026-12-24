@@ -4815,6 +4815,13 @@ namespace OloEngine
         return shift;
     }
 
+    // The scenes that last wrote the process-wide world-space fields, by
+    // GetGPUSceneOwnerToken. RebaseOrigin moves a field for its own scene only.
+    // Two owners, because a scene that ticks without rendering writes hulls
+    // and splats but touches neither the foam nor the grass of the scene on screen.
+    static u64 s_TickedFieldOwner = 0;
+    static u64 s_RenderedFieldOwner = 0;
+
     void Scene::RebaseOrigin(const glm::vec3& shift)
     {
         OLO_PROFILE_FUNCTION();
@@ -4852,6 +4859,13 @@ namespace OloEngine
             if (resolveParent(entity) == entt::null)
             {
                 transformView.get<TransformComponent>(entity).Translation += shift;
+                // Both poses the render blends between (#502): a frame without a
+                // fixed step reuses the pair.
+                const auto id = static_cast<u32>(std::to_underlying(entity));
+                if (const auto it = m_InterpPrev.find(id); it != m_InterpPrev.end())
+                    it->second.Translation += shift;
+                if (const auto it = m_InterpCurr.find(id); it != m_InterpCurr.end())
+                    it->second.Translation += shift;
             }
         }
 
@@ -4867,6 +4881,23 @@ namespace OloEngine
             position += shift;
         for (auto& [id, position] : m_EditorSnowPrevPositions)
             position += shift;
+        for (auto& [id, trail] : m_RuntimeBoatWakeTrails)
+            trail.Rebase({ shift.x, shift.z });
+        for (auto& [id, trail] : m_EditorBoatWakeTrails)
+            trail.Rebase({ shift.x, shift.z });
+        // World-space state that one process-wide service holds: the hulls and
+        // splats of the last tick, and the foam on the water and the bent grass
+        // of the scene drawn last. Rebasing any other scene must not touch it.
+        if (s_TickedFieldOwner == GetGPUSceneOwnerToken())
+        {
+            WaterWakeSystem::Rebase(shift);
+            WaterDisturbanceSystem::RebaseQueuedSplats({ shift.x, shift.z });
+        }
+        if (s_RenderedFieldOwner == GetGPUSceneOwnerToken())
+        {
+            WaterDisturbanceSystem::Rebase({ shift.x, shift.z });
+            FoliageInteractionField::Rebase(shift);
+        }
 
         // Shift inline InstancedMeshComponent placements in place (issue #2039).
         // Asset-backed placements remain unshifted world-space data in their
@@ -5150,6 +5181,8 @@ namespace OloEngine
 
     void Scene::StepPhysics(Timestep const ts)
     {
+        s_TickedFieldOwner = GetGPUSceneOwnerToken();
+
         // Guard against ticking before OnPhysics2DStart created a world —
         // the Jolt path below already does this; matching it keeps the
         // tick safe for headless tests / minimal scenes that never opt
@@ -6125,6 +6158,8 @@ namespace OloEngine
 
     void Scene::SimulateRuntimeStep(Timestep const ts)
     {
+        s_TickedFieldOwner = GetGPUSceneOwnerToken();
+
         // A Lua command can regenerate between two fixed ticks in a frame.
         PinTerrainFields(*this, m_TerrainCollisionFrames, m_TerrainCollisionRetryTicks);
 
@@ -14445,6 +14480,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         OLO_PERF_SCOPE_AUTO("Scene::Submit3D");
+        s_RenderedFieldOwner = GetGPUSceneOwnerToken();
         const auto& streaming = m_StreamingSettings;
         const bool representationStreaming = IsRepresentationStreamingEnabled(streaming);
         auto& representationBudget = RepresentationStreaming::Get();

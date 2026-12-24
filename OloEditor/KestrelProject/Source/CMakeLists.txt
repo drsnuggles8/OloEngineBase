@@ -98,6 +98,7 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/CameraObstacles.cpp
         Kestrel/Presentation/CameraObstacles.h
         Kestrel/Playtest/WinterNumber.cpp
+        Kestrel/Playtest/NewGameMorning.h
         Kestrel/Playtest/WinterNumber.h
         Kestrel/Presentation/GuestCrowd.cpp
         Kestrel/Presentation/GuestCrowd.h
@@ -196,6 +197,7 @@ olo_add_game_module(Kestrel
     TEST_MAIN Tests/KestrelTestMain.cpp
     TEST_SOURCES
         Tests/KestrelStressTest.cpp
+        Tests/KestrelRoofSnowTest.cpp
         Tests/KestrelNamedSaveTest.cpp
         Tests/KestrelResortSavesTest.cpp
         Tests/KestrelPlayerTextTest.cpp

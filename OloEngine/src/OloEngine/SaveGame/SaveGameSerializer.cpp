@@ -1260,6 +1260,18 @@ namespace OloEngine
             return SaveGameRestoreResult::Refused;
         }
 
+        // Each tag was read straight into its component, so the name index still
+        // holds every entity under the name it was created with. Built once from
+        // the final tags: renaming entities one by one rescans the growing group
+        // under that shared name. The digest below may look entities up by name.
+        {
+            auto tags = staging->m_Registry.view<TagComponent>();
+            staging->m_EntityNameMap.clear();
+            staging->m_EntityNameMap.reserve(tags.size());
+            for (auto [handle, tag] : tags.each())
+                staging->m_EntityNameMap.emplace(tag.Tag, handle);
+        }
+
         // Continue loads the authored scene before applying the save. The save
         // carries geometry identities and gameplay flags, while the model and
         // primitive resources belong to that loaded scene. Retain matching
@@ -1451,7 +1463,7 @@ namespace OloEngine
             }
         }
 
-        // Swap ECS registry and entity map from staging into the real scene.
+        // Swap ECS registry and both entity indexes from staging into the real scene.
         // After this swap the registries are owned by the correct Scene objects.
         // NOTE: Any Entity wrappers created during DeserializeEntitiesInto pointed
         // at the staging Scene, but those are temporaries local to that call and
@@ -1464,6 +1476,7 @@ namespace OloEngine
         }
         std::swap(scene.m_Registry, staging->m_Registry);
         std::swap(scene.m_EntityMap, staging->m_EntityMap);
+        std::swap(scene.m_EntityNameMap, staging->m_EntityNameMap);
         // A Vulkan table is published as a complete version. Give the
         // replacement world its own instance storage at the next extraction,
         // even if the Scene object itself survives Quick Load (#2041).

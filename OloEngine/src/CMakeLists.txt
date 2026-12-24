@@ -1097,6 +1097,7 @@ set(SOURCES
 		# and the telemetry. The device half is Platform/Vulkan/.
 		"OloEngine/Renderer/RayTracing/RayTracingTypes.h"
 		"OloEngine/Renderer/RayTracing/RayTracingStats.h"
+		"OloEngine/Renderer/RayTracing/RayTracingDemand.h"
 		"OloEngine/Renderer/RayTracing/RayTracingScene.h"
 		"OloEngine/Renderer/RayTracing/DeformedSurfaceCache.h"
 		"OloEngine/Renderer/RayTracing/DeformedSurfaceCache.cpp"

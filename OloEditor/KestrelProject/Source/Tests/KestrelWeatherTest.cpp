@@ -954,7 +954,7 @@ namespace Kestrel::Tests
             const auto& clear = weatherOf(each).m_PresetClear;
             EXPECT_TRUE(clear.FogEnabled);
             EXPECT_NEAR(clear.FogDensity, 0.00006f, 1e-8f);
-            EXPECT_NEAR(clear.FogMaxOpacity, 0.35f, 1e-6f);
+            EXPECT_NEAR(clear.FogMaxOpacity, 0.08f, 1e-6f) << "more of it hides the valley from high above";
             EXPECT_LT(glm::distance(clear.FogColor, glm::vec3(0.50f, 0.62f, 0.80f)), 1e-5f);
         }
 

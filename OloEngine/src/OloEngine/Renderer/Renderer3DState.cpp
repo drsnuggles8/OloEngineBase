@@ -252,6 +252,10 @@ namespace OloEngine
     {
         s_Data.Frame.RayTracedShadowLightRequests.Reset();
         s_Data.Frame.RayTracedShadowLightRequests.Append(requests.data(), static_cast<i64>(requests.size()));
+        // Only while this frame's records are being written: a later view of the
+        // frame publishes its lights again, and nothing new is extracted for it.
+        if (s_Data.Frame.GPUSceneExtractionActive && !requests.empty())
+            s_Data.RayTracingDemand.LightsRequestTracedShadows();
     }
 
     void Renderer3D::SetGroomStrandRequests(std::span<const GroomStrandRequest> requests)

@@ -463,12 +463,13 @@ namespace OloEngine
         // virtual-geometry submission diagnostics, so "N of M virtual parts are
         // in the TLAS" is answerable from one place (issue #1144).
         //
-        // Skipped WHOLE when nobody is extracting — the same rule
-        // ExtractGPUSceneMesh applies. Staging and counting are one decision
-        // here: counting a part as proxyless because no extraction was open
-        // would report a fault where there is only an idle frame.
+        // Skipped WHOLE when nobody is extracting, the rule ExtractGPUSceneMesh
+        // applies, and when nothing traces rays, because only rays read a proxy
+        // (#2167). Staging and counting are one decision here: counting a part
+        // as proxyless on such a frame would report a fault where there is only
+        // an idle frame.
         auto& vgDiagnostics = registry.GetMutableSubmissionDiagnostics();
-        const bool stageProxies = s_Data.Frame.GPUSceneExtractionActive;
+        const bool stageProxies = WantsRayTracingRecords();
 
         // One material slot per part. Precedence: an explicit MaterialComponent overrides
         // everything, else the entity's patch of the submesh's imported material (issue

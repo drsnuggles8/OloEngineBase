@@ -305,7 +305,12 @@ namespace OloEngine
             return true;
         }
 
-        void UpdateShadowLods(View& view, const CrowdAnimationComponent& settings, bool loop, std::span<const InstanceData> members) const
+        // Which rigid proxy stands in for each member when a ray hits it: a tier,
+        // with hysteresis, and a pose. Nothing else reads it since the shadow
+        // maps cull on the GPU (#2085), so a frame nobody traces skips the walk
+        // (#2167). The tiers go with it: they are "last frame's", and a later
+        // consumer starts from the thresholds like a new view.
+        void UpdateRayProxies(View& view, const CrowdAnimationComponent& settings, bool loop, std::span<const InstanceData> members) const
         {
             const auto& lodView = Renderer3D::GetLODViewParams();
             const auto& projection = Renderer3D::GetCullProjectionMatrix();
@@ -313,6 +318,12 @@ namespace OloEngine
             const f32 pixelScale = lodView.ScreenHeight * std::abs(projection[1][1]);
             const bool reset = Discontinuous || view.LastFrame + 1 != Serial;
             view.LastFrame = Serial;
+            if (!Renderer3D::WantsRayTracingRecords())
+            {
+                view.Casters.Reset();
+                view.ProxyIndices.Reset();
+                return;
+            }
             std::unordered_map<u64, CrowdLod> previousTiers;
             const bool orderChanged = !reset && (view.Casters.Num() != static_cast<i32>(members.size()) ||
                                                  !std::equal(view.Casters.begin(), view.Casters.end(), members.begin(),
@@ -584,7 +595,7 @@ namespace OloEngine
         auto& cullers = view.Cullers;
         const auto parts = static_cast<u32>(source->GetSubmeshes().Num());
         cullers.SetNum(parts, EAllowShrinking::No);
-        batch.UpdateShadowLods(view, settings, animation.m_Loop, placements);
+        batch.UpdateRayProxies(view, settings, animation.m_Loop, placements);
         view.CountSource = -1;
         u32 packets = 0;
         TArray<CrowdShadowCaster::Part> shadowParts;
@@ -631,7 +642,7 @@ namespace OloEngine
                 shadowParts.Add({ cullers[part], { batch.Tiers[1].Meshes[part], batch.Tiers[2].Meshes[part] }, material.GetFlag(MaterialFlag::TwoSided) });
 
             Renderer3D::ExtractGPUSceneCrowdPart(owner, part, key, visibilityMask, members,
-                                                 { view.ProxyIndices.GetData(), members.size() }, batch.Proxies);
+                                                 { view.ProxyIndices.GetData(), static_cast<sizet>(view.ProxyIndices.Num()) }, batch.Proxies);
         }
         if (!shadowParts.IsEmpty())
         {

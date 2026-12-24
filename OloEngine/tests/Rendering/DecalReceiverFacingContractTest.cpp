@@ -270,4 +270,27 @@ namespace OloEngine::Tests
                 << shader << " must test its receiver exactly once";
         }
     }
+
+    // texture() takes its mip level from the UVs of a quad's four lanes. A lane that a
+    // discard already ended has none, so a sample after the first discard reads an
+    // undefined level along the box's edge: Mesa on Radeon drew a one-pixel line there.
+    TEST(DecalReceiverFacing, EveryDecalShaderSamplesBeforeItsFirstDiscard)
+    {
+        for (const std::string_view shader : { "Decal.glsl", "Decal_GBuffer.glsl", "Decal_GBuffer_Emissive.glsl", "Decal_GBuffer_Normal.glsl",
+                                               "Decal_GBuffer_RMA.glsl", "Decal_OIT.glsl" })
+        {
+            const fs::path path = FindShader(shader);
+            ASSERT_FALSE(path.empty()) << shader;
+            const std::string text = ReadText(path);
+            const sizet fragment = text.find("#type fragment");
+            ASSERT_NE(fragment, std::string::npos) << shader;
+            const std::string_view stage = std::string_view(text).substr(fragment);
+            const sizet firstDiscard = stage.find("discard;");
+            ASSERT_NE(firstDiscard, std::string_view::npos) << shader;
+            // The scene depth and the decal's own map.
+            EXPECT_EQ(Count(stage, "= texture("), 2u) << shader;
+            EXPECT_EQ(Count(stage.substr(0, firstDiscard), "= texture("), 2u) << shader << " samples after a discard";
+            EXPECT_EQ(Count(stage, "decalUV)"), 1u) << shader << " must sample its map once, with implicit derivatives";
+        }
+    }
 } // namespace OloEngine::Tests

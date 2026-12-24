@@ -507,16 +507,18 @@ namespace OloEngine::Tests
             ASSERT_TRUE(IsTerrainOverlayShown(GetScene(), m_Terrain));
             WriteEvidence(EvidenceName("TerrainDataOverlayCrop", angle), frame);
         };
-        const auto differing = [](const std::vector<u8>& a, const std::vector<u8>& b)
+        const auto differs = [](const std::vector<u8>& a, const std::vector<u8>& b, sizet i)
+        {
+            int most = 0;
+            for (sizet c = 0; c < 3; ++c)
+                most = std::max(most, std::abs(static_cast<int>(a[i + c]) - static_cast<int>(b[i + c])));
+            return most > 12;
+        };
+        const auto differing = [&differs](const std::vector<u8>& a, const std::vector<u8>& b)
         {
             u32 pixels = 0;
             for (sizet i = 0; i < a.size(); i += 4)
-            {
-                int most = 0;
-                for (sizet c = 0; c < 3; ++c)
-                    most = std::max(most, std::abs(static_cast<int>(a[i + c]) - static_cast<int>(b[i + c])));
-                pixels += most > 12 ? 1u : 0u;
-            }
+                pixels += differs(a, b, i) ? 1u : 0u;
             return pixels;
         };
         const TerrainOverlayCrop crop = CropTerrainOverlay(field);
@@ -528,10 +530,16 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(capture(cropped, crop.Region, "Cropped", part));
         ASSERT_NO_FATAL_FAILURE(capture(cropped, {}, "StretchedControl", stretched));
         const u32 drawn = differing(whole, off), wrong = differing(part, whole), control = differing(stretched, whole);
+        // Pixels the whole picture leaves bare and the cropped one covers. Placement errors sit
+        // beside the strip; a line along the crop's own box edge sits away from it.
+        u32 stray = 0;
+        for (sizet i = 0; i < off.size(); i += 4)
+            stray += !differs(whole, off, i) && differs(part, off, i) && differs(part, whole, i) ? 1u : 0u;
         std::cout << "[TerrainDataOverlay] " << EvidenceName("TerrainDataOverlayCrop", "Cropped") << " strip pixels " << drawn
-                  << ", cropped differs in " << wrong << ", stretched in " << control << '\n';
+                  << ", cropped differs in " << wrong << " (" << stray << " on bare terrain), stretched in " << control << '\n';
         EXPECT_GT(drawn, 1'000u) << "the strip is not in the frame, so the comparison means nothing";
         EXPECT_LT(wrong, drawn / 20) << "the crop does not lie where its cells are";
+        EXPECT_EQ(stray, 0u) << "the crop covers terrain its field leaves bare (a line along the decal box's edge?)";
         EXPECT_GT(control, drawn / 2);
     }
 

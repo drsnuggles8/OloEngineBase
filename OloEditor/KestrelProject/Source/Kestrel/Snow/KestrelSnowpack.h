@@ -67,6 +67,8 @@ namespace Kestrel::Snow
     // The surface at a place, absolute metres. Packed snow without a snowpack or off
     // its terrain: a flat headless network needs neither.
     [[nodiscard]] Quality QualityAt(const OloEngine::Scene& scene, glm::vec2 absoluteXZ);
+    // How deep the snow lies at a place, absolute metres: none without a snowpack or off its terrain.
+    [[nodiscard]] f32 DepthAt(const OloEngine::Scene& scene, glm::vec2 absoluteXZ);
     // EXP-06 Alpine response. Keep tuning on the game side of ADR 0027.
     // Wetting the surface compacts a winter column toward a proposed 320 kg/m³
     // bulk density (February sensitivity study in the snowpack contract).

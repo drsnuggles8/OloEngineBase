@@ -116,6 +116,14 @@ void main()
     // Transform world position into decal local space
     vec3 localPos = (u_InverseDecalTransform * vec4(worldPos, 1.0)).xyz;
 
+    // Use XZ coordinates as UV (remap from [-0.5, 0.5] to [0, 1])
+    vec2 decalUV = localPos.xz + 0.5;
+    // The map is sampled BEFORE any discard too: texture() takes its mip level from the
+    // quad's four UVs, and a lane outside the box that already left has none. Mesa on
+    // Radeon then read the smallest mip and drew a line of its colour along the box's edge.
+    // Sample decal albedo texture
+    vec4 decalColor = texture(u_DecalAlbedo, decalUV) * u_DecalColor;
+
     // Discard fragments outside the unit cube [-0.5, 0.5]
     if (abs(localPos.x) > 0.5 || abs(localPos.y) > 0.5 || abs(localPos.z) > 0.5)
         discard;
@@ -134,13 +142,8 @@ void main()
     if (u_DecalReceiver.x != -1 && texelFetch(u_DecalSceneEntity, ivec2(gl_FragCoord.xy), 0).r != u_DecalReceiver.x)
         discard;
 
-    // Use XZ coordinates as UV (remap from [-0.5, 0.5] to [0, 1])
-    vec2 decalUV = localPos.xz + 0.5;
-
-    // Sample decal albedo texture
-    vec4 decalColor = texture(u_DecalAlbedo, decalUV) * u_DecalColor;
-
     // A terrain data overlay's class pattern, in the pixels of the frame (DecalPattern.glsl).
+    // Only texelFetch and textureSize after the discards: neither takes a mip level from the quad.
     if (u_DecalParams.w > 0.0)
     {
         ivec2 patternSize = textureSize(u_DecalAlbedo, 0);

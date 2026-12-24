@@ -45,6 +45,7 @@
 #include "OloEngine/Renderer/RayTracing/GroomSurfaceCache.h"
 #include "OloEngine/Renderer/RayTracing/VegetationSurfaceCache.h"
 #include "OloEngine/Renderer/RayTracing/RayTracingProbe.h"
+#include "OloEngine/Renderer/RayTracing/RayTracingDemand.h"
 #include "OloEngine/Renderer/RayTracing/RayTracingScene.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Wind/WindSystem.h"
@@ -751,6 +752,27 @@ namespace OloEngine
         [[nodiscard]] static const GPUScene& GetGPUScene();
         [[nodiscard]] static const MaterialShaderHeapTable& GetMaterialShaderHeapTable();
         [[nodiscard]] static RayTracing::RayTracingScene& GetRayTracingScene();
+        // Who traces rays, and so which ray-only data exists (#2167). Decided
+        // when a scene is extracted, from every view's settings, the lights'
+        // shadow requests, the probe and the open ScopedRayTracingRequests, and
+        // constant until the next extraction: a frame that extracts nothing keeps
+        // the last answer with the last records.
+        [[nodiscard]] static const RayTracing::Demand& GetRayTracingDemand();
+        // Makes every extraction in its scope write the ray-only records and the
+        // frame build its structures, for code that reads them without being a
+        // renderer feature (tests, measurements). It also counts where nothing
+        // can trace: the records are written, and only the structures are
+        // missing. Vegetation and coat proxies still need their own consumers.
+        class ScopedRayTracingRequest
+        {
+          public:
+            ScopedRayTracingRequest();
+            ~ScopedRayTracingRequest();
+            ScopedRayTracingRequest(const ScopedRayTracingRequest&) = delete;
+            ScopedRayTracingRequest& operator=(const ScopedRayTracingRequest&) = delete;
+            ScopedRayTracingRequest(ScopedRayTracingRequest&&) = delete;
+            ScopedRayTracingRequest& operator=(ScopedRayTracingRequest&&) = delete;
+        };
         // The live-frame ray probe (#607). Mutable: the MCP tool SUBMITS a
         // batch through it between frames and reads the answer back later.
         [[nodiscard]] static RayTracing::RayTracingProbe& GetRayTracingProbe();
@@ -760,6 +782,9 @@ namespace OloEngine
         [[nodiscard]] static bool WantsRayTracingVegetation();
         // The groom coats' ray-space proxies (#1253).
         [[nodiscard]] static RayTracing::GroomSurfaceCache& GetGroomSurfaceCache();
+        // Whether this frame's extraction writes the records only rays read: the
+        // crowd's proxies and the virtual meshes' (#2167).
+        [[nodiscard]] static bool WantsRayTracingRecords();
         // True when a ray-traced consumer would read a groom proxy this frame.
         // The twin of WantsRayTracingVegetation and gated identically: both
         // hybrid consumers (the RT shadow tier and RT reflections) only run on
@@ -875,7 +900,8 @@ namespace OloEngine
                                                                sizet inlineCount, i32 pickingID, bool reset);
         // Link a conventional skinned draw to its already committed crowd row.
         static u32 LinkCrowdRaster(u32 surface, u64 owner, const InstanceData& member);
-        // A rigid ray proxy per occupied tier and pose. The member order is
+        // A rigid ray proxy per occupied tier and pose, written only while
+        // something traces rays (#2167). The member order is
         // also the order of the path tracer's emissive triangle gather.
         static void ExtractGPUSceneCrowdPart(u64 owner, u32 part, const GPUSceneMaterialKey& material, u32 visibilityMask,
                                              std::span<const InstanceData> members, std::span<const u32> proxyIndices,
@@ -1154,6 +1180,9 @@ namespace OloEngine
         // Publishing a CANDIDATE list, not a decision: RayTracedShadowPass is
         // the only place that knows whether the trace actually ran, so it is
         // the only place allowed to turn the routing on. See ShadowTechnique.h.
+        //
+        // Call it before anything only rays read is extracted: a request makes an
+        // armed shadow tier a consumer of the frame (RayTracing::Demand, #2167).
         static void SetRayTracedShadowLightRequests(std::span<const RayTracedShadowLightRequest> requests);
 
         // This frame's grooms (issue #1246). Published by Scene, which is the
@@ -2956,10 +2985,12 @@ namespace OloEngine
         static void RestoreRequestedMemoryQuality(bool frameRendered);
         // Admit the active view's new size before its targets are allocated.
         static void ReadmitMemoryForResize(u32 width, u32 height);
-        // Whether the memory budget has withheld `technique` from `view` this
-        // frame. For world code that reads a view's settings outside the view's
-        // frame: it keeps its own checks and adds this one.
-        [[nodiscard]] static bool IsMemoryTechniqueWithheld(const RendererViewResident& view, MemoryTechnique technique);
+        // Who traces rays, over every view (#2167).
+        [[nodiscard]] static RayTracing::Demand ResolveRayTracingDemand();
+        // The optional techniques `view` renders with this frame: what its
+        // settings ask for and can run, less what the memory budget withheld.
+        // For world code that reads a view's settings outside the view's frame.
+        [[nodiscard]] static u32 RealizedMemoryTechniques(const RendererViewResident& view);
         // Whether any live view's settings select the deferred path.
         [[nodiscard]] static bool AnyViewRendersDeferred();
 
@@ -3641,6 +3672,9 @@ namespace OloEngine
             // handles, so a restart that stranded one behind the other would
             // leak a fence and a buffer per session.
             RayTracing::RayTracingProbe ProbeRT;
+            // See GetRayTracingDemand and ScopedRayTracingRequest (#2167).
+            RayTracing::Demand RayTracingDemand;
+            u32 RayTracingRequests = 0;
             // The deformed-vertex producer for animated surfaces (#1229).
             // Value-owned beside SceneRT for the same reason SceneRT is owned
             // beside SceneGPU: its buffers ARE what SceneRT's animated BLASes

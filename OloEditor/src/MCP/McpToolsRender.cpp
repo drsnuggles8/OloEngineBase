@@ -7209,16 +7209,18 @@ namespace OloEngine::MCP
                 const auto& scene = Renderer3D::GetRayTracingScene();
                 snapshot.Capabilities = scene.GetCapabilities();
                 snapshot.Stats = Renderer3D::GetRayTracingStats();
+                snapshot.Demand = Renderer3D::GetRayTracingDemand();
                 // "Enabled" is the capability, not a user toggle: there is no
                 // switch to turn ray tracing off, only a device that does or
                 // does not have it.
                 snapshot.State.Enabled = snapshot.Capabilities.Supported;
-                // A TLAS that has never been built is noData, NOT ready with
-                // zeros — an unsupported GPU and an empty scene must not
-                // produce the same payload.
-                // A WITHHELD TLAS has data (#1354): it exists, the vegetation
-                // readiness holds it back, and its resident and producer
-                // counters are what explain why.
+                // No TLAS is noData, NOT ready with zeros — an unsupported GPU,
+                // an empty scene and a frame nobody traces must not produce the
+                // same payload. `consumers` tells the last two apart (#2167). A
+                // TLAS build that failed is noData too; the log says so.
+                // A WITHHELD TLAS has data (#1354): it exists, but vegetation is
+                // not ready or the scene is not complete, and its resident and
+                // producer counters are what explain why.
                 snapshot.State.HasData = snapshot.Capabilities.Supported &&
                                          (scene.GetTlasDeviceAddress() != 0u || scene.IsTlasWithheld() || scene.IsShadowTlasWithheld());
                 // The canonical scene the structures are built from (issue
@@ -7229,6 +7231,7 @@ namespace OloEngine::MCP
                 snapshot.GPUScene = Renderer3D::GetGPUSceneStats();
                 snapshot.Deformed = Renderer3D::GetDeformedSurfaceCache().GetStats();
                 snapshot.Vegetation = Renderer3D::GetVegetationSurfaceCache().GetStats();
+                snapshot.SceneComplete = scene.IsComplete();
                 snapshot.VegetationReady = Renderer3D::GetRayTracingScene().IsVegetationReady();
                 snapshot.VegetationShadowReady = Renderer3D::GetRayTracingScene().IsVegetationReadyForShadowRays();
                 snapshot.TlasWithheld = Renderer3D::GetRayTracingScene().IsTlasWithheld();
@@ -7413,6 +7416,7 @@ namespace OloEngine::MCP
                 out.UV = hit.UV;
                 out.WorldNormal = hit.WorldNormal;
                 out.WindingSign = hit.WindingSign;
+                out.InstanceOrigin = hit.InstanceOrigin;
                 snapshot.Hits.push_back(out);
             }
             return RayTraceRay::BuildResult(snapshot);
@@ -7507,13 +7511,9 @@ namespace OloEngine::MCP
                             "--rhi=vulkan, and read olo_rt_scene_stats for the capability detail.";
                         return RayTraceRay::BuildResult(snapshot);
                     }
-                    if (scene.GetTlasDeviceAddress() == 0u)
-                    {
-                        snapshot.UnavailableReason =
-                            "No TLAS has been built yet — a scene with no traceable geometry is exactly this. "
-                            "olo_rt_scene_stats' gpuScene block says what the builder did and did not accept.";
-                        return RayTraceRay::BuildResult(snapshot);
-                    }
+                    // No "is there a TLAS" check here: with nothing else tracing
+                    // there is none until this batch asks for it (#2167). The
+                    // probe refuses with the reason if that frame builds nothing.
 
                     RayTracing::RayTracingProbe::Batch batch;
                     batch.BatchId = batchId;
@@ -9641,7 +9641,7 @@ namespace OloEngine::MCP
                                                              .Prop("morphFallbacks", Schema::Int().Min(0).Desc("Meshes using classic draws for per-entity morph overlays while virtual geometry is enabled."))
                                                              .Prop("fellBackToClassic", Schema::Bool().Desc("Master switch off: drawn through the classic mesh path, so zero VG counters are expected."))
                                                              .Prop("silentlyDrewNothing", Schema::Bool().Desc("TRUE means the scene asked for virtual geometry and got none. Any measurement taken here is vacuous."))
-                                                             .Prop("rayTracedProxyParts", Schema::Int().Min(0).Desc("Virtual-mesh PARTS staged into the canonical GPU Scene as a ray-tracing proxy this frame (issue #1144). This is a STAGING count, not proof of tracing: whether the TLAS actually holds them depends on the backend, so read olo_rt_scene_stats' capability + tlasInstances alongside it (OpenGL has no ray tracing at all, and a staged proxy is then in no TLAS)."))
+                                                             .Prop("rayTracedProxyParts", Schema::Int().Min(0).Desc("Virtual-mesh PARTS staged into the canonical GPU Scene as a ray-tracing proxy this frame (issue #1144). 0 on a frame where nothing traces rays (olo_rt_scene_stats.consumers is empty): no proxy is staged then, by design (#2167). This is a STAGING count, not proof of tracing: whether the TLAS actually holds them depends on the backend, so read olo_rt_scene_stats' capability + tlasInstances alongside it (OpenGL has no ray tracing at all, and a staged proxy is then in no TLAS)."))
                                                              .Prop("partsWithoutRayTracingProxy", Schema::Int().Min(0).Desc("...and the parts that got none: absent from the TLAS, so no ray-traced shadow, reflection or path-traced hit. Includes a part whose cluster DAG failed to build, which draws nothing at all. Also counted as GPUSceneUnsupportedCategory::Virtualized.")))
                                     .Prop("note", Schema::String().Desc("Explains zero submissions caused by load or registration failures, the master switch, morph fallbacks, a non-Deferred path or an empty scene."))
                                     .Required({ "renderingPath", "frameInstances", "frameClusters", "cull", "residency", "settings", "diagnostics" });
@@ -10205,8 +10205,8 @@ namespace OloEngine::MCP
             tool.Description =
                 "Trace up to 64 deterministic world-space rays against the LIVE scene's ray-tracing TLAS and "
                 "report, per ray: hit or miss, distance, world position, all three barycentrics, the GPU Scene "
-                "instance / primitive / material / geometry slots, the interpolated UV, and the world shading "
-                "normal with its winding sign. This is the tool that separates 'the TLAS was BUILT' from 'the "
+                "instance / primitive / material / geometry slots as of the traced frame, the hit instance's world "
+                "origin, the interpolated UV, and the world shading normal with its winding sign. This is the tool that separates 'the TLAS was BUILT' from 'the "
                 "TLAS is CORRECT': olo_rt_scene_stats' counters look identical whether an instance transform "
                 "transposed, a geometry landed in the wrong slot, or everything is right — tracing a ray whose "
                 "answer you already know is the only question that tells them apart. A MISS is a first-class "
@@ -10221,7 +10221,9 @@ namespace OloEngine::MCP
                 "runtime camera). VULKAN ONLY — GL_EXT_ray_query has no OpenGL representation, and on OpenGL this returns "
                 "status 'unavailable' with the reason rather than zeros. The trace is dispatched inside a frame "
                 "and read back through a fence, so the call settles a few frames before answering; a 'pending' "
-                "reply means the editor did not render in that window.";
+                "reply means the editor did not render in that window. Works on every rendering path. With no "
+                "ray-traced effect on, the acceleration structures exist only for the frame that traces a call, so "
+                "the slots in the answer are dead by the time you read it and that one frame is slower.";
             tool.InputSchema = RayTraceRay::InputSchema();
             tool.OutputSchema = RayTraceRay::OutputSchema();
             tool.MainMarshaled = true;
@@ -10240,10 +10242,14 @@ namespace OloEngine::MCP
                 "#978): whether ray query is usable on this device and WHY it is not when it is not, the resident "
                 "BLAS population by geometry class, TLAS instance count, acceleration-structure and scratch memory, "
                 "compaction savings, and this frame's build/refit/compaction/retire counts. Status distinguishes "
-                "'unavailable' (no ray tracing on this device or backend) from 'noData' (ray tracing is live but no "
-                "TLAS has been built yet, e.g. a scene with no traceable geometry) — an all-zero payload from those "
-                "two causes means different things. The 'gpuScene' block reports the canonical scene the structures "
-                "are BUILT FROM and is emitted whatever the status is: how many instance records are live, and how "
+                "'unavailable' (no ray tracing on this device or backend) from 'noData' (ray tracing is live but there is "
+                "no TLAS) — an all-zero payload from those two causes means different things. 'consumers' names what "
+                "traces rays this frame and is emitted whatever the status is: an EMPTY list means nothing traces, "
+                "so no ray-only record is written and no structure is built, by design (#2167). Turn on a ray-traced "
+                "effect on the Deferred path, or the path tracer, or call olo_rt_trace_ray. noData WITH a consumer "
+                "means that the scene offered nothing traceable or that the TLAS build failed: 'gpuScene' says what was "
+                "offered, and OloEngine.log says 'a TLAS build could not be recorded' when it failed. The 'gpuScene' "
+                "block reports the canonical scene the structures are BUILT FROM and is emitted whatever the status is: how many instance records are live, and how "
                 "much renderable geometry produced none ('notStagedTotal'). Read it before trusting any ray-traced "
                 "evidence — a small tlasInstances beside a large notStagedTotal means most of the scene is not in "
                 "the acceleration structure at all (issue #1065).";
@@ -10271,6 +10277,8 @@ namespace OloEngine::MCP
                                                                     .Prop("maxGeometryCount", Schema::Int().Min(0))
                                                                     .Prop("maxPrimitiveCount", Schema::Int().Min(0)))
                                             .Required({ "supported", "rayTracingPipeline", "reason" }))
+                    .Prop("consumers", Schema::Array(Schema::String()).Desc("What traces rays this frame: RayTracedShadows, RayTracedReflections, ReSTIRDI, ReSTIRGI, ReSTIRPT, PathTracer, Probe (olo_rt_trace_ray), Explicit (a test or measurement). Empty: nothing does, and no acceleration structure exists (#2167)."))
+                    .Prop("sceneComplete", Schema::Bool().Desc("False: a structure could not be built, so the TLAS is held back and ray-traced effects fall back until every one has been built for several frames in a row. Vegetation and coats do not count; they report themselves."))
                     .Prop("resident", Schema::Object()
                                           .Prop("blasByClass", Schema::Object()
                                                                    .Prop("static", Schema::Int().Min(0))
@@ -10321,7 +10329,7 @@ namespace OloEngine::MCP
                                             .Prop("groupsRetired", Schema::Int().Min(0))
                                             .Prop("refreshReasons", Schema::Object().Desc("Why each refreshed or refused group needed a refresh this frame: new (first sight or new content), reset (split as resetParameters, resetProxyChange, resetHistory: wind or scene-clock continuity broke), invalid (an unrecorded dispatch), due (its deadline)."))
                                             .Prop("shadowReady", Schema::Bool())
-                                            .Prop("tlasWithheld", Schema::Bool().Desc("A TLAS exists and vegetation readiness withholds it from reflections, ReSTIR GI and the path tracer: the explicit technique fallback (#1354)."))
+                                            .Prop("tlasWithheld", Schema::Bool().Desc("A TLAS exists and is withheld from reflections, ReSTIR GI and the path tracer, because vegetation is not ready (#1354) or because sceneComplete is false (#2167): the explicit technique fallback."))
                                             .Prop("shadowTlasWithheld", Schema::Bool().Desc("The same for ray-traced shadows and ReSTIR DI."))
                                             .Prop("recoveryFramesRemaining", Schema::Int().Min(0).Desc("Consecutive complete frames still needed before the withheld TLAS is published again (hysteresis)."))
                                             .Prop("shadowRecoveryFramesRemaining", Schema::Int().Min(0))
