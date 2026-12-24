@@ -982,14 +982,18 @@ namespace Kestrel::LiftVisuals
                 // Leaning back with the slope the hand and the hips stay where the carrier has them,
                 // so the skis are that much ahead, on the snow there.
                 const f32 hold = line.Tow ? kHandleMetres : kBarMetres;
-                const auto footing = [&](f32 at)
+                const auto stand = [&](f32 at, std::optional<f32> rise)
                 { return StandOn([&](f32 further)
-                                 { return height(at + further); }); };
-                const f32 below = footing(0.0f).Rise;
+                                 { return height(at + further); }, rise); };
+                const f32 below = stand(0.0f, std::nullopt).Rise;
                 const f32 up = glm::dot(root - line.Stations[0].Origin, way) - line.Bottom.Mark.z - line.Bottom.TakeReach();
-                const f32 rise = footing(hold * below / std::sqrt(1.0f + below * below)).Rise;
+                const f32 upright = LiftBoarding::UprightOnTow(up, line.Top.Release - pose.FromTop);
+                const f32 rise = stand(hold * std::sin(LiftBoarding::LeanOf(below, upright)), std::nullopt).Rise;
+                // How far ahead depends on the rise: on the snow there with this one, not with that of another place.
+                const auto footing = [&](f32 at)
+                { return stand(at, rise); };
                 pose.Snow = glm::normalize(glm::vec3(-way.x * rise, 1.0f, -way.z * rise));
-                pose.Upright = LiftBoarding::UprightOnTow(up, line.Top.Release - pose.FromTop);
+                pose.Upright = upright;
                 const f32 ahead = std::sin(LiftBoarding::LeanOf(rise, pose.Upright)) * hold;
                 pose.Ahead = way * ahead + glm::vec3(0.0f, footing(ahead).Height - pose.Transform[3].y, 0.0f);
             }
@@ -1341,12 +1345,11 @@ namespace Kestrel::LiftVisuals
         return glm::mix(glm::mix(row[0], row[1], f.x), glm::mix(row[Across], row[Across + 1], f.x), f.y);
     }
 
-    Footing StandOn(const std::function<f32(f32)>& ground)
+    Footing StandOn(const std::function<f32(f32)>& ground, std::optional<f32> rise)
     {
-        // Every 0.3 m: a ski is three of those either way, and what is beyond counts less the further it is.
+        // Every 0.3 m: a ski is three of those either way.
         constexpr i32 half = 3, reach = 5;
         constexpr f32 step = kFootingReach / static_cast<f32>(reach);
-        constexpr f32 lifts = 0.35f; // metres a metre
         std::array<f32, 2 * reach + 1> heights{};
         for (i32 i = -reach; i <= reach; ++i)
             heights[static_cast<sizet>(i + reach)] = ground(static_cast<f32>(i) * step);
@@ -1355,13 +1358,20 @@ namespace Kestrel::LiftVisuals
         for (i32 i = -window; i <= window; ++i)
             out.Rise += heights[static_cast<sizet>(i + half + reach)] - heights[static_cast<sizet>(i - half + reach)];
         out.Rise /= static_cast<f32>(2 * window + 1) * 2.0f * static_cast<f32>(half) * step;
+        out.Rise = rise.value_or(out.Rise);
         out.Height = heights[static_cast<sizet>(reach)];
-        for (i32 i = -reach; i <= reach; ++i)
-        {
-            const f32 beyond = static_cast<f32>(std::max(std::abs(i) - half, 0)) * step;
-            out.Height = std::max(out.Height, heights[static_cast<sizet>(i + reach)] - out.Rise * static_cast<f32>(i) * step - lifts * beyond);
-        }
+        // Not lifted to what is beyond the ski: beside a bank people stood a hand's breadth in the air.
+        for (i32 i = -half; i <= half; ++i)
+            out.Height = std::max(out.Height, heights[static_cast<sizet>(i + reach)] - out.Rise * static_cast<f32>(i) * step);
         return out;
+    }
+
+    f32 RiseAcross(const std::function<f32(f32)>& ground)
+    {
+        // Half as many readings do: no ski's end shows here whether it is a centimetre off.
+        constexpr f32 step = kFootingReach / 3.0f;
+        const f32 rise = ground(3.0f * step) + ground(2.0f * step) + ground(step) - ground(-step) - ground(-2.0f * step) - ground(-3.0f * step);
+        return rise / (12.0f * step);
     }
 
     glm::vec2 GroundGrid::Within(glm::vec2 local) const
