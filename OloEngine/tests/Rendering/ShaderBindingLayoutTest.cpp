@@ -109,7 +109,7 @@ TEST(ShaderBindingLayout, FoliageUBOSizeStable)
     // + six wind/history snapshot vec4s (#1236) = 272, + the two LOD transition
     // lanes (#1237) = 304, + the interaction params lane and its 16-slot
     // influence array (#1238) = 1344, - the legacy wind clock vec4 (#1502) = 1328,
-    // + the three tree-snow vec4s (#2165) = 1376.
+    // + the three tree-snow vec4s (#2165) = 1376, + the impostor anchor (16) = 1392.
     // Every foliage shader declares the block WHOLE, including the vec4s it
     // does not read, so a field appended for one of them cannot land at a
     // different offset in another.

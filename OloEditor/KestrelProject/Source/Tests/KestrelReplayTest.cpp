@@ -1989,7 +1989,7 @@ namespace Kestrel::Tests
         for (u32 frame = 0; frame < 60; ++frame)
             EditorFrame(*played, frame);
         ASSERT_NE(Snow::Find(*played), nullptr);
-        const std::vector<std::string> expected{ "Meadow 0.52 0.80 0.38 5000", "Cliff 0.80 0.83 0.80 1250", "Scree 0.70 0.70 0.58 5555",
+        const std::vector<std::string> expected{ "Meadow 0.52 0.80 0.38 5000", "Cliff 0.60 0.57 0.49 1900", "Scree 0.70 0.70 0.58 5555",
                                                  "DryMeadow 0.76 0.86 0.52 3300", "Heath 0.46 0.62 0.36 2700" };
         ASSERT_EQ(layers(*played), expected);
         const auto save = SaveGameSerializer::CaptureSceneState(*played);

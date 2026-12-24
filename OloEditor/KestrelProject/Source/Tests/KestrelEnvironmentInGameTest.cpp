@@ -209,6 +209,7 @@ namespace Kestrel::Tests
 
             const glm::vec3 up(0, 1, 0);
             const glm::vec3 stand = groundAt(kStand);
+            const glm::vec3 rockView = glm::normalize(glm::vec3(sunnyOut.x + 0.3f * sunnyOut.y, 0.45f, sunnyOut.y - 0.3f * sunnyOut.x));
             const auto from = [&](glm::vec2 at, f32 above)
             { return groundAt(at) + up * above; };
             const std::vector<View> views{
@@ -220,6 +221,9 @@ namespace Kestrel::Tests
                 { "Both_4_5km", crag + up * 1500.0f + glm::vec3(out.x, 0, out.y) * 4700.0f, crag },
                 { "Rock_1_Near", from(sunnyRock + sunnyOut * 34.0f + glm::vec2(sunnyOut.y, -sunnyOut.x) * 14.0f, 22.0f), sunny },
                 { "Rock_2_150m", sunny + up * 45.0f + glm::vec3(sunnyOut.x, 0, sunnyOut.y) * 140.0f + glm::vec3(sunnyOut.y, 0, -sunnyOut.x) * 40.0f, sunny },
+                // Either side of the rock's hand-over from mesh to far picture, 357 to 420 m.
+                { "Rock_3_340m", sunny + rockView * 340.0f, sunny },
+                { "Rock_4_440m", sunny + rockView * 440.0f, sunny },
                 { "StartCamera", glm::vec3(362.0f, 570.0f, -1666.0f), glm::vec3(362.0f, 570.0f, -1666.0f) - glm::vec3(0.0f, std::sin(1.0f), std::cos(1.0f)) },
             };
 

@@ -72,7 +72,7 @@ bool oloFoliageSnowOnStone()
 // map is published.
 float oloFoliageSnowLoad(vec2 absXZ)
 {
-    if (u_FoliageSnowTree.a == 0.0)
+    if (u_FoliageSnowTree.a <= 0.0)
         return 0.0;
     return u_FoliageSnowTree.a * oloSnowCanopyLoad(absXZ, u_FoliageSnowMapU, u_FoliageSnowMapV);
 }
