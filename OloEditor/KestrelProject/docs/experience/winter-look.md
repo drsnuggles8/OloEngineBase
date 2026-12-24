@@ -60,6 +60,13 @@ depth of ground at their height. Ground materials carry no snow colour of their 
 **A new game in January starts on bare ground**, because the snowpack
 [invents no autumn history](../gameplay/snowpack.md#clock-and-water). Before #2165 the painted material hid that.
 
+## Haze
+
+Every weather of `KestrelStart.olo` has a haze (`WeatherStateComponent`, the four `Preset…` blocks), a clear day a thin blue one:
+about 3 % at 3 km, 12 % at 6 km, 35 % at most. Without it the mountains behind the valley are black in the morning (owner,
+2026-12-24). It grows with the square of the distance and does not follow the sun, so a clear night has it too. A save keeps the
+haze it was made with.
+
 ## What buildings and lifts would need
 
 Not built. The same map already holds what they need: a depth and a canopy load at any place. Still missing:
