@@ -61,6 +61,7 @@ namespace Kestrel::Tests
             void Open(u64 when, u32 visitorsPerDay = 2'500)
             {
                 ASSERT_NO_FATAL_FAILURE(BuildFirstDescent(World));
+                CoverWithSnow(*World); // the piste needs it to open (#2169)
                 Clock::Find(*World)->StepBudgetMicroseconds = 0;
                 const auto* site = Construction::Find(*World);
                 const auto built = LiftTool::FindBuilt(*World, site->Records[0].Id);

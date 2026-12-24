@@ -3346,7 +3346,7 @@ namespace Kestrel::Tests
                     EXPECT_TRUE(result.Verdict.Accepted) << type << ", " << length << " m on " << 100.0f * grade << " %: " << result.Verdict.Reason;
                 }
             }
-            s_Grade = 0.10f;
+            s_Grade = 0.20f; // on 10 % the double chair's rope, 0.4 m higher, still has room
             const auto refused = quote(30.0f);
             EXPECT_FALSE(refused.Verdict.Accepted) << type;
             EXPECT_TRUE(refused.Verdict.Reason.contains("Make the line at least")) << refused.Verdict.Reason;
