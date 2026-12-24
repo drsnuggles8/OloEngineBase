@@ -432,7 +432,9 @@ namespace Kestrel::Construction
                 GroundSample ground;
                 GroundChange without = change;
                 without.Without = other;
-                const FootprintQuery query{ &record.Shape, Anchor(record), false, without };
+                // As it was measured when it was built: a piste along its curve (#2206).
+                const Footprint traced = TracedShape(record);
+                const FootprintQuery query{ &traced, Anchor(record), false, without };
                 if (auto verdict = SampleFootprint(scene, site, query, ground, read); !verdict.Accepted)
                     return verdict;
                 if (ground.Signature == record.Foundation)

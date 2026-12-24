@@ -6,6 +6,7 @@
 #include "OloEnginePCH.h"
 
 #include "KestrelConstructionTestSupport.h"
+#include "Kestrel/Construction/KestrelTrailLine.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -201,9 +202,10 @@ namespace Kestrel::Tests
             return trees;
         }
 
-        Trails::TrailCommand Piste(const Scene& scene, std::string_view rating, std::initializer_list<glm::vec2> points)
+        Trails::TrailCommand Piste(const Scene& scene, std::string_view rating, std::initializer_list<glm::vec2> points, u32 flags = 0)
         {
             Trails::TrailCommand trail;
+            trail.Flags = flags;
             trail.Work = ContentRef::FromId("kestrel.work.trail");
             trail.Advertised = ContentRef::FromId(rating);
             for (const glm::vec2 point : points)
@@ -622,6 +624,25 @@ namespace Kestrel::Tests
         const auto refused = C::QuotePlacement(*blue, Building(*blue, "kestrel.building.restaurant", 114.5f, 120));
         EXPECT_NE(refused.Verdict.Reason.find("the piste Larch Meadow"), std::string::npos) << refused.Verdict.Reason;
         EXPECT_NE(refused.Verdict.Reason.find("steeper there than its grade allows"), std::string::npos) << refused.Verdict.Reason;
+    }
+
+    // A curved piste (#2206) stands on the ground along its curve: new level ground beside it measures it
+    // there again, and it can still be undone.
+    TEST_F(KestrelLevelGround, ACurvedPisteBesideNewLevelGroundCanStillBeUndone)
+    {
+        StartSlope(*m_Scene, Slope(0.0f, 0.12f), kCoarse);
+        Apply(*m_Scene, Trails::kBuildTrail,
+              Piste(*m_Scene, "kestrel.piste_rule.eu_red", { { 100, 200 }, { 98, 120 }, { 100, 40 } }, static_cast<u32>(Trails::kSmoothTrail))); // 1
+        ASSERT_TRUE(C::IsSmoothTrail(C::Find(*m_Scene)->Records[0]));
+        const auto drawn = NetworkOf(*m_Scene);
+        const auto restaurant = Building(*m_Scene, "kestrel.building.restaurant", 113.5f, 120);
+        ASSERT_TRUE(C::QuotePlacement(*m_Scene, restaurant).Verdict.Accepted) << C::QuotePlacement(*m_Scene, restaurant).Verdict.Reason;
+        Apply(*m_Scene, C::kPlace, restaurant); // 2
+        ASSERT_NE(NetworkOf(*m_Scene), drawn) << "control: the ground under the piste did move";
+
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1));
+        EXPECT_TRUE(C::QueryAvailability(*m_Scene, 2));
     }
 
     TEST_F(KestrelLevelGround, ALiftKeepsItsGroundAndClearanceBesideANewBuilding)

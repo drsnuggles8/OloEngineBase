@@ -2233,6 +2233,8 @@ namespace Kestrel::GuestCrowd
         out = Proxy{};
         const u64 id = kPatrolMember | index;
         const auto& library = world.Motion ? *world.Motion : GuestMotion::Active();
+        if (library.Bodies.empty())
+            return false;
         const u32 body = PatrolBody(library);
         bool drawn = false;
         if (patroller.Does == Patrol::Duty::Idle)

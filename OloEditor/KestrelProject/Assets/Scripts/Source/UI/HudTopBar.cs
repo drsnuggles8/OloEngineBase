@@ -440,7 +440,9 @@ namespace Kestrel.UI
             }
             if (!beam && !map)
                 return new Vector2(right, y + row);
-            Vector2 size = MoveIn(edge, right + tail, y + row, map ? KestrelChrome.Px(9) : KestrelChrome.Px(4), map ? KestrelChrome.Px(20) : KestrelChrome.Px(4));
+            float above = map ? KestrelChrome.Px(9) : KestrelChrome.Px(4);
+            RatingPosition = new Vector2(RatingPosition.X + edge, RatingPosition.Y + above); // it moves in with the readouts
+            Vector2 size = MoveIn(edge, right + tail, y + row, above, map ? KestrelChrome.Px(20) : KestrelChrome.Px(4));
             if (map)
             {
                 // Black and white along the lower edge, a mark every 60 mockup pixels.
