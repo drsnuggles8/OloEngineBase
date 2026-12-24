@@ -1,6 +1,8 @@
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
 
+#include <glm/gtc/constants.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1836,6 +1838,28 @@ TEST(MeshOptimization, LODGenerationKeepsBothSidesOfAUVSeam)
     auto lodAttr = MeshOptimization::GenerateLODMeshWithAttributes(*source, 0.25f, 0.05f);
     ASSERT_TRUE(lodAttr);
     expectOneCellPerTriangle(*lodAttr, "GenerateLODMeshWithAttributes");
+}
+
+// What charges a texture that slides inside an island: the simplifier's own step error, through its
+// texture coordinate weight. LODVisibleError does not see it (its ATextureThatSlidesInsideAnIslandIsNotMeasured).
+// The same flat plate twice, once with coordinates that wander by 5 % of its side between the vertices.
+TEST(MeshOptimization, AutoLODChainChargesATextureThatSlidesInsideAnIsland)
+{
+    const auto stepErrorAt = [](f32 wander, i32 level) -> f32
+    {
+        auto source = MakeGridMesh(32);
+        for (Vertex& vertex : source->GetVertices())
+        {
+            vertex.TexCoord.x += wander * std::sin(4.0f * glm::pi<f32>() * vertex.Position.x) * std::sin(glm::pi<f32>() * vertex.Position.z);
+        }
+        const auto chain = MeshOptimization::BuildAutoLODChain(*source);
+        return chain.Num() > level ? chain[level].StepErrorSum : -1.0f;
+    };
+    f32 const straight = stepErrorAt(0.0f, 4);
+    f32 const wandering = stepErrorAt(0.05f, 4);
+    ASSERT_GE(straight, 0.0f);
+    EXPECT_GT(wandering, 1.0e-4f);
+    EXPECT_GT(wandering, 5.0f * straight);
 }
 
 // The weld merges only vertices whose every per-vertex stream matches. Here

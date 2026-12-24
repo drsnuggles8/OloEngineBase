@@ -186,6 +186,26 @@ TEST(LODVisibleError, ShadingThatTurnsCountsAlthoughTheSurfaceStaysInPlace)
     EXPECT_GE(result.LostSurface, 0.7);
 }
 
+TEST(LODVisibleError, ATextureThatSlidesInsideAnIslandIsNotMeasured)
+{
+    // The limit pixel-error-mesh-lod-details.md section 7 names: a flat plate whose middle vertex samples the
+    // texture 20 cm off. The level drops that vertex, so the texture, a normal map's relief with it, slides by
+    // 20 cm there. The border, the surface and the vertex normals all stay, and both measures see nothing.
+    FlatMesh mesh;
+    u32 const a = mesh.Point(0.0f, 0.0f);
+    u32 const b = mesh.Point(1.0f, 0.0f);
+    u32 const c = mesh.Point(1.0f, 1.0f);
+    u32 const d = mesh.Point(0.0f, 1.0f);
+    u32 const middle = mesh.Point(0.5f, 0.5f);
+    mesh.Vertices[static_cast<i32>(middle)].TexCoord.x += 0.2f;
+    TArray<u32> const source = { a, b, middle, b, c, middle, c, d, middle, d, a, middle };
+    TArray<u32> const level = { a, b, c, a, c, d };
+
+    LODVisibleError::Result const result = MeasureLevel(mesh, source, level);
+    EXPECT_NEAR(result.ColourWidth, 0.0, 1.0e-5);
+    EXPECT_NEAR(result.LostSurface, 0.0, 1.0e-5);
+}
+
 TEST(LODVisibleError, TheSameMeshShowsNoChangeAndAMissingPartItsWholeSize)
 {
     FlatMesh mesh;
