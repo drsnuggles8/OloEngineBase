@@ -40,6 +40,10 @@
 #include <glm/glm.hpp>
 
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <utility>
 
 using namespace OloEngine; // NOLINT(google-build-using-namespace) — test brevity
 
@@ -73,18 +77,10 @@ namespace
         if (rayLength < 0.001f || heightFalloff < 0.0001f)
             return 0.0f;
 
-        const f32 camH = cameraPos.y - heightOffset;
-        const f32 fragH = worldPos.y - heightOffset;
-        const f32 deltaH = camH - fragH;
-
-        const f32 camDensity = std::exp(std::min(-heightFalloff * camH, 40.0f));
-        const f32 fragDensity = std::exp(std::min(-heightFalloff * fragH, 40.0f));
-
-        f32 fogIntegral;
-        if (std::abs(deltaH) > 0.001f)
-            fogIntegral = (camDensity - fragDensity) / (heightFalloff * deltaH);
-        else
-            fogIntegral = camDensity;
+        const f32 lowest = std::min(cameraPos.y, worldPos.y) - heightOffset;
+        const f32 climb = heightFalloff * std::abs(cameraPos.y - worldPos.y);
+        const f32 mean = climb > 0.001f ? (1.0f - std::exp(-climb)) / climb : 1.0f - 0.5f * climb;
+        const f32 fogIntegral = std::exp(std::min(-heightFalloff * lowest, 40.0f)) * mean;
 
         return 1.0f - std::exp(-density * fogIntegral * rayLength);
     }
@@ -257,16 +253,13 @@ TEST(FogMathTest, HeightFogFiniteAndCombinedFactorStaysInRange)
     // HeightFalloff ≈ 0 disables height fog entirely (the shader's early-out).
     EXPECT_FLOAT_EQ(ComputeHeightFog(fragBelow, cam, 0.05f, 0.0f, 0.0f), 0.0f);
 
-    // The raw closed-form integral is FINITE for finite inputs, but — faithful
-    // to the GLSL — it can be NEGATIVE when camera and fragment differ in height
-    // (the view ray climbs into thinner fog). That is expected; the caller tames
-    // it with max(distFog, heightFog) then clamp(., 0, maxOpacity).
+    // A ray between two heights has fog like any other, and less than a level one
+    // at the height of its lower end.
     const f32 hBelow = ComputeHeightFog(fragBelow, cam, 0.05f, 0.1f, 0.0f);
-    EXPECT_TRUE(std::isfinite(hBelow)) << "Raw height fog must be finite (got " << hBelow << ")";
+    EXPECT_GT(hBelow, 0.0f);
+    EXPECT_LT(hBelow, ComputeHeightFog(fragBelow, glm::vec3(0.0f, 0.0f, 0.99f), 0.05f, 0.1f, 0.0f));
 
-    // The well-behaved regime is camera and fragment at the SAME height (the
-    // deltaH ≈ 0 branch, the closed-form's removable singularity): there the
-    // factor is a proper [0, 1) fog that grows with density.
+    // A level ray, the closed form's removable singularity.
     const glm::vec3 fragSameH(0.0f, 10.0f, -50.0f);
     const f32 hFlatLow = ComputeHeightFog(fragSameH, cam, 0.02f, 0.1f, 0.0f);
     const f32 hFlatHigh = ComputeHeightFog(fragSameH, cam, 0.2f, 0.1f, 0.0f);
@@ -276,8 +269,7 @@ TEST(FogMathTest, HeightFogFiniteAndCombinedFactorStaysInRange)
     EXPECT_GT(hFlatHigh, hFlatLow) << "Equal-height height fog should increase with density";
 
     // The contract that actually matters for the frame: the COMBINED, clamped
-    // fog factor is always in [0, maxOpacity] regardless of geometry — even
-    // where the raw height integral is negative. This is the math-level
+    // fog factor is always in [0, maxOpacity] regardless of geometry. This is the math-level
     // guarantee that the per-pixel fog factor never goes out of range (no
     // negative-fog brightening, no over-opacity flood).
     constexpr f32 kMaxOpacity = 0.85f;
@@ -322,6 +314,44 @@ TEST(FogMathTest, CleanAirTurnsADistantMountainBlueAndLeavesANearOneItsColour)
     EXPECT_GT(ColourTransmittance(air, std::exp(-0.0175f), 0.9f).b, 0.96f);
     // And without it, nothing changes to the bit.
     EXPECT_TRUE(Math::BitwiseEqual(ColourTransmittance(FogSettings{}.PackAirParams(), 0.3173f, 1.0f), glm::vec3(0.3173f)));
+}
+
+// The closed form against the density summed up along the ray, looking down, up and level.
+// Its sign was once the wrong way round: every ray but a level one had no height fog at all,
+// and a test that only asks for a finite number in range cannot see that.
+TEST(FogMathTest, HeightFogIsTheDensitySummedAlongTheRay)
+{
+    constexpr f32 density = 0.0000175f;
+    constexpr f32 falloff = 0.0018f;
+    constexpr f32 offset = 700.0f;
+    const std::pair<glm::vec3, glm::vec3> rays[] = {
+        { { 0.0f, 5000.0f, 0.0f }, { 6000.0f, 100.0f, 0.0f } }, // from high above onto the valley floor
+        { { 0.0f, 150.0f, 0.0f }, { 5000.0f, 1600.0f, 900.0f } },
+        { { 0.0f, 900.0f, 0.0f }, { 0.0f, 900.0f, 8000.0f } },
+        { { 0.0f, 900.0f, 0.0f }, { 0.0f, 900.4f, 8000.0f } }, // nearly level
+    };
+    for (const auto& [eye, place] : rays)
+    {
+        constexpr i32 steps = 20000;
+        f64 depth = 0.0;
+        for (i32 i = 0; i < steps; ++i)
+        {
+            const f64 height = glm::mix(static_cast<f64>(eye.y), static_cast<f64>(place.y), (i + 0.5) / steps);
+            depth += density * std::exp(-falloff * (height - offset)) / steps;
+        }
+        const f64 summed = 1.0 - std::exp(-depth * glm::distance(eye, place));
+        ASSERT_GT(summed, 0.02);
+        EXPECT_NEAR(ComputeHeightFog(place, eye, density, falloff, offset), summed, 1e-4) << eye.y << " to " << place.y;
+        EXPECT_NEAR(ComputeHeightFog(eye, place, density, falloff, offset), summed, 1e-4) << "the same ray the other way";
+    }
+
+    // And the shader has this form, not the difference of its two ends.
+    std::ifstream file(std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "assets/shaders/include/FogCommon.glsl");
+    ASSERT_TRUE(file);
+    std::stringstream source;
+    source << file.rdbuf();
+    EXPECT_NE(source.str().find("float mean = climb > 0.001 ? (1.0 - exp(-climb)) / climb : 1.0 - 0.5 * climb;"), std::string::npos);
+    EXPECT_NE(source.str().find("exp(min(-heightFalloff * lowest, 40.0)) * mean;"), std::string::npos);
 }
 
 // Haze lies in a valley: a camera and a slope far below the reference height, with a

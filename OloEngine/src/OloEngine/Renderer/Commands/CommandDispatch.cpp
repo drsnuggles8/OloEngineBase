@@ -3488,7 +3488,9 @@ namespace OloEngine
         BindTrackedTexture(api, cmd->form.Shares, ShaderBindingLayout::TEX_SPECULAR);
         BindTrackedTexture(api, cmd->form.Relief, ShaderBindingLayout::TEX_NORMAL);
         BindTrackedTexture(api, cmd->form.Cover, ShaderBindingLayout::TEX_ROUGHNESS);
-        BindTrackedTexture(api, cmd->form.GroundDetail, ShaderBindingLayout::TEX_METALLIC);
+        // An array, like the snow's relief above.
+        BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_METALLIC, cmd->form.GroundDetail, {},
+                               RHI::NullSamplerKind::Texture2DArray);
 
         // Terrain virtual texturing (issue #715). Persistent lifetime, like the
         // splat/layer textures above: both resources are owned by the terrain's

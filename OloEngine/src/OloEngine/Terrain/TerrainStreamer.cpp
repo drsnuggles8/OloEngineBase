@@ -63,6 +63,9 @@ namespace OloEngine
             !std::isfinite(heightScale) || heightScale <= 0.0f)
             return;
         m_Centre = centre;
+        m_MountainGround = {};
+        m_MountainTiles = 0;
+        m_MountainTransform = glm::mat4(0.0f);
         m_CentreRevision = centre->GetHeightRevision();
         const auto& recipe = *centre->GetRecipe();
         const i32 radius = recipe.Radius;
@@ -301,6 +304,8 @@ namespace OloEngine
         const auto along = [&terrainTransform, &scale](i32 axis)
         { return scale[axis] > 0.0f && terrainTransform[axis][axis] > 0.9999f * scale[axis]; };
         const glm::vec2 extent{ m_HorizonExtent.x * scale.x, m_HorizonExtent.y * scale.z };
+        // A grade moves a few metres of ground, which changes no shade ten kilometres away:
+        // the wide field keeps the heights it was made with.
         const bool rebuildWide = moved || tiles != m_MountainTiles;
         m_MountainTransform = terrainTransform;
         m_MountainRevision = m_Centre->GetHeightRevision();

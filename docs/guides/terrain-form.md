@@ -92,7 +92,7 @@ Shadow maps end a kilometre or two from the eye. In low sun a whole valley side 
    post: one subtraction and one maximum each, however long the shadow. It does so for the upper and the lower edge of the sun; between the
    two heights part of the disc shows. That is the soft border.
 3. `MountainShadeMap` copies the result into a texture, an eighth a frame, and fades from the state before. A new state starts when the sun
-   has moved 0.34°. A jump of more than 3° shows at once.
+   has moved 0.34°. A jump of more than 3° shows without a fade. The first picture, and the first after a menu or a load, waits for its own shade.
 4. `atmosphereSunVisibility` compares it with a place's own height and multiplies the directional light, on every render path. A tree top
    leaves the shade before the ground under it.
 

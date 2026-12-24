@@ -155,24 +155,14 @@ float computeHeightFog(vec3 worldPos, vec3 cameraPos, float density,
     if (rayLength < 0.001 || heightFalloff < 0.0001)
         return 0.0;
 
-    float camH = cameraPos.y - heightOffset;
-    float fragH = worldPos.y - heightOffset;
-    float deltaH = camH - fragH;
-
-    // Far below the reference height the density is more than any path needs; without
-    // the limit both ends overflow and their difference is not a number.
-    float camDensity = exp(min(-heightFalloff * camH, 40.0));
-    float fragDensity = exp(min(-heightFalloff * fragH, 40.0));
-
-    float fogIntegral;
-    if (abs(deltaH) > 0.001)
-    {
-        fogIntegral = (camDensity - fragDensity) / (heightFalloff * deltaH);
-    }
-    else
-    {
-        fogIntegral = camDensity;
-    }
+    // The density at the lower end, times the mean of exp(-falloff * h) from there up to
+    // the higher one. From the lower end the mean lies in (0, 1] whichever way the ray
+    // runs. Far below the reference height the density is more than any path needs: the
+    // limit keeps it a number.
+    float lowest = min(cameraPos.y, worldPos.y) - heightOffset;
+    float climb = heightFalloff * abs(cameraPos.y - worldPos.y);
+    float mean = climb > 0.001 ? (1.0 - exp(-climb)) / climb : 1.0 - 0.5 * climb;
+    float fogIntegral = exp(min(-heightFalloff * lowest, 40.0)) * mean;
 
     return 1.0 - exp(-density * fogIntegral * rayLength);
 }

@@ -46,7 +46,8 @@ namespace OloEngine
         // The sun moves this far before the shade is worked out again: a little more
         // than half its own width, so a step is never seen.
         static constexpr f32 kStepRadians = 0.006f;
-        // A jump of this much (a loaded game, a new hour) is shown at once.
+        // A jump of this much (a new hour) is shown at once, without a fade. With another ground
+        // too (a loaded game), or after a scene without one (the menu), Update waits for it.
         static constexpr f32 kJumpRadians = 0.05f;
         static constexpr f32 kLongestFadeSeconds = 4.0f;
 

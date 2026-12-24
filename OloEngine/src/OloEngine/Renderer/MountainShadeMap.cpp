@@ -52,6 +52,7 @@ namespace OloEngine
             f32 FadeSeconds = 0.0f;
             f32 SinceNewer = 0.0f;
             bool Shown = false; // the scene being drawn has such a ground
+            bool Resumed = false; // and the last one had not
             bool Ready = false;
             bool Stale = false; // the ground changed since the last state was asked for
             bool Failed = false;
@@ -205,9 +206,11 @@ namespace OloEngine
 
     void MountainShadeMap::SetGround(const MountainGround& ground)
     {
+        const bool wasShown = s_Data.Shown;
         s_Data.Shown = static_cast<bool>(ground.Near);
         if (!s_Data.Shown)
             return;
+        s_Data.Resumed = s_Data.Resumed || !wasShown;
         const bool samePlace = SamePlace(s_Data.Ground, ground);
         if (samePlace && s_Data.Ground.Near.Raw() == ground.Near.Raw() && s_Data.Ground.Wide.Raw() == ground.Wide.Raw())
             return;
@@ -265,13 +268,17 @@ namespace OloEngine
         s_Data.SinceNewer += elapsed;
         s_Data.Fade = s_Data.FadeSeconds > 0.0f ? std::min(s_Data.Fade + elapsed / s_Data.FadeSeconds, 1.0f) : 1.0f;
 
-        // The first state is worth waiting for: without it a valley in the shade starts lit.
-        if (!s_Data.Ready)
+        // The first state is worth waiting for: without it a valley in the shade starts lit. So is
+        // the first after a menu or a load, which would start with the shade of the game before.
+        const f32 away = s_Data.Ready ? AngleBetween(s_Data.NewerLight, light) : 0.0f;
+        const bool jumped = away > kJumpRadians;
+        const bool otherGame = (s_Data.Stale && jumped) || (s_Data.Resumed && (s_Data.Stale || jumped));
+        s_Data.Resumed = false;
+        if (!s_Data.Ready || otherGame)
         {
             Finish(light);
             return;
         }
-        const f32 away = AngleBetween(s_Data.NewerLight, light);
         if (s_Data.Task && s_Data.Task->IsCompleted())
             Collect();
         // The slot a new state goes into is only free once the older one has faded out.
