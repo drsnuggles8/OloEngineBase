@@ -89,6 +89,7 @@ namespace OloEngine::RenderPipelineBuilderInternal
         // copied right before it for the same reason. Culled without a reader.
         if (inputs.Passes->SceneDepthSnapshot)
             AddExistingNode(graph, inputs.Passes->SceneDepthSnapshot);
+        graph.AddNode(Ref<SceneAttachmentSnapshotPass>::Create(nullptr, SceneAttachmentSnapshotPass::Attachment::DecalEntityID));
         AddExistingNode(graph, inputs.Passes->Decal);
         if (inputs.Passes->SceneViewNormalsSnapshot)
             AddExistingNode(graph, inputs.Passes->SceneViewNormalsSnapshot);

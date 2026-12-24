@@ -4,7 +4,7 @@
 
 Issue #867 extended baked GI (#439) past the classic `MeshComponent`. Read this before touching
 `Scene/SceneLightmapGather.*`, `LightmapEntityEntry`, `SceneLightmapRuntime`, the instanced draw
-path, or `Model::DrawParallel`.
+path, or `Model::AppendDraws`.
 
 ## The rules
 

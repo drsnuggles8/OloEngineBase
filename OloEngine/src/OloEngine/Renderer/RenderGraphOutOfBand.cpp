@@ -161,8 +161,8 @@ namespace OloEngine
         constexpr std::array kSideEffectReasons{
             RGSideEffectReason{ "FinalPass", "Present: writes the backbuffer / swap chain." },
             RGSideEffectReason{ "RayTracingScenePass",
-                                "NeverCull: the BLAS/TLAS refit chain must advance every frame, and the MCP ray probe "
-                                "runs inside this pass; its RT consumers are declared on SceneTLAS." },
+                                "NeverCull: the MCP ray probe runs inside this pass, and it drops the structures on "
+                                "a frame nobody traces; its RT consumers are declared on SceneTLAS." },
             RGSideEffectReason{ "DDGIProbeUpdatePass",
                                 "NeverCull: the probe volume is sampled at engine slots by every lit shader, including "
                                 "passes that declare nothing; its in-graph consumers are declared on DDGIProbeVolume." },

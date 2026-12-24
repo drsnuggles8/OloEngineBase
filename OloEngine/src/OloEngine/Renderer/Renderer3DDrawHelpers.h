@@ -80,7 +80,10 @@ namespace OloEngine
     //                     draws into scene colour (or the WB-OIT accum/revealage
     //                     MRT), where the G-Buffer channel routing is meaningless
     //                     and disabling channels would break OIT compositing.
-    inline auto CreateDecalPODRenderState(DrawDecalCommand::DecalMode mode, bool deferredPath) -> PODRenderState
+    // @param dye          a ground mark that tints the lit scene colour: the decal's
+    //                     premultiplied colour times what is there, plus what it leaves
+    //                     uncovered. Forward path only.
+    inline auto CreateDecalPODRenderState(DrawDecalCommand::DecalMode mode, bool deferredPath, bool dye = false) -> PODRenderState
     {
         PODRenderState state = CreateDefaultPODRenderState();
 
@@ -122,6 +125,15 @@ namespace OloEngine
             // and every mode writes every channel of the attachments its draw
             // map selects.
             state.colorAttachmentChannelMask = DecalGBufferChannelMask(mode);
+        }
+        else if (dye)
+        {
+            state.blendSrcFactor = RHI::BlendFactor::DstColor;
+            state.blendDstFactor = RHI::BlendFactor::OneMinusSrcAlpha;
+            // The scene target's velocity (3) and skin diffuse (4) stay the receiver's. With
+            // source-over they do because the shader writes zero coverage there; this blend
+            // would multiply them into the target instead.
+            state.colorAttachmentChannelMask = WithColorChannelMask(WithColorChannelMask(COLOR_CHANNEL_MASK_ALL, 3u, 0u), 4u, 0u);
         }
 
         return state;

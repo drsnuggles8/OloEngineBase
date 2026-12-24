@@ -110,6 +110,28 @@ namespace OloEngine
         void ExtractMaterial(const GPUSceneMaterialKey& key, const GPUSceneMaterialInput& input);
         void ExtractLight(const GPUSceneLightKey& key, const GPUSceneLightInput& input);
         void ExtractEnvironment(const GPUSceneEnvironmentKey& key, const GPUSceneEnvironmentInput& input);
+        // --- Static groups (#2106) ---------------------------------------
+        //
+        // Everything staged by ExtractGeometry and ExtractInstance between
+        // Begin and End belongs to `group` (the submitting entity). In the NEXT
+        // extraction RetainStaticGroup keeps those records as they are, for one
+        // flag write per record instead of a key lookup and an input copy, and
+        // the commit does not encode them again once their previous transform
+        // has caught up with the current one.
+        //
+        // The caller decides that nothing it staged has changed. Materials are
+        // not part of a group: they are staged every frame, once per key. A
+        // retained record is equal to a staged one in every respect, and staging
+        // a key that is also retained replaces it, before or after the Retain.
+        // Retaining keeps the group's own keys and no other instance ID of the
+        // same entity and geometry.
+        //
+        // Retain returns false when the group was not staged or retained in the
+        // immediately preceding extraction (it was hidden for a frame, the scene
+        // was reset): its records are gone or going, so stage it again.
+        void BeginStaticGroup(u64 group);
+        void EndStaticGroup();
+        [[nodiscard]] bool RetainStaticGroup(u64 group);
         // True once a material key was staged this frame. The renderer uses it
         // to visit each material once per frame although every submesh that
         // uses it is submitted separately.

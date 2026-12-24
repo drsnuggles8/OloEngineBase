@@ -120,8 +120,21 @@ namespace Kestrel::Construction::Shape
 
         bool CorridorPolygonOverlap(const Footprint& corridor, const Footprint& polygon)
         {
+            // Every cell under a trail is asked about every piece of its curve: the pieces whose
+            // rectangle does not reach the polygon's are out without measuring.
+            glm::dvec2 low(std::numeric_limits<f64>::max()), high(std::numeric_limits<f64>::lowest());
+            for (const glm::vec2 point : polygon.Points)
+            {
+                low = glm::min(low, glm::dvec2(point));
+                high = glm::max(high, glm::dvec2(point));
+            }
+            low -= static_cast<f64>(corridor.HalfWidth);
+            high += static_cast<f64>(corridor.HalfWidth);
             for (i32 i = 0; i + 1 < corridor.Points.Num(); ++i)
             {
+                const glm::dvec2 a = At(corridor, i), b = At(corridor, i + 1);
+                if (std::max(a.x, b.x) < low.x || std::max(a.y, b.y) < low.y || std::min(a.x, b.x) > high.x || std::min(a.y, b.y) > high.y)
+                    continue;
                 if (SegmentPolygonDistance(At(corridor, i), At(corridor, i + 1), polygon) < static_cast<f64>(corridor.HalfWidth))
                     return true;
             }

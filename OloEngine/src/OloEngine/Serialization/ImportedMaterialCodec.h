@@ -40,8 +40,10 @@ namespace OloEngine
     // The source path + sRGB intent ride along as an EDITOR-ONLY fallback: a
     // texture that Model loaded straight off disk (Texture2D::Create) has no
     // registered handle until the file is imported as an asset, and the .omesh
-    // cache must still round-trip it. Realize() prefers the handle and falls
-    // back to the path only when the file is actually there.
+    // cache must still round-trip it. Realize() takes the path first where the file
+    // is there, because it carries the colour space of the slot, and the handle
+    // otherwise. The asset pack leaves the path out wherever it ships the texture:
+    // a game must not look for loose files on the machine that built it.
     //
     // EMBEDDED TEXTURES (was a known gap; now closed upstream of this codec).
     // A texture embedded in the model file (glTF/FBX base64 data URI or binary chunk) has

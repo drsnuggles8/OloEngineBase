@@ -1,0 +1,65 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: Bench.gltf
+      Kind: Prop
+      Size: [1.81, 0.86, 0.59]
+      Footprint: [-0.75, -0.25, 0.75, 0.3]
+      CloseUps:
+        - [1.25, 1.15, 1.55, 0.15, 0.45, 0, 42]
+        - [-1.1, 0.75, 0.75, -0.6, 0.42, 0.05, 42]
+      Reference: docs/content/reference/benches-in-snow-igls-1960.jpg
+      Notes:
+        Good: >-
+          One of the two whitewashed benches in the photograph: sawn frames let into the ground, slats bolted on, paint worn through.
+        Not there yet: >-
+          Seen from far away in the photograph, so the joints are reasoned.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.
+    - Mesh: BenchSnow.gltf
+      Kind: Prop
+      Size: [3.17, 0.9, 1.84]
+      Footprint: [-1.6, -0.95, 1.6, 0.95]
+      CloseUps:
+        - [1.25, 1.15, 1.55, 0.15, 0.45, 0, 42]
+      Reference: docs/content/reference/benches-in-snow-igls-1960.jpg
+      Notes:
+        Good: >-
+          A cushion of snow on the seat, a strip on the back.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.
+    - Mesh: LogBench.gltf
+      Kind: Prop
+      Size: [2.1, 0.44, 0.35]
+      Footprint: [-0.8, -0.15, 0.75, 0.15]
+      CloseUps:
+        - [1.25, 1.15, 1.55, 0.15, 0.45, 0, 42]
+        - [-1.1, 0.75, 0.75, -0.6, 0.42, 0.05, 42]
+      Reference: docs/content/reference/benches-in-snow-igls-1960.jpg
+      Notes:
+        Good: >-
+          A halved larch trunk on two blocks, for the edge of a slope.
+        Not there yet: >-
+          No photograph of one; it is the simplest bench there is.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.
+    - Mesh: LogBenchSnow.gltf
+      Kind: Prop
+      Size: [3.06, 0.53, 1.77]
+      Footprint: [-1.55, -0.9, 1.55, 0.9]
+      CloseUps:
+        - [1.25, 1.15, 1.55, 0.15, 0.45, 0, 42]
+      Reference: docs/content/reference/benches-in-snow-igls-1960.jpg
+      Notes:
+        Good: >-
+          As the bare one, snowed.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.

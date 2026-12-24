@@ -638,7 +638,9 @@ worth knowing before assuming the migration relieves disk pressure:
 | `build-clang/vcpkg_installed/` (same triplet, so a pure cache restore — but its own copy on disk) | ~4 GB |
 | `$VCPKG_DEFAULT_BINARY_CACHE` (machine-global, shared by every tree and worktree) | 1.10 GB |
 
-So ~8 GB of installed trees **per worktree**. `vcpkg_installed` is per-`binaryDir`, so the
+So ~8 GB of installed trees **per worktree**, if vcpkg installed them. Trees taken from another
+worktree are hard links and add a few megabytes
+([below](#the-first-configure-of-a-new-windows-worktree)). `vcpkg_installed` is per-`binaryDir`, so the
 two Windows trees each materialise a copy even though (since Trap 3) they now install the
 *identical* package set. Pointing both at one `VCPKG_INSTALLED_DIR` would halve that; it is
 not wired up because two configures writing one installed tree is a race, and the project
@@ -650,6 +652,51 @@ worktree; prune `buildtrees` freely, it is intermediate object files regenerable
 
 If the binding constraint on the dev drive is space rather than time, this migration does
 not help and may hurt.
+
+## The first configure of a new Windows worktree
+
+`cmake/FirstConfigure.cmake` runs before vcpkg does, on Windows and outside CI (#2212). A first
+configure beside running builds took 20 to 65 minutes on the 28-thread dev PC, all packages being in the
+binary cache already. It has three causes, and one script for each:
+
+1. **vcpkg starts every child process with `IDLE_PRIORITY_CLASS`**
+   (`system.process.cpp` in vcpkg-tool), so anything else that wants the CPU starves 7-Zip, git
+   and the compiler probe. The same `vcpkg install --dry-run` took 238 s that way and 13 s at normal
+   priority. In a first configure of 59 min 38 s, detecting the compiler took 35 min and unpacking
+   about 2.5 min. `scripts/Set-ConfigurePriority.ps1` puts the CMake process into a job object that
+   fixes the priority class, which children cannot leave. With that alone, unpacking all 119
+   packages took about two and a half minutes. The script also opts the CMake process out of Windows'
+   power throttling, which keeps processes without a window on the efficiency cores.
+2. **Each worktree unpacked the same 4.7 GB.** `scripts/Seed-VcpkgPackages.ps1` asks vcpkg for the
+   ABI hash of every package this tree needs (`--dry-run --x-write-nuget-packages-config`) and
+   links the files of another worktree whose installed set is exactly that. Different, unfinished
+   or half-deleted trees are refused, and the normal install runs.
+3. **FetchContent runs a sub-build of about 25 processes per repository**, where starting one
+   process takes 0.1 to 0.5 s on the busy PC. `scripts/Seed-VendoredSources.ps1` clones the
+   repositories pinned to a commit from another worktree. Patched ones (glad, FSR2) are left to
+   FetchContent.
+
+Facts to know before changing it:
+
+- **vcpkg's machine-wide lock is a file in the buildtrees directory.** The installed and the packages
+  directory have one each. The dry run therefore uses directories of its own
+  (`olo-vcpkg-check` in the shared git directory) and does not wait for a running install.
+- **Hard links are safe because vcpkg removes a file before it installs another in its place**
+  (`install_files_and_write_listing`), and our builds only read. In 14 worktrees, some weeks old,
+  no installed file was newer than vcpkg's status file. vcpkg writes its own records in place, so
+  the `vcpkg/` folder is copied. A link can be deleted while another worktree has the file open.
+- **vcpkg hashes a port's bytes.** An overlay port with other line endings is another package.
+- **CMake's direct population (`CMP0168`) is not the answer to cause 3.** It keeps its stamps per
+  build tree, so a second build tree would delete and clone again the sources both share. Neither
+  is `CPM_SOURCE_CACHE`: it changes include paths, and with them every compiler-cache key.
+- **`VCPKG_MANIFEST_INSTALL` and `FETCHCONTENT_SOURCE_DIR_<NAME>` are set for one configure only.**
+  Left in the cache they would hide a changed manifest or pin.
+
+Measured on 2026-12-23 with two to three builds and two to four test runs beside it: 72, 83, 115 and
+117 s. The way before took 59 min 38 s, of which 19 min were a checkout of the port recipes that a
+machine normally has already. The parts of the 115 s run: vcpkg's check and the links 35 s, glad and FSR2 19 s, the rest
+compiler checks, `find_package` and generating. Inside vcpkg's check the largest part is
+Visual Studio's `vcvarsall.bat`, 7 to 26 s.
 
 ## Forcing a cold build vs. a cache hit when debugging
 

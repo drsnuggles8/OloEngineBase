@@ -1,0 +1,85 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#1930, #2147).
+# Scenery without a definition: Size is each part's own bounding box above the pivot (x, y up, z), Footprint the ground it covers.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: FarmhouseLog.gltf
+      Kind: Building
+      Size: [10.47, 7.7, 9.4]
+      Footprint: [-5.4, -4.8, 5.4, 4.8]
+      CloseUps:
+        - [10.5, 2.6, 13, 0.4, 3.3, 0, 40]
+        - [-11, 6, -12, 0, 3.4, 0, 40]
+      Reference: docs/content/reference/farmhouses-riezlern-1956.jpg
+      Notes:
+        Good: >-
+          The dark log house of the Kleinwalsertal: rows of small white windows, a low shingle roof under
+          stones, steps to a door at the side.
+        Not there yet: >-
+          Scenery detail: plain windows and hinges. No lit windows for the night; nothing in the game swaps
+          to snow yet.
+    - Mesh: FarmhouseLogSnow.gltf
+      Kind: Building
+      Size: [11.58, 7.81, 9.96]
+      Footprint: [-6.4, -5.0, 6.4, 5.0]
+      CloseUps:
+        - [-10, 2.6, 14, 0, 3.3, 0, 40]
+      Reference: docs/content/reference/farmhouse-and-barn-riezlern-1952.jpg
+      Notes:
+        Good: >-
+          Snow on roof, sills and porch.
+        Not there yet: >-
+          One fixed depth of snow.
+    - Mesh: FarmhouseRendered.gltf
+      Kind: Building
+      Size: [11.29, 7.94, 12.9]
+      Footprint: [-5.7, -6.6, 5.7, 6.6]
+      CloseUps:
+        - [-8, 2.4, 16, 0, 3.5, 0, 38]
+        - [5.5, 1.9, 13, 0.4, 2.6, 3, 42]
+      Reference: docs/content/reference/village-street-sistrans-1960.jpg
+      Notes:
+        Good: >-
+          Ochre render, a boarded gable, a small carved balcony, green shutters, a bench and a garden fence.
+        Not there yet: >-
+          Nothing grows in the garden. No lit windows for the night; nothing in the game swaps to snow yet.
+    - Mesh: FarmhouseRenderedSnow.gltf
+      Kind: Building
+      Size: [11.46, 8.02, 14.28]
+      Footprint: [-5.8, -7.4, 5.8, 7.4]
+      CloseUps:
+        - [-8, 2.4, 16, 0, 3.5, 0, 38]
+      Reference: docs/content/reference/village-street-sistrans-1960.jpg
+      Notes:
+        Good: >-
+          Snow on fence and balcony; the way to the door is swept.
+        Not there yet: >-
+          One fixed depth of snow.
+    - Mesh: FarmhouseBarn.gltf
+      Kind: Building
+      Size: [11.9, 7.22, 15.33]
+      Footprint: [-6.6, -7.8, 6.6, 7.8]
+      CloseUps:
+        - [15, 3.6, 14, 0.6, 2.6, 0, 38]
+        - [-14, 6, -15, 0, 2.6, 0, 40]
+      Reference: docs/content/reference/farmhouse-and-barn-riezlern-1952.jpg
+      Notes:
+        Good: >-
+          House and barn under one iron roof, as the farms were built: rendered rooms in front, stable and
+          hay loft behind, a stone ramp to the gate.
+        Not there yet: >-
+          No dung heap, no animals. No lit windows for the night; nothing in the game swaps to snow yet.
+    - Mesh: FarmhouseBarnSnow.gltf
+      Kind: Building
+      Size: [12.1, 7.33, 17.33]
+      Footprint: [-6.6, -9.4, 6.6, 9.4]
+      CloseUps:
+        - [15, 4.6, 14, 0.6, 2.6, 0, 38]
+      Reference: docs/content/reference/farmhouse-and-barn-riezlern-1952.jpg
+      Notes:
+        Good: >-
+          The iron roof is bare along the ridge.
+        Not there yet: >-
+          One fixed depth of snow.

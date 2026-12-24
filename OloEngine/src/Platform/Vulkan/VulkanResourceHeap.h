@@ -29,6 +29,7 @@
 
 #if OLO_WITH_VULKAN
 
+#include "Platform/Vulkan/VulkanDescriptorHeapLayout.h"
 #include "Platform/Vulkan/VulkanDevice.h"
 
 #include <filesystem>
@@ -102,18 +103,18 @@ namespace OloEngine
         // heapIndexStride, by construction.
         [[nodiscard]] VkDeviceSize GetDescriptorStride() const
         {
-            return m_DescriptorStride;
+            return m_Layout.DescriptorStride;
         }
         // Byte offset of slot 0 within the heap range (past the driver's
         // reserved range) — the mapping's heapOffset base.
         [[nodiscard]] VkDeviceSize GetSlotRegionOffset() const
         {
-            return m_SlotRegionOffset;
+            return m_Layout.SlotRegionOffset;
         }
-        // Bytes in the whole heap range: the reserved range and every slot.
-        [[nodiscard]] VkDeviceSize GetTotalSize() const
+        // The index a `layout(descriptor_heap)` array reads `slot` at.
+        [[nodiscard]] u32 GetShaderIndex(u32 slot) const
         {
-            return m_TotalSize;
+            return m_Layout.GetShaderIndex(slot);
         }
 
         // Teardown (device idle): enqueue the buffer for reclaim, forget
@@ -148,8 +149,7 @@ namespace OloEngine
         VmaAllocation m_Allocation = VK_NULL_HANDLE;
         void* m_Mapped = nullptr;
         VkDeviceAddress m_BaseAddress = 0;
-        VkDeviceSize m_DescriptorStride = 0;
-        VkDeviceSize m_SlotRegionOffset = 0;
+        VulkanDescriptorHeapLayout m_Layout;
         VkDeviceSize m_ReservedRangeSize = 0;
         VkDeviceSize m_TotalSize = 0;
         u32 m_NextSlot = 0;

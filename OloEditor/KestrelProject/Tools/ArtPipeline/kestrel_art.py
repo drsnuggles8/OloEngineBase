@@ -67,6 +67,9 @@ def rot_y(degrees: float) -> Matrix:
     return Matrix(((c, 0, s), (0, 1, 0), (-s, 0, c)))
 
 
+BACKS_ALLOWED = 0.01  # share of an asset's visible area; see Builder._refuse_backs
+
+
 class Builder:
     """Accumulates one asset's geometry in engine space, one submesh per library material."""
 
@@ -82,6 +85,7 @@ class Builder:
         self._bands: list[tuple[str, str]] = []
         self._band_of: dict[str, int] = {}
         self._stack: list[tuple[Matrix, Vector]] = [(Matrix.Identity(3), Vector((0, 0, 0)))]
+        self._approaches: list[tuple[str, Matrix, Vector, Vector, Vector]] = []  # what `approach` keeps clear
 
     # --- transforms ----------------------------------------------------------------------
     def push(self, offset=(0, 0, 0), yaw: float = 0.0):
@@ -106,6 +110,96 @@ class Builder:
 
     def __exit__(self, *exc):
         self.pop()
+
+    def approach(self, what: str, low, high):
+        """Keep the box from `low` to `high` (current frame) clear: the way to a door, a counter, a bench. Export refuses a part
+        that has anything in it; the ski school once had its sign in front of the steps (#2147)."""
+        rot, origin = self._stack[-1]
+        self._approaches.append((what, rot.copy(), origin.copy(), Vector(low), Vector(high)))
+
+    def _refuse_backs(self, name: str) -> None:
+        """Look at the part from sixteen sides, level and from above, and refuse it if too much of what shows is a face's back.
+
+        The game does not draw backs, Blender's renders do: the left half of every iron roof was missing in the game's eyes and
+        looked right in every preview (#2147). A little is unavoidable (a slit between two boards), hence BACKS_ALLOWED. Faces
+        with a twin facing the other way, such as canvas, do not count, nor does what lies below the ground.
+        """
+        from mathutils.bvhtree import BVHTree
+
+        self.bm.normal_update()
+        tree = BVHTree.FromBMesh(self.bm)
+        points = [v.co for v in self.bm.verts if v.co.z > 0.02] or [v.co for v in self.bm.verts]  # a hanging part lies below its pivot
+        floor = 0.02 if any(v.co.z > 0.02 for v in self.bm.verts) else -math.inf
+        low, high = (Vector(f(p[k] for p in points) for k in range(3)) for f in (min, max))
+        middle, reach = (low + high) / 2, (high - low).length / 2
+        seen, backs = 0, []
+        for level in (4.0, 32.0):
+            for turn in range(8):
+                a, e = math.radians(45 * turn + 11), math.radians(level)
+                to = Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
+                right = Vector((math.cos(a), math.sin(a), 0.0))
+                up = to.cross(right)
+                n = 70
+                for i in range(n):
+                    for j in range(n):
+                        start = middle + to * (reach * 1.5) + right * (reach * (2 * (i + 0.5) / n - 1)) + up * (reach * (2 * (j + 0.5) / n - 1))
+                        at, normal, _, _ = tree.ray_cast(start, -to)
+                        if at is None or at.z < floor:
+                            continue
+                        seen += 1
+                        if normal.dot(to) < -1e-3 and not any(other.dot(to) > 1e-3 for _, other, _, _ in tree.find_nearest_range(at, 0.004)):
+                            backs.append(at)
+        share = len(backs) / max(1, seen)
+        if share > BACKS_ALLOWED:
+            worst = max(backs, key=lambda p: sum((p - q).length < 0.5 for q in backs[:: max(1, len(backs) // 200)]))
+            at = from_blender(worst)
+            raise ValueError(f"{name}: {share:.1%} of what one sees of it are the backs of faces, which the game leaves out, most of them near ({at.x:.1f}, {at.y:.1f}, {at.z:.1f})")
+
+    def _refuse_blocked_approach(self, name: str) -> None:
+        faces = [[from_blender(v.co) for v in f.verts] for f in self.bm.faces]
+        for what, rot, origin, low, high in self._approaches:
+            inverse = rot.transposed()
+            corners = [origin + rot @ Vector((x, y, z)) for x in (low.x, high.x) for y in (low.y, high.y) for z in (low.z, high.z)]
+            near = [Vector(min(c[k] for c in corners) for k in range(3)), Vector(max(c[k] for c in corners) for k in range(3))]
+            for points in faces:
+                if any(max(p[k] for p in points) < near[0][k] or min(p[k] for p in points) > near[1][k] for k in range(3)):
+                    continue
+                # Cut the face to the box; whatever is left of it stands in the way.
+                piece = [inverse @ (p - origin) for p in points]
+                for k in range(3):
+                    for limit, sign in ((low[k], 1), (high[k], -1)):
+                        kept = []
+                        for a, c in zip(piece, piece[1:] + piece[:1]):
+                            da, dc = sign * (a[k] - limit), sign * (c[k] - limit)
+                            if da >= 0:
+                                kept.append(a)
+                            if (da >= 0) != (dc >= 0):
+                                kept.append(a + (c - a) * (da / (da - dc)))
+                        piece = kept
+                if len(piece) > 2:
+                    at = origin + rot @ (sum(piece, Vector((0, 0, 0))) / len(piece))
+                    raise ValueError(f"{name}: something stands in the way to the {what}, near ({at.x:.2f}, {at.y:.2f}, {at.z:.2f})")
+
+    def settle(self, amount: float = 0.018, seed: float = 1.0, still=()):
+        """Let a finished house settle: every line in it gives by up to about `amount` metres over a few metres, as after two hundred
+        winters. One continuous movement, so nothing opens; at the ground it stays where it is.
+
+        `still` are boxes (low, high) that do not move, for roofs: a face as long as the house cannot follow the shingles on it, and
+        would come through them."""
+        from mathutils import noise
+
+        for v in self.bm.verts:
+            p = from_blender(v.co)
+            up = min(1.0, max(0.0, p.y) / 1.6)
+            for low, high in still:
+                away = math.sqrt(sum(max(low[k] - p[k], 0.0, p[k] - high[k]) ** 2 for k in range(3)))
+                t = min(1.0, away / 0.8)
+                up *= t * t * (3 - 2 * t)
+            if up <= 0.0:
+                continue
+            q = Vector((p.x / 4.3, p.y / 3.1, p.z / 4.3))
+            a, c, e = (noise.noise(q + Vector((seed * 5.1 + k * 17.3, k * 3.7, seed))) for k in range(3))
+            v.co = to_blender(p + Vector((a * amount, c * amount * 0.75, e * amount)) * (2.0 * up))
 
     def world(self, p) -> Vector:
         rot, origin = self._stack[-1]
@@ -167,17 +261,24 @@ class Builder:
         self._paint([face], material, smooth, self._projection(uv_axes))
         return face
 
-    def _bevel(self, geom, offset: float, material: str, mode: int = 0) -> None:
+    def _bevel(self, geom, offset: float, material: str, mode: int = 0) -> list:
         """Chamfer edges. The new faces take their neighbours' material (`material=-1`: the default is
-        the mesh's first one, whatever it is) but not our UV layers, so a trim sheet's part gets those here."""
+        the mesh's first one, whatever it is) but not our UV layers, so a trim sheet's part gets those here.
+
+        Returns every face of the chamfered piece. bmesh replaces the faces it was given, so whoever wants to
+        treat one of them (sawn ends, a stone's own picture) must look for it here and not keep the old one."""
         made = bmesh.ops.bevel(self.bm, geom=geom, offset=offset, segments=1, affect="EDGES", profile=0.5, clamp_overlap=True, material=-1)
         if self._bands:
             self._paint(made["faces"], material, None, mode)
             for f in made["faces"]:
                 f[self._explicit] = 0
+        return list(dict.fromkeys(f for c in made["faces"] for v in c.verts for f in v.link_faces))
 
     def box(self, center, size, material: str, yaw: float = 0.0, bevel: float = 0.0, uv_axes=None):
-        """An axis-aligned (after `yaw`) box; `bevel` chamfers its edges by that many metres."""
+        """An axis-aligned (after `yaw`) box; `bevel` chamfers its edges by that many metres.
+
+        Returns its faces, the six sides first, in the order -X, +X, -Y, +Y, -Z, +Z.
+        """
         hx, hy, hz = (s / 2 for s in size)
         with self.push(center, yaw):
             corners = [self.world((sx * hx, sy * hy, sz * hz)) for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
@@ -187,8 +288,13 @@ class Builder:
         self._paint(faces, material, None, self._projection(uv_axes))
         bmesh.ops.recalc_face_normals(self.bm, faces=faces)
         if bevel > 0:
+            sides = [f.normal.copy() for f in faces]
             edges = list(dict.fromkeys(e for f in faces for e in f.edges))  # ordered: a set follows memory addresses
-            self._bevel(edges + verts, bevel, material, self._projection(uv_axes))
+            made = self._bevel(edges + verts, bevel, material, self._projection(uv_axes))
+            for f in made:
+                f.normal_update()
+            faces = [max(made, key=lambda f, n=n: f.normal.dot(n)) for n in sides]
+            faces += [f for f in made if f not in faces]
         return faces
 
     def beam(self, a, b, width: float, depth: float, material: str, up=(0, 1, 0), bevel: float = 0.0):
@@ -489,7 +595,7 @@ class Builder:
         bmesh.ops.recalc_face_normals(self.bm, faces=faces)
         if bevel > 0:
             edges = list(dict.fromkeys(e for f in caps for e in f.edges))
-            self._bevel(edges, bevel, material)
+            faces = self._bevel(edges, bevel, material)  # bmesh replaced the old ones
         return faces
 
     def card(self, corners, material: str, crop=(0.0, 0.0, 1.0, 1.0)):
@@ -566,6 +672,30 @@ class Builder:
         width = (high - low) * PIXELS_PER_METRE / SHEET
         centre = sum(points.values(), Vector((0, 0, 0))) / len(points)
         shift = _hash01(centre.x, centre.y, centre.z)
+        spec = TRIMS[self._bands[face[self._band] - 1][0]][self._bands[face[self._band] - 1][1]]
+        if spec.whole:
+            # The lower end of an upright member starts at the band's worn end; a level one starts at either.
+            begin, reach = min(along.values()), max(along.values()) - min(along.values())
+            if (abs(axis.y) > 0.7 and axis.y < 0) or (abs(axis.y) <= 0.7 and shift > 0.5):
+                along = {k: begin + reach - (a - begin) for k, a in along.items()}
+            # A member longer than the band is stretched over it: its foot is worn once, not again every two metres.
+            fit = min(1.0, 0.96 * SHEET_METRES / max(reach, 1e-6))
+            skip = 0.0
+            if abs(axis.y) > 0.7 and reach > 0.5:  # boards side by side must not all be worn at the same height: some are stretched, some lack the worn foot
+                vary = _hash01(centre.y, centre.x, centre.z)
+                fit *= 0.72 + 0.28 * vary
+                if shift > 0.62:
+                    skip = 0.16 + (0.80 - min(0.80, reach * fit / SHEET_METRES)) * vary
+                    fit = min(fit, (0.98 - skip) * SHEET_METRES / reach)
+            u = {k: skip + (a - begin) * fit / SHEET_METRES for k, a in along.items()}
+            if high - low < 0.013:  # a chamfer: the band's own worn edge
+                t = {k: 0.07 * (s - low) / max(high - low, 1e-9) for k, s in side.items()}
+            else:
+                t = {k: (s - low) / max(high - low, 1e-9) for k, s in side.items()}
+            if _hash01(centre.z, centre.y, centre.x) > 0.5:
+                t = {k: 1 - c for k, c in t.items()}
+            self._set_uv(face, {k: (u[k], v0 + band * t[k]) for k in points})
+            return
         if TRIMS[self._bands[face[self._band] - 1][0]][self._bands[face[self._band] - 1][1]].cell:
             u0, _, u1, _ = self._band_rect(material)  # a cell does not tile: stay inside it
             start, length = min(along.values()), max(max(along.values()) - min(along.values()), 1e-6)
@@ -650,7 +780,23 @@ class Builder:
                 at = from_blender(middle)
                 raise ValueError(f"{name}: a closed shell of {len(shell)} faces near ({at.x:.2f}, {at.y:.2f}, {at.z:.2f}) is inside out")
 
+    def _settle_order(self) -> None:
+        """Order vertices and faces by where they are, not by where bmesh put them in memory.
+
+        The rounded normals below are sums over a vertex's faces, in face order: in another order the last bit
+        differs, and now and then a value on a rounding step falls to the other side.
+        """
+        at = lambda v: tuple(round(c, 5) for c in v.co)  # noqa: E731
+        rank = {v: k for k, v in enumerate(sorted(self.bm.verts, key=at))}
+        self.bm.verts.sort(key=rank.__getitem__)
+        place = {f: k for k, f in enumerate(sorted(self.bm.faces, key=lambda f: (sorted(at(v) for v in f.verts), f.material_index, tuple(round(c, 4) for c in f.normal))))}
+        self.bm.faces.sort(key=place.__getitem__)
+        self.bm.verts.index_update()
+        self.bm.faces.index_update()
+
     def to_object(self, name: str):
+        self._refuse_blocked_approach(name)
+        self._refuse_backs(name)
         # Before the weld, which can join two parts along an edge, and after it, which closes the
         # shells that were built from separate faces.
         self._refuse_inside_out(name)
@@ -663,6 +809,7 @@ class Builder:
         if self.finish:
             for f in self.bm.faces:
                 f.smooth = True
+        self._settle_order()
         mesh = bpy.data.meshes.new(name)
         self.bm.to_mesh(mesh)
         if self.finish:

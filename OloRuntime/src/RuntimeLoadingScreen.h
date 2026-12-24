@@ -4,7 +4,10 @@
 #include "OloEngine/Core/LaunchProgress.h"
 #include "OloEngine/Core/LaunchTimeline.h"
 #include "OloEngine/Core/UserSettings.h"
+#include "OloEngine/Core/Log.h"
+#include "OloEngine/ImGui/ImGuiLayer.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Renderer/Texture.h"
 #include <algorithm>
 #include <cfloat>
 #include <fmt/format.h>
@@ -44,9 +47,7 @@ namespace OloEngine
             auto* draw = ImGui::GetForegroundDrawList(viewport);
             const auto& app = Application::Get();
             const auto& title = app.GetSpecification().Name;
-            const auto* module = UserSettings::IsInstalled() ? GameModuleHost::GetActive() : nullptr;
-            const auto* shell = module ? module->GetAppShell() : nullptr;
-            const auto style = shell && shell->LoadingStyle ? shell->LoadingStyle(UserSettings::Get().Interface.Theme) : m_InitialStyle;
+            const auto style = Style();
             const auto colour = [](glm::vec4 value)
             {
                 return ImGui::ColorConvertFloat4ToU32({ value.r, value.g, value.b, 1.0f });
@@ -56,6 +57,15 @@ namespace OloEngine
             const auto background = colour(style.Background);
             const auto origin = viewport->Pos;
             const auto size = viewport->Size;
+            if (m_Picture)
+            {
+                if (const u64 picture = ImGuiLayer::GetTextureID(*m_Picture); picture != 0 && size.x > 0.0f && size.y > 0.0f)
+                {
+                    DrawPicture(*draw, picture, style, progress, origin, size);
+                    LaunchTimeline::Drawn(LaunchTimeline::Frame::Loading);
+                    return;
+                }
+            }
             const auto centre = viewport->GetCenter();
             const float scale = std::min(size.x / 640.0f, std::min(size.y / 300.0f, ImGui::GetFontSize() / 16.0f));
             if (scale <= 0.0f)
@@ -78,9 +88,80 @@ namespace OloEngine
             LaunchTimeline::Drawn(LaunchTimeline::Frame::Loading);
         }
 
+        // Reads the game's loading picture, once. Only where a texture may be created: never while a
+        // frame draws.
+        void LoadPicture()
+        {
+            if (m_Picture || m_PictureTried)
+                return;
+            const auto file = Style().Picture;
+            if (file.empty())
+                return;
+            m_PictureTried = true;
+            // Plain, not sRGB: ImGui draws display colours, and so are the picture's.
+            m_Picture = Texture2D::Create(file.string());
+            if (!m_Picture || !m_Picture->IsLoaded())
+            {
+                OLO_CORE_ERROR("[Runtime] The loading picture {} could not be read; the plain loading panel is shown", file.string());
+                m_Picture = nullptr;
+            }
+        }
+        // The picture outlives the screen that showed it: ImGui draws a frame after the frame was
+        // described, and the next loading screen shows the same one.
+        [[nodiscard]] Ref<Texture2D> GetPicture() const
+        {
+            return m_Picture;
+        }
+        void SetPicture(Ref<Texture2D> picture)
+        {
+            m_Picture = std::move(picture);
+        }
+
       private:
         LaunchProgressChannel m_Channel;
         GameLoadingStyle m_InitialStyle;
+        Ref<Texture2D> m_Picture;
+        bool m_PictureTried = false;
+
+        [[nodiscard]] GameLoadingStyle Style() const
+        {
+            const auto* module = UserSettings::IsInstalled() ? GameModuleHost::GetActive() : nullptr;
+            const auto* shell = module ? module->GetAppShell() : nullptr;
+            return shell && shell->LoadingStyle ? shell->LoadingStyle(UserSettings::Get().Interface.Theme) : m_InitialStyle;
+        }
+
+        // The picture over the whole screen with the progress on its band.
+        void DrawPicture(ImDrawList& draw, const u64 picture, const GameLoadingStyle& style, const LaunchProgress& progress, const ImVec2 origin,
+                         const ImVec2 size) const
+        {
+            const auto colour = [](const glm::vec4& value)
+            { return ImGui::ColorConvertFloat4ToU32({ value.r, value.g, value.b, value.a }); };
+            const f32 width = static_cast<f32>(std::max(1u, m_Picture->GetWidth()));
+            const f32 height = static_cast<f32>(std::max(1u, m_Picture->GetHeight()));
+            const f32 cover = std::max(size.x / width, size.y / height);
+            const ImVec2 drawn(width * cover, height * cover);
+            // Centred, and standing on the screen's lower edge: the band is never cut off.
+            const ImVec2 min(origin.x + (size.x - drawn.x) * 0.5f, origin.y + size.y - drawn.y);
+            // A picture from a file lies upside down in its texture on both backends (ImGuiLayer.h).
+            draw.AddImage(static_cast<ImTextureID>(picture), min, ImVec2(min.x + drawn.x, min.y + drawn.y), ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
+
+            const f32 left = std::max(min.x + style.PictureBand.x * drawn.x, origin.x + 16.0f);
+            const f32 right = std::min(min.x + style.PictureBand.z * drawn.x, origin.x + size.x - 16.0f);
+            const f32 top = min.y + style.PictureBand.y * drawn.y;
+            const f32 tall = (style.PictureBand.w - style.PictureBand.y) * drawn.y;
+            if (right <= left || tall <= 0.0f)
+                return;
+            const f32 text = tall * 0.34f;
+            const auto ink = colour(style.PictureText);
+            draw.AddText(ImGui::GetFont(), text, ImVec2(left, top + tall * 0.12f), ink, progress.Label);
+            const auto count = fmt::format("{} / {}", progress.Completed, progress.Total);
+            const f32 countWidth = ImGui::GetFont()->CalcTextSizeA(text, FLT_MAX, 0.0f, count.c_str()).x;
+            draw.AddText(ImGui::GetFont(), text, ImVec2(right - countWidth, top + tall * 0.12f), ink, count.c_str());
+            const f32 barTop = top + tall * 0.66f;
+            const f32 bar = std::max(4.0f, tall * 0.09f);
+            draw.AddRectFilled(ImVec2(left, barTop), ImVec2(right, barTop + bar), colour(style.PictureTrack), bar * 0.5f);
+            draw.AddRectFilled(ImVec2(left, barTop), ImVec2(left + (right - left) * progress.Fraction(), barTop + bar), colour(style.PictureAccent), bar * 0.5f);
+        }
 
         void Present()
         {
@@ -92,6 +173,10 @@ namespace OloEngine
             auto* context = window.GetGraphicsContext();
             if (!context || !window.GetFramebufferWidth() || !window.GetFramebufferHeight())
                 return;
+            // ImGui is attached after the renderer, so a texture can be made from here on. Not inside a
+            // Vulkan frame that is being recorded.
+            if (!context->DrivesFrameRendering() || !app.IsRecordingFrame())
+                LoadPicture();
 
             const auto draw = [this]()
             {

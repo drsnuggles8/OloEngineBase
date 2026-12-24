@@ -1,4 +1,4 @@
-"""KESTREL 1950s double chairlift: lattice tower, two-seat chair, valley and top stations.
+"""KESTREL 1950s double chairlift: lattice tower and two-seat chair. The stations are build_double_chair_stations.py's.
 
     blender -b --factory-startup --offline-mode --python-exit-code 1 --python build_double_chair.py
 
@@ -12,14 +12,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "Tools" / "ArtPipel
 
 import kestrel_art as art  # noqa: E402
 import kestrel_lift_kit as lift  # noqa: E402
-import kestrel_lift_parts as parts  # noqa: E402
 
 GAUGE = 4.2  # rope centre to rope centre, metres
 ROPE = 10.91  # rope contact on a tower
 PIN = 10.32  # the crossarm and the main pins of its sheave trains
 HALF = 0.36  # the mast's half width at the head
 FOOT = 0.98  # and at the footings
-WHEEL_HEIGHT = 3.6
 
 
 def half_width(y: float) -> float:
@@ -48,14 +46,8 @@ def carrier() -> art.Builder:
     return b
 
 
-def station(drive: bool) -> art.Builder:
-    b = art.Builder()
-    parts.station(b, GAUGE, WHEEL_HEIGHT, drive, line=1 if drive else -1, house=(4.4, 5.2, 3.4), platform=2.8)
-    return b
-
-
 if __name__ == "__main__":
     art.run(
         __file__,
-        {"DoubleChairTower": tower(), "DoubleChairCarrier": carrier(), "DoubleChairValleyStation": station(True), "DoubleChairTopStation": station(False)},
+        {"DoubleChairTower": tower(), "DoubleChairCarrier": carrier()},
     )

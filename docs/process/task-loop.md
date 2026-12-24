@@ -33,7 +33,7 @@ every few minutes, and that starts the next session when its event happens.
 | stage | starts from | model | ends when (its goal's exit condition) |
 |---|---|---|---|
 | **A** implement + verify | `HANDOVER.md` | HANDOVER's bold model line | committed, not pushed; build and suite green; every matrix cell run or owed with a fact; `STATE.md` written |
-| **B** review | `HANDOVER.md`, `STATE.md`, the branch diff | **another provider than A** (Claude work → Codex, else agy; Codex or agy work → Claude), read-only; when every other one is over its line or not installed, a **fresh session on A's provider** (owner, 2026-12-18), never the implementer's | its answer, the findings file, is in `FINDINGS.md`; a same-provider review opens it with the line that says so (fleet.py adds the line when the reviewer left it out, and holds the review back from FINDINGS.md and C until it can) |
+| **B** review | `HANDOVER.md`, `STATE.md`, the branch diff | **another provider than A** (Claude work → agy, else Codex; Codex or agy work → Claude; the engine foundation work → Codex by hand, `fleet.py launch <slug> --stage B --provider codex`), read-only; when every other one is over its line or not installed, a **fresh session on A's provider** (owner, 2026-12-18), never the implementer's | its answer, the findings file, is in `FINDINGS.md`; a same-provider review opens it with the line that says so (fleet.py adds the line when the reviewer left it out, and holds the review back from FINDINGS.md and C until it can) |
 | **C** fix + open the PR | `STATE.md`, `FINDINGS.md` | a **fresh** session, never a resumed A; A's provider and model | findings fixed or dismissed, the touched tests green, the fix diff reviewed before the push (5c), pushed, PR open with the full body |
 | **D** one event | `STATE.md` + the event in its goal | short; the provider `STATE.md`'s `provider:` names, else the last hand `launch --provider` of A, C or D, else A's; A's while the named one is over its quota line or not installed | Handle the event and review any fix diff yourself and with another model (5c). For a GPU round before the PR exists, commit without pushing. Otherwise push fixes once and keep the PR body current. |
 
@@ -188,7 +188,7 @@ than the one the view shows for the branch (a replacement PR), is reported, not 
   orchestrator. `ci rerun-infra` does not see cancels, because it reads failed logs;
 - a merge conflict;
 - a GPU claim granted to a worktree whose `STATE.md` holds for it, inside the claim's window and,
-  for a timing claim, once the builds that started before its promotion have ended. A claim whose
+  for a timing claim, once no build runs that `gpu start` could not freeze. A claim whose
   window ran out first, or that holds as another kind than `holds:` names, is reported;
 - once nothing else is pending and `STATE.md` holds for no GPU claim, the machine half of the
   Phase 6 gate (MERGEABLE, every check `SUCCESS`, no open thread). That closing D confirms items
@@ -449,7 +449,8 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
     python .claude/scripts/fleet.py gpu claim <slug> --on pc --kind timing|correctness --minutes MAX [--estimate N] --wait
                                                            # timing also needs --ready <binary>...
     python .claude/scripts/fleet.py gpu release <slug>     # the moment the run ends (exit 1: you had no claim)
-    python .claude/scripts/fleet.py gpu status             # who holds it, the queue, your start
+    python .claude/scripts/fleet.py gpu start <slug>       # timing: ready to measure. Freezes other builds, starts your minutes
+    python .claude/scripts/fleet.py gpu status             # who holds it, the queue, your start, what is frozen
     python .claude/scripts/fleet.py gpu ready <binary>...  # exit 0: each binary is current with its worktree
 
 - **A timing grant is for measuring, never for building.** Build and verify every binary the run
@@ -458,12 +459,23 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   than a compiled source (C/C++, CMake, vcpkg, C#) its worktree changed after it was built, by a
   commit made after the build or an uncommitted edit. A source deleted or renamed away counts when
   its folder changed after the build. Build then commit passes; shaders and assets
-  load at run time and do not count. Start measuring within 2 minutes of the grant (of its ack in a stage D
-  round) and compile or link nothing while it holds. If a binary turns out to need a build, release
+  load at run time and do not count. Start measuring within 2 minutes of `gpu start` and compile or link
+  nothing until the claim is released. If a binary turns out to need a build, release
   at once, build and verify after the release, and queue the claim again with `--ready`. On
   2026-12-17 #2059's worker spent 25+ minutes of a 120-minute timing grant linking the editor, at
   night, while every other worktree's build waited on it.
 
+- **`gpu start` makes the box quiet and starts your minutes** (#2158). A timing grant alone holds
+  nothing off: other worktrees go on building, and none of your minutes run. Right before the first
+  measurement, with the binaries checked, run `gpu start <claim>`. Every other worktree's running
+  build is frozen where it stands (`build-lock.ps1` does it to its own build), waiting ones are held
+  off, and it returns once the box is quiet, usually within 15 seconds. Exit 0: measure now, your full
+  `--minutes` from this moment. Exit 3: something that cannot be frozen still runs (a configure, a
+  script under the lock, a build of your own worktree, a worktree whose `build-lock.ps1` predates
+  #2158); no minute is used and the frozen builds went on. Exit 4: too late for the window, the claim
+  is queued again. The builds resume by themselves at your release, at the claim's end, when its
+  `--pid` process ends, or when the lock script dies, so **release the moment the last cell is done**.
+  How it works and what cannot be frozen: [build-pause.md](../agent-rules/build-pause.md).
 - **On the PC, timing and benchmark runs go only between 23:00 and 08:00 local time, start to
   finish** (server runs: above). A
   `--kind timing` claim that starts in the daytime, or whose `--minutes` would run past 08:00, is
@@ -485,7 +497,9 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   never waits for a grant, however close it looks: the grant starts its own round. The dispatcher starts
   a stage D session with the grant as its event; that session runs the cells and releases, following
   [The GPU grant round](#the-gpu-grant-round). Before
-  the launch the dispatcher re-reads the claim from the ledger, and the session's first step is
+  the launch the dispatcher re-reads the claim from the ledger. A timing round starts with `gpu ready`
+  and `gpu start <claim> --grant <grant>`, whose exit code says what to do. The rest of this
+  paragraph is the correctness round: its first step is
   `gpu ack <claim> --grant <grant>` followed by `gpu status --no-ack`. Each acquisition gets a
   unique grant ID. The ack checks that ID under the ledger lock. Use `--no-ack` for every status
   read in this round, including after an extension. The claim's line must read `grant <grant>` with no
@@ -510,18 +524,12 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   C; an A's `next: D` goes back to B), which is the one stage D state valid without a `pr:`, so the
   interrupted loop carries on where it stopped. With an open PR sent back to B or C, the grant also
   goes first, and that D pushes its evidence before it writes the same `next:`.
-- **In a whole-loop session, claim with `--wait` and start the run when it returns.** It blocks until you hold the box and,
-  for a timing claim, until every other worktree's build that started before your promotion has
-  ended (the build lock holds new ones off, but a running build keeps compiling into your run). It
-  prints the grant and exits 0. If it printed `WARNING: ... running builds unknown` (the build
-  lock could not be read), exit 0 does not prove the box is quiet: check `gpu status` or the
-  olo-fleet status line for running builds before you measure. Exit 3 is a timeout, and its
-  message says which: still queued after `--minutes`, or holding the box while builds still run
-  after at most 45 min, capped by the time left on the claim. Holding, you keep gating every other
-  build: release, or `gpu extend` and wait again.
-  Without `--wait`, `gpu status` shows the same wait on the holder's line (`WAITING for N builds`).
-  Run it in the background if you have other work: its exit is the start signal. For a timing
-  claim, run `fleet.py gpu ready` on the same binaries once it returns and before measuring: the
+- **In a whole-loop session, claim with `--wait` and start the run when it returns.** It blocks until
+  you hold the box and, for a timing claim, runs `gpu start` for you: exit 0 means the box is quiet
+  and your minutes run. Exit 3 is a timeout, and its message says which: still queued after
+  `--minutes` (plus 15 for a timing claim), or holding the box while a build that cannot be frozen
+  runs on after 45 min. Run it in the background only if you watch for its exit: that is the start
+  signal. For a timing claim, run `fleet.py gpu ready` on the same binaries as soon as it returns: the
   claim checked them when it was queued, and a commit made while it waited can leave them stale.
   Exit 1 means release at once, build and verify, then queue the claim again with `--ready`.
 - **Give the max and the estimate.** `--minutes` (alias `--max`) is the most the run may take:
@@ -543,15 +551,19 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   line and with a model the roster allows, one grant per worktree, Claude capacity free, counted per
   round, so two sessionless sharers never get grants for one free worker slot). The claim a
   `gpu claim` command makes is its caller's own and needs neither, even where the session list
-  cannot be read (a runner with no `claude`); a `--for` side claim is its worktree's. A claim made
-  by hand under a name that is no worktree is promoted by its own `gpu claim --wait` poll, or by
-  any pass while its `--pid` process runs; without either, nothing shows anyone will use it. If a
+  cannot be read (a runner with no `claude`); a `--for` side claim is its worktree's. **The slug is
+  the branch without `feature/`**, also in a folder with another name. `gpu claim` refuses a slug that
+  is no worktree's and names the right one, because nothing would show that anyone uses the grant;
+  with `--pid` it is accepted, and promoted while that process runs. If a
   round's launch is refused before any worker starts, its grant goes straight back to the head of
   the queue (`gpu-requeued`); a launch deferred because STATE.md changed meanwhile gives it back
   at the head of the queue too, without the requeue mark, so the next pass promotes it first again if its
   round can still start. A claim
-  passed over keeps its place, and the watcher logs `gpu-not-promoted <slug>` with the reason. The
-  watcher also frees a grant nobody uses: a promotion unacknowledged for 15 min, with no GPU process
+  passed over keeps its place, `gpu status` shows `PASSED OVER since` and the reason on its line, and
+  the watcher logs `gpu-not-promoted <slug>`. The
+  watcher also frees a grant nobody uses: a timing claim that has not run `gpu start` 15 min after it
+  could have (acknowledged or not), a measuring one whose worktree has had neither a live session nor
+  a GPU process for 5 min (its run crashed), a correctness promotion unacknowledged for 15 min, with no GPU process
   of its worktree running, goes back to the head of the queue behind every claim ready to run, for
   the second place of a shared box too (`gpu-requeued`), and a holder 10 min past its max whose
   worktree runs no GPU process, live session or not, or that has no worktree at all and no
@@ -561,6 +573,11 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   the box sat idle under a grant three times: #1759's 180-min grant went to a worktree whose D was
   deferred for Claude capacity, #2086's session went idle holding a 45-min grant that ran 46 min
   over, and #2070 and #2075 planned to wait for hours in a session for a queued grant.
+- **An idle session does not keep a round from starting** (#2158). When `STATE.md` says `status: done`
+  and `holds: gpu`, a session in the worktree that has been idle for 10 min is finished by its own
+  account: the dispatcher ends a background one before it launches the round, and starts the round
+  beside an interactive one, which it never touches. A session still working, or one that handed over
+  `blocked`, blocks the launch as before.
 - **Run GPU tests only under your own grant (or as the short correctness run below, which needs
   none), and stop them when it is released.** **Stop only the
   processes your own commands started, by their PID**, never by image name (`taskkill /IM`,
@@ -576,9 +593,22 @@ claim is ledger state every worktree, the orchestrator and the `olo-fleet` statu
   worktree built in a 5-minute gap between one worker's runs. An unused reservation ends by itself.
 - **A side check claims under its own name `--for` your worktree**: `gpu claim <slug>-check --for
   <slug> ...` (inferred when you run it from that worktree). The claim is your worktree's: your
-  builds still run, your status line reads `GPU: YOURS`, and the orchestrator asks your session.
-- **While you hold a timing claim, other worktrees' builds wait** (`build-lock.ps1` reads the
-  ledger); your own builds still run. Release promptly: every queued build waits on you.
+  status line reads `GPU: YOURS`, and the orchestrator asks your session.
+- **While you measure, other worktrees' builds stand still** (`build-lock.ps1` reads the ledger);
+  `gpu start` waits for one of your own worktree's that still runs, and a new one of yours waits for your
+  release. Release promptly.
+- **Due timing claims run back to back** (#2158). When a timing run ends and the next timing claim is
+  due, the builds stay frozen for up to 10 min until it starts, no correctness claim slips in, and the
+  watcher starts its round within seconds instead of at its next 5-min pass.
+- **A timing claim that cannot start leaves the box usable** (#2158). While a build that cannot be
+  frozen runs, it stays queued (`gpu status`: `due since HH:MM behind a build that cannot be frozen`),
+  so correctness claims and builds go on. After 15 min it takes the box: the lock then starts no
+  further build of that kind in another worktree (`-IgnoreGpuClaim` aside), so the wait ends with the
+  ones already running. Start none in your own. If its minutes no longer fit the window by then, it goes
+  back to the queue for the next one.
+- **A claim made from a worktree older than #2158** has no `gpu start`. It keeps the old rules: builds
+  are held off from its grant, running ones are waited for, not frozen, and the dispatcher counts its
+  minutes from the launch of its round, never past the window's end. Merge master to get the new ones.
 - **A short correctness run may skip the claim** when it takes under ~15 min and no
   `OloEngine-Tests`, `OloEditor` or `OloRuntime` process runs. A full sweep or anything longer
   claims.
@@ -593,7 +623,29 @@ event, because Claude Code refuses a `/goal` over 4000 characters, and on 2026-1
 rounds (#2086 three times, #1759 once) started idle with a 6450-character goal while the box sat
 unused under their grants.
 
-Run the ack, then `fleet.py gpu status --no-ack`, and take the first branch, in this order, that
+**A timing round** (the event names a `start` command). Everything up to step 2 costs nobody anything:
+builds run on and no minute is used.
+
+1. `fleet.py gpu ready` on the binaries the event's `gpu status --no-ack` line names after `measures`.
+   Exit 1, or a cell needs a binary the claim does not name: release, build and verify, and queue the
+   claim again as the last step, with `--ready` naming them.
+2. The event's start command, with a 10-minute tool timeout. It freezes the builds and waits for the
+   box to be quiet. By its exit code:
+   - **0**: measure now, within 2 minutes. All of the claim's minutes are yours; a longer run takes
+     `fleet.py gpu extend <claim> --grant <grant> --minutes N` **before** the claim's end. Past the end
+     the builds go on: what you measured after it is void, and another `gpu start` is needed. Release
+     the moment the last cell is done, then write `holds: none`.
+   - **3**, not quiet in 8 minutes: release, and queue the claim again as the last step.
+   - **4**, it no longer fits the window: it is queued again already. Do nothing, keep `holds:`.
+   - **1**, this grant no longer holds, or not as a timing claim (the message says how): run no cell and release nothing. Queue
+     the claim again only if the message says it holds no grant at all.
+3. `gpu status --no-ack` reads `NOT QUIET` when a build runs beside the measurement: discard that cell
+   and run it again.
+
+The rules under *Around every branch* below apply to it too.
+
+**A correctness round** (the event names an `ack` command), or a timing round of a worktree older than
+#2158. Run the ack, then `fleet.py gpu status --no-ack`, and take the first branch, in this order, that
 matches. A reservation reported by the ack ends the GPU part as in (c). "The line" is `<claim>`'s own
 line in that status.
 
@@ -634,8 +686,8 @@ Around every branch:
   grant of the same slug. Any `--grant` command that exits 1 because the claim is reserved between
   runs ends the round's GPU part as (c) does: no cell, nothing queued.
 - **After any branch that ran no cell**, keep `holds:` and leave the cells owed.
-- **A timing grant is for measuring only:** compile and link nothing while it holds. Before (f) runs
-  a cell, `fleet.py gpu ready` on the binaries the line names after `measures` must exit 0, and the
+- **A timing grant is for measuring only:** compile and link nothing while it holds. In an older
+  worktree's timing round, before (f) runs a cell, `fleet.py gpu ready` on the binaries the line names after `measures` must exit 0, and the
   first measurement starts within 2 minutes of the ack. If it exits 1, a cell needs a binary the claim
   did not name, or the measurement cannot start in time: run no cell, release at once, build and
   verify the binaries after the release, then queue the claim again as the last step with `--ready`
@@ -805,7 +857,7 @@ C, every D, and a whole-loop session answering CodeRabbit) reviews only its own 
    `<dir>/<name>.goal.txt` and run `fleet.py fix-reviewer --author <provider> [--model <agy model>]
    --prompt <file>` in the worktree (`--model` is required with `--author agy`: agy runs both
    Claude and Gemini). It picks another family (an Opus fix, Claude Code or agy's
-   Opus pool, goes to Codex or agy's Neon; a Codex or Gemini fix to Claude, which runs with read
+   Opus pool, goes to agy's Neon, else to Codex; a Codex or Gemini fix to Claude, which runs with read
    tools only), never a pool at or over its quota line (owner, 2026-12-19) or whose meter has no
    reading (one with neither window read counts as none: an empty Codex meter once passed as
    under its line while Codex stood at 100 %), and with every one
@@ -825,9 +877,10 @@ of the findings in confirming CodeRabbit reviews sat in the previous fix round's
 ### 5d. CI mechanics
 
 - For the literal all-`SUCCESS` gate, apply the `ci-full-checks` PR label before
-  the next head update. For eligible PR runs, it enables the Steam stub build and routes Linux
-  sanitizers to hosted shards, including their coverage jobs. Ordinary PR routing
-  stays unchanged, including workflow-level path filters. Label-only edits do not start or cancel a run; wait for the current
+  the next head update. For eligible PR runs, it enables the Steam stub build and routes ASan + LSan
+  (Linux) to hosted shards, including their coverage job. Ordinary PR routing
+  stays unchanged, including workflow-level path filters: a PR that touches only tooling or docs
+  starts no engine build, with or without the label (`scripts/test_ci_path_filters.py`). Label-only edits do not start or cancel a run; wait for the current
   checks to become terminal before the next push. **Do not close/reopen to activate it:**
   the close-event cleanup cancels the initial runs, and their `CANCELLED` contexts remain in
   the same head's `statusCheckRollup`, even after replacement checks succeed. Wait for the

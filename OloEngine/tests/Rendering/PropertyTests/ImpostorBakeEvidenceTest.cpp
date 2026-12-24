@@ -476,6 +476,58 @@ namespace OloEngine::Tests
         }
     }
 
+    // The atlas is data: which surface a texel shows, its normal and its depth. A
+    // bake under a leaked blend or depth state mixed the normals and lit far
+    // trees from the wrong side (#2165).
+    TEST_F(ImpostorBakeEvidenceTest, TheBakeDoesNotDrawUnderItsCallersBlendOrDepthState)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Ref<Mesh> cone = MeshPrimitives::CreateCone(1.0f, 2.0f, 24);
+        ASSERT_TRUE(cone);
+
+        const auto bakeUnder = [this, &cone](bool blend, RHI::CompareOp depth)
+        {
+            TArray64<u8> normals;
+            ImpostorAtlas atlas;
+            bool blendAfter = !blend;
+            RunInFrame([&]()
+                       {
+                           const bool before = RenderCommand::IsBlendEnabled();
+                           RenderCommand::SetBlendState(blend);
+                           if (blend)
+                           {
+                               RenderCommand::SetBlendFunc(RHI::BlendFactor::SrcAlpha, RHI::BlendFactor::OneMinusSrcAlpha);
+                           }
+                           RenderCommand::SetDepthFunc(depth);
+                           atlas = ImpostorBaker::Bake(cone, /*albedoTexture=*/nullptr, glm::vec3(0.25f, 0.55f, 0.15f), 4,
+                                                       256, /*hemi=*/true, /*alphaCutoff=*/0.5f);
+                           blendAfter = RenderCommand::IsBlendEnabled();
+                           RenderCommand::SetBlendState(before);
+                           RenderCommand::SetDepthFunc(RHI::CompareOp::Less); });
+            EXPECT_TRUE(atlas.IsValid());
+            EXPECT_EQ(blendAfter, blend) << "the caller's blend switch comes back";
+            if (atlas.IsValid())
+            {
+                EXPECT_TRUE(atlas.NormalDepth->GetData(normals));
+            }
+            ImpostorBaker::Free(atlas);
+            return normals;
+        };
+        const auto differing = [](const TArray64<u8>& a, const TArray64<u8>& b)
+        {
+            i64 count = std::abs(a.Num() - b.Num());
+            for (i64 i = 0; i < std::min(a.Num(), b.Num()); ++i)
+            {
+                count += a[i] != b[i];
+            }
+            return count;
+        };
+        const TArray64<u8> clean = bakeUnder(false, RHI::CompareOp::Less);
+        ASSERT_GT(clean.Num(), 0);
+        EXPECT_EQ(differing(clean, bakeUnder(true, RHI::CompareOp::Less)), 0) << "blending mixed the normals";
+        EXPECT_EQ(differing(clean, bakeUnder(false, RHI::CompareOp::Always)), 0) << "the last surface won, not the nearest";
+    }
+
     // =========================================================================
     // Card-render evidence: the full runtime path (foliage instances scattered on
     // terrain, baked into an octahedral atlas, drawn as camera-facing impostor

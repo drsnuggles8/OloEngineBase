@@ -36,6 +36,7 @@ The engine compiles all GLSL through shaderc to SPIR-V, which is stricter than p
 28. **Never use a locality-preserving index (Hilbert LUT) as noise;** map it through R2 and test the noise as a field (neighbour, range, frame correlation). [Details](glsl-shaders-details.md#11-quasi-random-sampling-a-locality-preserving-index-is-not-noise)
 29. **Use `#pragma optimize(off)` for a stage only with measured compiler evidence,** then revalidate speed and numerics. [Details](glsl-shaders-details.md#per-stage-spir-v-optimization-opt-out)
 30. **Include shared headers with `#include "include/..."`** (cycle-detected; headers in `OloEditor/assets/shaders/include/`). [Details](glsl-shaders-details.md#7-include-system)
+31. **Take every implicit derivative before the first `discard` or `return`:** `texture()` as well as `dFdx`/`dFdy`/`fwidth`. After it, a quad's dead lanes leave the mip level undefined. [Details](glsl-shaders-details.md#12-a-texture-sample-after-discard-has-no-mip-level)
 
 ---
 

@@ -4,7 +4,7 @@ Run only in a live timing slot. Example (opens two game windows in sequence):
   python scripts/perf/launch_timeline.py KESTREL evidence --backend vulkan
 
 The default smoke exits through the real menu. For --scenario new, click New
-sandbox. For --scenario load --save path/to/slot.olosave, choose Continue and
+game and Start. For --scenario load --save path/to/slot.olosave, choose Continue and
 Load. Close the game after the first playable frame, once per launch. These
 interactive runs measure the last mouse release before the shell's request.
 The installed driver cache is deliberately untouched. A successful present

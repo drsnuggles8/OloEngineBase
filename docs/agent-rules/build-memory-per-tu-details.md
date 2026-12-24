@@ -171,7 +171,10 @@ built-in default of 2 was the real value on both platforms.
 ### What to do with `--parallel`, stated as a recommendation not a change
 
 - **Sanitizer jobs: keep `--parallel 2`.** Three lanes is a 15.24 GiB worst case, past the
-  cap. The pin is correct and now has evidence.
+  cap. The pin is correct and now has evidence. (This is about the box. The hosted jobs went to
+  4 in #2213: a 16 GiB machine of their own, one heavy TU at a time, swap for the rest. The
+  2026-12-17 census has 9.32 GiB for `McpFieldRegistry.cpp`, 4.5 GiB for the next one, a median
+  of 0.3 GiB, and 13.63 GiB for the `OloEngine-Tests` link, which runs last and alone.)
 - **Non-sanitizer Linux Debug: 4 lanes fits on compile grounds** (the derivation's largest
   fitting N), but the gain is bounded by the same link, so raise it only if the queue
   actually needs it.

@@ -3080,6 +3080,28 @@ namespace OloEngine::Tests
         }
     }
 
+    TEST(ComponentRoundTrip, FoliageLayerCoverRadiusSurvivesTheSceneFile)
+    {
+        auto scene = Scene::Create();
+        FoliageLayer layer;
+        layer.Name = "Grass";
+        layer.CoverRadius = 27.5f;
+        layer.FaceDownhill = true;
+        layer.FollowsForest = false;
+        scene->CreateEntity(kTestTag).AddComponent<FoliageComponent>().m_Layers.Add(layer);
+        const std::string yaml = SceneSerializer(scene).SerializeToYAML();
+
+        auto reloaded = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(reloaded).DeserializeFromYAML(yaml));
+        Entity restored = FindByTag(*reloaded, kTestTag);
+        ASSERT_TRUE(static_cast<bool>(restored));
+        const auto& layers = restored.GetComponent<FoliageComponent>().m_Layers;
+        ASSERT_EQ(layers.Num(), 1);
+        EXPECT_FLOAT_EQ(layers[0].CoverRadius, 27.5f);
+        EXPECT_TRUE(layers[0].FaceDownhill);
+        EXPECT_FALSE(layers[0].FollowsForest);
+    }
+
     // -------------------------------------------------------------------------
     // FoliageLayer — DecorrelatedVariation was removed (#1502)
     //

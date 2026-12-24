@@ -113,8 +113,7 @@ property of a scene.
 
 Acceptance criterion 4 named concurrent command recording.
 `Renderer3D::DrawAnimatedMeshParallel` and its `SubmitMeshesParallel` bracket had **no callers
-anywhere in the repository** — `Model::DrawParallel` is the only live user of the bracket and
-hard-codes `IsAnimated = false`.
+anywhere in the repository**: the bracket carried rigid model meshes only.
 
 This repo has paid for that shape once: #1226's `HasBoneHistory()` guard went onto
 `Renderer3D::RenderAnimatedMeshes`, which has no callers, and looked load-bearing through two review

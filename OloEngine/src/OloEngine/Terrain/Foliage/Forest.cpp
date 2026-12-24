@@ -75,6 +75,14 @@ namespace OloEngine
         return glm::dot(offset, offset) <= 0.25 * Width * Width;
     }
 
+    bool MayReach(const ForestCorridor& corridor, glm::vec2 centre, f32 halfSize)
+    {
+        const f64 reach = 0.5 * corridor.Width + halfSize;
+        const glm::dvec2 lo = glm::dvec2(glm::min(corridor.From, corridor.To)) - reach;
+        const glm::dvec2 hi = glm::dvec2(glm::max(corridor.From, corridor.To)) + reach;
+        return centre.x >= lo.x && centre.x <= hi.x && centre.y >= lo.y && centre.y <= hi.y;
+    }
+
     bool IsForestCleared(std::span<const ForestCorridor> corridors, glm::vec2 point)
     {
         return std::ranges::any_of(corridors, [point](const auto& segment)
