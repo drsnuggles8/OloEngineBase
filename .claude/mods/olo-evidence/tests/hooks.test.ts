@@ -249,7 +249,7 @@ function limitedWorld(on: On, limit: number, folders: Record<string, string[]>) 
   on('ui.toast', () => ({ value: undefined }))
   on('process.run', ($, e) => {
     const argv = e.argv.join(' ')
-    const out = argv.includes('--show-toplevel') ? 'C:/repos/OloEngine-x\n'
+    const out = argv.includes('--show-toplevel') ? 'C:/repos/OloEngine-full\n'
       : argv.includes('--abbrev-ref') ? 'feature/x\n'
         : argv.includes('--git-common-dir') ? 'C:/repos/Base/.git\n'
           : argv.includes('diff --name-only') ? 'OloEngine/src/OloEngine/Core/Base.cpp\n' : ''
@@ -266,7 +266,7 @@ const filler = (n: number) => JSON.stringify({ runs: [], visuals: [{ at: 1, kind
 test('a full store archives the records of deleted worktrees and then takes the run', async ($, on) => {
   forgetIdentity()
   mock.clock(on, { now: 7 })
-  const { store, files } = limitedWorld(on, 3000, { 'c:/repos': ['OloEngine-x', 'OloEngine-other', 'Base'] })
+  const { store, files } = limitedWorld(on, 3000, { 'c:/repos': ['OloEngine-full', 'OloEngine-other', 'Base'] })
   store.set(GONE, filler(1800))
   store.set(LIVING, filler(400))
   store.set(UNPLUGGED, filler(300))
@@ -276,7 +276,7 @@ test('a full store archives the records of deleted worktrees and then takes the 
   const ran = await $.tool.call({ tool: 'Bash', command: 'OloEngine-Tests.exe --gtest_filter=Water.*' })
 
   expect(ran.context ?? []).toEqual([])
-  const mine = JSON.parse(store.get('ledger:c:/repos/oloengine-x|feature/x') ?? '{}') as { runs?: { captured: { failed: string[] } }[] }
+  const mine = JSON.parse(store.get('ledger:c:/repos/oloengine-full|feature/x') ?? '{}') as { runs?: { captured: { failed: string[] } }[] }
   expect(mine.runs?.[0]?.captured.failed).toEqual(['Water.B'])
   expect(store.has(GONE)).toBe(false)
   expect(store.get(LIVING)).toBe(before.living)
@@ -291,7 +291,7 @@ test('a full store archives the records of deleted worktrees and then takes the 
 test('a run a full store refuses is said at once and at the gate of a later session, until it is recorded', async ($, on) => {
   forgetIdentity()
   mock.clock(on, { now: 7 })
-  const { store, files } = limitedWorld(on, 3000, { 'c:/repos': ['OloEngine-x', 'OloEngine-other', 'Base'] })
+  const { store, files } = limitedWorld(on, 3000, { 'c:/repos': ['OloEngine-full', 'OloEngine-other', 'Base'] })
   store.set(LIVING, filler(2850))
   const passed = FAILED_TESTS.replace('[  FAILED  ] Water.B (1 ms)', '[       OK ] Water.B (1 ms)')
   on('tool.call', () => ({ result: { stdout: passed, stderr: '', interrupted: false }, text: passed }))

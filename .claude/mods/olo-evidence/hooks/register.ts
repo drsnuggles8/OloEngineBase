@@ -183,12 +183,16 @@ export async function afterCall($: EngineInterface, call: RecordedCall, ran: { t
             ),
           ].slice(-KEEP_RUNS),
         }), options)
-        await dropLost($, invocations.map(runKey), options)
       }
     },
     options?.propagateErrors,
   )
   if (error === undefined) {
+    // Apart from the write above: the run is stored, whatever becomes of an old note about it.
+    // Codex reports a failed write itself and keeps no such notes.
+    if (invocations.length > 0 && !options?.propagateErrors) {
+      await settle($, () => dropLost($, invocations.map(runKey)))
+    }
     return undefined
   }
   if (invocations.length > 0) {
@@ -308,9 +312,8 @@ async function keepLost($: EngineInterface, runs: readonly string[], reason: str
 }
 
 /** A later run of the same key was stored: the lost one is superseded. */
-async function dropLost($: EngineInterface, runs: readonly string[], options?: CallOptions): Promise<void> {
-  // Codex reports a failed write itself and keeps no such list.
-  const id = options?.propagateErrors ? undefined : await identity($)
+async function dropLost($: EngineInterface, runs: readonly string[]): Promise<void> {
+  const id = await identity($)
   if (id === undefined) {
     return
   }
