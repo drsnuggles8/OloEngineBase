@@ -656,10 +656,10 @@ namespace OloEngine::Tests
                 *path = file.lexically_relative("KestrelProject").generic_string();
             }
         }
-        // The benchmark measures the trees; the ground cover grows only around a camera on foot.
+        // The benchmark measures the trees, not the rock; the ground cover grows only around a camera on foot.
         FoliageComponent trees = forest;
         trees.m_Layers.RemoveAll([](const FoliageLayer& layer)
-                                 { return layer.CoverRadius > 0.0f; });
+                                 { return layer.CoverRadius > 0.0f || !layer.FollowsForest; });
         ASSERT_GT(trees.m_Layers.Num(), 0);
         ASSERT_LT(trees.m_Layers.Num(), forest.m_Layers.Num()) << "the start valley has lost its ground cover";
         EXPECT_TRUE(trees == copy) << "the benchmark no longer represents the start scene";
