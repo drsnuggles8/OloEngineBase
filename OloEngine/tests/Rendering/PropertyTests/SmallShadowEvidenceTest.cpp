@@ -133,7 +133,7 @@ namespace OloEngine::Tests
             sun.m_MaxShadowDistance = 1800.0f;
             sun.m_CascadeSplitLambda = 0.8f;
 
-            const auto block = [this](const char* name, MeshPrimitive primitive, glm::vec3 at, glm::vec3 scale)
+            const auto block = [this](const char* name, MeshPrimitive primitive, glm::vec3 at, glm::vec3 scale) -> Material&
             {
                 Entity entity = GetScene().CreateEntity(name);
                 auto& transform = entity.GetComponent<TransformComponent>();
@@ -143,9 +143,13 @@ namespace OloEngine::Tests
                 mesh.m_Primitive = primitive;
                 if (Ref<Mesh> shape = primitive == MeshPrimitive::Plane ? MeshPrimitives::CreatePlane() : MeshPrimitives::CreateCube())
                     mesh.m_MeshSource = shape->GetMeshSource();
-                entity.AddComponent<MaterialComponent>().m_Material.SetBaseColorFactor(glm::vec4(0.7f, 0.7f, 0.7f, 1.0f));
+                Material& material = entity.AddComponent<MaterialComponent>().m_Material;
+                material.SetBaseColorFactor(glm::vec4(0.7f, 0.7f, 0.7f, 1.0f));
+                return material;
             };
-            block("Ground", MeshPrimitive::Plane, { 0, 0, 0 }, { 3000, 1, 3000 });
+            // Both sides cast, as the terrain does: the shadow pass leaves out the lit side of a one-sided thing, and
+            // a sheet without a thickness then casts nothing and cannot shade itself either.
+            block("Ground", MeshPrimitive::Plane, { 0, 0, 0 }, { 3000, 1, 3000 }).SetFlag(MaterialFlag::TwoSided, true);
             block("Wall", MeshPrimitive::Cube, { 0, 3, -0.2f }, { 12, 6, 0.4f });
             block("Lamp", MeshPrimitive::Cube, kLamp, { 0.3f, 0.08f, 0.3f });
             block("Ski", MeshPrimitive::Cube, kSki, { 0.09f, 1.8f, 0.02f });
