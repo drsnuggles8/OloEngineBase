@@ -1582,9 +1582,9 @@ namespace Kestrel::Tests
                         const auto last = before.find(id);
                         if (last == before.end())
                             continue;
-                        // Drawn over the edge of a station's levelled ground at 3 m/s: 0.1 m a frame, and a ski
-                        // of 1.9 m tips over within a second. More would be a jump.
-                        ASSERT_LT(glm::distance(proxy.Ground, last->second.Ground), 0.08f) << "guest " << id << " at " << seconds << " s";
+                        // 180 degrees a second, the most a whole person may turn before one sees it (the movement
+                        // review's limit). Drawn over the edge of a station's levelled ground they tilt at 140.
+                        ASSERT_LT(glm::distance(proxy.Ground, last->second.Ground), 3.1415927f * static_cast<f32>(frame)) << "guest " << id << " at " << seconds << " s";
                         const f32 step = glm::distance(proxy.Position, last->second.Position);
                         widest = std::max(widest, step);
                         ASSERT_LT(step, 0.3f) << "guest " << id << " at " << seconds << " s";
