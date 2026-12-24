@@ -165,6 +165,42 @@ vec3 oloFoliageTransmissionAmbient(float thickness, vec3 tint, vec3 backEnvIrrad
     return tint * (thickness * lobe.w) * backEnvIrradiance;
 }
 
+// Cotangent frame from screen-space derivatives.
+//
+// The foliage vertex stream is the engine's 32-byte {position, normal, uv}
+// (FoliageInstanceVertexStage.glsl) and carries NO tangent — shared by the flat
+// card, the authored plant mesh and the impostor. Deriving the frame here keeps
+// all three on one definition instead of adding a tangent to one stream and
+// leaving the others to disagree, and it costs two derivative pairs on a
+// surface that is already alpha-tested.
+//
+// Degenerate UVs (a card with a collapsed texcoord, a mesh seam) make the
+// derivative cross product zero-length; that falls back to the unperturbed
+// normal rather than normalizing a zero vector.
+//
+// The two crossed vectors carry the sign of dot(N, cross(dp1, dp2)), and that
+// sign depends on which way screen y runs: without taking it out again, T and B
+// both point backwards on Vulkan and every vein shades as a groove (#1748; the
+// same fault applyNormalMapTBN had). ShaderUnit_FoliageTransmission passes the
+// derivatives of both conventions.
+mat3 oloFoliageTangentFrameFrom(vec3 dp1, vec3 dp2, vec2 duv1, vec2 duv2, vec3 N)
+{
+    float side = dot(N, cross(dp1, dp2)) < 0.0 ? -1.0 : 1.0;
+    dp1 *= side;
+    dp2 *= side;
+    vec3 dp2perp = cross(dp2, N);
+    vec3 dp1perp = cross(N, dp1);
+    vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+    vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+
+    float maxLen = max(dot(T, T), dot(B, B));
+    if (maxLen <= 1e-12)
+        return mat3(vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), N);
+
+    float invMax = inversesqrt(maxLen);
+    return mat3(T * invMax, B * invMax, N);
+}
+
 #ifdef OLO_FOLIAGE_SURFACE_SAMPLING
 
 // -----------------------------------------------------------------------------
@@ -202,42 +238,6 @@ bool oloLeafHasMap(int which)
 bool oloLeafEnabled()
 {
     return u_LeafTransmit.w > 0.0;
-}
-
-// Cotangent frame from screen-space derivatives.
-//
-// The foliage vertex stream is the engine's 32-byte {position, normal, uv}
-// (FoliageInstanceVertexStage.glsl) and carries NO tangent — shared by the flat
-// card, the authored plant mesh and the impostor. Deriving the frame here keeps
-// all three on one definition instead of adding a tangent to one stream and
-// leaving the others to disagree, and it costs two derivative pairs on a
-// surface that is already alpha-tested.
-//
-// Degenerate UVs (a card with a collapsed texcoord, a mesh seam) make the
-// derivative cross product zero-length; that falls back to the unperturbed
-// normal rather than normalizing a zero vector.
-//
-// The two crossed vectors carry the sign of dot(N, cross(dp1, dp2)), and that
-// sign depends on which way screen y runs: without taking it out again, T and B
-// both point backwards on Vulkan and every vein shades as a groove (#1748; the
-// same fault applyNormalMapTBN had). ShaderUnit_FoliageTransmission passes the
-// derivatives of both conventions.
-mat3 oloFoliageTangentFrameFrom(vec3 dp1, vec3 dp2, vec2 duv1, vec2 duv2, vec3 N)
-{
-    float side = dot(N, cross(dp1, dp2)) < 0.0 ? -1.0 : 1.0;
-    dp1 *= side;
-    dp2 *= side;
-    vec3 dp2perp = cross(dp2, N);
-    vec3 dp1perp = cross(N, dp1);
-    vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
-    vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
-
-    float maxLen = max(dot(T, T), dot(B, B));
-    if (maxLen <= 1e-12)
-        return mat3(vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), N);
-
-    float invMax = inversesqrt(maxLen);
-    return mat3(T * invMax, B * invMax, N);
 }
 
 mat3 oloFoliageTangentFrame(vec3 worldPos, vec2 uv, vec3 N)
