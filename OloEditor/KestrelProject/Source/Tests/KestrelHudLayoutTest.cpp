@@ -134,6 +134,10 @@ namespace Kestrel::Tests
             void Settle()
             {
                 Steps(8);
+                // An hour passes with every step here, and what it brings (a message, another digit) moves the
+                // edges for the step after it. So time stands still for the last ones.
+                for (int i = 0; i < 4; ++i)
+                    m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
                 UILayoutSystem::ResolveLayout(*m_Scene, kWidth, kHeight);
             }
 
