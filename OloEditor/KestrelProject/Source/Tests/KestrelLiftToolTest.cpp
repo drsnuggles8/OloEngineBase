@@ -1515,6 +1515,8 @@ namespace Kestrel::Tests
                 f32 steepest = 0.0f;
                 f32 buried = 0.0f;
                 u32 onSnow = 0, rough = 0;
+                f32 highest = 0.0f;
+                u32 people = 0, floating = 0;
                 f32 widest = 0.0f;
                 f32 closest = 1.0e9f;
                 constexpr f64 frame = 1.0 / 30.0;
@@ -1556,16 +1558,24 @@ namespace Kestrel::Tests
                         if (const auto* site = Construction::Find(*m_Scene); site && !line.Machine.Aerial)
                         {
                             const auto member = GuestCrowd::ToMember(proxy, id, glm::vec3(0.0f), GuestCrowd::BodyClips{}, nullptr);
-                            for (const f32 end : { -0.9f, 0.97f })
+                            f32 lowest = std::numeric_limits<f32>::max(); // of tip, boots and tail, over the ground
+                            for (const f32 end : { -0.9f, 0.0f, 0.97f })
                             {
                                 const glm::vec3 tip(member.Transform * glm::vec4(0.0f, 0.0f, end, 1.0f));
                                 if (const auto ground = Construction::ReadGroundHeight(*m_Scene, *site, { tip.x, tip.z }))
                                 {
-                                    // Over it is no fault: on the edge of levelled ground a stiff ski's end is in the air.
+                                    // One end over it is no fault: on the edge of levelled ground a stiff ski's is in the air.
+                                    lowest = std::min(lowest, tip.y - *ground);
                                     buried = std::max(buried, *ground - tip.y);
                                     rough += *ground - tip.y > 0.03f;
                                     ++onSnow;
                                 }
+                            }
+                            if (lowest < std::numeric_limits<f32>::max())
+                            {
+                                ++people;
+                                floating += lowest > 0.03f;
+                                highest = std::max(highest, lowest);
                             }
                         }
                         const auto last = before.find(id);
@@ -1610,6 +1620,9 @@ namespace Kestrel::Tests
                 // A ski is stiff: it bridges the edge of a station's levelled ground.
                 EXPECT_LT(buried, 0.12f) << "metres a ski's end is under the snow";
                 EXPECT_LT(20 * rough, onSnow + 1) << "ends more than 3 cm under it, of " << onSnow;
+                // But something of every ski touches.
+                EXPECT_LT(highest, 0.12f) << "metres somebody is over the snow, skis and all";
+                EXPECT_LT(20 * floating, people + 1) << "times somebody is more than 3 cm over it, of " << people;
                 EXPECT_TRUE(type.contains("chair") || onSnow > 1'000u);
                 // Everybody holds what draws them up, with the hand on that side.
                 using enum GuestCrowd::Clip;
