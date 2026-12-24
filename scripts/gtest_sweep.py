@@ -7,7 +7,8 @@
         --filter-file OloEngine/tests/vulkan_scene_filter.txt -- --olo-rhi=vulkan --olo-require-vulkan
 
 A crash costs one case, not the run: the crashed case runs again alone, up to twice, and the rest of
-its process goes back into the queue. results.json holds every case with its time; give it as
+its process goes back into the queue. A process that ends badly outside a case (a suite's or the
+program's teardown) has no case to repeat: it fails the sweep, and its log is named at the end. results.json holds every case with its time; give it as
 --weights to balance the next run, or as --failed to repeat only what failed (--repeat 3).
 
 --single runs one case per process. Suites that create a Vulkan device per case need it: the NVIDIA
@@ -102,6 +103,7 @@ class Sweep:
         self.cases: dict[str, dict] = {}
         self.events: list[str] = []
         self.tries: collections.Counter[str] = collections.Counter()
+        self.bad_exits = 0
         self.total = self.next_tag = self.runs = 0
         self.began = time.monotonic()
 
@@ -142,6 +144,8 @@ class Sweep:
         for cases in chunks:
             self.add(cases)
         self.total = sum(map(len, chunks))
+        if not self.total and not self.options.failed:
+            sys.exit("the filter matches no enabled test")
 
     def execute(self, tag: str, cases: list[str], temp: str) -> tuple[int, bool, float, str]:
         # A short temporary folder: some tests build paths that pass Windows' 260 characters.
@@ -181,12 +185,15 @@ class Sweep:
                     self.add([running])
                 else:
                     results[running] = {"status": kind, "ms": int(seconds * 1000), "log": tag}
+            elif len(left) < len(cases):
+                self.bad_exits += 1  # between two cases: every finished one says OK
             if left and (running or len(left) < len(cases)):
                 self.add(left)
             else:
                 # Nothing ran at all: trying the same again would never end.
                 results |= {case: {"status": kind, "ms": 0, "log": tag} for case in left}
         elif code and all(result["status"] not in BAD for result in results.values()):
+            self.bad_exits += 1
             self.events.append(f"{tag} exit {code & 0xFFFFFFFF:#x} although no case failed")
         for case, result in results.items():
             self.cases[f"{case}#{tag}" if self.options.repeat > 1 else case] = result
@@ -233,7 +240,7 @@ class Sweep:
         print(f"DONE {len(self.cases)}/{self.total}: {dict(counts)}, {missing} without a result")
         for event in self.events:
             print(f"  {event}")
-        return 1 if missing or any(counts[status] for status in BAD) else 0
+        return 1 if missing or self.bad_exits or any(counts[status] for status in BAD) else 0
 
 
 def main(arguments: list[str]) -> int:

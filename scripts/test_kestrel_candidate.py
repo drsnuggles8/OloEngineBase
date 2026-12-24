@@ -22,6 +22,7 @@ sys.path[:0] = [str(HERE), str(HERE / "steam")]
 
 import check_asset_pack  # noqa: E402
 import gtest_sweep  # noqa: E402
+import hidden_desktop  # noqa: E402
 
 
 def pack(assets: dict[int, bytes], references: list[tuple[int, str]]) -> bytes:
@@ -52,7 +53,7 @@ class AssetPack(unittest.TestCase):
 
     def test_a_file_it_cannot_read_never_counts_as_checked(self) -> None:
         good = pack({7: b"pixels"}, [(7, "a.png")])
-        for name, data in {"cut": good[:60], "other": b"PK" + good[2:], "no references": pack({7: b"pixels"}, []), "new layout": good.replace(b"OMAT\x04", b"OMAT\x05")}.items():
+        for name, data in {"cut": good[:60], "cut header": good[:20], "other": b"PK" + good[2:], "new pack": good.replace(b"OOLP\x0a", b"OOLP\x0b"), "no references": pack({7: b"pixels"}, []), "new layout": good.replace(b"OMAT\x04", b"OMAT\x05")}.items():
             with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
                 file = Path(folder) / "AssetPack.olopack"
                 file.write_bytes(data)
@@ -91,6 +92,36 @@ class SweepResults(unittest.TestCase):
                 sweep.record("p1", ["S.B"], (-1073741819, False, 1.0, "[ RUN      ] S.B\n"))
             self.assertEqual(sweep.cases["S.B"]["status"], "CRASH")
 
+    def finish(self, sweep: gtest_sweep.Sweep, outcomes: list[tuple[int, bool, float, str]]) -> int:
+        """The sweep's exit code when its processes end with `outcomes`, one after another."""
+        sweep.options.workers = 1
+        sweep.fill = lambda: (sweep.add(["S.A", "S.B"]), setattr(sweep, "total", 2))
+        sweep.execute = lambda *_: outcomes.pop(0)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return sweep.run()
+
+    def test_a_process_that_ends_badly_outside_a_case_fails_the_sweep(self) -> None:
+        a, b = ("[ RUN      ] S.%s\n[       OK ] S.%s (3 ms)\n" % (case, case) for case in "AB")
+        for name, outcomes, expected in (
+            ("all well", [(0, False, 1.0, a + b)], 0),
+            ("after the last case", [(3, False, 1.0, a + b)], 1),
+            ("between two cases", [(3, False, 1.0, a), (0, False, 1.0, b)], 1),
+        ):
+            with tempfile.TemporaryDirectory() as folder:
+                sweep = self.sweep(folder)
+                self.assertEqual(self.finish(sweep, outcomes), expected, name)
+                self.assertEqual(sweep.counts(), {"OK": 2}, name)
+
+    def test_a_filter_that_matches_nothing_is_an_error(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            out = str(Path(folder) / "out")
+            sweep = gtest_sweep.Sweep(
+                argparse.Namespace(program="t", out=out, failed=None, weights=None, chunk=60, per_suite=False, single=None, first=None, last=None), []
+            )
+            sweep.list_suites = dict
+            with self.assertRaisesRegex(SystemExit, "no enabled test"):
+                sweep.fill()
+
     def test_a_program_that_runs_nothing_fails_every_case_instead_of_looping(self) -> None:
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
             sweep = self.sweep(folder)
@@ -122,8 +153,23 @@ class HiddenDesktop(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             code, _, log = self.start(folder, child, "--timeout", "4")
         self.assertEqual(code, 91)
-        listed = subprocess.run(["tasklist", "/FI", f"PID eq {log.strip()}", "/NH"], capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        # int(): without the child's number tasklist would find nothing and prove nothing.
+        listed = subprocess.run(["tasklist", "/FI", f"PID eq {int(log)}", "/NH"], check=True, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
         self.assertNotIn("python", listed.stdout.lower())
+
+    def test_a_step_that_was_not_done_is_not_a_success(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            code, report, _ = self.start(folder, "pass", "--steps", '[[0, "shot", "a.png"]]')
+        self.assertEqual((code, report["exit"], report["steps_left"]), (92, 92, [[0, "shot", "a.png"]]))
+
+
+class Steps(unittest.TestCase):
+    def test_a_wrong_step_is_refused_before_the_start(self) -> None:
+        good = '[[14, "key", 40, 336], [15, "text", "name"], [16, "wheel", -5], [17, "shot", "a.png"], [18, "close"]]'
+        self.assertEqual(len(hidden_desktop.read_steps(good)), 5)
+        for wrong in ('[[1, "click", 3]]', '[[1, "key", 40]]', "[[1]]", "nonsense"):
+            with self.assertRaises(ValueError, msg=wrong):
+                hidden_desktop.read_steps(wrong)
 
 
 if __name__ == "__main__":

@@ -64,11 +64,18 @@ function Invoke-Step([string]$Name, [scriptblock]$Command) {
     if ($LASTEXITCODE -ne 0) { throw "$Name failed with exit code $LASTEXITCODE." }
 }
 
+# The checks need it after the build and the cook; without it that hour would be lost.
+Invoke-Step 'Find Python' { python --version }
+
 if (-not $SkipBuild) {
     # The build number is taken when CMake configures, so every candidate configures again.
     Push-Location -LiteralPath $repo
     try {
-        Invoke-Step 'Configure' { cmake --preset dev-cached -DOLO_GAME_PROJECT=KestrelProject }
+        # Every option by name: a build folder keeps what it was configured with before.
+        Invoke-Step 'Configure' {
+            cmake --preset dev-cached -DOLO_GAME_PROJECT=KestrelProject -DOLO_WITH_CSHARP=ON -DOLO_WITH_STEAM=OFF `
+                -DKESTREL_PLAYTEST_BUILD=ON
+        }
         # Not $name: Invoke-Step's own $Name would hide it inside the block.
         foreach ($binary in @('OloRuntime', 'OloEditor')) {
             Invoke-Step "Build $binary" {

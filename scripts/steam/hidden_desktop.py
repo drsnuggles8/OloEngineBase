@@ -8,7 +8,8 @@ windows cannot appear on the screen or take the focus. That is watched, not assu
 focus on the visible desktop that belongs to the started programs ends them and the run (exit 90).
 Each focus change is recorded with the time since the last mouse or key input, which tells the
 owner's own from one that the run might have caused. The programs live in a job object, so none is
-left behind. Exit code: the program's; 90 as above; 91 after the timeout.
+left behind. Exit code: the program's; 90 as above; 91 after the timeout; 92 when the program ended
+well but a step was not done or a picture failed (the report says which).
 
 It does not make a program behave: start games windowed. Full screen, a display mode or vertical
 sync still reach the owner's screen (docs/ops/shipping.md says what may run).
@@ -35,6 +36,8 @@ import zlib
 
 EXIT_SEEN = 90
 EXIT_TIMEOUT = 91
+EXIT_STEPS = 92
+STEP_VALUES = {"key": 2, "text": 1, "wheel": 1, "shot": 1, "close": 0}
 
 if sys.platform == "win32":
     import msvcrt
@@ -210,8 +213,9 @@ class Run:
                 )
             )
         if not kernel32.AssignProcessToJobObject(self.job, self.started.process):
+            error = ctypes.get_last_error()  # TerminateProcess overwrites it
             kernel32.TerminateProcess(self.started.process, 1)
-            raise ctypes.WinError(ctypes.get_last_error())
+            raise ctypes.WinError(error)
         kernel32.ResumeThread(self.started.thread)
 
     def pids(self) -> set[int]:
@@ -235,11 +239,27 @@ class Run:
         return bool(user32.CloseDesktop(self.desktop))
 
 
+def read_steps(text: str) -> list[list]:
+    """The steps, checked before anything starts."""
+    steps = json.loads(text)
+    for step in steps:
+        if len(step) < 2 or STEP_VALUES.get(step[1]) != len(step) - 2:
+            raise ValueError(f"not a step: {step}")
+    return steps
+
+
 def drive(run: Run, steps: list[list], report: dict, stop: threading.Event) -> None:
     """Keys, text, wheel and pictures for the game's window. Its own thread: it lives on that desktop."""
     if not user32.SetThreadDesktop(run.desktop):
         report["drive_error"] = str(ctypes.WinError(ctypes.get_last_error()))
         return
+    try:
+        follow(run, steps, report, stop)
+    except Exception as error:  # a thread's exception would only reach stderr
+        report["drive_error"] = repr(error)
+
+
+def follow(run: Run, steps: list[list], report: dict, stop: threading.Event) -> None:
     first = None
     while not stop.wait(0.1):
         games = [w for w in visible_windows(run.desktop) if w["title"].startswith("KESTREL") or "OloEngine" in w["title"]]
@@ -268,8 +288,6 @@ def drive(run: Run, steps: list[list], report: dict, stop: threading.Event) -> N
                     time.sleep(0.05)
             elif action == "close":
                 user32.PostMessageW(window, 0x10, 0, 0)
-            else:
-                report["drive_error"] = f"unknown step {action}"
 
 
 def watch(run: Run, screen, timeout: float, report: dict) -> int:
@@ -308,6 +326,10 @@ def main() -> int:
         parser.error("no program given")
     if sys.platform != "win32":
         parser.error("needs Windows")
+    try:
+        steps = read_steps(options.steps)
+    except (ValueError, TypeError) as error:
+        parser.error(f"--steps: {error}")
 
     user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # pictures in real pixels
     screen = checked(user32.OpenInputDesktop(0, False, 0x0001 | 0x0040))  # read and enumerate only
@@ -316,7 +338,7 @@ def main() -> int:
     report |= {"titles": [], "pictures": []}
     run = Run(command, options.cwd, options.log)
     stop, began = threading.Event(), time.monotonic()
-    driver = threading.Thread(target=drive, args=(run, json.loads(options.steps), report, stop))
+    driver = threading.Thread(target=drive, args=(run, steps, report, stop))
     driver.start()
     try:
         code = watch(run, screen, options.timeout, report)
@@ -324,6 +346,9 @@ def main() -> int:
         stop.set()
         driver.join()
         report["desktop_closed"] = run.end()
+    report["steps_left"] = steps
+    if code == 0 and (steps or "drive_error" in report or any("error" in picture for picture in report["pictures"])):
+        code = EXIT_STEPS
     report["new_windows"] = [w for w in visible_windows(screen) if w["window"] not in before]
     report |= {"seconds": round(time.monotonic() - began, 1), "exit": code}
     with open(options.report, "w", encoding="utf-8") as file:

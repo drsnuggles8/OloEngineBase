@@ -18,6 +18,7 @@ import struct
 import sys
 from pathlib import Path
 
+PACK_VERSION = 10  # AssetPackFile::Version
 INDEX_OFFSET = 24  # magic, version, build version, index offset
 TABLE_OFFSET = INDEX_OFFSET + 24  # asset count, scene count, app binary offset and size
 ENTRY = struct.Struct("<QQQHH")  # ID, offset, size, type, flags
@@ -36,6 +37,11 @@ def read_table(data: bytes) -> dict[int, int]:
     """Asset ID -> stored size."""
     if data[:4] != b"OOLP":
         raise PackError("not an asset pack")
+    if len(data) < TABLE_OFFSET:
+        raise PackError("the header is cut off")
+    (version,) = struct.unpack_from("<I", data, 4)
+    if version != PACK_VERSION:
+        raise PackError(f"pack version {version}, this script reads {PACK_VERSION}")
     (index,) = struct.unpack_from("<Q", data, 16)
     if index != INDEX_OFFSET:
         raise PackError(f"the table starts at {index}, not {INDEX_OFFSET}: update this script for the new pack version")

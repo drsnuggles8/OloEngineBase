@@ -120,6 +120,27 @@ class PackageChecks(unittest.TestCase):
         self.assertNotEqual(added.returncode, 0)
         self.assertIn(squeezed("new.txt"), squeezed(added.stderr))
 
+    @unittest.skipUnless(sys.platform == "win32", "a .cmd stands in for CMake")
+    def test_a_candidate_names_every_build_option_and_stops_when_cmake_fails(self) -> None:
+        self.checkout()
+        with tempfile.TemporaryDirectory() as folder:
+            tools = Path(folder)
+            (tools / "cmake.cmd").write_text('@>"%~dp0arguments.txt" echo %*\n@exit /b 3\n', encoding="ascii")
+            done = subprocess.run(
+                [PWSH, "-NoProfile", "-NonInteractive", "-File", str(STEAM / "New-KestrelCandidate.ps1"), "-Checkpoint", "CP2"]
+                + ["-Checkout", str(self.root), "-Destination", str(tools / "out"), "-WorkFolder", str(tools / "work")],
+                env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=NO_WINDOW,
+            )  # fmt: skip
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("Configurefailedwithexitcode3", squeezed(done.stderr))
+            self.assertEqual(sorted(p.name for p in tools.iterdir()), ["arguments.txt", "cmake.cmd"])
+            options = (tools / "arguments.txt").read_text(encoding="utf-8").split()
+        # Left out, a build folder's earlier choice would stay.
+        self.assertLessEqual(
+            {"-DOLO_GAME_PROJECT=KestrelProject", "-DOLO_WITH_CSHARP=ON", "-DOLO_WITH_STEAM=OFF", "-DKESTREL_PLAYTEST_BUILD=ON"}, set(options)
+        )
+
     def test_a_checkout_that_moved_during_the_cook_is_refused(self) -> None:
         asset = self.checkout()
         commit = self.git("rev-parse", "--short=10", "HEAD")
@@ -394,6 +415,21 @@ $gaps = Publish-KestrelCandidate -Target "$Root/out" -Playtest "$Root/KESTREL-CP
             done = powershell(self.PUBLISH, str(self.inputs(folder, game="Other/file.txt")), "page")
             self.assertNotEqual(done.returncode, 0)
             self.assertIn("hasnoKESTREL.exe", squeezed(done.stderr))
+
+    @unittest.skipUnless(sys.platform == "win32", "drive letters")
+    def test_a_drive_that_does_not_exist_is_refused(self) -> None:
+        drive = next(f"{letter}:/" for letter in "QRSTUVWXYZ" if not os.path.exists(f"{letter}:/"))
+        done = powershell(f"Assert-KestrelNewFolder '{drive}Playtest/KESTREL-CP2'")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("doesnotexist", squeezed(done.stderr))
+
+    def test_symbols_without_the_pdb_are_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = self.inputs(folder)
+            (root / "symbols/OloRuntime.pdb").unlink()
+            done = powershell(self.PUBLISH, str(root), "page")
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("holdsnoOloRuntime.pdb", squeezed(done.stderr))
 
     def test_the_written_page_names_this_build_and_says_what_is_missing(self) -> None:
         page = powershell(

@@ -292,7 +292,10 @@ function Publish-KestrelCandidate {
         }
     }
     # Without the PDB of this exact executable nobody can read a crash from it.
-    Copy-Item -Path "$Symbols/*" -Destination "$Target/symbols"
+    Get-ChildItem -LiteralPath $Symbols -File | Copy-Item -Destination "$Target/symbols"
+    if (-not (Test-Path -LiteralPath "$Target/symbols/OloRuntime.pdb" -PathType Leaf)) {
+        throw "$Symbols holds no OloRuntime.pdb."
+    }
     [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $Target (Split-Path -Leaf $Playtest)), "$Target/Playtest")
     if (-not (Test-Path -LiteralPath "$Target/Playtest/KESTREL/KESTREL.exe" -PathType Leaf)) {
         throw "The unpacked playtest in $Target has no KESTREL.exe."
@@ -304,6 +307,9 @@ function Publish-KestrelCandidate {
 # One folder holds one candidate: a second one in it would leave the owner two builds to choose from.
 function Assert-KestrelNewFolder {
     param([Parameter(Mandatory)] [string]$Path)
+    # Asked before the build: a missing drive would otherwise show only when the ZIPs are copied.
+    $root = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Path))
+    if (-not (Test-Path -LiteralPath $root)) { throw "$root does not exist. Name another -Destination." }
     if (Get-ChildItem -LiteralPath $Path -Force -ErrorAction SilentlyContinue) {
         throw "$Path is not empty. Name another -Destination."
     }
