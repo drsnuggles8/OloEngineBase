@@ -38,8 +38,10 @@ ground mark for one crisp shape that may change every frame.
 ## How it draws
 
 A mark is a transparent projected decal on a runtime-owned entity, so it lies on terrain at any level of
-detail, on displaced snow and on flat roofs, and a save never contains it. Walls stay clear (the
-normal threshold of the terrain overlay). It works in Forward, Forward+ and Deferred, on both backends.
+detail and on displaced snow, and a save never contains it. It covers only pixels in which the terrain under its
+middle is what one sees, so people, vehicles, stations and trees that stand in its box keep their own colours: the
+decal pass compares the entity IDs of the picture, copied before the first decal in a frame that has such a mark
+(`Renderer3D::SetDecalReceiver`). A mark over no terrain covers whatever faces up in its box. It works in Forward, Forward+ and Deferred, on both backends.
 
 `Dye` uses the blend `source * target + target * (1 - alpha)` with a premultiplied image and masks the
 scene target's velocity and skin lanes. Weighted-blended transparency (`RendererSettings::OITEnabled`, off by

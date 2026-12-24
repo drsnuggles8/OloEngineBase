@@ -4,7 +4,8 @@
 // (a piste, a planned road, a handle to drag). Guide: docs/guides/ground-marks.md.
 //
 // A mark is baked into a small image and projected straight down, so it lies on whatever
-// faces up below it: terrain at any detail level, displaced snow, a flat roof. It draws on
+// faces up of the terrain below it, at any detail level and on displaced snow, and on nobody who
+// stands there. Over no terrain it lies on whatever faces up in its box. It draws on
 // every render path the decal pass serves. The entity is runtime-owned: a save never holds it.
 
 #include "OloEngine/Core/Base.h"
