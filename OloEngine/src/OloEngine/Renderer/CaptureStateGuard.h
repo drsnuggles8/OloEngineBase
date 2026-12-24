@@ -26,6 +26,13 @@ namespace OloEngine
     //   had been, and a bake called with culling off (a test, a tool, the first
     //   frames of a process) left it on for everything after. The sky bake drew
     //   its cube under that and lost half of the sky (#1352).
+    // * DEPTH TEST — the caller's too: a bake switches it on and may find it off.
+    // * BLEND AND COLOUR WRITES — the bake's own, never the caller's. A bake
+    //   that inherited additive blending summed its overdraw, one that inherited
+    //   alpha blending mixed normals by the depth beside them, and one that
+    //   inherited closed colour writes drew nothing. The blend switch goes back;
+    //   colour writes stay open, the state every pass starts from (no backend
+    //   answers for them, and RGCommandContext opens them too).
     // * RENDER-STATE CACHE — robustness rather than a live bug:
     //   CommandDispatch::ApplyPODRenderState early-outs when a draw's
     //   renderStateIndex equals the last applied, but ResetState() at
@@ -43,6 +50,8 @@ namespace OloEngine
         Ref<Framebuffer>& m_Fbo;
         Viewport m_PrevViewport;
         bool m_PrevCulling;
+        bool m_PrevDepthTest;
+        bool m_PrevBlend;
         // A capture that rewrote the engine camera UBO (probe bakes) must put
         // it back; one that used its own UBO binding (the impostor bake) must
         // not touch it.
@@ -50,8 +59,11 @@ namespace OloEngine
 
         CaptureStateGuard(Ref<Framebuffer>& fbo, bool restoreCameraUBO)
             : m_Fbo(fbo), m_PrevViewport(RenderCommand::GetViewport()), m_PrevCulling(RenderCommand::IsCullingEnabled()),
+              m_PrevDepthTest(RenderCommand::IsDepthTestEnabled()), m_PrevBlend(RenderCommand::IsBlendEnabled()),
               m_RestoreCameraUBO(restoreCameraUBO)
         {
+            RenderCommand::SetBlendState(false);
+            RenderCommand::SetColorMask(true, true, true, true);
         }
 
         CaptureStateGuard(const CaptureStateGuard&) = delete;
@@ -68,6 +80,8 @@ namespace OloEngine
             {
                 RenderCommand::DisableCulling();
             }
+            RenderCommand::SetDepthTest(m_PrevDepthTest);
+            RenderCommand::SetBlendState(m_PrevBlend);
             RenderCommand::SetViewport(m_PrevViewport.x, m_PrevViewport.y,
                                        m_PrevViewport.width, m_PrevViewport.height);
             CommandDispatch::InvalidateRenderStateCache();
@@ -90,11 +104,14 @@ namespace OloEngine
     //   irradiance at 30%;
     // * the cube draws at the far plane, so a caller's depth func other than
     //   Less or LessOrEqual leaves the target at its clear colour;
-    // * a caller's blend state mixes the result with that clear colour.
+    // * a caller's blend state mixes the result with that clear colour;
+    // * a caller's closed colour writes keep both the clear and the draw out:
+    //   the sky came out black.
     //
     // Before this the bakes drew under whatever the previous draw of the
     // process had left, and were right only because that was culling off
-    // (#1352). The caller's three switches go back on every exit.
+    // (#1352). The caller's three switches go back on every exit;
+    // colour writes stay open, as CaptureStateGuard leaves them.
     //
     // Blend is the GLOBAL flag. A per-attachment opinion
     // (RenderCommand::SetBlendStateForAttachment) outranks it by contract, so
@@ -114,6 +131,7 @@ namespace OloEngine
             RenderCommand::DisableCulling();
             RenderCommand::SetDepthTest(false);
             RenderCommand::SetBlendState(false);
+            RenderCommand::SetColorMask(true, true, true, true);
         }
 
         ScopedFullCoverDrawState(const ScopedFullCoverDrawState&) = delete;

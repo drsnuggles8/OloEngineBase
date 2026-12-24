@@ -600,7 +600,13 @@ jobs:
       - name: Show compiler cache stats
         if: always()
         shell: bash
-        run: ccache --show-stats
+        run: |
+          # This job's own calls; --show-stats would add the other runner's (setup-linux-build).
+          if [ -s "${CCACHE_STATSLOG:-}" ]; then
+            ccache --show-log-stats -v
+          else
+            echo "::warning::This job logged no ccache call."
+          fi
 
       - name: Create test results directory
         env:

@@ -110,10 +110,6 @@ namespace OloEngine
     // This should match the maximum expected worker thread count
     static constexpr u32 MAX_RENDER_WORKERS = 16;
 
-    // Batch size for thread-local slot claiming (reduces atomic operations)
-    // Following Molecular Matters Version 7: claim 32 entries at a time
-    static constexpr u32 TLS_BATCH_SIZE = 32;
-
     // Per-bucket view state — enables multiple cameras/viewpoints per frame
     // (split-screen, minimaps, reflection probes) without full BeginScene/EndScene cycles.
     struct BucketViewState
@@ -165,21 +161,8 @@ namespace OloEngine
         bool EnableFarFieldHLOD = true;
     };
 
-    // Cache-line padded slot for thread-local storage
-    // Prevents false sharing between worker threads
-    struct alignas(OLO_PLATFORM_CACHE_LINE_SIZE) TLSBucketSlot
-    {
-        u32 offset = 0;     // Current write offset in thread-local range
-        u32 remaining = 0;  // Remaining slots in current batch
-        u32 batchStart = 0; // Start offset of current batch in global array
-        // Padding to fill cache line
-        u8 Pad[OLO_PLATFORM_CACHE_LINE_SIZE - 3 * sizeof(u32)];
-    };
-    static_assert(sizeof(TLSBucketSlot) == OLO_PLATFORM_CACHE_LINE_SIZE,
-                  "TLSBucketSlot must be exactly one cache line");
-
     // A bucket of command packets that can be sorted and executed together
-    // Thread-safe for parallel command generation following Molecular Matters pattern
+    // Parallel command generation writes into slots reserved up front, one per packet
     class CommandBucket
     {
       public:
@@ -457,39 +440,33 @@ namespace OloEngine
             m_IsBatched = false;
         }
 
-        // Thread-safe packet submission for parallel command generation
-        // Uses thread-local batching to minimize atomic operations
-        // @param packet The command packet to submit
-        // @param workerIndex The worker thread index (0 to MAX_RENDER_WORKERS-1)
-        void SubmitPacketParallel(CommandPacket* packet, u32 workerIndex);
+        // Packet submission from a worker thread, between
+        // PrepareForParallelSubmission and MergeParallelCommands.
+        // @param slot The packet's position in the region, unique per packet and
+        //             below the prepared `expectedPackets`. The merge appends in
+        //             slot order, so the bucket's contents depend on what was
+        //             submitted and never on which worker ran first (#2106). A
+        //             slot nobody fills is skipped.
+        void SubmitPacketParallel(CommandPacket* packet, u32 slot);
 
-        // Use an explicit worker index (no thread ID lookup needed)
-        // This is the optimized path when contextIndex is already known from ParallelFor.
-        // @param workerIndex The worker index (typically from ParallelFor contextIndex)
-        void UseWorkerIndex(u32 workerIndex) const;
-
-        // Merge all thread-local command ranges into a contiguous array
+        // Append the region's packets to the bucket, in slot order.
         // Must be called on the main thread after all workers complete
         // Should be called before SortCommands()
-        void MergeThreadLocalCommands();
+        void MergeParallelCommands();
 
         // Remap bone buffer offsets from worker-local to global
-        // Must be called after MergeThreadLocalCommands() and FrameDataBuffer::MergeScratchBuffers()
+        // Must be called after MergeParallelCommands() and FrameDataBuffer::MergeScratchBuffers()
         // @param frameDataBuffer Reference to the frame data buffer for offset remapping
         void RemapBoneOffsets(class FrameDataBuffer& frameDataBuffer);
 
-        // Prepare the bucket for parallel submission
-        // Resets thread-local state and prepares arrays
-        // Call at the start of each frame (in BeginScene)
+        // Prepare the bucket for one parallel region.
         //
-        // `expectedPackets` is an upper bound on the packets the workers will
-        // submit. The slot array is sized for it here, on one thread, and is
+        // `expectedPackets` is an upper bound on the slots the workers will
+        // write. The slot array is sized for it here, on one thread, and is
         // NEVER resized while workers write into it: a resize there moved the
         // array under a worker's unlocked write, losing the packet or writing
-        // freed memory. A submission beyond the bound is refused and reported.
-        // Zero means "no estimate" and sizes for CommandBucketConfig::
-        // InitialCapacity.
-        void PrepareForParallelSubmission(u32 expectedPackets = 0);
+        // freed memory. A submission past the bound is refused and reported.
+        void PrepareForParallelSubmission(u32 expectedPackets);
 
         void SetAllocator(CommandAllocator* allocator)
         {
@@ -704,36 +681,13 @@ namespace OloEngine
 
         mutable FMutex m_Mutex;
 
-        // ====================================================================
-        // Thread-Local Storage for Parallel Command Generation
-        // Following Molecular Matters Version 7 pattern
-        // ====================================================================
-
-        // Cache-line-aligned per-thread slots to prevent false sharing
-        TLSBucketSlot m_TLSSlots[MAX_RENDER_WORKERS];
-
-        // Global command packet array for parallel submission
-        // Workers claim batches of TLS_BATCH_SIZE slots atomically
+        // The parallel region's slots, one per packet (SubmitPacketParallel).
+        // Sized before any worker runs; each worker writes only its own slots.
         TArray64<CommandPacket*> m_ParallelCommands;
-
-        // Atomic counter for claiming batches of slots
-        std::atomic<u32> m_NextBatchStart{ 0 };
-
-        // Total commands submitted across all workers (for statistics)
-        std::atomic<u32> m_ParallelCommandCount{ 0 };
 
         // Whether we're currently in parallel submission mode
         bool m_ParallelSubmissionActive = false;
 
-        // Claim a batch of slots for a worker thread. Returns the start index
-        // of the claimed batch, or UINT32_MAX when the slots sized by
-        // PrepareForParallelSubmission are exhausted.
-        u32 ClaimBatch();
-
-        // Slots available to workers this frame. Written by
-        // PrepareForParallelSubmission before any worker runs, read-only
-        // while they do.
-        u32 m_ParallelCapacity = 0;
         // Packets refused because the slots ran out, reported once by the
         // merge. Non-zero means the caller's expectedPackets was too small.
         std::atomic<u32> m_ParallelOverflow{ 0 };

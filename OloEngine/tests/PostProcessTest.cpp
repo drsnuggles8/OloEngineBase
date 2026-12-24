@@ -204,11 +204,12 @@ TEST(ShadowUBO, FieldLayout)
 
 TEST(TonemapOperator, ValuesMatchGLSLDefines)
 {
-    // These must match the #define values in PBRCommon.glsl
+    // These must match the #define values in PostProcess_ToneMap.glsl
     EXPECT_EQ(static_cast<i32>(TonemapOperator::None), 0);
     EXPECT_EQ(static_cast<i32>(TonemapOperator::Reinhard), 1);
     EXPECT_EQ(static_cast<i32>(TonemapOperator::ACES), 2);
     EXPECT_EQ(static_cast<i32>(TonemapOperator::Uncharted2), 3);
+    EXPECT_EQ(static_cast<i32>(TonemapOperator::AgX), 4);
 }
 
 // =============================================================================

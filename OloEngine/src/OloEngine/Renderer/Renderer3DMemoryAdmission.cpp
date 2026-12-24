@@ -626,17 +626,13 @@ namespace OloEngine
         return s_Data.MemoryAdmission.Governor.GetSnapshot();
     }
 
-    bool Renderer3D::IsMemoryTechniqueWithheld(const RendererViewResident& view, const MemoryTechnique technique)
+    u32 Renderer3D::RealizedMemoryTechniques(const RendererViewResident& view)
     {
         // THIS frame's decision: the view's request at the level the governor chose at the
         // top of the frame, exactly as ApplyRealizedMemoryQuality derives it. Not the
         // allocation of the last frame, which lags a level change by one frame.
-        if (Levers::RendererMemoryAdmissionOff())
-            return false;
-        const MemoryQualityConfig requested = CaptureMemoryQualityRequest(view);
-        if (!requested.Has(technique))
-            return false;
-        return !ReduceMemoryQuality(requested, s_Data.MemoryAdmission.Governor.GetSnapshot().Level).Has(technique);
+        const u32 level = Levers::RendererMemoryAdmissionOff() ? 0u : s_Data.MemoryAdmission.Governor.GetSnapshot().Level;
+        return ReduceMemoryQuality(CaptureMemoryQualityRequest(view), level).Techniques;
     }
 
     void Renderer3D::SetMemoryBudgetOverride(const std::optional<u64> bytes)

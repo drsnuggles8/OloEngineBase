@@ -19,11 +19,11 @@ using namespace OloEngine; // NOLINT(google-build-using-namespace) — test file
 // SnowUBOData Layout (std140 alignment)
 // =============================================================================
 
-TEST(SnowUBOData, SizeIs80Bytes)
+TEST(SnowUBOData, SizeIs352Bytes)
 {
-    // 5 vec4s = 5 * 16 = 80 bytes
-    EXPECT_EQ(SnowUBOData::GetSize(), 80u);
-    EXPECT_EQ(sizeof(SnowUBOData), 80u);
+    // 5 vec4s of procedural snow, then 17 of the published map (issue #2165)
+    EXPECT_EQ(SnowUBOData::GetSize(), 22u * 16u);
+    EXPECT_EQ(sizeof(SnowUBOData), 22u * 16u);
 }
 
 TEST(SnowUBOData, FieldOffsets_Std140Compatible)
@@ -33,13 +33,21 @@ TEST(SnowUBOData, FieldOffsets_Std140Compatible)
     // Row 1: AlbedoAndRoughness (Albedo.rgb, Roughness)
     // Row 2: SSSColorAndIntensity (SSSColor.rgb, SSSIntensity)
     // Row 3: SparkleParams    (SparkleIntensity, SparkleDensity, SparkleScale, NormalPerturbStrength)
-    // Row 4: Flags            (Enabled, pad, pad, pad)
+    // Row 4: Flags            (any snow, WindDriftFactor, map published, procedural cover)
+    // Rows 5 to 21: the lanes of include/SnowLayer.glsl's block, in its order
 
     EXPECT_EQ(offsetof(SnowUBOData, CoverageParams), 0u);
     EXPECT_EQ(offsetof(SnowUBOData, AlbedoAndRoughness), 16u);
     EXPECT_EQ(offsetof(SnowUBOData, SSSColorAndIntensity), 32u);
     EXPECT_EQ(offsetof(SnowUBOData, SparkleParams), 48u);
     EXPECT_EQ(offsetof(SnowUBOData, Flags), 64u);
+    EXPECT_EQ(offsetof(SnowUBOData, MapU), 80u);
+    EXPECT_EQ(offsetof(SnowUBOData, MapInfo), 112u);
+    EXPECT_EQ(offsetof(SnowUBOData, OutsideDepth), 144u);
+    EXPECT_EQ(offsetof(SnowUBOData, SurfaceShape), 176u);
+    EXPECT_EQ(offsetof(SnowUBOData, TreeSnow), 208u);
+    EXPECT_EQ(offsetof(SnowUBOData, Look), 224u);
+    EXPECT_EQ(offsetof(SnowUBOData, LookRelief), 320u);
 }
 
 TEST(SnowUBOData, DefaultsMatchSettings)

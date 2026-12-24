@@ -33,6 +33,7 @@
 #include "OloEngine/Scene/Streaming/StreamingVolumeComponent.h"
 #include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/Serialization/ArchiveExtensions.h"
+#include "OloEngine/Snow/SnowSurfaceMap.h"
 #include "OloEngine/Templates/UnrealTemplate.h"
 
 #include <box2d/box2d.h>
@@ -222,6 +223,9 @@ namespace OloEngine
         ar << s.SparkleIntensity << s.SparkleDensity << s.SparkleScale;
         ar << s.NormalPerturbStrength << s.WindDriftFactor;
         ar << s.SSSBlurEnabled << s.SSSBlurRadius << s.SSSBlurFalloff;
+        // NOT SERIALIZED, like the fog fields below: SnowSettings::Surface
+        // (issue #2165). It is authored scene state, so a restore keeps the
+        // loaded scene's, and the map it shows is rebuilt by the game.
     }
 
     static void SerializeFogSettings(FArchive& ar, FogSettings& s)
@@ -1345,6 +1349,18 @@ namespace OloEngine
             return SaveGameRestoreResult::Refused;
         }
 
+        // Each tag was read straight into its component, so the name index still
+        // holds every entity under the name it was created with. Built once from
+        // the final tags: renaming entities one by one rescans the growing group
+        // under that shared name. The digest below may look entities up by name.
+        {
+            auto tags = staging->m_Registry.view<TagComponent>();
+            staging->m_EntityNameMap.clear();
+            staging->m_EntityNameMap.reserve(tags.size());
+            for (auto [handle, tag] : tags.each())
+                staging->m_EntityNameMap.emplace(tag.Tag, handle);
+        }
+
         // Continue loads the authored scene before applying the save. The save
         // carries geometry identities and gameplay flags, while the model and
         // primitive resources belong to that loaded scene. Retain matching
@@ -1529,7 +1545,7 @@ namespace OloEngine
             }
         }
 
-        // Swap ECS registry and entity map from staging into the real scene.
+        // Swap ECS registry and both entity indexes from staging into the real scene.
         // After this swap the registries are owned by the correct Scene objects.
         // NOTE: Any Entity wrappers created during DeserializeEntitiesInto pointed
         // at the staging Scene, but those are temporaries local to that call and
@@ -1542,6 +1558,7 @@ namespace OloEngine
         }
         std::swap(scene.m_Registry, staging->m_Registry);
         std::swap(scene.m_EntityMap, staging->m_EntityMap);
+        std::swap(scene.m_EntityNameMap, staging->m_EntityNameMap);
         // A Vulkan table is published as a complete version. Give the
         // replacement world its own instance storage at the next extraction,
         // even if the Scene object itself survives Quick Load (#2041).
@@ -1564,6 +1581,9 @@ namespace OloEngine
             scene.m_GameState->Commands.DiscardForReplacedWorld();
             scene.m_GameState->Views.Clear();
         }
+        // So does the snow the module published (#2165). Its next frame publishes the
+        // restored world's; kept, the old map could pass for it.
+        scene.SetSnowSurface(nullptr);
         if (restoredContent || scene.m_GameState)
             scene.GetGameState().Content = std::move(restoredContent);
 

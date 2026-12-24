@@ -36,8 +36,8 @@ namespace Kestrel
     struct KestrelClockPacing
     {
         bool Initialized = false; // StartSpeed has been applied
-        u32 Speed = 0;            // 0 = paused, 1..5
-        u32 LastRunningSpeed = 0; // 0 until the clock has used a numbered speed
+        u32 Speed = 0;            // 0 = paused, 1..5, or Clock::kWatchSpeed
+        u32 LastRunningSpeed = 0; // 0 until the clock has run at a speed of its own
         // Simulated microseconds owed to the player by real time and not simulated
         // yet: less than one tick, except within one frame.
         u64 OwedMicroseconds = 0;
@@ -55,8 +55,8 @@ namespace Kestrel
     inline constexpr u8 kDriveFastPace = 1;
     inline constexpr u8 kDriveLevelPace = 2;
 
-    // The achieved rate, measured over windows of one real second of the real time
-    // the engine fed in. Diagnostic: not saved, not digested.
+    // The achieved rate, measured over windows of one real second (one tick, at a
+    // speed whose ticks are further apart) of the real time the engine fed in. Diagnostic: not saved, not digested.
     struct KestrelClockRate
     {
         u64 WindowRealMicroseconds = 0;
@@ -74,6 +74,9 @@ namespace Kestrel
         // Presentation only. The shown sun is behind the calendar's hour and moving
         // toward it at its cap (an as-fast-as-possible advance, a restored save).
         bool SolarHandoff = false;
+        // Presentation only. The shown sun stands at the calendar's hour at once instead of running after it:
+        // for a night nobody is to see (a new game's first, NewGameMorning). Holds for one frame.
+        bool SunAtOnce = false;
         // A host's drive (GameReplayDrive, issue #1849): a trace replay or the
         // fixture runner caps simulated time at DriveLimit and may pace it itself.
         // DrivePace: 0 the world's own pacing, 1 as fast as possible, 2 speed

@@ -441,6 +441,24 @@ namespace OloEngine::Tests
         EXPECT_GT(topHit.GeometricNormal.y, 0.99f);
     }
 
+    // A rotated child of a non-uniformly scaled parent can have three equally long
+    // axes and still be no uniform scale: the axes are not at right angles.
+    TEST(ReferenceSceneBuilderTest, AShearWithEqualAxesIsPreTransformed)
+    {
+        const glm::mat4 sheared = glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, 1.0f, 8.0f)) *
+                                  glm::rotate(glm::mat4(1.0f), std::acos(1.0f / std::sqrt(3.0f)),
+                                              glm::normalize(glm::vec3(1.0f, -1.0f, 0.0f)));
+        const f32 axis = glm::length(glm::vec3(sheared[0]));
+        ASSERT_NEAR(glm::length(glm::vec3(sheared[1])), axis, 1e-5f);
+        ASSERT_NEAR(glm::length(glm::vec3(sheared[2])), axis, 1e-5f);
+
+        ReferenceSceneBuilder builder;
+        ASSERT_TRUE(builder.AddMeshEntity(MeshPrimitives::CreateCube()->GetMeshSource(), sheared, nullptr));
+        const ReferenceScene built = builder.Build(ReferenceSceneBuildOptions{});
+        ASSERT_EQ(built.GetInstances().size(), 1u);
+        EXPECT_NEAR(built.GetInstances()[0].UniformScale, 1.0f, 1e-6f) << "shared as an instance of scale " << axis;
+    }
+
     // =========================================================================
     // 4. Uniform-scale entities SHARE geometry; the predicate and the
     //    zero-intensity light rule are honoured.

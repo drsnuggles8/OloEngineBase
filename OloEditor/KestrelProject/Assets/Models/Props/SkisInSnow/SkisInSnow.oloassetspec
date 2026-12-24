@@ -1,0 +1,93 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: SkisHickory.gltf
+      Kind: AnchoredProp
+      Size: [0.68, 1.72, 0.29]
+      Footprint: [-0.4, -0.05, 0.35, 0.15]
+      CloseUps:
+        - [0.91, 1.42, 1.74, 0, 0.8, 0, 42]
+        - [0.4, 1.0, 0.95, 0, 0.7, 0, 40]
+      Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          The ski rack's skis, tails pushed 36 cm into the snow, each leaning its own way, poles beside them.
+        Not there yet: >-
+          A pair is 2,600 triangles, because the rack's kit has no lighter ski; at a distance the levels of detail take over.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.
+    - Mesh: SkisRed.gltf
+      Kind: AnchoredProp
+      Size: [0.68, 1.77, 0.3]
+      Footprint: [-0.4, -0.05, 0.35, 0.15]
+      CloseUps:
+        - [0.91, 1.42, 1.74, 0, 0.8, 0, 42]
+        - [0.4, 1.0, 0.95, 0, 0.7, 0, 40]
+      Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          The ski rack's skis, tails pushed 36 cm into the snow, each leaning its own way, poles beside them.
+        Not there yet: >-
+          A pair is 2,600 triangles, because the rack's kit has no lighter ski; at a distance the levels of detail take over.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.
+    - Mesh: SkisHoney.gltf
+      Kind: AnchoredProp
+      Size: [0.68, 1.62, 0.28]
+      Footprint: [-0.4, -0.05, 0.35, 0.15]
+      CloseUps:
+        - [0.91, 1.42, 1.74, 0, 0.8, 0, 42]
+      Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          The ski rack's skis, tails pushed 36 cm into the snow, each leaning its own way, poles beside them.
+        Not there yet: >-
+          A pair is 2,600 triangles, because the rack's kit has no lighter ski; at a distance the levels of detail take over.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.
+    - Mesh: SkisBlue.gltf
+      Kind: AnchoredProp
+      Size: [0.68, 1.72, 0.29]
+      Footprint: [-0.4, -0.05, 0.35, 0.15]
+      CloseUps:
+        - [0.91, 1.42, 1.74, 0, 0.8, 0, 42]
+      Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          The ski rack's skis, tails pushed 36 cm into the snow, each leaning its own way, poles beside them.
+        Not there yet: >-
+          A pair is 2,600 triangles, because the rack's kit has no lighter ski; at a distance the levels of detail take over.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.
+    - Mesh: SkisBlack.gltf
+      Kind: AnchoredProp
+      Size: [0.68, 1.77, 0.3]
+      Footprint: [-0.4, -0.05, 0.35, 0.15]
+      CloseUps:
+        - [0.91, 1.42, 1.74, 0, 0.8, 0, 42]
+      Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          The ski rack's skis, tails pushed 36 cm into the snow, each leaning its own way, poles beside them.
+        Not there yet: >-
+          A pair is 2,600 triangles, because the rack's kit has no lighter ski; at a distance the levels of detail take over.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.
+    - Mesh: SkisGroup.gltf
+      Kind: AnchoredProp
+      Size: [1.98, 1.77, 0.56]
+      Footprint: [-1.0, -0.15, 1.0, 0.3]
+      CloseUps:
+        - [1.5, 1.6, 2.6, 0, 0.8, 0, 44]
+      Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          Three pairs as skiers leave them before a door.
+        Not there yet: >-
+          As the single pairs.
+        Made in: >-
+          part of the terrace props' session, about 30 minutes for 17 parts.

@@ -44,6 +44,19 @@ namespace OloEngine
             slot = Slot{};
     }
 
+    void FoliageInteractionField::Rebase(const glm::vec3& shift)
+    {
+        for (auto& slot : s_Data.Slots)
+        {
+            if (!slot.Active)
+                continue;
+            slot.Center += shift;
+            slot.PrevCenter += shift;
+            slot.Actor += shift;
+            slot.PrevActor += shift;
+        }
+    }
+
     u32 FoliageInteractionField::GetActiveCount()
     {
         u32 count = 0;

@@ -168,9 +168,13 @@ namespace OloEngine
         static void ResampleRGBA8(std::span<const u8> source, u32 srcWidth, u32 srcHeight, u32 dstWidth,
                                   u32 dstHeight, bool srgbColour, TArray<u8>& outPixels);
 
+        // Multiply sRGB-encoded RGBA8 texels by a LINEAR colour, in linear light.
+        // White is the identity on every byte; alpha is left alone.
+        static void TintRGBA8(TArray<u8>& pixels, const glm::vec3& linearTint);
+
         // The sRGB transfer function on one 8-bit channel. LinearToSRGB8 is
-        // what turns a layer's LINEAR fallback BaseColor into the byte an sRGB
-        // array stores, so that sampling it gives the colour back.
+        // what turns the LINEAR BaseColor of a layer without a texture into the
+        // byte an sRGB array stores, so that sampling it gives the colour back.
         [[nodiscard]] static u8 LinearToSRGB8(f32 linear);
         [[nodiscard]] static f32 SRGB8ToLinear(u8 encoded);
 

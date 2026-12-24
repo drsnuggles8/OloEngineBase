@@ -45,6 +45,7 @@
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Model.h"
 #include "OloEngine/Renderer/Texture.h"
+#include "TestPaths.h"
 
 #include <glad/gl.h>
 #include <gtest/gtest.h>
@@ -54,10 +55,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {

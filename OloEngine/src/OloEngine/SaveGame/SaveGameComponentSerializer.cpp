@@ -618,7 +618,7 @@ namespace OloEngine
         ar << l.ExclusionSplatmapChannel << l.ExclusionThreshold;
         ar << l.ClumpStrength << l.ClumpScale << l.ClumpFalloff << l.ClumpScaleInfluence;
         ar << l.ClumpGroup;
-        ar << l.GroundOffset << l.SlopeSinkFactor;
+        ar << l.GroundOffset << l.SlopeSinkFactor << l.CoverRadius << l.FaceDownhill << l.FollowsForest;
 
         if (ar.IsLoading())
         {
@@ -629,6 +629,9 @@ namespace OloEngine
             // more trusted than a .olo. Kept textually parallel to that
             // deserializer so a future edit to one is visibly missing from
             // the other.
+            if (!std::isfinite(l.CoverRadius))
+                l.CoverRadius = 0.0f;
+            l.CoverRadius = std::clamp(l.CoverRadius, 0.0f, 500.0f);
             if (!std::isfinite(l.SlopeFeather))
                 l.SlopeFeather = 0.0f;
             l.SlopeFeather = std::clamp(l.SlopeFeather, 0.0f, 90.0f);
@@ -682,7 +685,7 @@ namespace OloEngine
             l.InteractionResponse =
                 std::isfinite(l.InteractionResponse) ? std::clamp(l.InteractionResponse, 0.0f, 8.0f) : 1.0f;
         // LOD transitions + coverage-preserving density (issue #1237).
-        ar << l.LodTransitionSpread << l.LodHysteresis << l.LodStochasticCoverage;
+        ar << l.LodTransitionSpread << l.LodHysteresis << l.LodStochasticCoverage << l.LodSolidFade;
         ar << l.UseDensityLod;
         ar << l.DensityLodStartDistance << l.DensityLodEndDistance;
         ar << l.DensityLodMinFraction << l.DensityLodFadeFraction << l.DensityLodMaxScale;
@@ -733,6 +736,7 @@ namespace OloEngine
         ar << r.MinHeight << r.MaxHeight << r.HeightBlend;
         ar << r.MinSlopeDeg << r.MaxSlopeDeg << r.SlopeBlend;
         ar << r.Strength;
+        ar << r.SlopeNoiseDeg;
     }
 
     // ========================================================================
@@ -1672,7 +1676,8 @@ namespace OloEngine
         ar << c.m_ShadowDepthBiasTexels;
         ar << c.m_ShadowNormalBias;
         ar << c.m_MaxShadowDistance << c.m_CascadeSplitLambda << c.m_CascadeDebugVisualization;
-        ar << c.m_RayTracedShadows; // #1056
+        ar << c.m_ShadowNormalBiasTexels << c.m_FirstCascadeDistance; // #2215
+        ar << c.m_RayTracedShadows;                                   // #1056
     }
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, DestructibleComponent& c)
@@ -2095,17 +2100,30 @@ namespace OloEngine
         ar << c.m_IconName;
     }
 
+    namespace
+    {
+        // What UIPanelComponent and UIButtonComponent add to a rounded rectangle.
+        void SerializeOutline(FArchive& ar, auto& c)
+        {
+            ar << c.m_Outline << c.m_OutlineSize << c.m_OutlineAngles;
+            ar << c.m_LineColor << c.m_LineWidth << c.m_LineInset;
+            ar << c.m_Sheen << c.m_Depth << c.m_Hatch << c.m_Radial;
+        }
+    } // namespace
+
     void SaveGameComponentSerializer::Serialize(FArchive& ar, UIPanelComponent& c)
     {
         ar << c.m_BackgroundColor;
         ar << c.m_CornerRadii << c.m_BorderWidth << c.m_BorderColor << c.m_DashedBorder << c.m_Gradient << c.m_GradientEnd << c.m_ShadowOffset << c.m_ShadowBlur << c.m_ShadowColor << c.m_Pill;
+        SerializeOutline(ar, c);
+        ar << c.m_TextureTile;
     }
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, UITextComponent& c)
     {
         ar << c.m_Text << c.m_FontSize << c.m_Color;
         ar << c.m_Alignment;
-        ar << c.m_Kerning << c.m_LineSpacing;
+        ar << c.m_Kerning << c.m_LineSpacing << c.m_WordWrap;
     }
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, DiscoveryObjectiveMarkerComponent& c)
@@ -2123,6 +2141,7 @@ namespace OloEngine
         ar << c.m_NormalColor << c.m_HoveredColor << c.m_PressedColor << c.m_DisabledColor;
         ar << c.m_Interactable;
         ar << c.m_CornerRadii << c.m_BorderWidth << c.m_BorderColor << c.m_DashedBorder << c.m_Gradient << c.m_GradientEnd << c.m_ShadowOffset << c.m_ShadowBlur << c.m_ShadowColor << c.m_Pill << c.m_Selected << c.m_SelectedColor << c.m_DisabledDashed;
+        SerializeOutline(ar, c);
     }
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, UISliderComponent& c)
@@ -2145,7 +2164,7 @@ namespace OloEngine
         ar << c.m_Value << c.m_MinValue << c.m_MaxValue;
         ar << c.m_FillMethod;
         ar << c.m_BackgroundColor << c.m_FillColor;
-        ar << c.m_Segments << c.m_SegmentGap << c.m_CornerRadius;
+        ar << c.m_Segments << c.m_SegmentGap << c.m_CornerRadius << c.m_SegmentIcon;
     }
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, UIInputFieldComponent& c)
@@ -2472,6 +2491,7 @@ namespace OloEngine
                 sanitize(r.MaxSlopeDeg, 0.0f, 90.0f, 90.0f);
                 sanitize(r.SlopeBlend, 0.0f, 90.0f, 0.0f);
                 sanitize(r.Strength, 0.0f, 16.0f, 1.0f);
+                sanitize(r.SlopeNoiseDeg, 0.0f, 45.0f, 0.0f);
                 if (r.MinHeight > r.MaxHeight)
                     std::swap(r.MinHeight, r.MaxHeight);
                 if (r.MinSlopeDeg > r.MaxSlopeDeg)

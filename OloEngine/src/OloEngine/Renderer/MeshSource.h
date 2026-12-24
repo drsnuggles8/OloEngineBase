@@ -475,6 +475,8 @@ namespace OloEngine
         }
         /// Submesh `index`'s stored box, with every position a morph wrote.
         [[nodiscard]] BoundingBox GetMorphedSubmeshBounds(u32 index) const;
+        /// The stored box of the whole source, with every position a morph wrote.
+        [[nodiscard]] BoundingBox GetMorphedBounds() const;
 
         // Create a per-entity deformed-vertex overlay (#2126) that shares
         // immutable GPU streams (index, shadow index, bone influence, lightmap

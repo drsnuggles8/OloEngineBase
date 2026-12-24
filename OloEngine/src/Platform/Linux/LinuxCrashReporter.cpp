@@ -689,6 +689,11 @@ namespace OloEngine::CrashReporterPlatform
         s_WriteCrashReport.store(nullptr, std::memory_order_release);
     }
 
+    void SetMiniDumpWriter(MiniDumpWriterFn /*writer*/)
+    {
+        // The dump is plain text written by the signal handler; nothing replaces it.
+    }
+
     bool WriteMiniDump(const std::filesystem::path& dumpPath, void* platformContext)
     {
         // Linux has no native minidump format. We emit a plain-text dump with

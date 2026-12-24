@@ -278,7 +278,7 @@ namespace OloEngine::PathTracing
         const f32 scaleX = glm::length(axisX);
         const f32 scaleY = glm::length(axisY);
         const f32 scaleZ = glm::length(axisZ);
-        const f32 maxScale = std::max({ scaleX, scaleY, scaleZ });
+        const f32 maxScale = MaxStretch(worldTransform);
         const f32 minScale = std::min({ scaleX, scaleY, scaleZ });
         const bool uniformScale = (minScale > 1e-6f) && ((maxScale - minScale) <= 1e-4f * maxScale);
         const bool positiveOrientation = glm::dot(glm::cross(axisX, axisY), axisZ) > 0.0f;

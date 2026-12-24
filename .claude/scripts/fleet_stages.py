@@ -384,7 +384,7 @@ def _pct(value: float | None) -> str:
 def review_choice(a_provider: str, meters: dict[str, "Meter"], installed: set[str], engine: bool = False,
                   preferred: str | None = None) -> ReviewChoice:
     """Stage B runs on another provider than stage A: the watcher's `--b-provider` first when it is
-    not A's; then Claude work -> Codex, then agy; Codex or agy work -> Claude, then the third one.
+    not A's; then Claude work -> agy, then Codex; Codex or agy work -> Claude, then the third one.
     A candidate is taken when it is installed and under its quota lines (Claude also under the
     roster's review line). agy has one meter per model pool, so each of its review models is
     tried, the one this work calls for first (engine work: Opus in agy's Claude pool; else Neon in
@@ -439,8 +439,8 @@ def fix_review_choice(author: str, author_model: str | None, meters: dict[str, "
     """Who reviews a fix diff before its push (task-loop 5c): another model family than the one
     that wrote the fix, on a pool under its quota line (owner, 2026-12-19: a C round's review ran on
     Neon with agy's Gemini pool at its line). The candidates are the roster's review order from the
-    author's provider, then agy's review and engine-review models on the author's own provider when
-    that is agy; each is refused when its family is the author's or `review_block` blocks it.
+    author's provider, with agy's review and engine-review models before Codex when the author's own
+    provider is agy; each is refused when its family is the author's or `review_block` blocks it.
     Unlike stage B, a pool with no reading in `meters` is refused too, naming its error from
     `unread` when there is one: under the line is a reading, not a guess.
     With every candidate passed over, a fresh session on the author's provider reviews, as for stage
@@ -449,7 +449,9 @@ def fix_review_choice(author: str, author_model: str | None, meters: dict[str, "
     agy's review, engine-review and fix models that is."""
     unread = unread or {}
     family = model_family(author, author_model)
-    providers = list(roster().review_order[author]) + ([author] if author == "agy" else [])
+    providers = list(roster().review_order[author])
+    if author == "agy":  # its other family's pool, before Codex (owner, 2026-12-23)
+        providers.insert(providers.index("codex") if "codex" in providers else len(providers), author)
     skipped: list[str] = []
 
     def no_reading(name: str) -> str | None:
@@ -798,7 +800,7 @@ def cancelled_checks(pr: dict) -> tuple[list[str], list[str]]:
 
 def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = None,
               claim: str = "<claim>", has_pr: bool = True, owner: str | None = None,
-              kind: str | None = None) -> list[tuple[str, str]]:
+              kind: str | None = None, start: bool = False) -> list[tuple[str, str]]:
     """A granted GPU claim for a worktree whose STATE.md holds for it. `claim` is the claim's own
     slug, which `gpu release` takes (a side claim `<slug>-check --for <slug>` is not the worktree's
     slug); `owner` is the worktree's slug, which a side claim queued again keeps with `--for`.
@@ -823,6 +825,10 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
     links inside it; a binary that needs a build releases the grant and queues it again with
     `--ready` once built.
 
+    `start` (#2158): a timing claim whose clock starts with `gpu start`, which freezes the builds and
+    takes the ack's place; the round checks its binaries first, while builds still run. False for a
+    claim of an older worktree, whose fleet.py and task-loop.md have only the ack.
+
     The event carries only what is particular to this grant (the claim, the grant and the round's
     ack, release and requeue commands, filled in); the branches are task-loop.md's GRANT_ROUND
     section, so the D goal stays under GOAL_LIMIT."""
@@ -836,9 +842,12 @@ def gpu_event(gpu_grant: str | None, holds_gpu: bool, return_to: str | None = No
     # The branches live in task-loop.md: with them inline the goal ran to ~6450 characters and
     # Claude Code's /goal refused it (GOAL_LIMIT), so four grant rounds started idle.
     text = (f"your GPU claim `{claim}` on the owner's PC is granted (grant `{g}`): run {grant_round_ref()} "
-            f"with ack `fleet.py gpu ack {claim} --grant {g}`, release {release}, requeue `fleet.py gpu claim "
+            f"with {'start' if start else 'ack'} `fleet.py gpu {'start' if start else 'ack'} {claim} --grant {g}`, release {release}, requeue `fleet.py gpu claim "
             f"{claim}{side} --on pc --kind {requeue_kind} --minutes <N>{ready} --after-grant {g}`")
-    if kind == "timing":
+    if start:
+        text += (f". Timing grant: `fleet.py gpu ready` on its binaries first, then the start (up to 10 min; it freezes "
+                 f"the builds and starts the clock), then measure within {TIMING_START_MINUTES} minutes and build nothing")
+    elif kind == "timing":
         text += (f". Timing grant: measure only, with binaries `fleet.py gpu ready` passes, from within "
                  f"{TIMING_START_MINUTES} minutes of the ack")
     if return_to and has_pr:
@@ -917,7 +926,7 @@ def some(names: list[str], budget: int = EVENT_NAMES) -> str:
 
 def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_gpu: bool, handled: set[str],
               newest_reply: str | None = None, claim: str = "<claim>",
-              owner: str | None = None, kind: str | None = None) -> list[tuple[str, str]]:
+              owner: str | None = None, kind: str | None = None, start: bool = False) -> list[tuple[str, str]]:
     """The not-yet-handled events on a PR, as (key, prose). A red-CI event waits for every check to
     be terminal (task-loop 5a: a complete picture, one push); a CodeRabbit round, a CodeRabbit answer
     that leaves its thread open (`newest_open_reply`) and a conflict go at once (a push of review
@@ -945,7 +954,7 @@ def pr_events(pr: dict, newest_review: str | None, gpu_grant: str | None, holds_
         out.append((ci_key(head, items), f"every check is terminal at {head} and these failed: {some(failed)}{also}. "
                                   "Classify each with the ci-triage agent or its manual equivalent (task-loop 5b) "
                                   "before touching code"))
-    out += gpu_event(gpu_grant, holds_gpu, claim=claim, owner=owner, kind=kind)
+    out += gpu_event(gpu_grant, holds_gpu, claim=claim, owner=owner, kind=kind, start=start)
     if pr.get("gate") and not out and not holds_gpu:
         # The happy path: green, MERGEABLE, no open thread. Someone still owes Phase 6 items 4-7
         # (re-review, matrix, bug accounting, design validation) and Phase 7, then `next: done`.
@@ -960,7 +969,7 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
            pr: dict | None, newest_review: str | None, gpu_grant: str | None, handled: set[str],
            quota_ok: bool = True, interrupted: str | None = None, newest_reply: str | None = None,
            gpu_claim: str | None = None, gpu_pending: str | None = None, gpu_problem: str | None = None,
-           gpu_kind: str | None = None) -> Decision:
+           gpu_kind: str | None = None, gpu_start: bool = False) -> Decision:
     """What the dispatcher does for one worktree on the staged loop. Stage A is launched by the
     orchestrator (`launch --stage A`, under its capacity rule); this picks B, C and D. It never
     launches into a worktree with a live stage session, a hold, an unreadable STATE.md or a provider
@@ -971,7 +980,8 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
     a claim it has is not usable yet (queued, or held while earlier builds drain); `gpu_problem` is
     a claim a person must reschedule (its window ended before its round ran); `gpu_kind` is the
     held claim's kind in the ledger, which the grant's goal follows when `holds:` names no kind
-    (`holds: gpu pc` for a timing claim still gets the timing-only rules and the `--ready` requeue). A claim queued before
+    (`holds: gpu pc` for a timing claim still gets the timing-only rules and the `--ready` requeue);
+    `gpu_start`: its clock starts with `gpu start` (gpu_event). A claim queued before
     the PR lets B and C go on (its grant interrupts them, task-loop 2c); after the PR it holds the
     closing gate off."""
     if live:
@@ -1002,7 +1012,7 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
     if nxt != "done" and (nxt != "D" or not pr):  # a claim queued before the PR: its grant goes first
         # and hands back to B or C; an A that wrote `next: D` before any PR exists goes back to B.
         early = [e for e in gpu_event(gpu_grant, gpu, nxt if nxt in ("B", "C") else "B", claim, has_pr=bool(pr),
-                                      owner=slug, kind=kind)
+                                      owner=slug, kind=kind, start=gpu_start)
                  if e[0] not in handled]
         if early:
             return _gated(Decision(slug, "launch", "D", [k for k, _ in early], early[0][1]), quota_ok)
@@ -1026,7 +1036,7 @@ def decide(slug: str, state: dict | None, *, held: bool, live: bool, findings_re
             return Decision(slug, "report", text=f"stale PR view at {viewed or 'unknown head'}, STATE.md names "
                                                  f"{state['head']}. Wait for a fresh view before closing")
     events = fit_events(pr_events(pr, newest_review, gpu_grant, gpu, handled, newest_reply, claim, owner=slug,
-                                  kind=kind))
+                                  kind=kind, start=gpu_start))
     if not events:
         if gpu and not gpu_grant and not gpu_pending:
             return Decision(slug, "report", text="STATE.md holds for a GPU claim the ledger does not have: queue "

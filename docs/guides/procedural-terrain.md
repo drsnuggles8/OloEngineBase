@@ -84,6 +84,7 @@ struct TerrainLayerRule {
     f32 MinHeight, MaxHeight, HeightBlend;   // normalized [0,1] height + soft edge
     f32 MinSlopeDeg, MaxSlopeDeg, SlopeBlend; // surface slope in degrees + soft edge
     f32 Strength;                             // weight multiplier
+    f32 SlopeNoiseDeg;                        // breaks the slope edge into patches; same value on neighbouring bands
 };
 ```
 
@@ -360,3 +361,56 @@ C#); each picks a fresh seed on start and regenerates on the **R** key.
   `AtlasAllocator` (#718), and BC7-compressed cache tiles. The invariants and
   the failure modes are in
   [terrain-virtual-texturing.md](../agent-rules/terrain-virtual-texturing.md).
+
+### Ledges on rock
+
+`TerrainLayer::LedgeHeight` (metres, 0 = off) gives a rock layer the form of a cliff: level beds broken into
+blocks, with gaps, and turf from the neighbouring layer on some ledges. A tiled photograph alone reads as
+wallpaper near by and as smears far off. The pattern is cut out of a solid (`include/TerrainLedges.glsl`), so
+no projection stretches it and the same ledge stands there from every distance.
+
+- One height serves all ledged layers of a terrain, the tallest one set.
+- On rock steeper than about 30 degrees the beds are also in the surface: the control stages cut the mesh
+  finer there, down to 0.055 ledge heights, and the evaluation stages shift it level
+  (`include/TerrainLedgeShape.glsl`). The outline breaks up and ledges cast shadows. It needs
+  `TessellationEnabled` and a splat map; recipe terrains (`ContinuousLod`) keep the smooth surface. Every pass that draws the terrain must apply the same shift, or shadows and depth
+  part from the picture.
+- Level rock has blocks and cracks but no risers: a face needs a direction, and they fade in from 3 to 14 degrees.
+- Chunks are culled against a frustum grown by `TerrainSurfaceShading::kLedgeReach`. A larger term in
+  `oloTerrainLedgeOffset` needs a larger reach.
+- Collision, picking and planting use the height map, without the shift.
+- A ledged layer takes no part in the enlarged far detail (`oloTerrainApplyFarDetail`).
+- If a new layer field seems to do nothing, an older build may have written the scene's `.scenebin` sidecar
+  after the edit. Save the scene again or delete the sidecar.
+
+### Rock and other things that are no plants
+
+Two `FoliageLayer` fields let a layer cover steep ground with scanned rock:
+
+- `FaceDownhill`: the mesh's +Z looks downhill, give or take 20 degrees. It wins over `RandomRotation`.
+- `FollowsForest: false`: the terrain recipe's forest neither thins nor tints the layer, the far forest map ignores it,
+  and snow settles on it by slope (`oloStoneSnowCoverFromUp`) instead of clumping as it does on boughs.
+
+Let the pieces overlap and give them edges that dive into the ground, or the slope shows between them as a flat picture.
+
+### Where single trees become a colour of the ground
+
+Between a layer's `FadeStartDistance` and `ViewDistance` its trees shrink away and the forest's colour takes over
+(`oloTerrainApplyMacroMap`). The colour fills exactly what the trees leave open, so it has to know how fast they go:
+the exponent 1.8 fits the solid fade (`FoliageLod::SolidShare`). Change one with the other, or the ground shows
+through as a ring round the camera. `Forest.TheForestStaysClosedWhereItsTreesBecomeAColour` holds them together.
+
+### Ground cover around the camera
+
+`FoliageLayer::CoverRadius` (metres, 0 = off) turns a layer into ground cover: it grows only within
+that distance of the camera, so tens of plants per square metre are affordable on a terrain of
+kilometres. A plant stands where the whole layer would have put it, so walking back finds the same
+grass. The layer's splatmap channel, slope, moisture and exclusion rules apply unchanged.
+
+- Set `ViewDistance` to the same radius, and `FadeStartDistance` well inside it, or the edge shows.
+- Mapped snow presses the plants down and buries those it covers by more than 60 %.
+- A plant is lit mostly by the normal of the ground under it, so a meadow and its grass turn dark together. The
+  renderer packs that normal into the instance's fade lane (`foliageGroundLitNormal`).
+- The plants are kept in squares of about 8 m, and a view draws only the squares inside it. Each draw starts at
+  its first row through `firstInstance`. GL's `gl_InstanceIndex` does not include that, only its vertex streams do.
+- Cover plants have no identity in the instance registry: nothing can select, hide or fell one.

@@ -191,13 +191,13 @@ class GoalTest(unittest.TestCase):
     def test_the_timing_rule_is_in_the_goals_and_the_loop(self):
         # #2082: build and verify before a timing claim, measure within 2 minutes, never build in a grant.
         self.assertIn("`fleet.py gpu claim --kind timing --ready <binaries>` (task-loop 2c)", self.goals["A"])
-        self.assertIn("a timing grant used only to measure: started within 2 minutes of its ack with the claim's "
+        self.assertIn("a timing grant used only to measure: started within 2 minutes of its start (or ack) with the claim's "
                       "`--ready` binaries, nothing compiled or linked while it holds", self.goals["D"])
         loop = (REPO / st.LOOP_DOC).read_text(encoding="utf-8")
         self.assertIn("**A timing grant is for measuring, never for building.**", loop)
-        self.assertIn(f"Start measuring within {st.TIMING_START_MINUTES} minutes of the grant", loop)
+        self.assertIn(f"Start measuring within {st.TIMING_START_MINUTES} minutes of `gpu start`", loop)
         # CodeRabbit on #2084: a whole-loop `--wait` grant rechecks the binaries, as a stage D round does.
-        self.assertIn("run `fleet.py gpu ready` on the same binaries once it returns and before measuring", loop)
+        self.assertIn("run `fleet.py gpu ready` on the same binaries as soon as it returns", " ".join(loop.split()))
         # The owner's 2026-12-17 addition beside it: no visible window on the owner's PC (#2059's CMD pop-ups).
         self.assertIn("**Open no visible window on the owner's PC.**", loop)
         agents = (REPO / "AGENTS.md").read_text(encoding="utf-8")
@@ -529,14 +529,16 @@ class ProviderTest(unittest.TestCase):
     def test_review_runs_on_another_provider(self):
         def pick(a, installed=None, preferred=None):
             return st.review_choice(a, {}, self.ALL if installed is None else installed, preferred=preferred).provider
-        self.assertEqual(pick("claude"), "codex")
-        self.assertEqual(pick("claude", {"claude", "agy"}), "agy")
+        # Owner, 2026-12-23: Codex is for the engine foundation work, so agy reviews Claude's work first.
+        self.assertEqual(pick("claude"), "agy")
+        self.assertEqual(pick("claude", {"claude", "codex"}), "codex")
+        self.assertEqual(pick("claude", preferred="codex"), "codex")
         self.assertEqual(pick("codex"), "claude")
         self.assertEqual(pick("agy", {"agy", "codex"}), "codex")
         # Owner, 2026-12-18: with no other provider, a fresh session on A's own reviews instead of deferring.
         only_a = st.review_choice("claude", {}, {"claude"})
         self.assertEqual((only_a.provider, only_a.same_provider), ("claude", True))
-        self.assertEqual(only_a.skipped, ["codex is not installed", "agy is not installed"])
+        self.assertEqual(only_a.skipped, ["agy is not installed", "codex is not installed"])
         self.assertFalse(st.review_choice("claude", {}, self.ALL).same_provider)
         self.assertIsNone(pick("claude", set()))
         self.assertEqual(pick("codex", preferred="agy"), "agy")
@@ -929,15 +931,15 @@ class FixReviewChoiceTest(unittest.TestCase):
         choice = st.fix_review_choice("claude", None, self.meters(codex=97, agy_gemini=95, agy_claude=100), self.ALL)
         self.assertEqual((choice.provider, choice.model, choice.same_provider), ("claude", None, True))
         self.assertEqual(choice.skipped, [
-            "codex: codex is over its quota line (5h 5 %, week 97 %)",
             f"agy {st.agy_model('review')}: agy-gemini is over its quota line (5h 5 %, week 95 %)",
-            f"agy {st.agy_model('engine_review')}: the same model family (claude) as the fix"])
+            f"agy {st.agy_model('engine_review')}: the same model family (claude) as the fix",
+            "codex: codex is over its quota line (5h 5 %, week 97 %)"])
 
     def test_a_meter_with_neither_window_read_is_no_reading(self):
         # 2026-12-19: an empty Codex meter (both windows unknown) passed as under its line.
-        meters = {**self.meters(), "codex": st.Meter("codex", None, None, None, None, as_of="Sat 12:33")}
+        meters = {**self.meters(agy_gemini=95), "codex": st.Meter("codex", None, None, None, None, as_of="Sat 12:33")}
         choice = st.fix_review_choice("claude", None, meters, self.ALL)
-        self.assertEqual((choice.provider, choice.model), ("agy", st.agy_model("review")))
+        self.assertEqual((choice.provider, choice.same_provider), ("claude", True))
         self.assertIn("codex: its quota meter codex has no reading (neither window read)", choice.skipped)
         own = st.fix_review_choice("codex", None, {**meters, "claude": st.Meter("claude", 5, None, 99, None)}, {"codex"})
         self.assertIsNone(own.provider)
@@ -946,18 +948,23 @@ class FixReviewChoiceTest(unittest.TestCase):
 
     def test_another_family_under_its_line_reviews(self):
         under = self.meters()
-        self.assertEqual(st.fix_review_choice("claude", None, under, self.ALL).provider, "codex")
-        neon = st.fix_review_choice("claude", None, self.meters(codex=97), self.ALL)
+        neon = st.fix_review_choice("claude", None, under, self.ALL)
         self.assertEqual((neon.provider, neon.model), ("agy", st.agy_model("review")))
+        # Neon at its line: agy's Opus is the fix's own family, so Codex takes it.
+        self.assertEqual(st.fix_review_choice("claude", None, self.meters(agy_gemini=95), self.ALL).provider, "codex")
         self.assertEqual(st.fix_review_choice("codex", None, under, self.ALL).provider, "claude")
         # agy's Opus pool wrote it: Claude is the same family, Neon on agy itself is not.
-        opus = st.fix_review_choice("agy", "claude-opus-5-5-medium", self.meters(codex=97), self.ALL)
+        opus = st.fix_review_choice("agy", "claude-opus-5-5-medium", under, self.ALL)
         self.assertEqual((opus.provider, opus.model), ("agy", st.agy_model("review")))
         self.assertIn("claude: the same model family (claude) as the fix", opus.skipped)
-        # Neon wrote it: Claude first, and agy's Opus pool when Claude and Codex cannot.
+        self.assertEqual(st.fix_review_choice("agy", "claude-opus-5-5-medium", self.meters(agy_gemini=95),
+                                              self.ALL).provider, "codex")
+        # Neon wrote it: Claude first, then agy's Opus pool, and Codex when neither can.
         self.assertEqual(st.fix_review_choice("agy", st.agy_model("fix"), under, self.ALL).provider, "claude")
-        gem = st.fix_review_choice("agy", st.agy_model("fix"), self.meters(claude=96, codex=97), self.ALL)
+        gem = st.fix_review_choice("agy", st.agy_model("fix"), self.meters(claude=96), self.ALL)
         self.assertEqual((gem.provider, gem.model, gem.same_provider), ("agy", st.agy_model("engine_review"), False))
+        self.assertEqual(st.fix_review_choice("agy", st.agy_model("fix"), self.meters(claude=96, agy_claude=100),
+                                              self.ALL).provider, "codex")
 
     def test_nothing_under_its_line_refuses(self):
         over = self.meters(claude=96, codex=97, agy_gemini=95, agy_claude=100)
@@ -1282,11 +1289,17 @@ class DispatchTest(unittest.TestCase):
         self.assertNotIn("--ready", correctness)
         # The round's timing branch, which the event points to.
         section = grant_round_section()
-        self.assertIn("**A timing grant is for measuring only:** compile and link nothing while it holds. Before (f) "
-                      "runs a cell, `fleet.py gpu ready` on the binaries the line names after `measures` must exit 0, "
+        self.assertIn("**A timing grant is for measuring only:** compile and link nothing while it holds. In an "
+                      "older worktree's timing round, before (f) runs a cell, `fleet.py gpu ready` on the binaries the line names after `measures` must exit 0, "
                       "and the first measurement starts within 2 minutes of the ack", section)
         self.assertIn("run no cell, release at once, build and verify the binaries after the release, then queue the "
                       "claim again as the last step with `--ready` naming them", section)
+        # #2158: a claim whose clock starts with `gpu start` checks its binaries first, while builds still run.
+        started = decide({**self.c_done, "holds": "gpu pc timing"}, pr=pr(), gpu_grant=grant, gpu_start=True).text
+        self.assertLess(started.index("`fleet.py gpu ready` on its binaries first"), started.index("then the start"))
+        self.assertLess(section.index("1. `fleet.py gpu ready`"), section.index("2. The event's start command"))
+        for code in ("**0**: measure now", "**3**, not quiet", "**4**, it no longer fits", "**1**, this grant no longer holds"):
+            self.assertIn(code, section)
 
     def test_the_grant_names_the_claim_that_gpu_release_takes(self):
         grant = "2026-12-14T23:05:00+01:00"
@@ -2174,6 +2187,11 @@ class DispatchPassTest(unittest.TestCase):
                 self.assertIsNone(json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["holder"])
                 self.assertIn("gpu-not-promoted x: no live session in its worktree, and its GPU round cannot start "
                               "now: Claude capacity is full (load 6 + 1 > 6)", log)
+                entry = json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["queue"][0]
+                self.assertEqual(entry["passed_over"]["why"], "Claude capacity is full (load 6 + 1 > 6)", "`gpu status` shows it")
+                with mock.patch.object(fleet.ws, "list_worktrees", return_value=[mock.Mock(branch="feature/x", path=tree)]):
+                    self.assertIn("could not start at the watcher's last look: Claude capacity is full",
+                                  fleet.GpuLiveness("base", live=[]).why_unused(entry))
                 order.clear()
                 _, log = self.run_pass(fdir, True, trees=trees, load=0.0)
             self.assertEqual(json.loads(ledger.read_text(encoding="utf-8"))["gpu"]["holder"]["slug"], "x")

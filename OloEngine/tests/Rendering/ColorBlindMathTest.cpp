@@ -4,6 +4,7 @@
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
+#include "TestPaths.h"
 
 #include <glm/glm.hpp>
 

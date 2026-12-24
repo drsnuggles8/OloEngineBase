@@ -116,7 +116,7 @@ TEST(SaveGameIncompatibleSave, AnotherFormatVersionIsRefusedBackedUpListedAndExp
 {
     ScopedProject project("incompatible-format");
     Ref<Scene> source = MakeScene(1.0f);
-    const u32 older = 60; // the last format before #2193 took 64
+    const u32 older = 67; // the last format before #2193 took 68
     ASSERT_NO_FATAL_FAILURE(WriteSave(SaveGameManager::GetSaveFilePath("older"), *source, [older](SaveGameHeader& header)
                                       { header.FormatVersion = older; }));
     ASSERT_NO_FATAL_FAILURE(WriteSave(SaveGameManager::GetSaveFilePath("current"), *source));

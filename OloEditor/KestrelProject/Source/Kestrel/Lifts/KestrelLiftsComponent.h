@@ -128,6 +128,11 @@ namespace Kestrel::Lifts
         // remainder carries to the next rider, so each skill's share holds exactly
         // over time rather than rounding to whole seats per rider.
         u32 LoadCredit = 0;
+        // The seat the front of the queue was offered first and missed: the simulated
+        // millisecond its carrier passed (0: it missed none) and its place on the
+        // carrier. The guest stands by the boarding mark from then on.
+        u64 FrontOfferedMs = 0;
+        u32 FrontOfferedSeat = 0;
 
         // FIFO queues, consumed from their Head.
         OloEngine::TArray<Rider> Queue;
@@ -155,6 +160,11 @@ namespace Kestrel::Lifts
         // riders join, board and leave; rebuilt on load), and the machine read
         // from the content whose fingerprint is CachedContent.
         std::array<u32, kSkillCount> Queued{};
+        // This part of the clock's tick only (Lifts::RunTo): whether the lift takes its
+        // queue up, whether it does so after hours, and when its last rider came off.
+        bool Serving = false;
+        bool Finishing = false;
+        u64 LastArrival = 0;
         mutable u32 OperatorSlot = 0; // one-based in the resort pool, zero if uncovered
         mutable std::optional<Machine> CachedMachine;
         mutable std::optional<u64> CachedContent;
@@ -171,6 +181,24 @@ namespace Kestrel::Lifts
         {
             return static_cast<u32>(Line.Num()) - LineHead;
         }
+    };
+
+    // The clock tick the lifts are in the middle of (Lifts::RunTo). It is over, and all
+    // of this empty, whenever anything but the clock's listeners looks.
+    struct TickRun
+    {
+        bool Open = false;
+        u64 Start = 0;
+        u64 End = 0;
+        u64 At = 0; // the second the lifts have run to
+        // The part of the tick that lies in one operating phase.
+        u64 PartStart = 0;
+        u64 PartEnd = 0;
+        u32 Serving = 0; // lifts that take their queue up in it
+        // Minor units owed so far, posted when the tick ends.
+        i64 Wages = 0;
+        i64 Energy = 0;
+        i64 Maintenance = 0;
     };
 
     // Required hires real operators. Only the explicit test command bypasses it.
@@ -235,11 +263,14 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         u64 NextTestRider = 1;
 
-        // Guest riders the lift tick released (#1745), drained by the guests'
-        // clock listener within the same tick. Never holds anything between
+        // Guest riders the lifts released (#1745), taken by the guests' clock
+        // listener at the second they are released. Never holds anything between
         // ticks, so it is neither saved nor digested.
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<Lifts::Handoff> GuestHandoffs;
+        // The same goes for the tick itself (#2191).
+        OLO_SERIALIZE(Skip)
+        Lifts::TickRun Tick;
 
         // Running cost the ledger refused, by account, retried every tick (minor units).
         OLO_SERIALIZE(Skip)
