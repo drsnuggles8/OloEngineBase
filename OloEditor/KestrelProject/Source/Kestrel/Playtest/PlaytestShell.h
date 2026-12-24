@@ -144,6 +144,15 @@ namespace Kestrel
         // The scene every game starts in and every save is restored into.
         static constexpr auto GameScene = "Scenes/KestrelStart.olo";
 
+        // The scene that opens next was chosen as this.
+        void Chose(Choice choice)
+        {
+            m_Opened = choice;
+        }
+        // It opened, or was refused (null). A new game gets what World::OpenResort gives it; the
+        // First Descent check, a loaded save, the benchmark and every other scene stay as they are.
+        void SceneStarted(OloEngine::Scene* started, bool game);
+
         void Start(std::string buildId, std::string commit, const std::filesystem::path& creditsFile);
         void OnFrame(const OloEngine::Scene& scene);
         // The wall-clock time from the frame before last to the last one; 0 before there were two.
@@ -321,5 +330,6 @@ namespace Kestrel
         bool m_LoadError = false;
         bool m_LoadErrorFromSave = false;
         BenchmarkResult m_BenchmarkResult = BenchmarkResult::Idle;
+        Choice m_Opened = Choice::None;
     };
 } // namespace Kestrel

@@ -17,6 +17,8 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 
 #include "OloEngine/Project/GameModule/GameFixture.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -576,6 +578,66 @@ namespace Kestrel::Tests
         EXPECT_GT(meals, 0u);
         EXPECT_NE(Text("Lift Summary").find(std::format("Meals in the resort today {}", meals)), std::string::npos) << Text("Lift Summary");
         EXPECT_NE(Text("Lift Summary").find("m from an open stop"), std::string::npos) << "it is not told its own stop is taken: " << Text("Lift Summary");
+    }
+
+    // The ski school (#1859) from its panel on the start scene: researched, placed, tested and
+    // opened, its price and instructors set with the two buttons, and a day later it has taught.
+    TEST_F(KestrelFinanceScript, ASkiSchoolIsPricedAndStaffedFromItsPanelAndTeaches)
+    {
+        Pause();
+        ASSERT_EQ(Ledger::ContributeCapital(*Ledger::Find(*m_Scene), Construction::kBook, { 1950, 1 }, 1'000'000), Ledger::PostingError::None);
+        auto& queue = m_Scene->GetGameState().Commands;
+        const auto cost = GameModuleHost::GetActiveContent()->Database->Find("kestrel.tech.ski_school")->GetInteger("ResearchCost").value();
+        const auto research = queue.Submit(*m_Scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId("kestrel.tech.ski_school"), cost });
+        ASSERT_TRUE(research.Accepted) << research.Reason;
+        Steps(2);
+        auto place = FirstDescent::Restaurant(*m_Scene); // ground that takes the larger restaurant takes the school
+        place.Definition = ContentRef::FromId(SkiSchool::kBuilding);
+        place.QuotedCost = Construction::QuotePlacement(*m_Scene, place).Cost;
+        const auto placed = queue.Submit(*m_Scene, Construction::kPlace, place);
+        ASSERT_TRUE(placed.Accepted) << placed.Reason;
+        Steps(3);
+        const u64 id = Construction::Find(*m_Scene)->Records.Last().Id;
+        ScriptClass themeChecks("Kestrel.UI", "ThemeChecks");
+        u64 idArg = id;
+        i32 theme = 0, stage = 8;
+        void* args[] = { &idArg, &theme, &stage };
+        bool threw = false;
+        (void)themeChecks.InvokeMethod(nullptr, themeChecks.GetMethod("PrepareVisualStage", 3), args, &threw);
+        ASSERT_FALSE(threw);
+        Steps(2);
+        EXPECT_EQ(Text("Lift Eyebrow"), "SKI SCHOOL");
+        EXPECT_NE(Text("Lift Summary").find("Test for 10, then open"), std::string::npos) << Text("Lift Summary");
+
+        const auto school = [&]() -> const SkiSchool::School&
+        { return SkiSchool::SchoolsOf(*m_Scene)[0]; };
+        ASSERT_TRUE(Shown("Route Return"));
+        ASSERT_TRUE(Shown("Route Edit"));
+        EXPECT_EQ(Text("Route Return Label"), "Lesson 3   /   Set 4");
+        EXPECT_EQ(Text("Route Edit Label"), "2 instructors   /   Hire one");
+        Click("Route Return");
+        Steps(2); // the clock stands still: the new value comes through the views alone, a frame each
+        EXPECT_EQ(SkiSchool::Find(*m_Scene)->LessonPrice, 400);
+        EXPECT_EQ(Text("Route Return Label"), "Lesson 4   /   Set 5");
+        Click("Route Edit");
+        Steps(2);
+        EXPECT_EQ(school().Instructors, 3u);
+        EXPECT_EQ(Text("Route Edit Label"), "3 instructors   /   Hire one");
+
+        Click("Route Test");
+        const auto resume = queue.Submit(*m_Scene, Clock::kAdvanceToCommand, AdvanceToCommand{ Clock::Now(*m_Scene) + 120, 0, 0 });
+        ASSERT_TRUE(resume.Accepted) << resume.Reason;
+        Steps(4);
+        Click("Route Open");
+        ASSERT_TRUE(school().Open);
+        const auto noon = queue.Submit(*m_Scene, Clock::kAdvanceToCommand, AdvanceToCommand{ (Clock::Now(*m_Scene) / kSecondsPerDay + 1) * kSecondsPerDay + 12 * 3'600, 0, 0 });
+        ASSERT_TRUE(noon.Accepted) << noon.Reason;
+        for (u32 i = 0; i < 5'000 && (i < 2 || Clock::Find(*m_Scene)->Pacing.Advancing); ++i)
+            Steps(1);
+        Steps(2);
+        const auto& today = school().Today;
+        EXPECT_GT(today.Learned, 0u) << "guests learn without being told to";
+        EXPECT_NE(Text("Lift Summary").find(std::format("Lessons today {}, income {}", today.Lessons, Money(today.Income))), std::string::npos) << Text("Lift Summary");
     }
 #endif
 } // namespace Kestrel::Tests

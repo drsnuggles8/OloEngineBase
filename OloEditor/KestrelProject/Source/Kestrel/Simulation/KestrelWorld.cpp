@@ -13,7 +13,10 @@
 #if OLO_ENABLE_CSHARP_SCRIPTING
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #endif
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -423,6 +426,10 @@ namespace Kestrel::World
         const auto month = ReadOptional(data, "clock_start_month", 1, 12);
         const auto year = ReadOptional(data, "clock_start_year", 1900, 2100);
         const auto capital = ReadOptional(data, "opening_capital_minor", 0, 1'000'000'000);
+        // 1 switches the resort's reputation (#1860) or its ski patrol, with the automatic
+        // crew (#1857), on; without it the scene decides.
+        const auto reputation = ReadOptional(data, "reputation", 0, 1);
+        const auto patrol = ReadOptional(data, "patrol", 0, 1);
         if (const auto* existing = Clock::Find(scene); (month || year) && existing && (existing->State.Now != 0 || existing->State.StartDelivered))
             throw std::invalid_argument("clock_start_month and clock_start_year apply to a clock that has not started");
         if (month || year)
@@ -453,11 +460,23 @@ namespace Kestrel::World
         OpenBook(scene, clock, capital);
         // The research record exists from the first instant, empty (#1752).
         (void)Research::Ensure(scene);
+        if (reputation == 1)
+            (void)Reputation::Ensure(scene);
+        if (patrol == 1)
+            (void)Patrol::Ensure(scene);
         // So are the operated lifts, with no lift and the staffing policy the
         // game requires (#1743).
         (void)Lifts::Ensure(scene);
+        // And the ski schools, with no school built and no pupil (#1859).
+        (void)SkiSchool::Ensure(scene);
         // The site's ground is read at world start (the module's StartWorld, right
         // after this in Scene::OnRuntimeStart), once the scene's terrain is ready.
+    }
+
+    void OpenResort(Scene& scene)
+    {
+        (void)Reputation::Ensure(scene);
+        (void)Patrol::Ensure(scene);
     }
 
     void Register(GameModuleRegistry& registry)

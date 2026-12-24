@@ -253,6 +253,21 @@ namespace Kestrel::Snow
         return wear >= 250 ? Quality::Crud : Quality::Packed;
     }
 
+    Quality QualityAt(const Scene& scene, glm::vec2 absoluteXZ)
+    {
+        const auto* field = Find(scene);
+        const auto* weather = Weather::Find(scene);
+        if (!field || !weather || !weather->Microclimate)
+            return Quality::Packed;
+        const auto uv = Weather::TerrainUV(*weather->Microclimate, absoluteXZ);
+        if (!uv)
+            return Quality::Packed;
+        const auto cell = [](f32 fraction)
+        { return std::min(static_cast<i32>(fraction * kResolution), kResolution - 1); };
+        const i32 index = field->Grid.Index(cell(uv->x), cell(uv->y));
+        return Classify(field->Grid[index].Snow, field->Wear[index]);
+    }
+
     Snowpack::Forcing ForcingOf(const Climate::Hour& hour, f32 altitudeMetres)
     {
         const auto& local = hour.Weather;

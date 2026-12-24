@@ -3,6 +3,7 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Ledger/KestrelLedgerTypes.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 
@@ -260,6 +261,38 @@ namespace Kestrel::Content
             return schema;
         }
 
+        // The ski school's rules (#1859, G-13, AUD-25). Every value is an EXP-05 /
+        // EXP-07 placeholder proposal in data.
+        ContentTypeSchema SkiSchoolModel()
+        {
+            constexpr i64 maxLesson = SkiSchool::kMaxLessonPrice / Ledger::kMinorUnitsPerWhole;
+            ContentTypeSchema schema;
+            schema.Type = FString(kSkiSchoolModel);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.ski_school.";
+            schema.Fields.Add(F::String("Name").Presentation());
+            schema.Fields.Add(Price("DefaultLessonPrice", maxLesson));
+            // What a lesson is worth to a guest who wants one most and needs it most.
+            schema.Fields.Add(Price("LessonWorth", maxLesson));
+            schema.Fields.Add(Price("InstructorHourlyWage", kMaxOperatorWage / Ledger::kMinorUnitsPerWhole));
+            // Pupils an instructor teaches at once.
+            schema.Fields.Add(F::Integer("GroupSize").Range(i64{ 1 }, i64{ SkiSchool::kMaxGroup }));
+            // Instructors at each school: a new one's, and the most it employs.
+            schema.Fields.Add(F::Integer("DefaultInstructors").Range(i64{ 0 }, i64{ SkiSchool::kMaxInstructors }));
+            schema.Fields.Add(F::Integer("MaxInstructors").Range(i64{ 1 }, i64{ SkiSchool::kMaxInstructors }));
+            schema.Fields.Add(F::Integer("LessonMinutes").Range(i64{ 1 }, i64{ 480 }));
+            // Skill points (0 to 1000) a lesson gives a first-day skier on good snow.
+            // It falls evenly to nothing at SkillCeiling, which no lesson passes, and is
+            // cut where it would open two harder classes of run at once (SkiSchool::GainOf).
+            schema.Fields.Add(F::Integer("MaxSkillGain").Range(i64{ 0 }, i64{ SkiSchool::kMaxSkillGain }));
+            schema.Fields.Add(F::Integer("SkillCeiling").Range(i64{ 1 }, i64{ SkiSchool::kMaxSkillCeiling }));
+            // The share of that gain left on ice, crud, slush or wet snow.
+            schema.Fields.Add(F::Integer("PoorSnowGainPercent").Range(i64{ 0 }, i64{ 100 }));
+            // Mood points (0 to 1000) a finished lesson adds.
+            schema.Fields.Add(F::Integer("MoodGain").Range(i64{ 0 }, i64{ 200 }));
+            return schema;
+        }
+
         ContentTypeSchema ClimateMonth()
         {
             ContentTypeSchema schema;
@@ -311,6 +344,7 @@ namespace Kestrel::Content
         schemas.Add(PassProduct());
         schemas.Add(LoanProduct());
         schemas.Add(EconomyModel());
+        schemas.Add(SkiSchoolModel());
         schemas.Add(ClimateMonth());
         schemas.Add(ClimateStation());
         return schemas;

@@ -40,15 +40,21 @@ namespace Kestrel.UI
             // Every placed building is tested and opened from its panel, like a lift.
             bool operable = building != null && m_BuildMode?.Construction.IsBuilding(building.Id) == true;
             bool food = operable && BuildingService.ServesFood(m_BuildMode.Construction.DefinitionOf(building.Id));
+            bool school = operable && m_BuildMode.Construction.SkiSchool.Has(building.Id);
             if (plant || (building != null && route && m_BuildMode != null))
+            {
                 content = m_BuildMode.Construction.Snow.Describe(building, content);
+                if (!isLift && !plant && m_Resort.Patrol.Describe(building.Id, m_View.Calendar) is string patrol)
+                    content = new InfoPanelContent(content.Title, content.Subtitle, content.Badge, content.Summary, $"{patrol}\n{content.Detail}");
+            }
             else if (operable)
             {
                 InternalCalls.Construction_GetOperation(building.Id, out ulong left, out _, out _, out long testCost);
-                content = BuildingService.Describe(building, content, left, testCost, food ? FoodStop.At(building.Center, building.Id) : (FoodStop?)null,
-                                                   m_Resort.MealsToday, m_Resort.FoodIncomeToday);
+                content = school ? m_BuildMode.Construction.SkiSchool.Describe(building, content, left, testCost, FoodStop.At(building.Center, building.Id))
+                    : BuildingService.Describe(building, content, left, testCost, food ? FoodStop.At(building.Center, building.Id) : (FoodStop?)null,
+                                               m_Resort.MealsToday, m_Resort.FoodIncomeToday);
             }
-            SetText(m_LiftEyebrow, plant ? "SNOW SERVICE" : food ? "FOOD AND SHELTER" : PanelEyebrow(route, isLift, lift != null));
+            SetText(m_LiftEyebrow, plant ? "SNOW SERVICE" : food ? "FOOD AND SHELTER" : school ? "SKI SCHOOL" : PanelEyebrow(route, isLift, lift != null));
             SetText(m_LiftTitle, content.Title);
             SetText(m_LiftSubtitle, content.Subtitle);
             SetText(m_LiftSummary, content.Summary);

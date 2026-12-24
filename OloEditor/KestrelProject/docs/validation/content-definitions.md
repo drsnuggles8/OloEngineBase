@@ -130,6 +130,25 @@ File: `Economy.olocontent`. EconomyModel version 2 adds `OperatorHourlyWage` (#1
 
 `EconomyModel` (`kestrel.economy.*`): candidate pools (`BaseDailyCandidates`, `SeasonPassCandidates`, `BeginnerSharePercent`, `IntermediateSharePercent`), choice utilities (`NoVisitUtility`, `BaseVisitUtility`, `MatchedTerrainUtility`, `CapacityReferenceRidersPerHour`, `CapacityUtilityMax`, `DailyNoisePoints`, `PriceMoodPenaltyPerReference`), returning-guest parameters (`SatisfiedReturnThreshold`, `ReturnRateBasisPoints`, `ReturnDailyVisitBasisPoints`, `ReturnLoyaltyUtility`, `SeasonPassDailyVisitBasisPoints`), snow and weather modifiers (`GoodSnowWaterMm`, `MinSkiableSnowWaterMm`, `PowderSnowUtility`, `ThinSnowPenalty`, `StormWindMetresPerSecond`, `ColdDayCelsius`, `RainTemperatureCelsius`, `BadWeatherPenalty`, `ClearWeatherBonus`), calendar multipliers (`WeekdayDemandBp`, `FridayDemandBp`, `SaturdayDemandBp`, `SundayDemandBp`, `EarlySeasonDemandBp`, `PeakSeasonDemandBp`, `SpringSeasonDemandBp`) and distress caps (`MaxStandardDebt`, `IlliquidityCashThreshold`, `SoftDistressCreditLimit`, `DistressGraceMonths`). No field represents a star rating.
 
+### SkiSchoolModel
+
+IDs `kestrel.ski_school.*`. File: `SkiSchool.olocontent`. Schema version 1 (#1859). The [ski school](../gameplay/ski-school.md)'s
+rules; the first definition by ID is used. Every value is a placeholder tunable (EXP-05, EXP-07).
+
+| field | kind | rule |
+|---|---|---|
+| `Name` | string | presentation |
+| `DefaultLessonPrice` | integer 0–10 000 | whole currency units until the player sets a price |
+| `LessonWorth` | integer 0–10 000 | whole currency units a lesson is worth to a guest who wants and needs it most |
+| `InstructorHourlyWage` | integer 0–10 000 | whole currency units per instructor and operating hour |
+| `GroupSize` | integer 1–20 | pupils an instructor teaches at once |
+| `DefaultInstructors`, `MaxInstructors` | integer 0–20, 1–20 | at each school: when it opens, and at most |
+| `LessonMinutes` | integer 1–480 | |
+| `MaxSkillGain` | integer 0–500 | skill points (0 to 1000) for a first-day skier on good snow, falling evenly to 0 at the ceiling; the module cuts a gain that would open two harder classes of run at once |
+| `SkillCeiling` | integer 1–1000 | nobody at or above it takes a lesson, and no lesson passes it |
+| `PoorSnowGainPercent` | integer 0–100 | the share of the gain on ice, crud, slush or wet snow |
+| `MoodGain` | integer 0–200 | mood points (0 to 1000) a finished lesson adds |
+
 ### ClimateStation and ClimateMonth
 
 The station IDs are `kestrel.climate.slice_valley` and `kestrel.climate.slice_summit`. Each

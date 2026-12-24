@@ -105,6 +105,14 @@ namespace Kestrel
                     if (m_Construction.Snow.HasOrder(id))
                         Track(m_Construction.Snow.Cycle(id), "Grooming priority changed", id);
                     break;
+                case "LessonPrice":
+                    if (m_Construction.SkiSchool.Has(id))
+                        Track(m_Construction.SkiSchool.StepPrice(), "Lesson price changed", id);
+                    break;
+                case "Instructors":
+                    if (m_Construction.SkiSchool.Has(id))
+                        Track(m_Construction.SkiSchool.StepInstructors(id), "Instructors changed", id);
+                    break;
                 case "Test":
                     m_TestRequest = m_Construction.IsLift(id);
                     Track(ConstructionCommands.Test(id), "Test run started", id);
@@ -227,17 +235,17 @@ namespace Kestrel
 
         /// <summary>Turns the camera to a place on the mountain, at the opening view's distance. A look, not
         /// a command: nothing the simulation reads changes.</summary>
-        internal void LookAt(Vector3 absolute)
+        internal void LookAt(Vector3 absolute, float distance = OpeningDistance)
         {
             Vector3 origin = ConstructionCommands.WorldOrigin;
-            Vector3 focus = m_Focus;
-            m_Focus = new Vector3(absolute.X - origin.X, absolute.Y - origin.Y, absolute.Z - origin.Z);
-            ViewFrom(OpeningDistance);
-            m_Focus = focus;
+            ViewFrom(distance, new Vector3(absolute.X - origin.X, absolute.Y - origin.Y, absolute.Z - origin.Z));
         }
 
         /// <summary>Looks at the opening view's place from <paramref name="distance"/> metres.</summary>
-        internal void ViewFrom(float distance)
+        internal void ViewFrom(float distance) => ViewFrom(distance, m_Focus);
+
+        /// <summary>Looks at a place, in metres from the scene's origin, from <paramref name="distance"/> metres.</summary>
+        private void ViewFrom(float distance, Vector3 place)
         {
             m_Camera ??= new StrategyCamera(this, new StrategyCameraSettings
             {
@@ -248,7 +256,7 @@ namespace Kestrel
                 GroundBottom = GroundBottom,
                 GroundTop = GroundTop
             });
-            m_Camera.LookFrom(m_Focus, 0, 1.0f, distance);
+            m_Camera.LookFrom(place, 0, 1.0f, distance);
         }
 
         private void OnCreate()
@@ -696,7 +704,8 @@ namespace Kestrel
             centerY = refusal == null ? centerY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
             string build = $"Click to build the {definition.Name.ToLowerInvariant()} for {KestrelMoney.FormatMoney(definition.Cost)}";
-            string site = BuildingService.ServesFood(definition.Id) ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
+            string site = BuildingService.ServesFood(definition.Id) ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) :
+                          definition.Id == SkiSchoolView.Building ? SkiSchoolView.SiteHint(FoodStop.At(absoluteHit)) : null;
             return refusal != null ? $"{definition.Name}\n{refusal}" : string.IsNullOrEmpty(site) ? build : $"{build}   ·   {site}";
         }
 

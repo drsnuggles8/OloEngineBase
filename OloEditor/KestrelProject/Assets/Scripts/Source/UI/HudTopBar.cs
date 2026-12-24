@@ -260,7 +260,7 @@ namespace Kestrel.UI
                 SetText(m_Captions[i], form ? captions[i] : captions[i].ToUpperInvariant());
             SetText(m_Values[0], view.Money is long funds ? KestrelMoney.FormatMoney(funds) : "unavailable");
             SetText(m_Values[1], view.Guests is int count ? HudFormat.Number(count) : "unavailable");
-            SetText(m_Values[2], view.Rating is float score ? HudFormat.Rating(score).Substring("Rating ".Length) : "unavailable");
+            SetText(m_Values[2], HudFormat.RatingValue(view));
             KestrelChrome.Icon(m_WeatherIcon?.GetComponent<UIImageComponent>(), form ? WeatherIcon(view.Weather) : "snow",
                                form ? KestrelChrome.Paint(UiPart.Station, UiPaint.Title).Ink : KestrelStyle.TextMuted);
 
@@ -304,7 +304,16 @@ namespace Kestrel.UI
             {
                 bool on = (shown & s_Figures[i]) != 0;
                 x = Place(m_Captions[i]?.Entity, on, x, UiText.Width(m_Captions[i]) + 1, ref right, gap: GroupGap);
+                int captionRow = m_Row;
+                float start = x - UiText.Width(m_Captions[i]);
                 x = Place(m_Values[i]?.Entity, on, x, UiText.Width(m_Values[i]) + 1, ref right, gap: CaptionGap);
+                if (s_Figures[i] != HudIndicators.Rating || !on)
+                    continue;
+                // Around the caption and its value, or the value alone when it wrapped to the next row.
+                if (captionRow != m_Row)
+                    start = Inset;
+                RatingPosition = new Vector2(start - 4, m_Row * m_RowHeight + 5);
+                RatingSize = new Vector2(x - start + 8, m_RowHeight - 10);
             }
             return new Vector2(Math.Max(MinWidth, right + Inset + 4), (m_Row + 1) * m_RowHeight);
         }
@@ -408,6 +417,11 @@ namespace Kestrel.UI
                 else
                     m_Visibility.Place(plate, new Vector2(from, top), new Vector2(width, height));
                 m_Visibility.SetShown(plate, on && !(beam && (stars || !known)));
+                if (i == 2)
+                {
+                    RatingPosition = new Vector2(from, top);
+                    RatingSize = new Vector2(width, height);
+                }
                 m_Visibility.Place(m_Captions[i]?.Entity, new Vector2(from + padX, top + padY), new Vector2(captionWidth, caption));
                 if (stars)
                 {
@@ -577,6 +591,10 @@ namespace Kestrel.UI
             if (panel != null)
                 panel.OutlineAngles = new Vector2(degrees % 360, tail);
         }
+
+        /// <summary>Where the rating stands, in the bar's own units, for the button around it (#1860).</summary>
+        public Vector2 RatingPosition { get; private set; }
+        public Vector2 RatingSize { get; private set; }
 
         /// <summary>The readouts' right edge in canvas units, so what stands beside them follows.</summary>
         public float Right

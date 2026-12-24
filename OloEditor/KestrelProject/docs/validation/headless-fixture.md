@@ -250,7 +250,8 @@ these invariants:
 | `days_match_ledger` | the operating lines of a month's days equal the ledger's own month, line by line |
 | `cash_explained` | cash = owner's money + profit + depreciation - capex + loans, over every financial year |
 | `running_costs_post` | lifts and wages cost at least their full rate for every opening hour ([D-18](../gameplay/economy.md#d-18)) |
-| `running_costs_once` | energy, maintenance and wages each equal, to the minor unit, their rates times the seconds the lifts counted themselves (`Lift::CostedSeconds`, `OperatorSeconds`), the last queue after closing included |
+| `running_costs_once` | energy, maintenance and wages each equal, to the minor unit, their rates times the seconds counted where the work is done: the lifts (`Lift::CostedSeconds`, `OperatorSeconds`), the last queue after closing included, the [ski patrol](../gameplay/patrol.md) and the [ski school](../gameplay/ski-school.md) (`PaidSeconds` of each) |
+| `lesson_income_once` | the ledger's `SkiSchool` revenue equals what guests paid for lessons (a resort that had a staffed school) |
 | `season_closed` | the run ended in May with April closed, season passes expired and depreciation charged (season configurations) |
 | `native_demand`, `paid_operators` | no test arrival source and no test staffing took part |
 
@@ -282,6 +283,42 @@ response table and writes `cp2-summary.json`. `KestrelFirstBusiness.*` in `Kestr
 valley season and a four-group region through the same fixture, and checks that the audit fails when a pass, a
 wage or a lift cost is posted twice or a day, a wage or a visitor goes missing.
 
+<a id="reputation-lab"></a>
+
+## Reputation lab
+
+Any First Business configuration takes `"reputation": 1`, which switches on [reputation](../gameplay/reputation.md)
+(#1860); without it, or with 0, the load is the CP2 one. The report then has `metrics.reputation` (the rating, the stars,
+the six categories, every cause with its share and cost, and the day log) and two more invariants:
+
+| invariant | holds when |
+|---|---|
+| `reputation_days` | every day the economy logged with visitors is in the reputation's day log once, with the same visitors, from the day the resort is rated (the last 60) |
+| `reputation_explained` | the causes' costs add up to what the rating lacks, up to rounding |
+
+[`cp4-reputation-season.json`](../../Fixtures/cp4-reputation-season.json) runs four winters of a four-group region on
+the `cp2-region.json` fixture: without reputation, with it, with three times the market, and with a day pass at three
+times the price. From `OloEditor/`:
+
+```powershell
+../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj --run-fixture KestrelProject/Fixtures/cp2-region.json --seeds 42 --config KestrelProject/Fixtures/cp4-reputation-season.json --report ../build-cached/cp4-reputation.json
+```
+
+## Resort services lab
+
+Any First Business configuration also takes `"patrol": 1`, with `patrollers` for a number instead of the automatic crew, and
+the region takes `schools` (0 to 10). [`cp4-resort-services-season.json`](../../Fixtures/cp4-resort-services-season.json) runs four
+winters of the same four-group region with reputation: nobody hired and no school, the automatic patrol, four schools, and
+both. They differ in nothing else, so the reports compare what each service does to `metrics.reputation` (safety and its
+`slow_rescue`, pistes and its `too_hard_runs`), to satisfaction and to the year's result. `metrics.business` has
+`patrol_wages_minor`, `instructor_wages_minor` and `lesson_income_minor`. From `OloEditor/`:
+
+```powershell
+../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj --run-fixture KestrelProject/Fixtures/cp2-region.json --seeds 42 --config KestrelProject/Fixtures/cp4-resort-services-season.json --report ../build-cached/cp4-resort-services.json
+```
+
+`KestrelResortServices.*` runs the first weeks of such a region, over a month's end, with every invariant.
+
 <a id="guest-fixture"></a>
 
 ## Guest fixture
@@ -305,6 +342,10 @@ For looking at the region (#1863's captures), `slope_percent` puts every height 
 percentage along +Z, and moves the access node level with the first base station and each upper lift's
 bottom level with its mid station, so the walks between them stay flat. Leave it out for every measured run:
 it changes the network, so its digests are not the ladder's.
+
+The [ski patrol lab](../../Fixtures/cp4-ski-patrol.json) (#1857) runs the 5k day with `patrol` 1 and no crew, 4, 16
+or the automatic crew (`patrollers`, left out for automatic), and adds `metrics.patrol` and the
+`injured_guests_reached` invariant ([ski patrol](../gameplay/patrol.md#lab)). Without `patrol` the world has none.
 
 The [speed batch](../../Fixtures/cp1-guests-speeds.json) simulates the 20k day to noon without a budget,
 then runs 60 steps (one second of engine time, the clock's rate window) at pause and each player speed under the
@@ -340,3 +381,35 @@ New-Item -ItemType Directory -Force ../build-cached | Out-Null
   --run-fixture KestrelProject/Fixtures/cp1-guests.json --seeds 42 `
   --config KestrelProject/Fixtures/cp1-guests-waits.json --report ../build-cached/cp1-guests-waits.json
 ```
+
+## Ski school lab
+
+The `kestrel.cp5.ski-school` fixture (#1859) is the guest fixture's day with [ski schools](../gameplay/ski-school.md) beside
+its first base stations. It measures who takes a lesson and what the mountain's guests can ski, hour by hour. The
+configuration has the guest ladder's `visitors`, `groups`, `beginner_percent`, `intermediate_percent` and `min_peak`, and
+`schools` (0 to 10), `instructors` at each and `lesson_price` in minor units. The same visitors come whatever the last three are,
+so **the run with `schools` 0 is the control**.
+
+The [day batch](../../Fixtures/cp5-ski-school-day.json) holds four runs at 20,000 guests at once: no school, ten schools with six
+instructors at 3, the same at 6, and ten schools with one instructor each.
+
+| metric | says |
+|---|---|
+| `ski_school.lessons`, `uptake_percent`, `takers_*` | who took a lesson, by ability at the start of it |
+| `ski_school.no_place` | guests who came and never got a place |
+| `ski_school.average_gain`, `promoted` | skill points per finished lesson, and guests who may ski a harder class of run since |
+| `ski_school.pupils_before`, `pupils_after` | the pupils' skill distribution, in steps of 100 points and by the hardest run they may ski |
+| `skill_by_hour` | the same distribution for every guest on the mountain at each full hour, and their mean skill had nobody been taught |
+
+Beside the guest fixture's invariants the run checks that no gain exceeds the rules (`lesson_gain_bounded`), that no
+school ever holds more pupils than it has places (`classes_fit`), that what pupils paid is in the ledger
+(`lesson_income_posted`) and that every instructor is paid for every open hour, once (`instructors_paid`).
+
+```powershell
+cd OloEditor
+../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj `
+  --run-fixture KestrelProject/Fixtures/cp5-ski-school.json --seeds 42 `
+  --config KestrelProject/Fixtures/cp5-ski-school-day.json --report ../build-cached/cp5-ski-school-day.json
+```
+
+`KestrelSkiSchoolLab.*` runs the same configurations at a thousand guests.
