@@ -268,7 +268,13 @@ namespace Kestrel::Tests
             ASSERT_NE(office, nullptr);
             for (sizet i = 0; i < sites.size(); ++i)
             {
-                ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, C::BuildingAt(ContentRef::FromId("kestrel.building.ticket_office"), office->GetInteger("Cost").value(), sites[i].x, sites[i].y)));
+                // The price includes the ground's levelling (#2157).
+                auto placed = C::BuildingAt(ContentRef::FromId("kestrel.building.ticket_office"), office->GetInteger("Cost").value(), sites[i].x, sites[i].y);
+                const auto quote = C::QuotePlacement(*scene, placed);
+                ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+                placed.QuotedCost = quote.Cost;
+                placed.Uses = quote.Required;
+                ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, placed));
                 const auto& record = C::Find(*scene)->Records.Last();
                 offices[i] = record.Center - glm::vec3(0.0f, record.Size.y * 0.5f, 0.0f);
             }
