@@ -45,6 +45,8 @@ namespace Kestrel::World
     // ski patrol with the automatic crew (#1857). The launcher calls it once on the started
     // world, before its clock moves. The labs on the same scene, and saves, stay as they are.
     void OpenResort(OloEngine::Scene& scene);
+    // Whether the world has both: the menu's round trip checks it on every new game.
+    [[nodiscard]] bool IsOpenResort(const OloEngine::Scene& scene);
 
     // Registers NewWorld and the replay hooks.
     void Register(OloEngine::GameModuleRegistry& registry);

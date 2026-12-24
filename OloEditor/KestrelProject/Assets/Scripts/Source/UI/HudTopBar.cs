@@ -297,7 +297,7 @@ namespace Kestrel.UI
             float icon = IconSize * UiText.Growth;
             x = Place(m_ClockIcon, date, x, icon, ref right, icon: true);
             x = Place(m_Date?.Entity, date, x, UiText.Width(m_Date) + 1, ref right, gap: IconGap);
-            x = Place(m_Time?.Entity, date && clock, x, UiText.Width(m_Time) + 1, ref right, gap: 5);
+            x = Place(m_Time?.Entity, date && clock, x, UiText.FigureWidth(m_Time) + 1, ref right, gap: 5);
             x = Place(m_WeatherIcon, weather, x, icon, ref right, icon: true, gap: GroupGap);
             x = Place(m_Weather?.Entity, weather, x, UiText.Width(m_Weather) + 1, ref right, gap: IconGap);
             for (int i = 0; i < s_Figures.Length; ++i)
@@ -306,7 +306,7 @@ namespace Kestrel.UI
                 x = Place(m_Captions[i]?.Entity, on, x, UiText.Width(m_Captions[i]) + 1, ref right, gap: GroupGap);
                 int captionRow = m_Row;
                 float start = x - UiText.Width(m_Captions[i]);
-                x = Place(m_Values[i]?.Entity, on, x, UiText.Width(m_Values[i]) + 1, ref right, gap: CaptionGap);
+                x = Place(m_Values[i]?.Entity, on, x, UiText.FigureWidth(m_Values[i]) + 1, ref right, gap: CaptionGap);
                 if (s_Figures[i] != HudIndicators.Rating || !on)
                     continue;
                 // Around the caption and its value, or the value alone when it wrapped to the next row.
@@ -354,7 +354,7 @@ namespace Kestrel.UI
                 face = date && clock ? dial : 0;
                 float plateX = face > 0 ? face - KestrelChrome.Px(34) : 0;
                 float left = face > 0 ? face + KestrelChrome.Px(14) : plateX + padX;
-                float when = date ? Math.Max(UiText.Width(m_Date), clock ? UiText.Width(m_Time) : 0) : 0;
+                float when = date ? Math.Max(UiText.Width(m_Date), clock ? UiText.FigureWidth(m_Time) : 0) : 0;
                 float timeHeight = date && clock ? UiText.Line(m_Time) : 0, dateHeight = date ? UiText.Line(m_Date) : 0;
                 float icon = !weather ? 0 : gauge ? dial : KestrelChrome.Px(26) * UiText.Growth;
                 float weatherX = left + when + (date && weather ? KestrelChrome.Px(24) : 0) + icon + (weather ? KestrelChrome.Px(11) : 0);
@@ -397,7 +397,7 @@ namespace Kestrel.UI
                 if (m_Values[i] != null)
                     m_Values[i].FontSize = known && !stars ? KestrelChrome.BodyType * 1.45f : KestrelChrome.SmallType;
                 float caption = UiText.Line(m_Captions[i]), value = UiText.Line(m_Values[i]);
-                float captionWidth = UiText.Width(m_Captions[i]), valueWidth = UiText.Width(m_Values[i]);
+                float captionWidth = UiText.Width(m_Captions[i]), valueWidth = UiText.FigureWidth(m_Values[i]);
                 float star = stars ? KestrelChrome.Px(20) * UiText.Growth : 0;
                 // The rating stands beside its caption, over the stars.
                 float inner = stars ? Math.Max(captionWidth + KestrelChrome.Px(6) + valueWidth, 5 * star + KestrelChrome.Px(8)) : Math.Max(captionWidth, valueWidth);
@@ -464,7 +464,7 @@ namespace Kestrel.UI
         {
             float side = 0, x = 0, gap = KestrelChrome.Px(10);
             float day = date ? UiText.Width(m_Date) : 0, dayLine = date ? UiText.Line(m_Date) : 0;
-            float hour = date && clock ? UiText.Width(m_Time) : 0, half = date && clock ? UiText.Line(m_Time) * 0.5f : 0;
+            float hour = date && clock ? UiText.FigureWidth(m_Time) : 0, half = date && clock ? UiText.Line(m_Time) * 0.5f : 0;
             if (date && clock)
             {
                 // Round, so the day above the time has less width than the time: it sets the size.

@@ -6,9 +6,8 @@
 #include "Kestrel/Playtest/ResortSaves.h"
 #include "Kestrel/Playtest/SettingsScreen.h"
 
-#include "Kestrel/Patrol/KestrelPatrol.h"
-#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -116,7 +115,7 @@ namespace Kestrel
             const auto digest = StateDigest::Compute(started).ToString();
             m_StartDigests.push_back(digest);
             m_StartEntities.push_back(EntityCount(started));
-            m_ResortsOpened += Reputation::Find(started) && Patrol::Find(std::as_const(started)) ? 1u : 0u;
+            m_ResortsOpened += World::IsOpenResort(started) ? 1u : 0u;
             OLO_CORE_INFO("[Menu] Round trip {}: the game started with {} entities, state {}", m_Entry + 1, m_StartEntities.back(), digest);
         }
         else if (onShell)

@@ -61,6 +61,24 @@ namespace Kestrel.UI
         /// <summary>A one-line label's width with a hair's breadth to spare.</summary>
         public static float Width(UITextComponent text) => text == null ? 0 : Measure(text).X + 1;
 
+        /// <summary>The width of a figure that keeps changing, every digit as wide as a 0, so that what is laid
+        /// out around it moves with its number of digits and not with each of them.</summary>
+        public static float FigureWidth(UITextComponent text)
+        {
+            float width = Width(text);
+            string value = text?.Text;
+            if (string.IsNullOrEmpty(value))
+                return width;
+            char[] digits = value.ToCharArray();
+            for (int i = 0; i < digits.Length; ++i)
+                if (char.IsDigit(digits[i]))
+                    digits[i] = '0';
+            text.Text = new string(digits);
+            width = Math.Max(width, Width(text));
+            text.Text = value;
+            return width;
+        }
+
         /// <summary>The height of one line of a label, whatever it says.</summary>
         public static float Line(UITextComponent text, float least = 0) =>
             text == null ? least : Math.Max(least, KestrelChrome.RenderedFontSize(text.FontSize) * 1.36f);

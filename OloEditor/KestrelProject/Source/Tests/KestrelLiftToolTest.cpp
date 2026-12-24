@@ -3255,55 +3255,39 @@ namespace Kestrel::Tests
         }
     }
 
-    // The engineering checks a rope that climbs from the wheel. The level piece to the guide
-    // wheels is lower than that where the ground climbs: on a steep station it would take the
-    // chairs into the snow, so there the drawn rope is the checked one.
+    // The level piece from the wheel to the guide wheels hangs over the level ground of the station
+    // (#2157), however steep the mountain is there, and from the guide wheels on the chairs stay as
+    // high as the engineering checked.
     TEST_F(KestrelLiftTool, TheDrawnRopeKeepsTheChairsOffTheGroundAtASteepStation)
     {
         struct Case
         {
             const char* Name;
             f32 (*Ground)(f32, f32);
-            f64 Grade;
-            std::array<bool, 2> Level; // whether a single and a double chair have room for the level piece in the valley
             f32 Start = 40.0f;
         };
-        for (const auto& [name, ground, grade, level, start] : { Case{ "10 %", [](f32, f32 z)
-                                                                       { return 5.0f + 0.10f * z; },
-                                                                       0.10,
-                                                                       { true, true } },
-                                                                 Case{ "60 %", [](f32, f32 z)
-                                                                       { return 5.0f + 0.60f * std::min(z, 180.0f); },
-                                                                       0.60,
-                                                                       { false, false } },
-                                                                 // Too low by a centimetre, at the guide wheels alone.
-                                                                 Case{ "26.3 %", [](f32, f32 z)
-                                                                       { return 5.0f + 0.263f * z; },
-                                                                       0.263,
-                                                                       { true, false } },
-                                                                 // The uphill rope runs over higher ground than the middle of the line.
-                                                                 Case{ "25 % and 26 % across", [](f32 x, f32 z)
-                                                                       { return 5.0f + 0.25f * std::min(z, 120.0f) + 0.26f * x; },
-                                                                       0.25,
-                                                                       { false, false } },
-                                                                 // A crest a metre in front of the wheel, between two readings a quarter apart.
-                                                                 Case{ "a crest", [](f32, f32 z)
-                                                                       { return 20.0f + (z < 43.0f ? 0.44f * std::max(0.0f, 1.0f - std::abs(z - 42.0f)) : 0.10f * (z - 43.0f)); },
-                                                                       0.10,
-                                                                       { false, true },
-                                                                       40.88f } })
+        for (const auto& [name, ground, start] : { Case{ "10 %", [](f32, f32 z)
+                                                         { return 5.0f + 0.10f * z; } },
+                                                   Case{ "45 %", [](f32, f32 z)
+                                                         { return 5.0f + 0.45f * std::min(z, 180.0f); } },
+                                                   // The uphill rope runs over higher ground than the middle of the line.
+                                                   Case{ "25 % and 26 % across", [](f32 x, f32 z)
+                                                         { return 5.0f + 0.25f * std::min(z, 120.0f) + 0.26f * x; } },
+                                                   // A crest a metre in front of the wheel, between two readings a quarter apart.
+                                                   Case{ "a crest", [](f32, f32 z)
+                                                         { return 20.0f + (z < 43.0f ? 0.44f * std::max(0.0f, 1.0f - std::abs(z - 42.0f)) : 0.10f * (z - 43.0f)); },
+                                                         40.88f } })
         {
-            for (const sizet chair : { sizet{ 0 }, sizet{ 1 } })
+            for (const std::string_view type : { "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
             {
-                const std::string_view type = chair == 0 ? "kestrel.lift.single_chair" : "kestrel.lift.double_chair";
                 SCOPED_TRACE(std::format("{} on {}", type, name));
                 m_Scene = Scene::Create();
                 m_Scene->SetRenderingEnabled(false);
                 m_Scene->PinGameContent();
                 auto& scene = *m_Scene;
                 StartSite(scene, true, 5'000'000, 256.0f, ground);
-                // 30 m: one span from station to station.
-                const auto built = Build(scene, Line(scene, type, { { 128.0f, start }, { 128.0f, start + 30.0f } }));
+                constexpr f32 length = 60.0f;
+                const auto built = Build(scene, Line(scene, type, { { 128.0f, start }, { 128.0f, start + length } }));
                 ASSERT_NE(built.Record, 0u);
                 LiftVisuals::World world;
                 LiftVisuals::Present(scene, world, 0.0, false);
@@ -3312,7 +3296,7 @@ namespace Kestrel::Tests
                 const f64 wheel = line.Layout.Supports[0].Ground + line.Layout.Supports[0].Height;
                 for (const bool outgoing : { true, false })
                 {
-                    for (f64 along = 0.1; along < 29.95; along += 0.1)
+                    for (f64 along = 0.1; along < length - 0.05; along += 0.1)
                     {
                         // Under this rope, not under the middle of the line.
                         const auto snow = C::GroundHeight(scene, glm::vec2(line.Layout.PointAt(along)) + glm::vec2((outgoing ? 0.5f : -0.5f) * line.Gauge, 0.0f));
@@ -3322,13 +3306,44 @@ namespace Kestrel::Tests
                         EXPECT_GT(drawn, geometry.CarrierDrop) << along << (outgoing ? " going up" : " coming back");
                         EXPECT_GE(drawn, std::min(geometry.CarrierDrop + LL::kCarrierGap, checked) - 0.01) << along << (outgoing ? " going up" : " coming back");
                     }
-                    const f64 guide = DrawnRopeHeight(line, start, 1.4, outgoing);
-                    if (level[chair])
-                        EXPECT_NEAR(guide, wheel, 1e-4) << "control: where there is room it runs level";
-                    else
-                        EXPECT_GT(guide, wheel + 0.6 * grade * 1.4) << "it climbs from the wheel";
+                    EXPECT_NEAR(DrawnRopeHeight(line, start, 1.4, outgoing), wheel, 1e-4) << "it leaves the wheel level";
                 }
             }
+        }
+    }
+
+    // On a slope the ground levelled for the top station reaches out under the rope that climbs to
+    // it (#2157), and there a chair hangs a hand's width over the snow. A tower in front of the
+    // station holds the rope up, so only a line too short for one is refused.
+    TEST_F(KestrelLiftTool, LevelGroundRefusesNoChairliftThatHasRoomForATower)
+    {
+        static f32 s_Grade = 0.0f;
+        for (const std::string_view type : { "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
+        {
+            const auto geometry = GeometryFor(type);
+            const auto quote = [&](f32 length)
+            {
+                m_Scene = Scene::Create();
+                m_Scene->SetRenderingEnabled(false);
+                m_Scene->PinGameContent();
+                StartSite(*m_Scene, true, 50'000'000, 256.0f, [](f32, f32 z)
+                          { return 10.0f + s_Grade * z; });
+                return C::QuotePlacement(*m_Scene, Line(*m_Scene, type, { { 128.0f, 30.0f }, { 128.0f, 30.0f + length } }));
+            };
+            const auto shortest = static_cast<f32>(2.0 * geometry.MinSpan);
+            for (const f32 grade : { 0.02f, 0.05f, 0.10f, 0.15f, 0.20f, 0.30f, 0.45f })
+            {
+                s_Grade = grade;
+                for (const f32 length : { shortest, shortest + 5.0f, 60.0f, 100.0f, 200.0f })
+                {
+                    const auto result = quote(length);
+                    EXPECT_TRUE(result.Verdict.Accepted) << type << ", " << length << " m on " << 100.0f * grade << " %: " << result.Verdict.Reason;
+                }
+            }
+            s_Grade = 0.10f;
+            const auto refused = quote(30.0f);
+            EXPECT_FALSE(refused.Verdict.Accepted) << type;
+            EXPECT_TRUE(refused.Verdict.Reason.contains("Make the line at least")) << refused.Verdict.Reason;
         }
     }
 

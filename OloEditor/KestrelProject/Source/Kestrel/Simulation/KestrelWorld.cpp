@@ -479,6 +479,11 @@ namespace Kestrel::World
         (void)Patrol::Ensure(scene);
     }
 
+    bool IsOpenResort(const Scene& scene)
+    {
+        return Reputation::Find(scene) && Patrol::Find(scene);
+    }
+
     void Register(GameModuleRegistry& registry)
     {
         registry.SetNewWorld(&NewWorld);

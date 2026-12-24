@@ -826,7 +826,7 @@ namespace Kestrel
             (void)ReadUnsigned(data, "clock_rate", 60, 10'000'000);
             (void)ReadUnsigned(data, "clock_start_year", 1958, 1965);
             if (ReadUnsigned(data, "clock_start_month", 1, 12) > 3)
-                throw std::invalid_argument("the ski school lab starts in January, February or March: inside the ski season");
+                throw std::invalid_argument("the ski school fixture starts in January, February or March: inside the ski season");
             for (const auto& [key, value] : config.items())
             {
                 if (key != "visitors" && key != "groups" && key != "beginner_percent" && key != "intermediate_percent" && key != "min_peak" &&
