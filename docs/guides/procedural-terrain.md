@@ -378,6 +378,13 @@ no projection stretches it and the same ledge stands there from every distance.
 - If a new layer field seems to do nothing, an older build may have written the scene's `.scenebin` sidecar
   after the edit. Save the scene again or delete the sidecar.
 
+### Where single trees become a colour of the ground
+
+Between a layer's `FadeStartDistance` and `ViewDistance` its trees shrink away and the forest's colour takes over
+(`oloTerrainApplyMacroMap`). The colour fills exactly what the trees leave open, so it has to know how fast they go:
+the exponent 1.8 fits the solid fade (`FoliageLod::SolidShare`). Change one with the other, or the ground shows
+through as a ring round the camera. `Forest.TheForestStaysClosedWhereItsTreesBecomeAColour` holds them together.
+
 ### Ground cover around the camera
 
 `FoliageLayer::CoverRadius` (metres, 0 = off) turns a layer into ground cover: it grows only within

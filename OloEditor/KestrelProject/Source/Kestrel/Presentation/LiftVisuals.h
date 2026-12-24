@@ -69,12 +69,14 @@ namespace Kestrel::LiftVisuals
     {
         glm::vec2 First{ 0.0f };
         f32 Step = 2.0f;
+        f32 Aside = 0.0f; // metres from column to column, 0: Step
         i32 Across = 0;
         i32 Down = 0;
-        static constexpr i32 kFine = 8;
+        static constexpr i32 kFine = 4;
         i32 Coarse = -1; // rows from the first on that are Step apart; the later ones are a kFine-th of it. -1: all are
         OloEngine::TArray<f32> Heights;
 
+        [[nodiscard]] f32 ColumnX(i32 column) const;
         [[nodiscard]] f32 RowZ(i32 row) const;
         // Outside it, the height at its edge.
         [[nodiscard]] f32 At(glm::vec2 local) const;

@@ -36,6 +36,10 @@ A cell can be far larger than what is drawn: KESTREL's are 62.5 m. The shader ad
 - **The map is exact up to its edge.** Beyond it the edge cells fade into `SetOutside`'s depth over three cells.
   A blend inside the map would lay the horizon's snow on a cell the game calls bare. On the CPU read
   `SampleDepth`, which makes the same blend.
+- **A cell's grooming is not the run's.** A cell is wider than a run and the spline mixes in its neighbours, so
+  a freshly groomed run reads as a half. The run map says where, the cell only whether the combed snow lies open.
+- **Steep rock gets an outline.** Between `SlopeFull` and `SlopeStart` snow holds in places and has slid off in
+  others. A share of snow over the whole face is a grey smear.
 - **Compare revisions, not maps.** No two maps share a revision, so a cache that remembers one also
   notices that the map was replaced.
 - **Read the run map's lateral distance with `oloSnowRunLateral`.** Hardware filtering places a sample
