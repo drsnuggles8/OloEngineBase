@@ -1229,6 +1229,73 @@ namespace Kestrel::Tests
         EXPECT_TRUE(view.Lines.empty());
     }
 
+    // The films showed riders of a rope tow whose handle hung 20 to 40 cm above the hand (#2175).
+    TEST_F(KestrelLiftTool, TheHandleOfARopeTowIsInTheHandAllTheWayUp)
+    {
+        auto& scene = *m_Scene;
+        // 5 to 15 %, so the rope's height over the snow changes on the way.
+        auto& site = StartSite(scene, true, 5'000'000, 256.0f, [](f32, f32 z)
+                               { return 20.0f + 0.10f * z + 0.8f * std::sin(z * 0.06f); });
+        const auto built = Build(scene, Line(scene, "kestrel.lift.rope_tow", { { 40, 20 }, { 40, 120 } }));
+        ASSERT_NE(built.Record, 0u);
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        AdvanceTo(scene, site.TestDurationSeconds);
+        Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
+        constexpr u64 start = 9 * 3600;
+        AdvanceUnstaffedTo(scene, start);
+        Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+        for (u64 guest = 11; guest < 14; ++guest)
+            ASSERT_TRUE(Lifts::Join(scene, built.Segment, guest, Lifts::Skill::Expert));
+        LiftVisuals::World world;
+        std::map<i32, f32> before;
+        u32 held = 0, hanging = 0;
+        f32 longest = 0.0f, above = 0.0f;
+        for (u32 i = 0; i < 58 * 30; ++i)
+        {
+            LiftVisuals::Present(scene, world, static_cast<f64>(start) + i / 30.0, false);
+            const auto& line = world.Lines.at(built.Record);
+            const auto parts = [&](u64 owner) -> const auto&
+            { return scene.TryGetEntityWithUUID(UUID(owner))->GetComponent<InstancedMeshComponent>().Instances; };
+            const auto at = [&](const auto& part, f32 down)
+            { return scene.RebasedToAbsolute(glm::vec3(part.Transform * glm::vec4(0, -down, 0, 1))); };
+            for (i32 grip = 0; grip < line.Grips.Num(); ++grip)
+            {
+                const i32 slot = line.FirstCarrier + grip;
+                const auto handle = at(parts(line.Drawn[1])[slot], LiftVisuals::kHandleDrop);
+                const auto rider = std::ranges::find_if(world.Riders, [&](const auto& entry)
+                                                        { return entry.second.Grip == grip; });
+                const f32 drop = line.Grips[grip][3].y - handle.y;
+                if (drop > LiftVisuals::kHandleDrop - LiftVisuals::kStrapEnd + LiftVisuals::kStrapTop + 0.01f)
+                    EXPECT_LT(glm::distance(at(parts(line.Drawn[0])[slot], LiftVisuals::kStrapEnd), at(parts(line.Drawn[1])[slot], LiftVisuals::kStrapEnd)), 2e-3f) << "the strap ends at the handle";
+                if (rider == world.Riders.end())
+                {
+                    EXPECT_NEAR(drop, LiftVisuals::kHandleDrop, 1e-3f) << "nobody has it: it hangs";
+                    ++hanging;
+                }
+                else if (const auto& pose = rider->second; pose.Since > line.Bottom.TakenAfter() && pose.FromTop < line.Top.Release)
+                {
+                    // Where the clip has the hand: 0.80 m up the body, which leans with the slope.
+                    const f32 rise = -glm::dot(pose.Snow, glm::vec3(std::sin(line.Yaw), 0.0f, std::cos(line.Yaw))) / pose.Snow.y;
+                    const f32 hand = pose.Transform[3].y + pose.Ahead.y + 0.80f * std::cos(LiftBoarding::LeanOf(rise, pose.Upright));
+                    // Where the station's level ground ends the snow comes near the low rope: held right at it.
+                    if (drop > 1e-3f)
+                        ASSERT_NEAR(handle.y, hand, 0.01f) << i / 30.0 << " s, " << pose.FromTop << " m from the top";
+                    else
+                        above = std::max(above, hand - handle.y);
+                    longest = std::max(longest, drop);
+                    ++held;
+                }
+                if (const auto last = before.find(grip); last != before.end())
+                    ASSERT_LT(std::abs(drop - last->second), 0.06f) << i / 30.0 << " s: it moves, it does not jump";
+                before[grip] = drop;
+            }
+        }
+        EXPECT_GT(held, 300u) << "control: somebody rode";
+        EXPECT_GT(hanging, 300u);
+        EXPECT_GT(longest, LiftVisuals::kHandleDrop + 0.2f) << "control: the rope was above the hand";
+        EXPECT_LT(above, 0.13f) << "known limit, on 15 %: over the edge of the level ground (#2157) the rope itself is lower than the hand";
+    }
+
     // A chair hangs by its weight: the seat to the front, further when it is empty, and it
     // takes and loses its rider's weight without a jerk.
     TEST_F(KestrelLiftTool, ChairsHangWithTheSeatToTheFrontAndLessWithSomebodyInThem)
@@ -1515,7 +1582,7 @@ namespace Kestrel::Tests
                 std::set<GuestCrowd::Clip> played;
                 f32 steepest = 0.0f;
                 f32 buried = 0.0f;
-                u32 onSnow = 0, rough = 0;
+                std::array<u32, 2> onSnow{}, rough{}; // boots and ends of the skis, and between them
                 f32 highest = 0.0f, tipping = 0.0f;
                 std::string tipped;
                 u32 people = 0, floating = 0;
@@ -1560,8 +1627,8 @@ namespace Kestrel::Tests
                         if (const auto* site = Construction::Find(*m_Scene); site && !line.Machine.Aerial)
                         {
                             const auto member = GuestCrowd::ToMember(proxy, id, glm::vec3(0.0f), GuestCrowd::BodyClips{}, nullptr);
-                            f32 lowest = std::numeric_limits<f32>::max(); // of tip, boots and tail, over the ground
-                            for (const f32 end : { -0.9f, 0.0f, 0.97f })
+                            f32 lowest = std::numeric_limits<f32>::max(); // of the skis, over the ground
+                            for (const f32 end : { -0.9f, -0.6f, -0.3f, 0.0f, 0.3f, 0.6f, 0.97f })
                             {
                                 const glm::vec3 tip(member.Transform * glm::vec4(0.0f, 0.0f, end, 1.0f));
                                 if (const auto ground = Construction::ReadGroundHeight(*m_Scene, *site, { tip.x, tip.z }))
@@ -1569,8 +1636,10 @@ namespace Kestrel::Tests
                                     // One end over it is no fault: on the edge of levelled ground a stiff ski's is in the air.
                                     lowest = std::min(lowest, tip.y - *ground);
                                     buried = std::max(buried, *ground - tip.y);
-                                    rough += *ground - tip.y > 0.03f;
-                                    ++onSnow;
+                                    // Counted on their own: between them it lies on an edge, or the edge comes up through it.
+                                    const sizet between = std::abs(std::abs(end) - 0.45f) < 0.2f ? 1 : 0;
+                                    rough[between] += *ground - tip.y > 0.03f;
+                                    ++onSnow[between];
                                 }
                             }
                             if (lowest < std::numeric_limits<f32>::max())
@@ -1622,14 +1691,15 @@ namespace Kestrel::Tests
                 EXPECT_GE(left.size(), 20u);
                 EXPECT_EQ(steepest > 0.05f, slope) << "whoever is on the snow has the skis on it: " << steepest;
                 // A ski is stiff: it bridges the edge of a station's levelled ground.
-                EXPECT_LT(buried, 0.12f) << "metres a ski's end is under the snow";
-                EXPECT_LT(20 * rough, onSnow + 1) << "ends more than 3 cm under it, of " << onSnow;
+                EXPECT_LT(buried, 0.12f) << "metres some of a ski is under the snow";
+                EXPECT_LT(20 * rough[0], onSnow[0] + 1) << "boots and ends more than 3 cm under it, of " << onSnow[0];
+                EXPECT_LT(20 * rough[1], onSnow[1] + 1) << "places between them more than 3 cm under it, of " << onSnow[1];
                 // The most a whole person may turn before one sees it (the movement review's limit).
                 EXPECT_LT(tipping, 3.1415927f) << "radians a second the snow tilts under " << tipped;
                 // But something of every ski touches.
                 EXPECT_LT(highest, 0.12f) << "metres somebody is over the snow, skis and all";
                 EXPECT_LT(20 * floating, people + 1) << "times somebody is more than 3 cm over it, of " << people;
-                EXPECT_TRUE(type.contains("chair") || onSnow > 1'000u);
+                EXPECT_TRUE(type.contains("chair") || onSnow[0] > 1'000u);
                 // Everybody holds what draws them up, with the hand on that side.
                 using enum GuestCrowd::Clip;
                 const bool two = type == "kestrel.lift.t_bar";

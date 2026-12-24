@@ -930,4 +930,36 @@ namespace Kestrel::Tests
             EXPECT_FALSE(Inside(valley.Queue.Points[valley.Queue.Count - 2].At, valley.Footprint)) << "the queue leaves the station's walls";
         }
     }
+
+    // The films showed the next rider of a single chair squatting on nothing for two seconds.
+    TEST(LiftBoarding, NobodyBendsTheirKneesForAChairBeforeItsLastSecond)
+    {
+        for (const u32 seats : { 1u, 2u })
+        {
+            const auto plan = LB::PlanValley(Machine(LB::Kind::Chair, seats), 1.25f);
+            const auto share = [&](f64 since)
+            { return LB::Taking(plan, 0, since, static_cast<f32>(since * plan.RopeSpeed) + plan.CarrierForward).Share; };
+            // When the chair reaches the rider and the take begins.
+            const f64 comes = (plan.Mark.z - plan.TakeReach() - plan.CarrierForward) / plan.RopeSpeed;
+            EXPECT_FLOAT_EQ(share(comes - 1.01), 0.0f) << seats << ": still standing";
+            EXPECT_NEAR(share(comes - 0.6), 0.25f, 0.01f) << seats;
+            EXPECT_NEAR(share(comes), 0.5f, 0.01f) << seats << ": ready as it comes";
+            f32 last = 0.0f;
+            for (f64 since = comes - 1.5; since < plan.TakenAfter(); since += 1.0 / 60.0)
+            {
+                const f32 now = share(since);
+                EXPECT_GE(now, last) << seats << " at " << since;
+                EXPECT_LT(now - last, 0.03f) << seats << " at " << since;
+                last = now;
+            }
+            // Over a ridge the rope is longer than its line, and the chair comes sooner than the plan says.
+            last = 0.0f;
+            for (f64 since = comes - 1.5; since < plan.TakenAfter(); since += 1.0 / 60.0)
+            {
+                const f32 now = LB::Taking(plan, 0, since, static_cast<f32>(since * plan.RopeSpeed * 1.15) + plan.CarrierForward).Share;
+                EXPECT_LT(now - last, 0.03f) << seats << " over a ridge at " << since;
+                last = now;
+            }
+        }
+    }
 } // namespace Kestrel::Tests

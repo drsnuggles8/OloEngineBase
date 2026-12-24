@@ -801,26 +801,31 @@ namespace Kestrel::LiftVisuals
                     auto& id = batches[{ parts.TowerAsset, height }];
                     auto& towers = group(id, 1, "Lift tower", [&]()
                                          { return RigidPart(parts.TowerAsset, loadModels, parts.Height, height); });
+                    towers.CastShadows = true;
                     auto frame = SupportFrame(line, support);
                     frame[3] -= origin;
                     towers.Instances.Add(MakeRopeInstance(static_cast<u64>(towers.Instances.Num() + 1), frame, glm::vec4(1)));
                 }
-                const bool bar = !line.Tow && !line.Machine.Aerial;
+                const bool pays = !line.Machine.Aerial;
+                const f32 cableTop = line.Tow ? kStrapTop : kDrumEnd;
+                const f32 cableEnd = line.Tow ? kStrapEnd : kShankTop;
                 auto& moving = batches[{ parts.CarrierAsset, 0.0f }];
                 auto& carriers = group(moving, line.Grips.Num(), line.Tow ? "Rope bindings" : "Lift carriers",
                                        [&]()
-                                       { return bar ? RigidPiece(parts.CarrierAsset, loadModels, -kDrumEnd, 1.0f) : RigidPart(parts.CarrierAsset, loadModels); });
+                                       { return pays ? RigidPiece(parts.CarrierAsset, loadModels, -cableTop, 1.0f) : RigidPart(parts.CarrierAsset, loadModels); });
+                // Somebody in the air throws the shadow of a person in a chair, not of a person.
+                carriers.CastShadows = line.Machine.Aerial;
                 line.Moving = moving;
                 line.FirstCarrier = carriers.Instances.Num();
                 carriers.Instances.SetNum(line.FirstCarrier + line.Grips.Num());
                 line.Drawn = {};
-                for (i32 piece = 0; bar && piece < 2; ++piece)
+                for (i32 piece = 0; pays && piece < 2; ++piece)
                 {
-                    // Every T-bar line adds as many to each of the three, so the slots agree.
+                    // Every line of a type adds as many to each of the three, so the slots agree.
                     auto& id = batches[{ parts.CarrierAsset, static_cast<f32>(piece + 1) }];
                     auto& drawn = group(id, line.Grips.Num(), "Lift carriers", [&]()
-                                        { return piece == 0 ? RigidPiece(parts.CarrierAsset, loadModels, -kShankTop, -kDrumEnd)
-                                                            : RigidPiece(parts.CarrierAsset, loadModels, -100.0f, -kShankTop); });
+                                        { return piece == 0 ? RigidPiece(parts.CarrierAsset, loadModels, -cableEnd, -cableTop)
+                                                            : RigidPiece(parts.CarrierAsset, loadModels, -100.0f, -cableEnd); });
                     line.Drawn[piece] = id;
                     drawn.Instances.SetNum(line.FirstCarrier + line.Grips.Num());
                 }
@@ -982,16 +987,30 @@ namespace Kestrel::LiftVisuals
                 // Leaning back with the slope the hand and the hips stay where the carrier has them,
                 // so the skis are that much ahead, on the snow there.
                 const f32 hold = line.Tow ? kHandleMetres : kBarMetres;
-                const auto footing = [&](f32 at)
+                const auto stand = [&](f32 at, std::optional<f32> rise)
                 { return StandOn([&](f32 further)
-                                 { return height(at + further); }); };
-                const f32 below = footing(0.0f).Rise;
+                                 { return height(at + further); }, rise); };
+                const f32 below = stand(0.0f, std::nullopt).Rise;
                 const f32 up = glm::dot(root - line.Stations[0].Origin, way) - line.Bottom.Mark.z - line.Bottom.TakeReach();
-                const f32 rise = footing(hold * below / std::sqrt(1.0f + below * below)).Rise;
+                const f32 upright = LiftBoarding::UprightOnTow(up, line.Top.Release - pose.FromTop);
+                const f32 rise = stand(hold * std::sin(LiftBoarding::LeanOf(below, upright)), std::nullopt).Rise;
+                // How far ahead depends on the rise: on the snow there with this one, not with that of another place.
+                const auto footing = [&](f32 at)
+                { return stand(at, rise); };
                 pose.Snow = glm::normalize(glm::vec3(-way.x * rise, 1.0f, -way.z * rise));
-                pose.Upright = LiftBoarding::UprightOnTow(up, line.Top.Release - pose.FromTop);
+                pose.Upright = upright;
                 const f32 ahead = std::sin(LiftBoarding::LeanOf(rise, pose.Upright)) * hold;
-                pose.Ahead = way * ahead + glm::vec3(0.0f, footing(ahead).Height - pose.Transform[3].y, 0.0f);
+                const f32 skis = footing(ahead).Height;
+                pose.Ahead = way * ahead + glm::vec3(0.0f, skis - pose.Transform[3].y, 0.0f);
+                if (line.Tow)
+                {
+                    // The rope climbs away from its station and the hand does not: the strap pays out from
+                    // where the hand closes on the handle (0.48 of the take, skier_motion.py) to the release.
+                    const f32 reach = line.Bottom.TakeReach();
+                    const f32 taken = (static_cast<f32>(distance * line.ArcScale) + forward - (line.Bottom.Mark.z - reach)) / (2.0f * reach);
+                    line.DrawnDown[id] = LiftBoarding::Ease(taken / 0.48f) * (1.0f - LiftBoarding::Ease((pose.FromTop - line.Top.Release) / kBarUpMetres));
+                    line.HandAt[id] = skis + std::cos(LiftBoarding::LeanOf(rise, pose.Upright)) * hold;
+                }
             }
             // Off one lift and on the next inside a tick (#2191): the later ride is the one it is on.
             if (const auto [ridden, first] = world.Riders.try_emplace(rider.Id, pose); !first && ridden->second.Delivery <= delivery)
@@ -1133,26 +1152,36 @@ namespace Kestrel::LiftVisuals
             for (i32 i = 0; i < line.Grips.Num(); ++i)
             {
                 auto frame = line.Grips[i];
-                if (line.Tow)
-                {
-                    // Its pivot is the grip's point on the rope.
-                }
-                else if (line.Machine.Aerial)
+                if (line.Machine.Aerial)
                 {
                     const f32 hangs = glm::mix(kHangsEmpty, kHangsLoaded, line.Loaded.IsValidIndex(i) ? line.Loaded[i] : 0.0f);
                     frame = glm::rotate(glm::rotate(frame, -hangs, glm::vec3(1, 0, 0)), std::numbers::pi_v<f32>, kUp);
                 }
                 else
                 {
-                    // Behind its riders the bar is 0.83 m above the snow. With nobody on it, it is
-                    // wound in, going up as well as coming back: who missed one shows.
-                    // On a steep side slope either rope can be too low for that. Then the shank
-                    // slides up behind the drum and the cable shrinks to nothing, not below.
-                    const f32 full = frame[3].y - GroundAt(line, glm::vec3(frame[3])) - 0.83f - kBarDrop;
-                    const f32 paid = glm::mix(std::min(full, 0.0f), full, line.DrawnDown.IsValidIndex(i) ? line.DrawnDown[i] : 0.0f);
-                    auto cable = glm::translate(frame, glm::vec3(0, -kDrumEnd, 0));
-                    cable = glm::scale(cable, glm::vec3(1, std::max(0.01f, 1.0f + paid / (kShankTop - kDrumEnd)), 1));
-                    write(*drawn[0], line.FirstCarrier + i, glm::translate(cable, glm::vec3(0, kDrumEnd, 0)), glm::vec4(1));
+                    const f32 held = line.DrawnDown.IsValidIndex(i) ? line.DrawnDown[i] : 0.0f;
+                    const f32 cableTop = line.Tow ? kStrapTop : kDrumEnd;
+                    const f32 cableEnd = line.Tow ? kStrapEnd : kShankTop;
+                    f32 paid = 0.0f;
+                    if (line.Tow)
+                    {
+                        // Where a station's level ground ends the snow comes within a hand's height of the low
+                        // rope: the strap is taken up and the handle is held right at the rope.
+                        if (held > 0.0f && line.HandAt.IsValidIndex(i))
+                            paid = std::max(held * (frame[3].y - kHandleDrop - line.HandAt[i]), -kHandleDrop);
+                    }
+                    else
+                    {
+                        // Behind its riders the bar is 0.83 m above the snow. With nobody on it, it is
+                        // wound in, going up as well as coming back: who missed one shows.
+                        // On a steep side slope either rope can be too low for that. Then the shank
+                        // slides up behind the drum and the cable shrinks to nothing, not below.
+                        const f32 full = frame[3].y - GroundAt(line, glm::vec3(frame[3])) - 0.83f - kBarDrop;
+                        paid = glm::mix(std::min(full, 0.0f), full, held);
+                    }
+                    auto cable = glm::translate(frame, glm::vec3(0, -cableTop, 0));
+                    cable = glm::scale(cable, glm::vec3(1, std::max(0.01f, 1.0f + paid / (cableEnd - cableTop)), 1));
+                    write(*drawn[0], line.FirstCarrier + i, glm::translate(cable, glm::vec3(0, cableTop, 0)), glm::vec4(1));
                     write(*drawn[1], line.FirstCarrier + i, glm::translate(frame, glm::vec3(0, -paid, 0)), glm::vec4(1));
                 }
                 write(carriers, line.FirstCarrier + i, frame, glm::vec4(1));
@@ -1341,12 +1370,11 @@ namespace Kestrel::LiftVisuals
         return glm::mix(glm::mix(row[0], row[1], f.x), glm::mix(row[Across], row[Across + 1], f.x), f.y);
     }
 
-    Footing StandOn(const std::function<f32(f32)>& ground)
+    Footing StandOn(const std::function<f32(f32)>& ground, std::optional<f32> rise)
     {
-        // Every 0.3 m: a ski is three of those either way, and what is beyond counts less the further it is.
+        // Every 0.3 m: a ski is three of those either way.
         constexpr i32 half = 3, reach = 5;
         constexpr f32 step = kFootingReach / static_cast<f32>(reach);
-        constexpr f32 lifts = 0.35f; // metres a metre
         std::array<f32, 2 * reach + 1> heights{};
         for (i32 i = -reach; i <= reach; ++i)
             heights[static_cast<sizet>(i + reach)] = ground(static_cast<f32>(i) * step);
@@ -1355,13 +1383,20 @@ namespace Kestrel::LiftVisuals
         for (i32 i = -window; i <= window; ++i)
             out.Rise += heights[static_cast<sizet>(i + half + reach)] - heights[static_cast<sizet>(i - half + reach)];
         out.Rise /= static_cast<f32>(2 * window + 1) * 2.0f * static_cast<f32>(half) * step;
+        out.Rise = rise.value_or(out.Rise);
         out.Height = heights[static_cast<sizet>(reach)];
-        for (i32 i = -reach; i <= reach; ++i)
-        {
-            const f32 beyond = static_cast<f32>(std::max(std::abs(i) - half, 0)) * step;
-            out.Height = std::max(out.Height, heights[static_cast<sizet>(i + reach)] - out.Rise * static_cast<f32>(i) * step - lifts * beyond);
-        }
+        // Not lifted to what is beyond the ski: beside a bank people stood a hand's breadth in the air.
+        for (i32 i = -half; i <= half; ++i)
+            out.Height = std::max(out.Height, heights[static_cast<sizet>(i + reach)] - out.Rise * static_cast<f32>(i) * step);
         return out;
+    }
+
+    f32 RiseAcross(const std::function<f32(f32)>& ground)
+    {
+        // Half as many readings do: no ski's end shows here whether it is a centimetre off.
+        constexpr f32 step = kFootingReach / 3.0f;
+        const f32 rise = ground(3.0f * step) + ground(2.0f * step) + ground(step) - ground(-step) - ground(-2.0f * step) - ground(-3.0f * step);
+        return rise / (12.0f * step);
     }
 
     glm::vec2 GroundGrid::Within(glm::vec2 local) const
@@ -1511,6 +1546,7 @@ namespace Kestrel::LiftVisuals
                     line.Near = glm::distance(head + along * row, *world.Eye) < kNearMetres + kNearSlack;
                 }
                 line.DrawnDown.Init(0.0f, line.Grips.Num());
+                line.HandAt.Init(0.0f, line.Grips.Num());
                 line.Loaded.Init(0.0f, line.Grips.Num());
                 line.LastBoarded = 1.0e9;
                 line.Leaving.Reset();

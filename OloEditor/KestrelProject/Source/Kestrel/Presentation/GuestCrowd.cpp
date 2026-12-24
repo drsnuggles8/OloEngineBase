@@ -2628,15 +2628,16 @@ namespace Kestrel::GuestCrowd
         weight *= proxy.Snow;
         if (weight <= 0.0f)
             return;
-        constexpr f32 wide = 0.3f; // half the width of a stance
         const glm::vec2 at(proxy.Position.x, proxy.Position.z);
         const glm::vec2 ahead(std::sin(proxy.Yaw), std::cos(proxy.Yaw)), side(ahead.y, -ahead.x);
-        const auto boots = ground(at), left = ground(at + wide * side), right = ground(at - wide * side);
-        if (!boots || !left || !right || std::abs(*boots - proxy.Position.y) > kStationAgreement)
+        const auto boots = ground(at);
+        if (!boots || std::abs(*boots - proxy.Position.y) > kStationAgreement)
             return; // off the map, or not on this ground at all
-        const auto skis = LiftVisuals::StandOn([&](f32 further)
-                                               { return ground(at + further * ahead).value_or(*boots); });
-        const glm::vec2 slope = skis.Rise * ahead + (*left - *right) / (2.0f * wide) * side;
+        const auto along = [&](const glm::vec2& way)
+        { return [&ground, &boots, at, way](f32 further)
+          { return ground(at + further * way).value_or(*boots); }; };
+        const auto skis = LiftVisuals::StandOn(along(ahead));
+        const glm::vec2 slope = skis.Rise * ahead + LiftVisuals::RiseAcross(along(side)) * side;
         proxy.Position.y = glm::mix(proxy.Position.y, skis.Height, weight);
         proxy.Ground = glm::normalize(glm::mix(proxy.Ground, glm::normalize(glm::vec3(-slope.x, 1.0f, -slope.y)), weight));
     }

@@ -252,14 +252,14 @@ namespace Kestrel::GuestCrowd
         std::array<f32, kClipCount> Duration{};
     };
 
-    // The crowd member for a proxy: transform, previous transform (`previous`, or
-    // the transform itself for a guest that just appeared), clip and phase.
     // Puts somebody who stands on the ground itself onto it as it really is there, `weight` of the
     // way (0 to 1): the runs and the snow round a station are known every few metres only, and skis
     // three centimetres under the snow are gone (LiftVisuals::StandOn).
     using GroundHeight = std::function<std::optional<f32>(glm::vec2)>;
     void FollowGround(const GroundHeight& ground, f32 weight, Proxy& proxy);
 
+    // The crowd member for a proxy: transform, previous transform (`previous`, or
+    // the transform itself for a guest that just appeared), clip and phase.
     [[nodiscard]] OloEngine::InstanceData ToMember(const Proxy& proxy, u64 stableId, const glm::vec3& rebasedOrigin,
                                                    const BodyClips& clips, const glm::mat4* previous);
 

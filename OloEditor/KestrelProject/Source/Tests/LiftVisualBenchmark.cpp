@@ -337,7 +337,7 @@ namespace Kestrel::Tests
             return owners;
         }
 
-        TEST(LiftVisualBenchmark, TenLinesKeepEveryPartAndOnlyTheirStationsCastShadows)
+        TEST(LiftVisualBenchmark, TenLinesKeepEveryPartAndAllButTheirRopesCastShadows)
         {
             auto scene = Scene::Create();
             ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, 600.0f, false));
@@ -350,7 +350,9 @@ namespace Kestrel::Tests
                 auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(owner));
                 ASSERT_TRUE(entity);
                 auto& batch = entity->GetComponent<InstancedMeshComponent>();
-                EXPECT_EQ(batch.CastShadows, entity->GetName().starts_with("Lift station"));
+                // These are chairlifts: their chairs and towers too, or a rider in the air has a shadow without a chair.
+                const auto& name = entity->GetName();
+                EXPECT_EQ(batch.CastShadows, name.starts_with("Lift station") || name == "Lift tower" || name == "Lift carriers") << name;
                 auto& [groups, members] = counts[entity->GetName()];
                 ++groups;
                 members += batch.Instances.Num();

@@ -19,6 +19,10 @@ namespace Kestrel::LiftVisuals
     inline constexpr f32 kDrumEnd = 1.54f;
     inline constexpr f32 kShankTop = 1.62f;
     inline constexpr f32 kBarDrop = 2.97f;
+    // A rope tow's handle, the same way: its strap stretches between these two, down to the hand.
+    inline constexpr f32 kStrapTop = 0.16f;
+    inline constexpr f32 kStrapEnd = 0.33f;
+    inline constexpr f32 kHandleDrop = 0.42f;
 
     // A chair hangs by its weight, turned about the grip with its seat to the front: radians,
     // empty (13 degrees, the models' surfaces weighed) and with somebody in it (6).
@@ -65,20 +69,22 @@ namespace Kestrel::LiftVisuals
         Fault   // it cannot run until something is put right
     };
 
-    // The ground around a station in the station's own frame, one height every Step metres.
     // How a pair of skis lies on uneven ground: its height at the boots and its rise a metre ahead.
     struct Footing
     {
         f32 Height = 0.0f;
         f32 Rise = 0.0f;
     };
-    // `ground` is the height so many metres ahead of the boots, from kFootingReach behind them on. A ski is
-    // stiff, and whoever comes to the edge of levelled ground does not tip over it at once: the rise
-    // follows over three metres, and the skis are lifted to what lies ahead before they reach it. No
-    // part of them is under the snow; near such an edge they are a hand's breadth over it.
+    // `ground` is the height so many metres ahead of the boots, asked for up to kFootingReach either way.
+    // A ski is stiff and somebody crosses an edge of the ground over its length, not at once: the rise
+    // is that over three metres, or `rise` where that is settled. The skis lie on the highest that is
+    // under them, so some of them always touches.
     inline constexpr f32 kFootingReach = 1.5f;
-    [[nodiscard]] Footing StandOn(const std::function<f32(f32)>& ground);
+    [[nodiscard]] Footing StandOn(const std::function<f32(f32)>& ground, std::optional<f32> rise = std::nullopt);
+    // The rise to the side by the same rule, `ground` being the height so many metres to that side.
+    [[nodiscard]] f32 RiseAcross(const std::function<f32(f32)>& ground);
 
+    // The ground around a station in the station's own frame, one height every Step metres.
     struct GroundGrid
     {
         glm::vec2 First{ 0.0f };
@@ -175,7 +181,8 @@ namespace Kestrel::LiftVisuals
         u64 Boarded = 0;                                    // today, as of the last tick: numbers the queue
         OloEngine::TArray<LiftBoarding::Departure> Leaving; // from the queue's head; empty when not Near
         bool Foreseen = false;                              // Leaving is this frame's forecast, even if nobody leaves soon
-        OloEngine::TArray<f32> DrawnDown;                   // per grip: 0 a T-bar wound in, 1 behind its riders
+        OloEngine::TArray<f32> DrawnDown;                   // per grip: 0 a T-bar wound in or a handle hanging, 1 with its riders
+        OloEngine::TArray<f32> HandAt;                      // per grip of a rope tow: the height its rider's hand has the handle at
         OloEngine::TArray<f32> Loaded;                      // per grip: 0 an empty chair, 1 with somebody in it
         f64 LastBoarded = 1.0e9;                            // drive seconds since a carrier passed the wheel for somebody
         OloEngine::TArray<u64> Owners;
