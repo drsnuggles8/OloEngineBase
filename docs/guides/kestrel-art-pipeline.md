@@ -94,7 +94,7 @@ to be, with three reference assets and the budgets' reasons, in the
    python OloEditor/KestrelProject/Tools/ArtPipeline/register_assets.py
    ```
 
-   A building gets its model handle in `Buildings.olocontent` (`Mesh:`).
+   A building gets its model handle in `Buildings.olocontent` (`Mesh:`, and `SnowMesh:` for the one with snow on its roof).
 
 A model that is not generated (a scan, a purchased model) skips step 1 and needs a register
 entry and a `NOTICE` before it is committed.

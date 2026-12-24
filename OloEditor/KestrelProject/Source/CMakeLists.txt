@@ -196,6 +196,7 @@ olo_add_game_module(Kestrel
     TEST_MAIN Tests/KestrelTestMain.cpp
     TEST_SOURCES
         Tests/KestrelStressTest.cpp
+        Tests/KestrelRoofSnowTest.cpp
         Tests/KestrelNamedSaveTest.cpp
         Tests/KestrelResortSavesTest.cpp
         Tests/KestrelPlayerTextTest.cpp

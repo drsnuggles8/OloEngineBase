@@ -14,6 +14,8 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "OloEngine/Core/Application.h"
@@ -41,6 +43,7 @@
 #include <format>
 #include <limits>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -51,6 +54,8 @@ namespace Kestrel::Construction
         u64 Id;
         u64 Asset;
         OloEngine::FString Definition;
+        bool RoofSnow = false;
+        u64 SnowHours = 0; // of the snowpack when the roof was last looked at
     };
 
 } // namespace Kestrel::Construction
@@ -1524,26 +1529,38 @@ namespace Kestrel::Construction
             glm::vec3 Scale{ 1.0f };
         };
 
-        VisualPlan PlanVisual(Scene& scene, const ContentDefinition* definition, const Record& building)
+        // One of a definition's two models, "Mesh" or "SnowMesh"; none for "0".
+        Ref<MeshSource> LoadModel(const ContentDefinition& definition, std::string_view field)
+        {
+            const std::string_view mesh = definition.GetString(field).value_or("0");
+            if (mesh == "0" || !Project::HasAssetManager())
+                return nullptr;
+            u64 handle = 0;
+            Ref<MeshSource> model;
+            const auto [end, error] = std::from_chars(mesh.data(), mesh.data() + mesh.size(), handle);
+            if (error == std::errc{} && end == mesh.data() + mesh.size())
+                model = AssetManager::GetAsset<MeshSource>(AssetHandle(handle));
+            // A named model that does not load is a broken package, not a style choice: say so, and
+            // draw what is left, so the building is still there to see.
+            if (!model)
+                OLO_CORE_ERROR("[Kestrel] Building {}: {} '{}' is not a loadable MeshSource; drawing {}", definition.GetString("Name").value_or("?"), field, mesh,
+                               field == "Mesh" ? "its build box" : "the building without snow");
+            return model;
+        }
+
+        VisualPlan PlanVisual(Scene& scene, const ContentDefinition* definition, const Record& building, bool roofSnow)
         {
             VisualPlan plan;
             plan.Translation = scene.AbsoluteToRebased(building.Center);
             plan.Scale = building.Size;
-            const std::string_view mesh = definition ? definition->GetString("Mesh").value_or("0") : "0";
-            if (mesh == "0" || !Project::HasAssetManager())
+            if (!definition)
                 return plan;
-            u64 handle = 0;
-            const auto [end, error] = std::from_chars(mesh.data(), mesh.data() + mesh.size(), handle);
-            if (error == std::errc{} && end == mesh.data() + mesh.size())
-                plan.Model = AssetManager::GetAsset<MeshSource>(AssetHandle(handle));
+            if (roofSnow)
+                plan.Model = LoadModel(*definition, "SnowMesh");
             if (!plan.Model)
-            {
-                // A named model that does not load is a broken package, not a style choice:
-                // say so, and draw the box so the building is still there to see.
-                OLO_CORE_ERROR("[Kestrel] Building {}: model '{}' is not a loadable MeshSource; drawing its build box",
-                               definition->GetString("Name").value_or("?"), mesh);
+                plan.Model = LoadModel(*definition, "Mesh");
+            if (!plan.Model)
                 return plan;
-            }
             const glm::dvec3 authored = definition->GetVec3("Size").value_or(glm::dvec3(building.Size));
             plan.Scale = glm::vec3(building.Size) / glm::max(glm::vec3(authored), glm::vec3(1e-3f));
             plan.Translation.y -= building.Size.y * 0.5f;
@@ -1554,7 +1571,7 @@ namespace Kestrel::Construction
         // saved import settings) on a runtime-owned template entity that keeps its levels alive,
         // and copied, owning nothing, onto each building. Without it forty huts built forty
         // identical chains on the game thread and held forty copies of every level.
-        void AttachSharedLods(Scene& scene, Entity building, const Ref<MeshSource>& model)
+        Entity SharedLodChain(Scene& scene, const Ref<MeshSource>& model)
         {
             const std::string name = fmt::format("Kestrel LOD chain {}", static_cast<u64>(model->GetHandle()));
             Entity chain = scene.FindEntityByName(name);
@@ -1566,6 +1583,12 @@ namespace Kestrel::Construction
                 (void)ModelImporter::EnsureAutoLODGroup(chain);
                 chain.RemoveComponent<MeshComponent>();
             }
+            return chain;
+        }
+
+        void AttachSharedLods(Scene& scene, Entity building, const Ref<MeshSource>& model)
+        {
+            Entity chain = SharedLodChain(scene, model);
             if (!chain.HasComponent<LODGroupComponent>())
                 return;
             LODGroupComponent shared = chain.GetComponent<LODGroupComponent>();
@@ -1573,31 +1596,38 @@ namespace Kestrel::Construction
             building.AddComponent<LODGroupComponent>(std::move(shared));
         }
 
+        bool RoofSnowOf(const Scene& scene, const Record& building, bool shown)
+        {
+            return KeepsRoofSnow(shown, Snow::DepthAt(scene, { building.Center.x, building.Center.z }));
+        }
+
         // Built lifts share GuestCrowd's displayed instant in LiftVisuals.
         // Trails project separately because the parcel's foliage renderer can
         // appear later or be replaced without a construction change.
         void SyncVisuals(Scene& scene, const Site& site)
         {
-            const Application* app = Application::TryGet();
-            if (!app || app->IsHeadless())
-                return;
-
             // Saves retain the register. The editor and runtime derive these
             // renderable entities again when the restored register is published.
             const auto content = Content::ForScene(scene);
             const auto definitionOf = [&](const Record& record)
             { return content ? content->Find(record.Definition.ToView()) : nullptr; };
+            const auto* snowpack = Snow::Find(std::as_const(scene));
+            const u64 hours = snowpack ? snowpack->Hours : 0;
             std::unordered_set<u64> projected;
+            std::unordered_map<u64, bool> roofs; // the roofs of those drawn until now
             TArray<Entity> obsolete;
             auto visuals = scene.GetAllEntitiesWith<BuildingVisual, TransformComponent>();
             for (auto handle : visuals)
             {
-                const auto& visual = visuals.get<BuildingVisual>(handle);
+                auto& visual = visuals.get<BuildingVisual>(handle);
                 const auto& transform = visuals.get<TransformComponent>(handle);
                 const Record* record = FindPresent(site, visual.Id);
                 const bool building = record && record->Kind == Kind::Building;
-                const VisualPlan plan = building ? PlanVisual(scene, definitionOf(*record), *record) : VisualPlan{};
-                if (!building || record->Asset != visual.Asset || record->Definition != visual.Definition ||
+                const bool roofSnow = building && RoofSnowOf(scene, *record, visual.RoofSnow);
+                roofs[visual.Id] = roofSnow;
+                visual.SnowHours = hours;
+                const VisualPlan plan = building ? PlanVisual(scene, definitionOf(*record), *record, roofSnow) : VisualPlan{};
+                if (!building || roofSnow != visual.RoofSnow || record->Asset != visual.Asset || record->Definition != visual.Definition ||
                     !Math::BitwiseEqual(plan.Translation, transform.Translation) || !Math::BitwiseEqual(plan.Scale, transform.Scale))
                     obsolete.Add(Entity(handle, &scene));
                 else
@@ -1616,9 +1646,11 @@ namespace Kestrel::Construction
                 const auto color = definition ? definition->GetVec4("Color").value_or(neutral) : neutral;
                 Entity entity = scene.CreateEntity(std::string(name));
                 scene.MarkRuntimeOwned(entity);
-                entity.AddComponent<BuildingVisual>(record.Id, record.Asset, record.Definition);
+                const auto drawn = roofs.find(record.Id);
+                const bool roofSnow = drawn != roofs.end() ? drawn->second : RoofSnowOf(scene, record, false);
+                entity.AddComponent<BuildingVisual>(record.Id, record.Asset, record.Definition, roofSnow, hours);
                 auto& transform = entity.GetComponent<TransformComponent>();
-                const VisualPlan plan = PlanVisual(scene, definition, record);
+                const VisualPlan plan = PlanVisual(scene, definition, record, roofSnow);
                 transform.Translation = plan.Translation;
                 transform.Scale = plan.Scale;
                 if (plan.Model)
@@ -1626,6 +1658,10 @@ namespace Kestrel::Construction
                     // The model's own materials draw it, with its model's shared LOD chain.
                     entity.AddComponent<MeshComponent>(plan.Model);
                     AttachSharedLods(scene, entity, plan.Model);
+                    // The other season's model comes along now, with the building, and not with the
+                    // first snowfall in the middle of the game.
+                    if (const auto other = LoadModel(*definition, roofSnow ? "Mesh" : "SnowMesh"); other && other != plan.Model)
+                        (void)SharedLodChain(scene, other);
                     continue;
                 }
                 const auto cube = MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube);
@@ -1637,14 +1673,36 @@ namespace Kestrel::Construction
             }
         }
 
+        // Looks at the roofs once for every hour of snow: true when one of them changes.
+        bool RoofsChange(Scene& scene, const Site& site)
+        {
+            const auto* snowpack = Snow::Find(std::as_const(scene));
+            const u64 hours = snowpack ? snowpack->Hours : 0;
+            bool changes = false;
+            auto visuals = scene.GetAllEntitiesWith<BuildingVisual>();
+            for (const auto handle : visuals)
+            {
+                auto& visual = visuals.get<BuildingVisual>(handle);
+                if (visual.SnowHours == hours)
+                    continue;
+                visual.SnowHours = hours;
+                const Record* record = FindPresent(site, visual.Id);
+                changes |= record && RoofSnowOf(scene, *record, visual.RoofSnow) != visual.RoofSnow;
+            }
+            return changes;
+        }
+
         void ProjectVisuals(Scene& scene, Timestep)
         {
             Site* site = FindWritable(scene);
             if (!site)
                 return;
-            if (site->ProjectedRevision != site->Revision)
+            const Application* app = Application::TryGet();
+            const bool drawn = app && !app->IsHeadless();
+            if (site->ProjectedRevision != site->Revision || (drawn && RoofsChange(scene, *site)))
             {
-                SyncVisuals(scene, *site);
+                if (drawn)
+                    SyncVisuals(scene, *site);
                 site->ProjectedRevision = site->Revision;
             }
             ProjectTrails(scene, *site);
@@ -2147,6 +2205,28 @@ namespace Kestrel::Construction
         registry.AddSystem("Kestrel.ConstructionGround", &ProjectTerrain).Reads(kStateChannel).Before("PhysicsKick");
     }
 
+    bool KeepsRoofSnow(bool shown, f32 depthMetres)
+    {
+        return shown ? depthMetres >= kRoofSnowUntil : depthMetres >= kRoofSnowFrom;
+    }
+
+    void DrawBuildings(Scene& scene)
+    {
+        if (const Site* site = Find(std::as_const(scene)))
+            SyncVisuals(scene, *site);
+    }
+
+    std::optional<bool> HasRoofSnow(const Scene& scene, u64 id)
+    {
+        const auto visuals = scene.GetAllEntitiesWith<BuildingVisual>();
+        for (const auto handle : visuals)
+        {
+            if (const auto& visual = visuals.get<BuildingVisual>(handle); visual.Id == id)
+                return visual.RoofSnow;
+        }
+        return std::nullopt;
+    }
+
     void Register(GameModuleRegistry& registry)
     {
         registry.SetSaveGameSerializer<Site>(&SerializeSave);
@@ -2160,7 +2240,7 @@ namespace Kestrel::Construction
             .Reads(kStateChannel)
             .Reads(Ledger::kViewChannel)
             .Writes("Kestrel.ConstructionView");
-        registry.AddSystem("Kestrel.ConstructionProjection", &ProjectVisuals).Reads(kStateChannel).Writes(GameplayChannel::kLocalTransforms);
+        registry.AddSystem("Kestrel.ConstructionProjection", &ProjectVisuals).Reads(kStateChannel).Reads(Snow::kChannel).Writes(GameplayChannel::kLocalTransforms);
 
         registry.AddCommand<PlacementCommand>(std::string(kPlace), [](const Scene& scene, const PlacementCommand& command)
                                               { Quote quote; return ValidatePlacement(scene, command, false, quote); }, [](Scene& scene, const PlacementCommand& command)

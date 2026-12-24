@@ -193,6 +193,19 @@ namespace Kestrel::Construction
     void RebaseWorld(OloEngine::Scene& scene, const glm::vec3& shift);
     void Register(OloEngine::GameModuleRegistry& registry);
 
+    // ── The drawn buildings (#1930) ─────────────────────────────────────────
+    // A building has snow on its roof while snow lies where it stands (#2165): from the first depth
+    // on, and until less than the second is left, so that a thaw does not make roofs flicker.
+    // Presentation: no save and no digest holds it.
+    inline constexpr f32 kRoofSnowFrom = 0.08f;
+    inline constexpr f32 kRoofSnowUntil = 0.04f;
+    [[nodiscard]] bool KeepsRoofSnow(bool shown, f32 depthMetres);
+    // Brings the drawn buildings up to date with the site and the snow. The game does it itself after
+    // every change of the site and every hour of snow; a capture without an application calls it.
+    void DrawBuildings(OloEngine::Scene& scene);
+    // Whether a building is drawn as one with snow on its roof; nothing while it is not drawn.
+    [[nodiscard]] std::optional<bool> HasRoofSnow(const OloEngine::Scene& scene, u64 id);
+
     // Fault points for transaction tests. Gameplay commands always use None.
     // Each stage fails after it has written its part into the drafts: Terrain
     // after the record's terrain delta, Forest after its forest delta, Money

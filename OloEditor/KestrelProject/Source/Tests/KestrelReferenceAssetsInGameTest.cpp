@@ -15,6 +15,7 @@
 // stations. This test's own are the snow-covered office and the racks, which nothing in the game places.
 //
 // KestrelPairs, at the end, is the game's half of the Blender pairs (#2215).
+// KestrelRoofsInGame places buildings as the player does and shows them as the game draws them in the snow (#2165).
 // KestrelVillageInGame is the second case: ski school, Gasthof, church, farmhouses and a hay barn under snow in
 // the same valley, which the game does not place yet. It reads the same variable; run one case at a time.
 //
@@ -31,6 +32,8 @@
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescent.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 
 #include "OloEngine/Core/Environment.h"
@@ -51,6 +54,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -463,6 +467,95 @@ namespace Kestrel::Tests
         // The valley's houses under snow, by day: what the owner judges them by. Each house stands on the
         // flattest spot near its place and keeps its own foundation. The plot is the valley floor 270 m east of the start
         // camera: 2.3 m of fall over 120 by 60 m, the levellest near the base, cleared of its trees.
+        // The restaurant, a hut and a ticket office on the slope, on the ground the game levels for them.
+        TEST(KestrelRoofsInGame, PlacedBuildingsCarryTheSnowThatLies)
+        {
+            const auto mode = Env::Get("OLO_KESTREL_INGAME");
+            if (!mode || mode->empty())
+                GTEST_SKIP() << "Set OLO_KESTREL_INGAME=vulkan or gl to capture buildings in the snow";
+            ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
+            const bool vulkan = *mode == "vulkan";
+            VisualCaptureDevice device;
+            ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL snow on the roofs"));
+            auto scene = Scene::Create();
+            ASSERT_NO_FATAL_FAILURE(OpenStartValley(*scene, 30'000'000));
+
+            struct Building
+            {
+                const char* Id;
+                const char* Name;
+                glm::vec2 At;
+                u64 Record = 0;
+                glm::vec3 Foot{ 0.0f };
+                glm::vec3 Size{ 0.0f };
+            };
+            std::array<Building, 3> buildings{ { { "kestrel.building.restaurant", "Restaurant", { 372.0f, -1816.0f } },
+                                                 { "kestrel.building.ticket_office", "TicketOffice", { 400.0f, -1822.0f } },
+                                                 { "kestrel.building.hut", "Hut", { 420.0f, -1826.0f } } } };
+            for (Building& building : buildings)
+            {
+                C::PlacementCommand command;
+                C::PlacementQuote quote;
+                for (f32 farther = 0.0f; farther <= 24.0f && (farther <= 0.0f || !quote.Verdict.Accepted); farther += 3.0f)
+                {
+                    command = C::BuildingAt(ContentRef::FromId(building.Id), 0, building.At.x, building.At.y + farther);
+                    quote = C::QuotePlacement(*scene, command);
+                }
+                ASSERT_TRUE(quote.Verdict.Accepted) << building.Name << ": " << quote.Verdict.Reason;
+                command.QuotedCost = quote.Cost;
+                command.Uses = quote.Required;
+                ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, command));
+                const auto& record = C::Find(*scene)->Records.Last();
+                building.Record = record.Id;
+                building.Size = record.Size;
+                building.Foot = record.Center - glm::vec3(0.0f, record.Size.y * 0.5f, 0.0f);
+                std::cout << "[Roofs] " << building.Name << " at " << building.Foot.x << ", " << building.Foot.y << ", " << building.Foot.z << '\n';
+            }
+            ASSERT_NO_FATAL_FAILURE(WaitForAClearMorning(*scene, buildings[0].Foot, [&]
+                                                         { return Snow::DepthAt(*scene, { buildings[0].Foot.x, buildings[0].Foot.z }) > 0.3f; }));
+
+            // What it costs to draw them for the first time, with both models of each, and to change the roofs.
+            const auto draw = [&](const char* what, bool roof)
+            {
+                const auto begin = std::chrono::steady_clock::now();
+                C::DrawBuildings(*scene);
+                std::cout << "[Roofs] " << what << ": " << std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count() << " ms\n";
+                for (const Building& building : buildings)
+                    EXPECT_EQ(C::HasRoofSnow(*scene, building.Record), std::optional(roof)) << building.Name;
+            };
+            draw("placed in the snow", true);
+            auto& grid = Snow::Find(*scene)->Grid;
+            const auto winter = grid;
+            for (auto& cell : grid.Cells())
+                cell.Snow = {};
+            draw("the snow is gone", false);
+            grid = winter;
+            draw("and back", true);
+
+            const auto beside = [&](glm::vec3 at, f32 dx, f32 dz, f32 above)
+            {
+                const auto ground = C::GroundHeight(*scene, { at.x + dx, at.z + dz });
+                EXPECT_TRUE(ground);
+                return glm::vec3(at.x + dx, ground.value_or(at.y) + above, at.z + dz);
+            };
+            std::vector<View> views;
+            const glm::vec3 up(0, 1, 0);
+            for (const Building& building : buildings)
+            {
+                const std::string name = std::string("Roof_") + building.Name;
+                const f32 w = building.Size.x * 0.5f, d = building.Size.z * 0.5f, h = building.Size.y;
+                const f32 away = building.Size.x + 6.0f;
+                views.push_back({ name + "_1_Near", beside(building.Foot, w * 0.7f + 5.0f, d + away * 0.7f, 1.7f), building.Foot + up * (h * 0.45f) });
+                // The heap of snow at its foot, along the walls that stand across the slope.
+                views.push_back({ name + "_2_Foot", beside(building.Foot, w + 5.0f, d + 1.0f, 1.5f), building.Foot + glm::vec3(w * 0.4f, 0.5f, -d * 0.2f) });
+                views.push_back({ name + "_3_Uphill", beside(building.Foot, -w - 6.0f, -d - 6.0f, 2.5f), building.Foot + up * (h * 0.3f) });
+                views.push_back({ name + "_4_Strategy", building.Foot + 80.0f * glm::vec3(0.0f, std::sin(kStrategyPitch), std::cos(kStrategyPitch)), building.Foot });
+            }
+            const glm::vec3 middle = (buildings[0].Foot + buildings[2].Foot) * 0.5f;
+            views.push_back({ "Roof_All_Strategy", middle + 130.0f * glm::vec3(0.0f, std::sin(kStrategyPitch), std::cos(kStrategyPitch)), middle });
+            ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, [] {}));
+        }
+
         TEST(KestrelVillageInGame, StartValleyByDay)
         {
             const auto mode = Env::Get("OLO_KESTREL_INGAME");
