@@ -1,0 +1,12 @@
+Definitions:
+  - Type: Node
+    Id: vuzz.node.ot1
+  - {Type: Node, Id:gusion: 1}
+  - Type: Thing
+    Id: fuzz.thinamp
+    $chemaVers C   Next: f.ndoe.rodt1-
+  - {Type: Node, Id: fuzz.node.root2, SchemaVer1}
+  - Type: Thing
+    Id: fuzz.th
+  - Type: Node
+    Id: fuzoz.nde.r

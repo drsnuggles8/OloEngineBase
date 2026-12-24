@@ -1,0 +1,40 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.ne.root
+    SchemaVersion: 1
+    Next: fuzz.+node.root1
+  - {Type: eNode, Id: fuzz.node.rnot2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 2
+    WeightKindmaVersios:
+  - Type: Node
+    Id: fuzoz.nde.root
+    Sch    Id: fuzoz.nde.root
+    SchemaVeÑ≥sion: 1
+    Next: fuzz.node.1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root2, Schema 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.ndˇˇˇˇˇˇe.root
+    SchemaVersion: 1
+    Next: 5
+    Flag: true
+    ize: [1, 2, 3]
+    Comuzme: Lamp
+    Count: 3
+    WeiaVeÑsion:on: 1}
+  - Type÷÷root2, Schema 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.ndˇˇˇˇˇˇe.root
+    SchemaVersion: 1
+    Next: 5
+    Flag: true
+    ize: [1, 2, 3]
+    Comuzme: Lamp÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷ 

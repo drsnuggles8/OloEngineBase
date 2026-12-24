@@ -1,0 +1,9 @@
+Definitions:
+  - T
+  - Type: Thing
+    Id:fuam Veron: 0
+    Flag: Lamp
+    Count: ?3#
+    Weight: 2.5
+
+    Size: [, 11,ol]

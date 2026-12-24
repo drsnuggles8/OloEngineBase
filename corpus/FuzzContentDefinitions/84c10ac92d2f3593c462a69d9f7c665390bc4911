@@ -1,0 +1,18 @@
+Definitions:
+  - 1}
+  - Type: Thing
+    Id: òuzz.thing!amp
+   
+    SchemaVersion: 1
+    Name: Lamp
+    Count: 3
+    WeiF ght: 3.NNNNÿÿrue
+    Siersion: 1
+    Naÿ: Lamp
+   
+    Weight: 3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: [0.5, 0.25, 0.120, 1]
+    Kind: B
+    Needs: [e.root2]

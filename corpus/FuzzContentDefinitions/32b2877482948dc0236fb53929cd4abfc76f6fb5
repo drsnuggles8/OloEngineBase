@@ -1,0 +1,34 @@
+Definitions:
+  - Type: Node
+    maVers)onons:
+  - Type: Node
+    Id:ode.root2, SchemaVers)on: 2}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    h&&&&&&&&&mcaersion: 3
+    Name: Lamp
+    Count: 3
+    Weight: 28888.5
+    F: 2}
+  - Type: Thing
+    Id: fuzz.tming.lamp
+    h&&&&&: 2
+    Name: Lamp
+    Count: 3
+    Weight:Ie:od!.root2, SchemaVers)xnons:
+  - Type: Node
+    )d:ode.root2emaVers)on: 2}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    h&&&&&&&&&mcaersion: 2
+    Name: Lamp
+    Count: 3
+    Weight: 28888.5
+    F: 2}
+  - Type: Thing
+    Id: fuzz..lamp
+    h&&&&&&&&&mcaersion: 2
+    Name: Lamp
+    Count: 3
+    Weight: 28888.5
+    Flag:ot4]
