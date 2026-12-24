@@ -509,8 +509,8 @@ namespace Kestrel::GuestCrowd
             // Both ends keep the height they have (a run's end, a chair's deck), over a last step.
             const f32 rest = (1.0f - w) * length;
             OnSnow(station.NormalAt(stance, line.Yaw), out);
-            out.Snow = GroundShare(floor * (1.0f - Ease(rest / kStepMetres)));
             const f32 leaves = (1.0f - w) * (1.0f - Ease(w * length / kStepMetres)), comes = w * (1.0f - Ease(rest / kStepMetres));
+            out.Snow = GroundShare(floor * comes);
             out.Position.y += (from.Position.y - station.PointAt(way.At(0.0f), line.Yaw).y) * leaves +
                               (to.Position.y - station.PointAt(way.At(length), line.Yaw).y) * comes;
             out.Yaw = MixAngle(from.Yaw, line.Yaw + stance.Yaw, Ease(w * length / kTurnOnFootMetres));
