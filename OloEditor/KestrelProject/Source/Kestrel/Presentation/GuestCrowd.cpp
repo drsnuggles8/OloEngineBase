@@ -912,7 +912,8 @@ namespace Kestrel::GuestCrowd
                 const f32 wide = std::min(Width, kEdgeShare * halfWidth);
                 const f32 laneRoom = std::min(std::max(kEdgeShare * halfWidth - wide, 0.0f), WidestLane);
                 const f32 lane = std::clamp(static_cast<f32>(Guest.Lateral) / 127.0f * kLaneShare * halfWidth, -laneRoom, laneRoom);
-                return lane + wide * Swing(distance) * std::sin(kTwoPi * TurnPhase(distance));
+                // Not by TurnPhase: that stays short of 1 for the clip, and the line would stand still there.
+                return lane + wide * Swing(distance) * std::sin(kTwoPi * (GuestMotion::kTurnJoint + (distance - Begin) / std::max(Length, 1e-3f)));
             }
 
             [[nodiscard]] static glm::vec3 Beside(const PathSample& at, f32 aside)
