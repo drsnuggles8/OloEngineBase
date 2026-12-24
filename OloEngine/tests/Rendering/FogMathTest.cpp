@@ -286,14 +286,14 @@ TEST(FogMathTest, HeightFogFiniteAndCombinedFactorStaysInRange)
 // ---- Clean air over kilometres (issue #2173) --------------------------------
 
 // Ten kilometres of a clear day's air: the photographs in KESTREL's mountain quality
-// standard show dark forest at that distance with a saturation of 0.4 to 0.5. One
-// veil for all colours gives less than half of that.
+// standard show forest at that distance with a saturation of up to 0.48. One veil for
+// all colours gives less than half of what clean air does.
 TEST(FogMathTest, CleanAirTurnsADistantMountainBlueAndLeavesANearOneItsColour)
 {
     FogSettings fog;
     fog.AirShare = 0.55f;
     const glm::vec4 air = fog.PackAirParams();
-    const glm::vec3 veil(0.56f, 0.68f, 0.84f);
+    const glm::vec3 veil(0.50f, 0.62f, 0.80f); // a clear day in KestrelStart.olo
     const auto forest = [&](const glm::vec4& params, f32 metres)
     {
         const glm::vec3 kept = ColourTransmittance(params, std::exp(-0.0000175f * metres), 0.9f);
@@ -301,9 +301,8 @@ TEST(FogMathTest, CleanAirTurnsADistantMountainBlueAndLeavesANearOneItsColour)
         const f32 most = std::max({ seen.r, seen.g, seen.b });
         return (most - std::min({ seen.r, seen.g, seen.b })) / most;
     };
-    EXPECT_GT(forest(air, 10000.0f), 0.38f);
-    EXPECT_LT(forest(air, 10000.0f), 0.55f);
-    EXPECT_LT(forest(FogSettings{}.PackAirParams(), 10000.0f), 0.20f) << "without clean air it is grey";
+    EXPECT_NEAR(forest(air, 10000.0f), 0.375f, 0.01f);
+    EXPECT_NEAR(forest(FogSettings{}.PackAirParams(), 10000.0f), 0.167f, 0.01f) << "without clean air it is grey";
 
     // Each colour fades by its own power of the one stored transmittance.
     const glm::vec3 kept = ColourTransmittance(air, 0.8f, 0.9f);

@@ -51,7 +51,7 @@ namespace OloEngine
             f32 Fade = 1.0f;
             f32 FadeSeconds = 0.0f;
             f32 SinceNewer = 0.0f;
-            bool Shown = false; // the scene being drawn has such a ground
+            bool Shown = false;   // the scene being drawn has such a ground
             bool Resumed = false; // and the last one had not
             bool Ready = false;
             bool Stale = false; // the ground changed since the last state was asked for

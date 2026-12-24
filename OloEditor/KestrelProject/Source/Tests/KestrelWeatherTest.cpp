@@ -978,9 +978,9 @@ namespace Kestrel::Tests
         // From 5 km up onto the valley floor: the owner chose at most 8 %.
         EXPECT_LT(share(weather.m_PresetClear, 5'000.0f, 100.0f, 8'000.0f), 0.08f) << "the haze hides the valley from high above";
         // Along the valley and out of it, one ridge stands paler behind another.
-        const f32 near = share(weather.m_PresetClear, 1'000.0f, 700.0f, 3'000.0f);
-        const f32 far = share(weather.m_PresetClear, 1'000.0f, 700.0f, 10'000.0f);
-        EXPECT_GT(far, 2.0f * near);
+        const f32 at3km = share(weather.m_PresetClear, 1'000.0f, 700.0f, 3'000.0f);
+        const f32 at10km = share(weather.m_PresetClear, 1'000.0f, 700.0f, 10'000.0f);
+        EXPECT_GT(at10km, 2.0f * at3km);
         EXPECT_GT(share(weather.m_PresetClear, 150.0f, 600.0f, 5'000.0f), 0.10f);
 
         // What it adds to a black mountain 6 km away.
