@@ -257,7 +257,9 @@ namespace OloEngine::Tests
                 const Texel t = At(image, 3, 5);
                 EXPECT_EQ(t.A & kTerrainOverlayPatternMask, p) << "opacity " << opacity;
                 EXPECT_GT(t.A, 0) << "alpha 0 means uncovered";
-                EXPECT_NEAR(static_cast<f32>(t.A) / 255.0f, opacity, 8.0f / 255.0f);
+                // The faintest a covered texel gets is one step above the pattern's own bits.
+                const f32 faintest = static_cast<f32>(kTerrainOverlayPatternMask + 1) / 255.0f;
+                EXPECT_NEAR(static_cast<f32>(t.A) / 255.0f, std::max(opacity, faintest), 8.0f / 255.0f);
             }
             names.insert(std::string(DescribePattern(pattern)));
         }

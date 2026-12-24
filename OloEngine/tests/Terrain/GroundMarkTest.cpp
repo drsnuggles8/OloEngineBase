@@ -94,12 +94,14 @@ namespace OloEngine::Tests
         style.ArrowSpacing = 20.0f;
         style.ArrowSize = 6.0f;
         style.ArrowStroke = 1.0f;
-        const Line line{ { { 0.0f, 0.0f }, 5.0f }, { { 30.0f, 0.0f }, 5.0f }, { { 45.0f, 30.0f }, 7.0f } };
+        // The bend lies inside a dash: at the start of one, rounding would decide which piece paints the outside of it.
+        constexpr f32 bend = 31.0f;
+        const Line line{ { { 0.0f, 0.0f }, 5.0f }, { { bend, 0.0f }, 5.0f }, { { 46.0f, 30.0f }, 7.0f } };
         const auto whole = Bake(line, style);
         const std::span<const GroundBandPoint> all(line);
         const std::array<GroundBandNeighbour, 1> next{ { { all.subspan(1, 2), false } } }, previous{ { { all.subspan(0, 2), true } } };
         const auto first = Bake({ line[0], line[1] }, style, next);
-        const auto second = Bake({ line[1], line[2] }, style, previous, 30.0f);
+        const auto second = Bake({ line[1], line[2] }, style, previous, bend);
 
         i32 checked = 0, both = 0;
         for (f32 x = -4.0f; x < 52.0f; x += 0.61f)
