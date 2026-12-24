@@ -3,6 +3,7 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Ledger/KestrelLedgerTypes.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 
@@ -57,8 +58,9 @@ namespace Kestrel::Content
             // 3: the operated machine (#1743): spacing, rated capacity, loading by
             // skill and running cost. 4: the line's engineering (#1741): gradient,
             // spans, towers, rope clearance and sag, the carrier envelope a
-            // crossing is checked against, and the price of a tower.
-            schema.Version = 4;
+            // crossing is checked against, and the price of a tower. 5: the level
+            // pad under each station and the slope it takes (#2157).
+            schema.Version = 5;
             schema.IdPrefix = "kestrel.lift.";
             schema.Fields.Add(F::String("Name").Presentation());
             schema.Fields.Add(F::Enum("Kind", { "Surface", "Aerial" }));
@@ -121,6 +123,19 @@ namespace Kestrel::Content
             // lifts' towers keep out of.
             schema.Fields.Add(F::Number("CorridorHalfWidthMetres").Range(0.5, 50.0));
             schema.Fields.Add(Price("CostPerTower"));
+            // The level ground a station stands on, across and along the line, and
+            // the steepest ground it is levelled on.
+            schema.Fields.Add(F::Number("StationPadWidthMetres").Range(1.0, 50.0));
+            schema.Fields.Add(F::Number("StationPadLengthMetres").Range(1.0, 50.0));
+            schema.Fields.Add(F::Number("MaxStationSlopePercent").Range(1.0, 300.0));
+            // The ground cleared of trees at each station, where its guests queue,
+            // board and leave: metres from the station to each edge, looking up the
+            // line. The queue and the way out make them uneven.
+            for (const std::string_view station : { "Bottom", "Top" })
+            {
+                for (const std::string_view side : { "Downhill", "Uphill", "Left", "Right" })
+                    schema.Fields.Add(F::Number(std::format("{}Clear{}Metres", station, side)).Range(1.0, 100.0));
+            }
             schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
             return schema;
         }
@@ -144,6 +159,29 @@ namespace Kestrel::Content
             return schema;
         }
 
+        // How the ground under a building or a lift station is levelled (#2157).
+        ContentTypeSchema Pad()
+        {
+            ContentTypeSchema schema;
+            schema.Type = FString(kPad);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.pad.";
+            schema.Fields.Add(F::String("Name").Presentation());
+            // One Work of kind Grade, whose UnitCost prices each cubic metre.
+            schema.Fields.Add(F::ReferenceList("Grading", kWork));
+            // One Work of kind Clear, whose UnitCost prices each square metre of
+            // forest cleared at a lift's stations.
+            schema.Fields.Add(F::ReferenceList("Clearing", kWork));
+            // Level metres around the footprint.
+            schema.Fields.Add(F::Number("MarginMetres").Range(0.0, 20.0));
+            // The steepest bank between the level ground and the mountain.
+            schema.Fields.Add(F::Number("MaxBankPercent").Range(10.0, 300.0));
+            // The deepest cut and the highest fill inside the margin.
+            schema.Fields.Add(F::Number("MaxCutMetres").Range(0.1, 50.0));
+            schema.Fields.Add(F::Number("MaxFillMetres").Range(0.1, 50.0));
+            return schema;
+        }
+
         ContentTypeSchema PisteRule()
         {
             ContentTypeSchema schema;
@@ -159,6 +197,10 @@ namespace Kestrel::Content
             // The steepest sustained gradient, in percent, a piste may have and
             // still be assessed at this class.
             schema.Fields.Add(F::Number("MaxGradientPercent").Range(0.0, 200.0));
+            // The snow a run of this class needs at its thinnest place: it closes
+            // below CloseSnowCm and opens again at OpenSnowCm (#2169).
+            schema.Fields.Add(F::Integer("OpenSnowCm").Range(i64{ 3 }, i64{ 1'000 }).Optional(ContentValue::MakeInteger(30)));
+            schema.Fields.Add(F::Integer("CloseSnowCm").Range(i64{ 3 }, i64{ 1'000 }).Optional(ContentValue::MakeInteger(15)));
             schema.Fields.Add(F::Integer("MinimumWidthCm").Range(i64{ 0 }, i64{ std::numeric_limits<u32>::max() }).Optional(ContentValue::MakeInteger(0)));
             schema.Fields.Add(F::Vec4("Color").Range(0.0, 1.0).Presentation().Optional(ContentValue::MakeVec4(0.5, 0.5, 0.5, 1.0)));
             return schema;
@@ -260,6 +302,38 @@ namespace Kestrel::Content
             return schema;
         }
 
+        // The ski school's rules (#1859, G-13, AUD-25). Every value is an EXP-05 /
+        // EXP-07 placeholder proposal in data.
+        ContentTypeSchema SkiSchoolModel()
+        {
+            constexpr i64 maxLesson = SkiSchool::kMaxLessonPrice / Ledger::kMinorUnitsPerWhole;
+            ContentTypeSchema schema;
+            schema.Type = FString(kSkiSchoolModel);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.ski_school.";
+            schema.Fields.Add(F::String("Name").Presentation());
+            schema.Fields.Add(Price("DefaultLessonPrice", maxLesson));
+            // What a lesson is worth to a guest who wants one most and needs it most.
+            schema.Fields.Add(Price("LessonWorth", maxLesson));
+            schema.Fields.Add(Price("InstructorHourlyWage", kMaxOperatorWage / Ledger::kMinorUnitsPerWhole));
+            // Pupils an instructor teaches at once.
+            schema.Fields.Add(F::Integer("GroupSize").Range(i64{ 1 }, i64{ SkiSchool::kMaxGroup }));
+            // Instructors at each school: a new one's, and the most it employs.
+            schema.Fields.Add(F::Integer("DefaultInstructors").Range(i64{ 0 }, i64{ SkiSchool::kMaxInstructors }));
+            schema.Fields.Add(F::Integer("MaxInstructors").Range(i64{ 1 }, i64{ SkiSchool::kMaxInstructors }));
+            schema.Fields.Add(F::Integer("LessonMinutes").Range(i64{ 1 }, i64{ 480 }));
+            // Skill points (0 to 1000) a lesson gives a first-day skier on good snow.
+            // It falls evenly to nothing at SkillCeiling, which no lesson passes, and is
+            // cut where it would open two harder classes of run at once (SkiSchool::GainOf).
+            schema.Fields.Add(F::Integer("MaxSkillGain").Range(i64{ 0 }, i64{ SkiSchool::kMaxSkillGain }));
+            schema.Fields.Add(F::Integer("SkillCeiling").Range(i64{ 1 }, i64{ SkiSchool::kMaxSkillCeiling }));
+            // The share of that gain left on ice, crud, slush or wet snow.
+            schema.Fields.Add(F::Integer("PoorSnowGainPercent").Range(i64{ 0 }, i64{ 100 }));
+            // Mood points (0 to 1000) a finished lesson adds.
+            schema.Fields.Add(F::Integer("MoodGain").Range(i64{ 0 }, i64{ 200 }));
+            return schema;
+        }
+
         ContentTypeSchema ClimateMonth()
         {
             ContentTypeSchema schema;
@@ -306,11 +380,13 @@ namespace Kestrel::Content
         schemas.Add(Building());
         schemas.Add(LiftType());
         schemas.Add(Work());
+        schemas.Add(Pad());
         schemas.Add(PisteRule());
         schemas.Add(TechNode());
         schemas.Add(PassProduct());
         schemas.Add(LoanProduct());
         schemas.Add(EconomyModel());
+        schemas.Add(SkiSchoolModel());
         schemas.Add(ClimateMonth());
         schemas.Add(ClimateStation());
         return schemas;

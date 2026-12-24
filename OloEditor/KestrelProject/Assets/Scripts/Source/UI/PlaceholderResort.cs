@@ -101,6 +101,8 @@ namespace Kestrel.UI
         private WeatherKind m_LastWeatherKind = WeatherKind.Snowfall;
         public SimSpeed MaxSpeed => SimSpeed.Speed5;
         public string StopReason { get; private set; }
+        public bool InSkiSeason => true;
+        public ClockEvent? StoppedBy => null;
         public bool ClockAvailable => true;
         public bool Advancing => false;
         public string SpeedRefusal => null;
@@ -215,7 +217,7 @@ namespace Kestrel.UI
             while (m_SpeedRequests.Count > 0)
             {
                 SimSpeed requested = m_SpeedRequests.Dequeue();
-                if (requested < SimSpeed.Paused || requested > MaxSpeed)
+                if (requested < SimSpeed.Paused || (requested > MaxSpeed && requested != SimSpeed.Watch))
                     continue;
                 Speed = requested;
                 if (requested != SimSpeed.Paused)
@@ -229,7 +231,7 @@ namespace Kestrel.UI
                 Refresh(0);
                 return;
             }
-            double target = m_Minutes + realSeconds * MinutesPerSecondAtSpeed1 * (int)Speed;
+            double target = m_Minutes + realSeconds * (Speed == SimSpeed.Watch ? 1.0 / 60.0 : MinutesPerSecondAtSpeed1 * (int)Speed);
             // The scripted breakdown is a stop condition: the clock stops at the
             // event, whatever the speed, so no speed skips past it.
             bool stop = !m_BrokeDown && target >= BreakdownMinute;

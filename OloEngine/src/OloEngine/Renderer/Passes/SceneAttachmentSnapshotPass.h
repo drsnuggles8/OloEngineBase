@@ -41,6 +41,9 @@ namespace OloEngine
     //   using separate storage avoids that layout conflict and blanket feedback
     //   exemptions on the scene framebuffer.
     //
+    // DecalEntityID: attachment 1 after the last geometry and before the first decal.
+    // Decals write their own ID there, and a ground mark asks whose pixel it is about to cover.
+    //
     // A node with no reader is culled, so disabled consumers pay for no copy.
     class SceneAttachmentSnapshotPass : public RenderGraphNode
     {
@@ -52,6 +55,7 @@ namespace OloEngine
             FluidDepth,
             GroomDepth,
             GroomEntityID,
+            DecalEntityID,
             DiffusionDepth,
             DiffusionHandoff,
         };

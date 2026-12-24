@@ -37,17 +37,24 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Operated lifts: the machine, queues, gates, costs, views and save](gameplay/lifts.md) — technical contract of the native module (#1743).
 - [The lift tool: a line, its towers, its refusals and its crossings](gameplay/lift-tool.md) — technical contract of the native module (#1741).
 - [Guests: day visitors, routes, needs and satisfaction](gameplay/guests.md) — technical contract of the native module (#1745, #1746).
+- [Ski patrol: opening sweeps, crash response and avalanche duties](gameplay/patrol.md) — technical contract of the native module (#1857).
+- [Reputation and the star rating: what counts, the switch, views, the panel and save](gameplay/reputation.md) — technical contract of the native module (#1860).
+- [Ski school: lessons, instructors, prices and skill](gameplay/ski-school.md) — technical contract of the native module (#1859).
 - [User experience and interaction](experience/UX.md)
+- [Camera and mouse pointer: how they behave](experience/camera-and-pointer.md) — for the owner's trial (#2205).
 - [Advisors, automation and onboarding](experience/advisors-and-onboarding.md)
 - [Art direction, animation and audio](experience/art-direction.md)
+- [Winter look](experience/winter-look.md)
 - [Modding, content integrity and sharing](content/modding-and-sharing.md)
 - [Regional and historical data](content/regional-and-historical-data.md)
+- [Environment quality standard: trees, rock and ground](content/environment-quality-standard.md) — what they must look like at each distance (#2166).
 - [Human playtesting and findings](validation/playtesting.md)
 - [Automated balancing, replay and acceptance](validation/automated-balancing.md)
 - [Deterministic core: random-number domains and the state digest](validation/deterministic-core.md) — technical contract of the native module (#1841).
 - [CP0 headless fixture and population ladder](validation/headless-fixture.md) — run the same simulation core in repeated and paired seed batches and record its synthetic scale (#1848).
 - [Content definitions: schemas, IDs and the content fingerprint](validation/content-definitions.md) — technical contract of the native module (#1843).
 - [Slice Valley weather](validation/climate-weather.md) — climate provenance, local queries, forecasts and verification (#1735).
+- [The first winter of a new sandbox](validation/first-winter.md) — how often the first run opens after a start on 1 November, and what that does to the money (#2169).
 - [Simulation clock and calendar](validation/simulation-clock.md) — technical contract of the native module (#1842): the tick model, the calendar, speeds, stop conditions and rate reporting.
 - [Save and resume: the versioned KESTREL save](validation/save-and-resume.md) — technical contract of the native module (#1755): what a save holds, the save version, refusal, backup and the message.
 - [Steam distribution, feedback and privacy](validation/steam-and-feedback.md)

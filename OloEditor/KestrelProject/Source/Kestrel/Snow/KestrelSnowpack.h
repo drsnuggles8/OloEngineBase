@@ -3,6 +3,8 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Snow/Snowpack.h"
 
+#include <glm/glm.hpp>
+
 #include <string_view>
 
 namespace OloEngine
@@ -62,11 +64,22 @@ namespace Kestrel::Snow
     // Native traffic integration caches this for the duration of a guest tick.
     [[nodiscard]] Field* Find(OloEngine::Scene& scene);
     [[nodiscard]] Quality Classify(const OloEngine::Snowpack::Column& snow, i32 wear);
+    // The surface at a place, absolute metres. Packed snow without a snowpack or off
+    // its terrain: a flat headless network needs neither.
+    [[nodiscard]] Quality QualityAt(const OloEngine::Scene& scene, glm::vec2 absoluteXZ);
     // EXP-06 Alpine response. Keep tuning on the game side of ADR 0027.
     // Wetting the surface compacts a winter column toward a proposed 320 kg/m³
     // bulk density (February sensitivity study in the snowpack contract).
     inline constexpr OloEngine::Snowpack::Parameters kAlpine{ .ColdDensity = 270, .WetDensity = 320, .AirMeltPerDegree = 120, .OverheadMelt = 1350, .ClearSkyLoss = 215 };
     [[nodiscard]] OloEngine::Snowpack::Forcing ForcingOf(const OloEngine::Climate::Hour& hour, f32 altitudeMetres);
+    // Runs the weather and the snowpack from the first of the weather component's
+    // SnowFromMonth up to the world's start date, and opens the start date's weather
+    // (#2169). The result is the snow, the weather and the Kestrel.Weather stream of a
+    // world that started on that first and ran to the start date; no other random
+    // stream is drawn from and no clock time passes. Does nothing for a world that has
+    // started, already holds weather or snow, or asks for none, so a loaded save keeps
+    // its own. Returns the days simulated.
+    u32 SimulateAutumn(OloEngine::Scene& scene);
     void Step(Field& field, const KestrelWeatherComponent& weather, const GeoReference::Frame& geo, const CalendarDate& date, u32 hour);
     // Native simulation input. No camera, visual tracks, HUD or script writes.
     bool ApplyTraffic(Field& field, const Traffic& input);

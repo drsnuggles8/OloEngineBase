@@ -1477,7 +1477,7 @@ void main()
             << "These shaders build as the Vulkan material heap arm but still declare one of the five\n"
                "material-local samplers. CommandDispatch::BindPBRTextures skips those five binds for such a\n"
                "program, so the declaration is a sampler NOTHING binds — it samples whatever that unit last\n"
-               "held and the frame still looks plausible. Convert it with OLO_HEAP_MATERIAL_TEX_2D, or take\n"
+               "held and the frame still looks plausible. Convert it with OLO_HEAP_SURFACE_TEX_2D, or take\n"
                "the shader off the arm (ADR 0011 amendment (96))."
             << report;
     }
@@ -1981,6 +1981,7 @@ void main()
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #define OLO_GPU_SCENE_MATERIAL_ACTIVE 1u
+#define OLO_GPU_SCENE_MATERIAL_SINGLE_LEVEL_SHIFT 15u
 )" + body + R"(
 layout(local_size_x=1) in;
 layout(std140,binding=0) uniform Params { uvec4 ref; uvec4 address; };

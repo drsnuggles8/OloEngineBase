@@ -295,11 +295,20 @@ void oloVTSampleSurface(OloVTParams p, OloVTSector s, vec2 virtualUV, float mip,
 // path for this pixel. Feedback is written either way; that is what converges
 // an unready sector.
 //
+// `outFiner` says how much of the pixel the cache is too coarse for: 0 while a texel of
+// the sector's finest image covers it, 1 from about half a texel on. The caller blends to
+// the layers themselves by it (oloTerrainBlendLayersNear), or the ground at the camera's
+// feet is a blur however large the cache is.
+// It says the same of ground seen at a shallow angle. The cache has square texels and one
+// mip, chosen for the pixel's LONG side, so everything across the view is averaged with it
+// and the ground smears into streaks; the layers' own maps are filtered anisotropically.
+// Only while the pixel's short side is still fine enough to show a layer's detail.
+//
 // Call ONLY under a uniform condition (Enabled is a UBO value): the mip
 // helper takes screen-space derivatives.
 bool oloVTResolveSurface(OloVTParams p, vec4 sectorA, vec4 sectorB, vec2 terrainUV, vec2 fragCoord,
                          out vec3 outAlbedo, out float outAO,
-                         out vec3 outNormal, out float outRoughness, out float outMetallic)
+                         out vec3 outNormal, out float outRoughness, out float outMetallic, out float outFiner)
 {
     OloVTSector s = oloVTDecodeSector(sectorA, sectorB);
     // Derivatives come from the CONTINUOUS scaled UV; the clamp below only
@@ -315,6 +324,13 @@ bool oloVTResolveSurface(OloVTParams p, vec4 sectorA, vec4 sectorB, vec2 terrain
     // request list has to describe the camera, not the cache. A mip below
     // zero survives into the word — it is the grow signal.
     oloVTWriteFeedback(p, fragCoord, virtualUV, mip, s.MaxMip);
+    vec2 dx = dFdx(scaledUV);
+    vec2 dy = dFdy(scaledUV);
+    float longSide = max(length(dx), length(dy));
+    float shortSide = abs(dx.x * dy.y - dx.y * dy.x) / max(longSide, 1e-20);
+    float stretch = log2(max(longSide, 1e-20) / max(shortSide, 1e-20));
+    outFiner = max(1.0 - smoothstep(-1.1, -0.1, mip),
+                   smoothstep(0.8, 1.6, stretch) * (1.0 - smoothstep(1.5, 3.0, mip - stretch)));
     if (s.Ready < 0.5)
     {
         outAlbedo = vec3(0.0);

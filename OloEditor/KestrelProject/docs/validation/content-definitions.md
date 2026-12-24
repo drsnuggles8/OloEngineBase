@@ -32,8 +32,9 @@ Native lift operation (#1743, [operated lifts](../gameplay/lifts.md)) reads the 
 
 ### LiftType
 
-IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`. Schema version 4 (#1743 added the operated machine, #1741 the line's
-engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering)). Every line field is a placeholder tunable.
+IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`. Schema version 5 (#1743 added the operated machine, #1741 the line's
+engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering), #2157 the stations'
+[level ground](../gameplay/construction-transactions.md#level-ground)). Every line field is a placeholder tunable.
 
 | field | kind | rule |
 |---|---|---|
@@ -50,9 +51,9 @@ engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering)).
 | `BaseCost`, `CostPerMetre` | integer ≥ 0 | whole currency units per lift and per metre of line: the price of a lift-kind construction record ([construction transactions](../gameplay/construction-transactions.md#records)) |
 | `MaxGradientPercent` | number 1–300 | a surface lift's steepest ground over 10 m; an aerial lift's steepest line and span |
 | `MinSpanMetres`, `MaxSpanMetres` | number 1–1000, 1–5000 | horizontal metres between two supports (stations and towers); the minimum at most the maximum |
-| `StationRopeHeightMetres` | number 0.1–50 | the rope's height above the ground at a station; within the rope clearance range |
+| `StationRopeHeightMetres` | number 0.1–50 | the rope's height above the ground at a station, which is the wheel's in its model; within the rope clearance range, or for an aerial lift down to `CarrierDropMetres` + 0.3 |
 | `MinTowerHeightMetres`, `MaxTowerHeightMetres` | number 0.1–100 | a tower from its base (pivot) to the rope |
-| `MinRopeClearanceMetres`, `MaxRopeClearanceMetres` | number 0–100, 0.1–200 | the loaded rope's least and the empty rope's greatest height above the ground between supports |
+| `MinRopeClearanceMetres`, `MaxRopeClearanceMetres` | number 0–100, 0.1–200 | the loaded rope's least and the empty rope's greatest height above the ground between supports; near a chair's low station less ([the lift tool](../gameplay/lift-tool.md#the-engineering)) |
 | `CatenaryMetres` | number 10–100 000 | the loaded rope's catenary parameter: mid-span sag about span² / (8 × this) |
 | `CarrierDropMetres` | number 0–50 | aerial: how far a loaded carrier reaches below the rope; surface: how high a standing rider reaches |
 | `SwingDegrees` | number 0–45 | the carriers' sideways swing, which widens the band a crossing is checked over |
@@ -60,6 +61,10 @@ engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering)).
 | `MaxTowerSlopePercent` | number 1–1000 | the steepest ground a tower stands on |
 | `CorridorHalfWidthMetres` | number 0.5–50 | the line's corridor either side; a lift-kind record's half width is at least this |
 | `CostPerTower` | integer ≥ 0 | whole currency units per tower, added to the lift record's price |
+| `StationPadWidthMetres`, `StationPadLengthMetres` | number 1–50 | the level ground a station stands on, across and along the line, before the margin |
+| `MaxStationSlopePercent` | number 1–300 | the steepest ground a station is levelled on |
+| `BottomClearDownhillMetres`, `BottomClearUphillMetres`, `BottomClearLeftMetres`, `BottomClearRightMetres` | number 1–100 | from the bottom station to the edges of the ground [cleared of trees](../gameplay/construction-transactions.md#station-clearing), looking up the line |
+| `TopClearDownhillMetres`, `TopClearUphillMetres`, `TopClearLeftMetres`, `TopClearRightMetres` | number 1–100 | the same at the top station |
 | `RequiresTech` | list of `TechNode` IDs | optional, default none; published as available or not in `Kestrel.Unlocks` ([research](../gameplay/research.md)) |
 
 ### Work
@@ -77,6 +82,22 @@ volume pricing is approved, its coefficients and the substrate factor are open).
 | `UnitCost` | integer ≥ 0 | whole currency units per metre of trail centre line, cubic metre of ground moved (cut plus fill), or square metre of forest cleared |
 | `RequiresTech` | list of `TechNode` IDs | optional, default none |
 
+### Pad
+
+IDs `kestrel.pad.*`. File: `Works.olocontent`. Schema version 1 (#2157). How the ground under a building or a lift
+station is [levelled](../gameplay/construction-transactions.md#level-ground); the game uses the first one, and content
+without one cannot place either. The values are first values for the owner's playtest (EXP-03,
+[C-04](../gameplay/construction.md#c-04)).
+
+| field | kind | rule |
+|---|---|---|
+| `Name` | string | presentation |
+| `Grading` | list of `Work` IDs | the first one is a `Grade` work, whose `UnitCost` prices each cubic metre of cut and fill |
+| `Clearing` | list of `Work` IDs | the first one is a `Clear` work, whose `UnitCost` prices each square metre of forest cleared at a lift's stations |
+| `MarginMetres` | number 0–20 | level metres around the footprint |
+| `MaxBankPercent` | number 10–300 | the steepest bank between the level ground and the mountain; 100 is 45 degrees |
+| `MaxCutMetres`, `MaxFillMetres` | number 0.1–50 | the deepest cut and the highest fill inside the margin; a site that needs more is refused |
+
 ### PisteRule
 
 IDs `kestrel.piste_rule.*`. File: `PisteRules.olocontent`. A difficulty class of one regional rating convention. Schema version 2.
@@ -87,6 +108,8 @@ IDs `kestrel.piste_rule.*`. File: `PisteRules.olocontent`. A difficulty class of
 | `Convention` | case-sensitive identifier string | names the regional convention. All three of a piste's rules must share the same nonempty identifier. |
 | `Rank` | integer 1–10 | easiest first within the convention |
 | `MaxGradientPercent` | number 0–200 | the steepest sustained gradient the class allows |
+| `OpenSnowCm` | integer 3–1000 | optional, default 30. A run closed for want of snow opens again when its thinnest place holds this much |
+| `CloseSnowCm` | integer 3–1000 | optional, default 15. An open run closes before the morning's opening when its thinnest place holds less. A value above `OpenSnowCm` counts as `OpenSnowCm` |
 | `MinimumWidthCm` | unsigned 32-bit integer | optional, default 0 selects a caller-supplied threshold. A positive value imposes a minimum for the rating class. |
 | `Color` | vec4, each 0–1 | presentation; optional |
 
@@ -129,6 +152,25 @@ File: `Economy.olocontent`. EconomyModel version 2 adds `OperatorHourlyWage` (#1
 | `MinDraw`, `MaxPrincipal` | integer ≥ 1 | whole currency units per draw and per product |
 
 `EconomyModel` (`kestrel.economy.*`): candidate pools (`BaseDailyCandidates`, `SeasonPassCandidates`, `BeginnerSharePercent`, `IntermediateSharePercent`), choice utilities (`NoVisitUtility`, `BaseVisitUtility`, `MatchedTerrainUtility`, `CapacityReferenceRidersPerHour`, `CapacityUtilityMax`, `DailyNoisePoints`, `PriceMoodPenaltyPerReference`), returning-guest parameters (`SatisfiedReturnThreshold`, `ReturnRateBasisPoints`, `ReturnDailyVisitBasisPoints`, `ReturnLoyaltyUtility`, `SeasonPassDailyVisitBasisPoints`), snow and weather modifiers (`GoodSnowWaterMm`, `MinSkiableSnowWaterMm`, `PowderSnowUtility`, `ThinSnowPenalty`, `StormWindMetresPerSecond`, `ColdDayCelsius`, `RainTemperatureCelsius`, `BadWeatherPenalty`, `ClearWeatherBonus`), calendar multipliers (`WeekdayDemandBp`, `FridayDemandBp`, `SaturdayDemandBp`, `SundayDemandBp`, `EarlySeasonDemandBp`, `PeakSeasonDemandBp`, `SpringSeasonDemandBp`) and distress caps (`MaxStandardDebt`, `IlliquidityCashThreshold`, `SoftDistressCreditLimit`, `DistressGraceMonths`). No field represents a star rating.
+
+### SkiSchoolModel
+
+IDs `kestrel.ski_school.*`. File: `SkiSchool.olocontent`. Schema version 1 (#1859). The [ski school](../gameplay/ski-school.md)'s
+rules; the first definition by ID is used. Every value is a placeholder tunable (EXP-05, EXP-07).
+
+| field | kind | rule |
+|---|---|---|
+| `Name` | string | presentation |
+| `DefaultLessonPrice` | integer 0–10 000 | whole currency units until the player sets a price |
+| `LessonWorth` | integer 0–10 000 | whole currency units a lesson is worth to a guest who wants and needs it most |
+| `InstructorHourlyWage` | integer 0–10 000 | whole currency units per instructor and operating hour |
+| `GroupSize` | integer 1–20 | pupils an instructor teaches at once |
+| `DefaultInstructors`, `MaxInstructors` | integer 0–20, 1–20 | at each school: when it opens, and at most |
+| `LessonMinutes` | integer 1–480 | |
+| `MaxSkillGain` | integer 0–500 | skill points (0 to 1000) for a first-day skier on good snow, falling evenly to 0 at the ceiling; the module cuts a gain that would open two harder classes of run at once |
+| `SkillCeiling` | integer 1–1000 | nobody at or above it takes a lesson, and no lesson passes it |
+| `PoorSnowGainPercent` | integer 0–100 | the share of the gain on ice, crud, slush or wet snow |
+| `MoodGain` | integer 0–200 | mood points (0 to 1000) a finished lesson adds |
 
 ### ClimateStation and ClimateMonth
 

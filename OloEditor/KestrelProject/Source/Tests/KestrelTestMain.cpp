@@ -11,6 +11,7 @@
 
 #include "Kestrel/KestrelModule.h"
 
+#include "OloEngine/Core/DiscreteGpuPreference.h"
 #include "OloEngine/Core/Interactivity.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Core/Log.h"

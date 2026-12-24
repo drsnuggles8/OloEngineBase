@@ -29,6 +29,9 @@ namespace OloEngine
             case Attachment::GroomEntityID:
                 SetName("GroomSceneEntitySnapshotPass");
                 break;
+            case Attachment::DecalEntityID:
+                SetName("DecalSceneEntitySnapshotPass");
+                break;
             case Attachment::DiffusionDepth:
                 SetName("DiffusionDepthSnapshotPass");
                 break;
@@ -68,6 +71,10 @@ namespace OloEngine
             case Attachment::GroomEntityID:
                 source = blackboard.Scene.SceneEntityID;
                 snapshot = blackboard.Scene.GroomSceneEntitySnapshot;
+                break;
+            case Attachment::DecalEntityID:
+                source = blackboard.Scene.SceneEntityID;
+                snapshot = blackboard.Scene.DecalSceneEntitySnapshot;
                 break;
             case Attachment::DiffusionDepth:
                 source = blackboard.Scene.SceneDepthAttachment;

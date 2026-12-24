@@ -70,6 +70,17 @@ vec4 oloHeapSampleLod(uint textureHeapIndex, uint samplerHeapIndex, vec2 uv, flo
 #define OLO_HEAP_MATERIAL_TEX_2D(textureHeapIndex, samplerHeapIndex) \
     sampler2D(g_OloHeapTexture2D[nonuniformEXT(textureHeapIndex)],    \
               g_OloHeapSampler[nonuniformEXT(samplerHeapIndex)])
+
+// A material map of the draw being shaded (issue #2168): OLO_HEAP_MATERIAL_TEX_2D with the
+// sampler chosen per map. The top bit of the lane (HeapBinding::kShaderHeapIsotropicBit, free
+// because no heap holds 2^31 descriptors) says the map has a single mip level and takes the
+// isotropic sampler; every other map takes the anisotropic one. It is masked off before the
+// lane is an index. Needs the material block and the OLO_MATERIAL_* lane names of BindlessHeap.glsl.
+#define OLO_HEAP_ISOTROPIC_BIT 0x80000000u
+#define OLO_HEAP_SURFACE_TEX_2D(surfaceLane)                                                                      \
+    OLO_HEAP_MATERIAL_TEX_2D((surfaceLane) & ~OLO_HEAP_ISOTROPIC_BIT,                                             \
+                             (((surfaceLane) & OLO_HEAP_ISOTROPIC_BIT) != 0u) ? OLO_MATERIAL_ISOTROPIC_SAMPLER_OFFSET \
+                                                                              : OLO_MATERIAL_SAMPLER_OFFSET)
 #else
 vec4 oloHeapSampleLod(uint textureHeapIndex, uint samplerHeapIndex, vec2 uv, float lod)
 {

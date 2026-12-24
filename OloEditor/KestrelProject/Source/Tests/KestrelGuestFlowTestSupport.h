@@ -36,7 +36,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(OloEngine::SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
         scene->SetRenderingEnabled(false);
         scene->PinGameContent();
-        scene->PrepareNewGameWorld({});
+        scene->PrepareNewGameWorld(BareJanuary());
         Clock::Ensure(*scene).Pacing.Speed = 0;
         scene->OnUpdateRuntime(OloEngine::Timestep{ 0.0f });
         ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));

@@ -924,7 +924,11 @@ namespace OloEngine::Tests::CrossPath
                 probe.CrossArm = { 0.15, 1.0e-5, "the same GTAO buffer on every path since #1452; 15 % covers "
                                                  "the forward paths building it from the prepass normals and "
                                                  "Deferred from the G-Buffer's packed ones" };
-                // AO darkens a flat-fill ambient of ~0.027: the term is small.
+                // AO darkens a flat-fill ambient of ~0.027: the term is small. Smaller still since light surfaces throw
+                // light back into the hollow (oloBouncedVisibility, #2215): 3.6e-4 beside the white kerb, a quarter of
+                // what it was. FSR2's own deviation did not shrink with it.
+                probe.TemporalCrossArm = Tolerance{ 0.15, 4.0e-5, "FSR2's reconstruction moves the term by 7e-5, "
+                                                                  "measured at 1.4e-3 and again at 3.6e-4" };
                 probe.MinimumSignal = 1.0e-4;
                 row.Probes.push_back(std::move(probe));
                 rows.push_back(std::move(row));
