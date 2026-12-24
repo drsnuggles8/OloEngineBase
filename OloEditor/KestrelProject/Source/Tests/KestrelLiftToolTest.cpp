@@ -1583,7 +1583,7 @@ namespace Kestrel::Tests
                 f32 steepest = 0.0f;
                 f32 buried = 0.0f;
                 std::array<u32, 2> onSnow{}, rough{}; // boots and ends of the skis, and between them
-                f32 boots = 0.0f;
+                f32 boots = 0.0f, banked = 0.0f;
                 u32 lifted = 0;
                 f32 highest = 0.0f, tipping = 0.0f;
                 std::string tipped;
@@ -1630,22 +1630,27 @@ namespace Kestrel::Tests
                         {
                             const auto member = GuestCrowd::ToMember(proxy, id, glm::vec3(0.0f), GuestCrowd::BodyClips{}, nullptr);
                             f32 lowest = std::numeric_limits<f32>::max(); // of the skis, over the ground
+                            const auto over = [&](f32 end) -> std::optional<f32>
+                            {
+                                const glm::vec3 at(member.Transform * glm::vec4(0.0f, 0.0f, end, 1.0f));
+                                const auto ground = Construction::ReadGroundHeight(*m_Scene, *site, { at.x, at.z });
+                                return ground ? std::optional(at.y - *ground) : std::nullopt;
+                            };
+                            const f32 stands = over(0.0f).value_or(0.0f);
+                            boots = std::max(boots, stands);
+                            lifted += stands > 0.125f;
                             for (const f32 end : { -0.9f, -0.6f, -0.3f, 0.0f, 0.3f, 0.6f, 0.97f })
                             {
-                                const glm::vec3 tip(member.Transform * glm::vec4(0.0f, 0.0f, end, 1.0f));
-                                if (const auto ground = Construction::ReadGroundHeight(*m_Scene, *site, { tip.x, tip.z }))
+                                if (const auto height = over(end))
                                 {
                                     // One end over it is no fault: on the edge of levelled ground a stiff ski's is in the air.
-                                    lowest = std::min(lowest, tip.y - *ground);
-                                    buried = std::max(buried, *ground - tip.y);
-                                    if (end == 0.0f)
-                                    {
-                                        boots = std::max(boots, tip.y - *ground);
-                                        lifted += tip.y - *ground > 0.125f;
-                                    }
+                                    lowest = std::min(lowest, *height);
+                                    // Where the skis would span a gap, the boots high over it, an end goes into the bank.
+                                    const bool spans = std::abs(end) > 0.8f && stands >= 0.10f;
+                                    (spans ? banked : buried) = std::max(spans ? banked : buried, -*height);
                                     // Counted on their own: between them it lies on an edge, or the edge comes up through it.
                                     const sizet between = std::abs(std::abs(end) - 0.45f) < 0.2f ? 1 : 0;
-                                    rough[between] += *ground - tip.y > 0.03f;
+                                    rough[between] += *height < -0.03f;
                                     ++onSnow[between];
                                 }
                             }
@@ -1698,8 +1703,8 @@ namespace Kestrel::Tests
                 EXPECT_GE(left.size(), 20u);
                 EXPECT_EQ(steepest > 0.05f, slope) << "whoever is on the snow has the skis on it: " << steepest;
                 // A ski is stiff: it bridges the edge of a station's levelled ground.
-                // At the foot of a bank the tips go into it; the boots stay near the snow.
-                EXPECT_LT(buried, 0.30f) << "metres some of a ski is under the snow";
+                EXPECT_LT(buried, 0.12f) << "metres some of a ski is under the snow";
+                EXPECT_LT(banked, 0.25f) << "metres an end of a ski is in a bank that the skis would span";
                 EXPECT_LT(20 * rough[0], onSnow[0] + 1) << "boots and ends more than 3 cm under it, of " << onSnow[0];
                 EXPECT_LT(20 * rough[1], onSnow[1] + 1) << "places between them more than 3 cm under it, of " << onSnow[1];
                 // The most a whole person may turn before one sees it (the movement review's limit).
