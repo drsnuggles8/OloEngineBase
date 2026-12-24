@@ -1,5 +1,0 @@
-De&ini {Type: Node, 
-Definitions:
-  - zz.node.root], Next: fuz.b}
-  - {Type: Thing, Id: fuzz.tg.x, SchemaVersion: 0, Count: NULL,tN}
-  - {Type: Thing, Id: fuzz.tg.x, SchemaVersion: 0, Count: NULL, Needs: [fuzz.issig]}

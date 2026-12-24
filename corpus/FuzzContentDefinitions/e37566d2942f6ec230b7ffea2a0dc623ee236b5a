@@ -1,8 +1,0 @@
-Definitions:
-  - Type: Node
-    Id: foot
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Tiions:
-  - {Type: Node, Id: fuzz.node.root, Schema_ersion: 0, After: [fuzz.node.b]}
-Definition 
-

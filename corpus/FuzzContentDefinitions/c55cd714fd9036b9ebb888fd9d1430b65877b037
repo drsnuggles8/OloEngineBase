@@ -1,8 +1,0 @@
-Definitions:
-  - {Type: zz.node440.b}
-  - {Type: Thing, Id: fuzz.tx, Schema0, Needs: Node, Ih: fuzz.node.root, SchemaVersion: 3480.b}
-  - {Type: Thing, Id: fuzz.tx, SSllchemaVersion∆ 1,F Count: 2000, Needs: Node, Ih: fuzz.node.root, SchemaVersion: 0008191152060862008.b}
-  - {-------------------00000ˇˇˇˇ000001024819115206086}
-  - {Type: Thing, Id:fuzz.tx, ø444444444444997708059.b}
-  - {Type: Thing, Id: fuzz.tx, SchemaVersion∆ 1,F Count: 2001de|.root, SchemaVersion: 0–œœœ000000000010248191152060862008.b}
-  - {Type: Thing, Id: fuzz.tx, øchmaVersion: 0,F Counrê 2000, Needs: [fuzz.node.missing, fuzz.node, uoCnig]}

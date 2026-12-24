@@ -1,4 +1,0 @@
-Definitions:
-  - Type: Thing
- 
-    Needs: [fuzz.node.ro,fuz1z.node.root2]
