@@ -52,7 +52,7 @@
 #include "OloEngine/Scene/Entity.h"
 #include "Platform/OpenGL/OpenGLDescriptorHeap.h"
 #include "Platform/OpenGL/OpenGLSamplers.h"
-#ifdef OLO_WITH_VULKAN
+#if OLO_WITH_VULKAN
 #include "Platform/Vulkan/VulkanSamplerHeap.h"
 #endif
 
@@ -423,10 +423,10 @@ namespace OloEngine::Tests
     {
         OLO_ENSURE_GPU_OR_SKIP();
         AddCorridor(true, false);
-        const bool vulkan = TestRenderBackend::IsVulkanProcess();
+        [[maybe_unused]] const bool vulkan = TestRenderBackend::IsVulkanProcess();
         const auto samplerCount = [vulkan]() -> sizet
         {
-#ifdef OLO_WITH_VULKAN
+#if OLO_WITH_VULKAN
             if (vulkan)
                 return VulkanSamplerHeap::Get().GetLiveSlotCount();
 #endif
