@@ -47,7 +47,8 @@ A crash injures one guest in ten, as [before](guests.md#crashes-and-satisfaction
 
 1. The free patroller who can be there first takes the call. A slide comes before a crash, then the longest wait.
 2. Treating takes 10 minutes. The sled then takes twice a typical guest's time for the rest of the run.
-3. At the foot of the run the guest leaves as `Injured`. Nobody is billed, whatever they have left (G-14).
+3. At the foot of the run the guest leaves as `Injured`: in the start valley by sled to the coach stop and by coach
+   ([the way out](guests.md#the-way-in-and-out)). Nobody is billed, whatever they have left (G-14).
 
 **Nobody waits longer than 40 minutes.** A guest no patroller can reach by then is reached by the mountain rescue
 from the valley, with a crew, without one and outside the shift. Anyone still out at midnight goes home with the
@@ -114,8 +115,8 @@ it to automatic.
 On the mountain (`GuestCrowd::MapPatroller`, `MapRescuer`) every patroller is the Garnet skier until the
 [patroller model](../content/asset-catalogue.md) exists. They stand at their posts, ski the run they sweep, come
 down to a casualty, stand beside it and lead it to the foot of the run. A patroller on its way over lifts and
-other runs is not drawn, because the state holds no route. The sled has no model yet: the casualty slides in its
-held fall pose. The patrol makes no sound of its own.
+other runs is not drawn, because the state holds no route. The sled has no model in the game yet: in the start valley
+it is a few boxes, elsewhere the casualty slides without one. The patrol makes no sound of its own.
 
 State views: `Kestrel.Patrol` (one row), `Kestrel.PatrolTasks` (a row per open call) and `Kestrel.PatrolRuns` (a
 row per run, with its cover in seconds). `KestrelPatrol.h` lists the columns.

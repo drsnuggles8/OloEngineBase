@@ -210,6 +210,7 @@ olo_add_game_module(Kestrel
         Tests/GuestCrowdCostTest.cpp
         Tests/GuestCrowdTest.cpp
         Tests/KestrelArrivalTest.cpp
+        Tests/KestrelArrivalVisualEvidenceTest.cpp
         Tests/KestrelGuestFlowTest.cpp
         Tests/KestrelGuestFlowTestSupport.h
         Tests/KestrelGuestFlowCostTest.cpp
