@@ -8419,7 +8419,6 @@ Entities:
       FontSize: 10
       Color: [1, 1, 1, 1]
       Alignment: 3
-
   - Entity: 174000000000001
     TagComponent:
       Tag: HUD Clock Icon
@@ -14397,44 +14396,18 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001001
       Children:
+        - 186000000001100
+        - 186000000001101
+        - 186000000001102
+        - 186000000001103
+        - 186000000001104
+        - 186000000001105
         - 186000000001002
         - 186000000001003
-        - 186000000001005
-        - 186000000001006
         - 186000000001007
-        - 186000000001008
-        - 186000000001009
-        - 186000000001010
-        - 186000000001011
-        - 186000000001012
-        - 186000000001013
-        - 186000000001014
-        - 186000000001015
-        - 186000000001016
-        - 186000000001017
-        - 186000000001018
-        - 186000000001019
-        - 186000000001020
-        - 186000000001021
-        - 186000000001022
-        - 186000000001023
-        - 186000000001024
-        - 186000000001025
-        - 186000000001026
-        - 186000000001027
-        - 186000000001028
-        - 186000000001029
-        - 186000000001030
-        - 186000000001031
-        - 186000000001032
-        - 186000000001033
-        - 186000000001034
-        - 186000000001035
-        - 186000000001036
-        - 186000000001041
-        - 186000000001046
-        - 186000000001051
-        - 186000000001056
+        - 186000000001107
+        - 186000000001108
+        - 186000000001109
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -14467,6 +14440,7 @@ Entities:
       ParentHandle: 186000000001001
       Children:
         - 186000000001004
+        - 186000000001111
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -14500,7 +14474,7 @@ Entities:
     TagComponent:
       Tag: Reputation Score
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14517,7 +14491,7 @@ Entities:
     TagComponent:
       Tag: Reputation Bar
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14556,7 +14530,7 @@ Entities:
     TagComponent:
       Tag: Reputation Headline
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14573,7 +14547,7 @@ Entities:
     TagComponent:
       Tag: Reputation Scores Caption
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14590,7 +14564,7 @@ Entities:
     TagComponent:
       Tag: Reputation Today Caption
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14607,7 +14581,7 @@ Entities:
     TagComponent:
       Tag: Reputation Name 0
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14624,7 +14598,7 @@ Entities:
     TagComponent:
       Tag: Reputation Bar 0
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14646,7 +14620,7 @@ Entities:
     TagComponent:
       Tag: Reputation Score 0
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14663,7 +14637,7 @@ Entities:
     TagComponent:
       Tag: Reputation Today 0
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14680,7 +14654,7 @@ Entities:
     TagComponent:
       Tag: Reputation Name 1
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14697,7 +14671,7 @@ Entities:
     TagComponent:
       Tag: Reputation Bar 1
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14719,7 +14693,7 @@ Entities:
     TagComponent:
       Tag: Reputation Score 1
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14736,7 +14710,7 @@ Entities:
     TagComponent:
       Tag: Reputation Today 1
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14753,7 +14727,7 @@ Entities:
     TagComponent:
       Tag: Reputation Name 2
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14770,7 +14744,7 @@ Entities:
     TagComponent:
       Tag: Reputation Bar 2
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14792,7 +14766,7 @@ Entities:
     TagComponent:
       Tag: Reputation Score 2
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14809,7 +14783,7 @@ Entities:
     TagComponent:
       Tag: Reputation Today 2
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14826,7 +14800,7 @@ Entities:
     TagComponent:
       Tag: Reputation Name 3
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14843,7 +14817,7 @@ Entities:
     TagComponent:
       Tag: Reputation Bar 3
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14865,7 +14839,7 @@ Entities:
     TagComponent:
       Tag: Reputation Score 3
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14882,7 +14856,7 @@ Entities:
     TagComponent:
       Tag: Reputation Today 3
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14899,7 +14873,7 @@ Entities:
     TagComponent:
       Tag: Reputation Name 4
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14916,7 +14890,7 @@ Entities:
     TagComponent:
       Tag: Reputation Bar 4
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14938,7 +14912,7 @@ Entities:
     TagComponent:
       Tag: Reputation Score 4
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14955,7 +14929,7 @@ Entities:
     TagComponent:
       Tag: Reputation Today 4
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14972,7 +14946,7 @@ Entities:
     TagComponent:
       Tag: Reputation Name 5
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -14989,7 +14963,7 @@ Entities:
     TagComponent:
       Tag: Reputation Bar 5
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -15011,7 +14985,7 @@ Entities:
     TagComponent:
       Tag: Reputation Score 5
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -15028,7 +15002,7 @@ Entities:
     TagComponent:
       Tag: Reputation Today 5
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -15045,7 +15019,7 @@ Entities:
     TagComponent:
       Tag: Reputation Drivers Caption
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -15062,7 +15036,7 @@ Entities:
     TagComponent:
       Tag: Reputation Driver 0
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children:
         - 186000000001037
         - 186000000001038
@@ -15152,7 +15126,7 @@ Entities:
     TagComponent:
       Tag: Reputation Driver 1
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children:
         - 186000000001042
         - 186000000001043
@@ -15242,7 +15216,7 @@ Entities:
     TagComponent:
       Tag: Reputation Driver 2
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children:
         - 186000000001047
         - 186000000001048
@@ -15332,7 +15306,7 @@ Entities:
     TagComponent:
       Tag: Reputation Driver 3
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children:
         - 186000000001052
         - 186000000001053
@@ -15422,7 +15396,7 @@ Entities:
     TagComponent:
       Tag: Reputation Praise
     RelationshipComponent:
-      ParentHandle: 186000000001001
+      ParentHandle: 186000000001107
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -15531,3 +15505,224 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 3
+  - Entity: 186000000001100
+    TagComponent:
+      Tag: Reputation Panel Plate
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001101
+    TagComponent:
+      Tag: Reputation Panel Roof 0
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001102
+    TagComponent:
+      Tag: Reputation Panel Roof 1
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001103
+    TagComponent:
+      Tag: Reputation Panel Roof 2
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001104
+    TagComponent:
+      Tag: Reputation Panel Roof 3
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001105
+    TagComponent:
+      Tag: Reputation Panel Badge
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children:
+        - 186000000001106
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001106
+    TagComponent:
+      Tag: Reputation Panel Badge Icon
+    RelationshipComponent:
+      ParentHandle: 186000000001105
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 186000000001107
+    TagComponent:
+      Tag: Reputation Panel Body
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children:
+        - 186000000001005
+        - 186000000001006
+        - 186000000001008
+        - 186000000001009
+        - 186000000001010
+        - 186000000001011
+        - 186000000001012
+        - 186000000001013
+        - 186000000001014
+        - 186000000001015
+        - 186000000001016
+        - 186000000001017
+        - 186000000001018
+        - 186000000001019
+        - 186000000001020
+        - 186000000001021
+        - 186000000001022
+        - 186000000001023
+        - 186000000001024
+        - 186000000001025
+        - 186000000001026
+        - 186000000001027
+        - 186000000001028
+        - 186000000001029
+        - 186000000001030
+        - 186000000001031
+        - 186000000001032
+        - 186000000001033
+        - 186000000001034
+        - 186000000001035
+        - 186000000001036
+        - 186000000001041
+        - 186000000001046
+        - 186000000001051
+        - 186000000001056
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIScrollViewComponent:
+      ScrollPosition: [0, 0]
+      ContentSize: [0, 0]
+      ScrollDirection: 0
+      ScrollSpeed: 28
+      ShowHorizontalScrollbar: false
+      ShowVerticalScrollbar: false
+      ScrollbarColor: [0.4, 0.4, 0.4, 0.6]
+      ScrollbarTrackColor: [0, 0, 0, 0]
+  - Entity: 186000000001108
+    TagComponent:
+      Tag: Reputation Panel Fade
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 186000000001109
+    TagComponent:
+      Tag: Reputation Panel More
+    RelationshipComponent:
+      ParentHandle: 186000000001001
+      Children:
+        - 186000000001110
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 186000000001110
+    TagComponent:
+      Tag: Reputation Panel More Label
+    RelationshipComponent:
+      ParentHandle: 186000000001109
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 186000000001111
+    TagComponent:
+      Tag: Reputation Close Icon
+    RelationshipComponent:
+      ParentHandle: 186000000001003
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
