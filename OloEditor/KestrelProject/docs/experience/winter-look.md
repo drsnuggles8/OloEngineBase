@@ -63,8 +63,8 @@ depth of ground at their height. Ground materials carry no snow colour of their 
 ## Haze
 
 Every weather of `KestrelStart.olo` has a haze (`WeatherStateComponent`, the four `Preset…` blocks), a clear day a thin blue one:
-about 3 % at 3 km, 12 % at 6 km, 35 % at most. Without it the mountains behind the valley are black in the morning (owner,
-2026-12-24). It grows with the square of the distance and does not follow the sun, so a clear night has it too. A save keeps the
+about 3 % at 3 km, 8 % from 5 km on. Without it the mountains behind the valley are black in the morning (owner,
+2026-12-24). It stops that early because it is far brighter than the ground: at 35 % it hid the valley from high above. It grows with the square of the distance and does not follow the sun, so a clear night has it too. A save keeps the
 haze it was made with.
 
 ## Buildings
