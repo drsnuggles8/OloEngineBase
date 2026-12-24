@@ -384,7 +384,7 @@ def _pct(value: float | None) -> str:
 def review_choice(a_provider: str, meters: dict[str, "Meter"], installed: set[str], engine: bool = False,
                   preferred: str | None = None) -> ReviewChoice:
     """Stage B runs on another provider than stage A: the watcher's `--b-provider` first when it is
-    not A's; then Claude work -> Codex, then agy; Codex or agy work -> Claude, then the third one.
+    not A's; then Claude work -> agy, then Codex; Codex or agy work -> Claude, then the third one.
     A candidate is taken when it is installed and under its quota lines (Claude also under the
     roster's review line). agy has one meter per model pool, so each of its review models is
     tried, the one this work calls for first (engine work: Opus in agy's Claude pool; else Neon in
