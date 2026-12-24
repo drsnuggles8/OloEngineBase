@@ -825,6 +825,54 @@ namespace Kestrel::Tests
         }
     }
 
+    // The cable stays on a station's guide wheels too (#2147). On a slope the
+    // straight line from the wheel to the first tower passes well above them, so
+    // a sway measured from the wheel would pull the cable off its guides.
+    TEST_F(KestrelLiftTool, TheSwayingCableStaysOnTheGuideWheelsOfAStationOnASlope)
+    {
+        auto& scene = *m_Scene;
+        constexpr f32 start = 40.0f;
+        StartSite(scene, true, 5'000'000, 256.0f, [](f32, f32 z)
+                  { return 5.0f + 0.45f * std::min(z, 180.0f); });
+        const auto built = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 128.0f, start }, { 128.0f, start + 60.0f } }));
+        ASSERT_NE(built.Record, 0u);
+        auto& settings = scene.GetWindSettings();
+        settings.Enabled = true;
+        settings.Direction = { 1.0f, 0.0f, 0.0f };
+        settings.Speed = 15.0f;
+        settings.GustStrength = 0.0f;
+        LiftVisuals::World frame;
+        LiftVisuals::Present(scene, frame, 10.0, false);
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        LiftVisuals::Present(scene, frame, 10.1, false);
+        const auto& line = frame.Lines.at(built.Record);
+        const f64 wheel = line.Layout.Supports[0].Ground + line.Layout.Supports[0].Height;
+        const auto anchor = line.Rope.Points()[0].Position;
+        u32 level = 0;
+        // Every chair passes the level piece of the valley station once a lap.
+        for (f64 displayed = 41.0; displayed < 66.0; displayed += 0.25)
+        {
+            LiftVisuals::Present(scene, frame, displayed, false);
+            ASSERT_GT(line.Sway[1], 0.05f) << "no wind on the first span";
+            for (i32 i = 0; i < line.Grips.Num(); ++i)
+            {
+                const glm::dvec3 rest(line.Rope.Grip(line.Arcs[i])[3]);
+                if (rest.z < start || rest.z > start + 2.7)
+                    continue;
+                ++level;
+                EXPECT_NEAR(rest.y, wheel, 1e-3) << "the rope is not level here, so this shows nothing";
+                EXPECT_NEAR(line.Grips[i][3].x, rest.x, 1e-3) << "a chair is off the guide wheels, " << rest.z - start << " m from the axle";
+            }
+        }
+        EXPECT_GT(level, 10u);
+        const auto cable = scene.TryGetEntityWithUUID(UUID(line.Owners[1]));
+        ASSERT_TRUE(cable);
+        const auto& drawn = cable->GetComponent<InstancedMeshComponent>().Instances[0].Transform;
+        const glm::dvec3 guide(128.0 + 0.5 * line.Gauge, wheel, start + 2.7);
+        const glm::vec3 at(drawn * glm::vec4(glm::vec3(guide - anchor), 1.0f));
+        EXPECT_NEAR(at.x, guide.x, 1e-3) << "the first span left the guide wheels";
+    }
+
     // The cable itself moves in that gust (#2094): each span leans aside by its
     // sag, its chairs with it, and stays on the wheels of the towers.
     TEST_F(KestrelLiftTool, TheCableSwaysBetweenTheTowersAndCarriesItsChairs)
@@ -846,7 +894,8 @@ namespace Kestrel::Tests
         Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
         LiftVisuals::Present(scene, frame, 10.1, false);
 
-        const auto& supports = line.Layout.Supports;
+        // The spans hang from the towers and the stations' guide wheels.
+        const auto& supports = line.Hung.Supports;
         ASSERT_EQ(line.Cables, supports.Num());
         const auto anchor = line.Rope.Points()[0].Position;
         // Every chord is drawn once, with the span it hangs in, on both runs.
@@ -864,7 +913,7 @@ namespace Kestrel::Tests
                 const f32 half = 0.5f * std::abs(chord.Transform[2].z);
                 if (piece == 0)
                 {
-                    EXPECT_TRUE(chord.Transform[3].z < 20.0f || chord.Transform[3].z > 220.0f) << chord.Transform[3].z;
+                    EXPECT_TRUE(chord.Transform[3].z < 20.0 + supports[0].Distance || chord.Transform[3].z > 20.0 + supports.Last().Distance) << chord.Transform[3].z;
                     continue;
                 }
                 EXPECT_GE(chord.Transform[3].z - half, 20.0 + supports[piece - 1].Distance - 1e-3) << "piece " << piece;

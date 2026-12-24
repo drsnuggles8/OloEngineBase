@@ -234,7 +234,7 @@ and the machine releases its riders at the next tick.
 
 A running chairlift moves in the drawn [wind](../../../../docs/guides/wind-field.md). Each span of cable
 leans aside by its sag and carries its chairs with it, and the chairs swing below it. The cable stays
-on the wheels at every tower. The lean stays inside the type's `SwingDegrees`. The cables of rope tows
+on the wheels at every tower and on a station's guide wheels. The lean stays inside the type's `SwingDegrees`. The cables of rope tows
 and T-bars do not sway. A stopped line holds the pose it stopped in. None of this decides anything:
 wind holds are #1864.
 
