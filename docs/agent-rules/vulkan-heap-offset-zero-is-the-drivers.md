@@ -13,7 +13,8 @@ and `GetShaderIndex(0)` is 0, so compare with that function and never with a lit
   indexes the heap does so whatever a capability query answers, so the OpenGL arm's nulls (0 for a
   2D map, 2 for a cube) may never go into its block.
 - **The Vulkan backend refuses a draw whose material lanes name no engine slot**
-  (`MaterialHeapLanesAreReadable`, counted by `GetRefusedMaterialLaneCount`) and logs the shader once. A
+  (`MaterialHeapLanesAreReadable`, counted by `GetRefusedMaterialLaneCount`) and logs the shader once. The top bit of a
+  map lane picks the sampler (`kShaderHeapIsotropicBit`) and is masked before the check. A
   missing mesh with an error is the cheap outcome; validation layers do not check these indices.
 - **A test gives back the engine descriptor heap it found, and only if it replaced it.** gtest runs
   `TearDown` after a skip too. `RendererBackendCheck` fails a test that loses the heap.

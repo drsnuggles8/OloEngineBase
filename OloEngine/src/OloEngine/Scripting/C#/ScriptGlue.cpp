@@ -8,6 +8,7 @@
 #include "OloEngine/Core/UUID.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Core/KeyCodes.h"
+#include "OloEngine/Core/GamePointer.h"
 #include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/UTF8.h"
 #include "OloEngine/Core/UserSettings.h"
@@ -20,6 +21,7 @@
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Renderer/Font.h"
 #include "OloEngine/Renderer/Texture.h"
+#include "OloEngine/Terrain/GroundMark.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Streaming/SceneStreamer.h"
@@ -43,6 +45,7 @@
 #include <cmath>
 #include <cstring>
 #include <span>
+#include "OloEngine/UI/UITextLayout.h"
 #include "OloEngine/Animation/MorphTargets/FacialExpressionLibrary.h"
 #include "OloEngine/AI/AIComponents.h"
 #include "OloEngine/Gameplay/Inventory/InventoryComponents.h"
@@ -57,7 +60,7 @@
 #include "OloEngine/Gameplay/Abilities/Damage/DamageEvent.h"
 #include "OloEngine/Gameplay/Progression/ProgressionComponents.h"
 #include "OloEngine/Gameplay/Progression/ProgressionSystem.h"
-#include "OloEngine/Gameplay/Strategy/StrategyCameraRig.h"
+#include "OloEngine/Gameplay/Strategy/StrategyCameraDriver.h"
 #include "OloEngine/Physics3D/SceneQueries.h"
 #include "OloEngine/Physics3D/JoltScene.h"
 #include "OloEngine/Physics3D/Physics3DScriptApi.h"
@@ -2563,51 +2566,43 @@ namespace OloEngine
         return Input::GetMouseScrollYTotal();
     }
 
-    static bool StrategyCamera_Step(UUID cameraID, StrategyCameraState* state,
-                                    StrategyCameraSettings* settings, f32 dt, const StrategyCameraIntent* intent)
+    static bool StrategyCamera_LookFrom(UUID cameraID, const StrategyCameraSettings* settings, const glm::vec3* focus, f32 yaw, f32 pitch,
+                                        f32 distance)
     {
-        static_assert(sizeof(StrategyCameraState) == 14 * sizeof(f32) + sizeof(u32));
         static_assert(sizeof(StrategyCameraSettings) == 8 * sizeof(f32));
-        static_assert(sizeof(StrategyCameraIntent) == 7 * sizeof(f32));
-
         Scene* scene = ScriptEngine::GetSceneContext();
-        if (!scene || !scene->GetPhysicsScene() || !std::isfinite(dt) || dt <= 0.0f ||
-            !Math::IsFinite(intent->Pan) || !Math::IsFinite(intent->Drag) ||
-            !Math::IsFinite(intent->Orbit) || !std::isfinite(intent->LogZoom) ||
-            !Math::IsFinite(settings->MinFocus) || !Math::IsFinite(settings->MaxFocus) ||
-            glm::any(glm::greaterThan(settings->MinFocus, settings->MaxFocus)) ||
-            !std::isfinite(settings->MinDistance) || !std::isfinite(settings->MaxDistance) ||
-            settings->MinDistance <= 0.0f || settings->MaxDistance < settings->MinDistance ||
-            !std::isfinite(settings->GroundTop) || !std::isfinite(settings->GroundBottom) ||
-            settings->GroundTop <= settings->GroundBottom)
+        return scene && StrategyCameraDriver::LookFrom(*scene, cameraID, *settings, *focus, yaw, pitch, distance);
+    }
+
+    // The driver's functions do nothing without one: the scene may be stopping.
+    static StrategyCameraDriver* FindStrategyCamera()
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        return scene ? StrategyCameraDriver::Find(*scene) : nullptr;
+    }
+
+    static void StrategyCamera_Allow(bool keyboard, bool pointerOnWorld, bool wheel, bool zoomKeys)
+    {
+        if (auto* camera = FindStrategyCamera())
+            camera->Allow(keyboard, pointerOnWorld, wheel, zoomKeys);
+    }
+
+    static i32 StrategyCamera_GetGesture()
+    {
+        const auto* camera = FindStrategyCamera();
+        if (!camera)
+            return static_cast<i32>(StrategyCameraGesture::None);
+        return static_cast<i32>(camera->IsTurning() ? StrategyCameraGesture::Turn : camera->GetGesture());
+    }
+
+    static void Input_ShowPointer(i32 shape)
+    {
+        if (shape < 0)
         {
-            return false;
+            OLO_CORE_WARN("[ScriptGlue] Input.ShowPointer: {} is not a pointer shape; ignored", shape);
+            return;
         }
-
-        auto entity = scene->TryGetEntityWithUUID(cameraID);
-        if (!entity || !entity->HasComponent<CameraComponent>() || entity->GetParent())
-            return false;
-
-        const SceneCamera& camera = entity->GetComponent<CameraComponent>().Camera;
-        if (camera.GetProjectionType() != SceneCamera::ProjectionType::Perspective)
-            return false;
-
-        const f32 tangent = std::tan(camera.GetPerspectiveVerticalFOV() * 0.5f);
-        const f32 aspect = camera.GetAspectRatio();
-        const f32 nearRadius = camera.GetPerspectiveNearClip() *
-                               glm::length(glm::vec3(tangent * aspect, tangent, 1.0f));
-        if (!std::isfinite(nearRadius) || nearRadius <= 0.0f)
-            return false;
-        SyncStrategyCameraOrigin(*state, *settings, scene->GetWorldOrigin());
-        const auto ground = [&](glm::vec2 xz, f32 radius)
-        {
-            return QueryStrategyGround(*scene->GetPhysicsScene(), xz, radius, settings->GroundBottom, settings->GroundTop);
-        };
-        const auto pose = StepStrategyCamera(*state, *settings, dt, *intent, nearRadius, ground);
-        auto& transform = entity->GetComponent<TransformComponent>();
-        transform.Translation = pose.Position;
-        transform.SetRotationEuler(pose.Rotation);
-        return true;
+        GamePointer::Show(static_cast<u32>(shape));
     }
 
     static void Input_SetCursorMode(i32 mode)
@@ -4511,6 +4506,96 @@ namespace OloEngine
         return terrain && IsTerrainOverlayShown(*scene, *terrain);
     }
 
+    // Ground marks (GroundMark.h): a tool's drawing on the ground. Presentation only. The image is
+    // baked and uploaded here; the entity changes at the scene's next structural drain. Positions are
+    // in the scene's coordinates. Every call returns null when queued, else why not.
+    static_assert(sizeof(GroundBandStyle) == 28 * 4 && sizeof(GroundDiscStyle) == 9 * 4, "GroundMark.cs mirrors these field for field");
+
+    static u64 GroundMark_NewId()
+    {
+        return static_cast<u64>(UUID());
+    }
+
+    // `line` is X, Z and half width per point. The band is its piece from point `first` to point
+    // `last`; the rest of the line only shapes the outline, so the pieces of one line, each a mark
+    // of its own, join without a seam and an edit redraws only what it changed.
+    static MonoString* GroundMark_SetBand(u64 id, MonoArray* line, u32 first, u32 last, GroundBandStyle* style, f32 start, u8 blend, u8 order,
+                                          f32 low, f32 high)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return ScriptEngine::CreateString("no scene is running");
+        if (id == 0 || !line || !style || blend > static_cast<u8>(GroundMarkBlend::Dye) || !std::isfinite(low) || !std::isfinite(high) || high < low)
+            return ScriptEngine::CreateString("the band's settings are invalid");
+        const auto values = static_cast<sizet>(mono_array_length(line));
+        const sizet count = values / 3;
+        if (values % 3 != 0 || first >= last || last >= count)
+            return ScriptEngine::CreateString("the band needs X, Z and a half width per point, and a piece inside the line");
+        const auto* xzw = reinterpret_cast<const f32*>(mono_array_addr_with_size(line, sizeof(f32), 0));
+        TArray<GroundBandPoint> points;
+        points.Reserve(static_cast<i32>(count));
+        for (sizet i = 0; i < count; ++i)
+            points.Add({ { xzw[i * 3], xzw[i * 3 + 1] }, xzw[i * 3 + 2] });
+        // Only what lies near the piece can touch it.
+        constexpr sizet kNear = 24;
+        const std::span<const GroundBandPoint> all(points.GetData(), count);
+        const sizet before = first > kNear ? first - kNear : 0, after = std::min(count - 1, static_cast<sizet>(last) + kNear);
+        TArray<GroundBandNeighbour> neighbours;
+        if (before < first)
+            neighbours.Add({ all.subspan(before, first - before + 1), true });
+        if (after > last)
+            neighbours.Add({ all.subspan(last, after - last + 1), false });
+        const auto mode = static_cast<GroundMarkBlend>(blend);
+        const GroundMarkImage image = BakeGroundBand(all.subspan(first, last - first + 1),
+                                                     std::span<const GroundBandNeighbour>(neighbours.GetData(), static_cast<sizet>(neighbours.Num())), *style, mode, start);
+        if (image.IsEmpty())
+            return ScriptEngine::CreateString("the band has a point, width or colour that is not finite, or a width of 0");
+        std::string reason;
+        Ref<Texture2D> texture = CreateGroundMarkTexture(image, reason);
+        if (!texture)
+            return ScriptEngine::CreateString(reason.c_str());
+        scene->ScriptSetGroundMark(UUID(id), std::move(texture), PlacementOf(image, low, high, mode, order));
+        return nullptr;
+    }
+
+    // `repaint` false moves or scales the spot and keeps its image.
+    static MonoString* GroundMark_SetDisc(u64 id, glm::vec3* centre, f32 radius, GroundDiscStyle* style, bool repaint, u8 blend, u8 order)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return ScriptEngine::CreateString("no scene is running");
+        if (id == 0 || !centre || !style || blend > static_cast<u8>(GroundMarkBlend::Dye) || !std::isfinite(radius) || radius <= 0.0f)
+            return ScriptEngine::CreateString("the spot's settings are invalid");
+        GroundMarkPlacement placement;
+        placement.Centre = *centre;
+        // The spot's square and the image's border, and room for steep ground inside it.
+        const f32 side = 2.0f * radius * 128.0f / 124.0f;
+        placement.Size = { side, 24.0f + 4.0f * radius, side };
+        placement.Blend = static_cast<GroundMarkBlend>(blend);
+        placement.Order = order;
+        if (!placement.IsValid())
+            return ScriptEngine::CreateString("the spot's position is not finite");
+        Ref<Texture2D> texture;
+        if (repaint)
+        {
+            const GroundMarkImage image = BakeGroundDisc(*style, placement.Blend);
+            std::string reason = "the spot's colours are not finite";
+            if (!image.IsEmpty())
+                texture = CreateGroundMarkTexture(image, reason);
+            if (!texture)
+                return ScriptEngine::CreateString(reason.c_str());
+        }
+        scene->ScriptSetGroundMark(UUID(id), std::move(texture), placement);
+        return nullptr;
+    }
+
+    // Queued behind every earlier change to the mark.
+    static void GroundMark_Remove(u64 id)
+    {
+        if (Scene* scene = ScriptEngine::GetSceneContext(); scene && id != 0)
+            scene->ScriptDestroyEntity(UUID(id));
+    }
+
     // Content definitions (issue #1843): read-only, project-wide, no scene needed.
     // Results of the GameContent_* getters, mirrored by GameContent.cs, which turns
     // each failure into an exception naming the definition and field.
@@ -4811,6 +4896,59 @@ namespace OloEngine
         return ScriptEngine::CreateString(font ? font->GetPath().c_str() : "");
     }
 
+    // The canvas units a label takes at the size it is drawn, wrapped at `maxWidth` (0: only at
+    // its newlines).
+    static void UITextComponent_Measure(UUID entityID, f32 maxWidth, glm::vec2* outSize)
+    {
+        *outSize = { 0.0f, 0.0f };
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return;
+        if (auto entityOpt = scene->TryGetEntityWithUUID(entityID); entityOpt && entityOpt->HasComponent<UITextComponent>())
+            *outSize = UITextLayout::Measure(entityOpt->GetComponent<UITextComponent>(), maxWidth);
+    }
+
+    static u64 UIPanelComponent_GetBackgroundTexture(UUID entityID)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return 0;
+        auto entityOpt = scene->TryGetEntityWithUUID(entityID);
+        if (!entityOpt || !entityOpt->HasComponent<UIPanelComponent>())
+            return 0;
+        const auto& texture = entityOpt->GetComponent<UIPanelComponent>().m_BackgroundTexture;
+        return texture ? static_cast<u64>(texture->GetHandle()) : 0;
+    }
+
+    static bool UIPanelComponent_SetBackgroundTexture(UUID entityID, u64 handle)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return false;
+        auto entityOpt = scene->TryGetEntityWithUUID(entityID);
+        if (!entityOpt || !entityOpt->HasComponent<UIPanelComponent>())
+            return false;
+        auto& panel = entityOpt->GetComponent<UIPanelComponent>();
+        if (handle == 0)
+        {
+            panel.m_BackgroundTexture = nullptr;
+            return true;
+        }
+        if (panel.m_BackgroundTexture && static_cast<u64>(panel.m_BackgroundTexture->GetHandle()) == handle)
+            return true;
+        const AssetHandle asset{ handle };
+        if (!AssetManager::IsAssetHandleValid(asset) || AssetManager::GetAssetType(asset) != AssetType::Texture2D)
+        {
+            OLO_CORE_WARN("[ScriptGlue] UIPanelComponent_SetBackgroundTexture: {} is not a texture asset", handle);
+            return false;
+        }
+        auto texture = AssetManager::GetAsset<Texture2D>(asset);
+        if (!texture)
+            return false;
+        panel.m_BackgroundTexture = std::move(texture);
+        return true;
+    }
+
     static bool UITextComponent_SetFont(UUID entityID, MonoString* fontPath)
     {
         Scene* scene = ScriptEngine::GetSceneContext();
@@ -5044,6 +5182,9 @@ namespace OloEngine
         ///////////////////////////////////////////////////////////////
         OLO_ADD_INTERNAL_CALL(UITextComponent_GetFont);
         OLO_ADD_INTERNAL_CALL(UITextComponent_SetFont);
+        OLO_ADD_INTERNAL_CALL(UITextComponent_Measure);
+        OLO_ADD_INTERNAL_CALL(UIPanelComponent_GetBackgroundTexture);
+        OLO_ADD_INTERNAL_CALL(UIPanelComponent_SetBackgroundTexture);
         OLO_ADD_INTERNAL_CALL(LightProbeVolumeComponent_Dirty);
         OLO_ADD_INTERNAL_CALL(LightProbeVolumeComponent_GetTotalProbeCount);
 
@@ -5372,7 +5513,10 @@ namespace OloEngine
         OLO_ADD_INTERNAL_CALL(Input_IsMouseButtonDown);
         OLO_ADD_INTERNAL_CALL(Input_GetMouseScrollDelta);
         OLO_ADD_INTERNAL_CALL(Input_GetMouseScrollYTotal);
-        OLO_ADD_INTERNAL_CALL(StrategyCamera_Step);
+        OLO_ADD_INTERNAL_CALL(StrategyCamera_LookFrom);
+        OLO_ADD_INTERNAL_CALL(StrategyCamera_Allow);
+        OLO_ADD_INTERNAL_CALL(StrategyCamera_GetGesture);
+        OLO_ADD_INTERNAL_CALL(Input_ShowPointer);
         OLO_ADD_INTERNAL_CALL(Input_SetCursorMode);
         OLO_ADD_INTERNAL_CALL(Input_GetCursorMode);
 
@@ -5440,6 +5584,10 @@ namespace OloEngine
         OLO_ADD_INTERNAL_CALL(TerrainOverlay_Show);
         OLO_ADD_INTERNAL_CALL(TerrainOverlay_Hide);
         OLO_ADD_INTERNAL_CALL(TerrainOverlay_IsShown);
+        OLO_ADD_INTERNAL_CALL(GroundMark_NewId);
+        OLO_ADD_INTERNAL_CALL(GroundMark_SetBand);
+        OLO_ADD_INTERNAL_CALL(GroundMark_SetDisc);
+        OLO_ADD_INTERNAL_CALL(GroundMark_Remove);
         OLO_ADD_INTERNAL_CALL(GameState_GetVersion);
         OLO_ADD_INTERNAL_CALL(GameState_GetRowCount);
         OLO_ADD_INTERNAL_CALL(GameState_ReadColumn);

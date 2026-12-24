@@ -22,6 +22,7 @@
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/SkinProfileTable.h"
 #include "OloEngine/Renderer/Mesh.h"
+#include "OloEngine/Renderer/MeshSubmission.h"
 #include "OloEngine/Renderer/Frustum.h"
 #include "OloEngine/Renderer/LOD.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
@@ -44,11 +45,13 @@
 #include "OloEngine/Renderer/RayTracing/GroomSurfaceCache.h"
 #include "OloEngine/Renderer/RayTracing/VegetationSurfaceCache.h"
 #include "OloEngine/Renderer/RayTracing/RayTracingProbe.h"
+#include "OloEngine/Renderer/RayTracing/RayTracingDemand.h"
 #include "OloEngine/Renderer/RayTracing/RayTracingScene.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
 #include "OloEngine/Wind/WindSystem.h"
 #include "OloEngine/Snow/SnowAccumulationSystem.h"
 #include "OloEngine/Snow/SnowEjectaSystem.h"
+#include "OloEngine/Snow/SnowSurfaceMap.h"
 #include "OloEngine/Renderer/Water/WaterDisturbanceSystem.h"
 #include "OloEngine/Renderer/Water/WaterFoam.h"
 #include "OloEngine/Renderer/Water/WaterWakeSystem.h"
@@ -131,76 +134,11 @@ namespace OloEngine
 
 namespace OloEngine
 {
-    // ========================================================================
-    // Parallel Rendering Context
-    // ========================================================================
-
-    /**
-     * @brief Thread-safe scene context for parallel command generation
-     *
-     * This struct contains all the immutable data needed by worker threads
-     * to generate draw commands. It's created by BeginScene() and remains
-     * valid until EndScene().
-     */
-    struct ParallelSceneContext
-    {
-        glm::mat4 ViewMatrix = glm::mat4(1.0f);
-        glm::mat4 ProjectionMatrix = glm::mat4(1.0f);
-        glm::mat4 ViewProjectionMatrix = glm::mat4(1.0f);
-        glm::vec3 ViewPosition = glm::vec3(0.0f);
-        // Culling camera position (issue #726). Equal to ViewPosition unless
-        // the culling camera is frozen. LOD selection reads THIS, not
-        // ViewPosition — a frozen cut must keep the LOD levels it was cut with,
-        // or flying closer silently swaps in a different mesh and the "frozen"
-        // picture stops being the one the culler saw.
-        glm::vec3 CullViewPosition = glm::vec3(0.0f);
-        // Pixel-error LOD inputs for the CULLING camera (issue #711) — position,
-        // FOV, render height and threshold, no view matrix. Mirrors
-        // Renderer3DData::LODView; see the comment there.
-        LODViewParams LODView;
-        // Frustum of the CULLING camera (frozen when the observer is active).
-        Frustum ViewFrustum;
-        bool FrustumCullingEnabled = true;
-        bool DynamicCullingEnabled = true;
-
-        // Shader references (immutable during frame)
-        Ref<Shader> PBRShader;
-        Ref<Shader> PBRSkinnedShader;
-        Ref<Shader> LightCubeShader;
-        Ref<Shader> SkyboxShader;
-        Ref<Shader> QuadShader;
-    };
-
-    /**
-     * @brief Per-worker submission context
-     *
-     * Contains worker-specific resources for parallel command generation.
-     */
-    struct WorkerSubmitContext
-    {
-        u32 WorkerIndex = 0;
-        CommandAllocator* Allocator = nullptr;
-        CommandBucket* Bucket = nullptr;
-        const ParallelSceneContext* SceneContext = nullptr;
-
-        // Statistics
-        u32 CommandsSubmitted = 0;
-        u32 MeshesCulled = 0;
-        // Draws DrawMeshParallel handed to ForwardOverlayPass itself. It returns
-        // nullptr for those, as for a culled mesh, so without this count
-        // Statistics::ParallelSubmittedMeshes would miss a worker branch whose
-        // draws all went to the overlay.
-        u32 ForwardOverlaySubmitted = 0;
-        u32 LODSwitches = 0;
-        TArray64<u32> ObjectsPerLODLevel;
-    };
-
     // @brief High-level 3D rendering API with scene and material management
     //
     // Thread Safety:
     // - BeginScene() / EndScene() must be called from the main thread only
-    // - BeginParallelSubmission() / EndParallelSubmission() bracket parallel regions
-    // - DrawMeshParallel() and related methods can be called from worker threads
+    // - SubmitMeshesParallel() is called from the main thread and runs the workers itself
     // - All other Draw* methods are NOT thread-safe unless noted
     class ShaderLibrary;
 
@@ -251,9 +189,9 @@ namespace OloEngine
             u32 LODSwitches = 0;
             u32 TotalEmitters = 0;
             u32 CulledEmitters = 0;
-            // Meshes SubmitMeshesParallel sent through the worker branch
-            // (DrawMeshParallel). Zero under Levers::SerialMeshSubmission, which
-            // is how a comparison proves the lever took the other branch.
+            // Draws SubmitMeshesParallel built on the worker pool. Zero under
+            // Levers::SerialMeshSubmission, which is how a comparison proves the
+            // lever took the other branch.
             u32 ParallelSubmittedMeshes = 0;
             // Instanced batches that took the compute-cull route
             // (SubmitGPUCulledInstanced) and not the CPU loop. Which route a
@@ -268,6 +206,9 @@ namespace OloEngine
             // Batches handed to the second cull with this frame's depth.
             // A retained pyramid alone does not prove a two-phase route.
             u32 OcclusionPhase2Batches = 0;
+            // GPU Scene instance records this frame kept from the last one
+            // instead of staging them (RetainGPUSceneStaticGroup).
+            u32 RetainedSceneRecords = 0;
             TArray64<u32> ObjectsPerLODLevel;
 
             void Reset()
@@ -288,6 +229,7 @@ namespace OloEngine
                 LinkedCullBatches = 0;
                 FallbackCullBatches = 0;
                 OcclusionPhase2Batches = 0;
+                RetainedSceneRecords = 0;
                 ObjectsPerLODLevel.Reset();
             }
         };
@@ -630,6 +572,21 @@ namespace OloEngine
             GPUSceneDrawLinkRequest linkRequest = GPUSceneDrawLinkRequest::Link,
             const GPUSceneAnimatedSurface& animatedSurface = {},
             const glm::vec3& tint = glm::vec3(1.0f), u32 visibilityMask = std::numeric_limits<u32>::max());
+        // A static entity's records, kept from the previous extraction instead of
+        // staged again (GPUScene::BeginStaticGroup, #2106). Between Begin and End
+        // every ExtractGPUSceneMesh belongs to the entity's group. Retain appends
+        // one draw link per key to `outLinks` and returns true, or changes nothing
+        // and returns false: when no extraction is running (a later view links
+        // through ExtractGPUSceneMesh), when the path tracer gathers emissive
+        // submeshes from the staging calls, or when the group is not one the last
+        // extraction had.
+        static void BeginGPUSceneStaticGroup(u64 stableEntityId);
+        static void EndGPUSceneStaticGroup();
+        [[nodiscard]] static bool RetainGPUSceneStaticGroup(u64 stableEntityId, std::span<const GPUSceneInstanceKey> keys,
+                                                            TArray<u32>& outLinks);
+        // The key of a link this frame's staging returned. For keeping it, not for
+        // reading the record: that is GetGPUSceneDrawLink, after the commit.
+        [[nodiscard]] static const GPUSceneInstanceKey& GetStagedGPUSceneInstanceKey(u32 link);
         // Stages a virtual-geometry RAY-TRACING PROXY as a GPU Scene instance
         // (issue #1144): an ordinary rigid geometry + instance pair built from
         // the coarsest DAG cut, so a virtualized entity is present in the TLAS
@@ -795,6 +752,27 @@ namespace OloEngine
         [[nodiscard]] static const GPUScene& GetGPUScene();
         [[nodiscard]] static const MaterialShaderHeapTable& GetMaterialShaderHeapTable();
         [[nodiscard]] static RayTracing::RayTracingScene& GetRayTracingScene();
+        // Who traces rays, and so which ray-only data exists (#2167). Decided
+        // when a scene is extracted, from every view's settings, the lights'
+        // shadow requests, the probe and the open ScopedRayTracingRequests, and
+        // constant until the next extraction: a frame that extracts nothing keeps
+        // the last answer with the last records.
+        [[nodiscard]] static const RayTracing::Demand& GetRayTracingDemand();
+        // Makes every extraction in its scope write the ray-only records and the
+        // frame build its structures, for code that reads them without being a
+        // renderer feature (tests, measurements). It also counts where nothing
+        // can trace: the records are written, and only the structures are
+        // missing. Vegetation and coat proxies still need their own consumers.
+        class ScopedRayTracingRequest
+        {
+          public:
+            ScopedRayTracingRequest();
+            ~ScopedRayTracingRequest();
+            ScopedRayTracingRequest(const ScopedRayTracingRequest&) = delete;
+            ScopedRayTracingRequest& operator=(const ScopedRayTracingRequest&) = delete;
+            ScopedRayTracingRequest(ScopedRayTracingRequest&&) = delete;
+            ScopedRayTracingRequest& operator=(ScopedRayTracingRequest&&) = delete;
+        };
         // The live-frame ray probe (#607). Mutable: the MCP tool SUBMITS a
         // batch through it between frames and reads the answer back later.
         [[nodiscard]] static RayTracing::RayTracingProbe& GetRayTracingProbe();
@@ -804,6 +782,9 @@ namespace OloEngine
         [[nodiscard]] static bool WantsRayTracingVegetation();
         // The groom coats' ray-space proxies (#1253).
         [[nodiscard]] static RayTracing::GroomSurfaceCache& GetGroomSurfaceCache();
+        // Whether this frame's extraction writes the records only rays read: the
+        // crowd's proxies and the virtual meshes' (#2167).
+        [[nodiscard]] static bool WantsRayTracingRecords();
         // True when a ray-traced consumer would read a groom proxy this frame.
         // The twin of WantsRayTracingVegetation and gated identically: both
         // hybrid consumers (the RT shadow tier and RT reflections) only run on
@@ -910,15 +891,17 @@ namespace OloEngine
         // Used by Scene's InstancedMeshComponent loop to plumb authored
         // per-instance tints + free-float data end-to-end. When supplied,
         // drawLinks names one GPU Scene record per source before culling.
+        // frustumCull false draws every instance, on the CPU and the GPU route.
         static CommandPacket* DrawMeshInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> instances, const Material& material, bool isStatic = true, u64 ownerKey = 0,
-                                                std::span<const u32> drawLinks = {});
+                                                std::span<const u32> drawLinks = {}, bool frustumCull = true);
         static bool SubmitCrowdTiers(const std::array<Ref<Mesh>, 3>& meshes, const Material& material,
                                      u32 memberCount, const CrowdCull& cull);
         static std::span<const InstanceData> CommitCrowdRaster(u64 owner, std::span<const InstanceData> placements,
                                                                sizet inlineCount, i32 pickingID, bool reset);
         // Link a conventional skinned draw to its already committed crowd row.
         static u32 LinkCrowdRaster(u32 surface, u64 owner, const InstanceData& member);
-        // A rigid ray proxy per occupied tier and pose. The member order is
+        // A rigid ray proxy per occupied tier and pose, written only while
+        // something traces rays (#2167). The member order is
         // also the order of the path tracer's emissive triangle gather.
         static void ExtractGPUSceneCrowdPart(u64 owner, u32 part, const GPUSceneMaterialKey& material, u32 visibilityMask,
                                              std::span<const InstanceData> members, std::span<const u32> proxyIndices,
@@ -1132,98 +1115,31 @@ namespace OloEngine
         static void EndParallelSubmission();
 
         /**
-         * @brief Get worker context for an explicit worker index
-         *
-         * Uses the provided worker index directly without thread ID lookup.
-         * This is the optimized path when contextIndex is already known
-         * from ParallelForWithTaskContext.
-         *
-         * @param workerIndex The worker index (typically from ParallelFor contextIndex)
-         * @return Worker submission context with allocator and bucket access
-         */
-        static WorkerSubmitContext GetWorkerContext(u32 workerIndex);
-
-        /**
-         * @brief Get the current parallel scene context
-         *
-         * Returns the immutable scene data for the current frame.
-         * Valid only between BeginScene() and EndScene().
-         *
-         * @return Pointer to the parallel scene context (nullptr if not in scene)
-         */
-        static const ParallelSceneContext* GetParallelSceneContext();
-
-        /**
-         * @brief Thread-safe mesh drawing for parallel submission
-         *
-         * Can be called from worker threads during parallel submission.
-         * Uses worker-local allocator and bucket for lock-free operation.
-         *
-         * @param ctx Worker context from GetWorkerContext()
-         * @param mesh The mesh to draw
-         * @param modelMatrix Transform matrix
-         * @param material Material properties
-         * @param isStatic Whether the object is static (for culling optimization)
-         * @return Command packet pointer (caller should submit via ctx)
-         */
-        static CommandPacket* DrawMeshParallel(WorkerSubmitContext& ctx,
-                                               const Ref<Mesh>& mesh,
-                                               const glm::mat4& modelMatrix,
-                                               const Material& material,
-                                               bool isStatic = true,
-                                               i32 entityID = -1,
-                                               const LODGroup* lodGroup = nullptr,
-                                               u32 gpuSceneDrawLink = GPUSceneDrawLinkNone);
-
-        /**
-         * @brief Submit a packet to the worker's bucket (thread-safe)
-         */
-        static void SubmitPacketParallel(WorkerSubmitContext& ctx, CommandPacket* packet);
-
-        /**
          * @brief Check if currently in parallel submission mode
          */
         static bool IsParallelSubmissionActive();
 
-        /**
-         * @brief Descriptor for a single mesh to be submitted in parallel
-         */
-        struct MeshSubmitDesc
-        {
-            Ref<Mesh> Mesh;
-            glm::mat4 Transform = glm::mat4(1.0f);
-            // The resolved material, borrowed: it must outlive the
-            // SubmitMeshesParallel call, which reads it on the caller's thread
-            // and on its workers and keeps nothing after returning. A pointer,
-            // not a copy (#2088): Material's copy clones its uniform maps and
-            // texture references, and Model::DrawParallel copied it twice per
-            // mesh -- about 10 ms of a 30 ms frame for the KESTREL stress
-            // scene's 3,700 lift and building meshes on Vulkan. Never null.
-            const Material* MaterialData = nullptr;
-            bool IsStatic = true;
-            i32 EntityID = -1; // Entity ID for picking (-1 = no entity)
-            u32 DrawLink = GPUSceneDrawLinkNone;
-            // For LOD selection
-            const LODGroup* LODGroupPtr = nullptr;
-            // Baked lightmap atlas region for this draw (issue #867): uv2 * xy +
-            // zw, with the atlas page in the integer part of `.z`. All zeros —
-            // the default — is the shader's "no lightmap" sentinel, so a caller
-            // that knows nothing about baked GI needs no change. Patched onto
-            // the produced DrawMeshCommand exactly as Scene.cpp's
-            // SubmitMeshSourceClassic patches the classic mesh path's.
-            glm::vec4 LightmapScaleOffset = glm::vec4(0.0f);
-        };
+        // One mesh of a batch (Renderer/MeshSubmission.h).
+        using MeshSubmitDesc = OloEngine::MeshSubmitDesc;
 
         /**
-         * @brief Submit multiple meshes in parallel using the task system
+         * @brief Submit a batch of meshes, on the task system when it is large enough
          *
-         * This function uses ParallelFor internally to distribute mesh submission
-         * across available worker threads. It handles BeginParallelSubmission/
-         * EndParallelSubmission automatically.
+         * Runs the same steps as DrawMesh for every descriptor. From
+         * `2 * minBatchSize` descriptors the LOD selection, the frustum test and
+         * the packet assembly run on worker threads; everything that touches
+         * shared state (occlusion state, the frame's material table, statistics)
+         * runs on the calling thread between them. The packets reach their
+         * buckets in descriptor order whichever way the batch ran, so a frame
+         * does not depend on how the scheduler split it (#2106).
+         *
+         * Pass every mesh of a scene block in ONE call: a batch per model stays
+         * under the threshold, and a material shared by many descriptors is
+         * resolved once per call.
          *
          * @param meshes Array of mesh descriptors to submit
          * @param minBatchSize Minimum number of meshes per batch (default: 16)
-         * @return Total number of commands submitted
+         * @return Number of packets submitted to the geometry stream
          */
         static u32 SubmitMeshesParallel(std::span<const MeshSubmitDesc> meshes,
                                         i32 minBatchSize = 16);
@@ -1264,6 +1180,9 @@ namespace OloEngine
         // Publishing a CANDIDATE list, not a decision: RayTracedShadowPass is
         // the only place that knows whether the trace actually ran, so it is
         // the only place allowed to turn the routing on. See ShadowTechnique.h.
+        //
+        // Call it before anything only rays read is extracted: a request makes an
+        // armed shadow tier a consumer of the frame (RayTracing::Demand, #2167).
         static void SetRayTracedShadowLightRequests(std::span<const RayTracedShadowLightRequest> requests);
 
         // This frame's grooms (issue #1246). Published by Scene, which is the
@@ -1853,7 +1772,8 @@ namespace OloEngine
         static void AddTerrainShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 patchVertexCount,
                                            const glm::mat4& transform, RHI::ResourceHandle heightmapTextureID,
                                            const ShaderBindingLayout::TerrainUBO& terrainUBO,
-                                           const ShadowCasterFootprint& footprint = {});
+                                           const ShadowCasterFootprint& footprint = {},
+                                           RHI::ResourceHandle splatmapTextureID = {}, RHI::ResourceHandle splatmap1TextureID = {});
         // Terrain casters the last rendered frame's shadow pass was handed
         // (ShadowRenderPass::GetTerrainCasterCountLastFrame); 0 with no pass.
         [[nodiscard]] static u32 GetTerrainShadowCasterCountLastFrame();
@@ -2177,6 +2097,21 @@ namespace OloEngine
             RHI::ResourceHandle albedoTextureID,
             i32 entityID = -1);
 
+        // A transparent decal that is a ground mark (Terrain/GroundMark.h): drawn after every
+        // other decal, a higher Order over a lower one, because the distance of two projection
+        // boxes does not say which picture lies on top. Dye multiplies the lit ground by the
+        // mark's premultiplied colour instead of covering it.
+        struct DecalMark
+        {
+            u8 Order = 0;
+            bool Dye = false;
+            bool Active = false;
+        };
+
+        // The one entity a transparent decal covers. For a decal that belongs to its ground: the
+        // projection box reaches up through everybody who stands there.
+        static void SetDecalReceiver(CommandPacket* packet, i32 receiverEntityID);
+
         // Extended decal rendering — mode picks the G-Buffer channel (0=Albedo,
         // 1=Normal, 2=RMA) and the corresponding shader variant. Pass the matching
         // texture for that mode in the relevant slot; unused slots can be 0.
@@ -2194,7 +2129,23 @@ namespace OloEngine
             RHI::ResourceHandle rmaTextureID,
             DrawDecalCommand::DecalMode mode,
             bool transparent,
-            i32 entityID = -1);
+            i32 entityID,
+            const DecalMark& mark);
+        static CommandPacket* DrawDecal(
+            const glm::mat4& decalTransform,
+            const glm::mat4& inverseDecalTransform,
+            const glm::vec4& decalColor,
+            const glm::vec4& decalParams,
+            RHI::ResourceHandle albedoTextureID,
+            RHI::ResourceHandle normalTextureID,
+            RHI::ResourceHandle rmaTextureID,
+            DrawDecalCommand::DecalMode mode,
+            bool transparent,
+            i32 entityID = -1)
+        {
+            return DrawDecal(decalTransform, inverseDecalTransform, decalColor, decalParams, albedoTextureID, normalTextureID, rmaTextureID, mode,
+                             transparent, entityID, DecalMark{});
+        }
 
         // Octahedral impostor parameters for a foliage layer (issue #433).
         // Enabled == false selects the flat-billboard path (all other fields
@@ -2209,6 +2160,7 @@ namespace OloEngine
             f32 StartDistance = 40.0f;
             f32 TransitionBand = 15.0f;
             f32 Radius = 1.0f;
+            glm::vec3 Center{ 0.0f, 0.5f, 0.0f }; // of the baked box, in the mesh's unit-height space
             f32 ParallaxScale = 0.5f;
         };
 
@@ -2245,6 +2197,9 @@ namespace OloEngine
             f32 TransmissionPower = 4.0f;
             f32 TransmissionWrap = 0.5f;
             f32 TransmissionAmbient = 0.35f;
+
+            // Stone, not a plant: snow settles on it by slope (FoliageSnow.glsl).
+            bool SnowBySlope = false;
 
             [[nodiscard]] bool IsLeaf() const noexcept
             {
@@ -2306,7 +2261,9 @@ namespace OloEngine
             // The far card's normal lane (#1533, FoliageLod::CardNormalLane): 0 for
             // a legacy card, whose +Y normal and instance yaw are untouched;
             // otherwise the card is the layer mesh's bake, faced to the eye.
-            f32 cardNormalLane = 0.0f, RHI::ResourceHandle plantParent = {}, RHI::ResourceHandle plantTable = {});
+            f32 cardNormalLane = 0.0f, RHI::ResourceHandle plantParent = {}, RHI::ResourceHandle plantTable = {},
+            // First plant row of a direct draw; an indirect draw reads its own.
+            u32 firstInstance = 0);
 
         // Water rendering parameters (grouped to avoid 25+ parameter function)
         struct WaterDrawParams
@@ -2432,6 +2389,24 @@ namespace OloEngine
         [[nodiscard]] static const CloudscapeRenderState& GetCloudscapeState()
         {
             return s_Data.Scene.Cloudscape;
+        }
+
+        // The snow map of the scene being drawn (issue #2165), or null. Written
+        // every frame by Scene::ProcessScene3DSharedLogic. It has an effect only
+        // while GetSnowSettings().Surface.Enabled.
+        static void SetSnowSurface(Ref<SnowSurfaceMap> surface)
+        {
+            s_Data.Scene.SnowSurface = std::move(surface);
+        }
+        [[nodiscard]] static const Ref<SnowSurfaceMap>& GetSnowSurface()
+        {
+            return s_Data.Scene.SnowSurface;
+        }
+        // The Snow UBO this frame's shading reads. The foliage dispatch copies
+        // the map frame from it, so trees and ground cannot disagree.
+        [[nodiscard]] static const SnowUBOData& GetSnowGPUData()
+        {
+            return s_Data.SceneEffectsGPU.SnowData;
         }
 
         // Shader library access for PBR material shader selection
@@ -2812,6 +2787,48 @@ namespace OloEngine
         static auto ValidateDrawMeshResources(const char* context, RHI::ResourceHandle vertexArray,
                                               RHI::ResourceHandle shader) -> bool;
 
+        // One mesh draw, in steps. DrawMesh runs them in a row and
+        // SubmitMeshesParallel runs the same ones over a batch, so the two cannot
+        // disagree about culling, routing or the packet (#2106; the batch used to
+        // have a second transcription that lost occlusion culling, the debug
+        // route, the far-field stage and the cull statistics).
+        //
+        // What a material resolves to for a draw: the program, the stream the
+        // packet goes to and the frame-table indices. The same for every mesh that
+        // uses the material in one frame.
+        struct MeshDrawMaterial
+        {
+            bool Valid = false;
+            RenderStreamType Stream = RenderStreamType::Geometry;
+            RHI::ResourceHandle ShaderID{};
+            AssetHandle ShaderHandle = 0;
+            u16 MaterialDataIndex = INVALID_MATERIAL_DATA_INDEX;
+            u16 RenderStateIndex = INVALID_RENDER_STATE_INDEX;
+            u32 MaterialID = 0;
+            bool Blended = false;
+            bool DebugDraw = false;
+            bool FarFieldEligible = false;
+        };
+        // Thread-safe: LOD selection, then the frustum test on the selected level.
+        [[nodiscard]] static MeshDrawSelection SelectMeshDraw(const Ref<Mesh>& mesh, const glm::mat4& modelMatrix, bool isStatic,
+                                                              const LODGroup* lodGroup);
+        // Calling thread only: the temporal occlusion verdict of a draw that
+        // passed the frustum test, and the statistics of any draw.
+        static void ResolveMeshOcclusion(MeshDrawSelection& selection, const Material& material, const glm::mat4& modelMatrix,
+                                         i32 entityID);
+        static void CountMeshSelection(const MeshDrawSelection& selection);
+        // Calling thread only: reads the thread's debug-draw request and appends to
+        // the frame's material and render-state tables.
+        [[nodiscard]] static MeshDrawMaterial ResolveMeshDrawMaterial(const Material& material);
+        // Thread-safe with a worker's own `allocator`; null takes the stream's.
+        [[nodiscard]] static CommandPacket* BuildMeshPacket(const MeshDrawSelection& selection, const MeshDrawMaterial& material,
+                                                            const glm::mat4& modelMatrix, bool isStatic, i32 entityID,
+                                                            u32 gpuSceneDrawLink, CommandAllocator* allocator);
+        // Calling thread only: nominate a drawn rigid LOD for the far-field clusters.
+        static void StageFarFieldCandidate(CommandPacket* packet, const MeshDrawSelection& selection,
+                                           const MeshDrawMaterial& material, const glm::mat4& modelMatrix, bool isStatic,
+                                           const LODGroup* lodGroup);
+
         // Shared Deferred-vs-forward-overlay shader routing decision for the
         // instanced submission paths (DrawMeshInstanced's CPU-cull path and
         // SubmitGPUCulledInstanced's GPU-cull path). Mirrors DrawMesh's
@@ -2829,7 +2846,7 @@ namespace OloEngine
         static CommandPacket* BuildDrawMeshInstancedPacket(const Ref<Mesh>& mesh, std::span<const InstanceData> instances,
                                                            const Material& material, bool isStatic,
                                                            bool& outOverlayRoute, TArray64<u32>& visibleIndices,
-                                                           std::span<const u32> drawLinks);
+                                                           std::span<const u32> drawLinks, bool frustumCull);
 
         // Submission spans can point into temporary placement arrays. Own the
         // inputs until EndScene commits the links for this view.
@@ -2968,10 +2985,12 @@ namespace OloEngine
         static void RestoreRequestedMemoryQuality(bool frameRendered);
         // Admit the active view's new size before its targets are allocated.
         static void ReadmitMemoryForResize(u32 width, u32 height);
-        // Whether the memory budget has withheld `technique` from `view` this
-        // frame. For world code that reads a view's settings outside the view's
-        // frame: it keeps its own checks and adds this one.
-        [[nodiscard]] static bool IsMemoryTechniqueWithheld(const RendererViewResident& view, MemoryTechnique technique);
+        // Who traces rays, over every view (#2167).
+        [[nodiscard]] static RayTracing::Demand ResolveRayTracingDemand();
+        // The optional techniques `view` renders with this frame: what its
+        // settings ask for and can run, less what the memory budget withheld.
+        // For world code that reads a view's settings outside the view's frame.
+        [[nodiscard]] static u32 RealizedMemoryTechniques(const RendererViewResident& view);
         // Whether any live view's settings select the deferred path.
         [[nodiscard]] static bool AnyViewRendersDeferred();
 
@@ -3143,6 +3162,7 @@ namespace OloEngine
             // the open scene's edit buffer: the panels write it and a save
             // captures it back (SceneRenderSettings::CaptureRenderer).
             SnowSettings Snow;
+            Ref<SnowSurfaceMap> SnowSurface;
             // Skin scattering (issue #1241). A sibling of Snow rather than a
             // member of it: the two share a UBO BINDING and nothing else — snow
             // blurs the combined scene colour through its own alpha mask, skin
@@ -3199,7 +3219,6 @@ namespace OloEngine
             bool GPUSceneDrawLinksResolved = false;
             u32 GPUSceneLinkedDraws = 0;
             u32 GPUSceneUnlinkedDraws = 0;
-            bool OcclusionResultsAvailable = false;
             Statistics Stats;
             u32 CommandCounter = 0;
             // Auxiliary mesh-caster sink (issue #705) — see SetAuxCasterSink.
@@ -3653,6 +3672,9 @@ namespace OloEngine
             // handles, so a restart that stranded one behind the other would
             // leak a fence and a buffer per session.
             RayTracing::RayTracingProbe ProbeRT;
+            // See GetRayTracingDemand and ScopedRayTracingRequest (#2167).
+            RayTracing::Demand RayTracingDemand;
+            u32 RayTracingRequests = 0;
             // The deformed-vertex producer for animated surfaces (#1229).
             // Value-owned beside SceneRT for the same reason SceneRT is owned
             // beside SceneGPU: its buffers ARE what SceneRT's animated BLASes
@@ -3797,9 +3819,6 @@ namespace OloEngine
             // the G-Buffer's three-bit profile-slot field.
             FoliageLeafProfileTable FoliageLeafProfiles;
 
-            // Parallel submission state
-            ParallelSceneContext ParallelContext;
-
             // Distance-impostor reflection probe arrays (issue #705)
             ReflectionProbeArray ReflectionProbes;
 
@@ -3822,19 +3841,5 @@ namespace OloEngine
 
         static Renderer3DData s_Data;
         static ShaderLibrary m_ShaderLibrary;
-    };
-    // Ref/Material own relocatable heap state; geometry values and the external LOD pointer have no self references.
-    template<>
-    struct TIsTriviallyRelocatable<Renderer3D::MeshSubmitDesc>
-    {
-        using Desc = Renderer3D::MeshSubmitDesc;
-        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Desc::Mesh)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Desc::Transform)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Desc::MaterialData)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Desc::IsStatic)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Desc::EntityID)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Desc::DrawLink)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Desc::LODGroupPtr)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Desc::LightmapScaleOffset)>;
     };
 } // namespace OloEngine

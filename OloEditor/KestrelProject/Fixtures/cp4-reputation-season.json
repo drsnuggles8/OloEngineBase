@@ -1,0 +1,9 @@
+{
+  "schema_version": 2,
+  "configurations": [
+    { "id": "reputation-off", "engine_steps": 3624, "stress": false, "data": { "groups": 4, "restaurants": 1, "market_percent": 250, "day_pass_price": 500, "season_pass_price": 6000, "season": 1, "reputation": 0 } },
+    { "id": "reputation-on", "engine_steps": 3624, "stress": false, "data": { "groups": 4, "restaurants": 1, "market_percent": 250, "day_pass_price": 500, "season_pass_price": 6000, "season": 1, "reputation": 1 } },
+    { "id": "reputation-crowded", "engine_steps": 3624, "stress": false, "data": { "groups": 4, "restaurants": 1, "market_percent": 750, "day_pass_price": 500, "season_pass_price": 6000, "season": 1, "reputation": 1 } },
+    { "id": "reputation-dear-pass", "engine_steps": 3624, "stress": false, "data": { "groups": 4, "restaurants": 1, "market_percent": 250, "day_pass_price": 1500, "season_pass_price": 6000, "season": 1, "reputation": 1 } }
+  ]
+}

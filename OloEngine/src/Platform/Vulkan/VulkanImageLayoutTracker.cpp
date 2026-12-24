@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <mutex>
 
 namespace OloEngine
 {
@@ -18,15 +19,25 @@ namespace OloEngine
             static auto* s_Live = new std::vector<VulkanImageLayoutTracker*>();
             return *s_Live;
         }
+
+        // Every recording context owns a tracker, and worker threads make and
+        // drop contexts side by side. Leaked for the same reason as the list.
+        std::mutex& LiveTrackersMutex()
+        {
+            static auto* s_Mutex = new std::mutex();
+            return *s_Mutex;
+        }
     } // namespace
 
     VulkanImageLayoutTracker::VulkanImageLayoutTracker()
     {
+        const std::scoped_lock lock(LiveTrackersMutex());
         LiveTrackers().push_back(this);
     }
 
     VulkanImageLayoutTracker::~VulkanImageLayoutTracker()
     {
+        const std::scoped_lock lock(LiveTrackersMutex());
         std::erase(LiveTrackers(), this);
     }
 
@@ -75,6 +86,7 @@ namespace OloEngine
         if (!m_Submitted)
             return; // never reached the queue — the writes were speculative
 
+        const std::scoped_lock lock(LiveTrackersMutex());
         const auto& live = LiveTrackers();
         for (const auto& write : queued)
         {
@@ -97,6 +109,7 @@ namespace OloEngine
 
     void VulkanImageLayoutTracker::ForgetImageEverywhere(const VkImage image)
     {
+        const std::scoped_lock lock(LiveTrackersMutex());
         for (auto* tracker : LiveTrackers())
             tracker->ForgetImage(image);
     }

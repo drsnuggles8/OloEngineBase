@@ -356,7 +356,10 @@ whole cache would be a per-frame stutter.
   at ONE scale: two-scale sampling needs a view distance a tile does not have, so a terrain that
   shades through the cache has it switched off (`TerrainSurfaceShading::PackLayerScale`), keyed on the
   terrain's VT setting so a sector's per-pixel fallback matches the tiles around it. The macro map is
-  applied after the resolve, per pixel, and is not baked. The threshold
+  applied after the resolve, per pixel, and is not baked. So is `oloTerrainApplyFarDetail`: it reads the
+  two strongest layers again at about 6 and 40 times the tile size beyond 12 m and 120 m, because a
+  tile seen from far away is its own average colour and the hillside goes flat. The macro canopy closes
+  as the view gets flatter, because tall trees hide the gaps behind them. The threshold
   constant `OLO_TERRAIN_TRIPLANAR_SLOPE` **is** shared: a tile baked planar and shaded as if
   triplanar shows a hard band exactly where the two disagree.
 

@@ -303,11 +303,10 @@ TEST_F(CommandBucketTest, ParallelSubmissionMerge)
     CommandBucket bucket(config);
     bucket.SetAllocator(m_Allocator.get());
 
-    bucket.PrepareForParallelSubmission();
-
     // Simulate 4 workers each submitting 10 commands
     constexpr u32 numWorkers = 4;
     constexpr u32 commandsPerWorker = 10;
+    bucket.PrepareForParallelSubmission(numWorkers * commandsPerWorker);
 
     for (u32 worker = 0; worker < numWorkers; ++worker)
     {
@@ -320,12 +319,12 @@ TEST_F(CommandBucketTest, ParallelSubmissionMerge)
 
             auto* packet = m_Allocator->CreateCommandPacket(cmd, meta);
             ASSERT_NE(packet, nullptr);
-            bucket.SubmitPacketParallel(packet, worker);
+            bucket.SubmitPacketParallel(packet, (worker * commandsPerWorker) + i);
         }
     }
 
-    // Merge thread-local commands into global list
-    bucket.MergeThreadLocalCommands();
+    // Append the workers' packets
+    bucket.MergeParallelCommands();
 
     // All commands should be present
     EXPECT_EQ(bucket.GetCommandCount(), numWorkers * commandsPerWorker);
@@ -365,9 +364,9 @@ TEST_F(CommandBucketTest, ParallelSubmissionMergeAppendsToWhatTheBucketAlreadyHo
             auto cmd = MakeSyntheticDrawMeshCommand(7u, 7u, 0.5f, entity);
             PacketMetadata meta;
             meta.m_SortKey = MakeSyntheticOpaqueKey(0, ViewLayerType::ThreeD, 7u, 7u, static_cast<u32>(entity));
-            bucket.SubmitPacketParallel(m_Allocator->CreateCommandPacket(cmd, meta), i % 2u);
+            bucket.SubmitPacketParallel(m_Allocator->CreateCommandPacket(cmd, meta), i);
         }
-        bucket.MergeThreadLocalCommands();
+        bucket.MergeParallelCommands();
     }
 
     EXPECT_EQ(bucket.GetCommandCount(), 12u) << "a merge must append to the serial packets and to earlier regions";
@@ -384,11 +383,12 @@ TEST_F(CommandBucketTest, ParallelSubmissionMergeAppendsToWhatTheBucketAlreadyHo
 }
 
 // Parallel submission sizes its slot array once, before any worker runs, and
-// never resizes it while they write. It used to grow inside ClaimBatch — under
+// never resizes it while they write. It used to grow while they claimed slots — under
 // the bucket lock, but the workers' own slot writes take no lock, so the array
 // moved under them: a frame of more than InitialCapacity (1024) submitted meshes
 // could lose packets or write freed memory. Eight real threads push 6000 packets
-// through a bucket whose configured capacity is 64; every one must arrive.
+// through a bucket whose configured capacity is 64; every one must arrive, in slot
+// order: the merged bucket must not depend on which thread ran first (#2106).
 TEST_F(CommandBucketTest, ParallelSubmissionBeyondInitialCapacityLosesNothing)
 {
     CommandBucketConfig config;
@@ -425,45 +425,43 @@ TEST_F(CommandBucketTest, ParallelSubmissionBeyondInitialCapacityLosesNothing)
                 {
                     const DrawMeshCommand& cmd = commands[t * kPerThread + i];
                     CommandPacket* packet = allocators[t]->CreateCommandPacket(cmd, PacketMetadata{});
-                    bucket.SubmitPacketParallel(packet, t);
+                    bucket.SubmitPacketParallel(packet, (t * kPerThread) + i);
                 } });
         }
     }
-    bucket.MergeThreadLocalCommands();
+    bucket.MergeParallelCommands();
 
     ASSERT_EQ(bucket.GetCommandCount(), kThreads * kPerThread);
     std::vector<i32> seen;
     for (const CommandPacket* packet : bucket.GetPackets())
         seen.push_back(packet->GetCommandData<DrawMeshCommand>()->entityID);
-    std::ranges::sort(seen);
     for (u32 i = 0; i < kThreads * kPerThread; ++i)
-        ASSERT_EQ(seen[i], static_cast<i32>(i)) << "packet for entity " << i << " was lost or duplicated";
+        ASSERT_EQ(seen[i], static_cast<i32>(i)) << "packet for entity " << i << " was lost, duplicated or out of order";
 }
 
 // An estimate that is too small is refused loudly at the bound rather than
-// growing the array under the workers: 1000 packets into 512 slots (the
-// configured 64, raised to one batch per worker slot) keep the first 512.
+// growing the array under the workers: 1000 packets into 512 slots keep the
+// first 512.
 TEST_F(CommandBucketTest, ParallelSubmissionPastItsBoundIsRefusedNotRegrown)
 {
     CommandBucketConfig config;
     config.InitialCapacity = 64;
     CommandBucket bucket(config);
-    bucket.PrepareForParallelSubmission(0);
+    bucket.PrepareForParallelSubmission(512);
 
     for (u32 i = 0; i < 1000; ++i)
     {
         auto cmd = MakeSyntheticDrawMeshCommand(1, 1, 0.5f, static_cast<i32>(i));
-        bucket.SubmitPacketParallel(m_Allocator->CreateCommandPacket(cmd, PacketMetadata{}), 0);
+        bucket.SubmitPacketParallel(m_Allocator->CreateCommandPacket(cmd, PacketMetadata{}), i);
     }
-    bucket.MergeThreadLocalCommands();
+    bucket.MergeParallelCommands();
 
-    EXPECT_EQ(bucket.GetCommandCount(), static_cast<sizet>(MAX_RENDER_WORKERS) * TLS_BATCH_SIZE);
+    EXPECT_EQ(bucket.GetCommandCount(), 512u);
 }
 
-// Clear() retires the slot array's capacity with the array. Without that, a
-// worker submitting before the next PrepareForParallelSubmission passed the
-// capacity check against the previous frame's size and wrote index 0 of an
-// emptied array; now the claim is refused and the bucket stays empty.
+// Clear() retires the slots. A worker submitting before the next
+// PrepareForParallelSubmission is refused and the bucket stays empty; checked
+// against the previous frame's size, it wrote index 0 of an emptied array.
 TEST_F(CommandBucketTest, ParallelSubmissionAfterClearWithoutPrepareIsRefused)
 {
     // Keyed on NDEBUG, not OLO_ENABLE_ASSERTS: the asserts that fire here are
@@ -474,7 +472,7 @@ TEST_F(CommandBucketTest, ParallelSubmissionAfterClearWithoutPrepareIsRefused)
 #endif
     CommandBucket bucket;
     bucket.PrepareForParallelSubmission(5000);
-    bucket.MergeThreadLocalCommands();
+    bucket.MergeParallelCommands();
     bucket.Clear();
 
     auto cmd = MakeSyntheticDrawMeshCommand(1, 1, 0.5f, 1);

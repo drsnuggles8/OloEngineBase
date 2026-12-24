@@ -86,6 +86,19 @@ namespace OloEngine::Tests
         EXPECT_TRUE(probe.HasPendingBatch());
     }
 
+    TEST(RayTracingProbeSubmit, ARayFarFromTheWorldOriginStartsRelativeToTheRenderOrigin)
+    {
+        // The TLAS holds render-relative transforms. A ray left in world space
+        // agrees with them only inside the first 1024 m grid cell; past it every
+        // ray missed a scene that was right in front of it.
+        RT::RayTracingProbe::Ray ray = GoodRay();
+        ray.Origin = { 3010.0f, 10.0f, -2040.0f };
+        const glm::vec3 relative = RT::RayTracingProbe::RelativeOrigin(ray, { 3072.0f, 0.0f, -2048.0f });
+        EXPECT_FLOAT_EQ(relative.x, -62.0f);
+        EXPECT_FLOAT_EQ(relative.y, 10.0f);
+        EXPECT_FLOAT_EQ(relative.z, 8.0f);
+    }
+
     TEST(RayTracingProbeSubmit, BatchIdZeroIsRefusedBecauseZeroMeansNoBatch)
     {
         // The sentinel's soundness rests entirely on this refusal:

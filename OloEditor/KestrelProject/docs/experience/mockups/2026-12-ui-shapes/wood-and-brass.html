@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>2 Wood and brass</title>
+<link rel="stylesheet" href="shared/base.css">
+<style>
+@font-face { font-family: Carved; font-weight: 400 900; src: url(fonts/vollkorn/Vollkorn.ttf); }
+@font-face { font-family: Plain; font-weight: 500; src: url(fonts/alegreya-sans/AlegreyaSans-Medium.ttf); }
+@font-face { font-family: Plain; font-weight: 700; src: url(fonts/alegreya-sans/AlegreyaSans-Bold.ttf); }
+@font-face { font-family: Plain; font-weight: 800; src: url(fonts/alegreya-sans/AlegreyaSans-ExtraBold.ttf); }
+:root { --cream: #f6ebd3; --dim: #ecdcba; --ink: #23160a; --brass: #d9b25a; --red: #ffcbb9; --deep: #8e1a10; }
+#stage { font: 500 1.14rem/1.2 Plain, sans-serif; color: var(--cream); --q: 15rem; }
+#stage * { font-variant-numeric: lining-nums tabular-nums; }
+b { font-weight: 700; } h1, h2, h3 { font-family: Carved; font-weight: 700; line-height: 1.12; }
+h1, .carved { text-shadow: 0 -1px 0 #000a, 0 1px 0 #ffffff26; }
+small, .small { font-size: 1.02rem; }
+svg.ic { stroke-width: 1.9; }
+
+/* Brass is what can be used; a wooden button with a brass edge is the quieter one. */
+.btn { padding: 7px 18px 8px; font-weight: 800; color: var(--ink); display: inline-flex; gap: 8px; align-items: center; white-space: nowrap; }
+.btn svg.ic { width: 1.25rem; height: 1.25rem; stroke-width: 2.4; }
+.btn.quiet { color: var(--cream); } .btn.quiet.danger { color: var(--red); }
+.btn:hover > svg.fr, .btn.hover > svg.fr, .knob:hover > svg.fr, .knob.hover > svg.fr { filter: brightness(1.2) saturate(1.05); }
+.btn.quiet:hover > svg.fr, .btn.quiet.hover > svg.fr, .plank:hover > svg.fr, .plank.hover > svg.fr { filter: brightness(1.32); }
+.btn:active, .btn.press, .knob:active, .knob.press { transform: translateY(2px); } .btn:active > svg.fr, .btn.press > svg.fr { filter: brightness(.95) contrast(.9); } .knob.press > svg.fr, .plank.press > svg.fr { filter: brightness(.8); }
+.cannot, .btn.cannot, .btn.quiet.cannot { color: #cfc2ab; transform: none; } .cannot > svg.fr { filter: saturate(.2) brightness(.8) !important; } .btn.cannot:not(.quiet) { color: var(--ink); } .btn.cannot:not(.quiet) > svg.fr { filter: saturate(.12) !important; }
+
+/* The beam along the top, the instruments let into it */
+.beam { position: absolute; left: 0; top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 26px; padding: 7px 62px 9px 22px; max-width: calc(100% - 26rem); }
+.dial { flex: none; display: block; }
+.set { display: flex; align-items: center; gap: 12px; }
+.beam .dial { width: 6.1rem; height: 6.1rem; margin: -10px 0 -24px; }
+.beam b.big { font: 700 1.5rem/1 Carved; display: block; }
+.beam .lab { font-weight: 700; color: var(--dim); display: block; line-height: 1.1; margin-bottom: 3px; }
+.beam button { text-align: left; } .beam button:hover .lab, .beam button:hover .drum i { color: #fff; }
+.drum { display: inline-flex; padding: 3px; border-radius: 5px; background: linear-gradient(#8f6c2b, #e8c97c 30%, #a57d34 70%, #5e4517); box-shadow: 0 2px 3px #0008; gap: 1px; vertical-align: middle; }
+.drum i { font: 700 1.42rem/1.24 Carved; width: 1.12rem; text-align: center; color: var(--cream); background: linear-gradient(#050403, #33291f 42%, #33291f 58%, #050403); }
+.drum i.sep { width: .5rem; } .drum.big i { font-size: 2.3rem; width: 1.75rem; }
+
+/* For large text the instruments grow less than the words beside them. */
+.t-200 #stage { --q: 11.4rem; } .t-200 .beam { max-width: calc(100% - 24.6rem); } .t-200 .beam .dial { width: 3.9rem; height: 3.9rem; margin: -2px 0; }
+.t-200 .tool .knob { width: 2.05rem; height: 2.05rem; } .t-200 .tool .knob svg.ic { width: 1.25rem; height: 1.25rem; } .t-200 .lever { height: 8.4rem; } .t-200.z-720 .tool .knob { width: 1.75rem; height: 1.75rem; } .t-200.z-720 .rail { gap: 1px; padding-top: 6px; padding-bottom: 8px; } .t-200.z-720 .rail hr { height: 3px; } .t-200 .gauges .dial { width: 7.4rem; height: 7.4rem; }
+/* Speed: a brass quadrant hanging from the upper edge, with a lever */
+.quad { position: absolute; right: calc(var(--side-w) + 26px); top: 0; width: var(--q); height: calc(var(--q) * .53); }
+.quad button { position: absolute; width: 2.1rem; height: 2.1rem; margin: -1.05rem 0 0 -1.05rem; border-radius: 50%; display: grid; place-items: center; font: 700 1.3rem/1 Carved; color: var(--ink); }
+.quad button:hover { background: #fff6; } .quad button.on { color: #fff; background: radial-gradient(circle at 35% 30%, #56754a, #1e4a26 70%); box-shadow: 0 0 0 2px #23160a, 0 0 12px #a7ffb055; }
+.quad button svg.ic { width: 1.2rem; height: 1.2rem; stroke-width: 3; }
+.side { position: absolute; right: 18px; top: 12px; width: max-content; display: grid; gap: 9px; justify-items: end; }
+.call { display: flex; align-items: center; gap: 9px; }
+.lens { width: 3rem; height: 3rem; flex: none; display: grid; place-items: center; font: 700 1.5rem/1 Carved; color: #fff; }
+.lens[data-f="amber"], .lens[data-f="white"] { color: var(--ink); }
+.lens svg.ic { width: 1.4rem; height: 1.4rem; stroke-width: 2.6; }
+
+/* The tools on a cut board at the left edge */
+.rail { position: absolute; left: 0; top: var(--top); padding: 12px 34px 14px 12px; display: grid; gap: 5px; }
+.rail hr { border: 0; height: 10px; }
+.tool { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.16rem; text-align: left; }
+.tool .knob { width: 2.75rem; height: 2.75rem; display: grid; place-items: center; color: var(--ink); flex: none; }
+.tool .knob svg.ic { width: 1.55rem; height: 1.55rem; stroke-width: 2.1; }
+.tool:hover, .tool.hover { color: #fff; } .tool:hover .knob > svg.fr, .tool.hover .knob > svg.fr { filter: brightness(1.2); } .tool.press .knob > svg.fr { filter: brightness(.75); } .tool.press { transform: translateY(2px); }
+.tool.on { color: #ffe3a0; } .tool.on .knob { color: #fff; } .tool.cannot .knob > svg.fr { filter: saturate(.2) brightness(.7) !important; }
+
+/* Panels: a notice board under a small roof */
+.panel { margin-top: 58px; }
+.panel > .head { padding: 16px 30px 9px; display: flex; align-items: center; gap: 14px; }
+.panel > .head h1 { font-size: 1.95rem; } .panel > .head .sub { color: var(--dim); }
+.panel > .body { margin: 0 28px; padding: 2px 3px 8px; }
+.panel > .foot { padding: 8px 32px 24px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; }
+.x { width: 2.2rem; height: 2.2rem; margin-left: auto; display: grid; place-items: center; color: var(--ink); flex: none; } .x svg.ic { width: 1.1rem; height: 1.1rem; stroke-width: 3; }
+.note { padding: 11px 20px 12px; color: var(--ink); } .note b { font-weight: 800; }
+.groove { height: 3px; margin: 10px 0; background: #0009; border-bottom: 1px solid #ffffff2b; border-radius: 2px; }
+
+.lift { right: 40px; top: var(--ptop); width: 31rem; --max-w: 900px; }
+.lever { position: relative; height: 8.5rem; }
+.lever button { position: absolute; transform: translateX(-50%); display: grid; justify-items: center; line-height: 1.08; text-align: center; white-space: nowrap; }
+.lever .lens { margin-bottom: 3px; } .lever button:hover .lens > svg.fr { filter: brightness(1.25); }
+.gauges { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; justify-content: center; }
+.gauges .dial { width: 10.8rem; height: 10.8rem; }
+.gauges .txt { display: grid; gap: 6px; flex: 1 1 12rem; }
+.late { color: var(--red); font-weight: 800; display: flex; gap: 6px; align-items: center; } .late svg.ic { width: 1.35rem; height: 1.35rem; }
+.inlay { display: flex; height: 1.1rem; border-radius: 3px; overflow: hidden; box-shadow: inset 0 0 0 1px #0008, 0 1px 0 #ffffff30; }
+.inlay i:nth-child(1) { background: #e9d7ae; } .inlay i:nth-child(2) { background: repeating-linear-gradient(115deg, #b98234 0 6px, #94611f 6px 9px); } .inlay i:nth-child(3) { background: #15100b; }
+.keys { display: flex; flex-wrap: wrap; gap: 2px 16px; } .keys span { display: inline-flex; gap: 6px; align-items: center; } .keys i { width: .85rem; height: .85rem; border-radius: 2px; box-shadow: 0 0 0 1px #e9d7ae; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 10px; } .facts small { color: var(--dim); display: block; line-height: 1; } .facts b { font: 700 1.22rem/1.2 Carved; }
+
+.buildp { left: var(--side); top: var(--ptop); width: 32rem; --max-w: 720px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 30px 12px; } .tab { padding: 6px 15px 9px; font-weight: 800; }
+.tab.on { color: var(--ink); } .tab:not(.on):hover > svg.fr { filter: brightness(1.3); }
+.planks { display: grid; gap: 9px; }
+.plank { display: grid; grid-template-columns: auto 1fr auto; gap: 0 13px; align-items: center; padding: 9px 38px 10px 14px; width: 100%; text-align: left; }
+.plank .knob { width: 3.1rem; height: 3.1rem; display: grid; place-items: center; color: var(--ink); } .plank .knob svg.ic { width: 1.95rem; height: 1.95rem; }
+.plank h2 { font-size: 1.32rem; } .plank .cost { text-align: right; } .plank .cost b { font: 700 1.45rem/1.05 Carved; display: block; }
+.plank .no { color: var(--red); font-weight: 800; display: flex; gap: 6px; align-items: center; } .plank .no svg.ic { width: 1.2rem; height: 1.2rem; }
+.t-200 .plank { grid-template-columns: auto 1fr; } .t-200 .plank .cost { grid-column: 2; text-align: left; }
+.ask { position: absolute; right: 24px; top: 36%; width: 30rem; max-width: calc(100% - var(--free) - 60px); display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+.ask .dial { width: 10rem; height: 10rem; margin-right: -26px; z-index: 1; }
+.ask .note { flex: 1 1 14rem; padding: 14px 20px 15px 40px; } .ask h2 { font-size: 1.32rem; display: flex; gap: 7px; align-items: center; }
+.t-200.t-200 .ask { top: var(--ptop); } .t-200.z-720 .ask .dial { display: none; } .z-720 .ask { top: 50%; width: 26rem; } .t-200 .ask .dial { width: 7rem; height: 7rem; margin: 0 0 -30px; } .t-200 .ask .note { padding: 34px 24px 16px; flex-basis: 100%; } .t-200.z-720 .ask .note { padding-top: 16px; }
+.meas { position: absolute; left: calc(var(--free) + (100% - var(--free)) / 2); bottom: 20px; transform: translateX(-50%); width: max-content; max-width: calc(100% - var(--free) - 60px); display: flex; flex-wrap: wrap; gap: 6px 24px; padding: 11px 44px 13px; }
+.meas small { display: block; color: var(--dim); line-height: 1.05; } .meas b { font: 700 1.3rem/1.15 Carved; }
+
+.fin { left: var(--side); top: var(--ptop); width: 68rem; --max-w: calc(100% - var(--side) - 50px); }
+.cols { display: flex; flex-wrap: wrap; gap: 14px 26px; align-items: flex-start; margin-top: 11px; }
+.cols > div:first-child { flex: 1 1 35rem; } .cols > div:last-child { flex: 1 1 21rem; display: grid; gap: 12px; justify-items: center; }
+table { border-collapse: collapse; width: 100%; color: var(--ink); } th { font-weight: 800; color: #5b3a10; text-align: right; padding: 0 0 3px 14px; } th:first-child { text-align: left; padding: 0; }
+td { text-align: right; padding: 2.5px 0 2.5px 14px; } td:first-child { text-align: left; padding-left: 0; } tr.sum td { font-weight: 800; border-top: 1.5px solid #5b3a10; padding-bottom: 8px; } tr.sum:last-child td { padding-bottom: 0; }
+.half { width: 21rem; height: 11.6rem; }
+.tubes { display: flex; gap: 5px; align-items: stretch; height: 118px; width: 100%; }
+.tubes i { flex: 1; position: relative; border-radius: 9px; background: linear-gradient(90deg, #0009, #ffffff30 35%, #0006 80%); box-shadow: inset 0 0 0 1.5px #e9d7ae88; }
+.tubes i::after { content: ""; position: absolute; left: 3px; right: 3px; bottom: var(--b); height: var(--h); border-radius: 4px; background: linear-gradient(90deg, #7c5a1e, #ffe09a 40%, #9b7229); } .tubes i.minus::after { background: repeating-linear-gradient(0deg, #ff8d6c 0 3px, #a62613 3px 6px); }
+.tubes i::before { content: ""; position: absolute; left: -3px; right: -3px; bottom: 26px; height: 2px; background: #e9d7ae; }
+.pass { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; width: 100%; } .pass .knob { width: 2.6rem; height: 2.6rem; display: grid; place-items: center; color: var(--ink); } .pass .knob svg.ic { width: 1.35rem; height: 1.35rem; stroke-width: 3; }
+
+.probs { right: 40px; top: var(--ptop); width: 37rem; --max-w: 950px; }
+.prob { display: grid; grid-template-columns: 4.1rem 1fr auto; gap: 0 14px; align-items: center; padding: 9px 0 10px; } .prob + .prob { border-top: 3px solid #0009; box-shadow: 0 -1px 0 #ffffff14 inset, inset 0 1px 0 #ffffff24; }
+.prob .lvl { display: grid; justify-items: center; font-weight: 700; line-height: 1.05; } .prob h2 { font-size: 1.28rem; } .prob p b { color: #ffe3a0; }
+.dots { display: flex; gap: 3px; margin: 3px 0 1px; } .dots i { width: .55rem; height: .55rem; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #e9d7ae; } .dots i.lit { background: #e9d7ae; }
+.t-200 .prob { grid-template-columns: 4.4rem 1fr; } .t-200 .prob .btn { grid-column: 2; justify-self: start; margin-top: 4px; }
+
+.dim { position: absolute; inset: 0; background: #120b06b8; z-index: 5; }
+.saves, .sheet { z-index: 6; } .saves { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 60rem; --max-w: calc(100% - 110px); max-height: calc(100% - 130px); margin-top: 24px; }
+.field { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 6px; } .field label { font: 700 1.3rem Carved; }
+.field .slot { flex: 1 1 20rem; min-width: 0; } .field input { width: 100%; font: 700 1.2rem Plain; padding: 10px 18px; background: none; border: 0; outline: 0; color: var(--ink); } .field input:focus { outline: 3px solid var(--brass); }
+.hook { display: grid; grid-template-columns: auto auto 1fr auto auto; gap: 14px; align-items: center; padding: 8px 36px 9px 10px; margin-top: 8px; } .hook .key { width: 3.4rem; height: 4.3rem; }
+.hook img { width: 6.6rem; height: 3.75rem; object-fit: cover; border: 3px solid #b98f3e; border-radius: 3px; box-shadow: 0 0 0 1px #000a, inset 0 0 0 1px #000; } .hook h2 { font-size: 1.28rem; } .hook .void { color: var(--red); font-weight: 800; }
+.t-200 .hook { grid-template-columns: auto 1fr; } .t-200 .hook img { display: none; } .t-200 .hook .btn { grid-column: 2; justify-self: start; }
+.more { color: var(--ink); font-weight: 800; }
+.sheet { left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 30px 54px 40px; width: max-content; max-width: none; } .sheet .grid { display: grid; grid-template-columns: repeat(7, auto); gap: 20px 32px; align-items: center; justify-items: center; } .sheet .grid > b { justify-self: start; } .t-200 .sheet { zoom: .56; }
+.sheet .plank { width: 9.5rem; grid-template-columns: 1fr; padding: 10px 30px 11px 16px; }
+
+.mark { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; } .mark .plate { padding: 7px 18px 8px; text-align: center; line-height: 1.12; white-space: nowrap; display: flex; align-items: center; gap: 9px; } .mark b { font: 700 1.2rem/1.1 Carved; display: block; }
+.mark .plate .lens { width: 2.1rem; height: 2.1rem; font-size: 1.1rem; } .t-200 .mark .plate .lens { width: 1.9rem; height: 1.9rem; font-size: 1rem; } .mark .pole { width: 9px; height: 42px; background: linear-gradient(90deg, #2b1a0c, #7a5430 45%, #2b1a0c); }
+</style>
+<script src="shared/data.js"></script>
+<script src="shared/icons.js"></script>
+<script src="shared/shapes.js"></script>
+<script>
+(() => {
+  const D = window.DATA, S = window.SHAPES;
+  let id = 0;
+  const T = (deg) => (deg * Math.PI) / 180;
+  const uid = () => `w${++id}`;
+
+  // A cut board: the wood runs through the shape, the edge is broken and a line is carved inside it.
+  function board(shape, w, h, { tex = "wood-mid", scale = 0.5, carve = 7, turn = 0, dark = 0, brass = 0 } = {}) {
+    const k = uid(), d = shape(0), [tw, th] = tex === "wood-dark" ? [1024, 1056] : [1024, 512];
+    return `<defs><pattern id="${k}" width="${tw * scale}" height="${th * scale}" patternUnits="userSpaceOnUse" patternTransform="translate(${(id * 137) % 400} ${(id * 61) % 90}) rotate(${turn})"><image href="img/${tex}.jpg" width="${tw * scale}" height="${th * scale}"/></pattern><clipPath id="${k}c"><path d="${d}"/></clipPath></defs>
+      <path d="${d}" fill="#050302" opacity=".55" style="transform:translate(1px,6px);filter:blur(6px)"/><path d="${d}" fill="#120a04" style="transform:translate(0,2.5px)"/>
+      <g clip-path="url(#${k}c)"><path d="${d}" fill="url(#${k})"/>${dark ? `<path d="${d}" fill="#0c0603" opacity="${dark}"/>` : ""}
+      <path d="${d}" fill="none" stroke="#000" stroke-opacity=".5" stroke-width="7"/><path d="${d}" fill="none" stroke="#ffdca0" stroke-opacity=".34" stroke-width="2.4" style="transform:translate(0,1.2px)"/>
+      ${carve ? `<path d="${shape(carve)}" fill="none" stroke="#000" stroke-opacity=".62" stroke-width="2.2"/><path d="${shape(carve)}" fill="none" stroke="#ffd793" stroke-opacity=".3" stroke-width="1" style="transform:translate(.6px,1.4px)"/>` : ""}
+      ${brass ? `<path d="${shape(brass)}" fill="none" stroke="#6a4c18" stroke-width="4"/><path d="${shape(brass)}" fill="none" stroke="#f0cd7c" stroke-width="2"/>` : ""}</g>`;
+  }
+  function plate(shape, w, h, { carve = 4.5 } = {}) {
+    const k = uid(), d = shape(0);
+    return `<defs><clipPath id="${k}"><path d="${d}"/></clipPath></defs><path d="${d}" fill="#000" opacity=".5" style="transform:translate(0,3px);filter:blur(2.5px)"/>
+      <g clip-path="url(#${k})"><image href="img/brass-bar.jpg" width="${Math.max(w, 160)}" height="${h}" preserveAspectRatio="none"/>
+      <path d="${d}" fill="none" stroke="#fff3c4" stroke-width="3" stroke-opacity=".75" style="transform:translate(0,1px)"/><path d="${d}" fill="none" stroke="#4e370f" stroke-width="2"/>${carve ? `<path d="${shape(carve)}" fill="none" stroke="#5a4012" stroke-width="1.1"/>` : ""}</g>`;
+  }
+  const disc = (c, r, k = uid()) => `<defs><clipPath id="${k}"><circle cx="${c}" cy="${c}" r="${r}"/></clipPath></defs><image href="img/brass-disc.jpg" x="${c - r}" y="${c - r}" width="${2 * r}" height="${2 * r}" clip-path="url(#${k})"/>`;
+  const glass = (w, h, colour) => `<defs><radialGradient id="${uid()}" cx=".45" cy=".4" r=".68"><stop stop-color="${colour[0]}"/><stop offset=".6" stop-color="${colour[1]}"/><stop offset="1" stop-color="${colour[2]}"/></radialGradient></defs><circle cx="${w / 2}" cy="${h / 2 + 2}" r="${w / 2}" fill="#0009"/>${disc(w / 2, w / 2)}<circle cx="${w / 2}" cy="${h / 2}" r="${w / 2 - 5}" fill="#1a0f06"/><circle cx="${w / 2}" cy="${h / 2}" r="${w / 2 - 6.5}" fill="url(#w${id - 1})"/>${w > 40 ? `<ellipse cx="${w * 0.46}" cy="${h * 0.19}" rx="${w * 0.17}" ry="${h * 0.05}" fill="#fff" opacity=".6"/>` : ""}`;
+  const RED = ["#c4301b", "#a81d0c", "#4b0a04"], AMBER = ["#ffe3a0", "#efae35", "#a86d0c"], GREEN = ["#2f8a42", "#1d6b2c", "#072911"], DULL = ["#5c5246", "#4a4136", "#2a231b"], WHITE = ["#fffdf2", "#e2d9c4", "#978d78"];
+
+  // A round instrument: brass ring, printed face, a red part of the scale, a steel needle, glass.
+  function dial(w, o) {
+    const c = w / 2, R = c - w * 0.075, from = o.from ?? -130, to = o.to ?? 130, at = (v) => from + ((v - o.min) / (o.max - o.min)) * (to - from);
+    const p = (a, r) => [c + Math.sin(T(a)) * r, c - Math.cos(T(a)) * r], arc = (a, b, r) => `M${p(a, r)}A${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${p(b, r)}`;
+    let marks = "";
+    for (let v = o.min; v <= o.max + 1e-6; v += o.tick) {
+      const major = Math.abs(v / o.label - Math.round(v / o.label)) < 1e-6, a = at(v), edge = o.bare ? 0.94 : o.edge || 0.67, [x1, y1] = p(a, R * edge), [x2, y2] = p(a, R * (edge - (major ? 0.13 : 0.07)));
+      marks += `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="#23160a" stroke-width="${major ? w * 0.015 : w * 0.007}"/>`;
+      if (major && !o.bare) { const [x, y] = p(a, R * (o.num || 0.83)); marks += `<text x="${x}" y="${y + w * 0.03}" text-anchor="middle" font-family="Carved" font-weight="700" font-size="${Math.max(o.size || w * 0.088, 0)}" fill="#23160a">${o.format ? o.format(v) : v}</text>`; }
+    }
+    const k = uid(), a = at(o.value), face = `<circle cx="${c}" cy="${c}" r="${R}" fill="url(#${k})"/>`;
+    return `<defs><radialGradient id="${k}" cx=".45" cy=".4" r=".7"><stop stop-color="#fdf6e2"/><stop offset=".75" stop-color="#f3e6c6"/><stop offset="1" stop-color="#cdb98c"/></radialGradient></defs>
+      <circle cx="${c}" cy="${c + 4}" r="${c}" fill="#000" opacity=".5" style="filter:blur(4px)"/>${disc(c, c)}<circle cx="${c}" cy="${c}" r="${R + 2.5}" fill="#2b1b0a"/>${face}
+      ${o.zone ? `<path d="${arc(at(o.zone[0]), at(o.zone[1]), R * 0.61)}" fill="none" stroke="#c0301c" stroke-width="${R * 0.12}"/>` : ""}${o.mark !== undefined ? `<path d="M${p(at(o.mark), R * 0.98)}L${p(at(o.mark), R * 0.74)}" stroke="#1d6b2c" stroke-width="${w * 0.03}"/>` : ""}${marks}${o.inner || ""}
+      ${(o.hands || [[a, o.edge || 0.62, 1, 0.16]]).map(([deg, len, t, end]) => { const b = w * 0.026 * t, d = `M${-b} ${R * 0.18}L${-b * end} ${-R * len}H${b * end}L${b} ${R * 0.18}Z`; return `<g transform="translate(${c} ${c}) rotate(${deg})"><path d="${d}" fill="#0005" style="transform:translate(2px,3px)"/><path d="${d}" fill="${o.needle || "#1c2a3c"}"/></g>`; }).join("")}
+      ${disc(c, w * 0.045)}<path d="${arc(-62, 18, R * 0.9)}" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="${w * 0.03}" stroke-linecap="round" style="filter:blur(1px)"/>`;
+  }
+  const DIALS = {
+    clock: (w) => dial(w, { min: 0, max: 12, from: 0, to: 360, tick: 1, label: 3, bare: 1, value: 0, hands: [[(D.hour % 12) * 30 + D.minute / 2, 0.54, 1.5, 0.8], [D.minute * 6, 0.84, 1.1, 0.7]] }),
+    heat: (w) => dial(w, { min: -20, max: 20, tick: 5, label: 20, value: D.weather.degrees, needle: "#9c1c0e", size: w * 0.155, num: 0.75, edge: 0.55 }),
+    wait: (w) => dial(w, { min: 0, max: 20, tick: 1, label: 5, value: D.lift.wait, zone: [D.lift.limit, 20], inner: `<text x="${w / 2}" y="${w * 0.75}" text-anchor="middle" font-family="Plain" font-weight="800" font-size="${w * 0.09}" fill="#23160a">minutes</text>` }),
+    steep: (w) => dial(w, { min: 0, max: 100, tick: 10, label: 20, value: D.build[document.body.dataset.valid ? "good" : "bad"].steep, zone: [60, 100], size: w * 0.095, inner: `<text x="${w / 2}" y="${w * 0.75}" text-anchor="middle" font-family="Plain" font-weight="800" font-size="${w * 0.095}" fill="#23160a">% steep</text>` }),
+    rating: (w) => dial(w, { min: 0, max: 5, tick: 0.5, label: 1, value: D.rating, size: w * 0.14 }),
+  };
+  // The result of the month on a half dial with its zero in the middle.
+  function half(w, h) {
+    const c = w / 2, cy = h - w * 0.06, R = Math.min(c - 14, cy - 12), k = uid(), p = (a, r) => [c + Math.sin(T(a)) * r, cy - Math.cos(T(a)) * r];
+    let marks = "";
+    for (let v = -30; v <= 30; v += 5) { const a = v * 2.6, major = v % 10 === 0; marks += `<path d="M${p(a, R * 0.76)}L${p(a, R * (major ? 0.62 : 0.69))}" stroke="#23160a" stroke-width="${major ? 3 : 1.4}"/>`; if (major) { const [x, y] = p(a, R * 0.87); marks += `<text x="${x}" y="${y + 5}" text-anchor="middle" font-family="Carved" font-weight="700" font-size="${w * 0.055}" fill="#23160a">${Math.abs(v)}</text>`; } }
+    const shape = (r) => `M${c - r} ${cy}A${r} ${r} 0 0 1 ${c + r} ${cy}V${cy + w * 0.055}H${c - r}Z`, a = (D.finance.result / 1000) * 2.6;
+    return `<defs><clipPath id="${k}"><path d="${shape(R + 12)}"/></clipPath></defs><path d="${shape(R + 12)}" fill="#000" opacity=".5" style="transform:translate(0,5px);filter:blur(5px)"/><image href="img/brass-disc.jpg" x="${c - R - 14}" y="${cy - R - 14}" width="${2 * R + 28}" height="${2 * R + 28}" clip-path="url(#${k})"/>
+      <path d="M${c - R} ${cy}A${R} ${R} 0 0 1 ${c + R} ${cy}Z" fill="#f7ecd0" stroke="#2b1b0a" stroke-width="2.5"/><path d="M${p(-78, R * 0.69)}A${R * 0.69} ${R * 0.69} 0 0 1 ${p(-1.5, R * 0.69)}" fill="none" stroke="#c0301c" stroke-width="${R * 0.13}"/><path d="M${p(1.5, R * 0.69)}A${R * 0.69} ${R * 0.69} 0 0 1 ${p(78, R * 0.69)}" fill="none" stroke="#7fae72" stroke-width="${R * 0.13}"/>${marks}
+      <g transform="translate(${c} ${cy}) rotate(${a})"><path d="M-4 0L0 ${-R * 0.72}L4 0Z" fill="#1c2a3c"/></g><circle cx="${c}" cy="${cy}" r="${w * 0.035}" fill="#8a6826" stroke="#2b1b0a" stroke-width="2"/>`;
+  }
+
+  // A small roof over the board: rafters, shingles and, while snow lies in the valley, snow on it.
+  function roofed(w, h) {
+    const o = 24, R = 52, c = w / 2, k = uid();
+    let scallop = "";
+    const count = Math.max(6, Math.round(w / 30)), step = w / count;
+    for (let i = 0; i < count; i++) scallop += `q${-step / 2} 17 ${-step} 0`;
+    const body = () => `M0 2L${c} ${-R + 10}L${w} 2V${h - 10}${scallop}Z`;
+    const barge = `M${-o} 8L${c} ${-R}L${w + o} 8V23L${c} ${-R + 17}L${-o} 23Z`;
+    const drift = (side) => { let d = ""; const n = 9; for (let i = 0; i <= n; i++) { const f = i / n, x = side < 0 ? -o + (c + o) * f : c + (c + o) * f, y = side < 0 ? 8 - (R + 8) * f : -R + (R + 8) * f; d += `${i ? "S" : ""}${i ? `${(x - (c + o) / n / 2.4).toFixed(1)} ${(y - 15 - 4 * Math.sin(i * 2.3 + side)).toFixed(1)} ` : ""}${x.toFixed(1)} ${(y - (i === 0 || i === n ? (side < 0 ? (i ? 14 : 3) : i ? 3 : 14) : 11 + 3 * Math.sin(i * 1.7))).toFixed(1)}`; } return d; };
+    return `${board(body, w, h, { tex: "wood-dark", scale: 0.62, carve: 0, dark: 0.12 })}
+      <defs><pattern id="${k}" width="512" height="256" patternUnits="userSpaceOnUse" patternTransform="rotate(90)"><image href="img/wood-mid.jpg" width="512" height="256"/></pattern><linearGradient id="${k}s" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#b9cbe0"/></linearGradient></defs>
+      ${[0, w - 15].map((x) => `<path d="M${x} 8h15V${h - 9}h-15z" fill="url(#${k})"/><path d="M${x} 8V${h - 9}M${x + 15} 8V${h - 9}" stroke="#000" stroke-opacity=".55" stroke-width="2"/><path d="M${x + 2} 10V${h - 12}" stroke="#ffdca0" stroke-opacity=".3"/>`).join("")}
+      ${[[7.5, h - 26], [w - 7.5, h - 26], [7.5, 38], [w - 7.5, 38]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4.4" fill="#6a4c18"/><circle cx="${x - 0.6}" cy="${y - 0.8}" r="3.3" fill="#e6c26d"/>`).join("")}
+      <path d="${barge}" fill="#000" opacity=".5" style="transform:translate(0,6px);filter:blur(4px)"/><g>${board(() => barge, w, 40, { carve: 0, scale: 0.42 })}</g>
+      <path d="M${-o - 5} 9L${c} ${-R - 5}L${w + o + 5} 9L${w + o + 5} 3L${c} ${-R - 12}L${-o - 5} 3Z" fill="#241a12" stroke="#0a0603"/>
+      <path d="M${-o - 5} 5L${drift(-1)}L${drift(1)}L${w + o + 5} 5L${c} ${-R - 9}Z" fill="url(#${k}s)" stroke="#8ea6c2" stroke-opacity=".5" style="transform:translate(0,-1px)"/>`;
+  }
+
+  const tail = (w, h) => (i) => { // a beam whose end is cut like a rafter's
+    const r = w - 6 - i;
+    return `M${-20} ${i}H${r - 44}C${r - 20} ${i} ${r - 26} ${h * 0.3} ${r - 10} ${h * 0.34}C${r + 2} ${h * 0.4} ${r - 2} ${h * 0.62} ${r - 14} ${h * 0.66}C${r - 30} ${h * 0.7} ${r - 20} ${h - i} ${r - 52} ${h - i}H-20Z`;
+  };
+  const frames = {
+    beam: (w, h) => board(tail(w, h), w, h, { carve: 7, dark: 0.22 }),
+    rail: (w, h, el) => { // each tool has its own bulge in the cut edge
+      const rows = [...el.children].filter((e) => e.classList?.contains("tool")).map((e) => [e.offsetTop, e.offsetHeight]);
+      const shape = (i) => `M-20 ${i}H${w - 34 - i}` + rows.map(([y, t]) => `L${w - 30 - i} ${y + 2}C${w - 2 - i} ${y + 4} ${w - 2 - i} ${y + t - 4} ${w - 30 - i} ${y + t - 2}`).join("") + `L${w - 34 - i} ${h - i}H-20Z`;
+      return board(shape, w, h, { turn: 90, carve: 6, dark: 0.22 });
+    },
+    roofed, half: (w, h) => half(w, h),
+    clock: DIALS.clock, heat: DIALS.heat, wait: DIALS.wait, steep: DIALS.steep, rating: DIALS.rating,
+    btn: (w, h, el) => el.classList.contains("quiet") ? board(S.cut(w, h, 8, 2), w, h, { carve: 0, brass: 3, dark: 0.32 }) : plate(S.cut(w, h, 8, 2), w, h),
+    tab: (w, h, el) => { const s = (i) => `M${i} ${i}H${w - i}V${h * 0.5}C${w - i} ${h - i} ${w * 0.7} ${h - 5 - i} ${w / 2} ${h - i}C${w * 0.3} ${h - 5 - i} ${i} ${h - i} ${i} ${h * 0.5}Z`; return el.classList.contains("on") ? plate(s, w, h) : board(s, w, h, { carve: 0, brass: 0 }); },
+    plank: (w, h, el) => {
+      const s = (i) => `M${i} ${i}H${w - 22 - i}L${w - 8 - i} ${h * 0.24}Q${w - 18 - i} ${h / 2} ${w - 8 - i} ${h * 0.76}L${w - 22 - i} ${h - i}H${i}Z`;
+      return board(s, w, h, { carve: el.classList.contains("on") ? 0 : 5, brass: el.classList.contains("on") ? 4.5 : 0, dark: el.classList.contains("on") ? 0 : 0.28 });
+    },
+    knob: (w, h, el) => el.classList.contains("lit") ? glass(w, h, GREEN) : `<circle cx="${w / 2}" cy="${w / 2 + 3}" r="${w / 2}" fill="#000" opacity=".55" style="filter:blur(2px)"/>${disc(w / 2, w / 2)}<circle cx="${w / 2}" cy="${w / 2}" r="${w / 2 - 1}" fill="none" stroke="#3d2b0c" stroke-width="2"/><circle cx="${w / 2}" cy="${w / 2}" r="${w / 2 - 5}" fill="none" stroke="#fff2c0" stroke-opacity=".7" stroke-width="1.2"/>`,
+    red: (w, h) => glass(w, h, RED), amber: (w, h) => glass(w, h, AMBER), green: (w, h) => glass(w, h, GREEN), dull: (w, h) => glass(w, h, DULL), white: (w, h) => glass(w, h, WHITE),
+    note: (w, h) => { // a sheet of paper held by brass tacks
+      const k = uid(), d = S.cut(w, h, 11, 1)(0);
+      return `<defs><pattern id="${k}" width="700" height="700" patternUnits="userSpaceOnUse"><image href="img/parchment.jpg" width="700" height="700"/></pattern></defs><path d="${d}" fill="#000" opacity=".5" style="transform:translate(1px,4px);filter:blur(4px)"/><path d="${d}" fill="url(#${k})" stroke="#8d7446"/>${[[w / 2, 6]].map(([x, y]) => `<circle cx="${x}" cy="${y + 1.5}" r="5" fill="#0006"/><circle cx="${x}" cy="${y}" r="5" fill="#7e5c1f"/><circle cx="${x - 1}" cy="${y - 1.2}" r="3.4" fill="#f0cf80"/>`).join("")}`;
+    },
+    slot: (w, h) => `<path d="${S.cut(w, h, 8, 1)(0)}" fill="#fbf3df" stroke="#c99f4b" stroke-width="3"/><path d="M8 3H${w - 8}" stroke="#0005" stroke-width="3"/>`,
+    quad: (w) => {
+      const c = w / 2, R = c, k = uid();
+      return `<defs><clipPath id="${k}"><path d="M0 0H${w}A${R} ${R} 0 0 1 0 0Z"/></clipPath></defs><path d="M0 0H${w}A${R} ${R} 0 0 1 0 0Z" fill="#000" opacity=".5" style="transform:translate(0,6px);filter:blur(5px)"/><image href="img/brass-disc.jpg" x="0" y="${-R}" width="${w}" height="${w}" clip-path="url(#${k})"/>
+        <path d="M1 0A${R - 1} ${R - 1} 0 0 0 ${w - 1} 0" fill="none" stroke="#3d2b0c" stroke-width="2.5"/><path d="M${c - R * 0.93} 0A${R * 0.93} ${R * 0.93} 0 0 0 ${c + R * 0.93} 0" fill="none" stroke="#fff2c0" stroke-opacity=".8" stroke-width="1.4"/><path d="M${c - R * 0.775} 0A${R * 0.775} ${R * 0.775} 0 0 0 ${c + R * 0.775} 0" fill="none" stroke="#5a4012" stroke-width="${R * 0.31 + 3}"/><path d="M${c - R * 0.775} 0A${R * 0.775} ${R * 0.775} 0 0 0 ${c + R * 0.775} 0" fill="none" stroke="#f6eacb" stroke-width="${R * 0.31}"/>
+        <g transform="translate(${c} 0) rotate(${stop(D.speed) - 90})"><path d="M-5 0L-3.500 ${R * 0.56}H3.500L5 0Z" fill="#23160a"/><circle cy="${R * 0.55}" r="6" fill="#8e1a10" stroke="#23160a" stroke-width="2"/></g><circle cx="${c}" cy="0" r="11" fill="#7e5c1f" stroke="#23160a" stroke-width="2"/>`;
+    },
+    lever: (w, h) => {
+      const c = w / 2, cy = h - 12, tx = w * 0.84 - 26, ty = h * 0.42, a = (Math.atan2(tx - c, cy - ty) * 180) / Math.PI, l = Math.hypot(tx - c, cy - ty), k = uid();
+      return `<defs><clipPath id="${k}"><path d="M${c - 46} ${h}A46 46 0 0 1 ${c + 46} ${h}Z"/></clipPath></defs><image href="img/brass-disc.jpg" x="${c - 46}" y="${h - 46}" width="92" height="92" clip-path="url(#${k})"/><path d="M${c - 46} ${h}A46 46 0 0 1 ${c + 46} ${h}Z" fill="none" stroke="#3d2b0c" stroke-width="2"/>
+        <g transform="translate(${c} ${cy}) rotate(${a})"><path d="M-6 6L-4 ${-l + 14}H4L6 6Z" fill="#0007" style="transform:translate(3px,4px)"/><path d="M-6 6L-4 ${-l + 14}H4L6 6Z" fill="#c4ccd2" stroke="#2a3036" stroke-width="1.5"/><circle cy="${-l + 10}" r="11" fill="#7d150b" stroke="#2b0703" stroke-width="2"/><circle cx="-3" cy="${-l + 6}" r="3.5" fill="#ff9c80" opacity=".8"/></g><circle cx="${c}" cy="${cy}" r="9" fill="#7e5c1f" stroke="#23160a" stroke-width="2"/>`;
+    },
+    key: (w, h, el) => { const n = el.dataset.n, s = w / 54; return `<g transform="scale(${s})"><path d="M27 2v7" stroke="#c9a04e" stroke-width="4" stroke-linecap="round"/><circle cx="27" cy="15" r="7" fill="none" stroke="#c4ccd2" stroke-width="3"/><path d="M27 22V44M27 36h7M27 42h9" stroke="#c4ccd2" stroke-width="4"/><g transform="translate(14 30) rotate(8)"><circle cx="0" cy="14" r="15.500" fill="#6a4c18"/><circle cx="0" cy="14" r="14" fill="#dcb55c"/><text x="0" y="20" text-anchor="middle" font-family="Carved" font-weight="700" font-size="17" fill="#23160a">${n}</text></g></g>`; },
+    sign: (w, h) => board(S.notched(w, h, 10), w, h, { carve: 0, brass: 4, dark: 0.35 }),
+    small: (w, h) => plate(S.cut(w, h, 7, 2), w, h, { carve: 0 }),
+  };
+  const stop = (n) => 162 - n * 28.8; // angle of a speed's place on the quadrant, 0 is pause
+
+  const drum = (text, cls = "") => `<span class="drum ${cls}">${[...text].map((c) => `<i class="${/\d/.test(c) ? "" : "sep"}">${c}</i>`).join("")}</span>`;
+  const hud = (screen) => `
+    <header class="beam" data-f="beam" data-box="beam"><span class="set"><span class="dial" data-f="clock"></span><span><b class="big">${D.time}</b>${D.date}</span></span>
+      <span class="set"><span class="dial" data-f="heat"></span><span><b>${D.weather.kind} ${D.weather.degrees} °C, snow ${D.weather.snow} cm</b><br>${D.weather.tomorrow}</span></span>
+      <button data-go="finance"><span class="lab">Funds</span>${drum(D.funds)}</button><button><span class="lab">Guests</span>${drum(D.guests)}</button>
+      <button class="set"><span><span class="lab">Rating</span><b class="big">${D.rating} / 5</b></span></button></header>
+    <div class="quad" data-f="quad" data-box="speed">${[0, 1, 2, 3, 4, 5].map((n) => `<button class="${n === D.speed ? "on" : ""}" title="${n ? `Speed ${n}` : "Pause"}" style="left:calc(var(--q) * ${(0.5 + 0.385 * Math.cos(T(stop(n)))).toFixed(3)});top:calc(var(--q) * ${(0.385 * Math.sin(T(stop(n)))).toFixed(3)})">${n ? n : icon("pause")}</button>`).join("")}</div>
+    <div class="side" data-box="advance and problems"><button class="btn" data-f="btn">Advance${icon("advance")}</button>${screen === "problems" ? "" : `<button class="call" data-go="problems"><span class="btn quiet" data-f="btn">Problems</span><span class="lens" data-f="red">${D.problems.length}</span></button>`}</div>
+    <nav class="rail" data-f="rail" data-box="tools">${D.tools.map((t) => tool(t, screen === t.id ? "on" : "")).join("")}<hr>${D.maps.map((t) => tool(t)).join("")}</nav>`;
+  const tool = (t, cls = "") => `<button class="tool ${cls}" data-go="${t.id === "build" ? "build" : "normal"}"><span class="knob ${cls === "on" ? "lit" : ""}" data-f="knob">${icon(cls === "cannot" ? "no" : cls === "warnst" ? "warn" : t.icon)}</span>${t.name}</button>`;
+  const close = `<button class="x knob" data-f="knob" data-go="normal" title="Close (Esc)">${icon("close")}</button>`;
+  const mark = (x, y, name, line, lens) => `<div class="mark" style="left:${(x / 19.2).toFixed(2)}%;top:${(y / 10.8).toFixed(2)}%"><div class="plate" data-f="sign">${lens ? `<span class="lens" data-f="${lens[1]}">${lens[0]}</span>` : ""}<span><b>${name}</b>${line}</span></div><div class="pole"></div></div>`;
+  const tabs = (names) => `<div class="tabs">${names.map((t, i) => `<button class="tab ${i ? "" : "on"}" data-f="tab">${t}</button>`).join("")}</div>`;
+
+  const screens = {
+    normal: () => mark(877, 505, "Lift #3", "112 waiting, 15 min", ["!", "red"]),
+    lift: () => { const L = D.lift, x = [16, 50, 84], y = ["2.2rem", "0", "2.2rem"]; return mark(1216, 700, L.name, "112 waiting, 15 min", ["!", "red"]) + `
+      <section class="panel lift" data-f="roofed" data-box="lift panel"><div class="head"><div><h1>${L.name}</h1><span class="sub">${L.type}</span></div>${close}</div>
+      <div class="body"><div class="lever" data-f="lever">${L.states.map((s, i) => `<button class="${s.state === "cannot" ? "cannot" : ""}" style="left:${x[i]}%;top:${y[i]}" ${s.state === "cannot" ? "disabled" : ""}><span class="lens" data-f="${s.state === "cannot" ? "dull" : s.id === "close" ? "red" : "green"}">${icon(s.icon)}</span><b>${s.name}</b><span class="small">${s.key || s.note}</span></button>`).join("")}</div><div class="groove"></div>
+        <div class="gauges"><span class="dial" data-f="wait"></span><div class="txt"><div class="row" style="gap:10px">${drum(String(L.waiting), "big")} waiting</div><div class="late">${icon("warn")}${L.wait} min, too long</div><div class="small">Guests accept up to ${L.limit} min.</div>
+          <div class="inlay">${L.skills.map((s) => `<i style="flex:${s[1]}"></i>`).join("")}</div></div></div>
+        <div class="keys small" style="margin:5px 0 9px">${L.skills.map(([n, c], i) => `<span><i style="background:${["#e9d7ae", "repeating-linear-gradient(115deg,#b98234 0 4px,#94611f 4px 6px)", "#15100b"][i]}"></i>${c} ${n.toLowerCase()}</span>`).join("")}</div>
+        <div class="note" data-f="note"><b>Why:</b> ${L.why}<br><b>Helps:</b> ${L.helps}</div>
+        <div class="facts"><div><small>Riders an hour</small><b>${L.riders} of ${L.rated}</b></div><div><small>On their way</small><b>${L.onWay}</b></div><div><small>Line</small><b>${L.length} m, ${L.rise} m up</b></div></div></div>
+      <div class="foot"><button class="btn" data-f="btn">Show details</button><button class="btn quiet danger" data-f="btn">${icon("trash")}Demolish</button></div></section>`; },
+    build: (s) => { const B = D.build, V = s.valid ? B.good : B.bad; return `
+      <section class="panel buildp" data-f="roofed" data-box="build panel"><div class="head"><div><h1>Build</h1></div><span class="sub">Funds ${D.funds}</span>${close}</div><div class="head" style="padding:0">${tabs(B.tabs)}</div>
+      <div class="body"><div class="planks">${B.rows.map((r) => `<button class="plank ${r.cannot ? "cannot" : r.selected ? "on" : ""}${r.id === "rope" ? " hover" : ""}" data-f="plank" ${r.cannot ? "disabled" : ""}><span class="knob ${r.selected ? "lit" : ""}" ${r.selected ? 'style="color:#fff"' : ""} data-f="knob">${icon(r.icon)}</span><span><h2>${r.name}</h2>${r.cannot ? `<span class="no">${icon("no")}${r.cannot}</span>` : `<span class="small">${r.facts}</span>`}</span><span class="cost"><b>${r.price}</b><span class="small">${r.rates}</span></span></button>`).join("")}</div></div>
+      <div class="foot"><span class="small">Choose, then click the bottom station on the map.</span></div></section>
+      <div class="ask" data-box="map note"><span class="dial" data-f="steep"></span><div class="note" data-f="note"><h2 style="color:${s.valid ? "#1b5427" : "var(--deep)"}">${icon(s.valid ? "check" : "warn")}${V.title}</h2>${s.valid ? "Steepest ground 48 %, a T-bar takes up to 60 %." : `${V.why} <b>${V.helps}</b>`}</div></div>
+      <div class="meas" data-f="sign" data-box="measures">${[["Lift", "T-bar"], ...V.figures].map(([a, b]) => `<div><small>${a}</small><b>${b}</b></div>`).join("")}</div>`; },
+    finance: () => { const F = D.finance, top = Math.max(...F.days); return `
+      <section class="panel fin" data-f="roofed" data-box="finance panel"><div class="head"><h1>Finance</h1>${close}</div><div class="head" style="padding:0">${tabs(F.tabs)}</div>
+      <div class="body" style="margin-bottom:22px"><h2 style="font-size:1.5rem">${F.headline}</h2><p>${F.text.join("<br>")}</p><div class="cols"><div><div class="note" data-f="note"><table><tr><th></th>${F.columns.map((c) => `<th>${c}</th>`).join("")}</tr>${F.lines.map((l) => `<tr class="${l[4] || ""}">${l.slice(0, 4).map((c, i) => `<td class="${i ? "num" : ""}">${c}</td>`).join("")}</tr>`).join("")}</table></div></div>
+        <div><div class="half" data-f="half"></div><div class="row" style="width:21rem;max-width:100%;justify-content:space-between;margin-top:-6px;font-weight:700"><span>Loss</span><span class="small">Thousands, this month</span><span>Profit</span></div>
+        <div style="width:100%"><h3>Result per day, 1 to 14 January</h3><div class="tubes" style="margin-top:6px">${F.days.map((d, i) => `<i class="${d < 0 ? "minus" : ""}" title="${i + 1} January: ${d}" style="--h:${Math.max(4, (Math.abs(d) / top) * 84).toFixed(0)}px;--b:${d < 0 ? 27 - Math.max(4, (Math.abs(d) / top) * 84) : 27}px"></i>`).join("")}</div><span class="small">Below the line: 11 January, -640, a storm day.</span></div>
+        <div class="pass"><div><h3>${F.pass.name}</h3><span class="small">${F.pass.usual}<br>${F.pass.sold}</span></div><span class="row" style="gap:10px"><button class="knob" data-f="knob">${icon("minus")}</button>${drum("5", "big")}<button class="knob" data-f="knob">${icon("plus")}</button></span></div></div></div></div></section>`; },
+    problems: () => mark(905, 905, "Lift #3", "Queue", ["3", "amber"]) + mark(1130, 420, "Panorama", "Rating", ["4", "amber"]) + mark(1010, 660, "Larch Meadow", "Skier hurt", ["1", "red"]) + `
+      <section class="panel probs" data-f="roofed" data-box="problem list"><div class="head"><div><h1>${D.problems.length} problems</h1><span class="sub">The worst first</span></div>${close}</div>
+      <div class="body" style="margin-bottom:22px">${D.problems.map((p, i) => `<div class="prob"><div class="lvl"><span class="lens" data-f="${["", "white", "amber", "red"][p.level]}">${i + 1}</span><span class="dots">${[1, 2, 3].map((n) => `<i class="${n <= p.level ? "lit" : ""}"></i>`).join("")}</span>${D.levels[p.level]}</div><div><h2>${p.what}</h2><p>${p.why}</p><p><b>Helps:</b> ${p.helps}</p></div><button class="btn ${i === 2 ? "hover" : "quiet"}" data-f="btn" ${i === 2 ? 'data-go="lift"' : ""}>Show</button></div>`).join("")}</div></section>`,
+    save: () => { const V = D.save; let n = 0; return `<div class="dim"></div><section class="panel saves" data-f="roofed" data-box="save panel"><div class="head"><h1>Save and load</h1>${close}</div>
+      <div class="body" style="margin-bottom:22px"><div class="field"><label for="n">Name</label><span class="slot" data-f="slot"><input id="n" value="${V.name}"></span><button class="btn" data-f="btn">${icon("save")}Save</button></div><p class="small">${V.note}</p>
+      ${V.groups.map((g) => `<h2 style="margin-top:12px;font-size:1.3rem">${g.resort}</h2>${g.saves.map((x, i) => `<div class="hook ${x.bad ? "" : ""}" data-f="plank"><span class="key" data-f="key" data-n="${++n}"></span><img src="img/bg-${x.img}.jpg" alt=""><span><h2>${x.label}</h2>${x.detail}${x.bad ? `<div class="void">${x.bad}</div>` : ""}</span>${x.bad ? "<span></span>" : `<button class="btn ${i === 1 ? "hover" : ""}" data-f="btn">Load</button>`}<button class="btn quiet danger" data-f="btn">Delete</button></div>`).join("")}`).join("")}</div></section>`; },
+    states: () => { const cols = [["Normal", ""], ["Pointed at", "hover"], ["Pressed", "press"], ["Chosen", "on"], ["Not possible", "cannot"], ["Warning", "warnst"]], row = (n, f) => `<b>${n}</b>` + cols.map(([, c]) => `<span>${f(c)}</span>`).join("");
+      return `<div class="dim" style="background:#120b0670"></div><section class="panel sheet" data-f="roofed"><div class="grid"><span></span>${cols.map(([n]) => `<b>${n}</b>`).join("")}
+        ${row("Tool", (c) => tool(D.tools[0], c))}
+        ${row("Button", (c) => c === "warnst" ? `<button class="btn quiet danger" data-f="btn">${icon("warn")}Open</button>` : `<button class="btn quiet ${c}" data-f="btn" ${c === "on" ? 'style="color:#ffe3a0"' : ""}>${c === "cannot" ? icon("no") : c === "on" ? icon("check") : ""}Open</button>`)}
+        ${row("Main button", (c) => c === "warnst" ? `<button class="btn" data-f="btn">${icon("warn")}Save</button>` : `<button class="btn ${c}" data-f="btn">${c === "cannot" ? icon("no") : c === "on" ? icon("check") : ""}Save</button>`)}
+        ${row("List row", (c) => `<button class="plank ${c}" data-f="plank"><h2>${c === "warnst" ? "! " : ""}T-bar</h2></button>`)}</div></section>`; },
+  };
+  const backs = { normal: "offices", lift: "line", build: "slope", finance: "ticket", problems: "strategy", save: "ticket", states: "snow" };
+  window.DESIGN = {
+    fonts: ["700 16px Carved", "500 16px Plain", "700 16px Plain", "800 16px Plain"], frames,
+    more: `<span data-f="small" style="display:block;padding:4px 16px 5px">More below</span>`,
+    render: (s) => { document.body.dataset.valid = s.valid ? "1" : ""; return `<img class="bg" src="img/bg-${backs[s.screen]}.jpg" alt=""><svg class="world" viewBox="0 0 1920 1080"></svg>${s.screen === "states" ? "" : hud(s.screen)}${screens[s.screen](s)}`; },
+    after(s) {
+      const q = (x) => document.querySelector(x), stage = q("#stage"), beam = q(".beam"), rail = q(".rail");
+      if (!beam) return;
+      let changed = false;
+      const set = (k, v) => { if (stage.style.getPropertyValue(k) !== v) { stage.style.setProperty(k, v); changed = true; } };
+      const left = beam.offsetTop + beam.offsetHeight + (s.text > 100 ? 14 : 28), right = Math.max(q(".quad").offsetHeight, q(".side").offsetTop + q(".side").offsetHeight);
+      const wide = s.text > 100 || s.screen === "finance", under = s.screen === "build" && s.text === 100 ? left : wide ? Math.max(left - 14, right) : right;
+      set("--side-w", `${q(".side").offsetWidth}px`); set("--top", `${left}px`); set("--ptop", `${under + 6}px`); set("--side", `${rail.offsetWidth + 34}px`);
+      set("--max-h", `${stage.offsetHeight - under - 6 - 58 - 30}px`);
+      const panel = q(".buildp");
+      if (panel) set("--free", `${panel.offsetLeft + panel.offsetWidth + 10}px`);
+      if (changed) { requestAnimationFrame(() => dispatchEvent(new Event("frames"))); return; }
+      if (s.screen === "build") {
+        const good = s.valid, c = good ? "#2c7a3a" : "#c0301c", ask = q(".ask"), k = 1920 / stage.offsetWidth, d = q(".ask .dial").offsetWidth ? q(".ask .dial") : q(".ask .note");
+        const post = (f) => { const x = 1100 + 315 * f, y = 890 - 645 * f; return `<path d="M${x} ${y + 9}V${y - 15}M${x - 8} ${y - 12}h16" stroke="#23160a" stroke-width="8"/><path d="M${x} ${y + 8}V${y - 14}M${x - 7} ${y - 12}h14" stroke="#d9b25a" stroke-width="4"/>`; };
+        const tx = (ask.offsetLeft + d.offsetLeft + 6) * k, ty = (ask.offsetTop + d.offsetTop + d.offsetHeight / 2) * k;
+        q("svg.world").innerHTML = `<path d="M1100 890L1415 245" stroke="#23160a" stroke-width="10"/><path d="M1100 890L1415 245" stroke="${good ? "#8fe09a" : "#f6ebd3"}" stroke-width="4.5" ${good ? "" : 'stroke-dasharray="15 9"'}/>${good ? "" : `<path d="M1231 621L1295 490" stroke="#23160a" stroke-width="19"/><path d="M1231 621L1295 490" stroke="${c}" stroke-width="12"/>`}
+          ${[0.17, 0.34, 0.5, 0.67, 0.84].map(post).join("")}${[[1100, 890], [1415, 245]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="16" fill="#d9b25a" stroke="#23160a" stroke-width="5"/><circle cx="${x}" cy="${y}" r="5" fill="#23160a"/>`).join("")}
+          <path d="M1277 556L${tx} ${ty}" stroke="#23160a" stroke-width="8"/><path d="M1277 556L${tx} ${ty}" stroke="#d9b25a" stroke-width="4"/>`;
+      }
+    },
+  };
+})();
+</script>
+<script src="shared/stage.js"></script>
+</head>
+<body></body>
+</html>

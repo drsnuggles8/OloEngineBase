@@ -8,6 +8,7 @@ The dominant archetype: a passing run is not evidence, so name the observation t
 
 | Doc | What stayed green |
 |---|---|
+| [mesh-submission-and-retained-records.md](mesh-submission-and-retained-records.md) | The serial and worker frames were identical while the worker branch drew every occluded mesh. |
 | [post-tonemap-targets-carry-the-composition-space.md](post-tonemap-targets-carry-the-composition-space.md) | Every colour-blind test passed while, with HDR output on, the adaptation cut all highlights to UI white. |
 | [groom-scene-lighting-and-wetness.md](groom-scene-lighting-and-wetness.md) | A coat in a closed red room stayed lit by open sky its body could not see. |
 | [asset-loads-belong-to-the-game-thread.md](asset-loads-belong-to-the-game-thread.md) | Build Game worked on GL and lost the Vulkan device. |
@@ -18,6 +19,7 @@ The dominant archetype: a passing run is not evidence, so name the observation t
 | [scene-registry-source-path.md](scene-registry-source-path.md) | Direct scene opens worked, but Build Game could not load a registered scene because its project-relative path was opened from the editor working directory. |
 | [project-optional-paths.md](project-optional-paths.md) | An empty script-module path became the asset directory. |
 | [force-model-vehicles.md](force-model-vehicles.md) | A boat with no thrust still floats and an oscillating aircraft still has finite positions. |
+| [cascades-keep-a-mountain-beyond-their-depth-range.md](cascades-keep-a-mountain-beyond-their-depth-range.md) | Dark angular blotches on snow were the only correctly shaded ground: the cascades had dropped the mountain that shades all of it. |
 | [requested-shadow-map-is-written-every-frame.md](requested-shadow-map-is-written-every-frame.md) | A deleted caster's shadow stayed on the ground, and a scene with a sun and no caster rendered at a third of its brightness. |
 | [shadow-receiver-bias-is-texels-of-the-map-sampled.md](shadow-receiver-bias-is-texels-of-the-map-sampled.md) | A VSM-against-CSM floor test compared a shadow the VSM's own bias does not change. |
 | [vulkan-software-driver-ci.md](vulkan-software-driver-ci.md) | A CI job on a driver below the ADR 0010 contract skipped every device-gated test and printed `[  PASSED  ]`. |
@@ -38,6 +40,7 @@ The dominant archetype: a passing run is not evidence, so name the observation t
 | [vegetation-asset-import.md](vegetation-asset-import.md) | Alpha coverage averaged over a texture sheet reported 69.5% where the canopy reads 54.4%. |
 | [vegetation-asset-import.md](vegetation-asset-import.md) | A flipped glTF/OBJ v baked brown pine cones onto every foliage card, a plausible dead tree that passes every geometric check. |
 | [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md) | Decorrelating a LOD threshold cannot reduce flips per frame because crossings per metre are conserved. |
+| [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md) | Trees were see-through with the camera still, because their fades were dithered and no temporal resolve ran. |
 | [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md) | A thinning fade band placed below the keep threshold thins the layer early, an error of 0.04% at full density that no screenshot shows. |
 | [procedural-scatter-hash-and-habitat-rules.md](procedural-scatter-hash-and-habitat-rules.md) | A scatter hash whose two jitter draws differ by a constant gave 32 distinct offsets over 6400 cells and a screenshot that looks random. |
 | [capture-paths-take-the-projection-seam.md](capture-paths-take-the-projection-seam.md) | An off-screen bake with a raw GL-convention ortho clipped every triangle on Vulkan and baked "successfully" as its clear colour, with no counter or validation error. |
@@ -75,6 +78,7 @@ The dominant archetype: a passing run is not evidence, so name the observation t
 | [gl-shader-route.md](gl-shader-route.md) | The dog showcase missed 60 fps on GL by 2-3.5 ms because NVIDIA ran the same GLSL several times slower from glShaderBinary SPIR-V than from text. |
 | [glsl-shaders.md](glsl-shaders.md) §1a | A new `#extension` was green on every PR check and red on the next nightly. |
 | [glsl-shaders.md](glsl-shaders.md) §1 | A padding lane called `_padding0` in a shared UBO block fails SPIR-V as a Vulkan-only error that every OpenGL test is blind to. |
+| [glsl-shaders.md](glsl-shaders.md) rule 31 | A thin line around every decal's box, on Radeon only: the map was sampled after a `discard`. |
 | [amd-mesa-shader-compile-blowup.md](amd-mesa-shader-compile-blowup.md) | A shader compiled in a second on NVIDIA and llvmpipe. |
 | [shared-uniform-binding-bind-before-dispatch.md](shared-uniform-binding-bind-before-dispatch.md#the-check-that-enforces-it-issue-1330) | Every frame black on the AMD box and green on NVIDIA: a check compared against a name only one driver reports for a SPIR-V program. |
 | [component-serializer-codegen.md](component-serializer-codegen.md) | A corrupt drive mode clamped to a different valid mode, and the car still drove. |

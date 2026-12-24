@@ -122,6 +122,26 @@ TEST_F(QuickSaveSlot, TheFirstSaveAfterARestartTakesAnEmptySlotNotTheNewestSave)
     EXPECT_EQ(NameOf("quicksave_0"), "before") << "the only save was overwritten";
 }
 
+TEST_F(QuickSaveSlot, TheTimePlayedIsInTheSavesMetadata)
+{
+    const auto played = [](const std::string& slot)
+    {
+        SaveFileInfo info;
+        return SaveGameManager::GetSaveInfo(slot, info) ? info.Metadata.PlaytimeSeconds : -1.0f;
+    };
+    QuickSaveOptions options;
+    options.Group = "resort-4";
+    options.PlaytimeSeconds = 5400.5f;
+    EXPECT_EQ(QuickSave(options).first, SaveLoadResult::Success);
+    EXPECT_FLOAT_EQ(played("quicksave_resort-4_0"), 5400.5f);
+    const auto [result, slot] = Finish([&](SaveLoadCompletionCallback done)
+                                       { return SaveGameManager::Save(*m_Scene, "by_name", "By name", {}, std::move(done), 61.0f); });
+    EXPECT_EQ(result, SaveLoadResult::Success);
+    EXPECT_FLOAT_EQ(played(slot), 61.0f);
+    EXPECT_EQ(QuickSave().first, SaveLoadResult::Success);
+    EXPECT_FLOAT_EQ(played("quicksave_0"), 0.0f) << "a caller that does not say it";
+}
+
 TEST_F(QuickSaveSlot, WithEverySlotFullTheOldestIsReplacedWhereverItIs)
 {
     WriteSave("quicksave_0", 60);

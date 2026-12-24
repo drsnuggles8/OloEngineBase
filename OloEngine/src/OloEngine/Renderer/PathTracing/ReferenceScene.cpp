@@ -432,13 +432,14 @@ namespace OloEngine::PathTracing
         const f32 scaleX = glm::length(axisX);
         const f32 scaleY = glm::length(axisY);
         const f32 scaleZ = glm::length(axisZ);
-        const f32 maxScale = std::max({ scaleX, scaleY, scaleZ });
+        // Not the longest axis: a sheared basis can have three equal ones.
+        const f32 maxScale = MaxStretch(transform);
         const f32 minScale = std::min({ scaleX, scaleY, scaleZ });
         if (!(minScale > 1e-6f) || (maxScale - minScale) > 1e-4f * maxScale)
         {
             OLO_CORE_ERROR("ReferenceScene::AddInstance: transform must be rigid + uniform scale "
-                           "(got per-axis scales {}, {}, {}); non-uniform scale would silently corrupt hit distances",
-                           scaleX, scaleY, scaleZ);
+                           "(got per-axis scales {}, {}, {} and a largest stretch of {}); anything else would silently corrupt hit distances",
+                           scaleX, scaleY, scaleZ, maxScale);
             return kInvalid;
         }
 

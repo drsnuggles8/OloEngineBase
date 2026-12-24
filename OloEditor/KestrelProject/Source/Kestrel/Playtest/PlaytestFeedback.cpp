@@ -117,7 +117,7 @@ namespace Kestrel
         {
             const auto file = Newest(directory, SaveGameManager::kSaveFileExtension);
             if (!file)
-                return Unavailable("No local save found. Press F5 in the sandbox to quick-save.");
+                return Unavailable("No local save found. Press F5 in the game to make a quick save.");
             const auto observedTime = std::filesystem::last_write_time(*file);
             auto bytes = Read(*file, kSaveLimit);
             if (!bytes)

@@ -20,12 +20,14 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import kestrel_scans as scans  # noqa: E402
+from kestrel_process import stay_in_background  # noqa: E402
 from kestrel_publish import publish, same_content  # noqa: E402
 
 LIBRARY_DIR = HERE.parent.parent / "Assets" / "Materials" / "Library"
 
 
 def main() -> int:
+    stay_in_background()
     args = sys.argv[1:]
     check = "--check" in args
     if "--pin" in args:

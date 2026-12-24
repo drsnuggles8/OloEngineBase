@@ -2572,7 +2572,9 @@ sampler state into the `uvec2` handle, so a GL offset is a complete descriptor.
 (`HeapBinding::MaterialTexture2DSampler()`), so one lane covers all five and it is frame-uniform
 rather than per-material. `PBRMaterialUBO::HeapOffsets[2].w` is already reserved unused and is where
 it goes; on GL it stays `kNullHeapOffset` and means nothing, which is correct, because a GL handle
-needs no sampler.
+needs no sampler. (Since #2168 there are two: `[2].w` is the anisotropic state of every mipped map,
+`HeapBinding::MaterialSurfaceSampler`, and `[2].y` the isotropic one for a map with a single level.
+The top bit of a map's lane picks.)
 
 **`nonuniformEXT` is required by the declaration, not by today's divergence.** In a raster draw the
 material is uniform across the draw and its offsets come from a UBO, so the index is already
@@ -2966,6 +2968,7 @@ the stride to be a multiple of the descriptor alignment, and validators from SDK
 carry no `descriptor_stride`: their stride is the descriptor size the driver reports, and `ResolveShaderHeapTexture`,
 `ResolveShaderHeapSampler` and `ResolveShaderHeapNullTexture` return an index in descriptors from the start of the heap.
 Both heaps start their slot region on a multiple of the descriptor size, so that index is exact. Every bit of it is
-significant: a byte offset had low bits that were always zero, an index does not, so no flag may be packed into one.
+significant: a byte offset had low bits that were always zero, an index does not, so no flag may be packed into one. The one exception is the top bit, which no heap is large enough to
+use: in a material map's lane it picks the isotropic sampler (#2168) and is masked off before the lane is an index.
 The toolchain probe of (97) compiles the `descriptor_heap` qualifier alone, as the shaders now do.
 Everything else in (95) to (97) and (101) stands; where they say "byte offset", read "index".

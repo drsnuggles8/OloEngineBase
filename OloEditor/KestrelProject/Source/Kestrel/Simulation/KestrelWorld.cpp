@@ -13,12 +13,17 @@
 #if OLO_ENABLE_CSHARP_SCRIPTING
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #endif
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Containers/Array.h"
@@ -118,10 +123,10 @@ namespace Kestrel::World
                     clock->Rate.DrivePace = kDriveLevelPace;
                     break;
             }
-            if (drive.Pace == GameReplayPace::Level && (drive.Level == 0 || drive.Level > Clock::kMaxSpeed))
-                OLO_CORE_ERROR("[Kestrel] A drive at speed {} is outside speeds 1 to {}; the clock runs at speed {}.", drive.Level, Clock::kMaxSpeed,
-                               std::clamp(drive.Level, 1u, Clock::kMaxSpeed));
-            clock->Rate.DriveLevel = std::clamp(drive.Level, 1u, Clock::kMaxSpeed);
+            if (drive.Pace == GameReplayPace::Level && (drive.Level == 0 || drive.Level > Clock::kWatchSpeed))
+                OLO_CORE_ERROR("[Kestrel] A drive at speed {} is outside speeds 1 to {}; the clock runs at speed {}.", drive.Level, Clock::kWatchSpeed,
+                               std::clamp(drive.Level, 1u, Clock::kWatchSpeed));
+            clock->Rate.DriveLevel = std::clamp(drive.Level, 1u, Clock::kWatchSpeed);
         }
 
         Json DescribePacing(const Scene& scene)
@@ -157,10 +162,15 @@ namespace Kestrel::World
             { return !availability || availability(kind, id).State == Availability::Open; };
             // The selected lift closes its stations during testing. The panel
             // answers whether the return itself is ready, independently of it.
-            using Visit = std::pair<Id, bool>;
+            // Not a std::pair: a TArray needs a trivially relocatable element, which a pair is not on Linux.
+            struct Visit
+            {
+                Id Node{};
+                bool Included = false;
+            };
             TArray<Visit> pending;
-            pending.Emplace(line.To, requiredTrail == 0);
-            std::set<Visit> seen;
+            pending.Add({ line.To, requiredTrail == 0 });
+            std::set<std::pair<Id, bool>> seen;
             for (i32 i = 0; i < pending.Num(); ++i)
             {
                 const auto [node, included] = pending[i];
@@ -176,7 +186,7 @@ namespace Kestrel::World
                 {
                     const auto& edge = graph.Segments.at(id);
                     if (edge.Kind == SegmentKind::Ski && open(ElementKind::Segment, id) && (edge.To == line.From || open(ElementKind::Node, edge.To)))
-                        pending.Emplace(edge.To, included || edge.ConstructionObject == requiredTrail);
+                        pending.Add({ edge.To, included || edge.ConstructionObject == requiredTrail });
                 }
             }
             return false;
@@ -274,9 +284,13 @@ namespace Kestrel::World
                     return state && state->Kind == Construction::Kind::Trail && !state->Closures &&
                            state->Status == Construction::Lifecycle::Red;
                 };
-                using Step = std::pair<Id, u64>;
+                struct Step
+                {
+                    Id Node{};
+                    u64 First = 0;
+                };
                 TArray<Step> pending;
-                pending.Emplace(line.To, 0);
+                pending.Add({ line.To, 0 });
                 std::set<Id> visited;
                 for (i32 i = 0; i < pending.Num(); ++i)
                 {
@@ -306,7 +320,7 @@ namespace Kestrel::World
                             if (!next)
                                 next = owner;
                         }
-                        pending.Emplace(edge.To, next);
+                        pending.Add({ edge.To, next });
                     }
                 }
             }
@@ -367,6 +381,12 @@ namespace Kestrel::World
             return OloEngine::Accessibility::ResolveFontSize(authoredFontSize);
         }
 
+        // The longest wait at a lift that guests accept, for the panel's limit sign.
+        u32 ReadToleratedWaitMinutes()
+        {
+            return Guests::Tuning::kToleratedWaitSeconds / 60;
+        }
+
         // Where a restaurant or hut at an absolute X/Z point finds its guests, as
         // Guests::FoodStopState. The build tool and the building panel ask before the
         // player pays; `building` is the placed one that asks, or 0.
@@ -384,7 +404,7 @@ namespace Kestrel::World
 
         bool ReadBase(glm::vec2* center, f32* radius)
         {
-            *center = glm::vec2(FirstDescent::kBase.X, FirstDescent::kBase.Z) / 100.0f;
+            *center = FirstDescent::Metres(FirstDescent::kBase);
             *radius = FirstDescent::kRadius / 100.0f;
             const auto* scene = ScriptEngine::GetSceneContext();
             const auto* site = scene ? Construction::Find(*scene) : nullptr;
@@ -408,6 +428,11 @@ namespace Kestrel::World
         }
     } // namespace
 
+    Json MidwinterStart()
+    {
+        return { { "clock_start_month", 1 }, { "snow_from_month", 10 } };
+    }
+
     void NewWorld(Scene& scene, const GameNewWorldParams& params)
     {
         const Json& data = params.Data.is_object() ? params.Data : Json::object();
@@ -417,8 +442,16 @@ namespace Kestrel::World
         const auto month = ReadOptional(data, "clock_start_month", 1, 12);
         const auto year = ReadOptional(data, "clock_start_year", 1900, 2100);
         const auto capital = ReadOptional(data, "opening_capital_minor", 0, 1'000'000'000);
-        if (const auto* existing = Clock::Find(scene); (month || year) && existing && (existing->State.Now != 0 || existing->State.StartDelivered))
-            throw std::invalid_argument("clock_start_month and clock_start_year apply to a clock that has not started");
+        // 1 switches the resort's reputation (#1860) or its ski patrol, with the automatic
+        // crew (#1857), on; without it the scene decides.
+        const auto reputation = ReadOptional(data, "reputation", 0, 1);
+        const auto patrol = ReadOptional(data, "patrol", 0, 1);
+        const auto snowFrom = ReadOptional(data, "snow_from_month", 0, 12);
+        if (const auto* existing = Clock::Find(scene); (month || year || snowFrom) && existing && (existing->State.Now != 0 || existing->State.StartDelivered))
+            throw std::invalid_argument("clock_start_month, clock_start_year and snow_from_month apply to a clock that has not started");
+        KestrelWeatherComponent* weather = Weather::Find(scene);
+        if (snowFrom.value_or(0) != 0 && !weather)
+            throw std::invalid_argument("snow_from_month needs a scene with KESTREL weather");
         if (month || year)
         {
             // The authored day with the new month and year must be a date (29 February
@@ -443,15 +476,34 @@ namespace Kestrel::World
             clock.StartMonth = static_cast<u32>(*month);
         if (year)
             clock.StartYear = static_cast<i32>(*year);
+        if (snowFrom && weather)
+            weather->SnowFromMonth = static_cast<u32>(*snowFrom);
 
         OpenBook(scene, clock, capital);
         // The research record exists from the first instant, empty (#1752).
         (void)Research::Ensure(scene);
+        if (reputation == 1)
+            (void)Reputation::Ensure(scene);
+        if (patrol == 1)
+            (void)Patrol::Ensure(scene);
         // So are the operated lifts, with no lift and the staffing policy the
         // game requires (#1743).
         (void)Lifts::Ensure(scene);
+        // And the ski schools, with no school built and no pupil (#1859).
+        (void)SkiSchool::Ensure(scene);
         // The site's ground is read at world start (the module's StartWorld, right
         // after this in Scene::OnRuntimeStart), once the scene's terrain is ready.
+    }
+
+    void OpenResort(Scene& scene)
+    {
+        (void)Reputation::Ensure(scene);
+        (void)Patrol::Ensure(scene);
+    }
+
+    bool IsOpenResort(const Scene& scene)
+    {
+        return Reputation::Find(scene) && Patrol::Find(scene);
     }
 
     void Register(GameModuleRegistry& registry)
@@ -462,6 +514,7 @@ namespace Kestrel::World
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetOperation", reinterpret_cast<const void*>(&ReadOperation));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetBase", reinterpret_cast<const void*>(&ReadBase));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetFoodStop", reinterpret_cast<const void*>(&ReadFoodStop));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetToleratedWaitMinutes", reinterpret_cast<const void*>(&ReadToleratedWaitMinutes));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetTestDuration", reinterpret_cast<const void*>(&ReadTestDuration));
         registry.AddScriptBinding("Kestrel.InternalCalls::Ui_GetRenderedFontSize", reinterpret_cast<const void*>(&ResolveUiFontSize));
 #endif
@@ -477,7 +530,7 @@ namespace Kestrel::World
         };
         hooks.SetDrive = &SetDrive;
         hooks.CheckpointInterval = kCheckpointInterval;
-        hooks.MaxPaceLevel = Clock::kMaxSpeed;
+        hooks.MaxPaceLevel = Clock::kWatchSpeed;
         hooks.DescribePacing = &DescribePacing;
         hooks.DescribeSeeds = &DescribeSeeds;
         hooks.DigestParts = &StateDigest::ComputeParts;

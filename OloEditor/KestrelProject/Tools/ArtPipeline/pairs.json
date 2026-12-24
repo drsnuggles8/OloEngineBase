@@ -1,0 +1,44 @@
+{
+  "About": "The fixed pairs of #2215: the same model, camera, lens, ground and sun in Blender and in the game. Read by pairs.py, pairs_stage.py and KestrelPairs.InTheStartValley. Positions are metres in the subject's own space (+Y up); an eye below 5 m stands on the ground there.",
+  "Place": [644, -1612],
+  "Lights": [[9, "clear"], [12, "clear"], [16, "clear"], [9, "overcast"], [12, "overcast"], [16, "overcast"]],
+  "GameDistance": 80,
+  "Subjects": [
+    {
+      "Name": "Gasthof",
+      "Model": "Buildings/Gasthof/GasthofSnow",
+      "Door": { "Eye": [2.2, 1.7, 9.8], "Target": [-0.3, 1.45, 4.9], "Fov": 46 },
+      "Street": { "Eye": [-12, 1.8, 22], "Target": [0.3, 5.6, 0], "Fov": 48 }
+    },
+    {
+      "Name": "SkiSchool",
+      "Model": "Buildings/SkiSchool/SkiSchoolSnow",
+      "Door": { "Eye": [-4.2, 1.7, 10], "Target": [-4.2, 1.6, 5], "Fov": 46 },
+      "Street": { "Eye": [-6.5, 1.7, 15.5], "Target": [0.3, 2.7, 0], "Fov": 44 }
+    },
+    {
+      "Name": "ChairStation",
+      "Model": "Lifts/SingleChair/SingleChairValleyStationSnow",
+      "Door": { "Eye": [4.6, 1.75, 7], "Target": [-0.8, 2, 0.4], "Fov": 48 },
+      "Street": { "Eye": [10, 1.75, 17], "Target": [0, 2.4, 0], "Fov": 44 }
+    },
+    {
+      "Name": "Groomer",
+      "Model": "Machines/Groomer/GroomerSnow",
+      "Door": { "Eye": [4.55, 1.55, 3.45], "Target": [0, 0.98, -0.25], "Fov": 40 },
+      "Street": { "Eye": [9.5, 1.7, 9.5], "Target": [0, 1, 0], "Fov": 36 }
+    },
+    {
+      "Name": "PostCoach",
+      "Model": "Vehicles/PostCoach/PostCoachSnow",
+      "Door": { "Eye": [5.2, 1.65, 5.6], "Target": [0, 1.4, 1.2], "Fov": 46 },
+      "Street": { "Eye": [10, 1.7, 13], "Target": [0, 1.6, 0], "Fov": 40 }
+    },
+    {
+      "Name": "Person",
+      "Model": "People/AlpineLOD0",
+      "Door": { "Eye": [0.9, 1.6, 2.6], "Target": [0, 1, 0], "Fov": 42 },
+      "Street": { "Eye": [4, 1.7, 11], "Target": [0, 0.95, 0], "Fov": 24 }
+    }
+  ]
+}

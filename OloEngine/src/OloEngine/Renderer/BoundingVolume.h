@@ -97,6 +97,26 @@ namespace OloEngine
         glm::vec3(-std::numeric_limits<f32>::max())
     };
 
+    // How long the linear part of `transform` can make a unit vector: exact for
+    // translate * rotate * scale, never too short for anything else. The longest
+    // column is too short once a parent's non-uniform scale is applied to a rotated
+    // child: Scale(10, 1, 1) * Rotate(45 deg) has columns of about 7 and stretches
+    // by 10. The bound is the largest row sum of the matrix of column products,
+    // whose largest eigenvalue is the squared stretch. The exact value costs
+    // trigonometry (StretchBound, FoliageShadowInvalidation.h). GLSL twin:
+    // oloMaxStretch (MathCommon.glsl).
+    [[nodiscard]] inline f32 MaxStretch(const glm::mat4& transform)
+    {
+        const glm::vec3 x(transform[0]);
+        const glm::vec3 y(transform[1]);
+        const glm::vec3 z(transform[2]);
+        const f32 xy = glm::abs(glm::dot(x, y));
+        const f32 xz = glm::abs(glm::dot(x, z));
+        const f32 yz = glm::abs(glm::dot(y, z));
+        return glm::sqrt(glm::max(glm::max(glm::dot(x, x) + xy + xz, glm::dot(y, y) + xy + yz),
+                                  glm::dot(z, z) + xz + yz));
+    }
+
     // Bounding sphere
     struct BoundingSphere
     {
@@ -148,15 +168,8 @@ namespace OloEngine
             glm::vec4 transformedCenter = transform * glm::vec4(Center, 1.0f);
             glm::vec3 newCenter = glm::vec3(transformedCenter) / transformedCenter.w;
 
-            // Extract the scale from the transform matrix
-            glm::vec3 scale{};
-            scale.x = glm::length(glm::vec3(transform[0]));
-            scale.y = glm::length(glm::vec3(transform[1]));
-            scale.z = glm::length(glm::vec3(transform[2]));
-
-            // Use the maximum scale factor for the radius with a small safety margin
-            f32 maxScale = glm::max(glm::max(scale.x, scale.y), scale.z);
-            f32 newRadius = Radius * maxScale * 1.05f;
+            // The largest stretch, with a small safety margin
+            f32 newRadius = Radius * MaxStretch(transform) * 1.05f;
 
             return BoundingSphere(newCenter, newRadius);
         }

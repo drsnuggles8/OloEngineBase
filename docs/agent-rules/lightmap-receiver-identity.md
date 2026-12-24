@@ -1,6 +1,6 @@
 # A baked lightmap region is addressed by `(entity UUID, sub-key)` — never by the entity alone
 
-Issue #867 extended baked GI (#439) past the classic `MeshComponent`. Read before touching `Scene/SceneLightmapGather.*`, `LightmapEntityEntry`, `SceneLightmapRuntime`, the instanced draw path, or `Model::DrawParallel`.
+Issue #867 extended baked GI (#439) past the classic `MeshComponent`. Read before touching `Scene/SceneLightmapGather.*`, `LightmapEntityEntry`, `SceneLightmapRuntime`, the instanced draw path, or `Model::AppendDraws`.
 
 ## Rules
 

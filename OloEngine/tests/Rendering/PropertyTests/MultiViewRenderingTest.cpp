@@ -39,6 +39,7 @@
 #include "TestRenderBackend.h"
 
 #include "OloEngine/Core/DebugLevers.h"
+#include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/Debug/GLStateGuard.h"
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
@@ -1456,6 +1457,8 @@ namespace OloEngine::Tests
         if (!Renderer3D::GetRayTracingScene().IsAvailable())
             GTEST_SKIP() << "no ray-tracing device in this process: ray-traced shadows resolve to shadow maps here, "
                             "which MultiViewRendering.* already covers";
+        if (!HeapBinding::ShaderHeapIndexingSupported())
+            GTEST_SKIP() << "this device cannot index the descriptor heap from a shader: ray-traced shadows trace nothing";
         const ScopedMockTime mockTime(kCaptureTime);
         // A light opts in to the ray-traced tier; the technique is each view's.
         m_Sun.GetComponent<DirectionalLightComponent>().m_RayTracedShadows = true;
