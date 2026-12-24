@@ -54,7 +54,7 @@ if(NOT DEFINED CHUNK_SIZE)
 	set(CHUNK_SIZE 40)
 endif()
 if(NOT DEFINED DEFAULT_TIMEOUT)
-	set(DEFAULT_TIMEOUT 600)
+	set(DEFAULT_TIMEOUT 1800)
 endif()
 
 if(NOT EXISTS "${TEST_EXECUTABLE}")
@@ -155,6 +155,8 @@ foreach(id IN LISTS suites)
 	math(EXPR per_chunk "(${count} + ${chunks} - 1) / ${chunks}")
 	# Generous: a light case is ~1 s under ASan and ~2-3 s under TSan, and this is a
 	# ceiling for a hang, not a budget.
+	# The floor covers the suites that read real models: KestrelArtPipeline takes 5 min in
+	# Debug and passed 600 s under TSan at half of its cases.
 	math(EXPR timeout "120 + 8 * ${per_chunk}")
 	if(timeout LESS DEFAULT_TIMEOUT)
 		set(timeout ${DEFAULT_TIMEOUT})

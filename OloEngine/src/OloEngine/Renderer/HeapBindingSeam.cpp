@@ -2,6 +2,7 @@
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 
 #include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/MaterialFiltering.h"
 #include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/RendererAPI.h"
@@ -232,6 +233,13 @@ namespace OloEngine::HeapBinding
             return desc;
         }();
         return kSampler;
+    }
+
+    auto MaterialSurfaceSampler(const u32 anisotropy) -> RHI::SamplerDesc
+    {
+        RHI::SamplerDesc desc = MaterialTexture2DSampler();
+        desc.MaxAnisotropy = static_cast<f32>(SanitizeMaterialAnisotropy(anisotropy));
+        return desc;
     }
 
     namespace

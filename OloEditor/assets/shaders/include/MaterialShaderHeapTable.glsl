@@ -28,4 +28,18 @@ bool oloMaterialShaderHeapRecord(uvec4 reference, uvec3 addressAndCount, out Olo
     return true;
 }
 
+// The record's heap indices for a RASTER draw: the plain ones (which the ray-query
+// readers index with as they are), plus the isotropic bit OLO_HEAP_SURFACE_TEX_2D reads
+// on every map that has a single mip level.
+uvec4 oloHeapSurfaceTextures(OloMaterialShaderHeapRecord record)
+{
+    uvec4 singleLevel = (uvec4(record.Flags) >> (uvec4(0u, 1u, 2u, 3u) + OLO_GPU_SCENE_MATERIAL_SINGLE_LEVEL_SHIFT)) & 1u;
+    return record.Textures | (singleLevel << 31u); // OLO_HEAP_ISOTROPIC_BIT
+}
+
+uint oloHeapSurfaceEmissive(OloMaterialShaderHeapRecord record)
+{
+    return record.Emissive | (((record.Flags >> (OLO_GPU_SCENE_MATERIAL_SINGLE_LEVEL_SHIFT + 4u)) & 1u) << 31u);
+}
+
 #endif

@@ -265,6 +265,7 @@ namespace OloEngine
             ViewFrameCloser& operator=(const ViewFrameCloser&) = delete;
             ~ViewFrameCloser()
             {
+                CommandDispatch::ReleaseMaterialSamplers();
                 Renderer3D::EndViewFrame();
             }
         };

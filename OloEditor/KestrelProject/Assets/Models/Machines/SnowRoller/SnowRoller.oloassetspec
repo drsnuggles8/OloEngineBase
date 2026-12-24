@@ -1,0 +1,48 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: SnowRoller.gltf
+      Kind: AnchoredProp
+      Size: [1.79, 1.04, 4.24]
+      Footprint: [-0.8, -1.65, 0.8, 2.25]
+      CloseUps:
+        - [1.9, 1.35, 2.2, 0.1, 0.55, 0.3, 46]
+        - [-1.6, 1.0, -1.7, 0, 0.45, -0.3, 44]
+        - [0.9, 1.25, 3.3, 0.1, 0.85, 2.3, 40]
+      Notes:
+        Good: >-
+          A slatted drum on spoked rims in an ash frame, a drawbar with leather grips for two men, a scraper board, brake lines behind, a shovel strapped to the side. Our own design, not the Bradley packer.
+        Not there yet: >-
+          No photograph of an Alpine hand roller with a usable licence was found; the README links the American ones that show how such rollers worked. No snow variant: it is in use or in the depot.
+        Made in: >-
+          part of the machines' session, about 40 minutes for 9 parts with their kit.
+    - Mesh: SnowRollerDrum.gltf
+      Kind: AnchoredProp
+      Size: [1.73, 1.04, 1.05]
+      Footprint: [-0.8, -0.35, 0.8, 0.35]
+      CloseUps:
+        - [1.9, 1.35, 2.2, 0.1, 0.55, 0.3, 46]
+      Notes:
+        Good: >-
+          The drum alone, to turn about its axle at y 0.52 m.
+        Not there yet: >-
+          The game does not turn it yet.
+        Made in: >-
+          part of the machines' session, about 40 minutes for 9 parts with their kit.
+    - Mesh: SnowRollerFrame.gltf
+      Kind: AnchoredProp
+      Size: [1.79, 0.99, 4.24]
+      Footprint: [-0.8, -1.65, 0.8, 2.25]
+      CloseUps:
+        - [1.9, 1.35, 2.2, 0.1, 0.55, 0.3, 46]
+      Notes:
+        Good: >-
+          The frame alone.
+        Not there yet: >-
+          As the drum.
+        Made in: >-
+          part of the machines' session, about 40 minutes for 9 parts with their kit.

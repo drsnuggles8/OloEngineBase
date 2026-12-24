@@ -244,6 +244,29 @@ namespace Kestrel::PisteNetwork
         Link Line;
     };
 
+    // A named piste measured again on changed ground (#2157): its samples' new
+    // heights and the rating they give it. Its route, widths, times and capacities
+    // do not depend on the ground.
+    struct PisteFit
+    {
+        Id Piste = 0;
+        OloEngine::TArray<i32> Heights; // centimetres, every section's samples in turn
+        OloEngine::FString Assessed;
+    };
+} // namespace Kestrel::PisteNetwork
+
+namespace OloEngine
+{
+    template<>
+    struct TIsTriviallyRelocatable<Kestrel::PisteNetwork::PisteFit>
+    {
+        using Fit = Kestrel::PisteNetwork::PisteFit;
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Fit::Heights)> && TIsTriviallyRelocatable_V<decltype(Fit::Assessed)>;
+    };
+} // namespace OloEngine
+
+namespace Kestrel::PisteNetwork
+{
     class Network;
     // The IDs a new lift line takes: the next free node IDs (bottom, then top)
     // and the next free segment ID, after every one in the network.
@@ -299,6 +322,7 @@ namespace Kestrel::PisteNetwork
       private:
         friend void RegisterNetwork(OloEngine::GameModuleRegistry& registry);
         friend struct TrailDraft;
+        friend void CommitFits(OloEngine::Scene& scene, const OloEngine::TArray<PisteFit>& fits);
         friend std::string_view CheckLiftLine(const OloEngine::Scene& scene, const LiftLineEdit& edit);
         friend std::string_view AddLiftLine(OloEngine::Scene& scene, const LiftLineEdit& edit);
         friend void RemoveLiftLine(OloEngine::Scene& scene, const LiftLineEdit& edit);
@@ -331,6 +355,10 @@ namespace Kestrel::PisteNetwork
         std::map<Id, u32> m_Occupancy;
         Graph m_Graph;
     };
+
+    // Publishes the fits of one construction change. A piste skied at its assessed
+    // rating keeps doing so.
+    void CommitFits(OloEngine::Scene& scene, const OloEngine::TArray<PisteFit>& fits);
 
     [[nodiscard]] const Network* Find(const OloEngine::Scene& scene);
     // Check both ends of a removed connection, skipping its ID if the

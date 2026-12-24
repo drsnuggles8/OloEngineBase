@@ -1,6 +1,6 @@
 # KESTREL playtest feedback
 
-Open **Feedback (F8)** from the Windows playtest launcher or press **F8** in the sandbox. Choose
+Open **Feedback (F8)** from the Windows playtest launcher or press **F8** in the game. Choose
 a category and describe what you tried, expected and experienced. The form shows the build ID
 and content fingerprint that travel with your report.
 

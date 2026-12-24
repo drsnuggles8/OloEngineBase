@@ -91,9 +91,10 @@ frames. `EmissiveTriangleTable` follows the same rule ([gpu-path-tracer.md](gpu-
   a multiple of it, so `GetShaderIndex(slot)` addresses every slot exactly. An older SDK's validator
   accepts a literal stride, so `ShaderToolchainFloor.NoShaderWritesALiteralDescriptorStride` refuses
   one in the source.
-- **An index has no free bits.** While the lanes held byte offsets their low bits were always zero;
+- **An index has one free bit, the top one.** While the lanes held byte offsets their low bits were always zero;
   slot 8 and slot 9 now differ in bit 0. A flag packed into an index selects the neighbouring
-  descriptor, which is a plausible wrong texture. Give a flag its own lane.
+  descriptor, which is a plausible wrong texture. No heap holds 2^31 descriptors, so the top bit is
+  free; the material maps use it to pick their sampler (#2168). Any other flag needs its own lane.
 
 ## 4. The material arm (amendment (96)) — what makes a PARTIAL conversion legal
 
@@ -123,7 +124,7 @@ is per-declaration.
 ...
 #ifdef OLO_MATERIAL_VULKAN_HEAP_READER
 #include "include/DescriptorHeapTextures.glsl"
-#define u_AlbedoMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_ALBEDO_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
+#define u_AlbedoMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_ALBEDO_OFFSET)
 #elif defined(OLO_BINDLESS)                    // the GL arm, unchanged
 ...
 #else                                          // classic declarations
@@ -151,9 +152,13 @@ from the GL tier, which compiles the same source at vulkan_1_2 without the macro
   `HeapBinding::ShaderHeapGeneration()` moves on exactly the events that can reassign a slot, and
   `CommandDispatch`'s material-UBO cache key carries it alongside the heap epoch.
 - **A sampler offset is a SECOND index.** `GL_ARB_bindless_texture` bakes sampler state into its
-  handle; `GL_EXT_descriptor_heap` does not. One lane (`HeapOffsets[2].w`) serves all five, because
-  every material 2D descriptor is minted with `HeapBinding::MaterialTexture2DSampler()` — it is
-  frame-uniform, not per-material. On GL that lane means nothing and stays null.
+  handle; `GL_EXT_descriptor_heap` does not. Two lanes serve every map and are frame-uniform, not
+  per-material: `HeapOffsets[2].w` is `HeapBinding::MaterialSurfaceSampler()` at the current
+  anisotropy, `[2].y` the isotropic `MaterialTexture2DSampler()` for a map with one mip level
+  (#2168). The top bit of the map's own index chooses (`HeapBinding::kShaderHeapIsotropicBit`), and
+  `OLO_HEAP_SURFACE_TEX_2D` and the draw guard mask it off before they use the index. The indices in `MaterialShaderHeapRecord` do NOT carry it, because the ray-query shaders
+  index with them as they are; `oloHeapSurfaceTextures` adds it from the record's flags for a raster
+  draw. On GL both lanes mean nothing and stay null.
 - **Only textures AT REST convert**, which is why the scope stops at the five: the environment
   cubemap and the IBL trio are baked into render targets, and this resolver cannot move a layout.
 - **A shared stage BODY cannot grant the arm: state the opt-in once per ENTRY POINT, and every

@@ -94,9 +94,12 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/procedural-terrain.md](guides/procedural-terrain.md) — procedural terrain generation.
 - [guides/terrain-at-scale.md](guides/terrain-at-scale.md) — resident gameplay heights, grading, strategy-camera LOD and streamed horizons.
 - [guides/corridor-mask.md](guides/corridor-mask.md) — variable-width spline masks for terrain samples and foliage.
+- [guides/snow-surface-map.md](guides/snow-surface-map.md) — draw the snow a game simulates on terrain and trees: depth, powder, tracks, groomed runs, ice.
+- [guides/ground-marks.md](guides/ground-marks.md) — draw a band along a line or a round spot on the ground (a piste, a handle), as a tool's paint or as a dye with the ground's own light.
 - [guides/terrain-data-overlay.md](guides/terrain-data-overlay.md) — show a game's per-area data (slope, run grades, snow) on the whole terrain, with a legend and colour-independent patterns.
 - [guides/real-terrain-import.md](guides/real-terrain-import.md) — elevation GeoTIFFs (Copernicus GLO-30) into true-scale terrain, and what the GLO-30 licence permits and requires.
 - [guides/kestrel-art-pipeline.md](guides/kestrel-art-pipeline.md) — KESTREL models from a Blender generator through the material library, saved import settings and the headless validator, the per-kind budgets and the licence register (#1930).
+- [guides/kestrel-blender-pairs.md](guides/kestrel-blender-pairs.md) — the same KESTREL model in the game and in Blender: the command, its numbers, and the measured causes of the difference with their sizes (#2215).
 - [guides/geotiff-reader-inventory.md](guides/geotiff-reader-inventory.md) — every value the engine's GeoTIFF reader takes from a file, with its rule and its test.
 - [guides/ui-system.md](guides/ui-system.md) — runtime UI system.
 - [guides/video-playback.md](guides/video-playback.md) — video playback component.
@@ -154,6 +157,7 @@ The workflow skills live in [`.claude/skills/`](../.claude/skills/) and are vers
 - [analysis/vulkan-async-compute-overlap-1341.md](analysis/vulkan-async-compute-overlap-1341.md) — async compute measured no-go (#1341): zero overlap and +2.3 ms of GPU frame time, so crossing to the compute queue is opt-in.
 - [analysis/vulkan-parallel-recording-policy-1340.md](analysis/vulkan-parallel-recording-policy-1340.md) — the measured fork policy (#1340): a 192-packet threshold, three items for shaded replay because its items contend, and a visible-caster estimate for shadow regions.
 - Groom (epic #1223) measured comparisons: [strand visibility (#1246)](analysis/groom-strand-visibility-1246.md), [fibre scattering (#1247)](analysis/groom-fibre-scattering-1247.md), [coat self-shadowing (#1248)](analysis/groom-coat-self-shadowing-1248.md), [guide simulation (#1250)](analysis/groom-guide-simulation-1250.md), [representation LOD (#1252)](analysis/groom-representation-lod-1252.md), [ray-tracing proxies (#1253)](analysis/groom-rt-proxies-1253.md).
+- [analysis/crowd-clip-store-1748.md](analysis/crowd-clip-store-1748.md) — what an animation clip costs the crowd renderer per body, and the design of one pose store for all bodies (#1748).
 - [analysis/groom-textured-shell-spike-1611.md](analysis/groom-textured-shell-spike-1611.md) — cooked-coat alpha-tested shell bake, GL comparison and production go/no-go gate (#1611).
 - [analysis/renderer-docs-reconcile-1357.md](analysis/renderer-docs-reconcile-1357.md) — the renderer documentation reconcile (#1357); see the Renderer section above.
 

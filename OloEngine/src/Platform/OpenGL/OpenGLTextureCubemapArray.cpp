@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "Platform/OpenGL/OpenGLTextureCubemapArray.h"
+#include "Platform/OpenGL/OpenGLSamplers.h"
 #include "Platform/OpenGL/OpenGLUtilities.h"
 #include "OloEngine/Renderer/Commands/FrameResourceManager.h"
 #include "OloEngine/Renderer/Debug/GPUResourceInspector.h"
@@ -179,7 +180,7 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        glBindTextureUnit(slot, m_RendererID);
+        OpenGLSamplers::BindTextureUnit(slot, m_RendererID);
     }
 
     u32 OpenGLTextureCubemapArray::GetMipLevelCount() const

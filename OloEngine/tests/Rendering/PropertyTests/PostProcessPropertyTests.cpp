@@ -43,6 +43,7 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -241,8 +242,8 @@ namespace OloEngine::Tests
 
     // Monotonicity across a luminance ramp must hold for EVERY operator (not
     // just Reinhard). An inverted curve anywhere in the pipeline would be a
-    // major visual regression. We parameterize over the three non-identity
-    // operators: Reinhard (1), ACES (2), Uncharted2 (3).
+    // major visual regression. We parameterize over the four non-identity
+    // operators: Reinhard (1), ACES (2), Uncharted2 (3), AgX (4).
     class ToneMapMonotonicityFixture : public ::testing::TestWithParam<int>
     {
     };
@@ -300,7 +301,7 @@ namespace OloEngine::Tests
         EXPECT_LT(rgba[0], 16u) << "Black input should tone-map near black for operator " << GetParam();
     }
     INSTANTIATE_TEST_SUITE_P(AllOperators, ToneMapMonotonicityFixture,
-                             ::testing::Values(1 /*Reinhard*/, 2 /*ACES*/, 3 /*Uncharted2*/));
+                             ::testing::Values(1 /*Reinhard*/, 2 /*ACES*/, 3 /*Uncharted2*/, 4 /*AgX*/));
 
     TEST_P(ToneMapBlackFixture, BlackInputStaysBlack)
     {
@@ -330,7 +331,55 @@ namespace OloEngine::Tests
         }
     }
     INSTANTIATE_TEST_SUITE_P(AllOperators, ToneMapBlackFixture,
-                             ::testing::Values(0 /*None*/, 1 /*Reinhard*/, 2 /*ACES*/, 3 /*Uncharted2*/));
+                             ::testing::Values(0 /*None*/, 1 /*Reinhard*/, 2 /*ACES*/, 3 /*Uncharted2*/, 4 /*AgX*/));
+
+    // AgX is a fit to another program's curve, so the answers come from that program: Blender 5.3, view "AgX", look
+    // "AgX - Medium High Contrast", scene-linear Rec. 709 to sRGB, read through its colour configuration (#2215). The fit
+    // is within 2 levels on greys and snow and within 7 in one channel of a saturated colour.
+    TEST(ToneMapAgX, ShowsAColourAsBlenderDoes)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        struct Sample
+        {
+            const char* What;
+            std::array<f32, 3> Light;
+            std::array<i32, 3> Pixel;
+            i32 Tolerance;
+        };
+        constexpr std::array<Sample, 10> kSamples{ {
+            { "middle grey", { 0.18f, 0.18f, 0.18f }, { 118, 118, 118 }, 2 },
+            { "one", { 1.0f, 1.0f, 1.0f }, { 208, 208, 208 }, 2 },
+            { "four", { 4.0f, 4.0f, 4.0f }, { 244, 244, 244 }, 2 },
+            { "near black", { 0.02f, 0.02f, 0.02f }, { 23, 23, 23 }, 2 },
+            { "snow in the sun", { 1.11f, 1.26f, 1.56f }, { 211, 216, 222 }, 2 },
+            { "snow in the shade", { 0.165f, 0.331f, 0.660f }, { 125, 159, 195 }, 5 },
+            { "a red ski", { 0.997f, 0.051f, 0.085f }, { 228, 85, 87 }, 4 },
+            { "a green shutter", { 0.071f, 0.305f, 0.198f }, { 74, 150, 124 }, 8 },
+            { "a face", { 1.3f, 0.84f, 0.68f }, { 217, 200, 194 }, 3 },
+            { "a yellow sign", { 0.962f, 0.97f, 0.255f }, { 208, 204, 158 }, 4 },
+        } };
+        constexpr u32 kWidth = static_cast<u32>(kSamples.size());
+        std::vector<f32> light;
+        for (const Sample& sample : kSamples)
+        {
+            light.insert(light.end(), sample.Light.begin(), sample.Light.end());
+            light.push_back(1.0f);
+        }
+        auto uboData = MakeDefaultPostProcessUBO(kWidth, 1);
+        uboData.TonemapOperator = 4;
+        uboData.Exposure = 1.0f;
+        PostProcessHarness h(kWidth, 1, "assets/shaders/PostProcess_ToneMap.glsl", uboData);
+        h.SetInputTexture(CreateFloatTexture2D(kWidth, 1, light.data()));
+        h.Draw();
+        std::vector<u8> rgba;
+        h.ReadOutputRgba8(rgba);
+        ASSERT_EQ(rgba.size(), kSamples.size() * 4u);
+        for (sizet i = 0; i < kSamples.size(); ++i)
+            for (sizet c = 0; c < 3; ++c)
+                EXPECT_NEAR(static_cast<i32>(rgba[i * 4 + c]), kSamples[i].Pixel[c], kSamples[i].Tolerance)
+                    << kSamples[i].What << ", channel " << c;
+    }
 
     // =========================================================================
     // Tone map NaN/Inf safety: extreme HDR values (e.g., 10^5 from explosions,
@@ -394,7 +443,7 @@ namespace OloEngine::Tests
         EXPECT_EQ(stats.m_InfCount, 0u) << "operator " << GetParam() << " produced Inf on extreme HDR input";
     }
     INSTANTIATE_TEST_SUITE_P(AllOperators, ToneMapExtremeHdrFixture,
-                             ::testing::Values(1 /*Reinhard*/, 2 /*ACES*/, 3 /*Uncharted2*/));
+                             ::testing::Values(1 /*Reinhard*/, 2 /*ACES*/, 3 /*Uncharted2*/, 4 /*AgX*/));
 
     // =========================================================================
     // Vignette

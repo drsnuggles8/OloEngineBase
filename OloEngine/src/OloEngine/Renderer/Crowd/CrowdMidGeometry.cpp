@@ -94,6 +94,57 @@ namespace OloEngine
             return true;
         }
 
+        // The streams one tier draws. Every posed copy of the geometry (vertex
+        // frames, ray proxies) stores each vertex once per pose, so a vertex
+        // that simplification dropped would be paid for nine times a clip.
+        struct CompactStreams
+        {
+            TArray<Vertex> Vertices;
+            TArray<BoneInfluence> Influences;
+            TArray<glm::vec2> LightmapUVs;
+        };
+
+        // Keeps the vertices each part's indices name, in their original
+        // order, and moves the parts and `indices` to them.
+        CompactStreams KeepDrawnVertices(const MeshSource& source, TArray<Submesh>& parts, TArray<u32>& indices)
+        {
+            const auto& vertices = source.GetVertices();
+            const auto& influences = source.GetBoneInfluences();
+            const auto& lightmapUVs = source.GetLightmapUVs();
+            const bool skinned = influences.Num() == vertices.Num();
+            const bool lightmapped = lightmapUVs.Num() == vertices.Num();
+            CompactStreams kept;
+            for (Submesh& part : parts)
+            {
+                constexpr u32 kDropped = std::numeric_limits<u32>::max();
+                TArray<u32> moved;
+                moved.Init(kDropped, static_cast<i32>(part.m_VertexCount));
+                for (u32 i = 0; i < part.m_IndexCount; ++i)
+                    moved[static_cast<i32>(indices[static_cast<i32>(part.m_BaseIndex + i)] - part.m_BaseVertex)] = 0;
+                const u32 base = static_cast<u32>(kept.Vertices.Num());
+                for (u32 local = 0; local < part.m_VertexCount; ++local)
+                {
+                    if (moved[static_cast<i32>(local)] == kDropped)
+                        continue;
+                    const i32 vertex = static_cast<i32>(part.m_BaseVertex + local);
+                    moved[static_cast<i32>(local)] = static_cast<u32>(kept.Vertices.Num());
+                    kept.Vertices.Add(vertices[vertex]);
+                    if (skinned)
+                        kept.Influences.Add(influences[vertex]);
+                    if (lightmapped)
+                        kept.LightmapUVs.Add(lightmapUVs[vertex]);
+                }
+                for (u32 i = 0; i < part.m_IndexCount; ++i)
+                {
+                    u32& index = indices[static_cast<i32>(part.m_BaseIndex + i)];
+                    index = moved[static_cast<i32>(index - part.m_BaseVertex)];
+                }
+                part.m_BaseVertex = base;
+                part.m_VertexCount = static_cast<u32>(kept.Vertices.Num()) - base;
+            }
+            return kept;
+        }
+
         bool HasPaletteFrames(const CrowdClip& clip)
         {
             return clip.FrameCount > 0 && clip.BoneCount > 0 && clip.BoneCount <= UBOStructures::AnimationConstants::MAX_BONES &&
@@ -177,17 +228,25 @@ namespace OloEngine
         if (indices.Num() >= source->GetIndices().Num())
             return source;
 
-        auto result = Ref<MeshSource>::Create(TArray<Vertex>(source->GetVertices()), MoveTemp(indices));
+        // Morph deltas address the source's vertices, so a morphing mesh keeps
+        // all of them. The crowd draws such a mesh without posed copies.
+        CompactStreams streams;
+        if (source->HasMorphTargets())
+            streams = { TArray<Vertex>(source->GetVertices()), TArray<BoneInfluence>(source->GetBoneInfluences()),
+                        TArray<glm::vec2>(source->GetLightmapUVs()) };
+        else
+            streams = KeepDrawnVertices(*source, parts, indices);
+        auto result = Ref<MeshSource>::Create(MoveTemp(streams.Vertices), MoveTemp(indices));
         result->SetSkeleton(source->GetSkeletonRef());
         result->GetBoneInfo() = source->GetBoneInfo();
-        result->GetBoneInfluences() = source->GetBoneInfluences();
+        result->GetBoneInfluences() = MoveTemp(streams.Influences);
         result->SetMorphTargets(source->GetMorphTargets());
-        result->GetLightmapUVs() = source->GetLightmapUVs();
+        result->GetLightmapUVs() = MoveTemp(streams.LightmapUVs);
         result->SetSourceIsRigged(source->IsSourceRigged());
         result->SetSubmeshes(parts);
         CopyMaterialTable(*source, *result);
-        // The indices above address the source's unchanged vertex, bone and
-        // morph streams. Keep that correspondence through GPU upload.
+        // The indices above address the vertex, bone and morph streams in this
+        // order. Keep that correspondence through GPU upload.
         result->SetPreOptimized(true);
         result->Build();
         return result;

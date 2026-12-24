@@ -18,6 +18,7 @@ The dominant archetype: a passing run is not evidence, so name the observation t
 | [scene-registry-source-path.md](scene-registry-source-path.md) | Direct scene opens worked, but Build Game could not load a registered scene because its project-relative path was opened from the editor working directory. |
 | [project-optional-paths.md](project-optional-paths.md) | An empty script-module path became the asset directory. |
 | [force-model-vehicles.md](force-model-vehicles.md) | A boat with no thrust still floats and an oscillating aircraft still has finite positions. |
+| [cascades-keep-a-mountain-beyond-their-depth-range.md](cascades-keep-a-mountain-beyond-their-depth-range.md) | Dark angular blotches on snow were the only correctly shaded ground: the cascades had dropped the mountain that shades all of it. |
 | [requested-shadow-map-is-written-every-frame.md](requested-shadow-map-is-written-every-frame.md) | A deleted caster's shadow stayed on the ground, and a scene with a sun and no caster rendered at a third of its brightness. |
 | [shadow-receiver-bias-is-texels-of-the-map-sampled.md](shadow-receiver-bias-is-texels-of-the-map-sampled.md) | A VSM-against-CSM floor test compared a shadow the VSM's own bias does not change. |
 | [vulkan-software-driver-ci.md](vulkan-software-driver-ci.md) | A CI job on a driver below the ADR 0010 contract skipped every device-gated test and printed `[  PASSED  ]`. |
@@ -38,6 +39,7 @@ The dominant archetype: a passing run is not evidence, so name the observation t
 | [vegetation-asset-import.md](vegetation-asset-import.md) | Alpha coverage averaged over a texture sheet reported 69.5% where the canopy reads 54.4%. |
 | [vegetation-asset-import.md](vegetation-asset-import.md) | A flipped glTF/OBJ v baked brown pine cones onto every foliage card, a plausible dead tree that passes every geometric check. |
 | [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md) | Decorrelating a LOD threshold cannot reduce flips per frame because crossings per metre are conserved. |
+| [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md) | Trees were see-through with the camera still, because their fades were dithered and no temporal resolve ran. |
 | [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md) | A thinning fade band placed below the keep threshold thins the layer early, an error of 0.04% at full density that no screenshot shows. |
 | [procedural-scatter-hash-and-habitat-rules.md](procedural-scatter-hash-and-habitat-rules.md) | A scatter hash whose two jitter draws differ by a constant gave 32 distinct offsets over 6400 cells and a screenshot that looks random. |
 | [capture-paths-take-the-projection-seam.md](capture-paths-take-the-projection-seam.md) | An off-screen bake with a raw GL-convention ortho clipped every triangle on Vulkan and baked "successfully" as its clear colour, with no counter or validation error. |

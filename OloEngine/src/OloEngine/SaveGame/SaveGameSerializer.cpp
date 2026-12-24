@@ -33,6 +33,7 @@
 #include "OloEngine/Scene/Streaming/StreamingVolumeComponent.h"
 #include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/Serialization/ArchiveExtensions.h"
+#include "OloEngine/Snow/SnowSurfaceMap.h"
 #include "OloEngine/Templates/UnrealTemplate.h"
 
 #include <box2d/box2d.h>
@@ -220,6 +221,9 @@ namespace OloEngine
         ar << s.SparkleIntensity << s.SparkleDensity << s.SparkleScale;
         ar << s.NormalPerturbStrength << s.WindDriftFactor;
         ar << s.SSSBlurEnabled << s.SSSBlurRadius << s.SSSBlurFalloff;
+        // NOT SERIALIZED, like the fog fields below: SnowSettings::Surface
+        // (issue #2165). It is authored scene state, so a restore keeps the
+        // loaded scene's, and the map it shows is rebuilt by the game.
     }
 
     static void SerializeFogSettings(FArchive& ar, FogSettings& s)
@@ -1491,6 +1495,9 @@ namespace OloEngine
             scene.m_GameState->Commands.DiscardForReplacedWorld();
             scene.m_GameState->Views.Clear();
         }
+        // So does the snow the module published (#2165). Its next frame publishes the
+        // restored world's; kept, the old map could pass for it.
+        scene.SetSnowSurface(nullptr);
         if (restoredContent || scene.m_GameState)
             scene.GetGameState().Content = std::move(restoredContent);
 

@@ -64,7 +64,8 @@ namespace OloEngine
     void Renderer3D::AddTerrainShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 patchVertexCount,
                                             const glm::mat4& transform, RHI::ResourceHandle heightmapTextureID,
                                             const ShaderBindingLayout::TerrainUBO& terrainUBO,
-                                            const ShadowCasterFootprint& footprint)
+                                            const ShadowCasterFootprint& footprint,
+                                            RHI::ResourceHandle splatmapTextureID, RHI::ResourceHandle splatmap1TextureID)
     {
         if (auto shadowPass = s_Data.Pipeline->FrameCorePasses.Shadow; shadowPass)
         {
@@ -75,7 +76,7 @@ namespace OloEngine
             // block it shares with the lit shaders (issue #715).
             ShaderBindingLayout::TerrainUBO depthUBO = terrainUBO;
             depthUBO.VTParams2 = glm::vec4(0.0f);
-            shadowPass->AddTerrainCaster(vaoID, indexCount, patchVertexCount, transform, heightmapTextureID, depthUBO, footprint);
+            shadowPass->AddTerrainCaster(vaoID, indexCount, patchVertexCount, transform, heightmapTextureID, depthUBO, footprint, splatmapTextureID, splatmap1TextureID);
         }
     }
 

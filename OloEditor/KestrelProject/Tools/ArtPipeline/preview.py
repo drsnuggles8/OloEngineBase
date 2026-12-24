@@ -5,8 +5,10 @@
 The parts are laid out side by side along X. The camera frames them from a three-quarter view
 under a low winter sun, or stands where `--shot=ex,ey,ez,tx,ty,tz,fov` says (engine space, metres,
 the form of a spec's CloseUps; repeat it for more pictures, written as <out>_1.png and on). `--slope=18` tilts the
-ground by that many degrees, falling towards +X, to check a foundation: the game levels nothing. This is for iterating on a generator; the engine's own captures are the
-evidence (KestrelArtCaptureEvidenceTest).
+ground by that many degrees, falling towards +X, to check a foundation: the game levels nothing. It renders with Cycles on the
+processor (`--samples=48`, denoised), so it needs no claim on the graphics card and opens no window; add Blender's own
+`-t 12` to leave cores to others, and `--size=1600x900` sets the picture. This is for iterating on a generator; the engine's own
+captures are the evidence (KestrelArtCaptureEvidenceTest).
 """
 
 import math
@@ -16,9 +18,14 @@ from pathlib import Path
 import bpy
 from mathutils import Vector
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kestrel_process import stay_in_background  # noqa: E402
+
+stay_in_background()
 argv = sys.argv[sys.argv.index("--") + 1 :]
 out, files = Path(argv[0]).resolve(), [Path(p).resolve() for p in argv[1:]]
 elevation, azimuth, slope, shots = 28.0, 35.0, 0.0, []
+samples, size, sun_height, sun_side = 48, (1600, 900), 35.0, -40.0
 for flag in [a for a in argv[1:] if a.startswith("--")]:
     files.remove(Path(flag).resolve())
     key, value = flag[2:].split("=", 1)
@@ -28,6 +35,12 @@ for flag in [a for a in argv[1:] if a.startswith("--")]:
         azimuth = float(value)
     elif key == "slope":
         slope = float(value)
+    elif key == "samples":
+        samples = int(value)
+    elif key == "size":
+        size = tuple(int(v) for v in value.split("x"))
+    elif key == "sun":  # height above the horizon and compass turn, in degrees
+        sun_height, sun_side = (float(v) for v in value.split(","))
     elif key == "shot":
         shots.append([float(v) for v in value.split(",")])
 
@@ -80,7 +93,7 @@ sky.sun_elevation = math.radians(33)
 sky.altitude = 1200
 world.node_tree.links.new(sky.outputs["Color"], world.node_tree.nodes["Background"].inputs["Color"])
 world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.09
-bpy.ops.object.light_add(type="SUN", rotation=(math.radians(55), 0, math.radians(-40)))
+bpy.ops.object.light_add(type="SUN", rotation=(math.radians(90 - sun_height), 0, math.radians(sun_side)))
 bpy.context.object.data.energy = 4.0
 bpy.context.object.data.angle = math.radians(1.5)
 
@@ -94,16 +107,20 @@ back = Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.s
 turn = back.to_track_quat("Z", "Y")
 # Far enough back that every corner is inside the picture, in width and in height.
 wide = math.tan(cam_data.angle_x / 2)
-high = wide * 900 / 1600
+high = wide * size[1] / size[0]
 corners = [turn.inverted() @ (Vector((x, y, z)) - centre) for x in (lo.x, hi.x) for y in (lo.y, hi.y) for z in (lo.z, hi.z)]
 dist = max(c.z + max(abs(c.x) / wide, abs(c.y) / high) for c in corners) * 1.05
 cam.location = centre + back * dist
 cam.rotation_euler = (centre - cam.location).to_track_quat("-Z", "Y").to_euler()
 scene.camera = cam
-scene.render.engine = "BLENDER_EEVEE"
-scene.eevee.use_raytracing = True
-scene.eevee.taa_render_samples = 32
-scene.render.resolution_x, scene.render.resolution_y = 1600, 900
+scene.render.engine = "CYCLES"
+scene.cycles.device = "CPU"
+scene.cycles.samples = samples
+scene.cycles.use_denoising = True
+scene.cycles.denoiser = "OPENIMAGEDENOISE"
+scene.cycles.max_bounces = 5
+scene.render.use_persistent_data = True  # several shots of one scene
+scene.render.resolution_x, scene.render.resolution_y = size
 scene.view_settings.view_transform = "AgX"
 scene.view_settings.look = "AgX - Medium High Contrast"
 if not shots:
