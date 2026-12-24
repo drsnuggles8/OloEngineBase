@@ -198,8 +198,8 @@ editor's fixed-step path.
 
 Presentation only ([G-17](guests-and-networks.md#g-17), [AUD-21](guests-and-networks.md#aud-21)). Code:
 `Source/Kestrel/Presentation/GuestCrowd.h`. Every guest outdoors is one member of the engine's crowd renderer
-(#1749), drawn with the [#1930 pilot skier](../../Assets/Models/Skier/README.md) as the functional stand-in. A
-guest's ID fixes which of the three bodies (Loden, Garnet, Slate) it wears. Bodies, clip names, the skills and the
+(#1749), drawn with the [production bodies](../../Assets/Models/People/README.md) of #1748. A
+guest's ID fixes which of the six (Loden, Garnet, Fjord, Harrow, Comet, Alpine) it wears. Bodies, clip names, the skills and the
 lines of the turns are data: `Assets/Models/GuestMovement.json` lists sets of movements, each with its own
 `Movement.json` (`GuestMotion.h`). A second set, such as a sideways stance for snowboarders, is a folder and a line in
 that list, with the year it is first seen and its share of the guests; it needs no new build. Each body is one runtime-owned crowd
@@ -220,7 +220,7 @@ and its riders share one grip transform (#1744).
 | injured on a run | skis, falls part-way down (30-70 % of the run, moved to where its next turn begins) sliding on at the speed it had over the snow, and stays down, lifting its head and wiping the snow off now and then (`Lie`), for 14 to 22 s. Then it gets up (`GetUp`, `RestOnBack`, `StepBackIn`) and skis on to the run's end, all within the time the run takes, so it skis a little faster than others; the simulation knows nothing of it. On a run of less than 47 s it stays down until the patrol's recovery at the run's end. Whoever hands `MapGuest` a `Casualty` (#1857's ski patrol) keeps the guest down where it fell for as long as it takes, and can have it drawn down the run on a sled: a beginner sits down backwards (`FallBack`); a fast skier (7 m/s) goes over the front (`FallForward`) or head over heels (`FallTumble`); others go down on their side (`Fall`), slide on the back (`FallSlide`), are spun round (`FallSpin`) or lose a ski (`FallLoseSki`). Which of them is the guest's own draw; for now `Movement.json` plays `Fall` and `FallForward` for the rarer four (#1928). It rises out of the turn first, and slides on until it stops |
 | queueing for a lift, boarding, getting off | [at the lifts](#at-the-lifts) |
 | riding | The arrival second and carrier phase identify the grip. A seated skier follows its chair's swing with the `Chair` clip. T-bar and rope-tow riders use `TBar` on the snow. The clip runs in whole cycles from getting on to getting off, by the lift's own time, so it joins both and hangs still when the lift does. Network fixtures without engineered supports have the queue and an approximate station-to-station ride. |
-| at work on a lift | its attendant, while the lift has hired one and takes riders: the Slate body in boots, skis and poles stuck in the snow beside it |
+| at work on a lift | its attendant, while the lift has hired one and takes riders: the Harrow body in boots, skis and poles stuck in the snow beside it |
 | resting in a restaurant or hut, gone home | not drawn |
 
 The displayed instant is the clock's second plus the part of a tick it owes (kept through a pause), carried on at
