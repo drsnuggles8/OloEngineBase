@@ -84,7 +84,7 @@ def cases():
         ("jump of a hand cm", ride, replace(ride, moment=skips), None, "from riding to standing in one picture"),
         ("jump of the body cm", ride, replace(ride, moment=skips), None, "the same"),
         ("jump of a turn deg", ride, replace(ride, moment=skips), None, "the same"),
-        ("knee bend", still(), *bent("LeftLeg", (1, 0, 0), 130), "the shin folded up"),
+        ("knee bend", still(), *bent("LeftLeg", (1, 0, 0), 140), "the shin folded up"),
         ("knee over-straight", still(), *bent("LeftLeg", (1, 0, 0), -60), "the shin forwards"),
         ("shin twist", still(), *bent("LeftFoot", (0, 1, 0), 70), "the boot turned out"),
         ("boot forward lean", still(), *bent("LeftFoot", (1, 0, 0), -60), "the toes up"),
