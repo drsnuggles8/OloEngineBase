@@ -178,11 +178,12 @@ vec3 oloFoliageTransmissionAmbient(float thickness, vec3 tint, vec3 backEnvIrrad
 // derivative cross product zero-length; that falls back to the unperturbed
 // normal rather than normalizing a zero vector.
 //
-// The two crossed vectors carry the sign of dot(N, cross(dp1, dp2)), and that
-// sign depends on which way screen y runs: without taking it out again, T and B
-// both point backwards on Vulkan and every vein shades as a groove (#1748; the
-// same fault applyNormalMapTBN had). ShaderUnit_FoliageTransmission passes the
-// derivatives of both conventions.
+// The two crossed vectors carry the sign of dot(N, cross(dp1, dp2)). It is
+// negative where screen y runs down, so on all of Vulkan, and on either backend
+// where a smoothed normal leans past the leaf's own plane. Without taking it out
+// again, T and B both point backwards there and veins shade as grooves (#1748;
+// the same fault applyNormalMapTBN had). ShaderUnit_FoliageTransmission passes
+// the derivatives of both conventions.
 mat3 oloFoliageTangentFrameFrom(vec3 dp1, vec3 dp2, vec2 duv1, vec2 duv2, vec3 N)
 {
     float side = dot(N, cross(dp1, dp2)) < 0.0 ? -1.0 : 1.0;
