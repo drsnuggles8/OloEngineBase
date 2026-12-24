@@ -10,6 +10,8 @@ two methods would measure their own difference.
 Queueing is `started_at - created_at` of jobs that ran to success or failure. A job cancelled
 before a runner took it reports a zero it never earned, so it is left out, not counted as fast.
 
+The run, job and phase tables show the last attempt of a rerun. The runner load counts every attempt.
+
 --phases splits the jobs of the slowest workflows into setup, compile, link and tests, and adds the
 compiler cache hits. It downloads the log of every job that compiles (about 10 MB each), because
 the API knows only whole steps:
@@ -81,6 +83,27 @@ def fetch(days, known):
                 lambda run: pages(f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?", 'jobs'), missing)):
             known[attempt(run)] = [trimmed(job) for job in jobs]
     return [({field: run[field] for field in RUN_FIELDS}, known[attempt(run)]) for run in runs]
+
+
+def every_attempt(data, known):
+    """-> [(run, [job, ...])] with the earlier attempts of the reruns, every job execution once."""
+    found = []
+    for run, latest in data:
+        seen = set()
+        for number in range(1, run['run_attempt'] + 1):
+            one = {**run, 'run_attempt': number}
+            jobs, path = latest, f"actions/runs/{run['id']}/attempts/{number}"
+            if number < run['run_attempt']:
+                key = attempt(one)
+                if f'{key}-conclusion' not in known:
+                    known[key] = [trimmed(job) for job in pages(f'{path}/jobs?', 'jobs')]
+                    known[f'{key}-conclusion'] = json.loads(api(path))['conclusion']
+                jobs, one['conclusion'] = known[key], known[f'{key}-conclusion']
+            # A rerun of the failed jobs lists the others again, under new ids and with their old times.
+            fresh = [job for job in jobs if (job['name'], job['started_at'], job['completed_at']) not in seen]
+            seen.update((job['name'], job['started_at'], job['completed_at']) for job in fresh)
+            found.append((one, fresh))
+    return found
 
 
 def when(text):
@@ -282,6 +305,7 @@ def main():
     try:
         data = fetch(days, known)
         logs = fetch_logs(data, known) if args.phases else {}
+        load = every_attempt(data, known)
     finally:
         if store:
             args.cache.mkdir(parents=True, exist_ok=True)
@@ -292,7 +316,7 @@ def main():
     if args.phases:
         print('Medians in minutes.\n')
         print('\n'.join(phase_table(data, logs)), '\n')
-    print('\n'.join(load_lines(data)))
+    print('\n'.join(load_lines(load)))
 
 
 if __name__ == '__main__':

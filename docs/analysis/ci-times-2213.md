@@ -50,9 +50,10 @@ pull request on, each job logs its own.
 The lavapipe nightly was warm on these days because it takes the Windows cache. When that has nothing
 for it, it compiles everything: 74 hits of 2296 and 241 minutes on 2026-12-23.
 
-Runner load: 19 or more of the 20 hosted slots were busy 72 % of the time, 47 % of all hosted
-minutes were pull request sanitizers, and 35 % were spent in runs that a newer push cancelled. The
-two self-hosted machines ran 1.3 jobs at once on average, half of that Vulkan OFF.
+Runner load on the same four days, every attempt of a rerun included: 19 or more of the 20 hosted slots
+were busy 75 % of the time, 48 % of all hosted minutes were pull request sanitizers, and 37 % were
+spent in cancelled runs, mostly because a newer push replaced them. The two self-hosted machines ran 1.2
+jobs at once on average, more than half of that Vulkan OFF.
 
 ## Why it was slow
 
@@ -95,7 +96,7 @@ It cost 214-277 minutes per build when it did, on 2026-12-16.
 | KESTREL tests under UBSan run in parallel, longest first | 109 minutes become about 35 (replayed with the measured case times) |
 | KESTREL objects of the Windows build are cached | about 20 minutes less on every Windows run |
 | Superseded vcpkg archives are dropped | 4.4 GiB of the store and of every download |
-| A Windows cache that is still read survives an image roll (#2063) | no cold builds during a roll |
+| A Windows cache that is still read survives an image roll (#2063) | no cold builds on the older image during a roll, as long as both entries fit under the 20000 MiB ceiling; otherwise the older one is still deleted, with a warning |
 | A pull request that touches only tools or docs starts no engine build. Exceptions: two guides and the notices beside the models that an engine test reads, and the build lock (the owner's list below) | 6 of the last 144 pull requests; after a merge also Steam and Vulkan OFF, which built for every one |
 
 No check was dropped. Every engine and KESTREL test that ran before runs in the same job, except that

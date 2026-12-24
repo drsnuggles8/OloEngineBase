@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 import ci_times
-from ci_times import busy, cache_hits, fetch, job_table, load_lines, percentile, phase_table, phases, read_log, run_table
+from ci_times import busy, cache_hits, every_attempt, fetch, job_table, load_lines, percentile, phase_table, phases, read_log, run_table
 
 START = datetime(2026, 12, 19, tzinfo=timezone.utc)
 
@@ -79,6 +79,24 @@ class FetchTest(unittest.TestCase):
                 self.assertEqual((found['conclusion'], jobs[0]['completed_at']), (listed['conclusion'], stamp(end)))
         with mock.patch.object(ci_times, 'pages', lambda path, _key: [second] if 'created=' in path else self.fail(path)):
             fetch([START.date()], known)
+
+
+class AttemptTest(unittest.TestCase):
+    def test_the_load_counts_each_execution_of_a_rerun_once(self):
+        failed, kept = job('tests', 0, 0, 100, 'failure'), job('build', 0, 0, 200)
+        again = {**job('tests', 300, 300, 350), 'id': 9}
+        # The rerun lists the job it did not repeat too, under a new id.
+        data = [({**run(), 'run_attempt': 2}, [{**kept, 'id': 8}, again]), (run(), [job('build', 0, 0, 10)])]
+        known = {}
+        with mock.patch.object(ci_times, 'pages', lambda path, _key: [failed, kept]), \
+                mock.patch.object(ci_times, 'api', lambda path: '{"conclusion": "cancelled"}'):
+            load = every_attempt(data, known)
+        self.assertEqual([(found['conclusion'], [one['name'] for one in jobs]) for found, jobs in load],
+                         [('cancelled', ['tests', 'build']), ('success', ['tests']), ('success', ['build'])])
+        text = '\n'.join(load_lines(load))
+        self.assertIn('**GitHub-hosted:** 360 job minutes', text)
+        self.assertIn('83 % of the minutes in cancelled runs', text)
+        self.assertEqual(every_attempt(data, known), load)
 
 
 class PhaseTest(unittest.TestCase):
