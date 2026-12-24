@@ -421,8 +421,8 @@ namespace OloEngine
             //   [1] = .x emissive .y environment       .z irradiance .w prefilter
             //   [2] = .x brdfLut  .y unused            .z unused    .w unused
             // ([2].y / [2].z carried the Phong diffuse / specular maps until #1499.)
-            // Vulkan keeps the five map lanes, uses [2].w for the sampler byte
-            // offset, and [1].yzw for the static deferred material table's
+            // Vulkan keeps the five map lanes, uses [2].w for the sampler's
+            // heap index, and [1].yzw for the static deferred material table's
             // address low/high words and record count (ADR 0011 (101)). Zero
             // address/count disables that table; these are not texture offsets.
             // A slot holding kNullHeapOffset means "no map"; the shader's existing
@@ -1123,7 +1123,7 @@ namespace OloEngine
             glm::vec4 Environment;       // 160 — rgb = uniform environment radiance, a = emissive area pdf
             glm::vec4 ScreenParams;      // 176 — x = width, y = height, z = 1/width, w = 1/height
             glm::vec4 DebugParams;       // 192 — x = debug view, y = sample-count scale, z = variance scale, w pad
-            glm::uvec4 MaterialTable;    // 208 — xy = material texture table device address, z = record count, w = sampler heap byte offset
+            glm::uvec4 MaterialTable;    // 208 — xy = material texture table device address, z = record count, w = sampler heap index
             glm::uvec4 LightList;        // 224 — GPUScene::GetLiveLightListLane (#1897): xy = live light list address, z = reachable, w = past the bound
 
             static constexpr u32 GetSize()

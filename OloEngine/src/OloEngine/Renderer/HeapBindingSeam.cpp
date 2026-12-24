@@ -575,7 +575,7 @@ namespace OloEngine::HeapBinding
         // RENDERING backend's, not the one the engine heap is installed on
         // (#2108). The two live apart. With the engine heap shut down, or its
         // install refused, a Vulkan material shader still indexes the resource
-        // heap by byte offset. Asking the engine heap then answered
+        // heap itself. Asking the engine heap then answered
         // "unsupported", and the GL path's null, 0, went into every material
         // lane. Byte 0 is a descriptor the driver wrote for its own last copy,
         // and the device was lost once that image was freed.

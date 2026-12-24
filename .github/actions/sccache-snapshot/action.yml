@@ -1,0 +1,59 @@
+name: 'Bound the saved sccache snapshot'
+description: >
+  Let sccache run at a cap above its object set, and still save a snapshot of a fixed
+  size. Call it twice: `phase: mark` directly before the build, `phase: prune` after a
+  successful build on a run that saves. `prune` stops the server and deletes every entry
+  the build neither read nor wrote, so the snapshot is this build's object set.
+
+  WHY THE CAP AND THE SNAPSHOT SIZE ARE TWO NUMBERS (#1971, #2213). sccache evicts the
+  least recently used entry, and a build reads its objects in nearly the same order every
+  time. When the cap is smaller than the object set, every miss evicts an entry the build
+  is about to need, and the hit rate goes to zero instead of to the share that fits. The
+  hosted Linux sanitizer jobs ran like that from October to December 2026: a 1300M cap
+  that had cleared their object sets in September, 0-16 % hits, and 70-110 minute builds
+  that take five minutes warm. The cap must hold a restored snapshot plus a whole new
+  object set; the snapshot must fit the Actions store. No single number does both.
+
+  Save only when `prune` succeeded: a snapshot it could not bound must not reach the store.
+inputs:
+  phase:
+    description: '`mark` before the build, `prune` after it.'
+    required: true
+  budget-mib:
+    description: 'prune: the largest snapshot to save, in MiB on disk. Over it, the entries used earliest go and the step warns.'
+    required: false
+    default: ''
+  title:
+    description: 'prune: heading in the job summary.'
+    required: false
+    default: 'Compiler cache'
+runs:
+  using: 'composite'
+  steps:
+    - name: Mark the build start
+      if: inputs.phase == 'mark'
+      shell: bash
+      run: python scripts/sccache_snapshot_prune.py mark --output "${RUNNER_TEMP}/cache-build-start.json"
+
+    - name: Prune the snapshot to this build's entries
+      if: inputs.phase == 'prune'
+      shell: bash
+      env:
+        BUDGET_MIB: ${{ inputs.budget-mib }}
+        TITLE: ${{ inputs.title }}
+      run: |
+        set -euo pipefail
+        # The server holds an index of the directory; entries deleted under it would read as errors.
+        sccache --stop-server
+        python scripts/sccache_snapshot_prune.py prune --cache "${SCCACHE_DIR}" \
+          --mark "${RUNNER_TEMP}/cache-build-start.json" \
+          --budget-bytes "$((BUDGET_MIB * 1048576))" --run-cap "${SCCACHE_CACHE_SIZE}" --title "${TITLE}"
+
+    - name: Refuse an unknown phase
+      if: inputs.phase != 'mark' && inputs.phase != 'prune'
+      shell: bash
+      env:
+        PHASE: ${{ inputs.phase }}
+      run: |
+        echo "::error::sccache-snapshot: phase must be 'mark' or 'prune', got '${PHASE}'"
+        exit 1

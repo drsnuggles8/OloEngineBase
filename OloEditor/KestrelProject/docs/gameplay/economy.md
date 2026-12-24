@@ -6,7 +6,7 @@ The [resort ledger](ledger.md) implements double-entry accounting (#1844), the M
 
 ## Design contract
 
-Manage a business with understandable prices, demand, operating costs, maintenance, debt, investments and seasonal liquidity. Ski passes cover domains rather than individual rides. Multiple viable strategies exist, including small local and premium resorts; utilities and material supply chains should not become mandatory logistics micromanagement.
+Manage a business with understandable prices, demand, operating costs, maintenance, debt, investments and seasonal liquidity. Ski passes cover domains rather than individual lifts; a single ride costs the same on every lift ([E-03](#e-03)). Multiple viable strategies exist, including small local and premium resorts; utilities and material supply chains should not become mandatory logistics micromanagement.
 
 Keep a consistent accounting ledger for cash, revenue, assets, liabilities, capex, depreciation and consolidated finances. Loan principal is not income or an operating expense. Internal transfers cannot create group wealth; shared passes and concessions cannot double-count revenue. One currency, no FX, gradual inflation; distinguish nominal and real historical comparisons. Exact accounting conventions and ownership models remain open where noted.
 
@@ -34,9 +34,9 @@ Player-built facilities should generate income. Direct operating income and leas
 
 ### E-03
 
-**Disposition:** Accepted.
+**Disposition:** Accepted; the single ride added by owner decision, 2026-12-23.
 
-Price passes for the ski resort/domain, not individual lifts. Day, half-day, multi-day, season and other appropriate pass products; group discounts. Support configurable dynamic pricing policies, potentially unlocked by research/expertise; gating is a proposal, not final.
+Price passes for the ski resort/domain, not individual lifts. Every ticket is valid on every lift. One kind, the single ride, pays for one ride, and it costs the same on every lift. Day, half-day, multi-day, season and other appropriate pass products; group discounts. Support configurable dynamic pricing policies, potentially unlocked by research/expertise. Weekday and weekend prices come with research (owner, 2026-12-23); gating of any other policy is a proposal, not final. Which kinds there are, and the research packages that add them: [lift tickets](ticket-types.md). Provenance of the single ride: the owner's answers of 2026-12-23 on #2211, [one price on every lift](https://github.com/drsnuggles8/OloEngineBase/issues/2211#issuecomment-8007719337) and [the page approved](https://github.com/drsnuggles8/OloEngineBase/issues/2211#issuecomment-8008565819).
 
 <a id="e-04"></a>
 
@@ -223,5 +223,7 @@ Test liquidity versus profit, shared income, seasonal stress, debt, assistance a
 [AUD-01](construction.md#aud-01), [AUD-07](empire-and-acquisitions.md#aud-07), [AUD-08](empire-and-acquisitions.md#aud-08), [AUD-15](snow-and-weather.md#aud-15), [A-04](empire-and-acquisitions.md#a-04), [A-05](empire-and-acquisitions.md#a-05)
 
 The native module's ledger, its default chart of accounts and its posting rules: [ledger.md](ledger.md).
+
+Approved design, not built: [lift tickets](ticket-types.md) (#2211).
 
 See [decision index](../DECISIONS.md) and [open questions](../OPEN_QUESTIONS.md).

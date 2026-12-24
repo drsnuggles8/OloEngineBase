@@ -877,9 +877,10 @@ of the findings in confirming CodeRabbit reviews sat in the previous fix round's
 ### 5d. CI mechanics
 
 - For the literal all-`SUCCESS` gate, apply the `ci-full-checks` PR label before
-  the next head update. For eligible PR runs, it enables the Steam stub build and routes Linux
-  sanitizers to hosted shards, including their coverage jobs. Ordinary PR routing
-  stays unchanged, including workflow-level path filters. Label-only edits do not start or cancel a run; wait for the current
+  the next head update. For eligible PR runs, it enables the Steam stub build and routes ASan + LSan
+  (Linux) to hosted shards, including their coverage job. Ordinary PR routing
+  stays unchanged, including workflow-level path filters: a PR that touches only tooling or docs
+  starts no engine build, with or without the label (`scripts/test_ci_path_filters.py`). Label-only edits do not start or cancel a run; wait for the current
   checks to become terminal before the next push. **Do not close/reopen to activate it:**
   the close-event cleanup cancels the initial runs, and their `CANCELLED` contexts remain in
   the same head's `statusCheckRollup`, even after replacement checks succeed. Wait for the

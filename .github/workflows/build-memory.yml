@@ -47,22 +47,17 @@ on:
     - cron: '0 7 * * 4' # weekly, Thursday 07:00 UTC — off video-ffmpeg's Monday and steam-stub's Wednesday slots
   workflow_dispatch:
   pull_request:
+    # Not the test_*.py files of these scripts, and not build_graph_report.py, which only its
+    # test uses here: they need no build, so pre-commit.yml and build-tooling-tests.yml run the
+    # tests on a pull request (#2213).
     paths:
       - '.github/workflows/build-memory.yml'
       - 'cmake/ProcStatReport.cmake'
       - 'scripts/analyze_proc_stat.py'
       - 'scripts/measure-link.ps1'
-      - 'scripts/test_measure_link.py'
-      - 'scripts/build_graph_report.py'
-      - 'scripts/test_build_graph_report.py'
       - '.claude/skills/run-oloengine/link-semaphore.ps1'
       - 'scripts/link-semaphore.py'
       - '.claude/skills/run-oloengine/build-lock.ps1'
-      - 'scripts/test_build_lock.py'
-      - 'cmake/FirstConfigure.cmake'
-      - 'scripts/Seed-*.ps1'
-      - 'scripts/Set-ConfigurePriority.ps1'
-      - 'scripts/test_first_configure.py'
       - 'cmake/CompilerCache.cmake'
       - 'cmake/WindowsLinkResources.cmake'
       - 'cmake/CommonProperties.cmake'

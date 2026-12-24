@@ -54,6 +54,39 @@ print `Cache size 1 GiB / Max cache size 1 GiB`, which reads as a full cache; `d
 puts its object set at 1241 MiB, and dispatches at 1500M and at 3G on identical source
 both returned **99.87 %** and 12–13 min. The cap has ~259 MiB spare.
 
+## The cap goes stale: give the run and the snapshot separate numbers
+
+**Run sccache at a cap that holds a restored snapshot plus a whole new object set, and bound the
+saved snapshot by pruning it** (#1971 for the Windows build, #2213 for the four sanitizer builds):
+`SCCACHE_CACHE_SIZE: "8G"` for the run, `.github/actions/sccache-snapshot` with a `budget-mib`
+before the save. One number cannot do both jobs, and the one that is right today is wrong after
+the tree grows.
+
+The 1300M above is the proof. It cleared all three sets in September 2026. In October the sets
+passed it, and the hosted Linux builds went from 100 % hits and 4-5 minutes to 0-16 % and 70-110
+minutes, for ten weeks. Nothing said so: every step was green, the entries restored, and
+`--show-stats` printed `1 GiB / 1 GiB` as it always had.
+
+A cap below the set does not serve the part that fits. It serves nothing: the build reads its
+objects in nearly the same order every time, so each miss evicts the least recently used entry,
+which is the next one needed. sccache 0.15.0, 40 toy files, cap at 85 % of their objects:
+
+| step | hits |
+|---|---|
+| rebuild of unchanged sources, three times | 0 of 40 each time |
+| same directory, cap raised | 33 of 40 |
+| again | 40 of 40 |
+
+So raising the cap helps from the first run, before any new snapshot is saved.
+
+**What tells you now:** the prune step warns when the build filled the run cap, and when the
+object set passed the snapshot budget. Both name this file or the budget arithmetic. A pull
+request does not prune, so read the warning on the nightly.
+
+On Linux the directory is larger than the cap allows for: sccache keeps a preprocessor cache in
+`preprocessor/`, counted separately against the same cap (~400 MiB on these jobs). The prune
+handles both parts.
+
 ## The other way a cache misses on nothing: the key does not cover what changed
 
 That job *did* return 42.17 % once — 923 misses of 1588, a 2 h 06 build — on PR #1112,
