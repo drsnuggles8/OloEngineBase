@@ -1924,13 +1924,25 @@ namespace Kestrel::GuestCrowd
                 out.Seconds = animation + 10.0f * Unit(id, 3);
         }
 
+        // Where somebody stands by a node after a run that ended there: at the watch speed a
+        // run ends within reach of where it leads (MapSkiing).
+        [[nodiscard]] std::optional<Stand> StoppedBeside(const ProxyWorld& world, u64 node, u64 guest)
+        {
+            const auto stand = StandBeside(world, node, guest);
+            return stand && world.Watching ? std::optional(WithinReach(world, node, *stand)) : stand;
+        }
+
         // Over to the hut or restaurant from the place it stopped at, and back again before
         // its break is over. Inside in between.
         bool MapResting(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out)
         {
             constexpr f32 kPace = 1.4f;
             const auto shelter = world.Shelters.find(guest.Day.Facility);
-            const auto stand = shelter != world.Shelters.end() ? StandBeside(world, guest.Where, guest.Id) : std::nullopt;
+            const f64 gone = std::max(now - KnownFrom(world, guest.Since), 0.0), left = std::max(static_cast<f64>(guest.WakeAt) - now, 0.0);
+            const bool back = left < gone;
+            const auto stand = shelter == world.Shelters.end() ? std::nullopt
+                               : back                          ? StandBeside(world, guest.Where, guest.Id)
+                                                               : StoppedBeside(world, guest.Where, guest.Id);
             if (!stand)
                 return false;
             const glm::vec3 way = shelter->second.Middle - stand->Position;
@@ -1939,11 +1951,9 @@ namespace Kestrel::GuestCrowd
             // Where that line meets the wall.
             const glm::vec2 share = shelter->second.Half / glm::max(glm::abs(flat), glm::vec2(1e-3f));
             const f32 outside = length * std::max(1.0f - std::min(share.x, share.y), 0.0f);
-            const f64 gone = std::max(now - KnownFrom(world, guest.Since), 0.0), left = std::max(static_cast<f64>(guest.WakeAt) - now, 0.0);
             const f32 done = static_cast<f32>(std::min(gone, left)) * kPace;
             if (done > outside)
                 return false;
-            const bool back = left < gone;
             const f32 yaw = back ? YawOf(-way) : YawOf(way);
             Standing(stand->Position + way * (length > 1e-3f ? done / length : 0.0f), MixAngle(stand->Yaw, yaw, Ease(done / 1.0f)), animation, guest.Id, out);
             OnSnow(SnowBy(world, guest.Where).Normal(out.Position), out);
@@ -1960,7 +1970,8 @@ namespace Kestrel::GuestCrowd
             seen.AtOnce = world.Watching || world.TickSeconds <= 0.0;
             seen.Coaches = passage.Coaches;
             seen.Calendar = world.Calendar;
-            if (const auto stand = StandBeside(world, guest.Home, guest.Id))
+            // It comes to its own place by the station, and goes home from where it stopped.
+            if (const auto stand = guest.About == Guests::Errand::Home ? StoppedBeside(world, guest.Home, guest.Id) : StandBeside(world, guest.Home, guest.Id))
                 seen.Station = ValleyVisuals::Spot{ stand->Position, stand->Yaw };
             const auto figure = ValleyVisuals::Person(world.Valley, guest, now, seen);
             if (!figure)
