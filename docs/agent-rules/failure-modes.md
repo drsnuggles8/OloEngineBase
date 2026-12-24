@@ -316,11 +316,11 @@ The check passes for a correct implementation and for a broken one, so measure t
 | [ci-downloads-retry-every-error.md](ci-downloads-retry-every-error.md) | A download step had `curl --retry 3` and failed on the first connection reset, twice in one day: `--retry` does not cover that error. |
 | [ci-lfs-bandwidth.md](ci-lfs-bandwidth.md) | The monthly Git LFS bandwidth was gone in twelve days, and no job had failed or warned. |
 | [testing-architecture.md](testing-architecture.md) | A build step that runs the test binary must capture its stderr and re-print it behind a prefix: MSBuild read Tracy's `ERROR: SymInitialize FAILED` start-up line as a compiler error and failed a test listing that had succeeded. |
-| [sccache-cap-vs-object-set.md](sccache-cap-vs-object-set.md) | A healthy restore still hit 32%, and `--show-stats` printed the same size line for a cache 20% over its cap and one with spare room. |
+| [sccache-cap-vs-object-set.md](sccache-cap-vs-object-set.md) | A healthy restore still hit 32%, and `--show-stats` printed the same size line for a cache 20% over its cap and one with spare room. The next cap was outgrown in turn, and the Linux sanitizer builds hit 0-16% for ten weeks. |
 | [windows-sccache-warm-reuse.md](windows-sccache-warm-reuse.md) | The nightly restored a same-commit, same-toolchain snapshot and still missed on all 2060 requests while ASan hit 99.90%. |
 | [self-hosted-ccache-slot-multiplier.md](self-hosted-ccache-slot-multiplier.md) | A cumulative 76.40% hit rate over a cache pinned at its cap averaged the warm era with the thrash. |
 | [cache-entry-version-is-the-path-string.md](cache-entry-version-is-the-path-string.md) | The vcpkg key matched exactly and the entry was still invisible. |
-| [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md) | A shader-only change took compile time on a warm cache. |
+| [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md) | A shader-only change took compile time on a warm cache. Later, a precompiled header made every build on the self-hosted box miss for three months with 100% of the calls "cacheable". |
 | [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md) | A new worktree took the engine's objects from the cache and compiled the tests. |
 
 ## 5. Ordering and lifetime

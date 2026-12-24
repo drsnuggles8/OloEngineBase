@@ -69,9 +69,10 @@ includes the `.pch` file's hash, and that differs per slot. The earlier claim in
 `setup-linux-build` that objects were byte-identical across slots "PCH included" was true
 of the object bytes but not of the keys. Only non-PCH objects were ever shared across slots.
 
-Turning the PCH off for self-hosted jobs would let the consumers share too, at the price of
-a slower compile on every miss. That trade-off has not been priced. Do not change it here
-without measuring it.
+**The Clang jobs on the box run without a PCH since #2213**, which removes the question for them:
+with it, no build on the box reused an earlier one at all, and a cold build was no faster
+([compiler-cache-uncacheable-compiles.md §1](compiler-cache-uncacheable-compiles.md#1-the-precompiled-header-made-the-compile-uncacheable)).
+The launcher stays for the GCC nightly and for any configure that turns the PCH back on.
 
 ## Rules
 

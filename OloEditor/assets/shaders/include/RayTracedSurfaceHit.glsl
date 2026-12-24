@@ -25,7 +25,7 @@
 //                                          z live lights reachable (issue #1897)
 //   OLO_RT_HIT_MATERIAL_TABLE      uvec2  — MaterialTextureTable device address
 //   OLO_RT_HIT_MATERIAL_COUNT      uint   — records in that table
-//   OLO_RT_HIT_SAMPLER_HEAP        uint   — sampler heap byte offset
+//   OLO_RT_HIT_SAMPLER_HEAP        uint   — sampler heap index
 //   OLO_RT_HIT_TEXTURES_REQUESTED  bool   — the caller's "textures are bound" flag bit
 //
 // AND MUST HAVE INCLUDED FIRST: include/PBRCommon.glsl, include/GPUScene.glsl
@@ -52,7 +52,7 @@
 
 // ---------------------------------------------------------------------------
 // Material textures (ADR 0011 amendment (95); the #805 capability). The
-// MaterialTextureTable hands every material SLOT the heap byte offsets of its
+// MaterialTextureTable hands every material SLOT the heap indices of its
 // maps; the shader indexes the descriptor heap with them directly. Level 0
 // everywhere, as the CPU reference samples: a ray hit has no screen-space
 // derivatives, and a reference does not filter.
@@ -89,9 +89,9 @@ OloRtMaterialTextures OloRtMaterialMaps(uint materialIndex)
     return OloRtMaterialTextureTable(OLO_RT_HIT_MATERIAL_TABLE).Records[materialIndex];
 }
 
-vec4 OloRtSampleMaterialTexture(uint textureByteOffset, vec2 uv)
+vec4 OloRtSampleMaterialTexture(uint textureHeapIndex, vec2 uv)
 {
-    return oloHeapSampleLod(textureByteOffset, OLO_RT_HIT_SAMPLER_HEAP, uv, 0.0);
+    return oloHeapSampleLod(textureHeapIndex, OLO_RT_HIT_SAMPLER_HEAP, uv, 0.0);
 }
 
 // Light sampling and its densities (issue #1140): the emissive triangle table
@@ -99,7 +99,7 @@ vec4 OloRtSampleMaterialTexture(uint textureByteOffset, vec2 uv)
 // punctual view, and the sphere-light ray intersection. The heap uniforms are
 // handed to it as macros, the way RayTracingAlphaTest.glsl takes
 // OLO_RT_SAMPLE_ALPHA.
-#define OLO_LIGHT_SAMPLE_EMISSIVE_TEXTURE(byteOffset, uv) OloRtSampleMaterialTexture(byteOffset, uv)
+#define OLO_LIGHT_SAMPLE_EMISSIVE_TEXTURE(heapIndex, uv) OloRtSampleMaterialTexture(heapIndex, uv)
 #define OLO_LIGHT_EMISSIVE_TEXTURES_ENABLED OloRtTexturesEnabled()
 #include "LightSampling.glsl"
 

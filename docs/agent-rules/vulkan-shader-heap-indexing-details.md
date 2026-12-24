@@ -6,7 +6,8 @@
 does.** A shader with no OpenGL twin (one that already needs `GL_EXT_ray_query`) may reach ANY
 texture that way — ADR 0011 amendment (95). A shader that HAS a GL twin may convert only its **five
 material-local maps** (albedo, metallic-roughness, normal, AO, emissive), and only on its Vulkan
-arm — amendment (96), issue #805. Every other declaration in every shader keeps classic
+arm — amendment (96), issue #805. The thickness map (#1242) later joined them in a lane of its own.
+Every other declaration in every shader keeps classic
 `layout(binding = N)` on both backends.
 
 The two scopes exist for different reasons. (95) costs the "one SPIR-V serves both backends"
@@ -20,11 +21,11 @@ because a partial conversion is expressible on Vulkan (§4).
 #extension GL_EXT_descriptor_heap : require       // at the top, next to GL_EXT_ray_query
 #extension GL_EXT_nonuniform_qualifier : require
 #include "include/DescriptorHeapTextures.glsl"    // the two heap arrays + oloHeapSampleLod
-vec4 c = oloHeapSampleLod(textureByteOffset, samplerByteOffset, uv, 0.0);
+vec4 c = oloHeapSampleLod(textureHeapIndex, samplerHeapIndex, uv, 0.0);
 ```
 
-The arrays are declared with `descriptor_stride = 1`, so the index is a **byte offset** into the
-heap. The CPU hands those out: `HeapBinding::ResolveShaderHeapTexture(handle)` and
+The arrays are declared without a `descriptor_stride`, so their stride is the device's own descriptor
+size and the index **counts descriptors** from the start of the heap. The CPU hands those out: `HeapBinding::ResolveShaderHeapTexture(handle)` and
 `HeapBinding::ResolveShaderHeapSampler(desc)` (`HeapBindingSeam.h`), which the Vulkan backend answers
 from the same slot cache the draw path binds textures through, so a texture the raster frame samples
 and one a ray-query shader samples are one descriptor. OpenGL answers `Invalid`; a consumer that gets
@@ -72,23 +73,34 @@ frames. `EmissiveTriangleTable` follows the same rule ([gpu-path-tracer.md](gpu-
   with the newer SDK passed. The pin lives in `.github/actions/setup-vulkan/action.yml`; the
   self-hosted runners carry their own SDK. An old SDK fails loudly there, by design: the engine does
   not skip a shader it cannot compile.
-- **The GLSL syntax is `layout(descriptor_heap) uniform texture2D name[]`**, plus
-  `descriptor_stride`. Neither `resourceHeapEXT` built-ins nor `layout(resource_heap)` exist;
+- **The GLSL syntax is `layout(descriptor_heap) uniform texture2D name[]`**, with no
+  `descriptor_stride` (next bullet). Neither `resourceHeapEXT` built-ins nor `layout(resource_heap)` exist;
   glslang reports them as undeclared identifiers, not as an unsupported extension, which reads as a
   typo. The SPIR-V carries `BuiltIn ResourceHeapEXT` and `ArrayStrideIdEXT` and validates for
   Vulkan 1.4; the device needs `descriptorHeap`, `shaderUntypedPointers` and, for the `nonuniformEXT`
   index, `shaderSampledImageArrayNonUniformIndexing`. The last one was missing, and the failure is a
   VUID-08740 at `vkCreateShaderModule`, not a compile error; `VulkanDevice` enables it when the
   device offers it and the resolvers refuse when it does not.
-- **Region offsets are not descriptor multiples.** The heap's slot region starts at an aligned
-  offset that need not be a multiple of the descriptor size, so an index in descriptors cannot
-  address a slot. `descriptor_stride = 1` and byte offsets side-step the whole question.
+- **A literal stride is invalid SPIR-V on most devices.** The arrays used `descriptor_stride = 1` with
+  byte offsets until SDK 1.4.363.0, whose validator checks `ArrayStrideIdEXT` against the device's
+  descriptor alignment: "Array stride 1 must satisfy alignment 32", VUID-08737 at
+  `vkCreateShaderModule`, 23 device tests red in Debug. `scalarBlockLayout`, which the message
+  suggests, does not lift it. Without the qualifier glslang emits `OpConstantSizeOfEXT`, which the
+  spec defines as the descriptor size aligned to the descriptor alignment.
+  `VulkanDescriptorHeapLayout` computes the same stride for both heaps and starts their slot region on
+  a multiple of it, so `GetShaderIndex(slot)` addresses every slot exactly. An older SDK's validator
+  accepts a literal stride, so `ShaderToolchainFloor.NoShaderWritesALiteralDescriptorStride` refuses
+  one in the source.
+- **An index has one free bit, the top one.** While the lanes held byte offsets their low bits were always zero;
+  slot 8 and slot 9 now differ in bit 0. A flag packed into an index selects the neighbouring
+  descriptor, which is a plausible wrong texture. No heap holds 2^31 descriptors, so the top bit is
+  free; the material maps use it to pick their sampler (#2168). Any other flag needs its own lane.
 
 ## 4. The material arm (amendment (96)) — what makes a PARTIAL conversion legal
 
 **A heap array carries no binding decoration, so converting one declaration does not disturb the
-others.** Measured on SDK 1.4.357.0: in one fragment shader, `layout(descriptor_heap,
-descriptor_stride = 1)` arrays of `texture2D`, `textureCube` and `sampler` compile alongside classic
+others.** Measured on SDK 1.4.357.0: in one fragment shader, `layout(descriptor_heap)`
+arrays of `texture2D`, `textureCube` and `sampler` compile alongside classic
 `layout(binding = 8/12/33)` samplers, `spirv-val` clean for Vulkan 1.4. The heap arrays lower to two
 variables decorated `BuiltIn ResourceHeapEXT` and `BuiltIn SamplerHeapEXT`, with **no `Binding` and
 no `DescriptorSet` decoration**; the classic samplers keep theirs unchanged, so their
@@ -143,9 +155,8 @@ from the GL tier, which compiles the same source at vulkan_1_2 without the macro
   handle; `GL_EXT_descriptor_heap` does not. Two lanes serve every map and are frame-uniform, not
   per-material: `HeapOffsets[2].w` is `HeapBinding::MaterialSurfaceSampler()` at the current
   anisotropy, `[2].y` the isotropic `MaterialTexture2DSampler()` for a map with one mip level
-  (#2168). The top bit of the map's own offset chooses (`HeapBinding::kShaderHeapIsotropicBit`); no
-  heap reaches 2 GiB, so the bit is free. `OLO_HEAP_SURFACE_TEX_2D` masks
-  it off. The offsets in `MaterialShaderHeapRecord` do NOT carry it, because the ray-query shaders
+  (#2168). The top bit of the map's own index chooses (`HeapBinding::kShaderHeapIsotropicBit`), and
+  `OLO_HEAP_SURFACE_TEX_2D` and the draw guard mask it off before they use the index. The indices in `MaterialShaderHeapRecord` do NOT carry it, because the ray-query shaders
   index with them as they are; `oloHeapSurfaceTextures` adds it from the record's flags for a raster
   draw. On GL both lanes mean nothing and stay null.
 - **Only textures AT REST convert**, which is why the scope stops at the five: the environment
@@ -157,9 +168,10 @@ from the GL tier, which compiles the same source at vulkan_1_2 without the macro
   asks the entry shader's own PRE-INCLUDE text, and the `#extension` directives must precede every
   token. Agreement is the sharp half: each program is self-consistent alone, but
   `VirtualGeometryPass` switches between them PER INSTANCE inside one `RecordParallel` loop, calling
-  `UploadMaterialForDirectDraw` after each rebind, and `Shader::ReadsMaterialHeapOffsets()` is a
-  process-wide flag written by the last `Bind` on any thread. Agreeing makes that flag safe;
-  disagreeing lets a thread read the other route's answer, and the frame is plausible either way.
+  `UploadMaterialForDirectDraw` after each rebind, and `Shader::ReadsMaterialHeapOffsets()` is
+  thread-local, set by the last `Bind` on the same recording thread. Disagreeing would switch the
+  material block between the two arms from one instance to the next, and a mistake there still
+  renders a plausible frame.
 
 Pinned by three tests, all in `BindlessShaderPipeline`.
 `VulkanMaterialHeapArmLeavesNoMaterialLocalSamplerDeclared`:
@@ -184,7 +196,12 @@ what made the rest of the evidence trustworthy.
 that variant textured every surface wrongly, which reads as "the classic path is broken" and is
 really "this variant is neither arm". Check the base commit's shaders into the working tree
 (`git checkout <base> -- OloEditor/assets/shaders/`); the C++ is inert without the token, so the
-shader-only baseline needs no rebuild.
+shader-only baseline needs no rebuild when the base's shaders do not opt into the heap arm.
+
+**Across ADR 0011 amendment (102) both sides need their own build.** Shaders from before it take the
+pushed values as byte offsets; the engine now writes descriptor indices. The draw guard checks the
+values as indices and passes, while the old shader reads another place in the heap wherever the
+descriptor stride is more than one byte: a validation error, or a frame that is no baseline.
 
 Measured that way on SDK 1.4.357.0 / RTX 4090, Sponza on both scenes: deferred **RMSE 0.0000**
 (byte-identical) and forward **RMSE 0.0012** (max 1 LSB) against the base engine, with the magenta

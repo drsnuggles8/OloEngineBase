@@ -28,7 +28,7 @@ bool oloMaterialShaderHeapRecord(uvec4 reference, uvec3 addressAndCount, out Olo
     return true;
 }
 
-// The record's offsets for a RASTER draw: the plain byte offsets (which the ray-query
+// The record's heap indices for a RASTER draw: the plain ones (which the ray-query
 // readers index with as they are), plus the isotropic bit OLO_HEAP_SURFACE_TEX_2D reads
 // on every map that has a single mip level.
 uvec4 oloHeapSurfaceTextures(OloMaterialShaderHeapRecord record)

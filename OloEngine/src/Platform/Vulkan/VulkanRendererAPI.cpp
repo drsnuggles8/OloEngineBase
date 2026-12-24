@@ -2986,11 +2986,10 @@ namespace OloEngine
                     if (readsMaterialLanes && binding.Binding == ShaderBindingLayout::UBO_MATERIAL)
                     {
                         const auto& heap = VulkanResourceHeap::Get();
-                        materialLanesReadable =
-                            address != 0 && MaterialHeapLanesAreReadable(ubo->GetCachedData(),
-                                                                         { .FirstByte = heap.GetSlotRegionOffset(),
-                                                                           .EndByte = heap.GetTotalSize(),
-                                                                           .Stride = heap.GetDescriptorStride() });
+                        ShaderHeapSlotRange textures{};
+                        if (heap.IsCreated()) // a released heap keeps its layout
+                            textures = { .First = heap.GetShaderIndex(0), .End = heap.GetShaderIndex(VulkanResourceHeap::kSlotCapacity) };
+                        materialLanesReadable = address != 0 && MaterialHeapLanesAreReadable(ubo->GetCachedData(), textures);
                     }
                 }
                 else if (auto* ssbo = bindingState.GetStorageBuffer(binding.Binding);
