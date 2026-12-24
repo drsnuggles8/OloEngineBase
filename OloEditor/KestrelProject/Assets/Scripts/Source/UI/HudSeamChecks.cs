@@ -738,7 +738,10 @@ namespace Kestrel.UI
             ExpectEqual("Testing   60 sim s left", InfoPanel.TestStatus(60), "the clock owns the countdown");
             ExpectEqual("Test complete   Ctrl+G open", InfoPanel.TestStatus(0), "open only when ready");
             ExpectEqual("Missing piste from top to base", InfoPanel.Connection(1, LiftCause.None), "no return");
-            ExpectEqual("No base access at bottom station", InfoPanel.Connection(2, LiftCause.None), "missing access");
+            ExpectEqual("Too far from where guests arrive", InfoPanel.Connection(2, LiftCause.None), "missing access");
+            ExpectEqual("No guests here: they arrive 230 m away and walk at most 45 m. Start the first lift there.", LiftTool.ArrivalLine(228, 45, false), "the first lift, too far away");
+            ExpectEqual("Guests arrive 230 m away. From the lift there, a piste has to bring them here.", LiftTool.ArrivalLine(228, 45, true), "a later lift can stand anywhere");
+            ExpectEqual("no guests: they arrive 50 m from the bottom station", LiftTool.ArrivalNote(46), "never a distance they would walk");
             ExpectEqual("Return piste closed", InfoPanel.Connection(3, LiftCause.None), "closed return");
             ExpectEqual("NoOperators   No lift staff", InfoPanel.Connection(0, LiftCause.NoOperators), "sandbox hold");
             ExpectEqual("Closed", InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Label, "red is closed");

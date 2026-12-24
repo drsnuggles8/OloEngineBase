@@ -726,19 +726,47 @@ namespace Kestrel
             if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) &&
                 TryTerrainRay(origin, direction, 40000, out RaycastHit terrain))
                 hit = terrain.Position + worldOrigin;
-            bool outside = false;
-            if (m_Valley && m_Lifts.NeedsBottom && hit.HasValue)
+            bool placing = m_Lifts.NeedsBottom;
+            float away = 0;
+            if (m_Valley && (m_Lifts.Bottom ?? hit) is Vector3 start)
             {
-                float dx = hit.Value.X - m_Base.X, dz = hit.Value.Z - m_Base.Y;
-                outside = dx * dx + dz * dz > m_AccessRadius * m_AccessRadius;
+                float dx = start.X - m_Base.X, dz = start.Z - m_Base.Y;
+                away = (float)System.Math.Sqrt(dx * dx + dz * dz);
             }
+            bool outside = away > m_AccessRadius;
+            bool served = outside && ALiftStartsWhereGuestsArrive();
             bool shift = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
             string status = m_Lifts.Update(hit, worldOrigin, confirm, shift, m_Request.IsPending, out CommandReceipt? receipt, out string completion);
             m_ClickRefused = !hit.HasValue || m_Lifts.ClickRefused;
+            // A lift away from there is no mistake once another one brings guests up.
+            bool nobody = outside && !served && !placing;
             if (receipt.HasValue)
-                Track(receipt.Value, completion);
-            // A line outside the base can still be a transfer lift.
-            return outside ? "Guests on foot do not come this far. A piste or another lift can bring them." : status;
+                Track(receipt.Value, nobody ? $"{completion}   ·   {LiftTool.ArrivalNote(away)}" : completion);
+            if (outside && placing)
+                return LiftTool.ArrivalLine(away, m_AccessRadius, served);
+            return nobody && !m_Lifts.ClickRefused && hit.HasValue ? $"{status}   ·   {LiftTool.ArrivalNote(away)}" : status;
+        }
+
+        // Asked again twice a second at most: the answer walks the whole network.
+        private const int ArrivalFrames = 30;
+        private int m_ArrivalAge = ArrivalFrames;
+        private bool m_ArrivalServed;
+
+        private bool ALiftStartsWhereGuestsArrive()
+        {
+            if (++m_ArrivalAge < ArrivalFrames)
+                return m_ArrivalServed;
+            m_ArrivalAge = 0;
+            m_ArrivalServed = false;
+            foreach (BuildingRecord record in m_Construction.Records())
+            {
+                if (!m_Construction.IsLift(record.Id) ||
+                    InternalCalls.Construction_GetOperation(record.Id, out _, out _, out _, out _) == InfoPanel.TooFarForGuests)
+                    continue;
+                m_ArrivalServed = true;
+                break;
+            }
+            return m_ArrivalServed;
         }
 
         private void ShowGhost(Vector3 center, Vector3 buildingSize, bool valid)
