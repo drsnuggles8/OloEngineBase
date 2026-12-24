@@ -41,6 +41,9 @@
 // never chosen. And the review of this file found that a terrain with
 // tessellation off still took the tile mesh; the third arm is that case.
 //
+// A SECOND SCENE, for a ridge that stands further toward the sun than a cascade
+// reaches (issue #2204): TerrainShadowFromAcrossTheValley, at the end.
+//
 // Evidence: OloEditor/assets/tests/visual/TerrainShadowCasters<Arm>_<Backend>_<Path>.png.
 // Runs in the --olo-rhi=vulkan process too.
 //
@@ -71,6 +74,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -426,6 +430,174 @@ namespace OloEngine::Tests
         MeasureAndAssert();
     }
 
+    // A valley in the shadow of a mountain across it (issue #2204). A cascade's
+    // depth range starts 200 m before the ground the camera sees. This ridge is
+    // 1.2 km away toward a 15 degree sun, so it was clipped out of every cascade
+    // and the valley floor was lit; in KESTREL, whose ground is not flat, only the
+    // bumps close by still cast, as dark blotches on snow that should have been
+    // evenly dark.
+    //
+    // The ground under the camera is flat, so every pixel has the same answer: in
+    // shadow. The control is the same view before the ridge exists. The ridge is a
+    // terrain of its own that arrives late, the way a streamed or distant tile does:
+    // a cached cascade (#2091) has to be redrawn for it, although its box is nowhere
+    // near the cascade's.
+    class TerrainShadowFromAcrossTheValley : public RendererAttachedTest, public ::testing::WithParamInterface<RenderingPath>
+    {
+      protected:
+        static constexpr f32 kFloorSize = 2'400.0f;
+        static constexpr f32 kRidgeHeight = 600.0f;
+        static constexpr f32 kRidgeFoot = 2'600.0f;
+        static constexpr f32 kRidgeSize = 2'048.0f;
+        static constexpr f32 kRidgeRise = 300.0f;  // from the foot to the top
+        static constexpr f32 kRidgeEnd = 1'000.0f; // where it falls again
+        static constexpr f32 kEyeX = 1'400.0f;
+        static constexpr f32 kEyeZ = 1'200.0f;
+        static constexpr f32 kEyeHeight = 150.0f;
+        static constexpr f32 kSunElevation = 15.0f; // the ridge's shadow ends at x = 661 m
+        static constexpr u32 kMapSamples = 129;
+
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        void AddTerrain(const char* name, const f32 size, const glm::vec3& at, const std::function<f32(f32)>& heightAt)
+        {
+            const fs::path heightmap = TempDir("terrain-shadow-valley") / (std::string(name) + ".png");
+            std::vector<u8> pixels(static_cast<sizet>(kMapSamples) * kMapSamples);
+            for (u32 z = 0; z < kMapSamples; ++z)
+            {
+                for (u32 x = 0; x < kMapSamples; ++x)
+                {
+                    const f32 metres = static_cast<f32>(x) / static_cast<f32>(kMapSamples - 1u) * size;
+                    pixels[static_cast<sizet>(z) * kMapSamples + x] = static_cast<u8>(std::lround(heightAt(metres) * 255.0f));
+                }
+            }
+            ::stbi_flip_vertically_on_write(0);
+            ASSERT_NE(::stbi_write_png(heightmap.string().c_str(), static_cast<int>(kMapSamples), static_cast<int>(kMapSamples), 1,
+                                       pixels.data(), static_cast<int>(kMapSamples)),
+                      0)
+                << "could not write " << heightmap.string();
+            Entity ground = GetScene().CreateEntity(name);
+            ground.GetComponent<TransformComponent>().Translation = at;
+            auto& terrain = ground.AddComponent<TerrainComponent>();
+            terrain.m_HeightmapPath = heightmap.generic_string();
+            terrain.m_WorldSizeX = size;
+            terrain.m_WorldSizeZ = size;
+            terrain.m_HeightScale = kRidgeHeight;
+            terrain.m_CollisionEnabled = false;
+            terrain.m_TargetTriangleSize = 10.0f;
+            terrain.m_TessellationEnabled = true;
+        }
+
+        void AddRidge()
+        {
+            AddTerrain("Ridge", kRidgeSize, { kRidgeFoot, 0.0f, kEyeZ - 0.5f * kRidgeSize }, [](const f32 x)
+                       { return std::min(std::clamp(x / kRidgeRise, 0.0f, 1.0f),
+                                         std::clamp((kRidgeSize - x) / (kRidgeSize - kRidgeEnd), 0.0f, 1.0f)); });
+        }
+
+        void BuildScene() override
+        {
+            EnableRendering(kFrame, kFrame);
+            auto& rs = Renderer3D::GetRendererSettings();
+            rs.Path = GetParam();
+            rs.ShowGrid = false;
+            auto& pp = Renderer3D::GetPostProcessSettings();
+            pp.AutoExposureEnabled = false;
+            pp.Exposure = 1.0f;
+            pp.Tonemap = TonemapOperator::None;
+            Renderer3D::ApplyRendererSettings();
+
+            Entity camera = GetScene().CreateEntity("Camera");
+            auto& cam = camera.AddComponent<CameraComponent>();
+            cam.Primary = true;
+            cam.Camera.SetViewportSize(kFrame, kFrame);
+            auto& transform = camera.GetComponent<TransformComponent>();
+            transform.Translation = { kEyeX, kEyeHeight, kEyeZ };
+            transform.SetRotationEuler({ -glm::half_pi<f32>(), 0.0f, 0.0f });
+            cam.Camera.SetPerspective(glm::radians(45.0f), 0.5f, 6'000.0f);
+
+            m_Sun = GetScene().CreateEntity("Sun");
+            auto& dl = m_Sun.AddComponent<DirectionalLightComponent>();
+            const f32 elevation = glm::radians(kSunElevation);
+            dl.m_Direction = glm::vec3(-std::cos(elevation), -std::sin(elevation), 0.0f);
+            dl.m_Color = glm::vec3(1.0f);
+            dl.m_Intensity = 6.0f;
+            dl.m_CastShadows = true;
+            dl.m_MaxShadowDistance = 1'800.0f;
+
+            AddTerrain("Floor", kFloorSize, glm::vec3(0.0f), [](f32)
+                       { return 0.0f; });
+        }
+
+        // The frame's darkest and brightest luma, in 16 x 16 tiles.
+        void Capture(const char* arm, f64& darkest, f64& brightest)
+        {
+            RunFrames(8);
+            std::vector<u8> rgba;
+            u32 w = 0;
+            u32 h = 0;
+            ASSERT_TRUE(ReadbackComposite(rgba, w, h)) << "no composited frame to read back";
+            ASSERT_EQ(w, kFrame);
+            ASSERT_EQ(h, kFrame);
+            const fs::path dir = fs::path("assets") / "tests" / "visual";
+            std::error_code ec;
+            fs::create_directories(dir, ec);
+            const std::string name = TestRenderBackend::EvidenceName((std::string("TerrainShadowAcrossTheValley") + arm).c_str()) + PathName(GetParam());
+            ::stbi_flip_vertically_on_write(0);
+            EXPECT_NE(::stbi_write_png((dir / (name + ".png")).string().c_str(), static_cast<int>(kFrame), static_cast<int>(kFrame), 4,
+                                       rgba.data(), static_cast<int>(kFrame) * 4),
+                      0);
+            darkest = 255.0;
+            brightest = 0.0;
+            constexpr u32 kTile = 16;
+            for (u32 ty = 0; ty < kFrame; ty += kTile)
+            {
+                for (u32 tx = 0; tx < kFrame; tx += kTile)
+                {
+                    f64 sum = 0.0;
+                    for (u32 y = ty; y < ty + kTile; ++y)
+                    {
+                        for (u32 x = tx; x < tx + kTile; ++x)
+                        {
+                            const sizet at = (static_cast<sizet>(y) * kFrame + x) * 4u;
+                            sum += 0.2126 * rgba[at] + 0.7152 * rgba[at + 1] + 0.0722 * rgba[at + 2];
+                        }
+                    }
+                    const f64 luma = sum / (kTile * kTile);
+                    darkest = std::min(darkest, luma);
+                    brightest = std::max(brightest, luma);
+                }
+            }
+        }
+
+        Entity m_Sun;
+    };
+
+    TEST_P(TerrainShadowFromAcrossTheValley, ARidgeAKilometreAwayShadesTheWholeValleyFloor)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        // Without the ridge: the floor in full light, its cascades drawn and cached.
+        f64 litDarkest = 0.0;
+        f64 litBrightest = 0.0;
+        ASSERT_NO_FATAL_FAILURE(Capture("NoRidge", litDarkest, litBrightest));
+        ASSERT_NO_FATAL_FAILURE(AddRidge());
+        f64 darkest = 0.0;
+        f64 brightest = 0.0;
+        ASSERT_NO_FATAL_FAILURE(Capture("", darkest, brightest));
+        std::cout << "[TerrainShadowAcrossTheValley] " << PathName(GetParam()) << ": floor " << darkest << ".." << brightest
+                  << " behind the ridge, " << litDarkest << ".." << litBrightest << " without it\n";
+        ASSERT_GT(litDarkest, 5.0) << "the control is black: nothing here can tell shade from light";
+        EXPECT_LT(brightest, 0.67 * litDarkest) << "part of the floor is lit through the ridge";
+        EXPECT_LT(brightest - darkest, 0.1 * litDarkest) << "the shade is patchy";
+    }
+
+    INSTANTIATE_TEST_SUITE_P(AllPaths, TerrainShadowFromAcrossTheValley,
+                             ::testing::Values(RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred),
+                             [](const ::testing::TestParamInfo<RenderingPath>& info)
+                             { return std::string(PathName(info.param)); });
     INSTANTIATE_TEST_SUITE_P(AllPaths, TerrainShadowFromChunks,
                              ::testing::Values(RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred),
                              [](const ::testing::TestParamInfo<RenderingPath>& info)

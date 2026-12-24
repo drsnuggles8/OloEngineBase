@@ -64,6 +64,16 @@ Synthetic mountains are acceptable for prototypes and Gameplay Labs provided pla
 
 The far-field terrain of #1733 includes the horizon beyond the 10 km box, not only the box itself. Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 15.
 
+<a id="d-28"></a>
+
+### D-28
+
+**Disposition:** Accepted (owner decision, 2026-12-23).
+
+A new game starts higher up the mountain, where the first run opens in most winters, not on the valley floor. The start area is a level shelf at 1,543 m around (3545, −2805) metres, with a gentle first slope behind it and 300 m of mountain above. The climate and the [snow a run needs](snowpack.md#runs-need-snow) stay as they are. The exact spot, the clearing in the forest around it and the opening view, which looks out over the slope and down the valley, are proposals, judged at a playtest.
+
+Delivered by #2169 ([the first winter](../validation/first-winter.md)). Provenance: owner decision of 2026-12-23 in the #2169 work session, on the finding that a run on the valley floor never opens in 38% of winters.
+
 ## Validation and acceptance (proposed test focus)
 
 Compare two contrasting regions; validate geography-based cost and operational differences, data coverage, licensing and reproducible processing.

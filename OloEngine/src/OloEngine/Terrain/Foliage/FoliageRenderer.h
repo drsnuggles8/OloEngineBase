@@ -37,6 +37,7 @@ namespace OloEngine
     class TerrainData;
     class TerrainStreamer;
     class TerrainMaterial;
+    class SnowSurfaceMap;
     class Frustum;
 
     // Lightweight POD struct exposing per-layer data needed for command submission.
@@ -67,6 +68,8 @@ namespace OloEngine
         // the census report, and because it is exactly what the draw falls back
         // to when culling is unavailable.
         u32 InstanceCount = 0;
+        // First plant row of a direct draw: a ground-cover layer draws only the squares in view.
+        u32 FirstInstance = 0;
         // GPU cull result (issue #1235). When valid, VertexArrayID above is the
         // vertex array over the COMPACTED instance stream and the dispatcher
         // issues DrawBoundElementsIndirect from this buffer at this offset
@@ -131,6 +134,7 @@ namespace OloEngine
         f32 LeafTransmissionPower = 4.0f;
         f32 LeafTransmissionWrap = 0.5f;
         f32 LeafTransmissionAmbient = 0.35f;
+        bool SnowBySlope = false; // FoliageLayer::FollowsForest off
 
         bool UseImpostor = false;
         RHI::ResourceHandle ImpostorAlbedoAtlasID{};
@@ -140,6 +144,7 @@ namespace OloEngine
         f32 ImpostorStartDistance = 40.0f;
         f32 ImpostorTransitionBand = 15.0f;
         f32 ImpostorRadius = 1.0f;
+        glm::vec3 ImpostorCenter{ 0.0f, 0.5f, 0.0f };
 
         // LOD transitions + coverage-preserving density (issue #1237), already
         // packed into the two lanes FoliageUBO::LodTransition0/1 carries and
@@ -291,6 +296,7 @@ namespace OloEngine
         f32 LeafTransmissionPower = 4.0f;
         f32 LeafTransmissionWrap = 0.5f;
         f32 LeafTransmissionAmbient = 0.35f;
+        bool SnowBySlope = false;
 
         BoundingBox Bounds; // Precomputed AABB encompassing all instances
         // The farthest any point of one plant's padded bound gets from its root,
@@ -447,6 +453,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::LeafTransmissionDistortion)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::LeafTransmissionPower)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::LeafTransmissionWrap)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::SnowBySlope)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::LeafTransmissionAmbient)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::Bounds)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::PlantReach)>::Value &&
@@ -982,13 +989,21 @@ namespace OloEngine
 
         // Returns draw info for all active layers (InstanceCount > 0 && VAO valid).
         // Used by Scene to create DrawFoliageLayerCommand packets per layer.
-        [[nodiscard]] TArray<FoliageLayerDrawInfo> GetActiveLayerDrawInfo() const;
+        // With a view-projection, a ground-cover layer comes back as one draw per run of
+        // its squares in that view; without one it is whole. Other layers cull on the GPU.
+        [[nodiscard]] TArray<FoliageLayerDrawInfo> GetActiveLayerDrawInfo(const glm::mat4* viewProjection = nullptr) const;
         void QueueRayTracing(u64 owner, const glm::vec3& cameraPosition) const;
 
         // Configure before GenerateInstances. Update once before any consumer
         // extracts this frame. A true return requests one identity-preserving
         // reconcile and temporal-history invalidation from the owning scene.
         void SetStreamingEnabled(bool enabled);
+        // Layers with a CoverRadius: grows the ground they newly reach, drops what
+        // they left and sinks every plant by the snow on it. Once per frame, from the
+        // primary view, with `cameraPosition` in world space. `snow` may be null.
+        void UpdateGroundCover(const TArray<FoliageLayer>& layers, const TerrainData& terrainData, const TerrainMaterial* material,
+                               f32 worldSizeX, f32 worldSizeZ, f32 heightScale, const SnowSurfaceMap* snow,
+                               const glm::vec3& cameraPosition);
         [[nodiscard]] bool UpdateStreamingResidency(const TArray<FoliageLayer>& layers, const glm::vec3& cameraPosition);
         [[nodiscard]] const FFoliageStreamingStats& GetStreamingStats() const
         {
@@ -1111,6 +1126,23 @@ namespace OloEngine
         f64 m_RebuildLatencyMs = 0;
         TArray<f32> m_PublishedHeights;
         TArray<FoliageLayer> m_PublishedLayers;
+        // One ground-cover layer's plants, by square of the layer's own cells.
+        struct FCoverLayer
+        {
+            // The rows one square uploaded, and the box around them in terrain space.
+            struct FSquare
+            {
+                u32 First = 0;
+                u32 Count = 0;
+                BoundingBox Bounds;
+            };
+            TArray<FSquare> Squares; // in row order
+            std::map<std::pair<i32, i32>, TArray<FoliageInstanceData>> Tiles;
+            u64 SnowRevision = ~0ull;
+            u32 Shown = 0; // rows uploaded; the layer holds fewer once a rebuild replaced it
+        };
+        std::map<i32, FCoverLayer> m_Cover;
+        TArray<FoliageLayer> m_CoverLayers; // what m_Cover was grown from
         u32 m_PublishedResolution = 0;
         glm::vec3 m_PublishedTerrainSize{ 0.0f };
         void CancelRebuild();
@@ -1267,6 +1299,7 @@ namespace OloEngine
         };
         TerrainSource m_RequestedSource;
         TerrainSource m_RetrySource;
+        TerrainSource m_CoverSource;
         u32 m_ExclusionChannel = 0;
         TArray<u8> m_ExclusionWeights;
         u64 m_ExclusionRevision = 0;

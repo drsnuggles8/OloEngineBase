@@ -19,6 +19,8 @@
 //   * TemporalBeautyMatchesInDistribution: with TAA on, the sequence-reached
 //     and directly-reached beauty frames converge to the same distribution.
 //     The stochastic half of the exact/distribution split.
+//   * BothSubmissionBranchesBuildTheSamePacketsWithOcclusionCulling: the packet
+//     comparison an image cannot make (#2106).
 //   * ReplayTraceFromCommandLine: --olo-state-machine-replay=<file>.
 //
 // Evidence PNGs: StateMachine_GL_<Path>.png, the canonical scene on each path.
@@ -41,16 +43,21 @@
 #include "OloEngine/Renderer/Commands/CommandBucket.h"
 #include "OloEngine/Renderer/Debug/RenderGraphDebugRuntime.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneDrawLink.h"
+#include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/Model.h"
 #include "OloEngine/Renderer/Passes/CommandBufferRenderPass.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderGraph.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>
 
+#include <array>
 #include <cstring>
 #include <filesystem>
 #include <iostream>
+#include <vector>
 
 namespace OloEngine::Tests::StateMachine
 {
@@ -400,6 +407,113 @@ namespace OloEngine::Tests::StateMachine
         translation = home;
         config.EnableBatching = true;
         bucket->SetConfig(config);
+    }
+
+    // The worker branch used to skip occlusion culling, and count nothing it
+    // culled, for any batch over the threshold (#2106). No image shows that: a
+    // hidden mesh draws no pixel either way. So the packets are compared. The
+    // field is shut inside a cube, its twin stands in front of it, and both
+    // branches must replay the twin's draws, the same ones in the same order, and
+    // none of the field's.
+    TEST_F(RendererStateMachineEvidence, BothSubmissionBranchesBuildTheSamePacketsWithOcclusionCulling)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ConfigureDirectly(ModelConfig{});
+
+        Entity field;
+        Entity twin;
+        for (const auto entity : GetScene().GetAllEntitiesWith<ModelComponent>())
+        {
+            Entity candidate(entity, &GetScene());
+            (candidate.GetComponent<TagComponent>().Tag == "MeshField" ? field : twin) = candidate;
+        }
+        ASSERT_TRUE(field && twin) << "the canonical scene has no MeshField pair";
+        const auto idOf = [](Entity entity)
+        { return static_cast<i32>(std::to_underlying(static_cast<entt::entity>(entity))); };
+        const u32 meshes = static_cast<u32>(field.GetComponent<ModelComponent>().m_Model->GetMeshCount());
+        twin.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f, 2.0f, 3.0f);
+
+        Entity shell = GetScene().CreateEntity("Shell");
+        auto& shellTransform = shell.GetComponent<TransformComponent>();
+        shellTransform.Translation = field.GetComponent<TransformComponent>().Translation;
+        shellTransform.Scale = glm::vec3(9.5f);
+        auto& shellMesh = shell.AddComponent<MeshComponent>();
+        shellMesh.m_Primitive = MeshPrimitive::Cube;
+        shellMesh.m_MeshSource = MeshPrimitives::CreateCube()->GetMeshSource();
+
+        CommandBucket* bucket = nullptr;
+        if (auto* geometry = Renderer3D::GetRenderStreamNode(Renderer3D::RenderStreamType::Geometry))
+            bucket = &geometry->GetCommandBucket();
+        ASSERT_NE(bucket, nullptr);
+        auto config = bucket->GetConfig();
+        config.EnableBatching = false;
+        bucket->SetConfig(config);
+
+        struct Replayed
+        {
+            u64 SortKey;
+            i32 Entity;
+            u32 BaseIndex;
+            u32 IndexCount;
+            u16 Material;
+            u16 State;
+            bool operator==(const Replayed&) const = default;
+        };
+        const auto replayed = [&]
+        {
+            std::vector<Replayed> draws;
+            for (const CommandPacket* packet : bucket->GetSortedCommands())
+            {
+                if (packet == nullptr || packet->GetCommandType() != CommandType::DrawMesh)
+                    continue;
+                const auto* cmd = packet->GetCommandData<DrawMeshCommand>();
+                if (cmd->entityID == idOf(field) || cmd->entityID == idOf(twin))
+                    draws.push_back({ packet->GetMetadata().m_SortKey.GetKey(), cmd->entityID, cmd->baseIndex,
+                                      cmd->indexCount, cmd->materialDataIndex, cmd->renderStateIndex });
+            }
+            return draws;
+        };
+
+        const bool savedSerial = Levers::SerialMeshSubmission();
+        std::array<std::vector<Replayed>, 2> draws;
+        std::array<u32, 2> total{};
+        std::array<u32, 2> culled{};
+        for (const u32 serial : { 0u, 1u })
+        {
+            SCOPED_TRACE(serial ? "serial branch" : "worker branch");
+            Levers::SetSerialMeshSubmission(serial != 0u);
+            // A gap first, so that each branch finds the field hidden by itself.
+            Renderer3D::EnableOcclusionCulling(false);
+            RenderFrames(3);
+            EXPECT_EQ(replayed().size(), 2u * meshes) << "the premise: without culling both models draw";
+            Renderer3D::EnableOcclusionCulling(true);
+            u32 frames = 0;
+            do
+            {
+                RenderFrames(1);
+                draws[serial] = replayed();
+            } while (draws[serial].size() != meshes && ++frames < 40u);
+
+            EXPECT_EQ(draws[serial].size(), meshes) << "the field inside the cube was never culled";
+            for (const Replayed& draw : draws[serial])
+                EXPECT_EQ(draw.Entity, idOf(twin));
+            total[serial] = Renderer3D::GetStats().TotalMeshes;
+            culled[serial] = Renderer3D::GetStats().CulledMeshes;
+            EXPECT_GE(culled[serial], meshes) << "culled draws are not counted";
+            EXPECT_EQ(Renderer3D::GetStats().ParallelSubmittedMeshes, serial ? 0u : meshes)
+                << "the lever did not select the branch";
+        }
+        EXPECT_EQ(draws[0], draws[1]) << "the two branches replay different draws, or the same ones in another order";
+        EXPECT_EQ(total[0], total[1]);
+        EXPECT_EQ(culled[0], culled[1]);
+        Coverage::RecordComparison("serial-vs-parallel.occlusion.gl");
+
+        Renderer3D::EnableOcclusionCulling(false);
+        Levers::SetSerialMeshSubmission(savedSerial);
+        GetScene().DestroyEntity(shell);
+        config.EnableBatching = true;
+        bucket->SetConfig(config);
+        ExpectOwnedRowsExercised("RendererStateMachineEvidence.BothSubmissionBranchesBuildTheSamePacketsWithOcclusionCulling");
     }
 
     TEST_F(RendererStateMachineEvidence, ReplayTraceFromCommandLine)

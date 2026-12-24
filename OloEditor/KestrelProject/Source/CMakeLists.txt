@@ -15,8 +15,14 @@
 set(_kestrel_windows_sources)
 if(WIN32)
     list(APPEND _kestrel_windows_sources
+        Kestrel/Playtest/MenuBackdrop.cpp
+        Kestrel/Playtest/MenuBackdrop.h
+        Kestrel/Playtest/MenuFiles.cpp
+        Kestrel/Playtest/MenuFiles.h
         Kestrel/Playtest/MenuFlow.cpp
         Kestrel/Playtest/MenuFlow.h
+        Kestrel/Playtest/MenuGamepad.cpp
+        Kestrel/Playtest/MenuGamepad.h
         Kestrel/Playtest/PlaytestFeedback.cpp
         Kestrel/Playtest/PlaytestFeedback.h
         Kestrel/Playtest/PlaytestShell.cpp
@@ -38,9 +44,12 @@ olo_add_game_module(Kestrel
         Kestrel/Construction/KestrelConstructionComponent.h
         Kestrel/Construction/KestrelConstructionGround.cpp
         Kestrel/Construction/KestrelConstructionGround.h
+        Kestrel/Construction/KestrelConstructionPad.h
         Kestrel/Construction/KestrelConstructionSave.cpp
         Kestrel/Construction/KestrelConstructionShape.cpp
         Kestrel/Construction/KestrelConstructionShape.h
+        Kestrel/Construction/KestrelTrailLine.cpp
+        Kestrel/Construction/KestrelTrailLine.h
         Kestrel/Content/KestrelContent.cpp
         Kestrel/Content/KestrelContent.h
         Kestrel/Economy/KestrelEconomy.cpp
@@ -69,32 +78,79 @@ olo_add_game_module(Kestrel
         Kestrel/Network/KestrelPisteNetworkComponent.h
         Kestrel/Network/KestrelPisteRouting.cpp
         Kestrel/Network/KestrelPisteState.cpp
+        Kestrel/Network/KestrelTrailFit.cpp
+        Kestrel/Network/KestrelTrailFit.h
         Kestrel/Network/KestrelTrailTool.h
         Kestrel/Network/KestrelTrailTool.cpp
+        Kestrel/Playtest/FrameRateCounter.cpp
+        Kestrel/Playtest/FrameRateCounter.h
+        Kestrel/Patrol/KestrelPatrol.cpp
+        Kestrel/Patrol/KestrelPatrol.h
+        Kestrel/Patrol/KestrelPatrolComponent.h
+        Kestrel/Patrol/KestrelPatrolPlan.cpp
+        Kestrel/Patrol/KestrelPatrolState.cpp
         Kestrel/Playtest/KestrelStress.cpp
         Kestrel/Playtest/KestrelStress.h
+        Kestrel/Playtest/MenuForm.cpp
+        Kestrel/Playtest/MenuForm.h
         Kestrel/Playtest/MenuTheme.cpp
         Kestrel/Playtest/MenuTheme.h
+        Kestrel/Presentation/CameraObstacles.cpp
+        Kestrel/Presentation/CameraObstacles.h
+        Kestrel/Playtest/WinterNumber.cpp
+        Kestrel/Playtest/NewGameMorning.h
+        Kestrel/Playtest/WinterNumber.h
         Kestrel/Presentation/GuestCrowd.cpp
         Kestrel/Presentation/GuestCrowd.h
         Kestrel/Presentation/GuestFlow.cpp
         Kestrel/Presentation/GuestFlow.h
+        Kestrel/Presentation/GuestMotion.cpp
+        Kestrel/Presentation/GuestMotion.h
+        Kestrel/Presentation/LiftBoarding.cpp
+        Kestrel/Presentation/LiftBoarding.h
         Kestrel/Presentation/LiftVisuals.cpp
         Kestrel/Presentation/LiftVisuals.h
+        Kestrel/Presentation/LookAhead.cpp
+        Kestrel/Presentation/LookAhead.h
+        Kestrel/Presentation/PointerShapes.cpp
+        Kestrel/Presentation/PointerShapes.h
+        Kestrel/Presentation/PisteMarks.cpp
+        Kestrel/Presentation/PisteMarks.h
         Kestrel/Presentation/ResortSound.cpp
         Kestrel/Presentation/ResortSound.h
+        Kestrel/Presentation/SkiClass.cpp
+        Kestrel/Presentation/SkiClass.h
         Kestrel/Presentation/SkierAnimation.cpp
         Kestrel/Presentation/SkierAnimation.h
         Kestrel/Presentation/KestrelOverlays.cpp
         Kestrel/Presentation/KestrelOverlays.h
+        Kestrel/Presentation/WinterLook.cpp
+        Kestrel/Presentation/WinterLook.h
         Kestrel/Presentation/OverlayPlacement.cpp
         Kestrel/Presentation/OverlayPlacement.h
         Kestrel/Probe/KestrelProbeComponent.h
         Kestrel/Probe/KestrelProbeSystem.cpp
         Kestrel/Probe/KestrelProbeSystem.h
+        Kestrel/Reputation/KestrelReputation.cpp
+        Kestrel/Reputation/KestrelReputation.h
+        Kestrel/Reputation/KestrelReputationAudit.cpp
+        Kestrel/Reputation/KestrelReputationAudit.h
+        Kestrel/Reputation/KestrelReputationComponent.h
+        Kestrel/Reputation/KestrelReputationInputs.h
         Kestrel/Research/KestrelResearch.cpp
         Kestrel/Research/KestrelResearch.h
         Kestrel/Research/KestrelResearchComponent.h
+        Kestrel/Signs/KestrelSignEditsComponent.h
+        Kestrel/Signs/PisteSigns.cpp
+        Kestrel/Signs/PisteSigns.h
+        Kestrel/Signs/SignEdits.cpp
+        Kestrel/Signs/SignEdits.h
+        Kestrel/Signs/SignLayout.cpp
+        Kestrel/Signs/SignLayout.h
+        Kestrel/Signs/SignLettering.cpp
+        Kestrel/Signs/SignLettering.h
+        Kestrel/Signs/SignModels.cpp
+        Kestrel/Signs/SignModels.h
         Kestrel/Simulation/KestrelBusinessAudit.cpp
         Kestrel/Simulation/KestrelBusinessAudit.h
         Kestrel/Simulation/KestrelFixture.cpp
@@ -106,8 +162,19 @@ olo_add_game_module(Kestrel
         Kestrel/Simulation/KestrelSimulationComponent.h
         Kestrel/Simulation/KestrelStateDigest.cpp
         Kestrel/Simulation/KestrelStateDigest.h
+        Kestrel/Simulation/KestrelWinterAudit.cpp
+        Kestrel/Simulation/KestrelWinterAudit.h
         Kestrel/Simulation/KestrelWorld.cpp
         Kestrel/Simulation/KestrelWorld.h
+        Kestrel/Simulation/KestrelSkiSchoolLab.cpp
+        Kestrel/Simulation/KestrelSkiSchoolLab.h
+        Kestrel/SkiSchool/KestrelSkiSchool.cpp
+        Kestrel/SkiSchool/KestrelSkiSchool.h
+        Kestrel/SkiSchool/KestrelSkiSchoolComponent.h
+        Kestrel/Snow/KestrelFairWinter.cpp
+        Kestrel/Snow/KestrelFairWinter.h
+        Kestrel/Snow/KestrelRunSnow.cpp
+        Kestrel/Snow/KestrelRunSnow.h
         Kestrel/Snow/KestrelSnowOperations.cpp
         Kestrel/Snow/KestrelSnowOperations.h
         Kestrel/Snow/KestrelSnowpack.cpp
@@ -129,34 +196,52 @@ olo_add_game_module(Kestrel
         Kestrel/Weather/KestrelWeather.cpp
         Kestrel/Weather/KestrelWeather.h
         Kestrel/Weather/KestrelWeatherComponent.h
+    TEST_MAIN Tests/KestrelTestMain.cpp
     TEST_SOURCES
         Tests/KestrelStressTest.cpp
+        Tests/KestrelRoofSnowTest.cpp
         Tests/KestrelNamedSaveTest.cpp
         Tests/KestrelResortSavesTest.cpp
+        Tests/KestrelPlayerTextTest.cpp
+        Tests/KestrelMenuBackdropTest.cpp
         Tests/GuestCrowdCostTest.cpp
         Tests/GuestCrowdTest.cpp
         Tests/KestrelGuestFlowTest.cpp
         Tests/KestrelGuestFlowTestSupport.h
         Tests/KestrelGuestFlowCostTest.cpp
         Tests/KestrelGuestFlowVisualEvidenceTest.cpp
+        Tests/LiftBoardingTest.cpp
         Tests/LiftVisualBenchmark.cpp
         Tests/KestrelConstructionTest.cpp
         Tests/KestrelConstructionRecordsTest.cpp
         Tests/KestrelTrailToolTest.cpp
+        Tests/KestrelTrailFitTest.cpp
+        Tests/KestrelPisteVisualEvidenceTest.cpp
+        Tests/PisteMarksTest.cpp
         Tests/KestrelConstructionTestSupport.h
+        Tests/KestrelLevelGroundTest.cpp
+        Tests/KestrelLevelGroundVisualEvidenceTest.cpp
         Tests/KestrelSceneTestGuardTest.cpp
-        Tests/KestrelTestMain.cpp
         Tests/KestrelTestSupport.h
         Tests/KestrelModuleRegistrationTest.cpp
         Tests/SkierAnimationTest.cpp
+        Tests/PisteSignsTest.cpp
+        Tests/PisteSignsVisualEvidenceTest.cpp
         Tests/KestrelOverlaysTest.cpp
         Tests/ResortSoundTest.cpp
+        Tests/WinterLookTest.cpp
+        Tests/WinterLookVisualEvidenceTest.cpp
+        Tests/KestrelPointerTest.cpp
         Tests/KestrelProbeSceneTest.cpp
         Tests/KestrelProbeSimulationTest.cpp
         Tests/KestrelProbeCommandTest.cpp
         Tests/KestrelProbeScriptTest.cpp
         Tests/KestrelBoundaryTest.cpp
         Tests/KestrelBusinessTest.cpp
+        Tests/KestrelCameraTest.cpp
+        Tests/KestrelHudLayoutTest.cpp
+        Tests/KestrelKeysTest.cpp
+        Tests/KestrelNovemberStartTest.cpp
         Tests/KestrelContentTest.cpp
         Tests/KestrelEconomyTest.cpp
         Tests/KestrelLedgerTestSupport.h
@@ -176,25 +261,46 @@ olo_add_game_module(Kestrel
         Tests/KestrelCalendarTest.cpp
         Tests/KestrelClockTest.cpp
         Tests/KestrelClockSceneTest.cpp
+        Tests/KestrelFrameRateCounterTest.cpp
         Tests/KestrelMenuThemeTest.cpp
         Tests/KestrelStyledMenuTest.cpp
         Tests/KestrelClockCostTest.cpp
+        Tests/KestrelWatchSpeedTest.cpp
         Tests/KestrelWeatherTest.cpp
         Tests/KestrelSnowOperationsTest.cpp
+        Tests/KestrelRunSnowTest.cpp
         Tests/KestrelSnowpackTest.cpp
         Tests/KestrelSnowpackBenchmark.cpp
+        Tests/KestrelReputationTest.cpp
         Tests/KestrelResearchTest.cpp
+        Tests/KestrelResortServicesTest.cpp
         Tests/KestrelGuestsTest.cpp
         Tests/KestrelGuestsScaleTest.cpp
+        Tests/KestrelPatrolTest.cpp
+        Tests/KestrelPatrolVisualEvidenceTest.cpp
         Tests/KestrelLiftsTest.cpp
+        Tests/KestrelSkiSchoolTest.cpp
+        Tests/KestrelSkiSchoolLabTest.cpp
+        Tests/KestrelSkiSchoolVisualEvidenceTest.cpp
         Tests/KestrelLiftToolTest.cpp
         Tests/KestrelLiftsScaleTest.cpp
         Tests/KestrelUiThemeVisualEvidenceTest.cpp
+        Tests/KestrelLiftFilmTest.cpp
+        Tests/KestrelRunFilmTest.cpp
+        Tests/KestrelCrowdMemoryTest.cpp
         Tests/KestrelReferenceAssetsInGameTest.cpp
         Tests/KestrelMenuVisualEvidenceTest.cpp
         Tests/KestrelCloudFadeVisualEvidenceTest.cpp
+        Tests/KestrelEnvironmentInGameTest.cpp
+        Tests/KestrelClearPictureVisualEvidenceTest.cpp
         Tests/KestrelVisualCapture.h
 )
+
+# Until the first release every build is a playtest build. It differs in one thing: the frame-rate
+# display is on until the player chooses (Kestrel/Playtest/FrameRateCounter.h).
+option(KESTREL_PLAYTEST_BUILD "KESTREL is built for a playtest: the frame rate is shown by default" ON)
+set_source_files_properties(Kestrel/Playtest/FrameRateCounter.cpp PROPERTIES
+    COMPILE_DEFINITIONS "KESTREL_PLAYTEST_BUILD=$<BOOL:${KESTREL_PLAYTEST_BUILD}>")
 
 # A dedicated process selects just the requested evidence cell. Ordinary engine
 # tests never register a game module, even in a KESTREL build.

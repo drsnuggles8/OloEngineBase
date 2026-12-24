@@ -6,6 +6,7 @@
 #include "OloEngine/Asset/MeshCache.h"
 #include "OloEngine/Renderer/AnimatedModel.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "TestPaths.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -14,10 +15,6 @@
 #include <fstream>
 #include <limits>
 #include <sstream>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests::ImportedCorpus
 {

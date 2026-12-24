@@ -304,10 +304,10 @@ namespace OloEngine::RHI
         // GL_EXT_descriptor_heap instead of declaring classic bindings — the
         // capability issue #805 asked for, scoped to the shaders where it costs
         // the "one SPIR-V, both backends" property nothing. The two resolvers
-        // hand such a shader the BYTE offset of a descriptor in the resource /
-        // sampler heap (the shader declares `descriptor_stride = 1`, so a byte
-        // offset is the index it wants; the heap's slot region and descriptor
-        // size are then the backend's business alone). Independent of the
+        // hand such a shader the index of a descriptor, counted in descriptors
+        // from the start of the resource / sampler heap. The shader's array has
+        // the device's own descriptor size as its stride, so where the slots
+        // start is the backend's business alone. Independent of the
         // engine heap's enablement lever: these are the backend's own
         // persistent slots, the ones the draw path binds through.
         //

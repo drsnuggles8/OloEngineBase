@@ -128,7 +128,7 @@ namespace OloEngine
             case ShadowTechniqueFallbackReason::AccelerationStructureEmpty:
                 return "no TLAS has been built yet, so there is nothing to trace against";
             case ShadowTechniqueFallbackReason::AccelerationStructureWithheld:
-                return "the TLAS is withheld: vegetation could not be traced complete within its budget, or its producer failed (see olo_rt_scene_stats vegetation.pressure)";
+                return "the TLAS is withheld because it would miss part of the scene: vegetation could not be traced complete within its budget or its producer failed (see olo_rt_scene_stats vegetation.pressure), or a structure could not be built (sceneComplete)";
             case ShadowTechniqueFallbackReason::MaskUnavailable:
                 return "the ray-traced shadow mask was not produced this frame";
             case ShadowTechniqueFallbackReason::MaskChannelBudgetExhausted:

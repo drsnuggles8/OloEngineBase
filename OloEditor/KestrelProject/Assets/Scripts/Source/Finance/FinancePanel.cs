@@ -23,18 +23,14 @@ namespace Kestrel
 
         public const int Rows = 18, DayRows = 9, DayColumns = 8, ResultColumns = 4;
         private const int Tabs = 3, Passes = 2, Offers = 3, Owed = 4, Totals = 4;
-        private const float Width = 620, Inset = 12;
+        private const float Width = 620;
         private static readonly Vector2 s_Reference = KestrelStyle.CanvasSize;
         private static readonly string[] s_TabNames = { "Results", "Guests and prices", "Loans" };
         private static readonly string[] s_PassIds = { "kestrel.pass.day_pass", "kestrel.pass.season_pass" };
         // One click: a whole unit on a day pass, five on a season pass (minor units).
         private static readonly long[] s_PriceSteps = { 100, 500 };
-        // Left edge and width of each column of the two tables.
-        private static readonly (float X, float Width)[] s_ResultLayout = { (22, 220), (250, 108), (368, 108), (486, 108) };
-        private static readonly (float X, float Width)[] s_DayLayout =
-        {
-            (22, 72), (92, 46), (140, 58), (200, 62), (264, 62), (328, 56), (386, 64), (462, 142)
-        };
+        // Each column's authored share of the two tables, so figures stand where they did at 100 %.
+        private static readonly float[] s_ResultShares = { 228, 118, 118, 124 }, s_DayShares = { 70, 48, 60, 64, 64, 58, 76, 148 };
 
         private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
         private readonly KestrelLedgerPeriods m_Periods = new KestrelLedgerPeriods();
@@ -46,7 +42,11 @@ namespace Kestrel
         private readonly Func<IResortStateView> m_View;
         private readonly Func<(ulong Resort, ulong Owner)?> m_Book;
 
-        private readonly Entity m_Panel, m_OpenButton, m_CloseEntity, m_TableCard, m_Chart;
+        private readonly PanelFrame m_Frame;
+        private readonly Entity m_Panel, m_OpenButton, m_CloseEntity, m_TableCard, m_Chart, m_TabRule;
+        private readonly string[,] m_Plain = new string[Rows, DayColumns];
+        private int m_LaidLayout;
+        private float m_LaidGrowth;
         private readonly ButtonClick m_Open, m_Close;
         private readonly ButtonClick[] m_TabClicks = new ButtonClick[Tabs];
         private readonly Entity[] m_TabEntities = new Entity[Tabs];
@@ -65,7 +65,8 @@ namespace Kestrel
         // What each loan row shows (an offer's product key or an owed loan's ID, 0 for
         // nothing) and what it showed when its button went down. A month end can pay a
         // loan off and move the others up while the player holds the button.
-        private readonly ulong[] m_LoanShown = new ulong[Offers + Owed], m_LoanHeld = new ulong[Offers + Owed];
+        private readonly ulong[] m_LoanShown = new ulong[Offers + Owed];
+        private readonly RowClicks<ulong> m_LoanPresses = new RowClicks<ulong>(Offers + Owed);
         private readonly Entity m_LoansPrevious, m_LoansNext;
         private readonly ButtonClick m_LoansPreviousClick, m_LoansNextClick;
         private readonly UITextComponent m_LoansPage;
@@ -80,9 +81,6 @@ namespace Kestrel
         private int m_PendingPass = -1;
         private (Tab Tab, ulong Ledger, ulong Products, ulong Demand, ulong Loans, ulong Days, long View, string Result, ulong Pending, long Wanted, int LoanPage) m_Presented;
         private bool m_Stale = true;
-        // Positions, sizes and styles change with the tab, the theme and the number of loans only.
-        private bool m_LayoutStale = true;
-        private (int Rows, bool Paged) m_LaidOutLoans = (-1, false);
 
         private sealed class LoanOffer
         {
@@ -109,6 +107,8 @@ namespace Kestrel
             m_Open = new ButtonClick(m_OpenButton);
             m_OpenLabel = Text("Finance Button Label");
             m_Panel = find("Finance Panel");
+            m_Frame = new PanelFrame(find, m_Visibility, "Finance Panel");
+            m_TabRule = find("Finance Tab Rule");
             m_CloseEntity = find("Finance Close");
             m_Close = new ButtonClick(m_CloseEntity);
             m_CloseLabel = Text("Finance Close Label");
@@ -174,31 +174,61 @@ namespace Kestrel
         internal static int ColumnsOf(int row) => row < DayRows ? DayColumns : ResultColumns;
 
         public bool IsBound => m_Panel != null && m_Open.IsBound;
+        public PanelFrame Frame => m_Frame;
 
         public void ApplyStyle()
         {
-            KestrelChrome.Card(m_Panel?.GetComponent<UIPanelComponent>());
-            StyleOpenButton();
+            m_Frame.ApplyStyle(UiPart.Title);
+            KestrelChrome.Rule(m_TabRule?.GetComponent<UIPanelComponent>());
             KestrelChrome.Control(m_CloseEntity?.GetComponent<UIButtonComponent>());
             KestrelChrome.Small(m_CloseLabel, muted: false);
-            KestrelChrome.Title(m_Title);
-            KestrelChrome.Small(m_Subtitle);
+            KestrelChrome.PlateTitle(m_Title);
+            KestrelChrome.PlateSmall(m_Subtitle);
             KestrelChrome.Body(m_Headline);
             KestrelChrome.Small(m_Note, muted: false);
             KestrelChrome.Caps(m_ChartLabel, accent: true);
             KestrelChrome.Inset(m_TableCard?.GetComponent<UIPanelComponent>());
             foreach (Entity strip in m_Strips)
+            {
                 KestrelChrome.Pill(strip?.GetComponent<UIPanelComponent>(), KestrelStyle.AccentSoft, Vector4.Zero);
+                var band = strip?.GetComponent<UIPanelComponent>();
+                if (band != null && KestrelChrome.HasForm)
+                    band.Pill = false;
+            }
             for (int i = 0; i < Passes; ++i)
             {
-                KestrelChrome.Inset(m_PassCards[i]?.GetComponent<UIPanelComponent>());
+                if (KestrelChrome.HasForm)
+                {
+                    // A pass as it comes off the roll.
+                    KestrelChrome.Dress(m_PassCards[i]?.GetComponent<UIPanelComponent>(), UiPart.Ticket, UiPaint.Plain);
+                }
+                else
+                {
+                    KestrelChrome.Inset(m_PassCards[i]?.GetComponent<UIPanelComponent>());
+                }
                 KestrelChrome.Caps(m_PassTitles[i], accent: true);
                 KestrelChrome.Title(m_PassValues[i]);
                 KestrelChrome.Small(m_PassNotes[i], muted: false);
-                KestrelChrome.Control(m_PassLess[i]?.GetComponent<UIButtonComponent>());
-                KestrelChrome.Control(m_PassMore[i]?.GetComponent<UIButtonComponent>());
-                KestrelChrome.Strong(m_FindText($"Finance Pass Less Label {i}"));
-                KestrelChrome.Strong(m_FindText($"Finance Pass More Label {i}"));
+                foreach (Entity step in new[] { m_PassLess[i], m_PassMore[i] })
+                {
+                    if (KestrelChrome.HasForm)
+                        KestrelChrome.Dress(step?.GetComponent<UIButtonComponent>(), UiPart.Disc, UiPaint.Plain);
+                    else
+                        KestrelChrome.Control(step?.GetComponent<UIButtonComponent>());
+                }
+                UITextComponent less = m_FindText($"Finance Pass Less Label {i}"), more = m_FindText($"Finance Pass More Label {i}");
+                KestrelChrome.Strong(less);
+                KestrelChrome.Strong(more);
+                if (KestrelChrome.HasForm)
+                {
+                    foreach (var sign in new[] { less, more })
+                        if (sign != null)
+                            sign.Color = KestrelChrome.KnobInk;
+                    // The pass is its own sheet, with its own ink.
+                    foreach (var line in new[] { m_PassTitles[i], m_PassValues[i], m_PassNotes[i] })
+                        if (line != null)
+                            line.Color = KestrelChrome.Paint(UiPart.Ticket, UiPaint.Plain).Ink;
+                }
             }
             for (int i = 0; i < Offers + Owed; ++i)
             {
@@ -213,35 +243,20 @@ namespace Kestrel
             KestrelChrome.Small(m_FindText("Finance Loans Previous Label"), muted: false);
             KestrelChrome.Small(m_FindText("Finance Loans Next Label"), muted: false);
             StyleTabs();
-            m_Stale = m_LayoutStale = true;
+            m_Stale = true;
         }
 
         private void StyleTabs()
         {
             for (int i = 0; i < Tabs; ++i)
             {
-                KestrelChrome.Toggle(m_TabEntities[i]?.GetComponent<UIButtonComponent>(), m_TabLabels[i], (int)m_Tab == i);
+                if (KestrelChrome.HasForm)
+                    KestrelChrome.Part(m_TabEntities[i]?.GetComponent<UIButtonComponent>(), m_TabLabels[i], UiPart.Tab, (int)m_Tab == i);
+                else
+                    KestrelChrome.Toggle(m_TabEntities[i]?.GetComponent<UIButtonComponent>(), m_TabLabels[i], (int)m_Tab == i);
                 if (m_TabLabels[i] != null)
                     m_TabLabels[i].FontSize = KestrelChrome.BodyType;
             }
-        }
-
-        // The top-bar button is a small floating card like Research beside it.
-        private void StyleOpenButton()
-        {
-            var button = m_OpenButton?.GetComponent<UIButtonComponent>();
-            KestrelChrome.Toggle(button, m_OpenLabel, IsOpen);
-            if (button != null)
-            {
-                if (!IsOpen)
-                    button.NormalColor = KestrelStyle.Surface;
-                button.CornerRadii = new Vector4(KestrelChrome.PanelRadius);
-                button.ShadowBlur = KestrelChrome.Px(18);
-                button.ShadowOffset = new Vector2(0, KestrelChrome.Px(6));
-                button.ShadowColor = KestrelChrome.ShadowColor;
-            }
-            if (m_OpenLabel != null)
-                m_OpenLabel.FontSize = KestrelChrome.BodyType;
         }
 
         public void Close() => SetOpen(false);
@@ -263,7 +278,8 @@ namespace Kestrel
                 m_Result = "";
             m_Stale = true;
             m_Visibility.SetShown(m_Panel, open);
-            StyleOpenButton();
+            if (open)
+                m_Frame.Rewind();
         }
 
         private void Select(Tab tab)
@@ -271,7 +287,8 @@ namespace Kestrel
             if (m_Tab == tab)
                 return;
             m_Tab = tab;
-            m_Stale = m_LayoutStale = true;
+            m_Stale = true;
+            m_Frame.Rewind();
             StyleTabs();
         }
 
@@ -309,18 +326,16 @@ namespace Kestrel
             ulong offer = 0, owed = 0;
             for (int i = 0; i < m_LoanClicks.Length; ++i)
             {
-                bool held = m_LoanClicks[i].IsPressed;
-                bool clicked = m_LoanClicks[i].Poll();
-                if (!held && m_LoanClicks[i].IsPressed)
-                    m_LoanHeld[i] = m_LoanShown[i];
-                if (clicked && loansOpen && i < Offers)
-                    offer = m_LoanHeld[i];
-                else if (clicked && loansOpen)
-                    owed = m_LoanHeld[i];
+                ulong? clicked = m_LoanPresses.Poll(i, m_LoanClicks[i], m_LoanShown[i]);
+                if (clicked is ulong loan && loansOpen && i < Offers)
+                    offer = loan;
+                else if (clicked is ulong debt && loansOpen)
+                    owed = debt;
             }
             bool previous = m_LoansPreviousClick.Poll(), next = m_LoansNextClick.Poll();
             if (loansOpen && previous != next)
                 m_LoanPage += next ? 1 : -1;
+            m_Frame.Update();
             if (!IsOpen)
                 return opened;
             Refresh();
@@ -343,7 +358,7 @@ namespace Kestrel
             if (m_OfferRevision == GameContent.Revision)
                 return;
             m_OfferRevision = GameContent.Revision;
-            m_Stale = m_LayoutStale = true;
+            m_Stale = true;
             var offers = new List<LoanOffer>();
             try
             {
@@ -507,22 +522,13 @@ namespace Kestrel
             IResortStateView view = m_View();
             var state = (m_Tab, m_Periods.Version, m_Products.Version, m_Demand.Version, m_Loans.Version, m_Days.Version, view?.Revision ?? 0, m_Result,
                          m_Pending, (m_WantedPrice[0] ?? -1) * 31 + (m_WantedPrice[1] ?? -1), m_LoanPage);
-            if (!m_Stale && state.Equals(m_Presented))
+            if (!m_Stale && state.Equals(m_Presented) && m_LaidLayout == HudLayout.Revision && Math.Abs(m_LaidGrowth - UiText.Growth) < 0.001f)
                 return;
             m_Presented = state;
             m_Stale = false;
             // The last page can empty when a loan is paid off.
             m_LoanPage = Math.Max(0, Math.Min(m_LoanPage, (m_Loans.Count - 1) / Owed));
             int loanRows = Math.Min(Owed, m_Loans.Count - m_LoanPage * Owed);
-            // The first page's rows stand on every page, so the pager stays under the pointer.
-            var loanLayout = (loanRows, m_Loans.Count > Owed);
-            if (m_LayoutStale || loanLayout != m_LaidOutLoans)
-            {
-                m_LayoutStale = false;
-                m_LaidOutLoans = loanLayout;
-                Layout(loanRows, m_Loans.Count > Owed);
-            }
-
             var book = m_Book();
             long? cash = null, owed = null;
             if (book is { } key)
@@ -541,62 +547,253 @@ namespace Kestrel
                 _ => PresentLoans(cash, owed, loanRows)
             };
             SetText(m_Note, m_Pending != 0 ? "Sent to the office..." : string.IsNullOrEmpty(m_Result) ? note : m_Result);
+            Layout(loanRows, m_Loans.Count > Owed);
         }
 
-        private const float ResultsTop = 136, DaysTop = 306, Pitch = 18, LoansTop = 134, LoanHeight = 38, PagerHeight = 22;
+        private const float LoanHeight = 38, PagerHeight = 22;
 
+        // Title and tabs stay, what a tab holds scrolls, and what the panel has to say about it stays
+        // below. Every part takes the height its words need at the player's text size.
         private void Layout(int loanRows, bool paged)
         {
-            const float full = Width - 2 * Inset;
-            bool results = m_Tab == Tab.Results, prices = m_Tab == Tab.Prices, loans = m_Tab == Tab.Loans;
-            for (int i = 0; i < Passes; ++i)
-            {
-                Place(m_PassCards[i], Inset + i * 302, 82, 294, 60);
-                m_Visibility.SetShown(m_PassCards[i], prices);
-            }
+            m_LaidLayout = HudLayout.Revision;
+            m_LaidGrowth = UiText.Growth;
+            bool results = m_Tab == Tab.Results, prices = m_Tab == Tab.Prices, loans = m_Tab == Tab.Loans, form = KestrelChrome.HasForm;
+            float g = UiText.Growth, left = form ? HudLayout.RailRight + KestrelChrome.Px(24) : Math.Max(HudLayout.RailRight + KestrelStyle.PanelGap, 0);
+            float widest = HudLayout.Canvas.X - left - HudLayout.Margin - (form ? KestrelChrome.Px(14) : 0);
+            float width = Math.Min((form ? 700 : Width) * g, widest), pad = form ? PanelFrame.Pad : 12, full = width - 2 * pad;
+            float button = Math.Max(22, UiText.Line(m_CloseLabel) + (form ? KestrelChrome.Px(14) : 6)), close = Math.Max(76, UiText.Width(m_CloseLabel) + 24);
+            float y = m_Frame.Head(width, null, m_Title, m_Subtitle, m_CloseEntity, new Vector2(close / g, button / g), "funds");
+            m_Visibility.Place(m_CloseLabel?.Entity, Vector2.Zero, new Vector2(close, button));
+            y += LayTabs(pad, y, full, form) + (form ? KestrelChrome.Px(12) : 6);
+
+            foreach (Entity part in m_PassCards)
+                m_Visibility.SetShown(part, prices);
             m_Visibility.SetShown(m_Chart, prices);
             m_Visibility.SetShown(m_ChartLabel?.Entity, prices);
             m_Visibility.SetShown(m_TableCard, !loans);
-            Place(m_ChartLabel?.Entity, Inset + 4, 212, 200, 14);
-            Place(m_Chart, Inset, 228, full, 66);
-            Place(m_Headline?.Entity, Inset, prices ? 148 : 82, full, prices ? 60 : 48);
+            for (int i = 0; i < Totals; ++i)
+                m_Visibility.SetShown(m_Strips[i], results);
 
-            float top = prices ? DaysTop : ResultsTop;
-            int rows = prices ? DayRows : Rows;
-            float bottom = top + rows * Pitch + 8;
-            if (!loans)
-                Place(m_TableCard, Inset, top - 4, full, rows * Pitch + 8);
-            int strip = 0;
-            for (int row = 0; row < Rows; ++row)
+            float at = 0;
+            if (prices)
+                at += LayPasses(pad, full, g) + 6;
+            float headline = UiText.Wrap(m_Headline, full, UiText.Growth < 1.05f && !form ? prices ? 60 : 48 : 0);
+            Place(m_Headline?.Entity, pad, at, full, headline);
+            at += headline + 4;
+            if (prices)
             {
-                float y = top + row * Pitch;
-                bool total = results && row > 0 && FinanceText.Results[row - 1].Total;
-                if (total && strip < Totals)
-                    Place(m_Strips[strip++], Inset + 4, y, full - 8, Pitch);
+                float caps = UiText.Line(m_ChartLabel, 14);
+                Place(m_ChartLabel?.Entity, pad + 4, at, full - 8, caps);
+                Place(m_Chart, pad, at + caps + 2, full, 66 * Math.Min(g, 1.6f));
+                at += caps + 2 + 66 * Math.Min(g, 1.6f) + 8;
+            }
+            if (loans)
+            {
+                foreach (UITextComponent cell in m_Cells)
+                    m_Visibility.SetShown(cell?.Entity, false);
+            }
+            else
+            {
+                float table = LayTable(results, pad + 10, at + 4, full - 20);
+                Place(m_TableCard, pad, at, full, table + 8);
+                at += table + 8;
+            }
+            at = LayLoans(loans, loanRows, paged, pad, at, full, g);
+
+            float note = UiText.Wrap(m_Note, full - (form ? KestrelChrome.Px(28) : 0), 28), foot = 4 + note + (form ? KestrelChrome.Px(22) : 6);
+            float top = form ? HudLayout.LeftTop : Math.Max(48, HudLayout.LeftTop - 4);
+            // Results are the longest table in the game: the panel takes the whole height, and the feed waits.
+            float across = form ? left : Math.Max(left, Math.Min(372, HudLayout.Canvas.X - HudLayout.Margin - width));
+            float room = HudLayout.Canvas.Y - (across < HudLayout.CornerRight ? HudLayout.CornerBand : HudLayout.Margin) - top;
+            float end = m_Frame.Fit(y, at, foot, room);
+            Place(m_Note?.Entity, pad + (form ? KestrelChrome.Px(28) : 0), end + 4, full - (form ? KestrelChrome.Px(28) : 0), note);
+            m_Frame.MoveTo(across, top);
+        }
+
+        private float LayTabs(float x, float y, float full, bool form)
+        {
+            float need = 0, line = 0;
+            foreach (UITextComponent label in m_TabLabels)
+            {
+                need = Math.Max(need, UiText.Width(label) + (form ? KestrelChrome.Px(30) : 16));
+                line = Math.Max(line, UiText.Line(label));
+            }
+            const float gap = 6;
+            float authored = form ? need : Math.Max(136, need);
+            int columns = authored * Tabs + gap * (Tabs - 1) <= full ? Tabs : 1;
+            float tab = columns == 1 ? full : authored, height = Math.Max(24, line + (form ? KestrelChrome.Px(14) : 8));
+            for (int i = 0; i < Tabs; ++i)
+            {
+                Place(m_TabEntities[i], x + i % columns * (tab + gap), y + i / columns * (height + 3), tab, height);
+                Place(m_TabLabels[i]?.Entity, 0, 0, tab, height);
+            }
+            float total = (Tabs + columns - 1) / columns * (height + 3) - 3;
+            m_Visibility.SetShown(m_TabRule, form);
+            if (!form)
+                return total;
+            Place(m_TabRule, x, y + total - 1, full, KestrelChrome.RuleHeight);
+            return total + KestrelChrome.RuleHeight;
+        }
+
+        // The two passes side by side, or below each other: name, price between its two buttons, and what
+        // it usually costs and sold.
+        private float LayPasses(float x, float full, float g)
+        {
+            float step = Math.Max(24, UiText.Line(m_PassTitles[0]) * 0.9f) * Math.Max(1, g * 0.9f), value = 0, title = 0;
+            step = Math.Min(step, 26 * g);
+            for (int i = 0; i < Passes; ++i)
+            {
+                value = Math.Max(value, UiText.Width(m_PassValues[i]));
+                title = Math.Max(title, UiText.Width(m_PassTitles[i]));
+            }
+            value = Math.Max(56 * g, value + 8);
+            float controls = Math.Max(2 * step + value + 4, title), note = 154;
+            bool form = KestrelChrome.HasForm;
+            float padX = form ? KestrelChrome.Px(28) : 10, need = padX * 2 + controls + 12 + note * Math.Min(g, 1.5f);
+            int columns = need * 2 + 8 <= full ? 2 : 1;
+            float card = (full - 8 * (columns - 1)) / columns;
+            bool beside = need <= card;
+            float noteWidth = beside ? card - 2 * padX - controls - 12 : card - 2 * padX, tallest = 60;
+            float titleLine = UiText.Line(m_PassTitles[0], 16);
+            for (int i = 0; i < Passes; ++i)
+            {
+                float words = UiText.Wrap(m_PassNotes[i], noteWidth), left = 4 + titleLine + 4 + step + 8;
+                tallest = Math.Max(tallest, beside ? Math.Max(left, words + 12) : left + words + 4);
+            }
+            for (int i = 0; i < Passes; ++i)
+            {
+                float top = beside ? Math.Max(4, (tallest - titleLine - step - 4) * 0.5f) : 6, y = top + titleLine + 4;
+                Place(m_PassCards[i], x + i % columns * (card + 8), i / columns * (tallest + 6), card, tallest);
+                Place(m_PassTitles[i]?.Entity, padX, top, controls, titleLine);
+                Place(m_PassLess[i], padX, y, step, step);
+                Place(m_PassMore[i], padX + step + value + 4, y, step, step);
+                Place(m_PassValues[i]?.Entity, padX + step + 2, y, value, step);
+                foreach (string name in new[] { "Less", "More" })
+                    Place(m_FindText($"Finance Pass {name} Label {i}")?.Entity, 0, 0, step, step);
+                float words = UiText.Measure(m_PassNotes[i], noteWidth).Y;
+                Place(m_PassNotes[i]?.Entity, beside ? padX + controls + 12 : padX, beside ? (tallest - words) * 0.5f : y + step + 6, noteWidth, Math.Max(words, 1));
+            }
+            return (Passes + columns - 1) / columns * (tallest + 6) - 6;
+        }
+
+        // Names on the left, figures lined up on the right. Where the figures no longer fit beside each
+        // other, every row becomes its name over its figures, each with its column's name before it.
+        private float LayTable(bool results, float x, float y, float width)
+        {
+            int rows = results ? Rows : DayRows, columns = results ? ResultColumns : DayColumns;
+            float[] shares = results ? s_ResultShares : s_DayShares;
+            float authored = 0, needed = 0;
+            foreach (float share in shares)
+                authored += share;
+            var need = new float[columns];
+            for (int row = 0; row < Rows; ++row)
                 for (int column = 0; column < ColumnsOf(row); ++column)
                 {
                     UITextComponent cell = m_Cells[row, column];
-                    bool shown = results ? column < ResultColumns : prices && row < DayRows;
+                    bool shown = row < rows && column < columns;
                     m_Visibility.SetShown(cell?.Entity, shown);
                     if (cell == null || !shown)
                         continue;
-                    var layout = results ? s_ResultLayout[column] : s_DayLayout[column];
-                    Place(cell.Entity, layout.X, y, layout.Width, Pitch);
-                    // Names read from the left, figures line up on the right.
-                    bool left = column == 0 || (prices && column == DayColumns - 1);
-                    cell.Alignment = left ? 3 : 5;
+                    SetText(cell, m_Plain[row, column] ?? "");
+                    if (cell.WordWrap)
+                        cell.WordWrap = false;
+                    bool total = results && row > 0 && FinanceText.Results[row - 1].Total;
                     if (row == 0)
                         KestrelChrome.Small(cell, muted: true);
                     else if (total)
                         KestrelChrome.Strong(cell);
                     else
                         KestrelChrome.Body(cell);
+                    need[column] = Math.Max(need[column], UiText.Width(cell) + 8);
                 }
+            foreach (float n in need)
+                needed += n;
+            float pitch = Math.Max(18, UiText.Line(m_Cells[1, 0]) + (KestrelChrome.HasForm ? KestrelChrome.Px(4) : 0));
+            if (needed <= width)
+            {
+                // The authored shares, widened where a column needs more, and the slack given to the first.
+                var wide = new float[columns];
+                float used = 0;
+                for (int column = 0; column < columns; ++column)
+                    used += wide[column] = Math.Max(need[column], shares[column] / authored * width);
+                for (int column = 0; column < columns && used > width; ++column)
+                {
+                    float give = Math.Min(used - width, wide[column] - need[column]);
+                    wide[column] -= give;
+                    used -= give;
+                }
+                int strip = 0;
+                for (int row = 0; row < rows; ++row)
+                {
+                    float top = y + row * pitch, at = x;
+                    if (results && row > 0 && FinanceText.Results[row - 1].Total && strip < Totals)
+                        Place(m_Strips[strip++], x - 6, top, width + 12, pitch);
+                    for (int column = 0; column < columns; ++column)
+                    {
+                        bool named = column == 0 || (!results && column == DayColumns - 1);
+                        m_Cells[row, column].Alignment = named ? 3 : 5;
+                        Place(m_Cells[row, column].Entity, at + (named && column > 0 ? 8 : 0), top, wide[column] - (named && column > 0 ? 8 : 0), pitch);
+                        at += wide[column];
+                    }
+                }
+                return rows * pitch;
             }
-            for (int i = 0; i < Totals; ++i)
-                m_Visibility.SetShown(m_Strips[i], results);
 
-            float at = LoansTop;
+            float below = y;
+            int band = 0;
+            for (int column = 0; column < columns; ++column)
+                m_Visibility.SetShown(m_Cells[0, column]?.Entity, false);
+            for (int row = 1; row < rows; ++row)
+            {
+                float start = below, at = 0;
+                bool any = false;
+                for (int column = 0; column < columns; ++column)
+                {
+                    UITextComponent cell = m_Cells[row, column];
+                    string value = m_Plain[row, column] ?? "";
+                    m_Visibility.SetShown(cell.Entity, value.Length > 0);
+                    if (value.Length == 0)
+                        continue;
+                    any = true;
+                    if (column > 0)
+                        SetText(cell, $"{m_Plain[0, column]} {value}");
+                    cell.Alignment = 3;
+                    cell.WordWrap = true;
+                    Vector2 size = UiText.Measure(cell, width);
+                    // The name has its own line; the figures follow, as many to a line as fit.
+                    if (column == 1 || (at > 0 && at + size.X > width))
+                    {
+                        below += pitch;
+                        at = 0;
+                    }
+                    Place(cell.Entity, x + at, below, Math.Min(size.X + 1, width), Math.Max(pitch, size.Y));
+                    if (size.Y > pitch * 1.5f)
+                        below += size.Y - pitch;
+                    at += size.X + 14;
+                }
+                if (!any)
+                    continue;
+                below += pitch;
+                if (results && FinanceText.Results[row - 1].Total && band < Totals)
+                    Place(m_Strips[band++], x - 6, start, width + 12, below - start);
+                below += 4;
+            }
+            return below - y;
+        }
+
+        private float LayLoans(bool loans, int loanRows, bool paged, float x, float at, float full, float g)
+        {
+            float action = 0, line = 0;
+            foreach (UITextComponent label in m_LoanLabels)
+            {
+                action = Math.Max(action, UiText.Width(label) + 20);
+                line = Math.Max(line, UiText.Line(label));
+            }
+            action = Math.Max(120, action);
+            float button = Math.Max(24, line + (KestrelChrome.HasForm ? KestrelChrome.Px(14) : 8)), first = 0;
+            bool beside = full - action - 30 > 220 * Math.Min(g, 1.6f);
+            float text = beside ? full - action - 28 : full - 20;
             for (int i = 0; i < Offers + Owed; ++i)
             {
                 bool shown = loans && (i < Offers ? i < m_Offers.Length : i - Offers < loanRows);
@@ -606,27 +803,29 @@ namespace Kestrel
                 // A gap sets what is owed apart from what is on offer.
                 if (i == Offers)
                     at += 10;
-                Place(m_LoanRows[i], Inset, at, full, LoanHeight);
-                at += LoanHeight + 6;
+                float words = UiText.Wrap(m_LoanTexts[i], text), height = beside ? Math.Max(LoanHeight, Math.Max(words, button) + 8) : words + button + 14;
+                Place(m_LoanRows[i], x, at, full, height);
+                Place(m_LoanTexts[i]?.Entity, 10, beside ? 0 : 4, text, beside ? height : words);
+                Place(m_LoanButtons[i], beside ? full - action - 8 : 10, beside ? (height - button) * 0.5f : words + 8, action, button);
+                Place(m_LoanLabels[i]?.Entity, 0, 0, action, button);
+                first = first > 0 || i < Offers ? first : height;
+                at += height + 6;
             }
             bool pager = loans && paged;
             m_Visibility.SetShown(m_LoansPage?.Entity, pager);
             m_Visibility.SetShown(m_LoansPrevious, pager);
             m_Visibility.SetShown(m_LoansNext, pager);
-            if (pager)
-            {
-                at += (Owed - loanRows) * (LoanHeight + 6);
-                Place(m_LoansPage?.Entity, Inset + 10, at, 300, PagerHeight);
-                Place(m_LoansPrevious, Inset + full - 74, at, 32, PagerHeight);
-                Place(m_LoansNext, Inset + full - 38, at, 32, PagerHeight);
-                at += PagerHeight;
-            }
-            if (loans)
-                bottom = at + 4;
-            Place(m_Note?.Entity, Inset, bottom, full, 28);
-            var rect = m_Panel?.GetComponent<UIRectTransformComponent>();
-            if (rect != null)
-                rect.SizeDelta = new Vector2(Width, bottom + 34);
+            if (!pager)
+                return at;
+            // The first page's rows stand on every page, so the pager stays under the pointer.
+            at += (Owed - loanRows) * ((first > 0 ? first : LoanHeight) + 6);
+            float tall = Math.Max(PagerHeight, UiText.Line(m_LoansPage) + 6), step = 32 * Math.Min(g, 2);
+            Place(m_LoansPage?.Entity, x + 10, at, full - 2 * step - 24, tall);
+            Place(m_LoansPrevious, x + full - 2 * step - 10, at, step, tall);
+            Place(m_LoansNext, x + full - step - 6, at, step, tall);
+            foreach (string name in new[] { "Previous", "Next" })
+                Place(m_FindText($"Finance Loans {name} Label")?.Entity, 0, 0, step, tall);
+            return at + tall;
         }
 
         private string PresentResults(IResortStateView view, (ulong Resort, ulong Owner)? book)
@@ -651,18 +850,18 @@ namespace Kestrel
                     season = m_Periods.YearSummary(key.Resort, key.Owner, financialYear);
                 }
             }
-            SetText(m_Headline, FinanceText.Wrap(FinanceText.Headline(month, $"{thisMonth} so far")));
-            SetText(m_Cells[0, 0], "");
-            SetText(m_Cells[0, 1], thisMonth);
-            SetText(m_Cells[0, 2], lastMonth);
-            SetText(m_Cells[0, 3], year);
+            SetText(m_Headline, FinanceText.Headline(month, $"{thisMonth} so far"));
+            Fill(0, 0, "");
+            Fill(0, 1, thisMonth);
+            Fill(0, 2, lastMonth);
+            Fill(0, 3, year);
             for (int row = 1; row < Rows; ++row)
             {
                 FinanceText.Line line = FinanceText.Results[row - 1];
-                SetText(m_Cells[row, 0], line.Label);
-                SetText(m_Cells[row, 1], Figure(line, month));
-                SetText(m_Cells[row, 2], Figure(line, before));
-                SetText(m_Cells[row, 3], Figure(line, season));
+                Fill(row, 0, line.Label);
+                Fill(row, 1, Figure(line, month));
+                Fill(row, 2, Figure(line, before));
+                Fill(row, 3, Figure(line, season));
             }
             return FinanceText.ResultsNote;
         }
@@ -684,11 +883,11 @@ namespace Kestrel
                 SetInteractable(m_PassMore[i], row != null);
             }
             BusinessDay? today = m_Days.Count > 0 && !m_Days.Row(m_Days.Count - 1).Closed ? m_Days.Row(m_Days.Count - 1) : (BusinessDay?)null;
-            SetText(m_Headline, FinanceText.Wrap(FinanceText.Demand(m_Demand.Current, FinanceText.PriceAsked(m_Demand.Current, Pass(0), today), Pass(0)?.ReferencePrice)));
+            SetText(m_Headline, FinanceText.Demand(m_Demand.Current, FinanceText.PriceAsked(m_Demand.Current, Pass(0), today), Pass(0)?.ReferencePrice));
 
             ResortCalendar? calendar = view?.Calendar;
             for (int column = 0; column < DayColumns; ++column)
-                SetText(m_Cells[0, column], FinanceText.DayColumns[column]);
+                Fill(0, column, FinanceText.DayColumns[column]);
             for (int row = 1; row < DayRows; ++row)
             {
                 // Today first, then back in time: the newest change is the one being judged.
@@ -698,7 +897,7 @@ namespace Kestrel
                 ResortDate date = known ? calendar.Value.DateOf(day.DayStart) : default;
                 string news = known ? News(view, date) : null;
                 for (int column = 0; column < DayColumns; ++column)
-                    SetText(m_Cells[row, column], known ? FinanceText.DayCell(day, date, column, news) : "");
+                    Fill(row, column, known ? FinanceText.DayCell(day, date, column, news) : "");
             }
             return m_Days.Count == 0 ? "The first day is logged once the clock runs."
                                      : "A new price applies to people who arrive after it. Compare the days before and after.";
@@ -740,7 +939,7 @@ namespace Kestrel
                         lot > 0 ? $"Borrow {FinanceText.Money(lot)}" : "Limit reached",
                         lot > 0 && (!offer.Emergency || (m_Demand.Current?.DistressStage ?? KestrelDistressStage.Healthy) != KestrelDistressStage.Healthy));
             }
-            SetText(m_Headline, FinanceText.Wrap(FinanceText.Standing(m_Demand.Current, cash, owed, overdue, emergency)));
+            SetText(m_Headline, FinanceText.Standing(m_Demand.Current, cash, owed, overdue, emergency));
             int first = m_LoanPage * Owed;
             for (int i = 0; i < Owed; ++i)
             {
@@ -767,11 +966,20 @@ namespace Kestrel
             SetInteractable(m_LoanButtons[index], offered && m_Pending == 0);
         }
 
-        private static void SetInteractable(Entity entity, bool interactable)
+        // What a cell says; the layout decides whether its column's name goes with it.
+        private void Fill(int row, int column, string value) => m_Plain[row, column] = value;
+
+        private void SetInteractable(Entity entity, bool interactable)
         {
             var button = entity?.GetComponent<UIButtonComponent>();
-            if (button != null && button.Interactable != interactable)
-                button.Interactable = interactable;
+            if (button == null || button.Interactable == interactable)
+                return;
+            button.Interactable = interactable;
+            if (!KestrelChrome.HasForm)
+                return;
+            // A theme with a form paints what cannot be used now grey, rim and all.
+            bool step = Array.IndexOf(m_PassLess, entity) >= 0 || Array.IndexOf(m_PassMore, entity) >= 0;
+            KestrelChrome.Dress(button, step ? UiPart.Disc : UiPart.Button, UiPaint.Plain);
         }
 
         private void Place(Entity entity, float x, float y, float width, float height) =>

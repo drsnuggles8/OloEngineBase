@@ -35,6 +35,32 @@ if(OLO_CODEVIEW_GHASH)
     unset(_olo_linker_name)
 endif()
 
+# Stops the configure when a target definition names this worktree. The command line is
+# part of the compiler cache's direct-mode key, and ccache's base_dir rewrites the paths of
+# files it recognises but no -D value. Such a definition costs every TU of the target its
+# direct hit from another worktree, and a TU that expands it is compiled again in each one
+# (measured on OloEngine-Tests: docs/analysis/build-layers-and-rebuilds-1574.md). Put it on
+# the one source file that needs it, as OloEngine/tests/CMakeLists.txt does for TestPaths.cpp.
+# Checked with the cache off too, so the msvc preset finds it before a cached tree pays for it.
+function(olo_refuse_worktree_paths_in_definitions)
+    foreach(_target IN LISTS ARGN)
+        if(NOT TARGET ${_target})
+            continue()
+        endif()
+        get_target_property(_definitions ${_target} COMPILE_DEFINITIONS)
+        foreach(_definition IN LISTS _definitions)
+            string(FIND "${_definition}" "${CMAKE_SOURCE_DIR}" _source_at)
+            if(NOT _source_at EQUAL -1 OR _definition MATCHES "\\$<TARGET_[A-Z_]*(FILE|DIR)")
+                message(FATAL_ERROR
+                    "${_target} is compiled with '${_definition}', which names this worktree. Every "
+                    "object of the target then misses the compiler cache's direct lookup in other "
+                    "worktrees. Set it with set_property(SOURCE <file> APPEND PROPERTY "
+                    "COMPILE_DEFINITIONS ...) on the file that needs it.")
+            endif()
+        endforeach()
+    endforeach()
+endfunction()
+
 if(OLO_ENABLE_COMPILER_CACHE)
     # Honor an explicit -DOLO_COMPILER_CACHE_TOOL=... ; otherwise prefer sccache and
     # fall back to ccache.
@@ -251,6 +277,61 @@ if(OLO_ENABLE_COMPILER_CACHE)
                 endif()
             endforeach()
             unset(_olo_dep_lang)
+        endif()
+
+        # CMake spells C++23 for clang-cl as -clang:-std=c++23, and ccache 4.14 refuses to
+        # cache any compile with a -clang: option it does not know: 27,359 of 27,647 calls on
+        # one machine, with nothing in the build log to show it. clang-cl's own spelling of the
+        # same standard is cacheable and reaches the frontend as the same -std=c++23. Tested,
+        # not assumed: an older clang-cl ignores the flag with a warning. The compiler is asked
+        # directly, because check_cxx_source_compiles adds CMAKE_CXX_STANDARD and CMAKE_CXX_FLAGS
+        # (CMP0067), and with a C++23 flag from there an ignored one passes.
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+            set(_olo_probe_dir "${CMAKE_BINARY_DIR}/CMakeFiles/olo-cxx23-flag-probe")
+            file(WRITE "${_olo_probe_dir}/probe.cpp"
+                "#if __cplusplus < 202302L\n#error the flag did not select C++23\n#endif\n")
+            execute_process(
+                COMMAND "${CMAKE_COMMAND}" -E env --unset=CL --unset=_CL_
+                        "${CMAKE_CXX_COMPILER}" -std:c++23preview -Zs probe.cpp
+                WORKING_DIRECTORY "${_olo_probe_dir}"
+                RESULT_VARIABLE _olo_probe_result
+                OUTPUT_QUIET ERROR_QUIET)
+            if(_olo_probe_result EQUAL 0)
+                set(CMAKE_CXX23_STANDARD_COMPILE_OPTION "-std:c++23preview")
+                set(CMAKE_CXX23_EXTENSION_COMPILE_OPTION "-std:c++23preview")
+                message(STATUS "clang-cl C++23 flag: -std:c++23preview")
+            else()
+                message(STATUS "clang-cl C++23 flag: CMake's own, this compiler does not know -std:c++23preview")
+            endif()
+            unset(_olo_probe_dir)
+            unset(_olo_probe_result)
+        endif()
+
+        # A cache that refuses every compile looks like a slow build. Ask it once, with the
+        # flag every engine file gets.
+        if(OLO_COMPILER_CACHE_TOOL MATCHES "[/\\\\]ccache[^/\\\\]*$" AND CMAKE_CXX23_STANDARD_COMPILE_OPTION
+           AND NOT CMAKE_GENERATOR MATCHES "Visual Studio")
+            set(_olo_probe_dir "${CMAKE_BINARY_DIR}/CMakeFiles/olo-compiler-cache-probe")
+            file(REMOVE_RECURSE "${_olo_probe_dir}")
+            file(WRITE "${_olo_probe_dir}/probe.cpp" "int main() { return 0; }\n")
+            execute_process(
+                COMMAND "${CMAKE_COMMAND}" -E env "CCACHE_STATSLOG=${_olo_probe_dir}/stats.log"
+                        "${OLO_COMPILER_CACHE_TOOL}" "${CMAKE_CXX_COMPILER}" ${CMAKE_CXX23_STANDARD_COMPILE_OPTION}
+                        -c probe.cpp
+                WORKING_DIRECTORY "${_olo_probe_dir}"
+                OUTPUT_QUIET ERROR_QUIET)
+            set(_olo_probe_log "")
+            if(EXISTS "${_olo_probe_dir}/stats.log")
+                file(READ "${_olo_probe_dir}/stats.log" _olo_probe_log)
+            endif()
+            if(_olo_probe_log MATCHES "unsupported_[a-z_]+")
+                message(WARNING
+                    "The compiler cache refuses every C++ compile of this tree (${CMAKE_MATCH_0}, flag "
+                    "'${CMAKE_CXX23_STANDARD_COMPILE_OPTION}'), so each build compiles everything itself. See "
+                    "docs/agent-rules/compiler-cache-uncacheable-compiles.md.")
+            endif()
+            unset(_olo_probe_dir)
+            unset(_olo_probe_log)
         endif()
 
         # Disable precompiled headers while caching — but ONLY where a PCH is actually

@@ -15,13 +15,13 @@ param(
 
     [switch]$FirstDescent,
 
-    # Main menu -> game -> pause -> main menu -> the other mode, twice (#1759).
+    # Main menu -> new game -> pause -> main menu, four times (#1759).
     [switch]$MenuRoundTrip,
 
     # Settings change, save, read back on relaunch, and a corrupt file's loud fallback (#1759).
     [switch]$Settings,
 
-    # New sandbox, quick save and quit; relaunch, Continue, and the same world (#1759).
+    # New game, quick save and quit; relaunch, Continue, and the same world (#1759).
     [switch]$SaveLoad,
 
     [ValidatePattern('^[0-9a-fA-F]{64}$')]
@@ -228,8 +228,8 @@ if ($Backend -eq 'Headless') {
       '  Graphics:', '    Preset: Low') | Set-Content -LiteralPath $settingsFile -Encoding ascii
     $marker = '[Playtest] Start view complete, opening KestrelStress'
 } elseif ($MenuRoundTrip) {
-    # New sandbox, First Descent lab, twice: each entered from the main menu, paused with Esc and
-    # left through the pause menu's Return to main menu (#1759).
+    # Four new games: each entered from the main menu, paused with Esc and left through the pause
+    # menu's Return to main menu (#1759).
     $arguments = "$rhi --playtest-menu-roundtrip"
     $marker = '[Menu] Round trip passed'
 } elseif ($Settings) {
@@ -246,18 +246,18 @@ if ($Backend -eq 'Headless') {
     }
     Copy-Item -LiteralPath $settingsFile -Destination (Join-Path $evidence 'Settings.yaml')
 } elseif ($SaveLoad) {
-    # The first launch saves a running sandbox; the checked launch continues it (#1759).
+    # The first launch saves a running game; the checked launch continues it (#1759).
     $arguments = "$rhi --playtest-save-load-check"
     $marker = '[Menu] Continued at second'
     $saved = Invoke-Kestrel "$rhi --playtest-save-load" 'save'
     $savedLine = [regex]::Match($saved, '\[Menu\] Saved (?<slot>\S+) at second (?<second>\d+): state (?<state>\S+)')
     if (-not $savedLine.Success) {
-        throw 'The first launch did not save the sandbox.'
+        throw 'The first launch did not save the game.'
     }
     # A new game saves to its own resort's slots, never to the shared quicksave_0 (#2163).
-    if ($savedLine.Groups['slot'].Value -cne 'quicksave_sandbox-1_0' -or
-        -not (Test-Path -LiteralPath "$isolated/Saves/quicksave_sandbox-1_0.olosave" -PathType Leaf)) {
-        throw "The first save of a new sandbox went to $($savedLine.Groups['slot'].Value), not quicksave_sandbox-1_0."
+    if ($savedLine.Groups['slot'].Value -cne 'quicksave_resort-1_0' -or
+        -not (Test-Path -LiteralPath "$isolated/Saves/quicksave_resort-1_0.olosave" -PathType Leaf)) {
+        throw "The first save of a new game went to $($savedLine.Groups['slot'].Value), not quicksave_resort-1_0."
     }
 } else {
     # The smoke opens on the Credits page, so the shipped licence notices are drawn.

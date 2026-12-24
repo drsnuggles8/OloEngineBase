@@ -77,7 +77,7 @@ side-effecting pass has a reason in `kSideEffectReasons`, and `olo_render_graph_
 
 | Item | Before | Now |
 |---|---|---|
-| TLAS build → six RT tracers, MCP ray probe | `DependsOnPass("RayTracingScenePass")`, `NeverCull` | `SceneTLAS`; NeverCull kept for the refit chain and the probe |
+| TLAS build → six RT tracers, MCP ray probe | `DependsOnPass("RayTracingScenePass")`, `NeverCull` | `SceneTLAS`; NeverCull kept for the probe and for dropping the structures when nobody traces (#2167) |
 | Deformed vertices → BLAS build | `DependsOnPass("SkeletalDeformPass")`, `NeverCull` | `DeformedVertices`; SkeletalDeform no longer NeverCull |
 | Retained occlusion pyramid: prologue cull, VG phase 1, three in-place rebuilds, epilogue rebuild | registration order (VG before DeferredGPUOcclusion); the epilogue read a released SceneColor transient | `OcclusionHZB` with a previous-frame read; epilogue read of `SceneColor` / `GBufferResolved` |
 | Forward+ cluster lists → DeferredLighting, VolumetricFog | `DependsOnPass("ScenePass")` / coincidental | `ForwardPlusLightClusters` |

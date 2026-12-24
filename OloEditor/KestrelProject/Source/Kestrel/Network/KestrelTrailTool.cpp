@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Network/KestrelTrailFit.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Construction/KestrelConstructionShape.h"
 #include "Kestrel/Content/KestrelContent.h"
@@ -14,11 +15,13 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <format>
 #include <limits>
 #include <optional>
+#include <span>
 #include <utility>
 
 namespace Kestrel::PisteNetwork
@@ -53,48 +56,107 @@ namespace Kestrel::PisteNetwork
             return glm::length(glm::dvec2(to.X, to.Z) - glm::dvec2(from.X, from.Z));
         }
 
-        Verdict Profile(const Construction::GroundHeightQuery& ground, const Node& from, const Node& to,
-                        u32 startWidth, u32 endWidth, CorridorEdit& edit, TrailQuote& quote)
+        TrailProblem Refused(std::string text)
         {
-            const f64 length = Distance(from.Position, to.Position);
+            TrailProblem problem;
+            problem.What = TrailProblem::Kind::Other;
+            problem.Text = std::move(text);
+            return problem;
+        }
+
+        TrailProblem Refused(std::string text, i32 section, glm::dvec2 at)
+        {
+            auto problem = Refused(std::move(text));
+            problem.Section = section;
+            problem.At = at;
+            return problem;
+        }
+
+        // Samples the ground at most every five metres along one section of the line. The section starts
+        // and ends at its nodes to the centimetre, whatever the curve between them does.
+        TrailProblem Profile(const Construction::GroundHeightQuery& ground, const Node& from, const Node& to,
+                             std::span<const CorridorMask::Knot> knots, u32 startWidth, u32 endWidth, i32 section, CorridorEdit& edit, TrailQuote& quote)
+        {
+            const sizet last = knots.size() - 1;
+            const auto position = [&](sizet i)
+            {
+                return i == 0      ? glm::dvec2(from.Position.X, from.Position.Z)
+                       : i == last ? glm::dvec2(to.Position.X, to.Position.Z)
+                                   : glm::dvec2(knots[i].Position) * 100.0;
+            };
+            const auto width = [&](sizet i)
+            { return i == 0 ? static_cast<f64>(startWidth) : i == last ? static_cast<f64>(endWidth)
+                                                                       : static_cast<f64>(knots[i].HalfWidth) * 200.0; };
+            const auto metres = [](Point point)
+            { return glm::dvec2(point.X, point.Z) / 100.0; };
+            f64 length = 0.0;
+            sizet samples = 1;
+            for (sizet i = 1; i <= last; ++i)
+            {
+                const f64 piece = glm::length(position(i) - position(i - 1));
+                length += piece;
+                samples += std::max<sizet>(1, static_cast<sizet>(std::ceil(piece / kProfileSpacingCm)));
+            }
             if (length < 1.0)
-                return Verdict::Refuse("Move the next trail point away from the previous one.");
-            const auto intervals = static_cast<u32>(std::ceil(length / kProfileSpacingCm));
-            if (intervals >= kMaxCorridorSamples)
-                return Verdict::Refuse("Add another point to sample the ground at least every five metres.");
+                return Refused("Two points lie on top of each other. Move one of them, or delete it with Del.", section, metres(to.Position));
+            if (samples > kMaxCorridorSamples)
+                return Refused("These two points are too far apart. Click once more between them.", section, metres(to.Position));
             edit.Edge.From = from.Key;
             edit.Edge.To = to.Key;
             edit.Edge.TravelSeconds = static_cast<u32>(std::ceil(length / kSpeedCmPerSecond));
             edit.Edge.Capacity = std::max(1u, static_cast<u32>(length * std::min(startWidth, endWidth) / kAreaPerGuestCm2));
-            edit.SampleCount = intervals + 1;
-            for (u32 j = 0; j <= intervals; ++j)
+            edit.SampleCount = 0;
+            quote.Length += length / 100.0;
+            for (sizet i = 1; i <= last; ++i)
             {
-                const f64 t = static_cast<f64>(j) / intervals;
-                auto& sample = edit.Samples[j];
-                sample.Position = { static_cast<i32>(std::lround(std::lerp(from.Position.X, to.Position.X, t))),
-                                    static_cast<i32>(std::lround(std::lerp(from.Position.Z, to.Position.Z, t))) };
-                sample.Width = static_cast<u32>(std::lround(std::lerp(startWidth, endWidth, t)));
-                const glm::vec2 point{ static_cast<f32>(sample.Position.X / 100.0), static_cast<f32>(sample.Position.Z / 100.0) };
-                const auto height = ground(point);
-                const auto cm = height ? Centimetres(*height) : std::nullopt;
-                if (!cm)
-                    return Verdict::Refuse("The trail profile leaves readable terrain.");
-                sample.Height = *cm;
-                if (j > 0)
+                const glm::dvec2 a = position(i - 1), b = position(i);
+                const f64 wide = width(i - 1), next = width(i);
+                const auto intervals = std::max<u32>(1, static_cast<u32>(std::ceil(glm::length(b - a) / kProfileSpacingCm)));
+                for (u32 j = i == 1 ? 0 : 1; j <= intervals; ++j)
                 {
-                    const auto& previous = edit.Samples[j - 1];
+                    const f64 t = static_cast<f64>(j) / intervals;
+                    auto& sample = edit.Samples[edit.SampleCount++];
+                    sample.Position = { static_cast<i32>(std::lround(std::lerp(a.x, b.x, t))), static_cast<i32>(std::lround(std::lerp(a.y, b.y, t))) };
+                    sample.Width = static_cast<u32>(std::lround(std::lerp(wide, next, t)));
+                    const glm::vec2 point{ static_cast<f32>(sample.Position.X / 100.0), static_cast<f32>(sample.Position.Z / 100.0) };
+                    const auto height = ground(point);
+                    const auto cm = height ? Centimetres(*height) : std::nullopt;
+                    if (!cm)
+                        return Refused("The piste leaves the resort's land here. Keep it inside the border.", section, glm::dvec2(point));
+                    sample.Height = *cm;
+                    if (edit.SampleCount < 2)
+                        continue;
+                    const auto& previous = edit.Samples[edit.SampleCount - 2];
                     const f64 rise = std::abs(static_cast<f64>(sample.Height) - previous.Height);
-                    quote.Gradient = std::max(quote.Gradient, 100.0 * rise / Distance(previous.Position, sample.Position));
+                    const f64 run = Distance(previous.Position, sample.Position);
+                    if (run > 0.0 && 100.0 * rise / run > quote.Gradient)
+                    {
+                        quote.Gradient = 100.0 * rise / run;
+                        quote.SteepestSection = section;
+                        quote.SteepestAt = metres(sample.Position);
+                    }
                 }
             }
-            return Verdict::Accept();
+            return {};
         }
 
-        Verdict Rate(const ContentDatabase& content, const Construction::TrailDesign& design, TrailQuote& quote, PisteEdit& piste)
+        std::string NameOf(const ContentDefinition& rule)
+        {
+            return std::string(rule.GetString("Name").value_or(rule.Id.ToView()));
+        }
+
+        TrailProblem Steep(TrailProblem::Kind kind, const TrailQuote& quote, std::string text)
+        {
+            auto problem = Refused(std::move(text), quote.SteepestSection, quote.SteepestAt);
+            problem.What = kind;
+            return problem;
+        }
+
+        TrailProblem Rate(const ContentDatabase& content, const Construction::TrailDesign& design, TrailQuote& quote, PisteEdit& piste)
         {
             const auto* advertised = content.Find(design.Advertised.ToView());
             if (!advertised || advertised->Type.ToView() != Content::kPisteRule)
-                return Verdict::Refuse("The advertised rating is unavailable.");
+                return Refused("This difficulty does not exist here. Choose another one with R.");
             const auto convention = advertised->GetString("Convention");
             const ContentDefinition* assessed = nullptr;
             for (const auto* rule : content.GetDefinitions(Content::kPisteRule))
@@ -107,16 +169,20 @@ namespace Kestrel::PisteNetwork
                     assessed = rule;
             }
             if (!assessed)
-                return Verdict::Refuse(std::format("The steepest section ({:.1f}%) exceeds every rating in this region.", quote.Gradient));
-            quote.Assessed = assessed->GetString("Name").value_or(assessed->Id.ToView());
+                return Steep(TrailProblem::Kind::Steep, quote,
+                             std::format("At {:.0f} % it is too steep here for any piste. Draw it across the slope.", quote.Gradient));
+            quote.Assessed = NameOf(*assessed);
+            quote.AssessedId = std::string(assessed->Id.ToView());
+            quote.AssessedRank = assessed->GetInteger("Rank").value();
             if (quote.Gradient > advertised->GetNumber("MaxGradientPercent").value())
-                return Verdict::Refuse(std::format("Too steep for {}. Assessed {} at {:.1f}%. Choose a harder rating or redraw.",
-                                                   advertised->GetString("Name").value_or(advertised->Id.ToView()), quote.Assessed, quote.Gradient));
+                return Steep(TrailProblem::Kind::Rating, quote,
+                             std::format("At {:.0f} % it is too steep here for {}. Choose {} with R, or draw it across the slope.", quote.Gradient,
+                                         NameOf(*advertised), quote.Assessed));
             std::ranges::copy(design.Name.ToView(), piste.Name.begin());
             std::ranges::copy(advertised->Id.ToView(), piste.Advertised.begin());
             std::ranges::copy(assessed->Id.ToView(), piste.Assessed.begin());
             piste.Current = piste.Assessed;
-            return Verdict::Accept();
+            return {};
         }
 
         // A registered station is a permitted endpoint. Require the trail to
@@ -135,50 +201,171 @@ namespace Kestrel::PisteNetwork
             return leaves(line[0], line[1]) || leaves(line.Last(), line[line.Num() - 2]);
         }
 
-        Verdict Attach(const Scene& scene, const Network& network, Node& node, Id join, Id& owner, bool redo)
+        TrailProblem Attach(const Scene& scene, const Network& network, Node& node, Id join, Id& owner, bool redo)
         {
             const auto it = network.GetNodes().find(join);
             if (it == network.GetNodes().end() || it->second.Position != node.Position)
-                return Verdict::Refuse("Dangling trail end. Snap the point to an existing junction, access or lift station.");
+                return Refused("The place this piste joins has moved or is gone. Click on a station or on a point of another piste.");
             node = it->second;
             if ((node.ConstructionObject && !Construction::QueryAvailability(scene, node.ConstructionObject)) ||
                 (redo && owner != node.ConstructionObject))
-                return Verdict::Refuse("The construction at this join is no longer available.");
+                return Refused("The lift or piste this one joins is gone. Click on another station or piste.");
             owner = node.ConstructionObject;
-            return Verdict::Accept();
+            return {};
+        }
+
+        // The piste a segment belongs to, by the name the player gave it.
+        std::string PisteOf(const Network& network, Id segment)
+        {
+            for (const auto& [key, piste] : network.GetPistes())
+            {
+                if (std::ranges::find(piste.Segments, segment) != piste.Segments.end())
+                    return std::string(std::string_view(piste.Name));
+            }
+            return {};
+        }
+
+        // The network's own geometry report, for the first thing it found.
+        TrailProblem ProblemOf(const Network& network, const GeometryIssue& issue, const Construction::TrailDesign& design, i32 sections, const TrailQuote& quote)
+        {
+            const auto own = [&](Id segment)
+            { return segment >= design.FirstSegment && segment < design.FirstSegment + static_cast<Id>(sections); };
+            const i32 section = own(issue.Segment) ? static_cast<i32>(issue.Segment - design.FirstSegment) + 1 : 0;
+            glm::dvec2 at(0.0);
+            if (const auto it = network.GetCorridors().find(issue.Segment); it != network.GetCorridors().end() && !it->second.Samples.IsEmpty())
+            {
+                const auto& samples = it->second.Samples;
+                const auto& place = samples[std::min(static_cast<i32>(issue.SampleIndex), samples.Num() - 1)].Position;
+                at = glm::dvec2(place.X, place.Z) / 100.0;
+            }
+            switch (issue.Reason)
+            {
+                case GeometryReason::BelowMinimumWidth:
+                    return Refused(std::format("The piste is narrower than {} m here. Widen it with ].", kTrailMinimumWidthCm / 100), section, at);
+                case GeometryReason::AboveMaximumGradient:
+                    return Steep(TrailProblem::Kind::Steep, quote, "It is too steep here. Draw it across the slope.");
+                case GeometryReason::UnjoinedIntersection:
+                {
+                    auto problem = Refused({}, section, at);
+                    if (own(issue.Other))
+                    {
+                        problem.What = TrailProblem::Kind::Itself;
+                        problem.Text = "The piste runs into itself here. Move this point farther out, or make it narrower with [.";
+                        return problem;
+                    }
+                    const std::string name = PisteOf(network, issue.Other);
+                    problem.What = TrailProblem::Kind::Piste;
+                    problem.Object = issue.Other;
+                    problem.Text = std::format("It runs into {} here. Click on a point of that piste to join it, or keep beside it.",
+                                               name.empty() ? std::string("another piste") : name);
+                    return problem;
+                }
+                case GeometryReason::DanglingEnd:
+                    return Refused("Nobody can ski on from here. End it at a station, on another piste or on open snow.", section, at);
+                case GeometryReason::MissingRatingRule:
+                case GeometryReason::InvalidMinimumWidth:
+                case GeometryReason::InvalidCorridor:
+                    break;
+            }
+            return Refused("This piste cannot be checked. Draw it again.", section, at);
         }
     } // namespace
 
-    std::optional<std::string> CheckTrailCrossing(const Record& trail, const LiftLine::CrossingLine& lift,
-                                                  const LiftLine::Breaks& cells, const LiftLine::BandCeiling& ceiling,
-                                                  const Network* network, const Record* builtLift)
+    TrailSurroundings TrailSurroundings::Read(const Scene& scene, u64 exclude)
     {
-        const auto& points = trail.Shape.Points;
-        const auto& design = trail.Trail;
-        for (i32 i = 1, n = points.Num(); i < n; ++i)
+        TrailSurroundings around;
+        const auto* site = Construction::Find(scene);
+        around.Content = Content::ForScene(scene);
+        if (!site || !around.Content)
         {
-            LiftLine::TrailSpan span;
-            span.From = { points[i - 1], static_cast<f32>(design.WidthsCm[i - 1]) / 200.0f };
-            span.To = { points[i], static_cast<f32>(design.WidthsCm[i]) / 200.0f };
-            if (builtLift && network)
+            around.Refusal = "Nothing can be built here. Start a new game.";
+            return around;
+        }
+        for (const Record& other : site->Records)
+        {
+            if (!other.Present || other.Id == exclude)
+                continue;
+            if (other.Kind == Construction::Kind::Building && other.Parcel == site->Parcel)
+                around.Buildings.push_back(&other);
+            if (other.Kind != Construction::Kind::Lift)
+                continue;
+            auto line = Construction::LiftLineOf(scene, other.Id);
+            const auto* definition = around.Content->Find(other.Definition.ToView());
+            auto type = definition ? LiftLine::GeometryOf(*definition) : std::nullopt;
+            if (!line || !type)
             {
-                const bool starts = i == 1 && LeavesStation(*network, *builtLift, design.From, points[0], points[1]);
-                const bool ends = i + 1 == n && LeavesStation(*network, *builtLift, design.To, points[i], points[i - 1]);
-                if (starts || ends)
+                around.Refusal = std::format("Lift #{} is of a kind this resort does not know. Remove it before building a piste.", other.Id);
+                return around;
+            }
+            around.Lifts.push_back({ &other, std::move(*line), std::move(*type) });
+        }
+        return around;
+    }
+
+    TrailProblem CheckTrailCrossing(const Record& trail, const LiftLine::CrossingLine& lift, const LiftLine::Breaks& cells,
+                                    const LiftLine::BandCeiling& ceiling, const Network* network, const Record* builtLift)
+    {
+        const auto& design = trail.Trail;
+        const auto line = Construction::TraceTrail(trail);
+        const i32 sections = line.Points.Num() - 1;
+        // The station rule looks at the way the line really leaves, one short piece from the station.
+        const bool joined = builtLift && network && sections > 0;
+        const i32 lastKnot = line.Knots.Num() - 1;
+        const bool starts = joined && LeavesStation(*network, *builtLift, design.From, line.Knots[0].Position, line.Knots[1].Position);
+        const bool ends = joined && LeavesStation(*network, *builtLift, design.To, line.Knots[lastKnot].Position, line.Knots[lastKnot - 1].Position);
+        const auto stationAt = [&](i32 knot)
+        {
+            using Join = LiftLine::TrailSpan::Join;
+            return glm::length(glm::dvec2(line.Knots[knot].Position) - lift.Line->Bottom) < 0.02 ? Join::Bottom : Join::Top;
+        };
+        for (i32 section = 1; section <= sections; ++section)
+        {
+            for (i32 knot = line.Points[section - 1] + 1; knot <= line.Points[section]; ++knot)
+            {
+                LiftLine::TrailSpan span;
+                span.From = line.Knots[knot - 1];
+                span.To = line.Knots[knot];
+                // The whole first and last section is the way from and to the station.
+                if (starts && section == 1)
+                    span.Station = stationAt(0);
+                else if (ends && section == sections)
+                    span.Station = stationAt(lastKnot);
+                if (const auto conflict = LiftLine::CheckCrossing(lift, span, cells, ceiling))
                 {
-                    const glm::dvec2 joined(starts ? span.From.Position : span.To.Position);
-                    using Join = LiftLine::TrailSpan::Join;
-                    span.Station = glm::length(joined - lift.Line->Bottom) < 0.02 ? Join::Bottom : Join::Top;
+                    auto problem = Refused(LiftLine::Describe(*conflict, *lift.Type), section, conflict->At);
+                    problem.What = TrailProblem::Kind::Lift;
+                    problem.Object = builtLift ? builtLift->Id : 0;
+                    problem.Conflict = *conflict;
+                    return problem;
                 }
             }
-            if (auto refusal = LiftLine::CheckCrossing(lift, span, cells, ceiling))
-                return std::format("Section {}. {}", i, *refusal);
         }
         return {};
     }
 
-    GameCommandVerdict TrailDraft::LayOut(const Scene& scene, Record& record, TrailQuote& quote, bool redo,
-                                          const Construction::GroundHeightQuery& height, PisteEdit& piste)
+    std::string DescribeUnderLift(const LiftLine::TrailConflict& conflict, const LiftLine::Geometry& type, std::string_view name)
+    {
+        using Kind = LiftLine::TrailConflict::Kind;
+        const std::string piste = name.empty() ? std::string("a piste") : std::format("the piste {}", name);
+        switch (conflict.What)
+        {
+            case Kind::Station:
+                return std::format("A station would stand on {}. Move the line beside it.", piste);
+            case Kind::Tower:
+                return std::format("A tower would stand on {}. Move the line, or put a tower beside the piste with Shift-click.", piste);
+            case Kind::Track:
+                return std::format("This lift's riders stand on the snow, so it cannot cross {}. Move the line beside it.", piste);
+            case Kind::LowRope:
+                return std::format("It would pass {:.1f} m above the skiers on {} and needs {:.1f} m. Raise the towers with ].", std::max(conflict.Gap, 0.0), piste,
+                                   type.CrossingClearance);
+            case Kind::Unmeasured:
+                break;
+        }
+        return std::format("How high the lift would pass over {} cannot be measured. Move the line.", piste);
+    }
+
+    TrailProblem TrailDraft::LayOut(const Scene& scene, Record& record, const Construction::TrailLine& line, TrailQuote& quote, bool redo,
+                                    const Construction::GroundHeightQuery& height, PisteEdit& piste)
     {
         auto& design = record.Trail;
         if (!redo)
@@ -192,7 +379,7 @@ namespace Kestrel::PisteNetwork
         if (!design.FirstNode || !design.FirstSegment || !design.Piste || State.GetPistes().contains(design.Piste) ||
             design.FirstNode > std::numeric_limits<Id>::max() - Construction::kMaxShapePoints ||
             design.FirstSegment > std::numeric_limits<Id>::max() - Construction::kMaxShapePoints)
-            return Verdict::Refuse("No free network IDs are available for this piste.");
+            return Refused("This piste cannot be put back: its place is taken. Draw a new one.");
 
         piste.Key = design.Piste;
         Node previous;
@@ -202,22 +389,22 @@ namespace Kestrel::PisteNetwork
             const auto x = Centimetres(point.x);
             const auto z = Centimetres(point.y);
             if (!x || !z)
-                return Verdict::Refuse("A trail point is outside the network map.");
+                return Refused("A point of this piste lies outside the map. Move it back.");
             const Id join = i == 0 ? design.From : (i == last ? design.To : 0);
             const auto kind = i == 0 || i == last ? NodeKind::Access : NodeKind::Junction;
             Node node{ design.FirstNode + static_cast<Id>(i), { *x, *z }, kind, record.Id };
             if (join)
             {
                 auto& owner = i == 0 ? design.FromOwner : design.ToOwner;
-                if (auto result = Attach(scene, State, node, join, owner, redo); !result.Accepted)
-                    return result;
+                if (auto problem = Attach(scene, State, node, join, owner, redo); problem.Found())
+                    return problem;
                 if (owner >= record.Id)
-                    return Verdict::Refuse("A trail can only join an older construction.");
+                    return Refused("This piste is older than the one it would join. Draw the newer one onto this one instead.");
             }
             else
             {
                 if (State.GetNodes().contains(node.Key))
-                    return Verdict::Refuse("Another junction now uses this node ID.");
+                    return Refused("This piste cannot be put back: its place is taken. Draw a new one.");
                 State.Apply(node);
             }
             if (i > 0)
@@ -226,76 +413,117 @@ namespace Kestrel::PisteNetwork
                 edit.Edge.Key = design.FirstSegment + static_cast<Id>(i - 1);
                 edit.Edge.ConstructionObject = record.Id;
                 if (State.GetGraph().Segments.contains(edit.Edge.Key))
-                    return Verdict::Refuse("Another run now uses this segment ID.");
-                const auto gradientBefore = quote.Gradient;
-                if (auto result = Profile(height, previous, node, design.WidthsCm[i - 1], design.WidthsCm[i], edit, quote);
-                    !result.Accepted)
-                    return Verdict::Refuse(std::format("Section {}. {}", i, result.Reason));
-                if (quote.Gradient > gradientBefore)
-                    quote.SteepestSection = i;
+                    return Refused("This piste cannot be put back: its place is taken. Draw a new one.");
+                const i32 first = line.Points[i - 1];
+                const std::span<const CorridorMask::Knot> knots(&line.Knots[first], static_cast<sizet>(line.Points[i] - first + 1));
+                if (auto problem = Profile(height, previous, node, knots, design.WidthsCm[i - 1], design.WidthsCm[i], i, edit, quote); problem.Found())
+                    return problem;
+                if (i == 1)
+                    quote.Drop = edit.Samples[0].Height / 100.0;
+                if (i == last)
+                    quote.Drop -= edit.Samples[edit.SampleCount - 1].Height / 100.0;
                 if (const auto reason = State.Check(edit); !reason.empty())
-                    return Verdict::Refuse(std::string(reason));
+                    return Refused("This piste cannot be built like this. Draw it again.", i, glm::dvec2(point));
                 State.Apply(edit);
                 piste.Segments[piste.SegmentCount++] = edit.Edge.Key;
             }
             previous = node;
         }
-        return Verdict::Accept();
+        return {};
+    }
+
+    TrailProblem TrailDraft::Lay(const Scene& scene, Record& record, const TrailSurroundings& around, const TrailGround& ground, TrailQuote& quote,
+                                 bool redo)
+    {
+        const auto line = Construction::TraceTrail(record);
+        PisteEdit piste;
+        if (auto problem = LayOut(scene, record, line, quote, redo, ground.Height, piste); problem.Found())
+            return problem;
+        const auto fail = [&](TrailProblem problem)
+        {
+            quote.BadPoint = problem.Section > 0 ? problem.Section : -1;
+            return problem;
+        };
+        if (!around.Buildings.empty())
+        {
+            const auto shape = Construction::TracedShape(record);
+            for (const Record* building : around.Buildings)
+            {
+                if (!Construction::Shape::Overlaps(shape, building->Shape))
+                    continue;
+                auto problem = Refused("A building stands in the way. Go round it, or make the piste narrower with [.");
+                problem.What = TrailProblem::Kind::Building;
+                problem.Object = building->Id;
+                const glm::dvec2 at(building->Center.x, building->Center.z);
+                problem.At = at;
+                f64 nearest = std::numeric_limits<f64>::max();
+                for (i32 section = 1; section < line.Points.Num(); ++section)
+                {
+                    for (i32 knot = line.Points[section - 1] + 1; knot <= line.Points[section]; ++knot)
+                    {
+                        const f64 distance = CorridorMask::DistanceToEdge(at, line.Knots[knot - 1], line.Knots[knot]);
+                        if (distance < nearest)
+                        {
+                            nearest = distance;
+                            problem.Section = section;
+                        }
+                    }
+                }
+                return fail(std::move(problem));
+            }
+        }
+        for (const auto& lift : around.Lifts)
+        {
+            const LiftLine::CrossingLine crossing{ &lift.Line, &lift.Type, lift.Row->Shape.HalfWidth };
+            if (auto problem = CheckTrailCrossing(record, crossing, ground.Cells, ground.Ceiling, &State, lift.Row); problem.Found())
+                return fail(std::move(problem));
+        }
+        if (auto problem = Rate(*around.Content, record.Trail, quote, piste); problem.Found())
+            return fail(std::move(problem));
+        if (const auto reason = State.Check(piste); !reason.empty())
+            return Refused("This piste cannot be built like this. Draw it again.");
+        State.Apply(piste);
+        const auto issues = State.ValidatePiste(piste.Key, kTrailMinimumWidthCm, *around.Content);
+        if (!issues.IsEmpty())
+            return fail(ProblemOf(State, issues[0], record.Trail, record.Shape.Points.Num() - 1, quote));
+        return {};
+    }
+
+    void TrailDraft::TakeBack(const Record& record)
+    {
+        const auto& design = record.Trail;
+        if (const auto it = State.GetPistes().find(design.Piste); it != State.GetPistes().end())
+            State.Apply(Removal{ design.Piste, ElementKind::Piste });
+        const i32 last = record.Shape.Points.Num() - 1;
+        for (i32 i = 0; i < last; ++i)
+        {
+            if (const Id key = design.FirstSegment + static_cast<Id>(i); State.GetCorridors().contains(key))
+                State.Apply(Removal{ key, ElementKind::Segment });
+        }
+        for (i32 i = 0; i <= last; ++i)
+        {
+            // A joined end is somebody else's node. LayOut gave its own nodes this record's ID.
+            const auto it = State.GetNodes().find(design.FirstNode + static_cast<Id>(i));
+            if (it != State.GetNodes().end() && it->second.ConstructionObject == record.Id)
+                State.Apply(Removal{ it->first, ElementKind::Node });
+        }
     }
 
     GameCommandVerdict TrailDraft::Add(const Scene& scene, Record& record, TrailQuote& quote, Mode mode)
     {
         const auto* site = Construction::Find(scene);
-        const auto content = Content::ForScene(scene);
-        if (!site || !content)
-            return Verdict::Refuse("Trail construction needs a parcel and loaded content.");
+        const auto around = TrailSurroundings::Read(scene, record.Id);
+        if (!site || !around.Refusal.empty())
+            return Verdict::Refuse(site ? around.Refusal : std::string("Nothing can be built here. Start a new game."));
         // An edit already staged removal from this private graph.
         if (const auto* current = Find(scene); current && (!record.Trail.Piste || mode == Mode::Redo))
             State = *current;
-        const auto& design = record.Trail;
-        PisteEdit piste;
-        Verdict layout;
         const auto read = mode == Mode::Preview ? Construction::TerrainRead::Preview : Construction::TerrainRead::VerifySource;
-        const auto check = [&](const Construction::GroundHeightQuery& height, const Construction::GroundCellCrossings& cells,
-                               const LiftLine::BandCeiling& ceiling)
-        {
-            layout = LayOut(scene, record, quote, mode == Mode::Redo, height, piste);
-            if (!layout.Accepted)
-                return;
-            for (const auto& other : site->Records)
-            {
-                if (!other.Present || other.Kind != Construction::Kind::Lift)
-                    continue;
-                const auto line = Construction::LiftLineOf(scene, other.Id);
-                const auto* definition = content->Find(other.Definition.ToView());
-                const auto type = definition ? LiftLine::GeometryOf(*definition) : std::nullopt;
-                if (!line || !type)
-                {
-                    layout = Verdict::Refuse("The lift clearance profile is missing.");
-                    return;
-                }
-                const LiftLine::CrossingLine lift{ &*line, &*type, other.Shape.HalfWidth };
-                if (auto conflict = CheckTrailCrossing(record, lift, cells, ceiling, &State, &other))
-                {
-                    layout = Verdict::Refuse(std::move(*conflict));
-                    return;
-                }
-            }
-        };
-        const auto ground = Construction::WithGroundHeights(scene, *site, read, check);
+        const auto ground = Construction::WithGroundHeights(scene, *site, read, [&](const Construction::GroundHeightQuery& height, const Construction::GroundCellCrossings& cells, const LiftLine::BandCeiling& ceiling)
+                                                            { quote.Problem = Lay(scene, record, around, { height, cells, ceiling }, quote, mode == Mode::Redo); });
         if (!ground.Accepted)
             return ground;
-        if (!layout.Accepted)
-            return layout;
-        if (auto result = Rate(*content, design, quote, piste); !result.Accepted)
-            return Verdict::Refuse(std::format("Section {}. {}", quote.SteepestSection, result.Reason));
-        if (const auto reason = State.Check(piste); !reason.empty())
-            return Verdict::Refuse(std::string(reason));
-        State.Apply(piste);
-        const auto issues = State.ValidatePiste(piste.Key, kTrailMinimumWidthCm, *content);
-        if (!issues.IsEmpty())
-            return Verdict::Refuse(std::format("Section {}. {}", issues[0].Segment - design.FirstSegment + 1, Describe(issues[0].Reason)));
-        return Verdict::Accept();
+        return quote.Problem.Found() ? Verdict::Refuse(quote.Problem.Text) : Verdict::Accept();
     }
 
     GameCommandVerdict TrailDraft::Remove(const Scene& scene, const Record& record, bool checkJunctions)
@@ -303,7 +531,7 @@ namespace Kestrel::PisteNetwork
         const auto* existing = Find(scene);
         const auto& design = record.Trail;
         if (!existing || !existing->GetPistes().contains(design.Piste))
-            return Verdict::Refuse("The named piste has changed.");
+            return Verdict::Refuse("This piste has changed meanwhile. Select it again.");
         const auto* guests = Guests::Find(scene);
         State = *existing;
         State.Apply(Removal{ design.Piste, ElementKind::Piste });
@@ -313,15 +541,15 @@ namespace Kestrel::PisteNetwork
             const Removal remove{ design.FirstSegment + static_cast<Id>(i), ElementKind::Segment };
             const auto it = State.GetCorridors().find(remove.Key);
             if (it == State.GetCorridors().end() || it->second.Edge.ConstructionObject != record.Id)
-                return Verdict::Refuse("The trail's network binding has changed.");
+                return Verdict::Refuse("This piste has changed meanwhile. Select it again.");
             if (guests)
             {
                 const auto occupied = guests->Occupancy.find(remove.Key);
                 if (occupied != guests->Occupancy.end() && occupied->second > 0)
-                    return Verdict::Refuse("Wait for skiers to clear this piste before changing or removing it.");
+                    return Verdict::Refuse("Skiers are still on this piste. Close it and wait until they are down.");
             }
-            if (const auto reason = State.Check(remove); !reason.empty())
-                return Verdict::Refuse(std::string(reason));
+            if (!State.Check(remove).empty())
+                return Verdict::Refuse("Another piste joins this one. Change or remove that piste first.");
             State.Apply(remove);
         }
         for (i32 i = 0; i <= last; ++i)
@@ -329,8 +557,8 @@ namespace Kestrel::PisteNetwork
             if ((i == 0 && design.From) || (i == last && design.To))
                 continue;
             const Removal remove{ design.FirstNode + static_cast<Id>(i), ElementKind::Node };
-            if (const auto reason = State.Check(remove); !reason.empty())
-                return Verdict::Refuse(std::string(reason));
+            if (!State.Check(remove).empty())
+                return Verdict::Refuse("Another piste joins this one. Change or remove that piste first.");
             State.Apply(remove);
         }
         // An unowned junction can lose its original feeder while this
@@ -343,19 +571,70 @@ namespace Kestrel::PisteNetwork
         return Verdict::Accept();
     }
 
+    GameCommandVerdict FitPiste(const Scene& scene, const Record& trail, u64 without, const Construction::GroundHeightQuery& height,
+                                const LiftLine::Breaks& cells, const LiftLine::BandCeiling& ceiling, PisteFit& fit)
+    {
+        const auto* network = Find(scene);
+        const auto around = TrailSurroundings::Read(scene, without);
+        if (!around.Refusal.empty())
+            return Verdict::Refuse(around.Refusal);
+        const auto piste = network ? network->GetPistes().find(trail.Trail.Piste) : std::map<Id, NamedPiste>::const_iterator{};
+        if (!network || piste == network->GetPistes().end())
+            return Verdict::Refuse("A piste here has changed meanwhile. Try again.");
+        fit.Piste = piste->first;
+        TrailQuote quote;
+        for (const Id segment : piste->second.Segments)
+        {
+            const auto corridor = network->GetCorridors().find(segment);
+            if (corridor == network->GetCorridors().end())
+                return Verdict::Refuse("A piste here has changed meanwhile. Try again.");
+            const auto& samples = corridor->second.Samples;
+            for (i32 i = 0; i < samples.Num(); ++i)
+            {
+                // Where and how the trail was profiled when it was built (Profile).
+                const Point at = samples[i].Position;
+                const auto ground = height({ static_cast<f32>(at.X / 100.0), static_cast<f32>(at.Z / 100.0) });
+                const auto cm = ground ? Centimetres(*ground) : std::nullopt;
+                if (!cm)
+                    return Verdict::Refuse("The height of a piste here cannot be measured. Build farther from it.");
+                if (i > 0)
+                {
+                    const f64 rise = std::abs(static_cast<f64>(*cm) - fit.Heights.Last());
+                    quote.Gradient = std::max(quote.Gradient, 100.0 * rise / Distance(samples[i - 1].Position, at));
+                }
+                fit.Heights.Add(*cm);
+            }
+        }
+        PisteEdit rated;
+        if (Rate(*around.Content, trail.Trail, quote, rated).Found())
+            return Verdict::Refuse("It would be steeper there than its grade allows. Build farther from it, or change that piste first.");
+        fit.Assessed = FString(rated.Assessed.data());
+        for (const auto& lift : around.Lifts)
+        {
+            const LiftLine::CrossingLine crossing{ &lift.Line, &lift.Type, lift.Row->Shape.HalfWidth };
+            if (CheckTrailCrossing(trail, crossing, cells, ceiling, network, lift.Row).Found())
+                return Verdict::Refuse("It would come too close to a lift's rope. Build farther from it, or change that piste first.");
+        }
+        return Verdict::Accept();
+    }
+
     Id SnapTrailPoint(const Scene& scene, glm::vec3& hit, u64 edit)
     {
         const auto* network = Find(scene);
         if (!network)
             return 0;
+        // EXP-05 snap radii in metres. A station is as big as a house and what a piste is drawn from
+        // and to; a point of a piste is one of many.
+        constexpr f64 kSnapToStation = 18.0;
+        constexpr f64 kSnapToPoint = 12.0;
         const Node* nearest = nullptr;
-        f64 best = 12.0; // EXP-05 snap radius in metres.
+        f64 best = 1.0;
         for (const auto& [id, node] : network->GetNodes())
         {
             if (edit && node.ConstructionObject >= edit)
                 continue;
             const auto point = glm::dvec2(node.Position.X, node.Position.Z) / 100.0;
-            const f64 distance = glm::length(point - glm::dvec2(hit.x, hit.z));
+            const f64 distance = glm::length(point - glm::dvec2(hit.x, hit.z)) / (node.Kind == NodeKind::LiftStation ? kSnapToStation : kSnapToPoint);
             // An undone lift keeps its graph IDs for redo, including when a
             // different lift has since been built at the same coordinates.
             if (distance < best && (!node.ConstructionObject || Construction::QueryAvailability(scene, node.ConstructionObject)))
@@ -373,9 +652,123 @@ namespace Kestrel::PisteNetwork
         return nearest->Key;
     }
 
+    Id FindTrailFinish(const Scene& scene, Id from, const glm::vec3& last)
+    {
+        const auto* network = Find(scene);
+        const auto* site = Construction::Find(scene);
+        if (!network || !site)
+            return 0;
+        const auto& nodes = network->GetNodes();
+        // The bottom end of every lift that stands, by its own segment.
+        const auto start = nodes.find(from);
+        Id nearest = 0;
+        f64 best = std::numeric_limits<f64>::max();
+        for (const auto& [id, segment] : network->GetGraph().Segments)
+        {
+            if (segment.Kind != SegmentKind::Lift || !segment.ConstructionObject || !Construction::QueryAvailability(scene, segment.ConstructionObject))
+                continue;
+            const auto bottom = nodes.find(segment.From);
+            if (bottom == nodes.end() || segment.From == from)
+                continue;
+            if (start != nodes.end() && segment.To == from)
+                return segment.From;
+            const glm::dvec2 at = glm::dvec2(bottom->second.Position.X, bottom->second.Position.Z) / 100.0;
+            const auto height = Construction::ReadGroundHeight(scene, *site, glm::vec2(at));
+            const f64 distance = glm::length(at - glm::dvec2(last.x, last.z));
+            if (!height || *height >= last.y || distance >= best)
+                continue;
+            best = distance;
+            nearest = segment.From;
+        }
+        return nearest;
+    }
+
 #if OLO_ENABLE_CSHARP_SCRIPTING
     namespace
     {
+        // What the tool shows of a sketch, field for field TrailTool.Shown. The sketch goes in as it was
+        // drawn and comes back as it can be built.
+        struct Shown
+        {
+            i64 Cost = 0;
+            i64 Credit = 0;
+            f32 Length = 0.0f;
+            f32 Drop = 0.0f;
+            f32 Gradient = 0.0f;
+            // The section to mark, from 1, and the place, or 0.
+            i32 BadSection = 0;
+            glm::vec3 BadPlace{ 0.0f };
+            glm::vec3 SteepestPlace{ 0.0f };
+            glm::vec3 Color{ 0.5f };
+            u32 HasPlace = 0;
+            u32 Reversed = 0;
+        };
+        static_assert(sizeof(Shown) == 80);
+
+        // `points` gets, for each drawn point, its index in the returned sketch or -1. `line` gets five
+        // values a knot (X, height, Z, half width, section from 1) and `knots` their number.
+        MonoString* GetFit(MonoArray* sketch, MonoArray* points, MonoArray* line, i32* knots, Shown* shown, MonoString** assessed)
+        {
+            *knots = 0;
+            *shown = {};
+            *assessed = nullptr;
+            constexpr sizet kStride = 5;
+            constexpr sizet kMostKnots = Construction::kMaxShapePoints * 16 + 1;
+            const auto* scene = ScriptEngine::GetSceneContext();
+            if (!scene || !sketch || mono_array_length(sketch) != sizeof(TrailCommand) || !points ||
+                mono_array_length(points) != Construction::kMaxShapePoints || !line || mono_array_length(line) != kMostKnots * kStride)
+                return ScriptEngine::CreateString("The piste cannot be shown.");
+            TrailCommand drawn;
+            std::memcpy(&drawn, mono_array_addr_with_size(sketch, 1, 0), sizeof(drawn));
+            const TrailFit fit = FitTrail(*scene, drawn);
+            std::memcpy(mono_array_addr_with_size(sketch, 1, 0), &fit.Sketch, sizeof(fit.Sketch));
+            for (sizet i = 0; i < fit.PointOf.size(); ++i)
+                mono_array_set(points, i32, i, fit.PointOf[i]);
+            const auto* site = Construction::Find(*scene);
+            const auto on = [&](glm::dvec2 at)
+            {
+                const glm::vec2 place(at);
+                const auto height = site ? Construction::ReadGroundHeight(*scene, *site, place) : std::nullopt;
+                return glm::vec3(place.x, height.value_or(0.0f), place.y);
+            };
+            const auto& knotsOf = fit.Line.Knots;
+            const i32 count = std::min(knotsOf.Num(), static_cast<i32>(kMostKnots));
+            for (i32 i = 0, section = 1; i < count; ++i)
+            {
+                while (section + 1 < fit.Line.Points.Num() && i > fit.Line.Points[section])
+                    ++section;
+                const glm::vec3 place = on(glm::dvec2(knotsOf[i].Position));
+                const std::array<f32, kStride> values{ place.x, place.y, place.z, knotsOf[i].HalfWidth, static_cast<f32>(section) };
+                for (sizet v = 0; v < kStride; ++v)
+                    mono_array_set(line, f32, static_cast<sizet>(i) * kStride + v, values[v]);
+            }
+            *knots = count;
+            const auto& quote = fit.Quote;
+            shown->Cost = quote.Cost;
+            shown->Credit = quote.Credit;
+            shown->Length = static_cast<f32>(quote.Length);
+            shown->Drop = static_cast<f32>(quote.Drop);
+            shown->Gradient = static_cast<f32>(quote.Gradient);
+            shown->Reversed = fit.Reversed ? 1u : 0u;
+            shown->BadSection = quote.Problem.Section;
+            if (quote.Problem.At)
+            {
+                shown->BadPlace = on(*quote.Problem.At);
+                shown->HasPlace = 1;
+            }
+            shown->SteepestPlace = on(quote.SteepestAt);
+            const auto content = Content::ForScene(*scene);
+            const auto* measured = content ? content->Find(quote.AssessedId) : nullptr;
+            if (measured)
+                *assessed = ScriptEngine::CreateString(quote.Assessed.c_str());
+            // The colour of the signs: the chosen grade, or the measured one.
+            const auto* sign = content && !(drawn.Flags & kChooseRating) ? content->Find(drawn.Advertised) : measured;
+            if (const auto color = sign ? sign->GetVec4("Color") : std::nullopt)
+                shown->Color = glm::clamp(glm::vec3(*color), glm::vec3(0.0f), glm::vec3(1.0f));
+            return quote.Verdict.Accepted ? nullptr : ScriptEngine::CreateString(quote.Verdict.Reason.c_str());
+        }
+
+        // The command's own check of one sketch, as the module applies it.
         MonoString* GetPreview(MonoArray* bytes, i64* cost, u64* terrain, u64* forest, MonoString** assessed, i64* credit, i32* badPoint)
         {
             *badPoint = -1;
@@ -386,7 +779,7 @@ namespace Kestrel::PisteNetwork
             *assessed = nullptr;
             const auto* scene = ScriptEngine::GetSceneContext();
             if (!scene || !bytes || mono_array_length(bytes) != sizeof(TrailCommand))
-                return ScriptEngine::CreateString("The trail preview is unavailable.");
+                return ScriptEngine::CreateString("The piste cannot be shown.");
             TrailCommand command;
             std::memcpy(&command, mono_array_addr_with_size(bytes, 1, 0), sizeof(command));
             const auto result = Construction::GetTrailPreview(*scene, command);
@@ -398,6 +791,21 @@ namespace Kestrel::PisteNetwork
             if (!result.Assessed.empty())
                 *assessed = ScriptEngine::CreateString(std::format("{} ({:.1f}%)", result.Assessed, result.Gradient).c_str());
             return result.Verdict.Accepted ? nullptr : ScriptEngine::CreateString(result.Verdict.Reason.c_str());
+        }
+
+        // The node "finish at the valley station" ends at, and its place; 0 when there is none.
+        u64 GetFinish(u64 from, glm::vec3* last, glm::vec3* station)
+        {
+            const auto* scene = ScriptEngine::GetSceneContext();
+            const auto* network = scene ? Find(*scene) : nullptr;
+            const auto* site = scene ? Construction::Find(*scene) : nullptr;
+            const Id node = network && site ? FindTrailFinish(*scene, from, *last) : 0;
+            if (!node)
+                return 0;
+            const auto& position = network->GetNodes().at(node).Position;
+            const glm::vec2 at(static_cast<f32>(position.X / 100.0), static_cast<f32>(position.Z / 100.0));
+            *station = { at.x, Construction::ReadGroundHeight(*scene, *site, at).value_or(0.0f), at.y };
+            return node;
         }
 
         // Copy the whole editable sketch in one read. Keep native centimetres and
@@ -418,6 +826,7 @@ namespace Kestrel::PisteNetwork
             command.Advertised = ContentRef::FromId(it->Trail.Advertised.ToView());
             command.From = it->Trail.From;
             command.To = it->Trail.To;
+            command.Flags = Construction::IsSmoothTrail(*it) ? kSmoothTrail : 0u;
             command.Count = static_cast<u32>(it->Shape.Points.Num());
             const auto name = it->Trail.Name.ToView();
             if (name.size() >= command.Name.size() || command.Count > command.Points.size())
@@ -452,13 +861,14 @@ namespace Kestrel::PisteNetwork
             {
                 if (!row.Present || !row.Trail.Piste)
                     continue;
-                for (i32 i = 1; i < row.Shape.Points.Num(); ++i)
+                const auto knots = Construction::TraceTrail(row).Knots;
+                for (i32 i = 1; i < knots.Num(); ++i)
                 {
-                    const glm::dvec2 start(row.Shape.Points[i - 1]);
-                    const auto span = glm::dvec2(row.Shape.Points[i]) - start;
+                    const glm::dvec2 start(knots[i - 1].Position);
+                    const auto span = glm::dvec2(knots[i].Position) - start;
                     const auto t = std::clamp(glm::dot(p - start, span) / glm::dot(span, span), 0.0, 1.0);
                     const f64 distance = glm::length(p - start - t * span);
-                    const f64 radius = std::lerp(static_cast<f64>(row.Trail.WidthsCm[i - 1]), static_cast<f64>(row.Trail.WidthsCm[i]), t) / 200.0;
+                    const f64 radius = std::lerp(static_cast<f64>(knots[i - 1].HalfWidth), static_cast<f64>(knots[i].HalfWidth), t);
                     if (distance <= radius && distance < best)
                     {
                         best = distance;
@@ -502,6 +912,8 @@ namespace Kestrel::PisteNetwork
     {
 #if OLO_ENABLE_CSHARP_SCRIPTING
         registry.AddScriptBinding("Kestrel.InternalCalls::Trail_GetPreview", reinterpret_cast<const void*>(&GetPreview));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Trail_GetFit", reinterpret_cast<const void*>(&GetFit));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Trail_GetFinish", reinterpret_cast<const void*>(&GetFinish));
         registry.AddScriptBinding("Kestrel.InternalCalls::Trail_GetSketch", reinterpret_cast<const void*>(&ReadSketch));
         registry.AddScriptBinding("Kestrel.InternalCalls::Trail_GetAt", reinterpret_cast<const void*>(&TrailAt));
         registry.AddScriptBinding("Kestrel.InternalCalls::Trail_GetSnap", reinterpret_cast<const void*>(&GetSnap));

@@ -59,6 +59,9 @@ the owner clip. C# `SetInstanceAnimation(index, clipIndex, phase)` and Lua
 Depth and color draws share the same animation samples. For meshes that fit the
 32 MiB vertex-sample budget per crowd batch, the renderer bakes each submesh's
 skinned positions and normals once per clip and interpolates them per member.
+The near tier's samples of all batches also share one budget: an eighth of the renderer's
+memory budget, 1 GiB while none is known, or `OLO_CROWD_NEAR_POSE_BUDGET_MB`
+([why](../analysis/crowd-clip-store-1748.md#until-the-store-lands)).
 Near geometry uses the full-rate clip. Mid and far geometry use eight intervals.
 A draw can read its shared bone palette when a vertex table does not fit or when
 the previous frame used a different sampling rate at an LOD transition. Morph-bearing
@@ -220,7 +223,8 @@ a `GTEST_SKIP`-unless-flagged tool-mode case (`BenchmarkCaptureTest`), the same 
 
 **MCP:** `olo_benchmark_capture` runs the same core inside a live editor — this is the
 route that runs manifests under `--rhi=vulkan`, since the test binary's headless context
-is GL-only.
+is GL-only. Keep the editor window open for the whole capture: a minimized window renders
+no frames, so the tool stops with an error naming the camera and writes no result (#1871).
 
 Both fronts share one core (`OloEngine/src/OloEngine/Renderer/Benchmark/`):
 
