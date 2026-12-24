@@ -162,10 +162,15 @@ namespace Kestrel::World
             { return !availability || availability(kind, id).State == Availability::Open; };
             // The selected lift closes its stations during testing. The panel
             // answers whether the return itself is ready, independently of it.
-            using Visit = std::pair<Id, bool>;
+            // Not a std::pair: a TArray needs a trivially relocatable element, which a pair is not on Linux.
+            struct Visit
+            {
+                Id Node{};
+                bool Included = false;
+            };
             TArray<Visit> pending;
-            pending.Emplace(line.To, requiredTrail == 0);
-            std::set<Visit> seen;
+            pending.Add({ line.To, requiredTrail == 0 });
+            std::set<std::pair<Id, bool>> seen;
             for (i32 i = 0; i < pending.Num(); ++i)
             {
                 const auto [node, included] = pending[i];
@@ -181,7 +186,7 @@ namespace Kestrel::World
                 {
                     const auto& edge = graph.Segments.at(id);
                     if (edge.Kind == SegmentKind::Ski && open(ElementKind::Segment, id) && (edge.To == line.From || open(ElementKind::Node, edge.To)))
-                        pending.Emplace(edge.To, included || edge.ConstructionObject == requiredTrail);
+                        pending.Add({ edge.To, included || edge.ConstructionObject == requiredTrail });
                 }
             }
             return false;
@@ -279,9 +284,13 @@ namespace Kestrel::World
                     return state && state->Kind == Construction::Kind::Trail && !state->Closures &&
                            state->Status == Construction::Lifecycle::Red;
                 };
-                using Step = std::pair<Id, u64>;
+                struct Step
+                {
+                    Id Node{};
+                    u64 First = 0;
+                };
                 TArray<Step> pending;
-                pending.Emplace(line.To, 0);
+                pending.Add({ line.To, 0 });
                 std::set<Id> visited;
                 for (i32 i = 0; i < pending.Num(); ++i)
                 {
@@ -311,7 +320,7 @@ namespace Kestrel::World
                             if (!next)
                                 next = owner;
                         }
-                        pending.Emplace(edge.To, next);
+                        pending.Add({ edge.To, next });
                     }
                 }
             }
