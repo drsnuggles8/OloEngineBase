@@ -9,7 +9,7 @@ sky is painted again is in [time-of-day-sky.md](time-of-day-sky.md).
 
 | Field | Meaning |
 |---|---|
-| `TimeOfDayComponent::m_SunIntensityMax` ("Sun Strength") | The sun's light above the air, in the units of a directional light's intensity. About four fifths of it arrive at noon. **Strength times exposure = 4.4** shows snow in the sun white under the ACES curve. |
+| `TimeOfDayComponent::m_SunIntensityMax` ("Sun Strength") | The sun's light above the air, in the units of a directional light's intensity. About four fifths of it arrive at noon. **Strength times exposure = 4.4** shows snow in the sun white under the ACES curve, twice that (8.5 in KESTREL) under AgX. |
 | `ProceduralSkyComponent::m_SunStrength` | The same for a scene without a clock. The directional light stays as authored there, so give the sky that light's intensity divided by what the air lets through: 0.8 for a high sun in clear air, 0.5 for one at 25 to 35°. |
 | `m_Turbidity` | Haze. 1 = none, 2.2 = a clear winter day in the Alps, 2.5 = a clear day, 6 = hazy, 10 = thick. |
 | `m_GroundBrightness` | The share of its light the land around throws back: 0.2 meadow and forest, 0.6 and more under snow. |

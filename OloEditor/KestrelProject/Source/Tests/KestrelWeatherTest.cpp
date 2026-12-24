@@ -20,6 +20,7 @@
 #include "OloEngine/Atmosphere/WeatherSystem.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Renderer/AtmosphereSky.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Serialization/Archive.h"
@@ -960,30 +961,55 @@ namespace Kestrel::Tests
             EXPECT_TRUE(clear.FogEnabled);
             EXPECT_NEAR(clear.FogDensity, 0.00006f, 1e-8f);
             EXPECT_NEAR(clear.FogMaxOpacity, 0.08f, 1e-6f) << "more of it hides the valley from high above";
-            EXPECT_LT(glm::distance(clear.FogColor, glm::vec3(0.50f, 0.62f, 0.80f)), 1e-5f);
         }
 
         // What the haze adds to a black mountain 6 km away, as FogCommon.glsl mixes it.
         const auto& weather = weatherOf(loaded);
-        const auto added = [](const WeatherPreset& preset)
+        // Its colour is the computed sky's behind the mountain, not the preset's (#2190): here for a winter
+        // noon at 1,600 m, with the scene's own sun and air, by the angle to the sun.
+        auto suns = loaded->GetAllEntitiesWith<TimeOfDayComponent, ProceduralSkyComponent>();
+        ASSERT_NE(suns.begin(), suns.end());
+        const auto& day = suns.get<TimeOfDayComponent>(*suns.begin());
+        const auto& sky = suns.get<ProceduralSkyComponent>(*suns.begin());
+        using Haze = std::array<glm::vec3, AtmosphereSky::kFogLightSteps>;
+        const auto added = [&day, &sky](const WeatherPreset& preset)
         {
+            const f32 sunHeight = glm::radians(31.0f);
+            AtmosphereSkyParameters now;
+            now.SunDirection = { std::cos(sunHeight), std::sin(sunHeight), 0.0f };
+            now.Air = { ClearAir::HazeFromTurbidity(sky.m_Turbidity) * preset.Haze, 1.6f, sky.m_GroundBrightness };
+            now.SunStrength = TimeOfDaySystem::SunStrength(day.m_SunIntensityMax, sunHeight);
+            now.CloudCover = preset.SunDimming;
+            now.CloudWetness = preset.CloudWetness;
+            Haze haze = AtmosphereSky::FogLight(AtmosphereSky::ComputeUBO(now, 64u));
             const f32 depth = preset.FogDensity * 6'000.0f;
-            return preset.FogEnabled ? preset.FogColor * std::min(1.0f - std::exp(-depth * depth), preset.FogMaxOpacity) : glm::vec3(0.0f);
+            const f32 opacity = preset.FogEnabled ? std::min(1.0f - std::exp(-depth * depth), preset.FogMaxOpacity) : 0.0f;
+            for (glm::vec3& light : haze)
+                light *= opacity;
+            return haze;
         };
-        EXPECT_GT(added(weather.m_PresetClear).b, 0.05f) << "a clear day's mountains are not black";
+        const auto furthest = [](const Haze& a, const Haze& b)
+        {
+            f32 most = 0.0f;
+            for (sizet i = 0; i < a.size(); ++i)
+                most = std::max(most, glm::distance(a[i], b[i]));
+            return most;
+        };
+        for (const glm::vec3& light : added(weather.m_PresetClear))
+            EXPECT_GT(light.b, 0.04f) << "a clear day's mountains are not black";
         const int frames = static_cast<int>(std::lround(weather.m_TransitionDuration * 60.0f));
         ASSERT_GT(frames, 60);
         for (const auto& [from, to] : { std::pair{ &weather.m_PresetClear, &weather.m_PresetOvercast }, std::pair{ &weather.m_PresetOvercast, &weather.m_PresetClear } })
         {
-            glm::vec3 shown = added(*from);
+            Haze shown = added(*from);
             for (int frame = 1; frame <= frames; ++frame)
             {
                 const f32 t = WeatherSystem::EaseSmoothstep(static_cast<f32>(frame) / static_cast<f32>(frames));
-                const glm::vec3 next = added(WeatherSystem::BlendPresets(*from, *to, t));
-                EXPECT_LT(glm::distance(shown, next), 0.01f) << "frame " << frame;
+                const Haze next = added(WeatherSystem::BlendPresets(*from, *to, t));
+                EXPECT_LT(furthest(shown, next), 0.01f) << "frame " << frame;
                 shown = next;
             }
-            EXPECT_LT(glm::distance(shown, added(*to)), 1e-4f);
+            EXPECT_LT(furthest(shown, added(*to)), 1e-4f);
         }
     }
 } // namespace Kestrel::Tests
