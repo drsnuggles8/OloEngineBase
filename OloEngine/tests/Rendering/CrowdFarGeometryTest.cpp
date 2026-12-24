@@ -64,6 +64,95 @@ namespace OloEngine::Tests
         EXPECT_TRUE(BakeCrowdVertexFrames(*geometry, 1, clip, 6).Records.IsEmpty());
     }
 
+    // Every pose of the middle tier stores each of its vertices, so it carries the
+    // drawn ones only: each unchanged from the source, in the source's order.
+    TEST(CrowdMidGeometry, KeepsTheVerticesItsTrianglesUseAndNoOthers)
+    {
+        constexpr u32 cells = 24, stride = cells + 1;
+        TArray<Vertex> vertices;
+        TArray<BoneInfluence> weights;
+        TArray<glm::vec2> lightmap;
+        TArray<u32> indices;
+        TArray<Submesh> parts;
+        for (u32 sheet = 0; sheet < 2; ++sheet)
+        {
+            Submesh part;
+            part.m_BaseVertex = static_cast<u32>(vertices.Num());
+            part.m_BaseIndex = static_cast<u32>(indices.Num());
+            part.m_MaterialIndex = sheet;
+            part.m_IsRigged = true;
+            for (u32 y = 0; y <= cells; ++y)
+                for (u32 x = 0; x <= cells; ++x)
+                {
+                    const glm::vec2 uv(static_cast<f32>(x) / cells, static_cast<f32>(y) / cells);
+                    vertices.Emplace(glm::vec3(uv.x + 3.0f * sheet, uv.y, 0.0f), glm::vec3(0, 0, 1), uv);
+                    lightmap.Add(uv * 0.5f + glm::vec2(0.5f * sheet, 0.0f));
+                    BoneInfluence influence;
+                    influence.SetBoneData(0, x < cells / 2 ? sheet : sheet + 2u, 1.0f);
+                    weights.Add(influence);
+                    if (x < cells && y < cells)
+                    {
+                        const u32 i = part.m_BaseVertex + y * stride + x;
+                        for (const u32 corner : { i, i + 1, i + stride, i + 1, i + stride + 1, i + stride })
+                            indices.Add(corner);
+                    }
+                }
+            part.m_VertexCount = static_cast<u32>(vertices.Num()) - part.m_BaseVertex;
+            part.m_IndexCount = static_cast<u32>(indices.Num()) - part.m_BaseIndex;
+            parts.Add(part);
+        }
+        auto source = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+        source->GetBoneInfluences() = MoveTemp(weights);
+        source->GetLightmapUVs() = MoveTemp(lightmap);
+        source->SetSubmeshes(parts);
+
+        const auto mid = MakeCrowdMidGeometry(source);
+        ASSERT_TRUE(mid);
+        ASSERT_LT(mid->GetIndices().Num(), source->GetIndices().Num());
+        ASSERT_LT(mid->GetVertices().Num() * 2, source->GetVertices().Num());
+        ASSERT_EQ(mid->GetBoneInfluences().Num(), mid->GetVertices().Num());
+        ASSERT_EQ(mid->GetLightmapUVs().Num(), mid->GetVertices().Num());
+        ASSERT_EQ(mid->GetSubmeshes().Num(), 2);
+        TArray<u32> uses;
+        uses.Init(0u, mid->GetVertices().Num());
+        u32 nextVertex = 0;
+        for (i32 sheet = 0; sheet < 2; ++sheet)
+        {
+            const Submesh& part = mid->GetSubmeshes()[sheet];
+            const Submesh& original = source->GetSubmeshes()[sheet];
+            EXPECT_EQ(part.m_BaseVertex, nextVertex) << "the parts' ranges follow each other without a gap";
+            nextVertex += part.m_VertexCount;
+            EXPECT_EQ(part.m_MaterialIndex, original.m_MaterialIndex);
+            for (u32 i = 0; i < part.m_IndexCount; ++i)
+            {
+                const u32 index = mid->GetIndices()[static_cast<i32>(part.m_BaseIndex + i)];
+                ASSERT_GE(index, part.m_BaseVertex);
+                ASSERT_LT(index - part.m_BaseVertex, part.m_VertexCount);
+                ++uses[static_cast<i32>(index)];
+            }
+            u32 from = original.m_BaseVertex;
+            for (u32 v = part.m_BaseVertex; v < nextVertex; ++v)
+            {
+                const auto& kept = mid->GetVertices()[static_cast<i32>(v)];
+                const auto same = [&](u32 candidate)
+                {
+                    return glm::length(source->GetVertices()[static_cast<i32>(candidate)].Position - kept.Position) < 1e-6f;
+                };
+                while (from < original.m_BaseVertex + original.m_VertexCount && !same(from))
+                    ++from;
+                ASSERT_LT(from, original.m_BaseVertex + original.m_VertexCount) << "vertex " << v << " is not the source's next one";
+                EXPECT_LT(glm::length(source->GetVertices()[static_cast<i32>(from)].TexCoord - kept.TexCoord), 1e-6f);
+                EXPECT_LT(glm::length(source->GetLightmapUVs()[static_cast<i32>(from)] - mid->GetLightmapUVs()[static_cast<i32>(v)]), 1e-6f);
+                EXPECT_EQ(source->GetBoneInfluences()[static_cast<i32>(from)].m_BoneIDs[0], mid->GetBoneInfluences()[static_cast<i32>(v)].m_BoneIDs[0]);
+                ++from;
+            }
+        }
+        EXPECT_EQ(nextVertex, static_cast<u32>(mid->GetVertices().Num()));
+        EXPECT_TRUE(std::ranges::all_of(uses, [](u32 count)
+                                        { return count > 0u; }))
+            << "a vertex no triangle uses";
+    }
+
     TEST(CrowdFarGeometry, MultiMaterialSplatsKeepAbsoluteIndicesSurfaceUvsAndBoneMotion)
     {
         // Two disjoint textured patches. Each patch spans two bones so an

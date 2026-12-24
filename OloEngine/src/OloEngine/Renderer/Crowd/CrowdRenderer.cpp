@@ -2,6 +2,7 @@
 #include "OloEngine/Renderer/Crowd/CrowdRenderer.h"
 
 #include "OloEngine/Animation/AnimationSystem.h"
+#include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Renderer/Commands/CommandPacket.h"
 #include "OloEngine/Renderer/Crowd/CrowdGeometry.h"
@@ -23,6 +24,14 @@ namespace OloEngine
     namespace
     {
         std::atomic<u64> s_BatchBuilds{ 0 };
+
+        // Near pose bytes of every live batch (CrowdRenderer::GetNearPoseBudget).
+        std::atomic<u64> s_NearPoseBytes{ 0 };
+        std::atomic<bool> s_NearPoseBudgetReported{ false };
+        std::optional<u64> s_NearPoseBudgetOverride; // tests only
+        // Where the backend reports no memory budget, which OpenGL never does.
+        constexpr u64 kNearPoseBudgetUnknownDevice = 1024ull * 1024ull * 1024ull;
+        constexpr u64 kNearPoseBudgetShare = 8;
 
         // The kernels every crowd renderer binds (see PreloadShaders).
         struct SharedCullKernels
@@ -158,13 +167,25 @@ namespace OloEngine
         u64 Serial = std::numeric_limits<u64>::max();
         f32 Clock = 0.0f, PreviousClock = 0.0f;
         bool Discontinuous = true;
+        u64 NearPoseBytes = 0;
 
-        bool Init(const Ref<MeshSource>& source, const Ref<Skeleton>& rig, const Ref<AnimationClip>& clip)
+        Batch() = default;
+        Batch(const Batch&) = delete;
+        Batch& operator=(const Batch&) = delete;
+        ~Batch()
+        {
+            s_NearPoseBytes.fetch_sub(NearPoseBytes, std::memory_order_relaxed);
+        }
+
+        // `sameBody` is a batch of the same mesh with another clip, or null: the
+        // coarse geometry depends on the mesh alone.
+        bool Init(const Ref<MeshSource>& source, const Ref<Skeleton>& rig, const Ref<AnimationClip>& clip, const Batch* sameBody)
         {
             Clip = clip;
             Rig = rig;
             if (!BakeCrowdClip(*rig, clip, Baked) || !Tiers[0].Set(source) ||
-                !Tiers[1].Set(MakeCrowdMidGeometry(source)) || !Tiers[2].Set(MakeCrowdFarGeometry(source)))
+                !Tiers[1].Set(sameBody ? sameBody->Tiers[1].Source : MakeCrowdMidGeometry(source)) ||
+                !Tiers[2].Set(sameBody ? sameBody->Tiers[2].Source : MakeCrowdFarGeometry(source)))
                 return false;
             const i32 parts = Tiers[0].Meshes.Num();
             const auto coarse = SampleCoarseCrowdClip(Baked);
@@ -177,13 +198,18 @@ namespace OloEngine
             VertexFrames.SetNum(parts * 3);
             for (u32 tier : { 1u, 2u, 0u })
             {
+                if (tier == 0u)
+                    remaining = std::min(remaining, NearPoseRoom());
                 for (i32 part = 0; part < parts; ++part)
                 {
                     auto& frames = VertexFrames[part * 3 + static_cast<i32>(tier)];
                     frames = BakeCrowdVertexFrames(*Tiers[tier].Source, static_cast<u32>(part), tier == 0 ? Baked : coarse, remaining);
                     remaining -= static_cast<u32>(frames.Records.Num());
+                    if (tier == 0u)
+                        NearPoseBytes += static_cast<u64>(frames.Records.Num()) * sizeof(InstanceData);
                 }
             }
+            s_NearPoseBytes.fetch_add(NearPoseBytes, std::memory_order_relaxed);
             for (u32 level = 0; level < 2; ++level)
             {
                 if (Tiers[level + 1].Meshes.Num() != parts)
@@ -197,6 +223,19 @@ namespace OloEngine
                 }
             }
             return CalculateClipBounds(*source);
+        }
+
+        // The records a new batch may still take from the shared budget.
+        static u32 NearPoseRoom()
+        {
+            const u64 budget = CrowdRenderer::GetNearPoseBudget();
+            const u64 used = CrowdRenderer::GetNearPoseBytes();
+            const u64 room = budget > used ? (budget - used) / sizeof(InstanceData) : 0;
+            constexpr u64 kWholeBatch = (32u * 1024u * 1024u) / sizeof(InstanceData);
+            if (room < kWholeBatch && !s_NearPoseBudgetReported.exchange(true, std::memory_order_relaxed))
+                OLO_CORE_INFO("[Crowd] the near guests' posed vertices fill their budget ({} of {} MiB): further clips skin near guests from the bones",
+                              used >> 20u, budget >> 20u);
+            return static_cast<u32>(std::min(room, kWholeBatch));
         }
 
         bool CalculateClipBounds(const MeshSource& source)
@@ -359,6 +398,27 @@ namespace OloEngine
         return s_BatchBuilds.load(std::memory_order_relaxed);
     }
 
+    void CrowdRenderer::SetNearPoseBudget(std::optional<u64> bytes)
+    {
+        s_NearPoseBudgetOverride = bytes;
+        s_NearPoseBudgetReported.store(false, std::memory_order_relaxed);
+    }
+
+    u64 CrowdRenderer::GetNearPoseBudget()
+    {
+        if (s_NearPoseBudgetOverride)
+            return *s_NearPoseBudgetOverride;
+        if (const auto megabytes = Levers::CrowdNearPoseBudgetMb())
+            return static_cast<u64>(*megabytes) * 1024ull * 1024ull;
+        const auto& device = Renderer3D::GetMemoryAdmission().BudgetBytes;
+        return device ? *device / kNearPoseBudgetShare : kNearPoseBudgetUnknownDevice;
+    }
+
+    u64 CrowdRenderer::GetNearPoseBytes()
+    {
+        return s_NearPoseBytes.load(std::memory_order_relaxed);
+    }
+
     void CrowdRenderer::FinishView()
     {
         const auto serial = Renderer3D::GetPhysicalFrameSerial();
@@ -488,8 +548,13 @@ namespace OloEngine
         auto& cache = m_Batches[{ owner, clipIndex }];
         if (!cache || cache->Tiers[0].Source != source || cache->Rig != rig || cache->Clip != animation.m_CurrentClip)
         {
+            // The batch being replaced, if any, is no donor: its rig or mesh changed.
+            const Batch* sameBody = nullptr;
+            for (const auto& [key, other] : m_Batches)
+                if (key.first == owner && other && other != cache && other->Tiers[0].Source == source)
+                    sameBody = other.get();
             auto candidate = std::make_unique<Batch>();
-            if (!candidate->Init(source, rig, animation.m_CurrentClip))
+            if (!candidate->Init(source, rig, animation.m_CurrentClip, sameBody))
             {
                 SubmitIndividual(m_Individual, owner, pickingID, source, rig, animation, placements, materials, effectiveCastShadows, shadowCascadeMask);
                 return true;

@@ -603,6 +603,109 @@ namespace OloEngine::Tests
         EXPECT_EQ(CrowdRenderer::GetBatchBuildCount(), built + 1);
     }
 
+    namespace
+    {
+        // A crowd without members drops its batches, so a budget reaches the next ones.
+        struct NearPoseBudgetScope
+        {
+            explicit NearPoseBudgetScope(u64 bytes)
+            {
+                CrowdRenderer::SetNearPoseBudget(bytes);
+            }
+            ~NearPoseBudgetScope()
+            {
+                CrowdRenderer::SetNearPoseBudget(std::nullopt);
+            }
+            NearPoseBudgetScope(const NearPoseBudgetScope&) = delete;
+            NearPoseBudgetScope& operator=(const NearPoseBudgetScope&) = delete;
+        };
+    } // namespace
+
+    // The posed vertices of near guests are a cache (#1748): without room for them
+    // a clip is skinned from its bones, and nobody sees a difference.
+    TEST_F(CrowdVisualEvidence, NearGuestsLookTheSameWithoutTheirPosedVertices)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& animation = Owner.GetComponent<AnimationStateComponent>();
+        animation.m_IsPlaying = false;
+        animation.m_CurrentTime = 0.19f;
+        auto& members = Owner.GetComponent<InstancedMeshComponent>();
+        Owner.GetComponent<CrowdAnimationComponent>().m_NearPixels = 40.0f;
+        EditorCamera camera(45.0f, 640.0f / 360.0f, 0.05f, 1400.0f);
+        camera.SetViewportSize(640, 360);
+        camera.SetPose({ 0, 4, 12 }, 0, std::atan2(4.0f, 20.0f));
+        for (const auto& [path, name] : std::array<std::pair<RenderingPath, const char*>, 3>{
+                 { { RenderingPath::Forward, "Forward" }, { RenderingPath::ForwardPlus, "ForwardPlus" }, { RenderingPath::Deferred, "Deferred" } } })
+        {
+            SCOPED_TRACE(name);
+            Renderer3D::GetRendererSettings().Path = path;
+            Renderer3D::ApplyRendererSettings();
+            const auto draw = [&](u64 budget, Frame& out, Frame* repeat)
+            {
+                const NearPoseBudgetScope scope(budget);
+                Frame empty;
+                members.Instances.Reset();
+                members.InvalidateMergedCache();
+                ASSERT_NO_FATAL_FAILURE(Capture(camera, empty));
+                ASSERT_EQ(CrowdRenderer::GetNearPoseBytes(), 0u) << "no guests, no copies";
+                members.Instances = Placements;
+                members.InvalidateMergedCache();
+                ASSERT_NO_FATAL_FAILURE(Capture(camera, out));
+                if (repeat)
+                    ASSERT_NO_FATAL_FAILURE(Capture(camera, *repeat));
+                EXPECT_EQ(CrowdRenderer::GetNearPoseBytes() > 0u, budget > 0u);
+                EXPECT_LE(CrowdRenderer::GetNearPoseBytes(), budget);
+                EXPECT_GT(GetScene().ReadCrowdVisibilityCounts().Visible[0], 5u) << "guests close enough to matter";
+                EXPECT_GT(ChangedPixels(out, empty), 1'000u) << "control: they are drawn";
+            };
+            Frame fromBones, posed, repeat;
+            ASSERT_NO_FATAL_FAILURE(draw(0u, fromBones, nullptr));
+            ASSERT_NO_FATAL_FAILURE(draw(1024ull * 1024ull * 1024ull, posed, &repeat));
+            const u32 noise = ChangedPixels(posed, repeat);
+            const u32 changed = ChangedPixels(posed, fromBones);
+            std::cout << "[ CROWD ] " << name << " posedAgainstBones=" << changed << " repeat=" << noise
+                      << " rmse=" << VisualEvidence::Rgba8Rmse(posed.Pixels, fromBones.Pixels) << '\n';
+            EXPECT_LE(changed, noise + 4u);
+        }
+    }
+
+    TEST_F(CrowdVisualEvidence, AllClipsShareOneBudgetForNearGuests)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& members = Owner.GetComponent<InstancedMeshComponent>();
+        members.CastShadows = false;
+        EditorCamera camera(45.0f, 640.0f / 360.0f, 0.05f, 1400.0f);
+        camera.SetViewportSize(640, 360);
+        camera.SetPose({ 0, 4, 12 }, 0, std::atan2(4.0f, 20.0f));
+        Frame frame;
+        u64 oneClip = 0;
+        {
+            const NearPoseBudgetScope scope(1024ull * 1024ull * 1024ull);
+            members.Instances = Placements;
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+            oneClip = CrowdRenderer::GetNearPoseBytes();
+            ASSERT_GT(oneClip, 0u);
+            // Control: with room left the second clip gets its own.
+            ASSERT_TRUE(members.SetInstanceAnimation(2, 2, 0.4f));
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+            ASSERT_GT(CrowdRenderer::GetNearPoseBytes(), oneClip);
+            members.Instances.Reset();
+            members.InvalidateMergedCache();
+            ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+            ASSERT_EQ(CrowdRenderer::GetNearPoseBytes(), 0u);
+        }
+        const NearPoseBudgetScope scope(oneClip);
+        members.Instances = Placements;
+        members.InvalidateMergedCache();
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        EXPECT_EQ(CrowdRenderer::GetNearPoseBytes(), oneClip);
+        ASSERT_TRUE(members.SetInstanceAnimation(2, 2, 0.4f));
+        ASSERT_NO_FATAL_FAILURE(Capture(camera, frame));
+        EXPECT_EQ(CrowdRenderer::GetNearPoseBytes(), oneClip) << "the budget is full: the second clip goes without";
+        EXPECT_EQ(GetScene().ReadCrowdVisibilityCounts().Members, static_cast<u32>(Placements.Num())) << "and is drawn all the same";
+        EXPECT_EQ(RendererProfiler::GetInstance().GetLastCompletedFrameData().m_AnimatedSubmeshPackets, 6u);
+    }
+
     TEST_F(CrowdVisualEvidence, PatchedMaterialReachesAtlasAndIndividualDraws)
     {
         OLO_ENSURE_GPU_OR_SKIP();
