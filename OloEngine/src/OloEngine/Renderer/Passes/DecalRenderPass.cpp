@@ -164,18 +164,32 @@ namespace OloEngine
         RHI::ResourceHandle entityTextureID{};
         if (m_SelectedSceneEntityTexture.IsValid())
             entityTextureID = context.ResolveTextureHandle(m_SelectedSceneEntityTexture);
+        // Without a decal that has a receiver there is no copy. No draw reads the slot then, but the
+        // shader declares an integer sampler there, and an earlier pass may have left a colour texture.
+        if (!entityTextureID.IsValid())
+        {
+            if (!m_NoEntities)
+            {
+                TextureSpecification spec;
+                spec.Width = 1;
+                spec.Height = 1;
+                spec.Format = ImageFormat::R32I;
+                spec.SRGB = false;
+                spec.GenerateMips = false;
+                m_NoEntities = Texture2D::Create(spec);
+                i32 nobody = -1;
+                m_NoEntities->SetData(&nobody, sizeof(nobody));
+            }
+            entityTextureID = m_NoEntities->GetRHIHandle();
+        }
         // Both forward variants read depth and entity IDs as pass-level state.
         const auto publishSceneInputs = [&]()
         {
             HeapBinding::PublishTextureOffsetAndBind(ShaderBindingLayout::TEX_POSTPROCESS_DEPTH, depthTextureID,
                                                      RHI::HeapSlotLifetime::FrameTransient);
-            // Without a decal that has a receiver there is no copy, and no draw samples the slot.
-            if (entityTextureID.IsValid())
-            {
-                HeapBinding::PublishTextureOffsetAndBind(ShaderBindingLayout::TEX_USER_2, entityTextureID,
-                                                         RHI::HeapSlotLifetime::FrameTransient);
-                CommandDispatch::InvalidateTextureSlot(ShaderBindingLayout::TEX_USER_2);
-            }
+            HeapBinding::PublishTextureOffsetAndBind(ShaderBindingLayout::TEX_USER_2, entityTextureID,
+                                                     RHI::HeapSlotLifetime::FrameTransient);
+            CommandDispatch::InvalidateTextureSlot(ShaderBindingLayout::TEX_USER_2);
             HeapBinding::FlushOffsets();
         };
 
