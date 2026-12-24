@@ -261,19 +261,35 @@ namespace Kestrel::Snow
         return wear >= 250 ? Quality::Crud : Quality::Packed;
     }
 
+    namespace
+    {
+        // The snowpack's cell at a place; none without a snowpack or off its terrain.
+        std::optional<i32> CellAt(const Scene& scene, const Field* field, glm::vec2 absoluteXZ)
+        {
+            const auto* weather = Weather::Find(scene);
+            if (!field || !weather || !weather->Microclimate)
+                return std::nullopt;
+            const auto uv = Weather::TerrainUV(*weather->Microclimate, absoluteXZ);
+            if (!uv)
+                return std::nullopt;
+            const auto cell = [](f32 fraction)
+            { return std::min(static_cast<i32>(fraction * kResolution), kResolution - 1); };
+            return field->Grid.Index(cell(uv->x), cell(uv->y));
+        }
+    } // namespace
+
     Quality QualityAt(const Scene& scene, glm::vec2 absoluteXZ)
     {
         const auto* field = Find(scene);
-        const auto* weather = Weather::Find(scene);
-        if (!field || !weather || !weather->Microclimate)
-            return Quality::Packed;
-        const auto uv = Weather::TerrainUV(*weather->Microclimate, absoluteXZ);
-        if (!uv)
-            return Quality::Packed;
-        const auto cell = [](f32 fraction)
-        { return std::min(static_cast<i32>(fraction * kResolution), kResolution - 1); };
-        const i32 index = field->Grid.Index(cell(uv->x), cell(uv->y));
-        return Classify(field->Grid[index].Snow, field->Wear[index]);
+        const auto index = CellAt(scene, field, absoluteXZ);
+        return index ? Classify(field->Grid[*index].Snow, field->Wear[*index]) : Quality::Packed;
+    }
+
+    f32 DepthAt(const Scene& scene, glm::vec2 absoluteXZ)
+    {
+        const auto* field = Find(scene);
+        const auto index = CellAt(scene, field, absoluteXZ);
+        return index ? static_cast<f32>(field->Grid[*index].Snow.DepthMm()) * 0.001f : 0.0f;
     }
 
     Snowpack::Forcing ForcingOf(const Climate::Hour& hour, f32 altitudeMetres)

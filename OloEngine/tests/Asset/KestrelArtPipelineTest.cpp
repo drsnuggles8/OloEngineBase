@@ -437,7 +437,8 @@ namespace
 
     // Every building the build mode offers draws its validated model: Buildings.olocontent's Mesh
     // handle resolves in KESTREL's registry to a spec part whose Size is the definition's Size,
-    // so the placement checks and the drawn building agree.
+    // so the placement checks and the drawn building agree. Its SnowMesh, the same building with
+    // snow on the roof (#2165), stands on the same footprint and may be a little taller.
     TEST(KestrelArtPipeline, EveryBuildingDefinitionNamesAValidatedModelOfItsSize)
     {
         AssetRegistry registry;
@@ -451,36 +452,42 @@ namespace
             ++buildings;
             const std::string id = definition["Id"].as<std::string>();
             SCOPED_TRACE(id);
-            ASSERT_TRUE(definition["Mesh"]) << "the build mode would draw a tinted box";
-            const u64 handle = std::stoull(definition["Mesh"].as<std::string>());
-            const AssetMetadata metadata = registry.GetMetadata(AssetHandle(handle));
-            ASSERT_TRUE(metadata.IsValid()) << "Mesh " << handle << " is not in AssetRegistry.oar";
-            const fs::path model = ProjectDir() / metadata.FilePath;
-            ASSERT_EQ(model.extension(), ".gltf") << metadata.FilePath.generic_string();
-            bool found = false;
-            for (const fs::path& spec : fs::directory_iterator(model.parent_path()))
+            for (const char* const field : { "Mesh", "SnowMesh" })
             {
-                if (spec.extension() != ".oloassetspec")
-                    continue;
-                for (const PartSpec& part : LoadAssetSpec(spec).Parts)
+                SCOPED_TRACE(field);
+                ASSERT_TRUE(definition[field]) << "the build mode would draw a tinted box, or a bare roof in the snow";
+                const u64 handle = std::stoull(definition[field].as<std::string>());
+                const AssetMetadata metadata = registry.GetMetadata(AssetHandle(handle));
+                ASSERT_TRUE(metadata.IsValid()) << field << ' ' << handle << " is not in AssetRegistry.oar";
+                const fs::path model = ProjectDir() / metadata.FilePath;
+                ASSERT_EQ(model.extension(), ".gltf") << metadata.FilePath.generic_string();
+                const bool snow = std::string_view(field) == "SnowMesh";
+                EXPECT_EQ(model.stem().string().ends_with("Snow"), snow) << metadata.FilePath.generic_string();
+                bool found = false;
+                for (const fs::path& spec : fs::directory_iterator(model.parent_path()))
                 {
-                    if (fs::path(part.Mesh.ToStdString()).filename() != model.filename())
+                    if (spec.extension() != ".oloassetspec")
                         continue;
-                    found = true;
-                    EXPECT_EQ(part.Kind.ToView(), "Building");
-                    for (int axis = 0; axis < 3; ++axis)
-                        EXPECT_NEAR(part.Size[axis], definition["Size"][axis].as<f32>(), 1e-4f) << "axis " << axis;
-                    // The ground rectangle placement reserves is the definition's footprint.
-                    ASSERT_TRUE(part.HasFootprint);
-                    const f32 halfX = definition["Size"][0].as<f32>() * 0.5f;
-                    const f32 halfZ = definition["Size"][2].as<f32>() * 0.5f;
-                    EXPECT_NEAR(part.Footprint.x, -halfX, 1e-4f);
-                    EXPECT_NEAR(part.Footprint.y, -halfZ, 1e-4f);
-                    EXPECT_NEAR(part.Footprint.z, halfX, 1e-4f);
-                    EXPECT_NEAR(part.Footprint.w, halfZ, 1e-4f);
+                    for (const PartSpec& part : LoadAssetSpec(spec).Parts)
+                    {
+                        if (fs::path(part.Mesh.ToStdString()).filename() != model.filename())
+                            continue;
+                        found = true;
+                        EXPECT_EQ(part.Kind.ToView(), "Building");
+                        for (int axis = 0; axis < 3; ++axis)
+                            EXPECT_NEAR(part.Size[axis], definition["Size"][axis].as<f32>(), snow && axis == 1 ? 0.5f : 1e-4f) << "axis " << axis;
+                        // The ground rectangle placement reserves is the definition's footprint.
+                        ASSERT_TRUE(part.HasFootprint);
+                        const f32 halfX = definition["Size"][0].as<f32>() * 0.5f;
+                        const f32 halfZ = definition["Size"][2].as<f32>() * 0.5f;
+                        EXPECT_NEAR(part.Footprint.x, -halfX, 1e-4f);
+                        EXPECT_NEAR(part.Footprint.y, -halfZ, 1e-4f);
+                        EXPECT_NEAR(part.Footprint.z, halfX, 1e-4f);
+                        EXPECT_NEAR(part.Footprint.w, halfZ, 1e-4f);
+                    }
                 }
+                EXPECT_TRUE(found) << model.generic_string() << " has no spec part";
             }
-            EXPECT_TRUE(found) << model.generic_string() << " has no spec part";
         }
         EXPECT_GE(buildings, 6u);
     }

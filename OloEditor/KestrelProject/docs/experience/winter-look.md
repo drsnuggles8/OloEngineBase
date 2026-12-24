@@ -67,16 +67,22 @@ about 3 % at 3 km, 12 % at 6 km, 35 % at most. Without it the mountains behind t
 2026-12-24). It grows with the square of the distance and does not follow the sun, so a clear night has it too. A save keeps the
 haze it was made with.
 
-## What buildings and lifts would need
+## Buildings
 
-Not built. The same map already holds what they need: a depth and a canopy load at any place. Still missing:
+A placed building is drawn as its model with snow, `SnowMesh` in
+[Buildings.olocontent](../../Assets/Content/Buildings.olocontent), while snow lies where it stands: from 8 cm on, until
+less than 4 cm are left, so that a thaw does not make roofs flicker (`Construction::KeepsRoofSnow`). The game looks once
+for every hour of snow. Both models of a building are loaded when it is placed or its save is loaded, not with the
+first snowfall in the middle of the game. No save and no digest holds the choice: a loaded save decides afresh, so between
+4 and 8 cm its roofs are bare.
 
-- a snow share per roof material, taken from the depth at the building's foot, with its own slope limit
-  and a heat loss that keeps a warm roof bare;
-- a thickness for the eaves and the ridge, since a roof carries half a metre that a colour cannot show;
-- for lifts, snow on the top of towers, sheaves and parked chairs, shaken off the moving ones.
+All or nothing, for now: no slow growing, no slope limit, no warm roof that stays bare. The snow on it is part of the
+model and does not follow the depth.
 
-`SnowSettings.Enabled`, the engine's cover by height and slope, stays off here: it would whiten skiers too.
+## What lifts would need
+
+Not built: snow on the top of towers, sheaves and parked chairs, shaken off the moving ones, and on the roofs of the
+stations. The map already holds a depth and a canopy load at any place.
 
 ## Evidence
 
