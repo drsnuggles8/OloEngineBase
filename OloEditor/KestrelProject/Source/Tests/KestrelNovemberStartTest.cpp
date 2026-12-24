@@ -423,19 +423,20 @@ namespace Kestrel::Tests
     }
 
     // Prints what a player's first open days are like, hour by hour: who comes, who waits and how long.
-    // OLO_KESTREL_OPENING_DAYS lists the runs to play as winters:lifts:market, for example "3:1:100,3:2:100,1:1:50".
+    // OLO_KESTREL_OPENING_DAYS lists the runs to play as winters:lifts:market:restaurant, for example "3:1:100:0,1:2:50:0".
+    // The restaurant beside the bottom station: 0 none, 1 before the opening, 2 bought on the first evening.
     TEST(KestrelNovemberStart, OpeningDaysHourByHour)
     {
         const auto wanted = Env::Get("OLO_KESTREL_OPENING_DAYS");
         if (!wanted || wanted->empty())
-            GTEST_SKIP() << "Set OLO_KESTREL_OPENING_DAYS=3:1:100 to print the first open days";
+            GTEST_SKIP() << "Set OLO_KESTREL_OPENING_DAYS=3:1:100:0 to print the first open days";
         const auto content = GameModuleHost::GetActiveContent();
         ASSERT_TRUE(content && content->Database);
         const auto normals = Weather::ReadSliceNormals(*content->Database);
         ASSERT_TRUE(normals);
         const auto need = Snow::NeedOf(content->Database.get(), "kestrel.piste_rule.eu_blue");
 
-        const auto play = [&](u64 number, u32 lifts, u32 market)
+        const auto play = [&](u64 number, u32 lifts, u32 market, u32 restaurant)
         {
             ResetWaterSystems();
             auto scene = NewGame(Json::object(), number);
@@ -519,7 +520,7 @@ namespace Kestrel::Tests
             }
             const auto cash = [&]
             { return Ledger::Balance(*Ledger::FindBook(*Ledger::Find(*scene), Construction::kBook), Ledger::Account::Cash); };
-            std::cout << "[Opening] winter " << number << ", lifts " << lifts << ", market " << market << " %: " << cash() << " left after building\n";
+            std::cout << "[Opening] winter " << number << ", lifts " << lifts << ", market " << market << " %, restaurant " << restaurant << ": " << cash() << " left after building\n";
             for (const u64 lift : built)
                 ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ lift }));
             ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + Construction::Find(*scene)->TestDurationSeconds));
@@ -529,12 +530,24 @@ namespace Kestrel::Tests
                     ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ object }));
             }
 
+            const auto openRestaurant = [&]
+            {
+                ASSERT_NO_FATAL_FAILURE(apply(Construction::kPlace, FirstDescent::Restaurant(*scene)));
+                const u64 kitchen = records.Last().Id;
+                ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ kitchen }));
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + Construction::Find(*scene)->TestDurationSeconds));
+                ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ kitchen }));
+                std::cout << "[Opening] a restaurant opens, " << cash() << " left\n";
+            };
+            if (restaurant == 1)
+                ASSERT_NO_FATAL_FAILURE(openRestaurant());
+
             // The season opens on 15 December, 44 days after the start; on to the first morning with snow on the run.
             u64 day = 44;
             ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, day * kSecondsPerDay + 8 * 3'600));
             while (Snow::IsRunClosedForSnow(*scene, runs[0]) && day < 75)
                 ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, ++day * kSecondsPerDay + 8 * 3'600));
-            for (const u64 last = day + 3; day < last; ++day)
+            for (const u64 first = day, last = day + 3; day < last; ++day)
             {
                 const auto date = [&]
                 { return Today(*scene); }();
@@ -565,6 +578,9 @@ namespace Kestrel::Tests
                 const auto& economy = *Economy::Find(*scene);
                 std::cout << std::format("[Opening] day: {} thought of coming, {} came, {} stayed away; satisfaction {}, cash {}\n", economy.CandidatesToday, economy.VisitingToday,
                                          economy.ChoseNotToVisitToday, Guests::Satisfaction(*Guests::Find(*scene)), cash());
+                std::cout << "[Opening] meals sold: " << Guests::Find(*scene)->Day.Meals << ", hungry: " << Guests::Find(*scene)->Day.Complaints[static_cast<sizet>(Guests::Reason::Hunger)] << '\n';
+                if (restaurant == 2 && day == first)
+                    ASSERT_NO_FATAL_FAILURE(openRestaurant());
                 ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (day + 1) * kSecondsPerDay + 8 * 3'600));
             }
             // What four weeks of it earn: when is the next lift paid for?
@@ -583,15 +599,15 @@ namespace Kestrel::Tests
         for (std::string entry; std::getline(list, entry, ',');)
         {
             u64 winters = 0;
-            u32 lifts = 0, market = 0;
-            char first = 0, second = 0;
+            u32 lifts = 0, market = 0, restaurant = 0;
+            char first = 0, second = 0, third = 0;
             std::istringstream fields(entry);
-            ASSERT_TRUE(fields >> winters >> first >> lifts >> second >> market && first == ':' && second == ':') << entry;
+            ASSERT_TRUE(fields >> winters >> first >> lifts >> second >> market >> third >> restaurant && first == ':' && second == ':' && third == ':') << entry;
             for (u64 number = 1; winters > 0 && number < 1'000; ++number)
             {
                 if (!Snow::IsGoodFirstWinter(*normals, number, FirstDescent::kBaseAltitudeMetres, need))
                     continue;
-                ASSERT_NO_FATAL_FAILURE(play(number, lifts, market)) << entry;
+                ASSERT_NO_FATAL_FAILURE(play(number, lifts, market, restaurant)) << entry;
                 --winters;
             }
         }
