@@ -39,6 +39,7 @@
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
+#include "TestPaths.h"
 
 #include <cmath>
 #include <filesystem>

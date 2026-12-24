@@ -51,21 +51,27 @@ TEST(GPUCullRoutingContract, ASmallBatchOrCullingOffNeverTakesTheGPUCull)
 
 TEST(GPUCullRoutingContract, TwoPhaseOcclusionRunsOnlyWithTheOcclusionKernel)
 {
-    EXPECT_TRUE(GPUCullRouting::UseTwoPhaseOcclusion(/*hzb=*/true, /*frozen=*/false, /*occlusionKernel=*/true));
-    EXPECT_FALSE(GPUCullRouting::UseTwoPhaseOcclusion(true, false, /*occlusionKernel=*/false))
+    EXPECT_TRUE(GPUCullRouting::UseTwoPhaseOcclusion(/*hzb=*/true, /*frozen=*/false, /*occlusionKernel=*/true, /*depthTested=*/true));
+    EXPECT_FALSE(GPUCullRouting::UseTwoPhaseOcclusion(true, false, /*occlusionKernel=*/false, true))
         << "without the kernel that writes phase 2's indirect command, the batch culls single-phase";
 }
 
 TEST(GPUCullRoutingContract, TwoPhaseOcclusionStaysOffWhenHiZIsOffOrTheCullingCameraIsFrozen)
 {
-    EXPECT_FALSE(GPUCullRouting::UseTwoPhaseOcclusion(/*hzb=*/false, false, true));
-    EXPECT_FALSE(GPUCullRouting::UseTwoPhaseOcclusion(true, /*frozen=*/true, true))
+    EXPECT_FALSE(GPUCullRouting::UseTwoPhaseOcclusion(/*hzb=*/false, false, true, true));
+    EXPECT_FALSE(GPUCullRouting::UseTwoPhaseOcclusion(true, /*frozen=*/true, true, true))
         << "a frozen culling camera keeps the retained pyramid (#726)";
+}
+
+TEST(GPUCullRoutingContract, OcclusionNeverCullsAMaterialThatIgnoresDepth)
+{
+    EXPECT_FALSE(GPUCullRouting::UseTwoPhaseOcclusion(true, false, true, /*depthTested=*/false))
+        << "a draw without a depth test shows through whatever hides its bounds";
 }
 
 // The decisions are constexpr: the same answers hold at compile time.
 static_assert(!GPUCullRouting::UseGPUCull(true, false, 1u << 20, kThreshold));
-static_assert(!GPUCullRouting::UseTwoPhaseOcclusion(true, false, false));
+static_assert(!GPUCullRouting::UseTwoPhaseOcclusion(true, false, false, true));
 
 TEST(GPUCullRoutingContract, MixedBatchRebasesOnlyWorldSpaceInstances)
 {

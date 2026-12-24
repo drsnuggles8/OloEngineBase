@@ -71,7 +71,7 @@ TEST(VulkanTextureInPlaceReload, SkipsWhenNotCompiledIn)
 #include "Platform/Vulkan/VulkanTexture.h"
 
 #include "ScopedRendererApi.h"
-#include "VulkanTestSupport.h"
+#include "VulkanDeviceTest.h"
 #include "TestTempDir.h"
 
 #include <stb_image/stb_image_write.h>
@@ -204,55 +204,12 @@ void main()
 
 namespace OloEngine::Tests
 {
-    class VulkanTextureInPlaceReload : public ::testing::Test
+    class VulkanTextureInPlaceReload : public OloEngine::Tests::VulkanDeviceTest
     {
       protected:
-        void SetUp() override
+        void SetUpDeviceCase() override
         {
-            OLO_VULKAN_DEVICE_OR_SKIP();
-
-            m_Device = std::make_unique<VulkanDevice>();
-            try
-            {
-                m_Device->Init([](VkInstance)
-                               { return VK_NULL_HANDLE; });
-            }
-            catch (const std::exception& e)
-            {
-                m_Device.reset();
-                GTEST_SKIP() << "Vulkan bring-up refused on a contract-satisfying machine: " << e.what();
-            }
-
-            VulkanDevice::ResetValidationErrorCount();
-
-            VkCommandBufferAllocateInfo allocInfo{};
-            allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-            allocInfo.commandPool = m_Device->GetCommandPool();
-            allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-            allocInfo.commandBufferCount = 1;
-            ASSERT_EQ(vkAllocateCommandBuffers(m_Device->GetDevice(), &allocInfo, &m_Cmd), VK_SUCCESS);
-
-            VkFenceCreateInfo fenceInfo{};
-            fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-            ASSERT_EQ(vkCreateFence(m_Device->GetDevice(), &fenceInfo, nullptr, &m_Fence), VK_SUCCESS);
-        }
-
-        void TearDown() override
-        {
-            if (!m_Device)
-                return;
-            vkDeviceWaitIdle(m_Device->GetDevice());
-            VulkanPipelineBuilder::Get().ReleaseAll();
-            VulkanPipelineCache::Get().SaveAndDestroy();
-            VulkanFrameArena::Get().ReleaseBuffers();
-            VulkanResourceHeap::Get().Release();
-            VulkanDeferredReclaim::Get().FlushAll();
-            if (m_Fence != VK_NULL_HANDLE)
-                vkDestroyFence(m_Device->GetDevice(), m_Fence, nullptr);
-            EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u)
-                << "Zero validation errors (sync validation included in debug builds)";
-            m_Device->Shutdown();
-            m_Device.reset();
+            CreateSubmissionResources();
         }
 
         void SubmitFrame(VulkanRendererAPI& api, const std::function<void()>& work)
@@ -276,10 +233,6 @@ namespace OloEngine::Tests
             queryCompletion->Completed = true;
             VulkanDeferredReclaim::Get().NotifyFrameCompleted();
         }
-
-        std::unique_ptr<VulkanDevice> m_Device;
-        VkCommandBuffer m_Cmd = VK_NULL_HANDLE;
-        VkFence m_Fence = VK_NULL_HANDLE;
     };
 
     // -------------------------------------------------------------------------

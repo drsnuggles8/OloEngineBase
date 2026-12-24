@@ -40,6 +40,9 @@ namespace OloEngine
         // Draw a textured rect at pixel coordinates
         static void DrawRect(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor = glm::vec4(1.0f), int entityID = -1);
 
+        // Draw a textured rect at pixel coordinates with explicit UV bounds
+        static void DrawRect(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec2& uvMin, const glm::vec2& uvMax, const glm::vec4& tintColor = glm::vec4(1.0f), int entityID = -1);
+
         // 9-slice: draws a texture with fixed-size borders and stretched center
         static void DrawNineSlice(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& borderInsets, const glm::vec4& tintColor = glm::vec4(1.0f), int entityID = -1);
 

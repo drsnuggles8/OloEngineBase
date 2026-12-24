@@ -23,12 +23,18 @@
 #include "PBRCommon.glsl"
 #include "VirtualDebugViz.glsl"
 #include "VirtualGeometryGpuStructs.glsl"
+#include "SurfaceFacing.glsl"
 
 // Cluster + visible records for the debug visualization (already bound at these
 // SSBO points by the cull; read only when u_DebugMode != 0). Struct layouts
 // come from the shared header — one GLSL spelling of the C++ mirrors.
 layout(std430, binding = 33) readonly buffer VirtualClustersDbgBuf { VirtualCluster dbgClusters[]; };
 layout(std430, binding = 38) readonly buffer VirtualVisibleDbgBuf { VisibleCluster dbgVisible[]; };
+
+// This draw's instance, for the facing test: the same buffer and draw block the
+// geometry stages read.
+#include "VirtualDrawInfo.glsl"
+layout(std430, binding = 35) readonly buffer VirtualInstances { VirtualInstance instances[]; };
 
 // PBR Material UBO (binding 2) — identical layout to PBR_GBuffer so the same
 // PODMaterialData upload path works unchanged for virtual geometry.
@@ -178,7 +184,7 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
 // about, and the reason it is read with `#ifdef` and never defined here.
 #include "BindlessHeap.glsl"
 #ifdef OLO_MATERIAL_VULKAN_HEAP_READER
-// The heap arrays and OLO_HEAP_MATERIAL_TEX_2D; guarded internally by
+// The heap arrays and OLO_HEAP_SURFACE_TEX_2D; guarded internally by
 // `#ifdef OLO_VULKAN`, so it contributes nothing on any other route.
 #include "DescriptorHeapTextures.glsl"
 
@@ -188,11 +194,11 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
 //
 // NO `OLO_MATERIAL_HEAP_READER` HERE: that token is the GL raw-GLSL route's
 // marker, and a shader carrying it takes the ARB_bindless_texture arm.
-#define u_AlbedoMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_ALBEDO_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_MetallicRoughnessMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_METALLIC_ROUGHNESS_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_NormalMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_NORMAL_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_AOMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_AO_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
-#define u_EmissiveMap OLO_HEAP_MATERIAL_TEX_2D(OLO_MATERIAL_EMISSIVE_OFFSET, OLO_MATERIAL_SAMPLER_OFFSET)
+#define u_AlbedoMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_ALBEDO_OFFSET)
+#define u_MetallicRoughnessMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_METALLIC_ROUGHNESS_OFFSET)
+#define u_NormalMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_NORMAL_OFFSET)
+#define u_AOMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_AO_OFFSET)
+#define u_EmissiveMap OLO_HEAP_SURFACE_TEX_2D(OLO_MATERIAL_EMISSIVE_OFFSET)
 #elif defined(OLO_BINDLESS)
 #define OLO_MATERIAL_HEAP_READER 1
 #define u_AlbedoMap OLO_MATERIAL_TEX_2D(OLO_MATERIAL_ALBEDO_OFFSET)
@@ -269,6 +275,9 @@ void main()
     {
         N = OLO_MAT_NORMAL(u_NormalMap, v_TexCoord, v_WorldPos, v_Normal, u_NormalScale);
     }
+    // The side being shown (include/SurfaceFacing.glsl). VirtualVisibilityResolve.glsl
+    // takes the same decision from the triangle's signed area.
+    N = oloFacingNormal(N, v_Normal, oloIsBackFace(gl_FrontFacing, instances[u_VirtualInstanceIndex].Transform));
 
     // The clip positions arrive unjittered (oloUnjitterClip in the vertex stage, #1552).
     vec2 ndcCurr = v_ClipPosCurr.xy / max(v_ClipPosCurr.w, 1e-6);

@@ -32,6 +32,7 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "TestPaths.h"
 
 #include <yaml-cpp/yaml.h>
 
@@ -39,10 +40,6 @@
 #include <fstream>
 #include <sstream>
 #include <string>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 using namespace OloEngine;
 

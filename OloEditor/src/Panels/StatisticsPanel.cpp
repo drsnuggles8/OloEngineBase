@@ -444,6 +444,24 @@ namespace OloEngine
                 {
                     ImGui::Text("Ray query: enabled%s",
                                 rtCapabilities.RayTracingPipeline ? " (+ ray-tracing pipeline)" : "");
+                    if (const RayTracing::Demand& demand = Renderer3D::GetRayTracingDemand(); demand.Any())
+                    {
+                        std::string consumers;
+                        for (u32 i = 0; i < static_cast<u32>(RayTracing::Consumer::COUNT); ++i)
+                        {
+                            const auto consumer = static_cast<RayTracing::Consumer>(i);
+                            if (!demand.Has(consumer))
+                                continue;
+                            consumers += consumers.empty() ? "" : ", ";
+                            consumers += RayTracing::ToString(consumer);
+                        }
+                        ImGui::TextWrapped("Traced by: %s", consumers.c_str());
+                    }
+                    else
+                    {
+                        // Zeros below by design, not a fault (#2167).
+                        ImGui::TextWrapped("Nothing traces rays this frame, so no acceleration structure is built.");
+                    }
                     ImGui::Separator();
 
                     ImGui::TextDisabled("Acceleration structures (resident, one per geometry)");

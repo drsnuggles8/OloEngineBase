@@ -943,7 +943,7 @@ Entities:
           TilingScale: 105
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.3, 0.29, 0.24]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Sand
@@ -953,7 +953,7 @@ Entities:
           TilingScale: 161.5
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.42, 0.37, 0.28]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Shingle
@@ -963,7 +963,7 @@ Entities:
           TilingScale: 190.9
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.22, 0.21, 0.2]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Turf
@@ -973,7 +973,7 @@ Entities:
           TilingScale: 175
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.095, 0.15, 0.05]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Heath
@@ -983,7 +983,7 @@ Entities:
           TilingScale: 210
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.11, 0.095, 0.06]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Rock
@@ -993,7 +993,7 @@ Entities:
           TilingScale: 140
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.2, 0.195, 0.19]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: RockBedded
@@ -1003,7 +1003,7 @@ Entities:
           TilingScale: 123.5
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.3, 0.22, 0.16]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Scree
@@ -1013,7 +1013,7 @@ Entities:
           TilingScale: 190.9
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.21, 0.2, 0.19]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
     # Discovery loop (issue #881): landing trigger + landmark tag. The box is the land's
@@ -1305,7 +1305,7 @@ Entities:
           TilingScale: 90
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.3, 0.29, 0.24]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Sand
@@ -1315,7 +1315,7 @@ Entities:
           TilingScale: 138.5
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.42, 0.37, 0.28]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Shingle
@@ -1325,7 +1325,7 @@ Entities:
           TilingScale: 163.6
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.22, 0.21, 0.2]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Turf
@@ -1335,7 +1335,7 @@ Entities:
           TilingScale: 150
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.095, 0.15, 0.05]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Heath
@@ -1345,7 +1345,7 @@ Entities:
           TilingScale: 180
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.11, 0.095, 0.06]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Rock
@@ -1355,7 +1355,7 @@ Entities:
           TilingScale: 120
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.2, 0.195, 0.19]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: RockBedded
@@ -1365,7 +1365,7 @@ Entities:
           TilingScale: 105.9
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.3, 0.22, 0.16]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Scree
@@ -1375,7 +1375,7 @@ Entities:
           TilingScale: 163.6
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.21, 0.2, 0.19]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
     # Discovery loop (issue #881): landing trigger + landmark tag. The box is the land's
@@ -1618,7 +1618,7 @@ Entities:
           TilingScale: 100
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.3, 0.29, 0.24]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Sand
@@ -1628,7 +1628,7 @@ Entities:
           TilingScale: 153.8
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.42, 0.37, 0.28]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Shingle
@@ -1638,7 +1638,7 @@ Entities:
           TilingScale: 181.8
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.22, 0.21, 0.2]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Turf
@@ -1648,7 +1648,7 @@ Entities:
           TilingScale: 166.7
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.095, 0.15, 0.05]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Heath
@@ -1658,7 +1658,7 @@ Entities:
           TilingScale: 200
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.11, 0.095, 0.06]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Rock
@@ -1668,7 +1668,7 @@ Entities:
           TilingScale: 133.3
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.2, 0.195, 0.19]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: RockBedded
@@ -1678,7 +1678,7 @@ Entities:
           TilingScale: 117.6
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.3, 0.22, 0.16]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Scree
@@ -1688,7 +1688,7 @@ Entities:
           TilingScale: 181.8
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.21, 0.2, 0.19]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
     # Discovery loop (issue #881): landing trigger + landmark tag. The box is the land's
@@ -2145,7 +2145,7 @@ Entities:
           TilingScale: 75
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.3, 0.29, 0.24]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Sand
@@ -2155,7 +2155,7 @@ Entities:
           TilingScale: 115.4
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.42, 0.37, 0.28]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Shingle
@@ -2165,7 +2165,7 @@ Entities:
           TilingScale: 136.4
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.22, 0.21, 0.2]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Turf
@@ -2175,7 +2175,7 @@ Entities:
           TilingScale: 125
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.095, 0.15, 0.05]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Heath
@@ -2185,7 +2185,7 @@ Entities:
           TilingScale: 150
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.11, 0.095, 0.06]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Rock
@@ -2195,7 +2195,7 @@ Entities:
           TilingScale: 100
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.2, 0.195, 0.19]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: RockBedded
@@ -2205,7 +2205,7 @@ Entities:
           TilingScale: 88.24
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.3, 0.22, 0.16]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Scree
@@ -2215,7 +2215,7 @@ Entities:
           TilingScale: 136.4
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.21, 0.2, 0.19]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
     # Discovery loop (issue #881): landing trigger + landmark tag. The box is the land's
@@ -2411,7 +2411,7 @@ Entities:
           TilingScale: 95
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.3, 0.29, 0.24]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Sand
@@ -2421,7 +2421,7 @@ Entities:
           TilingScale: 146.2
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.42, 0.37, 0.28]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Shingle
@@ -2431,7 +2431,7 @@ Entities:
           TilingScale: 172.7
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.22, 0.21, 0.2]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Turf
@@ -2441,7 +2441,7 @@ Entities:
           TilingScale: 158.3
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.095, 0.15, 0.05]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Heath
@@ -2451,7 +2451,7 @@ Entities:
           TilingScale: 190
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.11, 0.095, 0.06]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Rock
@@ -2461,7 +2461,7 @@ Entities:
           TilingScale: 126.7
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.2, 0.195, 0.19]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: RockBedded
@@ -2471,7 +2471,7 @@ Entities:
           TilingScale: 111.8
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.3, 0.22, 0.16]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Scree
@@ -2481,7 +2481,7 @@ Entities:
           TilingScale: 172.7
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.21, 0.2, 0.19]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
     # Discovery loop (issue #881): landing trigger + landmark tag. The box is the land's
@@ -2676,7 +2676,7 @@ Entities:
           TilingScale: 65
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.3, 0.29, 0.24]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Sand
@@ -2686,7 +2686,7 @@ Entities:
           TilingScale: 100
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.42, 0.37, 0.28]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Shingle
@@ -2696,7 +2696,7 @@ Entities:
           TilingScale: 118.2
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.22, 0.21, 0.2]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Turf
@@ -2706,7 +2706,7 @@ Entities:
           TilingScale: 108.3
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.095, 0.15, 0.05]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Heath
@@ -2716,7 +2716,7 @@ Entities:
           TilingScale: 130
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.11, 0.095, 0.06]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Rock
@@ -2726,7 +2726,7 @@ Entities:
           TilingScale: 86.67
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.2, 0.195, 0.19]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: RockBedded
@@ -2736,7 +2736,7 @@ Entities:
           TilingScale: 76.47
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.3, 0.22, 0.16]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
         - Name: Scree
@@ -2746,7 +2746,7 @@ Entities:
           TilingScale: 118.2
           HeightBlendSharpness: 6
           TriplanarSharpness: 6
-          BaseColor: [0.21, 0.2, 0.19]
+          BaseColor: [1, 1, 1]
           Roughness: 0.9
           Metallic: 0
     # Discovery loop (issue #881): landing trigger + landmark tag. The box is the land's

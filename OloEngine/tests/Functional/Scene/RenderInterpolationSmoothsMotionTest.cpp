@@ -228,3 +228,29 @@ TEST_F(RenderInterpolationSmoothsMotionTest, InterpolationNeverLeaksIntoSimulati
         }
     }
 }
+
+TEST_F(RenderInterpolationSmoothsMotionTest, AnOriginRebaseMovesTheBlendedPose)
+{
+    constexpr f32 kFixedDt = 1.0f / 60.0f;
+    constexpr f32 kFrameDt = 1.0f / 144.0f;
+    constexpr f32 kShift = -1024.0f;
+    ASSERT_TRUE(GetScene().IsRenderInterpolationEnabled());
+    for (u32 i = 0; i < 13; ++i)
+        GetScene().OnUpdateRuntimeFixed(kFrameDt, kFixedDt);
+    ASSERT_GT(GetScene().GetRenderInterpolationAlpha(), 0.01f) << "on a tick boundary there is no blend to test";
+
+    const f32 before = GetScene().GetInterpolatedLocalTransform(m_Mover)[3].x;
+    GetScene().RebaseOrigin({ kShift, 0.0f, 0.0f });
+    EXPECT_NEAR(GetScene().GetInterpolatedLocalTransform(m_Mover)[3].x, before + kShift, 1e-3f);
+
+    // The first of these runs no fixed step and draws the old pair again; the
+    // second steps and captures a new one.
+    f32 previous = before + kShift;
+    for (u32 i = 0; i < 3; ++i)
+    {
+        GetScene().OnUpdateRuntimeFixed(kFrameDt, kFixedDt);
+        const f32 x = GetScene().GetInterpolatedLocalTransform(m_Mover)[3].x;
+        EXPECT_NEAR(x - previous, kFrameDt / kFixedDt, 5e-3f) << "frame " << i << " after the rebase";
+        previous = x;
+    }
+}

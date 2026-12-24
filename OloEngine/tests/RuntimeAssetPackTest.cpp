@@ -47,6 +47,7 @@
 #include "OloEngine/Serialization/FileStream.h"
 #include "OloEngine/Task/NamedThreads.h"
 #include "OloEngine/Task/Scheduler.h"
+#include "TestPaths.h"
 
 #include <chrono>
 #include <filesystem>

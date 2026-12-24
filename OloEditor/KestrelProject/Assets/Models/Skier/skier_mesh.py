@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from math import cos, sin, tau
 
-from skier_motion import JOINTS, SIDES, SKI_PROFILE, add, clamp, cross, mul, sub, unit
+from skier_pose import JOINTS, POLE_LENGTH, POLE_SHAFT, SIDES, SKI_PROFILE, add, clamp, cross, mul, sub, unit
 
 
 @dataclass(frozen=True)
@@ -274,13 +274,18 @@ def equipment(model, detail):
                                        (x + edge * b[1], b[2] - .003, b[0]), .002, ski_weights, 6)
             model["Steel"].rod((x + edge * .051, .043, .137), (x + edge * .049, .053, -.100), .0045, ski_weights, 6)
         model["Leather"].rod((x - .049, .053, -.100), (x + .049, .053, -.100), .007, ski_weights, 8)
-        px, py, pz = JOINTS[pole][1]
-        tip = (px, py - .787, pz + .565)
-        model["Varnished ash"].rod(tip, (px, py + .134, pz - .096), .009, pole_weights, 8)
-        model["Leather"].rod((px, py - .027, pz), (px, py + .124, pz), .018, pole_weights, 8)
-        model["Leather"].loft([(py - .708, px, pz + .508, .046, .046, pole_weights),
-                               (py - .697, px, pz + .500, .046, .046, pole_weights)], 12 if detail == 0 else 8)
-        model["Steel"].rod(tip, (px, py - .745, pz + .535), .0095, pole_weights, 6)
+        # The shaft through the fist, from its point to its top.
+        grip, shaft = JOINTS[pole][1], unit(POLE_SHAFT)
+        across = unit(cross(shaft, (1, 0, 0)))
+
+        def on_shaft(along):
+            return add(grip, mul(shaft, along))
+
+        model["Varnished ash"].rod(on_shaft(-POLE_LENGTH), on_shaft(.150), .009, pole_weights, 8)
+        model["Leather"].rod(on_shaft(-.070), on_shaft(.110), .018, pole_weights, 8)
+        model["Leather"].loft([(-.905, 0, 0, .046, .046, pole_weights), (-.893, 0, 0, .046, .046, pole_weights)],
+                              12 if detail == 0 else 8, grip, ((1, 0, 0), shaft, across))
+        model["Steel"].rod(on_shaft(-POLE_LENGTH), on_shaft(-POLE_LENGTH + .055), .0095, pole_weights, 6)
 
 
 def build_skier(outfit, detail):

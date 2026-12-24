@@ -36,5 +36,11 @@ namespace Kestrel
     // 11: construction 8 removes paid piste tests (#2068).
     // 12: snowpack 3 saves overnight orders and reservoir storage (#1738).
     // 13: economy 2 (market size and the business day log, #1866).
-    inline constexpr u32 kSaveVersion = 13;
+    // 15: reputation 1 (#1860), ski patrol 1 and a guest's injury states (#1857), ski
+    //     school 1 and guests in a lesson (#1859). 14, before it on the way to one release:
+    //     signs 1 (moved and removed signs, #2186), and lifts 3 (the seat the front of the
+    //     queue missed, #2191).
+    // 16: construction 9 (level pads: several deltas a record, ground sources, #2157).
+    // 17: snowpack 4 (whether each run has the snow it needs, #2169).
+    inline constexpr u32 kSaveVersion = 17;
 } // namespace Kestrel

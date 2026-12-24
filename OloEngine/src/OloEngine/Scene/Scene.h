@@ -16,6 +16,7 @@
 #include "OloEngine/Scene/BoneAttachment.h"
 #include "OloEngine/Scene/Pose.h"
 #include "OloEngine/Scene/Streaming/StreamingSettings.h"
+#include "OloEngine/Scene/SceneViewDriver.h"
 #include "OloEngine/Scene/WorldOriginSettings.h"
 #include "OloEngine/Scene/SceneLightmap.h"
 #include "OloEngine/Scene/SpatialAcceleration.h"
@@ -37,6 +38,7 @@
 #include "OloEngine/Groom/GroomBindingBuilder.h"
 
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -64,16 +66,19 @@ namespace OloEngine
     class Material;
     class MaterialOverrideCache;
     class Skeleton;
+    class SnowSurfaceMap;
     class Texture2D;
     class Prefab;
     class JoltScene;
     class FluidWorld;
     class SceneStreamer;
     class CrowdRenderer;
+    class ModelRecordCache;
     struct CrowdVisibilityCounts;
     struct IKTargetComponent;
     struct TerrainComponent;
     struct TerrainOverlayPresentation;
+    struct GroundMarkPlacement;
     class TerrainTile;
     struct SpringBoneComponent;
     struct NoiseAnimationComponent;
@@ -127,7 +132,9 @@ namespace OloEngine
             CreateBuildBox,
             DestroyEntity,
             // Show (m_Texture set) or hide the terrain data overlay on terrain m_EntityID.
-            SetTerrainOverlay
+            SetTerrainOverlay,
+            // Create or change the ground mark m_EntityID; a null m_Texture keeps its image.
+            SetGroundMark
         };
 
         Kind m_Kind = Kind::CreateEntity;
@@ -146,10 +153,15 @@ namespace OloEngine
         Ref<Texture2D> m_Texture;
         glm::vec3 m_OverlaySettings{ 0.0f };
         glm::vec4 m_OverlayRegion{ 0.0f, 0.0f, 1.0f, 1.0f };
+        // SetGroundMark, whose centre is m_Translation and size m_Scale: axis and opacity,
+        // then GroundMarkBlend and the order.
+        glm::vec3 m_MarkSettings{ 1.0f, 0.0f, 1.0f };
+        u8 m_MarkBlend = 0;
+        u8 m_MarkOrder = 0;
     };
 
     // Commands own independent string storage, scalar transform/ID fields and, for
-    // SetTerrainOverlay, one Ref<Texture2D>: an intrusive count on the texture, which
+    // SetTerrainOverlay and SetGroundMark, one Ref<Texture2D>: an intrusive count on the texture, which
     // a bitwise move carries along (Ref's own TIsTriviallyRelocatable says so).
     template<>
     struct TIsTriviallyRelocatable<ScenePendingEntityCommand>
@@ -165,7 +177,10 @@ namespace OloEngine
                                       TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_RuntimeOwned)> &&
                                       TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_Texture)> &&
                                       TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_OverlaySettings)> &&
-                                      TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_OverlayRegion)>;
+                                      TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_OverlayRegion)> &&
+                                      TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_MarkSettings)> &&
+                                      TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_MarkBlend)> &&
+                                      TIsTriviallyRelocatable_V<decltype(ScenePendingEntityCommand::m_MarkOrder)>;
     };
 
     // Marks an entity that a runtime system builds and rebuilds by itself: the
@@ -275,6 +290,9 @@ namespace OloEngine
         // (TerrainDataOverlay.h). The overlay entity is a structural change, so a
         // script never makes it inline.
         void ScriptSetTerrainOverlay(UUID terrainID, Ref<Texture2D> texture, const TerrainOverlayPresentation& presentation);
+        // Game-thread request to create or change the ground mark `id` at the next drain
+        // (GroundMark.h). A null texture keeps its image. ScriptDestroyEntity removes it.
+        void ScriptSetGroundMark(UUID id, Ref<Texture2D> texture, const GroundMarkPlacement& placement);
 
         // Apply every queued command, in request order. Safe to call with an
         // empty queue (the common case — one cheap flag read). Re-entrant calls
@@ -984,6 +1002,16 @@ namespace OloEngine
             return m_LightmapRuntime;
         }
 
+        // The snow a game's simulation puts on the ground and in the trees
+        // (issue #2165): presentation, never saved, copied or digested. Null, the
+        // default, leaves snow to the procedural cover. Shown while
+        // GetSnowSettings().Surface.Enabled.
+        void SetSnowSurface(Ref<SnowSurfaceMap> surface);
+        [[nodiscard]] const Ref<SnowSurfaceMap>& GetSnowSurface() const
+        {
+            return m_SnowSurface;
+        }
+
         void SetSnowSettings(const SnowSettings& settings)
         {
             m_SnowSettings = settings;
@@ -1469,6 +1497,17 @@ namespace OloEngine
         [[nodiscard]] GameplayEventBus& GetGameplayEvents();
         [[nodiscard]] const GameplayEventBus& GetGameplayEvents() const;
 
+        // Moves the running scene's camera at the display's rate (SceneViewDriver.h). Stepped at the
+        // top of every runtime frame's rendering half and dropped on OnRuntimeStop.
+        void SetViewDriver(std::unique_ptr<SceneViewDriver> driver)
+        {
+            m_ViewDriver = std::move(driver);
+        }
+        [[nodiscard]] SceneViewDriver* GetViewDriver()
+        {
+            return m_ViewDriver.get();
+        }
+
         // Runtime UI navigation + widget-event state (focus target, OnClick /
         // OnValueChanged / OnSubmit delegates). Runtime-only — never serialized
         // or copied, Clear()ed on OnRuntimeStop. Driven by UINavigationSystem
@@ -1840,6 +1879,7 @@ namespace OloEngine
             glm::vec3 SceneOrigin;
         };
         std::optional<RuntimeCameraView> m_LastRenderedRuntimeView;
+        std::unique_ptr<SceneViewDriver> m_ViewDriver;
         bool m_IsRunning = false;
         StartupScriptCall* m_ActiveStartupScript = nullptr;
         bool m_BlockCheckpointLoad = false;
@@ -1942,6 +1982,7 @@ namespace OloEngine
         PostProcessSettings m_PostProcessSettings;              // Post-processing settings
         RenderingPath m_RenderingPath = RenderingPath::Forward; // Authored rendering path (issue #1601)
         SnowSettings m_SnowSettings;                            // Snow rendering settings
+        Ref<SnowSurfaceMap> m_SnowSurface;                      // Published by the game, runtime only
         FogSettings m_FogSettings;                              // Fog & atmospheric scattering settings
         WindSettings m_WindSettings;                            // Wind simulation settings
         SnowAccumulationSettings m_SnowAccumulationSettings;    // Snow accumulation & deformation
@@ -1973,6 +2014,7 @@ namespace OloEngine
         // registry in place. The incoming staging scene supplies its token.
         UUID m_GPUSceneOwnerToken;
         std::unique_ptr<CrowdRenderer> m_CrowdRenderer;
+        std::unique_ptr<ModelRecordCache> m_ModelRecords;
 
         // Per-entity previous positions for velocity estimation (snow ejecta)
         TMap<u64, glm::vec3> m_RuntimeSnowPrevPositions;

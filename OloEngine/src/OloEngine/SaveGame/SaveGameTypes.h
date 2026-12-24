@@ -80,11 +80,18 @@ namespace OloEngine
     // v58 (#1929): authored runtime UI bindings, styles and tooltips.
     // v59: UI shapes, vector icons and segmented bars (#2078).
     // v60 (#2086): CrowdAnimationComponent::m_ShadowCascadeMask.
-    // v63 (#2190): the sky computed from the air: ProceduralSkyComponent's sun
+    // v61 (#2166): TerrainLayerRule::SlopeNoiseDeg.
+    // v62 (#2166): FoliageLayer::CoverRadius.
+    // v65 (#2215): the directional light's texel normal bias and first cascade (63 and 64 belong to open branches).
+    // v66 (#2204, #2095): FoliageLayer::LodSolidFade; UI outlines, painted lines, wrapped text
+    //     and counted icons. An older save would also bring back the precipitation lens
+    //     effects its scene now turns off.
+    // v67 (#2166): FoliageLayer::FaceDownhill and FollowsForest.
+    // v68 (#2190): the sky computed from the air: ProceduralSkyComponent's sun
     //      strength, ground and altitude instead of an exposure, no
     //      TimeOfDayComponent::m_SkyExposureDay, WeatherPreset::Haze; and the
     //      weather director's blend, so a transition goes on where it was.
-    static constexpr u32 kSaveGameFormatVersion = 63;
+    static constexpr u32 kSaveGameFormatVersion = 68;
     static constexpr u32 kSaveGameHeaderSize = 128;
 
     // Compression flags (stored in Header.Flags)

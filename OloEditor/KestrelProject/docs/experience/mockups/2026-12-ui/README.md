@@ -1,5 +1,7 @@
 # KESTREL UI visual directions (December 2026)
 
+The second round, three designs with their own shapes for the owner to choose from, is in [2026-12-ui-shapes](../2026-12-ui-shapes/README.md).
+
 Status: **Owner decision recorded (2026-12-17, [#2071](https://github.com/drsnuggles8/OloEngineBase/issues/2071), part of `#1865`)** — implement **all three** directions as swappable in-game themes, with **Direction 3: Glacier Instrument** as the default. The central token set lives in `KestrelTheme` / `KestrelThemePresets` / `KestrelStyle`, persisted as the player's settings (`UserSettings` `Interface.Theme`; `config/kestrel-preferences.yaml` until #1759) and swapped live via the top-bar `Theme` popover (`ThemePanel`) or Settings > Interface. See also [UX.md](../../UX.md) and [kestrel-game-ui.md](../../../../../../docs/guides/kestrel-game-ui.md).
 
 Every mockup renders the same three screens at **1920×1080** over the same neutral snowy 1950s Alpine valley backdrop, using the CP1 playtest data and the `#2068` layout:

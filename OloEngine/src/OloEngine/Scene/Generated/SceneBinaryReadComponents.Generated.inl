@@ -438,6 +438,10 @@ case 2327397916u: // DirectionalLightComponent
     comp.m_ShadowNormalBias = std::clamp(comp.m_ShadowNormalBias, static_cast<f32>(0.0f), static_cast<f32>(1.0f));
     if (!SceneBinIO::Read(reader, comp.m_MaxShadowDistance)) return false;
     if (!SceneBinIO::Read(reader, comp.m_CascadeSplitLambda)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_ShadowNormalBiasTexels)) return false;
+    comp.m_ShadowNormalBiasTexels = std::clamp(comp.m_ShadowNormalBiasTexels, static_cast<f32>(0.0f), static_cast<f32>(8.0f));
+    if (!SceneBinIO::Read(reader, comp.m_FirstCascadeDistance)) return false;
+    comp.m_FirstCascadeDistance = std::clamp(comp.m_FirstCascadeDistance, static_cast<f32>(0.0f), static_cast<f32>(1000.0f));
     break;
 }
 case 858810945u: // DiscoverableComponent
@@ -1497,6 +1501,27 @@ case 2395580062u: // UIButtonComponent
     if (!SceneBinIO::Read(reader, comp.m_Selected)) return false;
     if (!SceneBinIO::Read(reader, comp.m_SelectedColor)) return false;
     if (!SceneBinIO::Read(reader, comp.m_DisabledDashed)) return false;
+    {
+        i32 v{};
+        if (!SceneBinIO::Read(reader, v)) return false;
+        if (v >= static_cast<i32>(0) && v <= static_cast<i32>(17))
+            comp.m_Outline = static_cast<decltype(comp.m_Outline)>(v);
+    }
+    if (!SceneBinIO::Read(reader, comp.m_OutlineSize)) return false;
+    comp.m_OutlineSize = std::clamp(comp.m_OutlineSize, static_cast<f32>(0), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_OutlineAngles)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_LineColor)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_LineWidth)) return false;
+    comp.m_LineWidth = std::clamp(comp.m_LineWidth, static_cast<f32>(0), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_LineInset)) return false;
+    comp.m_LineInset = std::clamp(comp.m_LineInset, static_cast<f32>(0), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_Sheen)) return false;
+    comp.m_Sheen = std::clamp(comp.m_Sheen, static_cast<f32>(0), static_cast<f32>(1));
+    if (!SceneBinIO::Read(reader, comp.m_Depth)) return false;
+    comp.m_Depth = std::clamp(comp.m_Depth, static_cast<f32>(0), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_Hatch)) return false;
+    comp.m_Hatch = std::clamp(comp.m_Hatch, static_cast<f32>(-4096), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_Radial)) return false;
     break;
 }
 case 1128997906u: // UICanvasComponent
@@ -1634,6 +1659,29 @@ case 1596836942u: // UIPanelComponent
     comp.m_ShadowBlur = std::clamp(comp.m_ShadowBlur, static_cast<f32>(0), static_cast<f32>(4096));
     if (!SceneBinIO::Read(reader, comp.m_ShadowColor)) return false;
     if (!SceneBinIO::Read(reader, comp.m_Pill)) return false;
+    {
+        i32 v{};
+        if (!SceneBinIO::Read(reader, v)) return false;
+        if (v >= static_cast<i32>(0) && v <= static_cast<i32>(17))
+            comp.m_Outline = static_cast<decltype(comp.m_Outline)>(v);
+    }
+    if (!SceneBinIO::Read(reader, comp.m_OutlineSize)) return false;
+    comp.m_OutlineSize = std::clamp(comp.m_OutlineSize, static_cast<f32>(0), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_OutlineAngles)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_LineColor)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_LineWidth)) return false;
+    comp.m_LineWidth = std::clamp(comp.m_LineWidth, static_cast<f32>(0), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_LineInset)) return false;
+    comp.m_LineInset = std::clamp(comp.m_LineInset, static_cast<f32>(0), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_Sheen)) return false;
+    comp.m_Sheen = std::clamp(comp.m_Sheen, static_cast<f32>(0), static_cast<f32>(1));
+    if (!SceneBinIO::Read(reader, comp.m_Depth)) return false;
+    comp.m_Depth = std::clamp(comp.m_Depth, static_cast<f32>(0), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_Hatch)) return false;
+    comp.m_Hatch = std::clamp(comp.m_Hatch, static_cast<f32>(-4096), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_Radial)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_TextureTile)) return false;
+    comp.m_TextureTile = std::clamp(comp.m_TextureTile, static_cast<f32>(0), static_cast<f32>(4096));
     break;
 }
 case 3741767100u: // UIProgressBarComponent
@@ -1656,6 +1704,7 @@ case 3741767100u: // UIProgressBarComponent
     comp.m_SegmentGap = std::clamp(comp.m_SegmentGap, static_cast<f32>(0), static_cast<f32>(4096));
     if (!SceneBinIO::Read(reader, comp.m_CornerRadius)) return false;
     comp.m_CornerRadius = std::clamp(comp.m_CornerRadius, static_cast<f32>(0), static_cast<f32>(4096));
+    if (!SceneBinIO::Read(reader, comp.m_SegmentIcon)) return false;
     break;
 }
 case 409322046u: // UIRectTransformComponent
@@ -1715,6 +1764,7 @@ case 2448574091u: // UITextComponent
     }
     if (!SceneBinIO::Read(reader, comp.m_Kerning)) return false;
     if (!SceneBinIO::Read(reader, comp.m_LineSpacing)) return false;
+    if (!SceneBinIO::Read(reader, comp.m_WordWrap)) return false;
     break;
 }
 case 3138829210u: // UIToggleComponent

@@ -1149,6 +1149,26 @@ OLO_ADD_INTERNAL_CALL(UIButtonComponent_GetSelectedColor);
 OLO_ADD_INTERNAL_CALL(UIButtonComponent_SetSelectedColor);
 OLO_ADD_INTERNAL_CALL(UIButtonComponent_GetDisabledDashed);
 OLO_ADD_INTERNAL_CALL(UIButtonComponent_SetDisabledDashed);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_GetOutline);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_SetOutline);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_GetOutlineSize);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_SetOutlineSize);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_GetOutlineAngles);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_SetOutlineAngles);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_GetLineColor);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_SetLineColor);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_GetLineWidth);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_SetLineWidth);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_GetLineInset);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_SetLineInset);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_GetSheen);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_SetSheen);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_GetDepth);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_SetDepth);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_GetHatch);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_SetHatch);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_GetRadial);
+OLO_ADD_INTERNAL_CALL(UIButtonComponent_SetRadial);
 
 // UICanvasComponent
 OLO_ADD_INTERNAL_CALL(UICanvasComponent_GetSortOrder);
@@ -1241,6 +1261,28 @@ OLO_ADD_INTERNAL_CALL(UIPanelComponent_GetShadowColor);
 OLO_ADD_INTERNAL_CALL(UIPanelComponent_SetShadowColor);
 OLO_ADD_INTERNAL_CALL(UIPanelComponent_GetPill);
 OLO_ADD_INTERNAL_CALL(UIPanelComponent_SetPill);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_GetOutline);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_SetOutline);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_GetOutlineSize);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_SetOutlineSize);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_GetOutlineAngles);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_SetOutlineAngles);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_GetLineColor);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_SetLineColor);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_GetLineWidth);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_SetLineWidth);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_GetLineInset);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_SetLineInset);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_GetSheen);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_SetSheen);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_GetDepth);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_SetDepth);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_GetHatch);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_SetHatch);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_GetRadial);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_SetRadial);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_GetTextureTile);
+OLO_ADD_INTERNAL_CALL(UIPanelComponent_SetTextureTile);
 
 // UIProgressBarComponent
 OLO_ADD_INTERNAL_CALL(UIProgressBarComponent_GetValue);
@@ -1261,6 +1303,8 @@ OLO_ADD_INTERNAL_CALL(UIProgressBarComponent_GetSegmentGap);
 OLO_ADD_INTERNAL_CALL(UIProgressBarComponent_SetSegmentGap);
 OLO_ADD_INTERNAL_CALL(UIProgressBarComponent_GetCornerRadius);
 OLO_ADD_INTERNAL_CALL(UIProgressBarComponent_SetCornerRadius);
+OLO_ADD_INTERNAL_CALL(UIProgressBarComponent_GetSegmentIcon);
+OLO_ADD_INTERNAL_CALL(UIProgressBarComponent_SetSegmentIcon);
 
 // UIRectTransformComponent
 OLO_ADD_INTERNAL_CALL(UIRectTransformComponent_GetAnchorMin);
@@ -1291,6 +1335,10 @@ OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_GetShowHorizontalScrollbar);
 OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_SetShowHorizontalScrollbar);
 OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_GetShowVerticalScrollbar);
 OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_SetShowVerticalScrollbar);
+OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_GetScrollbarColor);
+OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_SetScrollbarColor);
+OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_GetScrollbarTrackColor);
+OLO_ADD_INTERNAL_CALL(UIScrollViewComponent_SetScrollbarTrackColor);
 
 // UISliderComponent
 OLO_ADD_INTERNAL_CALL(UISliderComponent_GetValue);
@@ -1315,6 +1363,8 @@ OLO_ADD_INTERNAL_CALL(UITextComponent_GetKerning);
 OLO_ADD_INTERNAL_CALL(UITextComponent_SetKerning);
 OLO_ADD_INTERNAL_CALL(UITextComponent_GetLineSpacing);
 OLO_ADD_INTERNAL_CALL(UITextComponent_SetLineSpacing);
+OLO_ADD_INTERNAL_CALL(UITextComponent_GetWordWrap);
+OLO_ADD_INTERNAL_CALL(UITextComponent_SetWordWrap);
 
 // UIToggleComponent
 OLO_ADD_INTERNAL_CALL(UIToggleComponent_GetIsOn);

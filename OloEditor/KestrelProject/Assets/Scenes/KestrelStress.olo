@@ -5,7 +5,7 @@ GameModule: Kestrel
 # See Assets/Terrain/SliceValley/NOTICE.txt and Assets/Credits/Credits.yaml.
 SnowSettings: { Enabled: true }
 SnowAccumulationSettings: { Enabled: true, ClipmapResolution: 2048, ClipmapExtent: 128, NumClipmapRings: 3 }
-PrecipitationSettings: { Enabled: true, Type: 0, Intensity: 0.6 }
+PrecipitationSettings: { Enabled: true, Type: 0, Intensity: 0.6, ScreenStreaksEnabled: false, LensImpactsEnabled: false }
 Entities:
   - Entity: 173300000000001
     TagComponent:
@@ -100,6 +100,7 @@ Entities:
           ViewDistance: 105
           FadeStartDistance: 36
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 32
           DensityLodEndDistance: 84
@@ -136,6 +137,7 @@ Entities:
           ViewDistance: 105
           FadeStartDistance: 36
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 32
           DensityLodEndDistance: 84
@@ -172,6 +174,7 @@ Entities:
           ViewDistance: 105
           FadeStartDistance: 36
           LodStochasticCoverage: true
+          LodSolidFade: true
           UseDensityLod: true
           DensityLodStartDistance: 32
           DensityLodEndDistance: 84

@@ -576,8 +576,11 @@ namespace OloEngine
     {
         const BoundingBox stored =
             index < static_cast<u32>(m_Submeshes.Num()) ? m_Submeshes[index].m_BoundingBox : GetBoundingBox();
-        if (!m_MorphWritten)
-            return stored;
-        return BoundingBox(glm::min(stored.Min, m_MorphWrittenBounds.Min), glm::max(stored.Max, m_MorphWrittenBounds.Max));
+        return m_MorphWritten ? stored.Union(m_MorphWrittenBounds) : stored;
+    }
+
+    BoundingBox MeshSource::GetMorphedBounds() const
+    {
+        return m_MorphWritten ? m_BoundingBox.Union(m_MorphWrittenBounds) : m_BoundingBox;
     }
 } // namespace OloEngine

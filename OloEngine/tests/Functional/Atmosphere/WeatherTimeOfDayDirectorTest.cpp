@@ -112,6 +112,33 @@ namespace OloEngine::Functional
         }
     }
 
+    TEST_F(WeatherTimeOfDayDirectorTest, AChangeOfWeatherDoesNotPutALensOnACameraWithoutOne)
+    {
+        // A scene that turned the lens effects off kept them off only until the
+        // weather changed kind (#2204): the director takes the new kind's whole
+        // parameter block, and both are on in it.
+        auto& scene = GetScene().GetPrecipitationSettings();
+        scene.ScreenStreaksEnabled = false;
+        scene.LensImpactsEnabled = false;
+        const f32 snowRate = scene.LensImpactRate;
+        auto& weather = m_Director.GetComponent<WeatherStateComponent>();
+        weather.m_TransitionDuration = 0.1f;
+        for (const auto target : { WeatherStateId::Storm, WeatherStateId::Snow })
+        {
+            weather.m_TargetState = target;
+            RunFrames(30);
+            const auto& precip = GetScene().GetPrecipitationSettings();
+            ASSERT_TRUE(precip.Enabled);
+            ASSERT_EQ(precip.Type, target == WeatherStateId::Storm ? PrecipitationType::Rain : PrecipitationType::Snow);
+            if (target == WeatherStateId::Storm)
+                EXPECT_GT(precip.LensImpactRate, snowRate) << "the rest of the kind's block still applies";
+            EXPECT_FALSE(precip.ScreenStreaksEnabled);
+            EXPECT_FALSE(precip.LensImpactsEnabled);
+            EXPECT_FALSE(Renderer3D::GetPrecipitationSettings().ScreenStreaksEnabled);
+            EXPECT_FALSE(Renderer3D::GetPrecipitationSettings().LensImpactsEnabled);
+        }
+    }
+
     TEST_F(WeatherTimeOfDayDirectorTest, WetnessRisesInRainAndDriesSlowlyAfter)
     {
         auto& weather = m_Director.GetComponent<WeatherStateComponent>();

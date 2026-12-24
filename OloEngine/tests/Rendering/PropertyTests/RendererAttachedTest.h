@@ -240,6 +240,12 @@ namespace OloEngine::Tests
         // can call `SetViewport(w, h)` from `BuildScene` before any tick.
         void SetViewport(u32 width, u32 height);
 
+        // Runs every deferred GPU release now: waits for the device, then runs
+        // the FrameResourceManager deletion queue (OpenGL objects) and, in the
+        // --olo-rhi=vulkan process, the Vulkan deferred reclaim. TearDown calls
+        // it once the test's world is gone (#2108). Not for use inside a frame.
+        static void DrainRetiredGpuResources();
+
       private:
         Ref<Scene> m_Scene;
         bool m_RenderingEnabled = false;

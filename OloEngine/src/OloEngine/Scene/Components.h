@@ -16,7 +16,6 @@
 #include "OloEngine/Renderer/Font.h"
 #include "OloEngine/Audio/AudioSource.h"
 #include "OloEngine/Audio/AudioListener.h"
-#include "OloEngine/Audio/SoundGraph/SoundGraphSound.h"
 #include "OloEngine/Audio/AudioEvents/CommandID.h"
 #include "OloEngine/Video/VideoPlayer.h"
 #include "OloEngine/Animation/AnimatedMeshComponents.h"
@@ -47,7 +46,6 @@
 #include "OloEngine/Terrain/Voxel/MarchingCubes.h"
 #include "OloEngine/Terrain/Voxel/VoxelGreedyMeshBuilder.h"
 #include "OloEngine/Terrain/Foliage/FoliageLayer.h"
-#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Renderer/LOD.h"
 #include "OloEngine/Renderer/SphericalHarmonics.h"
 #include "OloEngine/Scene/Streaming/StreamingVolumeComponent.h"
@@ -84,6 +82,14 @@
 
 namespace OloEngine
 {
+    // Runtime objects two components hold by Ref. Their headers change often and most of the
+    // engine and its tests include this file, so they stay out of it (#1574): each component's
+    // special members, which need the complete type, are in its own .cpp.
+    class FoliageRenderer;
+    namespace Audio::SoundGraph
+    {
+        class SoundGraphSound;
+    }
 
     struct IDComponent
     {
@@ -2662,34 +2668,19 @@ namespace OloEngine
         bool PlayOnAwake = true;
 
         // Runtime-only state. Allocated by Scene::InitAudioRuntime; not serialized.
+        // No initializer: GCC would destroy the temporary here, where SoundGraphSound is incomplete.
         OLO_SERIALIZE(Skip)
-        Ref<Audio::SoundGraph::SoundGraphSound> Sound = nullptr;
+        Ref<Audio::SoundGraph::SoundGraphSound> Sound;
 
-        AudioSoundGraphComponent() = default;
-
-        AudioSoundGraphComponent(const AudioSoundGraphComponent& other)
-            : SoundGraphHandle(other.SoundGraphHandle),
-              VolumeMultiplier(other.VolumeMultiplier),
-              PitchMultiplier(other.PitchMultiplier),
-              Looping(other.Looping),
-              PlayOnAwake(other.PlayOnAwake),
-              Sound(nullptr) // Don't share live audio state across copies.
-        {
-        }
-
-        auto operator=(const AudioSoundGraphComponent& other) -> AudioSoundGraphComponent&
-        {
-            if (this != &other)
-            {
-                SoundGraphHandle = other.SoundGraphHandle;
-                VolumeMultiplier = other.VolumeMultiplier;
-                PitchMultiplier = other.PitchMultiplier;
-                Looping = other.Looping;
-                PlayOnAwake = other.PlayOnAwake;
-                Sound = nullptr;
-            }
-            return *this;
-        }
+        // Defined in AudioSoundGraphComponent.cpp, where SoundGraphSound is complete.
+        AudioSoundGraphComponent();
+        ~AudioSoundGraphComponent();
+        AudioSoundGraphComponent(const AudioSoundGraphComponent& other);
+        auto operator=(const AudioSoundGraphComponent& other) -> AudioSoundGraphComponent&;
+        // A move keeps the live Sound. entt moves a pool's last element into the place of a removed
+        // one, and through the copy that element would fall silent.
+        AudioSoundGraphComponent(AudioSoundGraphComponent&&) noexcept;
+        auto operator=(AudioSoundGraphComponent&&) noexcept -> AudioSoundGraphComponent&;
 
         // Equality for undo/redo — compares serialized/editor-visible fields only.
         // Float fields use Math::BitwiseEqual per cpp-coding-quality §2a.
@@ -2756,6 +2747,10 @@ namespace OloEngine
             return *this;
         }
 
+        // A move keeps the live Player: entt moves a pool's last element into the place of a removed one.
+        VideoOverlayComponent(VideoOverlayComponent&&) noexcept = default;
+        auto operator=(VideoOverlayComponent&&) noexcept -> VideoOverlayComponent& = default;
+
         // Equality for undo/redo — compares serialized/editor-visible fields only.
         auto operator==(const VideoOverlayComponent& other) const -> bool
         {
@@ -2804,6 +2799,10 @@ namespace OloEngine
             }
             return *this;
         }
+
+        // A move keeps the live Player: entt moves a pool's last element into the place of a removed one.
+        VideoSurfaceComponent(VideoSurfaceComponent&&) noexcept = default;
+        auto operator=(VideoSurfaceComponent&&) noexcept -> VideoSurfaceComponent& = default;
 
         auto operator==(const VideoSurfaceComponent& other) const -> bool
         {
@@ -2981,6 +2980,19 @@ namespace OloEngine
         f32 m_ShadowNormalBias = 0.01f;
         f32 m_MaxShadowDistance = 200.0f;
         f32 m_CascadeSplitLambda = 0.5f;
+        // The normal offset that DOES scale with the cascade: in texels of the
+        // cascade sampled, times the sine of the angle to the light (#2215).
+        // About 2 clears the self-shadowing of flat ground under any sun, so
+        // the depth bias above can stay near 1 and small things close to a wall
+        // keep their shadow. 0 leaves the pair above alone.
+        OLO_SERIALIZE(Clamp, Min = 0.0f, Max = 8.0f)
+        f32 m_ShadowNormalBiasTexels = 0.0f;
+        // How far the first and finest cascade reaches for a viewer on the
+        // ground, in metres; it grows with the viewer's height above the
+        // terrain (Renderer/Shadow/CascadeLayout.h). 0: the splits follow
+        // m_CascadeSplitLambda from the near plane instead.
+        OLO_SERIALIZE(Clamp, Min = 0.0f, Max = 1000.0f)
+        f32 m_FirstCascadeDistance = 0.0f;
 
         DirectionalLightComponent() = default;
         DirectionalLightComponent(const DirectionalLightComponent&) = default;
@@ -2990,7 +3002,7 @@ namespace OloEngine
             return Math::BitwiseEqual(*this, other);
         }
     };
-    static_assert(sizeof(DirectionalLightComponent) == 48, "DirectionalLightComponent must have no padding: see BitwiseEqualLayoutTest");
+    static_assert(sizeof(DirectionalLightComponent) == 56, "DirectionalLightComponent must have no padding: see BitwiseEqualLayoutTest");
 
     struct PointLightComponent
     {
@@ -4224,6 +4236,21 @@ namespace OloEngine
         // factor for ScaleWithScreenSize. Widgets scale their own pixel metrics (font
         // size, dropdown item height) by it so content scales with the rect.
         f32 m_Scale = 1.0f;
+        // The part of the rect the scroll views above it show, in pixels. Only read while
+        // m_Clipped: a view cuts some of the rect off, so drawing and hit tests stop there.
+        glm::vec2 m_VisibleMin = { 0.0f, 0.0f };
+        glm::vec2 m_VisibleMax = { 0.0f, 0.0f };
+        bool m_Clipped = false;
+        // Under a scroll view: what all the views above it show, in pixels, whether or not they cut
+        // this rect. What hangs out of the rect (a dropdown's list) stops there.
+        bool m_InScrollView = false;
+        glm::vec2 m_ViewMin = { 0.0f, 0.0f };
+        glm::vec2 m_ViewMax = { 0.0f, 0.0f };
+
+        [[nodiscard]] bool IsVisible() const
+        {
+            return !m_Clipped || (m_VisibleMax.x > m_VisibleMin.x && m_VisibleMax.y > m_VisibleMin.y);
+        }
 
         UIResolvedRectComponent() = default;
         UIResolvedRectComponent(const UIResolvedRectComponent&) = default;
@@ -4250,6 +4277,31 @@ namespace OloEngine
         Hovered,
         Pressed,
         Disabled
+    };
+
+    // What a panel or button is cut to (UIShapes, Renderer2D_UI.glsl). Scenes and saves hold the
+    // numbers: append only. "Corners" are m_CornerRadii clockwise from the top left, "edges" are
+    // m_CornerRadii read as the top, right, bottom and left edge, "size" is m_OutlineSize.
+    enum class UIOutline : u8
+    {
+        Rounded = 0, // rounded corners
+        Notched,     // corners bitten out in a quarter circle
+        Cut,         // corners cut off straight
+        ArrowRight,  // the right edge drawn out to a point, size deep; every corner rounded by the first
+        ArrowLeft,   // the same on the left
+        Pennant,     // the right edge cut in to a point, size deep
+        Triangle,    // standing on its long edge; every corner rounded by the first
+        Diamond,     // standing on a corner
+        Ellipse,     // a circle in a square rect
+        Arc,         // a ring, size thick, or the part of it m_OutlineAngles gives
+        Needle,      // a pointer from the middle of the rect, size thick at its root
+        Line,        // from the top left to the bottom right, size thick, with round ends
+        Arched,      // the upper edge rises to an arch in the middle, size high
+        Gabled,      // the upper edge rises to a ridge in the middle, size high
+        Scalloped,   // edges end in half circles about size wide, as deep as the edge's number
+        Perforated,  // edges bitten by circles about size apart, their radius the edge's number
+        Torn,        // edges torn as deep as the edge's number, in waves about size long
+        Tag          // a label for a string: corners cut like Cut, a hole size across near the left end
     };
 
     struct UIImageComponent
@@ -4301,6 +4353,48 @@ namespace OloEngine
         OLO_PROPERTY()
         bool m_Pill = false;
 
+        // How the outline is cut (UIOutline says what m_CornerRadii and these mean for it).
+        OLO_SERIALIZE(Reject, Min = 0, Max = 17)
+        OLO_PROPERTY(Name = "Outline", Type = "int", Get = "static_cast<int>(comp.m_Outline)", Set = "if ({v} >= 0 && {v} <= 17) comp.m_Outline = static_cast<UIOutline>({v})")
+        UIOutline m_Outline = UIOutline::Rounded;
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_OutlineSize = 0.0f;
+        // Degrees clockwise from twelve o'clock: an arc's start and sweep. A needle's angle and
+        // its tail as a share of its length.
+        OLO_PROPERTY()
+        glm::vec2 m_OutlineAngles{ 0.0f };
+        // A painted line that follows the outline m_LineInset inside it.
+        OLO_PROPERTY()
+        glm::vec4 m_LineColor{ 0.0f };
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_LineWidth = 0.0f;
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_LineInset = 0.0f;
+        // 0 to 1: light on the upper part, shade on the lower and a glint on edges facing up.
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 1)
+        OLO_PROPERTY()
+        f32 m_Sheen = 0.0f;
+        // The plate's thickness, seen under its lower edge. A pressed button sinks by it.
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_Depth = 0.0f;
+        // Diagonal strokes in m_LineColor, this far apart. Negative slants them the other way.
+        OLO_SERIALIZE(Clamp, Min = -4096, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_Hatch = 0.0f;
+        // The gradient runs from the middle to the edge instead of down.
+        OLO_PROPERTY()
+        bool m_Radial = false;
+
+        // m_BackgroundTexture repeats every m_TextureTile units inside the outline, multiplied by the
+        // background. 0 stretches it over the whole rect, without an outline.
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_TextureTile = 0.0f;
+
         UIPanelComponent() = default;
         UIPanelComponent(const UIPanelComponent&) = default;
 
@@ -4323,6 +4417,9 @@ namespace OloEngine
         f32 m_Kerning = 0.0f;
         OLO_PROPERTY()
         f32 m_LineSpacing = 0.0f;
+        // Lines break at the rect's width, at the size the player's text scale draws them.
+        OLO_PROPERTY()
+        bool m_WordWrap = false;
 
         UITextComponent() = default;
         UITextComponent(const UITextComponent&) = default;
@@ -4378,6 +4475,42 @@ namespace OloEngine
         glm::vec4 m_SelectedColor = { 0.2f, 0.5f, 0.8f, 1.0f };
         OLO_PROPERTY()
         bool m_DisabledDashed = true;
+
+        // How the outline is cut (UIOutline says what m_CornerRadii and these mean for it).
+        OLO_SERIALIZE(Reject, Min = 0, Max = 17)
+        OLO_PROPERTY(Name = "Outline", Type = "int", Get = "static_cast<int>(comp.m_Outline)", Set = "if ({v} >= 0 && {v} <= 17) comp.m_Outline = static_cast<UIOutline>({v})")
+        UIOutline m_Outline = UIOutline::Rounded;
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_OutlineSize = 0.0f;
+        // Degrees clockwise from twelve o'clock: an arc's start and sweep. A needle's angle and
+        // its tail as a share of its length.
+        OLO_PROPERTY()
+        glm::vec2 m_OutlineAngles{ 0.0f };
+        // A painted line that follows the outline m_LineInset inside it.
+        OLO_PROPERTY()
+        glm::vec4 m_LineColor{ 0.0f };
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_LineWidth = 0.0f;
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_LineInset = 0.0f;
+        // 0 to 1: light on the upper part, shade on the lower and a glint on edges facing up.
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 1)
+        OLO_PROPERTY()
+        f32 m_Sheen = 0.0f;
+        // The plate's thickness, seen under its lower edge. A pressed button sinks by it.
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_Depth = 0.0f;
+        // Diagonal strokes in m_LineColor, this far apart. Negative slants them the other way.
+        OLO_SERIALIZE(Clamp, Min = -4096, Max = 4096)
+        OLO_PROPERTY()
+        f32 m_Hatch = 0.0f;
+        // The gradient runs from the middle to the edge instead of down.
+        OLO_PROPERTY()
+        bool m_Radial = false;
 
         UIButtonComponent() = default;
         UIButtonComponent(const UIButtonComponent&) = default;
@@ -4465,6 +4598,9 @@ namespace OloEngine
         OLO_SERIALIZE(Clamp, Min = 0, Max = 4096)
         OLO_PROPERTY()
         f32 m_CornerRadius = 0.0f;
+        // Each segment is this icon of the instrument atlas: counted figures, coins or stars.
+        OLO_PROPERTY(Name = "SegmentIcon", Type = "string")
+        std::string m_SegmentIcon;
 
         UIProgressBarComponent() = default;
         UIProgressBarComponent(const UIProgressBarComponent&) = default;
@@ -4578,7 +4714,10 @@ namespace OloEngine
         bool m_ShowHorizontalScrollbar = false;
         OLO_PROPERTY()
         bool m_ShowVerticalScrollbar = true;
+        OLO_PROPERTY()
         glm::vec4 m_ScrollbarColor = { 0.4f, 0.4f, 0.4f, 0.6f };
+        // Also the colour behind the whole view.
+        OLO_PROPERTY()
         glm::vec4 m_ScrollbarTrackColor = { 0.15f, 0.15f, 0.15f, 0.3f };
 
         UIScrollViewComponent() = default;
@@ -5091,6 +5230,44 @@ namespace OloEngine
             m_VoxelRemeshAll = false; // nothing shared is left to re-mesh
         }
 
+        // Whether the layer rules generate the same splatmap for both terrains:
+        // the height field, its extent, the rules and the resolution agree.
+        [[nodiscard]] bool GeneratesSameSplatmap(const TerrainComponent& other) const
+        {
+            return m_AutoMaterial == other.m_AutoMaterial && m_LayerRules == other.m_LayerRules &&
+                   m_SplatmapGenResolution == other.m_SplatmapGenResolution && m_HeightmapPath == other.m_HeightmapPath &&
+                   Math::BitwiseEqual(m_WorldSizeX, other.m_WorldSizeX) && Math::BitwiseEqual(m_WorldSizeZ, other.m_WorldSizeZ) &&
+                   Math::BitwiseEqual(m_HeightScale, other.m_HeightScale) && m_ProceduralEnabled == other.m_ProceduralEnabled &&
+                   m_ProceduralSeed == other.m_ProceduralSeed && m_ProceduralResolution == other.m_ProceduralResolution &&
+                   m_ProceduralOctaves == other.m_ProceduralOctaves &&
+                   Math::BitwiseEqual(m_ProceduralFrequency, other.m_ProceduralFrequency) &&
+                   Math::BitwiseEqual(m_ProceduralLacunarity, other.m_ProceduralLacunarity) &&
+                   Math::BitwiseEqual(m_ProceduralPersistence, other.m_ProceduralPersistence) &&
+                   m_ProceduralErosionIterations == other.m_ProceduralErosionIterations && m_HeightShaping == other.m_HeightShaping;
+        }
+
+        // Take the material of `source`, which is this terrain in another world:
+        // the edit scene that Play copies, or the scene a save is loaded over.
+        // The layers and their texture arrays are shared, like an asset. Where
+        // the layer rules write the weights, this terrain gets splatmaps of its
+        // own, so generating them cannot overwrite what the other world has
+        // painted (#2193). Paint over the same ground comes along, and the first
+        // height build then leaves it alone (see m_ChunkManager in
+        // Scene::ProcessScene3DSharedLogic).
+        void TakeMaterialOf(const TerrainComponent& source)
+        {
+            m_Material = source.m_Material;
+            m_MaterialNeedsRebuild = source.m_MaterialNeedsRebuild;
+            m_AutoSplatNeedsRebuild = true;
+            const bool rulesWriteWeights = m_AutoMaterial && !m_StreamingEnabled && !m_LayerRules.IsEmpty() &&
+                                           m_Material && m_Material->GetLayerCount() > 0;
+            if (!rulesWriteWeights)
+                return;
+            const bool keepPaint = m_Material->IsHandPainted() && !source.m_AutoSplatNeedsRebuild && GeneratesSameSplatmap(source);
+            m_Material = m_Material->CopyWithOwnSplatmaps(keepPaint);
+            m_AutoSplatNeedsRebuild = !keepPaint;
+        }
+
         // Bound the scalars that size allocations, divide, or place the voxel
         // grid. Shared by the scene file and save-game readers, which both read
         // untrusted values; a non-finite value takes the default.
@@ -5132,25 +5309,13 @@ namespace OloEngine
         OLO_SERIALIZE(Skip)
         bool m_NeedsRebuild = true;
 
-        FoliageComponent() = default;
-        FoliageComponent(const FoliageComponent& other)
-            : m_Layers(other.m_Layers), m_Enabled(other.m_Enabled)
-        {
-            // Runtime state intentionally NOT copied — force rebuild
-        }
-        FoliageComponent& operator=(const FoliageComponent& other)
-        {
-            if (this != &other)
-            {
-                m_Layers = other.m_Layers;
-                m_Enabled = other.m_Enabled;
-                m_Renderer = nullptr;
-                m_NeedsRebuild = true;
-            }
-            return *this;
-        }
-        FoliageComponent(FoliageComponent&&) noexcept = default;
-        FoliageComponent& operator=(FoliageComponent&&) noexcept = default;
+        // Defined in FoliageComponent.cpp, where FoliageRenderer is complete.
+        FoliageComponent();
+        ~FoliageComponent();
+        FoliageComponent(const FoliageComponent& other);
+        FoliageComponent& operator=(const FoliageComponent& other);
+        FoliageComponent(FoliageComponent&&) noexcept;
+        FoliageComponent& operator=(FoliageComponent&&) noexcept;
 
         // Compares serialized state only — runtime renderer is rebuild-on-load.
         auto operator==(const FoliageComponent& other) const -> bool
@@ -7945,6 +8110,11 @@ namespace OloEngine
         // composite over the lit scene colour in the graph-scheduled
         // DecalRenderPass::Execute that runs after DeferredLightingPass.
         bool m_Transparent = false;
+        // A terrain data overlay's class patterns (TerrainDataOverlay.h): the spacing of the
+        // marks in pixels of a 1080-line frame. The albedo's alpha then carries a pattern in its
+        // low bits, so this is set only by the code that baked such a texture. 0: a plain decal.
+        OLO_SERIALIZE(Skip)
+        f32 m_ClassPatternPeriod = 0.0f;
 
         DecalComponent() = default;
         DecalComponent(const DecalComponent&) = default;

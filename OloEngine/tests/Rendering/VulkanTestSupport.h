@@ -226,11 +226,15 @@ namespace OloEngine::Tests
     //
     // It must be the FIRST statement of the fixture's `SetUp` (or of a plain
     // `TEST` body), before any device bring-up.
-#define OLO_VULKAN_DEVICE_OR_SKIP()                                                                   \
+#define OLO_VULKAN_DEVICE_OR_SKIP() OLO_VULKAN_GATE_OR_SKIP(::OloEngine::Tests::ProbeVulkanDeviceTestGate())
+
+    // Shared fixtures pass their suite probe here. Coverage and skip/fail
+    // decisions still belong to each running case.
+#define OLO_VULKAN_GATE_OR_SKIP(gate)                                                                 \
     do                                                                                                \
     {                                                                                                 \
         ::OloEngine::Tests::VulkanCoverage::MarkCurrentTestDeviceGated();                             \
-        const auto oloVulkanGate = ::OloEngine::Tests::ProbeVulkanDeviceTestGate();                   \
+        const auto& oloVulkanGate = (gate);                                                           \
         if (!oloVulkanGate.Available)                                                                 \
         {                                                                                             \
             ::OloEngine::Tests::VulkanCoverage::RecordGateRefusal(oloVulkanGate.Reason);              \

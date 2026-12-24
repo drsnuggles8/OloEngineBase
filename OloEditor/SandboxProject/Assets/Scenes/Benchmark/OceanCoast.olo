@@ -496,7 +496,7 @@ Entities:
           TilingScale: 14
           HeightBlendSharpness: 4
           TriplanarSharpness: 8
-          BaseColor: [0.4, 0.4, 0.43]
+          BaseColor: [1, 1, 1]
           Roughness: 0.85
           Metallic: 0
         - Name: Heath

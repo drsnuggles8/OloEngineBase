@@ -1,7 +1,12 @@
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
 
+#include "OloEngine/Renderer/Mesh.h"
+#include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/Occlusion/OcclusionCuller.h"
 #include "OloEngine/Renderer/Occlusion/OcclusionState.h"
+
+#include <glm/gtc/matrix_transform.hpp>
 
 using namespace OloEngine; // NOLINT(google-build-using-namespace) — test file, brevity preferred
 
@@ -311,4 +316,318 @@ TEST_F(OcclusionStateManagerTest, StressAllocFree)
 
     // Exhausted again
     EXPECT_EQ(mgr.AllocateQueryIndex(), UINT32_MAX);
+}
+
+// =============================================================================
+// ResolveOcclusion: the culling rule (#1935)
+// =============================================================================
+
+namespace
+{
+    const BoundingBox kBox(glm::vec3(-1.0f), glm::vec3(1.0f));
+    const BoundingBox kPadded(glm::vec3(-1.1f), glm::vec3(1.1f));
+    const BoundingBox kFarViewer(glm::vec3(0.0f, 0.0f, 50.0f), glm::vec3(0.0f, 0.0f, 50.1f));
+    const BoundingBox kViewerInside(glm::vec3(0.5f), glm::vec3(0.6f));
+
+    // One object's query with an ideal GPU: `latency` frames after a query is
+    // issued its answer is read. `hidden(frame)` is what the depth buffer says.
+    struct OcclusionRig
+    {
+        OcclusionState State;
+        OcclusionQueryState Query;
+        BoundingBox Viewer = kFarViewer;
+        u32 Latency = 1;
+        u32 Tests = 0;
+
+        OcclusionVerdict Step(u32 frame, bool hidden, const BoundingBox& bounds = kBox)
+        {
+            if (Query.InFlight && frame - Query.InFlightFrame >= Latency)
+            {
+                Query.InFlight = false;
+                Query.HasResult = true;
+                Query.Visible = !m_InFlightHidden;
+                Query.IssuedFrame = Query.InFlightFrame;
+                Query.TestedBounds = Query.InFlightBounds;
+            }
+            const OcclusionVerdict verdict = ResolveOcclusion(State, frame, Query, bounds, Viewer);
+            if (verdict.QueueTest && CanTestOcclusion(kPadded, Viewer)) // as OcclusionCuller::CloseQueue
+            {
+                ++Tests;
+                EXPECT_FALSE(Query.InFlight) << "a query was issued again before its answer was read";
+                Query.InFlight = true;
+                Query.InFlightFrame = frame;
+                Query.InFlightBounds = kPadded;
+                m_InFlightHidden = hidden;
+            }
+            return verdict;
+        }
+
+      private:
+        bool m_InFlightHidden = false;
+    };
+} // namespace
+
+// The deadlock this feature shipped with: no result, so no query, so no result.
+TEST(ResolveOcclusionRule, TheFirstFrameTestsAnObjectNothingIsKnownAbout)
+{
+    OcclusionRig rig;
+    const OcclusionVerdict first = rig.Step(1, true);
+    EXPECT_TRUE(first.QueueTest);
+    EXPECT_FALSE(first.Culled);
+    EXPECT_FALSE(first.GateOnGPU) << "nothing was issued before this frame";
+}
+
+TEST(ResolveOcclusionRule, AHiddenObjectStaysCulledBetweenItsReTestsAtAnyLatency)
+{
+    for (const u32 latency : { 1u, 2u, 3u })
+    {
+        OcclusionRig rig;
+        rig.Latency = latency;
+        for (u32 frame = 1; frame <= 40; ++frame)
+        {
+            const bool culled = rig.Step(frame, true).Culled;
+            EXPECT_EQ(culled, frame > latency) << "latency " << latency << ", frame " << frame;
+        }
+        EXPECT_GE(rig.Tests, 6u) << "a hidden object must keep being re-tested, latency " << latency;
+        EXPECT_LE(rig.Tests, 12u) << "and only periodically, latency " << latency;
+    }
+}
+
+TEST(ResolveOcclusionRule, AnObjectComesBackWithinOneReTestAndTheLatency)
+{
+    constexpr u32 kShown = 20;
+    for (const u32 latency : { 1u, 3u })
+    {
+        OcclusionRig rig;
+        rig.Latency = latency;
+        u32 back = 0;
+        for (u32 frame = 1; frame <= 60 && back == 0; ++frame)
+        {
+            if (const bool culled = rig.Step(frame, frame < kShown).Culled; frame > kShown && !culled)
+                back = frame;
+        }
+        ASSERT_NE(back, 0u);
+        EXPECT_LE(back, kShown + (2u * kOcclusionRetestInterval) + latency);
+    }
+}
+
+// Every draw of an object in one frame gets one verdict and one query.
+TEST(ResolveOcclusionRule, TheDrawsOfOneFrameShareOneVerdict)
+{
+    OcclusionState state;
+    OcclusionQueryState hidden;
+    hidden.HasResult = true;
+    hidden.Visible = false;
+    hidden.IssuedFrame = 5;
+    hidden.TestedBounds = kPadded;
+    state.TrackedSinceFrame = 1;
+    state.LastTestedFrame = 5;
+    for (u32 draw = 0; draw < 3; ++draw)
+        EXPECT_TRUE(ResolveOcclusion(state, 6, hidden, kBox, kFarViewer).Culled);
+    EXPECT_EQ(state.InvisibleFrameCount, 1u) << "counted per draw, a 40-mesh model would be re-tested 40 times too often";
+}
+
+// The #1934 rule: an answer says nothing about geometry outside the tested box.
+TEST(ResolveOcclusionRule, ADrawOutsideTheTestedBoxIsDrawn)
+{
+    OcclusionRig rig;
+    for (u32 frame = 1; frame <= 5; ++frame)
+        (void)rig.Step(frame, true);
+    ASSERT_TRUE(rig.Step(6, true).Culled);
+    const BoundingBox proxy(glm::vec3(-31.0f, -1.0f, -1.0f), glm::vec3(-29.0f, 1.0f, 1.0f));
+    const OcclusionVerdict outside = ResolveOcclusion(rig.State, 6, rig.Query, proxy, kFarViewer);
+    EXPECT_FALSE(outside.Culled);
+    EXPECT_FALSE(outside.GateOnGPU);
+}
+
+// Off screen, inside its own box, or with the setting off, an object is not
+// resolved. What was known before the gap is not known after it.
+TEST(ResolveOcclusionRule, AnAnswerFromBeforeAGapIsIgnored)
+{
+    OcclusionRig rig;
+    for (u32 frame = 1; frame <= 5; ++frame)
+        (void)rig.Step(frame, true);
+    ASSERT_TRUE(rig.Step(6, true).Culled);
+    const OcclusionVerdict back = rig.Step(30, false);
+    EXPECT_FALSE(back.Culled);
+    EXPECT_FALSE(rig.Step(31, false).Culled);
+}
+
+// Several meshes of one entity share a box. When the viewer walks into it no new
+// query can be issued, so the last answer would hide the entity for as long as the
+// viewer stays, and for a few frames after.
+TEST(ResolveOcclusionRule, AnAnswerAboutABoxTheViewerEnteredIsDropped)
+{
+    for (const u32 latency : { 1u, 3u })
+    {
+        SCOPED_TRACE("latency " + std::to_string(latency));
+        OcclusionRig rig;
+        rig.Latency = latency;
+        for (u32 frame = 1; frame <= 10; ++frame)
+            (void)rig.Step(frame, true);
+        ASSERT_TRUE(rig.Step(11, true).Culled);
+
+        rig.Viewer = kViewerInside;
+        for (u32 frame = 12; frame <= 20; ++frame)
+        {
+            const OcclusionVerdict inside = rig.Step(frame, true);
+            EXPECT_FALSE(inside.Culled) << "frame " << frame;
+            EXPECT_FALSE(inside.GateOnGPU) << "frame " << frame;
+        }
+
+        rig.Viewer = kFarViewer;
+        EXPECT_FALSE(rig.Step(21, true).Culled) << "the answer from before the visit came back";
+        bool culled = false;
+        for (u32 frame = 22; frame <= 30; ++frame)
+            culled = rig.Step(frame, true).Culled;
+        EXPECT_TRUE(culled) << "a new answer never took over";
+    }
+}
+
+// =============================================================================
+// The box a query draws
+// =============================================================================
+
+namespace
+{
+    class OcclusionBoxes : public ::testing::Test
+    {
+      protected:
+        void TearDown() override
+        {
+            OcclusionCuller::GetInstance().BeginView(BoundingBox{});
+        }
+    };
+
+    [[nodiscard]] BoundingBox CubeAt(const glm::vec3& center, f32 halfExtent = 0.5f)
+    {
+        return BoundingBox(center - glm::vec3(halfExtent), center + glm::vec3(halfExtent));
+    }
+} // namespace
+
+// Two meshes of one entity on opposite sides of the camera: neither box holds the
+// viewer, their union does, and a union drawn from the inside reads as hidden.
+TEST_F(OcclusionBoxes, AMergedBoxAroundTheViewerIsNotTested)
+{
+    auto& culler = OcclusionCuller::GetInstance();
+    const BoundingBox viewer(glm::vec3(-0.01f), glm::vec3(0.01f));
+    const BoundingBox ahead = CubeAt({ 0.0f, 0.0f, -5.0f });
+    const BoundingBox behind = CubeAt({ 0.0f, 0.0f, 70.0f });
+    ASSERT_TRUE(CanTestOcclusion(PadForOcclusionTest(ahead), viewer));
+    ASSERT_TRUE(CanTestOcclusion(PadForOcclusionTest(behind), viewer));
+
+    culler.BeginView(viewer);
+    culler.QueueBoundingBox(3, ahead);
+    culler.QueueBoundingBox(4, ahead);
+    culler.QueueBoundingBox(3, behind);
+    const auto queries = culler.CloseQueue();
+    ASSERT_EQ(queries.size(), 1u) << "only the object whose merged box clears the viewer is tested";
+    EXPECT_EQ(queries[0].QueryIndex, 4u);
+    EXPECT_TRUE(ContainsBounds(queries[0].Bounds, ahead));
+
+    // The next view starts clean: the slot of a dropped box is not reused.
+    culler.BeginView(viewer);
+    culler.QueueBoundingBox(3, behind);
+    ASSERT_EQ(culler.CloseQueue().size(), 1u);
+}
+
+// It is the padded box that is drawn, so it is the padded box that must clear the viewer.
+TEST_F(OcclusionBoxes, ABoxThatOnlyItsPaddingPutsAroundTheViewerIsNotTested)
+{
+    auto& culler = OcclusionCuller::GetInstance();
+    const BoundingBox viewer(glm::vec3(0.0f), glm::vec3(0.0f));
+    const BoundingBox large(glm::vec3(-50.0f, -50.0f, -102.0f), glm::vec3(50.0f, 50.0f, -2.0f)); // padded by 5
+    ASSERT_TRUE(CanTestOcclusion(large, viewer));
+    culler.BeginView(viewer);
+    culler.QueueBoundingBox(0, large);
+    EXPECT_TRUE(culler.CloseQueue().empty());
+}
+
+// The near plane, not the eye, clips a box. An orthographic one is metres wide.
+TEST_F(OcclusionBoxes, TheViewerReachesToTheNearPlaneInBothProjections)
+{
+    const glm::mat4 view = glm::translate(glm::mat4(1.0f), glm::vec3(-10.0f, 0.0f, 0.0f)); // the eye at x = 10
+    const BoundingBox perspective = OcclusionViewerBounds(view, glm::perspective(glm::radians(90.0f), 2.0f, 0.5f, 100.0f));
+    EXPECT_NEAR(perspective.Min.x, 9.0f, 1e-3f);
+    EXPECT_NEAR(perspective.Max.x, 11.0f, 1e-3f);
+    EXPECT_NEAR(perspective.Min.y, -0.5f, 1e-3f);
+    EXPECT_NEAR(perspective.Min.z, -0.5f, 1e-3f);
+    EXPECT_NEAR(perspective.Max.z, 0.0f, 1e-3f);
+
+    const BoundingBox orthographic = OcclusionViewerBounds(view, glm::ortho(-20.0f, 20.0f, -10.0f, 10.0f, 1.0f, 100.0f));
+    EXPECT_NEAR(orthographic.Min.x, -10.0f, 1e-3f);
+    EXPECT_NEAR(orthographic.Max.x, 30.0f, 1e-3f);
+    EXPECT_NEAR(orthographic.Min.z, -1.0f, 1e-3f);
+    EXPECT_FALSE(CanTestOcclusion(CubeAt({ 25.0f, 5.0f, -1.0f }), orthographic)) << "cut by the near plane, 15 m from the eye";
+    EXPECT_TRUE(CanTestOcclusion(CubeAt({ 25.0f, 5.0f, -4.0f }), orthographic));
+}
+
+// The stored bounds of a morphed source are those of its rest pose.
+TEST_F(OcclusionBoxes, TheTestedBoxHoldsTheVerticesAMorphDisplaced)
+{
+    TArray<Vertex> vertices;
+    vertices.SetNum(3);
+    vertices[0].Position = { 0.0f, 0.0f, 0.0f };
+    vertices[1].Position = { 1.0f, 0.0f, 0.0f };
+    vertices[2].Position = { 0.0f, 1.0f, 0.0f };
+    const TArray<u32> indices{ 0u, 1u, 2u };
+    auto source = Ref<MeshSource>::Create(vertices, indices);
+    Submesh submesh;
+    submesh.m_IndexCount = 3;
+    submesh.m_VertexCount = 3;
+    source->AddSubmesh(submesh);
+    source->CalculateSubmeshBounds();
+    const Mesh mesh(source, 0);
+    ASSERT_LT(OcclusionCuller::BoundsOf(mesh, glm::mat4(1.0f)).Max.y, 3.0f) << "the premise: the rest pose is small";
+
+    source->GetVertices()[2].Position.y = 20.0f;
+    source->NoteMorphWrite();
+    const BoundingBox displaced = OcclusionCuller::BoundsOf(mesh, glm::mat4(1.0f));
+    EXPECT_GE(displaced.Max.y, 20.0f);
+    EXPECT_LE(displaced.Min.y, 0.0f) << "and the rest pose it can return to";
+}
+
+// A rotated child of a non-uniformly scaled parent is sheared. A box that is too
+// small there hides behind an occluder that the mesh sticks out of.
+TEST_F(OcclusionBoxes, TheTestedBoxHoldsAShearedMesh)
+{
+    TArray<Vertex> vertices;
+    vertices.SetNum(4);
+    vertices[0].Position = { -0.5f, -0.5f, 0.0f };
+    vertices[1].Position = { 0.5f, -0.5f, 0.0f };
+    vertices[2].Position = { 0.5f, 0.5f, 0.0f };
+    vertices[3].Position = { -0.5f, 0.5f, 0.0f };
+    const TArray<u32> indices{ 0u, 1u, 2u, 0u, 2u, 3u };
+    auto source = Ref<MeshSource>::Create(vertices, indices);
+    Submesh submesh;
+    submesh.m_IndexCount = 6;
+    submesh.m_VertexCount = 4;
+    source->AddSubmesh(submesh);
+    source->CalculateSubmeshBounds();
+    const Mesh mesh(source, 0);
+
+    const glm::mat4 world = glm::scale(glm::mat4(1.0f), glm::vec3(10.0f, 1.0f, 1.0f)) *
+                            glm::rotate(glm::mat4(1.0f), glm::radians(45.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+    const BoundingBox tested = OcclusionCuller::BoundsOf(mesh, world);
+    for (const Vertex& vertex : vertices)
+    {
+        const glm::vec3 placed(world * glm::vec4(vertex.Position, 1.0f));
+        EXPECT_TRUE(glm::all(glm::greaterThanEqual(placed, tested.Min)) && glm::all(glm::lessThanEqual(placed, tested.Max)))
+            << "(" << placed.x << ", " << placed.y << ", " << placed.z << ") is outside the box, which ends at x = " << tested.Max.x;
+    }
+}
+
+TEST_F(OcclusionStateManagerTest, ObjectsNobodyResolvesGiveTheirQueryBack)
+{
+    auto& mgr = OcclusionStateManager::GetInstance();
+    mgr.SetMaxQueries(1);
+    mgr.BeginFrame();
+    auto& destroyed = mgr.GetOrCreate(7);
+    destroyed.QueryIndex = mgr.AllocateQueryIndex();
+    destroyed.LastTestedFrame = mgr.GetCurrentFrame();
+    ASSERT_EQ(mgr.AllocateQueryIndex(), UINT32_MAX) << "the pool of one is used up";
+    for (u32 i = 0; i < 2u * OcclusionStateManager::kForgetAfterFrames; ++i)
+        mgr.BeginFrame();
+    EXPECT_FALSE(mgr.Has(7));
+    EXPECT_NE(mgr.AllocateQueryIndex(), UINT32_MAX);
 }

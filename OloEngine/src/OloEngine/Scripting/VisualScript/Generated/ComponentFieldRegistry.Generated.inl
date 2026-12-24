@@ -341,6 +341,8 @@ registry.push_back(OLO_VSF_FIELD_RANGE(DirectionalLightComponent, "ShadowDepthBi
 registry.push_back(OLO_VSF_FIELD_RANGE(DirectionalLightComponent, "ShadowNormalBias", m_ShadowNormalBias, Float, OLO_VSF_BOUND(0.0f), OLO_VSF_BOUND(1.0f)));
 registry.push_back(OLO_VSF_FIELD(DirectionalLightComponent, "MaxShadowDistance", m_MaxShadowDistance, Float));
 registry.push_back(OLO_VSF_FIELD(DirectionalLightComponent, "CascadeSplitLambda", m_CascadeSplitLambda, Float));
+registry.push_back(OLO_VSF_FIELD_RANGE(DirectionalLightComponent, "ShadowNormalBiasTexels", m_ShadowNormalBiasTexels, Float, OLO_VSF_BOUND(0.0f), OLO_VSF_BOUND(8.0f)));
+registry.push_back(OLO_VSF_FIELD_RANGE(DirectionalLightComponent, "FirstCascadeDistance", m_FirstCascadeDistance, Float, OLO_VSF_BOUND(0.0f), OLO_VSF_BOUND(1000.0f)));
 
 // DiscoverableComponent
 registry.push_back(OLO_VSF_FIELD(DiscoverableComponent, "DisplayName", m_DisplayName, String));
@@ -1297,6 +1299,16 @@ registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "Pill", m_Pill, Bool));
 registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "Selected", m_Selected, Bool));
 registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "SelectedColor", m_SelectedColor, Vec4));
 registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "DisabledDashed", m_DisabledDashed, Bool));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIButtonComponent, "Outline", m_Outline, Int, OLO_VSF_BOUND(0), OLO_VSF_BOUND(17)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIButtonComponent, "OutlineSize", m_OutlineSize, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "OutlineAngles", m_OutlineAngles, Vec2));
+registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "LineColor", m_LineColor, Vec4));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIButtonComponent, "LineWidth", m_LineWidth, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIButtonComponent, "LineInset", m_LineInset, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIButtonComponent, "Sheen", m_Sheen, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(1)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIButtonComponent, "Depth", m_Depth, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIButtonComponent, "Hatch", m_Hatch, Float, OLO_VSF_BOUND(-4096), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD(UIButtonComponent, "Radial", m_Radial, Bool));
 
 }
 
@@ -1373,6 +1385,17 @@ registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "ShadowOffset", m_ShadowOffse
 registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "ShadowBlur", m_ShadowBlur, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
 registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "ShadowColor", m_ShadowColor, Vec4));
 registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "Pill", m_Pill, Bool));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "Outline", m_Outline, Int, OLO_VSF_BOUND(0), OLO_VSF_BOUND(17)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "OutlineSize", m_OutlineSize, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "OutlineAngles", m_OutlineAngles, Vec2));
+registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "LineColor", m_LineColor, Vec4));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "LineWidth", m_LineWidth, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "LineInset", m_LineInset, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "Sheen", m_Sheen, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(1)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "Depth", m_Depth, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "Hatch", m_Hatch, Float, OLO_VSF_BOUND(-4096), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD(UIPanelComponent, "Radial", m_Radial, Bool));
+registry.push_back(OLO_VSF_FIELD_RANGE(UIPanelComponent, "TextureTile", m_TextureTile, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
 
 }
 
@@ -1388,6 +1411,7 @@ registry.push_back(OLO_VSF_FIELD(UIProgressBarComponent, "FillColor", m_FillColo
 registry.push_back(OLO_VSF_FIELD_RANGE(UIProgressBarComponent, "Segments", m_Segments, Int, OLO_VSF_BOUND(1), OLO_VSF_BOUND(256)));
 registry.push_back(OLO_VSF_FIELD_RANGE(UIProgressBarComponent, "SegmentGap", m_SegmentGap, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
 registry.push_back(OLO_VSF_FIELD_RANGE(UIProgressBarComponent, "CornerRadius", m_CornerRadius, Float, OLO_VSF_BOUND(0), OLO_VSF_BOUND(4096)));
+registry.push_back(OLO_VSF_FIELD(UIProgressBarComponent, "SegmentIcon", m_SegmentIcon, String));
 
 // UIRectTransformComponent
 registry.push_back(OLO_VSF_FIELD(UIRectTransformComponent, "AnchorMin", m_AnchorMin, Vec2));
@@ -1425,6 +1449,7 @@ registry.push_back(OLO_VSF_FIELD(UITextComponent, "Color", m_Color, Vec4));
 registry.push_back(OLO_VSF_FIELD_RANGE(UITextComponent, "Alignment", m_Alignment, Int, OLO_VSF_BOUND(0), OLO_VSF_BOUND(8)));
 registry.push_back(OLO_VSF_FIELD(UITextComponent, "Kerning", m_Kerning, Float));
 registry.push_back(OLO_VSF_FIELD(UITextComponent, "LineSpacing", m_LineSpacing, Float));
+registry.push_back(OLO_VSF_FIELD(UITextComponent, "WordWrap", m_WordWrap, Bool));
 
 // UIToggleComponent
 registry.push_back(OLO_VSF_FIELD(UIToggleComponent, "IsOn", m_IsOn, Bool));

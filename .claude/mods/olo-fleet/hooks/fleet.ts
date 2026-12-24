@@ -40,7 +40,8 @@ type RawWorktree = {
   session?: RawSession | null
   session_state?: string | null
 }
-type RawClaim = { slug: string; kind: string; minutes: number; since?: string; start?: string; for?: string; reserved_at?: string }
+type RawClaim = { slug: string; kind: string; minutes: number; since?: string; start?: string; for?: string; reserved_at?: string
+  clock?: string; quiet_at?: string }
 type RawCi = { finish?: string | null; push_cost?: number }
 type RawPayload = {
   version?: number
@@ -116,6 +117,8 @@ export function parseFleetStatus(json: string, takenAt: number): FleetSnapshot {
   // `for`: a side claim such as `<slug>-check` belongs to that worktree (#1920); absent from an older fleet.py.
   const claim = (c: RawClaim, at: string | undefined): FleetGpuClaim =>
     ({ slug: c.slug, ...(c.for !== undefined ? { owner: c.for } : {}), ...(c.reserved_at ? { reserved: true } : {}),
+      // A timing claim whose minutes count from `gpu start` (#2158), and has not had it yet.
+      ...(c.clock === 'quiet' && !c.quiet_at && !c.reserved_at ? { notStarted: true } : {}),
       kind: c.kind, minutes: c.minutes, at: at ?? '' })
   const holder = snap.gpu?.holder
   const coHolder = snap.gpu?.co_holder
@@ -211,6 +214,9 @@ export function clockTime(iso: string): string {
 }
 
 export function holderLeft(holder: FleetGpuClaim, now: number): string {
+  if (holder.notStarted === true) {
+    return `${holder.minutes} min, not started`
+  }
   const since = Date.parse(holder.at)
   if (Number.isNaN(since)) {
     return `${holder.minutes} min claimed`
@@ -307,6 +313,17 @@ export function capacityLine(c: FleetCapacity): string {
   return `${c.working} working, ${c.idle} idle, ${c.blocked} blocked; load ${c.load} of ${c.cap}${c.load > c.cap ? ' (OVER the cap)' : ''}`
 }
 
+/** This worktree's own claim on the box, as the holder or as the one that shares it. */
+function heldClaim(gpu: FleetGpu, mySlug: string | null): FleetGpuClaim | null {
+  return [gpu.holder, gpu.coHolder].find(c => c != null && ownerOf(c) === mySlug) ?? null
+}
+
+/** What this worktree is told when it became the GPU holder: the command names its own claim, not the one it shares with. */
+export function holderNotice(gpu: FleetGpu, mySlug: string | null): string {
+  const mine = heldClaim(gpu, mySlug)
+  return `This worktree now holds the GPU box (${mine?.kind ?? '?'}): \`fleet.py gpu ${mine?.notStarted === true ? 'start' : 'ack'} ${mine?.slug ?? mySlug ?? ''}\`, then measure`
+}
+
 /** True when this worktree just became the GPU holder: worth telling whoever watches it. */
 export function becameHolder(previous: FleetGpu | undefined, next: FleetGpu, mySlug: string | null): boolean {
   // Without a previous snapshot (a fresh session) nothing is known to have changed: a holder of
@@ -314,8 +331,7 @@ export function becameHolder(previous: FleetGpu | undefined, next: FleetGpu, myS
   if (mySlug === null || previous === undefined) {
     return false
   }
-  const holds = (g: FleetGpu) => (g.holder != null && ownerOf(g.holder) === mySlug) || (g.coHolder != null && ownerOf(g.coHolder) === mySlug)
-  return holds(next) && !holds(previous)
+  return heldClaim(next, mySlug) !== null && heldClaim(previous, mySlug) === null
 }
 
 export function prLine(pr: FleetPr): string {

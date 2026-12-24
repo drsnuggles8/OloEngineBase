@@ -188,7 +188,7 @@ Entities:
           TilingScale: 24
           HeightBlendSharpness: 4
           TriplanarSharpness: 8
-          BaseColor: [0.76, 0.7, 0.5]
+          BaseColor: [1, 1, 1]
           Roughness: 0.95
           Metallic: 0
         - Name: Grass
@@ -208,7 +208,7 @@ Entities:
           TilingScale: 12
           HeightBlendSharpness: 4
           TriplanarSharpness: 8
-          BaseColor: [0.42, 0.4, 0.38]
+          BaseColor: [1, 1, 1]
           Roughness: 0.8
           Metallic: 0
         - Name: Snow
@@ -258,7 +258,7 @@ Entities:
           TilingScale: 10
           HeightBlendSharpness: 4
           TriplanarSharpness: 8
-          BaseColor: [0.3, 0.31, 0.34]
+          BaseColor: [1, 1, 1]
           Roughness: 0.55
           Metallic: 0
   - Entity: 100000000000031

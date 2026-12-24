@@ -370,6 +370,8 @@ if (entity.HasComponent<DirectionalLightComponent>())
     out << YAML::Key << "ShadowNormalBias" << YAML::Value << comp.m_ShadowNormalBias;
     out << YAML::Key << "MaxShadowDistance" << YAML::Value << comp.m_MaxShadowDistance;
     out << YAML::Key << "CascadeSplitLambda" << YAML::Value << comp.m_CascadeSplitLambda;
+    out << YAML::Key << "ShadowNormalBiasTexels" << YAML::Value << comp.m_ShadowNormalBiasTexels;
+    out << YAML::Key << "FirstCascadeDistance" << YAML::Value << comp.m_FirstCascadeDistance;
     out << YAML::EndMap; // DirectionalLightComponent
 }
 
@@ -1276,6 +1278,16 @@ if (entity.HasComponent<UIButtonComponent>())
     out << YAML::Key << "Selected" << YAML::Value << comp.m_Selected;
     out << YAML::Key << "SelectedColor" << YAML::Value << comp.m_SelectedColor;
     out << YAML::Key << "DisabledDashed" << YAML::Value << comp.m_DisabledDashed;
+    out << YAML::Key << "Outline" << YAML::Value << static_cast<int>(comp.m_Outline);
+    out << YAML::Key << "OutlineSize" << YAML::Value << comp.m_OutlineSize;
+    out << YAML::Key << "OutlineAngles" << YAML::Value << comp.m_OutlineAngles;
+    out << YAML::Key << "LineColor" << YAML::Value << comp.m_LineColor;
+    out << YAML::Key << "LineWidth" << YAML::Value << comp.m_LineWidth;
+    out << YAML::Key << "LineInset" << YAML::Value << comp.m_LineInset;
+    out << YAML::Key << "Sheen" << YAML::Value << comp.m_Sheen;
+    out << YAML::Key << "Depth" << YAML::Value << comp.m_Depth;
+    out << YAML::Key << "Hatch" << YAML::Value << comp.m_Hatch;
+    out << YAML::Key << "Radial" << YAML::Value << comp.m_Radial;
     out << YAML::EndMap; // UIButtonComponent
 }
 
@@ -1412,6 +1424,17 @@ if (entity.HasComponent<UIPanelComponent>())
     out << YAML::Key << "ShadowBlur" << YAML::Value << comp.m_ShadowBlur;
     out << YAML::Key << "ShadowColor" << YAML::Value << comp.m_ShadowColor;
     out << YAML::Key << "Pill" << YAML::Value << comp.m_Pill;
+    out << YAML::Key << "Outline" << YAML::Value << static_cast<int>(comp.m_Outline);
+    out << YAML::Key << "OutlineSize" << YAML::Value << comp.m_OutlineSize;
+    out << YAML::Key << "OutlineAngles" << YAML::Value << comp.m_OutlineAngles;
+    out << YAML::Key << "LineColor" << YAML::Value << comp.m_LineColor;
+    out << YAML::Key << "LineWidth" << YAML::Value << comp.m_LineWidth;
+    out << YAML::Key << "LineInset" << YAML::Value << comp.m_LineInset;
+    out << YAML::Key << "Sheen" << YAML::Value << comp.m_Sheen;
+    out << YAML::Key << "Depth" << YAML::Value << comp.m_Depth;
+    out << YAML::Key << "Hatch" << YAML::Value << comp.m_Hatch;
+    out << YAML::Key << "Radial" << YAML::Value << comp.m_Radial;
+    out << YAML::Key << "TextureTile" << YAML::Value << comp.m_TextureTile;
     out << YAML::EndMap; // UIPanelComponent
 }
 
@@ -1429,6 +1452,7 @@ if (entity.HasComponent<UIProgressBarComponent>())
     out << YAML::Key << "Segments" << YAML::Value << comp.m_Segments;
     out << YAML::Key << "SegmentGap" << YAML::Value << comp.m_SegmentGap;
     out << YAML::Key << "CornerRadius" << YAML::Value << comp.m_CornerRadius;
+    out << YAML::Key << "SegmentIcon" << YAML::Value << comp.m_SegmentIcon;
     out << YAML::EndMap; // UIProgressBarComponent
 }
 
@@ -1492,6 +1516,7 @@ if (entity.HasComponent<UITextComponent>())
     out << YAML::Key << "Alignment" << YAML::Value << static_cast<int>(comp.m_Alignment);
     out << YAML::Key << "Kerning" << YAML::Value << comp.m_Kerning;
     out << YAML::Key << "LineSpacing" << YAML::Value << comp.m_LineSpacing;
+    out << YAML::Key << "WordWrap" << YAML::Value << comp.m_WordWrap;
     out << YAML::EndMap; // UITextComponent
 }
 

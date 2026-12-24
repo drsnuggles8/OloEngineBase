@@ -5,6 +5,7 @@
 
 #include "OloEngine/Renderer/RHI/RHIResourceRegistry.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
+#include "Platform/OpenGL/OpenGLSamplers.h"
 
 #include <GLFW/glfw3.h>
 #include <glad/gl.h>
@@ -151,14 +152,12 @@ namespace OloEngine
 
                 for (u32 unit = kTextureFirstUnit; unit < m_TextureSlots; ++unit)
                 {
-                    // UNBIND rather than capture-and-replay. The engine binds no
-                    // sampler objects at all — there is not one glBindSampler in it,
-                    // and under heap-bindless the sampler rides inside the handle —
-                    // so "none bound" IS the correct state, and asserting it beats
-                    // restoring whatever was there. Replaying a capture would
-                    // faithfully put back a LEAK from an earlier dispatch; this
-                    // cannot. It also drops a query per unit.
-                    glBindSampler(unit, 0u);
+                    // The engine's own record rather than capture-and-replay: a
+                    // capture would faithfully put back a LEAK from an earlier
+                    // dispatch, and the record cannot. It is 0 except on a unit
+                    // that holds a material map (OpenGLSamplers.h). It also drops
+                    // a query per unit.
+                    glBindSampler(unit, OpenGLSamplers::SamplerOnUnit(unit));
 
                     // glBindTexture per target, NOT glBindTextureUnit: the latter
                     // takes no target and resets EVERY target on the unit when the
