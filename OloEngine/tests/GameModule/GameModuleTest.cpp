@@ -399,6 +399,19 @@ namespace OloEngine::Tests
         }
     } // namespace AppShellProbe
 
+    TEST(GameModuleRegistryTest, AShellOpensASceneAsItIsAuthoredOrAsANewGameWithParameters)
+    {
+        const auto authored = GameAppShellRequest::Open("Scenes/Next.olo", "slot");
+        EXPECT_EQ(authored.Action, GameAppShellRequest::Kind::OpenScene);
+        EXPECT_TRUE(authored.NewGame.is_object());
+        EXPECT_TRUE(authored.NewGame.empty());
+
+        const auto chosen = GameAppShellRequest::OpenNewGame("Scenes/Next.olo", { { "clock_start_month", 1 } });
+        EXPECT_EQ(chosen.Action, GameAppShellRequest::Kind::OpenScene);
+        EXPECT_TRUE(chosen.SaveSlot.IsEmpty()) << "a save has its own world";
+        EXPECT_EQ(chosen.NewGame.at("clock_start_month"), 1);
+    }
+
     TEST(GameModuleRegistryTest, AnAppShellIsOptionalSingleNeedsAStartAndLeavesWithItsModule)
     {
         GameModuleRegistry registry("Shell");

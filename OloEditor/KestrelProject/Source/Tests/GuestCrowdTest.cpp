@@ -749,6 +749,13 @@ namespace Kestrel::Tests
                 const GC::Proxy later = at(falls + waits);
                 EXPECT_EQ(later.Pose, GC::Clip::Lie) << "after " << waits << " s";
                 EXPECT_LT(glm::distance(later.Position, down.Position), 1e-3f);
+                // Nor does it depend on how it came to the run, which the rescuers do not know.
+                for (const auto came : { LookAhead::Came::Unknown, LookAhead::Came::Run, LookAhead::Came::Lift })
+                {
+                    GC::Proxy other;
+                    ASSERT_TRUE(GC::MapGuest(guest, world, falls + waits, 0.0f, other, GC::Passage{ came, nullptr }, &hurt));
+                    EXPECT_LT(glm::distance(later.Position, other.Position), 0.05f) << "came by " << static_cast<u32>(came);
+                }
             }
             GC::Proxy last = down;
             for (u32 i = 1; i <= 1'000; ++i)
@@ -1386,6 +1393,56 @@ namespace Kestrel::Tests
         EXPECT_LT(fastest, 3.0f) << "radians a second: a stop with a swing, 80 degrees in half a second";
     }
 
+    // By a station people stand up to 13 m from its node, on a slope that is more along the run. Where
+    // such a place began to count in their line, 29 m from the run's end, they jumped by 40 cm.
+    TEST(GuestCrowd, NobodyJumpsWhereAPlaceFarFromTheNodeBeginsToCount)
+    {
+        for (const bool shortRun : { false, true })
+        {
+            GC::ProxyWorld world = Hillside();
+            if (shortRun)
+            {
+                auto& path = world.Runs.at(8);
+                path.Points.SetNum(12); // 59 m of it: one place begins to count before the other ends
+                path.Along.SetNum(12);
+                path.HalfWidth.SetNum(12);
+                path.CrossGrade.SetNum(12);
+                path.Length = path.Along.Last();
+                path.Direction = GC::DirectionsOf({ path.Points.GetData(), static_cast<sizet>(path.Points.Num()) });
+                world.Nodes.at(3) = path.Points.Last();
+            }
+            LiftBoarding::Area elsewhere; // any at all: then people stand in the wider ring
+            elsewhere.Origin = { 1.0e6f, 1.0e6f };
+            for (const u64 node : { u64{ 2 }, u64{ 3 } })
+            {
+                GC::Surroundings station;
+                station.Areas.Add(elsewhere);
+                world.Places.emplace(node, std::move(station));
+            }
+            world.Watching = false; // nobody is brought nearer first
+            world.TickSeconds = 0.0;
+            constexpr f64 frame = 1.0 / 60.0;
+            for (u64 serial = 1; serial <= 80; ++serial)
+            {
+                SCOPED_TRACE(std::format("guest {}, {} m", serial, world.Runs.at(8).Length));
+                G::Guest guest = Skier(serial, static_cast<u16>(12 * serial), 8, 3);
+                guest.WakeAt = guest.Since + static_cast<u64>(world.Runs.at(8).Length / 6.0f);
+                GC::Proxy last;
+                ASSERT_TRUE(GC::MapGuest(guest, world, 1'000.0, 0.0f, last));
+                f32 before = 0.0f;
+                for (f64 now = 1'000.0 + frame; now < static_cast<f64>(guest.WakeAt); now += frame)
+                {
+                    GC::Proxy proxy;
+                    ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, proxy));
+                    const f32 step = glm::distance(proxy.Position, last.Position);
+                    ASSERT_LT(step, before + 0.06f) << now << " s";
+                    before = step;
+                    last = proxy;
+                }
+            }
+        }
+    }
+
     // The trail tool makes a run of its own between two points a metre apart. Who skis through
     // passes both ends by the same metre or more, also along the run: it goes on all the same.
     TEST(GuestCrowd, AStretchShorterThanThePlacesAtItsEndsIsSkiedForwards)
@@ -1557,7 +1614,7 @@ namespace Kestrel::Tests
             {
                 GC::Proxy proxy;
                 ASSERT_TRUE(GC::MapGuest(guest, world, now, static_cast<f32>(serial), proxy));
-                EXPECT_TRUE(proxy.Pose == GC::Clip::Queue || std::abs(std::remainder(proxy.Hold, 0.5f)) < 0.01f) << "guest " << serial << " at " << now;
+                EXPECT_TRUE(proxy.Pose == GC::Clip::Queue || std::abs(std::remainder(proxy.Hold, proxy.Pose == GC::Clip::AtEase ? 1.0f / static_cast<f32>(LiftBoarding::kWays) : 0.5f)) < 0.01f) << "guest " << serial << " at " << now;
             }
             for (f64 now = 1'000.0; now < 1'025.0; now += 1.0)
             {

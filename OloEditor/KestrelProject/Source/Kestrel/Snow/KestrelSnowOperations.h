@@ -25,5 +25,14 @@ namespace Kestrel::Snow
     void Groom(OloEngine::Scene& scene, Field& field, const CalendarConfig& config, u64 close);
     void OperateHour(OloEngine::Scene& scene, Field& field, const KestrelWeatherComponent& weather,
                      const GeoReference::Frame& geo, const CalendarDate& date, u32 hour);
+    // Measures every run and opens or closes it (KestrelRunSnow.h). `beforeOpening`:
+    // the lifts have not opened today and nobody is left from yesterday.
+    void SurveyRuns(const OloEngine::Scene& scene, Field& field, const KestrelWeatherComponent& weather,
+                    const GeoReference::Frame& geo, const CalendarConfig& config, const CalendarDate& date, bool beforeOpening);
+    // Measures at once if a run is new, so one opened while the clock is paused says at
+    // once whether it has snow. A command's part: it changes the simulated state.
+    void SurveyNewRuns(OloEngine::Scene& scene);
+    // A run was built or rebuilt since the last survey.
+    [[nodiscard]] bool NeedsSurvey(const OloEngine::Scene& scene, const Field& field);
     void RegisterOperations(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::Snow

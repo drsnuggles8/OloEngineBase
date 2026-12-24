@@ -6,7 +6,7 @@ Status: technical contract of the native module (#1741), implemented 2026-12-13.
 [AUD-01](construction.md#aud-01) and [D-7](construction.md#d-7) through the
 [construction transactions](construction-transactions.md) (#1850, #1990), and registers stations in the
 [piste network](piste-network.md) (#1845) and the lift with [operated lifts](lifts.md) (#1743). It is not a
-design decision. Every number is a `LiftType` tunable (schema 4,
+design decision. Every number is a `LiftType` tunable (schema 5,
 [content definitions](../validation/content-definitions.md#lifttype)); the clearances are game tuning, not
 engineering certification. Nothing here is human-playtested.
 Code: `Source/Kestrel/Lifts/KestrelLiftLine.h` (the engineering), `KestrelLiftTool.h` (the command),
@@ -19,7 +19,7 @@ reason, and builds the record, the stations in the network and the operated lift
 ## The engineering
 
 The ground is sampled along the line (the engine's `TerrainProfile::SampleLine`, reading the construction
-ground: the parcel's pinned height field plus every present grading) every 2.5 m, at every pinned tower,
+ground: the parcel's pinned height field plus every present record's moved ground, the line's own level pads included) every 2.5 m, at every pinned tower,
 and wherever the line crosses a cell line of the height field. Between two samples the bilinear ground is
 then one quadratic, whose largest departure from the straight line between them is its departure at the
 midpoint, which is read too. The rope between two supports hangs as a catenary (the engine's `Catenary`)
@@ -59,6 +59,13 @@ of the type's `CatenaryMetres` when loaded, and is the straight chord between th
   `MinSpanMetres` of such a station, where no tower may stand, the loaded rope need only keep the carriers
   0.3 m off the ground (`CarrierDropMetres` + 0.3); everywhere else the type's `MinRopeClearanceMetres`
   holds, from the metre the approach ends (`LiftLine::NeededClearance`). The clearance the tool shows is the line's, without those approaches.
+  Each station stands on
+  [level ground](construction-transactions.md#level-ground) (#2157), `StationPadWidthMetres` across the line by
+  `StationPadLengthMetres` along it and a margin; the engineering reads the ground with both pads in it.
+  On a slope the pad ends in an edge just below the top station. A chairlift's rope, 3.2 or 3.6 m high at the
+  wheel, passes it with a tower in front of the station, so on a slope a chairlift shorter than two spans (40 m)
+  is refused, and the tool says from which length on it works. A rope tow's rope is only a metre high there, so its
+  `MinSpanMetres` is 5: a tower can hold the rope up over that edge.
 - **Stored precision.** The record keeps each support's distance, ground and height as `f32`. The
   engineering works on supports rounded the same way, span lengths included, and checks the stored line
   once more, so the saved line is the one that keeps its clearance.
@@ -94,7 +101,7 @@ text: in plain words what is wrong, where and by how much, and what to do about 
 
 | kind | refused when |
 |---|---|
-| land | the corridor leaves the parcel, the resort has no rights there, it lies on more than one grading or clearing, it overlaps a building, or the line leaves the readable ground (the construction transaction's checks) |
+| land | the corridor leaves the parcel, the resort has no rights there, it lies on more than one grading or clearing, it overlaps a building, a station's ground is steeper than `MaxStationSlopePercent` or cannot be [levelled](construction-transactions.md#level-ground), or the line leaves the readable ground (the construction transaction's checks) |
 | line (`Shape`) | the line is shorter than one span, a pinned tower is off the line or out of order, or its corridor is narrower than the type's `CorridorHalfWidthMetres` |
 | gradient | the top station is lower than the bottom one; a surface lift's ground is steeper than `MaxGradientPercent` over a 10 m baseline; an aerial lift's line, or one of its spans, climbs more steeply |
 | span | a stretch longer than `MaxSpanMetres` has nowhere a tower may stand, or a pinned tower cannot stand where it was put |
@@ -141,7 +148,8 @@ Beyond the approach a wide departure must clear the cable like any other crossin
 ## Price
 
 `BaseCost` + `CostPerMetre` × the line's length in whole metres (station to station on the ground) +
-`CostPerTower` × towers. The preview shows it with the length, rise, capacity (the machine's hourly
+`CostPerTower` × towers + the [earthworks](construction-transactions.md#level-ground) of its two level pads +
+the [clearing](construction-transactions.md#station-clearing) of the trees at both stations. The preview shows it with the length, rise, capacity (the machine's hourly
 capacity), towers and least clearance.
 
 ## The command
@@ -174,8 +182,8 @@ payment at the site's refund rate (100 % by default, [AUD-22](construction.md#au
 supports; redo re-quotes and re-engineers the line at current prices. After opening, only paid
 replacement (refused while a lift runs on the record) and demolition change it. The stations and segment
 stay in the network, closed, while the record is undone or demolished; a guest never routes through them.
-Forest clearing is not part of the build: a line through forest is built over it, and the cleared
-corridor is a separate clear-kind record (#1855 draws it).
+The build clears the trees at its two [stations](construction-transactions.md#station-clearing) (#2157). The line between
+them is built over the forest, and a cleared corridor under it is a separate clear-kind record (its trees go when it is built).
 
 ## The C# tool
 
@@ -200,9 +208,9 @@ The frame callback draws the stored supports and the loaded catenary (#1744). Bo
 over the tower sheaves and wrap around the station wheels, which lie level. From a wheel to the guide wheels in front
 of it (1.35 to 2.7 m, `StationLevel`) both ropes run level, and only then climb to the first tower: a rope that left the wheel
 climbing would jump out of its groove. The clearance check above takes the span straight from the wheel, which is higher
-where the ground climbs. So where the level piece would bring a chair within 0.3 m of the snow (from about 28 % at a single
-chair's valley station, less where the slope also runs across the line), the rope leaves that wheel as it was checked, over the guide wheels, and the log says so. The shafts adjust to the stored heights.
-The [1950s parts](../../Assets/Models/Lifts/README.md) set the gauge and grip pivots. The lift leaves
+where the ground climbs. The level ground of the station lies under the level piece. Should it still bring a chair within
+0.3 m of the snow, the rope leaves that wheel as it was checked, over the guide wheels, and the log says so. The shafts adjust to the stored heights.
+The [1950s parts](../../Assets/Models/Lifts/README.md) set the gauge and grip pivots. The drawing leaves
 the ground, ownership and existing rights unchanged.
 
 A station is its model (#2147, #2175). The type carries the rope at the height of the model's wheel

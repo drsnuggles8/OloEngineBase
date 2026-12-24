@@ -1,0 +1,9 @@
+{
+  "schema_version": 2,
+  "configurations": [
+    { "id": "school-20k-none", "engine_steps": 1080, "stress": false, "data": { "visitors": 23000, "groups": 64, "beginner_percent": 30, "intermediate_percent": 45, "min_peak": 20000, "schools": 0, "instructors": 6, "lesson_price": 300 } },
+    { "id": "school-20k", "engine_steps": 1080, "stress": false, "data": { "visitors": 23000, "groups": 64, "beginner_percent": 30, "intermediate_percent": 45, "min_peak": 20000, "schools": 10, "instructors": 6, "lesson_price": 300 } },
+    { "id": "school-20k-dear", "engine_steps": 1080, "stress": false, "data": { "visitors": 23000, "groups": 64, "beginner_percent": 30, "intermediate_percent": 45, "min_peak": 20000, "schools": 10, "instructors": 6, "lesson_price": 600 } },
+    { "id": "school-20k-one-teacher", "engine_steps": 1080, "stress": false, "data": { "visitors": 23000, "groups": 64, "beginner_percent": 30, "intermediate_percent": 45, "min_peak": 20000, "schools": 10, "instructors": 1, "lesson_price": 300 } }
+  ]
+}

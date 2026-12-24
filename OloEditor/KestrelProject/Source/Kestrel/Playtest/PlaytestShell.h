@@ -9,6 +9,7 @@
 
 #include "Kestrel/Playtest/ResortSaves.h"
 #include "Kestrel/Playtest/SettingsScreen.h"
+#include "Kestrel/Playtest/WinterNumber.h"
 
 #include <array>
 #include <chrono>
@@ -116,6 +117,9 @@ namespace Kestrel
         // The resort's name. Empty: the player kept the offered one, so it is called by the
         // number it gets when it first saves.
         std::string ResortName;
+        // The number of the winter it plays, the seed of its world (#2169). Empty in a scripted
+        // check: the scene's own, the same every time.
+        std::optional<u64> Winter;
     };
 
     class PlaytestShell
@@ -143,6 +147,15 @@ namespace Kestrel
         static constexpr auto ShellScene = "Scenes/KestrelShell.olo";
         // The scene every game starts in and every save is restored into.
         static constexpr auto GameScene = "Scenes/KestrelStart.olo";
+
+        // The scene that opens next was chosen as this.
+        void Chose(Choice choice)
+        {
+            m_Opened = choice;
+        }
+        // It opened, or was refused (null). A new game gets what World::OpenResort gives it; the
+        // First Descent check, a loaded save, the benchmark and every other scene stay as they are.
+        void SceneStarted(OloEngine::Scene* started, bool game);
 
         void Start(std::string buildId, std::string commit, const std::filesystem::path& creditsFile);
         void OnFrame(const OloEngine::Scene& scene);
@@ -318,8 +331,13 @@ namespace Kestrel
         std::string m_TypedName;
         std::string m_OfferedName;
         bool m_NameSelected = false;
+        // The page's winter number: what is typed, and what was offered (#2169).
+        std::string m_WinterText;
+        bool m_WinterSelected = false;
+        bool m_WinterInvalid = false;
         bool m_LoadError = false;
         bool m_LoadErrorFromSave = false;
         BenchmarkResult m_BenchmarkResult = BenchmarkResult::Idle;
+        Choice m_Opened = Choice::None;
     };
 } // namespace Kestrel

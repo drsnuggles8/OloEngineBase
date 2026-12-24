@@ -7,6 +7,7 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -173,6 +174,7 @@ namespace Kestrel
         u32 m_Frames = 0;
         std::vector<std::string> m_StartDigests;
         std::vector<u64> m_StartEntities;
+        u32 m_ResortsOpened = 0; // of these, how many had a rating and a ski patrol (World::OpenResort)
         std::vector<u64> m_ShellEntities;
         using WallClock = std::chrono::steady_clock;
         WallClock::time_point m_Sampled{};

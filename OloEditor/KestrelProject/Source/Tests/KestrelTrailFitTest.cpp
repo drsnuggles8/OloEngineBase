@@ -339,6 +339,7 @@ namespace Kestrel::Tests
         const glm::vec2 place = kSummit + glm::vec2(150, 0);
         auto hut = Request(place.x);
         hut.Points[0].y = place.y;
+        hut.QuotedCost = C::QuotePlacement(*m_Scene, hut).Cost; // with the ground it levels (#2157)
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kPlace, hut));
         const std::array<glm::vec2, 2> clicks{ kSummit + glm::vec2(80, 0), kSummit + glm::vec2(220, 0) };
         const auto fit = N::FitTrail(*m_Scene, Drawn(clicks));

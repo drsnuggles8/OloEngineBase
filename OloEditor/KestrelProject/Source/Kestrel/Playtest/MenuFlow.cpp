@@ -6,7 +6,10 @@
 #include "Kestrel/Playtest/ResortSaves.h"
 #include "Kestrel/Playtest/SettingsScreen.h"
 
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -114,6 +117,7 @@ namespace Kestrel
             const auto digest = StateDigest::Compute(started).ToString();
             m_StartDigests.push_back(digest);
             m_StartEntities.push_back(EntityCount(started));
+            m_ResortsOpened += World::IsOpenResort(started) ? 1u : 0u;
             OLO_CORE_INFO("[Menu] Round trip {}: the game started with {} entities, state {}", m_Entry + 1, m_StartEntities.back(), digest);
         }
         else if (onShell)
@@ -264,6 +268,9 @@ namespace Kestrel
         ui.BeginWindow("Pause", 520.0f, /*fillHeight=*/false, /*dim=*/true);
         ui.Title("Paused");
         ui.Note("The mountain waits while this menu is open.");
+        // To play this winter again, or to share it. Only a paused scene is drawn over.
+        if (const auto* simulation = m_PausedScene ? Simulation::Find(*m_PausedScene) : nullptr)
+            ui.Note(std::format("Winter number {}", simulation->WorldSeed));
         if (!m_ReturnError.empty())
             ui.Warning(m_ReturnError);
         ui.Spacing();
@@ -460,7 +467,7 @@ namespace Kestrel
             if (m_Frames != kSettleFrames)
                 return step;
 
-            const bool sameStart = m_StartDigests.size() == kRoundTripEntries &&
+            const bool sameStart = m_StartDigests.size() == kRoundTripEntries && m_ResortsOpened == kRoundTripEntries &&
                                    std::ranges::all_of(m_StartDigests, [&](const std::string& d)
                                                        { return d == m_StartDigests.front(); }) &&
                                    std::ranges::all_of(m_StartEntities, [&](u64 n)
@@ -471,8 +478,8 @@ namespace Kestrel
             if (!sameStart || !sameShell)
             {
                 step.Request = GameAppShellRequest::Fail(FString(std::string_view(
-                    std::format("[Menu] Round trip leaked state: {} game starts ({} distinct states), main menu entity counts {}",
-                                m_StartDigests.size(), sameStart ? "no" : "some", sameShell ? "equal" : "differ"))));
+                    std::format("[Menu] Round trip leaked state, or a new game started without its rating and ski patrol: {} game starts ({} distinct states, {} with both), main menu entity counts {}",
+                                m_StartDigests.size(), sameStart ? "no" : "some", m_ResortsOpened, sameShell ? "equal" : "differ"))));
                 return step;
             }
             OLO_CORE_INFO("[Menu] Round trip passed: {} new games, each started at {} with {} entities; "

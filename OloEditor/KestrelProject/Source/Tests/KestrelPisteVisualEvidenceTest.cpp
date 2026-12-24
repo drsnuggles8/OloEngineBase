@@ -23,6 +23,7 @@
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/PisteMarks.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -124,7 +125,8 @@ namespace Kestrel::Tests
         ASSERT_NE(sites.begin(), sites.end()) << "KestrelStart.olo has no construction site";
         sites.get<KestrelConstructionComponent>(*sites.begin()).OpeningCapital = 1'000'000;
         scene->PinGameContent();
-        scene->PrepareNewGameWorld({});
+        // Midwinter, with the snow of the autumn before it: runs need it to open (#2169).
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
         auto& clock = Clock::Ensure(*scene);
         clock.Pacing.Speed = 0;
         clock.StepBudgetMicroseconds = 0;

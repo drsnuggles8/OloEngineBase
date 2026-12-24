@@ -19,6 +19,7 @@
 #include "OloEnginePCH.h"
 
 #ifdef OLO_PLATFORM_WINDOWS
+#include "KestrelConstructionTestSupport.h"
 #include "KestrelTestSupport.h"
 #include "KestrelVisualCapture.h"
 #include "Kestrel/Playtest/MenuBackdrop.h"
@@ -149,7 +150,7 @@ namespace Kestrel::Tests
                 save("quicksave_0", noon - 500'000, "Quick Save"),
             };
             saves[3].Compatible = false;
-            saves[3].IncompatibleReason = "Kestrel save version 12; this build loads 13";
+            saves[3].IncompatibleReason = "Kestrel save version 13; this build loads 15";
             return saves;
         }
 
@@ -334,6 +335,8 @@ namespace Kestrel::Tests
                 RunningScene gameScene(ProjectDirectory() / "Assets" / PlaytestShell::GameScene);
                 ASSERT_TRUE(gameScene.Instance);
                 Scene& scene = *gameScene.Instance;
+                // A game opens at midnight, and a November night is too dark to show a dim.
+                ASSERT_NO_FATAL_FAILURE(ConstructionFixture::AdvanceTo(scene, 12 * 3'600, 0));
                 for (int frame = 0; frame < 8; ++frame)
                     captureScreen(scene, nullptr, {}, false);
                 gameBaseline = CaptureUIComposite(outDir / ("KestrelMenu_" + backendName + "_GameSceneOnly.png"));

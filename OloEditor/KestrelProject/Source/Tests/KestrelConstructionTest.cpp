@@ -706,6 +706,8 @@ namespace Kestrel::Tests
                                                                  "    Name: Hut\n    MenuOrder: 1\n    Size: [7, 4, 7]\n    Cost: "
                                                               << amount << '\n';
         };
+        // The rules for level ground, which every placement reads (#2157).
+        std::filesystem::copy_file(ProjectDirectory() / "Assets/Content/Works.olocontent", temp / "Assets" / "Works.olocontent");
         price(251);
         auto playing = Scene::Create();
         playing->SetRenderingEnabled(false);

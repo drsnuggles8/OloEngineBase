@@ -4720,6 +4720,9 @@ namespace OloEngine
                            // colour. Pass-local fullscreen reuse with no material
                            // bound, like every entry around it.
                            name == "u_SkinDiffuseOrigin" ||
+                           // The tiling material of a UI panel (#2095), beside u_Texture in
+                           // Renderer2D_UI. Pass-local: the 2D overlay binds no other slot.
+                           name == "u_Material" ||
                            name == "u_History" || name == "u_FogTexture" ||
                            name == "u_BandTexture" || name == "u_JFAResult" ||
                            name == "u_EntityID" ||
