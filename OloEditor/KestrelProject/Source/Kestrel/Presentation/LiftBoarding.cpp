@@ -54,7 +54,6 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kFidgetMore = 9.0f;
         constexpr f32 kFidgetPause = 1.5f;
         // Into a stance of its own, and out of it before it does anything else.
-        constexpr f32 kIntoWay = 1.6f;
         constexpr f32 kGestureShare = 0.033f;
         constexpr f32 kGestureSeconds = 2.4f; // from its beginning until it ends, which takes kIntoWay
         constexpr f32 kOwnWay = 0.6f;         // how often it is the person's own way to stand

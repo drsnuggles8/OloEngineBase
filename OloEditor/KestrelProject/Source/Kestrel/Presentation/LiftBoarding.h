@@ -302,6 +302,8 @@ namespace Kestrel::LiftBoarding
     // The last one, a hand over the eyes, is a gesture: rare, and over in a few seconds.
     inline constexpr u32 kWays = 6;
     inline constexpr f32 kWayIn = 0.34f;
+    // Seconds from Queue into a way to stand, or out of it.
+    inline constexpr f32 kIntoWay = 0.9f;
     // The phase of AtEase `share` of the way from Queue to where it stands at `way`.
     [[nodiscard]] f32 WayTo(f32 way, f32 share);
 

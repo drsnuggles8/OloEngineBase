@@ -237,7 +237,8 @@ namespace Kestrel::Tests
                         continue;
                     const u64 id = act.After.Id & ~Lifts::kGuestRiderBit;
                     boarded += act.After.Act == Guests::Activity::WithLift;
-                    if (act.After.Act != Guests::Activity::Skiing || !pace.contains(id))
+                    // Over a run of a second beside a station it stands.
+                    if (act.After.Act != Guests::Activity::Skiing || !pace.contains(id) || act.By.Rest != 0 || act.By.OffLift != 0)
                         continue;
                     ++onward;
                     stopped += pace[id] < 0.02f;

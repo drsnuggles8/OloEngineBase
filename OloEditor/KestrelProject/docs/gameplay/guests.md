@@ -299,6 +299,8 @@ Guests who stand about elsewhere stay longer in such a pose, and do not talk, as
 queue a scene lasts 3 s: the forecast of the row knows 5 s ahead, and it forgets who has boarded at the next tick
 (`ForgottenAfterSeconds`). At the watch speed nobody begins a scene before they came or that they could not finish before they go.
 
+Within 130 m of the camera people stand on the ground as it is under the tips, the boots and the tails of their skis (`FollowGround`); further away on the runs' and stations' heights, which are known every few metres. At the watch speed nobody is seen to ski a run of 2 s or less beside a station (`LookAhead::Trail`): whoever comes off a lift stands at the end of its way out until it is over, and whoever is to queue stops where the last real run ends and walks from there. Whoever walks to the queue goes to where its place will be when it gets there.
+
 Between two scenes everybody stands in a way of their own: `Moment::Way` is a phase of the clip `AtEase`, which has six of them (`kWays`), another one after each scene, and as `Queue` whenever anything else begins or ends. Whoever walks takes long sliding steps of 0.9 m, two or three a second at most (`kStride`, `Steadily`).
 
 The poses are the clips `Shuffle`, `AtEase`, `Wait`, `WaitCold`, `WaitTalk`, `BoardBar`, `BoardChair` and `Attendant` of the skier, held at a phase. The second rider of a T-bar has its stem on the right and plays `BoardBarRight` and `TBarRight`; the rope tow has `BoardRope` and `RopeTow`, a hand on its handle.
