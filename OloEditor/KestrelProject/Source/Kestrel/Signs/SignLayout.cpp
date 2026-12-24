@@ -6,6 +6,7 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Signs/SignEdits.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
@@ -945,6 +946,8 @@ namespace Kestrel::Signs
         hash.WriteU64(Net::RevisionOf(scene));
         const auto* site = Construction::Find(scene);
         hash.WriteU64(site ? site->Revision : 0);
+        // A run that opens or closes for snow changes no construction record (#2169).
+        hash.WriteU64(Snow::RunCoverKey(scene));
         hash.WriteU64(site ? Construction::ReadHeightFingerprint(scene, *site) : 0);
         hash.WriteU64(EditRevision(scene));
         const auto content = Content::ForScene(scene);
