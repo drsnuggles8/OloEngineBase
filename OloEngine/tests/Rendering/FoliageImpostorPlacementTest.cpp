@@ -36,6 +36,7 @@
 // =============================================================================
 
 #include "OloEnginePCH.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 

@@ -2956,3 +2956,16 @@ that work and the other shader families.
 
 The [capability measurement](../analysis/vulkan-material-selection-805.md) records
 the draw-count comparison, shader compatibility checks and verification limits.
+
+## Amendment from Vulkan SDK 1.4.363 (2026-12-22): the heap arrays take the device's stride
+
+### (102) A shader-side heap index counts descriptors, not bytes
+
+(95) and (96) declared the heap arrays with `descriptor_stride = 1` and indexed them with byte offsets. SPIR-V requires
+the stride to be a multiple of the descriptor alignment, and validators from SDK 1.4.363 on enforce it. The arrays now
+carry no `descriptor_stride`: their stride is the descriptor size the driver reports, and `ResolveShaderHeapTexture`,
+`ResolveShaderHeapSampler` and `ResolveShaderHeapNullTexture` return an index in descriptors from the start of the heap.
+Both heaps start their slot region on a multiple of the descriptor size, so that index is exact. Every bit of it is
+significant: a byte offset had low bits that were always zero, an index does not, so no flag may be packed into one.
+The toolchain probe of (97) compiles the `descriptor_heap` qualifier alone, as the shaders now do.
+Everything else in (95) to (97) and (101) stands; where they say "byte offset", read "index".

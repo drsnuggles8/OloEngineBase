@@ -10,6 +10,7 @@
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Terrain/Foliage/FoliageAlphaCoverage.h"
 #include "OloEngine/Terrain/Foliage/FoliageLodTransition.h"
+#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 
 #include <random>
 #include <glm/gtc/matrix_transform.hpp>

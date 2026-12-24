@@ -77,6 +77,8 @@ export type FleetGpuClaim = {
   owner?: string
   /** Released with `--hold-for`: idle, reserved for the holder's next run (#1920). */
   reserved?: boolean
+  /** A timing claim whose minutes start with `gpu start`, which has not run yet (#2158). */
+  notStarted?: boolean
   kind: string
   minutes: number
   /** ISO time with fleet.py's local offset: since (holder) or the estimated start (queued). */

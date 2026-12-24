@@ -8,8 +8,9 @@
 // terminal. It must run before Log::Initialize, because spdlog's console sink reads
 // the stdout handle once, when it is constructed.
 //
-// OloServer and OloRuntime (outside Dist) are console programs: they already have
-// a console and `--console` changes nothing there.
+// OloRuntime is one too in Release and Dist, where it is the shipped game (#2163).
+// OloServer and a Debug OloRuntime are console programs: they already have a console
+// and `--console` changes nothing there.
 
 namespace OloEngine::ProcessConsole
 {

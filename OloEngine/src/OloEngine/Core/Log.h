@@ -109,6 +109,13 @@ namespace OloEngine
             }
         }
 
+        // Why the log file could not be opened; empty when it was. The other sinks
+        // work without it, so the reason can be shown and the app may go on.
+        [[nodiscard]] const std::string& GetLogFileError() const
+        {
+            return m_LogFileError;
+        }
+
         // Returns a pointer to the singleton if it has already been constructed,
         // or nullptr if Get() has never been called.  Safe to call from crash
         // handlers and other contexts where heavy initialization is undesirable.
@@ -230,6 +237,7 @@ namespace OloEngine
 
       private:
         std::string m_ResolvedLogFileName;
+        std::string m_LogFileError;
         std::shared_ptr<spdlog::logger> m_CoreLogger;
         std::shared_ptr<spdlog::logger> m_ClientLogger;
         std::shared_ptr<spdlog::logger> m_EditorConsoleLogger;

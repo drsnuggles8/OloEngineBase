@@ -225,7 +225,7 @@ namespace OloEngine::Tests
         };
 
         // A fixture image as a Texture2D on this device plus its resource-heap
-        // byte offset, resolved through the same seam the engine's material
+        // index, resolved through the same seam the engine's material
         // texture table uses. Textures are kept alive by the twin.
         [[nodiscard]] u32 UploadImage(const CornellBoxScene& fixture, GpuSceneTwin& twin,
                                       const std::shared_ptr<const ReferenceTexture>& reference,

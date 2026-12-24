@@ -51,7 +51,10 @@ engine work that is merely good.
   first slice of the tech tree (about 1950–1965), sandbox only, with at least 20,000 concurrent, individually simulated
   skiers on a busy day ([AUD-21](../../OloEditor/KestrelProject/docs/gameplay/guests-and-networks.md#aud-21); the target was
   5,000 before 2026-11-28). The full game's engineering ambition is about 100,000–200,000 concurrent guests in a large
-  region: a scalability target, not a measured capability.
+  region: a scalability target, not a measured capability. Also in it, by the owner's decision of 2026-12-23:
+  [snow parks](../../OloEditor/KestrelProject/docs/gameplay/snow-parks.md) with all their packages (#2203, ["snow parks have
+  to in completely"](https://github.com/drsnuggles8/OloEngineBase/issues/2203#issuecomment-8007719327)), after the toboggan
+  run (#2185).
 - **Target hardware and frame budget:** a GTX 1660 / RX 5600 class PC (6 GB VRAM, 16 GB RAM, 6-core
   CPU) at 1080p, 60 fps on the slice's busiest view with at least 20,000 simulated skiers active: a [95th-percentile frame time of 16.6 ms or less](../analysis/kestrel-performance-budget.md). Photoreal, with graphics presets, and
   heavy optimisation so it looks good on older PCs.

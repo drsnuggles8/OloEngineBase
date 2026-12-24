@@ -3,8 +3,10 @@
 #include "Kestrel/Playtest/KestrelStress.h"
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/SaveGame/SaveGameManager.h"
 
+#include "Kestrel/Playtest/ResortSaves.h"
 #include "Kestrel/Playtest/SettingsScreen.h"
 
 #include <array>
@@ -63,6 +65,33 @@ namespace Kestrel
         bool m_Decorated = false;
         bool m_Maximized = false;
     };
+
+    // What a benchmark runs with, whatever the player's settings are (#2163): KESTREL's default
+    // tier and no vertical sync, so two reports compare. Between frames only, like any settings
+    // change. The player's settings are neither changed nor saved.
+    class BenchmarkSettings
+    {
+      public:
+        static constexpr OloEngine::QualityPreset Preset = OloEngine::QualityPreset::High;
+
+        void Enter();
+        void Restore() const;
+
+      private:
+        OloEngine::QualityTieringSettings m_Tiering;
+        bool m_VSync = false;
+    };
+
+    // The computer a report was made on: names and sizes, nothing that identifies a person.
+    struct MachineIdentity
+    {
+        std::string Processor;
+        u32 LogicalProcessors = 0;
+        u64 PhysicalRamBytes = 0;
+        // "10.0.19045".
+        std::string Windows;
+    };
+    [[nodiscard]] MachineIdentity ReadMachineIdentity();
 
     // Frame() runs after rendering. Each call consumes the previous step's
     // interval and prepares the next one. Each scene gets a fresh pass.
@@ -132,7 +161,9 @@ namespace Kestrel
         {
             return m_SaveSlot;
         }
-        void ShowLoadError();
+        // The game asked for could not start. `continued`: a save could not be loaded, and the
+        // save manager knows why.
+        void ShowLoadError(bool continued);
         // A game scene started: a return to the launcher opens on the main page, not on the Load
         // page the game was chosen from (its list would be the one from before the game).
         void LeftLauncher();
@@ -153,10 +184,22 @@ namespace Kestrel
             m_ShowCredits = true;
         }
         // Opens the Load page (--playtest-page=load).
-        void ShowSaves()
+        void ShowSaves();
+        // The same with a fixed list instead of the save folder: for the menu captures.
+        void ShowSaves(std::vector<OloEngine::SaveFileInfo> saves);
+        // A save ended while the launcher was up: Continue and an open Load page read the saves
+        // again.
+        void SavesChanged();
+        // Whether a save is still being written: nothing is deleted meanwhile, because it may be
+        // about to replace the save the player is looking at.
+        void SetSaveRunning(bool running)
         {
-            m_Saves = OloEngine::SaveGameManager::EnumerateSaves();
-            m_ShowSaves = true;
+            m_SaveRunning = running;
+        }
+        // The Load page's saves, newest resort first.
+        [[nodiscard]] const std::vector<OloEngine::SaveFileInfo>& Saves() const
+        {
+            return m_Saves;
         }
 
       private:
@@ -171,6 +214,9 @@ namespace Kestrel
         };
 
         [[nodiscard]] bool WriteReport(bool benchmark);
+        // "Delete this save?" on the Load page, and what happens after the yes.
+        void DrawDelete(Menu::Ui& ui);
+        void DeleteConfirmed();
 
         std::optional<Stress::Run> m_Run;
         BenchmarkPass m_StartView;
@@ -188,13 +234,16 @@ namespace Kestrel
         std::string m_GPU;
         std::string m_Driver;
         std::string m_Backend;
-        std::string m_Preset;
         std::string m_Path;
         std::string m_SaveSlot;
         std::optional<u32> m_SimulationSpeed;
         std::vector<Credit> m_Credits;
         std::vector<OloEngine::SaveFileInfo> m_Saves;
         std::optional<OloEngine::SaveFileInfo> m_Newest;
+        std::optional<OloEngine::SaveFileInfo> m_Deleting;
+        std::string m_DeleteResult;
+        bool m_DeleteFailed = false;
+        bool m_SaveRunning = false;
         SettingsScreen m_Settings;
         OloEngine::TArray<f32> m_SessionSamples;
         Clock::time_point m_Start{};
@@ -202,9 +251,13 @@ namespace Kestrel
         u32 m_Width = 0;
         u32 m_CreditsFrames = 0;
         u32 m_Height = 0;
+        // As the last frame was drawn; a session's report is written while the app shuts down.
+        OloEngine::QualityPreset m_Preset = OloEngine::QualityPreset::High;
+        bool m_VSync = false;
         bool m_ShowCredits = false;
         bool m_ShowSaves = false;
         bool m_LoadError = false;
+        bool m_LoadErrorFromSave = false;
         BenchmarkResult m_BenchmarkResult = BenchmarkResult::Idle;
     };
 } // namespace Kestrel

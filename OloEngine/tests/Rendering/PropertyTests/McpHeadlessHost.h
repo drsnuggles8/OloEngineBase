@@ -54,6 +54,7 @@
 
 #include "OloEnginePCH.h"
 
+#include "MCP/McpEditorViewSnapshot.h"
 #include "MCP/McpServer.h"
 #include "MCP/McpTools.h"
 
@@ -119,6 +120,13 @@ namespace OloEngine::Tests
             // OnUpdate resize block so the NEXT RenderOneFrame actually produces a
             // composite framebuffer at the new size.
             std::function<void(u32 width, u32 height)> SetViewportSize;
+            // Stands in for the editor's scene open. Optional: null keeps the
+            // tools' "not available" response.
+            std::function<void(const std::string& path)> OpenScene;
+            // True while the stand-in window is minimized. PumpOnce then does what
+            // Application::Run does: serves the GameThread queue and renders
+            // nothing, so the frame index stops while reads still answer.
+            std::function<bool()> Iconified;
         };
 
         explicit McpHeadlessHost(Hooks hooks)
@@ -206,9 +214,13 @@ namespace OloEngine::Tests
         // the GameThread queue so any pending MarshalRead job runs to completion.
         void PumpOnce()
         {
-            if (m_Hooks.RenderOneFrame)
-                m_Hooks.RenderOneFrame();
-            m_FrameIndex.fetch_add(1, std::memory_order_relaxed);
+            if (!m_Hooks.Iconified || !m_Hooks.Iconified())
+            {
+                if (m_Hooks.RenderOneFrame)
+                    m_Hooks.RenderOneFrame();
+                MCP::NoteRenderedView(m_RenderedView, MCP::CurrentView(m_Server->Context(), /*editorCamera=*/true));
+                m_FrameIndex.fetch_add(1, std::memory_order_relaxed);
+            }
             // Explicit-thread overload: drains the GameThread queue regardless of
             // named-thread attachment (we don't AttachToThread — the pumping thread
             // already holds the GL context the jobs need).
@@ -366,6 +378,12 @@ namespace OloEngine::Tests
         }
 
       private:
+        void CutCameraHistory()
+        {
+            Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+            m_RenderedView.HistoryCut = true;
+        }
+
         // Build the EditorMcpContext that backs the server with the OFFSCREEN FB
         // and the test's EditorCamera. Mirrors EditorLayer's wiring (#316) but
         // sources its frame from the fixture's render-graph composite rather than
@@ -415,14 +433,14 @@ namespace OloEngine::Tests
                     m_Hooks.Camera->SetFOV(fovDegrees);
                 m_Hooks.Camera->SetPose(eye, yaw, pitch);
                 if (transition == MCP::CameraPoseTransition::Cut)
-                    Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+                    CutCameraHistory();
             };
             ctx.OrbitCamera = [this](const glm::vec3& target, f32 yaw, f32 pitch, f32 distance)
             {
                 if (!m_Hooks.Camera)
                     return;
                 m_Hooks.Camera->Focus(target, distance, yaw, pitch);
-                Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+                CutCameraHistory();
             };
             ctx.RestoreCameraPose = [this](const MCP::McpCameraPose& pose)
             {
@@ -430,13 +448,39 @@ namespace OloEngine::Tests
                     return;
                 m_Hooks.Camera->SetFOV(pose.FovDegrees);
                 m_Hooks.Camera->Focus(pose.FocalPoint, pose.Distance, pose.YawRadians, pose.PitchRadians);
-                Renderer3D::InvalidateTemporalHistories(TemporalHistoryInvalidationCause::CameraCut);
+                CutCameraHistory();
             };
 
+            ctx.GetRenderedView = [this]() -> MCP::McpRenderedView
+            { return m_RenderedView; };
             ctx.GetFrameIndex = [this]() -> u64
             { return m_FrameIndex.load(std::memory_order_relaxed); };
             ctx.IsCaptureUnready = [this]() -> bool
             { return m_FrameIndex.load(std::memory_order_relaxed) == 0; };
+
+            if (m_Hooks.Iconified)
+            {
+                ctx.GetEditorLiveness = [this]() -> MCP::McpEditorLiveness
+                {
+                    MCP::McpEditorLiveness liveness;
+                    liveness.Available = true;
+                    liveness.FrameIndex = m_FrameIndex.load(std::memory_order_relaxed);
+                    liveness.Iconified = m_Hooks.Iconified();
+                    return liveness;
+                };
+            }
+            if (m_Hooks.OpenScene)
+            {
+                ctx.OpenSceneFromMcp = [this](const std::string& path) -> MCP::McpSceneOpenResult
+                {
+                    m_Hooks.OpenScene(path);
+                    MCP::McpSceneOpenResult opened;
+                    opened.Available = true;
+                    opened.Ok = true;
+                    opened.Path = path;
+                    return opened;
+                };
+            }
 
             // olo_camera_frame_entity (#316 follow-on): shares the exact
             // bounds-computation + fit logic EditorLayer uses, just pointed at the
@@ -457,8 +501,11 @@ namespace OloEngine::Tests
             // "override cleared -> falls back to the natural size" behaviour.
             if (m_Hooks.SetViewportSize)
             {
+                ctx.GetViewportSizeOverride = [this]() -> glm::uvec2
+                { return m_ViewportSizeOverride; };
                 ctx.SetViewportSizeOverride = [this](u32 width, u32 height)
                 {
+                    m_ViewportSizeOverride = { width, height };
                     if (width == 0 && height == 0)
                     {
                         width = m_InitialRenderWidth;
@@ -470,6 +517,8 @@ namespace OloEngine::Tests
                         height = std::clamp(height, 64u, 8192u);
                     }
                     m_Hooks.SetViewportSize(width, height);
+                    if (m_Hooks.RenderWidth != width || m_Hooks.RenderHeight != height)
+                        m_RenderedView.HistoryCut = true;
                     m_Hooks.RenderWidth = width;
                     m_Hooks.RenderHeight = height;
                 };
@@ -497,6 +546,8 @@ namespace OloEngine::Tests
         // any resize can mutate m_Hooks.RenderWidth/RenderHeight.
         const u32 m_InitialRenderWidth;
         const u32 m_InitialRenderHeight;
+        glm::uvec2 m_ViewportSizeOverride{ 0u, 0u }; // as requested; 0x0 = none
+        MCP::McpRenderedView m_RenderedView;         // what the last pumped frame drew
         Scope<MCP::McpServer> m_Server;
         std::atomic<u64> m_FrameIndex{ 0 };
         std::atomic<int> m_NextId{ 0 };

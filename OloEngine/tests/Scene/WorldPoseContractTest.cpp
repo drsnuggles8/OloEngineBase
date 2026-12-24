@@ -42,6 +42,7 @@
 #include "OloEngine/Scene/Pose.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "TestPaths.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
