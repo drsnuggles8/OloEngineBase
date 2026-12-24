@@ -8,7 +8,7 @@ namespace Kestrel.UI
     // The HUD's state view over the native module (#1976, #1989): every value comes
     // from a published state view, and a value no view holds is null, never a
     // default the game did not produce. Commands are the only way out.
-    internal sealed class NativeResort : IResortStateView, IResortCommands, IRescueView, IGuestDayView
+    internal sealed class NativeResort : IResortStateView, IResortCommands, IRescueView, IGuestDayView, IReachView
     {
         private const string ClockView = "Kestrel.Clock";
         private const string WeatherStateView = "Kestrel.Weather";
@@ -108,6 +108,9 @@ namespace Kestrel.UI
         /// <summary>The ski patrol (#1857); unavailable in a resort without one.</summary>
         public PatrolView Patrol { get; } = new PatrolView();
         ResortProblem? IRescueView.Casualty => Patrol.Casualty(Now, FindBuilding(Patrol.CasualtyOn)?.Name ?? "a piste");
+        private readonly HashSet<ulong> m_OutOfReach = new HashSet<ulong>();
+        public bool GuestsReach(ulong lift) => !m_OutOfReach.Contains(lift);
+        public bool NobodyReachesALift { get; private set; }
         /// <summary>Meals sold today and what they brought in, at every kitchen; null without guests.</summary>
         internal ulong? MealsToday { get; private set; }
         internal long? FoodIncomeToday { get; private set; }
@@ -228,9 +231,26 @@ namespace Kestrel.UI
             if (m_Construction.Version != m_ConstructionVersion)
             {
                 RefreshBuildings();
+                RefreshReach();
                 m_ConstructionVersion = m_Construction.Version;
                 ++Revision;
             }
+        }
+
+        // Only when something was built, opened or closed: the answer walks the whole network.
+        private void RefreshReach()
+        {
+            m_OutOfReach.Clear();
+            int open = 0;
+            foreach (BuildingRecord record in m_Construction.Records())
+            {
+                if (record.Lifecycle != (uint)BuildingLifecycle.Open || !m_Construction.IsLift(record.Id))
+                    continue;
+                ++open;
+                if (InternalCalls.Construction_GetOperation(record.Id, out _, out _, out _, out _) == InfoPanel.TooFarForGuests)
+                    m_OutOfReach.Add(record.Id);
+            }
+            NobodyReachesALift = open > 0 && open == m_OutOfReach.Count;
         }
 
         // Cash of the book the construction site publishes. Null without a site, a

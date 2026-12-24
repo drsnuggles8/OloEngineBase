@@ -255,7 +255,7 @@ namespace Kestrel
         private Vector3? m_PointAt;
 
         /// <summary>For a visual evidence stage: the first lift being planned, its bottom station so many metres from
-        /// where guests arrive, and the top station's place once that is given too.</summary>
+        /// the place it is best started at, and the top station's place once that is given too.</summary>
         internal void PlanLift(string type, Vector2 bottom, Vector2? top)
         {
             Vector3 origin = ConstructionCommands.WorldOrigin;

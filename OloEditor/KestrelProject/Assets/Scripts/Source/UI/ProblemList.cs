@@ -51,6 +51,14 @@ namespace Kestrel.UI
         ResortProblem? Casualty { get; }
     }
 
+    internal interface IReachView
+    {
+        /// <summary>False for an open lift that no guest gets to from the coach stop, on foot or by a run (#2209).</summary>
+        bool GuestsReach(ulong lift);
+        /// <summary>There are open lifts, and no guest gets to any of them.</summary>
+        bool NobodyReachesALift { get; }
+    }
+
     internal interface IGuestDayView
     {
         /// <summary>How today is going for its guests, or null before the first one came.</summary>
@@ -60,7 +68,7 @@ namespace Kestrel.UI
     /// <summary>Collects the resort's problems from what the state views publish today, the worst first
     /// (#2095 gives the list its place; #2177 completes it). Read only: opening the list changes nothing.
     ///
-    /// Covered: lifts that do not run and why, queues past the wait guests accept, buildings and pistes
+    /// Covered: lifts that do not run and why, open lifts no guest can get to (#2209), queues past the wait guests accept, buildings and pistes
     /// that are closed for now, money below zero, a hurt skier nobody has reached (#1857), guests
     /// who find nowhere to eat or warm up. Not covered, because no view publishes it yet: pistes
     /// that lack snow, idle crews, what else makes guests unhappy (the rating's panel names what costs stars, #1860), a loan that was declined,
@@ -97,7 +105,11 @@ namespace Kestrel.UI
             foreach (ILiftView lift in view.Lifts ?? Array.Empty<ILiftView>())
             {
                 ulong place = lift is IOperatorCoverage line ? line.ConstructionObject : 0;
-                if (OfLift(view, lift, place) is ResortProblem problem)
+                ResortProblem? found = OfLift(view, lift, place);
+                if (found == null && place != 0 && view is IReachView reach && !reach.GuestsReach(place))
+                    found = new ResortProblem(ProblemLevel.Serious, $"{lift.Name}: no guest gets here", "It is too far to walk from the coach, and no run leads here.",
+                                              "Start a lift near the coach stop, or bring a run down to this one.", lift.Id, place);
+                if (found is ResortProblem problem)
                 {
                     problems.Add(problem);
                     if (place != 0)

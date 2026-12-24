@@ -128,17 +128,20 @@ namespace Kestrel
 
         /// <summary>Who considered a visit today and what decided it (G-03: staying at home is always an option).
         /// <paramref name="asked"/> is the day pass price they were asked and <paramref name="usual"/> the one the
-        /// region is used to; the price is no reason when either is unknown.</summary>
-        public static string Demand(DemandViewSnapshot? demand, long? asked, long? usual)
+        /// region is used to; the price is no reason when either is unknown. <paramref name="nobodyReaches"/>:
+        /// no open lift can be reached from the coach stop, which decides it whatever else speaks for a visit.</summary>
+        public static string Demand(DemandViewSnapshot? demand, long? asked, long? usual, bool nobodyReaches = false)
         {
             if (!(demand is DemandViewSnapshot d) || !d.Present)
                 return "Demand is unavailable: this world has no resort economy.";
             if (d.SeasonBasisPoints == 0)
                 return "It is not ski season. Nobody considers a visit until the season opens.";
             string count = d.CandidatesToday == 0
-                ? "Nobody has decided about today yet. People set out in the first three hours after the lifts open."
+                ? "Nobody has decided about today yet. People set out in the morning, until three hours after the lifts open."
                 : $"Today {HudFormat.Number((long)d.CandidatesToday)} considered a visit: {HudFormat.Number((long)d.VisitingToday)} came, " +
                   $"{HudFormat.Number((long)d.ChoseNotToVisitToday)} stayed at home.";
+            if (nobodyReaches)
+                return $"{count}\nNo open lift can be reached from the coach stop, so nobody comes. Start a lift near the stop, or bring a run down to one.";
             var draws = new List<string>();
             var deters = new List<string>();
             void Weigh(long points, string good, string bad)

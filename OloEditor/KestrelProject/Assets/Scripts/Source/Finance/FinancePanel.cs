@@ -883,7 +883,7 @@ namespace Kestrel
                 SetInteractable(m_PassMore[i], row != null);
             }
             BusinessDay? today = m_Days.Count > 0 && !m_Days.Row(m_Days.Count - 1).Closed ? m_Days.Row(m_Days.Count - 1) : (BusinessDay?)null;
-            SetText(m_Headline, FinanceText.Demand(m_Demand.Current, FinanceText.PriceAsked(m_Demand.Current, Pass(0), today), Pass(0)?.ReferencePrice));
+            SetText(m_Headline, FinanceText.Demand(m_Demand.Current, FinanceText.PriceAsked(m_Demand.Current, Pass(0), today), Pass(0)?.ReferencePrice, view is IReachView { NobodyReachesALift: true }));
 
             ResortCalendar? calendar = view?.Calendar;
             for (int column = 0; column < DayColumns; ++column)

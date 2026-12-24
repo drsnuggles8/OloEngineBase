@@ -169,6 +169,7 @@ namespace Kestrel::Construction
     {
         u64 Renderer = 0;
         u32 Resolution = 0;
+        bool Valley = false; // with the start valley's road (#2209)
         auto operator==(const TrailProjection&) const -> bool = default;
     };
 
@@ -188,6 +189,7 @@ namespace Kestrel::Construction
     {
         u64 Field = 0;
         u64 Stamp = 0;
+        bool Valley = false; // with the start valley's road (#2209)
         auto operator==(const ForestProjection&) const -> bool = default;
     };
 

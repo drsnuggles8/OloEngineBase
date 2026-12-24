@@ -294,7 +294,7 @@ namespace Kestrel::Tests
                 return pixels;
             };
 
-            // Before anything stands: the first lift is planned 200 m from where guests arrive (#2209).
+            // Before anything stands: the first lift is planned too far up to walk to from the coach (#2209).
             for (const ThemeCase& themeCase : kThemes)
                 for (const f32 textScale : { 1.0f, 2.0f })
                     for (const StageCase& stage : { StageCase{ 21, "FirstLift" }, StageCase{ 22, "FirstLiftPrice" }, StageCase{ 23, "FirstLiftElsewhere" } })

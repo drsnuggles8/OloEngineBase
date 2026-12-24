@@ -857,8 +857,11 @@ namespace Kestrel.UI
         }
 
         // A view with just what the advance dialog reads.
-        private sealed class ClockOnly : IResortStateView, IGuestDayView
+        private sealed class ClockOnly : IResortStateView, IGuestDayView, IReachView
         {
+            public ulong Unreached;
+            public bool GuestsReach(ulong lift) => lift != Unreached;
+            public bool NobodyReachesALift => false;
             public GuestDay Today { get; set; }
             public ResortCalendar Cal = new ResortCalendar(1950, 1, 1, 8 * 3600 + 30 * 60);
             public ulong NowSeconds;
@@ -1175,6 +1178,11 @@ namespace Kestrel.UI
             ExpectEqual("At its limit.", problems[3].Why, "the cause is the queue card's");
             ExpectEqual(remedy, problems[3].Helps, "and so is what helps");
             Expect(!problems[0].HasPlace && problems[1].HasPlace, "money has no place to show, a lift does");
+            var far = new ClockOnly { Lifts = new ILiftView[] { new ProblemLift { Id = 8, Name = "Lift #8", Status = LiftStatus.Running, ConstructionObject = 88 } } };
+            ExpectEqual(0, ProblemList.Collect(far).Count, "a lift guests get to");
+            far.Unreached = 88;
+            problems = ProblemList.Collect(far);
+            Expect(problems.Count == 1 && problems[0].Building == 88 && problems[0].Why.Contains("coach"), "a lift nobody gets to is a problem");
             ExpectEqual(0, ProblemList.Collect(new ClockOnly()).Count, "nothing published, nothing wrong");
         }
 

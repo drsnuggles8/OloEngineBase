@@ -1652,7 +1652,7 @@ namespace Kestrel::Construction
         if (!entity)
             return;
         auto& field = entity->GetComponent<TerrainComponent>().m_TerrainData;
-        const ForestProjection projection{ field ? field->GetRuntimeId() : u64{ 0 }, site.EffectStamp };
+        const ForestProjection projection{ field ? field->GetRuntimeId() : u64{ 0 }, site.EffectStamp, Arrival::Of(&site) != nullptr };
         if (!field || site.ProjectedForest == projection)
             return;
         TArray<ForestCorridor> corridors;
@@ -1696,6 +1696,14 @@ namespace Kestrel::Construction
                 for (i32 i = 1; i < shape.Points.Num(); ++i)
                     AddStretch(local(shape.Points[i - 1]), local(shape.Points[i]), shape.HalfWidth, shape.HalfWidth, scale, corridors);
             };
+            // No trees on the start valley's road, at its coach stop and in its village (#2209).
+            if (projection.Valley)
+            {
+                Arrival::ForEachOpening([&](std::span<const glm::vec2> line, f32 halfWidth)
+                                        {
+                    for (sizet i = 1; i < line.size(); ++i)
+                        AddStretch(local(line[i - 1]), local(line[i]), halfWidth, halfWidth, scale, corridors); });
+            }
             for (const Record& record : site.Records)
             {
                 if (!record.Present || (record.Trail.Piste == 0 && record.Kind != Kind::Clear && record.Forest.Areas.IsEmpty()))
@@ -1851,7 +1859,7 @@ namespace Kestrel::Construction
         auto& renderer = entity->GetComponent<FoliageComponent>().m_Renderer;
         if (!renderer || !material || !material->HasCPUSplatmaps())
             return;
-        const TrailProjection projection{ RefUtils::LiveGeneration(renderer.get()), material->GetSplatmapResolution() };
+        const TrailProjection projection{ RefUtils::LiveGeneration(renderer.get()), material->GetSplatmapResolution(), Arrival::Of(&site) != nullptr };
         if (site.ProjectedTrails == projection)
             return;
         TArray<u8> weights;
