@@ -6,16 +6,16 @@
 // The PNGs (KestrelDaySky_<Backend>_<View>_<Cell>.png) go to git-ignored
 // OloEditor/assets/tests/visual/; look at them beside photographs.
 //
-// The scene's own sun strength, exposure and tone curve belong to #2166. The captures set the ones
-// the sky was designed for (clear-air-sky.md: strength times exposure = 4.4, ACES), so they do not
-// depend on which of the two branches is merged first. OLO_KESTREL_DAY_SKY_AS_SAVED=1 leaves the
-// scene's own in place and writes the same views as _AsSaved.
+// The scene is shown as it is saved, with its own sun, tone curve and automatic exposure (#2166,
+// #2215), in midwinter on the simulation's snow.
 
 #include "OloEnginePCH.h"
 
 #include "KestrelTestSupport.h"
 #include "KestrelVisualCapture.h"
 
+#include "Kestrel/Presentation/WinterLook.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -24,7 +24,6 @@
 #include "OloEngine/Atmosphere/ClearAir.h"
 #include "OloEngine/Atmosphere/TimeOfDaySystem.h"
 #include "OloEngine/Core/Environment.h"
-#include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/TimeOfDaySky.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
@@ -40,6 +39,7 @@
 #include <filesystem>
 #include <format>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -55,8 +55,6 @@ namespace Kestrel::Tests
         ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
         const bool vulkan = *mode == "vulkan";
         const std::string backend = vulkan ? "Vulkan" : "OpenGL";
-        const auto asSavedFlag = Env::Get("OLO_KESTREL_DAY_SKY_AS_SAVED");
-        const bool asSaved = asSavedFlag && *asSavedFlag == "1";
 
         const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
         struct RestoreCwd
@@ -89,6 +87,8 @@ namespace Kestrel::Tests
         Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
         SceneTransition::ApplySceneRenderSettings(*scene);
         scene->PinGameContent();
+        // A game starts on the bare ground of November; the snow of midwinter is what the light is judged on.
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
         scene->OnRuntimeStart();
         struct StopRuntimeOnExit
         {
@@ -110,15 +110,6 @@ namespace Kestrel::Tests
         const auto world = *suns.begin();
         auto& day = suns.get<TimeOfDayComponent>(world);
         auto& sky = suns.get<ProceduralSkyComponent>(world);
-        if (!asSaved)
-        {
-            day.m_SunIntensityMax = 5.9f;
-            sky.m_Turbidity = 2.2f;
-            auto& pp = Renderer3D::GetPostProcessSettings();
-            pp.Exposure = 0.75f;
-            pp.Tonemap = TonemapOperator::ACES;
-            pp.AutoExposureEnabled = false;
-        }
 
         const auto tick = [&](u32 frames, f32 dt = 1.0f / 60.0f)
         {
@@ -129,8 +120,12 @@ namespace Kestrel::Tests
         {
             scene->SetRenderingEnabled(true);
             for (u32 i = 0; i < frames; ++i)
+            {
                 device.Frame([&]
-                             { tick(1); });
+                             {
+                    WinterLook::Present(*scene, 1.0f / 60.0f); // the frame presentation needs a running application
+                    tick(1); });
+            }
             scene->SetRenderingEnabled(false);
         };
         const auto setWeather = [&](f32 precipitationMm, f32 cloudFraction)
@@ -168,6 +163,8 @@ namespace Kestrel::Tests
                                                 { "Overcast", 12.0f, 0.0f, 0.95f },
                                                 { "Snowfall", 12.0f, 24.0f, 1.0f } } };
 
+        // Terrain tiles and textures stream in, the clouds and the exposure settle.
+        constexpr u32 kFramesPerView = 90;
         const auto prefix = editorRoot / "assets" / "tests" / "visual";
         Entity camera = scene->GetPrimaryCameraEntity();
         ASSERT_TRUE(camera);
@@ -182,8 +179,8 @@ namespace Kestrel::Tests
                 auto& transform = camera.GetComponent<TransformComponent>();
                 transform.Translation = scene->AbsoluteToRebased(view.Eye);
                 transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0.0f, 1.0f, 0.0f)));
-                render(40); // terrain tiles and textures stream in, the clouds settle
-                const auto pixels = CaptureUIComposite(prefix / std::format("KestrelDaySky_{}_{}_{}{}.png", backend, view.Name, cell.Name, asSaved ? "_AsSaved" : ""));
+                render(kFramesPerView);
+                const auto pixels = CaptureUIComposite(prefix / std::format("KestrelDaySky_{}_{}_{}.png", backend, view.Name, cell.Name));
                 ASSERT_FALSE(pixels.empty()) << view.Name << ' ' << cell.Name;
                 const f64 level = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
                 std::cout << std::format("[KestrelDaySky] {} {} {}: mean luminance {:.1f}, sun {:.1f} degrees\n", backend, view.Name, cell.Name, level, day.m_SunElevationDegrees);
@@ -214,16 +211,14 @@ namespace Kestrel::Tests
                 const f32 ratio = fromSun / fromSky;
                 std::cout << std::format("[KestrelDaySky] sun over sky on a surface facing the sun {:.2f}, over the sky on level ground {:.2f}, at {:.0f} m\n", ratio,
                                          fromSun / glm::dot(table.LevelLight, luma), air.HeightKm * 1000.0f);
-                if (!asSaved)
-                {
-                    EXPECT_GE(ratio, 7.0f);
-                    EXPECT_LE(ratio, 10.0f);
-                }
+                std::cout << std::format("[KestrelDaySky] the scene's IBLIntensity is {:.2f}: the picture's ratio on the facing surface is {:.2f}\n", sky.m_IBLIntensity, ratio / sky.m_IBLIntensity);
+                EXPECT_GE(ratio, 7.0f);
+                EXPECT_LE(ratio, 10.0f);
             }
         }
         const TimeOfDaySky* presenter = sky.m_TimeOfDaySky.Find();
         ASSERT_NE(presenter, nullptr);
         std::cout << std::format("[KestrelDaySky] {} pictures, {} faces, {} ambient blends, {} bakes (the first included) in {} frames with a standing clock\n", presenter->GetPictureCount(),
-                                 presenter->GetPaintedFaceCount(), presenter->GetBlendCount(), presenter->GetBakeCount(), kCells.size() * kViews.size() * 40);
+                                 presenter->GetPaintedFaceCount(), presenter->GetBlendCount(), presenter->GetBakeCount(), kCells.size() * kViews.size() * kFramesPerView);
     }
 } // namespace Kestrel::Tests
