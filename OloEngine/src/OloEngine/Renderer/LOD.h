@@ -162,8 +162,10 @@ namespace OloEngine
     //
     // A rigid mesh casts into each directional cascade with the coarsest level whose error is
     // below this many texels of that cascade. The level follows from the cascade's texel size
-    // and never from the camera's distance to the caster. So it does not change while the camera
-    // or the caster moves: no shadow jumps, and a cached cascade is not redrawn for it.
+    // and never from the camera's distance to the caster. So it changes only when the cascade
+    // changes size, which moves every shadow edge and redraws a cached cascade anyway: a zoom,
+    // a new shadow distance, or a step of an authored first cascade with the camera's height
+    // (CascadeLayout::NextStep). StaticCasterTracker keeps the caster static across that change.
     //
     // Half a texel, because the shadow filter already spreads an edge over more than one, and
     // the depth bias (ShadowSettings::DepthBiasTexels, two texels) has to cover a caster's
@@ -171,7 +173,7 @@ namespace OloEngine
     inline constexpr f32 kShadowCasterErrorTexels = 0.5f;
 
     // The level of `group` for a cascade with texels of `texelWorldSize` metres. `worldExtent` is
-    // the mesh's longest side times its largest scale, the unit LODLevel::Error is a fraction of.
+    // the mesh's longest side times the matrix's MaxStretch, the unit LODLevel::Error is a fraction of.
     // 0, the closest level, for a group without measured errors or a texel of unknown size.
     [[nodiscard]] i32 SelectShadowCasterLevel(const LODGroup& group, f32 worldExtent, f32 texelWorldSize);
 

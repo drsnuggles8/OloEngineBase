@@ -384,6 +384,20 @@ What it does not see:
 - **Surface a level adds**, such as a triangle across a gap. The step error covers its position.
 - **Alpha cut-outs**, except that a card that goes is a lost island. The mask is texture, and what it
   cuts away counts as surface.
+- **A texture that slides inside an island**, and the relief of a normal map with it. A level keeps
+  the texture coordinates of the vertices it keeps. Where they were spread unevenly between those, the larger
+  triangle spreads them evenly, and the picture on it moves while border, surface and vertex normals
+  stay. Both measures report 0 (`LODVisibleError.ATextureThatSlidesInsideAnIslandIsNotMeasured`).
+  Only the simplifier's step error charges it, through its texture coordinate weight
+  (`MeshOptimization.AutoLODChainChargesATextureThatSlidesInsideAnIsland`), and that is a mean, not a
+  bound.
+
+The slide was measured with a scratch copy of the chain at 1,500 points per model, levels 1 to 4 (#2196).
+On the church, the first-aid hut, the valley station, the restaurant, a crag and a flagpole at most
+0.1 % of the points slide further than the stored error, which holes and lost parts dominate there. On two smooth
+car bodies (#2147) 1 to 6 % do and up to 2.3 % by more than three times, so at the switch a small part of their
+texture can move by a few pixels. A third measure for it would move the levels of every model again. It
+was not added: look at a smooth model with a strong normal map or lettering before trusting its levels.
 
 The search takes samples from LOD 0 (one per triangle) and a tree over each level, about 0.4 s for a
 35,000-triangle car next to 0.6 s for its simplification, once per generated chain (a scratch build
@@ -467,8 +481,21 @@ have been wrong, for three reasons:
   the caster with the moving ones for 100 frames.
 - **Casters off screen have no level.** A tree behind the camera casts into the picture.
 
-The texel of a cascade depends on `MaxShadowDistance`, the split, the resolution and the field of view.
-The camera's position is not among them, so none of the three happens.
+The texel of a cascade depends on `MaxShadowDistance`, the split, the resolution and the field of view,
+never on the distance to a caster. With an authored first cascade (#2215) it also depends on the
+camera's **height over the terrain**: the first cascade grows in steps of √2, and the two after it with it.
+So a level can change while the camera climbs or zooms, but only in a frame in which its cascade
+changes size. That frame moves every shadow edge by up to a texel and redraws a cached cascade anyway.
+A caster that takes another level then stays static (`StaticCasterTracker::BeginFrame`,
+`levelsMayChange`): it takes over from the caster that filled the same bounds the frame before. As a
+new caster it was drawn with the moving ones for 100 frames, and the layers were redrawn a second time when it
+aged in. A cached cascade that kept its size is redrawn once too, when a caster it holds is regrouped.
+Pinned by `CascadeShadowCacheTest.ACasterThatChangesItsLevelInPlaceStaysStatic` and
+`ShadowCasterLODScene.TheCachedCascadesHoldTheLevelsAndRedrawOnceWhenACascadeGrows`.
+
+**A caster's size is its longest side times `MaxStretch`,** not times the longest column of its matrix. A child turned
+by 45 degrees under a parent scaled (10, 1, 1) has columns of about 7 and stretches by 10, so a level 0.7 texels
+off passed as under half of one (`ShadowCasterLevelsTest.AShearedCasterCountsWithItsWholeStretch`).
 
 **Why half a texel is safe.** The depth bias is two texels and the shadow filter spreads an edge over
 more than one. A caster's surface may lie half a texel in front of the one the camera sees without
@@ -481,7 +508,8 @@ through.
 mesh itself for the rest. The coarser ones are `cascadesOnly`: the local-light atlas ignores cascade
 masks and must draw one caster per mesh. Cached and uncached cascades never share an entry. The
 uncached cascade's texel follows the field of view, and a zoom that changes its level would otherwise
-redraw the cached cascades. For the same reason a caster in no cached cascade is not tracked as static.
+redraw the cached cascades. For the same reason a caster in no cached cascade is not tracked as static,
+and one in some is identified by its cached cascades only.
 
 **What still casts with LOD 0:**
 

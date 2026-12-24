@@ -753,6 +753,9 @@ namespace OloEngine
         TArray64<BoundingBox> m_CsmTerrainInvalidations;
         bool m_CsmInvalidateAll = false;
         CascadeShadowCache::StaticCasterTracker m_StaticMeshTracker;
+        // The cached cascades' texel sizes (0: not cached) the last classified
+        // casters took their levels from (#2196).
+        std::array<f32, ShadowMap::MAX_CSM_CASCADES> m_CsmLevelTexels{};
         // Terrain, voxels and virtual geometry, as the static layers last saw them.
         std::array<ShadowFamilyCache, 3> m_CsmFamilyCaches;
         // The virtual geometry's page uploads and evictions when last seen.

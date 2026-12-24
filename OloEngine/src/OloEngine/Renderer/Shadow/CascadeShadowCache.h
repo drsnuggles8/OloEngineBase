@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <unordered_map>
+#include <unordered_set>
 
 // =============================================================================
 // The static cache of the directional shadow cascades (#2091).
@@ -162,16 +164,25 @@ namespace OloEngine
         // an identity entering it (its first static frame) and a static one
         // leaving it (moved or gone). Those are the cached cascades' mesh
         // invalidations.
+        //
+        // A caster whose level of detail changed (#2196) is a new identity in
+        // the same place. In a frame the caller says levels may change in, it
+        // takes over the static state of what filled exactly its bounds the
+        // frame before, instead of drawing with the moving casters for
+        // `staticAfterFrames` frames and redrawing the layers again after them.
         class StaticCasterTracker
         {
           public:
+            // `levelsMayChange`: a cascade the casters' levels follow changed
+            // its texel size since the frame before.
+            //
             // Returns true when `staticAfterFrames` differs from the frame
             // before's and identities were tracked: the tracker has then
             // forgotten them all (their ages counted towards the old
             // threshold, and a changed threshold makes casters static or
             // not without any entering or leaving), so the caller must
             // redraw every static layer.
-            [[nodiscard]] bool BeginFrame(const u32 staticAfterFrames)
+            [[nodiscard]] bool BeginFrame(const u32 staticAfterFrames, const bool levelsMayChange = false)
             {
                 ++m_Frame;
                 const u32 threshold = std::max(staticAfterFrames, 1u);
@@ -179,6 +190,15 @@ namespace OloEngine
                 m_Threshold = threshold;
                 if (changed)
                     m_Entries.clear();
+                m_StaticPlaces.clear();
+                if (levelsMayChange)
+                {
+                    for (const auto& [identity, entry] : m_Entries)
+                    {
+                        if (entry.Age >= threshold && IsPlace(entry.Bounds))
+                            m_StaticPlaces.insert(PlaceKey(entry.Bounds));
+                    }
+                }
                 return changed;
             }
             // Returns whether the caster is static this frame; `entered` is set
@@ -204,6 +224,7 @@ namespace OloEngine
             void Clear()
             {
                 m_Entries.clear();
+                m_StaticPlaces.clear();
                 m_Threshold = 0u;
             }
             [[nodiscard]] bool IsEmpty() const
@@ -222,7 +243,17 @@ namespace OloEngine
                 u64 LastSeenFrame = 0;
                 u32 Age = 0;
             };
+            // Unknown bounds are no place: every unbounded caster shares them.
+            [[nodiscard]] static bool IsPlace(const BoundingBox& bounds)
+            {
+                return bounds.Min.x < std::numeric_limits<f32>::max();
+            }
+            [[nodiscard]] static u64 PlaceKey(const BoundingBox& bounds);
+
             std::unordered_map<u64, Entry> m_Entries;
+            // Where a static caster stood the frame before; filled only in a
+            // frame levels may change in.
+            std::unordered_set<u64> m_StaticPlaces;
             u64 m_Frame = 0;
             u32 m_Threshold = 0; // the last BeginFrame's, clamped; 0 = none yet
         };

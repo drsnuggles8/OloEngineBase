@@ -456,12 +456,11 @@ namespace OloEngine
             return result;
         }
 
-        // The largest scale of any axis, not each axis with its own side: an error can point along
-        // an axis that is stretched although the mesh is short along it.
+        // The stretch of the whole matrix, not each axis with its own side: an error can point along
+        // a direction that is stretched although the mesh is short along it, and under a scaled
+        // parent that direction need not be an axis of the mesh.
         glm::vec3 const size = meshSource->GetBoundingBox().GetSize();
-        f32 const scale = std::max({ glm::length(glm::vec3(modelMatrix[0])), glm::length(glm::vec3(modelMatrix[1])),
-                                     glm::length(glm::vec3(modelMatrix[2])) });
-        f32 const worldExtent = std::max({ size.x, size.y, size.z }) * scale;
+        f32 const worldExtent = std::max({ size.x, size.y, size.z }) * MaxStretch(modelMatrix);
 
         i32 const submeshCount = meshSource->GetSubmeshes().Num();
         std::array<i32, ShadowCasterLevels::kMaxCascades + 1> levelOfEntry{};

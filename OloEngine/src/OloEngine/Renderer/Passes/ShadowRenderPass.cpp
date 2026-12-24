@@ -3203,7 +3203,18 @@ namespace OloEngine
         // A changed StaticAfterFrames reclassifies casters without any of
         // them entering or leaving: the tracker starts over, and every cached
         // layer is redrawn without them until they age in again.
-        if (m_StaticMeshTracker.BeginFrame(staticAfter))
+        // A cached cascade that changed size gives casters other levels
+        // (#2196); it is redrawn this frame anyway, so they stay static.
+        std::array<f32, ShadowMap::MAX_CSM_CASCADES> levelTexels{};
+        for (u32 cascade = 0; cascade < ShadowMap::MAX_CSM_CASCADES; ++cascade)
+        {
+            if ((cachedMask & (1u << cascade)) != 0u)
+                levelTexels[cascade] = m_ShadowMap->GetCascadeTexelWorldSize(cascade);
+        }
+        const bool levelsMayChange = !std::ranges::equal(levelTexels, m_CsmLevelTexels, [](const f32 a, const f32 b)
+                                                         { return Math::BitwiseEqual(a, b); });
+        m_CsmLevelTexels = levelTexels;
+        if (m_StaticMeshTracker.BeginFrame(staticAfter, levelsMayChange))
             m_CsmInvalidateAll = true;
         m_MeshCasterStatic.SetNum(m_MeshCasters.Num(), EAllowShrinking::No);
         u32 staticMeshes = 0;
@@ -3216,12 +3227,14 @@ namespace OloEngine
             // A deforming mesh's identity does not see its vertices change, so
             // it never ages into the static set. A caster no cached cascade
             // draws is in no static layer either: tracked, its arrival or its
-            // change of level (#2196) would redraw layers it is not in.
-            const bool isStatic = !caster.deforming && (caster.cascadeMask & cachedMask) != 0u &&
+            // change of level (#2196) would redraw layers it is not in. For the
+            // same reason only the cached cascades of its mask identify it.
+            const auto cachedCascades = static_cast<u8>(caster.cascadeMask & cachedMask);
+            const bool isStatic = !caster.deforming && cachedCascades != 0u &&
                                   m_StaticMeshTracker.Observe(
                                       CascadeShadowCache::MeshCasterIdentity(geometry, caster.indexCount, caster.baseIndex,
                                                                              caster.twoSided, caster.transform,
-                                                                             caster.cascadeMask),
+                                                                             cachedCascades),
                                       caster.WorldBounds, staticAfter, entered);
             if (entered)
                 invalidate(caster.WorldBounds);
