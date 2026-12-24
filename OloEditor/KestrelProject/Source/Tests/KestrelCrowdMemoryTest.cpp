@@ -1,8 +1,9 @@
 // OLO_TEST_LAYER: L6
 
-// What the guests on screen cost in memory (#1748): a resort with all four lifts, a run at each, their
-// attendants and the ski patrol, watched for ten minutes at the watch speed. A measurement, not a check: it
-// prints a line a minute. A batch is one clip of one body that somebody has shown.
+// What the guests on screen cost in memory (#1748): a resort with a rope tow, a T-bar and a chairlift, a run
+// at each, their attendants, the ski patrol and several hundred day visitors, watched for ten minutes at the watch
+// speed. A measurement, not a check: it prints a line a minute. A batch is one clip of one body that somebody has
+// shown. The process reserves up to 15 GB: start it only with more than that free.
 //
 //     set OLO_CROWD_MEMORY=vulkan             (or gl; or world: builds the resort and stops, needs no graphics card)
 //     set OLO_CROWD_MEMORY_MINUTES=10
@@ -42,11 +43,10 @@ namespace Kestrel::Tests
     {
         using namespace Film;
 
-        constexpr glm::vec2 kBottom{ 341.0f, -1791.0f }; // the lift film's slope
-        constexpr glm::vec2 kTop{ 372.0f, -1914.0f };
-        constexpr u32 kGuestsPerLift = 150;
+        constexpr std::array<f32, 4> kLengths{ 250.0f, 200.0f, 160.0f, 120.0f };
+        constexpr u32 kVisitorsPerLift = 500;
+        constexpr u64 kWinterDay = 55;
         constexpr f32 kStep = 0.2f;
-        constexpr std::array<u16, 4> kSkills{ 100, 400, 700, 900 };
 
         struct LiftKind
         {
@@ -54,10 +54,10 @@ namespace Kestrel::Tests
             f32 Corridor;
         };
         constexpr std::array<LiftKind, 4> kLifts{ {
+            { "kestrel.lift.rope_tow", 2.0f }, // the gentlest slope first
             { "kestrel.lift.t_bar", 3.0f },
             { "kestrel.lift.single_chair", 3.0f },
             { "kestrel.lift.double_chair", 3.5f },
-            { "kestrel.lift.rope_tow", 2.0f },
         } };
 
         PisteNetwork::Point Clicked(glm::vec2 at)
@@ -70,7 +70,7 @@ namespace Kestrel::Tests
         bool OpenRun(Scene& scene, const LiftTool::Built& lift, glm::vec2 bottom, glm::vec2 top, std::string& refused)
         {
             const glm::vec2 up = glm::normalize(top - bottom);
-            for (const f32 distance : { 28.0f, -28.0f, 40.0f, -40.0f, 55.0f, -55.0f, 75.0f, -75.0f })
+            for (const f32 distance : { 18.0f, -18.0f, 28.0f, -28.0f, 40.0f, -40.0f, 55.0f, -55.0f, 75.0f, -75.0f })
             {
                 const glm::vec2 aside = distance * glm::vec2(up.y, -up.x);
                 PisteNetwork::TrailCommand drawn;
@@ -92,6 +92,11 @@ namespace Kestrel::Tests
                     refused = fit.Quote.Verdict.Reason;
                     continue;
                 }
+                if (fit.Quote.Gradient > 40.0)
+                {
+                    refused = "too steep for most guests";
+                    continue;
+                }
                 Apply(scene, PisteNetwork::kBuildTrail, fit.Sketch);
                 Apply(scene, C::kOpen, C::ObjectCommand{ C::Find(scene)->Records.Last().Id });
                 std::cout << "[CrowdMemory] a run rated " << fit.Quote.Assessed << ", " << fit.Quote.Gradient << " % at the steepest\n";
@@ -103,19 +108,24 @@ namespace Kestrel::Tests
         // Each lift takes the first line of the valley where it and a run beside it can lie.
         void BuildResort(Scene& scene, std::vector<u64>& records)
         {
-            const glm::vec2 up = glm::normalize(kTop - kBottom);
+            // Guests are at home in the base area only: who gets off anywhere else is stranded and taken away.
+            const glm::vec2 base = FirstDescent::Metres(FirstDescent::kBase);
+            const glm::vec2 up = glm::normalize(FirstDescent::Metres(FirstDescent::kTowTop) - base);
             const glm::vec2 along(up.y, -up.x);
             sizet next = 0;
             std::string refused;
-            for (i32 place = 0; place < 1'200 && next < kLifts.size(); ++place)
+            for (i32 place = 0; place < 4 * 9 * 7 * 9 && next < kLifts.size(); ++place)
             {
                 const LiftKind& kind = kLifts[next];
-                const i32 step = place / 12;
-                const f32 offset = 20.0f * static_cast<f32>(step % 2 == 0 ? step / 2 : -(step + 1) / 2);
-                const f32 back = 60.0f * static_cast<f32>(place % 3 - 1);
-                const f32 turn = glm::radians(std::array<f32, 4>{ 0.0f, 25.0f, -25.0f, 180.0f }[static_cast<sizet>(place / 3 % 4)]);
+                const auto spread = [](i32 step)
+                { return static_cast<f32>(step % 2 == 0 ? step / 2 : -(step + 1) / 2); };
+                const f32 offset = 10.0f * spread(place / 63 % 9);
+                const f32 back = 12.0f * spread(place / 9 % 7);
+                const f32 turn = glm::radians(20.0f * spread(place % 9));
                 const glm::vec2 way(std::cos(turn) * up.x - std::sin(turn) * up.y, std::sin(turn) * up.x + std::cos(turn) * up.y);
-                const glm::vec2 bottom = kBottom + offset * along + back * up, top = bottom + glm::distance(kTop, kBottom) * way;
+                const glm::vec2 bottom = base + offset * along + back * up, top = bottom + kLengths[static_cast<sizet>(place / 567)] * way;
+                if (!FirstDescent::InBase(Clicked(bottom)))
+                    continue;
                 auto line = Shaped(scene, C::Kind::Lift, kind.Type, { bottom, top }, kind.Corridor);
                 const auto quote = C::QuotePlacement(scene, line);
                 if (!quote.Verdict.Accepted)
@@ -141,43 +151,23 @@ namespace Kestrel::Tests
                 std::cout << "[CrowdMemory] " << kind.Type << " at " << offset << " m\n";
                 ++next;
             }
-            ASSERT_EQ(next, kLifts.size()) << refused;
+            // The base area is small: the double chairlift finds no room beside the others. Its riders play the
+            // clips of the single one.
+            ASSERT_GE(next, 3u) << refused;
         }
 
-        // Everybody waits at a lift since a while; then the clock runs until the first of them are back down.
-        void FillLifts(Scene& scene, std::span<const u64> records, u64 seconds)
+        // Day visitors through every valley station from the opening on, and the clock at eleven at the watch speed, paused.
+        void LetVisitorsCome(Scene& scene, std::span<const u64> records, u64 day)
         {
-            const u64 now = Clock::Now(scene);
             auto& guests = Guests::Ensure(scene);
-            guests.Present.Reset();
-            guests.Active = {};
-            guests.MoodSum = 0;
-            u32 serial = 0;
             for (const u64 record : records)
             {
                 const auto built = LiftTool::FindBuilt(scene, record);
                 ASSERT_TRUE(built);
-                for (u32 i = 0; i < kGuestsPerLift; ++i)
-                {
-                    Guests::Guest guest;
-                    guest.Id = Lifts::kGuestRiderBit | ++serial;
-                    guest.Act = Guests::Activity::WithLift;
-                    guest.Home = built->Bottom;
-                    guest.Where = built->Segment;
-                    guest.Since = now - 600;
-                    guest.StaminaSeconds = 6 * 3'600;
-                    guest.Mood = 1'000;
-                    guest.Skill = kSkills[i % kSkills.size()];
-                    guest.Lateral = static_cast<i8>(static_cast<i32>(37 * i % 161) - 80);
-                    ASSERT_TRUE(Lifts::Join(scene, built->Segment, guest.Id, Guests::LiftSkillOf(guest.Skill)));
-                    guests.MoodSum += guest.Mood;
-                    guests.Present.Add(guest);
-                }
+                guests.Sources.Add({ built->Bottom, kVisitorsPerLift, 30, 40, 0 });
             }
-            guests.NextSerial = serial + 1;
-            guests.Active[static_cast<u32>(Guests::Activity::WithLift)] = serial;
             ++guests.Revision;
-            ASSERT_NO_FATAL_FAILURE(AdvanceTo(scene, now + seconds, 0));
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(scene, day * kDay + 11 * 3600, 0));
             ASSERT_NO_FATAL_FAILURE(Apply(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
             ASSERT_NO_FATAL_FAILURE(Apply(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 }));
         }
@@ -208,7 +198,7 @@ namespace Kestrel::Tests
                       << std::flush;
         }
 
-        TEST(KestrelCrowdMemory, FourLiftsWatchedForTenMinutes)
+        TEST(KestrelCrowdMemory, AResortWatchedForTenMinutes)
         {
             const auto mode = Env::Get("OLO_CROWD_MEMORY");
             if (!mode || mode->empty())
@@ -224,8 +214,8 @@ namespace Kestrel::Tests
             std::vector<u64> records;
             ASSERT_NO_FATAL_FAILURE(BuildResort(*scene, records));
             ASSERT_NO_FATAL_FAILURE(Apply(*scene, Patrol::kSetPatrolCommand, Patrol::SetPatrolCommand{ 1, 0, 0, 0 }));
-            ASSERT_NO_FATAL_FAILURE(AdvanceToAWinterDay(*scene, 55, 11));
-            ASSERT_NO_FATAL_FAILURE(FillLifts(*scene, records, 120));
+            ASSERT_NO_FATAL_FAILURE(AdvanceToAWinterDay(*scene, kWinterDay, 8));
+            ASSERT_NO_FATAL_FAILURE(LetVisitorsCome(*scene, records, kWinterDay));
             std::cout << "[CrowdMemory] guests " << Guests::Find(*scene)->Present.Num() << " lifts " << Lifts::Find(*scene)->Operated.Num() << '\n';
             if (*mode == "world")
                 return;

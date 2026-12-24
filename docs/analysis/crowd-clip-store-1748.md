@@ -47,7 +47,18 @@ Two limits hold the same tables down (#1748). Neither changes the picture, and t
 What a clip holds in main memory stays as long as its body is drawn at all, and so do the 18 ray tracing copies on the card. The lists
 and tables on the card go when the clip has not been drawn for 600 frames (`CrowdRenderer::FinishView`).
 
-`KestrelCrowdMemory.*` (`Kestrel-Tests`, opt-in) measures a resort with all four lifts, ten minutes at the watch speed.
+`KestrelCrowdMemory.*` (`Kestrel-Tests`, opt-in) measures a resort with three lifts and several hundred day visitors, ten minutes at the watch speed.
+
+Measured with it on 24 December, RTX 4090, Vulkan, 1920 x 1080, Release: six bodies, 899 guests, falls and patrol, 140 batches,
+after ten minutes. Memory only, no timing:
+
+| | Crowd on the card (highest) | Near copies in main memory |
+|---|---:|---:|
+| Without the two limits | 2,873 MiB (3,013) | 2,336 MiB |
+| With them, budget 2,921 MiB (an eighth of what the card offers) | 2,834 MiB (3,108) | 2,613 MiB |
+
+So a large budget saves nothing: the near tier takes the room the middle tier gives back, up to its 32 MiB a batch. A run with a
+small budget, as a 6 GB card gets it, is still owed.
 
 ## The store
 
