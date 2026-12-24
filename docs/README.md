@@ -132,6 +132,7 @@ The workflow skills live in [`.claude/skills/`](../.claude/skills/) and are vers
 
 - [analysis/renderer-ownership-remainder-1330.md](analysis/renderer-ownership-remainder-1330.md) — every process-wide object left in the 3D renderer's submission and replay path after #1330, with the reason it does not break ADR 0025 or the child issue that owns it.
 - [analysis/multi-view-cost-1352.md](analysis/multi-view-cost-1352.md) — what a second scene view costs in memory, creation time and frame time, what the views of a frame share, and the single-view frame cost before and after #1352.
+- [analysis/engine-capability-register.md](analysis/engine-capability-register.md) — one row per foundation capability (#2159): what its users need, how many there are, competing implementations and the decision; maps and sets (#2162) in full.
 - [analysis/ci-times-2213.md](analysis/ci-times-2213.md) — where CI time went in December 2026 (#2213): run, queue and step times, why the caches missed, what changed, the next pieces and the checks whose place is the owner's decision.
 - [analysis/build-layers-and-rebuilds-1574.md](analysis/build-layers-and-rebuilds-1574.md) — where build time goes, the engine archives' reference cycle, the target layers, and which cuts save most (#1574).
 - [analysis/dead-code.md](analysis/dead-code.md) — dead-code analysis (LOC reduction).

@@ -23,6 +23,7 @@
 
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Components.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
 
 using namespace OloEngine;
 using namespace OloEngine::Functional;
@@ -102,4 +103,27 @@ TEST_F(EntityNameMapStaysConsistentTest, CreateRenameDestroyKeepsNameLookupCorre
         EXPECT_EQ(foundC.GetUUID(), m_C.GetUUID());
         EXPECT_EQ(foundB.GetUUID(), m_B.GetUUID());
     }
+}
+
+// A restore swaps the loaded world in behind the scene. Its name index has to
+// come along, or every later FindEntityByName walks all the tags.
+TEST_F(EntityNameMapStaysConsistentTest, RestoredSceneKeepsItsNameIndex)
+{
+    const auto payload = SaveGameSerializer::CaptureSceneState(GetScene());
+    Ref<Scene> restored = Scene::Create();
+    restored->SetRenderingEnabled(false);
+    ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, payload));
+
+    auto beta = restored->TryGetEntityWithUUID(m_B.GetUUID());
+    ASSERT_TRUE(beta);
+
+    // Restored entities are created under a placeholder name first.
+    EXPECT_FALSE(restored->FindEntityByName("Entity")) << "the index still holds a placeholder name";
+
+    // The tag is changed behind the index's back, so only the index can still
+    // answer to the old name. Without it the lookup falls back to the tags.
+    beta->GetComponent<TagComponent>().Tag = "Changed";
+    const Entity found = restored->FindEntityByName("Beta");
+    ASSERT_TRUE(found) << "the restored scene has no entry for 'Beta' in its name index";
+    EXPECT_EQ(found.GetUUID(), m_B.GetUUID());
 }

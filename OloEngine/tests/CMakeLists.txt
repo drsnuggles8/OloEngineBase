@@ -262,6 +262,9 @@ add_executable(OloEngine-Tests
 		HAL/EventTest.cpp
 		HAL/PlatformProcessPriorityTest.cpp
 		Core/LogAttachedSinkTest.cpp
+		# Issue #2162: what the map and set users need, and the workloads to compare containers on.
+		Containers/AssociativeCallerContractsTest.cpp
+		Containers/AssociativeWorkloadBenchmark.cpp
 		Containers/ConcurrentQueuesTest.cpp
 		Containers/HazardPointerTest.cpp
 		Containers/LinkedListTest.cpp
@@ -983,6 +986,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/WaterProjectedGridVisualEvidenceTest.cpp
 		Rendering/PropertyTests/WaterSurfaceSamplerTest.cpp
 		Rendering/PropertyTests/WaterDisturbanceFieldTest.cpp
+		Rendering/PropertyTests/WaterDisturbanceRebaseTest.cpp
 		Rendering/PropertyTests/WaterRainRippleTest.cpp
 		Rendering/PropertyTests/WaterFoamAdvectionTest.cpp
 		Rendering/PropertyTests/WaterSprayTest.cpp
@@ -1118,6 +1122,7 @@ add_executable(OloEngine-Tests
 		# take as flat varyings, each A/B'd on Forward, Forward+ and Deferred.
 		Rendering/PropertyTests/TerrainColourConstantsEvidenceTest.cpp
 		Rendering/PropertyTests/AssetPreviewRendererTest.cpp
+		Rendering/PropertyTests/MaterialAssetRoundTripTest.cpp
 		Rendering/PropertyTests/RendererAttachedTest.cpp
 		Rendering/PropertyTests/RendererAttachedIsolationTest.cpp
 		Rendering/PropertyTests/RendererSceneStateContractTest.cpp
@@ -1930,6 +1935,7 @@ add_executable(OloEngine-Tests
 		Functional/AnimationPhysics/VehicleTest.cpp
 		Functional/AnimationPhysics/VehicleDifferentialTest.cpp
 		Functional/AnimationPhysics/BoatTest.cpp
+		Functional/AnimationPhysics/BoatWakeTrailHistoryTest.cpp
 		Functional/AnimationPhysics/SailTest.cpp
 		Functional/AnimationPhysics/AircraftTest.cpp
 		Functional/AnimationPhysics/RagdollTest.cpp
@@ -2219,6 +2225,15 @@ set_property(SOURCE CrashDialogGuard.cpp CrashDialogGuardTest.cpp APPEND PROPERT
     COMPILE_DEFINITIONS $<$<CONFIG:Dist>:OLO_DIST>)
 # The precompiled header has Log.h in it already, without that definition.
 set_property(SOURCE CrashDialogGuard.cpp CrashDialogGuardTest.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
+
+# The container benchmark (issue #2162) also counts allocations made through
+# operator new when this is ON. That replaces the global operator new in the test
+# binary, so it is for a benchmark tree only.
+option(OLO_TESTS_COUNT_OPERATOR_NEW "Count operator new allocations in AssociativeWorkloadBenchmark" OFF)
+if(OLO_TESTS_COUNT_OPERATOR_NEW)
+    set_property(SOURCE Containers/AssociativeWorkloadBenchmark.cpp APPEND PROPERTY
+        COMPILE_DEFINITIONS OLO_TESTS_COUNT_OPERATOR_NEW=1)
+endif()
 
 # The absolute paths tests need, for TestPaths.cpp ALONE. They name this worktree,
 # and a definition on the target is part of every test TU's compiler-cache key: with

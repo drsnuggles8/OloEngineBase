@@ -215,10 +215,14 @@ namespace OloEngine
         /// Drop every influence, immediately and completely.
         ///
         /// The teardown half of the fourth acceptance criterion: a scene
-        /// change, a region unload or a world-origin rebase invalidates every
-        /// absolute centre in the field at once, and a residual left behind
-        /// would be a bend sitting in mid-air over the new content.
+        /// change or a region unload invalidates every absolute centre in the
+        /// field at once, and a residual left behind would be a bend sitting in
+        /// mid-air over the new content.
         static void Reset();
+
+        /// Move every influence by `shift`, for Scene::RebaseOrigin. The plants
+        /// moved by the same amount, so their bends and history stay valid.
+        static void Rebase(const glm::vec3& shift);
 
         [[nodiscard]] static FoliageInteractionGPUData GetGPUData();
 
