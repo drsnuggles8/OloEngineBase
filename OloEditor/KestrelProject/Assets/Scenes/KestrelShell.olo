@@ -13,9 +13,9 @@ PostProcessSettings:
   AutoExposureMinExposure: 0.7
   AutoExposureMaxExposure: 2.5
   Gamma: 2.2
-  # Counted before the exposure. Snow that faces the sun reaches 2.2 at SunIntensityMax 6.5. With a threshold below
-  # that all sunny snow glows and washes out whoever stands before it. Raise both together.
-  BloomThreshold: 2.5
+  # Counted before the exposure, and the glow begins 0.5 below it. Snow that faces the sun reaches 2.2 at
+  # SunIntensityMax 6.5: were that enough to glow, it would wash out whoever stands before it. Raise both together.
+  BloomThreshold: 2.7
   CloudGroundFade: 1.0
 SnowSettings:
   Enabled: false
