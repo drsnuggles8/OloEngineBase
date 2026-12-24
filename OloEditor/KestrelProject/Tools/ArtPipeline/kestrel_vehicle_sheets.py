@@ -156,7 +156,7 @@ def painted_body(colour, film, rng, height: int, width: int) -> Surface:
     s.metal = np.full((height, width), 0.14, np.float32) * (1 - cover)
     grain = noise(height, width, 220, rng, 3)
     s.slope = gradient((0.00016 * grain + 0.00012 * drops) * cover, SHEET_METRES / width)
-    s.ao = 1 - 0.10 * cover
+    # No occlusion: a film of dirt hides no sky, its colour already darkens the paint (#2215).
     return s
 
 
