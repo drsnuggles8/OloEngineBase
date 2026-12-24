@@ -11,8 +11,8 @@
 //   pictures  strategy distance, 50 m and 10 m, clear and snowing, every preset, _After and _Before.
 //             "Before" is the build of the owner's playtest: Ultra with depth of field, motion blur and
 //             colour fringes, flakes on the lens, the dithered tree fade.
-//   trees     a camera that backs away from 60 m to 1,500 m over every distance a tree fades at, as
-//             numbered frames of the middle 1920x1080 pixels, both ways. Join them with
+//   trees     a camera that backs away from 60 m to past the trees' view distance, over every distance a
+//             tree fades at, as numbered frames of the middle 1920x1080 pixels, both ways. Join them with
 //             ffmpeg -framerate 30 -i KestrelClearPicture_OpenGL_Trees_After_%04d.png trees.mp4
 //   blotches  the place of the playtest's pictures through a January day, and then every suspect
 //             switched off in turn at OLO_KESTREL_CLEAR_PICTURE_HOUR (15.75): shadows, soft shadows,
@@ -26,6 +26,7 @@
 #include "KestrelTestSupport.h"
 #include "KestrelVisualCapture.h"
 
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -196,7 +197,7 @@ namespace Kestrel::Tests
                 for (const auto& layer : scene->GetAllEntitiesWith<FoliageComponent>().get<FoliageComponent>(entity).m_Layers)
                 {
                     if (!layer.MeshPath.Contains("Conifers"))
-                        continue; // grass and heath: they end at the feet of a camera near the ground
+                        continue; // rock keeps its dither (#2166); grass and heath end at the feet of a near camera
                     EXPECT_TRUE(layer.LodSolidFade) << file << ": " << layer.Name.ToView();
                     ++layers;
                 }
@@ -248,6 +249,8 @@ namespace Kestrel::Tests
         Renderer3D::OnWindowResize(kWidth, kHeight);
         SceneTransition::ApplySceneRenderSettings(*scene);
         scene->PinGameContent();
+        // The playtest's winter: 1 January, with the snow since October. A new game starts in November now.
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
         scene->OnRuntimeStart();
         struct StopRuntimeOnExit
         {
@@ -337,11 +340,20 @@ namespace Kestrel::Tests
             tick(240); // past the director's 2.5 s transition
         };
 
+        // The layers the scene draws with the solid fade: the trees, not its rock and its grass.
+        std::vector<i32> treeLayers;
+        for (i32 i = 0; i < foliage.m_Layers.Num(); ++i)
+        {
+            if (foliage.m_Layers[i].LodSolidFade)
+                treeLayers.push_back(i);
+        }
+        ASSERT_FALSE(treeLayers.empty());
+
         // The two states of the game that are compared. The blotches' "before" is a shader (see above).
         const auto setClear = [&](bool clear)
         {
-            for (auto& layer : foliage.m_Layers)
-                layer.LodSolidFade = clear;
+            for (const i32 i : treeLayers)
+                foliage.m_Layers[i].LodSolidFade = clear;
             foliage.m_NeedsRebuild = true;
             render(4); // the forest is planted again on a worker thread
             for (u32 i = 0; i < 2'000 && (foliage.m_NeedsRebuild || foliage.m_Renderer->IsRebuilding()); ++i)
@@ -452,8 +464,11 @@ namespace Kestrel::Tests
         {
             applyPreset(QualityPreset::High, true);
             constexpr u32 kFrames = 240;
+            // Every distance comes from the scene's own trees, so the film follows them when they change.
+            const auto tree = foliage.m_Layers[treeLayers.front()];
             constexpr f32 kNearest = 60.0f;
-            constexpr f32 kFarthest = 1'500.0f;
+            const f32 farthest = 1.05f * tree.ViewDistance;
+            ASSERT_LT(kNearest, tree.MeshFadeStartDistance);
             struct Range
             {
                 const char* Name;
@@ -462,7 +477,9 @@ namespace Kestrel::Tests
                 std::array<f64, 2> Speckles{};
                 std::array<u32, 2> Frames{};
             };
-            std::array<Range, 3> ranges{ { { "mesh to card", 85.0f, 125.0f }, { "thinning", 600.0f, 900.0f }, { "far end", 900.0f, 1'350.0f } } };
+            std::array<Range, 3> ranges{ { { "mesh to card", tree.MeshFadeStartDistance, tree.MeshViewDistance },
+                                           { "thinning", tree.DensityLodStartDistance, tree.FadeStartDistance },
+                                           { "far end", tree.FadeStartDistance, tree.ViewDistance } } };
             for (const bool clear : { true, false })
             {
                 setClear(clear);
@@ -470,7 +487,7 @@ namespace Kestrel::Tests
                 render(60);
                 for (u32 frame = 0; frame < kFrames; ++frame)
                 {
-                    const f32 distance = kNearest * std::pow(kFarthest / kNearest, static_cast<f32>(frame) / static_cast<f32>(kFrames - 1));
+                    const f32 distance = kNearest * std::pow(farthest / kNearest, static_cast<f32>(frame) / static_cast<f32>(kFrames - 1));
                     look(forest, distance);
                     render(1);
                     const auto pixels = read();
@@ -485,8 +502,9 @@ namespace Kestrel::Tests
                     }
                 }
                 // Standing still, where the dither was as visible as in motion.
-                for (const f32 distance : { 100.0f, 700.0f, 1'100.0f })
+                for (const auto& range : ranges)
                 {
+                    const f32 distance = 0.5f * (range.From + range.To);
                     look(forest, distance);
                     render(16);
                     (void)save(std::format("TreesStill_{:04.0f}m_{}", distance, clear ? "After" : "Before"));

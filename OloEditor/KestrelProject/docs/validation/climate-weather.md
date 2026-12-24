@@ -114,7 +114,7 @@ snowing weather, with and without the fade. Run it with `OLO_KESTREL_CLOUD_FADE_
 
 `KestrelClearPictureVisualEvidence` captures 3840 × 2160 pictures of the forest near the first lift
 from strategy distance, 50 m and 10 m, clear and snowing, on every preset. It also films the trees
-from 60 to 1,500 m and follows the shade at the lift's top through a January day. Run it with
+from 60 m to past their view distance and follows the shade at the lift's top through a January day. Run it with
 `OLO_KESTREL_CLEAR_PICTURE_VISUAL=gl` or `vulkan` in its own process.
 
 The weather scene tests cover speed and advance invariance, save/load, the map frame and a
