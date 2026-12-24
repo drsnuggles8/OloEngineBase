@@ -3,7 +3,8 @@
 // Headless 1920x1080 visual evidence capture for all three KESTREL UI themes (#2071).
 // Run in its own process with OLO_KESTREL_THEME_VISUAL=gl or OLO_KESTREL_THEME_VISUAL=vulkan.
 // OLO_KESTREL_THEME_4K=1 writes them at 3840x2160 instead (a "_4K" in the name).
-// OLO_KESTREL_THEME_ARRIVAL=1 stops after the pictures of a first lift being planned (#2209).
+// OLO_KESTREL_THEME_ARRIVAL=1 stops after the pictures of a first lift being planned (#2209); "snow" takes them in
+// midwinter (a "_Snow" in the name).
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/: fifteen stages per theme
 // (the normal view, the list of problems, the mockup view with the Build menu and a testing lift, Research with an overlay
 // legend, the resort's panel, the feed with events, the same with a tool's line, the snow depth map, the Advance dialog and a night shift, then, twelve days
@@ -21,8 +22,10 @@
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -169,7 +172,9 @@ namespace Kestrel::Tests
             scene->OnViewportResize(width, height);
             Renderer3D::OnWindowResize(width, height);
             scene->PinGameContent();
-            scene->PrepareNewGameWorld(BareJanuary());
+            const auto arrival = Env::Get("OLO_KESTREL_THEME_ARRIVAL");
+            const bool onSnow = arrival == "snow";
+            scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : BareJanuary());
             scene->OnRuntimeStart();
             // A fatal assertion returns early: stop Play while the scene and the device are alive, so
             // the shared script runtime lets go of this scene before it is destroyed.
@@ -267,16 +272,20 @@ namespace Kestrel::Tests
                 }
 
                 scene->SetRenderingEnabled(true);
-                for (int warmup = 0; warmup < 2; ++warmup)
+                for (int warmup = 0; warmup < (onSnow ? 30 : 2); ++warmup)
                 {
                     device.Frame([&]()
-                                 { scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
+                                 {
+                                     // The running game does this for every frame: the snow comes from the simulation.
+                                     if (onSnow)
+                                         WinterLook::Present(*scene, 1.0f / 60.0f);
+                                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
                 }
                 scene->SetRenderingEnabled(false);
 
                 const std::filesystem::path pngPath =
                     outDir / ("KestrelUiTheme_" + backendName + "_" + themeCase.Name + "_" + stage.Name +
-                              (textScale > 1.0f ? "_Text" + std::to_string(static_cast<int>(textScale * 100.0f)) : "") + (scale > 1 ? "_4K" : "") + ".png");
+                              (textScale > 1.0f ? "_Text" + std::to_string(static_cast<int>(textScale * 100.0f)) : "") + (scale > 1 ? "_4K" : "") + (onSnow ? "_Snow" : "") + ".png");
                 std::vector<u8> pixels = CaptureUIComposite(pngPath, kCaptureWidth * scale, kCaptureHeight * scale);
                 EXPECT_EQ(pixels.size(), static_cast<sizet>(width) * height * 4);
                 std::cout << "[KestrelUiTheme] " << backendName << " " << themeCase.Name << " " << stage.Name
@@ -290,7 +299,7 @@ namespace Kestrel::Tests
                     for (const StageCase& stage : { StageCase{ 21, "FirstLift" }, StageCase{ 22, "FirstLiftPrice" }, StageCase{ 23, "FirstLiftElsewhere" } })
                         (void)capture(themeCase, stage, 0, textScale);
             ASSERT_FALSE(::testing::Test::HasFailure());
-            if (Env::Get("OLO_KESTREL_THEME_ARRIVAL"))
+            if (arrival)
                 return;
 
             const auto towCmd = FirstDescent::Tow(*scene);
