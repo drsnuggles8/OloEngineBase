@@ -607,9 +607,10 @@ void main()
     // Terrain_GBuffer makes. The material is blended toward snow before any
     // light is evaluated, the FILLED normal is what attachment 2 stores, and
     // the SHADING normal derived from it lights the surface.
+    float crownSnow;
     float snowWeight = oloTerrainApplySnow(worldPosAbs, positionDx, positionDy, v_Normal, geometricN, canopyCover, v_SnowClip,
-                                           v_SnowAccumulation > 0.5, albedo, metallic, roughness, ao, N);
-    oloTerrainApplyStandShade(layerCoords, viewDistance, canopyCover, albedo, ao);
+                                           v_SnowAccumulation > 0.5, albedo, metallic, roughness, ao, N, crownSnow);
+    oloTerrainApplyStandShade(layerCoords, viewDistance, canopyCover, crownSnow, albedo, ao);
     float sparkleRoughness = roughness;
     vec3 snowFilledN = N;
     // The prepass wants the normal of the finished surface and no light on it.

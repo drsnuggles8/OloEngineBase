@@ -73,10 +73,13 @@ vec2 oloImpostorCrownHeight()
     return vec2(smoothstep(0.10, 0.80, along / max(2.0 * v_Radius, 1e-3)), smoothstep(100.0, 320.0, dist));
 }
 
-vec3 oloImpostorCrownShade()
+// Snow lights it up: white boughs throw what reaches them at each other. A loaded crown as
+// dark as a green one, and tinted by a sky that is blue already, turns navy in the shade.
+vec3 oloImpostorCrownShade(float snowLoad)
 {
     vec2 crown = oloImpostorCrownHeight();
-    return mix(vec3(1.0), mix(vec3(0.34, 0.39, 0.46), vec3(1.0), crown.x), crown.y);
+    vec3 foot = mix(vec3(0.34, 0.39, 0.46), vec3(0.80, 0.82, 0.82), clamp(1.4 * snowLoad, 0.0, 1.0));
+    return mix(vec3(1.0), mix(foot, vec3(1.0), crown.x), crown.y);
 }
 
 // Where a far crown keeps its snow. Single boughs are smaller than a pixel there and
