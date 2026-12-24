@@ -191,7 +191,12 @@ what made the rest of the evidence trustworthy.
 that variant textured every surface wrongly, which reads as "the classic path is broken" and is
 really "this variant is neither arm". Check the base commit's shaders into the working tree
 (`git checkout <base> -- OloEditor/assets/shaders/`); the C++ is inert without the token, so the
-shader-only baseline needs no rebuild.
+shader-only baseline needs no rebuild when the base's shaders do not opt into the heap arm.
+
+**Across ADR 0011 amendment (102) both sides need their own build.** Shaders from before it take the
+pushed values as byte offsets; the engine now writes descriptor indices. The draw guard checks the
+values as indices and passes, while the old shader reads another place in the heap wherever the
+descriptor stride is more than one byte: a validation error, or a frame that is no baseline.
 
 Measured that way on SDK 1.4.357.0 / RTX 4090, Sponza on both scenes: deferred **RMSE 0.0000**
 (byte-identical) and forward **RMSE 0.0012** (max 1 LSB) against the base engine, with the magenta

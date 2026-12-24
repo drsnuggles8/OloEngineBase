@@ -23,7 +23,7 @@ Covers when a shader may use `GL_EXT_descriptor_heap` instead of classic `layout
 17. **State the arm opt-in once per entry point, and make every entry point sharing a stage body agree.** `VirtualMeshGBuffer.glsl` and `VirtualMeshletGBuffer.glsl` each `#define` the token for `include/VirtualGBufferFragment.glsl`; `VulkanShader` reads the entry shader's PRE-INCLUDE text, and `Shader::ReadsMaterialHeapOffsets()` follows the last `Bind` on the same recording thread. [Details](vulkan-shader-heap-indexing-details.md#what-bit-or-would-have)
 18. **Keep the three `BindlessShaderPipeline` tests green.** `VulkanMaterialHeapArmLeavesNoMaterialLocalSamplerDeclared`, `EntryShadersSharingAMaterialStageBodyAgreeOnTheHeapArm`, `TheMaterialHeapArmCoversExactlyTheRecordedFamilies`; losing a `#define` is silent because the shader falls back to classic bindings. [Details](vulkan-shader-heap-indexing-details.md#what-bit-or-would-have)
 19. **Restart the editor between A/B arms; `olo_shader_reload` does not rebuild a Vulkan GRAPHICS pipeline.** It returns `"ok": true, "status": "ready"` and the frame is unchanged. [Details](vulkan-shader-heap-indexing-details.md#proving-it-in-a-frame-restart-the-editor-do-not-hot-reload)
-20. **A/B against git, not a hand-disabled arm.** Run `git checkout <base> -- OloEditor/assets/shaders/` for the baseline; commenting out `OLO_MATERIAL_VULKAN_HEAP_READER` is neither arm and textures surfaces wrongly. The C++ is inert without the token, so no rebuild. [Details](vulkan-shader-heap-indexing-details.md#proving-it-in-a-frame-restart-the-editor-do-not-hot-reload)
+20. **A/B against git, not a hand-disabled arm.** Run `git checkout <base> -- OloEditor/assets/shaders/` for the baseline; commenting out `OLO_MATERIAL_VULKAN_HEAP_READER` is neither arm and textures surfaces wrongly. A base whose shaders do not opt into the heap arm needs no rebuild. **A base from before ADR 0011 amendment (102) does:** its shaders read the heap by byte offset, the engine now writes descriptor indices, so build engine and shaders from the same commit for each side. [Details](vulkan-shader-heap-indexing-details.md#proving-it-in-a-frame-restart-the-editor-do-not-hot-reload)
 
 ## Commands and checks
 
@@ -31,7 +31,7 @@ Covers when a shader may use `GL_EXT_descriptor_heap` instead of classic `layout
 git checkout <base> -- OloEditor/assets/shaders/
 ```
 
-Shader-only baseline for the heap-arm A/B. Failing CI check when the compiler is too old: `ShaderCompilation.AllProductionShadersCompileUnderVulkanTarget`.
+Shader-only baseline for the heap-arm A/B, valid only when the base uses the same heap addressing as the engine (rule 20). Failing CI check when the compiler is too old: `ShaderCompilation.AllProductionShadersCompileUnderVulkanTarget`.
 
 ---
 
