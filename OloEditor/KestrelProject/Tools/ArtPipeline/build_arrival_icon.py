@@ -6,6 +6,10 @@ The shape is our own drawing (arrival_bus_shape.png, white on nothing). It gets 
 and a soft shadow here, at twice the size it has on a screen of 1080 lines. Every picture has the bus in its
 middle, so the game places them all alike (ArrivalMarker.cs knows these numbers). A picture keeps its handle
 when it is made again: the start scene names it by that. Needs Pillow.
+
+The files are upside down on purpose: an image widget shows a texture that way (UIRenderer::DrawImage; the
+Drift menu's backdrop is stored the same). And they are "Linear": the widget's colours are the screen's own, so
+nothing may be converted on the way.
 """
 
 import struct
@@ -20,7 +24,7 @@ OUTLINE = 8
 GAP, ARROW = 9, 20  # between the outline and the arrow, and the arrow's length
 FINE = 4  # drawn that much larger, then made smaller
 AMBER, DARK = (255, 176, 32), (38, 24, 10)
-IMPORT = "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: sRGB\n  GenerateMips: true\n"
+IMPORT = "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: Linear\n  GenerateMips: true\n"
 
 
 def shape(way):
@@ -67,7 +71,7 @@ def main():
     known = {path: handle for handle, _, path in entries}
     for way in ("", "Left", "Right", "Up", "Down"):
         path = f"{FOLDER}/ArrivalBus{way}.png"
-        picture(way).save(PROJECT / path, optimize=True)
+        picture(way).transpose(Image.FLIP_TOP_BOTTOM).save(PROJECT / path, optimize=True)
         (PROJECT / f"{path}.oloimport").write_text(IMPORT, encoding="utf-8", newline="\n")
         if path not in known:
             known[path] = handle_of(path, set(known.values()))
