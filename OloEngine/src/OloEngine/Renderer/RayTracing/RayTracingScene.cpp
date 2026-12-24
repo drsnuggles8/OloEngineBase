@@ -609,6 +609,7 @@ namespace OloEngine::RayTracing
                     // structure that failed to appear.
                     state.Class = buildClass;
                     state.GeometryFingerprint = entry.Fingerprint;
+                    state.Outdated = false;
                 }
                 // A vegetation record whose deformed output was never written this
                 // frame must not be built over: the buffer still holds the previous
@@ -744,10 +745,12 @@ namespace OloEngine::RayTracing
         // retain the conservative all-or-nothing acknowledgement.
         for (const PendingBlasCommit& commit : m_PendingBlasCommits)
         {
-            if (!everyBuildRecorded && !m_Backend->WasBlasBuildRecorded(commit.Key))
-                continue;
+            const bool built = everyBuildRecorded || m_Backend->WasBlasBuildRecorded(commit.Key);
             if (auto found = m_Blas.find(commit.Key); found != m_Blas.end())
             {
+                found->second.Outdated = !built;
+                if (!built)
+                    continue;
                 found->second.Class = commit.Class;
                 found->second.GeometryFingerprint = commit.GeometryFingerprint;
                 found->second.DeformationRevision = commit.DeformationRevision;
@@ -768,6 +771,15 @@ namespace OloEngine::RayTracing
                                       return false;
                                   missing += m_Blas.at(record.Geometry).Budgeted ? 0u : 1u;
                                   return true; });
+        // A failed refit or rebuild leaves the previous structure resident, so its
+        // instances stay in the TLAS at the old pose or with the old triangles.
+        // The backend caps only the budgeted classes, so this is always a failure.
+        // Remembered per structure: a frame whose deformed stream is untrusted asks
+        // for no build, and must not pass for a frame that caught up. With neither,
+        // every structure was built or already matched, and nothing is scanned.
+        const bool caughtUp = everyBuildRecorded && untrustedDeformedOutputs.empty();
+        const auto stale = caughtUp ? 0 : std::ranges::count_if(m_Blas, [this](const auto& entry)
+                                                                { return entry.second.Outdated && !entry.second.Budgeted && m_Backend->IsBlasResident(entry.first); });
 
         const u32 instanceCount = static_cast<u32>(m_Instances.Num());
         const TlasBuildReason requested = DecideTlasBuild(m_PreviousInstanceCount, instanceCount, topologyChanged,
@@ -781,17 +793,17 @@ namespace OloEngine::RayTracing
         // frame names whatever was resident then, and this Update may have
         // retired some of it: tracing it reads freed acceleration structures.
         m_TlasCurrent = result.Recorded;
-        // A partial scene is not traced (#2167): the effects keep their raster
-        // fallback, which shows everything, and every Update asks for the missing
+        // A partial or stale scene is not traced (#2167): the effects keep their
+        // raster fallback, which shows everything, and every Update asks for the missing
         // builds again. Not only on a consumer's first frame, because nothing here
         // knows which Update a consumer traces first: the path tracer starts one
         // frame after the TLAS exists.
         const bool wasComplete = IsComplete();
-        if (!VegetationPolicy::Recovered(missing == 0u, m_CompleteFrames) && wasComplete)
+        if (!VegetationPolicy::Recovered(missing == 0u && stale == 0, m_CompleteFrames) && wasComplete)
         {
-            OLO_CORE_WARN("[RayTracing] {} instances have no BLAS, so the TLAS would trace a partial scene; ray-traced "
-                          "effects are withheld until every one is built",
-                          missing);
+            OLO_CORE_WARN("[RayTracing] {} instances have no BLAS and {} BLASes are out of date, so the TLAS would trace a "
+                          "partial or stale scene; ray-traced effects are withheld until every one is built",
+                          missing, stale);
         }
         const u32 tracedInstances = result.Recorded ? instanceCount : 0u;
         if (!result.Recorded)

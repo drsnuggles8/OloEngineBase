@@ -23,6 +23,7 @@
 #include "OloEngine/Renderer/ShaderLibrary.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <glad/gl.h>
@@ -1041,8 +1042,9 @@ namespace OloEngine::Tests::StateMachine
             mesh.m_MeshSource = m_Cube;
             cube.AddComponent<MaterialComponent>().m_Material.SetBaseColorFactor(glm::vec4(0.7f, 0.7f, 0.72f, 1.0f));
         }
-        // Forty meshes in one model: Model::DrawParallel hands SubmitMeshesParallel
-        // a batch above its 32-mesh threshold, so serial-vs-parallel has work.
+        // Forty meshes in one model: with its twin below, the scene's one model
+        // batch is above SubmitMeshesParallel's 32-mesh threshold, so
+        // serial-vs-parallel has work.
         if (m_FieldModel)
         {
             Entity field = scene.CreateEntity("MeshField");

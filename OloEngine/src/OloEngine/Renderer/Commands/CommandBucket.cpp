@@ -319,13 +319,9 @@ namespace OloEngine
         // Initialize statistics
         m_Stats = Statistics();
 
-        // Initialize thread-local slots
-        std::memset(m_TLSSlots, 0, sizeof(m_TLSSlots));
-
-        // Pre-allocate flat arrays and parallel command array
+        // Pre-allocate flat arrays
         m_Keys.Reserve(config.InitialCapacity);
         m_Packets.Reserve(config.InitialCapacity);
-        m_ParallelCommands.Reserve(config.InitialCapacity);
     }
 
     CommandBucket::~CommandBucket()
@@ -1312,18 +1308,11 @@ namespace OloEngine
         m_TransformBuffers.Empty();
         m_PacketToBufferIndex.clear();
 
-        // Reset parallel submission state. The capacity goes with the array:
-        // a submission before the next PrepareForParallelSubmission is then
-        // refused by ClaimBatch instead of indexing an emptied array.
+        // Reset parallel submission state. A submission before the next
+        // PrepareForParallelSubmission finds no slot and is refused.
         m_ParallelCommands.Reset();
-        m_ParallelCapacity = 0;
         m_ParallelOverflow.store(0, std::memory_order_relaxed);
-        m_NextBatchStart.store(0, std::memory_order_relaxed);
-        m_ParallelCommandCount.store(0, std::memory_order_relaxed);
         m_ParallelSubmissionActive = false;
-
-        // Reset TLS slots
-        std::memset(m_TLSSlots, 0, sizeof(m_TLSSlots));
 
         m_IsSorted = false;
         m_IsBatched = false;
@@ -1334,7 +1323,7 @@ namespace OloEngine
     }
 
     // ========================================================================
-    // Thread-Local Storage for Parallel Command Generation
+    // Parallel Command Generation
     // ========================================================================
 
     void CommandBucket::PrepareForParallelSubmission(u32 expectedPackets)
@@ -1345,125 +1334,57 @@ namespace OloEngine
         if (RefuseIfFrozen("CommandBucket::PrepareForParallelSubmission"))
             return;
 
-        // Size the slot array ONCE, for the whole region. Every worker leaves
-        // at most one partly used batch behind, so `expectedPackets` plus one
-        // batch per worker slot bounds every index ClaimBatch can hand out.
-        const sizet bound = static_cast<sizet>(expectedPackets) + static_cast<sizet>(MAX_RENDER_WORKERS) * TLS_BATCH_SIZE;
-        const sizet capacity = std::max<sizet>(m_Config.InitialCapacity, bound);
+        // Sized ONCE, for the whole region: see SubmitPacketParallel.
         m_ParallelCommands.Reset();
-        m_ParallelCommands.SetNumZeroed(static_cast<i64>(capacity));
-        m_ParallelCapacity = static_cast<u32>(std::min<sizet>(capacity, UINT32_MAX));
+        m_ParallelCommands.SetNumZeroed(static_cast<i64>(expectedPackets));
         m_ParallelOverflow.store(0, std::memory_order_relaxed);
-
-        // Reset atomic counters
-        m_NextBatchStart.store(0, std::memory_order_relaxed);
-        m_ParallelCommandCount.store(0, std::memory_order_relaxed);
-
-        // Reset all TLS slots
-        for (u32 i = 0; i < MAX_RENDER_WORKERS; ++i)
-        {
-            m_TLSSlots[i].offset = 0;
-            m_TLSSlots[i].remaining = 0;
-            m_TLSSlots[i].batchStart = 0;
-        }
 
         m_ParallelSubmissionActive = true;
         m_IsSorted = false;
         m_IsBatched = false;
     }
 
-    void CommandBucket::UseWorkerIndex(u32 workerIndex) const
+    void CommandBucket::SubmitPacketParallel(CommandPacket* packet, u32 slot)
     {
-        // Optimized path: directly use the provided worker index without thread ID lookup.
-        // This is called when the worker index is already known (e.g., from ParallelFor contextIndex).
-        // No mutex needed, no map lookup - just validate the index is in range.
-        OLO_CORE_ASSERT(workerIndex < MAX_RENDER_WORKERS,
-                        "CommandBucket::UseWorkerIndex: Invalid worker index {}!", workerIndex);
-
-        // Verify that PrepareForParallelSubmission has been called and parallel submission is active.
-        // TLS slots are initialized there; this function is just a lightweight index validation.
-        OLO_CORE_ASSERT(m_ParallelSubmissionActive,
-                        "CommandBucket::UseWorkerIndex: PrepareForParallelSubmission must be called first!");
-    }
-
-    u32 CommandBucket::ClaimBatch()
-    {
-        // Atomically claim a batch of TLS_BATCH_SIZE slots. The array is not
-        // grown here: other workers are writing into it without a lock, and a
-        // reallocation would move it under their writes.
-        const u32 batchStart = m_NextBatchStart.fetch_add(TLS_BATCH_SIZE, std::memory_order_relaxed);
-        if (static_cast<u64>(batchStart) + TLS_BATCH_SIZE > m_ParallelCapacity)
-            return UINT32_MAX;
-        return batchStart;
-    }
-
-    void CommandBucket::SubmitPacketParallel(CommandPacket* packet, u32 workerIndex)
-    {
-        OLO_PROFILE_FUNCTION();
-
         OLO_CORE_ASSERT(packet, "CommandBucket::SubmitPacketParallel: Null packet!");
-        OLO_CORE_ASSERT(workerIndex < MAX_RENDER_WORKERS,
-                        "CommandBucket::SubmitPacketParallel: Invalid worker index {}!", workerIndex);
         OLO_CORE_ASSERT(m_ParallelSubmissionActive,
                         "CommandBucket::SubmitPacketParallel: Not in parallel submission mode!");
         if (RefuseIfFrozen("CommandBucket::SubmitPacketParallel"))
             return;
 
-        TLSBucketSlot& slot = m_TLSSlots[workerIndex];
-
-        // If no remaining slots in current batch, claim a new batch
-        if (slot.remaining == 0)
+        // The array is not grown here: other workers are writing into it
+        // without a lock, and a reallocation would move it under their writes.
+        if (static_cast<i64>(slot) >= m_ParallelCommands.Num())
         {
-            const u32 batchStart = ClaimBatch();
-            if (batchStart == UINT32_MAX)
-            {
-                // Counted and reported once, by MergeThreadLocalCommands.
-                m_ParallelOverflow.fetch_add(1, std::memory_order_relaxed);
-                return;
-            }
-            slot.batchStart = batchStart;
-            slot.offset = 0;
-            slot.remaining = TLS_BATCH_SIZE;
+            // Counted and reported once, by MergeParallelCommands.
+            m_ParallelOverflow.fetch_add(1, std::memory_order_relaxed);
+            return;
         }
 
-        // Write packet to thread-local slot (no synchronization needed)
-        u32 globalIndex = slot.batchStart + slot.offset;
-        m_ParallelCommands[globalIndex] = packet;
-
-        // Update slot state
-        ++slot.offset;
-        --slot.remaining;
-
-        // Increment global command count (atomic)
-        m_ParallelCommandCount.fetch_add(1, std::memory_order_relaxed);
+        // The slot is this packet's alone, so the write needs no synchronization.
+        m_ParallelCommands[static_cast<i64>(slot)] = packet;
     }
 
-    void CommandBucket::MergeThreadLocalCommands()
+    void CommandBucket::MergeParallelCommands()
     {
         OLO_PROFILE_FUNCTION();
 
         TUniqueLock<FMutex> lock(m_Mutex);
-        if (RefuseIfFrozen("CommandBucket::MergeThreadLocalCommands"))
+        if (RefuseIfFrozen("CommandBucket::MergeParallelCommands"))
             return;
 
         if (!m_ParallelSubmissionActive)
         {
-            OLO_CORE_WARN("CommandBucket::MergeThreadLocalCommands: Not in parallel submission mode!");
+            OLO_CORE_WARN("CommandBucket::MergeParallelCommands: Not in parallel submission mode!");
             return;
         }
 
         if (const u32 dropped = m_ParallelOverflow.exchange(0, std::memory_order_relaxed); dropped > 0)
         {
-            OLO_CORE_ERROR("CommandBucket::MergeThreadLocalCommands: {} packet(s) were refused because parallel "
-                           "submission ran out of the {} slots PrepareForParallelSubmission sized; they are missing "
-                           "from this frame. Pass the number of packets to expect.",
-                           dropped, m_ParallelCapacity);
-        }
-
-        if (u32 totalCommands = m_ParallelCommandCount.load(std::memory_order_acquire); totalCommands == 0)
-        {
-            m_ParallelSubmissionActive = false;
-            return;
+            OLO_CORE_ERROR("CommandBucket::MergeParallelCommands: {} packet(s) were refused because their slot is past "
+                           "the {} PrepareForParallelSubmission sized; they are missing from this frame. Pass the "
+                           "number of packets to expect.",
+                           dropped, m_ParallelCommands.Num());
         }
 
         // Append the parallel commands to the flat arrays. APPEND, not replace:
@@ -1472,19 +1393,18 @@ namespace OloEngine
         // of it, so a scene whose model crossed SubmitMeshesParallel's
         // threshold drew that model and nothing else (found by the renderer
         // state-machine harness, #1349).
-        sizet maxIndex = m_NextBatchStart.load(std::memory_order_relaxed);
-        for (sizet i = 0; i < maxIndex && i < static_cast<sizet>(m_ParallelCommands.Num()); ++i)
+        for (CommandPacket* packet : m_ParallelCommands)
         {
-            CommandPacket* packet = m_ParallelCommands[i];
-            if (packet != nullptr)
-            {
-                m_Keys.Add(packet->GetMetadata().m_SortKey.GetKey());
-                m_Packets.Add(packet);
-                ++m_CommandCount;
-            }
+            if (packet == nullptr)
+                continue;
+            m_Keys.Add(packet->GetMetadata().m_SortKey.GetKey());
+            m_Packets.Add(packet);
+            ++m_CommandCount;
+            ++m_Stats.TotalCommands;
         }
 
         // Reset parallel submission state
+        m_ParallelCommands.Reset();
         m_ParallelSubmissionActive = false;
 
         // Invalidate sorting and batching since we have new commands

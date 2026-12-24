@@ -326,6 +326,8 @@ namespace OloEngine::Tests
         const RayTracing::RayTracingScene& rayTracing = Renderer3D::GetRayTracingScene();
         if (!rayTracing.IsAvailable())
             GTEST_SKIP() << "no ray-tracing device in this process: there is no acceleration structure to release";
+        if (!HeapBinding::ShaderHeapIndexingSupported())
+            GTEST_SKIP() << "this device cannot index the descriptor heap from a shader: ray-traced shadows trace nothing";
         const RayTracing::DeformedSurfaceCache& deformed = Renderer3D::GetDeformedSurfaceCache();
 
         // Something must trace the coat, or it stays out of the acceleration
@@ -373,7 +375,10 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(drawWorld());
         const u64 drawn = liveBytes();
 
+        ASSERT_TRUE(Renderer3D::GetRayTracingDemand().Any());
+
         ReleaseWorld();
+        EXPECT_FALSE(Renderer3D::GetRayTracingDemand().Any()) << "the released world still counts as traced";
         EXPECT_EQ(liveBytes(), 0u) << "the ray-tracing backend kept part of the released world's " << drawn << " bytes";
         EXPECT_EQ(rayTracing.GetStats().Resident.AccelerationStructureBytes, 0u);
         EXPECT_EQ(rayTracing.GetTlasDeviceAddress(), 0u) << "a TLAS over retired structures is still published";

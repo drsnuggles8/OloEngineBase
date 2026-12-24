@@ -30,7 +30,9 @@
 //   - the texture budget: every map exists, is a power of two no larger than the kind allows,
 //     carries saved import settings (.oloimport), and all maps together fit the memory budget;
 //     a map embedded in the model file (a data: URI, a buffer view, any .glb image) fails,
-//     because it can be neither budgeted nor licensed;
+//     because it can be neither budgeted nor licensed. Maps of the project's shared library
+//     (LibraryRules) are checked too but count against the library's limits, not the part's:
+//     the packed game holds each once, however many parts use it. ValidateLibrary() adds them up;
 //   - a licence register entry on the allowlist for every file the part consists of; under a
 //     per-asset root (KESTREL: Models/) the entry must name the file or its own asset folder,
 //     and under a per-file root (KESTREL: Materials/, one flat folder of shared maps) the file
@@ -54,13 +56,22 @@ namespace OloEngine::AssetValidation
         FString Kind;
         u32 MaxTriangles = 0;    // LOD 0, all submeshes
         u32 MaxTextureSize = 0;  // largest side of any map
-        f64 MaxTextureMiB = 0.0; // GPU memory of the part's distinct maps, block-compressed, with mips
+        f64 MaxTextureMiB = 0.0; // GPU memory of the part's own distinct maps, block-compressed, with mips
         u32 MinLodLevels = 1;    // including LOD 0
         f32 MinHeight = 0.0f;    // metres, bounding-box height
         f32 MaxHeight = 0.0f;
         f32 MaxBelowGround = 0.0f; // BaseCentre: how far a footing may reach below the origin
         Pivot PivotConvention = Pivot::BaseCentre;
         bool RequireFootprint = false; // every part of this kind declares a Footprint
+    };
+
+    // The folder of maps that parts share. An empty Root means the project has none, and every map
+    // counts against the part that names it.
+    struct LibraryRules
+    {
+        FString Root;            // relative to the asset root, ends in '/'
+        u32 MaxTextureSize = 0;  // largest side of any map
+        f64 MaxTextureMiB = 0.0; // GPU memory of all its maps together, block-compressed, with mips
     };
 
     struct LicenceEntry
@@ -91,6 +102,7 @@ namespace OloEngine::AssetValidation
     {
         FString AssetRoot; // the project's Assets/ directory, generic separators
         TArray<KindRules> Kinds;
+        LibraryRules Library;
         LicenceRegister Register;
         f32 SizeTolerance = 0.10f; // fraction of each declared Size component, plus 5 cm
         // An auto-LOD part must carry saved mesh import settings (<model>.oloimport).
@@ -137,10 +149,23 @@ namespace OloEngine::AssetValidation
         bool HasBase = false;
         u32 Submeshes = 0;
         TArray<LodMeasure> Lods;
+        u32 TextureCount = 0; // own and library maps
+        u32 LargestTexture = 0;
+        f64 TextureMiB = 0.0;        // its own maps
+        f64 LibraryTextureMiB = 0.0; // the library maps it names, which other parts may name too
+        TArray<FString> Failures;
+    };
+
+    struct LibraryReport
+    {
+        FString Directory;
         u32 TextureCount = 0;
         u32 LargestTexture = 0;
         f64 TextureMiB = 0.0;
         TArray<FString> Failures;
+
+        [[nodiscard]] bool Passed() const;
+        [[nodiscard]] FString Describe() const;
     };
 
     struct Report
@@ -162,6 +187,9 @@ namespace OloEngine::AssetValidation
     [[nodiscard]] TArray<FString> FindAssetSpecs(const std::filesystem::path& root);
 
     [[nodiscard]] Report Validate(const AssetSpec& spec, const PipelineConfig& config);
+
+    // Every map in the library folder, once, whether a part names it or not.
+    [[nodiscard]] LibraryReport ValidateLibrary(const PipelineConfig& config);
 
     // Load and validate one spec; a spec that does not load is a failed report, not a throw.
     [[nodiscard]] Report ValidateFile(const std::filesystem::path& specFile, const PipelineConfig& config);

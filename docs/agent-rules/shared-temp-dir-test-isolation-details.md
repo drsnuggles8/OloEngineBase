@@ -218,7 +218,8 @@ other way round — green alone, red in the suite:
 // WRONG — resolves against whatever the CWD happens to be right now
 std::ifstream f("OloEngine/src/OloEngine/UI/UIRenderer.cpp");
 
-// RIGHT — compile-time anchor, immune to any chdir
+#include "TestPaths.h"
+// RIGHT — a path fixed when the binary was built, immune to any chdir
 const auto root = std::filesystem::path{ OLO_TEST_EDITOR_ROOT }.parent_path();
 std::ifstream f(root / "OloEngine" / "src" / "OloEngine" / "UI" / "UIRenderer.cpp");
 ```
@@ -229,9 +230,8 @@ isolation and under `--gtest_filter=<just this suite>`. But several suites
 `EditorAssetManager` at a per-case temp project — so once one of those has run in
 the same process, every later CWD-relative open resolves somewhere else.
 
-`OLO_TEST_EDITOR_ROOT` is defined target-wide in `OloEngine/tests/CMakeLists.txt`
-for exactly this reason (its comment: *"tests don't depend on the binary's
-working directory"*), and `ComponentSerializerCoverageTest` / `ComponentTupleCoverageTest`
+`OLO_TEST_EDITOR_ROOT` comes from `OloEngine/tests/TestPaths.h` for exactly this
+reason, and `ComponentSerializerCoverageTest` / `ComponentTupleCoverageTest`
 / `OloHeaderToolOutputsTest` all wrap it in a local `RepoRoot()`.
 
 **Why this is worth its own entry rather than "just use the define":** the failure

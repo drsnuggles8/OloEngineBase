@@ -116,9 +116,11 @@ them, no zone under Scene::RenderRuntime keeps more than 1 ms of self time it ca
   `Material` into `MeshSubmitDesc` by value, twice per mesh, for 945 lift and building models with
   3,717 meshes: about 10 / 6 ms of copies and their destruction. The descriptor now borrows the
   material. What is left is split into Submit3D::ModelGate, ::ModelDraws (a serial `DrawMesh` per
-  mesh) and ::ModelRecords (GPU Scene records and casters per mesh). Batching the draws onto the
-  submission workers needs the worker branch to match `DrawMesh` first: it skips occlusion
-  culling and the debug route ([#2106](https://github.com/drsnuggles8/OloEngineBase/issues/2106)).
+  mesh) and ::ModelRecords (GPU Scene records and casters per mesh).
+  [#2106](https://github.com/drsnuggles8/OloEngineBase/issues/2106) then sent all models to the
+  submission workers as one batch and kept the records of models that do not change
+  ([mesh-submission-and-retained-records.md](../agent-rules/mesh-submission-and-retained-records.md));
+  its timing is not measured yet.
 - **The frame-fence wait** in `FrameResourceManager::BeginFrame`, which blocks when the GPU is
   behind. It had no zone, so it read as Renderer3D::BeginScene's and, before that, as
   Scene::RenderRuntime's own time. It is GPU time, not CPU work, and is now
@@ -381,10 +383,13 @@ downstream effects. Never add its delta to the delta of another removal.
 Each frame also counts what it prepared for rays: `crowdRayRecords`, `tlasInstances`, `tlasBuilds`
 and `blasBuilds` (#2167). A RayRecords pair is refused when any frame of its Full side counts one of
 them, when any frame of the other side leaves out a body part (`crowdBodyParts`) or, on Vulkan, an
-instance, or when the two sides stood at different cameras. A pair of the two crowd path probes is refused when a
-frame drew with another path than its side's (`crowdPath`), or uploaded the members other than once (the pose store)
-or once per body part (the batches). [The clip store's document](crowd-clip-store-1748.md#step-0-the-measurement) has
-the run they are for. Both leave with the old path.
+instance, or when the two sides stood at different cameras. The total `tlasInstances` cannot show a
+missing guest, because other instances make up for it. So on Vulkan no instance may be refused
+(`tlasSkipped` is 0) and no structure may have failed (`tlasComplete` is true).
+
+A pair of the two crowd path probes is refused when a frame drew with another path than its side's (`crowdPath`), or
+uploaded the members other than once (the pose store) or once per body part (the batches).
+[The clip store's document](crowd-clip-store-1748.md#step-0-the-measurement) has the run they are for. Both leave with the old path.
 
 Read `report.json` for raw per-run percentiles, GPU subpasses, simulation and paired deltas.
 The census uses one extra frame at the final pose outside timing. Mesh instances count

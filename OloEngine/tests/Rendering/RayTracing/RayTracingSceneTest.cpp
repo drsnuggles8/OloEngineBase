@@ -1606,6 +1606,46 @@ namespace OloEngine::Tests
         EXPECT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
     }
 
+    // A failed refit keeps the old structure resident, so no instance is missing
+    // and the TLAS would show the mesh in the pose it has left.
+    TEST_F(RayTracingSceneFixture, ATlasWithAnOutdatedStructureIsWithheld)
+    {
+        const std::array<u64, 1> stream{ MakeTraceableGeometry().m_VertexAddress };
+        const auto frame = [this, &stream](u32 revision, bool fail, bool streamWritten = true)
+        {
+            m_Backend->FailAllBuilds = fail;
+            BeginFrame();
+            StageDeformedInstance(1u, MakeGeometryKey(10, 20), MakeTraceableGeometry(), MakeMaterial(), revision);
+            EndFrame();
+            m_Scene.Update(m_GPUScene, true, streamWritten ? std::span<const u64>{} : std::span<const u64>{ stream });
+            ASSERT_EQ(m_Backend->LastInstances.size(), 1u) << "the instance is missing: that is the other test";
+        };
+        ASSERT_NO_FATAL_FAILURE(frame(1u, false));
+        ASSERT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
+
+        ASSERT_NO_FATAL_FAILURE(frame(2u, true));
+        EXPECT_TRUE(m_Scene.IsTlasWithheld()) << "a ray would hit the previous pose";
+        EXPECT_TRUE(m_Scene.IsShadowTlasWithheld());
+
+        // Frames that cannot ask for the refit again have not caught up either.
+        for (u32 waiting = 0u; waiting < RT::VegetationPolicy::RecoveryFrames; ++waiting)
+        {
+            ASSERT_NO_FATAL_FAILURE(frame(3u, false, false));
+            ASSERT_EQ(m_Scene.GetStats().Frame.DeformedBuildsDeferred, 1u);
+        }
+        EXPECT_TRUE(m_Scene.IsTlasWithheld()) << "waiting passed for recovering";
+        EXPECT_TRUE(m_Scene.IsShadowTlasWithheld());
+
+        for (u32 clean = 1u; clean < RT::VegetationPolicy::RecoveryFrames; ++clean)
+        {
+            ASSERT_NO_FATAL_FAILURE(frame(3u, false));
+            EXPECT_TRUE(m_Scene.IsTlasWithheld()) << "recovering, frame " << clean;
+        }
+        ASSERT_NO_FATAL_FAILURE(frame(3u, false));
+        EXPECT_NE(m_Scene.GetTlasDeviceAddress(), 0u);
+        EXPECT_NE(m_Scene.GetShadowTlasDeviceAddress(), 0u);
+    }
+
     // A coat over its memory budget stays out for good and has its own raster
     // fallback. Waiting for it would withhold ray tracing for the whole session.
     TEST_F(RayTracingSceneFixture, ACoatLeftOutForItsBudgetDoesNotWithholdTheTlas)

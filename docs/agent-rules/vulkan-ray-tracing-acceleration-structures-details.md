@@ -259,9 +259,9 @@ so asking that first would keep it off for good. Four things follow from decidin
   the records of its own frame. The tiers that check readiness while the frame is configured
   (ReSTIR, reflections, the path tracer) therefore start one frame after the switch.
 - **Nor something partial.** A BLAS whose allocation fails keeps its instances out of the TLAS, which
-  would then show a crowd with guests missing. Both addresses stay 0
-  (`AccelerationStructureWithheld`) while anything is missing (`RayTracingScene::IsComplete`), and
-  each `Update` asks for the missing builds again. They come back after `RecoveryFrames` (8) complete
+  would then show a crowd with guests missing. One whose refit or rebuild fails stays resident with
+  its old pose. Both addresses stay 0 (`AccelerationStructureWithheld`) while anything is missing or
+  out of date (`RayTracingScene::IsComplete`), and each `Update` asks for those builds again. They come back after `RecoveryFrames` (8) complete
   frames in a row, so lasting memory pressure does not switch the effects on and off. This holds on
   every frame, not only the first: the path tracer traces one frame after the TLAS exists, so a rule
   for "the first TLAS" let a build that failed on that second frame through. Vegetation and coats

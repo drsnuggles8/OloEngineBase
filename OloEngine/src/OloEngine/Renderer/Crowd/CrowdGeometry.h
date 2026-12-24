@@ -13,10 +13,9 @@ namespace OloEngine
 {
     // Each tier keeps the source's submesh order, material slots and rig.
     // Each submesh draws once per LOD tier across all animation phases.
-    // `compact` leaves out the vertices no remaining triangle names, so a table
-    // of posed vertices is as small as the tier; without it the result indexes
-    // the source's own vertex stream.
-    [[nodiscard]] Ref<MeshSource> MakeCrowdMidGeometry(const Ref<MeshSource>& source, bool compact = false);
+    // Vertices no remaining triangle names are left out, unless morph targets
+    // number them, so a table of posed vertices is as small as the tier.
+    [[nodiscard]] Ref<MeshSource> MakeCrowdMidGeometry(const Ref<MeshSource>& source);
     [[nodiscard]] Ref<MeshSource> MakeCrowdFarGeometry(const Ref<MeshSource>& source);
 
     // One tier's geometry and a mesh per submesh to draw it with.

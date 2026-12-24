@@ -396,7 +396,7 @@ namespace OloEngine::RayTracing
             return m_VegetationCastersReady && m_VegetationBuildsReady &&
                    m_VegetationShadowCleanFrames >= VegetationPolicy::RecoveryFrames;
         }
-        // Whether the TLAS holds every instance it was offered (#2167), with the
+        // Whether the TLAS holds every instance it was offered, up to date, with the
         // vegetation's hysteresis: a failed build withholds both addresses at once,
         // and they come back after RecoveryFrames complete Updates in a row, so
         // lasting memory pressure does not switch the effects on and off. True
@@ -485,6 +485,9 @@ namespace OloEngine::RayTracing
             GeometryClass Class = GeometryClass::Unsupported;
             // Vegetation or a coat: its build may be left out for its budget.
             bool Budgeted = false;
+            // The last build asked for was not recorded, so a structure still
+            // resident shows an older pose or older triangles until one is.
+            bool Outdated = false;
             u32 ConsecutiveRefits = 0;
             // The pose the resident structure was built from. `HasDeformation`
             // separates "built at revision 0" from "never built with a

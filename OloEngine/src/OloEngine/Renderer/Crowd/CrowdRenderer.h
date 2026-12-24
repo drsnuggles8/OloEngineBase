@@ -79,6 +79,16 @@ namespace OloEngine
         {
             m_Store.SetTableLimitForTesting(records);
         }
+        // The posed vertices of near guests: a cache per body and clip that saves
+        // skinning them in every pass. All live batches of the process share one
+        // budget, a clip that finds no room is skinned from its bones, and what
+        // was granted stays until the batch goes, so a returning clip bakes
+        // nothing. The bytes are held once in main memory and once per view on
+        // the card. An empty override restores OLO_CROWD_NEAR_POSE_BUDGET_MB or
+        // the card's share. Only the paths of clip batches have any.
+        static void SetNearPoseBudget(std::optional<u64> bytes);
+        [[nodiscard]] static u64 GetNearPoseBudget();
+        [[nodiscard]] static u64 GetNearPoseBytes();
         // The cull kernels every crowd renderer shares. Renderer3D::Init
         // creates them (pso-pass-declarations rule 16, #1901) so the packaged
         // runtime's scene pipeline gate waits for them; a renderer used

@@ -149,4 +149,20 @@ namespace OloEngine::FoliagePlacement
                        const MaskSnapshot& masks,
                        f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                        TArray<Placement>& out);
+
+    // Cells [Begin, End) of the layer's own grid, which starts at the terrain's corner.
+    struct CellWindow
+    {
+        glm::uvec2 Begin{ 0u };
+        glm::uvec2 End{ 0u };
+    };
+
+    // The plants of one window of a ground-cover layer (FoliageLayer::CoverRadius),
+    // exactly those the whole layer would have there. Reads the terrain's own
+    // masks in place, so it costs what the window holds. `exclusion` holds one
+    // byte per splatmap texel for `exclusionChannel`, or is empty. `out` is cleared.
+    void GenerateCover(const FoliageLayer& layer, u32 layerIndex, const TerrainData& terrain, const TerrainMaterial* material,
+                       u32 exclusionChannel, const TArray<u8>& exclusion,
+                       f32 worldSizeX, f32 worldSizeZ, f32 heightScale, const CellWindow& window,
+                       TArray<Placement>& out);
 } // namespace OloEngine::FoliagePlacement

@@ -29,6 +29,7 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "TestPaths.h"
 
 #if OLO_WITH_VULKAN
 #include "Platform/Vulkan/VulkanDevice.h"
@@ -393,10 +394,16 @@ namespace OloEngine::Tests
                 bodyParts += static_cast<u64>(members.Instances.Num()) * static_cast<u64>(mesh.m_MeshSource->GetSubmeshes().Num());
             row["crowdBodyParts"] = bodyParts;
             row["tlasInstances"] = rays.Resident.TlasInstances;
+            // The total cannot show that a guest is missing: other instances make
+            // up for it. These two can: when no instance was refused and no
+            // structure failed, every guest is in it.
+            row["tlasSkipped"] = rays.Frame.InstancesSkipped;
+            row["tlasComplete"] = Renderer3D::GetRayTracingScene().IsComplete();
             row["tlasBuilds"] = rays.Frame.TlasBuilds + rays.Frame.TlasUpdates;
             row["blasBuilds"] = rays.Frame.BlasBuilds + rays.Frame.BlasRefits;
             row["crowdMappingMs"] = m_Run.MappingMs();
             row["members"] = m_Run.Members();
+            row["parallelMeshes"] = Renderer3D::GetStats().ParallelSubmittedMeshes;
             row["simMs"] = m_Run.World() ? Json(m_Run.SimulationMs()) : Json(nullptr);
             row["second"] = work.Second;
             row["events"] = work.Events;
@@ -437,6 +444,8 @@ namespace OloEngine::Tests
                     // Every part of every guest: fewer would be a cheaper control.
                     EXPECT_GT(row["crowdBodyParts"].get<u64>(), row["members"].get<u64>());
                     EXPECT_EQ(row["crowdRayRecords"], row["crowdBodyParts"]) << "frame " << row["index"];
+                    EXPECT_EQ(row["tlasSkipped"].get<u32>(), 0u) << "frame " << row["index"];
+                    EXPECT_TRUE(row["tlasComplete"].get<bool>()) << "frame " << row["index"];
                     continue;
                 }
                 for (const char* work : { "crowdRayRecords", "tlasInstances", "tlasBuilds", "blasBuilds" })

@@ -64,8 +64,10 @@ that all bodies with the same rig share. Near geometry is skinned from it at six
 a second. Mid and far geometry use eight intervals and read tables of posed vertices, one
 per body, clip and tier, which together stay below 96 MiB. A draw reads the bones instead
 when its table does not fit, in the first frames of a scene, or when the previous frame used a different sampling rate at
-an LOD transition. The path before (#1928), a batch per clip, is selected with the
-environment variable `OLO_CROWD_PATH=clips` until its measurement is done. Morph-bearing
+an LOD transition. The path before (#1928), a batch per clip, is selected with
+`OLO_CROWD_PATH=clips` until its measurement is done. It poses near vertices too, in a budget
+of all batches: an eighth of the renderer's memory budget, 1 GiB while none is known, or
+`OLO_CROWD_NEAR_POSE_BUDGET_MB` ([why](../analysis/crowd-clip-store-1748.md#the-limits-of-the-old-path)). Morph-bearing
 meshes use individual skeletal draws against the owner’s current deformed vertex
 surface, including its active animated mesh LOD. Placements share the owner’s morph expression.
 
@@ -224,7 +226,8 @@ a `GTEST_SKIP`-unless-flagged tool-mode case (`BenchmarkCaptureTest`), the same 
 
 **MCP:** `olo_benchmark_capture` runs the same core inside a live editor — this is the
 route that runs manifests under `--rhi=vulkan`, since the test binary's headless context
-is GL-only.
+is GL-only. Keep the editor window open for the whole capture: a minimized window renders
+no frames, so the tool stops with an error naming the camera and writes no result (#1871).
 
 Both fronts share one core (`OloEngine/src/OloEngine/Renderer/Benchmark/`):
 

@@ -170,7 +170,7 @@ layout(std140, binding = 65) uniform RayTracingPathTracerParams
     vec4 u_Environment;        // rgb = uniform environment radiance, a = emissive area pdf (1 / total area)
     vec4 u_ScreenParams;       // x = width, y = height, z = 1/width, w = 1/height
     vec4 u_DebugParams;        // x = debug view, y = sample-count display scale, z = variance display scale, w unused
-    uvec4 u_MaterialTable;     // xy = material texture table device address, z = record count, w = sampler heap byte offset
+    uvec4 u_MaterialTable;     // xy = material texture table device address, z = record count, w = sampler heap index
     uvec4 u_LightList;         // GPUScene::GetLiveLightListLane (#1897): xy = live light list address, z = reachable, w = past the bound
 };
 

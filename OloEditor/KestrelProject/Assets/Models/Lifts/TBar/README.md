@@ -1,8 +1,8 @@
 # KESTREL 1950s T-bar
 
 Parts: `TBarTower` (tube mast on one footing, two spoked sheaves under each rope), `TBarCarrier` (grip, bent
-hanger, spring drum, wooden T), `TBarValleyStation`, `TBarTopStation`. Gauge 3.0 m; on a tower the ropes rest at
-`(±1.5, 7.41, 0)`; the bullwheel is at 2.8 m, radius 1.5 m. The shared interface (pivots, line axis):
+hanger, spring drum, wooden T), `TBarValleyStation`, `TBarTopStation`, both also as `…Snow`. Gauge 3.0 m; on a tower the ropes rest at
+`(±1.5, 7.41, 0)`; the bullwheel hangs at 5.0 m, radius 1.5 m. The shared interface (pivots, line axis):
 [../README.md](../README.md).
 
 **The carrier is modelled with its cable wound in**: the bar is 2.97 m below the grip. Going uphill the game pays out the
@@ -15,8 +15,16 @@ up instead, behind the drum. The heights are
 The hanger passes the sheaves on +X, away from the towers; a rider stands on each side of the shank.
 
 The tower and the carrier each use **one material** (`TrimLift`), so the game draws them textured; they share the
-[single chair's](../SingleChair/README.md) kit. The two stations are still the first version (#1930) and the game does not
-draw them (#1744).
+[single chair's](../SingleChair/README.md) kit.
+
+**The stations** (#2147) are open, as at Igls: a portal of riveted girders from which the wheel hangs on its bearing. The valley
+station has the drive in a boarded tower under the wheel, a switch cabinet, plank fences and the attendant's hut; the top station has the
+tension carriage with its weight, a shelter, and the notice at which riders let go. What faces the rope is green steel, what
+people touch is wood. The game does not switch to the snowed ones yet. Photographs: [the drive at Igls,
+1960](../../../../docs/content/reference/t-bar-drive-igls-1960.jpg), [its
+queue](../../../../docs/content/reference/t-bar-queue-igls-1960.jpg), [a portal at Gries,
+1966](../../../../docs/content/reference/t-bar-portal-gries-1966.jpg); linked, because its licence is another: [a
+return of about 1970](https://commons.wikimedia.org/wiki/File:Zentralbibliothek_Solothurn_Ernst_Kl%C3%B6ti_1019_Skilift.tif).
 
 References: [a T-bar and a tube mast, 1971](../../../../docs/content/reference/t-bar-kalte-herberge-1971.jpg) and
 [a T-bar line in Vorarlberg, about 1966](../../../../docs/content/reference/t-bar-bazora-1966.jpg). How it works is
@@ -29,6 +37,7 @@ Rebuild from this directory (Blender 5.3), then validate:
 
 ```powershell
 blender -b --factory-startup --offline-mode --python-exit-code 1 --python build_t_bar.py
+blender -b --factory-startup --offline-mode --python-exit-code 1 --python build_t_bar_stations.py
 OloEngine-Tests --gtest_filter=KestrelArtPipeline*
 ```
 

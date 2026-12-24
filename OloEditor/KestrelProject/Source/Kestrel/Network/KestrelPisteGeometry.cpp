@@ -99,24 +99,48 @@ namespace Kestrel::PisteNetwork
             return std::abs(cross) > 0.5 || glm::dot(a, b) <= 0.0;
         }
 
-        // Straight subdivisions do not create corners. An overlap can
-        // belong to one bend only if the intervening profile has one turn.
-        std::optional<i32> FindSingleBend(const Corridor& corridor, i32 first, i32 last)
+        // What lies between two intervals of one profile that touch.
+        struct Turn
         {
-            std::optional<i32> bend;
+            enum class Kind : u8
+            {
+                None, // straight subdivisions
+                One,  // one bend: a corner, or a curve cut into short pieces
+                More
+            };
+            Kind What = Kind::None;
+            i32 Middle = 0; // the sample the bend is measured from
+        };
+
+        // An overlap can belong to one bend only if the profile turns one way between the two intervals,
+        // by less than half a turn altogether.
+        Turn FindTurn(const Corridor& corridor, i32 first, i32 last)
+        {
+            const auto delta = [&](i32 i)
+            { return Ground(corridor.Samples[i + 1].Position) - Ground(corridor.Samples[i].Position); };
+            const auto side = [](glm::dvec2 a, glm::dvec2 b)
+            {
+                const f64 cross = a.x * b.y - a.y * b.x;
+                return static_cast<i32>(cross > 0.5) - static_cast<i32>(cross < -0.5);
+            };
+            const glm::dvec2 start = delta(first);
+            Turn turn;
+            i32 way = 0;
+            TArray<i32> corners;
             for (i32 i = first + 1; i <= last; ++i)
             {
-                const auto point = Ground(corridor.Samples[i].Position);
-                const auto incoming = point - Ground(corridor.Samples[i - 1].Position);
-                const auto outgoing = Ground(corridor.Samples[i + 1].Position) - point;
-                if (Diverges(incoming, outgoing))
-                {
-                    if (bend)
-                        return std::nullopt;
-                    bend = i;
-                }
+                const auto incoming = delta(i - 1), outgoing = delta(i);
+                if (!Diverges(incoming, outgoing))
+                    continue;
+                const i32 now = side(incoming, outgoing);
+                if (!corners.IsEmpty() && (now != way || side(start, outgoing) != way))
+                    return { Turn::Kind::More, 0 };
+                way = now;
+                corners.Add(i);
             }
-            return bend;
+            if (corners.IsEmpty())
+                return turn;
+            return { Turn::Kind::One, corners[corners.Num() / 2] };
         }
 
         struct Bounds
@@ -162,16 +186,21 @@ namespace Kestrel::PisteNetwork
 
             if (a.Edge.Key == b.Edge.Key)
             {
-                const auto bend = FindSingleBend(a, i, j);
-                if (!bend)
+                const auto turn = FindTurn(a, i, j);
+                if (turn.What == Turn::Kind::More)
                     return true;
+                // Two pieces of one straight line meet edge to edge. Their strips can still share
+                // a rounding error.
+                if (turn.What == Turn::Kind::None)
+                    return false;
 
-                const auto join = Ground(a.Samples[*bend].Position);
-                const auto aRay = Ground(a.Samples[*bend - 1].Position) - join;
-                const auto bRay = Ground(a.Samples[*bend + 1].Position) - join;
-                const f64 apron = 2.0 * a.Samples[*bend].Width;
-                const f64 aApron = apron - (aDistances[*bend] - aDistances[i + 1]);
-                const f64 bApron = apron - (aDistances[j] - aDistances[*bend]);
+                const i32 bend = turn.Middle;
+                const auto join = Ground(a.Samples[bend].Position);
+                const auto aRay = Ground(a.Samples[bend - 1].Position) - join;
+                const auto bRay = Ground(a.Samples[bend + 1].Position) - join;
+                const f64 apron = 2.0 * a.Samples[bend].Width;
+                const f64 aApron = apron - (aDistances[bend] - aDistances[i + 1]);
+                const f64 bApron = apron - (aDistances[j] - aDistances[bend]);
                 return !Diverges(aRay, bRay) ||
                        OverlapsPastJoin(aStrip, bStrip, false, aApron / (aDistances[i + 1] - aDistances[i])) ||
                        OverlapsPastJoin(bStrip, aStrip, true, bApron / (aDistances[j + 1] - aDistances[j]));

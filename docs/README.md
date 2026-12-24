@@ -94,9 +94,12 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/procedural-terrain.md](guides/procedural-terrain.md) — procedural terrain generation.
 - [guides/terrain-at-scale.md](guides/terrain-at-scale.md) — resident gameplay heights, grading, strategy-camera LOD and streamed horizons.
 - [guides/corridor-mask.md](guides/corridor-mask.md) — variable-width spline masks for terrain samples and foliage.
+- [guides/snow-surface-map.md](guides/snow-surface-map.md) — draw the snow a game simulates on terrain and trees: depth, powder, tracks, groomed runs, ice.
+- [guides/ground-marks.md](guides/ground-marks.md) — draw a band along a line or a round spot on the ground (a piste, a handle), as a tool's paint or as a dye with the ground's own light.
 - [guides/terrain-data-overlay.md](guides/terrain-data-overlay.md) — show a game's per-area data (slope, run grades, snow) on the whole terrain, with a legend and colour-independent patterns.
 - [guides/real-terrain-import.md](guides/real-terrain-import.md) — elevation GeoTIFFs (Copernicus GLO-30) into true-scale terrain, and what the GLO-30 licence permits and requires.
 - [guides/kestrel-art-pipeline.md](guides/kestrel-art-pipeline.md) — KESTREL models from a Blender generator through the material library, saved import settings and the headless validator, the per-kind budgets and the licence register (#1930).
+- [guides/kestrel-blender-pairs.md](guides/kestrel-blender-pairs.md) — the same KESTREL model in the game and in Blender: the command, its numbers, and the measured causes of the difference with their sizes (#2215).
 - [guides/geotiff-reader-inventory.md](guides/geotiff-reader-inventory.md) — every value the engine's GeoTIFF reader takes from a file, with its rule and its test.
 - [guides/ui-system.md](guides/ui-system.md) — runtime UI system.
 - [guides/video-playback.md](guides/video-playback.md) — video playback component.
@@ -129,6 +132,9 @@ The workflow skills live in [`.claude/skills/`](../.claude/skills/) and are vers
 
 - [analysis/renderer-ownership-remainder-1330.md](analysis/renderer-ownership-remainder-1330.md) — every process-wide object left in the 3D renderer's submission and replay path after #1330, with the reason it does not break ADR 0025 or the child issue that owns it.
 - [analysis/multi-view-cost-1352.md](analysis/multi-view-cost-1352.md) — what a second scene view costs in memory, creation time and frame time, what the views of a frame share, and the single-view frame cost before and after #1352.
+- [analysis/engine-capability-register.md](analysis/engine-capability-register.md) — one row per foundation capability (#2159): what its users need, how many there are, competing implementations and the decision; maps and sets (#2162) in full.
+- [analysis/ci-times-2213.md](analysis/ci-times-2213.md) — where CI time went in December 2026 (#2213): run, queue and step times, why the caches missed, what changed, the next pieces and the checks whose place is the owner's decision.
+- [analysis/build-layers-and-rebuilds-1574.md](analysis/build-layers-and-rebuilds-1574.md) — where build time goes, the engine archives' reference cycle, the target layers, and which cuts save most (#1574).
 - [analysis/dead-code.md](analysis/dead-code.md) — dead-code analysis (LOC reduction).
 - [analysis/kestrel-engine-readiness-2026-12.md](analysis/kestrel-engine-readiness-2026-12.md) — which engine work KESTREL needs (2026-12 review): the ship backend, crowd input format, UI data layer, terrain, forest, art pipeline and the #1757 stress scene, with proposed tracker changes.
 - [analysis/kestrel-crowd-input-1928.md](analysis/kestrel-crowd-input-1928.md) — design of the crowd renderer's input for 20,000 moving guests (#1928): movement records against snapshots, the GPU member stream, what must agree with it, and the order of small pull requests. The stream is not built; the submission steps before it are (one batch per body).
@@ -177,7 +183,7 @@ The workflow skills live in [`.claude/skills/`](../.claude/skills/) and are vers
 - [adr/0008-no-mcp-endpoint-in-cooked-builds.md](adr/0008-no-mcp-endpoint-in-cooked-builds.md) — no MCP endpoint in cooked builds; deferred behind seven preconditions.
 - [adr/0009-scripting-bindings-from-reflection-emitted-schema.md](adr/0009-scripting-bindings-from-reflection-emitted-schema.md) — scripting bindings come from a reflection-emitted, language-neutral schema.
 - [adr/0010-vulkan-rhi-heap-bindless-only.md](adr/0010-vulkan-rhi-heap-bindless-only.md) — add a Vulkan backend alongside GL 4.6: heap-bindless only, no legacy descriptor-set path.
-- [adr/0011-rhi-neutral-resource-and-binding-model.md](adr/0011-rhi-neutral-resource-and-binding-model.md) — API-neutral RHI resource/binding model: identity vs binding address vs native handle. The decisions plus an index of the amendments, numbered up to (101) (what each decided, whether it still binds); the amendment bodies are in [adr/0011-amendments.md](adr/0011-amendments.md).
+- [adr/0011-rhi-neutral-resource-and-binding-model.md](adr/0011-rhi-neutral-resource-and-binding-model.md) — API-neutral RHI resource/binding model: identity vs binding address vs native handle. The decisions plus an index of the amendments, numbered up to (102) (what each decided, whether it still binds); the amendment bodies are in [adr/0011-amendments.md](adr/0011-amendments.md).
 - [adr/0012-adopt-the-ue-container-library-for-engine-owned-data.md](adr/0012-adopt-the-ue-container-library-for-engine-owned-data.md) — adopt the UE container library for engine-owned data; close the half-adopted state by growing usage.
 - [adr/0013-destructible-debris-asset-swap-not-runtime-fracture.md](adr/0013-destructible-debris-asset-swap-not-runtime-fracture.md) — destructible objects swap in pre-authored debris assets; no runtime mesh fracture.
 - [adr/0014-visual-script-execution-model.md](adr/0014-visual-script-execution-model.md) — visual scripting pushes exec tokens with synchronous branch descent; §2 is superseded by the visual-script ADR 0023.

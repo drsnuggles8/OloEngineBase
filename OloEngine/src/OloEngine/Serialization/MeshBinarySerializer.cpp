@@ -313,7 +313,7 @@ namespace OloEngine
 
             for (const auto& [index, handle] : materials)
             {
-                OMeshFormat::MaterialEntry entry;
+                OMeshFormat::MaterialEntry entry{};
                 entry.Index = index;
                 entry.Handle = static_cast<u64>(handle);
                 WriteBytes(payload, &entry, sizeof(entry));

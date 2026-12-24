@@ -8,6 +8,7 @@ The dominant archetype: a passing run is not evidence, so name the observation t
 
 | Doc | What stayed green |
 |---|---|
+| [mesh-submission-and-retained-records.md](mesh-submission-and-retained-records.md) | The serial and worker frames were identical while the worker branch drew every occluded mesh. |
 | [post-tonemap-targets-carry-the-composition-space.md](post-tonemap-targets-carry-the-composition-space.md) | Every colour-blind test passed while, with HDR output on, the adaptation cut all highlights to UI white. |
 | [groom-scene-lighting-and-wetness.md](groom-scene-lighting-and-wetness.md) | A coat in a closed red room stayed lit by open sky its body could not see. |
 | [asset-loads-belong-to-the-game-thread.md](asset-loads-belong-to-the-game-thread.md) | Build Game worked on GL and lost the Vulkan device. |
@@ -18,6 +19,7 @@ The dominant archetype: a passing run is not evidence, so name the observation t
 | [scene-registry-source-path.md](scene-registry-source-path.md) | Direct scene opens worked, but Build Game could not load a registered scene because its project-relative path was opened from the editor working directory. |
 | [project-optional-paths.md](project-optional-paths.md) | An empty script-module path became the asset directory. |
 | [force-model-vehicles.md](force-model-vehicles.md) | A boat with no thrust still floats and an oscillating aircraft still has finite positions. |
+| [cascades-keep-a-mountain-beyond-their-depth-range.md](cascades-keep-a-mountain-beyond-their-depth-range.md) | Dark angular blotches on snow were the only correctly shaded ground: the cascades had dropped the mountain that shades all of it. |
 | [requested-shadow-map-is-written-every-frame.md](requested-shadow-map-is-written-every-frame.md) | A deleted caster's shadow stayed on the ground, and a scene with a sun and no caster rendered at a third of its brightness. |
 | [shadow-receiver-bias-is-texels-of-the-map-sampled.md](shadow-receiver-bias-is-texels-of-the-map-sampled.md) | A VSM-against-CSM floor test compared a shadow the VSM's own bias does not change. |
 | [vulkan-software-driver-ci.md](vulkan-software-driver-ci.md) | A CI job on a driver below the ADR 0010 contract skipped every device-gated test and printed `[  PASSED  ]`. |
@@ -38,6 +40,7 @@ The dominant archetype: a passing run is not evidence, so name the observation t
 | [vegetation-asset-import.md](vegetation-asset-import.md) | Alpha coverage averaged over a texture sheet reported 69.5% where the canopy reads 54.4%. |
 | [vegetation-asset-import.md](vegetation-asset-import.md) | A flipped glTF/OBJ v baked brown pine cones onto every foliage card, a plausible dead tree that passes every geometric check. |
 | [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md) | Decorrelating a LOD threshold cannot reduce flips per frame because crossings per metre are conserved. |
+| [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md) | Trees were see-through with the camera still, because their fades were dithered and no temporal resolve ran. |
 | [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md) | A thinning fade band placed below the keep threshold thins the layer early, an error of 0.04% at full density that no screenshot shows. |
 | [procedural-scatter-hash-and-habitat-rules.md](procedural-scatter-hash-and-habitat-rules.md) | A scatter hash whose two jitter draws differ by a constant gave 32 distinct offsets over 6400 cells and a screenshot that looks random. |
 | [capture-paths-take-the-projection-seam.md](capture-paths-take-the-projection-seam.md) | An off-screen bake with a raw GL-convention ortho clipped every triangle on Vulkan and baked "successfully" as its clear colour, with no counter or validation error. |
@@ -75,6 +78,7 @@ The dominant archetype: a passing run is not evidence, so name the observation t
 | [gl-shader-route.md](gl-shader-route.md) | The dog showcase missed 60 fps on GL by 2-3.5 ms because NVIDIA ran the same GLSL several times slower from glShaderBinary SPIR-V than from text. |
 | [glsl-shaders.md](glsl-shaders.md) §1a | A new `#extension` was green on every PR check and red on the next nightly. |
 | [glsl-shaders.md](glsl-shaders.md) §1 | A padding lane called `_padding0` in a shared UBO block fails SPIR-V as a Vulkan-only error that every OpenGL test is blind to. |
+| [glsl-shaders.md](glsl-shaders.md) rule 31 | A thin line around every decal's box, on Radeon only: the map was sampled after a `discard`. |
 | [amd-mesa-shader-compile-blowup.md](amd-mesa-shader-compile-blowup.md) | A shader compiled in a second on NVIDIA and llvmpipe. |
 | [shared-uniform-binding-bind-before-dispatch.md](shared-uniform-binding-bind-before-dispatch.md#the-check-that-enforces-it-issue-1330) | Every frame black on the AMD box and green on NVIDIA: a check compared against a name only one driver reports for a SPIR-V program. |
 | [component-serializer-codegen.md](component-serializer-codegen.md) | A corrupt drive mode clamped to a different valid mode, and the car still drove. |
@@ -288,12 +292,14 @@ The check passes for a correct implementation and for a broken one, so measure t
 | [vulkan-parallel-cascade-recording-fault.md](vulkan-parallel-cascade-recording-fault.md) | A device-fault checkpoint named `ScenePrepassPass` in every report. |
 | [motion-claims-need-runtime-frames.md](motion-claims-need-runtime-frames.md) | The dog's shimmer test "in motion" read back editor frames, where the guide solver never steps. |
 | [automation-build-invocation.md](automation-build-invocation.md) | A build's exit code is 0 three ways without anything having been built: the lock's stand-down, a no-op incremental. |
+| [build-pause.md](build-pause.md) | A build frozen for a timing run inside CTest's test discovery failed on resume with "Process terminated due to timeout". |
 | [incomplete-texture-samples-as-zero.md](incomplete-texture-samples-as-zero.md) | A sampled zero is a value, not an error, so the frame is wrong exactly where the feature is active, on one vendor only. |
 | [water-displaced-once-and-pinned-captures.md](water-displaced-once-and-pinned-captures.md) | A live-clock editor capture compared two wave phases and read as a backend geometry difference. |
 | [std-distributions-are-not-portable.md](std-distributions-are-not-portable.md) | Two platforms disagree about procedural content, or a test passes on one and fails on the other with no GPU difference behind it. |
 | [procedural-generator-golden-coupling.md](procedural-generator-golden-coupling.md) | A red that recurs every run gets normalised and blinds the suite. |
 | [rhi-abstraction-boundary.md](rhi-abstraction-boundary.md) | A `glXxx(` grep is wrong three different ways. |
 | [volumetric-cloud-debugging.md](volumetric-cloud-debugging.md) | Capture targets show the editor camera, include-only shader edits do not hot-reload. |
+| [a-quiet-process-is-not-a-hung-one.md](a-quiet-process-is-not-a-hung-one.md) | A log that stopped for 13 minutes was a 4 KB stdout buffer, and a capture that stopped for 14 fits a minimized window; both were filed as Vulkan stalls. |
 | [timed-wait-test-assertions.md](timed-wait-test-assertions.md) | `duration_cast<milliseconds>` truncates toward zero. |
 | [shared-temp-dir-test-isolation.md](shared-temp-dir-test-isolation.md) | A CI comment asserted a safety property nobody had measured. |
 | [cross-test-renderer-state.md](cross-test-renderer-state.md) | A visual test passed 10/10 in isolation and drew nothing in the full run. |
@@ -312,11 +318,12 @@ The check passes for a correct implementation and for a broken one, so measure t
 | [ci-downloads-retry-every-error.md](ci-downloads-retry-every-error.md) | A download step had `curl --retry 3` and failed on the first connection reset, twice in one day: `--retry` does not cover that error. |
 | [ci-lfs-bandwidth.md](ci-lfs-bandwidth.md) | The monthly Git LFS bandwidth was gone in twelve days, and no job had failed or warned. |
 | [testing-architecture.md](testing-architecture.md) | A build step that runs the test binary must capture its stderr and re-print it behind a prefix: MSBuild read Tracy's `ERROR: SymInitialize FAILED` start-up line as a compiler error and failed a test listing that had succeeded. |
-| [sccache-cap-vs-object-set.md](sccache-cap-vs-object-set.md) | A healthy restore still hit 32%, and `--show-stats` printed the same size line for a cache 20% over its cap and one with spare room. |
+| [sccache-cap-vs-object-set.md](sccache-cap-vs-object-set.md) | A healthy restore still hit 32%, and `--show-stats` printed the same size line for a cache 20% over its cap and one with spare room. The next cap was outgrown in turn, and the Linux sanitizer builds hit 0-16% for ten weeks. |
 | [windows-sccache-warm-reuse.md](windows-sccache-warm-reuse.md) | The nightly restored a same-commit, same-toolchain snapshot and still missed on all 2060 requests while ASan hit 99.90%. |
 | [self-hosted-ccache-slot-multiplier.md](self-hosted-ccache-slot-multiplier.md) | A cumulative 76.40% hit rate over a cache pinned at its cap averaged the warm era with the thrash. |
 | [cache-entry-version-is-the-path-string.md](cache-entry-version-is-the-path-string.md) | The vcpkg key matched exactly and the entry was still invisible. |
-| [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md) | A shader-only change took compile time on a warm cache. |
+| [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md) | A shader-only change took compile time on a warm cache. Later, a precompiled header made every build on the self-hosted box miss for three months with 100% of the calls "cacheable". |
+| [compiler-cache-uncacheable-compiles.md](compiler-cache-uncacheable-compiles.md) | A new worktree took the engine's objects from the cache and compiled the tests. |
 
 ## 5. Ordering and lifetime
 

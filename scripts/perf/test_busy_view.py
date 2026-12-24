@@ -57,7 +57,7 @@ class ProfileTest(unittest.TestCase):
                 traced = cell["probe"] == "RayRecords"
                 structures = traced and backend == "vulkan"
                 row.update(camera=cell["pose"], crowdBodyParts=213130, crowdRayRecords=213130 * traced, tlasInstances=213140 * structures,
-                           tlasBuilds=int(structures), blasBuilds=0)
+                           tlasBuilds=int(structures), blasBuilds=0, tlasSkipped=0, tlasComplete=True)
                 # The pose store uploads the members once, a batch per clip once per part (#1928).
                 path = CROWD_PATH.get(cell["probe"])
                 row.update(crowdPath=path or "store",
@@ -112,6 +112,7 @@ class ProfileTest(unittest.TestCase):
             ("HalfResolution", None, "resolution"),
             ("RayRecords", lambda rows, end: rows[1].update(crowdRayRecords=21313), "not every body part"),
             ("RayRecords", lambda rows, end: rows[1].pop("tlasBuilds"), "no ray work counters"),
+            ("RayRecords", lambda rows, end: rows[1].pop("tlasComplete"), "no ray work counters"),
         ]:
             with self.subTest(probe=probe), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
@@ -138,6 +139,15 @@ class ProfileTest(unittest.TestCase):
             self.write_capture(root, "RayRecords", lambda rows, end: rows[2].update(tlasBuilds=0), backend="vulkan")
             with self.assertRaisesRegex(ValueError, "incomplete acceleration"):
                 report(root)
+        # One guest is missing in one frame, because its structure failed or its
+        # record was refused. The other instances keep the total above the records.
+        for gap in (dict(tlasComplete=False), dict(tlasSkipped=1)):
+            with self.subTest(gap=gap), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                self.write_capture(root, "RayRecords", lambda rows, end: rows[2].update(tlasInstances=213139, **gap),
+                                   backend="vulkan")
+                with self.assertRaisesRegex(ValueError, "incomplete acceleration"):
+                    report(root)
         # The TLAS misses guests in one frame only. Another frame has fewer guests
         # and records than it has instances, so the two minima look fine.
         def partial(rows, end):

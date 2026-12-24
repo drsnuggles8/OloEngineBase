@@ -10,7 +10,7 @@
 //                 which of the four ways that can happen it was;
 //   noData      — ray tracing is live but there is no TLAS: `consumers` is
 //                 empty when nothing traces rays (#2167), and otherwise the
-//                 scene has no traceable geometry;
+//                 scene has no traceable geometry or the TLAS build failed;
 //   ready       — the counters below are a real sample.
 //
 // A counter without the state beside it is the "a broken stats channel returns

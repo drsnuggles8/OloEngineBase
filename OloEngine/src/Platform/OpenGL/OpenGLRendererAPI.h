@@ -130,6 +130,10 @@ namespace OloEngine
         using RendererAPI::BindTexture;
         void BindTexture(u32 slot, u32 textureID);
         void BindTexture(u32 slot, RHI::ResourceHandle texture) override;
+        // Honours an explicit desc's anisotropy through a sampler object on the unit
+        // (OpenGLSamplers.h); any other desc samples with the texture object's state.
+        void BindTexture(u32 slot, RHI::ResourceHandle texture, const RHI::SamplerDesc& sampler) override;
+        void ReleaseTextureSamplers() override;
         void BindImageTexture(u32 unit, u32 textureID, u32 mipLevel, bool layered, u32 layer,
                               RHI::Access access, RHI::Format format);
         void BindImageTexture(u32 unit, RHI::ResourceHandle texture, u32 mipLevel, bool layered,
@@ -201,7 +205,7 @@ namespace OloEngine
         void DrawBoundIndexed(RHI::PrimitiveTopology topology, u32 indexCount,
                               RHI::IndexType indexType, u32 baseIndex) override;
         void DrawBoundIndexedInstanced(RHI::PrimitiveTopology topology, u32 indexCount,
-                                       RHI::IndexType indexType, u32 baseIndex, u32 instanceCount) override;
+                                       RHI::IndexType indexType, u32 baseIndex, u32 instanceCount, u32 firstInstance) override;
         void DrawBoundArrays(RHI::PrimitiveTopology topology, u32 firstVertex, u32 vertexCount) override;
         void SetPatchVertexCount(u32 patchVertices) override;
 

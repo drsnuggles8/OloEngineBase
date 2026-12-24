@@ -12,7 +12,7 @@ namespace OloEngine
     {
         m_Rig = rig;
         m_BoneCount = static_cast<u32>(rig->m_BoneNames.size());
-        return m_Tiers[0].Set(source) && m_Tiers[1].Set(MakeCrowdMidGeometry(source, true)) && m_Tiers[2].Set(MakeCrowdFarGeometry(source)) &&
+        return m_Tiers[0].Set(source) && m_Tiers[1].Set(MakeCrowdMidGeometry(source)) && m_Tiers[2].Set(MakeCrowdFarGeometry(source)) &&
                m_Tiers[1].Meshes.Num() == m_Tiers[0].Meshes.Num() && m_Tiers[2].Meshes.Num() == m_Tiers[0].Meshes.Num() &&
                MeasureCrowdPoseBounds(*source, m_BoneCount, m_Bounds);
     }

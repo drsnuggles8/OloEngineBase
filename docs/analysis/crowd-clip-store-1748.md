@@ -3,7 +3,7 @@
 Status: written on #1928's branch on 2026-12-23, together with its steps 2 and 3. **Not built, run or measured yet.** The old path stays
 selectable until [the night measurement](#step-0-the-measurement) has decided, then it goes. [What was built](#what-was-built) says where
 the code differs from this design. "Today" below is the code before, read at `ea1e8d16e`; the target figures are estimates and say so.
-It goes with the input design of #1928 (`docs/analysis/kestrel-crowd-input-1928.md` on its branch until it lands).
+It goes with the input design of #1928 ([kestrel-crowd-input-1928.md](kestrel-crowd-input-1928.md)).
 
 ## Today
 
@@ -24,13 +24,33 @@ For one body, without the lists of members:
 | Today's skier, 10 parts | 41 MiB | 57 MiB | 657 MiB | 998 MiB |
 | The new Loden, 4 parts | 30 MiB | 36 MiB | 485 MiB | 691 MiB |
 
-Six new bodies would take about 4 GB, and the card the game must run on has 6. The sums follow from the rows above; no capture
+The review of 23 December added four to the 21 (`Straight`, `SetOff` and two that join turns to it): about 130 MiB more for a
+new body, computed the same way. The set has grown further since (`ClipNames()` in `GuestMotion.cpp`). Six new bodies would take
+about 4 GB before that, and the card the game must run on has 6. The sums follow from the rows above; no capture
 has confirmed them yet (step 0 reads the tracked peak of the memory owner `Crowd cull buffers`).
 
 **Why the posed vertices exist.** They came with the crowd itself (`95040668f`, 24 November): re-skinning 5,000 actors in depth
 and colour cost the RX 5600 XT 4.5 ms. That measurement covers all tiers together. It says nothing about the near tier alone,
 which holds about half of the memory and, in a view of the mountain, a small part of the people. Nobody has measured it.
 Selection outlines and picking do not read the cache: they work on the entity ID target the colour pass writes.
+
+## The limits of the old path
+
+Two limits hold the same tables down (#1748) on master, and still do in the clip batches. Neither changes the picture.
+
+- **Middle tier: only the vertices it draws.** `MakeCrowdMidGeometry` dropped triangles and kept every vertex, so each of the nine
+  poses and each ray tracing copy paid for all of them. The far tier always kept its own only. A body's clips now also share one
+  mid and one far mesh, which depend on the body alone. The store uses the same geometry.
+- **Near tier: one budget for all bodies and clips.** `CrowdRenderer::GetNearPoseBudget` is an eighth of the renderer's memory
+  budget, or 1 GiB while none is known (OpenGL); `OLO_CROWD_NEAR_POSE_BUDGET_MB` sets it, and 0 draws the same as
+  `OLO_CROWD_PATH=clips-near-bones`. A clip that finds no room is skinned from its bones. What was granted stays until the batch goes, so
+  a clip that comes back computes nothing. The store has no near tables, so there the budget has no effect.
+
+What a clip of the old path holds in main memory stays as long as its body is drawn at all, and so do the 18 ray tracing copies on the
+card. The lists and tables on the card go when the clip has not been drawn for 600 frames (`CrowdRenderer::FinishView`).
+
+`KestrelCrowdMemory.*` (`Kestrel-Tests`, opt-in) measures a resort with all four lifts, ten minutes at the watch speed. It draws with
+the store unless `OLO_CROWD_PATH=clips` is set.
 
 ## The store
 
@@ -73,7 +93,7 @@ deformed vertex. Differences from the design above:
 
 | Design | Built | Why |
 |---|---|---|
-| Clips keyed by rig and clip content | Keyed by the result: every skinning matrix of every frame within 0.00001 | It cannot miss an input. Today's three skiers give the same matrices exactly |
+| Clips keyed by rig and clip content | Keyed by the result: every skinning matrix of every frame within 0.00001 | It cannot miss an input. The three stand-ins give the same matrices exactly, and the six production bodies have the same rig and the same 79 clips to the bit |
 | 48 bytes a bone, 9.3 MiB for all clips | 68 bytes, *estimate* 15 MiB with the coarse frames | A shader then picks a bone with an index and no branch. 0.09 MiB for a second of clip |
 | 16 bytes a posed vertex, position in 16 bits an axis | 17 bytes: 19 bits an axis, a normal in 10 bits an axis | Three words, sixteen vertices a record. No word is a denormal or a NaN, because they are read as floats |
 | Octahedral normal | The normal as skinning leaves it, not normalised | Skinning shortens a normal between two bones. Two directions without their lengths interpolate up to 18 degrees off the bones, so a guest's shading would jump when its table goes |
@@ -128,6 +148,10 @@ of each pair run in one binary, so the Radeon needs no second branch.
 | `ClipBatchesNearBones` | a batch per body and clip | the same without posed near vertices | what those vertices are worth |
 
 By hand, `OLO_CROWD_PATH=clips` and `clips-near-bones` select the two old variants in any build of the editor or the game.
+
+Set `OLO_CROWD_NEAR_POSE_BUDGET_MB=8192` for the `ClipBatchesNearBones` pairs. Under the default budget
+([the limits of the old path](#the-limits-of-the-old-path)) clips without room are skinned from their bones on side A too, and the pair
+would show less than the vertices are worth. `ClipBatches` keeps the default, because that is what ships.
 
 **Build** once, Release, with the module, on a commit that contains #2167 (without it the ray records hide the difference):
 

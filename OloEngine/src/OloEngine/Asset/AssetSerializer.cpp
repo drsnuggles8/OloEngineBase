@@ -24,6 +24,7 @@
 #include "OloEngine/Asset/SoundGraphAsset.h"
 #include "OloEngine/Audio/SoundGraph/SoundGraphSerializer.h"
 #include "OloEngine/Audio/SoundGraph/SoundGraphPrototype.h"
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/EnvironmentMap.h"
 #include "OloEngine/Animation/Skeleton.h"
 #include "OloEngine/Animation/MorphTargets/MorphTarget.h"
@@ -1148,39 +1149,41 @@ namespace OloEngine
                     << material->GetEmissiveFactor().z << material->GetEmissiveFactor().w << YAML::EndSeq;
                 out << YAML::EndMap;
 
-                // Serialize dynamic float uniforms
-                const auto& floatUniforms = material->GetFloatUniforms();
-                for (const auto& [name, value] : floatUniforms)
+                // Serialize the dynamic uniforms, one block per value type. Float and
+                // vec3 come first, so a file holding only those keeps its bytes.
+                const auto writeUniforms = [&out](const auto& uniforms, const char* type)
                 {
-                    out << YAML::Key << name << YAML::Value << YAML::BeginMap;
-                    out << YAML::Key << "type" << YAML::Value << "float";
-                    out << YAML::Key << "value" << YAML::Value << value;
-                    out << YAML::EndMap;
-                }
-
-                // Serialize dynamic vec3 uniforms
-                const auto& vec3Uniforms = material->GetVec3Uniforms();
-                for (const auto& [name, value] : vec3Uniforms)
-                {
-                    out << YAML::Key << name << YAML::Value << YAML::BeginMap;
-                    out << YAML::Key << "type" << YAML::Value << "vec3";
-                    out << YAML::Key << "value" << YAML::Value << YAML::Flow << YAML::BeginSeq
-                        << value.x << value.y << value.z << YAML::EndSeq;
-                    out << YAML::EndMap;
-                }
+                    for (const auto& [name, value] : uniforms)
+                    {
+                        out << YAML::Key << name << YAML::Value << YAML::BeginMap;
+                        out << YAML::Key << "type" << YAML::Value << type;
+                        out << YAML::Key << "value" << YAML::Value << value;
+                        out << YAML::EndMap;
+                    }
+                };
+                writeUniforms(material->GetFloatUniforms(), "float");
+                writeUniforms(material->GetVec3Uniforms(), "vec3");
+                writeUniforms(material->GetIntUniforms(), "int");
+                writeUniforms(material->GetUIntUniforms(), "uint");
+                writeUniforms(material->GetBoolUniforms(), "bool");
+                writeUniforms(material->GetVec2Uniforms(), "vec2");
+                writeUniforms(material->GetVec4Uniforms(), "vec4");
+                writeUniforms(material->GetIVec2Uniforms(), "ivec2");
+                writeUniforms(material->GetIVec3Uniforms(), "ivec3");
+                writeUniforms(material->GetIVec4Uniforms(), "ivec4");
+                writeUniforms(material->GetMat3Uniforms(), "mat3");
+                writeUniforms(material->GetMat4Uniforms(), "mat4");
 
                 out << YAML::EndMap;
 
                 // Physical glTF material extensions (issue #970).
                 //
                 // A DEDICATED BLOCK, not another entry in the Properties map
-                // above. That map is a generic uniform bag: DeserializeFromYAML
-                // feeds every entry back through Material::Set(name, value), so
-                // a value written from GetBaseColorFactor() returns as a UNIFORM
-                // named "BaseColor" and never reaches SetBaseColorFactor. Riding
-                // it would mean these fields serialize and silently fail to come
-                // back. The block below is read by name into the typed setters,
-                // which is what makes the round-trip real.
+                // above. DeserializeFromYAML feeds every entry of that map back
+                // through Material::Set(name, value) as a UNIFORM, apart from the
+                // four PBR factors it knows by name. The block below is read by
+                // name into the typed setters, which is what makes the round-trip
+                // real.
                 //
                 // WRITTEN ONLY WHEN THE MATERIAL IS ACTUALLY PHYSICAL, so every
                 // existing .omaterial re-saves byte-identical and the feature
@@ -1291,9 +1294,11 @@ namespace OloEngine
             return false;
         }
 
-        auto material = Material::Create(shader);
-        targetMaterialAsset = Ref<MaterialAsset>(new MaterialAsset(material));
+        // MaterialAsset copies the material it is given, so everything below has to
+        // go into the asset's own: values set on the source are lost.
+        targetMaterialAsset = Ref<MaterialAsset>::Create(Material::Create(shader));
         targetMaterialAsset->m_Handle = handle;
+        Ref<Material> material = targetMaterialAsset->GetMaterial();
 
         // Load textures
         if (materialNode["Textures"])
@@ -1359,14 +1364,49 @@ namespace OloEngine
                 std::string propName = propNode.first.as<std::string>();
                 const auto& valueNode = propNode.second;
 
-                // Determine the type and set the appropriate material property
+                if (!valueNode.IsMap())
+                    continue;
+
+                // The typed PBR factors, written above under these names. As
+                // uniforms they never reached the material's factors, and the
+                // next save wrote each of them twice.
+                if (propName == "BaseColor" || propName == "Emission")
+                {
+                    const bool isBaseColor = propName == "BaseColor";
+                    const glm::vec4 fallback = isBaseColor ? material->GetBaseColorFactor() : material->GetEmissiveFactor();
+                    const auto value = valueNode["value"].as<glm::vec4>(fallback);
+                    if (Math::IsFinite(value))
+                        isBaseColor ? material->SetBaseColorFactor(value) : material->SetEmissiveFactor(value);
+                    continue;
+                }
+                if (propName == "Metallic" || propName == "Roughness")
+                {
+                    const bool isMetallic = propName == "Metallic";
+                    const auto value = valueNode["value"].as<f32>(isMetallic ? material->GetMetallicFactor() : material->GetRoughnessFactor());
+                    if (std::isfinite(value))
+                        isMetallic ? material->SetMetallicFactor(value) : material->SetRoughnessFactor(value);
+                    continue;
+                }
+
+                // Determine the type and set the appropriate material property.
+                // The shader reads a uniform as stored, so a NaN or an infinity
+                // in the file is dropped here, as the named factors above do.
+                // decode, not as<T>(): the glm converters refuse a non-finite
+                // component, and as<T>() would throw and abort the whole load.
+                const auto readValue = [&valueNode](auto& out)
+                {
+                    using T = std::remove_reference_t<decltype(out)>;
+                    const YAML::Node node = valueNode["value"];
+                    return node && YAML::convert<T>::decode(node, out);
+                };
                 if (valueNode["type"])
                 {
                     std::string type = valueNode["type"].as<std::string>();
 
                     if (type == "float")
                     {
-                        material->Set(propName, valueNode["value"].as<float>());
+                        if (f32 value = 0.0f; readValue(value) && std::isfinite(value))
+                            material->Set(propName, value);
                     }
                     else if (type == "int")
                     {
@@ -1382,23 +1422,40 @@ namespace OloEngine
                     }
                     else if (type == "vec2")
                     {
-                        material->Set(propName, valueNode["value"].as<glm::vec2>());
+                        if (glm::vec2 value{}; readValue(value))
+                            material->Set(propName, value);
                     }
                     else if (type == "vec3")
                     {
-                        material->Set(propName, valueNode["value"].as<glm::vec3>());
+                        if (glm::vec3 value{}; readValue(value))
+                            material->Set(propName, value);
                     }
                     else if (type == "vec4")
                     {
-                        material->Set(propName, valueNode["value"].as<glm::vec4>());
+                        if (glm::vec4 value{}; readValue(value))
+                            material->Set(propName, value);
+                    }
+                    else if (type == "ivec2")
+                    {
+                        material->Set(propName, valueNode["value"].as<glm::ivec2>());
+                    }
+                    else if (type == "ivec3")
+                    {
+                        material->Set(propName, valueNode["value"].as<glm::ivec3>());
+                    }
+                    else if (type == "ivec4")
+                    {
+                        material->Set(propName, valueNode["value"].as<glm::ivec4>());
                     }
                     else if (type == "mat3")
                     {
-                        material->Set(propName, valueNode["value"].as<glm::mat3>());
+                        if (glm::mat3 value{}; readValue(value))
+                            material->Set(propName, value);
                     }
                     else if (type == "mat4")
                     {
-                        material->Set(propName, valueNode["value"].as<glm::mat4>());
+                        if (glm::mat4 value{}; readValue(value))
+                            material->Set(propName, value);
                     }
                     // Texture properties would be handled separately with asset handles
                     else if (type == "texture2d")
@@ -3564,22 +3621,29 @@ namespace OloEngine
         // path through the editor registry), because those handles are exactly what the pack
         // ships the textures under; a loose path would be unusable in a packed build.
         {
-            std::vector<ImportedMaterialCodec::MaterialDesc> const materialDescs =
+            std::vector<ImportedMaterialCodec::MaterialDesc> materialDescs =
                 ImportedMaterialCodec::Describe(meshSource->GetImportedMaterials());
 
             // A texture that is not a registered asset has no handle, so the pack does not
             // ship it and the shipped game cannot resolve it (the path fallback only works
             // in the editor, where loose files still exist). Say so at COOK time — that is
             // the last moment a developer can fix it by importing the texture.
-            for (const auto& desc : materialDescs)
+            // Where there is a handle, the path stays out of the pack. It names a folder of the
+            // machine that cooked, and RealizeTexture tries a path first: on that machine the
+            // packed game would read loose files, and hide a texture missing from its pack.
+            for (auto& desc : materialDescs)
             {
-                for (const auto* slot : { &desc.Albedo, &desc.MetallicRoughness, &desc.Normal, &desc.AO, &desc.Emissive, &desc.Thickness })
+                for (auto* slot : { &desc.Albedo, &desc.MetallicRoughness, &desc.Normal, &desc.AO, &desc.Emissive, &desc.Thickness })
                 {
                     if (static_cast<u64>(slot->Handle) == 0 && !slot->Path.empty())
                     {
                         OLO_CORE_WARN("MeshSourceSerializer::SerializeToAssetPack - material '{}' references texture '{}', "
                                       "which is not a registered asset; it will be MISSING in the packed build",
                                       desc.Name, slot->Path);
+                    }
+                    if (static_cast<u64>(slot->Handle) != 0)
+                    {
+                        slot->Path.clear();
                     }
                 }
             }

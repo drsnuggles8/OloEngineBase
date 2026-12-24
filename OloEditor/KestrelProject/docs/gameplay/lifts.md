@@ -16,17 +16,32 @@ loading share has added up to a whole seat.** Code: `Source/Kestrel/Lifts/` (`Ke
 ## The machine
 
 A `LiftType` definition (schema 3, [content definitions](../validation/content-definitions.md#lifttype))
-describes the machine. Per simulated tick (60 s), in integers only:
+describes the machine. In integers only:
 
 | quantity | rule |
 |---|---|
 | carrier interval | `CarrierSpacing / RopeSpeed`, rounded once to whole milliseconds |
-| carriers in a tick | `(phase + 60 000 ms) / interval`; the remainder is the next tick's phase |
-| seats per carrier | `CarrierCapacity`, offered to the front of the queue in turn |
+| carriers in a time | `(phase + time) / interval`; the remainder is the phase from then on |
+| seats per carrier | `CarrierCapacity`, offered to the front of the queue in turn: to whoever joined before the carrier passes |
 | a seat taken | the lift's load credit gains the front rider's loading share (`BeginnerLoading`, `IntermediateLoading`, `ExpertLoading`, percent); at 100 the rider boards and 100 is spent, below it the seat leaves empty |
 | ride time | `ceil(LengthMetres / RopeSpeed) + UnloadSeconds` from the carrier's pass until the rider is clear of the top station |
 | power | `PowerKilowatts`, published as `PowerWatts` and shown in the lift panel; the energy cost is its own field, not derived from it |
 | capacity | `CarrierCapacity x 3600 / interval` riders an hour; `RatedCapacity` is the catalogue figure the machine must deliver within 5 % |
+
+**Lifts and guests go by the seconds, also inside a clock tick (#2191).** A guest who walks up to an empty
+lift has the next carrier (owner, 2026-12-23: "guests shouldn't wait for nothing"). Until then a tick loaded
+its carriers from the queue as it stood when the tick began, and whoever joined inside it watched up to a minute
+of them go by empty, half a minute on average. Now the lifts' listener only opens the tick; the
+guests' listener runs the lifts on second by second (`Lifts::RunTo`), lets the guests act who act in that second, and
+ends the tick (`Lifts::FinishTick`), also in a world without guests. In one second the carriers that pass
+up to it come first, then the guests in the order of their IDs: who joins in second *s* has the
+first carrier after *s*, behind everybody who joined before, and sees the queue, its wait and the posted average
+as they are then. A ride shorter than what is left of the tick ends inside it, and the guest acts on. Running to a
+second and on from there gives the same as running through at once, so neither the length of a tick nor
+the player's speed is part of the result ([G-17](guests-and-networks.md#g-17)). A lift with a queue
+carries what it did before; only an empty one takes riders on carriers that used to leave without them.
+`KestrelGuests.AGuestHasTheFirstCarrierAfterItsSecondBehindThoseWhoCameBefore` checks every boarding of four mornings against
+a queue worked out from the seconds the guests joined in.
 
 A queue of beginners with a 60 % share fills three seats in five. A mixed queue's throughput is about
 the machine's capacity divided by the seats its riders need (`share_s / loading_s`, summed): an
@@ -53,7 +68,7 @@ A lift runs when every gate is open. The first shut one, in this order, is its `
 | `NoOperators` | the staffing policy is satisfied |
 | `OutOfSeason`, `AfterHours` | the clock is in the operating day of the ski season |
 
-**Operator coverage (#1750).** New sandbox hires one operator per eligible lift automatically.
+**Operator coverage (#1750).** A new game hires one operator per eligible lift automatically.
 A lift qualifies when its machine resolves, its line matches the construction record and the
 record is green with no temporary closure. Testing a line pays only the construction test fee.
 Permission to open a record does not guarantee public service. The resort fills its pool up to
@@ -91,11 +106,11 @@ the tick that holds its opening.
 
 A rider is an ID, a skill and a time: when it joined (in the queue) or when it arrives at the top
 (on the line). Queues and lines are FIFO. `Lifts::JoinAt(scene, lift, rider, skill, at)` is the seam
-[guests](guests.md) join through, at their decision second; it is refused, with the cause, unless the lift
-is `Running` at that second. A rider whose ID has `Lifts::kGuestRiderBit` set is a guest: the lift hands it
+[guests](guests.md) join through, at their decision second, the one the lifts have run to; it is refused, with
+the cause, unless the lift is `Running` at that second. A rider whose ID has `Lifts::kGuestRiderBit` set is a guest: the lift hands it
 back (`KestrelLiftsComponent::GuestHandoffs`) when it is clear of the top station, or at the bottom when a
 shut gate turns its queue away; riders put off a stopped line are handed back at the top at once. The
-guests' clock listener runs after the lifts' and takes every hand-off in the same tick, so the buffer is
+guests' clock listener takes every hand-off at the second it is made, so the buffer is
 neither saved nor digested. `HandoffKind::Fell` is reserved for #2015.
 
 In tests and fixtures, `Kestrel.Test.SetLiftDemand` drives a lift's queue without guests: riders an hour, and the
@@ -143,7 +158,7 @@ counted), `OnLine`,
 `HourlyWage`, `UnpostedWages`, `LoadingDisruption` and `UnpostedCost` (machine costs only). The day's figures
 reset at midnight. The [Guests overlay and the panel's queue section](guests.md#flow-overlay) (#1861) show the same figures.
 
-The HUD's services line reads them: lifts running, riders an hour against capacity, and the longest
+The resort's panel in the HUD reads them: lifts running, riders an hour against capacity, and the longest
 queue with its wait. The lift panel gives the queue's skill mix, the guests on their way, the cause in
 words (at its limit, or the share of seats the less skilled riders in the queue miss when it is 5 % or
 more, or getting shorter, each with the riders who joined and boarded in the last five minutes) and what
@@ -152,7 +167,9 @@ The lift has no revenue line because passes are sold for the domain (#1751).
 
 ## Save and digest
 
-Block format 2 stores the policies, wage remainder and unpaid wages. Operator slots and counts
+Block format 3 stores the policies, wage remainder and unpaid wages, and per lift the seat its front rider missed
+(`FrontOfferedMs`, `FrontOfferedSeat`: when its carrier passed and which one it was), so that a loaded game shows that guest
+by the mark ([at the lifts](guests.md#at-the-lifts)). Operator slots and counts
 are rebuilt from the eligible lift IDs, policy and pinned definitions. Each lift keeps its demand, accumulators,
 queue, line, remainders, today's figures and the last hour's boardings. A save from another format, or
 one this module could not have written (out of order, a line not in arrival order, an accumulator out of

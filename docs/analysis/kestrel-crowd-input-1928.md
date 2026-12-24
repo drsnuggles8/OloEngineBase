@@ -9,7 +9,7 @@ Design for [#1928](https://github.com/drsnuggles8/OloEngineBase/issues/1928), wr
 master 585b0ede2. The stream itself is not built. The counter that tests its main assumption is written but has not
 been compiled or run ([The counter](#the-counter)). Numbers marked *estimate* are calculated, not measured.
 
-**State on 2026-12-23.** Of [the order of small pull requests](#the-order-of-small-pull-requests), 1 is #2167, and 2 and 3
+**State on 2026-12-23.** Of [the order of small pull requests](#the-order-of-small-pull-requests), 1 is #2167 (on master since 24 December), and 2 and 3
 are written on this branch together with [the shared pose store](crowd-clip-store-1748.md): one upload, one dispatch
 and one set of lists per body, with the clip as data of the member. None of it has been compiled or measured. "Today" below is
 the code before both.

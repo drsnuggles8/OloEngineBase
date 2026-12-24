@@ -97,8 +97,9 @@ namespace OloEngine
             return true;
         }
 
-        // The streams of a reduced mesh, holding only vertices a triangle names,
-        // in the order the triangles name them.
+        // The streams one tier draws. Every posed copy of the geometry (vertex
+        // frames, ray proxies) stores each vertex once per pose, so a vertex
+        // that simplification dropped would be paid for nine times a clip.
         struct CompactStreams
         {
             TArray<Vertex> Vertices;
@@ -106,40 +107,45 @@ namespace OloEngine
             TArray<glm::vec2> LightmapUVs;
         };
 
-        // Rewrites `indices` and the vertex ranges of `parts` to the streams.
-        [[nodiscard]] CompactStreams CompactVertices(const MeshSource& source, TArray<Submesh>& parts, TArray<u32>& indices)
+        // Keeps the vertices each part's indices name, in their original
+        // order, and moves the parts and `indices` to them.
+        CompactStreams KeepDrawnVertices(const MeshSource& source, TArray<Submesh>& parts, TArray<u32>& indices)
         {
-            constexpr u32 kUnused = std::numeric_limits<u32>::max();
             const auto& vertices = source.GetVertices();
             const auto& influences = source.GetBoneInfluences();
-            const auto& uvs = source.GetLightmapUVs();
-            const bool hasUVs = uvs.Num() == vertices.Num();
-            CompactStreams out;
-            TArray<u32> remap;
+            const auto& lightmapUVs = source.GetLightmapUVs();
+            const bool skinned = influences.Num() == vertices.Num();
+            const bool lightmapped = lightmapUVs.Num() == vertices.Num();
+            CompactStreams kept;
             for (Submesh& part : parts)
             {
-                // Per part: two parts that share a vertex range get a copy each,
-                // because a part's range must stay contiguous.
-                remap.Init(kUnused, static_cast<i32>(part.m_VertexCount));
-                const u32 base = static_cast<u32>(out.Vertices.Num());
+                constexpr u32 kDropped = std::numeric_limits<u32>::max();
+                TArray<u32> moved;
+                moved.Init(kDropped, static_cast<i32>(part.m_VertexCount));
+                for (u32 i = 0; i < part.m_IndexCount; ++i)
+                    moved[static_cast<i32>(indices[static_cast<i32>(part.m_BaseIndex + i)] - part.m_BaseVertex)] = 0;
+                const u32 base = static_cast<u32>(kept.Vertices.Num());
+                for (u32 local = 0; local < part.m_VertexCount; ++local)
+                {
+                    if (moved[static_cast<i32>(local)] == kDropped)
+                        continue;
+                    const i32 vertex = static_cast<i32>(part.m_BaseVertex + local);
+                    moved[static_cast<i32>(local)] = static_cast<u32>(kept.Vertices.Num());
+                    kept.Vertices.Add(vertices[vertex]);
+                    if (skinned)
+                        kept.Influences.Add(influences[vertex]);
+                    if (lightmapped)
+                        kept.LightmapUVs.Add(lightmapUVs[vertex]);
+                }
                 for (u32 i = 0; i < part.m_IndexCount; ++i)
                 {
                     u32& index = indices[static_cast<i32>(part.m_BaseIndex + i)];
-                    u32& target = remap[static_cast<i32>(index - part.m_BaseVertex)];
-                    if (target == kUnused)
-                    {
-                        target = static_cast<u32>(out.Vertices.Num());
-                        out.Vertices.Add(vertices[static_cast<i32>(index)]);
-                        out.Influences.Add(influences[static_cast<i32>(index)]);
-                        if (hasUVs)
-                            out.LightmapUVs.Add(uvs[static_cast<i32>(index)]);
-                    }
-                    index = target;
+                    index = moved[static_cast<i32>(index - part.m_BaseVertex)];
                 }
                 part.m_BaseVertex = base;
-                part.m_VertexCount = static_cast<u32>(out.Vertices.Num()) - base;
+                part.m_VertexCount = static_cast<u32>(kept.Vertices.Num()) - base;
             }
-            return out;
+            return kept;
         }
 
         bool HasPaletteFrames(const CrowdClip& clip)
@@ -198,7 +204,7 @@ namespace OloEngine
         }
     } // namespace
 
-    Ref<MeshSource> MakeCrowdMidGeometry(const Ref<MeshSource>& source, bool compact)
+    Ref<MeshSource> MakeCrowdMidGeometry(const Ref<MeshSource>& source)
     {
         const LaunchTimeline::ScopedActivity bake(LaunchTimeline::Activity::Crowd);
         if (!source || source->GetSubmeshes().IsEmpty())
@@ -225,12 +231,14 @@ namespace OloEngine
         if (indices.Num() >= source->GetIndices().Num())
             return source;
 
-        // Morph targets address the source's vertices one for one.
+        // Morph deltas address the source's vertices, so a morphing mesh keeps
+        // all of them. The crowd draws such a mesh without posed copies.
         CompactStreams streams;
-        if (compact && !source->HasMorphTargets() && source->GetBoneInfluences().Num() == source->GetVertices().Num())
-            streams = CompactVertices(*source, parts, indices);
+        if (source->HasMorphTargets())
+            streams = { TArray<Vertex>(source->GetVertices()), TArray<BoneInfluence>(source->GetBoneInfluences()),
+                        TArray<glm::vec2>(source->GetLightmapUVs()) };
         else
-            streams = { TArray<Vertex>(source->GetVertices()), TArray<BoneInfluence>(source->GetBoneInfluences()), TArray<glm::vec2>(source->GetLightmapUVs()) };
+            streams = KeepDrawnVertices(*source, parts, indices);
         auto result = Ref<MeshSource>::Create(MoveTemp(streams.Vertices), MoveTemp(indices));
         result->SetSkeleton(source->GetSkeletonRef());
         result->GetBoneInfo() = source->GetBoneInfo();
@@ -240,8 +248,8 @@ namespace OloEngine
         result->SetSourceIsRigged(source->IsSourceRigged());
         result->SetSubmeshes(parts);
         CopyMaterialTable(*source, *result);
-        // The indices address these vertex, bone and morph streams as they
-        // are. Keep that correspondence through GPU upload.
+        // The indices above address the vertex, bone and morph streams in this
+        // order. Keep that correspondence through GPU upload.
         result->SetPreOptimized(true);
         result->Build();
         return result;

@@ -1049,7 +1049,7 @@ namespace OloEngine::Testing
             ++m_DrawCallCount;
         }
         void DrawBoundIndexedInstanced(RHI::PrimitiveTopology /*topology*/, u32 indexCount,
-                                       RHI::IndexType /*indexType*/, u32 baseIndex, u32 instanceCount) override
+                                       RHI::IndexType /*indexType*/, u32 baseIndex, u32 instanceCount, u32 /*firstInstance*/) override
         {
             RecordedCall c{ "DrawBoundIndexedInstanced" };
             c.ParamU32_0 = indexCount;

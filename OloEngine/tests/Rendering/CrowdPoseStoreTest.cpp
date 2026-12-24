@@ -258,69 +258,6 @@ namespace OloEngine::Tests
         EXPECT_TRUE(BakeCrowdStoredVertices(*body, coarse).Records.IsEmpty());
     }
 
-    TEST(CrowdPoseStore, CompactMidGeometryDrawsTheSameTrianglesWithFewerVertices)
-    {
-        // A flat grid per part, which the simplifier reduces.
-        constexpr u32 cells = 12;
-        TArray<Vertex> vertices;
-        TArray<BoneInfluence> weights;
-        TArray<u32> indices;
-        TArray<Submesh> parts;
-        for (u32 p = 0; p < 2u; ++p)
-        {
-            Submesh part;
-            part.m_BaseVertex = static_cast<u32>(vertices.Num());
-            part.m_BaseIndex = static_cast<u32>(indices.Num());
-            for (u32 y = 0; y <= cells; ++y)
-                for (u32 x = 0; x <= cells; ++x)
-                {
-                    vertices.Emplace(glm::vec3(x + p * 20u, y, 0), glm::vec3(0, 0, 1), glm::vec2(x, y) / static_cast<f32>(cells));
-                    BoneInfluence weight;
-                    weight.SetBoneData(0, p, 1.0f);
-                    weights.Add(weight);
-                    if (x < cells && y < cells)
-                    {
-                        const u32 i = part.m_BaseVertex + y * (cells + 1u) + x;
-                        for (const u32 corner : { i, i + 1u, i + cells + 1u, i + cells + 1u, i + 1u, i + cells + 2u })
-                            indices.Add(corner);
-                    }
-                }
-            part.m_VertexCount = static_cast<u32>(vertices.Num()) - part.m_BaseVertex;
-            part.m_IndexCount = static_cast<u32>(indices.Num()) - part.m_BaseIndex;
-            parts.Add(part);
-        }
-        auto source = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
-        source->GetBoneInfluences() = MoveTemp(weights);
-        source->SetSubmeshes(parts);
-
-        const auto whole = MakeCrowdMidGeometry(source);
-        const auto compact = MakeCrowdMidGeometry(source, true);
-        ASSERT_NE(whole, source);
-        ASSERT_NE(compact, source);
-        EXPECT_EQ(whole->GetVertices().Num(), source->GetVertices().Num());
-        ASSERT_EQ(compact->GetIndices().Num(), whole->GetIndices().Num());
-        ASSERT_EQ(compact->GetBoneInfluences().Num(), compact->GetVertices().Num());
-        std::set<u32> named;
-        for (i32 i = 0; i < compact->GetIndices().Num(); ++i)
-        {
-            const u32 index = compact->GetIndices()[i];
-            named.insert(index);
-            const auto& a = compact->GetVertices()[static_cast<i32>(index)];
-            const auto& b = whole->GetVertices()[static_cast<i32>(whole->GetIndices()[i])];
-            EXPECT_LT(glm::distance(a.Position, b.Position), 1e-6f) << "index " << i;
-            EXPECT_LT(glm::distance(a.TexCoord, b.TexCoord), 1e-6f) << "index " << i;
-            EXPECT_EQ(compact->GetBoneInfluences()[static_cast<i32>(index)].m_BoneIDs[0], a.Position.x >= 20.0f ? 1u : 0u);
-        }
-        EXPECT_EQ(static_cast<i32>(named.size()), compact->GetVertices().Num()) << "a vertex no triangle names";
-        EXPECT_LT(compact->GetVertices().Num() * 2, source->GetVertices().Num());
-        for (const Submesh& part : compact->GetSubmeshes())
-            for (u32 i = 0; i < part.m_IndexCount; ++i)
-            {
-                const u32 index = compact->GetIndices()[static_cast<i32>(part.m_BaseIndex + i)];
-                EXPECT_TRUE(index >= part.m_BaseVertex && index < part.m_BaseVertex + part.m_VertexCount);
-            }
-    }
-
     // The ranges behind the store's poses and tables.
     TEST(CrowdPoseStore, RecordRangesReuseWhatIsFreedAndMergeNeighbours)
     {

@@ -46,6 +46,7 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SystemScheduler.h"
 #include "OloEngine/Templates/UnrealTemplate.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -61,10 +62,6 @@
 #include <string>
 #include <thread>
 #include <vector>
-
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
-#endif
 
 namespace OloEngine::Tests
 {
@@ -401,6 +398,19 @@ namespace OloEngine::Tests
             ++s_Closes;
         }
     } // namespace AppShellProbe
+
+    TEST(GameModuleRegistryTest, AShellOpensASceneAsItIsAuthoredOrAsANewGameWithParameters)
+    {
+        const auto authored = GameAppShellRequest::Open("Scenes/Next.olo", "slot");
+        EXPECT_EQ(authored.Action, GameAppShellRequest::Kind::OpenScene);
+        EXPECT_TRUE(authored.NewGame.is_object());
+        EXPECT_TRUE(authored.NewGame.empty());
+
+        const auto chosen = GameAppShellRequest::OpenNewGame("Scenes/Next.olo", { { "clock_start_month", 1 } });
+        EXPECT_EQ(chosen.Action, GameAppShellRequest::Kind::OpenScene);
+        EXPECT_TRUE(chosen.SaveSlot.IsEmpty()) << "a save has its own world";
+        EXPECT_EQ(chosen.NewGame.at("clock_start_month"), 1);
+    }
 
     TEST(GameModuleRegistryTest, AnAppShellIsOptionalSingleNeedsAStartAndLeavesWithItsModule)
     {
