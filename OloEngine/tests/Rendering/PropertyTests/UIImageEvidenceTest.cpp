@@ -6,6 +6,7 @@
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
 #include "TestRenderBackend.h"
+#include "TestPaths.h"
 #include "TestTempDir.h"
 
 #include "OloEngine/Asset/AssetManager.h"
@@ -13,12 +14,14 @@
 #include "OloEngine/Asset/AssetManager/RuntimeAssetManager.h"
 #include "OloEngine/Asset/AssetPackBuilder.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 
 #include <gtest/gtest.h>
+#include <stb_image/stb_image.h>
 #include <stb_image/stb_image_write.h>
 
 #include <algorithm>
@@ -26,6 +29,7 @@
 #include <atomic>
 #include <cmath>
 #include <filesystem>
+#include <memory>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -37,7 +41,7 @@ namespace OloEngine::Tests
             RenderingPath Path;
             const char* Name;
         };
-        constexpr ImagePath Paths[] = {
+        constexpr ImagePath ImagePaths[] = {
             { RenderingPath::Forward, "Forward" },
             { RenderingPath::ForwardPlus, "ForwardPlus" },
             { RenderingPath::Deferred, "Deferred" }
@@ -77,6 +81,23 @@ namespace OloEngine::Tests
             }
             return stbi_write_png(path.string().c_str(), Side, Side, 4, texels.data(), Side * 4) != 0;
         }
+
+        // A frame is read back bottom row first.
+        std::vector<u8> TopDown(const std::vector<u8>& pixels, sizet stride)
+        {
+            std::vector<u8> top;
+            top.reserve(pixels.size());
+            for (sizet row = pixels.size() / stride; row-- > 0;)
+                top.insert(top.end(), pixels.begin() + static_cast<std::ptrdiff_t>(row * stride), pixels.begin() + static_cast<std::ptrdiff_t>((row + 1) * stride));
+            return top;
+        }
+
+        bool WriteEvidence(const std::string& name, const std::vector<u8>& top, u32 width, u32 height)
+        {
+            const auto destination = std::filesystem::path("assets/tests/visual") / (name + ".png");
+            std::filesystem::create_directories(destination.parent_path());
+            return stbi_write_png(destination.string().c_str(), static_cast<int>(width), static_cast<int>(height), 4, top.data(), static_cast<int>(width * 4)) != 0;
+        }
     } // namespace
 
     class UIImageEvidenceTest : public RendererAttachedTest, public ::testing::WithParamInterface<ImagePath>
@@ -113,7 +134,9 @@ namespace OloEngine::Tests
         {
             GetScene().SetRenderingPath(GetParam().Path);
             auto camera = GetScene().CreateEntity("Camera");
-            camera.AddComponent<CameraComponent>().Primary = true;
+            auto& lens = camera.AddComponent<CameraComponent>();
+            lens.Primary = true;
+            lens.Camera.SetPerspective(glm::radians(45.0f), 0.1f, 100.0f);
             camera.GetComponent<TransformComponent>().Translation = { 0.0f, 0.0f, 5.0f };
             EnableRendering(Width, Height);
             m_Canvas = GetScene().CreateEntity("Canvas");
@@ -166,13 +189,8 @@ namespace OloEngine::Tests
             ASSERT_EQ(height, Height);
             const sizet stride = static_cast<sizet>(width) * 4;
             ASSERT_EQ(pixels.size(), stride * height);
-            std::vector<u8> top(pixels.size());
-            for (u32 y = 0; y < height; ++y)
-                std::copy_n(pixels.data() + (height - y - 1) * stride, stride, top.data() + y * stride);
-            const auto destination = std::filesystem::path("assets/tests/visual") /
-                                     (TestRenderBackend::EvidenceName("UIImage") + GetParam().Name + "_" + source + ".png");
-            std::filesystem::create_directories(destination.parent_path());
-            ASSERT_NE(stbi_write_png(destination.string().c_str(), static_cast<int>(width), static_cast<int>(height), 4, top.data(), static_cast<int>(stride)), 0);
+            const auto top = TopDown(pixels, stride);
+            ASSERT_TRUE(WriteEvidence(TestRenderBackend::EvidenceName("UIImage") + GetParam().Name + "_" + source, top, width, height));
 
             const auto expectAt = [&](Entity widget, glm::vec2 offset, const Texel& colour, const char* what)
             {
@@ -269,7 +287,84 @@ namespace OloEngine::Tests
         Show(nullptr, nullptr);
     }
 
-    INSTANTIATE_TEST_SUITE_P(AllPaths, UIImageEvidenceTest, ::testing::ValuesIn(Paths),
+    INSTANTIATE_TEST_SUITE_P(AllPaths, UIImageEvidenceTest, ::testing::ValuesIn(ImagePaths),
                              [](const ::testing::TestParamInfo<ImagePath>& info)
                              { return std::string(info.param.Name); });
+
+    // The Drift menu as it ships: its backdrop fills the screen and is the file, upright.
+    class DriftMenuBackdropEvidence : public RendererAttachedTest
+    {
+      protected:
+        static constexpr u32 Width = 1920, Height = 1080;
+
+        bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        void BuildScene() override
+        {
+            EnableRendering(Width, Height);
+        }
+    };
+
+    TEST_F(DriftMenuBackdropEvidence, FillsTheScreenWithTheFile)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const ProjectIsolation::ScopedProjectRestore restore;
+        const auto project = std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "SandboxProject";
+        ASSERT_TRUE(Project::Load(project / "Sandbox.oloproj"));
+        {
+            auto manager = Ref<EditorAssetManager>::Create();
+            manager->Initialize(false);
+            Project::SetAssetManager(manager);
+        }
+        auto scene = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(project / "Assets/Scenes/DriftMenu.olo"));
+        scene->SetIs3DModeEnabled(true);
+        scene->OnViewportResize(Width, Height);
+        scene->SetRenderingEnabled(true);
+        EditorCamera camera(60.0f, 16.0f / 9.0f, 0.05f, 1000.0f);
+        camera.SetViewportSize(static_cast<f32>(Width), static_cast<f32>(Height));
+        RunEditorFramesOn(*scene, camera, 3);
+        std::vector<u8> pixels;
+        u32 width = 0, height = 0;
+        ASSERT_TRUE(ReadbackComposite(pixels, width, height));
+        ASSERT_TRUE(width == Width && height == Height);
+        const auto top = TopDown(pixels, static_cast<sizet>(width) * 4);
+        ASSERT_TRUE(WriteEvidence(TestRenderBackend::EvidenceName("DriftMenu") + "Forward", top, width, height));
+
+        int fileWidth = 0, fileHeight = 0, channels = 0;
+        const std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> file{
+            stbi_load((project / "Assets/Textures/DriftMenuBackground-v2.png").string().c_str(), &fileWidth, &fileHeight, &channels, 4), &stbi_image_free
+        };
+        ASSERT_TRUE(file);
+        // The mean colour of a cell of the picture, in shares of its size.
+        const auto mean = [](const u8* image, u32 w, u32 h, glm::vec2 from, glm::vec2 to)
+        {
+            glm::dvec3 sum(0.0);
+            u32 count = 0;
+            for (auto y = static_cast<u32>(from.y * static_cast<f32>(h)); y < static_cast<u32>(to.y * static_cast<f32>(h)); ++y)
+            {
+                for (auto x = static_cast<u32>(from.x * static_cast<f32>(w)); x < static_cast<u32>(to.x * static_cast<f32>(w)); ++x, ++count)
+                {
+                    const u8* texel = image + (static_cast<sizet>(y) * w + x) * 4;
+                    sum += glm::dvec3(texel[0], texel[1], texel[2]);
+                }
+            }
+            return sum / static_cast<f64>(std::max(count, 1u));
+        };
+        // The right half: the menu's words stand at the left.
+        for (int row = 0; row < 10; ++row)
+        {
+            for (int column = 5; column < 10; ++column)
+            {
+                const glm::vec2 from = glm::vec2(column, row) * 0.1f, to = from + 0.1f;
+                const auto seen = mean(top.data(), width, height, from, to);
+                const auto wanted = mean(file.get(), static_cast<u32>(fileWidth), static_cast<u32>(fileHeight), from, to);
+                for (int c = 0; c < 3; ++c)
+                    EXPECT_NEAR(seen[c], wanted[c], 2.0) << "column " << column << ", row " << row << ", channel " << c;
+            }
+        }
+    }
 } // namespace OloEngine::Tests
