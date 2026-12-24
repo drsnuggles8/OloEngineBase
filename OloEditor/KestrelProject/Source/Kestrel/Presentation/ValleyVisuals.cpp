@@ -512,7 +512,7 @@ namespace Kestrel::ValleyVisuals
         constexpr glm::vec3 kCream{ 0.88f, 0.84f, 0.72f };
         constexpr glm::vec3 kGlass{ 0.08f, 0.10f, 0.13f };
         constexpr glm::vec3 kBlack{ 0.03f, 0.03f, 0.035f };
-        constexpr glm::vec3 kWood{ 0.36f, 0.22f, 0.12f };
+        constexpr glm::vec3 kWood{ 0.13f, 0.075f, 0.028f };
         constexpr glm::vec3 kLamp{ 0.95f, 0.92f, 0.80f };
 
         // The stand-in for the post coach (#2147): its size, its axles and its door's side.

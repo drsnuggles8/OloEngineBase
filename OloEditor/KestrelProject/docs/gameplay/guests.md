@@ -56,8 +56,8 @@ start valley has places to come from (`Arrival::Of`); on every other network gue
 Road, coach stop and village are fixed. `KestrelValleyPlaces.h` holds them, written by `Tools/Valley/build_valley.py` from
 the height map. They stand around the shelf the game starts on ([D-28](geography.md#d-28)), far above the valley floor: the
 road comes over the map's eastern edge at that height and follows the flattest ground, never steeper than a coach climbs
-(about 10 %). The stop is the flattest circle near the guided first lift and clear of its run, 135 m below it; the road
-goes on to the village beside the run and ends there.
+(about 10 %). The stop is the flattest circle near the guided first lift, clear of its run and beside its queue, a minute
+and a half on foot; the road goes on below them to the village and ends there.
 
 **A guest comes over the edge of the map in a coach or out of a house of the village, and leaves the same way. No record
 begins or ends anywhere else.** Every number is an EXP-05 tunable (`Arrival::Tuning`).
