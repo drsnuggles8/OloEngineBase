@@ -214,6 +214,8 @@ namespace OloEngine::Tests
                 shadows.Enabled = false;
             if (m_Probe == "HalfResolution")
                 shadows.Resolution /= 2;
+            if (m_Probe == "RayRecords")
+                m_RayRecords.emplace();
             Renderer3D::GetShadowMap().SetSettings(shadows);
             Benchmark::ApplyManifestRendererState(*manifest);
             settings.Path = GetParam();
@@ -230,6 +232,8 @@ namespace OloEngine::Tests
         Json m_Cell;
         Stress::Run m_Run;
         std::string m_Arm, m_Pose, m_Probe;
+        // The "before" side of #2167 in the same binary.
+        std::optional<Renderer3D::ScopedRayTracingRequest> m_RayRecords;
         u32 m_Warmup = 0;
     };
 
@@ -357,6 +361,23 @@ namespace OloEngine::Tests
             row["sceneUploadBytes"] = scene.m_UploadBytes;
             row["instanceUploadBytes"] = scene.m_Instances.m_UploadBytes;
             row["extractionMs"] = scene.m_ExtractionTimeMs;
+            // What the frame prepared for rays (#2167). The builds are counted
+            // apart from what they hold: an empty TLAS is work too.
+            const auto& rays = Renderer3D::GetRayTracingStats();
+            row["sceneInstances"] = scene.m_Instances.m_Live;
+            row["crowdRayRecords"] = scene.m_CrowdRayRecords;
+            u64 bodyParts = 0;
+            for (auto&& [entity, crowd, members, mesh] : GetScene().GetAllEntitiesWith<CrowdAnimationComponent, InstancedMeshComponent, MeshComponent>().each())
+                bodyParts += static_cast<u64>(members.Instances.Num()) * static_cast<u64>(mesh.m_MeshSource->GetSubmeshes().Num());
+            row["crowdBodyParts"] = bodyParts;
+            row["tlasInstances"] = rays.Resident.TlasInstances;
+            // The total cannot show that a guest is missing: other instances make
+            // up for it. These two can: when no instance was refused and no
+            // structure failed, every guest is in it.
+            row["tlasSkipped"] = rays.Frame.InstancesSkipped;
+            row["tlasComplete"] = Renderer3D::GetRayTracingScene().IsComplete();
+            row["tlasBuilds"] = rays.Frame.TlasBuilds + rays.Frame.TlasUpdates;
+            row["blasBuilds"] = rays.Frame.BlasBuilds + rays.Frame.BlasRefits;
             row["crowdMappingMs"] = m_Run.MappingMs();
             row["members"] = m_Run.Members();
             row["simMs"] = m_Run.World() ? Json(m_Run.SimulationMs()) : Json(nullptr);
@@ -388,6 +409,25 @@ namespace OloEngine::Tests
         auto boundary = Benchmark::SnapshotMeasuredFrame(m_Pose, count, 0);
         Benchmark::SnapshotSceneStreaming(GetScene(), boundary, Benchmark::GroomFrameTick());
         Complete(frames.back(), boundary);
+        // Nothing traces rays on Forward, so nothing may be prepared for them
+        // unless the RayRecords probe asks.
+        if (GetParam() == RenderingPath::Forward)
+        {
+            for (const auto& row : frames)
+            {
+                if (m_RayRecords)
+                {
+                    // Every part of every guest: fewer would be a cheaper control.
+                    EXPECT_GT(row["crowdBodyParts"].get<u64>(), row["members"].get<u64>());
+                    EXPECT_EQ(row["crowdRayRecords"], row["crowdBodyParts"]) << "frame " << row["index"];
+                    EXPECT_EQ(row["tlasSkipped"].get<u32>(), 0u) << "frame " << row["index"];
+                    EXPECT_TRUE(row["tlasComplete"].get<bool>()) << "frame " << row["index"];
+                    continue;
+                }
+                for (const char* work : { "crowdRayRecords", "tlasInstances", "tlasBuilds", "blasBuilds" })
+                    EXPECT_EQ(row[work].get<u64>(), 0u) << work << " in frame " << row["index"];
+            }
+        }
         const auto memory = Memory();
         if (profile)
             BusyView::AttachTrace(profiler, frames);
