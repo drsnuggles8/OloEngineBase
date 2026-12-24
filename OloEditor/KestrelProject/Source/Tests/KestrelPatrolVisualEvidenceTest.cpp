@@ -20,6 +20,7 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLiftsComponent.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
@@ -262,7 +263,7 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(fall());
         ASSERT_EQ(patrol.Tasks[0].State, Patrol::TaskState::Waiting);
         const auto lies = drawnAt([&](u64 id)
-                                  { return id == patrol.Tasks[0].Subject; });
+                                  { return id == (patrol.Tasks[0].Subject & ~Lifts::kGuestRiderBit); }); // as the crowd counts
         ASSERT_TRUE(lies) << "the casualty is drawn";
         ASSERT_NO_FATAL_FAILURE(capture("ValleyRescue", 8, *lies, 45.0f));
 
