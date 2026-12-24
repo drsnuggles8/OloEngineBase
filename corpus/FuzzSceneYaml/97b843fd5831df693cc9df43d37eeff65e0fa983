@@ -1,0 +1,13 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    TerrainComponent:
+      Enled      Cošo‘š‘‹Åõßß   åº‘bled: true
+      Layers:
+        - indStr:
+        - ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿt: -1
+          WindStiffnes1: Wind
+          WindStr:
+        - ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+        -    - bugisplacement: true

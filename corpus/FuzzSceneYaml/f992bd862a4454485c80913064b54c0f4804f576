@@ -1,0 +1,12 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  -
+    FoliageCrs:
+  
+  - Entity: 1235
+    TilemapCom: 1236
+    TilemapComponent:
+          nntity
+    WaterComponent: tru,
+nne: {ing}

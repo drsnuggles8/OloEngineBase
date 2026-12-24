@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Enmpo¼neDnt:
+      Enab/ Wt:
+    PlayerRigComponent:
+  - Entity: 2931
+    Tile////////////9///////ent:
+    LightProbeComponent:
+  - EntiDiComponent

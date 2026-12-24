@@ -1,0 +1,45 @@
+Scene: WinÈuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      E  Enabled: true
+    li:
+      Enabled: trud
+    UIGridLayoutComponent:
+     ° œnab/////////////////////////leComponent:
+    AnimalPathComponent:
+  - Entity: 1236
+    TilemapComponent:///$/////leComponent:
+    AnimalPathComponlemapComponent://///////leComponent:
+    AnimalPathComponent:
+  - Entity: 1236
+    TilemapComponent:
+     ty 12sneiodEndDistanceiptComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿ¿ÿÿÿÿÿ y ntity: 1236
+    Tled: true
+  
+  - Entity: 0122
+    Groomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ: true
+    li:
+      Enabled: trud
+    UIGridLayoutComponent:
+     ° œnabled: true
+  
+  - Entity: 0122
+    Groomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ­ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿnabled: true
+    li:
+      Enabled: trud
+    UIGridLayoutComponent:
+     ° œnabled: true
+  
+  - Entity: 0122
+    Groomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ: true
+    liÎõßßßßßßEnabled: trud
+    UIGridLayoutComponent:
+     ° œnabled: true
+  
+  - Entity: 0122
+    Groomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿponent   es:
+ÔÔÔÔgeC am

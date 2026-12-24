@@ -1,0 +1,23 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Enmpo¼neDnt:
+      Enab//s:
+        - N    anhWetd: true
+      Layers- N    anhW     Wt:
+    PlayerRigComponent:
+  - Entity: 1236
+    Tile////////////9////////////leComponent:
+    AnimalPathCompo—nennt:
+      E  Ragdoity 1236
+    LuaSponent:
+    LightProbeComponent:
+  - EntiDi -tRagdollComp   anhW     Wt:
+    PlayerRigComponent:
+  - Entity: 1236
+    T///leComponent:
+    AnimalPathCoNullmpo—nennt:
+      E  Ragdoity 1236
+    LuaSponent:
+    LightProbeComponent:
+  - EntiDi -tRagdollComponent

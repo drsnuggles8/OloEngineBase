@@ -1,0 +1,6 @@
+Scene: WinFzduz
+Version: 2
+Entities:
+  - Entity: 1235
+    InventoryComponent:
+    UIToggleComponent:  Enled:N     Layers:m

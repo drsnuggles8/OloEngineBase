@@ -1,0 +1,13 @@
+Scene: WindFuzz
+VersEnScene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 7974
+    TilemapComponent:
+      Enabled: true
+      Layers:
+        - Name: Wÿÿÿÿÿÿÿÿÿÿÿtrue
+        - N     :
+        - Name: Wþÿÿÿÿÿÿÿÿÿÿtrue
+        - Name:"ÿÿÿÿ"o< Winent
+cgD

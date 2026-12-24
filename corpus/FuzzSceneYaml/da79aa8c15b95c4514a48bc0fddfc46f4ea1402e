@@ -1,0 +1,15 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    Mate nt:
+    ÿÿÿÿÿiÿ§§§§§§§§§§§§§§§§t:
+    PointLightComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿeCo)mponent:
+    Playe*rRigComponent:
+  - Entity: 1237
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿayent:
+        - Name:

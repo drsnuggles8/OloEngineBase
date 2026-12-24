@@ -1,0 +1,11 @@
+Scene: diFuzz
+: 2
+EntitieG:ene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageCmpo- Entity: 1236
+    TilemapComponent:
+      ColliderResnent:
+      ColliderRestitution:
+    na t

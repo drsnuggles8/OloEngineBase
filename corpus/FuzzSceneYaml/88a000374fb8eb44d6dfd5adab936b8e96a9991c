@@ -1,0 +1,10 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1236
+    Mit{: 1235
+    UIWorldAnchorComponent:
+      E     Lay paememWinFudzz
+Version: !2
+En:
+  - Enonent:    -

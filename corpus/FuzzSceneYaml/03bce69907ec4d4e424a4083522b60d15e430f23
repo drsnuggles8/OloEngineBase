@@ -1,0 +1,20 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Enies:
+  - Entity: 1235
+    AbilittityeC‘neýÿÿÿty: 1235
+    BuoyancyComponent:
+      nYblComponpnt:
+      œnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ    nablComponpnt:
+      œnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿSpeed: .ÿinf
+ponent:
+      nab

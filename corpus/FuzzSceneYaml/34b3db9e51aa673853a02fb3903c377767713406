@@ -1,0 +1,12 @@
+Scene: Wi)Fudzz
+Version: 2
+Entities:
+  - Entity: 2351
+    Mate2ialComprnent:
+      E    0617
+    MaterialComponent:
+    ClothComponent: true
+    Ents:
+      abled: true
+      Layers:
+       - Name:

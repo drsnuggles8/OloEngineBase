@@ -1,0 +1,25 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemContainerComponentMaterL q  WindDebugdisc|paememponent:
+      EnaBled: true
+    E   L a  WindDebugdis     En  E     E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+ 
+      Enabledü: true
+    E   L a  Windy: 1236
+    Disntity: 1236
+
+  - Entity: 1236
+    DiscoveryReadoutComponent:
+  - Entity: 1236
+    coveryReadoutComponent:
+  - Entity: 1236
+    FoliageCTisenstancedMeshComponent:
+     
+    CameraComponent:
+      En`bled:ompo)nent:
+          L  - N- Ensity: 1236
+
+  - Entity: 1236
+    DiscoveryReadoutCo emeName:

@@ -1,0 +1,12 @@
+Scene: WinEdFuzz
+Version: 2
+Entities:
+  - Entity: 1
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargetingCompnentd: true
+      Layers:
+        y: 1235
+    UIGridLayoutComponent: 4004
+    Gr: trwe
+    liagÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  e: {ing}

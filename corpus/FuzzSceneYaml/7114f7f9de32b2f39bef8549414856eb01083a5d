@@ -1,0 +1,55 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    UIToggleCompontaKITrgetComponent:
+      Enabled: true
+      LayersLayers:
+        -118
+    FoliageC‘’ponent:
+      Ensplacememponent:
+      Enablei: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity:abls:
+        - Name: Wind
+          Wintities:
+  - Enti/yers:
+        - Nameities:
+  - Entity: 1237
+    FoliageCompon:
+        - Name: Wind
+          Wintitie:
+  - Entity: 1236
+    G1roomWetnessComponent:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Lÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ-ponent:
+      Enablei: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    FoliageCompon:
+ 
+      Enabled: true
+    es:
+  - Eonent:
+      Enabled: true
+    es:
+  - Entity: 1236
+    MaterialOverridesComponent:
+      Enabls:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    FoliageCompon:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    BehaviorTreeComponent:
+  - Entity: 1236
+    Fent: true
+nne: {ing}

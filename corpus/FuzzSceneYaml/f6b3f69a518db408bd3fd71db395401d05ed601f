@@ -1,0 +1,9 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 125
+    MaterialComponent:
+      buonent:
+      Enabled: true
+      Layers:
+        - Name:

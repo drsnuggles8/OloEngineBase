@@ -1,0 +1,15 @@
+Scene: nullFuzz
+Version: 2
+Enne: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+ 
+    SpringBoneComponent:
+      Enabmed: true
+      Layerties:
+  - Entity: 1236
+ 
+    SpringBoneComponent:
+      Enabmed: true
+       

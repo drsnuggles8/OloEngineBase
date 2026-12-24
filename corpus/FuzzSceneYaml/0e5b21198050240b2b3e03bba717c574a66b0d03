@@ -1,0 +1,53 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1472
+    FoliageComponeotÿÿÿÿ/s:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿ      Layers:
+    (    - Namty: 36
+    L     - Namty: 36
+    LocalizedTextComponent:
+  - Entity: 1237
+    FoliageComponentÿÿÿÿ™ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComponentÿÿÿÿÿÿÿÿÿÿÿ      Layers:
+    (    - Namty: 36
+    L     - Namty: 36
+    LocalizedTextComponent:
+  - Entity: 1237
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      E.abl   Layers:
+    :    - Namty: 36
+    L     - Namty: 36
+    LocalizedTextComponent:
+  - Entity: 1236
+    Foliÿÿÿÿÿÿ:
+      E.abl   Layers:
+    : 0  - Namty: 36
+    L     - Namty: 57
+    LocalizedTextComponent:
+  - Entity: 1236
+    DestructibleCompon: 1236
+    FogeComponentÿÿÿÿÿÿÿÿÿÿÿ      Layers:
+    (    - Namty: 36
+    L     - Namty: 36
+    LocalizedTextComponent:
+  - Entity: 1237
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿotÿÿÿÿ/s:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿ      Layers:
+    (    - Namty: 36
+    L     - Namty: 36
+    LocalizedTextComponent:
+  - Entity: 1237
+    FoliageComponentÿÿÿÿ™ÿÿÿÿÿPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      E.abl   Layers:
+    :    - Namty: 36
+    L     - Namty: 36
+    LocalizedTextComponent:
+  - Entity: 1236
+    Foliÿÿÿÿÿÿ:
+      E.abl   Layers:
+    :    - Namty: 36
+    L     - Namty: 36
+    LocalizedTextComponent:
+  - Eent

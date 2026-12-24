@@ -1,0 +1,24 @@
+Scene: Wézz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      E»abled: true
+      Layers:
+        - N    WindDebugDisplacement: true
+          WindBr: 1
+          DensityLodEndDistance:enGth: .nan
+        - WindSpeedafWeight: 2
+          WindDebugDisplacement: true
+          Win%Br: 1
+          DensityLodEndDisame: Wind
+          WindStr   - Name: Wind
+         
+        - WindSpeedafWeight: 4
+          WindDebugDisplacement: true
+          WindBr: 1
+          DensityLodEndDistath: .nan
+        - WindSpeedafWeight: 2
+          WindDebugDisplacement: true
+          Win%Br: 1
+          DensityLodEndDistance: true

@@ -1,0 +1,56 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ`    PlayerRigComponent:
+  - Entity: 1236
+    TilemapComp?nent:
+      E  RagdollCinematicComponent236
+    VehicleComponent:
+    PlayerRigComponent:
+  - Entity: 1236
+    TilemapComponent:
+      E  RagfollComponent:
+      EnableRetargetingComponentd: true
+      Laytities:
+  - Entity: 1236
+    FoliageCUIImageComponentTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+           ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- EntEntity: 1235
+    RagdollComponent:
+    î Enabled: true
+    Enabled::
+      Enabled      Enabled::
+      ±nabled: .in&true
+      Layers:
+   
+  - Entity: 1236
+    UIPanelComponent:
+      Enablÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - N     Wintities:
+  - Entity: 9801
+    Fes:
+  - Entity: 1236
+    TTilemapCom - Entity: 1236
+    ntity: 1236
+    ItemContainerComponent:
+  - Entity: 1236
+    Foliaers:
+        - Name: Win
+    Rigidbody2DComponent

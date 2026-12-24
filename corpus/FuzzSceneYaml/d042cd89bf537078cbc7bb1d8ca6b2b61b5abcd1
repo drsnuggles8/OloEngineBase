@@ -1,0 +1,45 @@
+Scene: WindFuzz
+Version: 2
+Entities:: 2
+Entities:
+  - Entity: 12
+    FoliageCompties:
+  - Entity: 12
+    FoliageComponent:
+      Eabld: true
+      Layers:
+        - Name: !Wind
+ 
+  - Entity: 12
+    FoliageComponent:
+      Eabld: true
+      Layers:onent:
+      Eabld: true
+      Layers:
+        - Name: !Wind
+ 
+  - Entity: 12
+    FoliageComponeageCompties:
+  - Entity: 12
+    FoliageComponent:
+      Eabld: true
+      Layers:
+        - Name: !Wind
+ 
+  - Entity: 12
+    FoliageComponent:
+      Eabld: true
+      Layers:onent:
+      Eabld: true
+      Layers:
+        - Name: !Wind
+ 
+  - Entity: 12
+    FoliageComponent:
+      Eabld: true
+      Layers:
+       nt:
+      Eabld: true
+      Layers:
+        - Name: !Wind
+  

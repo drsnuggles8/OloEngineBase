@@ -1,0 +1,10 @@
+Scene: WindFuzzName
+Version: 2
+Entities:
+  - Entity: 1235
+    IKo: 40057
+    GrooGroom:
+      EnablComponent06
+    GroomLodComponent:
+       true
+    liageC am

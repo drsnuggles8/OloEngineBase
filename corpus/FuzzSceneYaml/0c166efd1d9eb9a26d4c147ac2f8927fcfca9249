@@ -1,0 +1,11 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    CharacterController3DComponent:
+  - Entity: 1236
+    verridesComp     EStarties:
+  - Entity: 1235
+    CharacterController3DComponent:
+  - Entity: 1236
+    MaterialOverridesComNGGGGGGGne: {ing}

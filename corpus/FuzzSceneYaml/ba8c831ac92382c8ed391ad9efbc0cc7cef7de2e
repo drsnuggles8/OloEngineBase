@@ -1,0 +1,13 @@
+Scene: Windz
+Version: 2
+
+Version: 2
+Entities:
+  - EntitygeComponent:
+  - Nes:
+  - Entity: 1235
+    FoliageComponent:
+      Enalbed: true
+      Layers:
+        - Name:
+                nerdDe: {ing}

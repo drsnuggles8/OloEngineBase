@@ -1,0 +1,12 @@
+Scene: Wind1FUzz_
+Version: 2
+Entities:
+  - Entity: 1236
+    Fol Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBght1236: -1
+          MaxSlopeAngle: .nan
+          WindBranchWeight: +.inf
+          Wi    placement: true

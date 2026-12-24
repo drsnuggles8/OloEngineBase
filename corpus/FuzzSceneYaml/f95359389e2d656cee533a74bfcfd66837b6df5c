@@ -1,0 +1,114 @@
+Scene: Wind'¬zz
+Version: 2
+ersion: 2
+Entities:ion: 2
+Entities:
+  - Entity: 1237
+ 
+    LODG  led:N8YAML9Exntity: 123+
+ 
+    MaterialComponent:
+     - Entity:Exntit}: 1236
+ 
+    MaterialComponent:
+     - Entity: 1236
+ 
+    UIToggleComponeÿÿÿÿÿÿÿÿnt:
+      EnabL9ExceptionEÝtrWue{t:
+
+  - Entity: 1236
+ 
+    LODntime_ed:N8(YAML9Exntity: 1236
+ 
+    MaterialComponent:
+     - Entity: 1236
+ 
+    UIToggleComponent:
+      ceptionEÝtrWuBuoyancyComponent:
+    óÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  nablComponpnt:
+      œnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿÿnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ    HHHHHHHHHHHHHHHHHHHHHHHHHnablComponpnt:
+      œnabloyancyComponent:
+    óÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿVTMaxTileBakesPerFrameÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  nablComponpnt:
+      œnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ    HHHHHHHHHHHHHHHHHHHHHHHHHnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿHHHHHHHHHHHHHHHHHHHHHHnablComponpnt:
+      œnableÿÿÿ    HHHHHHHHHHHTransmissionPowerHHHHHHHHHHHHHHnablComponpnt:
+      œnabloyancyComponent:
+    óÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿVTMaxTileBakesPerFrameÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  nablComponpnt:
+      œnabled: true
+  
+  - Entity: 1235
+    Bÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ    HHHHHHHHHHHHHHHHHHHHHHHHHnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿHHHHHHHHHHHHHHHHHHHHHHnablComponpnt:
+      œnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      En    L      e{{{menroupComponenN3YAML9ExceptiionEÝtrWue{{{menroupComponent:
+
+  - YAML9ExceptionEÝtrWue{t:
+
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enóbled:N8YMAExnt9Lit}: 1236
+ 
+    MaterialComponent:
+     - Entity: 1236
+ 
+    UIToggleComponeÿÿÿÿÿÿÿÿnt:
+      EnabL9ExceptionEÝtrWue{t:
+
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      EnóblSt13rtity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿHHHHHHHHHHHHHHHHHHHHHHnablComponpnt:
+      œnableÿÿÿ    HHHHHHHHHHHHHHHHHHHHHHHHHnablComponpnt:
+      œnabloyancyComponent:
+    óÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿVTMaxTileBakesPerFrameÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  nablComponpnt:
+      œnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ    HHHHHHHHHHHHHHHHHHHHHHHHHnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿHHHHHHHHHHHHHHHHHHHHHHnablComponpnt:
+      œnabled:{{{menroupComponent:
+
+  - YAML9ExceptionEÝtrWue{t:
+
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enóbled:N8    Foliuntime_ed:N8YAML9Exntity: 9236
+ 
+    MaterialComponent:
+     - Entity: 1236
+ 
+    UIToggleComponenEntity: 0617
+ 
+    LODGroup: 0617
+ 
+    LODGroupCompo:ei ng}

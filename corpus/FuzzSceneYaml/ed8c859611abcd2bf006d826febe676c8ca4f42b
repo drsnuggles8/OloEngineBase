@@ -1,0 +1,11 @@
+Scene: Windzz
+Version: 2
+Entities:
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindStreh: .n.
+         Wed: .in&
+nt:

@@ -1,0 +1,27 @@
+Scene: WAninti™›“¹Šzz
+Version: 2
+Entities:
+  - Entity: 7794
+    Navnt:
+    Ena—lnWins:
+  - Entity: 7974
+  
+  - Entity: 7974
+    DialogueComponent:
+      lyaEabners:
+      Üß- yerstities:
+  - Entity: 7975
+    Navnent:
+      lyaEabners: 7974
+    Ena—lnWi: 7974
+    DialogueComponent:
+      lyaEabners:
+      Üß- yerstities:
+  - Entity: 7974
+    NavAgentComponent:
+      Enablayers:
+      Üß-òanchWedDebu;Displacemen.isplacty: 7974
+    DialogueComponent:
+      lyaEabners:
+    omponent:
+      Enabue

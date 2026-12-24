@@ -1,0 +1,10 @@
+Scene: z
+Version: 2
+Entities:
+  - Entity: 1235
+    FoliageComponent:
+      Enabed: true
+      Layers:
+        - Name:
+          WindLeafWeight: 2
+          WindDe: {ing}

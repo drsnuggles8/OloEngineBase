@@ -1,0 +1,46 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprnent:
+      E   y   L!a  WindDeb#gdisc|pat:
+      E  - Entity: 1235
+    MaterialComponent:
+      E     Lay    Win En  /   y   L a  WindDebugdisc|paememponity: 1236
+    ntitOOOOOOOOOOOONavMentyty: 2472
+    RetargetingComponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E   ated: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      E     Lay    WindDe Layers:
+      ablmemponent:
+      E     ememityeC‘    IKTargetComponeEntel: true
+    FluidComponent:
+  - Entity: 1235
+    Fo››››››››››››››››››››››››››››››››nt:LightProbeVolumeComponent - Entity: 1236
+    CinematicComterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  /   y   L a  WindDebugdisc|paememponity: 1236
+    ntitOOOOOOOOOOOONavMentyty: 2472
+    RetargetingComponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿentyty: 2472
+    RetargetingComponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MateriLay    WindDebugdisc|paememponent:
+      E     Lay    WindDe Layers:
+      abled: true
+      Layers:
+       SkinProfilet:
+        - Name:

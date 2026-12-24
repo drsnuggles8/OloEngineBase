@@ -1,0 +1,31 @@
+Scene: WinÈuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    li:
+      Enabled: trud
+    UIGridLayoutComponent:
+     led: true
+  
+  - Entity: 0244
+    Groomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ: true
+    li:
+      Enabled: trud
+    UIGridLayoutComponent:
+     ° œnabled: true
+  
+  - Entity: 0122
+    GroomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    li:
+      Enabled: trud
+    UIGridLayoutComponent:
+     ° œnabled: true
+  
+  - Entity: 0122
+    Groomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿponent   es:
+ÔÔÔÔgeC am

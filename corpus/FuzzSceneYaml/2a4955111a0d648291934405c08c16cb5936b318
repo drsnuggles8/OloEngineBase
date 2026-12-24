@@ -1,0 +1,65 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    ntity: 1236
+    FoliageComØØØØØØØØØØØØØØØØØØÿÿÿÿÿCom - Entity: 1236
+    ntity: 1236
+    UIProgressBarComponen­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­rRig½’”onent:
+  - Entity: 1236
+    CapsuleCollider3DComponent:
+    GoapAgentComponent:
+  - Entity: 1237
+    Tilem0pCompone    Fo­­­­­­­­­­­GroomComponent­­­­­­­­­­­­­­­­­­­­­­­rRig½’”onent:
+  - Entity: 1236
+    CapsuleCollider3DComponent:
+    GoapAgentComponent:
+  - Entity: 1237
+    Ti-lem0pComponent:
+      E  RagdollComponent:
+      EnableRetargetingComnt:
+      EnableRegetingComponentd: true
+      Layers:
+        - N    an Entity: 1236
+    CapsuleCollider3DComponent:
+    PlarerRigCompxnent:
+  - E­­nt:
+      E  RagdollComponent:
+      EnableRetargetingComnt:
+      EnableRegetingComponentd: true
+      Layers:
+        - N    an Entity: 1236
+    CapsuleCollider3DComponent:
+    PlarerRigCompxnent:
+  - E­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­­rRig½’”onent:
+  - Entity: 1236
+    CapsuleCollider3DComponent:
+    GoapAgentComponent:
+  - Entit1y2: 37
+    Tilem0pComponent:
+      E  RagdollComponent:
+      EnableRetargetingComnt:
+      EnableRetargetingComponentd: true
+      Layers:
+        - N    an Entity: 1236
+    Capt:
+  - titn,Ey: 1236
+    F:
+        - N
+  - Entity: 1235
+    MeshCollider3DComponent:
+  - Entity: 1236
+    VehicleComponent:
+      Enablÿÿÿÿÿ         Wintities:
+  - Entity: 9552
+    MeshCollider3ressBarComponent:
+  - titn  Foliaponentÿÿÿÿÿs:
+  - Entitÿÿÿÿÿÿÿÿ:
+      EnabledUIToggleCoompnent:shCollider3DComponent:
+  - Entity: 1236
+    AbilityComponent:
+      Enantities:
+  - Entit,Ey: 1236
+    FoliageComtity: 1236
+    TTilemaponentÿÿÿÿÿs:
+  - Entitÿÿÿÿÿÿÿÿmponentÿ

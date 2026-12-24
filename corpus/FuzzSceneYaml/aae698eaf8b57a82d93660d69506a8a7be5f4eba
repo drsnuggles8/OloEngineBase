@@ -1,0 +1,31 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    Mate NameplateCoComponentgdisc|paememponent:
+    àáEnabled: true
+    Entities:
+  - Entity: 1235
+    MaterialCont:
+      E    ÿÿÿ§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§NULL§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§NULL§§§§§§§§§§leComponent:
+    PointLightComponent:
+  - Entÿ     LerRespawnCled: true
+    Entitie§§§§§§§§§§§§§§§§§§§§   Playe*rRigComponent:
+  - Entity: 1237
+    NameplateComponent:§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§leComponent:
+    PointLightComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿ¿ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿL a  WindDebugdi|pat:
+      E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§nent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§leComponent:
+    PointLightComponent:
+  - Entÿ     LerRespawnCled: true
+    Entitie§§§§§§§§§§§§§§§§§§§§§leComponent:
+    PlaNameplateComponent  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     LerRespawnComponentgdisc|paememponent:
+    àáEnabled: true
+    Entiti   E  åßÿÿÿÿÿÿÿÿÿ Lay     ememponent:
+      : Layent:
+        - Name:
