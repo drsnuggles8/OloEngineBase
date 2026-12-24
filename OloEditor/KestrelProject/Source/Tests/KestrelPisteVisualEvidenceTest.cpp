@@ -24,6 +24,8 @@
 #include "Kestrel/Presentation/PisteMarks.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -131,6 +133,22 @@ namespace Kestrel::Tests
         clock.Pacing.Speed = 0;
         clock.StepBudgetMicroseconds = 0;
         scene->OnUpdateRuntime(Timestep{ 0.0f });
+
+        // A clear, dry day whatever the seed brings: in fog the runs cannot be seen from afar, and
+        // the pictures would compare fog with fog.
+        {
+            auto* weather = Weather::Find(*scene);
+            ASSERT_NE(weather, nullptr);
+            auto& today = weather->Today;
+            for (auto* sky : { &today.Station, &today.Summit })
+            {
+                sky->TemperatureC = -8.0f;
+                sky->PrecipitationMm = 0.0f;
+                sky->CloudFraction = 0.05f;
+                sky->RelativeHumidity = 0.5f;
+                sky->WindMetresPerSecond = 2.0f;
+            }
+        }
 
         // First Descent's tow and blue run, and a black branch that leaves the run and stays closed.
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));

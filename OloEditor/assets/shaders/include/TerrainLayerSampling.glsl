@@ -326,8 +326,6 @@ float oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, vec3 
     if (u_TerrainMacroParams.x < -0.5)
     {
         vec4 forest = textureGrad(u_TerrainMacroMap, c.P.Top, c.TopDx, c.TopDy);
-        float fade = max(u_TerrainMacroParams.w,
-                         smoothstep(u_TerrainMacroParams.y, u_TerrainMacroParams.z, viewDistance));
         // Resolve the crown edge only while a texture cell covers
         // multiple pixels. Further out preserve the filtered area.
         float mapSize = float(textureSize(u_TerrainMacroMap, 0).x);
@@ -339,6 +337,12 @@ float oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, vec3 
         // closed the forest; a clearing has no trees and stays open.
         float facing = clamp(dot(normal, toEye), 0.12, 1.0);
         cover = 1.0 - pow(1.0 - min(cover, 0.995), 1.0 + 2.6 * sqrt(1.0 - facing * facing) / facing);
+        // Hands over from the single trees. They shrink away over this distance and at half
+        // way cover about a third of what they did (foliageSolidShare). Whatever of the
+        // forest's cover they still leave open is the colour's to fill: two plain fades that
+        // cross leave a gap, and snow shines through it as a grey ring round the camera.
+        float trees = pow(1.0 - smoothstep(u_TerrainMacroParams.y, u_TerrainMacroParams.z, viewDistance), 1.8);
+        float fade = max(u_TerrainMacroParams.w, (1.0 - trees) / max(1.0 - trees * cover, 1e-4));
         float blend = cover * fade;
         // Groups of trees differ a little, and so does each tree while a pixel can show one.
         vec2 metres = c.P.Top * u_WorldSizeAndHeightScale.xy;
@@ -366,7 +370,9 @@ float oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, vec3 
         }
         albedo = albedo * (1.0 - blend) + crowns * fade;
         roughness = mix(roughness, 0.88, blend);
-        ao *= mix(1.0, 0.62, blend);
+        // The crowns' own shade is in their colour (oloTerrainApplyStandShade). Taking much of
+        // the sky as well turns every slope that faces away from the sun black.
+        ao *= mix(1.0, 0.85, blend);
         canopy = blend;
     }
     else if (u_TerrainMacroParams.x > 0.5)
