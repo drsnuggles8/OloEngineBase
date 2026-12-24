@@ -39,6 +39,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Templates/UnrealTemplate.h"
 
 #include <glm/glm.hpp>
 
@@ -181,25 +182,27 @@ namespace
         void ForgetBlocks()
         {
             const std::scoped_lock lock(m_Mutex);
-            t_InsideCounter = true;
+            const TGuardValue<bool> inside(t_InsideCounter, true);
             m_Sizes.clear();
-            t_InsideCounter = false;
         }
 
       private:
         void Record(void* oldBlock, void* newBlock, sizet newSize)
         {
             const std::scoped_lock lock(m_Mutex);
-            t_InsideCounter = true;
             i64 oldSize = 0;
-            if (const auto it = m_Sizes.find(oldBlock); oldBlock && it != m_Sizes.end())
             {
-                oldSize = it->second;
-                m_Sizes.erase(it);
+                // A guard, not a flag cleared by hand: a throwing insert would
+                // otherwise leave counting off on this thread for good.
+                const TGuardValue<bool> inside(t_InsideCounter, true);
+                if (const auto it = m_Sizes.find(oldBlock); oldBlock && it != m_Sizes.end())
+                {
+                    oldSize = it->second;
+                    m_Sizes.erase(it);
+                }
+                if (newBlock)
+                    m_Sizes[newBlock] = static_cast<i64>(newSize);
             }
-            if (newBlock)
-                m_Sizes[newBlock] = static_cast<i64>(newSize);
-            t_InsideCounter = false;
             if (s_Counters.Active)
                 s_Counters.Moved(oldSize, newBlock ? static_cast<i64>(newSize) : 0);
         }
@@ -220,9 +223,8 @@ namespace
         {
             {
                 const std::scoped_lock lock(m_Mutex);
-                t_InsideCounter = true;
+                const TGuardValue<bool> inside(t_InsideCounter, true);
                 m_Sizes[block] = size;
-                t_InsideCounter = false;
             }
             s_Counters.Moved(0, size);
         }
@@ -232,13 +234,12 @@ namespace
             i64 size = 0;
             {
                 const std::scoped_lock lock(m_Mutex);
-                t_InsideCounter = true;
+                const TGuardValue<bool> inside(t_InsideCounter, true);
                 if (const auto it = m_Sizes.find(block); it != m_Sizes.end())
                 {
                     size = it->second;
                     m_Sizes.erase(it);
                 }
-                t_InsideCounter = false;
             }
             if (size > 0)
                 s_Counters.Moved(size, 0);
@@ -248,9 +249,8 @@ namespace
         void Forget()
         {
             const std::scoped_lock lock(m_Mutex);
-            t_InsideCounter = true;
+            const TGuardValue<bool> inside(t_InsideCounter, true);
             m_Sizes.clear();
-            t_InsideCounter = false;
         }
 
       private:
