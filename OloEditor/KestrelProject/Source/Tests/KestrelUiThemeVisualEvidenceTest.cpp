@@ -355,7 +355,7 @@ namespace Kestrel::Tests
             // Large text (#2097): what grows, wraps and scrolls, in each theme.
             for (const ThemeCase& themeCase : kThemes)
                 for (const f32 textScale : { 2.0f, 3.0f })
-                    for (const StageCase& stage : { StageCase{ 0, "BuildAndLift" }, StageCase{ 13, "Problems" }, StageCase{ 1, "ResearchAndLegend" },
+                    for (const StageCase& stage : { StageCase{ 0, "BuildAndLift" }, StageCase{ 8, "Lift" }, StageCase{ 13, "Problems" }, StageCase{ 1, "ResearchAndLegend" },
                                                     StageCase{ 14, "Normal" }, StageCase{ 16, "EventsAndTool" }, StageCase{ 2, "Resort" } })
                         (void)capture(themeCase, stage, liftId, textScale);
             ASSERT_FALSE(::testing::Test::HasFailure());

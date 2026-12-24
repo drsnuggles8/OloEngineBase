@@ -206,7 +206,9 @@ namespace Kestrel.UI
             if (stage == 4 && !hud.ShowsGroomingOrder())
                 throw new InvalidOperationException("The selected piste has no grooming control or shift report");
             string actual = hud.OpenPanels();
-            if (actual != expected)
+            // At large text the menu and the lift's panel may not fit side by side: the menu stays, opened last (#2097).
+            bool madeRoom = stage == 0 && UiText.Drawn > 1.0f && actual == expected.Replace("lift=True", "lift=False");
+            if (actual != expected && !madeRoom)
                 throw new InvalidOperationException($"Visual stage {stage} diverged: {actual}, expected {expected}");
         }
 
