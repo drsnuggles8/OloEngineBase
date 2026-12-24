@@ -399,10 +399,12 @@ void oloTerrainApplyStandShade(OloTerrainLayerCoords c, float viewDistance, floa
     float shade = smoothstep(0.08, 0.60, stand) * (1.0 - canopy);
     float farther = max(u_TerrainMacroParams.w, smoothstep(250.0, 900.0, viewDistance));
     ao *= 1.0 - 0.45 * shade;
-    albedo *= mix(vec3(1.0), vec3(0.36, 0.42, 0.52), shade * farther);
+    // Snow in the crowns (`crownSnow` is their load) lights all of it up, the ground between
+    // them too: white boughs throw the light on. Dark and blue is the shade under green ones.
+    float lit = clamp(1.4 * crownSnow, 0.0, 1.0);
+    albedo *= mix(vec3(1.0), mix(vec3(0.36, 0.42, 0.52), vec3(0.62, 0.65, 0.67), lit), shade * farther);
     // The crowns themselves, as dark as the mean impostor before them (oloImpostorCrownShade).
-    // Snow in them lights them up, there as here. `crownSnow` is their load.
-    vec3 crowns = mix(vec3(0.44, 0.50, 0.55), vec3(0.72, 0.74, 0.74), clamp(1.4 * crownSnow, 0.0, 1.0));
+    vec3 crowns = mix(vec3(0.44, 0.50, 0.55), vec3(0.72, 0.74, 0.74), lit);
     albedo *= mix(vec3(1.0), crowns, canopy);
 }
 
