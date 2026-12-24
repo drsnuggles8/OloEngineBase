@@ -222,7 +222,8 @@ namespace Kestrel::Tests
         views.push_back(standing("Gallery_EyeHeight", along(1), way(1), 45.0f));
         const glm::vec3 village = onGround(Metres(A::Places::kGate));
         views.push_back(strategy("Village_Strategy220m", village, 220.0f));
-        views.push_back(standing("Village_EyeHeight", village, { 1.0f, 0.2f }, 40.0f));
+        // From the road, where no tree stands in the way.
+        views.push_back(standing("Village_EyeHeight", village, Metres(road[road.size() - 6]) - Metres(A::Places::kGate), 34.0f));
         for (const View& view : views)
             ASSERT_NO_FATAL_FAILURE(shoot(view, ""));
         // The other rendering paths, for the stop with its coach.
