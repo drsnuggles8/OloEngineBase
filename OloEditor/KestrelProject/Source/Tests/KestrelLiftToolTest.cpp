@@ -266,7 +266,7 @@ namespace Kestrel::Tests
         for (const std::string_view type : { "kestrel.lift.rope_tow", "kestrel.lift.t_bar", "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
         {
             SCOPED_TRACE(type);
-            const auto built = Build(*m_Scene, Line(*m_Scene, type, { { 4, 10 }, { 4, 110 }, { 4, 236 } }));
+            const auto built = Build(*m_Scene, Line(*m_Scene, type, { { 6, 10 }, { 6, 110 }, { 6, 236 } }));
             ASSERT_NE(built.Record, 0u);
             const auto digest = StateDigest::Compute(*m_Scene);
             present();
@@ -279,7 +279,7 @@ namespace Kestrel::Tests
             EXPECT_GT(visual.Grips.Num(), 0);
             for (const auto& support : C::Find(*m_Scene)->Records.Last().Supports)
             {
-                const glm::dvec3 expected(4.0 + visual.Gauge * 0.5, support.Ground + support.Height, 10.0 + support.Distance);
+                const glm::dvec3 expected(6.0 + visual.Gauge * 0.5, support.Ground + support.Height, 10.0 + support.Distance);
                 EXPECT_TRUE(std::ranges::any_of(visual.Rope.Points(), [&](const auto& point)
                                                 { return glm::distance(expected, point.Position) < 1e-4; }));
             }
@@ -473,8 +473,13 @@ namespace Kestrel::Tests
     TEST_F(KestrelLiftTool, ATBarStaysOutOfTheSnowOnASideSlope)
     {
         auto& scene = *m_Scene;
+        // The lines run where the side slope crosses their own level. It is 90 % along the lines and 30 % around their
+        // stations, which take at most 50 % (#2157).
         auto& site = StartSite(scene, true, 5'000'000, 256, [](f32 x, f32 z)
-                               { return 5.0f + 0.9f * std::abs(x - 128.0f) + 0.1f * z; });
+                               {
+            const f32 middle = std::clamp((std::min(z - 20.0f, 84.0f - z) - 8.0f) / 8.0f, 0.0f, 1.0f);
+            const f32 across = std::clamp(std::abs(x - 128.0f) - 50.0f, -20.0f, 20.0f);
+            return 40.0f + (0.3f + 0.6f * middle) * across + 0.1f * z; });
         // The rope going up is on +X: over the higher snow on the east side, over the lower on the west.
         for (const f32 x : { 178.0f, 78.0f })
         {
@@ -533,6 +538,84 @@ namespace Kestrel::Tests
 
     // The game cuts the model at two heights and stretches what lies between. A cable that reached
     // past a cut stood out of the drum by a metre and a half.
+    // A film showed everybody sitting behind the backrest, a hand's breadth in the hanger. The
+    // body's measures are those of the skier's Chair and TBar clips, metres ahead of its feet's
+    // middle and above the snow (Loden, the roomiest of the three).
+    TEST(KestrelLiftModels, RidersSitOnTheSlatsAndInFrontOfTheBackrest)
+    {
+        constexpr f32 seatDrop = 2.40f; // LiftVisuals: a chair's rider is this far below the grip
+        struct Body
+        {
+            f32 Low, High; // above the snow
+            f32 Back;      // its hindmost point
+        };
+        constexpr Body hips{ 0.43f, 0.60f, -0.42f };
+        constexpr Body chest{ 0.65f, 1.02f, -0.425f };
+        constexpr Body head{ 1.07f, 1.25f, -0.358f }; // it is hindmost at the cap's rim, the hanger further up
+        constexpr f32 knees = 0.09f;                  // the thighs' end
+        for (const auto& [file, seats] : { std::pair{ "SingleChair/SingleChairCarrier.gltf", 1u }, std::pair{ "DoubleChair/DoubleChairCarrier.gltf", 2u } })
+        {
+            SCOPED_TRACE(file);
+            const auto result = MeshImporterRegistry::Get().Import(ProjectDirectory() / "Assets/Models/Lifts" / file);
+            ASSERT_TRUE(result.Succeeded()) << result.Error;
+            Lifts::Machine machine;
+            machine.Aerial = true;
+            machine.CarrierCapacity = seats;
+            machine.RopeSpeedMm = 2'000;
+            const f32 forward = LiftBoarding::PlanValley(machine, 1.2f).CarrierForward;
+            // The game turns the chair round: what is behind the rider has a positive z in the file.
+            // And it hangs with its seat to the front, as it does with somebody in it.
+            const f32 c = std::cos(LiftVisuals::kHangsLoaded), s = std::sin(LiftVisuals::kHangsLoaded);
+            const auto hung = [&](const glm::vec3& at)
+            { return glm::vec3(-at.x, at.y * c - at.z * s, -at.z * c - at.y * s); };
+            // By triangles: a plank has its corners only at its two ends.
+            const auto& vertices = result.Source->GetVertices();
+            const auto& indices = result.Source->GetIndices();
+            const auto frontOf = [&](const Body& body, f32 half)
+            {
+                const f32 middle = seats > 1 ? 0.28f : 0.0f;
+                f32 front = -10.0f;
+                for (i32 i = 0; i + 2 < indices.Num(); i += 3)
+                {
+                    glm::vec3 low(10.0f), high(-10.0f);
+                    for (i32 corner = 0; corner < 3; ++corner)
+                    {
+                        const auto& at = vertices[static_cast<i32>(indices[i + corner])].Position;
+                        const glm::vec3 turned = hung(at) + glm::vec3(0.0f, seatDrop, 0.0f);
+                        low = glm::min(low, turned);
+                        high = glm::max(high, turned);
+                    }
+                    if (high.y > body.Low && low.y < body.High && high.x > middle - half && low.x < middle + half && high.z < -0.08f)
+                        front = std::max(front, high.z);
+                }
+                return front;
+            };
+            ASSERT_GT(frontOf(chest, 0.15f), -1.0f) << "control: there is a backrest";
+            EXPECT_GT(forward + chest.Back, frontOf(chest, 0.15f)) << "the chest is in front of the planks";
+            if (seats == 1)
+            {
+                ASSERT_GT(frontOf(head, 0.12f), -1.0f) << "control: the hanger goes up behind the head";
+                EXPECT_GT(forward + head.Back, frontOf(head, 0.12f)) << "and the head in front of the hanger";
+            }
+            else
+                EXPECT_LT(frontOf(head, 0.12f), -1.0f) << "the hanger goes up between the two";
+            EXPECT_LT(forward + chest.Back, frontOf(chest, 0.15f) + 0.06f) << "but near enough to lean back";
+            f32 seatFront = -10.0f, seatBack = 10.0f;
+            for (const auto& vertex : vertices)
+            {
+                if (vertex.Position.y < -1.95f)
+                {
+                    seatFront = std::max(seatFront, hung(vertex.Position).z);
+                    seatBack = std::min(seatBack, hung(vertex.Position).z);
+                }
+            }
+            ASSERT_LT(seatBack, seatFront - 0.3f);
+            EXPECT_GT(forward + hips.Back, seatBack) << "the hips are on the seat";
+            EXPECT_LT(forward - 0.08f, seatFront) << "all of them";
+            EXPECT_GT(forward + knees, seatFront) << "and the legs hang over its front";
+        }
+    }
+
     TEST(KestrelLiftModels, TheTBarModelComesApartAtTheCable)
     {
         const auto result = MeshImporterRegistry::Get().Import(ProjectDirectory() / "Assets/Models/Lifts/TBar/TBarCarrier.gltf");
@@ -903,7 +986,10 @@ namespace Kestrel::Tests
     TEST_F(KestrelLiftTool, RidersOnASlopeBoardOverTheDeckAndMeetTheSnowAfterAStop)
     {
         auto& scene = *m_Scene;
-        auto& site = StartSite(scene, true);
+        // The line is too short for a tower, so its rope clears the edge of the top station's level ground on a gentle
+        // slope only.
+        auto& site = StartSite(scene, true, 5'000'000, 256, [](f32, f32 z)
+                               { return 20.0f + 0.08f * z; });
         const auto built = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 51 } }));
         ASSERT_NE(built.Record, 0u);
         Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
@@ -1080,7 +1166,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(proxy.Pose, GuestCrowd::Clip::Chair) << "1.7 s after its chair passed the wheel it sits";
         EXPECT_LT(glm::distance(proxy.Position, glm::vec3(first.Transform[3])), 1e-5f);
         const auto grip = sample(9.9).Grips[first.Grip];
-        EXPECT_LT(glm::distance(grip * glm::vec4(-0.28f, -2.40f, -0.42f, 1), first.Transform[3]), 1e-4f);
+        EXPECT_LT(glm::distance(grip * glm::vec4(-0.28f, -2.40f, 0.12f, 1), first.Transform[3]), 1e-4f);
         EXPECT_LE(std::abs(proxy.Roll), sample(9.9).SwingLimit);
         auto& wind = scene.GetWindSettings();
         wind.Enabled = true;
@@ -1143,6 +1229,51 @@ namespace Kestrel::Tests
         EXPECT_TRUE(view.Lines.empty());
     }
 
+    // A chair hangs by its weight: the seat to the front, further when it is empty, and it
+    // takes and loses its rider's weight without a jerk.
+    TEST_F(KestrelLiftTool, ChairsHangWithTheSeatToTheFrontAndLessWithSomebodyInThem)
+    {
+        auto& scene = *m_Scene;
+        auto& site = StartSite(scene, false);
+        const auto built = Build(scene, Line(scene, "kestrel.lift.single_chair", { { 40, 20 }, { 40, 120 } }));
+        ASSERT_NE(built.Record, 0u);
+        Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+        AdvanceTo(scene, site.TestDurationSeconds);
+        Apply(scene, C::kOpen, C::ObjectCommand{ built.Record });
+        constexpr u64 start = 9 * 3600;
+        AdvanceUnstaffedTo(scene, start);
+        Apply(scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 });
+        ASSERT_TRUE(Lifts::Join(scene, built.Segment, 11, Lifts::Skill::Expert));
+        LiftVisuals::World world;
+        std::map<i32, f32> before;
+        f32 least = 1.0f, most = 0.0f;
+        for (u32 i = 0; i < 58 * 30; ++i)
+        {
+            LiftVisuals::Present(scene, world, static_cast<f64>(start) + i / 30.0, false);
+            const auto& line = world.Lines.at(built.Record);
+            const auto& chairs = scene.TryGetEntityWithUUID(UUID(line.Moving))->GetComponent<InstancedMeshComponent>().Instances;
+            const auto rider = world.Riders.find(11);
+            for (i32 grip = 0; grip < line.Grips.Num(); ++grip)
+            {
+                // In the grip's own frame, where +z is the way it travels.
+                const glm::vec3 seat = glm::vec3(glm::inverse(line.Grips[grip]) * glm::vec4(scene.RebasedToAbsolute(glm::vec3(chairs[line.FirstCarrier + grip].Transform * glm::vec4(0, -1.9f, 0, 1))), 1));
+                const f32 hangs = std::atan2(seat.z, -seat.y);
+                least = std::min(least, hangs);
+                most = std::max(most, hangs);
+                const bool taken = rider != world.Riders.end() && rider->second.Grip == grip && rider->second.Since > line.Bottom.TakenAfter() + 0.1 && rider->second.FromTop < line.Top.Release;
+                if (taken)
+                    ASSERT_NEAR(hangs, LiftVisuals::kHangsLoaded, 1e-3f) << i / 30.0 << " s";
+                else if (rider == world.Riders.end() || rider->second.Grip != grip)
+                    ASSERT_GT(hangs, LiftVisuals::kHangsLoaded + 1e-3f) << "an empty chair, " << i / 30.0 << " s";
+                if (const auto last = before.find(grip); last != before.end())
+                    ASSERT_LT(std::abs(hangs - last->second), 0.02f) << i / 30.0 << " s";
+                before[grip] = hangs;
+            }
+        }
+        EXPECT_NEAR(least, LiftVisuals::kHangsLoaded, 1e-3f) << "control: somebody rode";
+        EXPECT_NEAR(most, LiftVisuals::kHangsEmpty, 1e-3f);
+    }
+
     // ── People at the stations (#2175) ──────────────────────────────────────
 
     namespace
@@ -1182,6 +1313,7 @@ namespace Kestrel::Tests
             u64 Lift = 0;
             u32 Count = 0;
             GuestCrowd::ProxyWorld View{};
+            bool Near = true; // to the camera; farther away people stand on the station's own readings of the snow
 
             std::map<u64, GuestCrowd::Proxy> At(f64 seconds)
             {
@@ -1205,17 +1337,29 @@ namespace Kestrel::Tests
                     if (here && GuestCrowd::MapGuest(guest, View, now, 0.0f, proxy))
                         drawn.emplace(i, proxy);
                 }
+                // As BuildMembers does near the camera: on the ground as it is.
+                if (const auto* site = Near ? Construction::Find(World) : nullptr)
+                {
+                    (void)Construction::WithGroundHeights(World, *site, Construction::TerrainRead::Preview,
+                                                          [&](const Construction::GroundHeightQuery& ground, const Construction::GroundCellCrossings&, const LiftLine::BandCeiling&)
+                                                          {
+                                                              for (auto& [id, proxy] : drawn)
+                                                                  GuestCrowd::FollowGround(ground, 1.0f, proxy);
+                                                          });
+                }
                 return drawn;
             }
         };
 
         // The pose a clip's phase stands for where clips meet: 0 standing, from 1 on
-        // the carrier, by what the hand holds; nothing in between.
-        [[nodiscard]] i32 HeldBy(GuestCrowd::Clip clip)
+        // the carrier, by what the hand holds; 5 sliding straight on; nothing in between.
+        [[nodiscard]] i32 HeldBy(const GuestCrowd::Proxy& proxy)
         {
             using enum GuestCrowd::Clip;
-            switch (clip)
+            switch (proxy.Pose)
             {
+                case GetOff: // four quarters, by what lets go
+                    return std::array{ 2, 3, 4, 1 }[std::min(static_cast<sizet>(4.0f * proxy.Hold), sizet{ 3 })];
                 case Chair:
                 case BoardChair:
                     return 1;
@@ -1244,6 +1388,8 @@ namespace Kestrel::Tests
             {
                 case Queue:
                     return 0;
+                case SideStep:
+                    return isAt(0.0f) || isAt(1.0f) ? std::optional(0) : std::nullopt;
                 case Shuffle:
                     return isAt(0.0f) || isAt(0.5f) || isAt(1.0f) ? std::optional(0) : std::nullopt;
                 case Wait:
@@ -1254,8 +1400,24 @@ namespace Kestrel::Tests
                 case BoardChair:
                 case BoardBarRight:
                 case BoardRope:
-                    return isAt(0.0f) ? std::optional(0) : isAt(1.0f) ? std::optional(HeldBy(proxy.Pose))
+                    return isAt(0.0f) ? std::optional(0) : isAt(1.0f) ? std::optional(HeldBy(proxy))
                                                                       : std::nullopt;
+                case AtEase:
+                    return std::abs(std::remainder(phase, 1.0f / static_cast<f32>(LiftBoarding::kWays))) < 0.01f ? std::optional(0) : std::nullopt;
+                case SetOff:
+                    return isAt(0.0f) ? std::optional(0) : isAt(1.0f) ? std::optional(5)
+                                                                      : std::nullopt;
+                case GlideOut:
+                    return isAt(0.0f) || isAt(1.0f) ? std::optional(5) : std::nullopt;
+                case GetOff:
+                {
+                    // In the middle of its quarter it slides.
+                    const f32 into = 4.0f * phase - std::floor(4.0f * phase);
+                    return into < 0.07f ? std::optional(HeldBy(proxy)) : std::abs(into - 0.5f) < 0.07f ? std::optional(5)
+                                                                                                       : std::nullopt;
+                }
+                case Straight:
+                    return 5;
                 case Chair:
                 case TBar:
                 case TBarRight:
@@ -1266,7 +1428,7 @@ namespace Kestrel::Tests
                     // Held by the ride: a clip that runs by itself (-1) meets nothing.
                     if (phase < 0.0f)
                         return std::nullopt;
-                    return std::abs(std::remainder(phase, 1.0f)) < 0.034f ? std::optional(HeldBy(proxy.Pose)) : std::nullopt;
+                    return std::abs(std::remainder(phase, 1.0f)) < 0.034f ? std::optional(HeldBy(proxy)) : std::nullopt;
                 default:
                     return std::nullopt;
             }
@@ -1354,6 +1516,9 @@ namespace Kestrel::Tests
                 f32 steepest = 0.0f;
                 f32 buried = 0.0f;
                 u32 onSnow = 0, rough = 0;
+                f32 highest = 0.0f, tipping = 0.0f;
+                std::string tipped;
+                u32 people = 0, floating = 0;
                 f32 widest = 0.0f;
                 f32 closest = 1.0e9f;
                 constexpr f64 frame = 1.0 / 30.0;
@@ -1374,15 +1539,16 @@ namespace Kestrel::Tests
                             const auto& pose = rider->second;
                             (pose.Grip >= 0 ? boarded : left).insert(id);
                             // Everybody holds what draws them up, with the hand on that side.
-                            const i32 held = HeldBy(proxy.Pose);
+                            const i32 held = HeldBy(proxy);
                             const i32 its = line.Machine.Aerial ? 1 : line.Bottom.Type == LiftBoarding::Kind::RopeTow ? 4
                                                                   : pose.Seat == 1                                    ? 3
                                                                                                                       : 2;
                             ASSERT_TRUE(held == 0 || (proxy.Hold >= 0.0f && proxy.Hold < 1.0f)) << "guest " << id << " at " << seconds << " s";
-                            ASSERT_TRUE(held == its || (held == 0 && pose.FromTop >= line.Top.Release + (LiftBoarding::kLeaveSeconds - 0.05f) * line.Bottom.RopeSpeed * static_cast<f32>(line.ArcScale))) << "guest " << id << " at " << seconds << " s, seat " << pose.Seat << ", clip " << static_cast<u32>(proxy.Pose);
-                            if (!line.Machine.Aerial && pose.Grip >= 0 && proxy.Ground.y < 0.99999f)
+                            ASSERT_TRUE(held == its || (held == 0 && pose.FromTop >= line.Top.Release + (LiftBoarding::kGetOffSeconds - 0.05f) * line.Bottom.RopeSpeed * static_cast<f32>(line.ArcScale))) << "guest " << id << " at " << seconds << " s, seat " << pose.Seat << ", clip " << static_cast<u32>(proxy.Pose);
+                            if (!line.Machine.Aerial && pose.Grip >= 0 && pose.Since > line.Bottom.TakenAfter() && pose.FromTop < line.Top.Release && proxy.Ground.y < 0.99999f)
                             {
-                                // However steep it is, what it holds stays under the rope.
+                                // However steep it is, what it holds stays under the rope. The grip is the
+                                // rider's before the bar comes to where they wait, and after they let it go.
                                 const f32 hold = its == 4 ? 0.80f : 0.95f;
                                 const glm::vec3 off = proxy.Position + GuestCrowd::BodyUp(proxy) * hold - glm::vec3(pose.Transform[3]);
                                 ASSERT_LT(glm::length(glm::vec2(off.x, off.z)), 0.01f) << "guest " << id << " at " << seconds << " s";
@@ -1394,21 +1560,34 @@ namespace Kestrel::Tests
                         if (const auto* site = Construction::Find(*m_Scene); site && !line.Machine.Aerial)
                         {
                             const auto member = GuestCrowd::ToMember(proxy, id, glm::vec3(0.0f), GuestCrowd::BodyClips{}, nullptr);
-                            for (const f32 end : { -0.9f, 0.97f })
+                            f32 lowest = std::numeric_limits<f32>::max(); // of tip, boots and tail, over the ground
+                            for (const f32 end : { -0.9f, 0.0f, 0.97f })
                             {
                                 const glm::vec3 tip(member.Transform * glm::vec4(0.0f, 0.0f, end, 1.0f));
                                 if (const auto ground = Construction::ReadGroundHeight(*m_Scene, *site, { tip.x, tip.z }))
                                 {
-                                    buried = std::max(buried, std::abs(tip.y - *ground));
-                                    rough += std::abs(tip.y - *ground) > 0.03f;
+                                    // One end over it is no fault: on the edge of levelled ground a stiff ski's is in the air.
+                                    lowest = std::min(lowest, tip.y - *ground);
+                                    buried = std::max(buried, *ground - tip.y);
+                                    rough += *ground - tip.y > 0.03f;
                                     ++onSnow;
                                 }
+                            }
+                            if (lowest < std::numeric_limits<f32>::max())
+                            {
+                                ++people;
+                                floating += lowest > 0.03f;
+                                highest = std::max(highest, lowest);
                             }
                         }
                         const auto last = before.find(id);
                         if (last == before.end())
                             continue;
-                        ASSERT_LT(glm::distance(proxy.Ground, last->second.Ground), 0.05f) << "guest " << id << " at " << seconds << " s";
+                        if (const f32 tips = glm::distance(proxy.Ground, last->second.Ground) / static_cast<f32>(frame); tips > tipping)
+                        {
+                            tipping = tips;
+                            tipped = std::format("guest {} at {} s", id, seconds);
+                        }
                         const f32 step = glm::distance(proxy.Position, last->second.Position);
                         widest = std::max(widest, step);
                         ASSERT_LT(step, 0.3f) << "guest " << id << " at " << seconds << " s";
@@ -1443,8 +1622,13 @@ namespace Kestrel::Tests
                 EXPECT_GE(left.size(), 20u);
                 EXPECT_EQ(steepest > 0.05f, slope) << "whoever is on the snow has the skis on it: " << steepest;
                 // A ski is stiff: it bridges the edge of a station's levelled ground.
-                EXPECT_LT(buried, 0.12f) << "metres a ski's end is under the snow or over it";
-                EXPECT_LT(20 * rough, onSnow + 1) << "ends more than 3 cm off, of " << onSnow;
+                EXPECT_LT(buried, 0.12f) << "metres a ski's end is under the snow";
+                EXPECT_LT(20 * rough, onSnow + 1) << "ends more than 3 cm under it, of " << onSnow;
+                // The most a whole person may turn before one sees it (the movement review's limit).
+                EXPECT_LT(tipping, 3.1415927f) << "radians a second the snow tilts under " << tipped;
+                // But something of every ski touches.
+                EXPECT_LT(highest, 0.12f) << "metres somebody is over the snow, skis and all";
+                EXPECT_LT(20 * floating, people + 1) << "times somebody is more than 3 cm over it, of " << people;
                 EXPECT_TRUE(type.contains("chair") || onSnow > 1'000u);
                 // Everybody holds what draws them up, with the hand on that side.
                 using enum GuestCrowd::Clip;
@@ -1921,7 +2105,9 @@ namespace Kestrel::Tests
         // Land: off the parcel, and through a building.
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 40, 10 }, { 40, 300 } }), LL::Refusal::Land,
                       "over the edge");
-        Apply(*m_Scene, C::kPlace, Request(140.0f, "kestrel.building.hut"));
+        auto hut = Request(140.0f, "kestrel.building.hut");
+        hut.QuotedCost = C::QuotePlacement(*m_Scene, hut).Cost;
+        Apply(*m_Scene, C::kPlace, hut);
         ExpectRefusal(*m_Scene, Line(*m_Scene, "kestrel.lift.t_bar", { { 140, 10 }, { 140, 200 } }), LL::Refusal::Land,
                       "A building already stands here");
         // The line itself: a pinned tower off the line between the stations.
@@ -1992,7 +2178,8 @@ namespace Kestrel::Tests
         EXPECT_NEAR(quote.Line->Rise, 0.0, 1.0e-3);
         EXPECT_EQ(quote.Line->TowerCount(), 2u);
         EXPECT_EQ(quote.Cost, ContentInteger("kestrel.lift.t_bar", "BaseCost") + 200 * ContentInteger("kestrel.lift.t_bar", "CostPerMetre") +
-                                  2 * ContentInteger("kestrel.lift.t_bar", "CostPerTower"));
+                                  2 * ContentInteger("kestrel.lift.t_bar", "CostPerTower") + quote.Clearing);
+        EXPECT_GT(quote.Clearing, 0) << "the trees at both stations";
 
         const auto built = Build(*m_Scene, command);
         ASSERT_NE(built.Record, 0u) << "the build must succeed";
@@ -3100,55 +3287,39 @@ namespace Kestrel::Tests
         }
     }
 
-    // The engineering checks a rope that climbs from the wheel. The level piece to the guide
-    // wheels is lower than that where the ground climbs: on a steep station it would take the
-    // chairs into the snow, so there the drawn rope is the checked one.
+    // The level piece from the wheel to the guide wheels hangs over the level ground of the station
+    // (#2157), however steep the line is there, and from the guide wheels on the chairs stay as high
+    // as the engineering checked. Where the ground is too near all the same, the rope skips that piece.
     TEST_F(KestrelLiftTool, TheDrawnRopeKeepsTheChairsOffTheGroundAtASteepStation)
     {
         struct Case
         {
             const char* Name;
             f32 (*Ground)(f32, f32);
-            f64 Grade;
-            std::array<bool, 2> Level; // whether a single and a double chair have room for the level piece in the valley
             f32 Start = 40.0f;
         };
-        for (const auto& [name, ground, grade, level, start] : { Case{ "10 %", [](f32, f32 z)
-                                                                       { return 5.0f + 0.10f * z; },
-                                                                       0.10,
-                                                                       { true, true } },
-                                                                 Case{ "60 %", [](f32, f32 z)
-                                                                       { return 5.0f + 0.60f * std::min(z, 180.0f); },
-                                                                       0.60,
-                                                                       { false, false } },
-                                                                 // Too low by a centimetre, at the guide wheels alone.
-                                                                 Case{ "26.3 %", [](f32, f32 z)
-                                                                       { return 5.0f + 0.263f * z; },
-                                                                       0.263,
-                                                                       { true, false } },
-                                                                 // The uphill rope runs over higher ground than the middle of the line.
-                                                                 Case{ "25 % and 26 % across", [](f32 x, f32 z)
-                                                                       { return 5.0f + 0.25f * std::min(z, 120.0f) + 0.26f * x; },
-                                                                       0.25,
-                                                                       { false, false } },
-                                                                 // A crest a metre in front of the wheel, between two readings a quarter apart.
-                                                                 Case{ "a crest", [](f32, f32 z)
-                                                                       { return 20.0f + (z < 43.0f ? 0.44f * std::max(0.0f, 1.0f - std::abs(z - 42.0f)) : 0.10f * (z - 43.0f)); },
-                                                                       0.10,
-                                                                       { false, true },
-                                                                       40.88f } })
+        for (const auto& [name, ground, start] : { Case{ "10 %", [](f32, f32 z)
+                                                         { return 5.0f + 0.10f * z; } },
+                                                   Case{ "45 %", [](f32, f32 z)
+                                                         { return 5.0f + 0.45f * std::min(z, 180.0f); } },
+                                                   // The uphill rope runs over higher ground than the middle of the line.
+                                                   Case{ "25 % and 26 % across", [](f32 x, f32 z)
+                                                         { return 5.0f + 0.25f * std::min(z, 120.0f) + 0.26f * x; } },
+                                                   // A crest a metre in front of the wheel, between two readings a quarter apart.
+                                                   Case{ "a crest", [](f32, f32 z)
+                                                         { return 20.0f + (z < 43.0f ? 0.44f * std::max(0.0f, 1.0f - std::abs(z - 42.0f)) : 0.10f * (z - 43.0f)); },
+                                                         40.88f } })
         {
-            for (const sizet chair : { sizet{ 0 }, sizet{ 1 } })
+            for (const std::string_view type : { "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
             {
-                const std::string_view type = chair == 0 ? "kestrel.lift.single_chair" : "kestrel.lift.double_chair";
                 SCOPED_TRACE(std::format("{} on {}", type, name));
                 m_Scene = Scene::Create();
                 m_Scene->SetRenderingEnabled(false);
                 m_Scene->PinGameContent();
                 auto& scene = *m_Scene;
                 StartSite(scene, true, 5'000'000, 256.0f, ground);
-                // 30 m: one span from station to station.
-                const auto built = Build(scene, Line(scene, type, { { 128.0f, start }, { 128.0f, start + 30.0f } }));
+                constexpr f32 length = 60.0f;
+                const auto built = Build(scene, Line(scene, type, { { 128.0f, start }, { 128.0f, start + length } }));
                 ASSERT_NE(built.Record, 0u);
                 LiftVisuals::World world;
                 LiftVisuals::Present(scene, world, 0.0, false);
@@ -3157,7 +3328,7 @@ namespace Kestrel::Tests
                 const f64 wheel = line.Layout.Supports[0].Ground + line.Layout.Supports[0].Height;
                 for (const bool outgoing : { true, false })
                 {
-                    for (f64 along = 0.1; along < 29.95; along += 0.1)
+                    for (f64 along = 0.1; along < length - 0.05; along += 0.1)
                     {
                         // Under this rope, not under the middle of the line.
                         const auto snow = C::GroundHeight(scene, glm::vec2(line.Layout.PointAt(along)) + glm::vec2((outgoing ? 0.5f : -0.5f) * line.Gauge, 0.0f));
@@ -3167,13 +3338,50 @@ namespace Kestrel::Tests
                         EXPECT_GT(drawn, geometry.CarrierDrop) << along << (outgoing ? " going up" : " coming back");
                         EXPECT_GE(drawn, std::min(geometry.CarrierDrop + LL::kCarrierGap, checked) - 0.01) << along << (outgoing ? " going up" : " coming back");
                     }
+                    // Where the slope runs across the line too, the bank under the double chair's wide gauge
+                    // is too near for the level piece: there the rope climbs from the wheel, as checked.
                     const f64 guide = DrawnRopeHeight(line, start, 1.4, outgoing);
-                    if (level[chair])
-                        EXPECT_NEAR(guide, wheel, 1e-4) << "control: where there is room it runs level";
+                    if (std::string_view(name).contains("across") && type.contains("double"))
+                        EXPECT_GT(guide, wheel + 0.1) << "it climbs from the wheel";
                     else
-                        EXPECT_GT(guide, wheel + 0.6 * grade * 1.4) << "it climbs from the wheel";
+                        EXPECT_NEAR(guide, wheel, 1e-4) << "it leaves the wheel level";
                 }
             }
+        }
+    }
+
+    // On a slope the ground levelled for the top station reaches out under the rope that climbs to
+    // it (#2157), and there a chair hangs a hand's width over the snow. A tower in front of the
+    // station holds the rope up, so only a line too short for one is refused.
+    TEST_F(KestrelLiftTool, LevelGroundRefusesNoChairliftThatHasRoomForATower)
+    {
+        static f32 s_Grade = 0.0f;
+        for (const std::string_view type : { "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
+        {
+            const auto geometry = GeometryFor(type);
+            const auto quote = [&](f32 length)
+            {
+                m_Scene = Scene::Create();
+                m_Scene->SetRenderingEnabled(false);
+                m_Scene->PinGameContent();
+                StartSite(*m_Scene, true, 50'000'000, 256.0f, [](f32, f32 z)
+                          { return 10.0f + s_Grade * z; });
+                return C::QuotePlacement(*m_Scene, Line(*m_Scene, type, { { 128.0f, 30.0f }, { 128.0f, 30.0f + length } }));
+            };
+            const auto shortest = static_cast<f32>(2.0 * geometry.MinSpan);
+            for (const f32 grade : { 0.02f, 0.05f, 0.10f, 0.15f, 0.20f, 0.30f, 0.45f })
+            {
+                s_Grade = grade;
+                for (const f32 length : { shortest, shortest + 5.0f, 60.0f, 100.0f, 200.0f })
+                {
+                    const auto result = quote(length);
+                    EXPECT_TRUE(result.Verdict.Accepted) << type << ", " << length << " m on " << 100.0f * grade << " %: " << result.Verdict.Reason;
+                }
+            }
+            s_Grade = 0.20f; // on 10 % the double chair's rope, 0.4 m higher, still has room
+            const auto refused = quote(30.0f);
+            EXPECT_FALSE(refused.Verdict.Accepted) << type;
+            EXPECT_TRUE(refused.Verdict.Reason.contains("Make the line at least")) << refused.Verdict.Reason;
         }
     }
 
@@ -3320,6 +3528,7 @@ namespace Kestrel::Tests
         for (u32 i = 0; i < count; ++i)
             ASSERT_TRUE(Lifts::Join(scene, built.Segment, Lifts::kGuestRiderBit | (i + 1), Lifts::Skill::Expert));
         Watched watch{ scene, built.Segment, count };
+        watch.Near = false; // near it they are put on the ground itself, which would hide a wrong reading
         const auto people = watch.At(0.0);
         ASSERT_EQ(people.size(), count);
         u32 beyond = 0, off = 0;

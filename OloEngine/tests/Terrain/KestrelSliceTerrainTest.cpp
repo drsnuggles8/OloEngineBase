@@ -658,10 +658,15 @@ namespace OloEngine::Tests
         }
         // The benchmark measures the trees, not the rock; the ground cover grows only around a camera on foot.
         FoliageComponent trees = forest;
-        trees.m_Layers.RemoveAll([](const FoliageLayer& layer)
-                                 { return layer.CoverRadius > 0.0f || !layer.FollowsForest; });
+        EXPECT_GT(trees.m_Layers.RemoveAll([](const FoliageLayer& layer)
+                                           { return layer.CoverRadius > 0.0f; }),
+                  0)
+            << "the start valley has lost its ground cover";
+        EXPECT_GT(trees.m_Layers.RemoveAll([](const FoliageLayer& layer)
+                                           { return !layer.FollowsForest; }),
+                  0)
+            << "the start valley has lost its rock";
         ASSERT_GT(trees.m_Layers.Num(), 0);
-        ASSERT_LT(trees.m_Layers.Num(), forest.m_Layers.Num()) << "the start valley has lost its ground cover";
         EXPECT_TRUE(trees == copy) << "the benchmark no longer represents the start scene";
         EXPECT_EQ(b.m_HeightmapPath, r.HeightmapContentPath);
         EXPECT_FLOAT_EQ(reloaded.GetComponent<TransformComponent>().Translation.x, static_cast<f32>(-0.5 * r.Import.ExtentEastMetres));

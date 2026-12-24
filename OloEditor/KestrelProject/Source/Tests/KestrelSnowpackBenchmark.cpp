@@ -276,6 +276,7 @@ namespace Kestrel::Tests
             GTEST_SKIP() << "Set OLO_KESTREL_SNOW_COST=1 on a quiet Release host";
         ASSERT_TRUE(SceneSerializer(m_Scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
         m_Scene->PinGameContent();
+        m_Scene->PrepareNewGameWorld(BareJanuary());
         RunFrames(1, 0.0f);
         const auto geo = GeoReference::Find(*m_Scene);
         const auto* weather = Weather::Find(*m_Scene);

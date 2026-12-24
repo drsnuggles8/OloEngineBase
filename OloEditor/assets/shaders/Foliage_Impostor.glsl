@@ -191,7 +191,7 @@ void main()
     {
         oloFoliageSnowApply(snowCover, snowLoad, card.Albedo, N, roughness, leafThickness);
         if (!oloFoliageSnowOnStone())
-            card.Albedo *= oloImpostorCrownShade();
+            card.Albedo *= oloImpostorCrownShade(snowLoad);
     }
 
     float viewDepth = (u_View * vec4(v_CardWorld, 1.0)).z;

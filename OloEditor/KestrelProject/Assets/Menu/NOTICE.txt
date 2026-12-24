@@ -27,4 +27,4 @@ Licence: Creative Commons Attribution 4.0 International, https://creativecommons
 Changed: the brightness of eight patches of turf, evened out and joined into a repeating tile.
 
 The BEV does not endorse KESTREL or OloEngine. The lettering is Jost, SIL Open Font License 1.1
-(Assets/Credits/FONTS.txt).
+(Assets/Credits/NOTICE.txt).

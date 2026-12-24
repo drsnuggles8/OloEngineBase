@@ -16,6 +16,7 @@
 #include "KestrelVisualCapture.h"
 
 #include "Kestrel/Presentation/KestrelOverlays.h"
+#include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -168,7 +169,7 @@ namespace Kestrel::Tests
         ASSERT_EQ(Clock::Now(*scene), kMorning);
         tick(64, 0.25f); // the shown sun catches up with the calendar's hour
 
-        // The opening view's focus on the valley base, at the game's opening pitch (1 radian).
+        // The first slope from above, one radian down.
         Entity camera = scene->GetPrimaryCameraEntity();
         ASSERT_TRUE(camera);
         StrategyCameraRig rig;

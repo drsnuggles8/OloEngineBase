@@ -55,6 +55,7 @@
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -115,21 +116,6 @@ namespace Kestrel::Tests
         {
             auto sites = scene.GetAllEntitiesWith<KestrelConstructionComponent>();
             return sites.get<KestrelConstructionComponent>(*sites.begin());
-        }
-
-        // A static model as the game draws a building: a mesh with its import settings' LOD chain.
-        void PlaceModel(Scene& scene, EditorAssetManager& assets, const std::string& file, glm::vec3 position, f32 yaw)
-        {
-            const auto handle = assets.GetAssetHandleFromFilePath(file);
-            ASSERT_NE(static_cast<u64>(handle), 0u) << file;
-            const auto model = AssetManager::GetAsset<MeshSource>(handle);
-            ASSERT_TRUE(model) << file;
-            auto entity = scene.CreateEntity(std::filesystem::path(file).stem().string());
-            auto& transform = entity.GetComponent<TransformComponent>();
-            transform.Translation = scene.AbsoluteToRebased(position);
-            transform.SetRotation(glm::angleAxis(yaw, glm::vec3(0, 1, 0)));
-            entity.AddComponent<MeshComponent>(model);
-            (void)ModelImporter::EnsureAutoLODGroup(entity);
         }
 
         // KestrelStart.olo at the start of a game in January 1960, paused, without its HUD: the HUD's scripts do
@@ -401,7 +387,7 @@ namespace Kestrel::Tests
                 { "Slope_ValleyStation", beside(slope[0], 7.0f, 13.0f, 1.7f), slope[0] + glm::vec3(1.0f, 1.4f, 0.0f) },
                 { "Slope_ValleyStation_Side", beside(slope[0], 13.0f, 1.0f, 1.7f), slope[0] + up * 1.8f },
                 { "Slope_TopStation", beside(slope[1], 8.0f, 8.0f, 1.7f), slope[1] + up * 2.0f },
-                { "StartCamera", glm::vec3(362.0f, 570.0f, -1666.0f), glm::vec3(362.0f, 570.0f, -1666.0f) - strategy(glm::vec3(0.0f), 1.0f) },
+                { "StartCamera", FirstDescent::kOverlook, FirstDescent::OverlookTarget() },
             };
 
             if (!reference)
@@ -433,21 +419,32 @@ namespace Kestrel::Tests
                 } }));
         }
 
-        // The village's plot without its trees, before every frame. The player's clearing is recorded but not drawn on the full
-        // mountain yet (#1855), so the terrain is asked itself.
-        void ClearTheVillagePlot(Scene& scene)
+        // The player's clearing is recorded but not drawn on the full mountain yet (#1855), so the terrain is asked itself.
+        // Called before every frame: the terrain's data is made with the first.
+        void ClearForest(Scene& scene, std::span<const ForestCorridor> corridors)
         {
             for (const auto entity : scene.GetAllEntitiesWith<TerrainComponent, TransformComponent>())
             {
                 Entity ground{ entity, &scene };
                 Ref<TerrainData> data = ground.GetComponent<TerrainComponent>().m_TerrainData;
                 if (!data)
-                    continue; // made with the first frame
-                const glm::vec3 origin = scene.RebasedToAbsolute(ground.GetComponent<TransformComponent>().Translation);
-                const auto row = [&](f32 z, f32 width)
-                { return ForestCorridor{ { 560.0f - origin.x, z - origin.z }, { 730.0f - origin.x, z - origin.z }, width }; };
-                EXPECT_TRUE(data->SetForestClearings(std::array{ row(-1600.0f, 80.0f), row(-1560.0f, 80.0f) }));
+                    continue;
+                const glm::vec3 absolute = scene.RebasedToAbsolute(ground.GetComponent<TransformComponent>().Translation);
+                const glm::vec2 origin(absolute.x, absolute.z);
+                std::vector<ForestCorridor> local(corridors.begin(), corridors.end());
+                for (ForestCorridor& corridor : local)
+                {
+                    corridor.From -= origin;
+                    corridor.To -= origin;
+                }
+                EXPECT_TRUE(data->SetForestClearings(local));
             }
+        }
+
+        // The village's plot without its trees, before every frame.
+        void ClearTheVillagePlot(Scene& scene)
+        {
+            ClearForest(scene, std::array{ ForestCorridor{ { 560.0f, -1600.0f }, { 730.0f, -1600.0f }, 80.0f }, ForestCorridor{ { 560.0f, -1560.0f }, { 730.0f, -1560.0f }, 80.0f } });
         }
 
         // The valley's houses under snow, by day: what the owner judges them by. Each house stands on the
@@ -573,9 +570,9 @@ namespace Kestrel::Tests
         };
         const std::array<LiftScene, 4> kLiftScenes{ {
             { "rope_tow", "kestrel.lift.rope_tow", 2.0f, { 367.0f, -1894.0f }, { "RopeTow_Drive", { -3.5f, 1.70f, 4.3f }, { 0.10f, 1.12f, -0.9f }, 44.0f }, { "RopeTow_Return", { 4.0f, 1.75f, -4.6f }, { 0.2f, 1.1f, 0.8f }, 48.0f } },
-            { "t_bar", "kestrel.lift.t_bar", 3.0f, { 461.0f, -2266.0f }, { "TBar_Valley", { 6.6f, 1.75f, 8.2f }, { 0.2f, 3.2f, 0.3f }, 50.0f }, { "TBar_Top", { 6.4f, 1.75f, -8.6f }, { 0.0f, 3.2f, 0.4f }, 50.0f } },
-            { "single_chair", "kestrel.lift.single_chair", 3.0f, { 461.0f, -2266.0f }, { "SingleChair_Valley", { 4.6f, 1.75f, 7.0f }, { -0.8f, 2.0f, 0.4f }, 48.0f }, { "SingleChair_Top", { -4.4f, 1.75f, -7.2f }, { 0.5f, 2.0f, -0.3f }, 48.0f } },
-            { "double_chair", "kestrel.lift.double_chair", 3.5f, { 461.0f, -2266.0f }, { "DoubleChair_Valley", { 5.2f, 1.8f, 11.0f }, { 0.0f, 2.7f, 1.2f }, 44.0f }, { "DoubleChair_Top", { -5.0f, 1.8f, -10.8f }, { 0.4f, 2.7f, -1.2f }, 44.0f } },
+            { "t_bar", "kestrel.lift.t_bar", 3.0f, { 438.0f, -2268.0f }, { "TBar_Valley", { 6.6f, 1.75f, 8.2f }, { 0.2f, 3.2f, 0.3f }, 50.0f }, { "TBar_Top", { 6.4f, 1.75f, -8.6f }, { 0.0f, 3.2f, 0.4f }, 50.0f } },
+            { "single_chair", "kestrel.lift.single_chair", 3.0f, { 438.0f, -2268.0f }, { "SingleChair_Valley", { 4.6f, 1.75f, 7.0f }, { -0.8f, 2.0f, 0.4f }, 48.0f }, { "SingleChair_Top", { -4.4f, 1.75f, -7.2f }, { 0.5f, 2.0f, -0.3f }, 48.0f } },
+            { "double_chair", "kestrel.lift.double_chair", 3.5f, { 438.0f, -2268.0f }, { "DoubleChair_Valley", { 5.2f, 1.8f, 11.0f }, { 0.0f, 2.7f, 1.2f }, 44.0f }, { "DoubleChair_Top", { -5.0f, 1.8f, -10.8f }, { 0.4f, 2.7f, -1.2f }, 44.0f } },
         } };
 
         // A spot of the valley with its own axes, as a Blender scene has them.
@@ -630,16 +627,6 @@ namespace Kestrel::Tests
             (void)ModelImporter::EnsureAutoLODGroup(entity);
         }
 
-        void Clear(Scene& scene, glm::vec2 at)
-        {
-            const auto clearing = Square(scene, C::Kind::Clear, "kestrel.work.clear", at.x, at.y, 29.5f);
-            const auto quote = C::QuotePlacement(scene, clearing);
-            if (quote.Verdict.Accepted)
-                ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kPlace, clearing));
-            else
-                std::cout << "[InGame] no clearing at " << at.x << ", " << at.y << ": " << quote.Verdict.Reason << '\n';
-        }
-
         TEST(KestrelSlopesInGame, StartValleyByDay)
         {
             const auto mode = Env::Get("OLO_KESTREL_INGAME");
@@ -661,14 +648,13 @@ namespace Kestrel::Tests
 
             if (kind == kLiftScenes.end())
             {
-                // The terrace stands on the valley floor; signs, groomer and snow gun on the hill, which rises towards -Z.
-                const Spot terrace{ scene.Raw(), { 324.0f, -1764.0f }, 0.0f };
-                const Spot yard{ scene.Raw(), { 296.0f, -1766.0f }, 0.0f };
+                // Terrace and yard on ground of less than 2 degrees, as far as the height map knows; signs, groomer and snow gun on the hill, 7 to 9
+                // degrees, which rises towards -Z.
+                const Spot terrace{ scene.Raw(), { 382.0f, -1751.0f }, 0.0f };
+                const Spot yard{ scene.Raw(), { 416.0f, -1710.0f }, 0.0f };
                 const Spot piste{ scene.Raw(), { 404.0f, -1822.0f }, -glm::half_pi<f32>() };
                 const Spot groomer{ scene.Raw(), { 436.0f, -1806.0f }, glm::pi<f32>() };
                 const Spot guns{ scene.Raw(), { 418.0f, -1796.0f }, glm::pi<f32>() };
-                for (const glm::vec2 at : { glm::vec2(290.0f, -1768.0f), glm::vec2(350.0f, -1768.0f), glm::vec2(396.0f, -1812.0f), glm::vec2(434.0f, -1812.0f) })
-                    ASSERT_NO_FATAL_FAILURE(Clear(*scene, at));
                 ASSERT_NO_FATAL_FAILURE(WaitForAClearMorning(*scene, terrace.Point(0, 0), []()
                                                              { return true; }));
 
@@ -734,7 +720,10 @@ namespace Kestrel::Tests
                     { "Terrace_StrategyCamera", strategy(terrace.Point(0, 0), 70.0f), terrace.Point(0, 0) },
                     { "Groomer_StrategyCamera", strategy(groomer.Point(0, 0), 50.0f), groomer.Point(0, 0) },
                 };
-                ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, []() {}));
+                ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, [&]()
+                                                     { ClearForest(*scene, std::array{ ForestCorridor{ { 382.0f, -1770.0f }, { 382.0f, -1720.0f }, 50.0f },
+                                                                                       ForestCorridor{ { 416.0f, -1722.0f }, { 416.0f, -1692.0f }, 36.0f },
+                                                                                       ForestCorridor{ { 396.0f, -1812.0f }, { 446.0f, -1812.0f }, 50.0f } }); }));
                 return;
             }
 
@@ -804,8 +793,11 @@ namespace Kestrel::Tests
                 const glm::vec3 seat = carrier - glm::vec3(0.0f, 1.2f, 0.0f);
                 views.push_back({ name + "_Carrier", seat + glm::vec3(3.4f, 0.4f, 2.0f), seat, 44.0f });
             }
+            // The game is to clear and level the ground of a station (#2157); until then the test clears it.
+            const glm::vec2 along = glm::normalize(kind->End - kLiftBottom);
             ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, [&]()
                                                  {
+                ClearForest(*scene, std::array{ ForestCorridor{ kLiftBottom, kind->End, 16.0f }, ForestCorridor{ kind->End - 14.0f * along, kind->End + 12.0f * along, 32.0f } });
                 LiftVisuals::Present(*scene, lifts, shown, true);
                 // The symbols are HUD.
                 for (const auto& [id, cable] : lifts.Lines)

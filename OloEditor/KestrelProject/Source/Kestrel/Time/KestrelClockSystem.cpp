@@ -6,8 +6,10 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
@@ -766,9 +768,13 @@ namespace Kestrel
             // Lifts after the ledger, whose month close they post into after; economy
             // before guests so midnight harvests yesterday's satisfied visitors before
             // Guests resets them and morning demand admissions run in the same tick;
-            // guests after lifts, whose tick they run through, second by second, and end (#2191).
+            // guests after lifts, whose tick they run through, second by second, and end (#2191);
+            // the patrol and the ski school after guests, so a crash is answered and a lesson
+            // posted in the tick they happen in. At midnight the guests close the reputation's
+            // day (#1860), so the patrol resets the response times after it has read them.
             static const std::array listeners{ Ledger::ClockListener(), Weather::ClockListener(), Lifts::ClockListener(),
-                                               Economy::ClockListener(), Guests::ClockListener(), Snow::ClockListener() };
+                                               Economy::ClockListener(), Guests::ClockListener(), Patrol::ClockListener(),
+                                               SkiSchool::ClockListener(), Snow::ClockListener() };
             return listeners;
         }
 
@@ -926,12 +932,22 @@ namespace Kestrel
         clockSystem
             .Reads(Simulation::kSimulationChannel)
             .Writes(Clock::kClockChannel);
+        // Two listeners may write one channel (the weather's, also written by the
+        // snowpack's autumn): the system declares it once.
+        std::vector<std::string> declared;
+        const auto declare = [&](std::string channel)
+        {
+            if (std::ranges::find(declared, channel) != declared.end())
+                return;
+            clockSystem.Writes(channel);
+            declared.push_back(std::move(channel));
+        };
         for (const Clock::SceneListener& listener : Clock::ListenerRegistry())
         {
             for (const std::string_view channel : listener.Writes)
-                clockSystem.Writes(channel);
+                declare(std::string(channel));
             for (const RngDomain domain : listener.RngDomains)
-                clockSystem.Writes(Simulation::RngChannel(domain));
+                declare(Simulation::RngChannel(domain));
         }
         // Presentation only: it writes the state view and the engine's
         // TimeOfDayComponent, and no simulation system reads either.

@@ -309,10 +309,14 @@ namespace OloEngine
         RHI::ResourceHandle prefilterMapID{};
         RHI::ResourceHandle brdfLutMapID{};
 
+        // Which of the material-local maps have a mip chain (MaterialMap bits).
+        // Only those are filtered anisotropically (issue #2168).
+        u32 mippedMaps = 0;
+
         // Field-wise equality (safe against struct padding, unlike memcmp)
         bool operator==(const PODMaterialData& o) const
         {
-            return shaderRendererID == o.shaderRendererID && baseColorFactor == o.baseColorFactor && emissiveFactor == o.emissiveFactor && metallicFactor == o.metallicFactor && roughnessFactor == o.roughnessFactor && normalScale == o.normalScale && occlusionStrength == o.occlusionStrength && enableIBL == o.enableIBL && iblIntensity == o.iblIntensity && alphaMode == o.alphaMode && alphaCutoff == o.alphaCutoff && materialKind == o.materialKind && skinProfileSlot == o.skinProfileSlot && skinSpecularTint == o.skinSpecularTint && skinEvaluationModel == o.skinEvaluationModel && transmissionFactor == o.transmissionFactor && ior == o.ior && thicknessFactor == o.thicknessFactor && attenuationSigma == o.attenuationSigma && albedoMapID == o.albedoMapID && metallicRoughnessMapID == o.metallicRoughnessMapID && normalMapID == o.normalMapID && aoMapID == o.aoMapID && emissiveMapID == o.emissiveMapID && thicknessMapID == o.thicknessMapID && skinTransmitScatter == o.skinTransmitScatter && skinTransmitScaling == o.skinTransmitScaling && skinThicknessBaseMM == o.skinThicknessBaseMM && skinSpecularLane == o.skinSpecularLane && skinOralLane == o.skinOralLane && skinOcularCorneaLane == o.skinOcularCorneaLane && skinOcularIrisLane == o.skinOcularIrisLane && skinOcularResponseLane == o.skinOcularResponseLane && skinOcularTintLane == o.skinOcularTintLane && skinDetailStrength == o.skinDetailStrength && environmentMapID == o.environmentMapID && irradianceMapID == o.irradianceMapID && prefilterMapID == o.prefilterMapID && brdfLutMapID == o.brdfLutMapID;
+            return shaderRendererID == o.shaderRendererID && baseColorFactor == o.baseColorFactor && emissiveFactor == o.emissiveFactor && metallicFactor == o.metallicFactor && roughnessFactor == o.roughnessFactor && normalScale == o.normalScale && occlusionStrength == o.occlusionStrength && enableIBL == o.enableIBL && iblIntensity == o.iblIntensity && alphaMode == o.alphaMode && alphaCutoff == o.alphaCutoff && materialKind == o.materialKind && skinProfileSlot == o.skinProfileSlot && skinSpecularTint == o.skinSpecularTint && skinEvaluationModel == o.skinEvaluationModel && transmissionFactor == o.transmissionFactor && ior == o.ior && thicknessFactor == o.thicknessFactor && attenuationSigma == o.attenuationSigma && albedoMapID == o.albedoMapID && metallicRoughnessMapID == o.metallicRoughnessMapID && normalMapID == o.normalMapID && aoMapID == o.aoMapID && emissiveMapID == o.emissiveMapID && thicknessMapID == o.thicknessMapID && skinTransmitScatter == o.skinTransmitScatter && skinTransmitScaling == o.skinTransmitScaling && skinThicknessBaseMM == o.skinThicknessBaseMM && skinSpecularLane == o.skinSpecularLane && skinOralLane == o.skinOralLane && skinOcularCorneaLane == o.skinOcularCorneaLane && skinOcularIrisLane == o.skinOcularIrisLane && skinOcularResponseLane == o.skinOcularResponseLane && skinOcularTintLane == o.skinOcularTintLane && skinDetailStrength == o.skinDetailStrength && environmentMapID == o.environmentMapID && irradianceMapID == o.irradianceMapID && prefilterMapID == o.prefilterMapID && brdfLutMapID == o.brdfLutMapID && mippedMaps == o.mippedMaps;
         }
     };
 
@@ -1070,6 +1074,8 @@ namespace OloEngine
 
         // Entity ID for picking
         i32 entityID = -1;
+        // The one entity a transparent decal covers, or -1 for everything inside its box.
+        i32 receiverEntityID = -1;
 
         // OIT program override. When non-zero, CommandDispatch::DrawDecal
         // substitutes this program ID for `shaderRendererID` so decal

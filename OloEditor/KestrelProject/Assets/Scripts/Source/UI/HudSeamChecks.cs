@@ -31,6 +31,9 @@ namespace Kestrel.UI
         private readonly AdvanceDialog m_Dialog = new AdvanceDialog();
         private NativeResort m_Resort;
 
+        // Named as in the scene, or after its class in a test's own scene.
+        private KestrelHud Hud() => (FindEntityByName("Kestrel HUD") ?? FindEntityByName("Kestrel.UI.KestrelHud"))?.As<KestrelHud>();
+
         private void OnCreate()
         {
             m_Resort = new NativeResort(() => 1_234_500,
@@ -49,7 +52,7 @@ namespace Kestrel.UI
             if (Request >= 0)
             {
                 m_Resort.RequestSpeed((SimSpeed)Request);
-                if (SendToHud && FindEntityByName("Kestrel.UI.KestrelHud")?.As<KestrelHud>()?.View is IResortCommands hudCommands)
+                if (SendToHud && Hud()?.View is IResortCommands hudCommands)
                     hudCommands.RequestSpeed((SimSpeed)Request);
                 Request = -1;
             }
@@ -73,7 +76,7 @@ namespace Kestrel.UI
             }
             if (AdvanceToNow)
             {
-                if (FindEntityByName("Kestrel.UI.KestrelHud")?.As<KestrelHud>()?.View is IResortCommands hud)
+                if (Hud()?.View is IResortCommands hud)
                     hud.RequestAdvance(new AdvanceRequest(m_Resort.Now, 0));
                 AdvanceToNow = false;
             }
@@ -191,6 +194,8 @@ namespace Kestrel.UI
             MissingFundsAreUnavailableNeverZero();
             BuildingStatusIsInWordsFromTheLifecycle();
             AdvanceTargetsBecomeOneCommandOnTheClocksCalendar();
+            TheOpeningDayAndTheFirstRunAreReachedInTheMorning();
+            ANewGameBeforeItsSeasonSaysOnceWhatToDo();
             AdvanceStopConditionsAndRefusalsAreInWords();
             LiftOperationIsInWordsAndMissingValuesAreSaid();
             TestProgressComesFromTheRunsDuration();
@@ -199,9 +204,25 @@ namespace Kestrel.UI
             EveryPartOfAFormIsCutAndReads();
             TheLegendsNotesTakeTheRoomThePanelLeaves();
             AClickMeansTheRowThatWasPressed();
+            ThePatrolSaysWhatIsMostUrgent();
+            ARunWithoutSnowSaysWhatItNeedsAndWhenItUsuallyOpens();
             ThemeChecks.Run();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
+        }
+
+        private static void ARunWithoutSnowSaysWhatItNeedsAndWhenItUsuallyOpens()
+        {
+            var open = new InfoPanelContent("Larch Meadow", "Piste", new StatusBadge(">", "Open", BadgeTone.Good), "Open\nConnected\nCtrl+L close", "Detail");
+            var thin = SnowServiceView.WithSnow(open, BuildingLifecycle.Open, BuildingClosures.None, 2, 125, 200, 20);
+            ExpectEqual("Closed for now: not enough snow", thin.Badge.Label, "the badge names the reason");
+            ExpectEqual("Closed for now: not enough snow\n12 of 20 cm of packed snow at the thinnest place\nUsually opens in about 3 weeks\nCtrl+L close",
+                        thin.Summary, "what it needs, when, and the controls");
+            var deep = SnowServiceView.WithSnow(open, BuildingLifecycle.Open, BuildingClosures.None, 1, 450, 200, 0);
+            ExpectEqual(BadgeTone.Good, deep.Badge.Tone, "enough snow leaves the run open");
+            ExpectEqual(open.Summary + "\n45 cm of packed snow at the thinnest place", deep.Summary, "an open run shows its snow");
+            var closed = SnowServiceView.WithSnow(open, BuildingLifecycle.Closed, BuildingClosures.None, 2, 0, 200, 0);
+            ExpectEqual("Open", closed.Badge.Label, "a run the player has not opened keeps its own state");
         }
 
         // The lift panel's test bar reads the site's test duration, not the first countdown it saw:
@@ -214,6 +235,43 @@ namespace Kestrel.UI
             Expect(Math.Abs(KestrelHud.TestProgress(90, 60)) < 1e-5f, "a countdown past the duration clamps to 0 %");
             Expect(Math.Abs(KestrelHud.TestProgress(0, 0) - 1.0f) < 1e-5f && Math.Abs(KestrelHud.TestProgress(5, 0)) < 1e-5f,
                    "an unknown duration shows done only when no time is left");
+        }
+
+        // The ski patrol (#1857): the sweeps before the day's average, a casualty in the list of problems, a
+        // piste's sweep with its time, and the keys' next crew.
+        private static void ThePatrolSaysWhatIsMostUrgent()
+        {
+            var watch = new PatrolView.Watch { Automatic = true, Hired = 3, OnDuty = 3, RunsHeld = 2, Reached = 4, AverageSeconds = 400 };
+            ExpectEqual("Patrol 3 on duty   |   2 pistes wait for the opening sweep", PatrolView.Line(watch), "morning");
+            watch.RunsHeld = 0;
+            ExpectEqual("Patrol 3 on duty   |   Help took 7 min on average today", PatrolView.Line(watch), "a quiet day");
+            ExpectEqual("No ski patrol hired", PatrolView.Line(new PatrolView.Watch()), "nobody hired");
+
+            Expect(PatrolView.Idle(new PatrolView.Watch { Automatic = true }) && !PatrolView.Idle(new PatrolView.Watch()), "a new resort's patrol has nothing to say");
+
+            // Somebody hurt is a problem with a place, so the list shows where and the feed says it (#2207).
+            ResortProblem hurt = PatrolView.Hurt(new PatrolView.Watch { Hired = 3, OnDuty = 3, Casualties = 1, NextHelpAt = 1_240 }, 1_000, "Larch Meadow", 7);
+            Expect(hurt.Level == ProblemLevel.Serious && hurt.HasPlace && hurt.Building == 7, "a hurt skier is serious, and the list can show where");
+            ExpectEqual("Skier hurt on Larch Meadow / Help in 4 min. / ", $"{hurt.What} / {hurt.Why} / {hurt.Helps}", "help on the way");
+            hurt = PatrolView.Hurt(new PatrolView.Watch { Hired = 3, Casualties = 1, NextHelpAt = 1_000 }, 1_300, "Larch Meadow", 7);
+            ExpectEqual("Help in under a minute.", hurt.Why, "help is due");
+            hurt = PatrolView.Hurt(new PatrolView.Watch { Casualties = 2, NextHelpAt = 1_000 + 38 * 60, NextHelpFromOutside = true }, 1_000, "Larch Meadow", 7);
+            ExpectEqual("2 skiers hurt / Valley rescue in 38 min. / Hire a ski patrol: Page Up in a piste's details.", $"{hurt.What} / {hurt.Why} / {hurt.Helps}", "nobody hired");
+
+            var calendar = new ResortCalendar(1950, 1, 1, 8 * 3600 + 30 * 60);
+            var run = new PatrolView.RunState { State = PatrolView.Sweep.Sweeping, At = 8 * 3600 + 12 * 60, Held = true, CoverSeconds = 200 };
+            string details = PatrolView.Details(watch, run, calendar);
+            Expect(details.Contains("Being swept, opens 08:12") && details.Contains("Help in 3 min") && details.Contains("Patrol auto (3)"), $"a held piste says when it opens: '{details}'");
+            run.State = PatrolView.Sweep.Pending;
+            run.Held = false;
+            run.CoverSeconds = uint.MaxValue;
+            details = PatrolView.Details(watch, run, calendar);
+            Expect(details.Contains("Open unswept") && details.Contains("No patroller on duty"), $"an unswept piste says so: '{details}'");
+
+            Expect(PatrolView.NextCrew(watch, KeyCode.PageUp, out bool automatic, out uint crew) && !automatic && crew == 4, "up from automatic adds to the crew hired now");
+            Expect(PatrolView.NextCrew(watch, KeyCode.PageDown, out automatic, out crew) && !automatic && crew == 2, "down takes one away");
+            Expect(!PatrolView.NextCrew(watch, KeyCode.Home, out _, out _), "already automatic: nothing to send");
+            Expect(!PatrolView.NextCrew(new PatrolView.Watch(), KeyCode.PageDown, out _, out _), "nobody left to take away");
         }
 
         public static void ChangeGrooming()
@@ -656,6 +714,7 @@ namespace Kestrel.UI
             ExpectEqual("Funds -1,500", HudFormat.Money(-150_000), "debt keeps its sign");
             ExpectEqual("Rating 5.0 / 5", HudFormat.Rating(float.PositiveInfinity), "rating clamps");
             ExpectEqual("Rating 0.0 / 5", HudFormat.Rating(-3), "rating clamps low");
+            ExpectEqual("Rating 4.3 / 5", HudFormat.Rating(4.25f), "half a tenth rounds up, as in the rating panel");
             ExpectEqual("Guests 1,000,000", HudFormat.Guests(1000000), "a million guests");
             ExpectEqual("Sat 1 Jan 10000  00:00", HudFormat.Date(new ResortDate(10000, 1, 1, 0)),
                         "the native clock can advance beyond System.DateTime's range");
@@ -712,7 +771,9 @@ namespace Kestrel.UI
             public int? Guests => GuestCount;
             public float? Rating => null;
             public SimSpeed Speed => SimSpeed.Paused;
-            public bool Advancing => false;
+            public bool Advancing { get; set; }
+            public bool InSkiSeason { get; set; } = true;
+            public ClockEvent? StoppedBy { get; set; }
             public SimSpeed LastRunningSpeed => SimSpeed.Speed1;
             public SimSpeed MaxSpeed => SimSpeed.Speed5;
             public string StopReason => null;
@@ -804,6 +865,88 @@ namespace Kestrel.UI
             dialog.Select(AdvanceTarget.NextMorning);
             Expect(!dialog.Submit(view, commands), "no clock, no advance");
             ExpectEqual("Cannot advance: the clock is unavailable", dialog.StatusText(view), "said in words");
+        }
+
+        // The season opens at midnight. Both targets of a new game go on from there, one command after
+        // another, to a morning on which the lifts open.
+        private static void TheOpeningDayAndTheFirstRunAreReachedInTheMorning()
+        {
+            const ulong day = ResortCalendar.SecondsPerDay;
+            const ulong morning = 8 * 3600 + 30 * 60;
+            var view = new ClockOnly { NowSeconds = 8 * 3600, InSkiSeason = false };
+            var dialog = new AdvanceDialog();
+            var commands = new RecordingCommands();
+            void Stop(ulong at, ClockEvent by)
+            {
+                view.Advancing = true;
+                ExpectEqual(null, dialog.Follow(view, commands, false), "nothing follows while it runs");
+                view.Advancing = false;
+                view.NowSeconds = at;
+                view.StoppedBy = by;
+                ExpectEqual(null, dialog.Follow(view, commands, false), "the snow's report comes a frame later");
+            }
+
+            dialog.Open(view);
+            ExpectEqual(AdvanceTarget.SeasonOpening, dialog.Target, "before the season its opening is offered first");
+            dialog.Submit(view, commands);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "the command is not applied yet");
+            Stop(44 * day, ClockEvent.SkiSeasonOpen);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "midnight is not the opening day's morning");
+            ExpectEqual(2, commands.Advances.Count, "it goes on by itself");
+            Expect((commands.Advances[1].StopMask & ClockEvents.Bit(ClockEvent.LiftsOpen)) != 0, "until the lifts open");
+            Stop(44 * day + morning, ClockEvent.LiftsOpen);
+            ExpectEqual(AdvanceTarget.SeasonOpening, dialog.Follow(view, commands, false), "and is there in the morning");
+            Expect(!dialog.IsUnderWay, "and done");
+
+            view.InSkiSeason = true;
+            var fresh = new AdvanceDialog();
+            fresh.Open(view);
+            ExpectEqual(AdvanceTarget.NextMorning, fresh.Target, "in the season the next morning is offered first");
+
+            commands.Advances.Clear();
+            dialog.Open(view);
+            dialog.Select(AdvanceTarget.FirstRun);
+            Expect(!dialog.Submit(view, commands, runOpened: false), "without an open piste there is nothing to wait for");
+            ExpectEqual("Cannot advance: no piste is open yet. Build one and open it", dialog.StatusText(view), "and it says so");
+            Expect(dialog.Submit(view, commands), "with one it goes");
+            Stop(45 * day + morning, ClockEvent.LiftsOpen);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "no snow yet");
+            ExpectEqual(2, commands.Advances.Count, "so on to the next morning");
+            Stop(46 * day + morning, ClockEvent.LiftsOpen);
+            ExpectEqual(AdvanceTarget.FirstRun, dialog.Follow(view, commands, true), "a run has enough snow");
+            ExpectEqual(2, commands.Advances.Count, "and no command follows");
+
+            dialog.Open(view);
+            dialog.Submit(view, commands);
+            Stop(46 * day + morning + 3600, ClockEvent.Alert);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "an alert ends the way there");
+            Expect(!dialog.IsUnderWay, "for good");
+            ExpectEqual(3, commands.Advances.Count, "nothing follows an alert");
+        }
+
+        private static void ANewGameBeforeItsSeasonSaysOnceWhatToDo()
+        {
+            var none = new List<ResortProblem>();
+            var view = new ClockOnly { InSkiSeason = false };
+            var events = new ResortEvents();
+            events.Update(view, none);
+            ExpectEqual(0, events.All.Count, "nothing in the night before the first morning");
+            view.NowSeconds = 8 * 3600;
+            events.Update(view, none);
+            events.Update(view, none);
+            ExpectEqual(1, events.All.Count, "one hint in the morning");
+            ExpectEqual(NotificationKind.Hint, events.All[0].Kind, "as a hint, which stays until it is clicked away");
+            var feed = new NotificationFeed(3);
+            feed.Update(events.All);
+            feed.Tick(600);
+            feed.Update(events.All);
+            ExpectEqual(1, feed.Visible.Count, "it does not leave by itself");
+            foreach (var other in new[] { new ClockOnly { NowSeconds = 8 * 3600 }, new ClockOnly { InSkiSeason = false, NowSeconds = 9 * ResortCalendar.SecondsPerDay } })
+            {
+                var quiet = new ResortEvents();
+                quiet.Update(other, none);
+                ExpectEqual(0, quiet.All.Count, "not in the season, and not in a game that has begun");
+            }
         }
 
         // The native lift view (#1743): the HUD's statuses and causes come from the

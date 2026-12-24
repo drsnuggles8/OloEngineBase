@@ -240,8 +240,9 @@ void main()
 
 #ifndef OLO_FOLIAGE_SHADOW
     // A rock face is half in the ground, and the flat card through its middle would lose what
-    // stands out. Drawn towards the eye it covers the same pixels, in front of the slope.
-    if (u_ImpostorAnchor.w > 0.5)
+    // stands out. Drawn towards the eye it covers the same pixels, in front of the slope. An
+    // orthographic view has no eye point to go towards.
+    if (u_ImpostorAnchor.w > 0.5 && u_Projection[3][3] < 0.5)
         cardWorld = u_CameraPosition + (cardWorld - u_CameraPosition) * (1.0 - min(0.12 * radius / max(length(toCam), 1e-3), 0.5));
 #endif
 

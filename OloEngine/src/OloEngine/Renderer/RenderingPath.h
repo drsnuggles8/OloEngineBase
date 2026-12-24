@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Renderer/MaterialFiltering.h"
 
 #include <array>
 #include <optional>
@@ -374,6 +375,17 @@ namespace OloEngine
         // colour and cover alone, 1 adds relief at one scale and single-scale
         // sparkle, 2 everything. The quality tier writes it.
         u32 SnowDetail = 2;
+
+        // --- Material texture anisotropy (issue #2168) ---
+        // Longest side of the footprint a mesh material's 2D maps are filtered
+        // over, in samples: 1 is isotropic, where a floor seen at a flat angle
+        // falls to a small mip and blurs. Which maps take it, and which never do:
+        // Renderer/MaterialFiltering.h. Read at every bind, so a change shows in
+        // the next frame. The quality tier writes it
+        // (ApplyTieringToRendererSettings) and the console variable
+        // OLO_MATERIAL_ANISOTROPY reads and writes this field; it is clamped where
+        // it is applied (SanitizeMaterialAnisotropy).
+        u32 MaterialAnisotropy = kMaterialAnisotropyDefault;
         // --- Groom LOD cross-fade (issues #1612, #1628) ---
         // Frames a hand-over is dithered across: both tiers are drawn through
         // complementary per-pixel masks while the incoming one's share ramps

@@ -103,7 +103,12 @@ namespace Kestrel.UI
         public static string Guests(int guests) => $"Guests {Number(guests)}";
 
         public static string Rating(float rating) =>
-            $"Rating {Math.Round(float.IsNaN(rating) ? 0 : Math.Max(0, Math.Min(5, rating)), 1).ToString("0.0", s_Culture)} / 5";
+            $"Rating {ReputationText.Stars(float.IsNaN(rating) ? 0 : rating)} / 5";
+
+        /// <summary>The rating after its caption: the stars, or why there are none.</summary>
+        public static string RatingValue(IResortStateView view) =>
+            view.Rating is float rating ? Rating(rating).Substring("Rating ".Length)
+            : view is NativeResort native ? native.MissingRating : "unavailable";
 
         /// <summary>The configured indicators on one line, in a fixed order.</summary>
         public static string Indicators(IResortStateView view, HudIndicators shown)
@@ -118,7 +123,7 @@ namespace Kestrel.UI
             if ((shown & HudIndicators.Guests) != 0)
                 parts.Add(view.Guests is int guests ? Guests(guests) : "Guests unavailable");
             if ((shown & HudIndicators.Rating) != 0)
-                parts.Add(view.Rating is float rating ? Rating(rating) : "Rating unavailable");
+                parts.Add("Rating " + RatingValue(view));
             return string.Join("   |   ", parts);
         }
 
@@ -188,6 +193,7 @@ namespace Kestrel.UI
         {
             NotificationKind.Problem => new StatusBadge("!", "Problem", BadgeTone.Alert),
             NotificationKind.Warning => new StatusBadge("?", "Warning", BadgeTone.Caution),
+            NotificationKind.Hint => new StatusBadge(">", "Next", BadgeTone.Good),
             _ => new StatusBadge("i", "Info", BadgeTone.Neutral)
         };
 

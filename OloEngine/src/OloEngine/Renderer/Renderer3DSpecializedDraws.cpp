@@ -88,6 +88,12 @@ namespace OloEngine
         return variant ? variant : s_Data.DecalGBufferShader;
     }
 
+    void Renderer3D::SetDecalReceiver(CommandPacket* packet, i32 receiverEntityID)
+    {
+        if (auto* command = packet ? packet->GetCommandData<DrawDecalCommand>() : nullptr)
+            command->receiverEntityID = receiverEntityID;
+    }
+
     CommandPacket* Renderer3D::DrawDecal(
         const glm::mat4& decalTransform,
         const glm::mat4& inverseDecalTransform,

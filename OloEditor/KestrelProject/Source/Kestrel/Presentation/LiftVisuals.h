@@ -5,6 +5,7 @@
 #include "Kestrel/Presentation/LiftBoarding.h"
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 
+#include <functional>
 #include <array>
 #include <optional>
 #include <string>
@@ -18,6 +19,11 @@ namespace Kestrel::LiftVisuals
     inline constexpr f32 kDrumEnd = 1.54f;
     inline constexpr f32 kShankTop = 1.62f;
     inline constexpr f32 kBarDrop = 2.97f;
+
+    // A chair hangs by its weight, turned about the grip with its seat to the front: radians,
+    // empty (13 degrees, the models' surfaces weighed) and with somebody in it (6).
+    inline constexpr f32 kHangsEmpty = 0.2269f;
+    inline constexpr f32 kHangsLoaded = 0.1047f;
 
     // How far ahead of its own time a queue's departures are worked out.
     inline constexpr f64 kForecastSeconds = 5.0;
@@ -60,17 +66,37 @@ namespace Kestrel::LiftVisuals
     };
 
     // The ground around a station in the station's own frame, one height every Step metres.
+    // How a pair of skis lies on uneven ground: its height at the boots and its rise a metre ahead.
+    struct Footing
+    {
+        f32 Height = 0.0f;
+        f32 Rise = 0.0f;
+    };
+    // `ground` is the height so many metres ahead of the boots, from kFootingReach behind them on. A ski is
+    // stiff, and whoever comes to the edge of levelled ground does not tip over it at once: the rise
+    // follows over three metres, and the skis are lifted to what lies ahead before they reach it. No
+    // part of them is under the snow; near such an edge they are a hand's breadth over it.
+    inline constexpr f32 kFootingReach = 1.5f;
+    [[nodiscard]] Footing StandOn(const std::function<f32(f32)>& ground);
+
     struct GroundGrid
     {
         glm::vec2 First{ 0.0f };
         f32 Step = 2.0f;
+        f32 Aside = 0.0f; // metres from column to column, 0: Step
         i32 Across = 0;
         i32 Down = 0;
+        static constexpr i32 kFine = 4;
+        i32 Coarse = -1; // rows from the first on that are Step apart; the later ones are a kFine-th of it. -1: all are
         OloEngine::TArray<f32> Heights;
 
+        [[nodiscard]] f32 ColumnX(i32 column) const;
+        [[nodiscard]] f32 RowZ(i32 row) const;
         // Outside it, the height at its edge.
         [[nodiscard]] f32 At(glm::vec2 local) const;
         // What it rises a metre along x and z there, over a ski's length.
+        // `local`, or the nearest place that is on the grid.
+        [[nodiscard]] glm::vec2 Within(glm::vec2 local) const;
         [[nodiscard]] glm::vec2 RiseAt(glm::vec2 local) const;
     };
 
@@ -150,6 +176,7 @@ namespace Kestrel::LiftVisuals
         OloEngine::TArray<LiftBoarding::Departure> Leaving; // from the queue's head; empty when not Near
         bool Foreseen = false;                              // Leaving is this frame's forecast, even if nobody leaves soon
         OloEngine::TArray<f32> DrawnDown;                   // per grip: 0 a T-bar wound in, 1 behind its riders
+        OloEngine::TArray<f32> Loaded;                      // per grip: 0 an empty chair, 1 with somebody in it
         f64 LastBoarded = 1.0e9;                            // drive seconds since a carrier passed the wheel for somebody
         OloEngine::TArray<u64> Owners;
         u64 Moving = 0;

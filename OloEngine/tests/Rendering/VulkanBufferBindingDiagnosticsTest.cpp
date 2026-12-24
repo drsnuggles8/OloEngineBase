@@ -124,6 +124,14 @@ namespace OloEngine::Tests
             }
         }
 
+        // A map with a single mip level carries the isotropic sampler's bit in its lane (#2168).
+        for (u32 lane = 0; lane < 5u; ++lane)
+        {
+            auto block = good;
+            block.HeapOffsets[lane / 4u][static_cast<glm::length_t>(lane % 4u)] |= HeapBinding::kShaderHeapIsotropicBit;
+            EXPECT_TRUE(readable(block)) << "lane " << lane;
+        }
+
         // The thickness lane says "no map" with an offset of its own, so it
         // counts only where the material samples it.
         auto thickness = good;
@@ -131,6 +139,8 @@ namespace OloEngine::Tests
         thickness.UseThicknessMap = 1;
         EXPECT_FALSE(readable(thickness));
         thickness.ThicknessMapHeapOffset = kFirst;
+        EXPECT_TRUE(readable(thickness));
+        thickness.ThicknessMapHeapOffset = kFirst | HeapBinding::kShaderHeapIsotropicBit;
         EXPECT_TRUE(readable(thickness));
 
         // A block never written, one too short to hold the lanes, and no heap.

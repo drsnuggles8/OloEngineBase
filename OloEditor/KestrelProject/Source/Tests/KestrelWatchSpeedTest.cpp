@@ -61,6 +61,7 @@ namespace Kestrel::Tests
             void Open(u64 when, u32 visitorsPerDay = 2'500)
             {
                 ASSERT_NO_FATAL_FAILURE(BuildFirstDescent(World));
+                CoverWithSnow(*World); // the piste needs it to open (#2169)
                 Clock::Find(*World)->StepBudgetMicroseconds = 0;
                 const auto* site = Construction::Find(*World);
                 const auto built = LiftTool::FindBuilt(*World, site->Records[0].Id);
@@ -191,7 +192,7 @@ namespace Kestrel::Tests
             GC::ProxyWorld world;
             world.Watching = true;
             world.Cableways.Joining = &world.Ahead.Joining;
-            world.Cableways.ForecastSeconds = 20.0;
+            world.Cableways.ForecastSeconds = 65.0;
             std::array<GC::BodyClips, GC::kMaxBodies> clips{};
             for (auto& body : clips)
                 body.Duration.fill(1.0f);
@@ -222,7 +223,13 @@ namespace Kestrel::Tests
                     pace[id] = step;
                     widest = std::max(widest, step);
                     if (step >= 0.3f && ++jumps < 20)
-                        ADD_FAILURE() << "guest " << id << " moves " << step << " m at " << now - static_cast<f64>(from) << " s";
+                    {
+                        const auto* guest = Guests::FindGuest(*Guests::Find(scene), Lifts::kGuestRiderBit | id);
+                        ADD_FAILURE() << "guest " << id << " moves " << step << " m at " << now - static_cast<f64>(from) << " s"
+                                      << (guest ? std::format(" (as the clock has it: activity {}, place {}, since {} s, until {} s)", static_cast<u32>(guest->Act), guest->Where,
+                                                              static_cast<f64>(guest->Since) - static_cast<f64>(from), static_cast<f64>(guest->WakeAt) - static_cast<f64>(from))
+                                                : std::string(" (not there by the clock)"));
+                    }
                 }
                 // The frame in which somebody passes a junction, or joins the queue.
                 for (const auto& act : world.Ahead.Known())
@@ -231,7 +238,8 @@ namespace Kestrel::Tests
                         continue;
                     const u64 id = act.After.Id & ~Lifts::kGuestRiderBit;
                     boarded += act.After.Act == Guests::Activity::WithLift;
-                    if (act.After.Act != Guests::Activity::Skiing || !pace.contains(id))
+                    // Over a run of a second beside a station it stands.
+                    if (act.After.Act != Guests::Activity::Skiing || !pace.contains(id) || act.By.Rest != 0 || act.By.OffLift != 0)
                         continue;
                     ++onward;
                     stopped += pace[id] < 0.02f;
@@ -261,7 +269,7 @@ namespace Kestrel::Tests
         GC::ProxyWorld world;
         world.Watching = true;
         world.Cableways.Joining = &world.Ahead.Joining;
-        world.Cableways.ForecastSeconds = 20.0;
+        world.Cableways.ForecastSeconds = 65.0;
         std::map<u64, u64> joined;                             // the second of the last act, for those with the lift
         std::map<std::pair<u64, u64>, std::pair<f64, u64>> on; // guest and that second: when first seen on a carrier, and its arrival
         for (u32 i = 0; i < 6 * 60 * 60; ++i)

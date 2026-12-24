@@ -426,6 +426,159 @@ namespace Kestrel::Tests
         EXPECT_GT(turned, 30u);
     }
 
+    // A queue was one figure many times over: seven of ten neighbours stood alike.
+    TEST(LiftBoarding, NeighboursInAQueueDoNotStandAlike)
+    {
+        auto machine = Machine(LB::Kind::Chair, 1);
+        machine.IntervalMs = 25'000;
+        const auto valley = LB::PlanValley(machine, 1.2f);
+        Lifts::Lift lift;
+        constexpr u32 count = 40;
+        for (u32 i = 0; i < count; ++i)
+            lift.Queue.Add({ i + 1, 0, Lifts::Skill::Expert });
+        u32 pairs = 0, alike = 0;
+        std::vector<LB::Moment> last;
+        for (f64 time = 100.0; time < 190.0; time += 0.05)
+        {
+            const auto departures = LB::Forecast(lift, machine, valley, false, 100, time, 5.0);
+            const std::span<const LB::Departure> all(departures.GetData(), static_cast<sizet>(departures.Num()));
+            std::vector<LB::Moment> now;
+            for (u32 i = 0; i < count; ++i)
+                now.push_back(LB::Waiting(valley, all, i, i, i + 1, time, { true, 0.0 }));
+            constexpr f32 way = 1.0f / static_cast<f32>(LB::kWays);
+            // Which figure an eye sees: a way to stand it is well into, a scene, or just standing.
+            const auto figure = [&](const LB::Moment& moment)
+            {
+                if (moment.Look != LB::Pose::Stand)
+                    return 100 + 2 * static_cast<i32>(moment.Look) + static_cast<i32>(moment.Share >= 0.5f);
+                const f32 part = std::floor(moment.Way / way);
+                return moment.Way - part * way > 0.5f * LB::kWayIn * way ? static_cast<i32>(part) : -1;
+            };
+            for (u32 i = 0; i < count; ++i)
+            {
+                if (!last.empty() && now[i].Look == LB::Pose::Stand && last[i].Look == LB::Pose::Stand)
+                    ASSERT_LT(std::abs(std::remainder(now[i].Way - last[i].Way, way)), 0.02f) << i << " at " << time << " s: shifts, and does not jump";
+                else if (!last.empty() && now[i].Look != last[i].Look)
+                    ASSERT_LT(std::abs(std::remainder(last[i].Way + now[i].Way, way)), 0.02f) << i << " at " << time << " s: anything else begins and ends in Queue";
+                // The one beside it and the one behind it.
+                for (const u32 other : { i + 1, i + 4 })
+                {
+                    if (other >= count)
+                        continue;
+                    ++pairs;
+                    alike += figure(now[i]) == figure(now[other]);
+                }
+            }
+            last = std::move(now);
+        }
+        EXPECT_LT(alike, pairs / 3);
+        // A hand over the eyes is up now and then, and never for long.
+        u32 looks = 0, stands = 0;
+        for (u64 person = 1; person <= 60; ++person)
+        {
+            f64 up = 0.0;
+            for (f64 time = 0.0; time < 1'200.0; time += 0.1)
+            {
+                LB::Moment moment;
+                LB::PassTheTime(person, time, moment);
+                const bool looksOut = moment.Look == LB::Pose::Stand && moment.Way * static_cast<f32>(LB::kWays) > static_cast<f32>(LB::kWays - 1);
+                stands += moment.Way > 0.0f;
+                looks += looksOut;
+                up = looksOut ? up + 0.1 : 0.0;
+                ASSERT_LT(up, 4.3) << person << " at " << time << " s";
+            }
+        }
+        EXPECT_GT(looks, 0u);
+        EXPECT_LT(looks, stands / 25);
+    }
+
+    // Every fifth stood on somebody's skis: a row is 1.6 m behind the next one, and a ski is 1.9 m long.
+    TEST(LiftBoarding, NobodyInAQueueStandsOnSomebodysSkis)
+    {
+        const auto valley = LB::PlanValley(Machine(LB::Kind::Chair, 2), 1.2f);
+        constexpr u32 count = 120;
+        u32 crossed = 0, stood = 0;
+        std::vector<LB::Stance> places;
+        for (u32 i = 0; i < count; ++i)
+            places.push_back(LB::QueuePlace(valley, i, static_cast<f32>(i), { LB::Unit(i + 1, 21), LB::Unit(i + 1, 22) }));
+        const auto crosses = [&](const LB::Stance& one, const LB::Stance& other)
+        {
+            // Points along the skis of one, in the frame of the other.
+            for (const f32 side : { -0.12f, 0.12f })
+            {
+                for (f32 along = -0.88f; along <= 1.0f; along += 0.04f)
+                {
+                    const f32 c = std::cos(one.Yaw), s = std::sin(one.Yaw);
+                    const glm::vec2 at(one.At.x + side * c + along * s - other.At.x, one.At.z - side * s + along * c - other.At.z);
+                    const f32 oc = std::cos(other.Yaw), os = std::sin(other.Yaw);
+                    const glm::vec2 local(at.x * oc - at.y * os, at.x * os + at.y * oc);
+                    if (local.y > -0.88f && local.y < 1.0f && std::abs(std::abs(local.x) - 0.12f) < 0.06f)
+                        return true;
+                }
+            }
+            return false;
+        };
+        for (u32 i = 12; i < count; ++i) // behind where four files become two
+        {
+            ++stood;
+            for (u32 other = i - 9; other < i; ++other)
+            {
+                if (crosses(places[i], places[other]))
+                {
+                    ++crossed;
+                    break;
+                }
+            }
+        }
+        EXPECT_LT(crossed, stood / 10);
+    }
+
+    // Long gliding steps, as people take on skis: they took five a second, half a metre each.
+    TEST(LiftBoarding, NobodyTripsAlongInTinySteps)
+    {
+        const auto machine = Machine(LB::Kind::Chair, 2);
+        const auto valley = LB::PlanValley(machine, 1.2f);
+        Lifts::Lift lift;
+        constexpr u32 count = 24;
+        for (u32 i = 0; i < count; ++i)
+            lift.Queue.Add({ i + 1, 0, Lifts::Skill::Expert });
+        constexpr f64 frame = 1.0 / 60.0;
+        std::vector<LB::Moment> last;
+        u32 walking = 0, aside = 0;
+        for (f64 time = 2.0; time < 60.0; time += frame)
+        {
+            const auto departures = LB::Forecast(lift, machine, valley, false, 0, time, 8.0);
+            const std::span<const LB::Departure> all(departures.GetData(), static_cast<sizet>(departures.Num()));
+            std::vector<LB::Moment> now;
+            for (u32 i = 0; i < count; ++i)
+                now.push_back(LB::Waiting(valley, all, i, i, i + 1, time, { true }));
+            for (u32 i = 0; i < count && !last.empty(); ++i)
+            {
+                aside += now[i].Look == LB::Pose::SideStep;
+                if (now[i].Look != last[i].Look || (now[i].Look != LB::Pose::Shuffle && now[i].Look != LB::Pose::SideStep))
+                    continue;
+                ++walking;
+                const f32 steps = 2.0f * std::abs(std::remainder(now[i].Share - last[i].Share, 1.0f)) / static_cast<f32>(frame);
+                ASSERT_LT(steps, now[i].Look == LB::Pose::SideStep ? 3.3f : 2.8f) << "steps a second, " << i << " at " << time << " s";
+            }
+            last = std::move(now);
+        }
+        EXPECT_GT(walking, 500u);
+        EXPECT_GT(aside, 100u) << "onto the mark";
+        // At one pace, but for its first and its last moments.
+        f32 before = 0.0f;
+        for (f32 x = 0.01f; x <= 1.0f; x += 0.01f)
+        {
+            const f32 at = LB::Steadily(x);
+            ASSERT_GE(at, before);
+            ASSERT_LT(at - before, 0.01f * LB::kSteadyPeak + 1e-4f);
+            before = at;
+        }
+        EXPECT_FLOAT_EQ(LB::Steadily(0.0f), 0.0f);
+        EXPECT_FLOAT_EQ(LB::Steadily(1.0f), 1.0f);
+        EXPECT_NEAR(LB::Steadily(0.5f), 0.5f, 1e-5f);
+    }
+
     // Who comes or goes in the middle of something does it standing: only what fits between
     // the two is begun.
     TEST(LiftBoarding, NobodyBeginsWhatTheyCannotFinish)
@@ -669,7 +822,7 @@ namespace Kestrel::Tests
                 const auto start = LB::Leaving(summit, valley.Seats, seat, 0.0);
                 EXPECT_NEAR(start.Place.At.x, summit.HalfGauge + LB::SeatAcross(summit.Type, valley.Seats, seat), 1e-3f) << "where the carrier had it";
                 EXPECT_NEAR(start.Place.At.z, summit.Release, 1e-3f);
-                EXPECT_FLOAT_EQ(start.Share, 1.0f) << "still in the ride's pose";
+                EXPECT_FLOAT_EQ(start.Share, 0.0f) << "still in the ride's pose";
                 const auto soon = LB::Leaving(summit, valley.Seats, seat, 0.05);
                 EXPECT_NEAR(glm::distance(start.Place.At, soon.Place.At) / 0.05f, summit.RopeSpeed, 0.1f * summit.RopeSpeed);
                 const auto end = LB::Leaving(summit, valley.Seats, seat, 100.0);
@@ -685,6 +838,38 @@ namespace Kestrel::Tests
                 EXPECT_LT(Flat(left.At, LB::Leaving(summit, valley.Seats, 0, 100.0).Place.At), 1e-3f) << "where the way out ends";
             }
             EXPECT_LT(summit.ExitSeconds(), 6.0f) << "stopped before the next carrier's riders come";
+        }
+    }
+
+    // Films showed riders whirled round by a quarter turn while they still sat, and then sliding
+    // away as they would stand in a queue.
+    TEST(LiftBoarding, RidersGetUpFirstThenTurnAndSlideOnBentKnees)
+    {
+        for (const auto& [name, valley, summit] : Stations())
+        {
+            SCOPED_TRACE(name);
+            const bool chair = summit.Type == LB::Kind::Chair;
+            constexpr f64 frame = 1.0 / 60.0;
+            auto last = LB::Leaving(summit, valley.Seats, 0, 0.0);
+            f32 turned = 0.0f;
+            for (f64 since = frame; since < summit.ExitSeconds() + 1.0; since += frame)
+            {
+                const auto now = LB::Leaving(summit, valley.Seats, 0, since);
+                const f32 speed = glm::distance(now.Place.At, last.Place.At) / static_cast<f32>(frame);
+                const f32 turn = std::abs(std::remainder(now.Place.Yaw - last.Place.Yaw, 6.2831853f)) / static_cast<f32>(frame);
+                turned = std::max(turned, std::abs(now.Place.Yaw));
+                // The outer one of two goes the longer way round.
+                ASSERT_LT(speed, (valley.Seats > 1 ? 1.35f : 1.1f) * summit.RopeSpeed) << since << " s";
+                ASSERT_LT(glm::degrees(turn), chair ? 170.0f : 260.0f) << since << " s";
+                const bool gettingUp = now.Look == LB::Pose::GetOffBar || now.Look == LB::Pose::GetOffChair;
+                if (chair && gettingUp && now.Share < 0.5f)
+                    ASSERT_LT(glm::degrees(std::abs(now.Place.Yaw)), 5.0f) << "still sits after " << since << " s";
+                if (speed > 0.6f)
+                    ASSERT_NE(now.Look, LB::Pose::Stand) << "slides at " << speed << " m a second after " << since << " s";
+                last = now;
+            }
+            EXPECT_GT(glm::degrees(turned), 60.0f) << "control: it does turn aside";
+            EXPECT_EQ(last.Look, LB::Pose::Stand);
         }
     }
 

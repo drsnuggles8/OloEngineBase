@@ -251,6 +251,10 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | D-22 | Accepted; owner decision 2026-12-22, first round owed by #2170 after CP1 | [D-22](VISION.md#d-22) |
 | D-23 | Accepted; owner decision 2026-12-22 | [D-23](experience/advisors-and-onboarding.md#d-23) |
 | D-24 | Accepted; owner decision 2026-12-22 | [D-24](validation/playtesting.md#d-24) |
+| D-25 | Accepted; owner decision 2026-12-22, delivered by #2169 | [D-25](gameplay/time-and-history.md#d-25) |
+| D-26 | Accepted; owner decision 2026-12-22, delivered by #2169 | [D-26](gameplay/snow-and-weather.md#d-26) |
+| D-27 | Accepted; owner decision 2026-12-22, delivered by #2169; weather modes in #2184 | [D-27](gameplay/snow-and-weather.md#d-27) |
+| D-28 | Accepted; owner decision 2026-12-23, delivered by #2169; the exact spot is judged at a playtest | [D-28](gameplay/geography.md#d-28) |
 
 AUD-21 to AUD-28 are owner decisions of 2026-11-28 from the EXP-17 backlog reconciliation, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309).
 
@@ -261,5 +265,9 @@ D-18 and D-19 are owner decisions of 2026-12-11 on the lift simulation, recorded
 D-20 is an owner decision of 2026-12-17 on the CP1 UI visual themes, recorded [on #2071](https://github.com/drsnuggles8/OloEngineBase/issues/2071#issuecomment-7801361627).
 
 D-21 to D-24 are owner decisions of 2026-12-22 on how KESTREL is designed and playtested, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7948610341). They were prompted by habits Valve is often described as having; no source is quoted.
+
+D-25 is an owner decision of 2026-12-22 on the day a new game starts, recorded [on #2169](https://github.com/drsnuggles8/OloEngineBase/issues/2169#issuecomment-7949361285).
+
+D-26 and D-27 are owner decisions of 2026-12-22 on runs without snow and on every winter being different, recorded [on #2169](https://github.com/drsnuggles8/OloEngineBase/issues/2169#issuecomment-7962347875).
 
 Source: [v0.15 register](archive/KESTREL-design-register-v0.15.md) and [v0.4 audit](archive/KESTREL-consistency-audit-v0.4.md).

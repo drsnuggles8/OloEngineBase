@@ -4,7 +4,8 @@
 // (a piste, a planned road, a handle to drag). Guide: docs/guides/ground-marks.md.
 //
 // A mark is baked into a small image and projected straight down, so it lies on whatever
-// faces up below it: terrain at any detail level, displaced snow, a flat roof. It draws on
+// faces up of the terrain below it, at any detail level and on displaced snow, and on nobody who
+// stands there. Over no terrain it lies on whatever faces up in its box. It draws on
 // every render path the decal pass serves. The entity is runtime-owned: a save never holds it.
 
 #include "OloEngine/Core/Base.h"
@@ -49,6 +50,14 @@ namespace OloEngine
         std::span<const GroundBandPoint> Line;
         // The neighbour paints what both cover. Exactly one of two neighbours must say so of the other.
         bool OwnsSharedGround = false;
+    };
+
+    // A place the band leads into, such as a lift's station: no edge line within Radius of it, and
+    // from there it comes back over half of that again. The fill stays.
+    struct GroundBandOpening
+    {
+        glm::vec2 Position{ 0.0f };
+        f32 Radius = 0.0f;
     };
 
     // Colours are linear RGB and coverage, lengths are metres.
@@ -110,7 +119,8 @@ namespace OloEngine
     // point, so dashes and arrows run on from piece to piece. Empty for fewer than two points, a
     // non-finite value or a width that is not positive.
     [[nodiscard]] GroundMarkImage BakeGroundBand(std::span<const GroundBandPoint> line, std::span<const GroundBandNeighbour> neighbours,
-                                                 const GroundBandStyle& style, GroundMarkBlend blend, f32 start = 0.0f);
+                                                 const GroundBandStyle& style, GroundMarkBlend blend, f32 start = 0.0f,
+                                                 std::span<const GroundBandOpening> openings = {});
 
     // A round spot of radius 1 around the origin; scale it with GroundMarkPlacement::Size.
     [[nodiscard]] GroundMarkImage BakeGroundDisc(const GroundDiscStyle& style, GroundMarkBlend blend, u32 side = 128);

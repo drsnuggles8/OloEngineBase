@@ -10,8 +10,10 @@ namespace Kestrel
     internal static partial class InternalCalls
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern string Construction_GetPlacementQuote(ulong definition, long quotedCost, float x, float z, out float centerY,
-                                                                     out ulong terrainSource, out ulong forestSource);
+        internal static extern string Construction_GetPlacementQuote(ulong definition, ulong replacement, float x, float z, out long cost, out long earthworks,
+                                                                     out float centerY, out ulong terrainSource, out ulong forestSource);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern bool Construction_GetPreviewPad(int index, out Vector3 center, out Vector2 size, out float heading);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern void Construction_GetWorldOrigin(out Vector3 origin);
         [MethodImpl(MethodImplOptions.InternalCall)]
@@ -67,25 +69,47 @@ namespace Kestrel
             public float[] Points;
         }
 
-        /// <summary>The native preview of a building at the hit point: null when it can be placed, else
-        /// the reason. Either way `uses` names the grading and forest clearing the footprint lies on,
-        /// which the placement must send.</summary>
-        public static string PlacementRefusal(BuildingDefinition building, Vector3 hit, out float centerY, out Uses uses)
+        /// <summary>The native preview of a building at one point, new or in the place of another.</summary>
+        internal struct BuildingQuote
         {
-            string refusal = InternalCalls.Construction_GetPlacementQuote(building.Reference, building.Cost, hit.X, hit.Z, out centerY,
-                                                                          out ulong terrain, out ulong forest);
-            uses = new Uses { TerrainSource = terrain, ForestSource = forest };
-            return refusal;
+            /// <summary>Null when it can be placed, else the reason.</summary>
+            public string Refusal;
+            /// <summary>The whole price, earthworks included; 0 when refused before it was known.</summary>
+            public long Cost;
+            /// <summary>The part of the price that levels the ground under it (#2157).</summary>
+            public long Earthworks;
+            public float CenterY;
+            /// <summary>The grading and forest clearing the footprint lies on, which the placement must send.</summary>
+            public Uses Uses;
         }
 
-        /// <summary>Places a building at the hit point, or replaces `replacement` with it, relying on `uses`
-        /// (from <see cref="PlacementRefusal"/>), so the module checks the dependencies the tool sent.</summary>
-        public static CommandReceipt Place(BuildingDefinition building, Vector3 hit, Uses uses, ulong replacement = 0)
+        public static BuildingQuote QuoteBuilding(BuildingDefinition building, Vector3 hit, ulong replacement = 0)
+        {
+            var quote = new BuildingQuote();
+            quote.Refusal = InternalCalls.Construction_GetPlacementQuote(building.Reference, replacement, hit.X, hit.Z, out quote.Cost,
+                                                                         out quote.Earthworks, out quote.CenterY, out quote.Uses.TerrainSource, out quote.Uses.ForestSource);
+            return quote;
+        }
+
+        /// <summary>The price as the build tools show it: the earthworks and the forest clearing in it on their
+        /// own when there are any.</summary>
+        public static string PriceText(long cost, long earthworks, long clearing = 0)
+        {
+            string text = $"Cost {KestrelMoney.FormatMoney(cost)}";
+            string parts = earthworks > 0 ? $"earthworks {KestrelMoney.FormatMoney(earthworks)}" : "";
+            if (clearing > 0)
+                parts += (parts.Length > 0 ? ", " : "") + $"clearing {KestrelMoney.FormatMoney(clearing)}";
+            return parts.Length > 0 ? $"{text} ({parts})" : text;
+        }
+
+        /// <summary>Places a building at the hit point, or replaces `replacement` with it, at the quoted price
+        /// and on the quoted sources, so the module checks both against the ground as it is then.</summary>
+        public static CommandReceipt Place(BuildingDefinition building, Vector3 hit, BuildingQuote quote, ulong replacement = 0)
         {
             var placement = new Placement
             {
-                Definition = building.Reference, Object = replacement, Support = uses.Support, TerrainSource = uses.TerrainSource,
-                ForestSource = uses.ForestSource, QuotedCost = building.Cost, Kind = (uint)Kind.Building, PointCount = 1,
+                Definition = building.Reference, Object = replacement, Support = quote.Uses.Support,
+                TerrainSource = quote.Uses.TerrainSource, ForestSource = quote.Uses.ForestSource, QuotedCost = quote.Cost, Kind = (uint)Kind.Building, PointCount = 1,
                 Points = new float[MaxShapePoints * 2]
             };
             placement.Points[0] = hit.X;
@@ -120,6 +144,7 @@ namespace Kestrel
         private int m_Count;
 
         public readonly SnowServiceView Snow = new SnowServiceView();
+        public readonly SkiSchoolView SkiSchool = new SkiSchoolView();
         /// <summary>A lift, a named piste or any building: what the player tests, opens and closes.</summary>
         public bool HasActions(ulong id) => IsRouteAsset(id) || IsBuilding(id);
         public long Version { get; private set; }
@@ -133,6 +158,8 @@ namespace Kestrel
         public void Refresh(BuildToolCatalog catalog)
         {
             if (Snow.Refresh())
+                ++Version;
+            if (SkiSchool.Refresh())
                 ++Version;
             ulong version = GameState.GetVersion(Buildings);
             if (version != m_BuildingVersion)

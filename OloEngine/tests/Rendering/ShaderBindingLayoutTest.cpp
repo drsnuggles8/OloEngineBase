@@ -118,7 +118,7 @@ TEST(ShaderBindingLayout, FoliageUBOSizeStable)
 
 TEST(ShaderBindingLayout, DecalUBOSizeStable)
 {
-    EXPECT_EQ(sizeof(UBOStructures::DecalUBO), 160u);
+    EXPECT_EQ(sizeof(UBOStructures::DecalUBO), 176u);
 }
 
 // =============================================================================

@@ -23,15 +23,21 @@ namespace Kestrel::Construction
         //    asset ids from the ledger (#1990).
         // 6: engineered supports (#1741).
         // 7: trail design and join identities, including undone trails.
-        constexpr u32 kSaveVersion = 8;
-        constexpr u32 kMaxRecords = 1u << 20;
+        // 9: a list of terrain deltas and the ground sources of level pads, and the
+        //    ground cleared at lift stations; the pinned terrain's resolution (#2157).
+        constexpr u32 kSaveVersion = 9;
         // A delta's samples: far above any parcel's height field.
         constexpr u32 kMaxDeltaSamples = 1u << 26;
+        // Its square stays a sample index.
+        constexpr u32 kMaxResolution = 1u << 14;
+        // A lift has one per station.
+        constexpr u32 kMaxDeltas = 2;
+        constexpr u32 kStationAreas = 2;
         // A lift line's supports: one per profile sample at most.
         constexpr u32 kMaxSupports = 1u << 14;
         // Fixed fields (including the piste ID) and length prefixes. A named
         // design has additional fields, bounded separately when read.
-        constexpr u32 kMinRecordBytes = 2 * 8 + 1 + 4 + 4 + 4 + 4 + 6 * 4 + 8 + 3 * 8 + 3 * 8 + 4 * 4 + 4 + 4 + 4 + 8 + 8 + 8 + 4 + 3;
+        constexpr u32 kMinRecordBytes = 2 * 8 + 1 + 4 + 4 + 4 + 4 + 6 * 4 + 8 + 3 * 8 + 3 * 8 + 4 + 4 + 4 + 4 + 4 + 8 + 8 + 8 + 4 + 3;
 
         template<typename T, typename Write>
         void SerializeRows(FArchive& ar, TArray<T>& rows, u32 maximum, u32 minimumBytes, Write write)
@@ -70,11 +76,18 @@ namespace Kestrel::Construction
             ar << record.Shape.HalfWidth << record.TargetHeight << record.Center << record.Size << record.Paid;
             ar << record.Parcel << record.RightHolder << record.Foundation;
             ar << record.Uses.Support << record.Uses.TerrainSource << record.Uses.ForestSource;
-            ar << record.Terrain.X0 << record.Terrain.Z0 << record.Terrain.Width << record.Terrain.Depth;
-            SerializeRows(ar, record.Terrain.Offsets, kMaxDeltaSamples, 4, [&](f32& offset)
-                          { ar << offset; });
+            SerializeRows(ar, record.Terrain, kMaxDeltas, 5 * 4, [&](TerrainDelta& delta)
+                          {
+                ar << delta.X0 << delta.Z0 << delta.Width << delta.Depth;
+                SerializeRows(ar, delta.Offsets, kMaxDeltaSamples, 4, [&](f32& offset)
+                              { ar << offset; }); });
+            SerializeRows(ar, record.GroundSources, kMaxRecords, 8, [&](u64& id)
+                          { ar << id; });
             SerializeRows(ar, record.Forest.Samples, kMaxDeltaSamples, 4, [&](u32& sample)
                           { ar << sample; });
+            SerializeRows(ar, record.Forest.Areas, kStationAreas, 4 + 4 * 8, [&](Footprint& area)
+                          { SerializeRows(ar, area.Points, 4, 8, [&](glm::vec2& point)
+                                          { ar << point; }); });
             auto& trail = record.Trail;
             ar << trail.Piste;
             if (trail.Piste)
@@ -137,7 +150,8 @@ namespace Kestrel::Construction
         }
 
         // A record's footprint and effects are ones the commands could have made.
-        bool ValidShapeAndEffects(const Record& record)
+        // `resolution`: samples a side of the terrain the world is pinned to.
+        bool ValidShapeAndEffects(const Record& record, u32 resolution)
         {
             Footprint shape = record.Shape;
             if (!Shape::Normalize(shape).empty() || shape.Points.Num() != record.Shape.Points.Num() || !ValidTrail(record))
@@ -170,22 +184,49 @@ namespace Kestrel::Construction
             }
             else if (!record.Supports.IsEmpty())
                 return false;
-            const TerrainDelta& terrain = record.Terrain;
-            const u64 cells = static_cast<u64>(terrain.Width) * terrain.Depth;
-            if (cells != static_cast<u64>(terrain.Offsets.Num()) || (terrain.Offsets.IsEmpty() && (terrain.X0 || terrain.Z0)))
-                return false;
-            for (const f32 offset : terrain.Offsets)
+            for (const TerrainDelta& terrain : record.Terrain)
             {
-                if (!std::isfinite(offset))
+                const u64 cells = static_cast<u64>(terrain.Width) * terrain.Depth;
+                if (terrain.Offsets.IsEmpty() || cells != static_cast<u64>(terrain.Offsets.Num()) ||
+                    static_cast<u64>(terrain.X0) + terrain.Width > resolution || static_cast<u64>(terrain.Z0) + terrain.Depth > resolution)
                     return false;
+                for (const f32 offset : terrain.Offsets)
+                {
+                    if (!std::isfinite(offset))
+                        return false;
+                }
             }
+            if (!std::is_sorted(record.GroundSources.begin(), record.GroundSources.end()) ||
+                std::adjacent_find(record.GroundSources.begin(), record.GroundSources.end()) != record.GroundSources.end())
+                return false;
+            if (!record.Forest.Samples.IsEmpty() && record.Forest.Samples.Last() >= static_cast<u64>(resolution) * resolution)
+                return false;
             if (!std::is_sorted(record.Forest.Samples.begin(), record.Forest.Samples.end()) ||
                 std::adjacent_find(record.Forest.Samples.begin(), record.Forest.Samples.end()) != record.Forest.Samples.end())
                 return false;
-            // Only a present grade carries a terrain delta, only a present clear a forest delta.
-            const bool hasTerrain = !terrain.Offsets.IsEmpty();
-            const bool hasForest = !record.Forest.Samples.IsEmpty();
-            return hasTerrain == (record.Present && record.Kind == Kind::Grade) && hasForest == (record.Present && record.Kind == Kind::Clear);
+            // A present lift clears one rectangle at each station, and nothing else does.
+            if (record.Forest.Areas.Num() != (record.Present && record.Kind == Kind::Lift ? static_cast<i32>(kStationAreas) : 0))
+                return false;
+            for (const Footprint& area : record.Forest.Areas)
+            {
+                Footprint normal = area;
+                if (area.Points.Num() != 4 || !Shape::Normalize(normal).empty() ||
+                    !std::ranges::equal(area.Points, normal.Points, [](glm::vec2 a, glm::vec2 b)
+                                        { return Math::BitwiseEqual(a, b); }))
+                    return false;
+            }
+            // A present grade carries one terrain delta and a present clear a forest
+            // delta. A present building levels at most one pad and a lift two; either
+            // may have found its ground level. An undone record carries no effect, only
+            // whose ground it stood on.
+            const i32 pads = !record.Present ? 0 : record.Kind == Kind::Building ? 1
+                                               : record.Kind == Kind::Lift       ? 2
+                                                                                 : 0;
+            const bool grading = record.Present && record.Kind == Kind::Grade;
+            const bool terrain = grading ? record.Terrain.Num() == 1 : record.Terrain.Num() <= pads;
+            const bool stands = record.Kind == Kind::Building || record.Kind == Kind::Lift;
+            return terrain && (stands || record.GroundSources.IsEmpty()) &&
+                   !record.Forest.Samples.IsEmpty() == (record.Present && record.Kind == Kind::Clear);
         }
 
         bool ValidHistory(const KestrelConstructionComponent& site)
@@ -214,7 +255,7 @@ namespace Kestrel::Construction
                 const auto exists = [&](u64 id)
                 { return id == 0 || active.contains(id); };
                 return exists(uses.Support) && exists(uses.TerrainSource) && exists(uses.ForestSource) &&
-                       exists(row.Trail.FromOwner) && exists(row.Trail.ToOwner);
+                       exists(row.Trail.FromOwner) && exists(row.Trail.ToOwner) && std::ranges::all_of(row.GroundSources, exists);
             };
             u64 last = 0;
             for (const Record& record : site.Records)
@@ -226,12 +267,14 @@ namespace Kestrel::Construction
                     (record.Closures & ~kClosureMask) || record.Status > Lifecycle::Green ||
                     (record.Status == Lifecycle::Green && !record.EverOpened) ||
                     (record.Kind == Kind::Trail && record.Status == Lifecycle::Yellow) ||
-                    (record.Status == Lifecycle::Yellow) != (record.TestReadyAt != 0) || !ValidShapeAndEffects(record))
+                    (record.Status == Lifecycle::Yellow) != (record.TestReadyAt != 0) || !ValidShapeAndEffects(record, site.TerrainResolution))
                     return false;
                 last = record.Id;
                 const auto older = [last](u64 id)
                 { return id < last; };
-                if (!older(record.Uses.Support) || !older(record.Uses.TerrainSource) || !older(record.Uses.ForestSource))
+                if (!older(record.Uses.Support) || !older(record.Uses.TerrainSource) || !older(record.Uses.ForestSource) ||
+                    !std::ranges::all_of(record.GroundSources, [&](u64 id)
+                                         { return id && older(id); }))
                     return false;
                 if ((record.Uses.TerrainSource && kindOf(record.Uses.TerrainSource) != Kind::Grade) ||
                     (record.Uses.ForestSource && kindOf(record.Uses.ForestSource) != Kind::Clear))
@@ -297,10 +340,10 @@ namespace Kestrel::Construction
         u64 terrain = site.TerrainFingerprint.value_or(0);
         ar << site.GroundInitialized << hasTerrain;
         if (hasTerrain)
-            ar << terrain << site.TerrainRoot.Authored << site.TerrainRoot.Rebased;
+            ar << terrain << site.TerrainResolution << site.TerrainRoot.Authored << site.TerrainRoot.Rebased;
         if (ar.IsLoading())
         {
-            if (hasTerrain && (!site.GroundInitialized || !Math::IsFinite(site.TerrainRoot.Authored) || !Math::IsFinite(site.TerrainRoot.Rebased)))
+            if (hasTerrain && (!site.GroundInitialized || !site.TerrainResolution || site.TerrainResolution > kMaxResolution || !Math::IsFinite(site.TerrainRoot.Authored) || !Math::IsFinite(site.TerrainRoot.Rebased)))
                 ar.SetError();
             site.TerrainFingerprint = hasTerrain ? std::optional(terrain) : std::nullopt;
         }
@@ -371,16 +414,33 @@ namespace Kestrel::Construction
             hasher.WriteU64(record.Uses.Support);
             hasher.WriteU64(record.Uses.TerrainSource);
             hasher.WriteU64(record.Uses.ForestSource);
-            hasher.WriteU32(record.Terrain.X0);
-            hasher.WriteU32(record.Terrain.Z0);
-            hasher.WriteU32(record.Terrain.Width);
-            hasher.WriteU32(record.Terrain.Depth);
-            hasher.WriteU32(static_cast<u32>(record.Terrain.Offsets.Num()));
-            for (const f32 offset : record.Terrain.Offsets)
-                hasher.WriteF32(offset);
+            hasher.WriteU32(static_cast<u32>(record.Terrain.Num()));
+            for (const TerrainDelta& delta : record.Terrain)
+            {
+                hasher.WriteU32(delta.X0);
+                hasher.WriteU32(delta.Z0);
+                hasher.WriteU32(delta.Width);
+                hasher.WriteU32(delta.Depth);
+                hasher.WriteU32(static_cast<u32>(delta.Offsets.Num()));
+                for (const f32 offset : delta.Offsets)
+                    hasher.WriteF32(offset);
+            }
+            hasher.WriteU32(static_cast<u32>(record.GroundSources.Num()));
+            for (const u64 id : record.GroundSources)
+                hasher.WriteU64(id);
             hasher.WriteU32(static_cast<u32>(record.Forest.Samples.Num()));
             for (const u32 sample : record.Forest.Samples)
                 hasher.WriteU32(sample);
+            hasher.WriteU32(static_cast<u32>(record.Forest.Areas.Num()));
+            for (const Footprint& area : record.Forest.Areas)
+            {
+                hasher.WriteU32(static_cast<u32>(area.Points.Num()));
+                for (const glm::vec2 point : area.Points)
+                {
+                    hasher.WriteF32(point.x);
+                    hasher.WriteF32(point.y);
+                }
+            }
             const auto& trail = record.Trail;
             hasher.WriteU64(trail.Piste);
             if (trail.Piste)

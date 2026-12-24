@@ -542,9 +542,10 @@ void main()
     // the lighting pass rebuilds the shading normal and adds the sparkle
     // from those two — it used to be dropped here, so Deferred terrain had
     // no blur and no sparkle, and a noise of its own.
+    float crownSnow;
     float snowWeight = oloTerrainApplySnow(worldPosAbs, positionDx, positionDy, v_Normal, geometricN, canopyCover, v_SnowClip,
-                                           v_SnowAccumulation > 0.5, albedo, metallic, roughness, ao, N);
-    oloTerrainApplyStandShade(layerCoords, distance(u_CameraPosition, v_WorldPos), canopyCover, albedo, ao);
+                                           v_SnowAccumulation > 0.5, albedo, metallic, roughness, ao, N, crownSnow);
+    oloTerrainApplyStandShade(layerCoords, distance(u_CameraPosition, v_WorldPos), canopyCover, crownSnow, albedo, ao);
 
     o_GBufferAlbedo   = vec4(albedo, metallic);
     o_GBufferNormal   = vec4(octEncodeGB(N), roughness, ao);

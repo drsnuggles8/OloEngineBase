@@ -215,12 +215,14 @@ class Arm(Blendable):
     elbow: float = 0   # raised out to the side; below 0 hanging under the hand, as when it goes to the mouth
     tx: float = .33
     tz: float = .16
+    ty: float = 0      # and this far over it while the pole is set further on
     plant: float = 0
     hx: float = 0
     hy: float = 0
     hz: float = 0
     hold: float = 0
     close: float = 0   # 1 keeps the elbow by the ribs, as when nobody holds the arm up
+    back: float = 0    # 1 bends it straight back, beside somebody whose arm is there too
     slack: float = 0   # an empty hand: it goes on from the forearm, its pole aside
     long: float = POLE_LENGTH  # what the hand holds, from the grip to its point: kept out of the snow
 
@@ -365,7 +367,7 @@ def solve_arm(joints, style, side, sign, chest, chest_rot):
     # From the grip to the point. A planted pole stands on its point; any other
     # stays on top of the snow.
     pole = unit((arm.px, arm.py, arm.pz))
-    point = (arm.tx, .004, arm.tz)
+    point = (arm.tx, .004 + arm.ty, arm.tz)
     if arm.plant:
         planted = unit(sub(point, glove))
         pole = unit(mix3(pole, planted, arm.plant))
@@ -392,6 +394,7 @@ def solve_arm(joints, style, side, sign, chest, chest_rot):
     # An arm stretched back that way has its elbow up and out instead.
     behind = ease((dot(unit(sub(glove, shoulder)), unit(bend)) - .55) / .35)
     bend = mix3(unit(bend), (sign * .70, .70, -.10), behind)
+    bend = mix3(bend, (sign * -.12, -.2, -1), arm.back)
     # The glove's place is the grip. The wrist is found once, from the forearm that
     # would reach that far, so a small move of the glove never turns the hand over.
     trial = {}

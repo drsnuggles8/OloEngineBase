@@ -10,6 +10,7 @@
 #include "KestrelTestSupport.h"
 #include "Kestrel/Playtest/MenuGamepad.h"
 #include "Kestrel/Playtest/StyledMenu.h"
+#include "Kestrel/Playtest/WinterNumber.h"
 
 #include <gtest/gtest.h>
 
@@ -398,6 +399,34 @@ namespace Kestrel::Tests
         ui.OnMouseButton(false, top);
         draw(top);
         EXPECT_TRUE(topClicked) << "Page Up scrolled it back";
+    }
+
+    TEST(KestrelWinterNumber, TheOfferIsTheFirstRandomNumberWithAGoodWinter)
+    {
+        u32 next = 0;
+        const auto roll = [&next]
+        { return next++; };
+        EXPECT_EQ(WinterNumber::Offer(roll, [](u64 number)
+                                      { return number % 10 == 0; }),
+                  10u);
+        EXPECT_EQ(WinterNumber::Offer([]
+                                      { return ~0u; }, [](u64)
+                                      { return true; }),
+                  1 + ~0u % WinterNumber::kLargestOffered);
+        next = 0;
+        EXPECT_EQ(WinterNumber::Offer(roll, [](u64)
+                                      { return false; }),
+                  WinterNumber::kMostRolls)
+            << "it gives up and still offers a number";
+    }
+
+    TEST(KestrelWinterNumber, ATypedNumberIsDigitsOnly)
+    {
+        EXPECT_EQ(WinterNumber::Parse("1950"), 1950u);
+        EXPECT_EQ(WinterNumber::Parse(" 123 456 "), 123'456u);
+        EXPECT_EQ(WinterNumber::Parse("18446744073709551615"), ~0ull);
+        for (const auto* wrong : { "", " ", "-1", "12a", "1.5", "18446744073709551616" })
+            EXPECT_FALSE(WinterNumber::Parse(wrong)) << wrong;
     }
 
     TEST(KestrelStyledMenu, TheMenuFontsCarryEveryCharacterOfTheCredits)

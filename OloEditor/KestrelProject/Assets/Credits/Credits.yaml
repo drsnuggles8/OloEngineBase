@@ -47,42 +47,42 @@ Attributions:
     SourceUrl: "https://github.com/indestructible-type/Jost"
     Licence: "SIL Open Font License, Version 1.1"
     LicenceUrl: "https://openfontlicense.org"
-    Data: Assets/Credits/FONTS.txt
+    Data: Assets/Credits/NOTICE.txt
   - Subject: Lettering of the Alpine Enamel theme (Barlow Semi Condensed)
     Notice: "Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)"
     SourceUrl: "https://github.com/jpt/barlow"
     Licence: "SIL Open Font License, Version 1.1"
     LicenceUrl: "https://openfontlicense.org"
-    Data: Assets/Credits/FONTS.txt
+    Data: Assets/Credits/NOTICE.txt
   - Subject: Lettering of the Timber & Brass theme (Vollkorn)
     Notice: "Copyright 2017 The Vollkorn Project Authors (https://github.com/FAlthausen/Vollkorn-Typeface)"
     SourceUrl: "https://github.com/FAlthausen/Vollkorn-Typeface"
     Licence: "SIL Open Font License, Version 1.1"
     LicenceUrl: "https://openfontlicense.org"
-    Data: Assets/Credits/FONTS.txt
+    Data: Assets/Credits/NOTICE.txt
   - Subject: Lettering of the Timber & Brass theme (Alegreya Sans)
     Notice: "Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans)"
     SourceUrl: "https://github.com/huertatipografica/Alegreya-Sans"
     Licence: "SIL Open Font License, Version 1.1"
     LicenceUrl: "https://openfontlicense.org"
-    Data: Assets/Credits/FONTS.txt
+    Data: Assets/Credits/NOTICE.txt
   - Subject: Lettering of the Map & Notebook theme (Caveat)
     Notice: "Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat)"
     SourceUrl: "https://github.com/googlefonts/caveat"
     Licence: "SIL Open Font License, Version 1.1"
     LicenceUrl: "https://openfontlicense.org"
-    Data: Assets/Credits/FONTS.txt
+    Data: Assets/Credits/NOTICE.txt
   - Subject: Lettering of the Map & Notebook theme (Patrick Hand)
     Notice: "Copyright (c) 2010-2012 Patrick Wagesreiter (mail@patrickwagesreiter.at)"
     Licence: "SIL Open Font License, Version 1.1"
     LicenceUrl: "https://openfontlicense.org"
-    Data: Assets/Credits/FONTS.txt
+    Data: Assets/Credits/NOTICE.txt
   - Subject: Lettering of the Map & Notebook theme (Courier Prime)
     Notice: "Copyright 2015 The Courier Prime Project Authors (https://github.com/quoteunquoteapps/CourierPrime)."
     SourceUrl: "https://github.com/quoteunquoteapps/CourierPrime"
     Licence: "SIL Open Font License, Version 1.1"
     LicenceUrl: "https://openfontlicense.org"
-    Data: Assets/Credits/FONTS.txt
+    Data: Assets/Credits/NOTICE.txt
 
 # The allowlist. KESTREL is proprietary (PR #1919), so every licence here must permit commercial
 # distribution. Attribution: true means each asset under it names its Attributions entry (Credit),
@@ -147,9 +147,9 @@ Assets:
     Licence: KESTREL-Proprietary
   # The fonts themselves lie with the engine's, outside Assets/; this list of them stands for them
   # here, so the register names their licence and the Credits page their authors.
-  - Path: Credits/FONTS.txt
+  - Path: Credits/NOTICE.txt
     Licence: OFL-1.1
-    Notice: Credits/FONTS.txt
+    Notice: Credits/NOTICE.txt
     Credit:
       - "Lettering of the main menu and the loading picture (Jost)"
       - "Lettering of the Alpine Enamel theme (Barlow Semi Condensed)"

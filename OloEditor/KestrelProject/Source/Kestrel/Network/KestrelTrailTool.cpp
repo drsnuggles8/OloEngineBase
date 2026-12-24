@@ -571,6 +571,53 @@ namespace Kestrel::PisteNetwork
         return Verdict::Accept();
     }
 
+    GameCommandVerdict FitPiste(const Scene& scene, const Record& trail, u64 without, const Construction::GroundHeightQuery& height,
+                                const LiftLine::Breaks& cells, const LiftLine::BandCeiling& ceiling, PisteFit& fit)
+    {
+        const auto* network = Find(scene);
+        const auto around = TrailSurroundings::Read(scene, without);
+        if (!around.Refusal.empty())
+            return Verdict::Refuse(around.Refusal);
+        const auto piste = network ? network->GetPistes().find(trail.Trail.Piste) : std::map<Id, NamedPiste>::const_iterator{};
+        if (!network || piste == network->GetPistes().end())
+            return Verdict::Refuse("A piste here has changed meanwhile. Try again.");
+        fit.Piste = piste->first;
+        TrailQuote quote;
+        for (const Id segment : piste->second.Segments)
+        {
+            const auto corridor = network->GetCorridors().find(segment);
+            if (corridor == network->GetCorridors().end())
+                return Verdict::Refuse("A piste here has changed meanwhile. Try again.");
+            const auto& samples = corridor->second.Samples;
+            for (i32 i = 0; i < samples.Num(); ++i)
+            {
+                // Where and how the trail was profiled when it was built (Profile).
+                const Point at = samples[i].Position;
+                const auto ground = height({ static_cast<f32>(at.X / 100.0), static_cast<f32>(at.Z / 100.0) });
+                const auto cm = ground ? Centimetres(*ground) : std::nullopt;
+                if (!cm)
+                    return Verdict::Refuse("The height of a piste here cannot be measured. Build farther from it.");
+                if (i > 0)
+                {
+                    const f64 rise = std::abs(static_cast<f64>(*cm) - fit.Heights.Last());
+                    quote.Gradient = std::max(quote.Gradient, 100.0 * rise / Distance(samples[i - 1].Position, at));
+                }
+                fit.Heights.Add(*cm);
+            }
+        }
+        PisteEdit rated;
+        if (Rate(*around.Content, trail.Trail, quote, rated).Found())
+            return Verdict::Refuse("It would be steeper there than its grade allows. Build farther from it, or change that piste first.");
+        fit.Assessed = FString(rated.Assessed.data());
+        for (const auto& lift : around.Lifts)
+        {
+            const LiftLine::CrossingLine crossing{ &lift.Line, &lift.Type, lift.Row->Shape.HalfWidth };
+            if (CheckTrailCrossing(trail, crossing, cells, ceiling, network, lift.Row).Found())
+                return Verdict::Refuse("It would come too close to a lift's rope. Build farther from it, or change that piste first.");
+        }
+        return Verdict::Accept();
+    }
+
     Id SnapTrailPoint(const Scene& scene, glm::vec3& hit, u64 edit)
     {
         const auto* network = Find(scene);

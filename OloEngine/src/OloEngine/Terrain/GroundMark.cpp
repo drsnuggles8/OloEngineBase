@@ -42,12 +42,14 @@ namespace OloEngine
             f32 Edge = std::numeric_limits<f32>::max(); // signed metres to the band's edge, negative inside
             f32 Along = 0.0f;                           // metres along the centre line
             f32 Side = 0.0f;                            // signed metres from the centre line
+            f32 Aside = 0.0f;                           // metres from the centre line carried on straight past its ends
         };
 
         struct Piece
         {
             glm::vec2 From, Delta;
             f32 Length, InverseSquare, FromWidth, WidthDelta, Start;
+            bool First = false, Last = false; // of the whole line
         };
 
         bool Valid(std::span<const GroundBandPoint> line)
@@ -65,7 +67,7 @@ namespace OloEngine
                 const glm::vec2 delta = line[i].Position - line[i - 1].Position;
                 const f32 length = glm::length(delta);
                 pieces.Add({ line[i - 1].Position, delta, length, length > 0.0f ? 1.0f / (length * length) : 0.0f, line[i - 1].HalfWidth,
-                             line[i].HalfWidth - line[i - 1].HalfWidth, start });
+                             line[i].HalfWidth - line[i - 1].HalfWidth, start, i == 1, i + 1 == line.size() });
                 start += length;
             }
             return pieces;
@@ -77,12 +79,17 @@ namespace OloEngine
             for (const Piece& piece : pieces)
             {
                 const glm::vec2 offset = point - piece.From;
-                const f32 t = std::clamp(glm::dot(offset, piece.Delta) * piece.InverseSquare, 0.0f, 1.0f);
+                const f32 along = glm::dot(offset, piece.Delta) * piece.InverseSquare;
+                const f32 t = std::clamp(along, 0.0f, 1.0f);
                 const glm::vec2 out = offset - t * piece.Delta;
                 const f32 distance = glm::length(out);
                 const f32 edge = distance - (piece.FromWidth + t * piece.WidthDelta);
                 if (edge < best.Edge)
-                    best = { edge, piece.Start + t * piece.Length, glm::dot(out, Across(piece.Delta)) < 0.0f ? -distance : distance };
+                {
+                    const bool past = (along < 0.0f && piece.First) || (along > 1.0f && piece.Last);
+                    best = { edge, piece.Start + t * piece.Length, glm::dot(out, Across(piece.Delta)) < 0.0f ? -distance : distance,
+                             past ? glm::length(offset - along * piece.Delta) : distance };
+                }
             }
             return best;
         }
@@ -182,12 +189,14 @@ namespace OloEngine
     } // namespace
 
     GroundMarkImage BakeGroundBand(std::span<const GroundBandPoint> line, std::span<const GroundBandNeighbour> neighbours,
-                                   const GroundBandStyle& style, GroundMarkBlend blend, f32 start)
+                                   const GroundBandStyle& style, GroundMarkBlend blend, f32 start, std::span<const GroundBandOpening> openings)
     {
         GroundMarkImage image;
         if (!Valid(line) || !Finite(style) || !std::isfinite(start) ||
             !std::ranges::all_of(neighbours, [](const GroundBandNeighbour& other)
-                                 { return Valid(other.Line); }))
+                                 { return Valid(other.Line); }) ||
+            !std::ranges::all_of(openings, [](const GroundBandOpening& opening)
+                                 { return Math::IsFinite(opening.Position) && std::isfinite(opening.Radius); }))
             return image;
 
         // The rectangle around the band, turned along it so a slanted band does not pay for its box.
@@ -233,12 +242,22 @@ namespace OloEngine
             f32 cover = Cover(-here.Edge, texel);
             // The outline of this band and its neighbours together.
             f32 outline = here.Edge;
+            // The passes run on from one piece of a line to the next, so near a join the nearest centre line
+            // counts, whoever it belongs to: a pass measured from this piece alone would turn back round its end.
+            f32 pass = here.Aside;
+            bool shared = false;
             for (i32 i = 0; i < nearOthers.Num() && cover > 0.0f; ++i)
             {
                 if (nearOthers[i].IsEmpty())
                     continue;
-                const f32 edge = Measure(nearOthers[i], at).Edge;
+                const Nearest there = Measure(nearOthers[i], at);
+                const f32 edge = there.Edge;
                 outline = std::min(outline, edge);
+                if (edge < 0.0f)
+                {
+                    pass = std::min(shared ? pass : std::abs(here.Side), std::abs(there.Side));
+                    shared = true;
+                }
                 if (neighbours[static_cast<sizet>(i)].OwnsSharedGround)
                     cover *= Cover(edge, texel);
             }
@@ -251,7 +270,7 @@ namespace OloEngine
             const f32 aside = std::abs(here.Side);
             if (style.LaneWidth > 0.0f)
             {
-                const f32 lane = aside / style.LaneWidth;
+                const f32 lane = pass / style.LaneWidth;
                 const f32 seam = std::abs(lane - std::round(lane)) * style.LaneWidth;
                 if (static_cast<i32>(lane) % 2 == 1)
                     paint.Over(style.Lane, 0.4f);
@@ -280,6 +299,8 @@ namespace OloEngine
                     const f32 phase = here.Along - std::floor(here.Along / period) * period;
                     share *= Cover(style.EdgeDash * 0.5f - std::abs(phase - style.EdgeDash * 0.5f), texel);
                 }
+                for (const GroundBandOpening& opening : openings)
+                    share *= opening.Radius > 0.0f ? SmoothStep(opening.Radius, 1.5f * opening.Radius, glm::distance(at, opening.Position)) : 1.0f;
                 paint.Over(style.Edge, share);
             }
             Store(out, paint, cover, blend);

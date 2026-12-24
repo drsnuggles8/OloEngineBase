@@ -7,6 +7,7 @@
 
 #include "KestrelConstructionTestSupport.h"
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/PisteMarks.h"
@@ -133,6 +134,51 @@ namespace Kestrel::Tests
         EXPECT_GT(painted, 900);
         // The middle of the joint has the fill and no line across it.
         EXPECT_LT(Coverage(images[0], { 89.5f, 100.0f }) + Coverage(images[1], { 89.5f, 100.0f }) + Coverage(images[3], { 89.5f, 100.0f }), 0.6f);
+    }
+
+    // A run from a lift's top station to its valley one: its ground reaches both, and its lines open towards
+    // them. They used to close in a ring round every station.
+    TEST_F(KestrelPisteMarks, ARunsLinesOpenTowardsTheLiftAtBothEnds)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        const glm::vec2 bottom(200.0f, 150.0f), top(60.0f, 150.0f);
+        const std::array<glm::vec2, 2> rope{ bottom, top };
+        auto tow = C::ShapeAt(C::Kind::Lift, ContentRef::FromId("kestrel.lift.rope_tow"), 0, rope, 3.0f);
+        const auto quote = C::QuotePlacement(*m_Scene, tow);
+        ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+        tow.QuotedCost = quote.Cost;
+        tow.Uses = quote.Required;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, LiftTool::kBuildCommand, tow));
+        const auto lift = LiftTool::FindBuilt(*m_Scene, site.Records.Last().Id);
+        ASSERT_TRUE(lift);
+        ASSERT_NO_FATAL_FAILURE(Build(*m_Scene, "Larch Meadow", "kestrel.piste_rule.eu_blue", { { 6000, 15000 }, { 6000, 10000 }, { 20000, 10000 }, { 20000, 15000 } }, 1000,
+                                      lift->Top, lift->Bottom));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ site.Records.Last().Id }));
+        const auto bands = PisteMarks::BuildBands(*m_Scene);
+        ASSERT_GE(bands.Num(), 1);
+        std::vector<GroundMarkImage> images;
+        for (i32 i = 0; i < bands.Num(); ++i)
+            images.push_back(PisteMarks::Bake(bands, i, 0));
+        const auto most = [&](glm::vec2 place)
+        {
+            f32 cover = 0.0f;
+            for (const auto& image : images)
+                cover = std::max(cover, Coverage(image, place));
+            return cover;
+        };
+        for (const glm::vec2 station : { bottom, top })
+        {
+            f32 line = 0.0f, ground = 1.0f;
+            for (f32 turn = 0.0f; turn < 6.28f; turn += 0.1f)
+            {
+                line = std::max(line, most(station + 4.75f * glm::vec2(std::cos(turn), std::sin(turn))));
+                ground = std::min(ground, most(station + 3.0f * glm::vec2(std::cos(turn), std::sin(turn))));
+            }
+            EXPECT_LT(line, 0.6f) << "a line round the station at " << station.x;
+            EXPECT_GT(ground, 0.2f) << "the prepared snow reaches it";
+        }
+        EXPECT_GT(most({ 130.0f, 95.25f }), 0.7f) << "control: the line along the run";
+        EXPECT_GT(most({ 130.0f, 104.75f }), 0.7f);
     }
 
     // The kept images are the marks' whole cost: one stretch 300 m long stays small in every detail.

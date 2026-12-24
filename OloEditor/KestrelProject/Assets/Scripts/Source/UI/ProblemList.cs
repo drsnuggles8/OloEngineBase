@@ -42,12 +42,18 @@ namespace Kestrel.UI
         public bool HasPlace => Lift >= 0 || Building != 0;
     }
 
+    internal interface IRescueView
+    {
+        /// <summary>Somebody hurt with nobody there yet, or null.</summary>
+        ResortProblem? Casualty { get; }
+    }
+
     /// <summary>Collects the resort's problems from what the state views publish today, the worst first
     /// (#2095 gives the list its place; #2177 completes it). Read only: opening the list changes nothing.
     ///
     /// Covered: lifts that do not run and why, queues past the wait guests accept, buildings and pistes
-    /// that are closed for now, money below zero. Not covered, because no view publishes it yet: pistes
-    /// that lack snow or patrol (#1857), idle crews, unhappy guests (#1860), a loan that was declined,
+    /// that are closed for now, money below zero, a hurt skier nobody has reached (#1857). Not covered, because no view publishes it yet: pistes
+    /// that lack snow, idle crews, unhappy guests (the rating's panel names what costs stars, #1860), a loan that was declined,
     /// and why a building cannot stand where it was placed.</summary>
     public static class ProblemList
     {
@@ -59,6 +65,8 @@ namespace Kestrel.UI
             if (view.Money is long cash && cash < 0)
                 problems.Add(new ResortProblem(ProblemLevel.Serious, "The resort owes money",
                                                $"Cash is {KestrelMoney.FormatMoney(cash)}.", "Finance shows what costs most and which loans are open."));
+            if (view is IRescueView rescue && rescue.Casualty is ResortProblem hurt)
+                problems.Add(hurt);
             var shown = new HashSet<ulong>();
             foreach (ILiftView lift in view.Lifts ?? Array.Empty<ILiftView>())
             {

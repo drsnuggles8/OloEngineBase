@@ -226,8 +226,9 @@ namespace Kestrel.UI
                 m_Visibility.Place(m_ShowLabels[i]?.Entity, Vector2.Zero, new Vector2(show, showHeight));
                 y += height;
             }
-            m_Frame.FitAtRight(head, y, KestrelChrome.Px(24), HudLayout.RightTop);
-            m_Frame.MoveTo(-HudLayout.Margin - (KestrelChrome.HasForm ? KestrelChrome.Px(14) : 0), HudLayout.RightTop);
+            float upper = HudLayout.TopAtRight(width);
+            m_Frame.FitAtRight(head, y, KestrelChrome.Px(24), upper);
+            m_Frame.MoveTo(-HudLayout.Margin - (KestrelChrome.HasForm ? KestrelChrome.Px(14) : 0), upper);
         }
 
         // Three levels, three shapes: a triangle, a diamond and a disc, each with its word below.

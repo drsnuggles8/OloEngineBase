@@ -579,6 +579,7 @@ namespace OloEngine
 
         // The groom LOD console variables (#1616, #1612), once per process.
         RegisterGroomCVars();
+        RegisterMaterialFilteringCVars();
 
         // Flipping the aliasing lever has to evict the transient pool, or the
         // A/B compares a mixed state: objects acquired under the previous policy

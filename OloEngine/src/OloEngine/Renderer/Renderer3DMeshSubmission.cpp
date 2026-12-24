@@ -5,6 +5,7 @@
 #include "OloEngine/Renderer/Crowd/CrowdCull.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/GltfPhysicalMaterial.h"
+#include "OloEngine/Renderer/MaterialFiltering.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/Renderer3DInternal.h"
 #include "OloEngine/Renderer/Renderer3DDrawHelpers.h"
@@ -722,17 +723,23 @@ namespace OloEngine
         data.thicknessFactor = material.GetThicknessFactor();
         data.attenuationSigma = material.GetAttenuationSigma();
 
-        // PBR texture renderer IDs.
-        data.albedoMapID = material.GetAlbedoMap() ? material.GetAlbedoMap()->GetRHIHandle() : RHI::NullResource;
-        data.metallicRoughnessMapID = material.GetMetallicRoughnessMap() ? material.GetMetallicRoughnessMap()->GetRHIHandle() : RHI::NullResource;
-        data.normalMapID = material.GetNormalMap() ? material.GetNormalMap()->GetRHIHandle() : RHI::NullResource;
-        data.aoMapID = material.GetAOMap() ? material.GetAOMap()->GetRHIHandle() : RHI::NullResource;
-        data.emissiveMapID = material.GetEmissiveMap() ? material.GetEmissiveMap()->GetRHIHandle() : RHI::NullResource;
+        // PBR texture renderer IDs, and which maps have a mip chain to filter.
+        const auto setMap = [&data](RHI::ResourceHandle& id, const Ref<Texture2D>& texture, MaterialMap bit)
+        {
+            id = texture ? texture->GetRHIHandle() : RHI::NullResource;
+            if (texture && texture->GetMipLevelCount() > 1u)
+                data.mippedMaps |= bit;
+        };
+        setMap(data.albedoMapID, material.GetAlbedoMap(), MaterialMapAlbedo);
+        setMap(data.metallicRoughnessMapID, material.GetMetallicRoughnessMap(), MaterialMapMetallicRoughness);
+        setMap(data.normalMapID, material.GetNormalMap(), MaterialMapNormal);
+        setMap(data.aoMapID, material.GetAOMap(), MaterialMapOcclusion);
+        setMap(data.emissiveMapID, material.GetEmissiveMap(), MaterialMapEmissive);
         // The thickness map (issue #1242). Carried for EVERY material kind, not
         // only skin: it is KHR_materials_volume data that a material owns, and
         // gating the upload on the kind would mean a material switched to Skin in
         // the editor sampled nothing until the next resubmission.
-        data.thicknessMapID = material.GetThicknessMap() ? material.GetThicknessMap()->GetRHIHandle() : RHI::NullResource;
+        setMap(data.thicknessMapID, material.GetThicknessMap(), MaterialMapThickness);
         data.environmentMapID = material.GetEnvironmentMap() ? material.GetEnvironmentMap()->GetRHIHandle() : RHI::NullResource;
         data.irradianceMapID = material.GetIrradianceMap() ? material.GetIrradianceMap()->GetRHIHandle() : RHI::NullResource;
         data.prefilterMapID = material.GetPrefilterMap() ? material.GetPrefilterMap()->GetRHIHandle() : RHI::NullResource;

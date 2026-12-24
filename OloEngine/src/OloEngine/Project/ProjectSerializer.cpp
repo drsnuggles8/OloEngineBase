@@ -261,6 +261,7 @@ namespace OloEngine
         out << YAML::Key << "AnimalFrameBudgetUnits" << YAML::Value << qt.AnimalFrameBudgetUnits;
         out << YAML::Key << "GroomDetailBias" << YAML::Value << qt.GroomDetailBias;
         out << YAML::Key << "SnowDetail" << YAML::Value << qt.SnowDetail;
+        out << YAML::Key << "MaterialAnisotropy" << YAML::Value << qt.MaterialAnisotropy;
         out << YAML::EndMap;
     }
 
@@ -336,6 +337,8 @@ namespace OloEngine
         // A missing key keeps the preset's bias (1 on High and Custom).
         readFloat("GroomDetailBias", qt.GroomDetailBias, kGroomDetailBiasMin, kGroomDetailBiasMax);
         readInt("SnowDetail", qt.SnowDetail, 0, 2);
+        if (auto n = node["MaterialAnisotropy"]; n && n.IsScalar())
+            qt.MaterialAnisotropy = SanitizeMaterialAnisotropy(n.as<u32>(qt.MaterialAnisotropy));
     }
 
     ProjectSerializer::ProjectSerializer(Ref<Project> project)
