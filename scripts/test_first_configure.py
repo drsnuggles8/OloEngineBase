@@ -25,7 +25,7 @@ ENV['VCPKG_BINARY_SOURCES'] = 'clear'
 ENV['VCPKG_DISABLE_METRICS'] = '1'
 
 ROOT_CMAKE = '''cmake_minimum_required(VERSION 3.27)
-include({module})
+include("{module}")
 set(VCPKG_MANIFEST_FEATURES "")
 olo_prepare_vcpkg_packages()
 {before_project}
@@ -33,7 +33,7 @@ project(FirstConfigure LANGUAGES NONE)
 {after_project}
 set(FETCHCONTENT_BASE_DIR "${{CMAKE_SOURCE_DIR}}/OloEngine/vendor/clang" CACHE PATH "" FORCE)
 olo_prepare_fetched_sources("${{CMAKE_SOURCE_DIR}}/pins.cmake")
-include({cpm})
+include("{cpm}")
 include(pins.cmake)
 message(STATUS "declared=${{declared_SOURCE_DIR}} downloaded=${{downloaded_SOURCE_DIR}}")
 '''
