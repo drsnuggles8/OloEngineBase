@@ -23,6 +23,7 @@ namespace Kestrel.UI
         private string m_SpeedRefusal, m_AdvanceRefusal;
         private ulong m_Now;
         private bool m_Started, m_Welcome;
+        private bool m_AwaitsBuildings; // the first look at a world saw none: the next one may bring a loaded game's
         /// <summary>A new game opens at eight in the morning; the hint is not dated in the night before.</summary>
         private const ulong FirstMorning = 8 * 3600;
         internal const string FirstSteps = "The ski season opens on 15 December. Build a lift and a piste and open both; operators come by " +
@@ -71,7 +72,9 @@ namespace Kestrel.UI
                 added = building;
                 ++appeared;
             }
-            if (appeared == 1 && !learn && IsNew(view, added))
+            bool loading = learn || m_AwaitsBuildings;
+            m_AwaitsBuildings = learn && appeared == 0;
+            if (appeared == 1 && !loading && IsNew(view, added))
                 Add(view.Date, NotificationKind.Info, $"{added.Name} built", building: added.Id);
 
             foreach (ResortProblem problem in problems ?? Array.Empty<ResortProblem>())

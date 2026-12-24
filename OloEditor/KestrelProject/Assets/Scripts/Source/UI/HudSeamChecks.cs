@@ -537,6 +537,16 @@ namespace Kestrel.UI
             view.Placed.Add(new PlacedThing { Id = 13, Name = "Ski school" });
             events.Update(view, ProblemList.Collect(view));
             ExpectEqual(0, events.All.Count, "after an earlier save is loaded the feed starts empty");
+
+            var loaded = new ClockOnly { NowSeconds = 9 * hour };
+            var fresh = new ResortEvents();
+            fresh.Update(loaded, new List<ResortProblem>());
+            loaded.Placed.Add(new PlacedThing { Id = 1, Name = "Only hut", Built = loaded.Date });
+            fresh.Update(loaded, new List<ResortProblem>());
+            ExpectEqual(0, fresh.All.Count, "nor is a single building that comes a frame after its clock");
+            loaded.Placed.Add(new PlacedThing { Id = 2, Name = "Second hut", Built = loaded.Date });
+            fresh.Update(loaded, new List<ResortProblem>());
+            ExpectEqual(1, fresh.All.Count, "the next one the player builds is");
         }
 
         // The owner, 2026-12-24: a pop-up when guests are hungry, and one of its own when they are cold.

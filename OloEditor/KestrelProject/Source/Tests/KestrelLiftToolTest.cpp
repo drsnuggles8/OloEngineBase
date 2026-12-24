@@ -294,9 +294,18 @@ namespace Kestrel::Tests
         const auto above = LL::HitBy(line, LL::Part::Solid, { 60.0, 328.0, 80.0 }, { 0.0, -1.0, 0.0 }, 1.0e6);
         ASSERT_TRUE(above.has_value());
         EXPECT_NEAR(*above, 200.0, 0.5);
-        // Beside the rope, looking up the line: the part ahead is met, though the span begins behind the eye.
-        const glm::dvec3 beside{ 31.0, 115.5, 39.0 };
-        EXPECT_TRUE(LL::HitBy(line, LL::Part::Rope, beside, glm::normalize(glm::dvec3(61.5, 128.0, 79.0) - beside), 1.0e6).has_value());
+        // Beside a rope that passes the eye: looking up along it, the ray leaves it slowly (1 m to 1.5 m) and
+        // meets it farther on; looking away from it, the rope beside the eye is not what the click means.
+        LL::Layout one;
+        one.Top = { 60.0, 80.0 };
+        one.Horizontal = 100.0;
+        one.Supports.Add({ 0.0, 100.0, 3.0 });
+        one.Supports.Add({ 100.0, 120.0, 8.0 });
+        const glm::dvec3 beside{ 30.8, 115.5, 39.4 };
+        const auto ahead = LL::HitBy(one, LL::Part::Rope, beside, glm::normalize(glm::dvec3(61.2, 128.0, 79.1) - beside), 1.0e6);
+        ASSERT_TRUE(ahead.has_value());
+        EXPECT_NEAR(*ahead, 51.7, 1.0);
+        EXPECT_FALSE(LL::HitBy(one, LL::Part::Rope, beside, glm::normalize(glm::dvec3(0.96, 0.0, -0.22)), 1.0e6).has_value());
 
         // Behind something nearer, and behind the camera, it is not met.
         EXPECT_FALSE(towards(tower, LL::Part::Solid, 100.0).has_value());
