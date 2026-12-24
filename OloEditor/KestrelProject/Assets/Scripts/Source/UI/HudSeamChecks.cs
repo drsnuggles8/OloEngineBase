@@ -688,7 +688,9 @@ namespace Kestrel.UI
             ExpectEqual("Larch Meadow is not open, so nobody gets back to Lift #3.", Why(3), "a piste the player has to open");
             view.ClosedReturn = 0;
             view.Ready[run] = new Readiness { Kind = BuiltKind.Piste, AwaitsPatrol = true };
-            ExpectEqual("The patrol has not checked the piste yet.", Why(3), "the patrol");
+            ExpectEqual(null, Why(3), "every morning begins with the patrol's round");
+            view.NowSeconds = 51 * day + 10 * hour;
+            ExpectEqual("The patrol has not checked the piste yet.", Why(3), "the patrol, once it takes long");
             view.Ready[run] = new Readiness { Kind = BuiltKind.Piste };
             Expect(Why(1).Contains("back to its lower end") && Why(2).Contains("too far"), "no piste, and too far away");
             ExpectEqual(null, Why(0), "in the first hours they may be on their way");

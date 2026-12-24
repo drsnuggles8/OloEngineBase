@@ -75,7 +75,7 @@ namespace Kestrel.UI
     {
         internal const string SnowTopic = "snow", NobodyTopic = "nobody", UnopenedTopic = "unopened";
         // Guests set out in the first three hours after the lifts open (Guests::Tuning::kArrivalWindowSeconds).
-        private const ulong ArrivalSeconds = 3 * 3600;
+        private const long ArrivalSeconds = 3 * 3600;
 
         public static void Add(List<ResortProblem> problems, IResortStateView view, IReadinessView game)
         {
@@ -135,6 +135,10 @@ namespace Kestrel.UI
                 problems.Add(unopened[i].Told != null && waiting > 1 ? unopened[i].ToldAs($"{HudFormat.Number(waiting)} things you built are not open yet. The list of problems names them.") : unopened[i]);
         }
 
+        // Seconds since the lifts opened today; negative before.
+        private static long SinceOpening(IResortStateView view) =>
+            view.Calendar is ResortCalendar calendar ? (long)(view.Now % ResortCalendar.SecondsPerDay) - calendar.LiftsOpenSecond : -1;
+
         private static string Lower(string sentence) => char.ToLowerInvariant(sentence[0]) + sentence.Substring(1);
 
         // The lift closest to serving guests speaks for the resort.
@@ -187,6 +191,9 @@ namespace Kestrel.UI
                     helps = $"{need.Usually}.";
                     place = dry.Id;
                     break;
+                // Every morning begins with the patrol's round.
+                case 3 when awaitsPatrol && game.HasPatrollers && SinceOpening(view) < 3600:
+                    return null;
                 case 3 when awaitsPatrol:
                     why = "The patrol has not checked the piste yet.";
                     helps = game.HasPatrollers ? "It opens as soon as they have been there." : "Hire a ski patrol: Page Up in a piste's details.";
@@ -208,7 +215,7 @@ namespace Kestrel.UI
                         break;
                     }
                     // Within the first hours they may be on their way.
-                    if (!(view.Calendar is ResortCalendar calendar) || view.Now % ResortCalendar.SecondsPerDay < (ulong)calendar.LiftsOpenSecond + ArrivalSeconds)
+                    if (SinceOpening(view) < ArrivalSeconds)
                         return null;
                     why = "No way up and down was open this morning, when guests set out.";
                     helps = "They set out again tomorrow, in the first three hours after the lifts open.";
