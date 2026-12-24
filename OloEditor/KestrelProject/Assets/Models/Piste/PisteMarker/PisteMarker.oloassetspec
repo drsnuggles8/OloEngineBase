@@ -1,0 +1,211 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: PisteMarkerBlue.gltf
+      Kind: SmallProp
+      Size: [0.37, 2.16, 0.09]
+      Footprint: [-0.05, -0.05, 0.05, 0.05]
+      CloseUps:
+        - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
+        - [-0.62, 1.92, -1.05, 0, 1.8, 0, 34]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          An enamelled disc each way with an ivory rim, slotted screws, chipped edge and rust runs, on a peeled pole; 312 triangles.
+        Not there yet: >-
+          No licensed period photograph shows a run marker of this kind; form and wear are reasoned from the enamel and arrow boards of the time. The number is the same on every marker of a colour.
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: PisteMarkerBlueSnow.gltf
+      Kind: Prop
+      Size: [1.43, 2.16, 1.29]
+      Footprint: [-0.75, -0.65, 0.75, 0.65]
+      CloseUps:
+        - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
+        - [-0.62, 1.92, -1.05, 0, 1.8, 0, 34]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          A crest of snow on the disc that leaves the number readable, a cap on the pole, a mound at its foot.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: PisteMarkerRed.gltf
+      Kind: SmallProp
+      Size: [0.37, 2.16, 0.09]
+      Footprint: [-0.05, -0.05, 0.05, 0.05]
+      CloseUps:
+        - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
+        - [-0.62, 1.92, -1.05, 0, 1.8, 0, 34]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          An enamelled disc each way with an ivory rim, slotted screws, chipped edge and rust runs, on a peeled pole; 312 triangles.
+        Not there yet: >-
+          No licensed period photograph shows a run marker of this kind; form and wear are reasoned from the enamel and arrow boards of the time. The number is the same on every marker of a colour.
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: PisteMarkerRedSnow.gltf
+      Kind: Prop
+      Size: [1.43, 2.16, 1.29]
+      Footprint: [-0.75, -0.65, 0.75, 0.65]
+      CloseUps:
+        - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
+        - [-0.62, 1.92, -1.05, 0, 1.8, 0, 34]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          A crest of snow on the disc that leaves the number readable, a cap on the pole, a mound at its foot.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: PisteMarkerBlack.gltf
+      Kind: SmallProp
+      Size: [0.37, 2.16, 0.09]
+      Footprint: [-0.05, -0.05, 0.05, 0.05]
+      CloseUps:
+        - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
+        - [-0.62, 1.92, -1.05, 0, 1.8, 0, 34]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          An enamelled disc each way with an ivory rim, slotted screws, chipped edge and rust runs, on a peeled pole; 312 triangles.
+        Not there yet: >-
+          No licensed period photograph shows a run marker of this kind; form and wear are reasoned from the enamel and arrow boards of the time. The number is the same on every marker of a colour.
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: PisteMarkerBlackSnow.gltf
+      Kind: Prop
+      Size: [1.43, 2.16, 1.29]
+      Footprint: [-0.75, -0.65, 0.75, 0.65]
+      CloseUps:
+        - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
+        - [-0.62, 1.92, -1.05, 0, 1.8, 0, 34]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          A crest of snow on the disc that leaves the number readable, a cap on the pole, a mound at its foot.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: PisteMarkerBlueBlank.gltf
+      Kind: Prop
+      Size: [0.37, 2.16, 0.09]
+      Footprint: [-0.05, -0.05, 0.05, 0.05]
+      CloseUps:
+        - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      TextFields:
+        - {Name: Number, Side: Front, Position: [0, 1.945, 0.0404], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.19, 0.105], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Name, Side: Front, Position: [0, 1.837, 0.0404], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.22, 0.07], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Number, Side: Back, Position: [0, 1.945, -0.0404], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.19, 0.105], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Name, Side: Back, Position: [0, 1.837, -0.0404], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.22, 0.07], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+      Notes:
+        Good: >-
+          The same marker without a number, for the number and the name the game writes; all of one material, so that a thousand are one batch.
+        Not there yet: >-
+          Its text fields are empty here; the game writes on them (#2186).
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: PisteMarkerBlueBlankSnow.gltf
+      Kind: Prop
+      Size: [1.43, 2.16, 1.29]
+      Footprint: [-0.75, -0.65, 0.75, 0.65]
+      CloseUps:
+        - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      TextFields:
+        - {Name: Number, Side: Front, Position: [0, 1.945, 0.0404], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.19, 0.105], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Name, Side: Front, Position: [0, 1.837, 0.0404], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.22, 0.07], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Number, Side: Back, Position: [0, 1.945, -0.0404], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.19, 0.105], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Name, Side: Back, Position: [0, 1.837, -0.0404], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.22, 0.07], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+      Notes:
+        Good: >-
+          The same marker without a number, for the number and the name the game writes; all of one material, so that a thousand are one batch.
+        Not there yet: >-
+          Its text fields are empty here; the game writes on them (#2186).
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: PisteMarkerRedBlank.gltf
+      Kind: Prop
+      Size: [0.37, 2.16, 0.09]
+      Footprint: [-0.05, -0.05, 0.05, 0.05]
+      CloseUps:
+        - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      TextFields:
+        - {Name: Number, Side: Front, Position: [0, 1.945, 0.0404], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.19, 0.105], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Name, Side: Front, Position: [0, 1.837, 0.0404], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.22, 0.07], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Number, Side: Back, Position: [0, 1.945, -0.0404], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.19, 0.105], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Name, Side: Back, Position: [0, 1.837, -0.0404], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.22, 0.07], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+      Notes:
+        Good: >-
+          The same marker without a number, for the number and the name the game writes; all of one material, so that a thousand are one batch.
+        Not there yet: >-
+          Its text fields are empty here; the game writes on them (#2186).
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: PisteMarkerRedBlankSnow.gltf
+      Kind: Prop
+      Size: [1.43, 2.16, 1.29]
+      Footprint: [-0.75, -0.65, 0.75, 0.65]
+      CloseUps:
+        - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      TextFields:
+        - {Name: Number, Side: Front, Position: [0, 1.945, 0.0404], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.19, 0.105], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Name, Side: Front, Position: [0, 1.837, 0.0404], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.22, 0.07], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Number, Side: Back, Position: [0, 1.945, -0.0404], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.19, 0.105], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Name, Side: Back, Position: [0, 1.837, -0.0404], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.22, 0.07], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+      Notes:
+        Good: >-
+          The same marker without a number, for the number and the name the game writes; all of one material, so that a thousand are one batch.
+        Not there yet: >-
+          Its text fields are empty here; the game writes on them (#2186).
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: PisteMarkerBlackBlank.gltf
+      Kind: Prop
+      Size: [0.37, 2.16, 0.09]
+      Footprint: [-0.05, -0.05, 0.05, 0.05]
+      CloseUps:
+        - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      TextFields:
+        - {Name: Number, Side: Front, Position: [0, 1.945, 0.0404], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.19, 0.105], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Name, Side: Front, Position: [0, 1.837, 0.0404], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.22, 0.07], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Number, Side: Back, Position: [0, 1.945, -0.0404], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.19, 0.105], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Name, Side: Back, Position: [0, 1.837, -0.0404], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.22, 0.07], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+      Notes:
+        Good: >-
+          The same marker without a number, for the number and the name the game writes; all of one material, so that a thousand are one batch.
+        Not there yet: >-
+          Its text fields are empty here; the game writes on them (#2186).
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.
+    - Mesh: PisteMarkerBlackBlankSnow.gltf
+      Kind: Prop
+      Size: [1.43, 2.16, 1.29]
+      Footprint: [-0.75, -0.65, 0.75, 0.65]
+      CloseUps:
+        - [0.45, 2.02, 1.05, 0, 1.88, 0, 40]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      TextFields:
+        - {Name: Number, Side: Front, Position: [0, 1.945, 0.0404], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.19, 0.105], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Name, Side: Front, Position: [0, 1.837, 0.0404], Normal: [0, 0, 1], Right: [1, 0, 0], Size: [0.22, 0.07], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Number, Side: Back, Position: [0, 1.945, -0.0404], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.19, 0.105], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+        - {Name: Name, Side: Back, Position: [0, 1.837, -0.0404], Normal: [0, 0, -1], Right: [-1, 0, 0], Size: [0.22, 0.07], Bow: 0.01, Ink: [0.88, 0.86, 0.79], Align: Centre}
+      Notes:
+        Good: >-
+          The same marker without a number, for the number and the name the game writes; all of one material, so that a thousand are one batch.
+        Not there yet: >-
+          Its text fields are empty here; the game writes on them (#2186).
+        Made in: >-
+          part of the piste group's session, about 40 minutes for 20 parts and their sheets.

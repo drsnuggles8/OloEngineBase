@@ -49,6 +49,7 @@ namespace OloEngine::Tests
             l.LodTransitionSpread = 13.40625f;
             l.LodHysteresis = 0.16406250f;
             l.LodStochasticCoverage = true;
+            l.LodSolidFade = true;
             l.UseDensityLod = true;
             l.DensityLodStartDistance = 26.59375f;
             l.DensityLodEndDistance = 118.78125f;
@@ -63,6 +64,7 @@ namespace OloEngine::Tests
             EXPECT_TRUE(Math::BitwiseEqual(got.LodTransitionSpread, want.LodTransitionSpread));
             EXPECT_TRUE(Math::BitwiseEqual(got.LodHysteresis, want.LodHysteresis));
             EXPECT_EQ(got.LodStochasticCoverage, want.LodStochasticCoverage);
+            EXPECT_EQ(got.LodSolidFade, want.LodSolidFade);
             EXPECT_EQ(got.UseDensityLod, want.UseDensityLod);
             EXPECT_TRUE(Math::BitwiseEqual(got.DensityLodStartDistance, want.DensityLodStartDistance));
             EXPECT_TRUE(Math::BitwiseEqual(got.DensityLodEndDistance, want.DensityLodEndDistance));
@@ -105,6 +107,8 @@ namespace OloEngine::Tests
                                                                  { l.LodHysteresis += 0.01f; },
                                                                  [](FoliageLayer& l)
                                                                  { l.LodStochasticCoverage = !l.LodStochasticCoverage; },
+                                                                 [](FoliageLayer& l)
+                                                                 { l.LodSolidFade = !l.LodSolidFade; },
                                                                  [](FoliageLayer& l)
                                                                  { l.UseDensityLod = !l.UseDensityLod; },
                                                                  [](FoliageLayer& l)

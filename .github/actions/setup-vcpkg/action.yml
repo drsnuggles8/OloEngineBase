@@ -349,7 +349,9 @@ runs:
         # made an edit to the Linux triplet re-key, and re-bank, the Windows cache too.
         # cmake/triplets/shared/ holds per-port settings both triplets include (and list
         # in VCPKG_HASH_ADDITIONAL_FILES): an edit there changes the ABI on every OS.
-        OLO_VCPKG_CACHE_HASH: ${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', format('cmake/triplets/{0}.cmake', inputs.triplet), 'cmake/triplets/shared/**', 'cmake/overlay-ports/**') }}
+        # vcpkg_archive_trim.py decides what a saved entry holds, and an exact match is never
+        # saved again: without it here, a change to the trim would wait for the next bump.
+        OLO_VCPKG_CACHE_HASH: ${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', format('cmake/triplets/{0}.cmake', inputs.triplet), 'cmake/triplets/shared/**', 'cmake/overlay-ports/**', 'scripts/vcpkg_archive_trim.py') }}
         # "true" exactly when this run cannot write the cache service: a
         # pull_request from a fork, whose GITHUB_TOKEN is read-only. Derived from
         # the event here rather than from the `read-only` input, because no caller

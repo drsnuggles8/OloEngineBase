@@ -11,6 +11,7 @@
 #include "OloEngine/Physics3D/WaterProbe.h"
 #include "OloEngine/Renderer/UnderwaterCaustics.h"
 #include "OloEngine/Scene/Components.h"
+#include "TestPaths.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 

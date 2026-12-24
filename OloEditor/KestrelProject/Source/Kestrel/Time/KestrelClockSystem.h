@@ -82,6 +82,19 @@ namespace Kestrel
         inline constexpr std::string_view kAdvanceToCommand = "Kestrel.AdvanceTo";
 
         inline constexpr u32 kMaxSpeed = 5;
+        // Below speed 1, to watch people and lifts at the pace of life (#2182, owner
+        // decision of 2026-12-22): a simulated second takes a real one. That is what the
+        // word means, so its rate is no tunable. Its number is an ID, not an order: the
+        // numbered speeds keep theirs. A player's speed only; an advance and a host's
+        // drive run at 1 to kMaxSpeed.
+        inline constexpr u32 kWatchSpeed = kMaxSpeed + 1;
+        inline constexpr u32 kWatchRate = 1;
+
+        // Whether the player can choose it: paused, 1 to kMaxSpeed, or the watch speed.
+        [[nodiscard]] constexpr bool IsPlayerSpeed(u32 speed) noexcept
+        {
+            return speed <= kMaxSpeed || speed == kWatchSpeed;
+        }
 
         // State view: one row.
         inline constexpr std::string_view kView = "Kestrel.Clock";
@@ -93,9 +106,9 @@ namespace Kestrel
         inline constexpr std::string_view kViewSecondOfDay = "SecondOfDay";           // u32
         inline constexpr std::string_view kViewSeason = "Season";                     // u32 Season
         inline constexpr std::string_view kViewPhase = "Phase";                       // u32 OperatingPhase
-        inline constexpr std::string_view kViewSpeed = "Speed";                       // u32 0..5, the player's speed
-        inline constexpr std::string_view kViewLastRunningSpeed = "LastRunningSpeed"; // u32 0..5
-        inline constexpr std::string_view kViewMaxSpeed = "MaxSpeed";                 // u32
+        inline constexpr std::string_view kViewSpeed = "Speed";                       // u32 0..5 or kWatchSpeed, the player's speed
+        inline constexpr std::string_view kViewLastRunningSpeed = "LastRunningSpeed"; // the same
+        inline constexpr std::string_view kViewMaxSpeed = "MaxSpeed";                 // u32, the highest numbered speed
         inline constexpr std::string_view kViewAdvancing = "Advancing";               // u32 0/1
         inline constexpr std::string_view kViewAdvanceSpeed = "AdvanceSpeed";         // u32; 0 = as fast as possible
         inline constexpr std::string_view kViewAdvanceTarget = "AdvanceTarget";       // u64; max = none
@@ -135,15 +148,19 @@ namespace Kestrel
         // The same, with every reason it is not usable in `errors` (empty when it is).
         [[nodiscard]] CalendarConfig ConfigOf(const KestrelClockComponent& clock, std::string& errors);
 
-        // Simulated seconds per real second at `speed` (1..5); 0 for speed 0.
+        // Simulated seconds per real second at `speed` (1..5 or kWatchSpeed); 0 for speed 0.
         [[nodiscard]] u64 RateOf(const KestrelClockComponent& clock, u32 speed) noexcept;
+
+        // Whether the world is shown at the watch speed: it runs at it, or it was
+        // paused out of it (LastRunningSpeed), so a pause and a save of it show the same.
+        [[nodiscard]] bool IsWatching(const KestrelClockComponent& clock) noexcept;
 
         // The scene's simulated second now (0 for a scene without a clock yet: its
         // first step gives it one at second 0).
         [[nodiscard]] u64 Now(const OloEngine::Scene& scene);
     } // namespace Clock
 
-    // Payload of Kestrel.SetSimulationSpeed: 0 pauses, 1..5 run. Choosing a speed
+    // Payload of Kestrel.SetSimulationSpeed: 0 pauses, 1..5 and kWatchSpeed run. Choosing a speed
     // ends an advance-to-target in progress (reported as Cancelled).
     struct SetSimulationSpeedCommand
     {

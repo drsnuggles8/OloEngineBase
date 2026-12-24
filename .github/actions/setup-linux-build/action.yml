@@ -97,6 +97,23 @@ inputs:
       the floor and the convention is that a step VERIFIES rather than installs.
     required: false
     default: 'true'
+  wide-build:
+    description: >
+      Pass 'true' in a job that compiles, to use every core of a GITHUB-HOSTED runner. It
+      adds 12 GiB of swap and holds the memory-heavy TUs to one compile at a time, and
+      `build-jobs` then says 4 instead of 2.
+
+      The arithmetic, from the weekly build-memory census (Debug + ASan, 2026-12-17): the
+      median compile peaks at 0.3 GiB, 95 % stay under 0.9 GiB, and McpFieldRegistry.cpp
+      alone needs 9.3 GiB. Four ordinary compiles fit the 16 GiB runner; two of the heavy
+      ones do not, which is what OLO_HEAVY_COMPILE_SEMAPHORE prevents. Heavy TUs outside
+      its list (Scene.cpp, 4.5 GiB) can still meet it, and swap turns that into a slow
+      minute instead of a lost runner.
+
+      Ignored on self-hosted: two jobs share one 19 GiB cgroup cap there, so the width
+      stays 2 (docs/agent-rules/build-memory-per-tu.md).
+    required: false
+    default: 'false'
   cache-name:
     description: >
       Names this job in the self-hosted compiler-cache log line. Purely diagnostic:
@@ -122,6 +139,11 @@ outputs:
       self-hosted, the CMAKE_PREFIX_PATH and Vulkan_LIBRARY that point at the
       LunarG SDK. Empty on GitHub-hosted.
     value: ${{ steps.toolchain.outputs.extra-cmake-args }}
+  build-jobs:
+    description: >
+      The compile width for `cmake --build --parallel`: 4 on a GITHUB-HOSTED runner with
+      `wide-build`, 2 everywhere else.
+    value: ${{ steps.toolchain.outputs.build-jobs }}
   symbolizer:
     description: >
       Absolute path to the `llvm-symbolizer` matching the compiler this action
@@ -144,6 +166,19 @@ runs:
                     /opt/hostedtoolcache/CodeQL /usr/local/share/boost 2>/dev/null || true
         sudo docker image prune --all --force 2>/dev/null || true
         df -h /
+
+    # Behind the wide build, for the minute in which a heavy TU meets other large ones.
+    # The file goes on the root disk, which has ~100 GB free after the step above.
+    - name: Add swap for the wide build (hosted)
+      if: runner.environment == 'github-hosted' && inputs.wide-build == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo fallocate -l 12G /olo-build-swap
+        sudo chmod 600 /olo-build-swap
+        sudo mkswap /olo-build-swap > /dev/null
+        sudo swapon /olo-build-swap
+        free -m
 
     - name: Install Python 3.10 (hosted)
       id: py
@@ -347,6 +382,9 @@ runs:
         mkdir -p "$dir"
         {
           echo "CCACHE_DIR=$dir"
+          # One line per ccache call of THIS job. The counters in CCACHE_DIR belong to every
+          # job on the box, so the statistics steps read this file instead (--show-log-stats).
+          echo "CCACHE_STATSLOG=$RUNNER_TEMP/ccache-stats-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB.log"
           # PCH-using compiles are uncacheable without this (ccache manual,
           # "Precompiled headers"); every engine target uses one. See
           # docs/agent-rules/compiler-cache-uncacheable-compiles.md.
@@ -439,10 +477,12 @@ runs:
       env:
         OLO_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         OLO_HOSTED_PYTHON: ${{ steps.py.outputs.python-path }}
+        OLO_WIDE_BUILD: ${{ inputs.wide-build }}
         OLO_SHADERC_ROOT: ${{ steps.shaderc.outputs.shaderc-root }}
         OLO_SPIRV_CROSS_ROOT: ${{ steps.shaderc.outputs.spirv-cross-root }}
       run: |
         set -euo pipefail
+        build_jobs=2
         if [ "$OLO_RUNNER_ENVIRONMENT" = "github-hosted" ]; then
           # THE PINNED LLVM RELEASE, at the same absolute prefix the box uses
           # (#1095). It used to be `clang-23` from apt.llvm.org, which is a rolling
@@ -482,6 +522,13 @@ runs:
             # one step later -- measured on run 34356689815, where every shader
             # compiled and reflection then threw out of SPIRV-Cross's parser.
             extra="-DOLO_SHADERC_ROOT=${OLO_SHADERC_ROOT} -DOLO_SPIRV_CROSS_ROOT=${OLO_SPIRV_CROSS_ROOT}"
+          fi
+          if [ "$OLO_WIDE_BUILD" = true ]; then
+            # The olo_heavy Ninja pool does not exist under the Makefiles generator these
+            # jobs use; the semaphore bounds the same TUs. It is a launcher in front of the
+            # compiler cache, so no compile line and no cache key changes.
+            extra="$extra -DOLO_HEAVY_COMPILE_SEMAPHORE=ON -DOLO_HEAVY_COMPILE_JOBS=1"
+            build_jobs=4
           fi
         else
           # A PINNED clang-23 AT AN ABSOLUTE PATH, with the system clang as a
@@ -613,7 +660,17 @@ runs:
           # jobs, which already pass it -- a repeated -D with the same value is
           # harmless -- and a real win for vulkan-off and steam-stub, which had no
           # compiler cache at all and paid a cold full build every run.
-          extra="-DCMAKE_PREFIX_PATH=${VULKAN_SDK} -DVulkan_LIBRARY=${OLO_VULKAN_LIBRARY} -DOLO_ENABLE_COMPILER_CACHE=ON"
+          #
+          # NO PRECOMPILED HEADER HERE, OR THE CACHE HITS ON NOTHING (#2213). Clang records
+          # each header's timestamp in the PCH, so ccache reuses one only while every
+          # header in it keeps its timestamp. A CI run unpacks its dependencies fresh, so
+          # each run builds a new PCH, and every file that uses it hashes differently.
+          # cmake/CompilerCache.cmake turned the PCH on for this box in #1314 because
+          # setup sets the sloppiness ccache asks for, and noted that it was a prediction.
+          # The same build went from 4-7 minutes to 45-47 on the branch that first had it,
+          # and no build on the box ran warm again until this line. A cold build takes the
+          # same time either way. docs/agent-rules/compiler-cache-uncacheable-compiles.md
+          extra="-DCMAKE_PREFIX_PATH=${VULKAN_SDK} -DVulkan_LIBRARY=${OLO_VULKAN_LIBRARY} -DOLO_ENABLE_COMPILER_CACHE=ON -DOLO_ENABLE_PCH=OFF"
         fi
         # THE SYMBOLIZER, BESIDE WHICHEVER COMPILER THE LADDER ABOVE CHOSE.
         #
@@ -648,6 +705,7 @@ runs:
           echo "cxx=$cxx"
           echo "python-exe=$python_exe"
           echo "extra-cmake-args=$extra"
+          echo "build-jobs=$build_jobs"
           echo "symbolizer=$symbolizer"
         } >> "$GITHUB_OUTPUT"
         # The one line a same-commit hosted/self-hosted comparison reads first.

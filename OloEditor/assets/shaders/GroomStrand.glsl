@@ -624,7 +624,7 @@ layout(std140, binding = 6) uniform ShadowData {
 	int u_CascadeDebugEnabled;
 	int u_SoftShadowMode;
 	float u_AtlasDepthBiasTexels;
-	int _shadowPad2;
+	float u_ShadowNormalBiasTexels; // cascades' normal offset, in TEXELS of the cascade sampled (#2215)
 };
 
 // The Virtual Shadow Map's consumer half. The engine has TWO directional
@@ -1216,7 +1216,7 @@ float oloGroomSceneShadow(LightData light, int lightIndex, int lightType, vec3 L
 		vec4 viewSpacePos = u_View * vec4(receiver, 1.0);
 		float shadow = calculateCascadedShadowFactorCSMLayer(
 		    u_ShadowMapCSM, u_ShadowMapCSMRaw, receiver, L, viewSpacePos.z, u_DirectionalLightSpaceMatrices,
-		    u_CascadePlaneDistances, receiverParams, u_ShadowMapResolution, u_SoftShadowMode,
+		    u_CascadePlaneDistances, receiverParams, u_ShadowNormalBiasTexels, u_ShadowMapResolution, u_SoftShadowMode,
 		    opaqueCascades ? OLO_GROOM_OPAQUE_CSM_LAYER_BASE : 0);
 		if (opaqueCascades && otherFur && !atStrand)
 		{
@@ -1224,6 +1224,7 @@ float oloGroomSceneShadow(LightData light, int lightIndex, int lightType, vec3 L
 			shadow = min(shadow, calculateCascadedShadowFactorCSMLayer(
 			                         u_ShadowMapCSM, u_ShadowMapCSMRaw, shadowPos, L, exitViewPos.z,
 			                         u_DirectionalLightSpaceMatrices, u_CascadePlaneDistances, u_ShadowParams,
+			                         u_ShadowNormalBiasTexels,
 			                         u_ShadowMapResolution, u_SoftShadowMode, 0));
 		}
 		return shadow;

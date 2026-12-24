@@ -89,6 +89,9 @@ struct GPUSceneGeometry
 #define OLO_GPU_SCENE_MATERIAL_OCCLUSION_MAP (1u << 11)
 #define OLO_GPU_SCENE_MATERIAL_EMISSIVE_MAP (1u << 12)
 #define OLO_GPU_SCENE_MATERIAL_TRANSMISSION (1u << 14)
+// Bits 15 to 19: the albedo, metallic-roughness, normal, occlusion and emissive map
+// has a single mip level (GPUSceneMaterialFlag*SingleLevel, issue #2168).
+#define OLO_GPU_SCENE_MATERIAL_SINGLE_LEVEL_SHIFT 15u
 
 // A heap offset a consumer must not index with: the texture was not
 // resolvable through the descriptor heap at extraction (GL without the

@@ -21,7 +21,7 @@
  "materials": [
   {
    "doubleSided": true,
-   "name": "Gravel",
+   "name": "RubbleStone",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -47,16 +47,16 @@
   },
   {
    "doubleSided": true,
-   "name": "LarchBoardsDark",
+   "name": "GravelYard",
    "pbrMetallicRoughness": {
-    "baseColorFactor": [
-     0.62,
-     0.52,
-     0.44,
-     1.0
-    ],
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
+    "baseColorFactor": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
     "baseColorTexture": {
      "index": 3
     },
@@ -73,7 +73,7 @@
   },
   {
    "doubleSided": true,
-   "name": "Fieldstone",
+   "name": "TrimTimber",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -96,11 +96,37 @@
    "occlusionTexture": {
     "index": 7
    }
+  },
+  {
+   "doubleSided": true,
+   "name": "TrimJoinery",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "baseColorFactor": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "baseColorTexture": {
+     "index": 9
+    },
+    "metallicRoughnessTexture": {
+     "index": 10
+    }
+   },
+   "normalTexture": {
+    "index": 11
+   },
+   "occlusionTexture": {
+    "index": 10
+   }
   }
  ],
  "meshes": [
   {
-   "name": "Parking",
+   "name": "Parking.001",
    "primitives": [
     {
      "attributes": {
@@ -128,6 +154,15 @@
      },
      "indices": 11,
      "material": 2
+    },
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 3
     }
    ]
   }
@@ -136,213 +171,280 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 96,
+   "count": 200,
    "max": [
-    15.699999809265137,
-    0.30000001192092896,
-    11.699999809265137
+    15.920000076293945,
+    0.07500000298023224,
+    11.920000076293945
    ],
    "min": [
-    -15.699999809265137,
-    0,
-    -11.699999809265137
+    -15.920000076293945,
+    -6.510000228881836,
+    -11.920000076293945
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 96,
+   "count": 200,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 96,
+   "count": 200,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 132,
+   "count": 828,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 1264,
+   "count": 925,
    "max": [
-    16,
-    0.5400000214576721,
-    12
+    15.920000076293945,
+    0.1621469110250473,
+    11.920000076293945
    ],
    "min": [
-    -16,
-    0,
-    -12
+    -15.920000076293945,
+    0.058709222823381424,
+    -11.920000076293945
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 1264,
+   "count": 925,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 1264,
+   "count": 925,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 2376,
+   "count": 5184,
    "type": "SCALAR"
   },
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 61,
+   "count": 4368,
    "max": [
-    3.806335687637329,
-    0.5062938332557678,
-    12.061660766601562
+    15.540306091308594,
+    0.5099999904632568,
+    11.574999809265137
    ],
    "min": [
-    -3.803119659423828,
-    0.09567254781723022,
-    11.537511825561523
+    -15.540301322937012,
+    -0.15000000596046448,
+    -11.574999809265137
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 61,
+   "count": 4368,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 61,
+   "count": 4368,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 120,
+   "count": 7464,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 3826,
+   "max": [
+    15.81838607788086,
+    0.5216593742370605,
+    10.441444396972656
+   ],
+   "min": [
+    -15.796364784240723,
+    -0.0023999959230422974,
+    -10.468523979187012
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 3826,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 3826,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5123,
+   "count": 5400,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 1152,
+   "byteLength": 2400,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1152,
-   "byteOffset": 1152,
+   "byteLength": 2400,
+   "byteOffset": 2400,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 768,
-   "byteOffset": 2304,
+   "byteLength": 1600,
+   "byteOffset": 4800,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 264,
-   "byteOffset": 3072,
+   "byteLength": 1656,
+   "byteOffset": 6400,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 15168,
-   "byteOffset": 3336,
+   "byteLength": 11100,
+   "byteOffset": 8056,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 15168,
-   "byteOffset": 18504,
+   "byteLength": 11100,
+   "byteOffset": 19156,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 10112,
-   "byteOffset": 33672,
+   "byteLength": 7400,
+   "byteOffset": 30256,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4752,
-   "byteOffset": 43784,
+   "byteLength": 10368,
+   "byteOffset": 37656,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 732,
-   "byteOffset": 48536,
+   "byteLength": 52416,
+   "byteOffset": 48024,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 732,
-   "byteOffset": 49268,
+   "byteLength": 52416,
+   "byteOffset": 100440,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 488,
-   "byteOffset": 50000,
+   "byteLength": 34944,
+   "byteOffset": 152856,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 240,
-   "byteOffset": 50488,
+   "byteLength": 14928,
+   "byteOffset": 187800,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 45912,
+   "byteOffset": 202728,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 45912,
+   "byteOffset": 248640,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 30608,
+   "byteOffset": 294552,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 10800,
+   "byteOffset": 325160,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 50728,
+   "byteLength": 335960,
    "uri": "Parking.bin"
   }
  ],
  "images": [
   {
-   "uri": "../../../Materials/Library/GravelColor.png"
+   "uri": "../../../Materials/Library/RubbleStoneColor.png"
   },
   {
-   "uri": "../../../Materials/Library/GravelORM.png"
+   "uri": "../../../Materials/Library/RubbleStoneORM.png"
   },
   {
-   "uri": "../../../Materials/Library/GravelNormal.png"
+   "uri": "../../../Materials/Library/RubbleStoneNormal.png"
   },
   {
-   "uri": "../../../Materials/Library/LarchBoardsColor.png"
+   "uri": "../../../Materials/Library/GravelYardColor.png"
   },
   {
-   "uri": "../../../Materials/Library/LarchBoardsORM.png"
+   "uri": "../../../Materials/Library/GravelYardORM.png"
   },
   {
-   "uri": "../../../Materials/Library/LarchBoardsNormal.png"
+   "uri": "../../../Materials/Library/GravelYardNormal.png"
   },
   {
-   "uri": "../../../Materials/Library/FieldstoneColor.png"
+   "uri": "../../../Materials/Library/TrimTimberColor.png"
   },
   {
-   "uri": "../../../Materials/Library/FieldstoneORM.png"
+   "uri": "../../../Materials/Library/TrimTimberORM.png"
   },
   {
-   "uri": "../../../Materials/Library/FieldstoneNormal.png"
+   "uri": "../../../Materials/Library/TrimTimberNormal.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimJoineryColor.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimJoineryORM.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimJoineryNormal.png"
   }
  ],
  "textures": [
@@ -380,6 +482,18 @@
   },
   {
    "source": 8,
+   "sampler": 0
+  },
+  {
+   "source": 9,
+   "sampler": 0
+  },
+  {
+   "source": 10,
+   "sampler": 0
+  },
+  {
+   "source": 11,
    "sampler": 0
   }
  ],

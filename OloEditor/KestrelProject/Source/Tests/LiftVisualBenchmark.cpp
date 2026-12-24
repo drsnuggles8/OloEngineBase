@@ -55,12 +55,14 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -151,12 +153,14 @@ namespace Kestrel::Tests
                 {
                     const auto metadata = published.GetMetadata(handle);
                     const auto file = std::filesystem::path(metadata.FilePath).generic_string();
-                    if (file.starts_with("Assets/Models/Lifts/") && (file.ends_with("Tower.gltf") ||
-                                                                     file.ends_with("Post.gltf") || file.ends_with("Carrier.gltf")))
+                    // What LiftVisuals opens: supports, carriers and the two stations of every type.
+                    constexpr std::array<std::string_view, 6> drawn{ "Tower.gltf", "Post.gltf", "Carrier.gltf", "Station.gltf", "Drive.gltf", "Return.gltf" };
+                    if (file.starts_with("Assets/Models/Lifts/") && std::ranges::any_of(drawn, [&](std::string_view part)
+                                                                                        { return file.ends_with(part); }))
                         ASSERT_TRUE(selected.AddAsset(metadata));
                 }
                 const auto models = selected.GetAssetHandlesOfType(AssetType::MeshSource);
-                ASSERT_EQ(models.size(), 7u);
+                ASSERT_EQ(models.size(), 7u + 8u);
                 AssetPackBuilder::BuildSettings settings;
                 settings.m_OutputPath = FreshTempDir("Lifts") / "Lifts.olopack";
                 settings.m_IncludeScriptModule = false;
@@ -333,7 +337,7 @@ namespace Kestrel::Tests
             return owners;
         }
 
-        TEST(LiftVisualBenchmark, TenLinesKeepEveryPartWithoutShadowSubmissions)
+        TEST(LiftVisualBenchmark, TenLinesKeepEveryPartAndAllButTheirRopesCastShadows)
         {
             auto scene = Scene::Create();
             ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, 600.0f, false));
@@ -346,7 +350,9 @@ namespace Kestrel::Tests
                 auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(owner));
                 ASSERT_TRUE(entity);
                 auto& batch = entity->GetComponent<InstancedMeshComponent>();
-                EXPECT_FALSE(batch.CastShadows);
+                // These are chairlifts: their chairs and towers too, or a rider in the air has a shadow without a chair.
+                const auto& name = entity->GetName();
+                EXPECT_EQ(batch.CastShadows, name.starts_with("Lift station") || name == "Lift tower" || name == "Lift carriers") << name;
                 auto& [groups, members] = counts[entity->GetName()];
                 ++groups;
                 members += batch.Instances.Num();
@@ -355,23 +361,35 @@ namespace Kestrel::Tests
             }
             for (const auto& [part, count] : counts)
                 std::cout << "[LiftLayout] " << part << " batches=" << count.first << " instances=" << count.second << '\n';
-            EXPECT_EQ(counts["Lift carriers"], std::make_pair(1, 680));
-            EXPECT_EQ(counts["Lift tower"], std::make_pair(3, 30));
+            i32 carriers = 0;
+            std::map<f64, i32> towers; // by height: each is a mesh of its own
+            for (const auto& [id, line] : world.Lines)
+            {
+                carriers += line.Grips.Num();
+                for (i32 i = 1; i + 1 < line.Layout.Supports.Num(); ++i)
+                    ++towers[line.Layout.Supports[i].Height];
+            }
+            EXPECT_GE(carriers, 600);
+            EXPECT_GE(world.Lines.begin()->second.Layout.TowerCount(), 2u);
+            EXPECT_EQ(counts["Lift carriers"], std::make_pair(1, carriers));
+            EXPECT_EQ(counts["Lift tower"], std::make_pair(static_cast<i32>(towers.size()), 10 * static_cast<i32>(world.Lines.begin()->second.Layout.TowerCount())));
+            // Without meshes every station is one piece and one wheel, two kinds of station in all.
+            EXPECT_EQ(counts["Lift station"], std::make_pair(2, 20));
+            EXPECT_EQ(counts["Lift station wheel"], std::make_pair(2, 20));
             EXPECT_EQ(counts["Lift rope"], std::make_pair(10, 10));
-            EXPECT_EQ(counts["Bullwheels and signals"], std::make_pair(1, 880));
             const auto owners = world.SharedOwners;
             ASSERT_FALSE(owners.IsEmpty());
             const auto carrier = scene->TryGetEntityWithUUID(OloEngine::UUID(world.Lines.begin()->second.Moving));
             ASSERT_TRUE(carrier);
             const auto before = carrier->GetComponent<InstancedMeshComponent>().Instances;
-            ASSERT_EQ(before.Num(), 680);
+            ASSERT_EQ(before.Num(), carriers);
             LiftVisuals::Present(*scene, world, kStart + 0.1, false);
             ASSERT_EQ(world.SharedOwners, owners);
             const glm::vec3 shift(-200, 12, 400);
             scene->RebaseOrigin(shift);
             for (const auto& [id, line] : world.Lines)
             {
-                ASSERT_EQ(line.Grips.Num(), 68);
+                ASSERT_EQ(line.Grips.Num(), carriers / static_cast<i32>(kLines));
                 auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(line.Moving));
                 ASSERT_TRUE(entity);
                 const auto& instances = entity->GetComponent<InstancedMeshComponent>().Instances;
@@ -459,22 +477,43 @@ namespace Kestrel::Tests
             return count;
         }
 
-        // Hide every renderable on the runtime owners, including the screen-space labels.
+        // Hide every renderable on the runtime owners, including the screen-space symbols.
         // On both arms the same scene has the same simulation and camera.
         struct DrawToggle
         {
-            struct LabelToggle
+            struct SymbolToggle
             {
-                UITextComponent* Text = nullptr;
+                UIImageComponent* Image = nullptr;
                 UIPanelComponent* Panel = nullptr;
-                std::string SavedText;
-                f32 SavedAlpha = 0.0f;
+                glm::vec4 SavedColor{ 0.0f };
+                UIPanelComponent SavedPanel;
             };
             std::vector<std::pair<InstancedMeshComponent*, TArray<InstanceData>>> Batches;
-            std::vector<LabelToggle> Labels;
-            void Bind(Scene& scene, const LiftVisuals::World& world, std::string_view part = "all")
+            std::vector<SymbolToggle> Symbols;
+            // Every triangle there is to draw, from the models themselves and the engineered lines.
+            static void CountTriangles(const LiftVisuals::World& world, EditorAssetManager& files, u64& triangles)
+            {
+                const auto model = [&](const char* name) -> u64
+                {
+                    const auto handle = files.GetAssetHandleFromFilePath(std::string("Assets/Models/Lifts/DoubleChair/DoubleChair") + name + ".gltf");
+                    const auto mesh = AssetManager::GetAsset<MeshSource>(handle);
+                    EXPECT_TRUE(mesh) << name;
+                    return mesh ? static_cast<u64>(mesh->GetIndices().Num()) / 3 : 0;
+                };
+                const u64 carrier = model("Carrier"), tower = model("Tower"), stations = model("ValleyStation") + model("TopStation");
+                constexpr u64 box = 12;
+                triangles = 0;
+                for (const auto& [id, line] : world.Lines)
+                {
+                    triangles += static_cast<u64>(line.Grips.Num()) * carrier + line.Layout.TowerCount() * tower + stations;
+                    triangles += static_cast<u64>(line.Rope.Points().Num() - 1) * box; // a chord each
+                }
+            }
+
+            void Bind(Scene& scene, const LiftVisuals::World& world, EditorAssetManager& files, std::string_view part = "all")
             {
                 u64 triangles = 0;
+                std::map<std::string, u32> groups;
                 for (const u64 owner : AllOwners(world))
                 {
                     auto entity = scene.TryGetEntityWithUUID(OloEngine::UUID(owner));
@@ -488,25 +527,46 @@ namespace Kestrel::Tests
                         ASSERT_FALSE(group.Instances.IsEmpty());
                         ASSERT_EQ(group.MeshSource->GetSubmeshes().Num(), 1);
                         ASSERT_TRUE(group.MeshSource->IsBuilt());
-                        ASSERT_FALSE(group.CastShadows);
+                        ASSERT_EQ(group.CastShadows, entity->GetName().starts_with("Lift station")) << entity->GetName();
+                        ++groups[entity->GetName()];
                         triangles += static_cast<u64>(group.MeshSource->GetSubmeshes()[0].m_IndexCount / 3) * group.Instances.Num();
                         Batches.emplace_back(&group, TArray<InstanceData>{});
                     }
                     else
                     {
-                        ASSERT_TRUE(entity->HasComponent<UITextComponent>());
+                        ASSERT_TRUE(entity->HasComponent<UIImageComponent>());
                         ASSERT_TRUE(entity->HasComponent<UIPanelComponent>());
-                        Labels.push_back(LabelToggle{ &entity->GetComponent<UITextComponent>(),
-                                                      &entity->GetComponent<UIPanelComponent>(), std::string{}, 0.0f });
+                        SymbolToggle toggle{ &entity->GetComponent<UIImageComponent>(), &entity->GetComponent<UIPanelComponent>() };
+                        toggle.SavedPanel.m_BackgroundColor.a = 0.0f;
+                        Symbols.push_back(std::move(toggle));
                     }
                 }
-                ASSERT_FALSE(Batches.empty() && Labels.empty());
+                ASSERT_FALSE(Batches.empty() && Symbols.empty());
                 if (part == "all")
                 {
-                    // Same 680 chairs, 30 towers and 4,380 boxes (+20 signal masts).
-                    ASSERT_EQ(triangles, 680u * 808 + 30u * 8044 + 4380u * 12);
-                    ASSERT_EQ(Labels.size(), 2 * kLines);
-                    ASSERT_EQ(Batches.size(), 15u);
+                    u64 expected = 0;
+                    ASSERT_NO_FATAL_FAILURE(CountTriangles(world, files, expected));
+                    ASSERT_EQ(triangles, expected);
+                    ASSERT_EQ(Symbols.size(), kLines);
+                    // One batch a mesh, however many lines: a tower height, a material of a station.
+                    std::set<f64> heights;
+                    std::set<u64> wheels;
+                    for (const auto& [id, line] : world.Lines)
+                    {
+                        for (i32 i = 1; i + 1 < line.Layout.Supports.Num(); ++i)
+                            heights.insert(line.Layout.Supports[i].Height);
+                        for (const auto& station : line.Stations)
+                        {
+                            ASSERT_FALSE(station.Wheel.IsEmpty());
+                            for (const auto& wheel : station.Wheel)
+                                wheels.insert(wheel.Owner);
+                        }
+                    }
+                    ASSERT_EQ(groups["Lift rope"], kLines);
+                    ASSERT_EQ(groups["Lift carriers"], 1u);
+                    ASSERT_EQ(groups["Lift tower"], heights.size());
+                    ASSERT_EQ(groups["Lift station wheel"], wheels.size());
+                    ASSERT_GT(groups["Lift station"], 2u);
                 }
             }
             void Flip()
@@ -516,10 +576,10 @@ namespace Kestrel::Tests
                     std::swap(batch->Instances, other);
                     batch->InvalidateMergedCache();
                 }
-                for (auto& label : Labels)
+                for (auto& symbol : Symbols)
                 {
-                    label.Text->m_Text.swap(label.SavedText);
-                    std::swap(label.Panel->m_BackgroundColor.a, label.SavedAlpha);
+                    std::swap(symbol.Image->m_Color, symbol.SavedColor);
+                    std::swap(*symbol.Panel, symbol.SavedPanel);
                 }
             }
         };
@@ -751,6 +811,9 @@ namespace Kestrel::Tests
                 {
                     ASSERT_FALSE(line.Grips.IsEmpty());
                     ASSERT_EQ(line.Status.State, Lifts::LiftState::Running);
+                    // A station that did not come out of the pack would leave a hole, not an error.
+                    for (const auto& station : line.Stations)
+                        ASSERT_FALSE(station.Wheel.IsEmpty());
                     auto entity = View.TryGetEntityWithUUID(OloEngine::UUID(line.Moving));
                     ASSERT_TRUE(entity);
                     const auto& instances = entity->GetComponent<InstancedMeshComponent>().Instances;
@@ -765,6 +828,14 @@ namespace Kestrel::Tests
                         ASSERT_LT(std::abs(clip.y), clip.w * 0.99f);
                         ++count;
                     }
+                }
+                for (const u64 owner : Sample->SharedOwners)
+                {
+                    auto entity = View.TryGetEntityWithUUID(OloEngine::UUID(owner));
+                    ASSERT_TRUE(entity);
+                    const auto& batch = entity->GetComponent<InstancedMeshComponent>();
+                    ASSERT_TRUE(batch.MeshSource) << entity->GetName();
+                    ASSERT_FALSE(batch.MeshSource->GetIndices().IsEmpty()) << entity->GetName();
                 }
                 std::cout << "[LiftBenchmark] " << Name << " 1920x1080 native, " << Sample->Lines.size() << " lines, " << count
                           << " carrier origins in frame, " << Length << " m per line\n";
@@ -901,65 +972,35 @@ namespace Kestrel::Tests
                     ASSERT_NO_FATAL_FAILURE(shot("Overview"));
                     Camera.Focus({ kLeft + 3, 3.5f, kFront }, 17.0f, 0.5f, 0.31f);
                     ASSERT_NO_FATAL_FAILURE(shot("Station"));
-                    // Verify screen-space station labels stay resolved inside the viewport
-                    // even after Closure() ran OnUpdateRuntime between editor frames,
-                    // and that overlapping distant labels are culled cleanly with zero overlap.
+                    // A closed lift has its symbol over the station, inside the view and clear of the
+                    // others', also after Closure() ran OnUpdateRuntime between editor frames.
+                    if (held)
                     {
                         const u64 frontRecord = C::Find(View)->Records.Last().Id;
-                        const auto frontLabel = View.TryGetEntityWithUUID(OloEngine::UUID(Sample->Lines.at(frontRecord).Labels[0]));
-                        ASSERT_TRUE(frontLabel);
-                        ASSERT_TRUE(frontLabel->HasComponent<UIResolvedRectComponent>());
-                        EXPECT_FALSE(frontLabel->GetComponent<UITextComponent>().m_Text.empty()) << Name << " " << names[step];
-                        EXPECT_GT(frontLabel->GetComponent<UIPanelComponent>().m_BackgroundColor.a, 0.5f) << Name << " " << names[step];
-                        const auto& resolved = frontLabel->GetComponent<UIResolvedRectComponent>();
-                        EXPECT_GE(resolved.m_Position.x, 0.0f) << Name << " " << names[step];
-                        EXPECT_GE(resolved.m_Position.y, 0.0f) << Name << " " << names[step];
-                        EXPECT_LE(resolved.m_Position.x + resolved.m_Size.x, static_cast<f32>(kWidth)) << Name << " " << names[step];
-                        EXPECT_LE(resolved.m_Position.y + resolved.m_Size.y, static_cast<f32>(kHeight)) << Name << " " << names[step];
-
-                        std::vector<glm::vec4> visibleRects;
-                        u32 inViewportCulled = 0;
-                        const glm::mat4 vp = Camera.GetViewProjection();
-                        for (const auto& [recId, lineRef] : Sample->Lines)
+                        bool frontShown = false;
+                        for (i32 a = 0; a < Sample->PlacedSymbols.Num(); ++a)
                         {
-                            for (i32 end = 0; end < 2; ++end)
+                            const auto& slot = Sample->PlacedSymbols[a];
+                            EXPECT_EQ(slot.Shown, LiftVisuals::Attention::Closed) << Name << " " << names[step];
+                            const auto symbol = View.TryGetEntityWithUUID(OloEngine::UUID(slot.Entity));
+                            ASSERT_TRUE(symbol && symbol->HasComponent<UIResolvedRectComponent>());
+                            EXPECT_GT(symbol->GetComponent<UIPanelComponent>().m_BackgroundColor.a, 0.5f) << Name << " " << names[step];
+                            if (slot.Record == frontRecord)
                             {
-                                const auto lbl = View.TryGetEntityWithUUID(OloEngine::UUID(lineRef.Labels[end]));
-                                ASSERT_TRUE(lbl);
-                                const auto& txt = lbl->GetComponent<UITextComponent>();
-                                const auto& pnl = lbl->GetComponent<UIPanelComponent>();
-                                if (txt.m_Text.empty() || pnl.m_BackgroundColor.a <= 0.0f)
-                                {
-                                    const auto& anch = lbl->GetComponent<UIWorldAnchorComponent>();
-                                    const glm::vec3 wp = View.ComputeWorldPosition(*lbl) + anch.m_WorldOffset;
-                                    const glm::vec4 clip = vp * glm::vec4(wp, 1.0f);
-                                    if (clip.w > 0.0f)
-                                    {
-                                        const glm::vec3 ndc = glm::vec3(clip) / clip.w;
-                                        if (ndc.x >= -1.0f && ndc.x <= 1.0f && ndc.y >= -1.0f && ndc.y <= 1.0f &&
-                                            ndc.z >= -1.0f && ndc.z <= 1.0f)
-                                            ++inViewportCulled;
-                                    }
-                                    continue;
-                                }
-                                ASSERT_TRUE(lbl->HasComponent<UIResolvedRectComponent>());
-                                const auto& r = lbl->GetComponent<UIResolvedRectComponent>();
-                                visibleRects.emplace_back(r.m_Position.x, r.m_Position.y,
-                                                          r.m_Position.x + r.m_Size.x, r.m_Position.y + r.m_Size.y);
+                                frontShown = true;
+                                EXPECT_GE(slot.Min.x, 0.0f) << Name << " " << names[step];
+                                EXPECT_GE(slot.Min.y, 0.0f) << Name << " " << names[step];
+                                EXPECT_LE(slot.Max.x, static_cast<f32>(kWidth)) << Name << " " << names[step];
+                                EXPECT_LE(slot.Max.y, static_cast<f32>(kHeight)) << Name << " " << names[step];
+                            }
+                            for (i32 b = 0; b < a; ++b)
+                            {
+                                const auto& other = Sample->PlacedSymbols[b];
+                                EXPECT_FALSE(slot.Min.x < other.Max.x && other.Min.x < slot.Max.x && slot.Min.y < other.Max.y && other.Min.y < slot.Max.y)
+                                    << Name << " " << names[step] << " symbol " << a << " vs " << b;
                             }
                         }
-                        EXPECT_GT(inViewportCulled, 0u) << Name << " " << names[step];
-                        for (sizet a = 0; a < visibleRects.size(); ++a)
-                        {
-                            for (sizet b = a + 1; b < visibleRects.size(); ++b)
-                            {
-                                const bool overlaps = visibleRects[a].x < visibleRects[b].z &&
-                                                      visibleRects[a].z > visibleRects[b].x &&
-                                                      visibleRects[a].y < visibleRects[b].w &&
-                                                      visibleRects[a].w > visibleRects[b].y;
-                                EXPECT_FALSE(overlaps) << Name << " " << names[step] << " label " << a << " vs " << b;
-                            }
-                        }
+                        EXPECT_TRUE(frontShown) << Name << " " << names[step];
                     }
                     Camera.Focus({ kLeft + 65, 6, kFront }, 45.0f, 0.0f, 0.12f);
                     ASSERT_NO_FATAL_FAILURE(shot("Side"));
@@ -1129,7 +1170,7 @@ namespace Kestrel::Tests
                         // Rewinding rebuilds transient owners. Bind only afterwards.
                         block.Begin(View, World, true);
                         DrawToggle toggle;
-                        ASSERT_NO_FATAL_FAILURE(toggle.Bind(View, World, part));
+                        ASSERT_NO_FATAL_FAILURE(toggle.Bind(View, World, *GPU.Assets, part));
                         const bool visible = block.Visible;
                         if (needCoverage && !toggle.Batches.empty())
                         {
@@ -1195,7 +1236,7 @@ namespace Kestrel::Tests
                 ASSERT_TRUE(frames && passes);
                 frames << "frame,part,pair,on,total_ms,lead_ns,draws,instanced_draws,triangles,live_instances,upload_bytes\n";
                 passes << "frame,pass,subpass,queue,valid,gpu_ms\n";
-                for (const std::string_view part : { "all", "Lift rope", "Lift tower", "Lift carriers", "Bullwheels and signals", "Lift station" })
+                for (const std::string_view part : { "all", "Lift rope", "Lift tower", "Lift carriers", "Lift station", "Lift station wheel", "Lift station sign" })
                 {
                     ProfileLog log;
                     std::vector<Pair> times(16);
@@ -1321,21 +1362,20 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(run.CheckFraming());
                 if (capture)
                 {
-                    // The Play inspector can remove only the text, leaving
+                    // The Play inspector can remove only the icon, leaving
                     // the station entity alive. Repair it at the same instant.
                     const u64 record = C::Find(*scene)->Records.Last().Id;
                     const auto& line = run.Sample->Lines.at(record);
-                    auto label = scene->TryGetEntityWithUUID(OloEngine::UUID(line.Labels[0]));
-                    ASSERT_TRUE(label);
-                    ASSERT_TRUE(label->HasComponent<UITextComponent>());
-                    label->RemoveComponent<UITextComponent>();
+                    auto symbol = scene->TryGetEntityWithUUID(OloEngine::UUID(line.Symbol));
+                    ASSERT_TRUE(symbol);
+                    ASSERT_TRUE(symbol->HasComponent<UIImageComponent>());
+                    symbol->RemoveComponent<UIImageComponent>();
                     const auto travel = line.Travel;
                     ASSERT_NO_FATAL_FAILURE(run.Show(0.0));
                     const auto& repaired = run.Sample->Lines.at(record);
-                    const auto replacement = scene->TryGetEntityWithUUID(OloEngine::UUID(repaired.Labels[0]));
+                    const auto replacement = scene->TryGetEntityWithUUID(OloEngine::UUID(repaired.Symbol));
                     ASSERT_TRUE(replacement);
-                    ASSERT_TRUE(replacement->HasComponent<UITextComponent>());
-                    EXPECT_FALSE(replacement->GetComponent<UITextComponent>().m_Text.empty());
+                    ASSERT_TRUE(replacement->HasComponent<UIImageComponent>());
                     EXPECT_NEAR(repaired.Travel, travel, 1e-6);
                     ASSERT_NO_FATAL_FAILURE(run.CheckViews());
                     ASSERT_NO_FATAL_FAILURE(run.Sequence());
@@ -1370,6 +1410,116 @@ namespace Kestrel::Tests
                         ASSERT_NO_FATAL_FAILURE(run.Profile());
                 }
             }
+        }
+
+        // What people at built stations cost on the CPU with 20,000 guests (#2175, #2182), headless:
+        // ten double chairs built with the player's commands, their queues full of guests, the
+        // stations near the camera (everybody's way is worked out) and, as the control, far from it.
+        // At speed 1 and at the watch speed, on the running clock, so the forecasts move and the watch
+        // speed looks ahead again at every tick. GuestCrowdCost.* has no built line and measures none
+        // of this. Opt in on a quiet machine with OLO_KESTREL_GUEST_CROWD_COST=1, in Release.
+        TEST(LiftVisualBenchmark, TwentyThousandGuestsAtBuiltStations)
+        {
+            if (!Env::Get("OLO_KESTREL_GUEST_CROWD_COST"))
+                GTEST_SKIP() << "timing run; set OLO_KESTREL_GUEST_CROWD_COST=1 on a quiet machine";
+            constexpr u32 kEach = 2'400;
+            constexpr f32 kFrame = 1.0f / 60.0f;
+            constexpr u32 kFrames = 240;
+            auto scene = Scene::Create();
+            ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, 600.0f, false));
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, Lifts::kSetLoadingDisruptionCommand, Lifts::LoadingDisruptionCommand{ 1, 0 }));
+            auto& guests = Guests::Ensure(*scene);
+            const auto& graph = PisteNetwork::Find(*scene)->GetGraph();
+            for (const auto& lift : Lifts::Find(*scene)->Operated)
+            {
+                for (u32 i = 0; i < kEach; ++i)
+                {
+                    Guests::Guest guest;
+                    guest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
+                    guest.Home = graph.Segments.at(lift.Id).From;
+                    guest.Since = kStart;
+                    guest.StaminaSeconds = 3'600;
+                    guest.Skill = static_cast<u16>(100 + 300 * (i % 3));
+                    guest.Mood = 1'000;
+                    guest.Act = Guests::Activity::WithLift;
+                    guest.Where = lift.Id;
+                    ASSERT_TRUE(Lifts::Join(*scene, lift.Id, guest.Id, static_cast<Lifts::Skill>(i % 3)));
+                    guests.MoodSum += guest.Mood;
+                    guests.Present.Add(guest);
+                    ++guests.ArrivedToday;
+                }
+            }
+            guests.Active[static_cast<u32>(Guests::Activity::WithLift)] += kLines * kEach;
+            ++guests.Revision;
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, kStart + 300, 0)); // riders on every part of the lines
+
+            scene->OnViewportResize(kWidth, kHeight);
+            auto camera = scene->CreateEntity("Camera");
+            auto& lens = camera.AddComponent<CameraComponent>();
+            lens.Primary = true;
+            lens.Camera.SetPerspective(glm::radians(45.0f), 0.1f, 20'000.0f);
+            const auto report = [&](const std::string& name, std::vector<f64> values)
+            {
+                ASSERT_FALSE(values.empty()) << name;
+                std::sort(values.begin(), values.end());
+                std::cout << "[StationCost] " << name << " n=" << values.size() << " min_ms=" << values.front() << " median_ms=" << values[values.size() / 2]
+                          << " p95_ms=" << values[values.size() * 95 / 100] << " max_ms=" << values.back() << '\n';
+            };
+            const auto timed = [](const auto& work)
+            {
+                const auto start = std::chrono::steady_clock::now();
+                work();
+                return std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - start).count();
+            };
+            for (const u32 speed : { 1u, Clock::kWatchSpeed })
+            {
+                for (const bool closeBy : { true, false })
+                {
+                    camera.GetComponent<TransformComponent>().Translation = { kLeft - 10.0f, 2.0f, closeBy ? 0.5f * (kBack + kFront) : 5'000.0f };
+                    ASSERT_NO_FATAL_FAILURE(Apply(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, 0 }));
+                    // One simulated second a frame at either speed: four ticks go by.
+                    const f32 step = speed == 1 ? kFrame : 1.0f;
+                    std::vector<f64> frames, looks;
+                    for (u32 i = 0; i < kFrames; ++i)
+                    {
+                        scene->OnUpdateRuntime(Timestep{ step });
+                        const u32 runs = GuestCrowd::LookAheadRuns(*scene);
+                        const f64 cost = timed([&]()
+                                               { GuestCrowd::Present(*scene, step, false); });
+                        // The first frames build the lines and grow the arrays.
+                        if (i >= 5)
+                            (GuestCrowd::LookAheadRuns(*scene) != runs ? looks : frames).push_back(cost);
+                    }
+                    ASSERT_NO_FATAL_FAILURE(Apply(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 }));
+                    sizet drawn = 0;
+                    for (const auto& body : GuestCrowd::Members(*scene))
+                        drawn += body.size();
+                    EXPECT_GE(drawn, 20'000u);
+                    u32 worked = 0;
+                    for (const auto& [id, line] : GuestCrowd::LiftFrame(*scene)->Lines)
+                    {
+                        EXPECT_EQ(line.Near, closeBy);
+                        worked += static_cast<u32>(line.Leaving.Num());
+                    }
+                    EXPECT_EQ(worked > 0, closeBy) << "the stations' own work is in the figures, and only near them";
+                    const std::string name = std::string(speed == 1 ? "speed 1, " : "watched, ") + (closeBy ? "near" : "far");
+                    std::cout << "[StationCost] " << name << " drawn=" << drawn << " leaving=" << worked << '\n';
+                    ASSERT_NO_FATAL_FAILURE(report(name, frames));
+                    EXPECT_EQ(looks.empty(), speed == 1) << "the watch speed looks ahead at every tick";
+                    if (!looks.empty())
+                        ASSERT_NO_FATAL_FAILURE(report(name + ", frames that look ahead", looks));
+                }
+            }
+            // The look ahead by itself, once a real minute at the watch speed.
+            std::vector<f64> looks;
+            for (u32 i = 0; i < 12; ++i)
+            {
+                LookAhead::State ahead;
+                looks.push_back(timed([&]()
+                                      { LookAhead::Refresh(*scene, ahead); }));
+                ASSERT_EQ(ahead.Runs, 1u);
+            }
+            ASSERT_NO_FATAL_FAILURE(report("one look ahead", looks));
         }
 
         struct TrimLift
@@ -1534,7 +1684,7 @@ namespace Kestrel::Tests
                 }
             }
             scene->PinGameContent();
-            scene->PrepareNewGameWorld({});
+            scene->PrepareNewGameWorld(BareJanuary());
             auto& clock = Clock::Ensure(*scene);
             clock.Pacing.Speed = 0;
             clock.DriveTimeOfDay = false;
@@ -1648,8 +1798,8 @@ namespace Kestrel::Tests
             const auto& bot = line.Layout.Supports[0];
             const auto botPt = line.Layout.PointAt(bot.Distance);
             const glm::vec3 botWorld(static_cast<f32>(botPt.x), static_cast<f32>(bot.Ground + bot.Height), static_cast<f32>(botPt.y));
-            const glm::vec3 botHubWorld = botWorld + glm::vec3(0.0f, 0.625f, 0.0f);
-            const f32 wheelRadius = std::hypot(line.Gauge * 0.5f, 0.625f);
+            const glm::vec3 botHubWorld = botWorld; // the wheel lies level at the rope
+            const f32 wheelRadius = line.Gauge * 0.5f;
 
             // Verify tow handles move along the cable strands strictly outside the bottom
             // bullwheel bounding box so rotating spokes alone cannot pass the check.
@@ -1800,33 +1950,11 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(checkCarrierMotion(tag, a, b, gripsA, gripsB, cam));
 
                 // StartView: KestrelStart.olo Strategy Camera pose.
-                cam.SetPose(glm::vec3(362.0f, 570.0f, -1666.0f), 0.0f, 1.0f);
+                cam.SetPose(FirstDescent::kOverlook, FirstDescent::kOverlookYaw, FirstDescent::kOverlookPitch);
                 presentAt(t0 + 2.0, cam);
                 presentAt(t0 + 2.0, cam);
                 ASSERT_NO_FATAL_FAILURE(Capture(directory / ("Tow_" + tag + "_StartView.png")));
-                std::array<glm::vec4, 2> rects{};
-                for (i32 end = 0; end < 2; ++end)
-                {
-                    const auto labelEntity = scene->TryGetEntityWithUUID(OloEngine::UUID(world.Lines.at(recordId).Labels[end]));
-                    ASSERT_TRUE(labelEntity);
-                    ASSERT_TRUE(labelEntity->HasComponent<UIResolvedRectComponent>());
-                    EXPECT_FALSE(labelEntity->GetComponent<UITextComponent>().m_Text.empty()) << tag << " end=" << end;
-                    const auto& resolved = labelEntity->GetComponent<UIResolvedRectComponent>();
-                    EXPECT_GE(resolved.m_Position.x, 0.0f) << tag << " end=" << end;
-                    EXPECT_GE(resolved.m_Position.y, 0.0f) << tag << " end=" << end;
-                    EXPECT_LE(resolved.m_Position.x + resolved.m_Size.x, static_cast<f32>(kWidth)) << tag << " end=" << end;
-                    EXPECT_LE(resolved.m_Position.y + resolved.m_Size.y, static_cast<f32>(kHeight)) << tag << " end=" << end;
-                    EXPECT_GE(resolved.m_Size.y, 24.0f) << tag << " end=" << end;
-                    rects[static_cast<sizet>(end)] = { resolved.m_Position.x, resolved.m_Position.y,
-                                                       resolved.m_Position.x + resolved.m_Size.x,
-                                                       resolved.m_Position.y + resolved.m_Size.y };
-                    std::cout << "[TowLabel] " << tag << " end=" << end
-                              << " pos=" << resolved.m_Position.x << "," << resolved.m_Position.y
-                              << " size=" << resolved.m_Size.x << "x" << resolved.m_Size.y << '\n';
-                }
-                const bool startViewOverlap = rects[0].x < rects[1].z && rects[0].z > rects[1].x &&
-                                              rects[0].y < rects[1].w && rects[0].w > rects[1].y;
-                EXPECT_FALSE(startViewOverlap) << tag;
+                EXPECT_TRUE(world.PlacedSymbols.IsEmpty()) << tag << ": a lift being tested has no symbol";
                 std::cout << "[TowMatrix] " << tag << " msaa=" << activeSamples << "x\n";
             }
         }

@@ -4,7 +4,7 @@
 # as C# literals before #1843. Research (#1752) gates the ski school and the
 # first-aid hut: a building with RequiresTech is offered once its technologies
 # are unlocked (TechTree.olocontent). Mesh is each building's model by asset handle
-# (#1930, docs/guides/kestrel-art-pipeline.md).
+# (#1930, docs/guides/kestrel-art-pipeline.md); SnowMesh is the one drawn while snow lies there (#2165).
 Definitions:
   - Type: Building
     Id: kestrel.building.ticket_office
@@ -15,6 +15,7 @@ Definitions:
     Cost: 450
     Color: [0.44, 0.23, 0.11, 1]
     Mesh: "1020065341715834687" # Assets/Models/Buildings/TicketOffice/TicketOffice.gltf
+    SnowMesh: "16612693494690241186" # Assets/Models/Buildings/TicketOffice/TicketOfficeSnow.gltf
 
   - Type: Building
     Id: kestrel.building.ski_school
@@ -25,6 +26,7 @@ Definitions:
     Cost: 800
     Color: [0.17, 0.38, 0.60, 1]
     Mesh: "17809093663546301525" # Assets/Models/Buildings/SkiSchool/SkiSchool.gltf
+    SnowMesh: "7278291555470119735" # Assets/Models/Buildings/SkiSchool/SkiSchoolSnow.gltf
     RequiresTech: [kestrel.tech.ski_school]
 
   - Type: Building
@@ -36,6 +38,7 @@ Definitions:
     Cost: 1600
     Color: [0.60, 0.24, 0.12, 1]
     Mesh: "4605916964219101687" # Assets/Models/Buildings/Restaurant/Restaurant.gltf
+    SnowMesh: "18122628595364865806" # Assets/Models/Buildings/Restaurant/RestaurantSnow.gltf
 
   - Type: Building
     Id: kestrel.building.parking
@@ -46,6 +49,7 @@ Definitions:
     Cost: 600
     Color: [0.17, 0.19, 0.21, 1]
     Mesh: "12530518552985135040" # Assets/Models/Buildings/Parking/Parking.gltf
+    SnowMesh: "1413030227643603012" # Assets/Models/Buildings/Parking/ParkingSnow.gltf
 
   - Type: Building
     Id: kestrel.building.hut
@@ -56,6 +60,7 @@ Definitions:
     Cost: 250
     Color: [0.35, 0.26, 0.15, 1]
     Mesh: "5786083821206243762" # Assets/Models/Buildings/Hut/Hut.gltf
+    SnowMesh: "16637502088310606552" # Assets/Models/Buildings/Hut/HutSnow.gltf
 
   - Type: Building
     Id: kestrel.building.first_aid_hut
@@ -66,10 +71,10 @@ Definitions:
     Cost: 400
     Color: [0.80, 0.78, 0.74, 1]
     Mesh: "1725647175778676182" # Assets/Models/Buildings/FirstAidHut/FirstAidHut.gltf
+    SnowMesh: "6906719489966274507" # Assets/Models/Buildings/FirstAidHut/FirstAidHutSnow.gltf
     RequiresTech: [kestrel.tech.first_aid]
 
-  # CP4 provisional prices. Reuse the hut and office models for equipment
-  # shelters. The reservoir is underground at the pump house.
+  # CP4 provisional prices. The reservoir is underground at the pump house.
   - Type: Building
     Id: kestrel.building.groomer_depot
     SchemaVersion: 2
@@ -77,7 +82,8 @@ Definitions:
     MenuOrder: 7
     Size: [10, 5, 8]
     Cost: 1200
-    Mesh: "1020065341715834687"
+    Mesh: "7140923138786266598" # Assets/Models/Buildings/GroomerDepot/GroomerDepot.gltf
+    SnowMesh: "8188379350515461213" # Assets/Models/Buildings/GroomerDepot/GroomerDepotSnow.gltf
     RequiresTech: [kestrel.tech.roller_packing]
 
   - Type: Building
@@ -87,7 +93,8 @@ Definitions:
     MenuOrder: 8
     Size: [10, 5, 8]
     Cost: 1800
-    Mesh: "1020065341715834687"
+    Mesh: "14698388167112455009" # Assets/Models/Buildings/PumpHouse/PumpHouse.gltf
+    SnowMesh: "13420743915371007221" # Assets/Models/Buildings/PumpHouse/PumpHouseSnow.gltf
     RequiresTech: [kestrel.tech.snow_guns]
 
   - Type: Building
@@ -98,4 +105,5 @@ Definitions:
     Size: [7, 4, 7]
     Cost: 650
     Mesh: "5786083821206243762"
+    SnowMesh: "16637502088310606552"
     RequiresTech: [kestrel.tech.snow_guns]

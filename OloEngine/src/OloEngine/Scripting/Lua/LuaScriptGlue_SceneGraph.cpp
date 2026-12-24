@@ -301,6 +301,37 @@ namespace OloEngine
                                            "shadowColor", sol::property([](const UIPanelComponent& c)
                                                                         { return c.m_ShadowColor; }, [](UIPanelComponent& c, glm::vec4 v)
                                                                         { if (IsFiniteVec4(v)) c.m_ShadowColor = v; }),
+                                           "outline", sol::property([](const UIPanelComponent& c) -> int
+                                                                    { return static_cast<int>(std::to_underlying(c.m_Outline)); }, [](UIPanelComponent& c, int v)
+                                                                    { if (v >= 0 && v <= std::to_underlying(UIOutline::Tag)) c.m_Outline = static_cast<UIOutline>(v); }),
+                                           "outlineSize", sol::property([](const UIPanelComponent& c)
+                                                                        { return c.m_OutlineSize; }, [](UIPanelComponent& c, f32 v)
+                                                                        { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_OutlineSize = v; }),
+                                           "outlineAngles", sol::property([](const UIPanelComponent& c)
+                                                                          { return c.m_OutlineAngles; }, [](UIPanelComponent& c, glm::vec2 v)
+                                                                          { if (std::isfinite(v.x) && std::isfinite(v.y)) c.m_OutlineAngles = v; }),
+                                           "lineColor", sol::property([](const UIPanelComponent& c)
+                                                                      { return c.m_LineColor; }, [](UIPanelComponent& c, glm::vec4 v)
+                                                                      { if (IsFiniteVec4(v)) c.m_LineColor = v; }),
+                                           "lineWidth", sol::property([](const UIPanelComponent& c)
+                                                                      { return c.m_LineWidth; }, [](UIPanelComponent& c, f32 v)
+                                                                      { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_LineWidth = v; }),
+                                           "lineInset", sol::property([](const UIPanelComponent& c)
+                                                                      { return c.m_LineInset; }, [](UIPanelComponent& c, f32 v)
+                                                                      { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_LineInset = v; }),
+                                           "sheen", sol::property([](const UIPanelComponent& c)
+                                                                  { return c.m_Sheen; }, [](UIPanelComponent& c, f32 v)
+                                                                  { if (std::isfinite(v) && v >= 0.0f && v <= 1.0f) c.m_Sheen = v; }),
+                                           "depth", sol::property([](const UIPanelComponent& c)
+                                                                  { return c.m_Depth; }, [](UIPanelComponent& c, f32 v)
+                                                                  { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_Depth = v; }),
+                                           "hatch", sol::property([](const UIPanelComponent& c)
+                                                                  { return c.m_Hatch; }, [](UIPanelComponent& c, f32 v)
+                                                                  { if (std::isfinite(v) && v >= -4096.0f && v <= 4096.0f) c.m_Hatch = v; }),
+                                           "radial", &UIPanelComponent::m_Radial,
+                                           "textureTile", sol::property([](const UIPanelComponent& c)
+                                                                        { return c.m_TextureTile; }, [](UIPanelComponent& c, f32 v)
+                                                                        { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_TextureTile = v; }),
                                            "pill", &UIPanelComponent::m_Pill,
                                            "backgroundColor", sol::property([](const UIPanelComponent& c)
                                                                             { return c.m_BackgroundColor; }, [](UIPanelComponent& c, const glm::vec4& v)
@@ -321,6 +352,7 @@ namespace OloEngine
                                           "kerning", sol::property([](const UITextComponent& c)
                                                                    { return c.m_Kerning; }, [](UITextComponent& c, f32 v)
                                                                    { if (std::isfinite(v)) c.m_Kerning = v; }),
+                                          "wordWrap", &UITextComponent::m_WordWrap,
                                           "lineSpacing", sol::property([](const UITextComponent& c)
                                                                        { return c.m_LineSpacing; }, [](UITextComponent& c, f32 v)
                                                                        { if (std::isfinite(v) && v >= 0.0f) c.m_LineSpacing = v; }));
@@ -350,6 +382,34 @@ namespace OloEngine
                                             "shadowColor", sol::property([](const UIButtonComponent& c)
                                                                          { return c.m_ShadowColor; }, [](UIButtonComponent& c, glm::vec4 v)
                                                                          { if (IsFiniteVec4(v)) c.m_ShadowColor = v; }),
+                                            "outline", sol::property([](const UIButtonComponent& c) -> int
+                                                                     { return static_cast<int>(std::to_underlying(c.m_Outline)); }, [](UIButtonComponent& c, int v)
+                                                                     { if (v >= 0 && v <= std::to_underlying(UIOutline::Tag)) c.m_Outline = static_cast<UIOutline>(v); }),
+                                            "outlineSize", sol::property([](const UIButtonComponent& c)
+                                                                         { return c.m_OutlineSize; }, [](UIButtonComponent& c, f32 v)
+                                                                         { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_OutlineSize = v; }),
+                                            "outlineAngles", sol::property([](const UIButtonComponent& c)
+                                                                           { return c.m_OutlineAngles; }, [](UIButtonComponent& c, glm::vec2 v)
+                                                                           { if (std::isfinite(v.x) && std::isfinite(v.y)) c.m_OutlineAngles = v; }),
+                                            "lineColor", sol::property([](const UIButtonComponent& c)
+                                                                       { return c.m_LineColor; }, [](UIButtonComponent& c, glm::vec4 v)
+                                                                       { if (IsFiniteVec4(v)) c.m_LineColor = v; }),
+                                            "lineWidth", sol::property([](const UIButtonComponent& c)
+                                                                       { return c.m_LineWidth; }, [](UIButtonComponent& c, f32 v)
+                                                                       { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_LineWidth = v; }),
+                                            "lineInset", sol::property([](const UIButtonComponent& c)
+                                                                       { return c.m_LineInset; }, [](UIButtonComponent& c, f32 v)
+                                                                       { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_LineInset = v; }),
+                                            "sheen", sol::property([](const UIButtonComponent& c)
+                                                                   { return c.m_Sheen; }, [](UIButtonComponent& c, f32 v)
+                                                                   { if (std::isfinite(v) && v >= 0.0f && v <= 1.0f) c.m_Sheen = v; }),
+                                            "depth", sol::property([](const UIButtonComponent& c)
+                                                                   { return c.m_Depth; }, [](UIButtonComponent& c, f32 v)
+                                                                   { if (std::isfinite(v) && v >= 0.0f && v <= 4096.0f) c.m_Depth = v; }),
+                                            "hatch", sol::property([](const UIButtonComponent& c)
+                                                                   { return c.m_Hatch; }, [](UIButtonComponent& c, f32 v)
+                                                                   { if (std::isfinite(v) && v >= -4096.0f && v <= 4096.0f) c.m_Hatch = v; }),
+                                            "radial", &UIButtonComponent::m_Radial,
                                             "pill", &UIButtonComponent::m_Pill,
                                             "selected", &UIButtonComponent::m_Selected,
                                             "selectedColor", sol::property([](const UIButtonComponent& c)
@@ -412,6 +472,7 @@ namespace OloEngine
 
         // --- UIProgressBarComponent ---
         lua.new_usertype<UIProgressBarComponent>("UIProgressBarComponent",
+                                                 "segmentIcon", &UIProgressBarComponent::m_SegmentIcon,
                                                  "segments", sol::property([](const UIProgressBarComponent& c)
                                                                            { return c.m_Segments; }, [](UIProgressBarComponent& c, i32 v)
                                                                            { if (v >= 1 && v <= 256) c.m_Segments = v; }),

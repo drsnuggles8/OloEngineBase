@@ -42,9 +42,12 @@ def ski_section(s: float, length: float):
     return half, thick, rise
 
 
-def ski(b: Builder, length: float, lacquer: str, line: bool = True, binding: bool = True, cable_open: float = 0.0):
-    """One ski: a hickory lath under lacquer, its running base, steel edges, a groove line and the binding."""
-    stations = [0.0, 0.02, 0.10, 0.25, 0.42, 0.58, 0.72, 0.80, 0.86, 0.89, 0.92, 0.945, 0.966, 0.983, 0.994, 1.0]
+def ski(b: Builder, length: float, lacquer: str, line: bool = True, binding: bool = True, cable_open: float = 0.0, plain: bool = False):
+    """One ski: a hickory lath under lacquer, its running base, steel edges, a groove line and the binding.
+
+    `plain` is for skis that stand about on a building: a quarter of the triangles, the binding only its plate, irons and cable.
+    """
+    stations = [0.0, 0.02, 0.42, 0.80, 0.88, 0.93, 0.97, 1.0] if plain else [0.0, 0.02, 0.10, 0.25, 0.42, 0.58, 0.72, 0.80, 0.86, 0.89, 0.92, 0.945, 0.966, 0.983, 0.994, 1.0]
     top, base, edge = (f"TrimSki:{lacquer}", BASE, STEEL)
     rings = []
     for f in stations:
@@ -83,7 +86,15 @@ def ski(b: Builder, length: float, lacquer: str, line: bool = True, binding: boo
                 pts.append((s, rise + thick + 0.0006))
             for (sa, za), (sb, zb) in zip(pts, pts[1:]):
                 b.poly([(x - 0.0018, sa, za), (x + 0.0018, sa, za), (x + 0.0018, sb, zb), (x - 0.0018, sb, zb)], "TrimSki:bamboo" if lacquer != "honey" else "TrimSki:blackLacquer")
-    if binding:
+    if binding and plain:
+        toe = 0.505 * length
+        _, thick, rise = ski_section(toe, length)
+        z = rise + thick
+        b.box((0, toe - 0.15, z + 0.002), (0.058, 0.30, 0.005), LEATHER)
+        b.box((0, toe, z + 0.016), (0.080, 0.050, 0.030), STEEL)
+        b.box((0, toe + 0.175, z + 0.008), (0.034, 0.090, 0.012), STEEL)
+        b.pipe([(0.012, toe + 0.15, z + 0.012), (0.043, toe - 0.02, z + 0.008), (0.034, toe - 0.32, z + 0.014), (-0.034, toe - 0.32, z + 0.014), (-0.043, toe - 0.02, z + 0.008), (-0.012, toe + 0.15, z + 0.012)], 0.003, STEEL, sides=4, caps=False)
+    elif binding:
         kandahar(b, length, cable_open)
 
 

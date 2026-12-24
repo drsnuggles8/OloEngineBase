@@ -765,6 +765,16 @@ namespace OloEngine::Tests
                 CommandDispatch::InvalidateRenderStateCache(); });
             Capture(out);
             graph->RemovePostPassHook(kPoisonHook);
+            // The hook also ran after the last pass, and in a test process what it left
+            // there would hold until the process ends.
+            RenderCommand::SetBlendState(false);
+            if (TestRenderBackend::IsVulkanProcess())
+                RenderCommand::SetBlendFunc(RHI::BlendFactor::One, RHI::BlendFactor::Zero);
+            else
+                RenderCommand::SetBlendFunc(RHI::BlendFactor::SrcAlpha, RHI::BlendFactor::OneMinusSrcAlpha);
+            RenderCommand::SetColorMask(true, true, true, true);
+            RenderCommand::SetDepthMask(true);
+            CommandDispatch::InvalidateRenderStateCache();
         };
         std::vector<u8> dirty;
         captureDirtyAfter({}, dirty);

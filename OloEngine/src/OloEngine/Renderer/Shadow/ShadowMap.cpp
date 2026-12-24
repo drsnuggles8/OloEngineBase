@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
+#include "OloEngine/Renderer/Shadow/CascadeLayout.h"
 #include "OloEngine/Renderer/CameraRelative.h"
 #include "OloEngine/Renderer/Debug/RenderGraphResourceIdentity.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
@@ -60,6 +61,7 @@ namespace OloEngine
         m_UBOData.AtlasResolution = static_cast<i32>(m_Settings.AtlasResolution);
         m_UBOData.SoftShadowMode = m_Settings.SoftShadows ? 1 : 0;
         m_UBOData.AtlasDepthBiasTexels = m_Settings.AtlasDepthBiasTexels;
+        m_UBOData.NormalBiasTexels = m_Settings.NormalBiasTexels;
 
         // The directional VSM (issue #702). Init is a no-op while disabled, so the
         // default path allocates nothing extra; when enabled it replaces the CSM
@@ -284,7 +286,8 @@ namespace OloEngine
         const glm::mat4& cameraView,
         const glm::mat4& cameraProjection,
         f32 cameraNear,
-        f32 cameraFar)
+        f32 cameraFar,
+        std::optional<f32> cameraHeightAboveGround)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -303,6 +306,16 @@ namespace OloEngine
             const f32 logSplit = cameraNear * std::pow(effectiveFar / cameraNear, p);
             const f32 uniformSplit = cameraNear + (effectiveFar - cameraNear) * p;
             cascadeSplits[i] = std::lerp(uniformSplit, logSplit, lambda);
+        }
+
+        // Or from an authored first cascade (#2215, CascadeLayout.h).
+        if (const f32 authoredReach = m_Settings.FirstCascadeDistance; std::isfinite(authoredReach) && authoredReach > 0.0f)
+        {
+            if (cameraHeightAboveGround)
+                m_FirstCascadeStep = CascadeLayout::NextStep(m_FirstCascadeStep, authoredReach, *cameraHeightAboveGround);
+            const auto ends = CascadeLayout::FarEnds<MAX_CSM_CASCADES>(
+                CascadeLayout::ReachOfStep(authoredReach, m_FirstCascadeStep), cameraNear, effectiveFar);
+            std::ranges::copy(ends, cascadeSplits.begin() + 1);
         }
 
         // Store cascade far planes (view-space distances) for shader
@@ -350,7 +363,9 @@ namespace OloEngine
         // Padding beyond the cascade's own depth extent, so shadow casters
         // OUTSIDE the camera frustum (tall walls/columns/ceilings above the
         // viewer) still register in the depth map. It must comfortably exceed
-        // the tallest caster in the scene.
+        // the tallest caster in the scene. Terrain is exempt: a mountain further
+        // toward the light than this is pressed onto the near plane
+        // (TerrainDepthTess_EvaluationStage.glsl, #2204).
         constexpr f32 zPadding = 200.0f;
 
         for (u32 cascade = 0; cascade < MAX_CSM_CASCADES; ++cascade)
@@ -560,6 +575,7 @@ namespace OloEngine
         data.AtlasResolution = static_cast<i32>(m_Settings.AtlasResolution);
         data.SoftShadowMode = m_Settings.SoftShadows ? 1 : 0;
         data.AtlasDepthBiasTexels = m_Settings.AtlasDepthBiasTexels;
+        data.NormalBiasTexels = m_Settings.NormalBiasTexels;
 
         // The ray-traced routing goes up INACTIVE every frame (issue #1056).
         // This is what makes the fallback structural rather than a flag: the

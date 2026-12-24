@@ -256,7 +256,7 @@ layout(std140, binding = 56) uniform OloHeapOffsetBlock
 // THE PER-MATERIAL LANE NAMES — OUTSIDE `#ifdef OLO_BINDLESS` ON PURPOSE.
 //
 // Two bindless arms read these lanes now: the GL one (OLO_BINDLESS, uvec2
-// handles) and the Vulkan one (OLO_VULKAN, GL_EXT_descriptor_heap byte offsets
+// handles) and the Vulkan one (OLO_VULKAN, GL_EXT_descriptor_heap indices
 // — ADR 0011 amendment (96)). Both index the SAME `u_MaterialHeapOffsets[3]`
 // block, written once by CommandDispatch::WriteMaterialHeapOffsets, so the lane
 // layout must have exactly one definition. Leaving these inside the
@@ -279,18 +279,21 @@ layout(std140, binding = 56) uniform OloHeapOffsetBlock
 #define OLO_MATERIAL_IRRADIANCE_OFFSET u_MaterialHeapOffsets[1].z
 #define OLO_MATERIAL_PREFILTER_OFFSET u_MaterialHeapOffsets[1].w
 #define OLO_MATERIAL_BRDF_LUT_OFFSET u_MaterialHeapOffsets[2].x
-// [2].y and [2].z are unused (written as the null offset). They carried the
-// Phong diffuse / specular maps until that material type was removed (#1499).
+// [2].z is unused (written as the null offset), and so is [2].y on the GL arm; on
+// Vulkan [2].y is the isotropic sampler below. They carried the Phong diffuse /
+// specular maps until that material type was removed (#1499).
 
 // THE SAMPLER LANE, and it exists for one arm only. GL_ARB_bindless_texture
 // bakes sampler state into its uvec2 handle, so a GL offset is a complete
 // descriptor and this lane means nothing there — CommandDispatch leaves it at
 // kNullHeapOffset. GL_EXT_descriptor_heap splits texture from sampler, so the
-// Vulkan arm needs the sampler's byte offset as well. ONE lane covers all five
-// maps because HeapBinding::MaterialTexture2DSampler() is the single state every
-// material 2D descriptor is minted with, and it is frame-uniform rather than
-// per-material. [2].w was the block's reserved unused lane (amendment (96)).
+// Vulkan arm needs the sampler's index as well. ONE lane covers every mipped
+// map because HeapBinding::MaterialSurfaceSampler() is one state for all of them,
+// and it is frame-uniform rather than per-material. [2].w was the block's reserved
+// unused lane (amendment (96)). A map with a single mip level takes the second lane,
+// the same state without anisotropy (issue #2168); OLO_HEAP_SURFACE_TEX_2D picks.
 #define OLO_MATERIAL_SAMPLER_OFFSET u_MaterialHeapOffsets[2].w
+#define OLO_MATERIAL_ISOTROPIC_SAMPLER_OFFSET u_MaterialHeapOffsets[2].y
 
 // THE THICKNESS MAP OFFSET (issue #1242) — NOT a lane of u_MaterialHeapOffsets.
 // Every lane of the three is taken ([2].w is the sampler offset above), so this

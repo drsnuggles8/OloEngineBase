@@ -149,8 +149,7 @@ namespace OloEngine
             return RHI::HeapOffset::Invalid;
         }
         const auto& heap = VulkanResourceHeap::Get();
-        const VkDeviceSize byteOffset = heap.GetSlotRegionOffset() + static_cast<VkDeviceSize>(slot) * heap.GetDescriptorStride();
-        return static_cast<u32>(byteOffset);
+        return heap.GetShaderIndex(slot);
     }
 
     auto VulkanDescriptorHeapBackend::ResolveShaderHeapSampler(const RHI::SamplerDesc& sampler) -> u32
@@ -165,8 +164,7 @@ namespace OloEngine
         {
             return RHI::HeapOffset::Invalid;
         }
-        const VkDeviceSize byteOffset = heap.GetSlotRegionOffset() + static_cast<VkDeviceSize>(slot) * heap.GetDescriptorStride();
-        return static_cast<u32>(byteOffset);
+        return heap.GetShaderIndex(slot);
     }
 
     auto VulkanDescriptorHeapBackend::ResolveShaderHeapNullTexture() -> u32
@@ -185,9 +183,7 @@ namespace OloEngine
             return RHI::HeapOffset::Invalid;
         }
         const auto& heap = VulkanResourceHeap::Get();
-        const VkDeviceSize byteOffset =
-            heap.GetSlotRegionOffset() + static_cast<VkDeviceSize>(slot) * heap.GetDescriptorStride();
-        return static_cast<u32>(byteOffset);
+        return heap.GetShaderIndex(slot);
     }
 
     auto VulkanDescriptorHeapBackend::GetShaderHeapGeneration() const -> u64

@@ -33,6 +33,7 @@
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Renderer/Water/WaterDisturbanceField.h"
 #include "OloEngine/Renderer/Water/WaterFoam.h"
+#include "TestPaths.h"
 
 #include <algorithm>
 #include <cmath>

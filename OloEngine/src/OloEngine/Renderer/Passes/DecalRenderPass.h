@@ -33,6 +33,7 @@ namespace OloEngine
         {
             key.Add(HasSubmittedCommands());
             key.Add(m_OITEnabled);
+            key.Add(HasReceiverDecal());
         }
         void Execute(RGCommandContext& context) override;
         [[nodiscard]] Ref<Framebuffer> GetTarget() const override;
@@ -78,9 +79,14 @@ namespace OloEngine
         }
 
       private:
+        // Whether a decal of this frame covers one entity alone (ground marks).
+        // Only then is the picture's entity ID image copied for it.
+        [[nodiscard]] bool HasReceiverDecal() const;
+
         Ref<Framebuffer> m_SceneFramebuffer;
         RGFramebufferHandle m_SelectedOITFramebuffer;
         RGTextureHandle m_SelectedSceneDepthTexture;
+        RGTextureHandle m_SelectedSceneEntityTexture{};
 
         Ref<Shader> m_OITShader;
         bool m_OITEnabled = false;

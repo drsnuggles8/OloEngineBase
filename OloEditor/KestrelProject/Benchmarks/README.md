@@ -83,7 +83,7 @@ all views. Use this same path in #1757 with the combined workload.
 
 Use [the integrated budget](../../../docs/analysis/kestrel-performance-budget.md) for #1757.
 The [manifest](../../assets/benchmark/manifests/kestrel-stress.yaml) pins the seven
-stationary poses and the [scene](../Assets/Scenes/KestrelStress.olo) uses Forest's three
+stationary poses and the [scene](../Assets/Scenes/KestrelStress.olo) uses three conifer
 tree-line rules and the same Copernicus GLO-30 heightfield, with its
 [notice](../Assets/Terrain/SliceValley/NOTICE.txt). Use the module-enabled evidence host
 below. A generic still capture cannot advance this workload.

@@ -74,8 +74,8 @@ namespace OloEngine
             }
 
             // ...then the qualifiers themselves. A glslang that knows the
-            // extension NAME but not `descriptor_heap` / `descriptor_stride`
-            // would pass every loop above and still fail on the real shader,
+            // extension NAME but not `descriptor_heap` would
+            // pass every loop above and still fail on the real shader,
             // which is the half of #1139's diagnostic that named
             // DescriptorHeapTextures.glsl rather than the `#extension` line.
             if (report.Missing.empty())

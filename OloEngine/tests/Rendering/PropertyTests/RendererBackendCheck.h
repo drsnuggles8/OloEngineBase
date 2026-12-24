@@ -38,11 +38,20 @@
 //
 // The same check runs at the end of each test suite, for a leak from
 // `SetUpTestSuite` / `TearDownTestSuite`.
+//
+// The ENGINE DESCRIPTOR HEAP (RHI::DescriptorHeap) is held to the same rule
+// (#2108), against what the running test found rather than what the process
+// started with, because the renderer installs it at its first bring-up. A test
+// that shut it down, or left it on a backend of its own, fails and the heap is
+// put back. HeapGpuFixture's skipped tests shut it down in the Vulkan process:
+// every later material draw sampled descriptors of the driver's own, and the
+// device was lost ~6,000 tests later in a suite that was not at fault.
 // =============================================================================
 #pragma once
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Renderer/RendererAPI.h"
+#include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 
 #include <string>
 #include <typeinfo>
@@ -57,8 +66,25 @@ namespace OloEngine::Tests::RendererBackendCheck
         const std::type_info* FacadeType = nullptr;
     };
 
+    /// The engine descriptor heap's install, and the facade that owned it: the
+    /// OpenGL backend object lives in the facade, so its address means nothing
+    /// once the facade is recreated.
+    struct HeapInstall
+    {
+        RHI::IDescriptorHeapBackend* Backend = nullptr;
+        RHI::HeapDesc Desc;
+        bool Enabled = false;
+        const RendererAPI* Facade = nullptr;
+    };
+
     /// The backend as it is now.
     [[nodiscard]] Snapshot Capture();
+    [[nodiscard]] HeapInstall CaptureHeap();
+
+    /// Whether a test that found `before` lost the engine's heap: `now` has no
+    /// backend, or one the same facade did not have before. An install over no
+    /// heap is the renderer coming up, not a leak. Appends to `outDetail`.
+    [[nodiscard]] bool LostEngineHeap(const HeapInstall& before, const HeapInstall& now, std::string& outDetail);
 
     /// Appends a description of every way `now` differs from `expected` to
     /// `outDetail` and returns how many differed. The facade's identity counts

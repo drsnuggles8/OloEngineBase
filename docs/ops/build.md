@@ -90,6 +90,13 @@ prebuilt archives instead of recompiling. It defaults to `%LOCALAPPDATA%\vcpkg\a
 (Windows) / `~/.cache/vcpkg/archives` (Linux); setting `VCPKG_DEFAULT_BINARY_CACHE` just
 moves it somewhere you control.
 
+On Windows a new worktree's first configure does not even restore them: it hard-links the
+packages from another worktree that has exactly the same ones, and clones the fetched sources the
+same way. That needs PowerShell 7 (`pwsh`) on `PATH`. The configure log says
+`vcpkg packages: 119 packages taken from …`, or what differs. `-DOLO_SEED_FROM_WORKTREES=OFF`
+switches it off. How it works:
+[the first configure of a new Windows worktree](../agent-rules/vcpkg-dependency-management-details.md#the-first-configure-of-a-new-windows-worktree).
+
 Background, traps and the per-dependency decisions:
 [docs/agent-rules/vcpkg-dependency-management.md](../agent-rules/vcpkg-dependency-management.md).
 
@@ -652,6 +659,11 @@ the defaults are what you want for local dev.
 | `OLO_ENABLE_LTO`           | `ON`    | runtime perf        | Release/Dist only (it would cripple Debug link times).       |
 | `OLO_ENABLE_COMPILER_CACHE`| `OFF`   | warm/incremental    | sccache/ccache; Ninja-only (the VS generator ignores compiler launchers). CI's win. Force-disables PCH **and** unity (both are non-cacheable). |
 | `OLO_ENABLE_UNITY_BUILD`   | `OFF`   | cold (situationally)| Jumbo/unity build of `OloEngine`. See below — measured, marginal. |
+
+With lld-link, `OLO_THINLTO_CACHE_DIR` (default `<build tree>/thinlto-cache`, empty turns it off)
+and `OLO_THINLTO_CACHE_SIZE` (`8g`) keep the native objects a Release or Dist link generates, so the
+next link generates only what changed. Where build time goes and which cut helps most:
+[build-layers-and-rebuilds-1574.md](../analysis/build-layers-and-rebuilds-1574.md).
 
 Two further options are safety rails rather than speed levers. `OLO_ARCHIVE_WARN_PERCENT` (75) and
 `OLO_ARCHIVE_FAIL_PERCENT` (90) bound how close a static archive may get to the COFF format's hard

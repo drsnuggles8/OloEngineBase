@@ -1,0 +1,158 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "KESTREL kestrel_conifer.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "CragBlocks"
+  }
+ ],
+ "meshes": [
+  {
+   "name": "CragBlocks",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "Crag",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 2
+    },
+    "metallicFactor": 1,
+    "roughnessFactor": 1
+   },
+   "normalTexture": {
+    "index": 1
+   },
+   "occlusionTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "Crag_Color.jpg"
+  },
+  {
+   "uri": "Crag_Normal.jpg"
+  },
+  {
+   "uri": "Crag_ARM.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "CragBlocks.bin",
+   "byteLength": 91370
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 28416,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 28416,
+   "byteLength": 28416,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 56832,
+   "byteLength": 18944,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 75776,
+   "byteLength": 15594,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2368,
+   "type": "VEC3",
+   "min": [
+    -4.635343074798584,
+    -0.3013949990272522,
+    -2.3319880962371826
+   ],
+   "max": [
+    2.2910749912261963,
+    0.8708789944648743,
+    1.88811194896698
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2368,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2368,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 7797,
+   "type": "SCALAR"
+  }
+ ]
+}

@@ -55,6 +55,63 @@ name: Vulkan OFF (GL-only build)
 on:
   push:
     branches: [master]
+    # EVERYTHING EXCEPT WHAT NO BUILD OR TEST READS (#2213): docs, agent and editor
+    # configuration, other workflows, and scripts only people, hooks or releases run. The last
+    # matching pattern wins. The same list stands in every workflow that builds the engine;
+    # scripts/test_ci_path_filters.py fails when they differ. Leave a path out of the
+    # exclusions when in doubt: a build too many costs time, one too few hides a failure.
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!**/*.md'
+      - '!LICENSE'
+      - '!.claude/**'
+      - '!.agents/**'
+      - '!.codex/**'
+      - '!.vscode/**'
+      - '!.sonarlint/**'
+      - '!.coderabbit.yaml'
+      - '!.markdownlint-cli2.jsonc'
+      - '!.mcp.json'
+      - '!.pre-commit-config.yaml'
+      - '!.gitignore'
+      - '!OloEditor/KestrelProject/docs/**'
+      - '!scripts/test_*.py'
+      - '!scripts/perf/**'
+      - 'scripts/perf/acceptance-ground.json'
+      - 'scripts/perf/fixtures/*.lua'
+      - 'scripts/perf/fixtures/*.olo'
+      - '!scripts/steam/**'
+      - 'scripts/steam/KestrelPackage.psm1'
+      - '!scripts/ci-host/**'
+      - '!scripts/setup-olo-*.sh'
+      - '!scripts/ci_times.py'
+      - '!scripts/issue_scores.py'
+      - '!scripts/split-glb-nodes.py'
+      - '!scripts/*-live.py'
+      - '!scripts/lifecycle-soak.ps1'
+      - '!scripts/repro-flaky-test.ps1'
+      - '!scripts/BuildCleanEnv.ps1'
+      - '!scripts/Win-*.bat'
+      - '!scripts/Fetch-Assets.ps1'
+      - '!scripts/build_graph_report.py'
+      - '!scripts/gtest_log_to_junit.py'
+      - '!scripts/vulkan_scene_shards.py'
+      - '!scripts/nightly_red_streak.py'
+      - '!scripts/generated-evidence-allowlist.txt'
+      - '!scripts/vendor-golden-twin-waivers.txt'
+      - '!scripts/check_*.py'
+      - 'scripts/check_sanitizer_routing_parity.py'
+      - 'scripts/check_sccache_health.py'
+      # Read by a test or by the Windows link.
+      - 'docs/guides/mcp-diagnostics-server.md'
+      - 'docs/guides/real-terrain-import.md'
+      - 'OloEditor/**/LICENSE.md'
+      - 'OloEditor/SandboxProject/Assets/Models/Vegetation/**/README.md'
+      - '.claude/skills/run-oloengine/link-semaphore.ps1'
+      - '!.github/**'
+      - '.github/actions/**'
+      - '.github/workflows/vulkan-off.yml'
   pull_request:
     paths:
       - '.github/workflows/vulkan-off.yml'
@@ -148,13 +205,11 @@ jobs:
     # `olo-ci`, not `gpu-amd`: the GPU nightly owns its runner exclusively so a CI
     # job can never queue in front of it, and vice versa.
     #
-    # NOT ON THE BOX FOR A `push` (#1084). A master push is a fleet cache warm, and the
-    # self-hosted compiler cache is a LOCAL ccache directory that no other runner can
-    # read -- so the warm banks nothing fleet-wide while holding one of two olo-ci
-    # runners, and while it queues the next merge evicts it via the single-pending-slot
-    # rule. asan.yml's Linux jobs carry the full note and the measurements.
+    # A `push` RUNS HERE TOO SINCE #2213; steam-stub.yml's job carries the reason. In short:
+    # this job has no compiler cache on the hosted arm, so a push cost 45-90 minutes there.
+    # If the next merge evicts a push that still waits for a runner, nothing is lost: the
+    # newer commit contains it.
     runs-on: ${{ vars.OLO_LINUX_SELF_HOSTED == 'true'
-                 && github.event_name != 'push'
                  && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
                  && fromJSON('["self-hosted","linux","x64","olo-ci"]') || 'ubuntu-24.04' }}
     steps:
@@ -170,6 +225,7 @@ jobs:
         uses: ./.github/actions/setup-linux-build
         with:
           cache-name: vulkan-off
+          wide-build: 'true'
 
       - name: Setup vcpkg
         id: vcpkg
@@ -268,8 +324,7 @@ jobs:
           key: ${{ steps.vcpkg.outputs.cache-key }}
           path: ${{ steps.vcpkg.outputs.cache-path }}
 
-      # Capped parallelism, per CLAUDE.md — a bare --parallel forwards the omission to the native
-      # tool and takes ITS default, which is wider, not narrower.
+      # The width is setup-linux-build's: 4 on a hosted runner, 2 on the box.
       #
       # No --config: single-config generator, so the build type came from CMAKE_BUILD_TYPE.
       #
@@ -277,7 +332,7 @@ jobs:
       # OloEngine into three static archives, and the OFF configuration changes what lands in
       # them — a link-order or missing-symbol regression can hit one consumer and not another.
       #
-      # 2 rather than 4 since 2026-09-09, for the neighbour rather than for this job: nothing here
+      # 2 on the box since 2026-09-09, for the neighbour rather than for this job: nothing here
       # is sanitizer-instrumented, but on the self-hosted arm this takes an olo-ci slot, and both
       # slots share ONE cgroup-capped slice (MemoryMax=19G) with a sanitizer build whose TUs
       # measure 9 GB each. Three targets in one invocation also makes this the widest link step
@@ -293,7 +348,9 @@ jobs:
       # libraries and nothing from the engine, so it does not widen the link step this
       # comment warns about.
       - name: Build (engine, tests, runtime, server, oloctl)
-        run: cmake --build build --target OloEngine-Tests OloRuntime OloServer oloctl --parallel 2
+        env:
+          OLO_BUILD_JOBS: ${{ steps.linux.outputs.build-jobs }}
+        run: cmake --build build --target OloEngine-Tests OloRuntime OloServer oloctl --parallel "${OLO_BUILD_JOBS}"
 
       # Resolved once and exported rather than re-found per step: two lookups can disagree, and a
       # single failure point is easier to read in the log. Same as steam-stub.yml.
@@ -306,7 +363,12 @@ jobs:
         shell: bash
         run: |
           if command -v ccache >/dev/null 2>&1 && [ -n "${CCACHE_DIR:-}" ]; then
-            ccache --show-stats
+            # This job's own calls; --show-stats would add the other runner's (setup-linux-build).
+            if [ -s "${CCACHE_STATSLOG:-}" ]; then
+              ccache --show-log-stats -v
+            else
+              echo "::warning::This job logged no ccache call."
+            fi
           else
             echo "no compiler cache on this runner (hosted arm)"
           fi

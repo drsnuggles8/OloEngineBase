@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Construction/KestrelConstructionPad.h"
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 
 #include "OloEngine/Containers/Array.h"
@@ -10,7 +11,9 @@
 
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 
 namespace Kestrel::Construction
 {
@@ -18,10 +21,21 @@ namespace Kestrel::Construction
     // validator compares the cell normal against its cosine (kMinimumUp in the .cpp).
     inline constexpr f64 kMaximumBuildableSlopeDegrees = 18.0;
 
+    // The ground a query reads when one record's deltas are not the ones it holds:
+    // the ground without them (a foundation, an undo), or with others in their
+    // place (a placement being quoted). Empty, it is the ground as it is. The deltas are borrowed for the query.
+    struct GroundChange
+    {
+        u64 Record = 0;
+        const OloEngine::TArray<TerrainDelta>* Deltas = nullptr;
+        // A second record whose deltas are left out: another record's foundation
+        // on the changed ground.
+        u64 Without = 0;
+    };
+
     // The ground under a footprint. Ground is the parcel's authored height field
-    // plus the terrain delta of every present grade-kind record; a query may leave
-    // one record's own delta out (Exclude), so a record's foundation is the ground
-    // it was built on.
+    // plus the terrain deltas of every present record: gradings, and the level
+    // pads of buildings and lift stations (#2157).
     struct GroundSample
     {
         // World height of the ground at the query's anchor point.
@@ -31,6 +45,7 @@ namespace Kestrel::Construction
         // The present grade-kind records whose offset reaches a sample the
         // covered cells read, and the clear-kind records that clear a sample
         // whose nearest-sample region the footprint overlaps, ascending by Id.
+        // Another record's level pad is not a grading: nothing has to name it.
         OloEngine::TArray<u64> Grades;
         OloEngine::TArray<u64> Clears;
     };
@@ -39,10 +54,11 @@ namespace Kestrel::Construction
     {
         const Footprint* Shape = nullptr;
         glm::vec2 Anchor{ 0.0f };
-        // Buildings: every covered cell must be buildable (kMaximumBuildableSlopeDegrees).
+        // Buildings: every covered cell must be buildable (kMaximumBuildableSlopeDegrees)
+        // on the mountain and its gradings. The bank of a neighbour's pad does not count
+        // against a site: the new pad replaces it.
         bool CheckSlope = false;
-        // The record whose own terrain delta the ground leaves out, or 0.
-        u64 Exclude = 0;
+        GroundChange Change;
     };
 
     enum class TerrainRead : u8
@@ -58,7 +74,8 @@ namespace Kestrel::Construction
                                                                 TerrainRead read = TerrainRead::VerifySource);
 
     // The present records (not `exclude`) whose covered cells read any of the
-    // ascending `samples`, in Id order: one verified read of the parcel for all.
+    // ascending `samples`, or whose own delta moves one, in Id order: one verified
+    // read of the parcel for all.
     [[nodiscard]] OloEngine::GameCommandVerdict RecordsOnSamples(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
                                                                  const OloEngine::TArray<u32>& samples, u64 exclude,
                                                                  OloEngine::TArray<u64>& records, TerrainRead read = TerrainRead::VerifySource);
@@ -71,6 +88,103 @@ namespace Kestrel::Construction
                                                            const Footprint& footprint, f32 target, u64 exclude, TerrainDelta& delta,
                                                            f64& moved, OloEngine::TArray<u32>& changed,
                                                            TerrainRead read = TerrainRead::VerifySource);
+
+    // The farthest from its level ground a pad may grade a bank, in metres: past it
+    // the slope beside the pad is too steep to ever meet.
+    inline constexpr f64 kMaxBankReach = 60.0;
+
+    // The rules a level pad keeps (#2157), from the content's Pad definition and,
+    // for a lift station, its LiftType.
+    struct PadRules
+    {
+        f64 Margin = 0.0;  // metres of level ground around the footprint
+        f64 MaxBank = 0.0; // rise over run of the banks around it
+        f64 MaxCut = 0.0;  // metres, inside the footprint and its margin
+        f64 MaxFill = 0.0;
+    };
+
+    struct PadSite
+    {
+        // A rectangle: a building's footprint or a lift station's, without margin.
+        Footprint Area;
+        // What stands on it, for the refusals: "building", "bottom station".
+        std::string_view Name;
+        // The steepest ground it takes, rise over run; 0 checks nothing here
+        // (a building's slope is checked with its footprint).
+        f64 MaxSlope = 0.0;
+    };
+
+    // Ground another record stands on that a new pad may not move.
+    struct HeldGround
+    {
+        u64 Record = 0;
+        Construction::Kind Kind = Construction::Kind::Building;
+        Footprint Area;
+    };
+
+} // namespace Kestrel::Construction
+
+namespace OloEngine
+{
+    template<>
+    struct TIsTriviallyRelocatable<Kestrel::Construction::PadSite>
+    {
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Kestrel::Construction::PadSite::Area)>;
+    };
+
+    template<>
+    struct TIsTriviallyRelocatable<Kestrel::Construction::HeldGround>
+    {
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Kestrel::Construction::HeldGround::Area)>;
+    };
+} // namespace OloEngine
+
+namespace Kestrel::Construction
+{
+    struct PadQuery
+    {
+        std::span<const PadSite> Sites;
+        PadRules Rules;
+        // A surface lift's track between its stations: the riders are pulled up
+        // the ground there, so near a station it is graded no steeper than this
+        // instead of MaxBank. 0: no track.
+        f64 TrackGradient = 0.0;
+        // Every held area near the sites, in Id order.
+        std::span<const HeldGround> Held;
+        u64 Record = 0;
+    };
+
+    struct PadResult
+    {
+        OloEngine::TArray<TerrainDelta> Deltas; // one per site that moved ground
+        OloEngine::TArray<GroundPad> Pads;      // one per site
+        OloEngine::TArray<u32> Changed;         // ascending
+        // The other records whose deltas reach a sample of the pads, ascending.
+        OloEngine::TArray<u64> Sources;
+    };
+
+    // Levels the ground under every site: each cell the site and its margin touch
+    // at the mean height of the ground there (as much cut as fill), or at the level
+    // of the held ground it joins, with banks no steeper than the rules around it.
+    // Refused when that needs too much cut or fill, or would move held ground.
+    [[nodiscard]] OloEngine::GameCommandVerdict BuildPads(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                          const PadQuery& query, PadResult& result, TerrainRead read = TerrainRead::VerifySource);
+
+    // The records (not `change.Record`) with a delta at a sample the area's cells
+    // read, added to the ascending `sources`.
+    [[nodiscard]] OloEngine::GameCommandVerdict AddGroundSources(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                                 std::span<const Footprint> areas, u64 record, OloEngine::TArray<u64>& sources,
+                                                                 TerrainRead read = TerrainRead::VerifySource);
+
+    // The samples a record's deltas move, ascending.
+    [[nodiscard]] OloEngine::GameCommandVerdict MovedSamples(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                             const OloEngine::TArray<TerrainDelta>& deltas, OloEngine::TArray<u32>& samples,
+                                                             TerrainRead read = TerrainRead::VerifySource);
+
+    // Gives the parcel's terrain entity the moved ground, so the renderer, its LODs,
+    // physics and every engine height query stand on the ground the construction
+    // reads. Derived: never saved or digested, and written again after a load.
+    void ProjectGround(OloEngine::Scene& scene, KestrelConstructionComponent& site);
 
     // A clear-kind record's delta: every sample strictly inside the footprint.
     // `area` is the cleared area in square metres (one cell per sample).
@@ -97,10 +211,16 @@ namespace Kestrel::Construction
     using GroundVisitor = std::function<void(const GroundHeightQuery&, const GroundCellCrossings&, const LiftLine::BandCeiling&)>;
     [[nodiscard]] OloEngine::GameCommandVerdict WithGroundHeights(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
                                                                   TerrainRead read,
-                                                                  const GroundVisitor& body);
+                                                                  const GroundVisitor& body, const GroundChange& change = {});
 
-    // Whether a named trail covers the point or a clearing covers its nearest sample.
+    // Whether a named trail or a lift station's clearing covers the point or a
+    // clearing covers its nearest sample.
     [[nodiscard]] bool ReadForestCleared(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point);
+
+    // Give the terrain the ground that present named trails, clearings and lift
+    // stations have cleared, so its trees and the distant forest leave it (#1855).
+    // A clearing's trees follow its drawn footprint, not the samples it is priced by.
+    void ProjectForest(OloEngine::Scene& scene, KestrelConstructionComponent& site);
 
     // Project the present designs onto the foliage exclusion splat channel.
     void ProjectTrails(const OloEngine::Scene& scene, KestrelConstructionComponent& site);
