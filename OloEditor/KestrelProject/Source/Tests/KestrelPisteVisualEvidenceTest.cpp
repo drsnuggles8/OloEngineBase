@@ -189,8 +189,8 @@ namespace Kestrel::Tests
         const auto capture = [&](const View& view, const std::string& name, bool marks) -> std::vector<u8>
         {
             scene->SetRenderingEnabled(true);
-            // Two images a frame: every mark this view needs is there after a few of them.
-            for (int i = 0; i < 14; ++i)
+            // Two images a frame: every mark this view needs is there after a few of them. The exposure takes longer.
+            for (int i = 0; i < 90; ++i)
             {
                 device.Frame([&]
                              {

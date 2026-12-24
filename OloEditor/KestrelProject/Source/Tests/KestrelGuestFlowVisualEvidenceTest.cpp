@@ -181,7 +181,7 @@ namespace Kestrel::Tests
             (void)checks.InvokeMethod(nullptr, assertStageReady, ready, &threw);
             EXPECT_FALSE(threw) << "panel state diverged for " << view;
             scene->SetRenderingEnabled(true);
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < 90; ++i) // until the exposure has settled on the view
             {
                 device.Frame([&]
                              {
