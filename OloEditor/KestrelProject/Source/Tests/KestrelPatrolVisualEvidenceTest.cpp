@@ -5,7 +5,7 @@
 //   Posts         the crew at the head of the lift, the piste's details with its sweep and crew
 //   ValleyRescue  nobody hired and somebody hurt: the casualty on the piste, the feed's countdown
 //   HelpIsThere   a patroller beside a casualty
-//   Resort        the same from the camera's opening distance
+//   Resort        the same with the piste around it
 // Run in its own process with OLO_KESTREL_PATROL_VISUAL=gl or vulkan. No window is shown.
 // The PNGs (KestrelPatrol_<Backend>_<View>.png) go to git-ignored OloEditor/assets/tests/visual/;
 // look at them: the assertions only say that whoever the picture is about is drawn there and that
@@ -20,11 +20,14 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLiftsComponent.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -79,6 +82,8 @@ namespace Kestrel::Tests
         scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
         Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
         scene->PinGameContent();
+        // Midwinter, with the snow of the autumn before it: runs need it to open (#2169).
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
         scene->OnRuntimeStart();
         struct StopRuntimeOnExit
         {
@@ -177,12 +182,34 @@ namespace Kestrel::Tests
                 if ((member.StableID & GuestCrowd::kRescuerMember) != (onACall ? GuestCrowd::kRescuerMember : GuestCrowd::kPatrolMember))
                     continue;
                 const glm::vec3 at = scene->RebasedToAbsolute(glm::vec3(member.Transform[3]));
-                count += glm::distance(glm::vec2(at.x, at.z), spot) < metres ? 1u : 0u;
+                if (glm::distance(glm::vec2(at.x, at.z), spot) >= metres)
+                    continue;
+                ++count;
+                const auto ground = Construction::ReadGroundHeight(*scene, *Construction::Find(*scene), { at.x, at.z });
+                EXPECT_TRUE(ground) << "off the map";
+                EXPECT_NEAR(at.y, ground.value_or(at.y), 0.5f) << "neither buried nor floating";
             }
             return count;
         };
-        // Selects the piste (stage 4: with its details; 8: its summary) and looks at `spot`, or at the opening view.
-        const auto capture = [&](std::string_view view, i32 stage, std::optional<glm::vec2> spot, f32 distance)
+        // Where the crowd draws somebody. A casualty slides on some way past the place the simulation knows
+        // (#1748), and the patroller on the call goes to where it lies.
+        const auto drawnAt = [&](const auto& wanted) -> std::optional<glm::vec2>
+        {
+            GuestCrowd::Present(*scene, 1.0f / 60.0f, true); // the time just run had no picture
+            for (const auto& body : GuestCrowd::Members(*scene))
+            {
+                for (const auto& member : body)
+                {
+                    if (!wanted(member.StableID))
+                        continue;
+                    const glm::vec3 at = scene->RebasedToAbsolute(glm::vec3(member.Transform[3]));
+                    return glm::vec2(at.x, at.z);
+                }
+            }
+            return std::nullopt;
+        };
+        // Selects the piste (stage 4: with its details; 8: its summary) and looks at `spot`.
+        const auto capture = [&](std::string_view view, i32 stage, glm::vec2 spot, f32 distance)
         {
             SCOPED_TRACE(view);
             u64 selected = piste;
@@ -191,21 +218,27 @@ namespace Kestrel::Tests
             bool threw = false;
             (void)checks.InvokeMethod(nullptr, prepareStage, args, &threw);
             ASSERT_FALSE(threw);
-            if (spot)
+            // Every frame: at the screen's edge the hidden cursor pans the camera away.
+            const auto aim = [&]
             {
-                f32 height = Construction::ReadGroundHeight(*scene, *Construction::Find(*scene), *spot).value_or(0.0f);
-                void* place[4] = { &spot->x, &height, &spot->y, &distance };
+                f32 height = Construction::ReadGroundHeight(*scene, *Construction::Find(*scene), spot).value_or(0.0f);
+                void* place[4] = { &spot.x, &height, &spot.y, &distance };
                 (void)checks.InvokeMethod(nullptr, lookAt, place, &threw);
                 ASSERT_FALSE(threw);
-            }
+            };
             for (int i = 0; i < 4; ++i)
-                frame();
-            scene->SetRenderingEnabled(true);
-            for (int i = 0; i < 6; ++i)
             {
+                aim();
+                frame();
+            }
+            scene->SetRenderingEnabled(true);
+            for (int i = 0; i < 90; ++i) // until the exposure has settled on the new view
+            {
+                aim();
                 device.Frame([&]
                              {
                     GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
+                    WinterLook::Present(*scene, 1.0f / 60.0f); // the simulation's snow on the ground
                     frame(); });
             }
             scene->SetRenderingEnabled(false);
@@ -231,7 +264,10 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(runUntil(Clock::Now(*scene) + 60));
         ASSERT_NO_FATAL_FAILURE(fall());
         ASSERT_EQ(patrol.Tasks[0].State, Patrol::TaskState::Waiting);
-        ASSERT_NO_FATAL_FAILURE(capture("ValleyRescue", 8, placeOf(patrol.Tasks[0]), 45.0f));
+        const auto lies = drawnAt([&](u64 id)
+                                  { return id == (patrol.Tasks[0].Subject & ~Lifts::kGuestRiderBit); }); // as the crowd counts
+        ASSERT_TRUE(lies) << "the casualty is drawn";
+        ASSERT_NO_FATAL_FAILURE(capture("ValleyRescue", 8, *lies, 45.0f));
 
         for (u32 minute = 0; minute < 120 && !patrol.Tasks.IsEmpty(); ++minute)
             ASSERT_NO_FATAL_FAILURE(runUntil(Clock::Now(*scene) + 60));
@@ -241,9 +277,13 @@ namespace Kestrel::Tests
         for (u32 minute = 0; minute < 30 && patrol.Tasks[0].State != Patrol::TaskState::Working; ++minute)
             ASSERT_NO_FATAL_FAILURE(runUntil(Clock::Now(*scene) + 60));
         ASSERT_EQ(patrol.Tasks[0].State, Patrol::TaskState::Working);
-        ASSERT_NO_FATAL_FAILURE(capture("HelpIsThere", 4, placeOf(patrol.Tasks[0]), 45.0f));
-        EXPECT_EQ(patrollersNear(placeOf(patrol.Tasks[0]), 4.0f, true), 1u) << "a patroller is beside the casualty";
-        ASSERT_NO_FATAL_FAILURE(capture("Resort", 15, std::nullopt, 0.0f));
+        const auto help = drawnAt([](u64 id)
+                                  { return (id & GuestCrowd::kRescuerMember) == GuestCrowd::kRescuerMember; });
+        ASSERT_TRUE(help) << "a patroller is drawn on the call";
+        EXPECT_LT(glm::distance(*help, placeOf(patrol.Tasks[0])), 50.0f) << "near where the skier fell";
+        ASSERT_NO_FATAL_FAILURE(capture("HelpIsThere", 4, *help, 45.0f));
+        EXPECT_EQ(patrollersNear(*help, 4.0f, true), 1u) << "one patroller, on the ground";
+        ASSERT_NO_FATAL_FAILURE(capture("Resort", 8, *help, 220.0f));
 #else
         GTEST_SKIP() << "C# scripting disabled in this build";
 #endif

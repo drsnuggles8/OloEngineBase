@@ -202,6 +202,9 @@ namespace Kestrel::Tests
         EXPECT_EQ(field.Operations[1].Units, 16);
         EXPECT_EQ(field.Operations[2].Result, Snow::Outcome::Natural);
         // The piste and the list say what the shift did not do, and nothing about an order kept (#2177).
+        // These have too little snow to be open (#2169), which would be all they say.
+        for (auto& run : field.Operations)
+            run.Cover = Snow::RunCover::Open;
         const auto told = [&](u64 piste)
         {
             const auto about = Problems::About(scene, piste);

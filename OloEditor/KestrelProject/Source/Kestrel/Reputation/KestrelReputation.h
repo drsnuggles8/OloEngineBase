@@ -55,6 +55,11 @@ namespace Kestrel::Reputation
         inline constexpr u64 kPromptRescueSeconds = 10 * 60;
         inline constexpr u64 kSlowRescueSeconds = Patrol::Tuning::kOutsideHelpSeconds;
 
+        // A lift queue this short costs nothing. From there each queue costs in proportion,
+        // up to one this long, and the lifts lose what the day's average queue does.
+        inline constexpr u64 kShortWaitSeconds = 5 * 60;
+        inline constexpr u64 kWorstWaitSeconds = 45 * 60;
+
         // Percent of the rating, by Category. Snow leads: it is what the game is about (D-21).
         inline constexpr std::array<u32, kCategories> kWeights{ 25, 20, 20, 15, 10, 10 };
     } // namespace Tuning
@@ -84,7 +89,7 @@ namespace Kestrel::Reputation
         { Category::Pistes, Base::Runs, 1'500 },    // TooHardRuns
         { Category::Pistes, Base::Runs, 1'000 },    // CrowdedRuns
         { Category::Pistes, Base::Guests, 1'000 },  // NothingToSki
-        { Category::Lifts, Base::Guests, 1'000 },   // LongWaits
+        { Category::Lifts, Base::Guests, 1'000 },   // LongWaits: the average queue's length, not a head count
         { Category::Comfort, Base::Guests, 1'000 }, // Hunger
         { Category::Comfort, Base::Guests, 700 },   // Cold
         { Category::Comfort, Base::Guests, 500 },   // Fatigue
@@ -118,6 +123,9 @@ namespace Kestrel::Reputation
         u64 Guests = 0;
         u64 Runs = 0;
         std::array<u64, kCauses> Causes{};
+        // What an average adds to its whole count, in 1/kEvidenceScale of a guest: the eighth
+        // that a normal queue costs is felt with seven guests too.
+        std::array<u32, kCauses> Fractions{};
     };
 
     struct CauseEffect

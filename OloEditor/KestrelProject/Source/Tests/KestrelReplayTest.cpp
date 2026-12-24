@@ -37,6 +37,8 @@
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Playtest/MenuFlow.h"
+#include "Kestrel/Playtest/PlaytestShell.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
@@ -70,6 +72,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 
 #include <nlohmann/json.hpp>
 
@@ -84,8 +87,11 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
+#include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -912,8 +918,8 @@ namespace Kestrel::Tests
         std::string error;
         auto scene = CreateGameTraceScene(trace, &error);
         ASSERT_TRUE(scene) << error;
-        // Level 0 is a pause, and 6 is past the top speed: neither can replay.
-        for (const u32 level : { 0u, Clock::kMaxSpeed + 1 })
+        // Level 0 is a pause, and past the watch speed there is none: neither can replay.
+        for (const u32 level : { 0u, Clock::kWatchSpeed + 1 })
         {
             GameReplayOptions options;
             options.Pace = GameReplayPace::Level;
@@ -1065,7 +1071,7 @@ namespace Kestrel::Tests
     {
         GameTrace RecordSnowTrace()
         {
-            const auto fixture = LoadDocument("cp0-start.json");
+            const auto fixture = LoadDocument("cp0-start-january.json");
             const auto configuration = LoadDocument("cp0-start-batch.json").at("configurations").at(0);
             auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
             scene->OnRuntimeStart();
@@ -1433,7 +1439,7 @@ namespace Kestrel::Tests
                 // This refusal occurs at submission, before the journal's command point.
                 const auto early = scene.GetGameState().Commands.Submit(scene, Construction::kOpen, Construction::ObjectCommand{ id });
                 EXPECT_FALSE(early.Accepted);
-                EXPECT_NE(early.Reason.find("Complete the test run"), std::string::npos);
+                EXPECT_NE(early.Reason.find("has not finished its test"), std::string::npos);
             }
             ASSERT_EQ(Clock::Now(scene), FirstDescent::kMorning);
             if (which == CP1Trace::DuringTest)
@@ -1493,7 +1499,7 @@ namespace Kestrel::Tests
         {
             static const GameTrace s_Trace = []
             {
-                const auto fixture = LoadDocument("cp0-start.json");
+                const auto fixture = WithAutumnSnow(LoadDocument("cp0-start-january.json"));
                 const auto config = LoadDocument("cp0-start-batch.json").at("configurations").at(0);
                 auto scene = PrepareGameFixtureScene(fixture, config, kSeed);
                 const SceneSession session(*scene);
@@ -1542,9 +1548,11 @@ namespace Kestrel::Tests
             // The Guests overlay (#1861) placed on the terrain and taken off again, over and
             // over, with everything the HUD reads of it, and the list of problems (#2177) open.
             bool GuestFlow = false;
+            // Real seconds an engine step.
+            f32 StepSeconds = 1.0f / 60.0f;
         };
 
-        // Every speed (1 to Clock::kMaxSpeed), every way of pacing that must not matter.
+        // Every speed (1 to Clock::kMaxSpeed, and the watch speed), every way of pacing that must not matter.
         const InvarianceVariant kVariants[] = {
             { "Headless" },
             { "Speed1", GameReplayPace::Level, 1 },
@@ -1552,6 +1560,9 @@ namespace Kestrel::Tests
             { "Speed3", GameReplayPace::Level, 3 },
             { "Speed4", GameReplayPace::Level, 4 },
             { "SpeedMax", GameReplayPace::Level, Clock::kMaxSpeed },
+            // With people on screen, who look two ticks ahead of the clock (#2182). At its one
+            // simulated second a real one, a trace of days would be millions of display frames.
+            { "WatchSpeed", GameReplayPace::Level, Clock::kWatchSpeed, std::nullopt, false, std::nullopt, false, true, false, 4.0f },
             { "RecordedPacing", GameReplayPace::Own },
             { "Budget0", GameReplayPace::AsFastAsPossible, 0, 0u },
             { "Budget1us", GameReplayPace::AsFastAsPossible, 0, 1u },
@@ -1741,6 +1752,7 @@ namespace Kestrel::Tests
         GameReplayOptions options;
         options.Pace = variant.Pace;
         options.Level = variant.Level;
+        options.StepSeconds = variant.StepSeconds;
         if (scenario.FirstDescent)
         {
             options.BeforeCheckpoint = [](Scene& stepped, const GameTraceCheckpoint& checkpoint)
@@ -1783,13 +1795,15 @@ namespace Kestrel::Tests
         // The guest crowd presents before every step (the editor presents once per
         // displayed frame), on top of whatever the variant already does there.
         sizet mostDrawn = 0;
+        u32 lookedAhead = 0;
         if (variant.GuestCrowd)
         {
-            options.BeforeStep = [before = options.BeforeStep, &mostDrawn](Scene& stepped)
+            options.BeforeStep = [before = options.BeforeStep, &mostDrawn, &lookedAhead, seconds = variant.StepSeconds](Scene& stepped)
             {
                 if (before)
                     before(stepped);
-                GuestCrowd::Present(stepped, kFixedStep, false);
+                GuestCrowd::Present(stepped, seconds, false);
+                lookedAhead = std::max(lookedAhead, GuestCrowd::LookAheadRuns(stepped));
                 sizet drawn = 0;
                 for (const auto& members : GuestCrowd::Members(stepped))
                     drawn += members.size();
@@ -1853,6 +1867,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
         if (variant.GuestCrowd && scenario.ExpectGuests)
             EXPECT_GT(mostDrawn, 0u) << "the crowd drew guests, so the case is not vacuous";
+        if (variant.Level == Clock::kWatchSpeed && scenario.ExpectGuests)
+            EXPECT_GT(lookedAhead, 10u) << "the crowd was watched, tick after tick";
         if (variant.GuestFlow)
             EXPECT_GT(framesOn, 0u) << "the overlay was on the terrain";
         if (variant.GuestFlow && scenario.ExpectGuests)
@@ -1909,6 +1925,52 @@ namespace Kestrel::Tests
         played->OnRuntimeStop();
         prepared->OnRuntimeStop();
     }
+
+#ifdef OLO_PLATFORM_WINDOWS // the shell is built only there
+    // What the menu opens on the one start scene (owner, 2026-12-23): a new game has a
+    // reputation and a ski patrol, which hires, pays and counts; what opens without that choice
+    // (the First Descent check, the benchmark) has neither. A save keeps what its game had,
+    // also one from a game without them.
+    TEST(KestrelWorld, ANewGameHasReputationAndPatrolAndALabAndASaveStayAsTheyWere)
+    {
+        using Choice = PlaytestShell::Choice;
+        for (const auto [opened, both] : { std::pair{ Choice::NewGame, true }, std::pair{ Choice::None, false } })
+        {
+            SCOPED_TRACE(both ? "new game" : "First Descent check");
+            auto scene = Scene::Create();
+            ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / PlaytestShell::GameScene));
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            scene->OnRuntimeStart();
+            // What the launcher does: the choice, then the scene. A choice whose scene was refused is over.
+            PlaytestShell shell;
+            shell.Chose(both ? Choice::Continue : Choice::NewGame);
+            shell.SceneStarted(nullptr, true);
+            shell.Chose(opened);
+            shell.SceneStarted(scene.Raw(), true);
+            EXPECT_EQ(Clock::Now(*scene), 0u);
+            EXPECT_EQ(Reputation::Find(*scene) != nullptr, both);
+            ASSERT_EQ(Patrol::Find(std::as_const(*scene)) != nullptr, both);
+            if (both)
+                EXPECT_TRUE(Patrol::Find(std::as_const(*scene))->AutomaticCrew);
+            scene->OnUpdateRuntime(Timestep{ kFixedStep });
+            EXPECT_EQ(scene->GetGameState().Views.GetRowCount(Reputation::kView), both ? 1u : 0u) << "the rating is on screen, or it is not";
+
+            const auto save = SaveGameSerializer::CaptureSceneState(*scene);
+            ASSERT_FALSE(save.empty());
+            auto loaded = Scene::Create();
+            loaded->SetRenderingEnabled(false);
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, save));
+            shell.Chose(Choice::Continue);
+            shell.SceneStarted(loaded.Raw(), true);
+            shell.SceneStarted(loaded.Raw(), true); // nothing chosen: a benchmark's own opening
+            EXPECT_EQ(Reputation::Find(*loaded) != nullptr, both);
+            EXPECT_EQ(Patrol::Find(std::as_const(*loaded)) != nullptr, both);
+            EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*scene));
+            scene->OnRuntimeStop();
+        }
+    }
+#endif
 
     // ── Save and resume through the save file (#1755) ─────────────────────────
 
@@ -2005,6 +2067,94 @@ namespace Kestrel::Tests
         EXPECT_EQ(report.CheckpointsCompared, trace->Checkpoints.size());
         EXPECT_EQ(report.CommandsInjected, trace->Commands.size());
         resumed->OnRuntimeStop();
+    }
+
+    // Continue in the game (#2163): the start valley, played, saved and loaded over a fresh copy of its
+    // scene. The simulated snow is in the digest; what the ground is drawn with is not, and it was lost:
+    // the resort came back green. So the two worlds are also compared as scene files.
+    TEST(KestrelSaveResume, TheStartValleyKeepsItsSnowAndItsGround)
+    {
+        const auto open = []
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            EXPECT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+            // Two worlds share one script engine, which refreshes the HUD's clock in only one of them.
+            for (auto [entity, script] : scene->GetAllEntitiesWith<ScriptComponent>().each())
+                script.ClassName.clear();
+            scene->PinGameContent();
+            return scene;
+        };
+        const auto layers = [](Scene& scene)
+        {
+            std::vector<std::string> names;
+            for (auto [entity, terrain] : scene.GetAllEntitiesWith<TerrainComponent>().each())
+            {
+                for (u32 i = 0; terrain.m_Material && i < terrain.m_Material->GetLayerCount(); ++i)
+                {
+                    const auto& layer = terrain.m_Material->GetLayer(i);
+                    names.push_back(std::format("{} {:.2f} {:.2f} {:.2f} {}", layer.Name.ToStdString(), layer.BaseColor.r, layer.BaseColor.g,
+                                                layer.BaseColor.b, layer.TilingScale));
+                }
+            }
+            return names;
+        };
+
+        auto played = open();
+        ASSERT_TRUE(played);
+        SceneSession playing(*played);
+        for (u32 frame = 0; frame < 60; ++frame)
+            EditorFrame(*played, frame);
+        ASSERT_NE(Snow::Find(*played), nullptr);
+        const std::vector<std::string> expected = layers(*played);
+        ASSERT_GE(expected.size(), 3u) << "the start valley is drawn without its own ground";
+        ASSERT_TRUE(expected.front().starts_with("Meadow ")) << expected.front();
+        const auto save = SaveGameSerializer::CaptureSceneState(*played);
+        ASSERT_FALSE(save.empty());
+        const auto savedDigest = StateDigest::Compute(*played);
+
+        auto continued = open();
+        ASSERT_TRUE(continued);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*continued, save));
+        EXPECT_EQ(StateDigest::Compute(*continued), savedDigest) << "the simulated world, its snow included";
+        EXPECT_EQ(layers(*continued), expected) << "the ground is drawn with other layers";
+        // The weather fades back in after a load and the interface is built again, so the worlds run on first.
+        SceneSession continuing(*continued);
+        for (u32 frame = 60; frame < 360; ++frame)
+        {
+            EditorFrame(*played, frame);
+            EditorFrame(*continued, frame);
+        }
+        EXPECT_EQ(StateDigest::Compute(*continued), StateDigest::Compute(*played));
+        const auto written = [](const Ref<Scene>& scene)
+        {
+            // The dialogue window is made at run time, with new entity IDs in every world.
+            const auto isId = [](std::string_view line)
+            {
+                line.remove_prefix(std::min(line.find_first_not_of(' '), line.size()));
+                for (const std::string_view key : { "- Entity: ", "ParentHandle: ", "- " })
+                {
+                    if (line.starts_with(key))
+                        return line.find_first_not_of("0123456789", key.size()) == std::string_view::npos;
+                }
+                return false;
+            };
+            std::istringstream file(SceneSerializer(scene).SerializeToYAML());
+            std::multiset<std::string> lines;
+            for (std::string line; std::getline(file, line);)
+            {
+                // Read only while a new world starts, so a save does not carry it (KestrelWeatherComponent).
+                if (!isId(line) && !line.contains("SnowFromMonth: "))
+                    lines.insert(line);
+            }
+            return lines;
+        };
+        const auto kept = written(played);
+        const auto found = written(continued);
+        EXPECT_GT(kept.size(), 500u);
+        std::vector<std::string> different;
+        std::ranges::set_symmetric_difference(kept, found, std::back_inserter(different));
+        EXPECT_EQ(different, std::vector<std::string>{}) << "the scene file of the loaded world";
     }
 
     // A save written under another KESTREL save version is refused before
@@ -2126,27 +2276,31 @@ namespace Kestrel::Tests
         // v11 excludes yellow pistes in construction 8 (#2068).
         // v12 adds snow operations to snowpack 3 (#1738).
         // v13 adds the market size and business days to economy 2 (#1866).
+        // v14 added signs 1 (#2186) and the seat the front of the queue missed to lifts 3 (#2191).
         // v15 adds reputation 1 (#1860), ski patrol 1 and a guest's injury states (#1857), ski
-        // school 1 and guests in a lesson (#1859); guests stay 2. v14 is #2157's.
+        // school 1 and guests in a lesson (#1859); guests stay 2.
+        // v16 gives construction 9 its level pads (#2157).
+        // v17 adds each run's snow to snowpack 4 (#2169).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
-            { "KestrelConstructionComponent", 8 },
+            { "KestrelConstructionComponent", 9 },
             { "KestrelEconomyComponent", 2 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGuestsComponent", 2 },
             { "KestrelLedgerComponent", 4 },
-            { "KestrelLiftsComponent", 2 },
+            { "KestrelLiftsComponent", 3 },
             { "KestrelPatrolComponent", 1 },
             { "KestrelPisteNetworkComponent", 2 },
             { "KestrelProbeComponent", 2 },
             { "KestrelReputationComponent", 1 },
             { "KestrelResearchComponent", 1 },
+            { "KestrelSignEditsComponent", 1 },
             { "KestrelSimulationComponent", 2 },
             { "KestrelSkiSchoolComponent", 1 },
-            { "KestrelSnowpackComponent", 3 },
+            { "KestrelSnowpackComponent", 4 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 15u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 17u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

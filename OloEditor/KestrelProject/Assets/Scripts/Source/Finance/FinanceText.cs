@@ -134,7 +134,7 @@ namespace Kestrel
             if (!(demand is DemandViewSnapshot d) || !d.Present)
                 return "Demand is unavailable: this world has no resort economy.";
             if (d.SeasonBasisPoints == 0)
-                return "The ski season is over. Nobody considers a visit until it opens again.";
+                return "It is not ski season. Nobody considers a visit until the season opens.";
             string count = d.CandidatesToday == 0
                 ? "Nobody has decided about today yet. People set out in the first three hours after the lifts open."
                 : $"Today {HudFormat.Number((long)d.CandidatesToday)} considered a visit: {HudFormat.Number((long)d.VisitingToday)} came, " +

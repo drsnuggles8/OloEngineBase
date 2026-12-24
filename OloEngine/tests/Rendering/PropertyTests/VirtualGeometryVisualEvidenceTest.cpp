@@ -520,6 +520,77 @@ namespace OloEngine::Tests
         }
     };
 
+    class VirtualGeometryTeardown : public VirtualGeometryVisualEvidence
+    {
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+    };
+
+    // #2028 took a stack inside VirtualGeometryShadow::RenderCascade for shadow
+    // work that outlived destroyed entities. RenderCascade runs only when
+    // PrepareViews accepts the frame, so that gate and the lists behind it are the
+    // whole question: one frame after the last virtual mesh is destroyed, all of
+    // them are empty.
+    TEST_F(VirtualGeometryTeardown, DestroyedVirtualMeshesLeaveNoShadowWork)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
+        Renderer3D::ApplyRendererSettings();
+        ShadowSettings settings = Renderer3D::GetShadowMap().GetSettings();
+        settings.Enabled = true;
+        Renderer3D::GetShadowMap().SetSettings(settings);
+
+        EditorCamera camera(45.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.1f, 500.0f);
+        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        camera.SetPose({ 7.0f, 6.5f, 7.0f }, glm::radians(-45.0f), glm::radians(26.0f));
+
+        Scene& scene = GetScene();
+        scene.DestroyEntity(m_SphereEntity);
+        const auto& registry = VirtualMeshRegistry::Get();
+        TArray64<VirtualGeometryShadow::ShadowCasterBounds> casters;
+        constexpr u32 kRounds = 4;
+        constexpr u32 kMeshes = 8;
+        for (u32 round = 0; round < kRounds; ++round)
+        {
+            SCOPED_TRACE("round " + std::to_string(round));
+            std::vector<Entity> meshes;
+            for (u32 i = 0; i < kMeshes; ++i)
+            {
+                Entity mesh = scene.CreateEntity("Virtual" + std::to_string(i));
+                mesh.GetComponent<TransformComponent>().Translation = { static_cast<f32>(i) - 4.0f, 1.0f, 0.0f };
+                mesh.AddComponent<VirtualMeshComponent>().m_MeshSource = m_MeshHandle;
+                meshes.push_back(mesh);
+            }
+            RunEditorFrames(camera, 3);
+            ASSERT_EQ(registry.GetSubmissions().size(), static_cast<sizet>(kMeshes));
+            ASSERT_EQ(registry.GetFrameInstances().size(), static_cast<sizet>(kMeshes))
+                << "the shadow pass prepared no virtual geometry, so its absence below would prove nothing";
+            casters.Reset();
+            (void)VirtualGeometryShadow::CollectShadowCasterBounds(casters);
+            ASSERT_EQ(casters.Num(), static_cast<i64>(kMeshes));
+            {
+                VirtualGeometryShadow::ViewResources live;
+                ASSERT_TRUE(VirtualGeometryShadow::PrepareViews(std::span(&live, 1)))
+                    << "the gate refuses live casters too, so its refusal below would prove nothing";
+            }
+
+            for (const Entity mesh : meshes)
+                scene.DestroyEntity(mesh);
+            RunEditorFrames(camera, 1);
+            EXPECT_TRUE(registry.GetSubmissions().empty());
+            EXPECT_TRUE(registry.GetFrameInstances().empty());
+            casters.Reset();
+            (void)VirtualGeometryShadow::CollectShadowCasterBounds(casters);
+            EXPECT_TRUE(casters.IsEmpty());
+            VirtualGeometryShadow::ViewResources view;
+            EXPECT_FALSE(VirtualGeometryShadow::PrepareViews(std::span(&view, 1)))
+                << "a cascade would still be recorded for destroyed virtual meshes";
+        }
+    }
+
     TEST_F(VirtualPartMotionEvidence, MovingAndHeldPartReachTemporalResolve)
     {
         Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
@@ -866,6 +937,8 @@ namespace OloEngine::Tests
     TEST_F(VirtualGeometryVisualEvidence, VirtualMeshReachesGPUSceneAsARayTracingProxy)
     {
         OLO_ENSURE_GPU_OR_SKIP();
+        // Only rays read a proxy, so something has to trace (#2167).
+        std::optional<Renderer3D::ScopedRayTracingRequest> traced(std::in_place);
 
         Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
         Renderer3D::ApplyRendererSettings();
@@ -939,6 +1012,18 @@ namespace OloEngine::Tests
         }
         EXPECT_EQ(foundParts, parts.Count);
         EXPECT_EQ(diagnostics.ProxyParts, parts.Count);
+
+        // And without a consumer the parts are neither staged nor reported as
+        // missing: no proxy is the right answer then, not a fault.
+        traced.reset();
+        const u32 unsupported = Renderer3D::GetGPUSceneStats().m_UnsupportedTotal;
+        RunEditorFrames(camera, 1);
+        if (!Renderer3D::GetRayTracingDemand().Any())
+        {
+            EXPECT_EQ(registry.GetSubmissionDiagnostics().ProxyParts, 0u);
+            EXPECT_EQ(registry.GetSubmissionDiagnostics().ProxylessParts, 0u);
+            EXPECT_EQ(Renderer3D::GetGPUSceneStats().m_UnsupportedTotal, unsupported);
+        }
     }
 
     // A part the virtual RASTER path refuses must not be traced either (#1144).
@@ -952,6 +1037,7 @@ namespace OloEngine::Tests
     TEST_F(VirtualGeometryVisualEvidence, ABlendPartTheRasterPathRefusesIsNotTracedEither)
     {
         OLO_ENSURE_GPU_OR_SKIP();
+        const Renderer3D::ScopedRayTracingRequest traced; // only rays read a proxy (#2167)
 
         Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
         Renderer3D::ApplyRendererSettings();

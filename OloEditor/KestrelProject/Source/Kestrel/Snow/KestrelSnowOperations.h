@@ -4,6 +4,7 @@
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace Kestrel
@@ -31,6 +32,11 @@ namespace Kestrel::Snow
 
     // What came of a service's last shift or hour, one short sentence: why, where it did nothing.
     [[nodiscard]] std::string_view Describe(Outcome outcome);
+    // Why the snow keeps a run closed, one short sentence; empty for one with enough. `openMm` is
+    // RunNeed::OpenMm.
+    [[nodiscard]] std::string DescribeCover(RunCover cover, i32 snowMm, i32 openMm);
+    // When such a run opens (Operation::OpensInDays) and what helps.
+    [[nodiscard]] std::string DescribeOpening(i32 days);
     // The service of a construction record as Kestrel.SnowOperations publishes it: a piste's last
     // shift, a building's state now. Empty for a record that is none.
     [[nodiscard]] std::optional<Operation> OperationOf(const Field& field, const Construction::Record& record);
@@ -39,5 +45,14 @@ namespace Kestrel::Snow
     void Groom(OloEngine::Scene& scene, Field& field, const CalendarConfig& config, u64 close);
     void OperateHour(OloEngine::Scene& scene, Field& field, const KestrelWeatherComponent& weather,
                      const GeoReference::Frame& geo, const CalendarDate& date, u32 hour);
+    // Measures every run and opens or closes it (KestrelRunSnow.h). `beforeOpening`:
+    // the lifts have not opened today and nobody is left from yesterday.
+    void SurveyRuns(const OloEngine::Scene& scene, Field& field, const KestrelWeatherComponent& weather,
+                    const GeoReference::Frame& geo, const CalendarConfig& config, const CalendarDate& date, bool beforeOpening);
+    // Measures at once if a run is new, so one opened while the clock is paused says at
+    // once whether it has snow. A command's part: it changes the simulated state.
+    void SurveyNewRuns(OloEngine::Scene& scene);
+    // A run was built or rebuilt since the last survey.
+    [[nodiscard]] bool NeedsSurvey(const OloEngine::Scene& scene, const Field& field);
     void RegisterOperations(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::Snow

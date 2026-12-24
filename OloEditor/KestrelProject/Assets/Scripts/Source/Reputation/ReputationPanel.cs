@@ -21,6 +21,8 @@ namespace Kestrel
         private readonly Action<MapOverlay> m_ShowMap;
         private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
         private readonly Dictionary<ulong, string> m_LastText = new Dictionary<ulong, string>();
+        private readonly PanelFrame m_Frame;
+        private readonly UIImageComponent m_CloseIcon;
         private readonly Entity m_OpenButton, m_Panel, m_CloseEntity;
         private readonly ButtonClick m_Open, m_Close;
         private readonly UITextComponent m_CloseLabel, m_Title, m_Score, m_Trend, m_Headline, m_ScoresCaption, m_TodayCaption, m_DriversCaption, m_Praise;
@@ -34,9 +36,10 @@ namespace Kestrel
                                            m_DriverCosts = new UITextComponent[DriverRows], m_DriverMaps = new UITextComponent[DriverRows];
         // What each row shows, and what it showed when its button went down: midnight can reorder them.
         private readonly MapOverlay[] m_Shown = new MapOverlay[DriverRows], m_Held = new MapOverlay[DriverRows];
-        private (ulong Version, MapOverlay Map)? m_Presented;
+        private (ulong Version, MapOverlay Map, int Style, int Layout, float Growth)? m_Presented;
 
         public bool IsOpen { get; private set; }
+        public PanelFrame Frame => m_Frame;
 
         /// <summary>The widgets are found by their scene names (KestrelStart.olo).</summary>
         public ReputationPanel(Func<string, Entity> find, KestrelReputation view, Func<MapOverlay> activeMap, Action<MapOverlay> showMap)
@@ -47,10 +50,12 @@ namespace Kestrel
             UITextComponent Text(string name) => find(name)?.GetComponent<UITextComponent>();
             m_OpenButton = find("Reputation Button");
             m_Open = new ButtonClick(m_OpenButton);
-            m_Panel = find("Reputation Panel");
+            m_Frame = new PanelFrame(find, m_Visibility, "Reputation Panel");
+            m_Panel = m_Frame.Panel;
             m_CloseEntity = find("Reputation Close");
             m_Close = new ButtonClick(m_CloseEntity);
             m_CloseLabel = Text("Reputation Close Label");
+            m_CloseIcon = find("Reputation Close Icon")?.GetComponent<UIImageComponent>();
             m_Title = Text("Reputation Title");
             m_Score = Text("Reputation Score");
             m_Bar = find("Reputation Bar")?.GetComponent<UIProgressBarComponent>();
@@ -78,7 +83,7 @@ namespace Kestrel
                 m_DriverMaps[i] = Text($"Reputation Driver Map {i}");
             }
             SetText(m_Title, "Resort rating");
-            SetText(m_CloseLabel, "Close");
+            SetText(m_CloseLabel, "x");
             SetText(m_ScoresCaption, "REPUTATION");
             SetText(m_TodayCaption, "TODAY");
             ApplyStyle();
@@ -90,13 +95,14 @@ namespace Kestrel
 
         public void ApplyStyle()
         {
-            KestrelChrome.Card(m_Panel?.GetComponent<UIPanelComponent>());
+            m_Frame.ApplyStyle(UiPart.Title);
             StyleOpenButton();
-            KestrelChrome.Control(m_CloseEntity?.GetComponent<UIButtonComponent>());
-            KestrelChrome.Small(m_CloseLabel, muted: false);
-            KestrelChrome.Title(m_Title);
+            KestrelChrome.IconButton(m_CloseEntity?.GetComponent<UIButtonComponent>());
+            KestrelChrome.Icon(m_CloseIcon, "close", KestrelChrome.KnobInk);
+            KestrelChrome.Body(m_CloseLabel, muted: true);
+            KestrelChrome.PlateTitle(m_Title);
+            KestrelChrome.PlateSmall(m_Trend);
             KestrelChrome.Title(m_Score);
-            KestrelChrome.Small(m_Trend, muted: false);
             KestrelChrome.Small(m_Headline);
             KestrelChrome.Caps(m_ScoresCaption, accent: true);
             KestrelChrome.Caps(m_TodayCaption, accent: true);
@@ -145,6 +151,8 @@ namespace Kestrel
                 return;
             IsOpen = open;
             m_Presented = null;
+            if (open)
+                m_Frame.Rewind();
             m_Visibility.SetShown(m_Panel, open);
             StyleOpenButton();
         }
@@ -164,6 +172,7 @@ namespace Kestrel
             // A load can bring in a world without reputation under an open panel.
             if (m_Close.Poll() || !m_View.Available)
                 Close();
+            m_Frame.Update();
             MapOverlay? asked = null;
             for (int i = 0; i < DriverRows; ++i)
             {
@@ -194,11 +203,11 @@ namespace Kestrel
 
         private void Present()
         {
-            var state = (m_View.Version, m_ActiveMap());
+            var state = (m_View.Version, m_ActiveMap(), KestrelStyle.Version, HudLayout.Revision, UiText.Growth);
             if (m_Presented is { } last && last.Equals(state))
                 return;
             m_Presented = state;
-            SetText(m_Score, m_View.Rated ? ReputationText.Stars(m_View.Stars) + " / 5" : "Not yet");
+            SetText(m_Score, m_View.Rated ? ReputationText.Stars(m_View.Stars) + " / 5 stars" : "Not yet");
             Fill(m_Bar, m_View.Rated ? m_View.Stars : (float?)null);
             SetText(m_Trend, m_View.Rated ? ReputationText.Trend(m_View.Change, m_View.ChangeDays) : "");
             SetText(m_Headline, ReputationText.Headline(m_View.Rated, m_View.GuestsRated, m_View.GuestsNeeded, m_View.GuestsToday));
@@ -239,6 +248,89 @@ namespace Kestrel
                 SetText(m_DriverMaps[i], map == MapOverlay.None ? "" : active ? "On map" : "Show");
             }
             SetText(m_Praise, m_View.Rated ? ReputationText.Praise(m_View.Categories) : "");
+            Layout(drivers.Count);
+        }
+
+        // The title and its trend stay; the stars, the six reputations and what costs the most scroll when
+        // the words need more room than there is.
+        private void Layout(int drivers)
+        {
+            bool form = KestrelChrome.HasForm;
+            float g = UiText.Growth, width = HudLayout.Grow(470, 0.5f), pad = PanelFrame.Pad, inner = width - 2 * pad, gap = KestrelChrome.Px(9);
+            Vector2 close = form ? KestrelChrome.CloseSize : new Vector2(24, 22);
+            float head = m_Frame.Head(width, null, m_Title, m_Trend, m_CloseEntity, close, "star");
+            m_Visibility.SetShown(m_CloseIcon?.Entity, form);
+            m_Visibility.SetShown(m_CloseLabel?.Entity, !form);
+            KestrelChrome.FitIcon(m_CloseIcon, close, g);
+            m_Visibility.Place(m_CloseLabel?.Entity, Vector2.Zero, close * g);
+
+            // The stars beside their number.
+            float score = UiText.Width(m_Score) + 2, tall = UiText.Line(m_Score, 24), stars = 12 * g, y = 0;
+            m_Visibility.Place(m_Score?.Entity, new Vector2(pad, y), new Vector2(score, tall));
+            m_Visibility.Place(m_Bar?.Entity, new Vector2(pad + score + gap, y + (tall - stars) * 0.5f), new Vector2(Math.Max(0, inner - score - gap), stars));
+            y += tall + 2;
+            float words = UiText.Wrap(m_Headline, inner, 16);
+            m_Visibility.Place(m_Headline?.Entity, new Vector2(pad, y), new Vector2(inner, words));
+            y += words + gap;
+
+            // A name, its bar, its stars and today's, in columns as wide as their longest word.
+            float name = 0, value = UiText.Width(m_TodayCaption), row = 22, bar = 8 * g;
+            for (int i = 0; i < CategoryRows; ++i)
+            {
+                name = Math.Max(name, UiText.Width(m_Names[i]) + 2);
+                value = Math.Max(value, Math.Max(UiText.Width(m_Scores[i]), UiText.Width(m_Today[i])));
+                row = Math.Max(row, Math.Max(UiText.Line(m_Names[i]), UiText.Line(m_Scores[i])));
+            }
+            value += 4;
+            float caps = UiText.Line(m_ScoresCaption, 14), figures = pad + inner - 2 * value - gap, room = figures - gap - (pad + name + gap);
+            m_Visibility.Place(m_ScoresCaption?.Entity, new Vector2(pad, y), new Vector2(inner - value - gap, caps));
+            m_Visibility.Place(m_TodayCaption?.Entity, new Vector2(pad + inner - value, y), new Vector2(value, caps));
+            y += caps + 2;
+            for (int i = 0; i < CategoryRows; ++i)
+            {
+                m_Visibility.Place(m_Names[i]?.Entity, new Vector2(pad, y), new Vector2(name, row));
+                m_Visibility.SetShown(m_Bars[i]?.Entity, room >= 24);
+                m_Visibility.Place(m_Bars[i]?.Entity, new Vector2(pad + name + gap, y + (row - bar) * 0.5f), new Vector2(Math.Max(0, room), bar));
+                m_Visibility.Place(m_Scores[i]?.Entity, new Vector2(figures, y), new Vector2(value, row));
+                m_Visibility.Place(m_Today[i]?.Entity, new Vector2(pad + inner - value, y), new Vector2(value, row));
+                y += row;
+            }
+            y += gap;
+
+            float line = UiText.Wrap(m_DriversCaption, inner, 14);
+            m_Visibility.Place(m_DriversCaption?.Entity, new Vector2(pad, y), new Vector2(inner, line));
+            y += line + 4;
+            // Its cost and its map keep to the right, what it is and what helps wrap in the room before them.
+            float cost = 0, map = 0;
+            for (int i = 0; i < drivers && i < DriverRows; ++i)
+            {
+                cost = Math.Max(cost, UiText.Width(m_DriverCosts[i]) + 2);
+                map = Math.Max(map, UiText.Width(m_DriverMaps[i]) + 2);
+            }
+            float side = 8, text = inner - 2 * side - (cost > 2 ? cost + gap : 0) - (map > 2 ? map + gap : 0);
+            for (int i = 0; i < drivers && i < DriverRows; ++i)
+            {
+                float what = UiText.Wrap(m_DriverTexts[i], text, 17), helps = UiText.Wrap(m_DriverNotes[i], text, 16), height = what + helps + 4;
+                m_Visibility.Place(m_DriverEntities[i], new Vector2(pad, y), new Vector2(inner, height));
+                m_Visibility.Place(m_DriverTexts[i]?.Entity, new Vector2(side, 2), new Vector2(text, what));
+                m_Visibility.Place(m_DriverNotes[i]?.Entity, new Vector2(side, 2 + what), new Vector2(text, helps));
+                m_Visibility.Place(m_DriverMaps[i]?.Entity, new Vector2(inner - side - map, 0), new Vector2(map, height));
+                m_Visibility.Place(m_DriverCosts[i]?.Entity, new Vector2(inner - side - (map > 2 ? map + gap : 0) - cost, 0), new Vector2(cost, height));
+                y += height + 4;
+            }
+            float praise = string.IsNullOrEmpty(m_Praise?.Text) ? 0 : UiText.Wrap(m_Praise, inner, 16);
+            m_Visibility.SetShown(m_Praise?.Entity, praise > 0);
+            if (praise > 0)
+            {
+                m_Visibility.Place(m_Praise?.Entity, new Vector2(pad, y + 2), new Vector2(inner, praise));
+                y += praise + 2;
+            }
+
+            float top = form ? HudLayout.LeftTop : Math.Max(48, HudLayout.LeftTop - 4);
+            float left = form ? HudLayout.RailRight + KestrelChrome.Px(24)
+                              : Math.Max(HudLayout.RailRight + KestrelStyle.PanelGap, Math.Min(372, HudLayout.Canvas.X - HudLayout.Margin - width));
+            m_Frame.Fit(head, y, form ? KestrelChrome.Px(24) : pad, HudLayout.RoomBelow(top));
+            m_Frame.MoveTo(left, top);
         }
 
         private void SetText(UITextComponent text, string value)

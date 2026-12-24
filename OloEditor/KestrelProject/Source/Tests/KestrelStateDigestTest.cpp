@@ -66,8 +66,8 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            static_assert(StateDigest::kVersion == 26, "a new digest version: bring this definition up to it, then this line");
-            hasher.WriteU32(26); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: trail authoring (#1742); 21: economy (#1751); 22: operator contracts (#1750); 23: snow operations (#1738); 24: market size and business days (#1866); 26: patrol (#1857), reputation (#1860) and ski school (#1859), 25 is #2157's
+            static_assert(StateDigest::kVersion == 28, "a new digest version: bring this definition up to it, then this line");
+            hasher.WriteU32(28); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: trail authoring (#1742); 21: economy (#1751); 22: operator contracts (#1750); 23: snow operations (#1738); 24: market size and business days (#1866); 25: boarding by the second (#2191); 26: patrol (#1857), reputation (#1860) and ski school (#1859); 27: level pads (#2157); 28: each run's snow (#2169)
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -322,7 +322,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v24@50ec1012b7d7c1c2:bcc49f407d746de0");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v28@659be8b9ef8433bf:364cc901117e187f");
         RecordProperty("canonical_digest", golden.ToString());
     }
 

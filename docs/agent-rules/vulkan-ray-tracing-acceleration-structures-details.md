@@ -62,6 +62,18 @@ refitted. Make that structural (a class that refits never asks to compact), not 
 and the `VkBuffer` backing it are two entries; enqueue the AS handle **first**. Freeing the memory
 under a live structure is a use-after-free inside the driver, not a validation message.
 
+**The TLAS outlives what it names when its rebuild fails (#2130).** Retiring a BLAS is always followed
+by a TLAS build that no longer names it, and that build can fail: an allocation, a creation, or no open
+recording. The backend used to keep the previous TLAS and its address, and the scene marked it built, so
+the next trace walked into retired structures. `RecordTlasBuild` now returns whether it recorded, and an
+unrecorded build withholds the address and makes the next `Update` rebuild from nothing.
+
+**Absence retires a BLAS only when a frame follows.** `Update` retires what a frame no longer offers, so
+a world followed by no frame (the end of a test sweep, an editor stop with the viewport hidden) kept its
+BLASes, its deformed vertex streams, the TLAS, the grow-only instance buffers and the scratch at its
+high-water mark. `Renderer3D::ResetGPUScene` calls `RayTracingScene::ReleaseWorld`, which retires all of
+it through deferred reclaim and keeps the device capabilities.
+
 ## 6. Two narrow fields truncate silently
 
 `VkAccelerationStructureInstanceKHR::instanceCustomIndex` is **24 bits** and `mask` is **8**, while
@@ -219,3 +231,49 @@ traced through one FIXED proxy mesh built from the DAG's coarsest cut, so it cla
 takes the build-once path — see [ADR 0023](../adr/0023-virtual-geometry-is-ray-traced-through-a-fixed-proxy.md).
 Tracing the live per-frame cut instead is what would have needed a new class here, and that is the
 main reason it was not done.
+
+## 11. No consumer, no ray-only work
+
+Until #2167 the crowd wrote one GPU Scene record per guest and body part every frame, 213,130 in
+KESTREL's busy view, and Vulkan built acceleration structures over them on the Forward path, where
+nothing traces. On an RTX 4090 the zones involved summed to 18.7 ms of a 66 ms OpenGL frame and
+48.1 ms of a 101 ms Vulkan frame (upper bounds: summed zones can overstate what a frame gains). The
+pass stayed on because the render graph caches its shape without looking at device capabilities, and
+nobody asked the other question, whether anything reads the result.
+
+`Renderer3D::ResolveRayTracingDemand` answers it at `BeginGPUSceneExtraction`, before anything is
+extracted: every view's techniques as the memory budget realised them, a batch the ray probe has
+waiting, and any open `ScopedRayTracingRequest`. The shadow tier is the exception. Its setting only
+arms it, because it traces for lights that ask and a scene with none builds everything for nothing.
+`SetRayTracedShadowLightRequests` makes it a consumer when the scene gathers its lights, which
+happens before the first ray-only producer runs. The other tiers count from their setting alone.
+Whether ReSTIR stands down is decided from the emitters and structures of the frame it would trace,
+so asking that first would keep it off for good. Four things follow from deciding it there:
+
+- **The producers and the build cannot disagree.** The crowd's proxies, the virtual meshes' proxies,
+  vegetation, coats and `RayTracingScenePass` read one stored answer. A setting that changes
+  between extraction and `EndScene` counts from the next frame. Its pass finds no TLAS address
+  until then and falls back, as it does on a scene's first frame.
+- **A returning consumer cannot trace something stale.** `RayTracingScene::SkipFrame` releases the
+  structures and withdraws both TLAS addresses. The first `Update` after it builds everything from
+  the records of its own frame. The tiers that check readiness while the frame is configured
+  (ReSTIR, reflections, the path tracer) therefore start one frame after the switch.
+- **Nor something partial.** A BLAS whose allocation fails keeps its instances out of the TLAS, which
+  would then show a crowd with guests missing. One whose refit or rebuild fails stays resident with
+  its old pose. Both addresses stay 0 (`AccelerationStructureWithheld`) while anything is missing or
+  out of date (`RayTracingScene::IsComplete`), and each `Update` asks for those builds again. They come back after `RecoveryFrames` (8) complete
+  frames in a row, so lasting memory pressure does not switch the effects on and off. This holds on
+  every frame, not only the first: the path tracer traces one frame after the TLAS exists, so a rule
+  for "the first TLAS" let a build that failed on that second frame through. Vegetation and coats
+  are exempt, because their budgets may leave them out for good.
+- **The graph never caches "nobody traces".** The pass stays enabled and asks in `Execute`.
+
+The probe is a consumer only for the frame that traces its batch. An answer arrives frames later,
+when its slots can be dead or belong to another pose of the guest, so each hit carries the world
+origin of the instance the ray query saw. Keeping the scene extracted while callers look slots up
+cost 300 frames of the work above per trace and still did not keep an animated guest's slot alive.
+
+A record the raster path links its draws to is not ray-only and is always written: meshes, animated
+surfaces and their deformed streams, CPU morph overlays. Turning the deformed stream off with the
+consumers would change the record's key, and the raster draw would lose one frame of motion history
+each time a consumer came or went.

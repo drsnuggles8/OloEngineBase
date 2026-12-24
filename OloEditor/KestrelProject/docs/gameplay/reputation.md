@@ -14,13 +14,14 @@ Code: `Source/Kestrel/Reputation/` (`KestrelReputation.h` is the API) and `Asset
 
 ## Switching it on
 
-It is off by default, so the First Descent lab (CP1) and the First Business labs (CP2) play and look as before. A
-world has reputation when it has a `KestrelReputationComponent`. There are three ways to give it one, the same as for the
-[ski patrol](patrol.md#switching-it-on):
+**A player's new game has it** (owner, 2026-12-23): **New sandbox** in the launcher switches on the reputation and the ski patrol
+(`World::OpenResort`). The First Descent lab (CP1) and the First Business labs (CP2) are fixed references, have neither, and play and look as before.
+A loaded save keeps what its game had. A world has reputation when it has a `KestrelReputationComponent`. The other ways to give it one
+are the same as for the [ski patrol](patrol.md#switching-it-on):
 
 | how | for |
 |---|---|
-| the new-world parameter `"reputation": 1` (`World::NewWorld`) | a new game the launcher starts, beside a lab on the same scene that has none |
+| the new-world parameter `"reputation": 1` (`World::NewWorld`) | a host that starts a world with parameters |
 | `KestrelReputationComponent:` on an entity of a scene | every world of that scene. `KestrelStart.olo` is also the First Descent scene, so not there while that lab must stay as it is |
 | `"reputation": 1` in a business lab's configuration | [the CP4 lab](../validation/headless-fixture.md#reputation-lab) |
 
@@ -38,7 +39,7 @@ by then has happened, so a guest who gets home at that second is home, and befor
 | Pistes (20 %) | runs harder than the guest wanted | runs | 1500 |
 | | runs past their comfortable number | runs | 1000 |
 | | left because nothing open suited them | guests | 1000 |
-| Lifts (20 %) | a wait past what they accept, or a queue turned away | guests | 1000 |
+| Lifts (20 %) | the queues at the lifts ([below](#how-long-the-queues-were)) | the average queue | 1000 |
 | Food and shelter (15 %) | hunger, cold, exhaustion | guests | 1000, 700, 500 |
 | Value (10 %) | the pass took over half their budget | guests | 1000 |
 | Safety (10 %) | crashes (every fall once), injuries | guests | 5000, 40000 |
@@ -63,6 +64,21 @@ All of it is integer arithmetic. It draws no random number.
 
 A [ski school](ski-school.md) has no input of its own. What a lesson changes is the guest: it is ready for harder runs,
 so fewer of its later runs count as too hard.
+
+## How long the queues were
+
+Nearly every guest waits too long once in a day, also at a good resort, so a head count of them says nothing. What counts is **how long the
+day's average queue took**. These are first guesses (EXP-05):
+
+| a queue of | costs |
+|---|---|
+| up to 5 minutes | nothing |
+| 10 minutes | an eighth of the lifts' stars |
+| 25 minutes | half |
+| 45 minutes or more, or turned away from the queue | all |
+
+Every queue a guest stands in counts once, when it boards or is turned away, in proportion between 5 and 45 minutes (`Tuning::kShortWaitSeconds`,
+`kWorstWaitSeconds`), and the day's cost is their average. The guest's own `Queue` complaint, past 10 minutes, is about its mood and is not used here.
 
 ## How long the injured waited
 
@@ -100,9 +116,9 @@ is no command: a reputation is earned.
 
 ## The rating panel
 
-The **RATING** readout in the top bar is a button. It opens a panel with the stars, how they moved, the six categories
-with today's figures beside them, and the four causes that cost the most stars, each with its share, its cost and what
-helps. A cause that takes less than a twentieth of a star says `<0.1`: several of them can take a tenth together. `NOTHING COSTS
+The **RATING** readout in the top bar is a button. It opens a panel with the stars (`1.9 / 5 stars`, beside a bar of five parts, one a star), how they moved, the six categories
+with today's figures beside them, and the four causes that cost the most stars, each with its cost and what
+helps, and with its share unless it is an average (the queues, the wait for help). A cause that takes less than a twentieth of a star says `<0.1`: several of them can take a tenth together. `NOTHING COSTS
 STARS` means exactly that. The top bar and the panel word a star figure in one place (`ReputationText.Stars`). A cause that lies on the mountain is a button too: it lays the map that shows it over the terrain (icy runs the
 **Quality** map, bare ground **Depth**, crowded runs and queues **Guests**, runs too hard **Runs**), and a second click takes it off again.
 Before the resort is rated the list is today's trouble. Bars are always beside their number, never colour alone.

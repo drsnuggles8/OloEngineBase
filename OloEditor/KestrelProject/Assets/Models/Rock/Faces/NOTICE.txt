@@ -1,0 +1,9 @@
+Scans used here, all by Poly Haven (https://polyhaven.com), dedicated to the public domain under
+CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/, https://polyhaven.com/license).
+Checked on 2026-12-23. No attribution is required; it is given with thanks.
+
+RockBlocks.*, RockBlocksMirror.*: namaqualand_cliff_02 (https://polyhaven.com/a/namaqualand_cliff_02), Dario Barresi and Rico Cilliers.
+RockBoulder.*: namaqualand_boulder_04 (https://polyhaven.com/a/namaqualand_boulder_04), Jenelle van Heerden.
+RockStone.*:   namaqualand_boulder_03 (https://polyhaven.com/a/namaqualand_boulder_03), Dario Barresi and Jenelle van Heerden.
+
+Built by Tools/ArtPipeline/build_rocks.py. URLs and SHA-256: Tools/ArtPipeline/nature_pins.json.

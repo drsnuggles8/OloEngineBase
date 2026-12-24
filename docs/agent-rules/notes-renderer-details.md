@@ -1290,6 +1290,10 @@ Two conditions on using it:
 
 Found on #1234 (per-pixel leaf thickness on the deferred path).
 
+The lanes today, all with coverage 0: `.r` is leaf or skin thickness, `.g` the skin coat's kernel,
+`.b` the gloss a far forest loses (`oloTerrainMatte`, #2166). The last one is read on every pixel
+without coverage, so any other writer keeps `.b` at 0.
+
 **A SECOND tenant needs a third condition: defer to the lightmap if your writer can be lightmapped.**
 #1234 could write the channel unconditionally because a foliage shader never reaches the baked rung —
 no foliage surface is lightmapped, so its RT5 was always `vec4(0)`. Skin is not like that: a skin
@@ -1538,3 +1542,53 @@ depth 0.0, which reads as "fully occluded" (#1556, found by the windowless Vulka
 at exactly 0.0). The scope now records the extent it opened with -- the selected layer's when one
 is active -- and `ScopeExtent()` answers it.
 
+## A derivative tangent frame needs the UV Jacobian's sign, and a back face reverses the finished normal
+
+`applyNormalMapTBN` solved `T = dP/dx * dv/dy - dP/dy * dv/dx` and set `B = -cross(N, T)`. That `T`
+is `dP/du` times the screen-space UV Jacobian, so its sign follows the triangle's winding on
+screen, and that `B` ignores the UVs. With the engine's upright UVs a map's green channel read
+inverted on OpenGL. Vulkan's framebuffer y runs the other way, `dFdy` changes sign, and there the
+red channel was inverted instead. No test saw it: the probes sampled a flat map or a degenerate
+triangle, and the hardware/software virtual raster parity test compares two users of one function.
+Multiply both derivative solutions by the Jacobian's sign and take `B` from `dP/dv`; the oracle is
+the path tracer's `ReferenceScene::ApplyNormalMap`, which never sees a screen
+(`PbrNormalMapTest.TheTangentFrameFollowsTheUvsLikeThePathTracers`).
+
+With a frame that belongs to the surface, a two-sided back face is one step: negate the normal
+AFTER mapping (#2155). Negating the vertex normal first keeps the map's xy tilt, so a bump seen
+from behind stays a bump. Facing is winding, corrected for a mirrored instance; `dot(N, V)` would
+also turn round front faces on a smooth silhouette. A fullscreen pass has no `gl_FrontFacing` of
+the triangle: `VirtualVisibilityResolve.glsl` uses the signed area, whose sense flips on Vulkan.
+
+## Material anisotropy is a sampler on the bind, and GL units must give it back
+
+Mesh material maps are filtered anisotropically (#2168): `RendererSettings::MaterialAnisotropy`, set
+by the quality tier (Low 2, Medium 4, High 8, Ultra 16) or `OLO_MATERIAL_ANISOTROPY`, read at every
+bind. `Renderer/MaterialFiltering.h` lists what takes it and what never does.
+
+It is not a texture parameter, for two reasons: the same texture can also be a sprite or a decal,
+and a texture a bindless handle was minted for is immutable, so a changed setting would raise
+`GL_INVALID_OPERATION`. All three binding arms take the state from
+`HeapBinding::MaterialSurfaceSampler`:
+
+| arm | how the degree reaches the fetch |
+|---|---|
+| slot path (GL, Vulkan) | `BindTexture(slot, texture, desc)`; GL puts a sampler object on the unit |
+| GL bindless heap | the descriptor is minted with it, one per degree in use |
+| Vulkan shader heap | the material block's sampler lane, `[2].w` |
+
+**On GL a sampler object on a unit overrides every later texture there.** The engine had none
+before. `OpenGLSamplers` owns them: each engine bind sets or clears the unit's sampler together with
+the texture, the dispatcher's redundant-bind cache compares the anisotropy as well as the texture,
+and `CommandDispatch::ReleaseMaterialSamplers` clears the units when a view ends. A raw
+`glBindTextureUnit` in engine code would skip that and sample with a material's state.
+
+A map with a single mip level stays isotropic on every arm. The masked depth prepass must use the
+sampler the colour pass uses, or the two alpha-test different values and leave holes.
+
+**Terrain and foliage do not take it.** Terrain layer arrays carry their own degree
+(`TerrainMaterial::kLayerAnisotropy`). The terrain virtual texture cannot take more than its page
+border allows, because a longer footprint reads the neighbouring page. For the same effect on
+foliage, pass `HeapBinding::MaterialSurfaceSampler` at every leaf map bind in
+`FoliageRenderer` and `CommandDispatch::DrawFoliageLayer`, in the depth and shadow programs that
+alpha-test the same map too, and leave the impostor atlases alone.

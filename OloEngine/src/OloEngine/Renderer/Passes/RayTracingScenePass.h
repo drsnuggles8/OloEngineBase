@@ -15,6 +15,7 @@ namespace OloEngine
         class DeformedSurfaceCache;
         class GroomSurfaceCache;
         class VegetationSurfaceCache;
+        struct Demand;
     } // namespace RayTracing
 
     // @brief Acceleration-structure build node (issue #978) — the first node in
@@ -42,7 +43,9 @@ namespace OloEngine
     // IsEnabled(): the graph caches its topology behind a fingerprint, so a
     // node whose enablement tracks a runtime capability stays culled for the
     // whole session. On a machine with no RT device Execute costs one
-    // predicate.
+    // predicate. "Nobody traces this frame" (#2167) is the same kind of answer:
+    // it follows settings, a queued probe and the memory budget, so Execute asks
+    // it every frame and the graph never caches it.
     class RayTracingScenePass : public RenderGraphNode
     {
       public:
@@ -83,6 +86,13 @@ namespace OloEngine
             m_Probe = probe;
         }
 
+        // Who traces this frame (#2167), decided when the scene was extracted.
+        // Borrowed. Without one the pass builds every frame.
+        void SetRayTracingDemand(const RayTracing::Demand* demand) noexcept
+        {
+            m_Demand = demand;
+        }
+
         // Whether this view's graph does the frame's scene work (ADR 0026). The
         // acceleration structures are the scene's: they are built once per
         // physical frame, by the frame's primary view, and every later view of
@@ -105,6 +115,7 @@ namespace OloEngine
         // Scratch: this frame's unwritten skinned streams (#1354).
         TArray<u64> m_UntrustedDeformedOutputs;
         RayTracing::RayTracingProbe* m_Probe = nullptr;
+        const RayTracing::Demand* m_Demand = nullptr;
         bool m_AdvancesScene = true;
     };
 } // namespace OloEngine

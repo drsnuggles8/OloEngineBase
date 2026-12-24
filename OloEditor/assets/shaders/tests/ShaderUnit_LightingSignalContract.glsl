@@ -36,6 +36,11 @@
 //   7  TRANSMISSION IS NOT OCCLUDED — ambient visibility 0, transmission in.
 //   8  SUPERPOSITION — every term at once with visibility 0.37: the composed
 //        pixel is the sum the CPU writes down term by term.
+//   9  A HOLLOW COUNTS ONCE — oloAmbientVisibility where the map and the
+//        screen pass both say one half, and where only one of them does (#2215).
+//  10  LIGHT SURFACES THROW LIGHT BACK — oloBouncedVisibility at a quarter of
+//        the surroundings, for an albedo of 0.05, 0.5 and 0.8.
+//  11  AN OPEN SURFACE GETS ALL OF IT — the same at full visibility.
 // =============================================================================
 
 #type vertex
@@ -125,30 +130,42 @@ void main()
     else if (column == 4)
     {
         OloSurfaceLighting lighting =
-            oloComposeReflectedLighting(oloSurfaceLightingZero(), ambient, 0.0, vec3(0.0));
+            oloComposeReflectedLighting(oloSurfaceLightingZero(), ambient, 0.0, vec3(0.0), vec3(0.0));
         result = oloComposeSurfaceRadiance(lighting, vec3(0.0), vec3(0.0), kEmissive);
     }
     else if (column == 5)
     {
-        OloSurfaceLighting lighting = oloComposeReflectedLighting(direct, ambient, 0.0, vec3(0.0));
+        OloSurfaceLighting lighting = oloComposeReflectedLighting(direct, ambient, 0.0, vec3(0.0), vec3(0.0));
         result = oloComposeSurfaceRadiance(lighting, kUnsplitDirect, vec3(0.0), vec3(0.0));
     }
     else if (column == 6)
     {
         OloSurfaceLighting lighting =
-            oloComposeReflectedLighting(oloSurfaceLightingZero(), ambient, 0.0, kTracedIndirect);
+            oloComposeReflectedLighting(oloSurfaceLightingZero(), ambient, 0.0, vec3(0.0), kTracedIndirect);
         result = oloComposeSurfaceRadiance(lighting, vec3(0.0), vec3(0.0), vec3(0.0));
     }
     else if (column == 7)
     {
         OloSurfaceLighting lighting =
-            oloComposeReflectedLighting(oloSurfaceLightingZero(), ambient, 0.0, vec3(0.0));
+            oloComposeReflectedLighting(oloSurfaceLightingZero(), ambient, 0.0, vec3(0.0), vec3(0.0));
         result = oloComposeSurfaceRadiance(lighting, vec3(0.0), kTransmitted, vec3(0.0));
     }
     else if (column == 8)
     {
-        OloSurfaceLighting lighting = oloComposeReflectedLighting(direct, ambient, 0.37, kTracedIndirect);
+        OloSurfaceLighting lighting = oloComposeReflectedLighting(direct, ambient, 0.37, vec3(0.0), kTracedIndirect);
         result = oloComposeSurfaceRadiance(lighting, kUnsplitDirect, kTransmitted, kEmissive);
+    }
+    else if (column == 9)
+    {
+        result = vec3(oloAmbientVisibility(0.5, 0.5), oloAmbientVisibility(0.5, 1.0), oloAmbientVisibility(1.0, 0.5));
+    }
+    else if (column == 10)
+    {
+        result = oloBouncedVisibility(0.25, vec3(0.05, 0.5, 0.8));
+    }
+    else if (column == 11)
+    {
+        result = oloBouncedVisibility(1.0, vec3(0.05, 0.5, 1.0));
     }
 
     o_Result = vec4(result, 1.0);

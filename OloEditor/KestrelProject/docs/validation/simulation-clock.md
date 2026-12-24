@@ -16,7 +16,7 @@ Status: implemented by [#1842](https://github.com/drsnuggles8/OloEngineBase/issu
 
 A simulation system joins through `Clock::ListenerRegistry` (`KestrelClockSystem.h`). Each named
 listener declares its scheduler writes and RNG domains. The composite dispatches events and due ticks
-in registry order and uses the earliest next elementary tick among its listeners. The ledger consumes `MonthEnd` before weather consumes `Day`, and the guests tick after the lifts, taking the riders a lift tick hands back in the same tick ([guests](../gameplay/guests.md#lifts)). The [ski patrol](../gameplay/patrol.md) and the [ski school](../gameplay/ski-school.md) tick after the guests, so a crash is answered and a lesson posted in the tick they happen in. At midnight the guests close the [reputation](../gameplay/reputation.md)'s day once whatever is due by then has happened, before they reset theirs and the patrol after them resets its own; the reputation has no listener. A system needing per-tick work declares `NextTick` and `Tick`. An event the tick
+in registry order and uses the earliest next elementary tick among its listeners. The ledger consumes `MonthEnd` before weather consumes `Day`, and the guests tick after the lifts: the lifts' listener opens its tick, and the guests' runs it through second by second and ends it, so the two meet in the order of the seconds ([the machine](../gameplay/lifts.md#the-machine)). The [ski patrol](../gameplay/patrol.md) and the [ski school](../gameplay/ski-school.md) tick after the guests, so a crash is answered and a lesson posted in the tick they happen in. At midnight the guests close the [reputation](../gameplay/reputation.md)'s day once whatever is due by then has happened, before they reset theirs and the patrol after them resets its own; the reputation has no listener. A system needing per-tick work declares `NextTick` and `Tick`. An event the tick
 queues for the current instant (an alert) is delivered when the tick ends. Gameplay state advances
 in simulated time. The clock jumps over every tick no listener needs.
 
@@ -44,9 +44,30 @@ Every simulated second is in exactly one **operating phase**: `LiftsOpen` (ski s
 
 The calendar fields are rules: they are in the state digest and in every save. An unusable calendar (a date that does not exist, a tick that does not divide a day, lifts that open at midnight) stops the clock with one error in the log rather than running on a guess. So does a tick changed during play that leaves the current second off the new grid.
 
+### The start of a world
+
+`Scenes/KestrelStart.olo` authors the day a new game starts: 1 November 1950 ([D-25](../gameplay/time-and-history.md#d-25)), 44 days before the lifts can open, on the snow of a [simulated October](../gameplay/snowpack.md#before-the-first-day). A world without an authored clock keeps the default above, so a synthetic fixture or test scene is unaffected.
+
+`NewWorld` can start a scene on another day. Its parameters are a fixture's `data`, or what the playtest launcher passes with the scene:
+
+| parameter | range | meaning |
+|---|---|---|
+| `clock_start_month`, `clock_start_year` | 1 to 12, 1900 to 2100 | replace the authored month and year; the day stays |
+| `snow_from_month` | 0 to 12 | replaces the authored `SnowFromMonth`: 0 for bare ground, or the month whose first the snow is simulated from |
+
+`World::MidwinterStart()` is 1 January 1950 with the snow since October: the First Descent lab and the start view of the launcher's benchmark. The fixtures on the start scene state 1 January and bare ground, as they have played since they were written. Both parameters apply only to a clock that has not started. A save carries its own calendar, so a game begun in January goes on from January.
+
 ## Speeds
 
 Pause and five speeds (T-01). A speed is a rate of simulated seconds per real second and nothing else (T-04):
+
+Below speed 1 stands the **watch speed** (#2182, owner decision of 2026-12-22): one simulated second per real second,
+to look at people and lifts. `Clock::kWatchSpeed` (6) is its ID in the speed command, the view and the save; its rate is
+no tunable. A player's speed only: an advance and a replay's drive run at 1 to 5. The clock still ticks once a minute;
+between ticks people and lifts are shown from [a look ahead](../gameplay/guests.md#at-the-watch-speed). Numbers and the
+clock on screen are those of the last whole minute.
+
+The numbered speeds:
 
 | speed | rate | one operating day (8 h) | one year |
 |---|---|---|---|
@@ -67,6 +88,13 @@ The rates, the start speed, the tick and the step budgets are developer configur
 - While an advance runs, the state view's `AdvanceSpeed` is the speed it runs at; `Speed` stays the player's own, which an advance that ends sets to 0 (paused).
 - `LastRunningSpeed` tracks the last numbered speed used by ordinary play or an advance. A pause or maximum-rate advance leaves it alone. The HUD uses it to resume, and `MaxSpeed` sets the number of available speed buttons.
 - The report (`KestrelClockPacing::LastStop`, and the `Kestrel.Clock` state view) contains the stop instant and its reason: `Target`, `Event` (with the event's class, code and due second) or `Cancelled` (the player chose a speed while it ran). A new advance or a speed choice outside an advance clears the previous report.
+
+Two targets of the dialog are more than one command. **Ski season opens** goes to the season's opening, which is at
+midnight, and from there to the first morning. **First run opens** stops on every morning of the season until a piste the
+player has opened [has enough snow](../gameplay/snowpack.md#runs-need-snow). The dialog sends the next command when the
+clock stops for the event it asked for (`AdvanceDialog.Follow`); any other stop, or the player's pause, ends the way
+there. Before a season the dialog offers its opening first, and a new game says once what to build until then.
+`KestrelNovemberStart.WhatIsBuiltInNovemberIsOpenOnTheOpeningDayAFewSecondsLater` measures how long that takes.
 
 ## Achieved rate and saturation
 

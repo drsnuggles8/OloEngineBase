@@ -71,6 +71,7 @@
 #include "OloEngine/Task/NamedThreads.h"
 #include "OloEngine/Task/Scheduler.h"
 #include "OloEngine/Utils/PlatformUtils.h"
+#include "TestPaths.h"
 
 #include <glad/gl.h>
 #include <glm/gtc/quaternion.hpp>
@@ -561,7 +562,6 @@ namespace OloEngine::Tests
         EXPECT_NEAR(uploaded.ScreenParams.y, static_cast<f32>(kHeight), 0.5f);
         EXPECT_NEAR(uploaded.ScreenParams.z * static_cast<f32>(kWidth), 1.0f, 1e-4f);
 
-#ifdef OLO_TEST_EDITOR_ROOT
         std::ifstream file(std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "assets" / "shaders" / "Water.glsl");
         ASSERT_TRUE(file.is_open());
         const std::string source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
@@ -574,7 +574,6 @@ namespace OloEngine::Tests
         };
         EXPECT_EQ(count("vec2 screenUV = gl_FragCoord.xy / vec2(textureSize(u_SceneDepth, 0));"), 1u);
         EXPECT_EQ(count("u_ScreenParams.zw"), 0u) << "screen UVs must not come from a uniform that can be stale";
-#endif
     }
 
     // Water with no environment map reflects none: the handler clears the

@@ -201,13 +201,19 @@ namespace OloEngine::Tests::StateMachine
                  "packets submitted from worker threads and merged", "CommandBucket::SubmitPacketParallel",
                  Criterion::Invariant, Placement::CpuEverywhere, RowStatus::Required,
                  "RendererStateMachineDrawOrder.BatchingAndParallelSubmissionKeepBlendedDrawOrder", "" },
-        PairRow{ "serial-vs-parallel.gl", "SubmitMeshesParallel on the worker pool (DrawMeshParallel)",
-                 "the same batch on the calling thread (DrawMesh)", "Levers::SerialMeshSubmission",
+        PairRow{ "serial-vs-parallel.gl", "SubmitMeshesParallel on the worker pool",
+                 "the same batch on the calling thread", "Levers::SerialMeshSubmission",
                  Criterion::ExactTexels, Placement::DeviceGL, RowStatus::Required,
                  "RendererStateMachineEvidence.GeneratedSequencesHoldEveryPair",
                  "GL never forks recording, so its CPU-parallel half is mesh submission. The scene carries a "
                  "40-mesh model so the production ModelComponent path crosses the 32-mesh parallel threshold. "
                  "Levers::NoThreading is latched once per process and cannot be the lever." },
+        PairRow{ "serial-vs-parallel.occlusion.gl", "SubmitMeshesParallel on the worker pool, occlusion culling on",
+                 "the same batch on the calling thread, occlusion culling on", "Levers::SerialMeshSubmission",
+                 Criterion::Invariant, Placement::DeviceGL, RowStatus::Required,
+                 "RendererStateMachineEvidence.BothSubmissionBranchesBuildTheSamePacketsWithOcclusionCulling",
+                 "Compares the replayed packets, not texels: a branch that loses occlusion culling draws a hidden mesh "
+                 "and no pixel changes (#2106)." },
         PairRow{ "serial-vs-parallel.vulkan", "Vulkan parallel graph recording", "every region recorded inline",
                  "Levers::VulkanParallelRecording", Criterion::ExactTexels, Placement::LiveVulkan, RowStatus::LiveOnly,
                  "PR body: live editor A/B",

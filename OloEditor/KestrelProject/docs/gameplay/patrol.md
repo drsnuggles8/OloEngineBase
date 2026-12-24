@@ -10,10 +10,11 @@ avalanche rules' field work. It draws no random numbers.
 
 ## Switching it on
 
-**A world has a patrol when it has a `KestrelPatrolComponent`.** Four ways to give it one, the first two the same as for
-the [reputation](reputation.md#switching-it-on):
+**A player's new game has one, with the automatic crew** (owner, 2026-12-23): **New sandbox** in the launcher switches it on together with the
+[reputation](reputation.md#switching-it-on) (`World::OpenResort`). A loaded save keeps what its game had. **A world has a patrol when it has a
+`KestrelPatrolComponent`.** The other ways to give it one:
 
-- start a new world with the parameter `"patrol": 1` (`World::NewWorld`), which is how the launcher's CP4 game can do it;
+- start a new world with the parameter `"patrol": 1` (`World::NewWorld`);
 - author the component in a scene (`KestrelPatrolComponent: {}` on the construction site's entity, all fields at their defaults);
 - send `Kestrel.SetPatrol`, which creates it;
 - `"patrol": 1` in a [guest or business lab](#lab)'s configuration.
@@ -102,10 +103,11 @@ A guest named in a rescue must be down (`Guests::kDown`) on a run, and goes home
 
 ## On screen
 
-The feed has one patrol line: a casualty with the run's name and the minutes until help, else the runs still to be
-swept, else the day's average. While no patroller is on the way, the minutes are those until the mountain rescue comes
-(`valley rescue in 38 min`), so the line counts down from the fall. Late in the evening they are the minutes until midnight,
-when everybody still out is taken home. With a casualty it comes right after the lifts, else after everything else. A piste's details say whether it is swept and when it opens, and how soon help
+A hurt skier nobody has reached is a serious problem: the list names the run and the minutes until help and can show the
+place, and the feed says it once ([problems](../../../../docs/guides/kestrel-game-ui.md)). While no patroller is on the way,
+the minutes are those until the mountain rescue comes (`Valley rescue in 38 min.`), so they count down from the fall. Late in
+the evening they are the minutes until midnight, when everybody still out is taken home. The resort's panel has the patrol at
+its work: the runs still to be swept, else the day's average. A piste's details say whether it is swept and when it opens, and how soon help
 reaches its middle. There, **O** steps the sweep order, **Page Up / Page Down** change the crew and **Home** returns
 it to automatic.
 

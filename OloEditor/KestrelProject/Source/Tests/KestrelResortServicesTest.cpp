@@ -15,6 +15,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -140,6 +141,14 @@ namespace Kestrel::Tests
             const auto& views = resort->GetGameState().Views;
             EXPECT_EQ(views.GetColumn<u64>(P::kView, "NextHelpAt")[0], At(24)) << "midnight ends the wait, so nobody is promised 00:30";
             EXPECT_EQ(views.GetColumn<u32>(P::kView, "NextHelpFromOutside")[0], 1u);
+            // Every queue of the day is counted once, by the lifts and the guests who end it.
+            {
+                u64 queues = 0;
+                for (const auto& lift : Lifts::Find(*resort)->Operated)
+                    queues += lift.BoardedToday + lift.TurnedAwayToday;
+                EXPECT_GT(queues, 0u);
+                EXPECT_EQ(R::Find(*resort)->Today.Waits, queues);
+            }
             const auto today = P::ResponseOf(*resort)->Today;
             const auto& guests = *G::Find(*resort);
             const u64 visitors = guests.ArrivedToday, crashes = guests.Day.Crashes;

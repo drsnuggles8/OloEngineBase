@@ -2,10 +2,14 @@
 
 #include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelTrailLine.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Time/KestrelCalendar.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
 #include "Kestrel/Weather/KestrelMicroclimate.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -20,10 +24,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <limits>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace Kestrel::Snow
 {
@@ -187,11 +193,20 @@ namespace Kestrel::Snow
         template<typename Visit>
         void Sweep(const Record& run, const MicroclimateGrid& terrain, Visit visit)
         {
-            const auto& points = run.Shape.Points;
-            const auto& widths = run.Trail.WidthsCm;
+            TArray<glm::vec2> points = run.Shape.Points;
+            TArray<f32> halfWidths;
             // Named pistes reserve the widest envelope for construction only.
+            if (run.Trail.WidthsCm.Num() == points.Num())
+            {
+                points.Reset();
+                for (const auto& knot : Construction::TraceTrail(run).Knots)
+                {
+                    points.Add(knot.Position);
+                    halfWidths.Add(knot.HalfWidth);
+                }
+            }
             const auto halfWidth = [&](i32 index)
-            { return widths.Num() == points.Num() ? static_cast<f32>(widths[index]) / 200.0f : run.Shape.HalfWidth; };
+            { return halfWidths.IsEmpty() ? run.Shape.HalfWidth : halfWidths[index]; };
             const auto sample = [&](glm::vec2 vertex, glm::vec2 offset)
             {
                 if (const auto uv = Weather::TerrainUV(terrain, vertex, offset))
@@ -265,11 +280,30 @@ namespace Kestrel::Snow
             auto& snow = field.Grid[index].Snow;
             // Break the crust and compress the loose layer without adding
             // water or making a dense base expand.
-            snow.FreshDensity = std::max(snow.FreshDensity, 320);
-            snow.OldDensity = std::max(snow.OldDensity, 320);
+            snow.FreshDensity = std::max(snow.FreshDensity, kPackedDensity);
+            snow.OldDensity = std::max(snow.OldDensity, kPackedDensity);
             snow.Crust = 0;
             field.Wear[index] = 0;
             ++field.Revision;
+        }
+
+        // The cells of a run, swept once: the hourly measurement only reads them.
+        const TArray<i32>& CellsOf(Field& field, const Record& run, const MicroclimateGrid& terrain)
+        {
+            for (const auto& known : field.Runs)
+                if (known.Asset == run.Asset)
+                    return known.Addresses;
+            auto& added = field.Runs.AddDefaulted_GetRef();
+            added.Asset = run.Asset;
+            std::vector<bool> seen(static_cast<sizet>(kResolution) * kResolution);
+            Sweep(run, terrain, [&](i32 address, glm::vec2)
+                  {
+                if (!seen[static_cast<sizet>(address)])
+                {
+                    seen[static_cast<sizet>(address)] = true;
+                    added.Addresses.Add(address);
+                } });
+            return added.Addresses;
         }
 
         struct Shift
@@ -352,7 +386,7 @@ namespace Kestrel::Snow
             {
                 if (run->Kind != Construction::Kind::Trail || !Open(*run))
                     continue;
-                const auto& points = run->Shape.Points;
+                const auto points = Construction::TracedShape(*run).Points;
                 for (i32 i = 1; i < points.Num(); ++i)
                 {
                     const auto delta = points[i] - points[i - 1];
@@ -482,11 +516,16 @@ namespace Kestrel::Snow
             if (field->PublishedOperations == field->OperationsRevision && field->PublishedSite == site->Revision &&
                 views.GetVersion(kOperationsView) != 0)
                 return;
+            const auto content = Content::ForScene(scene);
             TArray<Operation> report;
+            TArray<i32> needs;
             for (const auto& record : site->Records)
             {
-                if (const auto op = OperationOf(*field, record))
-                    report.Add(*op);
+                const auto op = OperationOf(*field, record);
+                if (!op)
+                    continue;
+                report.Add(*op);
+                needs.Add(op->Kind == Service::Piste ? NeedOf(content.Raw(), record.Trail.Advertised.ToView()).OpenMm : 0);
             }
             auto rows = views.BeginPublish(kOperationsView, static_cast<u32>(report.Num()));
             if (!rows.IsValid())
@@ -499,6 +538,10 @@ namespace Kestrel::Snow
             const auto units = rows.Column<i32>("Units");
             const auto wet = rows.Column<i32>("WetTenths");
             const auto cost = rows.Column<i64>("Cost");
+            const auto cover = rows.Column<u32>("Cover");
+            const auto snow = rows.Column<i32>("SnowMm");
+            const auto needed = rows.Column<i32>("OpensAtMm");
+            const auto days = rows.Column<i32>("OpensInDays");
             for (i32 i = 0; i < report.Num(); ++i)
             {
                 const auto& op = report[i];
@@ -510,6 +553,10 @@ namespace Kestrel::Snow
                 units[i] = op.Units;
                 wet[i] = op.WetTenths;
                 cost[i] = op.Cost;
+                cover[i] = static_cast<u32>(op.Cover);
+                snow[i] = op.SnowMm;
+                needed[i] = needs[i];
+                days[i] = op.OpensInDays;
             }
             field->PublishedOperations = field->OperationsRevision;
             field->PublishedSite = site->Revision;
@@ -558,6 +605,33 @@ namespace Kestrel::Snow
                 break;
         }
         return {};
+    }
+
+    std::string DescribeCover(RunCover cover, i32 snowMm, i32 openMm)
+    {
+        switch (cover)
+        {
+            case RunCover::Unmeasured:
+                return "Its snow is not measured yet.";
+            case RunCover::Open:
+                break;
+            case RunCover::Thin:
+                return std::format("It has {} of {} cm of packed snow where it is thinnest.", snowMm / 10, openMm / 10);
+            case RunCover::Count:
+                break;
+        }
+        return {};
+    }
+
+    std::string DescribeOpening(i32 days)
+    {
+        if (days <= 0)
+            return "It rarely opens this season without snow guns.";
+        if (days <= 3)
+            return "It usually opens in a few days, or sooner with snow guns.";
+        if (days <= 10)
+            return "It usually opens in about a week, or sooner with snow guns.";
+        return std::format("It usually opens in about {} weeks, or sooner with snow guns.", (days + 3) / 7);
     }
 
     std::optional<Operation> OperationOf(const Field& field, const Construction::Record& record)
@@ -659,6 +733,112 @@ namespace Kestrel::Snow
         }
     }
 
+    void SurveyRuns(const Scene& scene, Field& field, const KestrelWeatherComponent& weather, const GeoReference::Frame& geo,
+                    const CalendarConfig& config, const CalendarDate& date, bool beforeOpening)
+    {
+        const auto* site = Construction::Find(scene);
+        if (!site || !std::ranges::any_of(site->Records, [](const Record& record)
+                                          { return KindOf(record) == Service::Piste; }))
+        {
+            field.Runs.Reset();
+            return;
+        }
+        const auto& terrain = *weather.Microclimate;
+        const auto content = Content::ForScene(scene);
+        const auto records = Refresh(field, *site);
+        // Forget the cells of runs that were moved or removed.
+        field.Runs.RemoveAll([&](const RunCells& known)
+                             { return !std::ranges::any_of(records, [&](const Record* record)
+                                                           { return record->Asset == known.Asset; }); });
+        for (i32 i = 0; i < records.Num(); ++i)
+        {
+            auto& op = field.Operations[i];
+            if (op.Kind != Service::Piste)
+                continue;
+            const auto need = NeedOf(content.Raw(), records[i]->Trail.Advertised.ToView());
+            i32 thinnest = std::numeric_limits<i32>::max();
+            i32 where = -1;
+            for (const i32 address : CellsOf(field, *records[i], terrain))
+            {
+                const i32 depth = PackedMm(field.Grid[Index(field, address)].Snow);
+                if (depth < thinnest)
+                {
+                    thinnest = depth;
+                    where = address;
+                }
+            }
+            const auto before = op.Cover;
+            if (where < 0)
+            {
+                // A run outside the mountain has no snow to measure.
+                op.Cover = RunCover::Open;
+                continue;
+            }
+            op.SnowMm = thinnest;
+            op.Cover = Judge(before, thinnest, need, beforeOpening);
+            if (op.Cover != RunCover::Thin)
+            {
+                op.OpensInDays = 0;
+                continue;
+            }
+            // Once a day is enough for an estimate in weeks.
+            if (before == RunCover::Thin && date.SecondOfDay / 3600 != 0)
+                continue;
+            const auto uv = (glm::vec2(where % kResolution, where / kResolution) + 0.5f) / static_cast<f32>(kResolution);
+            const f32 altitude = geo.AbsoluteYToAltitude(Weather::SampleTerrainUV(terrain, uv).GroundAbsoluteY);
+            op.OpensInDays = UsualDaysUntil(*weather.Normals, altitude, field.Grid[Index(field, where)].Snow, need, date, config).value_or(0);
+        }
+    }
+
+    void SurveyNewRuns(Scene& scene)
+    {
+        auto* field = Find(scene);
+        const auto* clock = Clock::Find(scene);
+        if (!field || !clock || !NeedsSurvey(scene, *field))
+            return;
+        const auto config = Clock::ConfigOf(*clock);
+        SurveyRuns(scene, *field, *Weather::Find(scene), *GeoReference::Find(scene), config, Calendar::DateOf(Clock::Now(scene), config), false);
+    }
+
+    bool NeedsSurvey(const Scene& scene, const Field& field)
+    {
+        const auto* site = Construction::Find(scene);
+        if (!site || !std::ranges::any_of(site->Records, [&](const Record& record)
+                                          { return KindOf(record) == Service::Piste &&
+                                                   Read(field, record, Service::Piste).Cover == RunCover::Unmeasured; }))
+            return false;
+        // The survey runs only with a mountain under an open day (Tick).
+        const auto* weather = Weather::Find(scene);
+        return weather && weather->Microclimate && weather->Normals && weather->DayStart != kNoWeatherDay && GeoReference::Find(scene);
+    }
+
+    bool IsRunClosedForSnow(const Scene& scene, u64 constructionObject)
+    {
+        const auto* field = Find(scene);
+        const auto* site = Construction::Find(scene);
+        if (!field || !site)
+            return false;
+        const auto record = std::ranges::find(site->Records, constructionObject, &Record::Id);
+        return record != site->Records.end() && KindOf(*record) == Service::Piste &&
+               Read(*field, *record, Service::Piste).Cover != RunCover::Open;
+    }
+
+    u64 RunCoverKey(const Scene& scene)
+    {
+        const auto* field = Find(scene);
+        if (!field)
+            return 0;
+        u64 key = 1469598103934665603ull;
+        for (const auto& op : field->Operations)
+        {
+            if (op.Kind != Service::Piste || op.Cover != RunCover::Open)
+                continue;
+            key = (key ^ op.Id) * 1099511628211ull;
+            key = (key ^ op.Asset) * 1099511628211ull;
+        }
+        return key;
+    }
+
     void RegisterOperations(GameModuleRegistry& registry)
     {
         registry.AddCommand<GroomingCommand>(std::string(kSetGrooming), &Validate, &Apply);
@@ -675,6 +855,10 @@ namespace Kestrel::Snow
                                   { "Litres", GameViewColumnType::U64 },
                                   { "Units", GameViewColumnType::I32 },
                                   { "WetTenths", GameViewColumnType::I32 },
-                                  { "Cost", GameViewColumnType::I64 } } });
+                                  { "Cost", GameViewColumnType::I64 },
+                                  { "Cover", GameViewColumnType::U32 },
+                                  { "SnowMm", GameViewColumnType::I32 },
+                                  { "OpensAtMm", GameViewColumnType::I32 },
+                                  { "OpensInDays", GameViewColumnType::I32 } } });
     }
 } // namespace Kestrel::Snow

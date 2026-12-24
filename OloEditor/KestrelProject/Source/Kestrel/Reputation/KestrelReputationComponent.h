@@ -37,7 +37,7 @@ namespace Kestrel::Reputation
         TooHardRuns,
         CrowdedRuns,
         NothingToSki, // left because nothing open suited them
-        LongWaits,    // waited past what they accept, or were turned away
+        LongWaits,    // the lift queues, by how long they took on average
         Hunger,
         Cold,
         Fatigue,

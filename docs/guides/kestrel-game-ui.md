@@ -7,17 +7,28 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | Element | What it shows | Input |
 | --- | --- | --- |
 | HUD bar, top left | A clock icon with the date and the time in the accent, a weather icon with the forecast, then `FUNDS`, `GUESTS` and `RATING` in small caps over their values; the bar grows with its readouts. A value the simulation has not published reads `unavailable` (`Funds unavailable`), never a default such as 0 | Each indicator switches off with the `ShowDate` … `ShowRating` fields on the script |
-| `RATING` readout in the HUD bar, and its panel | With reputation switched on ([how](../../OloEditor/KestrelProject/docs/gameplay/reputation.md#switching-it-on)) the readout is a button. The panel has the stars, their trend, six categories with today's figure beside each, and the four causes that cost the most stars with their share, their cost and what helps | Click the readout to open or close. A cause with a place on the mountain shows it: click for its map, click again to take it off. **Close** or Esc closes |
-| **Theme** button & popover, top bar (beside **Research**) | Live switcher for the three approved UI themes (#2071): **Glacier Instrument** (default), **Alpine Enamel**, and **Timber & Brass**, each marked with `>` when active so state is never colour-only. Changes the player's theme setting, the same one as **Settings > Interface > UI theme** (`UserSettings` `Interface.Theme`, per user, never in save games) | Click **Theme** to open or close; click a preset to restyle every panel at once with no restart; **x** or Esc closes |
-| Speed controls, top right | A lamp (green running, amber paused) and the clock state in words (`Speed 2`, `Paused`, `Stopped: <reason>`), then a segmented track of pause and speeds 1–5 with the running one filled and underlined | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it); `-` and `=` (or keypad `-` `+`) step a running clock and do nothing while it is paused or stopped |
-| **Advance** button on the speed panel; its dialog left of the status feed | Advance to a target: **Next morning**, **In a week**, **Ski season opens** or **Chosen date** (with day, month and year steps), and the stop conditions as `[x]`/`[ ]` text, one per clock event class. Morning is when the lifts open. The chosen target is marked `>` in its text, and reopening keeps the ticked conditions. The status line names the plan, or why it cannot run | **Advance** opens and closes the dialog; **Go** sends one `Kestrel.AdvanceTo` at the maximum rate and closes it; **Cancel** or Esc closes it. The clock names the stop's cause (`Stopped: lifts closed`, `Stopped: target reached`) |
-| Status feed, bottom centre | Speed and advance refusals with the clock's reason (`Advance refused: …`), the lifts' operation (`Lifts 3 of 4 running, 2,140 riders/h of 2,860, longest queue 312 at T-bar 1002 (24 min)`) or that lifts are unavailable, and whether notifications are | Status rows are informational |
+| **Resort** button and panel, top bar (beside **Research**) | How today is going: the satisfaction of today's guests, what they complained about with each number's reason (`12 about the weather, 3 about queues`), the meals sold and how the lifts run (`Lifts 3 of 4 running, 2,140 riders/h …`). States stand here, never in the feed (#2207) | Click **Resort** to open or close; **x** or Esc closes |
+| Speed controls, top right | A lamp (green running, amber paused) and the clock state in words (`Speed 2`, `Paused`, `Stopped: <reason>`), then a segmented track of pause, `W` (watch, #2182) and speeds 1–5 with the running one filled and underlined | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it); `-` and `=` (or keypad `-` `+`) step a running clock and do nothing while it is paused or stopped |
+| **Advance** button on the speed panel; its dialog | Advance to a target: **Next morning**, **In a week**, **Ski season opens** or **Chosen date** (with day, month and year steps), and the stop conditions as `[x]`/`[ ]` text, one per clock event class. Morning is when the lifts open. The chosen target is marked `>` in its text, and reopening keeps the ticked conditions. The status line names the plan, or why it cannot run | **Advance** opens and closes the dialog; **Go** sends one `Kestrel.AdvanceTo` at the maximum rate and closes it; **Cancel** or Esc closes it. The clock names the stop's cause (`Stopped: lifts closed`, `Stopped: target reached`) |
+| Event feed, lower left beside the tools | What happened, each row with its time: a wait past what guests accept, a lift that stops, something built, a test passed, a refused speed or advance. Nothing that is merely so. A good message leaves after 20 seconds; guests who go home hungry or cold are told once a day each, for a minute; any other warning or problem stays until it is opened or four newer ones push it out ([below](#the-event-feed)) | Click a row to select its place and turn the camera there; **N** goes to the newest |
+| **Undo** and **Redo**, lower left | Two small buttons, dimmed while there is nothing to undo or redo | Click, or Ctrl+Z and Ctrl+Y |
+| A tool's line, lower left | While a tool is active, one line with what to do next, or why it cannot be done here. Without a tool there is nothing | Rest the pointer on it for the numbers and the tool's keys |
+| Tooltips | What a control does and the keys that do it too. A lift under the pointer: its name, its state and its queue | Rest the pointer on it |
+| Frame rate, lower left corner | Off, `144 FPS`, or `144 FPS   6.9 ms`: the average of half a second, drawn by the app shell ([below](#main-menu-settings-and-pause-menu)) | **F3** goes round the three; also **Settings > Interface** |
+| `RATING` readout in the HUD bar, and its panel | With reputation switched on ([how](../../OloEditor/KestrelProject/docs/gameplay/reputation.md#switching-it-on)) the readout is a button. The panel has the stars, their trend, six categories with today's figure beside each, and the four causes that cost the most stars with their share (none for an average, such as the queues), their cost and what helps | Click the readout to open or close. A cause with a place on the mountain shows it: click for its map, click again to take it off. **Close** or Esc closes |
 | Rails, left edge | A **Tools** rail with **Build** and an **Overlays** rail with **Slope**, **Runs**, **Depth**, **Quality** and **Guests**, each an icon over its name. The active tool or map is filled and outlined in the accent | Click **Build** to toggle the menu. Click a map to show it and click again to hide it. One overlay shows at a time |
 | Build menu, beside the rails | `CONSTRUCTION` over the **Build** title, the funds, a tab strip (**Lifts**, **Pistes**, **Buildings**, **Built**), then one card per row: an icon tile, the name (a `SELECTED` pill on the chosen tool), the price with its rates under it, and in the alert ink what an unaffordable row needs ([below](#build-menu-and-map-overlays)) | Click a tab; click a row to choose its tool, then click the map to place it; the close icon or Esc closes |
-| Overlay legend, bottom right | The active overlay's classes, each a swatch with its pattern glyph, its label and the pattern in words, and the overlay's notes, eleven lines a page: `More 1/3` steps through the pages, so every run's explanation stays readable. With a lift or building selected the notes take the room its panel leaves | Shown while an overlay is on |
+| **Problems** sign and list | How many things in the resort do not work, on a sign: under the speeds in the themes with signs, under the maps in Glacier Instrument. The list says for each what, why and, where the game knows it, what helps, the worst first, with a triangle, a diamond or a disc and its word for how bad it is ([below](#the-list-of-problems)) | Click the sign to open or close; **Show** selects the thing and turns the camera to it; **x** or Esc closes |
+| Overlay legend, bottom right | The active overlay's classes, each a swatch in its colour and pattern as the map draws them, its label and the pattern in words, and the overlay's notes, eleven lines a page: `More 1/3` steps through the pages, so every run's explanation stays readable. With a lift or building selected the notes take the room its panel leaves; the panel scrolls to leave it the least height, and where both cannot have theirs (large text) the legend waits until the panel closes | Shown while an overlay is on |
 | Info panel, top right | A small-caps kind line (`LIFT · CONTROL`, `PISTE · ROUTE`, `BUILDING`), the name and subtitle. A lift or piste has **Closed**, **Test** and **Open** tiles under `OPERATING STATE`, each a lamp, the state word and its shortcut, the current state filled in its colour and an unavailable one dashed. A status card in the state's colour holds the lifecycle in words and, during a test run, a segmented progress bar. A lift's line adds **Riders**, **Queue** and **Line** cards and the [queue section](#the-lift-queue). The footer holds **Show details**, which expands the selection's details in place (it then reads **Hide details**), and **Demolish** (or **Undo build** before the first opening). Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
 
 Choose a named run on **Built** to see its Piste panel. It shows the lifecycle, construction date, cost and commands. The first opening ends the refund period.
+
+A lift has no text over it. A symbol stands over its valley station only when it needs the player: a barred
+disc when it is closed, people when the wait is past what guests accept, a warning triangle when it cannot
+run until something is put right. Out of its hours, out of season and in a test run it has none
+(`LiftVisuals::AttentionOf`). The symbol can be pointed at and clicked like the station; where two would
+overlap, the more pressing one stays, then the nearer.
 
 Status is never told by colour alone: every badge has a glyph and a text label, every state tile its
 word, the active speed is underlined and named, and every overlay class has a pattern and a label.
@@ -25,7 +36,7 @@ word, the active speed is underlined and named, and every overlay class has a pa
 ## Main menu, settings and pause menu
 
 The front end around the game is the module's app shell in `Source/Kestrel/Playtest/` (#1759): the
-main menu with its Credits and Load pages (`PlaytestShell`), the Settings screen (`SettingsScreen`)
+main menu with its New game, Load and Credits pages (`PlaytestShell`), the Settings screen (`SettingsScreen`)
 and the pause menu (`MenuFlow`). They are drawn in the game's styled UI, not ImGui: `StyledMenu`
 (`Menu::Ui`) is an immediate-mode kit of the same rounded, bordered, shadowed cards and controls as
 `KestrelChrome` ([ui-shapes.md](ui-shapes.md)), in the active theme's colours and fonts. The shell
@@ -36,25 +47,70 @@ digest. While a screen with controls is up the shell holds a `ScopedGameplayInpu
 game under it sees no click, key or wheel, and the screens read the mouse as events
 (`GameAppShellHooks::MouseEvent`): a click between two frames still counts. Up, Down and Tab move a
 focus ring over the controls, Enter or Space activates the focused one, and Left and Right step a
-stepper, a switch, the volume slider or the tabs. Controls grow with the player's UI text scale; a
-screen taller than the window is drawn smaller to fit.
+stepper, a switch, the volume slider or the tabs. A gamepad presses the same keys (`MenuGamepad`: the
+D-pad or left stick, A and B), so a screen that works with the keyboard works with it. Controls grow
+with the player's UI text scale; a screen taller than the window is drawn smaller to fit.
 
 The menus' theme tokens (`MenuTheme`) mirror `KestrelThemePresets` token for token;
 `KestrelMenuThemeScript.EveryMenuTokenIsKestrelThemePresetsValue` reads the C# presets and fails on any
 difference, so a theme edit in `KestrelTheme.cs` must be made in `MenuTheme.cpp` too. The player's
-theme is one setting, `UserSettings` `Interface.Theme`: the Settings screen's Interface tab and the
-HUD's Theme popover both change it (the HUD through the engine's C# `PlayerSettings.SaveUiTheme`,
-which saves the theme alone), and the HUD follows a change made in Settings on its next update
-(`PlayerSettings.Revision`).
+theme is one setting, `UserSettings` `Interface.Theme`: **Settings > Interface**, from the main menu or the
+pause menu, changes it, and the HUD follows on its next update (`PlayerSettings.Revision`).
+
+**Keys and mouse** in the pause menu lists every key (`SettingsScreen::Keys`, the Controls tab's table).
+A key whose control is on the screen also stands in that control's tooltip (`HudTooltips.cs`). Add a new
+key to both: `KestrelKeysScript.EveryKeyIsOnTheKeysPageAndInTheTooltipOfItsControl` compares the lists,
+and names the keys that have no control, such as the camera's.
+
+**The frame rate** (`FrameRateCounter`) is averaged over half a second, so its text changes twice a second and
+costs one string. The choice is `UserSettings` `Interface.FrameRate`. Until the player makes one the build
+decides: shown in a playtest build, hidden in a release (`-DKESTREL_PLAYTEST_BUILD=OFF`). A benchmark never
+shows it. `HudLayout.CornerBand` keeps its corner free, whether or not it is on.
+
+**The main menu** (#2208, the owner's choice of 2026-12-23) stands on an evening over the valley: `MenuBackdrop`
+draws `Assets/Menu/Evening.jpg` over the whole screen, lets it drift, runs the painted lift and lets snow fall,
+all as a function of the time shown. It is a picture and not the valley itself, because opening
+`KestrelStart.olo` keeps the game thread busy for seconds, and the menu must answer at once. The main, New game
+and Load pages have a style of their own, `Menu::FrontTheme`: light letters in Jost, no card, large text entries
+(`Ui::BeginColumn`, `Entry`, `PictureEntry`), whatever theme the player chose. Settings and Credits stand on the
+same evening in the player's theme, because the pause menu shows the same Settings. While the game loads,
+`OloRuntime` shows the shell's `GameLoadingStyle::Picture`, the poster in `Assets/Menu/Poster.jpg`, with the
+progress in the band under it, and the plain panel until the renderer is up or when the file is missing.
+How the pictures are licensed: `Assets/Menu/NOTICE.txt`.
+
+**New game is one page** (`PlaytestShell::DrawNewGame`, #2208): one row for each choice, kept in
+`NewGameSettings`. There is no second kind of game. A new choice (winters, region, difficulty) is one
+more row and one more field; a start that only a check needs is a command-line argument, as
+`--playtest-cp1` is, never an entry in the menu. `KestrelPlayerText` fails when a text of the game, its
+content or the package guide says "sandbox" or "lab".
 What each screen offers and where settings are kept:
 [shipping.md](../ops/shipping.md#kestrel-playtest-candidate).
 
 Esc is layered. A HUD panel or build tool that acts on Esc consumes the press
 (`Input.ConsumeKeyPress(KeyCode.Escape)`, [input-action-maps.md](input-action-maps.md)); the pause
 menu opens only on an Esc that nothing consumed. `KestrelHud` consumes it when it closes the build
-menu, research, finance, the rating, the theme switcher, the advance dialog or the selection's panel, one per press, and `StrategyBuildMode`
+menu, research, the resort's panel, the rating, the advance dialog or the selection's panel, one per press, and `StrategyBuildMode`
 when a tool or the piste name field was active at the start of the step. A new panel that closes on
 Esc must consume it too. The pause menu is the shell's alone; the HUD has none of its own.
+
+## The mouse pointer
+
+In the packaged game KESTREL has its own pointer (#2205): five shapes, drawn from outlines in the
+player's theme by `Source/Kestrel/Presentation/PointerShapes.cpp`, which take their colours from the
+theme's tokens. The shell registers them and shows **select** on every menu; in the game
+`StrategyBuildMode` says each tick which one fits (`PointerChoice.For`):
+
+| Shape | When |
+| --- | --- |
+| Select (a dart, a signpost's arrow, a brass handle or a pencil, by theme) | No tool, or over a panel |
+| Build (with a plus on a disc) | A tool is chosen and a click does something here |
+| Not allowed (with a bar on an octagon) | A tool is chosen and a click would do nothing here |
+| Drag (four arrows) | The middle button moves the ground |
+| Turn (two arrows round a dot) | The right button is down, or Q or E turns the view. While the hand turns, the pointer is hidden and held |
+
+`KestrelPointer.*` checks contrast, that the shapes differ without colour, and every display scaling, and
+writes `KestrelPointers.png`. In editor Play the editor's own pointer shows. How the camera answers the
+mouse: [camera-and-pointer.md](../../OloEditor/KestrelProject/docs/experience/camera-and-pointer.md).
 
 ## Build menu and map overlays
 
@@ -67,9 +123,9 @@ state.
 | Tab | Rows | Can it be chosen? |
 | --- | --- | --- |
 | **Buildings** | Each `Building` definition the build mode offers, in `MenuOrder`, with its cost | Choose a building and click to place it. An unaffordable building shows the shortfall. |
-| **Pistes** | [Draw a piste](strategy-build-tools.md#trail-construction) | Choose **Draw a piste** or press **T**, add up to 16 points and press **Enter** to submit `Kestrel.BuildTrail`. The preview quotes the line and explains refusals |
+| **Pistes** | [Draw a piste](strategy-build-tools.md#trail-construction) | Choose **Draw a piste** or press **T**, click from the top station to the bottom one and press **Enter** to submit `Kestrel.BuildTrail`. A card beside the pointer shows length, drop, the steepest part and what is wrong, at the place where it is wrong. **Move or remove signs** changes the [signs](../../OloEditor/KestrelProject/docs/gameplay/piste-network.md#signs) the game puts up |
 | **Lifts** | Each `LiftType` definition with its price (`8,000 + 20/m + 600/tower`) | Yes, unless the funds cannot pay its base price (`Needs 8,000, funds 5,000`). Choosing it selects the lift tool for that type, as the L key does; the line's own price is the tool's preview ([strategy-build-tools.md](strategy-build-tools.md#lift-construction)) |
-| **Built** | Each placed building, lift and named trail with its lifecycle as glyph and words (`> Open`, `~ Test run`, `- Closed`, `= Closed for now: weather`) and what was paid, or, when the last command about it was refused, `Refused: <the module's reason>`. Each record keeps its own refusal until a command about it applies. Named trails show their piste name | Select a piste by name here, or a building on the map |
+| **Built** | Each placed building, lift and named trail with its lifecycle as glyph and words (`> Open`, `~ Test run`, `- Closed`, `= Closed for now`) and what was paid, or, when the list of problems names it, why it does not work, or, when the last command about it was refused, `Refused: <the module's reason>`. Each record keeps its own refusal until a command about it applies. Named trails show their piste name | Select a piste by name here, or a building on the map |
 
 **Availability.** A definition locked by research is hidden from the menu and the number keys. The
 seam is `IBuildAvailability` (`LockedReason(definitionId)`, `Revision`), passed to `BuildToolCatalog`.
@@ -84,7 +140,7 @@ state ([terrain-data-overlay.md](terrain-data-overlay.md)):
 
 | Overlay | Field | Legend and notes |
 | --- | --- | --- |
-| **Slope** | Each cell's gradient from the construction ground: the terrain's height field with every present grading applied, the same ground placement validates against | One band per rule in the selected regional convention up to its `MaxGradientPercent` (`Up to 25 %: Blue grade`), then `Over 100 %: steeper than any grade`. Colours come from the rules. A note gives the 18° building limit |
+| **Slope** | Each cell's gradient from the construction ground: the terrain's height field with every present grading and level pad applied, the same ground placement validates against | One band per rule in the selected regional convention up to its `MaxGradientPercent` (`Up to 25 %: Blue grade`), then `Over 100 %: steeper than any grade`. Colours come from the rules. A note gives the 18° building limit |
 | **Depth** | Current [snow depth](../../OloEditor/KestrelProject/docs/gameplay/snowpack.md) on the mountain | Bare ground and six bands in cm. Settling can reduce depth without melting snow. |
 | **Quality** | The snow surface on the same terrain | Bare, powder, packed, crud, ice, slush and wet. Each has a distinct pattern. |
 | **Guests** | How full each open run is, arrows the way guests move, and a mark at each lift's queue ([flow overlay](../../OloEditor/KestrelProject/docs/gameplay/guests.md#flow-overlay)). Point at a run or lift for its numbers; click a queue's mark or a lift's line to open that lift | Four bands of a run's comfortable number (`Quiet run: under 10 % full` to `Full: guests avoid it`), the queue mark up to and over the 10 minutes guests accept, and the arrows. The notes name the three longest waits with their cause, and what helps the longest |
@@ -106,26 +162,42 @@ A selected lift's panel explains its queue (#1861). **Queue** gives the length a
 throughput of the last hour against the rating. Under them, **Who is waiting** splits the queue into
 beginners, intermediates and experts, as a bar and as numbers with percentages, beside the guests
 who chose this lift and are still on their way. Then one sentence says why the queue is what it is and,
-when the wait is past what guests accept and the queue is not already getting shorter, one says what helps. The sign over the valley station gives the
-lift's name, its queue and wait at any distance, with `!` and a red ground past that limit; where signs
-would overlap, one with a `!` keeps its place.
+when the wait is past what guests accept and the queue is not already getting shorter, one says what helps. Past that limit
+the symbol over the valley station shows people, at any distance.
 
 The words come from the module (`GuestFlow::DescribeQueue`, `DescribeRemedy`), so the panel, the
-overlay's notes, the pointer text and the sign cannot disagree. The skill mix is
+overlay's notes and the pointer text cannot disagree. The skill mix is
 `Kestrel.Lifts`' `QueueBeginners` and `QueueIntermediates`; the rest of the queue is experts.
 
 ### What does not work
 
 Every lift, piste and building says in its panel why it does not work and what helps, in the module's
 words ([problems](../../OloEditor/KestrelProject/docs/gameplay/problems.md), #2177). Point at one on the mountain, with no
-tool active, and the pointer gives its name and the same sentence; it says nothing about a thing that works. The
-**Built** tab shows it under the name. A serious new problem gives one short notice; what was wrong when the game was
-loaded gives none.
+tool active, and the pointer gives its name and the same sentence. A lift also gives its queue; any other thing that
+works says nothing. The **Built** tab shows the sentence under the name.
 
-`ProblemList.Collect(view)` is the list for a panel to draw: `ResortProblem` holds the level, what, why, what helps
-and the lift or building to show. `NativeResort` reads it from the module about once a second and
-moves the view's revision when it changed. Draw it, and never word a cause in C#: a state's sentence comes from
-`ProblemList.Describe`, or from `About` for one thing.
+The problems sign opens the list. `ProblemList.Collect(view)` is what it draws: `ResortProblem` holds the level, what,
+why, what helps and the lift or building to show. `NativeResort` reads it from the module about once a second and moves the
+view's revision when it changed. Never word a cause in C#: a state's sentence comes from `ProblemList.Describe`, or from
+`About` for one thing.
+
+### The event feed
+
+`ResortEvents` derives the feed from the state views: a problem that begins (`ProblemList`, once an hour at
+most for the same one, so a queue around its limit is one event), a thing that is newly built, a test that
+ended, a refused clock command. A problem is known by its cause and each thing it is about (`ResortEvents.Raise`), so a row
+whose first lift was repaired is no new event. Notes and what the rating's panel adds up (`ProblemList.IsNews`) stay out of
+the feed. The first look at a world, and one after an earlier save was loaded, only
+learns what is there. `HudSeamChecks.TheFeedTakesOnlyEvents` runs eight hours of changing guests, money and
+queues through it and expects no entry. Native alerts (#1864) will join through
+`IResortStateView.Notifications`. A new kind of row must be an event: if it can be true for an hour, it
+belongs in the resort's panel or the list of problems.
+
+Guests who go home **hungry**, and guests who go home **cold**, are two problems with a pop-up each (the owner, 2026-12-24):
+from 20 guests and one in twenty of the day's on (`Problems::OfGoneHome`), once a day, for a minute; the list keeps the count until midnight. A
+problem asks for that with `ResortProblem.DailyEvent`. The feed holds one of each, so days that pass in seconds do not
+push the queue's warning out. A hut and a restaurant both feed and warm (`Serve` in `KestrelGuests.cpp`), so the advice
+names both. Somebody hungry and cold at the same moment counts in both.
 
 ## The state seam
 
@@ -148,9 +220,9 @@ column buffers and advances its revision when the visible state changes.
 | Placed buildings | `Kestrel.ConstructionRecords` columns `Id`, `Kind`, `DefinitionKey` (named from the content catalog; a record of another kind is named by its kind), `Center`, `Size`, `Paid`, `Lifecycle`, `Closures`, `BuiltAt`. The build date is the native `BuiltAt` on the clock's calendar, so it survives a save and load |
 | Weather | `Kestrel.Weather`: the day's precipitation kind, temperature and cloud, and tomorrow's forecast |
 | Guests | `Kestrel.Guests` column `Present` ([guests](../../OloEditor/KestrelProject/docs/gameplay/guests.md), #1745): the day visitors on the mountain. The module publishes the row in every world, so a world without guests reads "Guests 0" |
-| Rating | `Kestrel.Reputation` ([reputation](../../OloEditor/KestrelProject/docs/gameplay/reputation.md), #1860): `Rating` as 0 to 5 stars, `not rated yet` before enough guests have been there, `unavailable` in a world without reputation, which is every world until it is switched on |
-| Lifts | `Kestrel.Lifts` ([operated lifts](../../OloEditor/KestrelProject/docs/gameplay/lifts.md), #1743): one row per lift with its state and cause, rated and actual riders an hour, queue, expected wait, seats missed today and running cost today. The services line in the feed says how many run, their riders against capacity and the longest queue with its wait; the lift panel names the cause in words. A lift has one name everywhere, `Lift #<construction id>`; one registered without a construction record is named by type and line. Condition (#1864) and staff (#1750) show as unavailable; there is no revenue line, since passes are sold for the domain, not per lift (#1751) |
-| Notifications | Unavailable until lift disruption alerts (#1864) supply the data |
+| Rating | `Kestrel.Reputation` ([reputation](../../OloEditor/KestrelProject/docs/gameplay/reputation.md), #1860): `Rating` as 0 to 5 stars, `not rated yet` before enough guests have been there, `unavailable` in a world without reputation, such as the First Descent lab |
+| Lifts | `Kestrel.Lifts` ([operated lifts](../../OloEditor/KestrelProject/docs/gameplay/lifts.md), #1743): one row per lift with its state and cause, rated and actual riders an hour, queue, expected wait, seats missed today and running cost today. The resort's panel says how many run, their riders against capacity and the longest queue with its wait; the lift panel names the cause in words. A lift has one name everywhere, `Lift #<construction id>`; one registered without a construction record is named by type and line. Condition (#1864) and staff (#1750) show as unavailable; there is no revenue line, since passes are sold for the domain, not per lift (#1751) |
+| Notifications | None yet: native lift disruption alerts are #1864. The feed's entries come from the views above |
 
 `HudFormat` formats the displayed strings, `SpeedControl` converts speed input to commands and
 `AdvanceDialog` turns the dialog's state into one advance request. The
@@ -191,19 +263,68 @@ controls and Runs overlay in Play and in the cooked Windows build.
 
 ## Style and layout
 
-`KestrelTheme` and `KestrelThemePresets` define one central token set (surface, border, ink, accent, Closed/Test/Open state colours with soft and border variants, bundled font paths, typography sizes, and layout metrics) with three built-in presets approved in `#2071`: **Glacier Instrument** (default), **Alpine Enamel** (light porcelain), and **Timber & Brass** (dark smoked timber with brass accent). `KestrelStyle` reads from the active theme instead of literal colours; every KESTREL panel (HUD bar, speed controls, Advance dialog, Build dock, Build menu, Overlay legend, Info/Lift panel, Research panel, Theme popover, and Build readout) watches `KestrelStyle.Version` and restyles live with no restart when the player switches themes.
+`KestrelThemePresets` holds one token set per theme (`KestrelTheme`: colours, bundled font paths, type
+sizes, metrics). `KestrelStyle` reads the active one, and every panel watches `KestrelStyle.Version`, so a
+switch restyles the HUD at once. The choice is the player's setting (`UserSettings` `Interface.Theme`
+through `KestrelThemePreferences`), never in saves or the scene; a check that must not touch it passes
+`KestrelThemePreferences` a file path.
 
-The chosen theme is the player's setting (`UserSettings` `Interface.Theme`, read and written through `KestrelThemePreferences`), never in save games or scene YAML; a check that must not touch it passes `KestrelThemePreferences` a file path instead. All three presets use bundled engine fonts under `OloEditor/assets/fonts/` (`OpenSans` and `Roboto` under Apache 2.0, plus `Caladea` transitional serif under SIL OFL 1.1 for Timber & Brass display headings), applied at runtime through `UITextComponent.SetFont`. `ThemeChecks` (run alongside `HudSeamChecks`) checks token completeness, contrast, live swaps, and preference round-trips. The canvas uses `ScaleWithScreenSize` at a 1280×720 reference, so the HUD is 1.5× at 1080p and 2× at 1440p.
+A theme also has a **form** (`KestrelForm`): how its parts are cut and laid out.
 
-`KestrelChrome` turns the theme into shapes on the engine's styled primitives ([ui-shapes.md](ui-shapes.md)):
-floating panels are rounded, bordered, gradient cards with a drop shadow; inner cards, tabs, rows and
-state tiles use the control radius; badges and the speed track are pills; the rails, close buttons, build
-rows and state tiles carry vector icons from the instrument atlas, and the test run is a segmented bar.
-Theme lengths and type sizes are the mockups' pixels at 1920×1080, converted once at 1280/1920 canvas
-units per pixel. The layout follows the 2026-12 mockups
-([mockups README](../../OloEditor/KestrelProject/docs/experience/mockups/2026-12-ui/README.md)); widgets
-draw in hierarchy order, so a card listed before its labels sits under them. The runtime has no text
-measurement for scripts, so the top bar estimates label widths (`KestrelChrome.EstimateWidth`).
+| Theme | Form | Parts |
+| --- | --- | --- |
+| Glacier Instrument (default) | `Instrument` | rounded glass cards, pills, icon tiles |
+| Alpine Enamel | `Signs` | enamelled signs (#2095): arrows on a signpost, notched plates, discs, triangles; the queue counted out in figures |
+| Timber & Brass | `Boards` | larch boards under a snowy gable (#2095): one beam for the readouts, brass knobs on a board, a dial for the speeds, lamps for the states |
+| Map & Notebook | `Notebook` | paper (#2095): a walking map with slips and a date stamp, torn pages, cloth index tabs, luggage tags for buttons, a pencil ring round what is chosen, a yellow crayon under the pointer |
+
+This table and the rows above describe what a widget is for; how it looks is the form's. Where they name
+a look (tiles, pills, small caps), they mean `Instrument`.
+
+`KestrelForms` holds each form's cuts (`UiPart` to `PartShape`) and paints (`UiPaint` to `PartPaint`), drawn
+with the engine's [outlines](ui-shapes.md#outlines). `KestrelChrome` asks it first, so a panel says what a
+widget is (`Part`, `Control`, `StateTile`, `PanelFrame`) and never which theme is on. A new form adds its
+cases there and, where its layout differs, in `HudTopBar`, `HudSpeed`, `HudRail` and `LiftQueueCard`.
+
+A panel tells what lies under its words (`Paint(part, paint).Ink`, `KnobInk`, `ChosenRowInk`), so an ink
+never assumes a filled row or a dark plate.
+
+**Every panel fits every text size (#2097).** `UiText` measures labels at the size they are drawn. Panels,
+icons and buttons grow up to 300 %; a minimum font size beyond that only draws the words larger, and
+then the readouts and the speeds go below each other. Four parts use it:
+
+- `HudLayout` keeps where the readouts, speeds, tools, feed, undo buttons and a tool's line end, so panels start clear
+  of them. `KestrelHud` writes it; its `Revision` tells panels to lay out again.
+- `KestrelHud.ShareRoom` settles what would overlap: of two panels in one place the one opened last stays;
+  a tool's line and the feed keep left of what is open at the right edge (`FreeRight`). With a panel open on
+  the left the feed stands near the middle of the lower edge, and waits where nothing is free.
+- `PanelFrame` is a panel with a head, a middle and a foot. It grows with the text up to its limit, its
+  words wrap, then the middle scrolls: "More below" shows there is more and turns a page. Title and
+  buttons stay in view. The wheel over a scrolling panel does not zoom the camera.
+- Rows, tiles and columns go below each other when they no longer fit side by side; the tools start
+  another column.
+
+Lengths and type sizes are mockup pixels at 1920×1080, converted at 1280/1920 (`KestrelChrome.Px`). The
+canvas is `ScaleWithScreenSize` at 1280×720. Widgets draw in hierarchy order, so a plate listed before
+its labels sits under them (`KestrelStartSceneUiOrder`). The mockups:
+[2026-12-ui](../../OloEditor/KestrelProject/docs/experience/mockups/2026-12-ui/README.md) and
+[2026-12-ui-shapes](../../OloEditor/KestrelProject/docs/experience/mockups/2026-12-ui-shapes/README.md).
+
+Fonts lie in `OloEditor/assets/fonts/` with their licences: Open Sans and Roboto (Apache 2.0), the
+others SIL OFL 1.1. A font a theme adds also goes into `Assets/Credits/NOTICE.txt` and `Credits.yaml`,
+which the Credits page shows. The engine applies no OpenType features, so `Tools/ArtPipeline/build_fonts.py`
+cuts a font whose digits are old-style to its lining figures.
+
+A form's **materials** (wood, paper) are textures in `Assets/Materials/UI/`, made and registered by
+`Tools/ArtPipeline/build_ui_textures.py`. The start scene names each on a widget outside its canvases
+("UI Material Wood Dark"), so it loads with the scene and goes into a game's asset pack;
+`KestrelMaterials` binds them and `KestrelChrome.Dress` puts them on a part. Without one the part shows
+its plain fill.
+
+Checks: `ThemeChecks` (tokens, contrast, live swaps), `HudSeamChecks` (problems, figures, every part and
+paint of a form), `KestrelHudLayout.*` (every panel at 100 and 200 % in every theme; at 300 % the tools and some panels still overlap: labels fit,
+panels stay on the screen and apart, from the feed, the undo buttons, a tool's line, the frame rate's corner and the legend too) and `KestrelUiThemeVisualEvidence.*`
+(`OLO_KESTREL_THEME_VISUAL=gl` or `vulkan`, with `OLO_KESTREL_THEME_4K=1` at 3840×2160), which writes a picture of every panel.
 
 Today's widgets have no click event, visibility flag or pointer-over-UI query for scripts. `UiWidgets.cs`
 works around each one; #1929 tracks the engine side.

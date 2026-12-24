@@ -50,8 +50,7 @@ namespace Kestrel::Guests
         // mislabelled descent safer. Faster travel compounds the other risks.
         const u32 challenge = Tuning::kRankChallenge[std::min(rank, 3u)];
         const u32 mismatch = challenge - std::min(skill, challenge);
-        constexpr std::array<u32, 7> kSurfaceRisk{ 5, 2, 1, 3, 6, 3, 2 };
-        return (500 + 8 * mismatch) * kSurfaceRisk[static_cast<u8>(surface)] * std::clamp(speed, 500u, 2'000u) / 1'000;
+        return (500 + 8 * mismatch) * Tuning::kSurfaceRisk[static_cast<u8>(surface)] * std::clamp(speed, 500u, 2'000u) / 1'000;
     }
 
     bool Crashes(u32 skill, u32 rank, Snow::Quality surface, u32 speed, u32 roll)
@@ -336,10 +335,11 @@ namespace Kestrel::Guests
             // corridor is edited under it.
             guest.Destination = context.Guests.Routing.NodeIds[static_cast<i32>(segment.To)];
             guest.Since = at;
-            guest.WakeAt = at + SpeedTravel(guest, segment.Travel);
             const Snow::Quality surface = SkiSurface(context, segment, guest.Id);
+            const auto snow = static_cast<sizet>(surface);
+            guest.WakeAt = at + std::max<u64>(1, SpeedTravel(guest, segment.Travel) * Tuning::kSurfaceTravel[snow] / 1'000);
             const i32 fit = RunMood(guest, segment.AssessedRank);
-            const i32 quality = fit - (surface == Snow::Quality::Ice ? 8 : 0);
+            const i32 quality = fit + Tuning::kSurfaceMood[snow];
             if (quality < 0)
             {
                 guest.Day.PoorRun = segment.Id;
@@ -935,6 +935,7 @@ namespace Kestrel::Guests
                     case Lifts::HandoffKind::TurnedAway:
                         guest->Where = line ? line->From : 0;
                         ++context.Guests.TurnedAwayToday;
+                        Reputation::CountTurnedAway(context.Reported);
                         guest->Day.QueueLift = handoff.Lift;
                         Complain(context.Guests, *guest, Reason::Queue, static_cast<i32>(Tuning::kTurnedAwayMood));
                         break;
@@ -1059,10 +1060,13 @@ namespace Kestrel::Guests
 
         u64 NextTick(const Scene& scene, const CalendarConfig& config, const ClockState&, u64 from)
         {
+            // The lifts opened this tick, and it is run through and ended here.
+            const auto* lifts = Lifts::Find(scene);
+            if (lifts && Lifts::InTick(*lifts))
+                return from;
             const Component* guests = Find(scene);
             if (!guests)
                 return Clock::kNever;
-            const auto* lifts = Lifts::Find(scene);
             if ((lifts && !lifts->GuestHandoffs.IsEmpty()) || guests->UnpostedRevenue > 0 || guests->UnpostedFood > 0)
                 return from;
             u64 next = Clock::kNever;
@@ -1107,6 +1111,8 @@ namespace Kestrel::Guests
                 }
                 Decide(context, *guest, at);
             }
+            if (context.Guests.RecordActs)
+                context.Guests.Acts.Add({ at, *guest });
         }
 
         void Tick(Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)
@@ -1114,14 +1120,16 @@ namespace Kestrel::Guests
             const auto tick = OloEngine::ScopedHeadlessProfiler::Zone("Guests::Tick");
             Component* guests = FindWritable(scene);
             if (!guests)
+            {
+                Lifts::FinishTick(scene, config);
                 return;
+            }
             {
                 const auto routing = OloEngine::ScopedHeadlessProfiler::Zone("Guests::RefreshRouting");
                 RefreshRouting(scene, guests->Routing, start);
             }
             Context context{ scene, *guests, const_cast<KestrelLiftsComponent*>(Lifts::Find(scene)), PisteNetwork::Find(scene), config, Simulation::Rng(scene, RngDomain::Guests), guests->ScratchUtilities,
                              guests->ScratchOptions };
-            TakeHandoffs(context);
             // The guests admitted this tick are on the mountain from their own
             // arrival second, which their first wake marks: the peak is taken in
             // time order, arrivals and departures as they happen.
@@ -1131,19 +1139,38 @@ namespace Kestrel::Guests
             arrived.Reset();
             arrived.SetNumZeroed(static_cast<i32>(guests->NextSerial - firstNew));
             u32 pending = static_cast<u32>(arrived.Num());
+            // Lifts and guests in the order of the seconds (#2191): the lifts run up to a
+            // second, then whoever acts in it does, with the queues and the riders as they
+            // are then. Somebody who joins an empty lift has the next carrier, not the
+            // first of the next tick.
             const u64 end = start + seconds;
-            while (!guests->Wakes.IsEmpty() && guests->Wakes[0].At < end)
+            for (u64 at = start; at < end;)
             {
-                const u64 serial = guests->Wakes[0].Id & ~Lifts::kGuestRiderBit;
-                if (serial >= firstNew && !arrived[static_cast<i32>(serial - firstNew)])
+                if (context.LiftsState)
+                    Lifts::RunTo(scene, *context.LiftsState, config, at);
+                TakeHandoffs(context);
+                while (!guests->Wakes.IsEmpty() && guests->Wakes[0].At <= at)
                 {
-                    arrived[static_cast<i32>(serial - firstNew)] = 1;
-                    --pending;
-                    const u32 out = std::accumulate(guests->Active.begin(), guests->Active.end(), 0u) - pending;
-                    guests->PeakToday = std::max(guests->PeakToday, out);
+                    const u64 serial = guests->Wakes[0].Id & ~Lifts::kGuestRiderBit;
+                    if (serial >= firstNew && !arrived[static_cast<i32>(serial - firstNew)])
+                    {
+                        arrived[static_cast<i32>(serial - firstNew)] = 1;
+                        --pending;
+                        const u32 out = std::accumulate(guests->Active.begin(), guests->Active.end(), 0u) - pending;
+                        guests->PeakToday = std::max(guests->PeakToday, out);
+                    }
+                    WakeOne(context, at);
                 }
-                WakeOne(context, start);
+                // A lift can hand somebody back at any second. Without a guest in its
+                // hands nothing happens before the next one acts.
+                const bool withLifts = context.LiftsState && Lifts::ServesNow(*context.LiftsState) &&
+                                       guests->Active[static_cast<u32>(Activity::WithLift)] > 0;
+                at = withLifts ? at + 1 : guests->Wakes.IsEmpty() ? end
+                                                                  : std::max(at + 1, guests->Wakes[0].At);
             }
+            // Whoever comes off at the tick's very end acts in the next one.
+            Lifts::FinishTick(scene, config);
+            TakeHandoffs(context);
             const CalendarDate date = Calendar::DateOf(start, config);
             const Ledger::LedgerMonth month{ date.Year, date.Month };
             (void)Ledger::PostOwed(scene, Construction::kBook, month, Ledger::RevenueCategory::PassSales, guests->UnpostedRevenue, guests->RevenueErrorReported, "the guests'");
@@ -1173,6 +1200,22 @@ namespace Kestrel::Guests
                                  Simulation::Rng(scene, RngDomain::Guests), guests->ScratchUtilities, guests->ScratchOptions };
                 while (!guests->Wakes.IsEmpty() && guests->Wakes[0].At <= state.Now)
                     WakeOne(context, state.Now);
+            }
+            // Whoever still stands in a queue has waited until now: that queue ends here too.
+            if (auto* reported = Reputation::FindInputs(scene))
+            {
+                if (const auto* lifts = Lifts::Find(scene))
+                {
+                    for (const Lifts::Lift& lift : lifts->Operated)
+                    {
+                        for (i32 i = static_cast<i32>(lift.QueueHead); i < lift.Queue.Num(); ++i)
+                        {
+                            const Lifts::Rider& rider = lift.Queue[i];
+                            if ((rider.Id & Lifts::kGuestRiderBit) != 0)
+                                Reputation::CountWait(reported, state.Now - std::min(state.Now, rider.Since));
+                        }
+                    }
+                }
             }
             // Everything the day held has happened, and nothing of it is reset yet (#1860).
             Reputation::CloseDay(scene, state.Now);

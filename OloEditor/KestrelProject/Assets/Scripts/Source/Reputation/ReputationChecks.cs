@@ -28,6 +28,8 @@ namespace Kestrel
                     "a driver names how many it touched");
             Require(ReputationText.Line(Cause(ReputationCause.SlowRescue, false, 0.5f, 0.2f), today: false) == "The injured waited for help",
                     "an average wait is not a number of guests");
+            Require(ReputationText.Line(Cause(ReputationCause.LongWaits, false, 0.5f, 0.2f), today: false) == "Long waits at the lifts",
+                    "nor is an average queue");
             Require(ReputationText.Cost(0.42f) == "-0.4" && ReputationText.Cost(0.05f) == "-0.1", "a cost carries its minus sign");
             Require(ReputationText.Cost(0.04f) == "<0.1", "a small cost is not shown as none");
             // The top bar and the panel say the same of every score the module can publish, and it is the
@@ -78,7 +80,7 @@ namespace Kestrel
             ReputationText.Sort(causes, rated: false);
             Require(causes[0].Cause == ReputationCause.Hunger, "before a rating, today's most common first");
 
-            // 4 % of runs on ice and 4 % of guests who waited too long: a tenth together, neither alone.
+            // 4 % of runs on ice and queues at 4 % of the worst: a tenth together, neither alone.
             var small = new[] { Cause(ReputationCause.IcyRuns, true, 0.04f, 0.04f), Cause(ReputationCause.LongWaits, false, 0.04f, 0.04f), Cause(ReputationCause.Hunger, false, 0, 0) };
             List<CauseReputation> drivers = ReputationText.Drivers(small, rated: true);
             Require(drivers.Count == 2 && drivers[0].Cause == ReputationCause.IcyRuns && drivers[1].Cause == ReputationCause.LongWaits, "a reduced rating names what reduced it");

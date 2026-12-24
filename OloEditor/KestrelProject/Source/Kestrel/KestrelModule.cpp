@@ -20,6 +20,7 @@
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Signs/PisteSigns.h"
 #include "Kestrel/Simulation/KestrelFixture.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -71,11 +72,14 @@ namespace OloEngine
         Kestrel::Problems::Register(registry);
         Kestrel::GuestCrowd::Register(registry);
         Kestrel::LiftVisuals::Register(registry);
+        Kestrel::Signs::Register(registry);
         Kestrel::Stress::RegisterAssets(registry);
         registry.SetWorldStart([](Scene& scene)
                                {
                                    Kestrel::Construction::StartWorld(scene);
-                                   Kestrel::GeoReference::PinAuthoredOrigin(scene); });
+                                   Kestrel::GeoReference::PinAuthoredOrigin(scene);
+                                   // While the scene loads, not in the player's first frame.
+                                   (void)Kestrel::Snow::SimulateAutumn(scene); });
         registry.SetWorldRebase([](Scene& scene, const glm::vec3& shift)
                                 {
                                     Kestrel::Construction::RebaseWorld(scene, shift);

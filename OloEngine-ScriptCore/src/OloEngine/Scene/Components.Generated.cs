@@ -3503,6 +3503,74 @@ namespace OloEngine
 			get => InternalCalls.UIButtonComponent_GetDisabledDashed(Entity.ID);
 			set => InternalCalls.UIButtonComponent_SetDisabledDashed(Entity.ID, value);
 		}
+
+		public int Outline
+		{
+			get => InternalCalls.UIButtonComponent_GetOutline(Entity.ID);
+			set => InternalCalls.UIButtonComponent_SetOutline(Entity.ID, value);
+		}
+
+		public float OutlineSize
+		{
+			get => InternalCalls.UIButtonComponent_GetOutlineSize(Entity.ID);
+			set => InternalCalls.UIButtonComponent_SetOutlineSize(Entity.ID, value);
+		}
+
+		public Vector2 OutlineAngles
+		{
+			get
+			{
+				InternalCalls.UIButtonComponent_GetOutlineAngles(Entity.ID, out Vector2 value);
+				return value;
+			}
+			set => InternalCalls.UIButtonComponent_SetOutlineAngles(Entity.ID, ref value);
+		}
+
+		public Vector4 LineColor
+		{
+			get
+			{
+				InternalCalls.UIButtonComponent_GetLineColor(Entity.ID, out Vector4 value);
+				return value;
+			}
+			set => InternalCalls.UIButtonComponent_SetLineColor(Entity.ID, ref value);
+		}
+
+		public float LineWidth
+		{
+			get => InternalCalls.UIButtonComponent_GetLineWidth(Entity.ID);
+			set => InternalCalls.UIButtonComponent_SetLineWidth(Entity.ID, value);
+		}
+
+		public float LineInset
+		{
+			get => InternalCalls.UIButtonComponent_GetLineInset(Entity.ID);
+			set => InternalCalls.UIButtonComponent_SetLineInset(Entity.ID, value);
+		}
+
+		public float Sheen
+		{
+			get => InternalCalls.UIButtonComponent_GetSheen(Entity.ID);
+			set => InternalCalls.UIButtonComponent_SetSheen(Entity.ID, value);
+		}
+
+		public float Depth
+		{
+			get => InternalCalls.UIButtonComponent_GetDepth(Entity.ID);
+			set => InternalCalls.UIButtonComponent_SetDepth(Entity.ID, value);
+		}
+
+		public float Hatch
+		{
+			get => InternalCalls.UIButtonComponent_GetHatch(Entity.ID);
+			set => InternalCalls.UIButtonComponent_SetHatch(Entity.ID, value);
+		}
+
+		public bool Radial
+		{
+			get => InternalCalls.UIButtonComponent_GetRadial(Entity.ID);
+			set => InternalCalls.UIButtonComponent_SetRadial(Entity.ID, value);
+		}
 	}
 
 	public partial class UICanvasComponent : Component
@@ -3795,6 +3863,80 @@ namespace OloEngine
 			get => InternalCalls.UIPanelComponent_GetPill(Entity.ID);
 			set => InternalCalls.UIPanelComponent_SetPill(Entity.ID, value);
 		}
+
+		public int Outline
+		{
+			get => InternalCalls.UIPanelComponent_GetOutline(Entity.ID);
+			set => InternalCalls.UIPanelComponent_SetOutline(Entity.ID, value);
+		}
+
+		public float OutlineSize
+		{
+			get => InternalCalls.UIPanelComponent_GetOutlineSize(Entity.ID);
+			set => InternalCalls.UIPanelComponent_SetOutlineSize(Entity.ID, value);
+		}
+
+		public Vector2 OutlineAngles
+		{
+			get
+			{
+				InternalCalls.UIPanelComponent_GetOutlineAngles(Entity.ID, out Vector2 value);
+				return value;
+			}
+			set => InternalCalls.UIPanelComponent_SetOutlineAngles(Entity.ID, ref value);
+		}
+
+		public Vector4 LineColor
+		{
+			get
+			{
+				InternalCalls.UIPanelComponent_GetLineColor(Entity.ID, out Vector4 value);
+				return value;
+			}
+			set => InternalCalls.UIPanelComponent_SetLineColor(Entity.ID, ref value);
+		}
+
+		public float LineWidth
+		{
+			get => InternalCalls.UIPanelComponent_GetLineWidth(Entity.ID);
+			set => InternalCalls.UIPanelComponent_SetLineWidth(Entity.ID, value);
+		}
+
+		public float LineInset
+		{
+			get => InternalCalls.UIPanelComponent_GetLineInset(Entity.ID);
+			set => InternalCalls.UIPanelComponent_SetLineInset(Entity.ID, value);
+		}
+
+		public float Sheen
+		{
+			get => InternalCalls.UIPanelComponent_GetSheen(Entity.ID);
+			set => InternalCalls.UIPanelComponent_SetSheen(Entity.ID, value);
+		}
+
+		public float Depth
+		{
+			get => InternalCalls.UIPanelComponent_GetDepth(Entity.ID);
+			set => InternalCalls.UIPanelComponent_SetDepth(Entity.ID, value);
+		}
+
+		public float Hatch
+		{
+			get => InternalCalls.UIPanelComponent_GetHatch(Entity.ID);
+			set => InternalCalls.UIPanelComponent_SetHatch(Entity.ID, value);
+		}
+
+		public bool Radial
+		{
+			get => InternalCalls.UIPanelComponent_GetRadial(Entity.ID);
+			set => InternalCalls.UIPanelComponent_SetRadial(Entity.ID, value);
+		}
+
+		public float TextureTile
+		{
+			get => InternalCalls.UIPanelComponent_GetTextureTile(Entity.ID);
+			set => InternalCalls.UIPanelComponent_SetTextureTile(Entity.ID, value);
+		}
 	}
 
 	public partial class UIProgressBarComponent : Component
@@ -3859,6 +4001,12 @@ namespace OloEngine
 		{
 			get => InternalCalls.UIProgressBarComponent_GetCornerRadius(Entity.ID);
 			set => InternalCalls.UIProgressBarComponent_SetCornerRadius(Entity.ID, value);
+		}
+
+		public string SegmentIcon
+		{
+			get => InternalCalls.UIProgressBarComponent_GetSegmentIcon(Entity.ID);
+			set => InternalCalls.UIProgressBarComponent_SetSegmentIcon(Entity.ID, value);
 		}
 	}
 
@@ -3976,6 +4124,26 @@ namespace OloEngine
 			get => InternalCalls.UIScrollViewComponent_GetShowVerticalScrollbar(Entity.ID);
 			set => InternalCalls.UIScrollViewComponent_SetShowVerticalScrollbar(Entity.ID, value);
 		}
+
+		public Vector4 ScrollbarColor
+		{
+			get
+			{
+				InternalCalls.UIScrollViewComponent_GetScrollbarColor(Entity.ID, out Vector4 value);
+				return value;
+			}
+			set => InternalCalls.UIScrollViewComponent_SetScrollbarColor(Entity.ID, ref value);
+		}
+
+		public Vector4 ScrollbarTrackColor
+		{
+			get
+			{
+				InternalCalls.UIScrollViewComponent_GetScrollbarTrackColor(Entity.ID, out Vector4 value);
+				return value;
+			}
+			set => InternalCalls.UIScrollViewComponent_SetScrollbarTrackColor(Entity.ID, ref value);
+		}
 	}
 
 	public partial class UISliderComponent : Component
@@ -4045,6 +4213,12 @@ namespace OloEngine
 		{
 			get => InternalCalls.UITextComponent_GetLineSpacing(Entity.ID);
 			set => InternalCalls.UITextComponent_SetLineSpacing(Entity.ID, value);
+		}
+
+		public bool WordWrap
+		{
+			get => InternalCalls.UITextComponent_GetWordWrap(Entity.ID);
+			set => InternalCalls.UITextComponent_SetWordWrap(Entity.ID, value);
 		}
 	}
 

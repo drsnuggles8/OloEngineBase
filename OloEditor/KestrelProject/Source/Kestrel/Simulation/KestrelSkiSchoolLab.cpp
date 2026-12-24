@@ -109,7 +109,7 @@ namespace Kestrel::SkiSchoolLab
         const auto* book = ledger ? Ledger::FindBook(*ledger, Construction::kBook) : nullptr;
         if (!guests || !office || !clock || !book)
         {
-            invariants["ski_school_present"] = "the lab has no guests, ski school, clock or book";
+            invariants["ski_school_present"] = "the fixture has no guests, ski school, clock or book";
             return;
         }
         const auto& desk = SkiSchool::DeskOf(scene, *office);

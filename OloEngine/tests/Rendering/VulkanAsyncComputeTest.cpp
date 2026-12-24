@@ -20,6 +20,7 @@
 // here, by construction, rather than hoped for.
 
 #include "OloEngine/Core/Base.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 

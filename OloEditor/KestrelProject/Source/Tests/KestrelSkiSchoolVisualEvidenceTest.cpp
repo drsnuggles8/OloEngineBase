@@ -2,7 +2,7 @@
 
 // Headless 1920x1080 captures of a ski school at work (#1859) on the real start scene: First
 // Descent's tow and piste, a ski school beside the bottom station, and its classes on the snow
-// at half past nine, close to and from the camera's opening distance, with the school's panel.
+// at half past nine, close to and with the piste around it, with the school's panel.
 // Run in its own process with OLO_KESTREL_SKI_SCHOOL_VISUAL=gl or vulkan. No window is shown.
 // The PNGs (KestrelSkiSchool_<Backend>_<View>.png) go to git-ignored
 // OloEditor/assets/tests/visual/; look at them: the assertions only say that pupils stand where
@@ -17,16 +17,21 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
+#include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 
 #include <gtest/gtest.h>
@@ -71,6 +76,8 @@ namespace Kestrel::Tests
         scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
         Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
         scene->PinGameContent();
+        // Midwinter, with the snow of the autumn before it: runs need it to open (#2169).
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
         scene->OnRuntimeStart();
         struct StopRuntimeOnExit
         {
@@ -139,13 +146,27 @@ namespace Kestrel::Tests
                   << static_cast<u32>(SkiSchool::StatusAt(*scene, standing, Clock::Now(*scene))) << '\n';
         ASSERT_GT(standing.Today.Learning, 8u) << "the view must show more than one group";
         const glm::vec3 centre = standing.Center;
+        // Construction draws its buildings only for a running application: the same model, placed
+        // as it places it.
+        {
+            const auto* definition = GameModuleHost::GetActiveContent()->Database->Find(SkiSchool::kBuilding);
+            const auto model = AssetManager::GetAsset<MeshSource>(AssetHandle(std::stoull(std::string(definition->GetString("Mesh").value()))));
+            ASSERT_TRUE(model);
+            auto building = scene->CreateEntity("Ski school in the picture");
+            building.AddComponent<MeshComponent>(model);
+            auto& at = building.GetComponent<TransformComponent>();
+            at.Translation = scene->AbsoluteToRebased(centre) - glm::vec3(0.0f, standing.Size.y * 0.5f, 0.0f);
+            at.Scale = standing.Size / glm::vec3(definition->GetVec3("Size").value());
+        }
 
         ScriptClass checks("Kestrel.UI", "ThemeChecks");
         MonoMethod* prepareStage = checks.GetMethod("PrepareVisualStage", 3);
         MonoMethod* assertStageReady = checks.GetMethod("AssertVisualStageReady", 1);
+        MonoMethod* lookAt = checks.GetMethod("LookAt", 4);
+        ASSERT_NE(lookAt, nullptr);
         ASSERT_NE(prepareStage, nullptr);
         ASSERT_NE(assertStageReady, nullptr);
-        for (const auto& [view, stage] : { std::pair{ "Near", 14 }, std::pair{ "OpeningDistance", 15 } })
+        for (const auto& [view, stage] : { std::pair{ "Near", 19 }, std::pair{ "WithThePiste", 20 } })
         {
             SCOPED_TRACE(view);
             u64 selected = school;
@@ -154,17 +175,31 @@ namespace Kestrel::Tests
             bool threw = false;
             (void)checks.InvokeMethod(nullptr, prepareStage, args, &threw);
             ASSERT_FALSE(threw);
+            // Every frame: at the screen's edge the hidden cursor pans the camera away.
+            f32 distance = stage == 19 ? 75.0f : 300.0f;
+            const auto aim = [&]
+            {
+                glm::vec3 at = centre;
+                void* place[4] = { &at.x, &at.y, &at.z, &distance };
+                (void)checks.InvokeMethod(nullptr, lookAt, place, &threw);
+                ASSERT_FALSE(threw);
+            };
             for (int i = 0; i < 4; ++i)
+            {
+                aim();
                 frame();
+            }
             void* ready[1] = { &wanted };
             (void)checks.InvokeMethod(nullptr, assertStageReady, ready, &threw);
             ASSERT_FALSE(threw) << "panel state diverged";
             scene->SetRenderingEnabled(true);
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < 90; ++i) // until the exposure has settled on the new view
             {
+                aim();
                 device.Frame([&]
                              {
                     GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
+                    WinterLook::Present(*scene, 1.0f / 60.0f); // the simulation's snow on the ground
                     frame(); });
             }
             scene->SetRenderingEnabled(false);

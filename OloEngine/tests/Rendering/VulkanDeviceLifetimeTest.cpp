@@ -35,6 +35,8 @@ TEST(VulkanDeviceLifetime, SkipsWhenNotCompiledIn)
 
 #else
 
+#include "OloEngine/Renderer/ShaderBindingLayout.h"
+#include "OloEngine/Renderer/UniformBuffer.h"
 #include "Platform/Vulkan/VulkanDevice.h"
 #include "Platform/Vulkan/VulkanFrameArena.h"
 #include "Platform/Vulkan/VulkanPipelineCache.h"
@@ -66,6 +68,59 @@ namespace OloEngine::Tests
             return {};
         }
     } // namespace
+
+    // These cases test destruction and a second bring-up. Sharing a device
+    // or running the fixture's binding reset would hide the bugs under test.
+
+    // Device teardown, the binding half (issue #1330). Which buffer occupies a
+    // uniform binding point is kept in a process static that outlives any one
+    // device (VulkanBindingState). A buffer leaves that record when it is
+    // destroyed, so a device that goes away with its buffers leaves the record
+    // naming nothing: the next device's first draw cannot be handed the address of
+    // a buffer that died with the last one.
+    TEST(VulkanDeviceLifetime, TheNextDeviceFindsNoUniformOccupantLeftByTheLastOne)
+    {
+        OLO_VULKAN_DEVICE_OR_SKIP();
+        VulkanDevice first;
+        if (const std::string refused = BringUp(first); !refused.empty())
+            GTEST_SKIP() << "Vulkan bring-up refused: " << refused;
+        VulkanDevice::ResetValidationErrorCount();
+        {
+            ScopedVulkanRenderCommandSelection renderCommandSelection;
+            const auto& api = renderCommandSelection.Get();
+            {
+                const Ref<UniformBuffer> camera = UniformBuffer::Create(
+                    ShaderBindingLayout::CameraUBO::GetSize(), ShaderBindingLayout::UBO_CAMERA, "CameraMatrices");
+                const Ref<UniformBuffer> material =
+                    UniformBuffer::Create(ShaderBindingLayout::PBRMaterialUBO::GetSize(), ShaderBindingLayout::UBO_MATERIAL);
+                camera->Bind();
+                material->Bind();
+                ASSERT_EQ(api.GetUniformBufferOccupant(ShaderBindingLayout::UBO_CAMERA), camera->GetRHIHandle())
+                    << "a bind did not reach the occupancy record, so nothing below is tested";
+                ASSERT_EQ(api.GetUniformBufferOccupant(ShaderBindingLayout::UBO_MATERIAL), material->GetRHIHandle());
+            }
+            EXPECT_FALSE(api.GetUniformBufferOccupant(ShaderBindingLayout::UBO_CAMERA).IsValid())
+                << "a destroyed buffer is still named as the occupant of the camera binding";
+            EXPECT_FALSE(api.GetUniformBufferOccupant(ShaderBindingLayout::UBO_MATERIAL).IsValid());
+        }
+
+        const u64 generation = first.GetGeneration();
+        first.Shutdown();
+        VulkanDevice second;
+        ASSERT_EQ(BringUp(second), std::string{});
+        ASSERT_GT(second.GetGeneration(), generation);
+        {
+            ScopedVulkanRenderCommandSelection renderCommandSelection;
+            const auto& api = renderCommandSelection.Get();
+            for (u32 binding = 0; binding < ShaderBindingLayout::MIN_GUARANTEED_BUFFER_BINDINGS; ++binding)
+            {
+                EXPECT_FALSE(api.GetUniformBufferOccupant(binding).IsValid())
+                    << "the new device starts with an occupant on uniform binding " << binding;
+            }
+        }
+        second.Shutdown();
+        EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u);
+    }
 
     TEST(VulkanDeviceLifetime, ShutdownLeavesNoProcessWideSingletonHoldingTheDevicesObjects)
     {

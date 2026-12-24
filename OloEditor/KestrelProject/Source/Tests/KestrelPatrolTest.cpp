@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -632,6 +633,44 @@ namespace Kestrel::Tests
         EXPECT_EQ(SweepOf(*m_Scene, 231), P::SweepState::Swept);
     }
 
+    // A new game's patrol comes to work at seven. A piste built the evening before already has
+    // its row, so the player can say then that it is swept first.
+    TEST_F(KestrelPatrol, APisteBuiltBeforeTheFirstShiftCanBeGivenItsOrder)
+    {
+        StartWorld(*m_Scene);
+        Apply(*m_Scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 1, 0, 0, 0 });
+        const u64 trail = BuildObject(*m_Scene, 10, C::Kind::Trail, "kestrel.work.trail", 100.0f);
+        AddRun(*m_Scene, 231, 11, 10, 300, trail);
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_TRUE(PatrolOf(*m_Scene).Runs.IsEmpty()) << "nobody has worked yet";
+        const auto& views = m_Scene->GetGameState().Views;
+        const auto segments = views.GetColumn<u64>(P::kRunsView, "Segment");
+        EXPECT_TRUE(std::ranges::is_sorted(segments));
+        const auto row = std::ranges::find(segments, 231u) - segments.begin();
+        ASSERT_LT(row, std::ssize(segments));
+        EXPECT_EQ(views.GetColumn<u64>(P::kRunsView, "Object")[row], trail);
+        const u32 hired = views.GetColumn<u32>(P::kView, "Hired")[0];
+        EXPECT_GT(hired, 0u) << "and the crew that will come for it is known";
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ trail, 1, 0 });
+        EXPECT_LT(views.GetColumn<u32>(P::kView, "Hired")[0], hired) << "also when it is shut again at night";
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ trail, 0, 0 });
+        EXPECT_EQ(views.GetColumn<u32>(P::kView, "Hired")[0], hired);
+        {
+            // Also in the saved game, loaded and still paused.
+            const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+            ASSERT_FALSE(save.empty());
+            auto restored = Scene::Create();
+            restored->SetRenderingEnabled(false);
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+            restored->OnUpdateRuntime(Timestep{ 0.0f });
+            EXPECT_EQ(restored->GetGameState().Views.GetColumn<u32>(P::kView, "Hired")[0], hired);
+        }
+        Apply(*m_Scene, P::kSetRunSweepCommand, P::SetRunSweepCommand{ 231, static_cast<u32>(P::SweepOrder::First), 0 });
+        EXPECT_EQ(views.GetColumn<u32>(P::kRunsView, "Order")[row], static_cast<u32>(P::SweepOrder::First));
+        RunUntil(*m_Scene, At(7, 1));
+        EXPECT_EQ(PatrolOf(*m_Scene).Crew[0].Subject, 231u) << "and it is";
+    }
+
     // Runs guests already ski are not shut under them when the patrol comes.
     TEST_F(KestrelPatrol, SwitchingThePatrolOnMidDayKeepsTheRunsOpen)
     {
@@ -767,6 +806,16 @@ namespace Kestrel::Tests
         restored->SetRenderingEnabled(false);
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
         EXPECT_EQ(StateDigest::Compute(*restored), before);
+        // Loaded and still paused, it says how soon help is where, as the game that was saved did.
+        for (auto scene : { m_Scene, restored })
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+        const auto covers = [](Scene& scene)
+        {
+            const auto column = scene.GetGameState().Views.GetColumn<u32>(P::kRunsView, "CoverSeconds");
+            return std::vector<u32>(column.begin(), column.end());
+        };
+        EXPECT_EQ(covers(*restored), covers(*m_Scene));
+        EXPECT_EQ(std::ranges::count(covers(*restored), 0u), 0);
         for (auto scene : { m_Scene, restored })
             RunUntil(*scene, At(12));
         EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
@@ -822,6 +871,12 @@ namespace Kestrel::Tests
         expect([](auto& broken)
                { broken.Today.WorstSeconds = 121; }, "a longest wait above all waits");
         expect([](auto& broken)
+               { broken.Today.WorstSeconds = 119; }, "one wait longer than the longest");
+        expect([](auto& broken)
+               { broken.Today.WorstSeconds = 0; }, "waits without a longest one");
+        expect([](auto& broken)
+               { broken.Today.WaitedSeconds = broken.Today.WorstSeconds = P::Tuning::kOutsideHelpSeconds + 1; }, "a wait longer than outside help takes");
+        expect([](auto& broken)
                { broken.Patrollers = P::kMaxPatrollers + 1; }, "a crew above the limit");
         expect([](auto& broken)
                { broken.Runs.Add({ 221 }); }, "a run twice");
@@ -867,7 +922,8 @@ namespace Kestrel::Tests
         guest.WakeAt = 1'050;
         guest.Skill = 400;
         guest.Day.Injured = G::kDown;
-        const f32 fell = static_cast<f32>(G::FallPermille(guest)); // metres along Z: the run is 1 000 m of it
+        // Metres along Z: the run is 1 000 m of it. It falls between two turns near there, and slides on.
+        const f32 fell = static_cast<f32>(G::FallPermille(guest));
         P::Task task;
         task.State = P::TaskState::OnTheWay;
         task.BeyondSeconds = 100;
@@ -875,25 +931,50 @@ namespace Kestrel::Tests
 
         GuestCrowd::Proxy casualty, helper;
         ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, 1'450.0, 0.0f, casualty, &task));
-        EXPECT_EQ(casualty.Pose, GuestCrowd::Clip::Fall);
-        EXPECT_NEAR(casualty.Position.z, fell, 8.0f);
+        EXPECT_EQ(casualty.Pose, GuestCrowd::Clip::Lie) << "minutes later it is still down";
+        EXPECT_NEAR(casualty.Position.z, fell, 45.0f);
+        const glm::vec3 lies = casualty.Position;
         EXPECT_FALSE(GuestCrowd::MapRescuer(task, guest, world, 1'300.0, 0.0f, helper)) << "not on this run yet";
         ASSERT_TRUE(GuestCrowd::MapRescuer(task, guest, world, 1'450.0, 0.0f, helper));
-        EXPECT_NEAR(helper.Position.z, fell / 2.0f, 8.0f) << "half-way down to it";
+        EXPECT_NEAR(helper.Position.z, lies.z / 2.0f, 8.0f) << "half-way down to it";
+        ASSERT_TRUE(GuestCrowd::MapRescuer(task, guest, world, 1'499.99, 0.0f, helper));
+        EXPECT_LT(glm::distance(helper.Position, lies), 2.0f) << "to where it lies, not to where the simulation has it";
 
         task.State = P::TaskState::Working;
         task.DoneAt = 1'500 + P::Tuning::kTreatSeconds + 200;
         ASSERT_TRUE(GuestCrowd::MapRescuer(task, guest, world, 1'600.0, 0.0f, helper));
         ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, 1'600.0, 0.0f, casualty, &task));
         EXPECT_LT(glm::distance(helper.Position, casualty.Position), 2.0f) << "beside it";
+        EXPECT_LT(glm::distance(casualty.Position, lies), 1e-3f) << "which has not moved";
         EXPECT_EQ(helper.Body, GuestCrowd::kPatrolBody);
         ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, static_cast<f64>(task.DoneAt), 0.0f, casualty, &task));
         EXPECT_NEAR(casualty.Position.z, 1'000.0f, 8.0f) << "at the foot of the run";
-        EXPECT_EQ(casualty.Pose, GuestCrowd::Clip::Fall);
+        EXPECT_EQ(casualty.Pose, GuestCrowd::Clip::Lie);
+        ASSERT_TRUE(GuestCrowd::MapRescuer(task, guest, world, static_cast<f64>(task.DoneAt), 0.0f, helper));
+        EXPECT_LT(glm::distance(helper.Position, casualty.Position), 4.0f) << "in front of the sled";
+        EXPECT_EQ(helper.Pose, GuestCrowd::Clip::Snowplough);
 
         P::Patroller patroller{ 1, 0, 0 };
         ASSERT_TRUE(GuestCrowd::MapPatroller(patroller, 0, world, 5.0, 0.0f, helper));
-        EXPECT_EQ(helper.Pose, GuestCrowd::Clip::Queue);
+        EXPECT_FLOAT_EQ(helper.Upright, 1.0f) << "stands about";
+        // On a slope they stand on the snow, apart from each other, uphill of the station too.
+        const auto ground = [](f32 x, f32 z)
+        { return 500.0f + 0.1f * x - 0.5f * z; };
+        LiftVisuals::GroundGrid snow;
+        snow.First = { -8.0f, -8.0f };
+        snow.Across = snow.Down = 9;
+        for (i32 i = 0; i < 81; ++i)
+            snow.Heights.Add(ground(-8.0f + 2.0f * static_cast<f32>(i % 9), -8.0f + 2.0f * static_cast<f32>(i / 9)));
+        world.Snow.emplace(1, std::move(snow));
+        std::vector<glm::vec3> places;
+        for (u32 i = 0; i < 6; ++i)
+        {
+            ASSERT_TRUE(GuestCrowd::MapPatroller(patroller, i, world, 5.0, 0.0f, helper));
+            EXPECT_NEAR(helper.Position.y, ground(helper.Position.x, helper.Position.z), 0.15f) << i;
+            for (const glm::vec3& other : places)
+                EXPECT_GT(glm::distance(other, helper.Position), 3.0f) << i;
+            places.push_back(helper.Position);
+        }
         patroller = { 1, 100, 200, 7, P::Duty::Sweeping };
         EXPECT_FALSE(GuestCrowd::MapPatroller(patroller, 0, world, 50.0, 0.0f, helper)) << "still on its way up";
         ASSERT_TRUE(GuestCrowd::MapPatroller(patroller, 0, world, 150.0, 0.0f, helper));

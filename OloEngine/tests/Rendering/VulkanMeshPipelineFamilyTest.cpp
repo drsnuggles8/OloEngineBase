@@ -255,7 +255,7 @@ TEST(VulkanMeshPipelineFamily, SkipsWhenNotCompiledIn)
 #else
 
 #include "ScopedRendererApi.h"
-#include "VulkanTestSupport.h"
+#include "VulkanDeviceTest.h"
 
 #include "OloEngine/Renderer/RendererAPI.h"
 #include "OloEngine/Renderer/Shader.h"
@@ -432,56 +432,18 @@ namespace
     // (ScopedRendererApi.h, #1693).
     using OloEngine::Tests::ScopedVulkanApiSelection;
 
-    class VulkanMeshPipelineFamily : public ::testing::Test
+    class VulkanMeshPipelineFamily : public OloEngine::Tests::VulkanDeviceTest
     {
       protected:
-        void SetUp() override
+        void SetUpDeviceCase() override
         {
-            // The shared gate (testing-architecture rule 16): the bare-probe ladder,
-            // --olo-gl-backend=none, --olo-require-vulkan, the coverage banner, and a
-            // skip in the --olo-rhi=vulkan process, whose windowless context owns the
-            // device this fixture would build a second of (#1693).
-            OLO_VULKAN_DEVICE_OR_SKIP();
-
             if (!ChangeToOloEditorDir())
             {
                 GTEST_SKIP() << "Could not locate OloEditor/assets/shaders from CWD.";
             }
 
-            m_Device = std::make_unique<VulkanDevice>();
-            try
-            {
-                m_Device->Init([](VkInstance)
-                               { return VkSurfaceKHR(VK_NULL_HANDLE); });
-            }
-            catch (const std::exception& e)
-            {
-                m_Device.reset();
-                GTEST_SKIP() << "VulkanDevice::Init failed: " << e.what();
-            }
-            VulkanDevice::ResetValidationErrorCount();
             VulkanPipelineBuilder::Get().ClearLastCreationFailure();
         }
-
-        void TearDown() override
-        {
-            if (!m_Device)
-            {
-                return;
-            }
-            vkDeviceWaitIdle(m_Device->GetDevice());
-            // Process-wide singletons hold objects belonging to THIS device.
-            VulkanPipelineBuilder::Get().ReleaseAll();
-            VulkanPipelineBuilder::Get().ClearLastCreationFailure();
-            VulkanResourceHeap::Get().Release();
-            VulkanFrameArena::Get().ReleaseBuffers();
-            VulkanDeferredReclaim::Get().FlushAll();
-            VulkanPipelineCache::Get().SaveAndDestroy();
-            m_Device->Shutdown();
-            m_Device.reset();
-        }
-
-        std::unique_ptr<VulkanDevice> m_Device;
     };
 
     // The recorded state a G-Buffer / depth draw arrives with: depth tested and

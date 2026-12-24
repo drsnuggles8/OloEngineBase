@@ -16,6 +16,7 @@ of problems, the panel of the thing itself and the text under the pointer.
 | closed, on its test run, closed for now | `Construction::Describe`, `Construction::DescribeClosures` |
 | why a lift does not run | `Lifts::Describe` |
 | why a queue is long, and what shortens it | `GuestFlow::DescribeQueue`, `GuestFlow::DescribeRemedy` |
+| why the snow keeps a piste shut, and when it usually opens | `Snow::DescribeCover`, `Snow::DescribeOpening` |
 | grooming, snow guns and reservoirs | `Snow::Describe` |
 | a piste's opening sweep | `Patrol::Describe` |
 | why no guests come to a building | `Guests::Describe` |
@@ -34,13 +35,16 @@ longer than a line of the panel (56 characters), or without a remedy.
 | level | meaning | shown |
 |---|---|---|
 | Expected | as the player left it, or as the hour or the season wants it | at the thing only |
-| Note | it will not fix itself: built and never opened, tested and never opened, not groomed to the end | in the list |
-| Warning | it costs guests' patience or money now: a long queue, a piste without snow or patrol, a building nobody gets to | in the list |
-| Serious | it does not work at all: a lift that does not run or has no way back, debt | in the list, and a new one gives one short notice |
+| Note | it will not fix itself: built and never opened, tested and never opened, not groomed to the end; or a piste that waits for its sweep while the lifts run | in the list |
+| Warning | it costs guests' patience or money now: a long queue, a piste shut for want of snow or without a patrol, a building nobody gets to | in the list |
+| Serious | it does not work at all: a lift that does not run or has no way back, debt; and a hurt skier | in the list |
 
 The list has the worst first. Problems with the same cause, sentence and remedy are one row: `Lift #1, Lift #4 and 3
-more do not run`. A queue and a hurt skier keep their own row, because their sentences hold their own numbers. **Show**
+more do not run`. Pistes without snow share a row too, though each has its own depth and date. A queue and a hurt skier keep their own row, because their sentences hold their own numbers. **Show**
 goes to the first thing of a row.
+
+A warning or something serious that begins is also an event in the [feed](../../../../docs/guides/kestrel-game-ui.md#the-event-feed),
+except what costs today's rating.
 
 ## What is checked
 
@@ -48,12 +52,14 @@ goes to the first thing of a row.
   no way back down, a closed way back, and a bottom station guests can neither walk to nor reach by other lifts; a queue
   the module has a remedy for.
 - **Pistes**: closed, closed for now, no lift, a closed way on, waiting for the opening sweep, never checked, a hurt
-  skier, bare ground on 10 % or more of the centre line in the ski season, and what the last night shift left undone.
+  skier, too little snow to open ([#2169](snowpack.md)), and what the last night shift left undone. Before the season thin
+  snow is said at the piste only. A lift whose way down lacks snow says so at the lift; the piste has the row.
 - **Buildings**: closed, testing, closed for now; a kitchen or ski school no guest gets to; a school without
   instructors, snow or places; a gun without a piste, water, money or research.
 - **The resort**: cash below zero, an overdue loan, frozen credit; cash that lasts less than 14 days at the average loss
   of the last seven closed days; the three troubles that cost today's rating the most, from 20 guests on, when they cost
-  a tenth of a star or more.
+  a tenth of a star or more. Guests who went home hungry, and guests who went home cold, have a row each, from 20 of them
+  and one in twenty of the day's on.
 
 A refused command gives its reason where it was given: in the tool's line, on the notice, in the Built tab and in the
 Finance panel. It is not a problem of the resort and is not in the list.

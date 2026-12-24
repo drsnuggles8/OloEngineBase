@@ -19,6 +19,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Patrol/KestrelPatrolComponent.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
@@ -41,8 +42,6 @@ namespace Kestrel::Problems
     // Inspection aids, not rules.
     namespace Tuning
     {
-        // A piste lacks snow from this share of bare ground along its centre line.
-        inline constexpr u32 kBarePercent = 10;
         // Money runs out: the cash lasts fewer days than this at the average loss of
         // up to kLossDays closed days, at least kLeastLossDays of them.
         inline constexpr i64 kCashDays = 14;
@@ -55,6 +54,10 @@ namespace Kestrel::Problems
         inline constexpr u32 kWarningCost = kStarHundredths / 2;
         inline constexpr u32 kNoteCost = kStarHundredths / 10;
         inline constexpr i32 kGuestRows = 3;
+        // Guests who went home hungry, or cold, are a problem from this many on, and from one in
+        // kOneInMany of the day's: a few miss a kitchen that serves the rest (owner, 2026-12-24).
+        inline constexpr u64 kManyGuests = 20;
+        inline constexpr u64 kOneInMany = 20;
     } // namespace Tuning
 
     // How bad it is. Mirrored by ProblemLevel in Assets/Scripts/Source/UI/ProblemList.cs.
@@ -94,6 +97,8 @@ namespace Kestrel::Problems
         GuestTrouble,
         Debt,
         MoneyRunsOut,
+        GuestsHungry,
+        GuestsCold,
         Count
     };
 
@@ -106,6 +111,8 @@ namespace Kestrel::Problems
         // One short sentence each. Helps is empty only where nothing needs to be done.
         OloEngine::FString Why;
         OloEngine::FString Helps;
+        // What the event feed says of it, once a day; empty for one it names by What, whenever it comes back.
+        OloEngine::FString DailyEvent;
         // The operated lift's segment, or 0.
         u64 Lift = 0;
         // The construction records it is about, the one to show first; empty for the resort.
@@ -121,13 +128,20 @@ namespace Kestrel::Problems
     [[nodiscard]] std::optional<Problem> Of(Construction::Lifecycle status, Construction::Kind kind, bool everOpened, bool testDone);
     [[nodiscard]] std::optional<Problem> OfClosures(u32 closures);
     [[nodiscard]] std::optional<Problem> Of(Lifts::StopCause cause);
-    [[nodiscard]] std::optional<Problem> Of(World::Link link, bool lift);
+    // `lacksSnow`: ReturnStatus::LacksSnow.
+    [[nodiscard]] std::optional<Problem> Of(World::Link link, bool lift, bool lacksSnow = false);
+    // Whether a run the player opened has the snow it needs (#2169): Operation's Cover, SnowMm and
+    // OpensInDays, and RunNeed::OpenMm.
+    [[nodiscard]] std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays);
     // `piste`: it is a piste's night shift, not a building of the snow service.
     [[nodiscard]] std::optional<Problem> Of(Snow::Outcome outcome, bool piste);
     [[nodiscard]] std::optional<Problem> Of(SkiSchool::Status status);
     [[nodiscard]] std::optional<Problem> Of(Guests::FoodStopState state, f32 metres);
     // `held`: guests are kept off until it is swept; `crewless`: the player hires nobody.
     [[nodiscard]] std::optional<Problem> Of(Patrol::SweepState state, bool held, bool crewless, bool liftsOpen);
+    // Cause::Hunger or Cause::Cold: `count` of the day's `arrived` guests went home for it. `served`:
+    // a kitchen sold meals today, so there is one and they did not get to it.
+    [[nodiscard]] std::optional<Problem> OfGoneHome(Reputation::Cause cause, u64 count, u64 arrived, bool served);
     // Cash is in minor units.
     [[nodiscard]] std::optional<Problem> OfMoney(Ledger::Money cash, Economy::DistressStage stage);
 
@@ -150,7 +164,7 @@ namespace OloEngine
         using Row = Kestrel::Problems::Problem;
         static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Row::Cause)> && TIsTriviallyRelocatable_V<decltype(Row::Level)> &&
                                       TIsTriviallyRelocatable_V<decltype(Row::What)> && TIsTriviallyRelocatable_V<decltype(Row::Why)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Row::Helps)> && TIsTriviallyRelocatable_V<decltype(Row::Lift)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Row::Helps)> && TIsTriviallyRelocatable_V<decltype(Row::DailyEvent)> && TIsTriviallyRelocatable_V<decltype(Row::Lift)> &&
                                       TIsTriviallyRelocatable_V<decltype(Row::Things)> && TIsTriviallyRelocatable_V<decltype(Row::Weight)>;
     };
 } // namespace OloEngine

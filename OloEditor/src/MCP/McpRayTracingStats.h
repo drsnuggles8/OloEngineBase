@@ -8,8 +8,9 @@
 //
 //   unavailable — this device/backend has no ray tracing, and `reason` says
 //                 which of the four ways that can happen it was;
-//   noData      — ray tracing is live but no TLAS has been built yet (a scene
-//                 with no traceable geometry is exactly this);
+//   noData      — ray tracing is live but there is no TLAS: `consumers` is
+//                 empty when nothing traces rays (#2167), and otherwise the
+//                 scene has no traceable geometry or the TLAS build failed;
 //   ready       — the counters below are a real sample.
 //
 // A counter without the state beside it is the "a broken stats channel returns
@@ -23,6 +24,7 @@
 #include "OloEngine/Renderer/RayTracing/VegetationSurfaceCache.h"
 
 #include "OloEngine/Renderer/GPUScene/GPUSceneTypes.h"
+#include "OloEngine/Renderer/RayTracing/RayTracingDemand.h"
 #include "OloEngine/Renderer/RayTracing/RayTracingStats.h"
 #include "OloEngine/Renderer/RayTracing/RayTracingTypes.h"
 
@@ -37,6 +39,10 @@ namespace OloEngine::MCP::RayTracingStats
         StatsSnapshot::State State;
         OloEngine::RayTracing::Capabilities Capabilities;
         OloEngine::RayTracing::SceneStats Stats;
+        /// Who traces rays this frame (#2167).
+        OloEngine::RayTracing::Demand Demand;
+        /// False while the TLAS is held back because a structure is missing.
+        bool SceneComplete = true;
         // The canonical scene the acceleration structures are BUILT FROM
         // (issue #1065). Reported beside them because the two numbers are only
         // meaningful together: a TLAS with 49 instances is either the whole
@@ -93,6 +99,20 @@ namespace OloEngine::MCP::RayTracingStats
                 { "maxPrimitiveCount", snapshot.Capabilities.Properties.MaxPrimitiveCount },
             };
         }
+
+        // Before the readiness early-return: an empty list is the reason there
+        // is no TLAS on a frame nobody traces (#2167).
+        out["consumers"] = Json::array();
+        for (u32 i = 0; i < static_cast<u32>(RT::Consumer::COUNT); ++i)
+        {
+            const auto consumer = static_cast<RT::Consumer>(i);
+            if (snapshot.Demand.Has(consumer))
+                out["consumers"].push_back(std::string(RT::ToString(consumer)));
+        }
+
+        // False: the TLAS is held back until every structure it needs has been
+        // built for some frames in a row, and the effects fall back (#2167).
+        out["sceneComplete"] = snapshot.SceneComplete;
 
         // BEFORE the readiness early-return, on purpose. "No TLAS was built"
         // and "nothing was ever offered to build one from" are different bugs

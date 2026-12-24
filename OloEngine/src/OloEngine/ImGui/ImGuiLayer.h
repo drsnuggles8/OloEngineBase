@@ -60,6 +60,11 @@ namespace OloEngine
         // window. Applied after the backend's NewFrame so it is the last word.
         static void SetMouseViewportOverride(u32 viewportId);
 
+        // Tell ImGui to leave the system's pointer alone. Its GLFW backend otherwise puts its own
+        // shape on, and shows a pointer the game hid (CursorMode::Hidden), in every NewFrame; only a
+        // locked one it leaves by itself. Begin calls it, before the backend's NewFrame.
+        static void LeavePointerToGame(bool leave);
+
       private:
         bool m_BlockEvents = true;
     };

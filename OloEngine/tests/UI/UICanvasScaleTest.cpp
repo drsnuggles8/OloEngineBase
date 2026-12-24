@@ -13,6 +13,7 @@
 // and the dropdown hit-test are the observable output.
 // =============================================================================
 
+#include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
@@ -86,6 +87,54 @@ TEST(UITextLayoutTest, NormalizedGlyphSpanMapsToUprightCanvasPixels)
         EXPECT_FLOAT_EQ(bottom.y - top.y, height);
         EXPECT_FLOAT_EQ(bottom.x - top.x, height * 0.5f);
     }
+}
+
+TEST(UITextLayoutTest, WrapBreaksAtWordsThenInsideAWordAndKeepsEveryCharacter)
+{
+    // One unit a byte, two for a multi-byte character's first byte: easy to count by hand.
+    const auto measure = [](const std::string_view text)
+    {
+        return static_cast<f32>(text.size());
+    };
+    const auto lines = [&](const char* text, f32 width)
+    {
+        std::string joined;
+        for (const auto& line : UITextLayout::Wrap(text, width, measure))
+            joined += line.ToStdString() + "|";
+        return joined;
+    };
+    EXPECT_EQ(lines("one two three", 7), "one two|three|");
+    EXPECT_EQ(lines("one two three", 100), "one two three|");
+    EXPECT_EQ(lines("a\r\n\nb", 100), "a||b|") << "newlines always break, an empty line stays";
+    EXPECT_EQ(lines("abcdefgh ij", 3), "abc|def|gh|ij|");
+    // Never inside a UTF-8 sequence, and a character that does not fit still gets its line.
+    EXPECT_EQ(lines("\xC3\xA4\xC3\xB6", 1), "\xC3\xA4|\xC3\xB6|");
+    // A box as wide as its own measurement holds its text.
+    EXPECT_EQ(lines("one two", measure("one two")), "one two|");
+}
+
+TEST(UITextLayoutTest, MeasureFollowsTheTextScaleAndTheWidth)
+{
+    const auto before = Accessibility::Get();
+    UITextComponent text;
+    text.m_FontSize = 10;
+    text.m_Text = "Guests accept a wait of up to ten minutes";
+    ASSERT_TRUE(text.m_FontAsset) << "the default font";
+    const auto plain = UITextLayout::Measure(text, 0);
+    EXPECT_GT(plain.x, 100);
+    const auto half = UITextLayout::Measure(text, plain.x * 0.6f);
+    EXPECT_LE(half.x, plain.x * 0.6f + 0.1f);
+    EXPECT_NEAR(half.y, 2 * plain.y, 0.01f) << "two lines at 60 % of the width";
+
+    auto large = before;
+    large.UITextScale = 3.0f;
+    Accessibility::Set(large);
+    const auto tripled = UITextLayout::Measure(text, 0);
+    Accessibility::Set(before);
+    EXPECT_NEAR(tripled.x, 3 * plain.x, 0.1f);
+    EXPECT_NEAR(tripled.y, 3 * plain.y, 0.1f);
+    text.m_Text.clear();
+    EXPECT_EQ(UITextLayout::Measure(text, 50), glm::vec2(0));
 }
 
 TEST_F(UICanvasScaleTest, ContentScalesWithTheViewportAt1080pAnd1440p)
@@ -166,6 +215,84 @@ TEST_F(UICanvasScaleTest, ScrollViewClampsInCanvasUnitsAtAnyScale)
     UIInputSystem::ProcessInput(*m_Scene, inside, false, false, 0.0f, -1.0f); // scroll down hard
 
     EXPECT_NEAR(scroll.m_ScrollPosition.y, 300.0f, kTolerance);
+}
+
+TEST_F(UICanvasScaleTest, AScrollViewCutsOffWhatItDoesNotShowForDrawingAndForThePointer)
+{
+    // A 200 x 100 view at (10, 10), scrolled by 30, with buttons at 0, 100 and 200 units: the first
+    // loses its upper 30, the second its lower 10, and the third is outside.
+    Entity canvas = MakeCanvas(UICanvasScaleMode::ScaleWithScreenSize);
+    Entity view = MakeChild(canvas, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 10.0f, 10.0f }, { 200.0f, 100.0f });
+    auto& scroll = view.AddComponent<UIScrollViewComponent>();
+    scroll.m_ContentSize = { 200.0f, 240.0f };
+    scroll.m_ScrollPosition.y = 30.0f;
+    Entity top = MakeChild(view, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 200.0f, 40.0f });
+    Entity middle = MakeChild(view, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 100.0f }, { 200.0f, 40.0f });
+    Entity below = MakeChild(view, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 200.0f }, { 200.0f, 40.0f });
+    Entity whole = MakeChild(view, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 50.0f }, { 200.0f, 40.0f });
+    for (Entity entity : { top, middle, below, whole })
+        entity.AddComponent<UIButtonComponent>();
+
+    UILayoutSystem::ResolveLayout(*m_Scene, 2560, 1440, glm::mat4(1.0f)); // scale 2
+    const auto rect = [](Entity entity)
+    { return entity.GetComponent<UIResolvedRectComponent>(); };
+    EXPECT_TRUE(rect(top).m_Clipped);
+    EXPECT_NEAR(rect(top).m_VisibleMin.y, 20.0f, kTolerance);
+    EXPECT_NEAR(rect(top).m_VisibleMax.y, 40.0f, kTolerance);
+    EXPECT_NEAR(rect(middle).m_VisibleMax.y, 220.0f, kTolerance);
+    EXPECT_FALSE(rect(below).IsVisible());
+    EXPECT_FALSE(rect(whole).m_Clipped) << "no clip of its own";
+
+    // Over the hidden half of the first button (above the view) and of the second (below it).
+    const auto stateAt = [&](Entity entity, glm::vec2 point)
+    {
+        UIInputSystem::ProcessInput(*m_Scene, point, false, false);
+        return entity.GetComponent<UIButtonComponent>().m_State;
+    };
+    EXPECT_EQ(stateAt(top, { 100.0f, 10.0f }), UIButtonState::Normal);
+    EXPECT_EQ(stateAt(top, { 100.0f, 30.0f }), UIButtonState::Hovered);
+    EXPECT_EQ(stateAt(middle, { 100.0f, 230.0f }), UIButtonState::Normal);
+    EXPECT_EQ(stateAt(middle, { 100.0f, 200.0f }), UIButtonState::Hovered);
+}
+
+TEST_F(UICanvasScaleTest, AnOpenListStopsAtItsScrollViewAndClosesWithItsField)
+{
+    // A 200 x 100 view at (10, 10) at scale 1, its field at 70..100: the list of six 30-unit rows starts
+    // at 100 and the view ends at 110, so only the first 10 units of the first row are there.
+    Entity canvas = MakeCanvas(UICanvasScaleMode::ConstantPixelSize);
+    Entity view = MakeChild(canvas, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 10.0f, 10.0f }, { 200.0f, 100.0f });
+    view.AddComponent<UIScrollViewComponent>().m_ContentSize = { 200.0f, 400.0f };
+    Entity field = MakeChild(view, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 60.0f }, { 200.0f, 30.0f });
+    field.AddComponent<UIDropdownComponent>();
+    // The scroll view and the field each add a component, so fetch the references last.
+    auto& dropdown = field.GetComponent<UIDropdownComponent>();
+    auto& scroll = view.GetComponent<UIScrollViewComponent>();
+    for (const char* label : { "A", "B", "C", "D", "E", "F" })
+        dropdown.m_Options.Add(UIDropdownOption{ FString(label) });
+    dropdown.m_ItemHeight = 30.0f;
+    dropdown.m_SelectedIndex = 5;
+    dropdown.m_IsOpen = true;
+
+    UILayoutSystem::ResolveLayout(*m_Scene, 1280, 720, glm::mat4(1.0f));
+    const auto& rect = field.GetComponent<UIResolvedRectComponent>();
+    EXPECT_FALSE(rect.m_Clipped) << "the field itself is whole";
+    ASSERT_TRUE(rect.m_InScrollView);
+    EXPECT_NEAR(rect.m_ViewMax.y, 110.0f, kTolerance);
+    UIInputSystem::ProcessInput(*m_Scene, { 50.0f, 140.0f }, false, false);
+    EXPECT_EQ(dropdown.m_HoveredIndex, -1) << "row B is below the view";
+    UIInputSystem::ProcessInput(*m_Scene, { 50.0f, 105.0f }, false, false);
+    EXPECT_EQ(dropdown.m_HoveredIndex, 0);
+    UIInputSystem::ProcessInput(*m_Scene, { 50.0f, 140.0f }, true, true);
+    EXPECT_EQ(dropdown.m_SelectedIndex, 5) << "a click below the view chooses nothing";
+    EXPECT_FALSE(dropdown.m_IsOpen);
+
+    // Scrolled out of view the field takes its list with it: no click chooses from what is not drawn.
+    dropdown.m_IsOpen = true;
+    scroll.m_ScrollPosition.y = 95.0f;
+    UILayoutSystem::ResolveLayout(*m_Scene, 1280, 720, glm::mat4(1.0f));
+    UIInputSystem::ProcessInput(*m_Scene, { 50.0f, 40.0f }, true, true);
+    EXPECT_FALSE(dropdown.m_IsOpen);
+    EXPECT_EQ(dropdown.m_SelectedIndex, 5);
 }
 
 TEST_F(UICanvasScaleTest, ANestedCanvasKeepsItsOwnScaleMode)

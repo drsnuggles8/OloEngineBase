@@ -70,7 +70,7 @@ namespace Kestrel
             Require(demand.StartsWith("Today 612 considered a visit: 390 came, 222 stayed at home.") &&
                     demand.Contains("In your favour: the weekend, clear weather.") &&
                     demand.Contains("Against: thin snow, a day pass above the usual price."), demand);
-            Require(FinanceText.Demand(Demand(0, 0, season: 0), 500, 500).Contains("ski season is over"), "off season is said");
+            Require(FinanceText.Demand(Demand(0, 0, season: 0), 500, 500).Contains("not ski season"), "off season is said, before the first season and after one");
             Require(!FinanceText.Demand(Demand(1, 1), 500, 500).Contains("pass"), "no season-pass holders and the usual price: nothing to say of either");
             Require(!FinanceText.Demand(Demand(1, 1), null, 500).Contains("price"), "a price nobody was asked is no reason");
             var earlier = new BusinessDay(false, 0, 2, 1, 1, 0, 600, GuestComplaint.None, 0, 500, 0, 0, 0);

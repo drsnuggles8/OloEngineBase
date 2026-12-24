@@ -93,7 +93,7 @@ hours), `Instructors`, `Places`, `Learning`, `LessonsToday`, `NoPlaceToday`, `Pr
 know next: guests who found no place, with what helps (another instructor, or another school once this one has the most it
 employs), else pupils who can now ski harder runs. Two buttons set the price and the
 instructors, each naming what is set and what a click sets. The build tool says before the player pays whether guests
-can reach the site. The guest line of the feed counts today's lessons once there are any, with what they changed: the average skill gained,
+can reach the site. The resort's panel counts today's lessons once there are any, with what they changed: the average skill gained,
 and how many guests are ready for harder runs (`Lessons 43, skill +96, 5 ready for harder runs`).
 
 ## Save and digest

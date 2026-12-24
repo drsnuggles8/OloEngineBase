@@ -144,6 +144,20 @@ travel time. Ice has six times the risk of packed snow. At entry the skier sampl
 even counts). The routing cache holds the absolute position only. The live column and wear at the
 current refinement level determine surface quality. Missing fields and off-map samples use packed
 snow. A bare cell remains bare.
+
+The surface also changes the time down and the mood of the run (`Guests::Tuning`, proposals of #2169):
+
+| Snow | Falls | Time | Mood |
+|---|---|---|---|
+| Packed | 1 | 100 % | 0 |
+| Powder | 2 | 115 % | +3 |
+| Wet | 2 | 110 % | −2 |
+| Crud | 3 | 120 % | −3 |
+| Slush | 3 | 130 % | −5 |
+| Ice | 6 | 110 % | −8 |
+
+A run without [enough snow](snowpack.md#runs-need-snow) is closed, so guests plan around it.
+
 One crash in ten causes injury under the proposed tuning. An injured skier leaves occupancy at the
 end of the run and receives unconditional abstract recovery (`Injured`). This keeps accident response
 ([G-09](guests-and-networks.md#g-09), G-14) separate from a stranded guest's recovery. In a resort with a
@@ -168,7 +182,8 @@ its guest ID, `Lifts::kGuestRiderBit` set. The lift hands a guest rider back
 (`KestrelLiftsComponent::GuestHandoffs`) when it is clear of the top station (`Delivered`) or when a shut
 gate turns its queue away (`TurnedAway`) or unloads its line (`Delivered`, at once). An early unload
 carries the scheduled arrival too, preserving the original queue duration. The guests' clock
-listener runs after the lifts' and takes every hand-off in the same tick, so the buffer never holds
+listener runs the lifts through the tick second by second and takes every hand-off at its second, so a guest
+who joins an empty lift has the next carrier ([the machine](lifts.md#the-machine), #2191) and the buffer never holds
 anything between ticks. `Fell` is reserved for #2015 ([D-19](guests-and-networks.md#d-19)): a fallen
 rider is at the bottom station and makes its own next choice there.
 
@@ -191,8 +206,7 @@ rider is at the bottom station and makes its own next choice there.
 `Present`. The same row publishes `Resting`, `Learning` (in a ski lesson), `MealsToday`, `FoodRevenueToday`, `UnpostedFood`,
 `CrashesToday`, `InjuriesRecoveredToday`, `Satisfaction` (mean for all arrivals today) and a count
 ending in `Complaints` for each of Queue, Run, Crowding, Crash, Price, Weather, Hunger, Cold and Fatigue.
-The feed shows satisfaction as a percentage, meals and the leading complaint with its affected guest
-count. The native read-only `FindGuest` exposes the individual reasons. Selecting a guest on screen is G-12's (not built).
+The resort's panel in the HUD shows satisfaction as a percentage, the meals and how many guests complained about what. The native read-only `FindGuest` exposes the individual reasons. Selecting a guest on screen is G-12's (not built).
 
 ## Save and digest
 
@@ -210,8 +224,11 @@ editor's fixed-step path.
 
 Presentation only ([G-17](guests-and-networks.md#g-17), [AUD-21](guests-and-networks.md#aud-21)). Code:
 `Source/Kestrel/Presentation/GuestCrowd.h`. Every guest outdoors is one member of the engine's crowd renderer
-(#1749), drawn with the [#1930 pilot skier](../../Assets/Models/Skier/README.md) as the functional stand-in. A
-guest's ID fixes which of the three bodies (Loden, Garnet, Slate) it wears. Each body is one runtime-owned crowd
+(#1749), drawn with the [production bodies](../../Assets/Models/People/README.md) of #1748. A
+guest's ID fixes which of the six (Loden, Garnet, Fjord, Harrow, Comet, Alpine) it wears. Bodies, clip names, the skills and the
+lines of the turns are data: `Assets/Models/GuestMovement.json` lists sets of movements, each with its own
+`Movement.json` (`GuestMotion.h`). A second set, such as a sideways stance for snowboarders, is a folder and a line in
+that list, with the year it is first seen and its share of the guests; it needs no new build. Each body is one runtime-owned crowd
 owner entity, created on the first frame of a world with guests, never saved and never digested. The
 module's frame presentation (`GameModuleRegistry::SetFramePresentation`) rebuilds the members once per displayed
 frame in the editor and the game, not per simulation step. A headless world
@@ -224,21 +241,83 @@ and its riders share one grip transform (#1744).
 
 | activity | drawn as |
 |---|---|
-| deciding at a node | standing (`Queue` clip) within 2-6 m of the node, at the node's height |
-| skiing a run | on the run's centre line, at its share of the run's time (start to end second), offset by its `lateral` lane and a turn weave whose wavelength grows with skill (12 m to 26 m). The clip follows the #1930 mapper (`SelectSkierAnimation`): below 420 skill the snowplough family, otherwise parallel; a turn's direction (the run's own bend plus the weave) picks the left or right clip, a straight stretch the centre one. No carving skis in the slice era |
-| injured on a run | skis, then lies in the held end pose of `Fall` part-way down (30-70 % of the run) until the recovery at the run's end; with a [ski patrol](patrol.md#on-screen), until its sled brings it down |
-| queueing for a lift | standing in rows of three behind the bottom station, in queue order, facing the lift, on the ground there (the terrain where it agrees with the station, else the line's gradient carried on downhill) |
-| riding | The arrival second and carrier phase identify the grip. A seated skier follows its chair's swing with the `Chair` clip. T-bar and rope-tow riders use `TBar` on the snow. Riders move off the grip at the upper station during unloading. Network fixtures without engineered supports retain the approximate station-to-station ride. |
+| deciding at a node | standing (`Queue` clip) in its own place by the node, on the snow there: 2-6 m from a plain junction, 5-13 m from a lift station and clear of the station, its queue, its line and its way out ([at the lifts](#at-the-lifts)). Now and then it looks round, stamps, beats its gloves or talks |
+| skiing a run | on the run's centre line, from its own place at the upper node to its own place at the lower one: it sets off at the end of the clock tick it chose in, gets up to speed, and arrives in its simulated second, or later if that would take more than twice the run's pace (always before its next act is known). It glides off from standing (`SetOff`), rides straight for a few metres (`Straight`), turns, and at the end does the same backwards. Between, offset by its `lateral` lane and a weave of linked turns, as many whole ones as fit. How it turns depends on its skill (beginner below 250, intermediate, good from 520, expert from 820) and on the run's mean fall (steep from 26 %): eight clips of two turns each, every one with the length and width of the line it was made for (`GuestMotion::Set::TurnsOf`), a tenth more or less. The clip is held at the weave's own phase, so the lean, the edges and the swing of the pole come where the turn is. The turns are as long as the speed needs that guests ski at (6 m/s, 4.6 to 8.6 by skill): a bend pulls with a third of a beginner's weight and most of an expert's, and they lean as far. Where a run is too narrow for that, good skiers and experts make the expert's short swings instead. A turning clip is entered and left at one phase only, through `JoinGentle` or `JoinSteep`. The skis lie on the slope. No carving skis in the slice era |
+| injured on a run | skis, falls part-way down (30-70 % of the run, moved to where its next turn begins) sliding on at the speed it had over the snow, and stays down, lifting its head and wiping the snow off now and then (`Lie`), for 14 to 22 s. Then it gets up (`GetUp`, `RestOnBack`, `StepBackIn`) and skis on to the run's end, all within the time the run takes, so it skis a little faster than others; the simulation knows nothing of it. On a run of less than 47 s it stays down until the patrol's recovery at the run's end. Whoever hands `MapGuest` a `Casualty` (#1857's ski patrol) keeps the guest down where it fell for as long as it takes, and can have it drawn down the run on a sled: a beginner sits down backwards (`FallBack`); a fast skier (7 m/s) goes over the front (`FallForward`) or head over heels (`FallTumble`); others go down on their side (`Fall`), slide on the back (`FallSlide`), are spun round (`FallSpin`) or lose a ski (`FallLoseSki`). Which of them is the guest's own draw; for now `Movement.json` plays `Fall` and `FallForward` for the rarer four (#1928). It rises out of the turn first, and slides on until it stops. In a resort with a [ski patrol](patrol.md#on-screen) it stays down until the sled brings it down |
+| queueing for a lift, boarding, getting off | [at the lifts](#at-the-lifts) |
+| riding | The arrival second and carrier phase identify the grip. A seated skier follows its chair's swing with the `Chair` clip. A chair hangs by its weight, its seat 13 degrees to the front when empty and 6 with somebody in it. T-bar and rope-tow riders use `TBar` on the snow. The clip runs in whole cycles from getting on to getting off, by the lift's own time, so it joins both and hangs still when the lift does. Network fixtures without engineered supports have the queue and an approximate station-to-station ride. |
+| at work on a lift | its attendant, while the lift has hired one and takes riders: the Harrow body in boots, skis and poles stuck in the snow beside it |
 | learning at a ski school | practising beside it ([the class on screen](ski-school.md#on-screen)) |
 | resting in a restaurant or hut, gone home | not drawn |
 
 The displayed instant is the clock's second plus the part of a tick it owes (kept through a pause), carried on at
 the player's speed on frames that run no simulation step and never past the next tick, so skiers glide at the display's
-rate instead of jumping a tick at a time. The clips play in real time while the clock runs and stop with it. A crash without an
+rate instead of jumping a tick at a time. The clips play in real time while the clock runs and stop with it. The crowd renderer blends no two clips, so clips only change in a pose both have (`GuestCrowd.NoPoseJumps...`). A crash without an
 injury is not shown: a guest's record keeps no per-run crash, only the pending injury. The crowd renderer picks each
 member's level of detail on the GPU; the guest owners keep the mid tier down to 6 pixels (near above 28), because the
 far tier's box splats turn a skier's long skis into a brown tent. The look is presentation tuning in `GuestCrowd.cpp`,
 not a decision.
+
+### At the lifts
+
+Presentation only (#2175). Code: `Source/Kestrel/Presentation/LiftBoarding.h`, a function of the lift, the guest and
+the instant, so a pause, any speed, a stop and a loaded save show the same picture. One thing the simulation does not
+record is remembered from the last frames: which of two riders sat on which side, once the lift has handed them back.
+A loaded save may show two who have just got off together with their
+sides swapped. The simulation decides who boards which carrier and when; `LiftBoarding::Forecast` runs its loading rule over the queue it
+has now, a few seconds ahead, and everything below is timed backwards from the carrier each guest really gets.
+
+| step | drawn as |
+|---|---|
+| coming to the queue | in steps over the snow from where the guest stood or its run ended, round the station and not through it |
+| the queue | one file (two at a T-bar or double chair) that widens to four, along a way past the station's walls and straight on for as many as there are. A guest's file comes from its number among the day's riders, so nobody changes sides. When one leaves, the rest move up a place as a wave. In between they now and then stand on the other leg, lean on their poles, stamp their skis or beat their gloves, each mostly in a way of their own. Two who have stood side by side in the inner files for a while talk: turned to each other, one telling while the other listens |
+| going to the carrier | 8 to 13 s before it: past the wheel (up a ramp or steps to a chair's deck) to a place beside the boarding mark, and onto the mark once the riders before have gone |
+| a missed seat (G-07) | the guest is beside the mark, its carrier goes by without it, and it waits there for the next one. An empty T-bar stays wound in, so it shows on the line too |
+| getting on | knees bent, looking back; the carrier comes up from behind and they meet at the rope's speed |
+| getting off | under the notice of the station (T-bar, rope tow) or on the deck (chairs): up while they go straight on for a metre, then out to one side on bent knees, slower, upright at the end, and over to its own place once the lift has handed it back |
+| the attendant | beside the mark; reaches for each carrier somebody boards, looks round otherwise |
+
+### At the watch speed
+
+At the watch speed (#2182) a tick takes a real minute, so nobody may wait for its end. `LookAhead` copies the module's
+components, runs the next two ticks on the copy and notes every guest's record at each second it acts; `GuestCrowd` shows
+those acts at their seconds. Who joins a lift ahead is boarded ahead: `LiftBoarding::Forecast` and the seats drawn between
+ticks take those who are known to join behind the queue there is. The world is only read. A command, or the next tick, makes it run again, so an order shows in
+the next frame. A guest skis on from run to run without a stop, ends its run in the queue (or walks to the back of a long
+one) and sets off from where the lift's way out ends. Nobody moves faster than 17.4 m a second (0.29 m in a frame of
+1/60 s): that only holds back guests whom an order has just moved. It is measured on the shown time, so in a pause nobody
+moves or changes pose, whatever is ordered in it. Choosing or leaving the watch speed is a cut. A save does not record how a guest came to where it is: who is not cold at all has just arrived or comes out of a building, who is where the lift it rode last ends came up with that, and everybody else is taken to have skied there (wrong only for the seconds after a lift has turned somebody away).
+
+At a lift with nobody waiting the next carrier is the guest's own and can come within a second. A guest who skis up to it
+ends its run on the way to the mark, as far along as it has to be. One who has just arrived, or comes out of a building,
+comes into the picture as near as it has to be. One who gets off another lift there hurries over.
+
+Left for #1928: speeds 1 to 5, which still show a guest standing until its tick ends.
+A picture mode (#2183) can use `Clock::IsWatching` and the watch speed as they are.
+
+Guests who stand about elsewhere stay longer in such a pose, and do not talk, as nobody is known to stand beside them. In the
+queue a scene lasts 3 s: the forecast of the row knows 5 s ahead, and it forgets who has boarded at the next tick
+(`ForgottenAfterSeconds`). At the watch speed nobody begins a scene before they came or that they could not finish before they go.
+
+Within 130 m of the camera people stand on the ground as it is under the tips, the boots and the tails of their skis (`FollowGround`); further away on the runs' and stations' heights, which are known every few metres. At the watch speed nobody is seen to ski a run of 2 s or less beside a station (`LookAhead::Trail`): whoever comes off a lift stands at the end of its way out until it is over, and whoever is to queue stops where the last real run ends and walks from there. Whoever walks to the queue goes to where its place will be when it gets there.
+
+Between two scenes everybody stands in a way of their own: `Moment::Way` is a phase of the clip `AtEase`, which has six of them (`kWays`), another one after each scene, and as `Queue` whenever anything else begins or ends. Whoever walks takes long sliding steps of 0.9 m, two or three a second at most (`kStride`, `Steadily`).
+
+The poses are the clips `Shuffle`, `AtEase`, `Wait`, `WaitCold`, `WaitTalk`, `BoardBar`, `BoardChair` and `Attendant` of the skier, held at a phase. The second rider of a T-bar has its stem on the right and plays `BoardBarRight` and `TBarRight`; the rope tow has `BoardRope` and `RopeTow`, a hand on its handle.
+Getting off plays a quarter of `GetOff` (one for each kind of lift), then `GlideOut` while the guest slides, and `SetOff` backwards to stand. Each begins and ends in a pose of the clip next to it, because the crowd
+renderer does not blend two clips of a member. The crowd bakes a clip for a body only when somebody first plays it.
+
+Beyond 400 m from the camera a guest stands in its place in the queue until its carrier has it; nothing else changes.
+
+`KestrelLiftFilm.*` in `Kestrel-Tests` (opt-in) films one station of one lift type at eye height, at the watch speed.
+`KestrelRunFilm.*` (opt-in) films skiers of every ability on a gentle and a steep run: steep, flat, a bend, a junction
+and the end at the lift, and one skier from the top to the lift, from close, normal and far.
+`LiftVisualBenchmark.TwentyThousandGuestsAtBuiltStations` (opt-in) measures what all this costs. `LiftBoarding.*` and `KestrelLiftTool.*` check the motion by numbers.
+
+What this cannot show: the clock moves in ticks of 60 s, and a guest's choice inside one is known at its end. A guest who
+reaches a lift with nobody waiting joins and boards inside one tick and is first seen on its carrier. #1928's
+interpolation between two ticks is where that ends. At speed 1 a second of the lift is a sixtieth of a second on screen,
+so a boarding is over in about a tenth of a second.
 
 **Invariance.** `KestrelInvariance` replays every scenario with the crowd presenting before each step, with the
 camera still and moving (`*_GuestCrowd`, `*_GuestCrowdMovingCamera`), to the recorded digest. `GuestCrowd.*` in
@@ -266,8 +345,8 @@ cannot ship at 20,000: #1928's compact member stream replaces it, and #2040 (Vul
 
 Presentation only ([G-15](guests-and-networks.md#g-15), G-17,
 [AUD-14](../experience/art-direction.md#aud-14); #1861). Code: `Source/Kestrel/Presentation/GuestFlow.h`, read
-through const references by the **Guests** map overlay, the text under the pointer, the lift panel's queue
-section and the station sign. It answers why a queue forms: how full the runs are, where guests are going,
+through const references by the **Guests** map overlay, the text under the pointer and the lift panel's queue
+section. It answers why a queue forms: how full the runs are, where guests are going,
 and how the riders arriving at a lift compare with what it carries.
 
 | shown | read from |
@@ -290,8 +369,8 @@ nearer than the run's, then the run. The picture is drawn again at most every fo
 is under the pointer, and the lift a click opens, are what the picture shows, and the numbers are those of now.
 After an edit of the network the pointer finds nothing until the next picture, and a demolished lift is never found.
 
-The station sign gives the queue, its wait and the riders on the line as of the last clock tick, like the
-panel, while the chairs under it fill between ticks.
+The symbol over a station follows the wait as of the last clock tick, like the panel, while the chairs under it
+fill between ticks.
 
 `KestrelInvariance` replays every scenario to the recorded digest while the overlay is placed on the terrain
 and taken off again every few frames, and its texts are read before each step (`*_GuestFlow`,

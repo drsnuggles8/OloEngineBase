@@ -48,3 +48,23 @@ if(OLO_USING_LLD_LINK)
 elseif(NOT OLO_LINK_THREADS STREQUAL "auto" AND NOT OLO_LINK_THREADS STREQUAL "0")
     message(FATAL_ERROR "OLO_LINK_THREADS requires lld-link; link.exe does not support /threads")
 endif()
+
+# ThinLTO cache (#1574). clang-cl compiles the engine archives with -flto=thin in Release and
+# Dist, so code generation happens in the link: without a cache each link repeats it for every
+# engine module, whatever changed. With one, lld reuses the native object of each module whose
+# bitcode, imports and flags are the same. The key covers all of them, so the output does not
+# change. The default size limit is a share of the free disk, so set one.
+if(OLO_USING_LLD_LINK)
+    set(OLO_THINLTO_CACHE_DIR "${CMAKE_BINARY_DIR}/thinlto-cache" CACHE PATH
+        "Where lld-link keeps ThinLTO objects between links. Empty turns the cache off.")
+    set(OLO_THINLTO_CACHE_SIZE "8g" CACHE STRING "Size limit of OLO_THINLTO_CACHE_DIR: a number with k, m or g")
+    if(OLO_THINLTO_CACHE_DIR)
+        if(NOT OLO_THINLTO_CACHE_SIZE MATCHES "^[1-9][0-9]*[kmg]$")
+            message(FATAL_ERROR
+                "OLO_THINLTO_CACHE_SIZE must be a positive number with k, m or g (got '${OLO_THINLTO_CACHE_SIZE}')")
+        endif()
+        add_link_options(
+            "$<$<CONFIG:Release,Dist>:/lldltocache:${OLO_THINLTO_CACHE_DIR}>"
+            "$<$<CONFIG:Release,Dist>:/lldltocachepolicy:cache_size_bytes=${OLO_THINLTO_CACHE_SIZE}>")
+    endif()
+endif()

@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Scene/Scene.h"
@@ -245,6 +246,9 @@ namespace Kestrel::Patrol
                 }
             }
         }
+        // Runs that opened or closed for snow since (#2169): no construction record changes with them.
+        Mix(liftKey, 0);
+        Mix(liftKey, Snow::RunCoverKey(scene));
         if (plan.Valid && plan.Network == network && plan.Construction == construction && plan.Content == fingerprint && plan.LiftKey == liftKey)
             return false;
         Build(scene, plan, content.Raw(), at);

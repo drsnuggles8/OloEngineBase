@@ -4,6 +4,8 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Scene/ComponentReflection.h"
 
+#include <array>
+
 namespace Kestrel::Patrol
 {
     // What a patroller is doing.
@@ -240,6 +242,8 @@ namespace Kestrel
         u64 Revision = 0;
         OLO_SERIALIZE(Skip)
         u64 PublishedRevision = ~0ull;
+        OLO_SERIALIZE(Skip)
+        std::array<u64, 2> PublishedWorld{ ~0ull, ~0ull }; // the network's revision and construction's
         // Seconds paid patrollers have been on duty, all together: the audit's count,
         // like KestrelLiftsComponent::OperatorSeconds.
         OLO_SERIALIZE(Skip)

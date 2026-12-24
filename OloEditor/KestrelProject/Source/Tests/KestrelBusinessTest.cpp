@@ -141,7 +141,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(bought.at("before"), without.at("before")) << "one season until the restaurant opens";
         EXPECT_EQ(control.Business().at("meals"), 0);
         EXPECT_GT(bought.at("after").at("meals").get<f64>(), 0.0) << "guests eat at the restaurant the player built";
-        for (const char* figure : { "satisfaction", "visitors", "result_minor" })
+        // Not the visitors: over 12 seeds the restaurant moved them by less than 0.5% either way.
+        for (const char* figure : { "satisfaction", "result_minor" })
             EXPECT_GT(bought.at("after").at(figure).get<f64>(), without.at("after").at(figure).get<f64>()) << figure;
     }
 
@@ -616,9 +617,11 @@ namespace Kestrel::Tests
         EXPECT_EQ(Text("Route Return Label"), "Lesson 3   /   Set 4");
         EXPECT_EQ(Text("Route Edit Label"), "2 instructors   /   Hire one");
         Click("Route Return");
+        Steps(2); // the clock stands still: the new value comes through the views alone, a frame each
         EXPECT_EQ(SkiSchool::Find(*m_Scene)->LessonPrice, 400);
         EXPECT_EQ(Text("Route Return Label"), "Lesson 4   /   Set 5");
         Click("Route Edit");
+        Steps(2);
         EXPECT_EQ(school().Instructors, 3u);
         EXPECT_EQ(Text("Route Edit Label"), "3 instructors   /   Hire one");
 

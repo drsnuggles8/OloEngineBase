@@ -239,6 +239,14 @@ namespace Kestrel::Tests
         for (const bool lift : { true, false })
             WalkThrough<World::Link>(lift ? "a lift's return" : "a piste's return", { World::Link::Connected }, [lift](World::Link link)
                                      { return Problems::Of(link, lift); });
+        // A way back that only lacks snow is the piste's row in the list; the player has nothing to open.
+        for (const bool lift : { true, false })
+        {
+            const auto snow = Problems::Of(World::Link::Closed, lift, true);
+            ExpectNamed(snow, "a return without snow");
+            EXPECT_EQ(snow->Level, Level::Expected);
+            EXPECT_NE(snow->Why, Problems::Of(World::Link::Closed, lift)->Why);
+        }
         // A closing lift stops for the night too, and says it serves its queue first.
         EXPECT_EQ(L::Describe({ L::LiftState::Closing, L::StopCause::AfterHours }, 0), "Closing: it serves this queue, then stops.");
     }
@@ -288,7 +296,38 @@ namespace Kestrel::Tests
         }
         EXPECT_EQ(Problems::Of(P::SweepState::Pending, false, true, true)->Level, Level::Warning) << "nobody hired";
         EXPECT_EQ(Problems::Of(P::SweepState::Pending, true, false, false)->Level, Level::Expected) << "before the lifts open nobody misses it";
-        EXPECT_EQ(Problems::Of(P::SweepState::Pending, true, false, true)->Level, Level::Warning);
+        EXPECT_EQ(Problems::Of(P::SweepState::Pending, true, false, true)->Level, Level::Note) << "the crew gets there by itself";
+    }
+
+    TEST(KestrelProblemStates, ARunSaysWhatSnowItNeedsAndWhenItUsuallyOpens)
+    {
+        WalkThrough<Snow::RunCover>("run cover", { Snow::RunCover::Open }, [](Snow::RunCover cover)
+                                    { return Problems::OfCover(cover, 125, 200, 20); });
+        const auto thin = Problems::OfCover(Snow::RunCover::Thin, 125, 200, 20);
+        EXPECT_EQ(thin->Why.ToView(), "It has 12 of 20 cm of packed snow where it is thinnest.");
+        EXPECT_EQ(thin->Helps.ToView(), "It usually opens in about 3 weeks, or sooner with snow guns.");
+        EXPECT_GT(Problems::OfCover(Snow::RunCover::Thin, 0, 200, 20)->Weight, thin->Weight) << "the barest first";
+        EXPECT_EQ(Snow::DescribeOpening(0), "It rarely opens this season without snow guns.");
+        EXPECT_EQ(Snow::DescribeOpening(3), "It usually opens in a few days, or sooner with snow guns.");
+        EXPECT_EQ(Snow::DescribeOpening(10), "It usually opens in about a week, or sooner with snow guns.");
+    }
+
+    // The owner, 2026-12-24: hungry guests and cold guests are two problems, each told once a day.
+    TEST(KestrelProblemStates, HungryAndColdGuestsAreProblemsOfTheirOwnWhenTheyAreMany)
+    {
+        using enum Reputation::Cause;
+        EXPECT_FALSE(Problems::OfGoneHome(Cold, 19, 350, false)) << "nineteen are not many";
+        EXPECT_FALSE(Problems::OfGoneHome(Hunger, 25, 543, true)) << "with a restaurant a few still miss it";
+        EXPECT_FALSE(Problems::OfGoneHome(Fatigue, 300, 350, false)) << "only these two";
+        const auto hungry = Problems::OfGoneHome(Hunger, 1'330, 1'500, false), cold = Problems::OfGoneHome(Cold, 20, 350, false);
+        ExpectNamed(hungry, "hungry");
+        ExpectNamed(cold, "cold");
+        EXPECT_EQ(hungry->What.ToView(), "1,330 guests went home hungry");
+        EXPECT_EQ(cold->What.ToView(), "20 guests went home cold");
+        EXPECT_EQ(hungry->DailyEvent.ToView(), "Guests go home hungry. Build a hut or restaurant where they pass.");
+        EXPECT_EQ(cold->DailyEvent.ToView(), "Guests go home cold. A hut or restaurant on the way warms them up.");
+        EXPECT_TRUE(Problems::OfGoneHome(Hunger, 40, 350, true)->Why.ToView().ends_with("in time.")) << "there is a kitchen, too far or too late";
+        ExpectNamed(Problems::OfGoneHome(Cold, 40, 350, true), "cold beside a kitchen");
     }
 
     TEST(KestrelProblemStates, EveryIdleBuildingIsNamed)
@@ -421,10 +460,34 @@ namespace Kestrel::Tests
         const auto about = Problems::About(scene, mountain.Run);
         ASSERT_FALSE(about.IsEmpty());
         EXPECT_EQ(about[0].Cause, Cause::SweepPending) << about[0].Why.ToView();
-        EXPECT_EQ(about[0].Level, Level::Warning) << "guests are kept off it while the lifts run";
+        EXPECT_EQ(about[0].Level, Level::Note) << "guests are kept off it while the lifts run, and the crew is on its way"
     }
 
-    // The slice valley on a new game's first day: bare ground, a tow and its piste.
+    // A hurt skier nobody has reached is the worst thing in the list, at its piste.
+    TEST_F(KestrelProblems, AHurtSkierComesFirstUntilHelpIsThere)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene));
+        const Mountain mountain = Build(scene, 1);
+        Open(scene, mountain);
+        ApplyNow(scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 0, 0, static_cast<u32>(P::SweepPolicy::Off), 0 });
+        RunUntil(scene, At(9));
+        auto& patrol = *P::Find(scene);
+        patrol.Tasks.Add({ .Id = 1, .Subject = 1, .Segment = 221, .ReportedAt = Clock::Now(scene), .Kind = P::TaskKind::Crash });
+        const auto list = Problems::Collect(scene);
+        ASSERT_FALSE(list.IsEmpty());
+        EXPECT_EQ(list[0].Cause, Cause::SkierHurt);
+        EXPECT_EQ(list[0].Level, Level::Serious);
+        EXPECT_TRUE(list[0].Things.Contains(mountain.Run));
+        EXPECT_EQ(list[0].Why.ToView(), std::format("The valley rescue is there in {} min.", P::Tuning::kOutsideHelpSeconds / 60));
+        EXPECT_TRUE(list[0].Helps.ToView().starts_with("Hire a ski patrol")) << "nobody is hired";
+        patrol.Tasks[0].State = P::TaskState::Working;
+        patrol.Tasks[0].Patroller = 1;
+        patrol.Tasks[0].ReachedAt = Clock::Now(scene);
+        EXPECT_EQ(FindCause(Problems::Collect(scene), Cause::SkierHurt), nullptr) << "somebody is with them";
+    }
+
+    // The slice valley in a January on bare ground: a tow and its piste.
     TEST(KestrelProblemsInTheValley, TheFirstTowSaysWhatIsMissingStepByStep)
     {
         Ref<Scene> world;
@@ -443,11 +506,16 @@ namespace Kestrel::Tests
         EXPECT_EQ(way->Level, Level::Warning);
 
         ApplyNow(scene, C::kOpen, C::ObjectCommand{ run });
-        EXPECT_EQ(FindCause(Problems::About(scene, tow), Cause::ReturnClosed), nullptr);
+        const auto opened = Problems::About(scene, tow);
+        way = FindCause(opened, Cause::ReturnClosed);
+        ASSERT_NE(way, nullptr) << "guests still cannot come down: the piste has no snow";
+        EXPECT_EQ(way->Why, Problems::Of(World::Link::Closed, true, true)->Why) << "and there is nothing left to open";
+        EXPECT_EQ(way->Level, Level::Expected);
         const auto piste = Problems::About(scene, run);
         const auto* bare = FindCause(piste, Cause::NoSnow);
-        ASSERT_NE(bare, nullptr) << "a new January game starts without snow";
-        EXPECT_EQ(bare->Why.ToView(), "There is no snow on it.");
+        ASSERT_NE(bare, nullptr) << "this January starts on bare ground";
+        EXPECT_TRUE(bare->Why.ToView().starts_with("It has 0 of ")) << bare->Why.ToView();
+        EXPECT_EQ(FindCause(piste, Cause::ReturnClosed), nullptr) << "no other piste is closed";
         EXPECT_EQ(bare->What.ToView(), "Larch Meadow lacks snow");
         const auto list = Problems::Collect(scene);
         ASSERT_NE(FindCause(list, Cause::NoSnow), nullptr);

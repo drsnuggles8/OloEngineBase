@@ -63,8 +63,11 @@ struct OloRtProbeHit
     // through the shared alpha helper's UV path. Returned rather than kept
     // internal because it is what makes the alpha decision auditable from
     // outside: a caller can check the UV the confirmation would have sampled.
-    // zw = 0, reserved.
-    vec4 UVAndPad;
+    // zw = x and y of the hit instance's translation, render-relative like the
+    // transform it comes from (z is in the last lane of this struct). It names the
+    // object by where it stood when the ray hit it: the slots above can be dead
+    // or reused before the CPU reads them (#2167).
+    vec4 UVAndInstanceOriginXY;
     // xyz = the hit's WORLD-space shading normal through the shared
     //       inverse-transpose (include/RayHitNormalTransform.glsl), zero on a
     //       miss or on a degenerate/singular input.
@@ -75,9 +78,9 @@ struct OloRtProbeHit
     //       test can show it disagreeing with the corrected normal under a
     //       non-uniform instance transform, on real hardware, rather than
     //       asserting a difference that only a CPU model claims. Nothing in
-    //       the renderer reads it. w = 0.
-    // See #1326.
-    vec4 LegacyDirectBasisNormal;
+    //       the renderer reads it. See #1326.
+    // w   = z of the hit instance's translation; 0 on a miss.
+    vec4 LegacyDirectBasisNormalAndInstanceOriginZ;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer OloRtHitBuffer
@@ -154,9 +157,9 @@ void main()
     OloRtProbeHit result;
     result.DistanceAndBarycentrics = vec4(-1.0, 0.0, 0.0, 0.0);
     result.Ids = uvec4(0u);
-    result.UVAndPad = vec4(0.0);
+    result.UVAndInstanceOriginXY = vec4(0.0);
     result.WorldNormalAndWindingSign = vec4(0.0);
-    result.LegacyDirectBasisNormal = vec4(0.0);
+    result.LegacyDirectBasisNormalAndInstanceOriginZ = vec4(0.0);
 
     // A malformed ray is UNDEFINED BEHAVIOUR at rayQueryInitializeEXT, not a
     // miss: the spec requires finite origin/direction/bounds, tMin >= 0 and
@@ -230,6 +233,9 @@ void main()
             vec4(rayQueryGetIntersectionTEXT(rayQuery, true), barycentrics.x, barycentrics.y, 1.0);
         result.Ids.x = instanceSlot;
         result.Ids.y = uint(rayQueryGetIntersectionPrimitiveIndexEXT(rayQuery, true));
+        const mat4x3 objectToWorld = rayQueryGetIntersectionObjectToWorldEXT(rayQuery, true);
+        result.UVAndInstanceOriginXY.zw = objectToWorld[3].xy;
+        result.LegacyDirectBasisNormalAndInstanceOriginZ.w = objectToWorld[3].z;
         if (instanceSlot < u_RayTracing.InstanceSlotCount)
         {
             const GPUSceneInstance instance = instances.Instances[instanceSlot];
@@ -238,15 +244,13 @@ void main()
             if (instance.GeometryIndex < u_RayTracing.GeometrySlotCount)
             {
                 const GPUSceneGeometry geometry = geometries.Geometries[instance.GeometryIndex];
-                result.UVAndPad =
-                    vec4(oloRayTracingHitUV(geometry, result.Ids.y, barycentrics), 0.0, 0.0);
+                result.UVAndInstanceOriginXY.xy = oloRayTracingHitUV(geometry, result.Ids.y, barycentrics);
 
                 // The hit normal, through the ray query's OWN matrices — the
                 // same pair RayTracedSurfaceHit.glsl and RayTracedReflection
                 // use, and the same shared algebra (#1326). This is what makes
                 // the correction observable on a device instead of only in a
                 // CPU model of it.
-                const mat4x3 objectToWorld = rayQueryGetIntersectionObjectToWorldEXT(rayQuery, true);
                 const mat4x3 worldToObject = rayQueryGetIntersectionWorldToObjectEXT(rayQuery, true);
                 const vec3 objectNormal =
                     oloRayTracingHitObjectNormal(geometry, result.Ids.y, barycentrics);
@@ -260,8 +264,8 @@ void main()
 
                 const vec3 legacy = mat3(objectToWorld) * objectNormal;
                 const float legacyLen = length(legacy);
-                result.LegacyDirectBasisNormal =
-                    vec4((legacyLen > 1e-12 && !isinf(legacyLen)) ? (legacy / legacyLen) : vec3(0.0), 0.0);
+                result.LegacyDirectBasisNormalAndInstanceOriginZ.xyz =
+                    (legacyLen > 1e-12 && !isinf(legacyLen)) ? (legacy / legacyLen) : vec3(0.0);
             }
         }
     }

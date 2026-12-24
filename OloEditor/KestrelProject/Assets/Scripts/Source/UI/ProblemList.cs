@@ -42,7 +42,8 @@ namespace Kestrel.UI
         Snow,
         School,
         FoodStop,
-        Reputation
+        Reputation,
+        DailyEvent
     }
 
     /// <summary>Something in the resort that does not work: what, why, and what helps (#2177). The words
@@ -64,9 +65,11 @@ namespace Kestrel.UI
         /// problem from a known one whose words or number changed.</summary>
         internal readonly uint Cause;
         internal readonly ulong[] Things;
+        /// <summary>What the feed says of it, once a day, or empty: then it says <see cref="What"/> whenever it comes back.</summary>
+        internal readonly string DailyEvent;
 
         public ResortProblem(ProblemLevel level, string what, string why, string helps, int lift = -1, ulong building = 0, long weight = 0,
-                             uint cause = 0, ulong[] things = null)
+                             uint cause = 0, ulong[] things = null, string dailyEvent = "")
         {
             Level = level;
             What = what;
@@ -77,6 +80,7 @@ namespace Kestrel.UI
             Weight = weight;
             Cause = cause;
             Things = things ?? Array.Empty<ulong>();
+            DailyEvent = dailyEvent;
         }
 
         public bool HasPlace => Lift >= 0 || Building != 0;
@@ -111,7 +115,7 @@ namespace Kestrel.UI
         internal static string Describe(ProblemText text, uint value, float metres = 0) =>
             InternalCalls.Problems_GetWords((uint)text, value, metres) ?? "";
 
-        /// <summary>The module's rows: "level, cause, lift, things, weight, what, why, helps", separated by
+        /// <summary>The module's rows: "level, cause, lift, things, weight, what, why, helps, daily event", separated by
         /// tabs. <paramref name="hudLift"/> turns a lift's native ID into the HUD's, or -1.</summary>
         internal static List<ResortProblem> Parse(string rows, Func<ulong, int> hudLift)
         {
@@ -121,8 +125,8 @@ namespace Kestrel.UI
             foreach (string row in rows.Split('\n'))
             {
                 string[] parts = row.Split('\t');
-                if (parts.Length != 8)
-                    throw new FormatException($"A problem has 8 fields, not {parts.Length}: '{row}'");
+                if (parts.Length != 9)
+                    throw new FormatException($"A problem has 9 fields, not {parts.Length}: '{row}'");
                 string[] ids = parts[3].Length == 0 ? Array.Empty<string>() : parts[3].Split(' ');
                 var things = new ulong[ids.Length];
                 for (int i = 0; i < ids.Length; ++i)
@@ -131,16 +135,19 @@ namespace Kestrel.UI
                 problems.Add(new ResortProblem((ProblemLevel)int.Parse(parts[0], CultureInfo.InvariantCulture), OverlayDescription.Unescape(parts[5]),
                                                OverlayDescription.Unescape(parts[6]), OverlayDescription.Unescape(parts[7]), lift == 0 ? -1 : hudLift(lift),
                                                things.Length > 0 ? things[0] : 0, long.Parse(parts[4], CultureInfo.InvariantCulture),
-                                               uint.Parse(parts[1], CultureInfo.InvariantCulture), things));
+                                               uint.Parse(parts[1], CultureInfo.InvariantCulture), things, OverlayDescription.Unescape(parts[8])));
             }
             return problems;
         }
 
-        // Kestrel::Problems::Cause, the three the panel words in another place.
-        private const uint NotOpen = 0, TestRun = 1, LongQueue = 7;
-        // Characters that fit the status card's width in the small type, and problems that fit its height.
-        private const int PanelColumns = 56;
+        // Kestrel::Problems::Cause: the three the panel words in another place, and what the rating shows.
+        private const uint NotOpen = 0, TestRun = 1, LongQueue = 7, GuestTrouble = 21;
+        // A panel is about its thing, not a list of everything.
         private const int PanelProblems = 2;
+
+        /// <summary>Whether its beginning is an event for the feed (#2207): not a note, which can wait in the
+        /// list, nor what the rating's panel adds up over the day.</summary>
+        internal static bool IsNews(ResortProblem problem) => problem.Level >= ProblemLevel.Warning && problem.Cause != GuestTrouble;
 
         /// <summary>Why a lift or piste does not work, for its panel's second line, or null: a queue has a
         /// card of its own.</summary>
@@ -164,17 +171,17 @@ namespace Kestrel.UI
                 if (told++ == PanelProblems)
                     break;
                 if (!summary.Contains(problem.Why))
-                    summary += "\n" + string.Join("\n", OverlayDescription.Wrap(problem.Why, PanelColumns));
+                    summary += "\n" + problem.Why;
                 if (problem.Helps.Length > 0 && problem.Cause != NotOpen && problem.Cause != TestRun)
-                    summary += "\n" + string.Join("\n", OverlayDescription.Wrap("Helps: " + problem.Helps, PanelColumns));
+                    summary += "\nHelps: " + problem.Helps;
             }
             return summary;
         }
 
         /// <summary>What the pointer says about a thing: its name, then why it does not work. Null when it
         /// works.</summary>
-        internal static string Hover(string name, IReadOnlyList<ResortProblem> about, int columns) =>
-            about == null || about.Count == 0 ? null : name + "\n" + string.Join("\n", OverlayDescription.Wrap(about[0].Why, columns));
+        internal static string Hover(string name, IReadOnlyList<ResortProblem> about) =>
+            about == null || about.Count == 0 ? null : name + "\n" + about[0].Why;
 
         /// <summary>Why the listed thing does not work, or null when the list does not name it.</summary>
         internal static string WhyOf(IReadOnlyList<ResortProblem> problems, ulong construction)
@@ -186,77 +193,26 @@ namespace Kestrel.UI
         }
     }
 
-    /// <summary>Which problems are worth a short notice: a serious one that was not there before (#2177).
-    /// What is wrong when a game starts or is loaded waits in the list, and one that comes and goes is
-    /// announced at most once a day.</summary>
-    internal sealed class ProblemNotices
-    {
-        private readonly Dictionary<(uint Cause, ulong Thing), long> m_ToldOn = new Dictionary<(uint, ulong), long>();
-        private HashSet<(uint Cause, ulong Thing)> m_Known = new HashSet<(uint, ulong)>(), m_Now = new HashSet<(uint, ulong)>();
-        private bool m_Started;
-
-        /// <summary>The notice to show now, or null; called every frame. <paramref name="problems"/> is null
-        /// until there is a list.</summary>
-        public string Next(IReadOnlyList<ResortProblem> problems, long day)
-        {
-            if (problems == null)
-                return null;
-            string notice = null;
-            m_Now.Clear();
-            foreach (ResortProblem problem in problems)
-            {
-                if (problem.Level != ProblemLevel.Serious)
-                    continue;
-                bool isNew = false;
-                if (problem.Things.Length == 0)
-                    isNew = Tell(problem.Cause, 0, day);
-                foreach (ulong thing in problem.Things)
-                    isNew |= Tell(problem.Cause, thing, day);
-                if (isNew && notice == null)
-                    notice = Text(problem);
-            }
-            (m_Known, m_Now) = (m_Now, m_Known);
-            bool first = !m_Started;
-            m_Started = true;
-            return first ? null : notice;
-        }
-
-        // True when it was not there a moment ago and has not been told today.
-        private bool Tell(uint cause, ulong thing, long day)
-        {
-            var key = (cause, thing);
-            m_Now.Add(key);
-            if (m_Known.Contains(key) || (m_ToldOn.TryGetValue(key, out long told) && told == day))
-                return false;
-            m_ToldOn[key] = day;
-            return true;
-        }
-
-        // The notice holds one line.
-        private const int Columns = 72;
-
-        internal static string Text(ResortProblem problem)
-        {
-            string all = $"{problem.What}. {problem.Why}";
-            return all.Length <= Columns ? all : problem.What + ".";
-        }
-    }
-
     /// <summary>The module's list, read again about once a second: the list waits for the player, so it
     /// need not follow every tick of a fast clock.</summary>
     internal sealed class NativeProblems
     {
         private const float ReadSeconds = 1.0f;
-        private float m_Age = ReadSeconds;
+        private float m_Age;
+        private ulong m_Now;
         private string m_Rows;
 
         public List<ResortProblem> List { get; private set; }
 
+        /// <summary>Reads at once until there is a list, and when the clock went back: an earlier save was
+        /// loaded, and the feed must not take what it holds for news.</summary>
         /// <returns>True when the list changed.</returns>
-        public bool Refresh(float dt, Func<ulong, int> hudLift)
+        public bool Refresh(float dt, ulong now, Func<ulong, int> hudLift)
         {
             m_Age += dt;
-            if (m_Age < ReadSeconds)
+            bool wait = List != null && now >= m_Now && m_Age < ReadSeconds;
+            m_Now = now;
+            if (wait)
                 return false;
             m_Age = 0;
             string rows = InternalCalls.Problems_GetList();

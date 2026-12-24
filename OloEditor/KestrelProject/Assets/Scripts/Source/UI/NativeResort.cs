@@ -101,7 +101,10 @@ namespace Kestrel.UI
         public WeatherView? Weather { get; private set; }
         public long? Money { get; private set; }
         public int? Guests { get; private set; }
-        public string GuestFeedback { get; private set; }
+        /// <summary>How today is going for its guests; null before the first one came.</summary>
+        public GuestDay Today { get; private set; }
+        /// <summary>What today's lessons did, or null before the first one (#1859).</summary>
+        public string Lessons => SkiSchoolView.Feedback(ReadSchool("LessonsToday"), ReadSchool("LearnedToday"), ReadSchool("AverageGain"), ReadSchool("PromotedToday"));
         /// <summary>The ski patrol (#1857); unavailable in a resort without one.</summary>
         public PatrolView Patrol { get; } = new PatrolView();
         /// <summary>Meals sold today and what they brought in, at every kitchen; null without guests.</summary>
@@ -113,7 +116,7 @@ namespace Kestrel.UI
         internal KestrelReputation Reputation { get; } = new KestrelReputation();
         internal string MissingRating { get; private set; } = "unavailable";
         public IReadOnlyList<ILiftView> Lifts => m_Lifts.Available ? m_Lifts.Rows : null;
-        public IReadOnlyList<ResortNotification> Notifications => null; // #1864 supplies the first lift disruption alerts.
+        public IReadOnlyList<ResortNotification> Notifications => null; // #1864; ResortEvents names what the other views show
         public ILiftView FindLift(int id) => m_Lifts.ById.TryGetValue(id, out ILiftView lift) ? lift : null;
         public IReadOnlyList<IBuildingView> Buildings => m_Buildings;
 
@@ -124,6 +127,8 @@ namespace Kestrel.UI
         public SimSpeed MaxSpeed { get; private set; }
         public bool Advancing { get; private set; }
         public string StopReason { get; private set; }
+        public bool InSkiSeason { get; private set; } = true;
+        public ClockEvent? StoppedBy => m_StopKind == ClockStopKind.Event ? (ClockEvent)m_StopClass : (ClockEvent?)null;
         public string SpeedRefusal { get; private set; }
         public string AdvanceRefusal { get; private set; }
         public uint DefaultStopMask { get; private set; }
@@ -139,7 +144,7 @@ namespace Kestrel.UI
         /// <returns>True when the list changed.</returns>
         internal bool RefreshProblems(float dt)
         {
-            if (!m_Problems.Refresh(dt, m_Lifts.HudId))
+            if (!m_Problems.Refresh(dt, Now, m_Lifts.HudId))
                 return false;
             ++Revision;
             return true;
@@ -197,17 +202,17 @@ namespace Kestrel.UI
             {
                 m_GuestVersion = guestVersion;
                 int? guests = ReadGuests();
-                string feedback = guests.HasValue ? ReadGuestFeedback() : null;
                 bool food = guests.HasValue && GameState.ReadColumn(GuestsView, "MealsToday", ref m_GuestTotal) == 1 &&
                             GameState.ReadColumn(GuestsView, "FoodRevenueToday", ref m_FoodIncome) == 1;
                 ulong? meals = food ? m_GuestTotal[0] : (ulong?)null;
                 long? income = food ? m_FoodIncome[0] : (long?)null;
-                if (Guests != guests || GuestFeedback != feedback || MealsToday != meals || FoodIncomeToday != income)
+                GuestDay today = guests.HasValue ? ReadToday(income) : null;
+                if (Guests != guests || !Equals(Today, today) || MealsToday != meals || FoodIncomeToday != income)
                 {
                     MealsToday = meals;
                     FoodIncomeToday = income;
                     Guests = guests;
-                    GuestFeedback = feedback;
+                    Today = today;
                     ++Revision;
                 }
             }
@@ -261,39 +266,23 @@ namespace Kestrel.UI
             return m_Ledger.Complete ? m_Ledger.Balance(book.Resort, book.Owner, LedgerAccount.Cash) : null;
         }
 
-        private static readonly (string Column, string Label)[] s_Complaints =
-        {
-            ("QueueComplaints", "Queues"), ("RunComplaints", "Runs"), ("CrowdingComplaints", "Crowds"),
-            ("CrashComplaints", "Crashes"), ("PriceComplaints", "Prices"), ("WeatherComplaints", "Weather"),
-            ("HungerComplaints", "Hunger"), ("ColdComplaints", "Cold"), ("FatigueComplaints", "Fatigue")
-        };
-
         // One aggregate row. No individual skier crosses the script boundary.
-        private string ReadGuestFeedback()
+        private GuestDay ReadToday(long? foodIncome)
         {
-            if (GameState.ReadColumn(GuestsView, "ArrivedToday", ref m_GuestTotal) != 1 || m_GuestTotal[0] == 0 ||
-                GameState.ReadColumn(GuestsView, "Satisfaction", ref m_GuestColumn) != 1 ||
+            if (GameState.ReadColumn(GuestsView, "ArrivedToday", ref m_GuestTotal) != 1 || m_GuestTotal[0] == 0)
+                return null;
+            ulong arrived = m_GuestTotal[0];
+            if (GameState.ReadColumn(GuestsView, "Satisfaction", ref m_GuestColumn) != 1 ||
                 GameState.ReadColumn(GuestsView, "MealsToday", ref m_GuestTotal) != 1)
                 return null;
-            uint score = m_GuestColumn[0];
-            ulong meals = m_GuestTotal[0];
-            ulong most = 0;
-            string cause = null;
-            foreach (var reason in s_Complaints)
+            var today = new GuestDay { Arrived = arrived, SatisfactionPercent = (int)((m_GuestColumn[0] + 5) / 10), Meals = m_GuestTotal[0], FoodIncome = foodIncome };
+            for (int i = 0; i < GuestDay.Reasons.Length; ++i)
             {
-                if (GameState.ReadColumn(GuestsView, reason.Column, ref m_GuestTotal) != 1)
+                if (GameState.ReadColumn(GuestsView, GuestDay.Reasons[i].Column, ref m_GuestTotal) != 1)
                     return null;
-                if (m_GuestTotal[0] > most)
-                {
-                    most = m_GuestTotal[0];
-                    cause = reason.Label;
-                }
+                today.Complaints[i] = m_GuestTotal[0];
             }
-            string line = $"Satisfaction {(score + 5) / 10}%   |   Meals {meals}";
-            // Only once a ski school (#1859) has a pupil today.
-            if (SkiSchoolView.Feedback(ReadSchool("LessonsToday"), ReadSchool("LearnedToday"), ReadSchool("AverageGain"), ReadSchool("PromotedToday")) is string lessons)
-                line += $"   |   {lessons}";
-            return cause == null ? line : $"{line}   |   {cause} ({most})";
+            return today;
         }
 
         // 0 in a resort without a ski school.
@@ -366,6 +355,7 @@ namespace Kestrel.UI
             Advancing = advancing;
             m_StopKind = stop;
             m_StopClass = stopClass;
+            InSkiSeason = Read("Phase") != 2; // OperatingPhase::OffSeason in KestrelCalendar.h
             StopReason = stop switch
             {
                 ClockStopKind.Target => "target reached",

@@ -31,6 +31,7 @@
 #include "OloEngine/Renderer/Water/WaterShoreDepth.h"
 #include "OloEngine/Renderer/Water/WaterShoreDepthSystem.h"
 #include "OloEngine/Renderer/WaterSurface.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 

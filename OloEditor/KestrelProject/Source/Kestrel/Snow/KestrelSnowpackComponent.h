@@ -19,6 +19,13 @@ namespace Kestrel
         inline constexpr i32 kHistoryHours = 72;
         inline constexpr i32 kResolution = kTiles * OloEngine::Snowpack::Grid::kSide;
         inline constexpr i32 kMaxWear = 1000;
+        // The density grooming packs snow to, kg/m³. A run's depth is counted at it.
+        inline constexpr i32 kPackedDensity = 320;
+        // Traffic never pushes away the last packed layer, in g/m² of water: 30 cm of
+        // packed snow. A cell is several times wider than a run and a bank is the next
+        // cell, so without it one busy day would carry a run's snow off the run and
+        // close it in midwinter (#2169). Weather alone takes the rest.
+        inline constexpr i32 kPackedBase = 300 * kPackedDensity;
 
         // Fluxes use the same area integral as Grid::IntegratedMass.
         // A sector is one permanent tile, regardless of subdivision.
@@ -72,6 +79,16 @@ namespace Kestrel
             Count
         };
 
+        // Whether a run has the snow it needs (KestrelRunSnow.h). A run is measured
+        // within a tick of being built, and stays closed until then.
+        enum class RunCover : u32
+        {
+            Unmeasured,
+            Open,
+            Thin,
+            Count
+        };
+
         // One order/report per construction object. A replacement has a new
         // asset and starts empty. Water is in milligrams throughout.
         struct Operation
@@ -85,6 +102,19 @@ namespace Kestrel
             i32 Units = 0; // cells groomed, litres sprayed or crew hours
             i32 WetTenths = 0;
             i64 Cost = 0;
+            // Runs only: whether the snow is enough, its depth at the thinnest place,
+            // and for a closed run the days until it opens in the region's average
+            // weather (0: not before the season ends).
+            RunCover Cover = RunCover::Unmeasured;
+            i32 SnowMm = 0;
+            i32 OpensInDays = 0;
+        };
+
+        // The fine addresses a run covers.
+        struct RunCells
+        {
+            u64 Asset = 0;
+            OloEngine::TArray<i32> Addresses;
         };
 
         inline constexpr u64 kTankMg = 2'000'000'000'000ull;
@@ -118,6 +148,7 @@ namespace Kestrel
             u64 OperationsRevision = 1;
             u64 PublishedOperations = 0;
             u64 PublishedSite = 0;
+            OloEngine::TArray<RunCells> Runs;
 
             bool Refine(i32 tile);
         };
@@ -129,3 +160,12 @@ namespace Kestrel
         Snow::Field Mountain;
     };
 } // namespace Kestrel
+
+namespace OloEngine
+{
+    template<>
+    struct TIsTriviallyRelocatable<Kestrel::Snow::RunCells>
+    {
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Kestrel::Snow::RunCells::Addresses)>;
+    };
+} // namespace OloEngine

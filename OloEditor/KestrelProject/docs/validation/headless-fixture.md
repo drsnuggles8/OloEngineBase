@@ -76,11 +76,15 @@ The first three are the interactive-versus-headless cells of the
 ## The start scene
 
 The [start fixture](../../Fixtures/cp0-start.json) names `Scenes/KestrelStart.olo` and adds nothing:
-NewWorld builds its starting state, as it does for the editor's Play and a new game.
+NewWorld builds its starting state, as it does for the editor's Play and a new game, so it starts on
+1 November 1950 after a [simulated October](../gameplay/snowpack.md#before-the-first-day). The
+[January fixture](../../Fixtures/cp0-start-january.json) is the same scene on 1 January with bare ground,
+for tests that need the lifts open on the first morning. A fixture on the start scene that needs its own
+day states it in `data` ([parameters](simulation-clock.md#the-start-of-a-world)).
 `KestrelWorld.TheStartSceneAndAFixtureNamingItBuildTheSameWorld` proves the two paths give the same
 digest at the start and after 120 steps, and the driver runs the fixture in OloServer.
 
-The Snowpack row of `KestrelInvariance` starts this fixture with seed 42. A six-hour
+The Snowpack row of `KestrelInvariance` starts the January fixture with seed 42. A six-hour
 storm supplies the initial snow. A save after the first hour includes traffic, then
 the trace advances through hours two and three on every replay variant. See the
 [layout and station experiments](snowpack-evidence.md).
@@ -177,28 +181,29 @@ New-Item -ItemType Directory -Force ../build-cached | Out-Null
 ## First Descent lab
 
 Run the [playable fixture](../../Fixtures/cp1-first-descent.json) against the same
-`Scenes/KestrelStart.olo` as a new sandbox. The 10 km Slice Valley DEM supplies the
-ground for every quote. Neither the scene nor the launcher builds anything. In the
-**First Descent lab**, the launcher submits the test staffing command and advances
-to 08:25 on 1 January 1950. F6 offers the same opt-in in an empty valley before
-that instant in loose Play. New sandbox [hires operators automatically](../gameplay/lifts.md).
+`Scenes/KestrelStart.olo` as a new game. The 10 km Slice Valley DEM supplies the
+ground for every quote. Neither the scene nor the launcher builds anything. The fixture,
+and the launcher's scripted check `--playtest-cp1`, submit the test staffing command and
+advance to 08:25 on 1 January 1950, on the snow since October, because a run without snow does not open. No player can: a new game
+starts on 1 November and
+[hires operators automatically](../gameplay/lifts.md).
 An eligible lift without coverage under the resort limit stops with `NoOperators`.
 Continue restores the saved policy. Both use the native economy's morning visitors.
 
-At this site a valley station inside the blue posts also serves as its own access
-node. The 45 m radius around (342, −1816) metres is a map layout choice for this
+At this site a valley station inside the base area also serves as its own access
+node. The 45 m radius around (3545, −2805) metres is a map layout choice for this
 experiment. A lift outside can still be a transfer. The lab builds the unlocked
-rope tow from the centre to (342, −2070), then Larch Meadow from the top via
-(381, −2070) and (381, −1816) to the bottom. The two end joins share the lift's
+rope tow from the centre to (3545, −3059), then Larch Meadow from the top via
+(3495, −3060) and (3483, −2804) to the bottom. The two end joins share the lift's
 stations. The commands pay for both builds and two concurrent tests. Opening
 follows one test duration later. The [day run](../../Fixtures/cp1-first-descent-day.json)
 ends at 18:00. No manual visitor source runs on this map.
 
 The 600-seat/hour tow offers one seat every six seconds before missed boardings.
-The piste has 332 m of centre line at 12 m wide, or 3,984 m². Its three segments
-hold 9 + 60 + 9 skiers at the trail tool's experimental 50 m² each. At 6 m/s
-the three individually rounded travel times total 57 s. A roughly 106 s ride
-including unloading plus the descent gives about 27 guests in motion at rated
+The piste has 368 m of centre line at 12 m wide, or 4,420 m². Its three segments
+hold 12 + 61 + 14 skiers at the trail tool's experimental 50 m² each. At 6 m/s
+the three individually rounded travel times total 63 s. A roughly 106 s ride
+including unloading plus the descent gives about 28 guests in motion at rated
 capacity, before waiting, decisions, skill differences and breaks. The queue
 absorbs excess demand. Report actual arrivals, peak concurrent visitors, riders,
 skiers and departures separately. A rendered count belongs to a capture.
@@ -278,7 +283,8 @@ python OloEditor/KestrelProject/Fixtures/run_headless.py --server bin/Release/Ol
 
 The driver runs every configuration twice on the seed and requires equal digests, then compares across
 configurations: each dearer day pass sells fewer passes and keeps more people at home, the best takings
-lie inside the price range, and the restaurant sells meals and raises satisfaction, visitors and the daily result. It prints the
+lie inside the price range, and the restaurant sells meals and raises satisfaction and the daily result. Over 12 seeds on the start area at 1,543 m it moved the
+number of visitors by less than 0.5% either way, so they are printed and not checked. The driver prints the
 response table and writes `cp2-summary.json`. `KestrelFirstBusiness.*` in `Kestrel-Tests` runs the
 valley season and a four-group region through the same fixture, and checks that the audit fails when a pass, a
 wage or a lift cost is posted twice or a day, a wage or a visitor goes missing.
@@ -318,6 +324,28 @@ both. They differ in nothing else, so the reports compare what each service does
 ```
 
 `KestrelResortServices.*` runs the first weeks of such a region, over a month's end, with every invariant.
+
+<a id="first-winter"></a>
+
+## First winter
+
+The [first winter](../../Fixtures/cp2-first-winter.json) (#2169) plays a new game's own start: it states no day, so it
+follows the start scene. The First Descent tow and piste are built and opened on the first morning with the opening
+money, and nobody touches the resort after that. The lifts then run from the season's start on 15 December even while
+the run is closed for want of snow, the dearest thing a player can do in a late winter. The [second configuration](../../Fixtures/cp2-first-winter-season.json)
+also draws the whole bank credit line on the first morning and leaves it unspent, so the difference is the loan's cost.
+Every day at 08:00 `WinterAudit` (`Source/Kestrel/Simulation/KestrelWinterAudit.cpp`) records the depth along the run,
+the median depth and the white share of four altitude bands, the runs open, the panel's estimate and the cash; the First
+Business audit checks the money. [The first winter](first-winter.md) has the results.
+
+```powershell
+python OloEditor/KestrelProject/Fixtures/run_headless.py --server bin/Release/OloServer/OloServer.exe --output build-cached/cp2 --first-winter
+```
+
+The default seeds are the start scene's own and the 30 climate fixture seeds
+1735 to 1764. A day is **skiable** when at least 20 cm lie at 08:00, on average along the run or as the median above
+1,800 m. The driver prints how the first such day, the first guests and the lowest cash are spread, and writes one row
+per seed to `cp2-first-winter-summary.json`.
 
 <a id="guest-fixture"></a>
 
@@ -363,6 +391,10 @@ line, and the lifts hold no other guest), `guest_revenue_posted`, `guest_peak_re
 `lift_costs_posted`. The CPU per simulated hour is `performance.cpu_seconds` over the run's simulated
 hours. `KestrelGuestsScale` runs the 1k rung inside `Kestrel-Tests`.
 
+The [wait batch](../../Fixtures/cp1-guests-waits.json) runs the same day in a quiet and in a crowded resort on eight
+lifts. Compare `metrics.lifts.average_wait_seconds` and `boarded` between two builds: a change to who boards when shows in
+the quiet one as the wait, and must leave the crowded one's riders alone.
+
 Run each rung in its own process for isolated peak memory, from `OloEditor/` with a Release build:
 
 ```powershell
@@ -373,6 +405,9 @@ New-Item -ItemType Directory -Force ../build-cached | Out-Null
 ../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj `
   --run-fixture KestrelProject/Fixtures/cp1-guests.json --seeds 42 `
   --config KestrelProject/Fixtures/cp1-guests-speeds.json --report ../build-cached/cp1-guests-speeds.json
+../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj `
+  --run-fixture KestrelProject/Fixtures/cp1-guests.json --seeds 42 `
+  --config KestrelProject/Fixtures/cp1-guests-waits.json --report ../build-cached/cp1-guests-waits.json
 ```
 
 ## Ski school lab

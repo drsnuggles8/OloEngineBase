@@ -4,28 +4,25 @@ using OloEngine;
 
 namespace Kestrel.UI
 {
-    /// <summary>The ski patrol in words (#1857): one line for the feed, the lines of a
+    /// <summary>The ski patrol in words (#1857): one line for the resort's panel, the lines of a
     /// piste's details, and the keys that change its two policies. Codes follow
     /// KestrelPatrolComponent.h. A resort without a patrol publishes no view and shows none.</summary>
     internal sealed class PatrolView
     {
         private const string View = "Kestrel.Patrol";
-        private const string Tasks = "Kestrel.PatrolTasks";
         private const string Runs = "Kestrel.PatrolRuns";
         private const uint MaxPatrollers = 256; // Patrol::kMaxPatrollers
         private const uint NoCover = uint.MaxValue;
 
         internal enum Sweep : uint { Closed, Pending, Sweeping, Swept }
         internal enum Order : uint { Normal, First, Waived }
-        private enum TaskKind : uint { Crash, AvalancheRescue, AvalancheControl }
-        private enum TaskState : uint { Waiting, OnTheWay, Working }
 
         /// <summary>The Kestrel.Patrol row the texts read.</summary>
         internal struct Watch
         {
-            public bool Automatic, NextHelpFromOutside;
-            public uint Patrollers, Hired, OnDuty, Sweeps, RunsHeld, Casualties, AverageSeconds;
-            public ulong NextHelpAt, Reached;
+            public bool Automatic;
+            public uint Patrollers, Hired, OnDuty, Sweeps, RunsHeld, AverageSeconds;
+            public ulong Reached;
         }
 
         /// <summary>One piste, over all its stretches: the least advanced one speaks for it.</summary>
@@ -51,19 +48,15 @@ namespace Kestrel.UI
             public uint Order, Reserved;
         }
 
-        private uint[] m_Value = new uint[0], m_TaskKind = new uint[0], m_TaskState = new uint[0];
+        private uint[] m_Value = new uint[0];
         private uint[] m_RunOrder = new uint[0], m_RunState = new uint[0], m_RunHeld = new uint[0], m_RunCover = new uint[0];
-        private ulong[] m_Wide = new ulong[0], m_TaskObject = new ulong[0], m_TaskHelp = new ulong[0];
+        private ulong[] m_Wide = new ulong[0];
         private ulong[] m_RunSegment = new ulong[0], m_RunObject = new ulong[0], m_RunAt = new ulong[0];
-        private int m_TaskCount, m_RunCount;
+        private int m_RunCount;
         private ulong m_Version;
         private Watch m_Watch;
 
         public bool Available { get; private set; }
-        /// <summary>Somebody lies hurt with nobody there yet.</summary>
-        public bool SomebodyHurt => Available && m_Watch.Casualties > 0;
-        /// <summary>The construction record of the piste the next casualty lies on, or 0.</summary>
-        public ulong CasualtyOn { get; private set; }
 
         /// <returns>True when anything changed.</returns>
         public bool Refresh()
@@ -73,7 +66,6 @@ namespace Kestrel.UI
                 return false;
             m_Version = version;
             Available = version != 0 && GameState.GetRowCount(View) == 1;
-            CasualtyOn = 0;
             if (!Available)
                 return true;
             m_Watch = new Watch
@@ -84,25 +76,9 @@ namespace Kestrel.UI
                 OnDuty = Read("OnDuty"),
                 Sweeps = Read("Sweeps"),
                 RunsHeld = Read("RunsHeld"),
-                Casualties = Read("Casualties"),
                 AverageSeconds = Read("AverageResponseToday"),
-                NextHelpAt = ReadWide("NextHelpAt"),
-                NextHelpFromOutside = Read("NextHelpFromOutside") != 0,
                 Reached = ReadWide("ReachedToday")
             };
-
-            m_TaskCount = GameState.ReadColumn(Tasks, "Kind", ref m_TaskKind);
-            m_TaskCount = Math.Min(m_TaskCount, GameState.ReadColumn(Tasks, "State", ref m_TaskState));
-            m_TaskCount = Math.Min(m_TaskCount, GameState.ReadColumn(Tasks, "Object", ref m_TaskObject));
-            m_TaskCount = Math.Min(m_TaskCount, GameState.ReadColumn(Tasks, "HelpAt", ref m_TaskHelp));
-            // The one help reaches next, the earliest call of several.
-            for (int i = m_TaskCount - 1; i >= 0; --i)
-            {
-                if ((TaskKind)m_TaskKind[i] == TaskKind.AvalancheControl || (TaskState)m_TaskState[i] == TaskState.Working)
-                    continue;
-                if (m_TaskHelp[i] == m_Watch.NextHelpAt)
-                    CasualtyOn = m_TaskObject[i];
-            }
 
             m_RunCount = GameState.ReadColumn(Runs, "Segment", ref m_RunSegment);
             m_RunCount = Math.Min(m_RunCount, GameState.ReadColumn(Runs, "Object", ref m_RunObject));
@@ -117,19 +93,16 @@ namespace Kestrel.UI
         private uint Read(string column) => GameState.ReadColumn(View, column, ref m_Value) == 1 ? m_Value[0] : 0;
         private ulong ReadWide(string column) => GameState.ReadColumn(View, column, ref m_Wide) == 1 ? m_Wide[0] : 0;
 
-        /// <summary>The feed's line, or null without a patrol.</summary>
-        public string FeedLine(ulong now, string casualtyOn) => Available ? Line(m_Watch, now, casualtyOn) : null;
+        /// <summary>The line in the resort's panel, or null without a patrol, and in a new resort whose automatic
+        /// patrol has no piste to work on yet.</summary>
+        public string StateLine() => Available && !Idle(m_Watch) ? Line(m_Watch) : null;
 
-        /// <summary>The most urgent thing about the patrol, in one line.</summary>
-        internal static string Line(Watch watch, ulong now, string casualtyOn)
+        internal static bool Idle(Watch watch) => watch.Automatic && watch.Hired == 0;
+
+        /// <summary>The patrol at its work, in one line. A hurt skier is in the list of problems and not repeated here.</summary>
+        internal static string Line(Watch watch)
         {
             string crew = watch.Hired == 0 ? "No ski patrol hired" : $"Patrol {HudFormat.Number(watch.OnDuty)} on duty";
-            if (watch.Casualties > 0)
-            {
-                string who = watch.Casualties == 1 ? $"Skier hurt on {casualtyOn}" : $"{HudFormat.Number(watch.Casualties)} skiers hurt";
-                string help = $"{(watch.NextHelpFromOutside ? "valley rescue" : "help")} in {Minutes(watch.NextHelpAt - Math.Min(now, watch.NextHelpAt))}";
-                return $"{who}, {help}   |   {crew}";
-            }
             if (watch.RunsHeld > 0 && watch.OnDuty > 0)
                 return $"{crew}   |   {HudFormat.Number(watch.RunsHeld)} {(watch.RunsHeld == 1 ? "piste waits" : "pistes wait")} for the opening sweep";
             return watch.Reached > 0 ? $"{crew}   |   Help took {Minutes(watch.AverageSeconds)} on average today" : crew;

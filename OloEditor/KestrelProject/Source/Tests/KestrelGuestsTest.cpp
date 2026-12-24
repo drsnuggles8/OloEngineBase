@@ -20,6 +20,7 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/Problems.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -474,6 +475,126 @@ namespace Kestrel::Tests
         ExpectConserved(*m_Scene);
     }
 
+    // #2191: a carrier takes whoever joined before it passes, also inside a clock tick. Every
+    // boarding of a morning, against a queue worked out from the seconds the guests joined in
+    // and the carriers' interval alone: first come, first served, on the first carrier after
+    // its second with a seat left. Nobody misses a seat here (the disruption is off). How long
+    // the tick is makes no difference to the rule, nor a ride that ends in the tick it began.
+    TEST_F(KestrelGuests, AGuestHasTheFirstCarrierAfterItsSecondBehindThoseWhoCameBefore)
+    {
+        struct Case
+        {
+            const char* Name;
+            std::string_view Type;
+            u32 Length;
+            u32 Visitors;
+            u32 TickSeconds;
+            bool Busy;
+        };
+        constexpr std::array cases{ Case{ "quiet T-bar", "kestrel.lift.t_bar", 600, 40, 60, false },
+                                    Case{ "busy T-bar", "kestrel.lift.t_bar", 600, 3'000, 60, true },
+                                    Case{ "quiet rope tow of 27 s", "kestrel.lift.rope_tow", 60, 30, 60, false },
+                                    Case{ "double chair, ticks of 15 minutes", "kestrel.lift.double_chair", 600, 40, 900, false } };
+        for (const Case& run : cases)
+        {
+            SCOPED_TRACE(run.Name);
+            m_Scene = Scene::Create();
+            m_Scene->SetRenderingEnabled(false);
+            m_Scene->PinGameContent();
+            StartWorld(*m_Scene, run.TickSeconds);
+            Mountain mountain(*m_Scene);
+            mountain.Node(10, 20'000, 10'000);
+            mountain.Node(11, 20'000, 90'000);
+            mountain.Lift(100, 10, 11, run.Type, run.Length);
+            mountain.Run(200, kHome, 10, 60, 1);
+            mountain.Run(201, 10, kHome, 60, 1);
+            mountain.Run(202, 11, 10, 300, 1);
+            Apply(*m_Scene, L::kSetLoadingDisruptionCommand, L::LoadingDisruptionCommand{ 0, 0 });
+            Arrivals(*m_Scene, run.Visitors);
+            G::Ensure(*m_Scene).RecordActs = true;
+            RunUntil(*m_Scene, At(12));
+
+            const auto content = GameModuleHost::GetActiveContent();
+            const auto machine = L::MachineOf(*content->Database->Find(run.Type));
+            ASSERT_TRUE(machine);
+            const L::Lift& lift = *L::FindLift(*L::Find(*m_Scene), 100);
+            const u64 ride = *L::RideSecondsOf(*m_Scene, lift);
+            const u64 interval = machine->IntervalMs;
+            const u64 grid = (At(12) * 1'000 - lift.CarrierPhaseMs) % interval; // carriers pass at grid + n x interval
+
+            // Who joined, in the order they did, and when each came off again: its next act.
+            struct Ride
+            {
+                u64 Guest = 0;
+                u64 Joined = 0;
+                u64 Off = 0; // 0: still with the lift
+            };
+            std::vector<Ride> rides;
+            std::map<u64, sizet> with;
+            for (const G::ActRecord& act : GuestsOf(*m_Scene).Acts)
+            {
+                if (const auto it = with.find(act.After.Id); it != with.end())
+                {
+                    rides[it->second].Off = act.At;
+                    with.erase(it);
+                }
+                if (act.After.Act != G::Activity::WithLift)
+                    continue;
+                with.emplace(act.After.Id, rides.size());
+                rides.push_back({ act.After.Id, act.At, 0 });
+            }
+
+            u64 carrier = 0;
+            u32 taken = 0;
+            u32 known = 0, wrong = 0, sameTick = 0, offInTick = 0, inTheHour = 0;
+            u64 waited = 0;
+            for (const Ride& trip : rides)
+            {
+                const u64 joined = trip.Joined * 1'000;
+                const u64 first = joined < grid ? grid : joined + interval - (joined - grid) % interval;
+                if (first > carrier)
+                {
+                    carrier = first;
+                    taken = 0;
+                }
+                else if (taken == machine->CarrierCapacity)
+                {
+                    carrier += interval;
+                    taken = 0;
+                }
+                ++taken;
+                if (trip.Off == 0)
+                    continue;
+                const u64 boarded = trip.Off - ride;
+                ++known;
+                waited += boarded - trip.Joined;
+                sameTick += boarded / run.TickSeconds == trip.Joined / run.TickSeconds;
+                offInTick += trip.Off / run.TickSeconds == trip.Joined / run.TickSeconds;
+                inTheHour += boarded >= At(10) && boarded < At(11);
+                if (boarded != carrier / 1'000 && ++wrong <= 5)
+                    ADD_FAILURE() << "guest " << (trip.Guest & ~L::kGuestRiderBit) << " joined at " << trip.Joined << " s and boarded at " << boarded
+                                  << " s, not at " << carrier / 1'000 << " s";
+            }
+            EXPECT_EQ(wrong, 0u) << "of " << known;
+            ASSERT_GT(known, 100u);
+            const f64 average = static_cast<f64>(waited) / known;
+            RecordProperty(std::string(run.Name) + ", average wait in s", std::to_string(average));
+            if (run.Busy)
+            {
+                EXPECT_GT(average, 120.0) << "control: there is a real queue";
+                EXPECT_NEAR(inTheHour, L::MachineCapacityPerHour(*machine), 2.0) << "a full lift carries what it did";
+            }
+            else
+            {
+                EXPECT_GT(sameTick, known / 2) << "most do not see the tick end";
+                EXPECT_LT(average, 1.5 * static_cast<f64>(interval) / 1'000.0) << "half a carrier's interval, and now and then somebody in front";
+            }
+            if (ride < run.TickSeconds)
+                EXPECT_GT(offInTick, 0u) << "up and off inside one tick";
+            ExpectConserved(*m_Scene);
+        }
+    }
+
     // Acceptance (as amended): choice is skill-weighted and safety-bounded, and
     // probabilistic among safe options. A guest never skis a run rated above
     // what its skill allows (TierOf); beginners ride only the lift that serves
@@ -709,9 +830,28 @@ namespace Kestrel::Tests
         // Test riders far beyond the tow's capacity, so its queue outlasts the night.
         Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 101, 60'000, 0, 0 });
         Arrivals(*m_Scene, 300);
+        (void)Reputation::Ensure(*m_Scene);
         RunUntil(*m_Scene, At(23, 59));
         ASSERT_GT(G::CensusOf(GuestsOf(*m_Scene)).WithLifts, 0u) << "guests are still in the queue before midnight";
+        // Their queues count with the day's, as long as they were (#1860): hours, the worst there is,
+        // also for one who boards in the last minute.
+        Reputation::Inputs whole = Reputation::Find(*m_Scene)->Today;
+        u64 queuing = 0;
+        for (const u64 id : RidersByLift(*m_Scene).at(101))
+        {
+            const bool boarded = (id & L::kGuestRiderBit) == 0 ||
+                                 std::ranges::any_of(L::FindLift(*L::Find(*m_Scene), 101)->Line, [id](const L::Rider& rider)
+                                                     { return rider.Id == id; });
+            if (boarded)
+                continue;
+            Reputation::CountTurnedAway(&whole);
+            ++queuing;
+        }
+        ASSERT_GT(queuing, 0u);
+        const auto expected = Reputation::CountsOf(&GuestsOf(*m_Scene), whole);
         RunUntil(*m_Scene, At(24, 1));
+        constexpr auto kWaits = static_cast<sizet>(Reputation::Cause::LongWaits);
+        EXPECT_EQ(Reputation::Find(*m_Scene)->Memory.Causes[kWaits], expected.Causes[kWaits] * Reputation::kEvidenceScale + expected.Fractions[kWaits]);
         const auto& guests = GuestsOf(*m_Scene);
         EXPECT_EQ(G::CensusOf(guests).Present, 0u);
         EXPECT_GT(guests.RecoveredOvernight, 0u);
@@ -857,7 +997,7 @@ namespace Kestrel::Tests
         const u64 controlDiverted = day(*control, false);
         EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 101)->QueueLength(), 200u) << "the first lift's queue is long";
         EXPECT_GT(diverted, 20u) << "the long queue sends guests on to the other lift";
-        EXPECT_GT(diverted, controlDiverted * 2) << "far more than on a day without the queue";
+        EXPECT_GT(diverted * 2, controlDiverted * 3) << "by half more than on a day without the queue, whose own waits are short (#2191)";
         EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 102)->BoardedToday, L::FindLift(*L::Find(*control), 102)->BoardedToday);
         RecordProperty("diverted_long_queue_vs_control", std::format("{} vs {}", diverted, controlDiverted));
     }
