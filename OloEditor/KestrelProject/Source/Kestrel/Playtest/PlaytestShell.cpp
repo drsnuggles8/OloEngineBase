@@ -1261,7 +1261,8 @@ namespace Kestrel
                 return *menu.Request;
             if (menu.OpenPictureMode)
             {
-                (void)session.Pictures.Enter(running);
+                if (!session.NewGame.IsPending())
+                    (void)session.Pictures.Enter(running);
                 return {};
             }
             if (menu.Choose == MenuFlow::Choice::NewGame)
