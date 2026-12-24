@@ -19,7 +19,8 @@
 // has: colour, roughness, normal and the weight in RT3.a. Sparkle is derived
 // from the roughness on every path (include/SnowLayer.glsl).
 //
-// Include after include/SnowLayer.glsl. Fragment stage only.
+// Include after include/SnowLayer.glsl. Fragment stage only. Needs u_CameraPosition and
+// u_RenderOrigin declared, and a perspective camera (u_SnowMapInfo.y is an angle).
 // =============================================================================
 
 #include "SnowSurfaceMap.glsl"
