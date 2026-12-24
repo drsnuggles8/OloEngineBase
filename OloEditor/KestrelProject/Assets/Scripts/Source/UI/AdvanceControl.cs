@@ -74,6 +74,13 @@ namespace Kestrel.UI
             ClockEvent.MonthEnd => "month end",
             _ => "clock event"
         };
+
+        /// <summary>The snow's alert that guests can ski (Snow::kFirstRunOpenAlertCode).</summary>
+        public const uint FirstRunOpen = 2169;
+
+        /// <summary>The same, where an alert's own code says more.</summary>
+        public static string Cause(uint eventClass, uint code) =>
+            (ClockEvent)eventClass == ClockEvent.Alert && code == FirstRunOpen ? "a run has enough snow" : Cause(eventClass);
     }
 
     /// <summary>The advance dialog's state: the target, the chosen date and the
@@ -219,7 +226,7 @@ namespace Kestrel.UI
                         ++Revision;
                         return null;
                     }
-                    mask = MorningOfTheSeason;
+                    mask = NextLookAtTheRuns;
                     target = 0;
                     break;
                 case AdvanceTarget.ChosenDate:
@@ -238,6 +245,9 @@ namespace Kestrel.UI
         // To the next morning on which the lifts open, which only a day of the season has.
         private uint MorningOfTheSeason => (StopMask & ~ClockEvents.Bit(ClockEvent.SkiSeasonOpen)) | ClockEvents.Bit(ClockEvent.LiftsOpen) | ClockEvents.Bit(ClockEvent.SkiSeasonClose);
 
+        // A run that gets its snow at night is found in the morning; by day the snow raises an alert at once.
+        private uint NextLookAtTheRuns => MorningOfTheSeason | ClockEvents.Bit(ClockEvent.Alert);
+
         private void Send(IResortStateView view, IResortCommands commands, AdvanceRequest request)
         {
             commands.RequestAdvance(request);
@@ -247,7 +257,8 @@ namespace Kestrel.UI
         }
 
         /// <summary>Once per frame: sends what follows the command that has run. The season opens at midnight, so
-        /// its first morning is a second command, and the first run with snow is looked for every morning.
+        /// its first morning is a second command, and the first run with snow is looked for every morning, until
+        /// the snow's own alert stops the clock during a day.
         /// Returns the target on the frame it is reached. Whatever else stops the clock ends the way there.</summary>
         public AdvanceTarget? Follow(IResortStateView view, IResortCommands commands, bool runHasSnow)
         {
@@ -274,12 +285,13 @@ namespace Kestrel.UI
             ClockEvent by = view.StoppedBy.Value;
             if (target == AdvanceTarget.SeasonOpening ? by == ClockEvent.SkiSeasonOpen : by == ClockEvent.LiftsOpen && !runHasSnow)
             {
-                Send(view, commands, new AdvanceRequest(0, MorningOfTheSeason));
+                Send(view, commands, new AdvanceRequest(0, target == AdvanceTarget.FirstRun ? NextLookAtTheRuns : MorningOfTheSeason));
                 return null;
             }
             m_UnderWay = null;
             ++Revision;
-            return by == ClockEvent.LiftsOpen ? target : (AdvanceTarget?)null;
+            bool opened = target == AdvanceTarget.FirstRun && by == ClockEvent.Alert && runHasSnow;
+            return by == ClockEvent.LiftsOpen || opened ? target : (AdvanceTarget?)null;
         }
 
         /// <summary>Send the planned request; true when a command went out.</summary>

@@ -505,6 +505,61 @@ namespace Kestrel::Tests
         EXPECT_GT(Economy::Find(*scene)->VisitingToday, 0u) << "the run is open and nobody comes";
     }
 
+    // "First run opens" as the HUD asks for it: from morning to morning, stopping for an alert. The run gets its
+    // snow during a day, and the clock must stand in that hour, not on the next morning with a day of guests missed.
+    TEST(KestrelNovemberStart, AnAdvanceStopsInTheHourTheFirstRunGetsItsSnow)
+    {
+        auto scene = NewGame(Json::object(), 725'839);
+        World::OpenResort(*scene);
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+        const auto apply = [&](std::string_view command, const auto& payload)
+        {
+            const auto receipt = scene->GetGameState().Commands.Submit(*scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            const auto outcome = scene->GetGameState().Commands.GetOutcome(receipt.Id);
+            ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
+        };
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kNewGameMorning));
+        const auto& records = Construction::Find(*scene)->Records;
+        ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+        const u64 lift = records.Last().Id;
+        auto trail = FirstDescent::Run(*scene, *LiftTool::FindBuilt(*scene, lift));
+        trail.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
+        ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, trail));
+        const u64 run = records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ lift }));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + Construction::Find(*scene)->TestDurationSeconds));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ lift }));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ run }));
+
+        const auto& clock = *Clock::Find(*scene);
+        const CalendarConfig config = Clock::ConfigOf(clock);
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, 44 * kSecondsPerDay + config.LiftsOpenSecond)); // 15 December
+        ASSERT_EQ(Snow::AnyOpenRun(*scene), 0u) << "this winter must open the run after the season's first morning, or the test proves nothing";
+        const u32 stops = ClockEventBit(ClockEventClass::LiftsOpen) | ClockEventBit(ClockEventClass::Alert) | ClockEventBit(ClockEventClass::SkiSeasonClose);
+        for (u32 morning = 0; morning < 20 && Snow::AnyOpenRun(*scene) == 0; ++morning)
+        {
+            ASSERT_NO_FATAL_FAILURE(apply(Clock::kAdvanceToCommand, AdvanceToCommand{ 0, stops, 0 }));
+            for (u32 i = 0; i < 10'000 && clock.Pacing.Advancing; ++i)
+                scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+            ASSERT_FALSE(clock.Pacing.Advancing);
+        }
+        ASSERT_EQ(Snow::AnyOpenRun(*scene), run) << "no snow for the run in this winter's December";
+        const auto today = Today(*scene);
+        EXPECT_EQ(clock.Pacing.LastStop.EventClass, ClockEventClass::Alert) << "stopped on the next morning, " << today.Month << "/" << today.Day;
+        EXPECT_EQ(clock.Pacing.LastStop.Code, Snow::kFirstRunOpenAlertCode);
+        EXPECT_GT(today.SecondOfDay, config.LiftsOpenSecond);
+        EXPECT_LT(today.SecondOfDay, config.LiftsCloseSecond);
+
+        // One alert, not one an hour.
+        const auto alerts = [&]
+        { return clock.State.Delivered[static_cast<sizet>(ClockEventClass::Alert)]; };
+        const u64 raised = alerts();
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + 3 * kSecondsPerDay));
+        EXPECT_EQ(alerts(), raised);
+    }
+
     // Prints what a player's first open days are like, hour by hour: who comes, who waits and how long.
     // OLO_KESTREL_OPENING_DAYS lists the runs to play as winters:lifts:market:restaurant, for example "3:1:100:0,1:2:50:0".
     // The restaurant beside the bottom station: 0 none, 1 before the opening, 2 bought on the first evening.

@@ -731,6 +731,20 @@ namespace Kestrel::Snow
         return weather && weather->Microclimate && weather->Normals && weather->DayStart != kNoWeatherDay && GeoReference::Find(scene);
     }
 
+    u64 AnyOpenRun(const Scene& scene)
+    {
+        const auto* field = Find(scene);
+        const auto* site = Construction::Find(scene);
+        if (!field || !site)
+            return 0;
+        for (const Record& record : site->Records)
+        {
+            if (KindOf(record) == Service::Piste && Open(record) && Read(*field, record, Service::Piste).Cover == RunCover::Open)
+                return record.Id;
+        }
+        return 0;
+    }
+
     bool IsRunClosedForSnow(const Scene& scene, u64 constructionObject)
     {
         const auto* field = Find(scene);

@@ -1020,6 +1020,21 @@ namespace Kestrel.UI
             ExpectEqual(null, dialog.Follow(view, commands, false), "an alert ends the way there");
             Expect(!dialog.IsUnderWay, "for good");
             ExpectEqual(3, commands.Advances.Count, "nothing follows an alert");
+
+            // A run that gets its snow during a day ends the way there at once, whatever the player ticked.
+            dialog.Open(view);
+            if (dialog.IsStopTicked(ClockEvent.Alert))
+                dialog.Toggle(ClockEvent.Alert);
+            dialog.Submit(view, commands);
+            Expect((commands.Advances[3].StopMask & ClockEvents.Bit(ClockEvent.Alert)) != 0, "the first look waits for the snow's alert");
+            Stop(47 * day + morning, ClockEvent.LiftsOpen);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "no snow in the morning");
+            Expect((commands.Advances[4].StopMask & ClockEvents.Bit(ClockEvent.Alert)) != 0, "and so does every further one");
+            Stop(47 * day + 10 * 3600, ClockEvent.Alert);
+            ExpectEqual(AdvanceTarget.FirstRun, dialog.Follow(view, commands, true), "at ten the run opens, and the clock stands");
+            ExpectEqual(5, commands.Advances.Count, "it does not go on to the next morning");
+            ExpectEqual("a run has enough snow", ClockEvents.Cause((uint)ClockEvent.Alert, ClockEvents.FirstRunOpen), "and says why");
+            ExpectEqual("resort alert", ClockEvents.Cause((uint)ClockEvent.Alert, 1751), "another alert keeps its name");
         }
 
         private static void ANewGameBeforeItsSeasonSaysOnceWhatToDo()

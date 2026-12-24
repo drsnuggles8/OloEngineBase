@@ -4,6 +4,7 @@
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 
 #include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -60,7 +61,7 @@ namespace Kestrel::Snow
             return from + ((remaining - 1) / config.TickSeconds) * config.TickSeconds;
         }
 
-        void Tick(Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)
+        void Tick(Scene& scene, const CalendarConfig& config, ClockState& state, u64 start, u32 seconds)
         {
             auto* field = Find(scene);
             const auto* weather = Weather::Find(scene);
@@ -74,7 +75,14 @@ namespace Kestrel::Snow
             for (u32 bin = first / kHour; bin < (first + seconds) / kHour; ++bin)
             {
                 OperateHour(scene, *field, *weather, *geo, date, bin);
-                SurveyRuns(scene, *field, *weather, *geo, config, date, (bin + 1) * kHour <= config.LiftsOpenSecond);
+                const u32 measured = (bin + 1) * kHour;
+                const bool skiing = measured > config.LiftsOpenSecond && measured < config.LiftsCloseSecond &&
+                                    Calendar::IsSkiSeasonDay(date.Month, date.Day, config);
+                const bool waiting = skiing && AnyOpenRun(scene) == 0;
+                SurveyRuns(scene, *field, *weather, *geo, config, date, measured <= config.LiftsOpenSecond);
+                // Overnight nobody waits for it: an advance looks when the lifts open.
+                if (const u64 run = waiting ? AnyOpenRun(scene) : 0)
+                    (void)Clock::RaiseAlert(state, kFirstRunOpenAlertCode, run);
             }
             if (NeedsSurvey(scene, *field))
                 SurveyRuns(scene, *field, *weather, *geo, config, date, false);

@@ -147,6 +147,8 @@ enough snow closes by itself, says why, and opens again by itself. `KestrelRunSn
   packing a run never closes it. The depth map shows the depth of today, which differs.
 - **Opens** at any hour once the thinnest place holds `OpenSnowCm` of its advertised
   [PisteRule](../validation/content-definitions.md#pisterule).
+- **The first one stops an advance.** A run that gets its snow while the lifts are open, when no other run is open, raises
+  a clock alert. Every advance stops for alerts unless the player unticks them.
 - **Closes** below `CloseSnowCm`, but only between midnight and the lifts' opening, when nobody is on the mountain.
 - **Closes at any hour** below 3 cm, so guests never ski on grass.
 - **The player's own open or closed state does not change.** Routes, demand and guests treat the run as closed
