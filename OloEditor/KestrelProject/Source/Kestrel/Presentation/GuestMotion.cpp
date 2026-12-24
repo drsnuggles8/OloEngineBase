@@ -130,6 +130,9 @@ namespace Kestrel::GuestMotion
             set.Bodies = static_cast<u32>(library.Bodies.size()) - set.FirstBody;
             if (set.Bodies == 0)
                 throw std::runtime_error("no bodies");
+            // Who works here wears what no guest does: BodyOf never draws from these.
+            for (const auto& body : document.value("staff", nlohmann::json::array()))
+                library.Bodies.push_back({ body.at("name").get<std::string>(), body.at("model").get<std::string>(), index });
             if (library.Bodies.size() > kMostBodies)
                 throw std::runtime_error(std::format("more than {} bodies in all sets", kMostBodies));
             // The first set's works at the lifts; later ones need none.

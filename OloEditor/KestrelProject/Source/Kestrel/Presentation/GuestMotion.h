@@ -163,7 +163,7 @@ namespace Kestrel::GuestMotion
     struct Library
     {
         std::vector<Set> Sets;
-        std::vector<Body> Bodies; // of every set, in order
+        std::vector<Body> Bodies; // of every set, in order: its guests' bodies, then its staff's
         u32 LiftAttendant = 0;    // the body that works at the lifts
 
         // The body of the guest whose fixed random number is `hash`, in `year`. Nothing
