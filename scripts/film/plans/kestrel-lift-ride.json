@@ -11,6 +11,7 @@
   },
   "pictures": 24,
   "steps_per_picture": 4,
+  "warmup_frames": 180,
   "camera": {
     "fov": 60,
     "near": 0.2,

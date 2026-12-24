@@ -187,7 +187,7 @@ namespace Kestrel::Picture
             return m_Camera;
         }
         void FocusOnMiddle();
-        // Whether the mountain runs while the picture is looked for.
+        // Whether the mountain runs, at the watch speed (#2182), while the picture is looked for.
         [[nodiscard]] bool IsRunning() const
         {
             return m_Running;
@@ -196,11 +196,6 @@ namespace Kestrel::Picture
         // would cancel that.
         [[nodiscard]] bool CanRun() const;
         void SetRunning(bool run);
-        // Whether running is at the pace of life (#2182) or at speed 1, where that is not built.
-        [[nodiscard]] bool RunsAtWatchSpeed() const
-        {
-            return m_WatchSpeed;
-        }
         [[nodiscard]] bool HasWeather() const;
 
         // ── What the player is told ─────────────────────────────────────
@@ -253,7 +248,6 @@ namespace Kestrel::Picture
         // What Leave puts back.
         bool m_WasPaused = false;
         bool m_Running = false;
-        bool m_WatchSpeed = false;
         bool m_SpeedChanged = false;
         u32 m_SpeedBefore = 0;
         u32 m_LastRunningBefore = 0;

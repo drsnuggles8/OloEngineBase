@@ -27,8 +27,8 @@ Two parts of the setup are specific to Claude Code. If you are another agent, re
     without the user's explicit approval for that action. Never use a bare `git push`; always
     `git push -u origin <branch>`.
   - **pre-commit.** Run `pre-commit run --all-files` at the end of a change and before every push,
-    and re-stage what it fixes. In Codex the adapter also runs it before a push and at the end of
-    each turn.
+    and re-stage what it fixes. In Codex the adapter also runs it before a push and, minus
+    what has not changed since the last clean run, at the end of each turn.
   - **Builds.** Route every build through `.claude/skills/run-oloengine/build-lock.ps1`.
   - **Own binaries only.** Build and run executables only from your own worktree: its `build*/`
     trees and its `bin/` directory, where `OloEditor`, `OloRuntime` and `OloServer` land. Never
@@ -74,7 +74,9 @@ and the probe above. Antigravity skips the probe and performs the duties above b
 On the owner's PC, open no visible window (console or app) unless the task is a live or visual
 check the owner asked for: tests and helper launches run hidden (`CREATE_NO_WINDOW`,
 `-WindowStyle Hidden`). GPU runs there go through `fleet.py gpu claim`
-([task-loop 2c](docs/process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it)).
+([task-loop 2c](docs/process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it)), and a
+timing run starts with `fleet.py gpu start`: it freezes other worktrees' builds and can take 8 minutes,
+so let the call run to its exit code before you measure.
 
 A, C and D write their goal's unique handoff ID only with the terminal status. Leave CI and
 CodeRabbit to the watcher. Never request a review or resolve threads on the orchestrator's behalf.

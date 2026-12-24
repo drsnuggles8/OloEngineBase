@@ -1,0 +1,28 @@
+# Trees are at unit height: a foliage layer scales them by the instance's height (#2166).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: SpruceStand.gltf
+      Kind: Tree
+      Size: [0.294, 1.02, 0.298]
+    - Mesh: SpruceStandMid.gltf
+      Kind: Tree
+      Size: [0.3, 1.02, 0.297]
+    - Mesh: SpruceEdge.gltf
+      Kind: Tree
+      Size: [0.476, 1.025, 0.515]
+    - Mesh: SpruceEdgeMid.gltf
+      Kind: Tree
+      Size: [0.496, 1.025, 0.544]
+    - Mesh: SpruceYoung.gltf
+      Kind: Tree
+      Size: [0.542, 1.03, 0.438]
+    - Mesh: SpruceYoungMid.gltf
+      Kind: Tree
+      Size: [0.543, 1.03, 0.442]
+    - Mesh: SpruceSnag.gltf
+      Kind: Tree
+      Size: [0.135, 1.005, 0.151]
+    - Mesh: SpruceSnagMid.gltf
+      Kind: Tree
+      Size: [0.136, 0.98, 0.151]

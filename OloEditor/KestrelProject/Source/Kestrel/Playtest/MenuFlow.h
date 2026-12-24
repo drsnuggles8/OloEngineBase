@@ -7,6 +7,7 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -21,9 +22,9 @@ namespace OloEngine
 // Pause menu. Esc that no panel or tool consumed (Input::ConsumeKeyPress, the hook the HUD and
 // the build mode call) opens it after the simulation tick that saw the press. It pauses the
 // scene, so the simulation, its clock and every script stop, and offers Resume, Save (a save the
-// player names; a name the resort already uses is replaced only after a question), Settings,
+// player names; a name the resort already uses is replaced only after a question), Settings, Keys,
 // Return to main menu and Quit. Return to main menu opens the launcher scene; the game scene is
-// stopped and released like any scene switch, so the next mode starts from its file.
+// stopped and released like any scene switch, so the next game starts from its file.
 namespace Kestrel
 {
     namespace ResortSaves
@@ -45,8 +46,7 @@ namespace Kestrel
         {
             None,
             // What the launcher should do for a scripted check, as if clicked.
-            NewSandbox,
-            FirstDescent,
+            NewGame,
             Continue,
         };
 
@@ -135,10 +135,13 @@ namespace Kestrel
             Menu,
             Save,
             // "This name is already used": the save it would replace is m_Replacing.
-            Replace
+            Replace,
+            // The keys and what the mouse does.
+            Keys
         };
         void DrawSavePage(Menu::Ui& ui);
         void DrawReplacePage(Menu::Ui& ui);
+        void DrawKeysPage(Menu::Ui& ui);
         void SubmitName();
         void SaveNamed(OloEngine::Scene& running);
 
@@ -167,13 +170,14 @@ namespace Kestrel
         bool m_Returning = false;
         std::string m_ReturnError;
 
-        // --playtest-menu-roundtrip: New sandbox, First Descent, New sandbox, First Descent, each
-        // entered from the main menu and left through the pause menu.
+        // --playtest-menu-roundtrip: a new game four times, each entered from the main menu and left
+        // through the pause menu.
         bool m_RoundTrip = false;
         u32 m_Entry = 0;
         u32 m_Frames = 0;
         std::vector<std::string> m_StartDigests;
         std::vector<u64> m_StartEntities;
+        u32 m_ResortsOpened = 0; // of these, how many had a rating and a ski patrol (World::OpenResort)
         std::vector<u64> m_ShellEntities;
         using WallClock = std::chrono::steady_clock;
         WallClock::time_point m_Sampled{};
@@ -181,12 +185,11 @@ namespace Kestrel
         bool m_EscReleased = false;
         std::string m_RunningDigest;
         std::string m_PausedDigest;
-        bool m_StateMoved = false;
 
-        // --playtest-page=pause: New sandbox, then Esc, and the pause menu stays open (captures).
+        // --playtest-page=pause: New game, then Esc, and the pause menu stays open (captures).
         bool m_HoldPause = false;
 
-        // --playtest-save-load: New sandbox, run, pause, quick-save, quit. --playtest-save-load-check:
+        // --playtest-save-load: New game, run, pause, quick-save, quit. --playtest-save-load-check:
         // Continue from the main menu and log the loaded state for the harness to compare.
         struct SaveOutcome
         {

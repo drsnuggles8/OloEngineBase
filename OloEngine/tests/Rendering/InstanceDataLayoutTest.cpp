@@ -150,6 +150,44 @@ namespace OloEngine::Tests
         EXPECT_FALSE(InstancedMeshComponent::EnsureStableIDs(instances));
     }
 
+    TEST(InstancedMeshComponentCullDistance, FarInstancesAreLeftOutAndTheInlineCountFollows)
+    {
+        // Three inline ones and two of a placement asset, 0, 10, 20, 30 and 40 m away.
+        std::vector<InstanceData> instances(5);
+        for (sizet i = 0; i < instances.size(); ++i)
+        {
+            instances[i].StableID = i + 1;
+            instances[i].Transform[3] = glm::vec4(100.0f + 10.0f * static_cast<f32>(i), 0.0f, 0.0f, 1.0f);
+        }
+        const glm::vec3 viewer(100.0f, 0.0f, 0.0f);
+        TArray<InstanceData> kept;
+        const auto select = [&](f32 distance, sizet& inlineCount)
+        {
+            inlineCount = 3;
+            return InstancedMeshComponent::WithinCullDistance(instances, viewer, distance, kept, inlineCount);
+        };
+        sizet inlineCount = 0;
+        for (const f32 off : { 0.0f, -5.0f, std::numeric_limits<f32>::quiet_NaN(), std::numeric_limits<f32>::infinity(), 1000.0f })
+        {
+            const auto all = select(off, inlineCount);
+            EXPECT_EQ(all.data(), instances.data()) << "nothing to leave out, so nothing is copied";
+            EXPECT_EQ(all.size(), 5u);
+            EXPECT_EQ(inlineCount, 3u);
+        }
+        const auto two = select(15.0f, inlineCount);
+        ASSERT_EQ(two.size(), 2u);
+        EXPECT_EQ(two[1].StableID, 2u);
+        EXPECT_EQ(inlineCount, 2u);
+        const auto four = select(30.5f, inlineCount);
+        ASSERT_EQ(four.size(), 4u);
+        EXPECT_EQ(four[3].StableID, 4u);
+        EXPECT_EQ(inlineCount, 3u) << "the fourth is the asset's";
+        for (InstanceData& instance : instances)
+            instance.Transform[3].y = 500.0f;
+        EXPECT_TRUE(select(15.0f, inlineCount).empty());
+        EXPECT_EQ(inlineCount, 0u);
+    }
+
     TEST(InstanceDataLayout, GLSLLayoutMentionsAllFieldsAndBinding)
     {
         const std::string_view glsl{ ShaderBindingLayout::GetInstanceSSBOLayout() };

@@ -4,6 +4,7 @@
 #include "OloEngine/ImGui/FontAwesome.h"
 #include "OloEngine/ImGui/ImGuiFonts.h"
 #include "OloEngine/Core/Application.h"
+#include "OloEngine/Core/GamePointer.h"
 #include "OloEngine/Core/Input.h"
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/RendererAPI.h"
@@ -217,6 +218,8 @@ namespace OloEngine
         // its pipelines/buffers/descriptors against a live device.
         VulkanImGuiBackend::Shutdown();
 #endif
+        // While GLFW still runs.
+        GamePointer::Clear();
         ::ImGui_ImplGlfw_Shutdown();
         UI::Fonts::ClearFonts();
         ImGui::DestroyContext();
@@ -241,7 +244,10 @@ namespace OloEngine
 #if OLO_WITH_VULKAN
         VulkanImGuiBackend::NewFrame(); // no-op unless the Vulkan backend initialised
 #endif
-        SetPointerHidden(Input::GetCursorMode() == CursorMode::Hidden);
+        // The game's own pointer over the game, ImGui's over its windows (the editor's panels).
+        const bool gamePointer = GamePointer::HasPictures() && !ImGui::GetIO().WantCaptureMouse;
+        LeavePointerToGame(gamePointer || Input::GetCursorMode() == CursorMode::Hidden);
+        GamePointer::Apply(Application::Get().GetWindow().GetNativeWindow(), gamePointer);
         ::ImGui_ImplGlfw_NewFrame();
         // After the backend queued the viewport it measured, so ours wins (ImGui
         // applies its input queue in order at NewFrame).
@@ -256,12 +262,10 @@ namespace OloEngine
         s_MouseViewportOverride = viewportId;
     }
 
-    void ImGuiLayer::SetPointerHidden(const bool hidden)
+    void ImGuiLayer::LeavePointerToGame(const bool leave)
     {
-        // No panel asks ImGui itself to hide the pointer (ImGuiMouseCursor_None, MouseDrawCursor),
-        // so a hidden one is always the game's.
         ImGuiIO& io = ImGui::GetIO();
-        if (hidden)
+        if (leave)
             io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
         else
             io.ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;

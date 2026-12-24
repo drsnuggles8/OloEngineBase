@@ -284,7 +284,7 @@ namespace Kestrel
         if (!may)
             ui.Note("The clock is on its way to the time you chose, so the mountain waits.");
         else if (m_Mode.IsRunning())
-            ui.Note(m_Mode.RunsAtWatchSpeed() ? "At the pace of life. Your own speed comes back when you leave." : "At speed 1. Your own speed comes back when you leave.");
+            ui.Note("At the pace of life. Your own speed comes back when you leave.");
     }
 
     void PictureScreen::DrawLight(Menu::Ui& ui)

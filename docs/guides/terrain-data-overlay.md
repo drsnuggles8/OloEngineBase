@@ -14,7 +14,7 @@ are the first users ([kestrel-game-ui.md](kestrel-game-ui.md#build-menu-and-map-
 | Scalar to classes | `ClassifyScalarField(width, height, values, upperBounds)` | Bands a scalar field. A value at or below `upperBounds[i]` is class `i`, a value above every bound is the last class, and a non-finite value is no data. The bounds must be finite and ascending |
 | Shapes to classes | `PaintStrip(field, from, to, fromHalfWidth, toHalfWidth, class, cellToMetric)` | Paints a tapered strip in cell coordinates, for a run's corridor between two samples. Widths and distances are measured through `cellToMetric`, the map from a cell offset into the widths' unit (world metres, say), so a field whose cells are not square in the world still paints the true width; the identity measures in cells. A later strip paints over an earlier one, so paint the most important class last. False for a singular metric or bad input |
 | Legend | `TerrainOverlayLegend`, `TerrainOverlayClass` | A label, a colour and a `TerrainOverlayPattern` per class. `DescribePattern` names the pattern for the legend ("diagonal stripes") |
-| Image | `BakeTerrainOverlay(field, legend, settings)` | RGBA8 sRGB. Each class is filled in its colour with its pattern's marks and outlined at every class boundary. Marks darken a light colour and, more gently, lighten a dark one, so a pattern also shows on near-black |
+| Image | `BakeTerrainOverlay(field, legend, settings)` | RGBA8 sRGB. Each class is filled in its colour and outlined at every class boundary. The low three bits of a covered texel's alpha name its class's pattern; the marks themselves are drawn on screen ([below](#the-patterns)) |
 | Crop | `CropTerrainOverlay(field)` | The bake settings of a square window of the whole image around the covered cells, and that window's `TerrainOverlayRegion` on the terrain. `BakeTerrainOverlay(field, legend, crop.Settings)` then gives the texels the whole field's default bake has there, for a field of any shape. The whole image when the field is mostly covered |
 | Upload | `CreateTerrainOverlayTexture(image, reason)` | The image as a texture. Null, with the reason, if the image is malformed or the upload failed (`Texture2D::TrySetData`). Not a scene change |
 | Draw | `PlaceTerrainOverlay(scene, terrain, texture, presentation)`, `ShowTerrainOverlay(scene, terrain, image, presentation)` (upload then place), `HideTerrainOverlay`, `IsTerrainOverlayShown`, `CanPlaceTerrainOverlay` | Projects the texture over the whole terrain entity. These are structural scene changes: call them outside every registry iteration |
@@ -38,6 +38,20 @@ texture's filtering softens it.
 **Never colour alone.** Every class has a pattern as well as a colour, and the legend gives each a
 label. Give classes that a player must tell apart different patterns. There are seven patterns; a
 legend with more classes than that repeats some, so its labels must carry the difference.
+
+## The patterns
+
+The marks are drawn by the decal shader in the pixels of the frame (`include/DecalPattern.glsl`, called by
+`Decal.glsl` and `Decal_OIT.glsl`), not baked into the image. A texel of an image over 10 km is 5 m wide, so a
+baked dot was a 15 m square every 59 m (#2207). On screen a mark has one size and one spacing at any distance,
+on any slope and at any resolution, so patterns stay fine and even and a legend can show the same marks. They
+keep to the screen, so the map moves under them.
+
+`TerrainOverlayPresentation::PatternPeriod` is the spacing in pixels of a 1080-line frame (9 by default, 0 for no
+marks); it grows with the frame's height and never falls below 5 pixels of the rendered frame. A mark moves its
+class's colour 45 % towards black, or towards white on a dark colour. The colour is read from the filtered image,
+the pattern from the texel under the fragment. `DecalComponent::m_ClassPatternPeriod` switches this on and is
+never saved: only code that baked such an image may set it.
 
 ## How it draws
 
@@ -85,11 +99,13 @@ texel. Its runs and guests are sparse fields of 2.4 m and 4 m cells, baked a tex
 
 ## Evidence
 
-- `TerrainDataOverlay.*` (L1) pins banding, strips, the bake's colours, patterns, outlines and
+- `DecalPattern.*` (L1) mirrors the shader's marks: each pattern its own, no 16-pixel square without one, the same
+  share of the frame at every resolution, `/` rising to the right on both backends.
+- `TerrainDataOverlay.*` (L1) pins banding, strips, the bake's colours, pattern codes, outlines and
   orientation, and that a crop's image is the whole field's image at its region.
 - `AllPaths/TerrainDataOverlayEvidence.*` (L8) renders it on every path, and
   `DeferredOnly/TerrainDataOverlayMsaaEvidence.*` under Deferred MSAA (the only path with an MSAA
-  setting). Run both in the default process and with `--olo-rhi=vulkan`. It checks that each class lands in its quadrant with its pattern and that
+  setting). Run both in the default process and with `--olo-rhi=vulkan`. It checks that each class lands in its quadrant with its pattern, its stripes rising as the legend shows them, and that
   hiding the overlay restores the terrain, and that a cropped picture draws the whole field's frame. A wall shows that the threshold keeps the overlay off
   vertical faces, with threshold 0 as the negative control, from a perspective and from a close
   orthographic camera. Placement refuses another scene's terrain and spans heights beyond `[0, 1]`.
@@ -97,6 +113,6 @@ texel. Its runs and guests are sparse fields of 2.4 m and 4 m cells, baked a tex
   at pass level.
 
 ```powershell
-build-cached\OloEngine\tests\Debug\OloEngine-Tests.exe --gtest_filter=TerrainDataOverlay*:AllPaths/TerrainDataOverlayEvidence.*:DeferredOnly/TerrainDataOverlayMsaaEvidence.*
+build-cached\OloEngine\tests\Debug\OloEngine-Tests.exe --gtest_filter=TerrainDataOverlay*:DecalPattern*:AllPaths/TerrainDataOverlayEvidence.*:DeferredOnly/TerrainDataOverlayMsaaEvidence.*
 build-cached\OloEngine\tests\Debug\OloEngine-Tests.exe --olo-rhi=vulkan --gtest_filter=AllPaths/TerrainDataOverlayEvidence.*:DeferredOnly/TerrainDataOverlayMsaaEvidence.*
 ```

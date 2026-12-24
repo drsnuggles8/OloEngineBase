@@ -6,7 +6,10 @@
 #include "Kestrel/Playtest/ResortSaves.h"
 #include "Kestrel/Playtest/SettingsScreen.h"
 
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -45,15 +48,11 @@ namespace Kestrel
         constexpr u32 kCheckWidth = 1600;
         constexpr u32 kCheckHeight = 900;
         constexpr f32 kCheckVolume = 0.35f;
+        constexpr f32 kCheckTurnSpeed = 1.5f;
         constexpr auto kStillSaving = "The last save is still being written. Try again in a moment.";
         // Half a second at 60 frames a second, less at a higher rate: long enough that a close asked
         // for together with the save does not go through before the question is on screen.
         constexpr u32 kAnswerFrames = 30;
-
-        [[nodiscard]] const char* EntryName(const u32 entry)
-        {
-            return entry % 2 == 0 ? "New sandbox" : "First Descent lab";
-        }
 
         [[nodiscard]] u64 EntityCount(const Scene& scene)
         {
@@ -113,13 +112,13 @@ namespace Kestrel
         m_EscReleased = false;
         if (onGame)
         {
-            // Before the first update: the state the scene file and the module give it, so two
-            // entries into the same mode compare equal unless something leaked between them.
+            // Before the first update: the state the scene file and the module give it, so two new
+            // games compare equal unless something leaked between them.
             const auto digest = StateDigest::Compute(started).ToString();
             m_StartDigests.push_back(digest);
             m_StartEntities.push_back(EntityCount(started));
-            OLO_CORE_INFO("[Menu] Round trip {}: {} started with {} entities, state {}", m_Entry + 1, EntryName(m_Entry),
-                          m_StartEntities.back(), digest);
+            m_ResortsOpened += World::IsOpenResort(started) ? 1u : 0u;
+            OLO_CORE_INFO("[Menu] Round trip {}: the game started with {} entities, state {}", m_Entry + 1, m_StartEntities.back(), digest);
         }
         else if (onShell)
         {
@@ -141,10 +140,10 @@ namespace Kestrel
             step = SaveLoadFrame(running, onShell, onGame);
         else if (m_HoldPause)
         {
-            // A player's path to the pause menu: New sandbox from the menu, then Esc.
+            // A player's path to the pause menu: New game from the menu, then Esc.
             ++m_Frames;
             if (onShell && m_Frames == kSettleFrames)
-                step.Choose = Choice::NewSandbox;
+                step.Choose = Choice::NewGame;
             else if (onGame && !m_Paused && m_Frames == kSettleFrames * 4)
                 Input::OnKeyAction(Key::Escape, true);
             else if (onGame && !m_Paused && m_Frames == kSettleFrames * 4 + 1)
@@ -172,7 +171,7 @@ namespace Kestrel
                 break;
             case PauseAction::OpenSave:
                 m_Page = Page::Save;
-                m_Name = m_Resort->DefaultName(running);
+                m_Name = m_Resort->OfferedSaveName(running);
                 m_NameSelected = true;
                 m_NameError.clear();
                 break;
@@ -262,11 +261,19 @@ namespace Kestrel
             DrawReplacePage(ui);
             return true;
         }
+        if (m_Page == Page::Keys)
+        {
+            DrawKeysPage(ui);
+            return true;
+        }
 
         // The mountain is dimmed behind the menu, so the menu reads as the focus.
         ui.BeginWindow("Pause", 520.0f, /*fillHeight=*/false, /*dim=*/true);
         ui.Title("Paused");
         ui.Note("The mountain waits while this menu is open.");
+        // To play this winter again, or to share it. Only a paused scene is drawn over.
+        if (const auto* simulation = m_PausedScene ? Simulation::Find(*m_PausedScene) : nullptr)
+            ui.Note(std::format("Winter number {}", simulation->WorldSeed));
         if (!m_ReturnError.empty())
             ui.Warning(m_ReturnError);
         ui.Spacing();
@@ -278,6 +285,8 @@ namespace Kestrel
             m_Requested = PauseAction::Settings;
         if (ui.Button("Picture mode (F9)"))
             m_Requested = PauseAction::Picture;
+        if (ui.Button("Keys and mouse"))
+            m_Page = Page::Keys;
         if (ui.Button("Return to main menu"))
             m_Requested = PauseAction::MainMenu;
         if (ui.Button("Quit to desktop"))
@@ -286,6 +295,20 @@ namespace Kestrel
         ui.Note("Progress since your last save is lost when you leave. F5 makes a quick save.");
         ui.EndWindow();
         return true;
+    }
+
+    void MenuFlow::DrawKeysPage(Menu::Ui& ui)
+    {
+        ui.BeginWindow("PauseKeys", 900.0f, /*fillHeight=*/false, /*dim=*/true);
+        ui.Title("Keys and mouse");
+        ui.BeginRow(4);
+        if (ui.Button("Back"))
+            m_Page = Page::Menu;
+        ui.EndRow();
+        ui.BeginScroll("Keys", 700.0f);
+        SettingsScreen::DrawKeys(ui);
+        ui.EndScroll();
+        ui.EndWindow();
     }
 
     void MenuFlow::DrawSavePage(Menu::Ui& ui)
@@ -374,7 +397,7 @@ namespace Kestrel
             ResortSaves::Refuse(std::move(ended));
             return;
         }
-        const auto queued = SaveGameManager::Save(running, slot, m_Name, {}, std::move(ended));
+        const auto queued = SaveGameManager::Save(running, slot, m_Resort->NamedSaveText(running, m_Name), {}, std::move(ended), m_Resort->PlayedSeconds());
         if (queued != SaveLoadResult::Pending)
             OLO_CORE_WARN("[Menu] Could not queue the save to {} ({})", slot, ToString(queued));
     }
@@ -424,7 +447,7 @@ namespace Kestrel
                 settings.OnEscape();
             else if (m_Page == Page::Replace)
                 m_Page = Page::Save;
-            else if (m_Page == Page::Save)
+            else if (m_Page == Page::Save || m_Page == Page::Keys)
                 m_Page = Page::Menu;
             else
                 Resume(running);
@@ -443,13 +466,13 @@ namespace Kestrel
             if (m_Entry < kRoundTripEntries)
             {
                 if (m_Frames == kSettleFrames)
-                    step.Choose = m_Entry % 2 == 0 ? Choice::NewSandbox : Choice::FirstDescent;
+                    step.Choose = Choice::NewGame;
                 return step;
             }
             if (m_Frames != kSettleFrames)
                 return step;
 
-            const bool sameStart = m_StartDigests.size() == kRoundTripEntries &&
+            const bool sameStart = m_StartDigests.size() == kRoundTripEntries && m_ResortsOpened == kRoundTripEntries &&
                                    std::ranges::all_of(m_StartDigests, [&](const std::string& d)
                                                        { return d == m_StartDigests.front(); }) &&
                                    std::ranges::all_of(m_StartEntities, [&](u64 n)
@@ -460,12 +483,12 @@ namespace Kestrel
             if (!sameStart || !sameShell)
             {
                 step.Request = GameAppShellRequest::Fail(FString(std::string_view(
-                    std::format("[Menu] Round trip leaked state: {} game starts ({} distinct states), main menu entity counts {}",
-                                m_StartDigests.size(), sameStart ? "no" : "some", sameShell ? "equal" : "differ"))));
+                    std::format("[Menu] Round trip leaked state, or a new game started without its rating and ski patrol: {} game starts ({} distinct states, {} with both), main menu entity counts {}",
+                                m_StartDigests.size(), sameStart ? "no" : "some", m_ResortsOpened, sameShell ? "equal" : "differ"))));
                 return step;
             }
-            OLO_CORE_INFO("[Menu] Round trip passed: {} entries (New sandbox, First Descent lab, twice), each started at {} with {} entities; "
-                          "the main menu had {} entities each time; the state held while paused, and the sandbox's changed while running",
+            OLO_CORE_INFO("[Menu] Round trip passed: {} new games, each started at {} with {} entities; "
+                          "the main menu had {} entities each time; the state held while paused and changed while running",
                           kRoundTripEntries, m_StartDigests.front(), m_StartEntities.front(), m_ShellEntities.front());
             step.Request = GameAppShellRequest::Quit();
             return step;
@@ -477,9 +500,8 @@ namespace Kestrel
         {
             // A player's Esc, through the window's key callback: the HUD sees it in its tick,
             // no panel is open, so nobody consumes it and the pause menu opens.
-            // The control: a running sandbox's state must change, or a held state while paused
-            // would prove nothing. The lab's clock waits at its morning (its advance stops
-            // there), so its state may hold while running; that is reported, not failed.
+            // The control: a running game's state must change, or a held state while paused
+            // would prove nothing.
             const auto now = WallClock::now();
             if (m_Frames == kSettleFrames)
             {
@@ -488,11 +510,10 @@ namespace Kestrel
             }
             else if (m_Frames > kSettleFrames && m_EscAt == WallClock::time_point{} && now - m_Sampled >= kRunningSpan)
             {
-                m_StateMoved = StateDigest::Compute(running).ToString() != m_RunningDigest;
-                if (!m_StateMoved && m_Entry % 2 == 0)
+                if (StateDigest::Compute(running).ToString() == m_RunningDigest)
                 {
                     step.Request = GameAppShellRequest::Fail(
-                        "[Menu] The running sandbox's state did not change in a second, so a paused state would prove nothing");
+                        "[Menu] The running game's state did not change in a second, so a paused state would prove nothing");
                     return step;
                 }
                 Input::OnKeyAction(Key::Escape, true);
@@ -522,10 +543,8 @@ namespace Kestrel
                     "[Menu] The game ran while paused: second {} became {}, state {} became {}", m_PausedAt, now, m_PausedDigest, digest))));
                 return step;
             }
-            OLO_CORE_INFO("[Menu] Round trip {}: {} kept second {} and state {} for {} paused frames over {} s ({}); returning to the main menu",
-                          m_Entry + 1, EntryName(m_Entry), now, digest, m_PausedFrames,
-                          std::chrono::duration<f64>(WallClock::now() - m_Sampled).count(),
-                          m_StateMoved ? "it changed while running" : "it was already still while running: the clock waits");
+            OLO_CORE_INFO("[Menu] Round trip {}: the game kept second {} and state {} for {} paused frames over {} s; returning to the main menu",
+                          m_Entry + 1, now, digest, m_PausedFrames, std::chrono::duration<f64>(WallClock::now() - m_Sampled).count());
             ++m_Entry;
             m_Requested = PauseAction::MainMenu;
         }
@@ -539,7 +558,7 @@ namespace Kestrel
         if (onShell)
         {
             if (m_Frames == kSettleFrames)
-                step.Choose = m_SaveLoad ? Choice::NewSandbox : Choice::Continue;
+                step.Choose = m_SaveLoad ? Choice::NewGame : Choice::Continue;
             return step;
         }
         if (!onGame)
@@ -551,7 +570,7 @@ namespace Kestrel
             return step;
         }
 
-        // Let the sandbox run, then save it paused, so the saved state is the logged one.
+        // Let the game run, then save it paused, so the saved state is the logged one.
         if (m_Frames == kSettleFrames)
             m_Sampled = WallClock::now();
         else if (m_Frames > kSettleFrames && !m_SaveQueued && WallClock::now() - m_Sampled >= kRunningSpan)
@@ -615,6 +634,8 @@ namespace Kestrel
                 edit.Display.VSync = true;
                 edit.Graphics.SelectPreset(QualityPreset::Medium);
                 edit.Audio.MasterVolume = kCheckVolume;
+                edit.Controls.CameraTurnSpeed = kCheckTurnSpeed;
+                edit.Controls.InvertCameraTilt = true;
                 if (!settings.Apply())
                     step.Request = GameAppShellRequest::Fail("[Menu] The changed settings could not be saved");
             }
@@ -640,7 +661,8 @@ namespace Kestrel
         const auto& s = UserSettings::Get();
         const bool readBack = loaded.Source == UserSettingsSource::File && loaded.Problems.IsEmpty() && s.Display.Mode == WindowMode::Windowed &&
                               s.Display.Width == kCheckWidth && s.Display.Height == kCheckHeight && s.Display.VSync &&
-                              s.Graphics.Preset == QualityPreset::Medium && std::abs(s.Audio.MasterVolume - kCheckVolume) < 1e-4f;
+                              s.Graphics.Preset == QualityPreset::Medium && std::abs(s.Audio.MasterVolume - kCheckVolume) < 1e-4f &&
+                              std::abs(s.Controls.CameraTurnSpeed - kCheckTurnSpeed) < 1e-4f && s.Controls.InvertCameraTilt;
         if (!readBack || !WindowedAtCheckSize(window) || !window.IsVSync())
         {
             step.Request = GameAppShellRequest::Fail(FString(std::string_view(std::format(
@@ -649,8 +671,8 @@ namespace Kestrel
                 window.GetWidth(), window.GetHeight(), window.IsVSync()))));
             return step;
         }
-        OLO_CORE_INFO("[Menu] Settings read back from {}: Windowed {}x{}, vsync on, Medium, master volume {:.2f}", UserSettings::GetPath().string(),
-                      window.GetWidth(), window.GetHeight(), s.Audio.MasterVolume);
+        OLO_CORE_INFO("[Menu] Settings read back from {}: Windowed {}x{}, vsync on, Medium, master volume {:.2f}, camera turning speed {:.2f}, tilt inverted",
+                      UserSettings::GetPath().string(), window.GetWidth(), window.GetHeight(), s.Audio.MasterVolume, s.Controls.CameraTurnSpeed);
         step.Request = GameAppShellRequest::Quit();
         return step;
     }

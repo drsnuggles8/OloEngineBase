@@ -76,6 +76,8 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
+        Texture2D::ForgetShared();
+
         // Renderer3D may have been lazily initialized (e.g. EditorLayer 3D mode)
         // regardless of the preferred renderer type — always shut it down if init
         // ran. Guard on HasInitialized() ("Init ran"), not IsInitialized()

@@ -8,6 +8,8 @@
 #include "OloEngine/Project/GameModule/GameStateViews.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/Model.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -29,7 +31,6 @@
 #include <initializer_list>
 #include <limits>
 #include <numeric>
-#include <sstream>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -700,37 +701,80 @@ namespace OloEngine::Tests::Film
         }
     }
 
-    std::vector<f32> CrownRadii(const std::filesystem::path& mesh)
+    bool PlantShape::Contains(const glm::vec3& at) const
+    {
+        if (Slices.empty() || at.y < Low || at.y > High)
+            return false;
+        const f32 up = (at.y - Low) / (High - Low);
+        const auto& slice = Slices[std::min(static_cast<sizet>(up * static_cast<f32>(Slices.size())), Slices.size() - 1)];
+        const glm::vec2 flat(at.x, at.z);
+        return glm::length(flat) < slice.Radius && glm::all(glm::greaterThan(flat, slice.Min)) && glm::all(glm::lessThan(flat, slice.Max));
+    }
+
+    f32 PlantShape::Widest() const
+    {
+        f32 widest = 0.0f;
+        for (const auto& slice : Slices)
+            widest = std::max(widest, slice.Radius);
+        return widest;
+    }
+
+    f32 PlantShape::Farthest() const
+    {
+        return std::max({ Widest(), std::abs(Low), std::abs(High) });
+    }
+
+    std::optional<PlantShape> ReadPlantShape(const std::filesystem::path& mesh)
     {
         constexpr sizet kSlices = 16;
-        if (mesh.extension() != ".obj")
-            return {};
-        std::ifstream stream(mesh);
-        std::vector<f32> radii(kSlices, -1.0f);
-        std::string line;
-        bool any = false;
-        while (std::getline(stream, line))
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(mesh, error))
+            return std::nullopt;
+        const auto model = Ref<Model>::Create(mesh.generic_string());
+        if (!model || model->GetMeshCount() == 0)
+            return std::nullopt;
+        const auto source = model->CreateCombinedMeshSource();
+        if (!source || source->GetVertices().IsEmpty())
+            return std::nullopt;
+
+        PlantShape shape;
+        shape.Low = std::numeric_limits<f32>::max();
+        shape.High = std::numeric_limits<f32>::lowest();
+        for (const auto& vertex : source->GetVertices())
         {
-            if (!line.starts_with("v "))
-                continue;
-            std::istringstream values(line.substr(2));
-            glm::vec3 v{ 0.0f };
-            if (!(values >> v.x >> v.y >> v.z))
-                return {};
-            const auto slice = static_cast<sizet>(std::clamp(v.y, 0.0f, 0.999f) * static_cast<f32>(kSlices));
-            radii[slice] = std::max(radii[slice], std::hypot(v.x, v.z));
-            any = true;
+            const glm::vec3& v = vertex.Position;
+            if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z))
+                return std::nullopt;
+            shape.Low = std::min(shape.Low, v.y);
+            shape.High = std::max(shape.High, v.y);
         }
-        if (!any)
-            return {};
-        // A slice no vertex lies in is crossed by the faces of its neighbours.
+        if (!(shape.High > shape.Low))
+            return std::nullopt;
+        shape.Slices.resize(kSlices);
+        for (const auto& vertex : source->GetVertices())
+        {
+            const f32 up = (vertex.Position.y - shape.Low) / (shape.High - shape.Low);
+            auto& slice = shape.Slices[std::min(static_cast<sizet>(up * static_cast<f32>(kSlices)), kSlices - 1)];
+            const glm::vec2 flat(vertex.Position.x, vertex.Position.z);
+            slice.Min = slice.Radius < 0.0f ? flat : glm::min(slice.Min, flat);
+            slice.Max = slice.Radius < 0.0f ? flat : glm::max(slice.Max, flat);
+            slice.Radius = std::max(slice.Radius, glm::length(flat));
+        }
+        // A slice no vertex lies in is crossed by the faces between its neighbours. The
+        // first and the last hold the lowest and the highest vertex.
         for (sizet i = 1; i < kSlices; ++i)
-            if (radii[i] < 0.0f)
-                radii[i] = radii[i - 1];
-        for (sizet i = kSlices - 1; i-- > 0;)
-            if (radii[i] < 0.0f)
-                radii[i] = radii[i + 1];
-        return radii;
+        {
+            if (shape.Slices[i].Radius >= 0.0f)
+                continue;
+            sizet above = i + 1;
+            while (shape.Slices[above].Radius < 0.0f)
+                ++above;
+            const auto& below = shape.Slices[i - 1];
+            const auto& next = shape.Slices[above];
+            const f32 share = 1.0f / static_cast<f32>(above - i + 1);
+            shape.Slices[i] = { glm::mix(below.Min, next.Min, share), glm::mix(below.Max, next.Max, share), glm::mix(below.Radius, next.Radius, share) };
+        }
+        return shape;
     }
 
     struct Clearance::Plants
@@ -740,14 +784,15 @@ namespace OloEngine::Tests::Film
         struct Plant
         {
             glm::vec3 Base{ 0.0f }; // terrain-local
-            f32 Height = 0.0f;
+            f32 Height = 0.0f;      // times the mesh's own units
+            f32 Rotation = 0.0f;
             u32 Layer = 0;
         };
 
         struct Layer
         {
             std::string Name;
-            std::vector<f32> Radii; // per slice, times the plant's height
+            PlantShape Shape;
         };
 
         struct Field
@@ -756,7 +801,6 @@ namespace OloEngine::Tests::Film
             const TerrainData* Data = nullptr;
             std::vector<Layer> Layers;
             std::unordered_map<u64, std::vector<Plant>> Cells;
-            f32 Tallest = 0.0f;
             f32 Widest = 0.0f;
         };
 
@@ -786,6 +830,16 @@ namespace OloEngine::Tests::Film
             m_Notes.push_back(std::move(note));
     }
 
+    const PlantShape* Clearance::ShapeOf(const std::string& meshPath)
+    {
+        if (meshPath.empty())
+            return nullptr;
+        auto [found, added] = m_Shapes.try_emplace(meshPath);
+        if (added)
+            found->second = ReadPlantShape(ResolveContentPath(meshPath));
+        return found->second ? &*found->second : nullptr;
+    }
+
     void Clearance::BuildPlants()
     {
         m_Plants = std::make_unique<Plants>();
@@ -797,7 +851,8 @@ namespace OloEngine::Tests::Film
             if (!foliage.m_Enabled || foliage.m_Layers.IsEmpty())
                 continue;
             // Check has said so: no ground, no plants.
-            if (terrain.m_StreamingEnabled || !terrain.m_TerrainData || terrain.m_TerrainData->GetResolution() < 2)
+            const TerrainFrame frame{ m_Scene.ComputeWorldTransform(entity) };
+            if (terrain.m_StreamingEnabled || !terrain.m_TerrainData || terrain.m_TerrainData->GetResolution() < 2 || !frame.SupportsVerticalHeight())
                 continue;
             Plants::Field field;
             field.Terrain = entity;
@@ -810,20 +865,23 @@ namespace OloEngine::Tests::Film
             for (i32 i = 0; i < foliage.m_Layers.Num(); ++i)
             {
                 const auto& layer = foliage.m_Layers[i];
+                // Ground cover is placed round the camera while it draws: Check has said so.
+                if (!layer.Enabled || layer.CoverRadius > 0.0f)
+                    continue;
                 Plants::Layer info;
                 info.Name = layer.Name.ToStdString();
-                if (!layer.MeshPath.IsEmpty())
-                    info.Radii = CrownRadii(ResolveContentPath(layer.MeshPath.ToView()));
-                if (info.Radii.empty())
+                if (const auto* shape = ShapeOf(layer.MeshPath.ToStdString()))
+                    info.Shape = *shape;
+                else
                 {
                     // A plain cylinder as wide as a slim crown. Said aloud: the
                     // check is coarser for this layer.
-                    info.Radii.assign(1, 0.25f);
-                    Note("the plants of layer '" + info.Name + "' are checked as cylinders: their mesh is not an .obj file");
+                    info.Shape.Slices.assign(1, { glm::vec2(-0.25f), glm::vec2(0.25f), 0.25f });
+                    Note("the plants of layer '" + info.Name + "' are checked as cylinders: their mesh did not load");
                 }
                 if (masks.Resolution == 0 && (layer.SplatmapChannel >= 0 || layer.ExclusionSplatmapChannel >= 0))
                     Note("layer '" + info.Name + "' reads a splat map, which is not made without a GPU: more plants are checked than are drawn");
-                const f32 widest = *std::ranges::max_element(info.Radii);
+                const f32 widest = info.Shape.Widest();
                 FoliagePlacement::GenerateLayer(layer, static_cast<u32>(i), field.Data->GetHeightData(), field.Data->GetResolution(), masks,
                                                 terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale, placed);
                 for (const auto& plant : placed)
@@ -832,10 +890,9 @@ namespace OloEngine::Tests::Film
                     const f32 height = row.RotationHeight.y * row.PositionScale.w;
                     if (!(height > 0.0f))
                         continue;
-                    field.Tallest = std::max(field.Tallest, height);
                     field.Widest = std::max(field.Widest, widest * height);
                     field.Cells[Plants::Key(Plants::Cell(row.PositionScale.x), Plants::Cell(row.PositionScale.z))].push_back(
-                        { glm::vec3(row.PositionScale), height, static_cast<u32>(field.Layers.size()) });
+                        { glm::vec3(row.PositionScale), height, row.RotationHeight.x, static_cast<u32>(field.Layers.size()) });
                 }
                 field.Layers.push_back(std::move(info));
             }
@@ -877,11 +934,24 @@ namespace OloEngine::Tests::Film
             // Placing every plant takes seconds on a 10 km terrain, so only for a
             // camera low enough to meet one, over the terrain or beside its edge.
             f32 tallest = 0.0f;
+            f32 cover = 0.0f;
             if (Entity owner{ entity, &m_Scene }; owner.HasComponent<FoliageComponent>() && owner.GetComponent<FoliageComponent>().m_Enabled)
             {
                 // A clump's core grows its plants by up to half (GenerateLayer).
+                // A rock's mesh is larger than the one unit a tree's is.
                 for (const auto& layer : owner.GetComponent<FoliageComponent>().m_Layers)
-                    tallest = std::max(tallest, 1.5f * std::max(layer.MinHeight, layer.MaxHeight) * std::max(layer.MinScale, layer.MaxScale));
+                {
+                    if (!layer.Enabled)
+                        continue;
+                    const f32 size = 1.5f * std::max(layer.MinHeight, layer.MaxHeight) * std::max(layer.MinScale, layer.MaxScale);
+                    if (layer.CoverRadius > 0.0f)
+                    {
+                        cover = std::max(cover, size);
+                        continue;
+                    }
+                    const auto* shape = ShapeOf(layer.MeshPath.ToStdString());
+                    tallest = std::max(tallest, size * (shape ? std::max(1.0f, shape->Farthest()) : 1.0f));
+                }
             }
             const f32 u = local->x / terrain.m_WorldSizeX;
             const f32 v = local->z / terrain.m_WorldSizeZ;
@@ -890,6 +960,8 @@ namespace OloEngine::Tests::Film
                 const f32 surface = terrain.m_TerrainData->GetHeightAt(u, v) * terrain.m_HeightScale;
                 const f32 world = (frame.Model * glm::vec4(local->x, surface, local->z, 1.0f)).y;
                 height = std::max(height.value_or(world), world);
+                if (cover > 0.0f && local->y <= surface + cover)
+                    Note("the camera is as low as the grass of '" + name + "', which was not checked: ground cover is placed only where a frame is drawn");
                 // Twice: a tree up to its own height away may stand that much higher.
                 amongPlants |= tallest > 0.0f && local->y >= surface - tallest && local->y <= surface + 2.0f * tallest;
                 continue;
@@ -911,7 +983,10 @@ namespace OloEngine::Tests::Film
                 BuildPlants();
             for (const auto& field : m_Plants->Fields)
             {
-                const glm::vec3 local = glm::vec3(glm::inverse(m_Scene.ComputeWorldTransform(field.Terrain)) * glm::vec4(position, 1.0f));
+                const auto inTerrain = TerrainFrame{ m_Scene.ComputeWorldTransform(field.Terrain) }.ToLocal(position);
+                if (!inTerrain)
+                    continue;
+                const glm::vec3 local(*inTerrain);
                 const i32 reach = static_cast<i32>(std::ceil(field.Widest / Plants::kCellMetres));
                 const i32 cx = Plants::Cell(local.x);
                 const i32 cz = Plants::Cell(local.z);
@@ -926,14 +1001,17 @@ namespace OloEngine::Tests::Film
                         {
                             // A clearing cut since the plants were placed takes away what is
                             // rooted in it. A crown from outside still reaches over its edge.
-                            const f32 up = (local.y - plant.Base.y) / plant.Height;
-                            if (up < 0.0f || up > 1.0f || IsForestCleared(field.Data->GetForestClearings(), { plant.Base.x, plant.Base.z }))
-                                continue;
                             const auto& layer = field.Layers[plant.Layer];
-                            const auto slice = std::min(static_cast<sizet>(up * static_cast<f32>(layer.Radii.size())), layer.Radii.size() - 1);
-                            const f32 away = std::hypot(local.x - plant.Base.x, local.z - plant.Base.z);
-                            if (away < layer.Radii[slice] * plant.Height)
-                                found.push_back(std::format("a tree of layer '{}' ({:.1f} m tall, {:.1f} m from its trunk)", layer.Name, plant.Height, away));
+                            const glm::vec3 from = (local - plant.Base) / plant.Height;
+                            // Back from foliageInstanceRotation (FoliageInstanceGeometry.glsl).
+                            const f32 cosR = std::cos(plant.Rotation);
+                            const f32 sinR = std::sin(plant.Rotation);
+                            const glm::vec3 inMesh(from.x * cosR + from.z * sinR, from.y, from.z * cosR - from.x * sinR);
+                            if (!layer.Shape.Contains(inMesh) || IsForestCleared(field.Data->GetForestClearings(), { plant.Base.x, plant.Base.z }))
+                                continue;
+                            found.push_back(std::format("a plant of layer '{}' ({:.1f} m tall, {:.1f} m from its root)", layer.Name,
+                                                        plant.Height * (layer.Shape.High - layer.Shape.Low),
+                                                        std::hypot(local.x - plant.Base.x, local.z - plant.Base.z)));
                         }
                     }
                 }

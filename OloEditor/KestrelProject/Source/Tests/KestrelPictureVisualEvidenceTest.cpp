@@ -22,10 +22,12 @@
 #include "KestrelTestSupport.h"
 #include "KestrelVisualCapture.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Playtest/MenuTheme.h"
 #include "Kestrel/Playtest/PictureScreen.h"
 #include "Kestrel/Playtest/StyledMenu.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -170,6 +172,8 @@ namespace Kestrel::Tests
         s_PictureScreens = &ui;
         scene->SetUIOverlay(&DrawPictureScreens);
         scene->PinGameContent();
+        // Midwinter, with the snow of the autumn before it: the view a player takes pictures of.
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
         scene->OnRuntimeStart();
         struct StopOnExit
         {
@@ -199,8 +203,15 @@ namespace Kestrel::Tests
         // The opening view, as the game shows it.
         Entity eye = scene->GetPrimaryCameraEntity();
         ASSERT_TRUE(eye);
-        const auto opening = CameraPath::LookingAt({ 362.0f, 480.0f, -1'640.0f }, { 362.0f, 150.0f, -1'936.0f });
-        eye.GetComponent<TransformComponent>().Translation = opening.Position;
+        // Absolute metres, so many above the ground there. The resort's first lift begins at 3545, -2805.
+        const auto over = [&scene](const f32 x, const f32 metres, const f32 z)
+        {
+            const auto ground = Construction::GroundHeight(*scene, { x, z });
+            EXPECT_TRUE(ground) << x << ", " << z << " is off the map";
+            return glm::vec3(x, ground.value_or(0.0f) + metres, z);
+        };
+        const auto opening = CameraPath::LookingAt(over(3'565.0f, 200.0f, -2'629.0f), over(3'565.0f, 0.0f, -2'925.0f));
+        eye.GetComponent<TransformComponent>().Translation = scene->AbsoluteToRebased(opening.Position);
         eye.GetComponent<TransformComponent>().SetRotation(CameraPath::Orientation(opening));
 
         const auto digest = StateDigest::Compute(*scene).ToString();
@@ -337,9 +348,9 @@ namespace Kestrel::Tests
         theme = nullptr;
 
         // ── A flight up the valley: the first and last views, and one between ──
-        for (const auto& [from, at] : { std::pair{ glm::vec3(362, 420, -1'500), glm::vec3(362, 150, -1'936) },
-                                        std::pair{ glm::vec3(700, 520, -1'200), glm::vec3(300, 400, -400) },
-                                        std::pair{ glm::vec3(300, 900, -300), glm::vec3(0, 1'100, 800) } })
+        for (const auto& [from, at] : { std::pair{ over(3'565, 200, -2'489), over(3'565, 0, -2'925) },
+                                        std::pair{ over(3'903, 150, -2'189), over(3'503, 0, -1'389) },
+                                        std::pair{ over(3'503, 200, -1'289), over(3'203, 0, -189) } })
         {
             CameraPath::Point point;
             point.At = CameraPath::LookingAt(from, at);

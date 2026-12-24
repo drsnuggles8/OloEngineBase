@@ -331,17 +331,16 @@ entry of the packaged `Credits.yaml` without scrolling, and requires the same co
 log, the launcher and the report. Headless verification opens no world, so it loads no
 content and checks no fingerprint.
 
-Two more graphical checks cover the front end (#1759). `-MenuRoundTrip` enters New sandbox,
-First Descent lab, New sandbox and First Descent lab from the main menu, presses Esc in each,
-checks that the game's state digest changes while it runs and holds while the pause menu is open, and leaves through
+Two more graphical checks cover the front end (#1759). `-MenuRoundTrip` starts a new game four
+times from the main menu, presses Esc in each, checks that the game's state digest changes while it runs and holds while the pause menu is open, and leaves through
 **Return to main menu**. It fails unless every entry starts from the same state digest and
 entity count, and the main menu has the same entity count each time: nothing may leak from
 one game into the next. `-Settings` launches three times on one clean profile. The first launch
-changes the window mode and size, vertical sync, the graphics preset and the master volume, and
-applies them. It does not change the UI theme (its save is the unit-tested
-`UserSettings::SaveInterface` path) and the Controls tab has nothing to change. The second must read the same values back and open
+changes the window mode and size, vertical sync, the graphics preset, the master volume, the camera's
+turning speed and its tilt direction, and applies them. It does not change the UI theme (its save is the
+unit-tested `UserSettings::SaveInterface` path). The second must read the same values back and open
 in them. The third starts from a corrupt `Settings.yaml` and must log the error, keep the file as
-`Settings.yaml.unreadable` and open with the defaults. `-SaveLoad` starts a new sandbox from the
+`Settings.yaml.unreadable` and open with the defaults. `-SaveLoad` starts a new game from the
 main menu, lets it run, pauses it and quick-saves; a second launch chooses **Continue** and must
 start from the same simulated second and state digest.
 
@@ -350,23 +349,30 @@ The launcher is KESTREL's code: it lives in the game module
 [app shell](../guides/native-game-module.md#app-shell) whenever the start scene is
 `Scenes/KestrelShell.olo`.
 
+Every build is a playtest build and shows the frame rate until the player chooses otherwise. Configure a
+release with `-DKESTREL_PLAYTEST_BUILD=OFF`.
+
 Start `KESTREL.exe` from the installed game directory. It opens borderless fullscreen at the
-desktop's resolution (the owner's CP1 decision on #1759) on the main menu. Choose **New sandbox**
-to open the current KESTREL start scene, or **First Descent lab** for the same scene at 1950's
-first morning with test operators. Press **F5** in the game to quick-save, or choose **Save** in the
-pause menu to give the save a name; both say on screen whether it worked. **Continue** loads the
-newest save this build can read. **Load** lists every save in the installation's `Saves` folder by
-resort, says why one cannot be loaded, deletes one after a question, and keeps the menu open if a
+desktop's resolution (the owner's CP1 decision on #1759) on the main menu. **New game** opens one
+page: type the resort's name, or keep the offered *Resort 4*, and the number of its winter, or keep the offered snowy one (the
+same number always brings the same weather; the pause menu shows it too), and press Enter. The game starts at 08:00 on
+1 November 1950. The benchmark's start view opens on 1 January with the snow since October. Press **F5** in the game to
+quick-save, or choose **Save** in the pause menu to give the save a name; both say on screen whether
+it worked. **Continue** stands first once there is a save, and loads the newest one this build can
+read. **Load** lists the resorts in the installation's `Saves` folder, each with its date, lifts and time
+played. A resort opens the list of its saves: it says why one cannot be loaded, deletes one after a
+question, and keeps the menu open if a
 restore fails. Which file a save goes to:
 [save-and-resume.md](../../OloEditor/KestrelProject/docs/validation/save-and-resume.md#which-file-a-save-goes-to).
 
 **Settings** has five tabs: Graphics (preset and options), Display (borderless fullscreen,
 windowed or exclusive fullscreen, the window size or video mode, and vertical sync), Audio
-(master volume), Controls (the key reference; rebinding is #2083) and Interface (the UI theme:
-Glacier Instrument, Alpine Enamel or Timber & Brass, the same setting as the HUD's Theme popover).
-The menus are drawn in the chosen theme and work with the mouse or the keyboard (Up, Down or Tab
-to move, Enter or Space to choose, Left and Right to change a value, Page Up and Page Down to
-scroll a long page such as Controls). **Apply** takes effect at once and saves the choice per user in
+(master volume), Controls (how fast and which way the right mouse button turns the camera, and the
+key reference; rebinding is #2083) and Interface (the UI theme, and
+the frame rate in the lower left corner: off, FPS, or FPS with frame time; **F3** switches it in the game).
+The menus are drawn in the chosen theme and work with the mouse, a gamepad (D-pad or left stick, A to
+choose, B to go back) or the keyboard (Up, Down or Tab to move, Enter or Space to choose, Left and
+Right to change a value, Page Up and Page Down to scroll a long page such as Controls). **Apply** takes effect at once and saves the choice per user in
 `%LOCALAPPDATA%\KESTREL\Settings.yaml` ([UserSettings.h](../../OloEngine/src/OloEngine/Core/UserSettings.h)). Game scripts read and write the UI theme
 through the engine's C# `PlayerSettings` (`UiTheme`, `SaveUiTheme`, which saves the theme alone, and
 `Revision`).
@@ -377,24 +383,25 @@ save. A window the player resized by hand keeps its size until another size or m
 choose the window mode for one session.
 
 **Esc** in the game closes the open panel or cancels the tool first. With nothing open it pauses the
-game, simulation and clock included, on a menu with **Resume**, **Save**, **Settings**, **Picture mode**, **Return to main
-menu** and **Quit to desktop**. Returning to the main menu releases the game's scene, so the next
-mode starts from its file without a restart; if the main menu cannot be opened, the game stays
+game, simulation and clock included, on a menu with **Resume**, **Save**, **Settings**, **Picture mode**,
+**Keys and mouse**, **Return to main menu** and **Quit to desktop**. Returning to the main menu releases the
+game's scene, so the next game starts from its file without a restart; if the main menu cannot be opened, the game stays
 paused behind the menu with the error on it. **Credits** displays every entry of
 `Assets/Credits/Credits.yaml` word for word: the Copernicus GLO-30 terrain notice and
 disclaimer, and the GeoSphere Austria climate notices, each with its source and licence URL.
 The main menu's footer shows the build ID, the commit and the content fingerprint of the
 running world; the log carries the same fingerprint on its `[GameContent]` and
 `[Playtest] Content fingerprint:` lines.
+
 **F9** in the game, or the entry in the pause menu, opens
 [picture mode](../guides/kestrel-picture-mode.md). Its pictures go to a `KESTREL` folder in the player's
 own Pictures.
 
-Choose **Feedback (F8)** in the launcher or press **F8** in the sandbox. The
+Choose **Feedback (F8)** in the launcher or press **F8** in the game. The
 [playtest feedback guide](../guides/playtest-feedback.md) covers attachment review, local queueing
 and synthetic verification with the private HTTPS fixture.
 
-**Benchmark** checks Vulkan capabilities, measures the sandbox start view in
+**Benchmark** checks Vulkan capabilities, measures the start view in
 KestrelStart, then runs the busiest-view tour in KestrelStress. Run
 `scripts/steam/Build-KestrelBenchmark.ps1 -OutputRoot <fresh-folder>` on the build PC.
 The ZIP beside the staged KESTREL directory contains a README and one command,

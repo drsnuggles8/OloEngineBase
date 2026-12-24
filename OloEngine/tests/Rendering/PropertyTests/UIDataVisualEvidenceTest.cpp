@@ -17,6 +17,7 @@
 #include "OloEngine/Renderer/ResourceHandle.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/UI/UIDataLayer.h"
+#include "TestPaths.h"
 
 #include <filesystem>
 #include <format>

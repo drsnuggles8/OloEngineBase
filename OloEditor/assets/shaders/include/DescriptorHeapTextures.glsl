@@ -5,11 +5,13 @@
 //
 // A ray-query hit can land on any material, so shading it from textures needs
 // the shader to pick a descriptor at runtime. VK_EXT_descriptor_heap exposes
-// the bound resource and sampler heaps to GLSL as `descriptor_heap` arrays;
-// with `descriptor_stride = 1` their index is a BYTE offset into the heap, so
-// the CPU hands the shader plain byte offsets (HeapBinding::
-// ResolveShaderHeapTexture / ResolveShaderHeapSampler) and the heap's slot
-// region and descriptor size stay the backend's business.
+// the bound resource and sampler heaps to GLSL as `descriptor_heap` arrays.
+// Without a `descriptor_stride` the array stride is the device's own descriptor
+// size, so an index counts descriptors from the start of the heap. The CPU hands
+// those indices out (HeapBinding::ResolveShaderHeapTexture /
+// ResolveShaderHeapSampler) and the heap's layout stays the backend's business.
+// Never write a literal stride: SPIR-V requires it to be a multiple of the
+// descriptor alignment, which only the device knows.
 //
 // RULES.
 //   * TWO CONSUMERS, and they are scoped differently. A shader with no GL twin
@@ -33,17 +35,17 @@
 #define OLO_HEAP_OFFSET_INVALID 0xFFFFFFFFu
 
 #ifdef OLO_VULKAN
-layout(descriptor_heap, descriptor_stride = 1) uniform texture2D g_OloHeapTexture2D[];
-layout(descriptor_heap, descriptor_stride = 1) uniform sampler g_OloHeapSampler[];
+layout(descriptor_heap) uniform texture2D g_OloHeapTexture2D[];
+layout(descriptor_heap) uniform sampler g_OloHeapSampler[];
 
 // One texel fetch at an explicit LOD. A ray hit has no screen-space
 // derivatives, so the LOD is the caller's decision (the reference tracer
 // samples level 0, as its CPU twin does). Both indices are per-fragment
 // divergent (they come from the hit's material), hence nonuniformEXT.
-vec4 oloHeapSampleLod(uint textureByteOffset, uint samplerByteOffset, vec2 uv, float lod)
+vec4 oloHeapSampleLod(uint textureHeapIndex, uint samplerHeapIndex, vec2 uv, float lod)
 {
-    return textureLod(sampler2D(g_OloHeapTexture2D[nonuniformEXT(textureByteOffset)],
-                                g_OloHeapSampler[nonuniformEXT(samplerByteOffset)]),
+    return textureLod(sampler2D(g_OloHeapTexture2D[nonuniformEXT(textureHeapIndex)],
+                                g_OloHeapSampler[nonuniformEXT(samplerHeapIndex)]),
                       uv, lod);
 }
 
@@ -65,11 +67,22 @@ vec4 oloHeapSampleLod(uint textureByteOffset, uint samplerByteOffset, vec2 uv, f
 // merged draw or a GPU-written index. The device feature behind it
 // (shaderSampledImageArrayNonUniformIndexing) is what the CPU resolvers check
 // and refuse on, so the qualifier and the refusal describe the same guarantee.
-#define OLO_HEAP_MATERIAL_TEX_2D(textureByteOffset, samplerByteOffset) \
-    sampler2D(g_OloHeapTexture2D[nonuniformEXT(textureByteOffset)],    \
-              g_OloHeapSampler[nonuniformEXT(samplerByteOffset)])
+#define OLO_HEAP_MATERIAL_TEX_2D(textureHeapIndex, samplerHeapIndex) \
+    sampler2D(g_OloHeapTexture2D[nonuniformEXT(textureHeapIndex)],    \
+              g_OloHeapSampler[nonuniformEXT(samplerHeapIndex)])
+
+// A material map of the draw being shaded (issue #2168): OLO_HEAP_MATERIAL_TEX_2D with the
+// sampler chosen per map. The top bit of the lane (HeapBinding::kShaderHeapIsotropicBit, free
+// because no heap holds 2^31 descriptors) says the map has a single mip level and takes the
+// isotropic sampler; every other map takes the anisotropic one. It is masked off before the
+// lane is an index. Needs the material block and the OLO_MATERIAL_* lane names of BindlessHeap.glsl.
+#define OLO_HEAP_ISOTROPIC_BIT 0x80000000u
+#define OLO_HEAP_SURFACE_TEX_2D(surfaceLane)                                                                      \
+    OLO_HEAP_MATERIAL_TEX_2D((surfaceLane) & ~OLO_HEAP_ISOTROPIC_BIT,                                             \
+                             (((surfaceLane) & OLO_HEAP_ISOTROPIC_BIT) != 0u) ? OLO_MATERIAL_ISOTROPIC_SAMPLER_OFFSET \
+                                                                              : OLO_MATERIAL_SAMPLER_OFFSET)
 #else
-vec4 oloHeapSampleLod(uint textureByteOffset, uint samplerByteOffset, vec2 uv, float lod)
+vec4 oloHeapSampleLod(uint textureHeapIndex, uint samplerHeapIndex, vec2 uv, float lod)
 {
     return vec4(1.0);
 }

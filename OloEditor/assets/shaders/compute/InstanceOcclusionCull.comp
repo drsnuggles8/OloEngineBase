@@ -170,6 +170,7 @@ layout(std140, binding = 71) uniform InstanceCullParams
 // variants, like the InstanceCullParams block above — the frustum-only shader
 // publishes the frustum counters and this one adds the occlusion ones.
 #include "../include/GPUReadbackStats.glsl"
+#include "../include/MathCommon.glsl"
 
 // Occlusion controls. When u_OcclusionEnabled == 0 the shader behaves exactly
 // like InstanceFrustumCull.comp (frustum only).
@@ -297,8 +298,7 @@ void main()
     mat4 t = inputInstances[idx].Transform;
     vec4 wc4 = t * vec4(u_LocalBoundingSphere.xyz, 1.0);
     vec3 worldCenter = wc4.xyz / wc4.w;
-    float maxColumnScale = max(max(length(t[0].xyz), length(t[1].xyz)), length(t[2].xyz));
-    float worldRadius = u_LocalBoundingSphere.w * maxColumnScale * u_RadiusExpansion;
+    float worldRadius = u_LocalBoundingSphere.w * oloMaxStretch(t) * u_RadiusExpansion;
 
     // Frustum test against the CURRENT view (matches Frustum::Update()). Phase 2
     // skips it — visibility was already decided in phase 1; only the occlusion
@@ -334,8 +334,7 @@ void main()
     mat4 ot = (u_Phase2 != 0) ? t : inputInstances[idx].PrevTransform;
     vec4 owc4 = ot * vec4(u_LocalBoundingSphere.xyz, 1.0);
     vec3 occCenter = owc4.xyz / owc4.w;
-    float occScale = max(max(length(ot[0].xyz), length(ot[1].xyz)), length(ot[2].xyz));
-    float occRadius = u_LocalBoundingSphere.w * occScale * u_RadiusExpansion;
+    float occRadius = u_LocalBoundingSphere.w * oloMaxStretch(ot) * u_RadiusExpansion;
 
     if (u_OcclusionEnabled != 0 && u_HZBMipCount > 0 && isOccluded(occCenter, occRadius))
     {

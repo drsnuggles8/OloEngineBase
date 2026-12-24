@@ -11,6 +11,7 @@
   },
   "pictures": 41,
   "steps_per_picture": 30,
+  "warmup_frames": 180,
   "ground_clearance": 1.6,
   "camera": {
     "fov": 45,
@@ -19,38 +20,38 @@
     "flight": [
       {
         "position_above_ground": [
-          362,
+          3565,
           200,
-          -1500
+          -2489
         ],
         "look_at_above_ground": [
-          362,
+          3565,
           0,
-          -1936
+          -2925
         ]
       },
       {
         "position_above_ground": [
-          700,
+          3903,
           150,
-          -1200
+          -2189
         ],
         "look_at_above_ground": [
-          300,
+          3503,
           0,
-          -400
+          -1389
         ]
       },
       {
         "position_above_ground": [
-          300,
+          3503,
           200,
-          -300
+          -1289
         ],
         "look_at_above_ground": [
+          3203,
           0,
-          0,
-          800
+          -189
         ]
       }
     ]

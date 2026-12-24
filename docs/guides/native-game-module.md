@@ -75,7 +75,7 @@ blocks, no systems.
 
 ## What a module is made of
 
-`Source/CMakeLists.txt` is one call, `olo_add_game_module(<Name> NAMESPACE … SOURCES … TEST_SOURCES …)`
+`Source/CMakeLists.txt` is one call, `olo_add_game_module(<Name> NAMESPACE … SOURCES … TEST_MAIN … TEST_SOURCES …)`
 ([cmake/GameModule.cmake](../../cmake/GameModule.cmake)). The directory is the module's header scan root
 and its include root.
 
@@ -293,8 +293,9 @@ A module builds its starting state in one place: `registry.SetNewWorld(fn)`, whe
 module-defined data) and creates what the scene does not author
 ([GameWorld.h](../../OloEngine/src/OloEngine/Project/GameModule/GameWorld.h)). Hosts call it through
 `Scene::PrepareNewGameWorld`, once per scene: `Scene::OnRuntimeStart` calls it with no parameters
-(the editor's Play, a new game in `OloRuntime` or `OloServer`), and the fixture runner calls it first
-with the sample's seed and the fixture's `data`. So a fixture and a new game begin the same way, and
+(the editor's Play, a new game in `OloRuntime` or `OloServer`), the fixture runner calls it first
+with the sample's seed and the fixture's `data`, and `OloRuntime` calls it first with the parameters an
+[app shell](#app-shell) opened the scene with. So a fixture and a new game begin the same way, and
 a fixture's `Prepare` adds only its own content. Create the entities it adds on fixed ids, so two
 runs of one scene hold the same world. KESTREL's is
 [KestrelWorld.h](../../OloEditor/KestrelProject/Source/Kestrel/Simulation/KestrelWorld.h).
@@ -324,7 +325,7 @@ server never call it.
 |---|---|
 | `Start` (required) | once, after the project and its scripts are ready, before the start scene opens. Answers `Active`, `Inactive` (no other hook is called) or `Refused` with a reason (the runtime exits with it). Under `--verify-package` it is called with `Interactive == false` and may refuse the package, but must not start. |
 | `SceneChanged` | after a scene becomes the running one (after its `OnRuntimeStart`, before its first update, with the scene), and when a scene the shell asked for was refused (with no scene) |
-| `Frame` | each frame after the scene's update; returns nothing, open a scene (with a save slot), quit, or fail |
+| `Frame` | each frame after the scene's update; returns nothing, open a scene (with a save slot, or as a new game with the parameters `NewWorld` reads: `GameAppShellRequest::OpenNewGame`), quit, or fail. A scene whose parameters `NewWorld` refuses is a refused scene |
 | `Draw` | in the ImGui pass, while a scene runs and no other is opening |
 | `DrawOverlay` | in each running scene's UI pass, after the scene's own UI, with `UIRenderer` begun at framebuffer pixels (`Scene::SetUIOverlay`): the game's own styled screens, over any scene, paused or not. It only draws what `Frame` or `Draw` prepared |
 | `KeyPressed` | on each non-repeat key press, before the runtime's own keys |

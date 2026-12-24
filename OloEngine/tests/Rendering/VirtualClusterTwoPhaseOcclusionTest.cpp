@@ -31,6 +31,7 @@
 
 #include <gtest/gtest.h>
 
+#include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Renderer/VirtualGeometry/VirtualMeshGpuData.h"
 
 #include <glm/glm.hpp>
@@ -148,9 +149,7 @@ namespace OloEngine::Tests
                                      const OcclusionParams& currParams, const HZBSampler& currHZB)
         {
             const glm::vec3 prevCenter = glm::vec3(prevTransform * glm::vec4(glm::vec3(meshLocalCullSphere), 1.0f));
-            const f32 prevScale = glm::max(glm::max(glm::length(glm::vec3(prevTransform[0])),
-                                                    glm::length(glm::vec3(prevTransform[1]))),
-                                           glm::length(glm::vec3(prevTransform[2])));
+            const f32 prevScale = MaxStretch(prevTransform);
             if (!IsOccluded(prevCenter, meshLocalCullSphere.w * prevScale, prevParams, prevHZB))
                 return ClusterStage::Phase1;
 
@@ -294,6 +293,52 @@ namespace OloEngine::Tests
         EXPECT_EQ(ClassifyCluster(cullSphere, transform, transform, 1.0f, prev, prevLeftWall, curr, currEmpty),
                   ClusterStage::Phase1)
             << "test setup: the current position is NOT behind last frame's wall";
+    }
+
+    // -------------------------------------------------------------------------
+    // A rotated child of a non-uniformly scaled parent is sheared: its longest
+    // matrix column is shorter than its true maximum stretch (for Scale(10,1,1)
+    // * RotateZ(45 deg), ~7.11 vs 10). Phase 1 must scale the previous-frame
+    // cull sphere by MaxStretch (matching VirtualClusterCull.comp's
+    // oloMaxStretch) so a cluster sticking past an occluder stays in phase 1.
+    // -------------------------------------------------------------------------
+    TEST(VirtualClusterTwoPhaseOcclusion, Phase1UsesMaxStretchUnderAShearedTransform)
+    {
+        const glm::vec3 eye{ 0.0f, 0.0f, 0.0f };
+        OcclusionParams prev;
+        prev.ViewProjection = MakeViewProjection(eye);
+        OcclusionParams curr = prev;
+
+        // Last frame's depth: a wall covering only the LEFT half of the screen.
+        const f32 wallZ = DeviceZForDistance(eye, 10.0f);
+        const HZBSampler prevLeftWall = [wallZ](glm::ivec2 texel, int mip)
+        {
+            const int mipW = glm::max(1024 >> mip, 1);
+            return texel.x < mipW / 2 ? wallZ : 1.0f;
+        };
+        const HZBSampler currEmpty = [](glm::ivec2, int)
+        { return 1.0f; };
+
+        const glm::vec4 cullSphere{ 0.0f, 0.0f, 0.0f, 0.5f };
+        const glm::mat4 sheared = glm::translate(glm::mat4(1.0f), glm::vec3(-4.25f, 0.0f, -25.0f)) *
+                                  glm::scale(glm::mat4(1.0f), glm::vec3(10.0f, 1.0f, 1.0f)) *
+                                  glm::rotate(glm::mat4(1.0f), glm::radians(45.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+        const f32 stretch = MaxStretch(sheared);
+        const f32 longestColumn = glm::max(glm::max(glm::length(glm::vec3(sheared[0])),
+                                                    glm::length(glm::vec3(sheared[1]))),
+                                           glm::length(glm::vec3(sheared[2])));
+
+        // Test setup: under the longest-column radius (~3.55), the sphere sits
+        // entirely on the walled left half (x <= -0.70) and is reported occluded;
+        // under MaxStretch (5.0), it sticks past x = 0 into the un-walled right half.
+        ASSERT_LT(longestColumn, stretch);
+        const glm::vec3 prevCenter = glm::vec3(sheared * glm::vec4(glm::vec3(cullSphere), 1.0f));
+        EXPECT_TRUE(IsOccluded(prevCenter, cullSphere.w * longestColumn, prev, prevLeftWall))
+            << "test setup: the longest-column radius must fall behind the wall so a regression fails phase 1";
+
+        EXPECT_EQ(ClassifyCluster(cullSphere, sheared, sheared, stretch, prev, prevLeftWall, curr, currEmpty),
+                  ClusterStage::Phase1)
+            << "phase 1 must size the sheared sphere by MaxStretch so a cluster sticking past the wall is not rejected";
     }
 
     // -------------------------------------------------------------------------

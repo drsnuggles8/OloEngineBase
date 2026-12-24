@@ -273,7 +273,9 @@ namespace OloEngine
 
         // Create new placeholder
         Ref<Asset> placeholder = CreatePlaceholderAsset(type);
-        if (placeholder)
+        // One made without a graphics device holds no texture or material. Kept, it
+        // would stay empty after a device came up.
+        if (placeholder && RenderCommand::IsDeviceAvailable())
         {
             Placeholders()[type] = placeholder;
             OLO_CORE_TRACE("PlaceholderAssetManager: Created new placeholder for asset type {}",

@@ -9,7 +9,7 @@
 // substitutes only the GPU draw execution inside Renderer2D::Flush() (VAO/shader
 // bind, texture heap binding, vertex buffer upload, RenderCommand::Draw*). It
 // does not cover GPU pixel output or blending, which are covered on OpenGL and
-// Vulkan by KestrelUiThemeVisualEvidence.CapturesAllThreeSwappableThemesAt1080p.
+// Vulkan by KestrelUiThemeVisualEvidence.CapturesEverySwappableThemeAt1080p.
 
 #include "OloEnginePCH.h"
 

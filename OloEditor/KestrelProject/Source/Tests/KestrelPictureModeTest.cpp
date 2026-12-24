@@ -14,6 +14,7 @@
 #include "Kestrel/Picture/PictureFiles.h"
 #include "Kestrel/Picture/PictureMode.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/ShownView.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -22,6 +23,8 @@
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Terrain/GroundMark.h"
+#include "OloEngine/Terrain/TerrainDataOverlay.h"
 
 #include <nlohmann/json.hpp>
 
@@ -30,12 +33,16 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
 #include <optional>
 #include <random>
+#include <regex>
 #include <string>
+#include <string_view>
+#include <utility>
 
 namespace Kestrel::Tests
 {
@@ -374,7 +381,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(mode.CanRun());
         mode.SetRunning(true);
         EXPECT_FALSE(scene->IsPaused());
-        ASSERT_TRUE(speed(*twin, mode.RunsAtWatchSpeed() ? Clock::kMaxSpeed + 1 : 1));
+        ASSERT_TRUE(speed(*twin, Clock::kWatchSpeed));
         for (u32 i = 0; i < 300; ++i)
         {
             Play(*scene, 1);
@@ -437,6 +444,66 @@ namespace Kestrel::Tests
             EXPECT_GT(followed, 0u);
             mode.StopShot();
         }
+        mode.Leave();
+    }
+
+    // Signs are drawn, and people move at a station, by how near the eye is: the picture's eye.
+    TEST(KestrelPictureMode, WhatIsDrawnByDistanceIsDrawnForThePicturesCamera)
+    {
+        auto scene = BusyResort();
+        const auto eyes = [&scene]
+        {
+            GuestCrowd::Present(*scene, kFrame, false);
+            const auto* lifts = GuestCrowd::LiftFrame(*scene);
+            const auto shown = ShownView::Eye(*scene);
+            return std::pair{ lifts ? lifts->Eye : std::nullopt, shown };
+        };
+        const glm::vec3 own = scene->RebasedToAbsolute(scene->GetPrimaryCameraEntity().GetComponent<TransformComponent>().Translation);
+        P::Mode mode;
+        ASSERT_TRUE(mode.Enter(*scene, TestFolders("PictureEye")));
+        const glm::vec3 away = mode.View().Get().At.Position + glm::vec3(900.0f, 300.0f, 700.0f);
+        mode.View().Place(Looking(away, away + glm::vec3(10, -5, 0)));
+        mode.Update({}, kFrame);
+        const glm::vec3 picture = mode.Look().Position;
+        ASSERT_GT(glm::distance(picture, own), 500.0f);
+        const auto [lift, shown] = eyes();
+        ASSERT_TRUE(lift && shown);
+        EXPECT_LT(glm::distance(*lift, picture), 0.01f);
+        EXPECT_LT(glm::distance(*shown, picture), 0.01f);
+        mode.Leave();
+        Play(*scene, 1);
+        const auto [liftAfter, shownAfter] = eyes();
+        ASSERT_TRUE(liftAfter && shownAfter);
+        EXPECT_LT(glm::distance(*liftAfter, own), 20.0f) << "the game's own camera again";
+        EXPECT_LT(glm::distance(*shownAfter, own), 0.01f);
+    }
+
+    // A tool's drawing is a scene entity, so the picture leaves it out by name. A new tool's box
+    // that nobody added to the list would stand in every picture.
+    TEST(KestrelPictureMode, NothingABuildToolDrawsIsInAPicture)
+    {
+        auto scene = BusyResort();
+        P::Mode mode;
+        ASSERT_TRUE(mode.Enter(*scene, TestFolders("PictureTools")));
+        const auto hidden = mode.Look().HiddenEntities;
+        const auto isHidden = [&hidden](const std::string_view name)
+        { return hidden.ContainsByPredicate([name](const FString& entry)
+                                            { return entry.ToView() == name; }); };
+        EXPECT_TRUE(isHidden(kScriptGroundMarkName)) << "the piste tool's drawing";
+        EXPECT_TRUE(isHidden(kTerrainOverlayEntityName));
+        EXPECT_FALSE(isHidden(kGroundMarkName)) << "a built piste's marks are the mountain's";
+        const std::regex box("CreateBuildBox\\(\\s*(\"([^\"]*)\")?");
+        u32 found = 0;
+        for (const auto& file : std::filesystem::recursive_directory_iterator(ProjectDirectory() / "Assets" / "Scripts" / "Source"))
+        {
+            if (file.path().extension() != ".cs")
+                continue;
+            std::ifstream input(file.path());
+            const std::string text{ std::istreambuf_iterator<char>(input), {} };
+            for (std::sregex_iterator match(text.begin(), text.end(), box), end; match != end; ++match, ++found)
+                EXPECT_TRUE((*match)[1].matched && isHidden((*match)[2].str())) << file.path().filename().string() << ": " << match->str();
+        }
+        EXPECT_GE(found, 4u) << "the control: the build tools' boxes were found at all";
         mode.Leave();
     }
 

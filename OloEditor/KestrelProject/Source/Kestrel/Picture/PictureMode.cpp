@@ -16,6 +16,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Terrain/GroundMark.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
 
 #include <algorithm>
@@ -38,10 +39,11 @@ namespace Kestrel::Picture
         Mode* s_Active = nullptr;
 
         // What the game puts on the mountain to work with, by the names it gives them: the map
-        // overlay, the build tools' previews (LiftTool.cs, TrailTool.cs, StrategyBuildMode.cs)
-        // and the posts at the edge of the land.
-        const std::array<std::string_view, 5> kNotInThePicture{ kTerrainOverlayEntityName, "Valley access", "Lift preview", "Placement preview",
-                                                                "Trail preview" };
+        // overlay, what the piste tool draws on the ground (TrailDrawing.cs) and the build tools'
+        // boxes (LiftTool.cs, StrategyBuildMode.cs, PadOutline.cs, SignTool.cs). The marks and signs
+        // of built pistes are the mountain's and stay.
+        const std::array<std::string_view, 6> kNotInThePicture{ kTerrainOverlayEntityName, kScriptGroundMarkName, "Lift preview", "Placement preview",
+                                                                "Level ground preview", "Sign in hand" };
 
         // Someone further away than this is gone to, not looked at from afar.
         constexpr f32 kNearSubject = 40.0f;
@@ -146,7 +148,11 @@ namespace Kestrel::Picture
             for (const auto& members : GuestCrowd::Members(scene))
             {
                 for (const InstanceData& member : members)
-                    targets.Add(SkierTarget(scene, member));
+                {
+                    // The lifts' attendants are drawn with the guests and stand at their lift all day.
+                    if (member.StableID < GuestCrowd::kAttendantIds || member.StableID >= GuestCrowd::kPatrolMember)
+                        targets.Add(SkierTarget(scene, member));
+                }
             }
         }
         else if (const auto* lifts = subject == Subject::Chair ? GuestCrowd::LiftFrame(scene) : nullptr)
@@ -188,7 +194,6 @@ namespace Kestrel::Picture
         m_Message = {};
         m_WasPaused = scene.IsPaused();
         m_Running = false;
-        m_WatchSpeed = false;
         m_SpeedChanged = false;
         m_Shot = Shot::None;
         // The light is this visit's; the sizes and times the player chose stay.
@@ -730,16 +735,9 @@ namespace Kestrel::Picture
             m_SpeedBefore = pacing.Speed;
             m_LastRunningBefore = pacing.LastRunningSpeed;
             m_SpeedChanged = true;
-            // The watch speed, the pace of life, is #2182's and comes with its branch: the number
-            // after the numbered speeds (Clock::kWatchSpeed there). A build without it refuses
-            // the number, and the mountain runs at speed 1.
-            constexpr u32 kWatchSpeed = Clock::kMaxSpeed + 1;
-            m_WatchSpeed = SubmitSpeed(kWatchSpeed);
-            if (!m_WatchSpeed)
-            {
-                OLO_CORE_INFO("[Picture] This build has no watch speed (#2182); the mountain runs at speed 1");
-                (void)SubmitSpeed(1);
-            }
+            // The pace of life (#2182): people and lifts move as they would.
+            if (!SubmitSpeed(Clock::kWatchSpeed))
+                OLO_CORE_ERROR("[Picture] The watch speed was refused; the mountain runs at speed {}", m_SpeedBefore);
         }
         m_Running = run;
         m_Scene->SetPaused(!run);

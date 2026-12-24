@@ -315,13 +315,16 @@ namespace OloEngine::RayTracing
                 hit.PrimitiveIndex = gpu.Ids.y;
                 hit.MaterialSlot = gpu.Ids.z;
                 hit.GeometrySlot = gpu.Ids.w;
-                hit.UV = { gpu.UVAndPad.x, gpu.UVAndPad.y };
+                hit.UV = { gpu.UVAndInstanceOriginXY.x, gpu.UVAndInstanceOriginXY.y };
                 if (!std::isfinite(hit.UV.x) || !std::isfinite(hit.UV.y))
                     hit.UV = glm::vec2(0.0f);
                 const glm::vec3 normal{ gpu.WorldNormalAndWindingSign.x, gpu.WorldNormalAndWindingSign.y,
                                         gpu.WorldNormalAndWindingSign.z };
                 hit.WorldNormal = IsFinite(normal) ? normal : glm::vec3(0.0f);
                 hit.WindingSign = std::isfinite(gpu.WorldNormalAndWindingSign.w) ? gpu.WorldNormalAndWindingSign.w : 1.0f;
+                const glm::vec3 instanceOrigin{ gpu.UVAndInstanceOriginXY.z, gpu.UVAndInstanceOriginXY.w,
+                                                gpu.LegacyDirectBasisNormalAndInstanceOriginZ.w };
+                hit.InstanceOrigin = slot.RenderOrigin + (IsFinite(instanceOrigin) ? instanceOrigin : glm::vec3(0.0f));
                 // From the ray THIS slot was dispatched with, not from whatever
                 // is current now: that is what keeps the position exact and what
                 // makes a late answer still correct rather than merely stale.
@@ -365,10 +368,15 @@ namespace OloEngine::RayTracing
             return refuse("The ray-tracing scene is not available on this device.");
 
         const u64 tlasAddress = scene.GetTlasDeviceAddressForTrace();
+        if (tlasAddress == 0u && scene.IsTlasWithheld())
+        {
+            return refuse("The TLAS is withheld this frame because it would miss part of the scene. olo_rt_scene_stats "
+                          "says which part: sceneComplete for a structure that could not be built, vegetation.pressure for plants.");
+        }
         if (tlasAddress == 0u)
         {
-            return refuse("No TLAS has been built yet. A scene with no traceable geometry is exactly this — "
-                          "read olo_rt_scene_stats for what the builder did and did not accept.");
+            return refuse("No TLAS was built this frame. Either the scene has no traceable geometry, and olo_rt_scene_stats "
+                          "says what the builder did and did not accept, or the build failed, and OloEngine.log says so.");
         }
         if (!EnsureShader())
             return refuse("RayTracingProbe.comp failed to compile on this device; see OloEngine.log.");
@@ -383,7 +391,7 @@ namespace OloEngine::RayTracing
         TArray<GpuRay> gpuRays(rayCount);
         for (u32 i = 0; i < rayCount; ++i)
         {
-            gpuRays[i].OriginAndTMin = glm::vec4(batch.Rays[i].Origin, batch.Rays[i].TMin);
+            gpuRays[i].OriginAndTMin = glm::vec4(RelativeOrigin(batch.Rays[i], gpuScene.GetRenderOrigin()), batch.Rays[i].TMin);
             gpuRays[i].DirectionAndTMax = glm::vec4(batch.Rays[i].Direction, batch.Rays[i].TMax);
         }
         m_RayBuffer->SetData(gpuRays.GetData(), rayCount * static_cast<u32>(sizeof(GpuRay)));
@@ -439,7 +447,7 @@ namespace OloEngine::RayTracing
         // settle window and then reports 'pending', which tells the caller the
         // editor did not render: the exact misdiagnosis every other refusal
         // here exists to prevent.
-        if (!CaptureResult(batch))
+        if (!CaptureResult(batch, gpuScene.GetRenderOrigin()))
         {
             return refuse("The trace was dispatched but its readback could not be staged (" +
                           std::to_string(m_SlotsInFlight) + " of " + std::to_string(kRingSlots) +
@@ -449,7 +457,7 @@ namespace OloEngine::RayTracing
         return true;
     }
 
-    bool RayTracingProbe::CaptureResult(const Batch& batch)
+    bool RayTracingProbe::CaptureResult(const Batch& batch, const glm::vec3& renderOrigin)
     {
         RingSlot& slot = m_Ring[m_NextSlot];
         if (slot.Pending || !slot.Buffer.IsValid())
@@ -482,6 +490,7 @@ namespace OloEngine::RayTracing
         }
         slot.Pending = true;
         slot.FrameIndex = m_FrameIndex;
+        slot.RenderOrigin = renderOrigin;
         slot.Dispatched = batch;
         m_NextSlot = (m_NextSlot + 1u) % kRingSlots;
         return true;

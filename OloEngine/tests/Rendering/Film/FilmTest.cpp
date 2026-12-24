@@ -698,7 +698,7 @@ namespace OloEngine::Tests
     {
         const auto& options = Options();
         if (options.FilmPlan.empty() || !options.FilmDryRun)
-            GTEST_SKIP() << "pass --olo-film=<plan.json> --olo-film-dry-run to check a film without a GPU (scripts/film/film.py check)";
+            GTEST_SKIP() << "pass --olo-film=<plan.json> --olo-film-out=<dir> --olo-film-dry-run to check a film without a GPU (scripts/film/film.py check)";
         ASSERT_TRUE(RenderPropertyFixture::ChangeToOloEditorDir()) << "could not find OloEditor/ to run from";
         // Every host starts these before it runs a scene; this one has no Application.
         LuaScriptEngine::Init();
@@ -737,7 +737,7 @@ namespace OloEngine::Tests
         {
             const auto& options = Options();
             if (options.FilmPlan.empty() || options.FilmDryRun)
-                GTEST_SKIP() << "pass --olo-film=<plan.json> to film a plan (scripts/film/film.py run)";
+                GTEST_SKIP() << "pass --olo-film=<plan.json> --olo-film-out=<dir> to film a plan (scripts/film/film.py run)";
             try
             {
                 m_Loaded = LoadPlan(options.FilmPlan);

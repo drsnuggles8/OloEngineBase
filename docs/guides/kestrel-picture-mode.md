@@ -22,8 +22,8 @@ The panel has four tabs.
   folder in the player's own Pictures. The file holds the picture and nothing else, and its name says
   nothing about the player, the resort or the day.
 - **Light**: brightness, another time of day and another weather. Both are only for the picture and end
-  with the mode. *The mountain runs* lets the game go on while the player looks: at the watch speed where
-  the build has it (#2182), else at speed 1. The player's own speed comes back afterwards.
+  with the mode. *The mountain runs* lets the game go on while the player looks: at the watch speed
+  (#2182), the pace of life. The player's own speed comes back afterwards.
 - **Film**: a *flight* through up to 32 views the player added, at one speed; a *turn* round what is in
   the middle; and *following* a skier or a chair (`N` takes the next one). A flight and a turn stand
   still for three seconds first, so a recording begins cleanly. The game records no video itself: any
@@ -66,6 +66,12 @@ Rules for a change here:
 - **What a save holds follows the game's camera, never the picture's**: the weather director, the
   floating origin and scene streaming. So the weather is the one at the place the game's camera looks
   at, wherever the picture's camera goes; the player can choose another for the picture.
+- **What is drawn by its distance to the eye asks `ShownView::Eye`** (`Source/Kestrel/Presentation/ShownView.h`),
+  not the game's camera: signs, piste marks, how people move at a station. Else they are missing where
+  the picture looks.
+- **A build tool's drawing on the mountain is named in `kNotInThePicture`** (`PictureMode.cpp`). What a
+  script draws on the ground has a name of its own (`kScriptGroundMarkName`) and is out already; the marks
+  of built pistes stay in.
 - **Creating and releasing the picture's view happens between frames** (`Mode::BetweenFrames`, from a
   game-thread task), never while a scene draws.
 - **A tiled picture has a fixed exposure and no vignette or chromatic aberration.** Each tile would

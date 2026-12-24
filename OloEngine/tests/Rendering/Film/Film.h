@@ -32,6 +32,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -226,6 +227,30 @@ namespace OloEngine::Tests::Film
     // before that frame, and in a run that renders none.
     void LoadGround(Scene& scene);
 
+    // The space a foliage layer's mesh takes, in the mesh's own units (a tree is
+    // one unit high; a rock face is authored in metres). Per slice of its height a
+    // circle, which fits a crown, and a box, which fits a slab: inside is in both.
+    struct PlantShape
+    {
+        struct Slice
+        {
+            glm::vec2 Min{ 0.0f }; // x and z
+            glm::vec2 Max{ 0.0f };
+            f32 Radius = -1.0f; // below 0: no vertex
+        };
+        f32 Low = 0.0f;
+        f32 High = 1.0f;
+        std::vector<Slice> Slices;
+
+        [[nodiscard]] bool Contains(const glm::vec3& at) const;
+        // The farthest any of it lies from its root, across the ground and at all.
+        [[nodiscard]] f32 Widest() const;
+        [[nodiscard]] f32 Farthest() const;
+    };
+    // The loader the renderer reads a layer's mesh with, which needs no GPU.
+    // nullopt when the file does not load.
+    [[nodiscard]] std::optional<PlantShape> ReadPlantShape(const std::filesystem::path& mesh);
+
     // Says what a camera position is inside of, from the CPU copies of the world:
     // the terrain's height field, the plants its foliage layers place (the
     // renderer's own generator, each with its mesh's crown), and the boxes of
@@ -250,18 +275,16 @@ namespace OloEngine::Tests::Film
         struct Plants;
         void Note(std::string note);
         void BuildPlants();
+        // The shape of a layer's mesh; nullptr when it has none that loads.
+        [[nodiscard]] const PlantShape* ShapeOf(const std::string& meshPath);
 
         Scene& m_Scene;
         f32 m_GroundMetres = 0.0f;
         std::vector<std::string> m_MayBeInside;
         std::vector<std::string> m_Notes;
+        std::unordered_map<std::string, std::optional<PlantShape>> m_Shapes;
         std::unique_ptr<Plants> m_Plants;
     };
-
-    // The widest radius of a plant mesh in each of 16 slices from its base to its
-    // top, for a mesh of unit height. Reads the vertex lines of an .obj; empty for
-    // another format or an unreadable file.
-    [[nodiscard]] std::vector<f32> CrownRadii(const std::filesystem::path& mesh);
 
     // ── Reads for a row ─────────────────────────────────────────────────────
 

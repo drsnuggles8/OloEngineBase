@@ -404,21 +404,21 @@ TEST_F(TransparentDepthOrderingTest, ParallelSubmissionMatchesSerialSubmission)
 
     const std::vector<Layer> serial = SortedOrder(layers, /*enableBatching*/ false);
 
-    // Same draws, handed to the bucket through the worker-slot path instead.
+    // Same draws, handed to the bucket through the workers' slots instead, last
+    // slot first: which draw is written when must not matter.
     CommandBucketConfig config;
     config.InitialCapacity = 256;
     CommandBucket bucket(config);
     bucket.SetAllocator(m_Allocator.get());
-    bucket.PrepareForParallelSubmission();
-    constexpr u32 kWorkers = 4;
-    for (sizet i = 0; i < layers.size(); ++i)
+    bucket.PrepareForParallelSubmission(static_cast<u32>(layers.size()));
+    for (sizet i = layers.size(); i-- > 0;)
     {
         PacketMetadata meta = MakeTransparentMetadata(layers[i]);
         CommandPacket* packet = m_Allocator->CreateCommandPacket(MakeBlendedDraw(layers[i]), meta);
         ASSERT_NE(packet, nullptr);
-        bucket.SubmitPacketParallel(packet, static_cast<u32>(i) % kWorkers);
+        bucket.SubmitPacketParallel(packet, static_cast<u32>(i));
     }
-    bucket.MergeThreadLocalCommands();
+    bucket.MergeParallelCommands();
     bucket.SortCommands();
     const std::vector<Layer> parallel = ExecutionOrder(bucket, layers);
 

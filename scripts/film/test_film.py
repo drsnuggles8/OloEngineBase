@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -50,6 +51,32 @@ class Case(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = film.main([str(a) for a in arguments])
         return code, out.getvalue() + err.getvalue()
+
+
+class ShippedPlans(unittest.TestCase):
+    """The base moved once (#2169) and three plans went on filming the empty slope it had left."""
+
+    def test_the_kestrel_plans_look_at_the_tow_where_the_game_builds_it(self):
+        header = (film.ROOT / "OloEditor/KestrelProject/Source/Kestrel/Simulation/FirstDescent.h").read_text(encoding="utf-8")
+
+        def metres(name):
+            found = re.search(rf"\b{name}{{ (-?[\d']+), (-?[\d']+) }}", header)
+            self.assertIsNotNone(found, name)
+            return [int(value.replace("'", "")) / 100 for value in found.groups()]
+
+        def across(point):
+            return [point[0], point[2]]
+
+        plans = {file.stem: json.loads(file.read_text(encoding="utf-8")) for file in (film.ROOT / "scripts/film/plans").glob("*.json")}
+        keys = plans["kestrel-tow-stations"]["camera"]["path"]
+        self.assertEqual(across(keys[0]["look_at_above_ground"]), metres("kBase"))
+        self.assertEqual(across(keys[1]["look_at_above_ground"]), metres("kTowTop"))
+        self.assertEqual(across(plans["kestrel-zoom"]["camera"]["zoom"]["target_above_ground"]), metres("kBase"))
+
+    def test_every_shipped_plans_files_are_there(self):
+        for file in (film.ROOT / "scripts/film/plans").glob("*.json"):
+            with self.subTest(file.stem):
+                self.assertEqual(film.missing_files(json.loads(file.read_text(encoding="utf-8")), film.ROOT / "OloEditor"), [])
 
 
 class PlanFiles(Case):
@@ -207,6 +234,23 @@ class Runs(Case):
             code, text = self.main("run", self.plan_file, "--exe", self.exe, "--no-sheet")
         self.assertEqual(code, 1)
         self.assertIn("inside a tree", text)
+
+    def test_a_pair_without_a_sheet_needs_no_pillow(self):
+        with self.player([row(i, file=f"frames/{i:04}.png") for i in range(3)]), \
+             mock.patch.object(film, "pillow", side_effect=film.FilmError("no Pillow here")):
+            code, text = self.main("pair", self.plan_file, "--before", self.exe, "--after", self.exe, "--no-sheet")
+            self.assertEqual(code, 0, text)
+            self.assertIn("both builds play it the same", text)
+            code, text = self.main("pair", self.plan_file, "--before", self.exe, "--after", self.exe)
+        self.assertEqual(code, 2)
+        self.assertIn("no Pillow here", text)
+
+    @unittest.skipUnless(HAS_PILLOW, "the contact sheet needs Pillow")
+    def test_a_pair_with_no_pictures_reports_its_problem_and_does_not_crash(self):
+        with self.player([row(0), row(1)]):
+            code, text = self.main("pair", self.plan_file, "--before", self.exe, "--after", self.exe)
+        self.assertEqual(code, 1, text)
+        self.assertIn("2 rows against 3", text.replace("3 rows against 2", "2 rows against 3"))
 
     @unittest.skipUnless(HAS_PILLOW, "the contact sheet needs Pillow")
     def test_the_sheet_shows_each_picture_once(self):

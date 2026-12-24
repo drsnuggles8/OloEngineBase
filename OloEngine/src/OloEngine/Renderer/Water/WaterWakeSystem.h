@@ -155,6 +155,11 @@ namespace OloEngine
         /// WaterDisturbanceSystem::Reset.
         static void Reset();
 
+        /// Move the published hulls and their arms by `shift`, for
+        /// Scene::RebaseOrigin. The records outlive the tick that wrote them
+        /// whenever a frame runs no simulation step.
+        static void Rebase(const glm::vec3& shift);
+
       private:
         struct WaterWakeData
         {

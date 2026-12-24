@@ -70,13 +70,14 @@ TEST(VulkanDrawPath, SkipsWhenNotCompiledIn)
 #include "Platform/Vulkan/VulkanPipelineCache.h"
 #include "Platform/Vulkan/VulkanRendererAPI.h"
 #include "Platform/Vulkan/VulkanResourceHeap.h"
+#include "Platform/Vulkan/VulkanSamplerHeap.h"
 #include "Platform/Vulkan/VulkanShader.h"
 #include "Platform/Vulkan/VulkanStorageBuffer.h"
 #include "Platform/Vulkan/VulkanTexture.h"
 #include "Platform/Vulkan/VulkanTransientResources.h"
 
 #include "ScopedRendererApi.h"
-#include "VulkanTestSupport.h"
+#include "VulkanDeviceTest.h"
 #include "TestTempDir.h"
 
 #include <volk.h>
@@ -189,44 +190,21 @@ void main()
 )";
 } // namespace
 
-class VulkanDrawPath : public ::testing::Test
+class VulkanDrawPath : public OloEngine::Tests::VulkanDeviceTest
 {
   protected:
-    void SetUp() override
+    void SetUpDeviceCase() override
     {
-        OLO_VULKAN_DEVICE_OR_SKIP();
-
-        m_Device = std::make_unique<VulkanDevice>();
-        try
-        {
-            m_Device->Init([](VkInstance)
-                           { return VK_NULL_HANDLE; });
-        }
-        catch (const std::exception& e)
-        {
-            m_Device.reset();
-            GTEST_SKIP() << "Vulkan bring-up refused on a contract-satisfying machine: " << e.what();
-        }
-
-        VulkanDevice::ResetValidationErrorCount();
-
-        VkCommandBufferAllocateInfo allocInfo{};
-        allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-        allocInfo.commandPool = m_Device->GetCommandPool();
-        allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        allocInfo.commandBufferCount = 1;
-        ASSERT_EQ(vkAllocateCommandBuffers(m_Device->GetDevice(), &allocInfo, &m_Cmd), VK_SUCCESS);
-
-        VkFenceCreateInfo fenceInfo{};
-        fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        ASSERT_EQ(vkCreateFence(m_Device->GetDevice(), &fenceInfo, nullptr, &m_Fence), VK_SUCCESS);
+        // Also check the real boundary in suite order, including after
+        // CaseResetDropsBindingsAndBackingWithoutReplacingTheDevice.
+        EXPECT_EQ(VulkanFrameArena::Get().GetSlotBuffer(0u), VK_NULL_HANDLE);
+        EXPECT_TRUE(VulkanResourceHeap::Get().IsCreated());
+        EXPECT_EQ(VulkanResourceHeap::Get().GetReservedSlots(), 0u);
+        CreateSubmissionResources();
     }
 
-    void TearDown() override
+    void ReleaseCaseResources() override
     {
-        if (!m_Device)
-            return;
-        vkDeviceWaitIdle(m_Device->GetDevice());
         // The production mesh path binds the virtual shadow map, which lazily
         // creates INERT sampling buffers on whichever device is current when it
         // never initialised. Here that is this fixture's device, so they must be
@@ -239,17 +217,6 @@ class VulkanDrawPath : public ::testing::Test
         Renderer3D::GetShadowMap().GetVirtualShadowMap().ReleaseInertSamplingBindings(RendererAPI::API::Vulkan);
         if (!Renderer3D::HasInitialized())
             Renderer3D::GetShadowMap().GetVirtualShadowMap().Shutdown();
-        VulkanPipelineBuilder::Get().ReleaseAll();
-        VulkanPipelineCache::Get().SaveAndDestroy();
-        VulkanFrameArena::Get().ReleaseBuffers();
-        VulkanResourceHeap::Get().Release();
-        VulkanDeferredReclaim::Get().FlushAll();
-        if (m_Fence != VK_NULL_HANDLE)
-            vkDestroyFence(m_Device->GetDevice(), m_Fence, nullptr);
-        EXPECT_EQ(VulkanDevice::GetValidationErrorCount(), 0u)
-            << "Zero validation errors (sync validation included in debug builds)";
-        m_Device->Shutdown();
-        m_Device.reset();
     }
 
     void SubmitFrame(VulkanRendererAPI& api, const std::function<void()>& work)
@@ -273,11 +240,32 @@ class VulkanDrawPath : public ::testing::Test
         queryCompletion->Completed = true;
         VulkanDeferredReclaim::Get().NotifyFrameCompleted();
     }
-
-    std::unique_ptr<VulkanDevice> m_Device;
-    VkCommandBuffer m_Cmd = VK_NULL_HANDLE;
-    VkFence m_Fence = VK_NULL_HANDLE;
 };
+
+// Exercise the real case reset even when this test runs alone. A stale
+// descriptor index can still look valid after a new heap reuses its slot.
+TEST_F(VulkanDrawPath, CaseResetDropsBindingsAndBackingWithoutReplacingTheDevice)
+{
+    const u64 generation = m_Device->GetGeneration();
+    auto& bindings = VulkanBindingState::Get();
+    auto& arena = VulkanFrameArena::Get();
+    constexpr u32 slot = 3u;
+    arena.BeginFrame(0u);
+    ASSERT_NE(arena.GetSlotBuffer(0u), VK_NULL_HANDLE);
+    bindings.SetTextureHeapSlot(slot, 7u);
+    ASSERT_EQ(bindings.GetTextureHeapSlot(slot), 7u);
+
+    ASSERT_EQ(vkDeviceWaitIdle(m_Device->GetDevice()), VK_SUCCESS);
+    ResetDeviceState();
+
+    ASSERT_EQ(VulkanDevice::Get(), m_Device);
+    EXPECT_EQ(m_Device->GetGeneration(), generation);
+    EXPECT_EQ(bindings.GetTextureHeapSlot(slot), VulkanBindingState::kNoHeapSlot);
+    EXPECT_FALSE(VulkanResourceHeap::Get().IsCreated());
+    EXPECT_EQ(arena.GetSlotBuffer(0u), VK_NULL_HANDLE);
+    arena.BeginFrame(0u);
+    EXPECT_NE(arena.GetSlotBuffer(0u), VK_NULL_HANDLE);
+}
 
 TEST_F(VulkanDrawPath, FacadeDrawRendersTintedTextureThroughRootData)
 {
@@ -2048,6 +2036,64 @@ void main()
     EXPECT_EQ(pixels[0], 0x00);
     EXPECT_EQ(pixels[1], 0xFF) << "the indexed draws must have covered the target, not left the red clear";
     EXPECT_EQ(pixels[2], 0x00);
+}
+
+// ADR 0011 amendment (102): a shader reads the heap in whole descriptors from
+// its start, so the slot region must begin on a descriptor. No device needed:
+// the sizes below include reserved ranges that are aligned but are not a
+// multiple of the descriptor size, which real devices are free to report.
+TEST(VulkanDescriptorHeapLayoutTest, ShaderIndexAddressesEverySlotForAnyDeviceSizes)
+{
+    for (const VkDeviceSize alignment : { 0ull, 1ull, 8ull, 16ull, 32ull, 64ull })
+    {
+        for (const VkDeviceSize size : { 16ull, 32ull, 64ull, 128ull, 256ull })
+        {
+            for (const VkDeviceSize reserved : { 0ull, 16ull, 32ull, 96ull, 1024ull, 4112ull, 65568ull })
+            {
+                SCOPED_TRACE(::testing::Message() << "size " << size << ", alignment " << alignment << ", reserved " << reserved);
+                const auto layout = VulkanDescriptorHeapLayout::Compute(size, alignment, reserved);
+                EXPECT_EQ(layout.DescriptorStride, std::max(size, alignment));
+                EXPECT_GE(layout.SlotRegionOffset, reserved);
+                EXPECT_LT(layout.SlotRegionOffset - reserved, layout.DescriptorStride);
+                for (const u32 slot : { 0u, 1u, VulkanResourceHeap::kSlotCapacity - 1u })
+                {
+                    EXPECT_EQ(layout.GetShaderIndex(slot) * layout.DescriptorStride,
+                              layout.SlotRegionOffset + slot * layout.DescriptorStride);
+                }
+            }
+        }
+    }
+}
+
+// The same contract on the device this process runs on, for both live heaps.
+TEST_F(VulkanDrawPath, BothHeapsAddressTheirSlotsInWholeDescriptors)
+{
+    VkPhysicalDeviceDescriptorHeapPropertiesEXT heapProps{ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_PROPERTIES_EXT };
+    VkPhysicalDeviceProperties2 props{ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &heapProps };
+    vkGetPhysicalDeviceProperties2(m_Device->GetPhysicalDevice(), &props);
+
+    const auto check = [](const auto& heap, VkDeviceSize size, VkDeviceSize alignment, VkDeviceSize reserved)
+    {
+        // OpConstantSizeOfEXT: the descriptor size aligned to the descriptor alignment.
+        ASSERT_GT(alignment, 0u);
+        const VkDeviceSize shaderStride = (size + alignment - 1) / alignment * alignment;
+        EXPECT_EQ(heap.GetDescriptorStride(), shaderStride);
+        EXPECT_GE(heap.GetSlotRegionOffset(), reserved);
+        EXPECT_EQ(heap.GetShaderIndex(0) * shaderStride, heap.GetSlotRegionOffset());
+        EXPECT_EQ(heap.GetShaderIndex(9), heap.GetShaderIndex(0) + 9u);
+    };
+    ASSERT_TRUE(VulkanResourceHeap::Get().EnsureCreated());
+    ASSERT_TRUE(VulkanSamplerHeap::Get().EnsureCreated());
+    {
+        SCOPED_TRACE("resource heap");
+        check(VulkanResourceHeap::Get(), heapProps.imageDescriptorSize, heapProps.imageDescriptorAlignment,
+              heapProps.minResourceHeapReservedRange);
+    }
+    {
+        SCOPED_TRACE("sampler heap");
+        check(VulkanSamplerHeap::Get(), heapProps.samplerDescriptorSize, heapProps.samplerDescriptorAlignment,
+              heapProps.minSamplerHeapReservedRange);
+    }
 }
 
 // #805: the production material shader, table builder and frustum-cull/root

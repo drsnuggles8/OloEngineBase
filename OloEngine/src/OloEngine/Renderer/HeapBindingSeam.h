@@ -249,19 +249,33 @@ namespace OloEngine::HeapBinding
                                                   RHI::NullSamplerKind kind = RHI::NullSamplerKind::Texture2D)
         -> RHI::HeapOffset;
 
-    // The sampler state every material 2D texture descriptor is minted with:
-    // explicit REPEAT addressing over the backend's uniform LINEAR /
-    // LINEAR_MIPMAP_LINEAR filters. One definition, read by the per-draw
-    // material UBO (CommandDispatch's WriteMaterialHeapOffsets) and by the
-    // GPU-scene material record, so the two cannot mint the same texture with
-    // two sampler states. Cubemaps use the default SamplerDesc{} (the object's
-    // own CLAMP_TO_EDGE state).
+    // The ISOTROPIC sampler state of a material 2D texture descriptor: explicit
+    // REPEAT addressing over the backend's uniform LINEAR / LINEAR_MIPMAP_LINEAR
+    // filters. It is what the GPU-scene material record and the ray and path
+    // tracing passes sample with (they fetch at an explicit level), and what a
+    // raster draw uses for a map without a mip chain and for the BRDF table.
+    // Cubemaps use the default SamplerDesc{} (the object's own CLAMP_TO_EDGE
+    // state).
     [[nodiscard]] auto MaterialTexture2DSampler() -> const RHI::SamplerDesc&;
+
+    // The same state with `anisotropy`, for the mipped maps of a raster draw
+    // (issue #2168). One definition for the slot path, the GL heap arm and the
+    // Vulkan shader-heap arm (CommandDispatch), so a prepass and a colour pass
+    // that take different arms alpha-test the same texel value. A degree of 1 is
+    // MaterialTexture2DSampler() itself.
+    [[nodiscard]] auto MaterialSurfaceSampler(u32 anisotropy) -> RHI::SamplerDesc;
+
+    // Top bit of a material map's shader-heap index: sample it with the ISOTROPIC
+    // sampler lane. No heap holds 2^31 descriptors, so no index uses it; every other
+    // bit is significant. The Vulkan arm needs it because its texture and sampler are
+    // separate indices and one sampler lane serves every map of a material
+    // (include/DescriptorHeapTextures.glsl, OLO_HEAP_SURFACE_TEX_2D).
+    inline constexpr u32 kShaderHeapIsotropicBit = 1u << 31u;
 
     // Shader-side heap indexing (ADR 0011 amendment (95); the capability
     // issue #805 asked for, scoped to Vulkan-only shaders). A ray-query shader
     // that indexes the descriptor heap itself with GL_EXT_descriptor_heap
-    // (`descriptor_stride = 1`, so its index is a BYTE offset) gets its
+    // (an index counts descriptors from the start of the heap) gets its
     // offsets from these three. They fork on the BACKEND, not on the engine
     // heap's enablement lever: the offsets name the backend's own persistent
     // slots, the ones the draw path binds through, so a texture the raster

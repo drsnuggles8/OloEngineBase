@@ -345,7 +345,7 @@ def film(args, exe: Path, plan_file: Path, out: Path, label: str, backend: str, 
         good = good and difference is None
     for fact in picture_facts(rows):
         print(f"  {fact}")
-    if rows and not args.no_sheet:
+    if any(row.get("file") for row in rows) and not args.no_sheet:
         print(f"  look at: {make_sheet(directory)}")
     return good, directory
 
@@ -384,7 +384,8 @@ def command_run(args) -> int:
 
 
 def command_pair(args) -> int:
-    pillow()
+    if not args.no_sheet:
+        pillow()  # before the GPU is used, not after
     good = True
     made = {}
     backend = args.backend
@@ -404,8 +405,8 @@ def command_pair(args) -> int:
     difference = compare_rows(before, after, OBSERVED)
     print(f"the two builds play it differently, from {difference}" if difference
           else f"both builds play it the same: equal rows, {compared_state(before, after)}")
-    both = spread_over(list(zip(before, after)), SHEET_PICTURES // 2)
-    if both:
+    both = spread_over([(b, a) for b, a in zip(before, after) if b.get("file") and a.get("file")], SHEET_PICTURES // 2)
+    if both and not args.no_sheet:
         target = made["after"].parent / f"pair_{backend}.png"
         reports = [read_json(made[side] / "film.json")["build"]["id"] for side in ("before", "after")]
         grid([("before", [(made["before"] / b["file"], caption(b)) for b, _ in both]),
@@ -558,6 +559,8 @@ def command_live(args) -> int:
     sys.path.insert(0, str(ROOT / "scripts/perf"))
     from editor_mcp import Client
 
+    if not args.no_sheet:
+        pillow()  # before the editor is touched, not after
     exe = find_exe(args)
     plan_file, plan, out = prepare(args, exe)
     if abs(plan.get("step_seconds", LiveEditor.STEP) - LiveEditor.STEP) > 1e-6:

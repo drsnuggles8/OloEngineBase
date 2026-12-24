@@ -11,8 +11,9 @@
   },
   "pictures": 16,
   "steps_per_picture": 1,
+  "warmup_frames": 180,
   "picture": {
-    "exposure": 1.0,
+    "exposure": 1.3,
     "taa": false
   },
   "camera": {
@@ -23,27 +24,27 @@
       {
         "at": 0,
         "position_above_ground": [
-          338.8,
+          3541.8,
           3.6,
-          -1810.8
+          -2799.8
         ],
         "look_at_above_ground": [
-          342,
+          3545,
           1.8,
-          -1816
+          -2805
         ]
       },
       {
         "at": 0.5,
         "position_above_ground": [
-          338.8,
+          3541.8,
           3.6,
-          -2075.2
+          -3064.2
         ],
         "look_at_above_ground": [
-          342,
+          3545,
           1.8,
-          -2070
+          -3059
         ],
         "cut": true
       }
