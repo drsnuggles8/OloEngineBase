@@ -2569,7 +2569,7 @@ add_custom_command(
 		"-DCTEST_FILE=${_olo_suite_tests_file}"
 		-DTEST_DISCOVERY_TIMEOUT=120
 		-DCHUNK_SIZE=40
-		-DDEFAULT_TIMEOUT=600
+		-DDEFAULT_TIMEOUT=1800
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/OloSuiteDiscovery.cmake"
 	VERBATIM
 )

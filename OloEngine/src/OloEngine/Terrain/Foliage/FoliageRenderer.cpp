@@ -5338,7 +5338,13 @@ namespace OloEngine
         result.Reserve(m_Layers.Num());
         // The squares' boxes are in terrain space, so the view is brought there.
         const Frustum view = viewProjection ? Frustum(*viewProjection * m_TerrainTransform) : Frustum();
-        TArray<std::pair<u32, u32>> runs;
+        // Not a std::pair: a TArray needs a trivially relocatable element, which a pair is not on Linux.
+        struct Run
+        {
+            u32 First = 0;
+            u32 Count = 0;
+        };
+        TArray<Run> runs;
 
         TArray<LayerDraw> draws;
         for (u32 layerIndex = 0; layerIndex < static_cast<u32>(m_Layers.Num()); ++layerIndex)
@@ -5364,8 +5370,8 @@ namespace OloEngine
                 {
                     if (!view.IsBoundingBoxVisible(square.Bounds))
                         continue;
-                    if (!runs.IsEmpty() && runs.Last().first + runs.Last().second == square.First)
-                        runs.Last().second += square.Count;
+                    if (!runs.IsEmpty() && runs.Last().First + runs.Last().Count == square.First)
+                        runs.Last().Count += square.Count;
                     else
                         runs.Add({ square.First, square.Count });
                 }
