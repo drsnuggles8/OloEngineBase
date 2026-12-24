@@ -1229,7 +1229,8 @@ def head_scarf(model: Model, over: Garment, seed: int = 1) -> dict[str, Garment]
     tie = (grid[0, 0] + grid[0, -1]) / 2 + np.array([0, -0.001, -0.002])
     gather = 0.90 * soft_step(0.88, 1.0, np.abs(t))[None, :, None]
     grid = grid * (1 - gather) + (tie + (grid - tie) * [0.30, 0.45, 0.45]) * gather
-    lip = grid[0] - d[0] * 0.0050 * (1 - gather[0])
+    # The hem is turned in down to the skin; ending above it, it leaves a dark slit along the cheek.
+    lip = grid[0] - d[0] * (np.clip(r[0] - bare[0] - 0.0010, 0.0050, 0.0160)[:, None] * (1 - gather[0]))
     grid = np.concatenate([[lip], grid])
     p, f = rings(grid, around=False)
     f = outward(p, f, dome.centre)
@@ -1264,7 +1265,18 @@ def head_scarf(model: Model, over: Garment, seed: int = 1) -> dict[str, Garment]
     p = p + (p - dome.centre) / np.linalg.norm(p - dome.centre, axis=1, keepdims=True) * (0.0012 * ripple(p, seed, 0.022))[:, None]
     away = p - dome.centre
     f = f + [q if float(np.cross(p[q[1]] - p[q[0]], p[q[3]] - p[q[0]]) @ away[q[0]]) > 0 else q[::-1] for q in corner]
-    cloth = rigid(p, f, "Head", {"round_m": round_m, "back_m": back_m})
+    # The neck does not come through where the cloth fits it closely.
+    hem_in = p[:m].copy()
+    p = push_out(p, normals(p, Garment(p, f, None, p).tris), [(tucked(model.rest.bind, model), triangles(model.rest.quads[(model.rest.group("Neck", "Head") > 0.5)[model.rest.quads].all(1)]))], 0.0085)
+    p[:m] = hem_in
+    # Where it lies on the neck it moves as the skin below it; fixed to the head alone, the neck comes through as soon as one stands.
+    w = np.zeros((len(p), len(JOINT_NAMES)))
+    w[:, INDEX["Head"]] = 1
+    lies = soft_step(1.590, 1.550, p[:, 1]) * soft_step(-0.022, 0.008, p[:, 2])  # not behind, where it covers the plaits: they move with the head
+    for i in np.nonzero(lies > 0)[0]:
+        near = int(np.argmin(((model.rest.bind - p[i]) ** 2).sum(1)))
+        w[i] = w[i] * (1 - lies[i]) + model.rest.weights[near] * lies[i]
+    cloth = Garment(skin(p, w, FIT), f, w, p, {"round_m": round_m, "back_m": back_m})
     # The knot and its two ends, lying on the collar.
     c = tie
     lat, lon = np.linspace(-1.5, 1.5, 9), 2 * math.pi * np.arange(14) / 14

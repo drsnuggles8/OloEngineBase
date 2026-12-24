@@ -42,22 +42,22 @@ AssetSpec:
       Size: [0.67, 1.74, 1.92]
     - Lods: [FjordLOD0.gltf, FjordLOD1.gltf, FjordLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [FjordPineLOD0.gltf, FjordPineLOD1.gltf, FjordPineLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [FjordBerryLOD0.gltf, FjordBerryLOD1.gltf, FjordBerryLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [FjordSmokeLOD0.gltf, FjordSmokeLOD1.gltf, FjordSmokeLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [FjordAmberLOD0.gltf, FjordAmberLOD1.gltf, FjordAmberLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [FjordNightLOD0.gltf, FjordNightLOD1.gltf, FjordNightLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.74, 1.92]
     - Lods: [HarrowLOD0.gltf, HarrowLOD1.gltf, HarrowLOD2.gltf]
       Kind: Character
       Size: [0.67, 1.78, 1.92]
