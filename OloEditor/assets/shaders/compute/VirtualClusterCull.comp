@@ -57,6 +57,7 @@
 // than any channel capacity, so pushing all of them is not a visualization).
 #define OLO_DEBUG_DRAW_SPHERE
 #include "../include/DebugDrawCommon.glsl"
+#include "../include/MathCommon.glsl"
 
 layout(local_size_x = 64) in;
 
@@ -830,8 +831,7 @@ void main()
         // pose.
         vec4 prevObjectSphere = ClusterObjectSphere(inst, clusterIndex, cluster, true);
         vec3 occCenter = (prev * vec4(prevObjectSphere.xyz, 1.0)).xyz;
-        float occScale = max(max(length(prev[0].xyz), length(prev[1].xyz)), length(prev[2].xyz));
-        float occRadius = prevObjectSphere.w * occScale;
+        float occRadius = prevObjectSphere.w * oloMaxStretch(prev);
         if (IsOccluded(occCenter, occRadius))
         {
             DebugEmitCluster(clusterIndex, worldCenter, worldRadius, 8, vec3(1.0, 0.9, 0.15));

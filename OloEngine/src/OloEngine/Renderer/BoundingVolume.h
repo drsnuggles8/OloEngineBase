@@ -102,8 +102,9 @@ namespace OloEngine
     // column is too short once a parent's non-uniform scale is applied to a rotated
     // child: Scale(10, 1, 1) * Rotate(45 deg) has columns of about 7 and stretches
     // by 10. The bound is the largest row sum of the matrix of column products,
-    // whose largest eigenvalue is the squared stretch. GLSL twin: oloMaxStretch
-    // (MathCommon.glsl).
+    // whose largest eigenvalue is the squared stretch. The exact value costs
+    // trigonometry (StretchBound, FoliageShadowInvalidation.h). GLSL twin:
+    // oloMaxStretch (MathCommon.glsl).
     [[nodiscard]] inline f32 MaxStretch(const glm::mat4& transform)
     {
         const glm::vec3 x(transform[0]);
