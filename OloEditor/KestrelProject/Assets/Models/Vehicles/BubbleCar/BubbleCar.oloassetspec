@@ -1,0 +1,65 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+# The other five paints of each car are descriptors on the same buffer, written with it.
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: BubbleCarIvory.gltf
+      Kind: Car
+      Size: [1.43, 1.34, 2.59]
+      Footprint: [-0.65, -1.0, 0.65, 1.05]
+      CloseUps:
+        - [2.4, 1.3, 3.1, 0, 0.62, 0, 30]
+        - [-2.4, 1.3, -3.1, 0, 0.62, -0.05, 30]
+        - [0.9, 1.0, 2.2, 0.2, 0.62, 1.0, 38]
+      Reference: docs/content/reference/parking-patscherkofel-1960.jpg
+      Notes:
+        Good: >-
+          An egg on ten-inch wheels with one wrap-around rear window, pressed arches, air slits in the flanks, a luggage lid and one bench.
+        Not there yet: >-
+          Lamps do not light; the doors do not open.
+        Made in: >-
+          about 55 minutes of agent session on the first car's kit.
+    - Mesh: BubbleCarSnowDove.gltf
+      Kind: Car
+      Size: [1.43, 1.42, 2.59]
+      Footprint: [-0.65, -1.0, 0.65, 1.05]
+      CloseUps:
+        - [2.3, 1.6, 2.9, 0, 0.75, 0, 32]
+      Reference: docs/content/reference/parking-patscherkofel-1960.jpg
+      Notes:
+        Good: >-
+          The same car after a night's snow: a thick cap on the roof; nothing stays on the steep nose and tail.
+        Not there yet: >-
+          The snow has one shape; the windows are clear, not frosted.
+        Made in: >-
+          part of its car.
+    - Mesh: BubbleCarSkisFawn.gltf
+      Kind: Car
+      Size: [1.43, 1.58, 2.59]
+      Footprint: [-0.65, -1.0, 0.65, 1.05]
+      CloseUps:
+        - [2.5, 1.7, -2.8, 0, 0.8, 0, 34]
+      Reference: docs/content/reference/parking-patscherkofel-1960.jpg
+      Notes:
+        Good: >-
+          The same car with two ash bars clamped to its drip rails and two pairs of wooden skis strapped on, tips up behind, cables taken off for the drive.
+        Not there yet: >-
+          The skis come from the ski rack's kit in their plain version.
+        Made in: >-
+          part of its car.
+    - Mesh: BubbleCarWheel.gltf
+      Kind: Wheel
+      Size: [0.12, 0.24, 0.48]
+      Footprint: [-0.1, -0.25, 0.1, 0.25]
+      CloseUps:
+        - [0.6, 0.3, 0.45, 0, 0, 0, 40]
+      Notes:
+        Good: >-
+          The car's wheel by itself, its pivot in the axle's middle, its outer side to +X.
+        Not there yet: >-
+          No game code turns it yet.
+        Made in: >-
+          part of its car.

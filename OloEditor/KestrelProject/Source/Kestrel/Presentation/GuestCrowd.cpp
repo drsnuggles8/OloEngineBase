@@ -104,7 +104,7 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kWidestTurns = 1.1f;
         // Pressed flatter than this share of its clip's line, the skier would lean for a bend that is not there.
         constexpr f32 kFlattestTurns = 0.6f;
-        // Up to this far from the camera people stand on the ground as it is, and from there on fades
+        // Up to this far from the camera people stand on the ground as it is drawn, and from there on fades
         // to the runs' and stations' own heights.
         constexpr f32 kGroundNear = 130.0f;
         constexpr f32 kGroundFades = 30.0f;
@@ -2264,11 +2264,11 @@ namespace Kestrel::GuestCrowd
                                 continue;
                             const glm::vec2 side = glm::vec2(along.y, -along.x) / glm::length(along); // the skier's +X
                             const glm::vec3& at = path.Points[i];
-                            const auto centre = Construction::ReadGroundHeight(scene, *site, { at.x, at.z });
+                            const auto centre = Construction::ReadDrawnHeight(scene, *site, { at.x, at.z });
                             if (!centre || std::abs(*centre - at.y) > kStationAgreement)
                                 continue;
-                            const auto left = Construction::ReadGroundHeight(scene, *site, glm::vec2(at.x, at.z) - side * kCrossProbeMetres);
-                            const auto right = Construction::ReadGroundHeight(scene, *site, glm::vec2(at.x, at.z) + side * kCrossProbeMetres);
+                            const auto left = Construction::ReadDrawnHeight(scene, *site, glm::vec2(at.x, at.z) - side * kCrossProbeMetres);
+                            const auto right = Construction::ReadDrawnHeight(scene, *site, glm::vec2(at.x, at.z) + side * kCrossProbeMetres);
                             if (left && right)
                                 path.CrossGrade[i] = (*right - *left) / (2.0f * kCrossProbeMetres);
                         }
@@ -2279,7 +2279,7 @@ namespace Kestrel::GuestCrowd
                     f32 height = 0.0f;
                     if (const auto it = heights.find(id); it != heights.end())
                         height = static_cast<f32>(it->second.first / it->second.second) * 0.01f;
-                    else if (const auto ground = site ? Construction::ReadGroundHeight(scene, *site, { node.Position.X * 0.01f, node.Position.Z * 0.01f })
+                    else if (const auto ground = site ? Construction::ReadDrawnHeight(scene, *site, { node.Position.X * 0.01f, node.Position.Z * 0.01f })
                                                       : std::nullopt)
                         height = *ground;
                     world.Nodes.emplace(id, Metres(node.Position, height));
@@ -2295,7 +2295,7 @@ namespace Kestrel::GuestCrowd
                     for (i32 i = 0; i < grid.Heights.Num() && all; ++i)
                     {
                         const glm::vec2 offset = grid.First + grid.Step * glm::vec2(static_cast<f32>(i % grid.Across), static_cast<f32>(i / grid.Across));
-                        const auto ground = Construction::ReadGroundHeight(scene, *site, glm::vec2(node.Position.X, node.Position.Z) * 0.01f + offset);
+                        const auto ground = Construction::ReadDrawnHeight(scene, *site, glm::vec2(node.Position.X, node.Position.Z) * 0.01f + offset);
                         all = ground.has_value();
                         if (ground)
                             grid.Heights[i] = *ground;
@@ -2370,7 +2370,7 @@ namespace Kestrel::GuestCrowd
                     // with both stations (the runs that meet them were sampled
                     // from it); otherwise the straight line between the stations.
                     const auto groundAt = [&](const glm::vec3& at)
-                    { return site ? Construction::ReadGroundHeight(scene, *site, { at.x, at.z }) : std::nullopt; };
+                    { return site ? Construction::ReadDrawnHeight(scene, *site, { at.x, at.z }) : std::nullopt; };
                     const auto bottomGround = groundAt(line.Bottom);
                     const auto topGround = groundAt(line.Top);
                     const bool terrain = bottomGround && topGround && std::abs(*bottomGround - line.Bottom.y) <= kStationAgreement &&
@@ -2843,17 +2843,19 @@ namespace Kestrel::GuestCrowd
         std::array<i32, kMaxBodies> cursor{};
         u32 drawn = 0;
         Proxy proxy;
-        // Puts `proxy` among the members of its body.
         const Construction::GroundHeightQuery* ground = nullptr;
-        // `sled`: what it lies on, moved with it.
+        const auto follow = [&]
+        {
+            if (!ground || proxy.Snow <= 0.0f)
+                return;
+            // Only near the camera, where a hand's breadth shows; over the last metres it fades out.
+            const auto& eye = world.Cableways.Eye;
+            FollowGround(*ground, eye ? 1.0f - Ease((glm::distance(*eye, proxy.Position) - kGroundNear) / kGroundFades) : 1.0f, proxy);
+        };
+        // Puts `proxy` among the members of its body. `sled`: what it lies on, moved with it.
         const auto place = [&](u64 stable, ValleyVisuals::Sled* sled = nullptr)
         {
-            if (ground && proxy.Snow > 0.0f)
-            {
-                // Only near the camera, where a hand's breadth shows; over the last metres it fades out.
-                const auto& eye = world.Cableways.Eye;
-                FollowGround(*ground, eye ? 1.0f - Ease((glm::distance(*eye, proxy.Position) - kGroundNear) / kGroundFades) : 1.0f, proxy);
-            }
+            follow();
             const u32 body = proxy.Body;
             // Last frame's members are in the same (serial) order: walk them.
             const auto& before = previous.Members[body];
@@ -2902,6 +2904,9 @@ namespace Kestrel::GuestCrowd
                 return;
             }
             // Down its run with the ski patrol, and from there on to the coach stop.
+            // The sled is on the ground, and whoever lies on it above that.
+            follow();
+            proxy.Snow = 0.0f;
             ValleyVisuals::Sled sled{ stable, { proxy.Position, proxy.Yaw }, proxy.Ground, taken > 0.0f };
             const f32 lies = kSledHeight * (sled.OnRun ? Ease(std::min(20.0f * taken, 1.0f)) : 1.0f);
             proxy.Position.y += lies;
@@ -3033,14 +3038,12 @@ namespace Kestrel::GuestCrowd
         bool read = false;
         if (const auto* site = Construction::Find(scene))
         {
-            (void)Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
-                                                  [&](const Construction::GroundHeightQuery& query, const Construction::GroundCellCrossings&, const LiftLine::BandCeiling&)
-                                                  {
-                                                      ground = &query;
-                                                      read = true;
-                                                      everybody();
-                                                      ground = nullptr;
-                                                  });
+            (void)Construction::WithDrawnHeights(scene, *site, [&](const Construction::GroundHeightQuery& query)
+                                                 {
+                                                     ground = &query;
+                                                     read = true;
+                                                     everybody();
+                                                     ground = nullptr; });
         }
         if (!read)
             everybody();

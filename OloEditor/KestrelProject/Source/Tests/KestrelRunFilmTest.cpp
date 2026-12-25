@@ -21,7 +21,7 @@
 //     ffmpeg -framerate 20 -i bend_%04d.jpg -pix_fmt yuv420p bend.mp4
 //
 // people.csv beside them has everybody near the filmed place in each frame: the three axes and the place of their
-// transform, the model's clip and its phase, and how far the two ends of their skis were from the ground.
+// transform, the model's clip and its phase, and how far the two ends of their skis were from the ground as it is drawn.
 
 #include "OloEnginePCH.h"
 
@@ -329,7 +329,7 @@ namespace Kestrel::Tests
             people << "place,frame,second,guest,skill,x,y,z,side_x,side_y,side_z,up_x,up_y,up_z,ahead_x,ahead_y,ahead_z,clip,phase,tip_over_ground,boot_over_ground,tail_over_ground\n";
 
             const auto ground = [&](const glm::vec3& at)
-            { return C::ReadGroundHeight(*scene, *C::Find(*scene), { at.x, at.z }).value_or(at.y); };
+            { return C::ReadDrawnHeight(*scene, *C::Find(*scene), { at.x, at.z }).value_or(at.y); };
             // Looks at `target`, which is by `at`, from below it and a little from the side away from the lift.
             const glm::vec2 cable = 0.5f * (run.Points.front() + run.Points.back());
             const auto view = [&](const glm::vec3& at, glm::vec2 down, const glm::vec3& target)

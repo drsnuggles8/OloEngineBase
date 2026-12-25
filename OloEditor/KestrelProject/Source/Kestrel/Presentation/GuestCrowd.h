@@ -265,9 +265,10 @@ namespace Kestrel::GuestCrowd
         std::array<f32, kClipCount> Duration{};
     };
 
-    // Puts somebody who stands on the ground itself onto it as it really is there, `weight` of the
+    // Puts somebody who stands on the ground itself onto it as `ground` has it there, `weight` of the
     // way (0 to 1): the runs and the snow round a station are known every few metres only, and skis
-    // three centimetres under the snow are gone (LiftVisuals::StandOn).
+    // three centimetres under the snow are gone (LiftVisuals::StandOn). In the picture `ground` is the
+    // ground as it is drawn (Construction::WithDrawnHeights).
     using GroundHeight = std::function<std::optional<f32>(glm::vec2)>;
     void FollowGround(const GroundHeight& ground, f32 weight, Proxy& proxy);
 

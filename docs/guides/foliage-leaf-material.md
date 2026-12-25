@@ -28,7 +28,7 @@ clump of authored pines and a shrub layer, under a low sun placed behind them.
 
 | Field | What it does | Notes |
 |---|---|---|
-| **Normal Map** | tangent-space leaf normals — veins, curl | LINEAR data, not sRGB |
+| **Normal Map** | tangent-space leaf normals — veins, curl | LINEAR data, not sRGB. Red leans along +u, green along +v (up in the image), on both backends. A vein that stands up on the front stands up on the back too |
 | **Normal Strength** | tangential scale of that map | 0 = the geometric normal, 1 = the map |
 | **Roughness** | the surface roughness | now read by *all three* paths; a Roughness Map multiplies it |
 | **Roughness Map** | greyscale, red channel | multiplies Roughness, so a white map is a no-op |

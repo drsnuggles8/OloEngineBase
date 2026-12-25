@@ -920,13 +920,13 @@ namespace Kestrel::ValleyVisuals
 
     namespace
     {
-        // Runs `body` with the ground's heights, under one read of the parcel.
+        // Runs `body` with the ground's heights as they are drawn, under one read of the parcel.
         bool OnGround(const Scene& scene, const std::function<void(const GroundAt&)>& body)
         {
             const auto* site = Construction::Find(scene);
             if (!site)
                 return false;
-            const auto read = [&](const Construction::GroundHeightQuery& height, const Construction::GroundCellCrossings&, const LiftLine::BandCeiling&)
+            const auto read = [&](const Construction::GroundHeightQuery& height)
             {
                 f32 known = 0.0f;
                 body([&](glm::vec2 point)
@@ -935,7 +935,7 @@ namespace Kestrel::ValleyVisuals
                     known = height(glm::clamp(point, glm::vec2(-4'999.0f), glm::vec2(4'999.0f))).value_or(known);
                     return known; });
             };
-            return Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview, read).Accepted;
+            return Construction::WithDrawnHeights(scene, *site, read).Accepted;
         }
     } // namespace
 
@@ -987,7 +987,7 @@ namespace Kestrel::ValleyVisuals
             if (world.Points.contains(guest.Where) && (!goes || (world.Points.contains(guest.Destination) && world.Ways.contains(key))))
                 return;
             const auto ground = [&](glm::vec2 point)
-            { return Construction::ReadGroundHeight(scene, site, glm::clamp(point, glm::vec2(-4'999.0f), glm::vec2(4'999.0f))).value_or(0.0f); };
+            { return Construction::ReadDrawnHeight(scene, site, glm::clamp(point, glm::vec2(-4'999.0f), glm::vec2(4'999.0f))).value_or(0.0f); };
             for (const u64 place : { guest.Where, goes ? guest.Destination : guest.Where })
             {
                 if (!world.Points.contains(place))
