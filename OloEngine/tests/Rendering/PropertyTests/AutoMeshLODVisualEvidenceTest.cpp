@@ -914,6 +914,22 @@ namespace OloEngine::Tests
             return result;
         }
 
+        // The mesh casters the static layers hold when every one of them rests: the ground, and each
+        // subject's submeshes once per level its `cachedCascades` take (`levels`, of CachedCascadeLevels).
+        // The renderer submits more, which rest in no layer: the mesh itself, for the local lights, and
+        // the level of an uncached cascade.
+        u32 RestingCasters(const std::vector<u32>& levels, u32 cachedCascades) const
+        {
+            u32 distinct = 0;
+            for (sizet i = 0; i < levels.size(); ++i)
+            {
+                auto const subject = levels.begin() + static_cast<std::ptrdiff_t>(i - i % cachedCascades);
+                auto const here = levels.begin() + static_cast<std::ptrdiff_t>(i);
+                distinct += std::find(subject, here, levels[i]) == here ? 1u : 0u;
+            }
+            return 1u + distinct * static_cast<u32>(m_SubjectSource->GetSubmeshes().Num());
+        }
+
         // Triangles of the mesh casters drawn into the directional cascades in the last frame.
         static u64 CascadeTriangles()
         {
@@ -1519,8 +1535,8 @@ namespace OloEngine::Tests
             f32 const changed = FractionChanged(full, levels, 24);
             std::cout << "[ shadow LOD ] " << pathName << " cached: " << (shadowed * 100.0f) << "% of the frame in shadow, "
                       << (changed * 100.0f) << "% changed by the levels; levels per cached cascade " << HistogramString(steadyLevels)
-                      << " -> " << HistogramString(grownLevels) << "; casters static " << steady.StaticMeshCasters << " -> "
-                      << change.StaticMeshCasters << ", moving " << steady.DynamicMeshCasters << " -> " << change.DynamicMeshCasters
+                      << " -> " << HistogramString(grownLevels) << "; casters in the static layers " << steady.StaticMeshCasters << " -> "
+                      << change.StaticMeshCasters << ", others " << steady.DynamicMeshCasters << " -> " << change.DynamicMeshCasters
                       << "; layers redrawn " << steady.Rebuilt << ", " << change.Rebuilt << ", " << after.Rebuilt << "\n";
             ASSERT_GT(shadowed, 0.01f) << "no shadow in the frame, so the comparison is vacuous";
             ASSERT_TRUE(std::ranges::any_of(steadyLevels, [](u32 triangles)
@@ -1528,17 +1544,18 @@ namespace OloEngine::Tests
                 << "no cached cascade holds a coarser level";
             ASSERT_NE(steadyLevels, grownLevels) << "the grown cascade changed no level";
 
-            EXPECT_EQ(steady.CachedCascades, 3u);
-            EXPECT_GT(steady.StaticMeshCasters, 0u);
-            EXPECT_EQ(steady.DynamicMeshCasters, 0u);
+            ASSERT_EQ(steady.CachedCascades, 3u);
+            ASSERT_EQ(change.CachedCascades, 3u);
+            EXPECT_EQ(steady.StaticMeshCasters, RestingCasters(steadyLevels, steady.CachedCascades));
             EXPECT_EQ(steady.Rebuilt, 0u);
             EXPECT_EQ(levels, rebuilt) << "the cached layers do not hold what the casters draw";
             EXPECT_LT(changed, shadowed * 0.03f) << "the level's shadow is not the closest level's";
 
             EXPECT_GE(change.Rebuilt, 1u);
-            EXPECT_EQ(change.DynamicMeshCasters, 0u) << "a caster that changed its level lost its place in the static layers";
+            EXPECT_EQ(change.StaticMeshCasters, RestingCasters(grownLevels, change.CachedCascades))
+                << "a caster that changed its level lost its place in the static layers";
             EXPECT_EQ(grown, grownRebuilt);
-            EXPECT_EQ(after.DynamicMeshCasters, 0u);
+            EXPECT_EQ(after.StaticMeshCasters, change.StaticMeshCasters);
             EXPECT_EQ(after.Rebuilt, 0u) << "the layers were redrawn a second time for one change";
         }
     }
