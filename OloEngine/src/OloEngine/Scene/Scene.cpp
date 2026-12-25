@@ -15024,10 +15024,12 @@ namespace OloEngine
                     if (const auto ground = SampleTerrainGroundHeight(*this, eye.x, eye.z))
                         heightAboveGround = eye.y - *ground;
                 }
+                // A picture's tile fits them to the whole picture instead: fitted to the
+                // tile, each tile's shadows have their own texels and edges step at the seams.
                 shadowMap.ComputeCSMCascades(
                     directionalLightDir,
                     Renderer3D::GetCullViewMatrix(),
-                    Renderer3D::GetCullProjectionMatrix(),
+                    m_ShadowFitProjection.value_or(Renderer3D::GetCullProjectionMatrix()),
                     Renderer3D::GetCullNearClip(),
                     Renderer3D::GetCullFarClip(),
                     heightAboveGround);
@@ -20449,7 +20451,9 @@ namespace OloEngine
         }
         const Renderer3D::ScopedView scope(request.View);
         const Camera camera(request.Projection);
+        m_ShadowFitProjection = request.ShadowFitProjection;
         RenderScene3DFromCamera(camera, request.CameraTransform, request.NearClip, request.FarClip);
+        m_ShadowFitProjection.reset();
     }
 
     Scene::AdditionalViewFrame::AdditionalViewFrame(Scene& scene)

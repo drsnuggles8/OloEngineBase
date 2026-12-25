@@ -875,6 +875,10 @@ namespace OloEngine
             /// primary view: the one whose camera anchors the frame's render
             /// origin and the camera-following simulation windows.
             bool BeforeMainView = false;
+            /// The frustum the sun's shadow cascades are fitted to, when it is not
+            /// the view's own: a picture's tile fits them to the whole picture, so
+            /// every tile draws the same shadows and no edge steps at a seam.
+            std::optional<glm::mat4> ShadowFitProjection;
         };
         void RequestAdditionalView(const SceneViewRequest& request);
         [[nodiscard]] u32 GetPendingAdditionalViewCount() const
@@ -1969,6 +1973,7 @@ namespace OloEngine
         // does not read the first view's "now" as its "previous".
         f32 m_FramePrevAnimationTime = -1.0f;
         TArray<SceneViewRequest> m_AdditionalViewRequests; // see RequestAdditionalView
+        std::optional<glm::mat4> m_ShadowFitProjection;    // the drawing additional view's, see SceneViewRequest
         // Animation clock for water/foliage/wind. NOT the wall clock: it stops
         // while the scene is paused. See ProcessScene3DSharedLogic.
         f32 m_AnimationClock = 0.0f;

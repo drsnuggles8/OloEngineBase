@@ -321,8 +321,11 @@ namespace OloEngine::Tests
         EXPECT_LT(same.Mean, 1.0);
         EXPECT_LT(same.Share, 0.01);
         EXPECT_LT(larger.Mean, 4.0) << "the same picture, only finer";
-        EXPECT_LT(tiles.Mean, 1.5);
-        EXPECT_LT(tiles.Share, 0.03);
+        // The tiles are the whole picture, not a likeness of it: their shadows are fitted to the whole
+        // frustum and the tone map's dither runs on across them (0.0002 on every path and backend; a
+        // tile with its own shadow cascades gives 0.09 and a share of 0.004).
+        EXPECT_LT(tiles.Mean, 0.02) << "the tiles draw the same picture";
+        EXPECT_LT(tiles.Share, 0.0005) << "no shadow edge moves from one tile to the next";
         EXPECT_LT(seam, seamWhole + 0.35) << "no line where two tiles meet";
     }
 

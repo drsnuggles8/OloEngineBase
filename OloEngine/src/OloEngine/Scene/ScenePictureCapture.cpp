@@ -280,11 +280,23 @@ namespace OloEngine
 
     void ScenePictureCapture::AskForTile()
     {
+        const u32 column = m_Tile % m_Tiles.Columns;
+        const u32 row = m_Tile / m_Tiles.Columns;
         Scene::SceneViewRequest request;
         request.View = m_View;
         request.CameraTransform = m_Look.CameraTransform(*m_Scene);
-        request.Projection = m_Tiles.Projection(m_Tile % m_Tiles.Columns, m_Tile / m_Tiles.Columns,
-                                                m_Look.Projection(static_cast<f32>(m_Tiles.Width) / static_cast<f32>(m_Tiles.Height)));
+        const glm::mat4 whole = m_Look.Projection(static_cast<f32>(m_Tiles.Width) / static_cast<f32>(m_Tiles.Height));
+        request.Projection = m_Tiles.Projection(column, row, whole);
+        request.ShadowFitProjection = whole;
+        // The tone map's dither continues across the tiles: it is drawn at the pixel's place in the
+        // whole picture, counted in rows the way the view's own are (gl_FragCoord matches them).
+        {
+            const f32 left = static_cast<f32>(column * m_Tiles.CellWidth) - static_cast<f32>(m_Tiles.Margin);
+            const f32 top = static_cast<f32>(row * m_Tiles.CellHeight) - static_cast<f32>(m_Tiles.Margin);
+            const f32 bottom = static_cast<f32>(m_Tiles.Height) - top - static_cast<f32>(m_Tiles.ViewHeight());
+            const Renderer3D::ScopedView scope(m_View);
+            Renderer3D::GetPostProcessSettings().DitherOrigin = { left, RHI::RenderTargetRowsAreBottomUp() ? bottom : top };
+        }
         request.NearClip = m_Look.NearClip;
         request.FarClip = m_Look.FarClip;
         m_Scene->RequestAdditionalView(request);

@@ -2605,6 +2605,8 @@ namespace OloEngine
             // Deband dither: half an 8-bit LSB at the tonemap output breaks
             // FP16/R8/8-bit quantization interference on smooth gradients.
             gpu.DitherAmplitude = 0.5f / 255.0f;
+            gpu.DitherOriginX = pp.DitherOrigin.x;
+            gpu.DitherOriginY = pp.DitherOrigin.y;
             gpu.CameraNear = data.View.CameraNearClip;
             gpu.CameraFar = data.View.CameraFarClip;
             // Display output (#1353): the mapping for the mode the presenting

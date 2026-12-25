@@ -126,8 +126,8 @@ layout(std140, binding = 7) uniform PostProcessUBO
 
     float u_DisplayMinNits;
     float _ppDisplayPad0;
-    float _ppDisplayPad1;
-    float _ppDisplayPad2;
+    float u_DitherOriginX;
+    float u_DitherOriginY;
 };
 
 #include "include/DisplayEncode.glsl"
@@ -582,10 +582,13 @@ void main()
     // 0 in GL, so operator-property tests that drive this shader directly
     // (ToneMapMonotonicityTest's strict non-decreasing ramp) measure the
     // pure curve without the per-pixel dither.
+    // Drawn from the pixel's place in the whole picture: a picture's tile continues its
+    // neighbours' pattern (PostProcessSettings::DitherOrigin).
     {
         const vec3 kIGN = vec3(0.06711056, 0.00583715, 52.9829189);
-        float n1 = fract(kIGN.z * fract(dot(gl_FragCoord.xy, kIGN.xy)));
-        float n2 = fract(kIGN.z * fract(dot(gl_FragCoord.xy + vec2(47.0, 17.0), kIGN.xy)));
+        const vec2 pixel = gl_FragCoord.xy + vec2(u_DitherOriginX, u_DitherOriginY);
+        float n1 = fract(kIGN.z * fract(dot(pixel, kIGN.xy)));
+        float n2 = fract(kIGN.z * fract(dot(pixel + vec2(47.0, 17.0), kIGN.xy)));
         mapped += (n1 + n2 - 1.0) * u_DitherAmplitude;
     }
 
