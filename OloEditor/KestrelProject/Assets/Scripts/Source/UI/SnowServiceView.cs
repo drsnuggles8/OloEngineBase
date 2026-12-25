@@ -120,7 +120,8 @@ namespace Kestrel.UI
             string depth = state == Cover.Unmeasured ? "Snow not measured yet" :
                 state == Cover.Thin ? $"{millimetres / 10} of {opensAt / 10} cm of packed snow at the thinnest place" :
                 $"{millimetres / 10} cm of packed snow at the thinnest place";
-            return new InfoPanelContent(panel.Title, panel.Subtitle, panel.Badge, $"{panel.Summary}\n{depth}", panel.Detail);
+            // Before the last line, the shortcuts.
+            return new InfoPanelContent(panel.Title, panel.Subtitle, panel.Badge, panel.Summary.Insert(panel.Summary.LastIndexOf('\n') + 1, depth + "\n"), panel.Detail);
         }
 
         public InfoPanelContent Describe(IBuildingView row, InfoPanelContent original)

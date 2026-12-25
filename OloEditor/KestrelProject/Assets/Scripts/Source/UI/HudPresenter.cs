@@ -234,8 +234,8 @@ namespace Kestrel.UI
         }
 
         /// <summary>A piste's or building's name and state, as the first line of <see cref="LiftHover"/>.</summary>
-        public static string ThingHead(IBuildingView row, bool closedForSnow) =>
-            $"{row.Name}   {(closedForSnow ? InfoPanel.ClosedForNow : InfoPanel.BuildingBadge(row.Lifecycle, row.Closures).Label)}";
+        public static string ThingHead(IBuildingView row, IReadOnlyList<ResortProblem> about, bool closedForSnow) =>
+            $"{row.Name}   {(closedForSnow ? InfoPanel.ClosedForNow : InfoPanel.RouteBadge(row, about).Label)}";
 
         /// <summary>Operational and financial detail, shown on demand (U-05, U-09).</summary>
         public static string LiftDetail(ILiftView lift)
@@ -313,22 +313,20 @@ namespace Kestrel.UI
         /// <param name="about">What the lift or piste does not do now, in the module's words (#2177).</param>
         internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, IReadOnlyList<ResortProblem> about, ulong remaining, bool committed, long testCost, ILiftView line)
         {
-            StatusBadge badge = BuildingBadge(row.Lifecycle, row.Closures);
+            StatusBadge badge = RouteBadge(row, about);
             string state = row.Lifecycle == BuildingLifecycle.TestRun ? TestStatus(remaining) : badge.Label;
             string correction = committed ? "Ctrl+Del remove" : "Ctrl+Z undo";
             string action = row.Lifecycle == BuildingLifecycle.Closed
                 ? lift ? $"Test {KestrelMoney.FormatMoney(testCost)} before opening   {correction}" : $"Open directly   {correction}"
                 : row.Lifecycle == BuildingLifecycle.TestRun ? "No guests during testing" : "Ctrl+L close   Ctrl+Del remove";
             string service = ProblemList.PanelCause(about) ?? "Connected   Morning arrivals";
-            string summary = ProblemList.PanelSummary($"{state}\n{service}", about, action);
+            // Four summary lines and seven detail lines fit above the build dock. The shortcuts are the last one.
+            string queue = line == null ? "" : $"Queue {HudFormat.Number(line.QueueLength)}, {line.WaitMinutes} min   {line.RidersPerHour}/{line.CapacityPerHour} riders/h\n";
+            string summary = ProblemList.PanelSummary($"{state}\n{service}", about, queue + action);
             badge = ProblemList.PanelBadge(badge, about);
             string cost = $"Build cost {KestrelMoney.FormatMoney(row.BuildCost)}";
             if (line != null)
-            {
-                // Four summary lines and seven detail lines fit above the build dock.
-                summary += $"\nQueue {HudFormat.Number(line.QueueLength)}, {line.WaitMinutes} min   {line.RidersPerHour}/{line.CapacityPerHour} riders/h";
                 return new InfoPanelContent(row.Name, $"Valley lift   {cost}", badge, summary, HudFormat.LiftDetail(line));
-            }
             string detail = lift ? $"{cost}\nTest fees stay paid after undo.\nFirst opening ends the refund."
                                  : $"{cost}\nClose to edit. Open without testing.\nFirst opening ends the refund.";
             return new InfoPanelContent(row.Name, lift ? "Valley lift" : "Piste", badge, summary, detail);
@@ -357,6 +355,11 @@ namespace Kestrel.UI
         }
 
         internal const string ClosedForNow = "Closed for now";
+
+        /// <summary>The badge of a lift or piste: an open piste that still waits for its opening sweep is
+        /// closed for now, too.</summary>
+        internal static StatusBadge RouteBadge(IBuildingView row, IReadOnlyList<ResortProblem> about) =>
+            BuildingBadge(row.Lifecycle, row.Lifecycle == BuildingLifecycle.Open && ProblemList.IsHeld(about) ? row.Closures | BuildingClosures.Safety : row.Closures);
 
         /// <summary>The lifecycle (AUD-01) in words, never colour alone (U-21). Why an open one is closed
         /// for now is the module's sentence (Construction::DescribeClosures).</summary>

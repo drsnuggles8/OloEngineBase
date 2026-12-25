@@ -140,8 +140,9 @@ namespace Kestrel.UI
             return problems;
         }
 
-        // Kestrel::Problems::Cause: the three the panel words in another place, and what the rating shows.
-        private const uint NotOpen = 0, TestRun = 1, LongQueue = 7, GuestTrouble = 21;
+        // Kestrel::Problems::Cause: the three the panel words in another place, a piste the patrol still keeps
+        // shut, and what the rating shows.
+        private const uint NotOpen = 0, TestRun = 1, LongQueue = 7, SweepPending = 12, GuestTrouble = 21;
         // A panel is about its thing, not a list of everything.
         private const int PanelProblems = 2;
 
@@ -199,6 +200,15 @@ namespace Kestrel.UI
         /// works.</summary>
         internal static string Hover(string head, IReadOnlyList<ResortProblem> about) =>
             about == null || about.Count == 0 ? null : head + "\n" + about[0].Why;
+
+        /// <summary>Whether guests are kept off an open piste until the patrol has swept it.</summary>
+        internal static bool IsHeld(IReadOnlyList<ResortProblem> about)
+        {
+            foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
+                if (problem.Cause == SweepPending)
+                    return true;
+            return false;
+        }
 
         /// <summary>How bad the worst of a list is.</summary>
         internal static ProblemLevel WorstOf(IReadOnlyList<ResortProblem> problems)

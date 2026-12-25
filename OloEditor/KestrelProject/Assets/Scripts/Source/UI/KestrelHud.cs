@@ -433,7 +433,7 @@ namespace Kestrel.UI
         {
             if (m_StagedHover != 0)
             {
-                SetText(m_HoverText, HoverOf(m_StagedHover) ?? HeadOf(m_StagedHover));
+                SetText(m_HoverText, HoverOf(m_StagedHover) ?? HeadOf(m_StagedHover, null));
                 m_Visibility.SetShown(m_Hover, true);
                 PlaceHover(HudLayout.Canvas * 0.5f, HudLayout.Canvas, KestrelStyle.HoverHeightTwoLines);
                 return;
@@ -507,12 +507,13 @@ namespace Kestrel.UI
         private string HoverOf(ulong id)
         {
             IReadOnlyList<ResortProblem> about = m_Resort.About(id);
-            return LineFor(m_View, id) is ILiftView line ? HudFormat.LiftHover(line, ProblemList.PanelCause(about)) : ProblemList.Hover(HeadOf(id), about);
+            return LineFor(m_View, id) is ILiftView line ? HudFormat.LiftHover(line, ProblemList.PanelCause(about)) : ProblemList.Hover(HeadOf(id, about), about);
         }
 
         // The first line of the card: its name and its state, as a lift's (HudFormat.LiftHover).
-        private string HeadOf(ulong id) =>
-            m_View.FindBuilding(id) is IBuildingView row ? HudFormat.ThingHead(row, m_BuildMode?.Construction.Snow.IsClosedForSnow(row) == true) : $"Piste #{id}";
+        private string HeadOf(ulong id, IReadOnlyList<ResortProblem> about) => m_View.FindBuilding(id) is IBuildingView row
+            ? HudFormat.ThingHead(row, about, m_BuildMode?.Construction.Snow.IsClosedForSnow(row) == true)
+            : $"Piste #{id}";
 
         private void UpdateMapHover(float dt, Vector2 cursor, Vector2 viewport)
         {
@@ -539,7 +540,8 @@ namespace Kestrel.UI
                 {
                     m_RunHoverAge = 0;
                     m_Visibility.SetShown(m_Hover, true);
-                    string words = ProblemList.Hover(HeadOf(id), m_Resort.About(id)) ?? HeadOf(id);
+                    IReadOnlyList<ResortProblem> about = m_Resort.About(id);
+                    string head = HeadOf(id, about), words = ProblemList.Hover(head, about) ?? head;
                     if (id != m_HoverId || m_HoverText?.Text != words)
                         SetText(m_HoverText, words);
                 }

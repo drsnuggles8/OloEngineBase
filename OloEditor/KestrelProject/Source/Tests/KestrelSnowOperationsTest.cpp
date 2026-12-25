@@ -140,6 +140,42 @@ namespace Kestrel::Tests
 
     using KestrelSnowOperations = KestrelSceneTest;
 
+    // The pistes and their row of the list name snow guns from the day they are researched (#2177).
+    TEST_F(KestrelSnowOperations, SnowGunsAreAdviceOnceTheyAreResearched)
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        StartMountain(*scene);
+        CoverWithSnow(*scene, 140);
+        Trail(*scene, 1, 60);
+        Trail(*scene, 2, 100);
+        const auto said = [&]
+        {
+            // Two pistes with their own dates: the row says it for both.
+            auto& runs = Snow::Find(*scene)->Operations;
+            EXPECT_EQ(runs.Num(), 2);
+            runs[1].OpensInDays = runs[0].OpensInDays + 30;
+            std::vector<std::string> helps;
+            for (const u64 run : { 1u, 2u })
+                for (const auto& problem : Problems::About(*scene, run))
+                    if (problem.Cause == Problems::Cause::NoSnow)
+                        helps.push_back(problem.Helps.ToStdString());
+            for (const auto& problem : Problems::Collect(*scene))
+                if (problem.Cause == Problems::Cause::NoSnow)
+                    helps.push_back(problem.Helps.ToStdString());
+            EXPECT_EQ(helps.size(), 3u);
+            return helps;
+        };
+        EXPECT_FALSE(Snow::HasGunResearch(*scene));
+        for (const auto& helps : said())
+            EXPECT_FALSE(helps.contains("guns")) << helps;
+        ResearchNode(*scene, "kestrel.tech.roller_packing");
+        ResearchNode(*scene, "kestrel.tech.snow_guns");
+        EXPECT_TRUE(Snow::HasGunResearch(*scene));
+        for (const auto& helps : said())
+            EXPECT_TRUE(helps.contains("guns")) << helps;
+    }
+
     TEST(KestrelSnowGun, OutputFollowsWetBulbNotDryBulb)
     {
         Climate::Conditions air;

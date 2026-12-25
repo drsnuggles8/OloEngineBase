@@ -224,7 +224,7 @@ namespace Kestrel.UI
                         thin.Summary, "what it needs, when, and the controls");
             var deep = SnowServiceView.WithSnow(open, BuildingLifecycle.Open, BuildingClosures.None, 1, 450, 200);
             ExpectEqual(BadgeTone.Good, deep.Badge.Tone, "enough snow leaves the run open");
-            ExpectEqual(open.Summary + "\n45 cm of packed snow at the thinnest place", deep.Summary, "an open run shows its snow");
+            ExpectEqual("Open\nConnected\n45 cm of packed snow at the thinnest place\nCtrl+L close", deep.Summary, "an open run shows its snow, and the keys last");
             var closed = SnowServiceView.WithSnow(open, BuildingLifecycle.Closed, BuildingClosures.None, 2, 0, 200);
             ExpectEqual("Open", closed.Badge.Label, "a run the player has not opened keeps its own state");
         }
@@ -315,8 +315,16 @@ namespace Kestrel.UI
             ExpectEqual("Closed\nIt is not open.\nTest 10 before opening", shut, "nothing is said twice, and the buttons say what to do");
             ExpectEqual("Lift #1\nIt has no operator.", ProblemList.Hover("Lift #1", new[] { noOperator, queue }), "the pointer names the thing and says why");
             Expect(ProblemList.Hover("Lift #1", new ResortProblem[0]) == null, "nothing to say about a lift that works");
-            ExpectEqual("Ticket office   " + InfoPanel.BuildingBadge(row.Lifecycle, row.Closures).Label, HudFormat.ThingHead(row, false), "a piste or building gives its state after its name, as a lift does");
-            ExpectEqual("Ticket office   Closed for now", HudFormat.ThingHead(row, true), "one the snow keeps shut is not called open");
+            ExpectEqual("Ticket office   " + InfoPanel.BuildingBadge(row.Lifecycle, row.Closures).Label, HudFormat.ThingHead(row, null, false), "a piste or building gives its state after its name, as a lift does");
+            ExpectEqual("Ticket office   Closed for now", HudFormat.ThingHead(row, null, true), "one the snow keeps shut is not called open");
+            var held = new ResortProblem(ProblemLevel.Note, "Larch Meadow waits for the patrol", "It waits for the patrol's opening sweep.", "Sweep it first, or hire another patroller.", -1, 7, 0, 12, new[] { 7UL });
+            Expect(ProblemList.IsHeld(new[] { held }) && !ProblemList.IsHeld(new[] { noOperator }) && !ProblemList.IsHeld(null), "guests are kept off a piste that waits for its sweep");
+            var meadow = new PlacedThing { Id = 7, Name = "Larch Meadow" };
+            ExpectEqual("Larch Meadow   Closed for now", HudFormat.ThingHead(meadow, new[] { held }, false), "so the pointer does not call it open");
+            ExpectEqual("Closed for now", InfoPanel.ForRoute(meadow, false, new[] { held }, 0, true, 0, null).Badge.Label, "nor does its panel");
+            ExpectEqual("Larch Meadow   Open", HudFormat.ThingHead(meadow, null, false), "one that works is open");
+            string[] telemetry = InfoPanel.ForRoute(meadow, true, new[] { noOperator }, 0, true, 0, resort.Lifts[0]).Summary.Split('\n');
+            Expect(telemetry[telemetry.Length - 2].StartsWith("Queue ") && telemetry[telemetry.Length - 1].StartsWith("Ctrl+L"), "the keys stay last under a lift's queue");
             // Red is for what does not work at all: the sign over the list has the colour of its worst row.
             var bare = new ResortProblem(ProblemLevel.Warning, "Larch Meadow lacks snow", "It has 0 of 20 cm.", "Wait until it snows.", -1, 7, 0, 15, new[] { 7UL });
             ExpectEqual(BadgeTone.Neutral, ProblemList.ToneOf(ProblemList.WorstOf(null)), "nothing is wrong");

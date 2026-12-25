@@ -34,7 +34,7 @@ longer than a line of the panel (56 characters), or without a remedy.
 (`Snow::HasGunResearch`). Before that the advice is to wait for snow.
 
 **The same order everywhere.** The panel gives the state, the reason, what helps, and the shortcuts last. The text under
-the pointer starts with the name and the state (`Larch Meadow   Closed for now`), then the reason.
+the pointer starts with the name and the state (`Larch Meadow   Closed for now`), then the reason. An open piste that lacks snow, or that the patrol has not swept yet, is `Closed for now` in both.
 
 ## How bad
 
