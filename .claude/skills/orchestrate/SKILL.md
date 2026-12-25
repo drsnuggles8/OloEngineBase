@@ -255,6 +255,21 @@ Do not repeat an item you already notified about unless it changed. When the use
 session directly, answer from the last `fleet.py status`. Run it again if the tick is older than
 10 min.
 
+**When a planning session runs beside this one**, each question has one address:
+
+| Session | Handles |
+|---|---|
+| Planning | Ideas, design, what to build next, playtest feedback; shows the owner every picture, film and sound |
+| Orchestrator | Worktrees, builds, tests, the graphics card, PRs, CI, priorities, other machines; asks the owner about every merge |
+
+- Workers send Planning only finished pictures, films, sounds and design questions, and tell you that they are
+  ready. Status, times, delays and problems go to you only. Say so in each new handover.
+- Planning passes the owner's answer about a look to the worker and to you, at once if it is a no. That is not
+  a merge approval: you ask for that yourself.
+- When the owner asks the wrong session, that session answers or passes the question on. The owner never
+  repeats anything.
+- A fresh, short-lived session plays the player stories and reports to you.
+
 ## 5. Conventions the fleet runs on
 
 These are borrowed from open multi-agent projects (shwarm.org), fitted to this repository:
