@@ -212,7 +212,7 @@ namespace Kestrel::Tests
             return found != about.end() ? std::string(found->Why.ToView()) : std::string();
         };
         EXPECT_EQ(told(1), Snow::Describe(Snow::Outcome::NoShift));
-        EXPECT_EQ(told(2), "");
+        EXPECT_EQ(told(2), Snow::Describe(Snow::Outcome::NoShift)) << "the crew spent all of its shift here, and more was left";
         EXPECT_EQ(told(3), "");
         EXPECT_EQ(QualityAt(scene, Address(scene, 60, 30)), Snow::Quality::Packed);
         EXPECT_EQ(QualityAt(scene, Address(scene, 30, 30)), Snow::Quality::Crud);

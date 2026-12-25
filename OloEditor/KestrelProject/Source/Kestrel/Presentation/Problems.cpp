@@ -11,6 +11,7 @@
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/GuestFlow.h"
 #include "Kestrel/Presentation/ScriptText.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchoolComponent.h"
 #include "Kestrel/Snow/KestrelRunSnow.h"

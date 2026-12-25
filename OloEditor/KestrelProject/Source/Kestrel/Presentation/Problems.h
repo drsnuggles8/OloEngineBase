@@ -19,7 +19,6 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Patrol/KestrelPatrolComponent.h"
-#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
@@ -36,6 +35,12 @@ namespace OloEngine
     class GameModuleRegistry;
     class Scene;
 } // namespace OloEngine
+
+// Not its header: whoever includes this one must not see the rating (KestrelReputationBoundary).
+namespace Kestrel::Reputation
+{
+    enum class Cause : u8;
+}
 
 namespace Kestrel::Problems
 {
