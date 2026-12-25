@@ -59,7 +59,7 @@ namespace Kestrel::Snow
                                                     const CalendarDate& today, const CalendarConfig& config);
 
     // Raised on ClockEventClass::Alert when a run gets its snow while the lifts are open and no other
-    // run is open: from this minute guests can ski. Its payload is the run's construction object.
+    // run is open. Guests ski on it once the patrol has swept it, where there is one. Its payload is the run's construction object.
     inline constexpr u32 kFirstRunOpenAlertCode = 2169;
     // A run the player has opened that also has its snow, the first by construction ID; 0 without one.
     [[nodiscard]] u64 AnyOpenRun(const OloEngine::Scene& scene);

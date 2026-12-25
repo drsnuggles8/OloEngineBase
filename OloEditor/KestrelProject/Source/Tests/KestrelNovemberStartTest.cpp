@@ -651,6 +651,15 @@ namespace Kestrel::Tests
         }
         EXPECT_EQ(Snow::AnyOpenRun(*scene), run);
         EXPECT_EQ(Clock::Now(*scene), 52 * kSecondsPerDay + opening) << "day " << Clock::Now(*scene) / kSecondsPerDay << " instead of 52, 23 December";
+        // What the feed says of it follows from whether the patrol still keeps it shut (#2177).
+        const auto told = Problems::About(*scene, run);
+        u32 opened = 1, snow = 1, held = std::ranges::contains(told, Problems::Cause::SweepPending, &Problems::Problem::Cause) ? 1u : 0u;
+        ScriptClass seams("Kestrel.UI", "HudSeamChecks");
+        MonoMethod* runs = seams.GetMethod("CheckRuns", 3);
+        ASSERT_NE(runs, nullptr);
+        void* expected[] = { &opened, &snow, &held };
+        (void)seams.InvokeMethod(nullptr, runs, expected, &threw);
+        EXPECT_FALSE(threw);
     }
 #endif
 

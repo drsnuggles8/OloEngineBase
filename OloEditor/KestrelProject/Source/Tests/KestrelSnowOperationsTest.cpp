@@ -655,9 +655,10 @@ namespace Kestrel::Tests
         const auto reads = [&](u32 opened, u32 snow)
         {
             ScriptClass checks("Kestrel.UI", "HudSeamChecks");
-            auto* method = checks.GetMethod("CheckRuns", 2);
+            auto* method = checks.GetMethod("CheckRuns", 3);
             ASSERT_NE(method, nullptr);
-            void* parameters[] = { &opened, &snow };
+            u32 held = snow != 0 && std::ranges::contains(Problems::About(*m_Scene, 1), Problems::Cause::SweepPending, &Problems::Problem::Cause) ? 1u : 0u;
+            void* parameters[] = { &opened, &snow, &held };
             bool threw = false;
             (void)checks.InvokeMethod(nullptr, method, parameters, &threw);
             EXPECT_FALSE(threw) << "opened " << opened << ", snow " << snow;
