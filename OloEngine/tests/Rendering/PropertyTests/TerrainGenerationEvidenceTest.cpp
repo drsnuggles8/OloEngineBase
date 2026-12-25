@@ -32,6 +32,7 @@
 
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
+#include "TestRenderBackend.h"
 
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
@@ -81,6 +82,11 @@ namespace OloEngine::Tests
     class TerrainGenerationEvidenceTest : public RendererAttachedTest
     {
       protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
         void BuildScene() override
         {
             Scene& scene = GetScene();
@@ -171,7 +177,7 @@ namespace OloEngine::Tests
                 const fs::path dir = fs::path("assets") / "tests" / "visual";
                 std::error_code ec;
                 fs::create_directories(dir, ec);
-                const std::string path = (dir / ("TerrainGen_" + poseName + ".png")).string();
+                const std::string path = (dir / (TestRenderBackend::EvidenceName("TerrainGen") + poseName + ".png")).string();
                 const int wrote = ::stbi_write_png(path.c_str(), static_cast<int>(kWidth), static_cast<int>(kHeight),
                                                    4, outPixels.data(), static_cast<int>(kWidth) * 4);
                 EXPECT_NE(wrote, 0) << "stbi_write_png failed to write '" << path << "'";
@@ -278,7 +284,7 @@ namespace OloEngine::Tests
                 const fs::path dir = fs::path("assets") / "tests" / "visual";
                 std::error_code ec;
                 fs::create_directories(dir, ec);
-                ::stbi_write_png((dir / "TerrainGen_splat0.png").string().c_str(), static_cast<int>(sres),
+                ::stbi_write_png((dir / (TestRenderBackend::EvidenceName("TerrainGen") + "splat0.png")).string().c_str(), static_cast<int>(sres),
                                  static_cast<int>(sres), 4, sp0.GetData(), static_cast<int>(sres) * 4);
             }
         }
@@ -328,9 +334,11 @@ namespace OloEngine::Tests
         brush.Falloff = 0.0f;
         brush.TargetLayer = 3;
         const auto dirty = TerrainPaintBrush::Apply(*edited, brush, glm::vec3(128.0f, 0.0f, 128.0f), 256.0f, 256.0f, 1.0f);
-        edited->UploadSplatmapRegion(0, dirty.X, dirty.Y, dirty.Width, dirty.Height);
+        RunInFrame([&]()
+                   { edited->UploadSplatmapRegion(0, dirty.X, dirty.Y, dirty.Width, dirty.Height); });
         const TArray<u8> painted = weightsOf(edited);
         ASSERT_FALSE(painted == generated) << "the brush did not paint";
+        edited->MarkSplatmapsGPUModified(); // as the GPU brush leaves it: Play reads the stroke back
         const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(GetScene());
 
         Ref<Scene> editScene = GetSceneRef();
