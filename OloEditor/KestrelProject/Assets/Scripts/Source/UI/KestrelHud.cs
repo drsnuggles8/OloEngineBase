@@ -95,7 +95,7 @@ namespace Kestrel.UI
         private TooltipPointer m_Tooltips;
         private string m_Tooltip;
         private ulong m_HoverLift;
-        private float m_LiftHoverAge;
+        private float m_LiftHoverAge, m_RunHoverAge;
         private UITextComponent m_NoticeText, m_HoverText;
         private float m_NoticeTime;
         private ulong m_Return, m_HoverId;
@@ -364,7 +364,10 @@ namespace Kestrel.UI
                 m_HoverDrawn = drawn;
                 m_HoverStyle = KestrelStyle.Version;
                 float room = HudLayout.Canvas.X * 0.45f, most = Math.Max(KestrelStyle.HoverWidth, Math.Min(UiText.Width(m_HoverText) + 20, room));
-                m_HoverSize = new Vector2(most, UiText.Wrap(m_HoverText, most - 16) + 10);
+                // The words keep clear of a rim, too.
+                PartShape? frame = KestrelChrome.HasForm ? KestrelForms.Shape(KestrelStyle.Form, UiPart.Station) : (PartShape?)null;
+                float rim = frame is PartShape cut ? KestrelChrome.Px(2 * cut.Rim + cut.Depth) : 0;
+                m_HoverSize = new Vector2(most, UiText.Wrap(m_HoverText, most - 16) + 10 + rim);
             }
             var size = new Vector2(m_HoverSize.X, Math.Max(height, m_HoverSize.Y));
             m_Visibility.Place(m_HoverText?.Entity, new Vector2(8, 0), new Vector2(size.X - 16, size.Y));
@@ -434,6 +437,13 @@ namespace Kestrel.UI
         // The card at the pointer: what a control does, then what the map shows there, then a lift.
         private void UpdateHover(float dt, Vector2 cursor, Vector2 viewport)
         {
+            if (m_StagedHover != 0)
+            {
+                SetText(m_HoverText, HoverOf(m_StagedHover) ?? HeadOf(m_StagedHover, null));
+                m_Visibility.SetShown(m_Hover, true);
+                PlaceHover(HudLayout.Canvas * 0.5f, HudLayout.Canvas, KestrelStyle.HoverHeightTwoLines);
+                return;
+            }
             string tooltip = m_Tooltips.Update(dt, m_BuildMode?.LineTooltip(cursor, viewport), cursor, viewport);
             if (tooltip != null || m_Tooltip != null)
             {
@@ -457,8 +467,11 @@ namespace Kestrel.UI
             UpdateLiftHover(dt, cursor, viewport);
         }
 
-        // A lift's name, queue and state where no overlay speaks for the place. Ten times a second: the
-        // pointer's ray is tried against everything built.
+        // The thing an evidence stage points at, as if the pointer were over it in the middle of the picture.
+        private ulong m_StagedHover;
+
+        // A lift's name, queue and state, and why anything else does not work (#2177), where no overlay
+        // speaks for the place. Ten times a second: the pointer's ray is tried against everything built.
         private void UpdateLiftHover(float dt, Vector2 cursor, Vector2 viewport)
         {
             m_LiftHoverAge += dt;
@@ -470,10 +483,11 @@ namespace Kestrel.UI
                 m_LiftHoverAge = 0;
                 ulong lift = 0;
                 if (free && viewport.X > 0 && viewport.Y > 0 && StrategyCamera.IsOverViewport(cursor, viewport) && !IsPointerOverHud(cursor, viewport) &&
-                    PickBuilding(cursor, viewport, out _, out _) is ulong picked && LineFor(m_View, picked) is ILiftView line)
+                    ThingAt(cursor, viewport) is ulong picked && HoverOf(picked) is string words)
                 {
                     lift = picked;
-                    SetText(m_HoverText, HudFormat.LiftHover(line));
+                    if (m_HoverText?.Text != words)
+                        SetText(m_HoverText, words);
                 }
                 if ((lift != 0) != (m_HoverLift != 0) && !taken)
                     m_Visibility.SetShown(m_Hover, lift != 0);
@@ -482,6 +496,30 @@ namespace Kestrel.UI
             if (m_HoverLift != 0)
                 PlaceHover(cursor, viewport, KestrelStyle.HoverHeightTwoLines);
         }
+
+        // What a click would select, or null: a placed thing, else the piste on the ground there.
+        private ulong? ThingAt(Vector2 cursor, Vector2 viewport)
+        {
+            if (PickBuilding(cursor, viewport, out RaycastHit hit, out bool onTerrain) is ulong placed)
+                return placed;
+            if (!onTerrain)
+                return null;
+            Vector3 absolute = hit.Position + ConstructionCommands.WorldOrigin;
+            ulong piste = InternalCalls.Trail_GetAt(ref absolute);
+            return piste != 0 ? piste : (ulong?)null;
+        }
+
+        // Null for a thing without a queue that works.
+        private string HoverOf(ulong id)
+        {
+            IReadOnlyList<ResortProblem> about = m_Resort.About(id);
+            return LineFor(m_View, id) is ILiftView line ? HudFormat.LiftHover(line, ProblemList.PanelCause(about)) : ProblemList.Hover(HeadOf(id, about), about);
+        }
+
+        // The first line of the card: its name and its state, as a lift's (HudFormat.LiftHover).
+        private string HeadOf(ulong id, IReadOnlyList<ResortProblem> about) => m_View.FindBuilding(id) is IBuildingView row
+            ? HudFormat.ThingHead(row, about, m_BuildMode?.Construction.Snow.IsClosedForSnow(row) == true, m_BuildMode?.Construction.IsLift(id) == true)
+            : $"Piste #{id}";
 
         private void UpdateMapHover(float dt, Vector2 cursor, Vector2 viewport)
         {
@@ -503,10 +541,15 @@ namespace Kestrel.UI
             }
             else
             {
-                if (id != m_HoverId)
+                m_RunHoverAge += dt;
+                if (id != m_HoverId || m_RunHoverAge >= 0.1f)
                 {
+                    m_RunHoverAge = 0;
                     m_Visibility.SetShown(m_Hover, true);
-                    SetText(m_HoverText, m_View.FindBuilding(id)?.Name ?? $"Piste #{id}");
+                    IReadOnlyList<ResortProblem> about = m_Resort.About(id);
+                    string head = HeadOf(id, about), words = ProblemList.Hover(head, about) ?? head;
+                    if (id != m_HoverId || m_HoverText?.Text != words)
+                        SetText(m_HoverText, words);
                 }
                 PlaceHover(cursor, viewport, KestrelStyle.HoverHeight);
             }
@@ -642,6 +685,7 @@ namespace Kestrel.UI
         /// 18 the rating panel (#1860), 19 the selected building's card with the camera close to the base area (#1859), 20 the same
         /// from its opening distance, 21 a first lift being planned away from where guests arrive
         /// (#2209), 22 its top station and price, 23 the same place out of the picture, 24 a busy, frosty first day in the feed,
+        /// 25 the card at the pointer over the selected building (#2177),
         /// 30 to 33 the goals of a new game step by step (#2285), 34 the same folded up, 35 beside events and a tool, 36 beside the build menu.
         /// The pause menu is the app shell's (#1759). Presentation only.</summary>
         internal void SetVisualStage(int stage, ulong liftConstruction)
@@ -661,6 +705,9 @@ namespace Kestrel.UI
             m_BuildMode?.CancelTools();
             m_Events.Clear();
             m_StagedGoals = null;
+            if (m_StagedHover != 0)
+                m_Visibility.SetShown(m_Hover, false);
+            m_StagedHover = stage == 25 ? liftConstruction : 0;
             switch (stage)
             {
                 case 0:
@@ -727,8 +774,8 @@ namespace Kestrel.UI
                 case 24:
                     // A busy, frosty first day without a restaurant: all of it at once.
                     m_Events.Add(m_View.Date, NotificationKind.Warning, $"Lift #{liftConstruction}: 317 waiting, 38 min", building: liftConstruction);
-                    m_Events.Add(m_View.Date, NotificationKind.Warning, ProblemList.HungryEvent, passes: true);
-                    m_Events.Add(m_View.Date, NotificationKind.Warning, ProblemList.ColdEvent, passes: true);
+                    m_Events.Add(m_View.Date, NotificationKind.Warning, ProblemList.Describe(ProblemText.DailyEvent, (uint)ReputationCause.Hunger), passes: true);
+                    m_Events.Add(m_View.Date, NotificationKind.Warning, ProblemList.Describe(ProblemText.DailyEvent, (uint)ReputationCause.Cold), passes: true);
                     break;
                 case 21:
                 case 22:
@@ -804,6 +851,7 @@ namespace Kestrel.UI
                 }
             }
             m_Resort.Refresh();
+            m_Resort.RefreshProblems(dt);
             UpdateTests(dt);
             FindDock();
             // Esc closes one thing at a time: the build menu, research, finance, the resort's panel, the rating, the advance dialog,
@@ -978,7 +1026,7 @@ namespace Kestrel.UI
         {
             HudLayout.Set(barRight: m_TopBar.Right, barBottom: m_TopBar.Bottom);
             m_Rail.Update(new RailState(m_Dock?.IsMenuOpen == true, m_Finance.IsOpen, m_Research.IsOpen, m_ResortPanel.IsOpen, m_Problems.IsOpen,
-                                        m_Dock?.ActiveOverlay ?? MapOverlay.None, m_Problems.Problems.Count, m_Problems.Urgent),
+                                        m_Dock?.ActiveOverlay ?? MapOverlay.None, m_Problems.Problems.Count, ProblemList.WorstOf(m_Problems.Problems)),
                           m_TopBar.Right, m_TopBar.Bottom, m_SpeedControls.Left, m_SpeedControls.Bottom, m_SpeedControls.SignTop);
         }
 
@@ -1140,7 +1188,7 @@ namespace Kestrel.UI
             else if (open && cancel)
                 m_Advance.Close();
             if (m_Advance.IsUnderWay && m_Advance.Follow(m_View, m_Commands, m_Resort.Runs.Snow) == AdvanceTarget.FirstRun)
-                m_Events.Add(m_View.Date, NotificationKind.Info, "A run has enough snow: guests can ski");
+                m_Events.Add(m_View.Date, NotificationKind.Info, AdvanceDialog.FirstRunNews(m_Resort.BestRun));
         }
 
         private void SubmitAdvance()
@@ -1739,8 +1787,8 @@ namespace Kestrel.UI
         internal static InfoPanelContent RoutePanel(IResortStateView view, IBuildingView row, bool isLift, bool expanded)
         {
             ILiftView line = expanded && isLift ? LineFor(view, row.Id) : null;
-            uint link = InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out uint cause, out uint committed, out long testCost);
-            return InfoPanel.ForRoute(row, isLift, link, remaining, (LiftCause)cause, committed != 0, testCost, line);
+            InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out _, out uint committed, out long testCost);
+            return InfoPanel.ForRoute(row, isLift, (view as IResortProblems)?.About(row.Id), remaining, committed != 0, testCost, line);
         }
 
         internal static string PanelEyebrow(bool route, bool isLift, bool line) =>

@@ -33,6 +33,7 @@
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/GuestFlow.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
+#include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
@@ -1545,7 +1546,7 @@ namespace Kestrel::Tests
             // Guests on screen (#1863): the crowd presentation runs every frame.
             bool GuestCrowd = false;
             // The Guests overlay (#1861) placed on the terrain and taken off again, over and
-            // over, with everything the HUD reads of it.
+            // over, with everything the HUD reads of it, and the list of problems (#2177) open.
             bool GuestFlow = false;
             // Real seconds an engine step.
             f32 StepSeconds = 1.0f / 60.0f;
@@ -1838,8 +1839,14 @@ namespace Kestrel::Tests
                 (void)GuestFlow::LiftAt(stepped, reading, glm::vec3(0.0f));
                 if (!reading.Lifts.IsEmpty())
                     (void)GuestFlow::ReadLift(stepped, reading.Lifts[0].Id);
+                (void)Problems::Collect(stepped);
                 if (at % 60 == 0)
                 {
+                    if (const auto* site = Construction::Find(stepped))
+                    {
+                        for (const auto& record : site->Records)
+                            (void)Problems::About(stepped, record.Id);
+                    }
                     (void)Overlays::Revision(stepped, Overlays::Kind::Guests);
                     Overlays::Description description;
                     TerrainOverlayField field;

@@ -566,6 +566,26 @@ namespace Kestrel::SkiSchool
         return office.HasPrice ? office.LessonPrice : terms.DefaultPrice;
     }
 
+    std::string_view Describe(Status status)
+    {
+        switch (status)
+        {
+            case Status::Teaching:
+                break;
+            case Status::NotOpen:
+                return Construction::Describe(Construction::Lifecycle::Red);
+            case Status::NoInstructors:
+                return "It has no instructors, so nobody can teach.";
+            case Status::NoSnow:
+                return "There is no snow here, so it gives no lessons.";
+            case Status::AfterHours:
+                return "Lessons start when the lifts open.";
+            case Status::Count:
+                break;
+        }
+        return {};
+    }
+
     Status StatusAt(const Scene& scene, const School& school, u64 at)
     {
         if (!school.Open)
