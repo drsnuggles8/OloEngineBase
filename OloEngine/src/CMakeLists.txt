@@ -393,6 +393,14 @@ set(SOURCES
 		"OloEngine/Audio/VoiceManager.cpp"
 		"OloEngine/Audio/VoiceManager.h"
 
+		# Ambience beds (#1756)
+		"OloEngine/Audio/Ambience/AmbientBeds.cpp"
+		"OloEngine/Audio/Ambience/AmbientBeds.h"
+		"OloEngine/Audio/Ambience/AmbientField.cpp"
+		"OloEngine/Audio/Ambience/AmbientField.h"
+		"OloEngine/Audio/Ambience/WeatherAmbience.cpp"
+		"OloEngine/Audio/Ambience/WeatherAmbience.h"
+
 		# Audio Events
 		"OloEngine/Audio/AudioEvents/CommandID.h"
 		"OloEngine/Audio/AudioEvents/CommandID.cpp"

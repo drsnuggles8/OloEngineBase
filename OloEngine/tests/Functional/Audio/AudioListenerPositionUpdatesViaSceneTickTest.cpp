@@ -31,6 +31,8 @@
 #include "OloEngine/Audio/SoundGraph/SoundGraphSound.h"
 #include "OloEngine/Audio/VoiceManager.h"
 
+#include "../../Audio/OfflineAudio.h"
+
 using namespace OloEngine;
 using namespace OloEngine::Functional;
 
@@ -119,6 +121,142 @@ TEST_F(AudioRuntimeTicksViaSceneTest, DirectSourcePoseMatchesItsRootTwinBeforePr
     EXPECT_NEAR(glm::length(childPose.Position - rootPose.Position), 0.0f, 1.0e-4f);
     EXPECT_NEAR(glm::length(childPose.Orientation - rootPose.Orientation), 0.0f, 1.0e-4f);
     EXPECT_NEAR(glm::length(childPose.Up - rootPose.Up), 0.0f, 1.0e-4f);
+}
+
+// An entity's axes are the columns of its transform. The pose read the columns of the
+// inverse, which turn the other way: a camera turned right heard its right side on the left.
+TEST_F(AudioRuntimeTicksViaSceneTest, AnAudioPoseTurnsWithItsEntity)
+{
+    Entity entity = GetScene().CreateEntity("Turned");
+    auto& transform = entity.GetComponent<TransformComponent>();
+    transform.SetRotationEuler({ 0.0f, glm::half_pi<f32>(), 0.0f }); // looking along -X
+    const auto turned = GetScene().GetAudioSourceWorldPose(entity);
+    EXPECT_NEAR(glm::length(turned.Orientation - glm::vec3(1.0f, 0.0f, 0.0f)), 0.0f, 1.0e-4f);
+
+    transform.SetRotationEuler({ -0.5f, 0.0f, 0.0f }); // looking down
+    const auto pitched = GetScene().GetAudioSourceWorldPose(entity);
+    EXPECT_NEAR(glm::length(-pitched.Orientation - glm::vec3(0.0f, -std::sin(0.5f), -std::cos(0.5f))), 0.0f, 1.0e-4f);
+    EXPECT_GT(pitched.Up.y, 0.0f);
+    EXPECT_LT(pitched.Up.z, 0.0f) << "the head tips forward";
+}
+
+// A parent with a zero scale leaves axes that are parallel or gone. The pose must stay a usable
+// pair of directions: the spatializer builds a lookAt from it, which is NaN otherwise.
+TEST_F(AudioRuntimeTicksViaSceneTest, ASquashedParentStillGivesAUsablePose)
+{
+    Entity parent = GetScene().CreateEntity("Squashed");
+    Entity child = GetScene().CreateEntity("Ears");
+    child.SetParent(parent);
+    for (const glm::vec3 scale : { glm::vec3(1.0f, 1.0f, 0.0f), glm::vec3(1.0f, 0.0f, 1.0f), glm::vec3(0.0f, 1.0f, 1.0f), glm::vec3(0.0f) })
+    {
+        for (const glm::vec3 turn : { glm::vec3(0.0f), glm::vec3(glm::quarter_pi<f32>(), 0.0f, 0.0f), glm::vec3(-glm::quarter_pi<f32>(), 0.0f, 0.0f), glm::vec3(0.3f, 0.8f, -0.4f) })
+        {
+            SCOPED_TRACE(::testing::Message() << "scale " << scale.x << ' ' << scale.y << ' ' << scale.z << ", turn " << turn.x << ' ' << turn.y << ' ' << turn.z);
+            parent.GetComponent<TransformComponent>().Scale = scale;
+            child.GetComponent<TransformComponent>().SetRotationEuler(turn);
+            const auto pose = GetScene().GetAudioSourceWorldPose(child);
+            EXPECT_NEAR(glm::length(pose.Orientation), 1.0f, 1.0e-4f);
+            EXPECT_NEAR(glm::length(pose.Up), 1.0f, 1.0e-4f);
+            EXPECT_NEAR(glm::dot(pose.Orientation, pose.Up), 0.0f, 1.0e-4f);
+            if (std::abs(pose.Orientation.y) > 0.999f)
+            {
+                // A listener looks along -Orientation. miniaudio's own spatializer hears +X on
+                // the right of one that looks straight up or down.
+                EXPECT_NEAR(glm::cross(-pose.Orientation, pose.Up).x, 1.0f, 1.0e-3f);
+            }
+        }
+    }
+}
+
+// The same through the mix: a sound on the turned listener's right is louder on the right.
+TEST_F(AudioRuntimeTicksViaSceneTest, ATurnedListenerHearsASoundOnTheSideItIsOn)
+{
+    const auto clip = OloEngine::Tests::WriteSine("side.wav", 480, 0.5f);
+    const OloEngine::Tests::OfflineAudio audio;
+    ASSERT_TRUE(audio.IsReady());
+    m_Listener.GetComponent<TransformComponent>().Translation = glm::vec3(0.0f);
+    m_Listener.GetComponent<TransformComponent>().SetRotationEuler({ 0.0f, glm::half_pi<f32>(), 0.0f }); // looking along -X: -Z is right
+
+    Entity sound = GetScene().CreateEntity("Sound");
+    sound.GetComponent<TransformComponent>().Translation = { 0.0f, 0.0f, -5.0f };
+    auto& component = sound.AddComponent<AudioSourceComponent>();
+    component.Source = Ref<AudioSource>::Create(clip.string().c_str());
+    auto& config = component.GetConfig();
+    config.Looping = true;
+    config.Spatialization = true;
+    config.MinDistance = 5.0f;
+    component.Source->SetConfig(config);
+    component.Source->Play();
+    RunFrames(2);
+    (void)audio.Render(4800);
+    const auto mix = audio.Render(4800);
+    EXPECT_GT(audio.Rms(mix, 1), 2.0 * audio.Rms(mix, 0));
+    component.Source = nullptr; // before the engine goes
+}
+
+// A scene with no listener is heard from its camera, not from the world origin.
+TEST_F(AudioRuntimeTicksViaSceneTest, WithoutAListenerThePrimaryCameraHears)
+{
+    Entity camera = GetScene().CreateEntity("Camera");
+    camera.GetComponent<TransformComponent>().Translation = { 40.0f, 600.0f, -70.0f };
+    camera.AddComponent<CameraComponent>().Primary = true;
+    RunFrames(1);
+    EXPECT_NEAR(Audio::VoiceManager::Get().GetListenerPosition().x, 1.0f, 1.0e-4f) << "a listener that exists is used";
+
+    m_Listener.GetComponent<AudioListenerComponent>().Active = false;
+    RunFrames(1);
+    EXPECT_NEAR(glm::length(Audio::VoiceManager::Get().GetListenerPosition() - glm::vec3(40.0f, 600.0f, -70.0f)), 0.0f, 1.0e-3f);
+}
+
+// The audio engine has one listener. Whoever becomes it brings its own cone: one left behind
+// would mute everything behind the next listener.
+TEST_F(AudioRuntimeTicksViaSceneTest, EveryChangeOfListenerAppliesItsOwnCone)
+{
+    const OloEngine::Tests::OfflineAudio audio;
+    ASSERT_TRUE(audio.IsReady());
+    const auto innerAngle = [this, &audio]
+    {
+        RunFrames(1);
+        (void)audio.Render(480); // the mixer applies the cone after a block
+        f32 inner = 0.0f;
+        f32 outer = 0.0f;
+        f32 gain = 0.0f;
+        ::ma_engine_listener_get_cone(static_cast<ma_engine*>(AudioEngine::GetEngine()), 0, &inner, &outer, &gain);
+        return inner;
+    };
+    const auto narrow = [](AudioListenerComponent& component, f32 angle)
+    {
+        component.Config.ConeInnerAngle = angle;
+        component.Config.ConeOuterAngle = angle;
+        component.Config.ConeOuterGain = 0.0f;
+    };
+    Entity camera = GetScene().CreateEntity("Camera");
+    camera.AddComponent<CameraComponent>().Primary = true;
+    Entity second = GetScene().CreateEntity("Second Listener");
+    second.AddComponent<AudioListenerComponent>().Active = false;
+    const auto choose = [&](bool first, bool other)
+    {
+        m_Listener.GetComponent<AudioListenerComponent>().Active = first;
+        second.GetComponent<AudioListenerComponent>().Active = other;
+    };
+    narrow(m_Listener.GetComponent<AudioListenerComponent>(), 1.0f);
+    narrow(second.GetComponent<AudioListenerComponent>(), 2.0f);
+    const f32 all = AudioListenerConfig{}.ConeInnerAngle;
+
+    choose(false, false);
+    EXPECT_NEAR(innerAngle(), all, 1.0e-4f) << "the camera hears all around";
+    choose(true, false);
+    EXPECT_NEAR(innerAngle(), 1.0f, 1.0e-4f);
+    choose(false, false);
+    EXPECT_NEAR(innerAngle(), all, 1.0e-4f) << "and does again after a listener with a cone";
+    choose(true, false);
+    EXPECT_NEAR(innerAngle(), 1.0f, 1.0e-4f) << "a listener that comes back";
+    choose(false, true);
+    EXPECT_NEAR(innerAngle(), 2.0f, 1.0e-4f);
+    choose(true, false);
+    EXPECT_NEAR(innerAngle(), 1.0f, 1.0e-4f) << "from one component to another";
+    narrow(m_Listener.GetComponent<AudioListenerComponent>(), 3.0f);
+    EXPECT_NEAR(innerAngle(), 3.0f, 1.0e-4f) << "a script changes the cone while it listens";
 }
 
 TEST_F(AudioRuntimeTicksViaSceneTest, ListenerRefIsAllocatedAndTickingRunsCleanly)

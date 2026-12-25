@@ -40,9 +40,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <variant>
 
 namespace OloEngine
@@ -1069,17 +1071,104 @@ namespace OloEngine
         saved.GetComponent<SkeletonComponent>().SetSkeleton(skeleton);
     }
 
-    template<class ComponentType, class... MemberTypes>
-    static void RestoreAuthoredFields(Scene& staging, Scene& authored, MemberTypes ComponentType::*... members)
+    // Calls function(target, source, saved, original) for every restored component
+    // whose entity has the same component in the scene the save is loaded over.
+    template<class ComponentType, class Function>
+    static void ForEachAuthoredComponent(Scene& staging, Scene& authored, const Function& function)
     {
         for (auto [handle, id, target] : staging.GetAllEntitiesWith<IDComponent, ComponentType>().each())
         {
             if (const auto original = authored.TryGetEntityWithUUID(id.ID); original && original->template HasComponent<ComponentType>())
-            {
-                const auto& source = original->template GetComponent<ComponentType>();
-                ((target.*members = source.*members), ...);
-            }
+                function(target, std::as_const(original->template GetComponent<ComponentType>()), Entity{ handle, &staging }, *original);
         }
+    }
+
+    template<class ComponentType, class... MemberTypes>
+    static void RestoreAuthoredFields(Scene& staging, Scene& authored, MemberTypes ComponentType::*... members)
+    {
+        ForEachAuthoredComponent<ComponentType>(staging, authored, [members...](ComponentType& target, const ComponentType& source, Entity, Entity)
+                                                { ((target.*members = source.*members), ...); });
+    }
+
+    // The authored state the component payloads leave out. A field the save does
+    // not carry must be listed here, or it stands at its default after a load:
+    // AuthoredFieldsSaveLoadTest fills every field a scene file holds and fails on
+    // one that does not come back (#2193).
+    static void RestoreAuthoredState(Scene& staging, Scene& scene)
+    {
+        // The decal mode selects which of its bindings is sampled.
+        RestoreAuthoredFields(staging, scene, &SpriteRendererComponent::Texture);
+        RestoreAuthoredFields(staging, scene, &UIImageComponent::m_Texture);
+        RestoreAuthoredFields(staging, scene, &UIPanelComponent::m_BackgroundTexture);
+        RestoreAuthoredFields(staging, scene, &DecalComponent::m_AlbedoTexture, &DecalComponent::m_NormalTexture,
+                              &DecalComponent::m_RMATexture, &DecalComponent::m_EmissiveTexture, &DecalComponent::m_Mode);
+        RestoreAuthoredFields(staging, scene, &TextComponent::FontAsset, &TextComponent::MaxWidth, &TextComponent::DropShadow,
+                              &TextComponent::ShadowDistance, &TextComponent::ShadowColor);
+        RestoreAuthoredFields(staging, scene, &UITextComponent::m_FontAsset);
+        RestoreAuthoredFields(staging, scene, &UIInputFieldComponent::m_FontAsset);
+        RestoreAuthoredFields(staging, scene, &UIDropdownComponent::m_FontAsset);
+        RestoreAuthoredFields(staging, scene, &CameraComponent::RuntimeControl, &CameraComponent::FlySpeed);
+        RestoreAuthoredFields(staging, scene, &TileRendererComponent::TileMesh);
+
+        // Which components of a prefab instance differ from the prefab. The save has its ids.
+        ForEachAuthoredComponent<PrefabComponent>(staging, scene, [](PrefabComponent& target, const PrefabComponent& source, Entity, Entity)
+                                                  {
+            if (static_cast<u64>(target.m_PrefabID) == static_cast<u64>(source.m_PrefabID) &&
+                static_cast<u64>(target.m_PrefabEntityID) == static_cast<u64>(source.m_PrefabEntityID))
+                target = source; });
+
+        // The clip and the event a source plays. The save has its playback settings.
+        ForEachAuthoredComponent<AudioSourceComponent>(staging, scene, [](AudioSourceComponent& target, const AudioSourceComponent& source, Entity, Entity)
+                                                       {
+            target.Source = source.Source;
+            target.SetUseEventSystem(source.GetUseEventSystem());
+            target.SetStartEvent(source.GetStartEvent());
+            target.SetStartCommandID(source.GetStartCommandID()); });
+
+        // What a particle system draws, how many it holds and the systems its
+        // sub-emitters feed. The settings are authored, the particles in flight
+        // belong to the world being replaced.
+        ForEachAuthoredComponent<ParticleSystemComponent>(staging, scene, [](ParticleSystemComponent& target, const ParticleSystemComponent& source, Entity, Entity)
+                                                          {
+            target.System.SetMaxParticles(source.System.GetMaxParticles());
+            target.Texture = source.Texture;
+            target.ParticleMesh = source.ParticleMesh;
+            target.ChildSystems = source.ChildSystems;
+            target.ChildTextures = source.ChildTextures;
+            for (auto& child : target.ChildSystems)
+            {
+                const bool playing = child.Playing;
+                child.Reset();
+                child.Playing = playing;
+                child.SetJoltScene(nullptr); // the replaced world's; Scene sets it again
+            } });
+
+        // The built map, while the save still names the source it was built from.
+        // One assigned without a file has no other way back.
+        ForEachAuthoredComponent<EnvironmentMapComponent>(staging, scene, [](EnvironmentMapComponent& target, const EnvironmentMapComponent& source, Entity, Entity)
+                                                          {
+            if (static_cast<u64>(target.m_EnvironmentMapAsset) == static_cast<u64>(source.m_EnvironmentMapAsset) &&
+                target.m_FilePath == source.m_FilePath && target.m_IsCubemapFolder == source.m_IsCubemapFolder &&
+                target.m_UseSphericalHarmonics == source.m_UseSphericalHarmonics)
+                target.m_EnvironmentMap = source.m_EnvironmentMap; });
+
+        // A generated LOD chain is not in the save (its levels are memory-only
+        // meshes). The scene load generated one for the same geometry. The
+        // commit hands over their ownership (RestoreOrValidate).
+        ForEachAuthoredComponent<LODGroupComponent>(staging, scene, [](LODGroupComponent& target, const LODGroupComponent& source, Entity saved, Entity original)
+                                                    {
+            const auto geometry = [](Entity entity)
+            { return entity.HasComponent<MeshComponent>() ? entity.GetComponent<MeshComponent>().m_MeshSource : Ref<MeshSource>{}; };
+            if (target.m_AutoGenerated && source.m_AutoGenerated && geometry(saved) == geometry(original))
+            {
+                target.m_LODGroup.Levels = source.m_LODGroup.Levels;
+                target.m_GeneratedLODHandles = source.m_GeneratedLODHandles;
+            } });
+
+        // What the ground is painted with. The save has no layers, and without them the terrain
+        // draws the built-in grass: a winter resort came back green (#2163).
+        ForEachAuthoredComponent<TerrainComponent>(staging, scene, [](TerrainComponent& target, const TerrainComponent& source, Entity, Entity)
+                                                   { target.TakeMaterialOf(source); });
     }
 
     SaveGameRestoreResult SaveGameSerializer::Restore(Scene& scene, const std::vector<u8>& data)
@@ -1351,25 +1440,10 @@ namespace OloEngine
                 batch.MeshSource = SharedPrimitiveSource(batch.Primitive);
         }
 
-        // The component payloads carry mutable scalar state. Copy authored
-        // asset bindings from the matching scene entity while both registries
-        // are live. The decal mode selects which of its bindings is sampled.
-        RestoreAuthoredFields(*staging, scene, &SpriteRendererComponent::Texture);
-        RestoreAuthoredFields(*staging, scene, &UIImageComponent::m_Texture);
-        RestoreAuthoredFields(*staging, scene, &UIPanelComponent::m_BackgroundTexture);
-        RestoreAuthoredFields(*staging, scene, &DecalComponent::m_AlbedoTexture, &DecalComponent::m_NormalTexture,
-                              &DecalComponent::m_RMATexture, &DecalComponent::m_EmissiveTexture, &DecalComponent::m_Mode);
-        RestoreAuthoredFields(*staging, scene, &TextComponent::FontAsset);
-        RestoreAuthoredFields(*staging, scene, &UITextComponent::m_FontAsset);
-        RestoreAuthoredFields(*staging, scene, &UIInputFieldComponent::m_FontAsset);
-        RestoreAuthoredFields(*staging, scene, &UIDropdownComponent::m_FontAsset);
-        // What the ground is painted with. The save has no layers, and without them the terrain
-        // draws the built-in grass: a winter resort came back green (#2163).
-        for (auto [handle, id, terrain] : staging->GetAllEntitiesWith<IDComponent, TerrainComponent>().each())
-        {
-            if (const auto original = scene.TryGetEntityWithUUID(id.ID); original && original->HasComponent<TerrainComponent>())
-                terrain.TakeMaterialOf(original->GetComponent<TerrainComponent>());
-        }
+        // The component payloads carry the played state. The rest comes from the
+        // matching scene entity while both registries are live, and after the
+        // meshes above: a generated LOD chain follows its mesh.
+        RestoreAuthoredState(*staging, scene);
 
         // The staged world must reproduce the digest the save recorded (#1755),
         // checked before it replaces the world in play so a mismatch changes
@@ -1411,6 +1485,14 @@ namespace OloEngine
             return SaveGameRestoreResult::Restored;
 
         // --- All parsing succeeded — commit to real scene ---
+
+        // A restored LOD chain draws the generated meshes of the chain it
+        // replaces. Destroying that entity below would release them, so they
+        // belong to the restored one from here on.
+        ForEachAuthoredComponent<LODGroupComponent>(*staging, scene, [](const LODGroupComponent& target, const LODGroupComponent&, Entity, Entity original)
+                                                    {
+            if (!target.m_GeneratedLODHandles.IsEmpty())
+                original.GetComponent<LODGroupComponent>().m_GeneratedLODHandles.Reset(); });
 
         TGuardValue<bool> committing(scene.m_BlockCheckpointLoad, true);
         const bool restart = scene.StopRuntimeForCheckpoint();
@@ -1484,6 +1566,10 @@ namespace OloEngine
             scene.m_GPUSceneOwnerToken = staging->m_GPUSceneOwnerToken;
         scene.m_WorldOrigin = worldOrigin;
         scene.GetUIData().Clear();
+        // The restored texts are in the language the save was made in. The next
+        // localization tick writes them in the active one, as it does for a
+        // freshly added LocalizedTextComponent.
+        scene.m_LocalizationGeneration = std::numeric_limits<u64>::max();
 
         // The native game module's per-scene state belongs to the world just
         // replaced (issue #1731): a command queued against it must not be applied

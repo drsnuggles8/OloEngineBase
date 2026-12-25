@@ -85,6 +85,7 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/unified-image-layouts-validation.md](guides/unified-image-layouts-validation.md) — validating Vulkan unified image layouts (#1181) against both the clean baseline and the runtime-disabled policy before attributing a change to them.
 - [guides/player-camera-rigs.md](guides/player-camera-rigs.md) — reusable player + camera rigs (first-person / third-person follow spring arm).
 - [guides/content-definitions.md](guides/content-definitions.md) — a game's gameplay definitions as `.olocontent` data: schemas, stable IDs, the validator's messages and the content fingerprint (#1843).
+- [guides/ambient-sound.md](guides/ambient-sound.md) — ambience beds: levels from agent counts and weather, the bed file, and measuring the mix without a device (#1756).
 - [guides/climate.md](guides/climate.md) — daily weather from monthly station normals, local queries and presentation targets.
 - [guides/time-of-day-sky.md](guides/time-of-day-sky.md) — how a time-of-day sky follows a moving clock without lighting steps: the live sky render, the keyframe bakes, the IBL blend between them and when it bakes.
 - [guides/native-game-module.md](guides/native-game-module.md) — what goes in a project's native game module versus `OloEngine/`, building with `OLO_GAME_PROJECT`, and the component, system, command and state-view interfaces a module registers (#1731).

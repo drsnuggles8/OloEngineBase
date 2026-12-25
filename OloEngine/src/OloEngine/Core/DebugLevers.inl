@@ -127,6 +127,12 @@ OLO_LEVER_EXACT(GroomConstantFibre, "OLO_GROOM_CONSTANT_FIBRE",
                 "march, dual scattering) still evaluated. NOT the shipped look: the A/B that separates the fibre "
                 "evaluation's cost from the volume traversal's (OLO_DOG_COST_SUB=nofibre). Read per frame.")
 
+// --- Audio ------------------------------------------------------------------
+OLO_LEVER_TOGGLE(AudioSilent, "OLO_AUDIO_SILENT",
+                 "Open miniaudio's null device instead of the speakers: everything plays in real time and nothing is "
+                 "heard (#1756). Automated runs set it. Read once, when the audio engine starts, so set it before "
+                 "launch.")
+
 // --- Fault injection ----------------------------------------------------------
 // Deliberately WRONG behaviour, for the negative controls of the renderer
 // state-machine harness (#1349): each one re-creates a known class of renderer

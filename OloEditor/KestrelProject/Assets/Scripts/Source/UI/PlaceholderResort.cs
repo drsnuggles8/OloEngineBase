@@ -103,6 +103,7 @@ namespace Kestrel.UI
         public string StopReason { get; private set; }
         public bool InSkiSeason => true;
         public ClockEvent? StoppedBy => null;
+        public uint StopCode => 0;
         public bool ClockAvailable => true;
         public bool Advancing => false;
         public string SpeedRefusal => null;
