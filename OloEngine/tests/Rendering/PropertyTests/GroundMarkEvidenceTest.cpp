@@ -280,8 +280,8 @@ namespace OloEngine::Tests
         std::vector<i32> ids;
         ASSERT_NO_FATAL_FAILURE(Capture(frame, "GroundMark"));
         ASSERT_NO_FATAL_FAILURE(ReadEntityIDs(ids));
-        const glm::vec3 marked = Over(frame, 26.0f, kBandZ);
-        ASSERT_GT(marked.r, 1.5f * marked.g) << "the mark is not in the frame, so the ID means nothing";
+        ASSERT_LT(Over(frame, 26.0f, kBandZ).g, 0.6f * Over(frame, 26.0f, kBandZ + 12.0f).g)
+            << "the red dye is not on the green ground, so the ID means nothing";
         EXPECT_EQ(at(ids, 26.0f, kBandZ + 12.0f), idOf(m_Ground)) << "control: the ground beside the mark";
         EXPECT_EQ(at(ids, 26.0f, kBandZ), idOf(m_Ground));
 
