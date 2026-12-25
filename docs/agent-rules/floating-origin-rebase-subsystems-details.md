@@ -199,8 +199,12 @@ Three more places held positions from before the rebase (#2162):
 
 The foam field, the hull records and the grass influences are process-wide. `RebaseOrigin` moves the
 hulls and the queued splats only for the scene that ticked last (`s_TickedFieldOwner` in `Scene.cpp`),
-and the foam and the grass only for the scene that rendered last (`s_RenderedFieldOwner`). Live
-world-space particles and the water's wave pattern do not follow a rebase yet (#2214).
+and the foam and the grass only for the scene that rendered last (`s_RenderedFieldOwner`).
+
+`ParticleSystem::Rebase` moves the live CPU particles, their previous positions, their trails, and the
+force fields, collision plane and ground height that act on them (#2214). Particles on the GPU (GPU
+emitters, water spray, snow ejecta, rain and snowfall) and the water's wave pattern do not follow a
+rebase yet.
 
 - `OloEngine/tests/Functional/AnimationPhysics/BoatWakeTrailHistoryTest.cpp` — a boat's arm samples
   stay in its lane, behind its hull, in the tick after a rebase.

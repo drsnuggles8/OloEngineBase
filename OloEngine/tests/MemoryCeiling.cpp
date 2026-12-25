@@ -199,18 +199,47 @@ namespace OloEngine::Tests
             return column;
         }
 
+        // Start-up memory still arrives on background threads when the first test
+        // starts: the same launch read anything from 140 to 472 MB there, and a
+        // ceiling set on that slope stopped the child inside a test it had room
+        // for. Waits until the resident set has stood still for half a second,
+        // ten seconds at most.
+        void WaitForStartUpToSettle()
+        {
+            constexpr auto kStep = std::chrono::milliseconds(50);
+            constexpr u64 kStillBytes = 2 * kBytesPerMb;
+            constexpr int kStillSteps = 10;
+            u64 reference = CurrentResidentBytes();
+            int still = 0;
+            for (int step = 0; step < 200 && still < kStillSteps; ++step)
+            {
+                std::this_thread::sleep_for(kStep);
+                const u64 now = CurrentResidentBytes();
+                const u64 moved = now > reference ? now - reference : reference - now;
+                still = moved <= kStillBytes ? still + 1 : 0;
+                if (still == 0)
+                    reference = now;
+            }
+        }
+
         class RunningTestNameListener final : public ::testing::EmptyTestEventListener
         {
             void OnTestStart(const ::testing::TestInfo& info) override
             {
+                const u64 headroom = s_HeadroomBytes.load(std::memory_order_relaxed);
+                const bool firstTest = !s_FirstTestStarted.exchange(true, std::memory_order_relaxed);
+                const bool setsCeiling = firstTest && headroom != 0;
+                // A report too: start-up memory would count as the first test's own.
+                if (setsCeiling || (firstTest && s_Report != nullptr))
+                    WaitForStartUpToSettle();
+
                 const u64 resident = CurrentResidentBytes();
                 s_TestStartBytes.store(resident, std::memory_order_relaxed);
                 s_TestPeakBytes.store(resident, std::memory_order_relaxed);
                 u64 unset = 0;
                 s_FirstTestStartBytes.compare_exchange_strong(unset, resident, std::memory_order_relaxed);
 
-                const u64 headroom = s_HeadroomBytes.load(std::memory_order_relaxed);
-                if (headroom != 0 && !s_FirstTestStarted.exchange(true, std::memory_order_relaxed))
+                if (setsCeiling)
                 {
                     // Start-up is measured in THIS process, not in whoever chose
                     // the headroom: two processes of the same binary on the same
