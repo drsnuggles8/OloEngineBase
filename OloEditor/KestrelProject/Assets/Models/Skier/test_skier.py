@@ -14,7 +14,7 @@ from skier_motion import (
 )
 from skier_moves import ACROSS, AIR, SITS_AT, flight_height
 from people_motion import BENCH_BEHIND, HANDLES, HALF, LINGER, SEAT, SHOVEL_GRIP, WALK_LENGTH, lingering
-from skier_pose import POLE_LENGTH, POLE_SHAFT, STOWED, Leg, Style, axis_angle, mul, qmul, unit
+from skier_pose import GRIP, POLE_LENGTH, POLE_SHAFT, STOWED, Leg, Style, axis_angle, mul, qmul, unit
 from skier_turns import ABILITIES, MANNERS, SPEEDS, TURN_JOINT, linked_turns
 
 
@@ -317,8 +317,8 @@ class SkierAuthoringTest(unittest.TestCase):
 
     def test_the_pole_never_turns_in_the_fist(self):
         for clip in CLIPS:
-            if clip.name in ("Attendant", "StopSignal", "Walk", "WalkUnderArm", "WalkUpright", "PutOnSkis", "OnSled"):
-                continue  # stuck in the snow, both in one hand, and beside whoever is on the sled
+            if clip.name in ("Attendant", "StopSignal", "Walk", "WalkUnderArm", "WalkUpright", "PutOnSkis", "OnSled", "Sled"):
+                continue  # stuck in the snow, both in one hand, and on the sled
             for eighth in range(9):
                 joints = pose(clip.name, eighth / 8)
                 for side, _ in SIDES:
@@ -487,8 +487,10 @@ class SkierAuthoringTest(unittest.TestCase):
         for sixteenth in range(16):
             joints = pose("Sled", sixteenth / 16)
             for side, sign in SIDES:
-                at = joints[side + "Pole"][0]
+                hand, turned = joints[side + "Hand"]
+                at = add(hand, rotate(turned, (sign * GRIP[0], GRIP[1], GRIP[2])))
                 self.assertLess(sqrt(sum((a - b) ** 2 for a, b in zip(at, (sign * HANDLES[0], *HANDLES[1:])))), .035, sixteenth)
+                self.assertLess(joints[side + "Pole"][0][2], -2.3, "its poles are on the sled")
             # Both hands stay on one shaft, as far apart as it was gripped.
             joints = pose("Shovel", sixteenth / 16)
             low, up = joints["LeftPole"][0], joints["RightPole"][0]

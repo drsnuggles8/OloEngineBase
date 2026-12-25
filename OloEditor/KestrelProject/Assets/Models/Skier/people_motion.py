@@ -431,14 +431,14 @@ HANDLES = (.290, .850, -.230)  # the rescue sled's front handles, for its left o
 
 def sled(phase):
     """A patroller on skis in front of the rescue sled, a handle in each hand behind the hips: a wide braking plough that
-    takes up the load as it pushes, and a look back at whoever lies in it."""
+    takes up the load as it pushes, and a look back at whoever lies in it. The poles are on the sled."""
     push = ripple(phase, (1, 1.0, .0), (2, .5, .35), (3, .3, .7))
     late = ripple(phase - .06, (1, 1.0, .0), (2, .5, .35), (3, .3, .7))
     back = pulse(phase, .44, .54, .66, .78)
     x, y, z = HANDLES
     leg = Leg(x=.330 + .010 * push, yaw=-.275 - .020 * push, edge=-.24 - .05 * push, knee=-.22)
     arm = Arm(hx=x, hy=y + .010 * late, hz=z + .014 * late, hold=1, px=.30, py=-.62, pz=-.72, elbow=.05)
-    return Style(height=.778 - .026 * push, x=.014 * ripple(phase, (1, 1, .3)), z=-.120 - .012 * push, hip_pitch=.10, pitch=.20 + .06 * late, roll=.03 * ripple(phase, (1, 1, .4)), yaw=-.15 * back, nod=.10 - .06 * back, look=-1.05 * back, tilt=-.06 * back,
+    return Style(height=.778 - .026 * push, x=.014 * ripple(phase, (1, 1, .3)), z=-.120 - .012 * push, hip_pitch=.10, pitch=.20 + .06 * late, roll=.03 * ripple(phase, (1, 1, .4)), yaw=-.15 * back, nod=.10 - .06 * back, look=-1.05 * back, tilt=-.06 * back, towed=1,
                  left=leg.but(z=.010), right=leg.but(z=-.015).mirror(), left_arm=arm, right_arm=arm.mirror())
 
 

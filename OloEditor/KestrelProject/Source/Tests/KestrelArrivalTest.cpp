@@ -283,6 +283,18 @@ namespace Kestrel::Tests
         ASSERT_EQ(coaches.Num(), 1);
         EXPECT_LT(glm::distance(glm::vec2(coaches[0].At.Position.x, coaches[0].At.Position.z), stop), 16.0f) << "at the stop";
 
+        // Never beside the driven snow: on the road, or on the circle.
+        f32 farthest = 0.0f;
+        for (const glm::vec3& at : world.Valley.Drive.Points)
+        {
+            f32 aside = std::numeric_limits<f32>::max();
+            for (const glm::vec3& point : world.Valley.Road.Points)
+                aside = std::min(aside, glm::distance(glm::vec2(at.x, at.z), glm::vec2(point.x, point.z)));
+            if (glm::distance(glm::vec2(at.x, at.z), stop) > 15.0f)
+                farthest = std::max(farthest, aside);
+        }
+        EXPECT_LT(farthest, 4.0f) << "a coach drives through the snow";
+
         // Level across on any hillside, with no ground coming through, and no steeper than a coach climbs.
         const auto& road = world.Valley.Road;
         u32 buried = 0;

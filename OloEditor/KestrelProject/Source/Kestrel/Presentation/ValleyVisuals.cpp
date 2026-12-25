@@ -14,6 +14,7 @@
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
@@ -56,6 +57,7 @@ namespace Kestrel::ValleyVisuals
         // The turning circle's radius, and where a coach leaves the road for it.
         constexpr f32 kTurn = 11.0f;
         constexpr f32 kTurnFrom = 30.0f;
+        constexpr f32 kJoinsAt = 17.5f; // from its middle: a coach leaves its lane for the circle
         constexpr f32 kTurnGround = 15.0f;
         // The gallery at the edge of the map: open at one end, with a dark partition a whole
         // coach fits behind.
@@ -274,17 +276,30 @@ namespace Kestrel::ValleyVisuals
                 const glm::vec3 left = LeftOf(at.Forward);
                 way.Add({ at.Position.x - left.x * side, at.Position.z - left.z * side });
             };
-            const f32 leaves = std::max(world.StopAlong - kTurnFrom, 0.0f);
+            // On its lane until just before the circle, then onto it without a corner: a straight line from
+            // there touches the circle this far round.
+            f32 leaves = std::max(world.StopAlong - 2.0f * kTurnFrom, 0.0f);
+            while (leaves < world.StopAlong && glm::distance(glm::vec2(world.Road.At(leaves).Position.x, world.Road.At(leaves).Position.z), circle) > kJoinsAt)
+                leaves += 0.25f;
+            const f32 touches = std::acos(kTurn / kJoinsAt);
+            const auto turnOf = [&](glm::vec2 point)
+            { return std::atan2(glm::dot(point - circle, up), glm::dot(point - circle, right)); };
             for (f32 along = 0.0f; along < leaves; along += kRoadStep)
                 lane(along, kLane);
-            way.Add(circle - up * 14.0f + right * 7.5f);
-            for (i32 degrees = -10; degrees <= 190; degrees += 20)
+            lane(leaves, kLane);
+            const f32 in = turnOf(way.Last()) + touches;
+            lane(leaves, -kLane);
+            const glm::vec2 out = way.Last();
+            way.Pop();
+            const f32 round = turnOf(out) - touches + 2.0f * kPi - in;
+            constexpr i32 kArc = 14;
+            for (i32 i = 0; i <= kArc; ++i)
             {
-                const f32 angle = glm::radians(static_cast<f32>(degrees));
+                const f32 angle = in + round * static_cast<f32>(i) / static_cast<f32>(kArc);
                 way.Add(circle + (right * std::cos(angle) + up * std::sin(angle)) * kTurn);
             }
-            way.Add(circle - up * 14.0f - right * 7.5f);
-            for (f32 along = leaves - 0.01f; along > 0.0f; along -= kRoadStep)
+            way.Add(out);
+            for (f32 along = leaves - kRoadStep; along > 0.0f; along -= kRoadStep)
                 lane(along, -kLane);
             lane(0.0f, -kLane);
             const auto drivable = [&](glm::vec2 point)
@@ -324,8 +339,41 @@ namespace Kestrel::ValleyVisuals
             }
         };
 
-        // One material, plain colour: the road is snow driven flat and gritted.
-        void AddMesh(Scene& scene, World& world, const std::string& name, MeshDraft draft, const glm::vec3& origin, const glm::vec3& color, f32 roughness)
+        struct Asset
+        {
+            std::string_view Path;
+            u64 Handle = 0;
+        };
+
+        // What a mesh is made of: a library material or one of the road's own sheets, darkened by its tint.
+        struct Finish
+        {
+            Asset Color;
+            Asset Relief;
+            Asset Orm;
+            glm::vec3 Tint{ 1.0f };
+            f32 Roughness = 0.85f;
+            f32 Metal = 0.0f;
+        };
+        // By their registry handles. The road's are painted by Tools/Valley/build_road_snow.py.
+        constexpr Finish kRoadSheet{ { "Materials/ValleyRoad/RoadColor.png", 12643215589445646001ull }, { "Materials/ValleyRoad/RoadNormal.png", 1970279229355123039ull } };
+        constexpr Finish kLaneSheet{ { "Materials/ValleyRoad/LaneColor.png", 7026088184843535109ull }, { "Materials/ValleyRoad/LaneNormal.png", 15353693694516989632ull } };
+        constexpr Finish kCircleSheet{ { "Materials/ValleyRoad/CircleColor.png", 3573888511789468549ull }, { "Materials/ValleyRoad/CircleNormal.png", 5587986661362504578ull } };
+        constexpr Finish kYardSheet{ { "Materials/ValleyRoad/YardColor.png", 10689681262480129597ull }, { "Materials/ValleyRoad/YardNormal.png", 3221861254283623017ull } };
+        constexpr Finish kStone{ { "Materials/Library/RubbleStoneColor.png", 14017051971456282864ull }, { "Materials/Library/RubbleStoneNormal.png", 13803855583457579341ull }, { "Materials/Library/RubbleStoneORM.png", 8508783978690545701ull } };
+        constexpr Finish kBoards{ { "Materials/Library/LarchBoardsColor.png", 1300182001205523318ull }, { "Materials/Library/LarchBoardsNormal.png", 9455147327390857789ull }, { "Materials/Library/LarchBoardsORM.png", 10862824776669539313ull }, { 0.62f, 0.52f, 0.44f } };
+        constexpr Finish kLooseSnow{ { "Materials/Library/SnowSettledColor.png", 15201045599499341542ull }, { "Materials/Library/SnowSettledNormal.png", 4683668278741521565ull }, { "Materials/Library/SnowSettledORM.png", 3840870716329760751ull } };
+        // Reflects nothing, not even the sky: a metal without a colour.
+        constexpr Finish kNight{ {}, {}, {}, { 0.0f, 0.0f, 0.0f }, 1.0f, 1.0f };
+        constexpr f32 kTile = 2.0f; // the library's sheets repeat after this many metres
+
+        [[nodiscard]] Finish Darkened(Finish finish, f32 light)
+        {
+            finish.Tint *= light;
+            return finish;
+        }
+
+        void AddMesh(Scene& scene, World& world, const std::string& name, MeshDraft draft, const glm::vec3& origin, const Finish& finish)
         {
             if (draft.Indices.IsEmpty())
                 return;
@@ -356,128 +404,382 @@ namespace Kestrel::ValleyVisuals
             entity.GetComponent<TransformComponent>().Translation = scene.AbsoluteToRebased(origin);
             entity.AddComponent<MeshComponent>(mesh);
             auto& material = entity.AddComponent<MaterialComponent>().m_Material;
-            material.SetBaseColorFactor(glm::vec4(color, 1.0f));
-            material.SetMetallicFactor(0.0f);
-            material.SetRoughnessFactor(roughness);
+            const auto picture = [&](const Asset& asset)
+            {
+                auto map = asset.Handle && Project::HasAssetManager() ? AssetManager::GetAsset<Texture2D>(AssetHandle(asset.Handle)) : Ref<Texture2D>{};
+                if (!map && asset.Handle && Project::HasAssetManager())
+                    OLO_CORE_ERROR("[Kestrel] '{}' did not load; '{}' is drawn without it", asset.Path, name);
+                return map;
+            };
+            material.SetBaseColorFactor(glm::vec4(finish.Tint, 1.0f));
+            if (const auto map = picture(finish.Color))
+                material.SetAlbedoMap(map);
+            if (const auto map = picture(finish.Relief))
+                material.SetNormalMap(map);
+            const auto orm = picture(finish.Orm);
+            if (orm)
+                material.SetMetallicRoughnessMap(orm);
+            material.SetMetallicFactor(orm ? 1.0f : finish.Metal);
+            material.SetRoughnessFactor(orm ? 1.0f : finish.Roughness);
         }
 
-        // Dark enough to be found from the highest camera.
-        constexpr glm::vec3 kDriven{ 0.46f, 0.44f, 0.42f };
-        constexpr glm::vec3 kTyres{ 0.25f, 0.24f, 0.23f };
-        constexpr f32 kWheels = 1.0f;     // from a coach's middle
-        constexpr f32 kHalfTyres = 0.25f; // of what they leave
-        constexpr glm::vec3 kBank{ 0.86f, 0.89f, 0.94f };
+        [[nodiscard]] glm::mat4 FrameOf(const glm::vec3& at, f32 yaw, f32 pitch)
+        {
+            const auto turned = glm::rotate(glm::translate(glm::mat4(1.0f), at), yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+            return glm::rotate(turned, -pitch, glm::vec3(1.0f, 0.0f, 0.0f));
+        }
+
+        // Between 0 and 1, smooth, the same every time: how high a heap of snow is there.
+        [[nodiscard]] f32 Lumpy(f32 x, f32 y, u64 salt)
+        {
+            const f32 fx = std::floor(x), fy = std::floor(y);
+            const auto at = [&](f32 dx, f32 dy)
+            { return Unit((static_cast<u64>(static_cast<i64>(fx + dx)) * 73'856'093ull) ^ (static_cast<u64>(static_cast<i64>(fy + dy)) * 19'349'663ull), salt); };
+            const f32 u = Ease(x - fx), v = Ease(y - fy);
+            return glm::mix(glm::mix(at(0, 0), at(1, 0), u), glm::mix(at(0, 1), at(1, 1), u), v);
+        }
+
+        // Rows of `columns` points, row for row beside each other.
+        void Weave(MeshDraft& draft, u32 base, u32 rows, u32 columns)
+        {
+            for (u32 row = 0; row + 1 < rows; ++row)
+            {
+                for (u32 column = 0; column + 1 < columns; ++column)
+                {
+                    const u32 here = base + row * columns + column;
+                    draft.Triangle(here, here + columns, here + 1);
+                    draft.Triangle(here + columns, here + columns + 1, here + 1);
+                }
+            }
+        }
+
+        // As in build_road_snow.py: how far a sheet goes on beside the road, after how many metres it
+        // repeats, and half the side of the circle's and the yard's.
+        constexpr f32 kSheetMargin = 1.2f;
+        constexpr f32 kSheetLength = 24.0f;
+        constexpr f32 kCircleReach = 17.0f;
+        constexpr f32 kYardReach = 10.0f;
+        // Inside this the yard at the road's end is as high as the road.
+        constexpr f32 kYardLevel = 5.5f;
+        // From here on into the gallery it gets dark: metres along the road, and how much light is left before.
+        constexpr std::array<std::pair<f32, f32>, 3> kGloom{ { { 28.0f, 0.10f }, { 36.0f, 0.38f }, { kGallery, 0.75f } } };
+
+        // A heap round a round place. `radii` and `heights` from the inside out; `grows` 0 to 1 there.
+        template<sizet N>
+        void Heap(MeshDraft& draft, const glm::vec3& middle, const std::array<f32, N>& radii, const std::array<f32, N>& heights, const auto& ground, const auto& grows, u64 salt)
+        {
+            constexpr u32 kSteps = 96;
+            const auto base = static_cast<u32>(draft.Vertices.Num());
+            for (u32 step = 0; step <= kSteps; ++step)
+            {
+                const f32 turn = static_cast<f32>(step % kSteps) / static_cast<f32>(kSteps);
+                const glm::vec2 way(std::sin(2.0f * kPi * turn), std::cos(2.0f * kPi * turn));
+                for (sizet ring = 0; ring < N; ++ring)
+                {
+                    const f32 along = turn * 2.0f * kPi * radii[ring];
+                    // Both ends of the ring are the same place.
+                    const f32 lump = glm::mix(Lumpy(along / 2.3f, static_cast<f32>(ring) * 0.8f, salt), Lumpy(0.0f, static_cast<f32>(ring) * 0.8f, salt), Ease((turn - 0.94f) / 0.06f));
+                    const glm::vec2 offset = way * (radii[ring] + (ring > 0 ? 0.9f * (lump - 0.5f) : 0.0f));
+                    const glm::vec2 point = glm::vec2(middle.x, middle.z) + offset;
+                    const f32 over = heights[ring] > 0.0f ? heights[ring] * (0.45f + 1.1f * lump) : heights[ring];
+                    const f32 height = ground(point) + glm::mix(-0.18f, over, grows(point));
+                    draft.Vertices.Add(Vertex{ { offset.x, height - middle.y, offset.y }, {}, point / kTile });
+                }
+            }
+            Weave(draft, base, kSteps + 1, static_cast<u32>(N));
+        }
 
         void BuildRoad(Scene& scene, World& world, const GroundAt& ground)
         {
-            constexpr i32 kChunk = 60; // points: 240 m
+            constexpr f32 kPiece = 240.0f;
             const auto& road = world.Road;
-            for (i32 first = 0, last = 0; first + 1 < road.Points.Num(); first = last)
+            const f32 length = road.Length();
+            const auto end = road.At(length);
+            const auto flat = [](const glm::vec3& point)
+            { return glm::vec2(point.x, point.z); };
+            for (f32 from = 0.0f, to = 0.0f; from < length - 0.01f; from = to)
             {
-                // A piece ends where the road changes: around the turning circle and at the stop.
-                last = std::min(first + kChunk, road.Points.Num() - 1);
-                for (const f32 change : { world.StopAlong - kTurnFrom, world.StopAlong, world.StopAlong + kTurnFrom })
+                // A piece ends where the road changes: inside the gallery, at its mouth and at the stop.
+                to = std::min(from + kPiece, length);
+                for (const f32 change : { kGloom[0].first, kGloom[1].first, kGloom[2].first, world.StopAlong })
                 {
-                    if (road.Along[first] < change)
-                        last = std::min(last, static_cast<i32>(std::lower_bound(road.Along.begin(), road.Along.end(), change) - road.Along.begin()));
+                    if (from < change - 0.01f)
+                        to = std::min(to, change);
                 }
-                const f32 middle = 0.5f * (road.Along[first] + road.Along[last]);
-                const glm::vec3 origin = road.Points[first];
-                MeshDraft surface, tyres, banks;
-                // A profile is metres to the left and metres over the road, or over the ground.
-                const auto strip = [&](MeshDraft& draft, std::span<const glm::vec3> profile)
-                {
-                    const auto columns = static_cast<u32>(profile.size());
-                    const auto base = static_cast<u32>(draft.Vertices.Num());
-                    for (i32 i = first; i <= last; ++i)
-                    {
-                        const auto at = road.At(road.Along[i]);
-                        const glm::vec3 left = LeftOf(at.Forward);
-                        for (u32 j = 0; j < columns; ++j)
-                        {
-                            const glm::vec3 point = at.Position + left * profile[j].x;
-                            const f32 under = ground({ point.x, point.z });
-                            const f32 bed = profile[j].z * OnBed(world, { point.x, point.z });
-                            // Below the turning circle, not as high as it: the two would flicker.
-                            const bool below = glm::distance(glm::vec2(point.x, point.z), glm::vec2(world.Circle.x, world.Circle.z)) < kTurnGround;
-                            const f32 height = under + bed * (at.Position.y - under) + profile[j].y - (below ? 0.1f : 0.0f);
-                            draft.Vertices.Add(Vertex{ glm::vec3(point.x, height, point.z) - origin, {}, { road.Along[i] * 0.25f, profile[j].x * 0.25f } });
-                        }
-                    }
-                    for (u32 i = 0; i < static_cast<u32>(last - first); ++i)
-                    {
-                        for (u32 j = 0; j + 1 < columns; ++j)
-                        {
-                            const u32 here = base + i * columns + j;
-                            draft.Triangle(here, here + columns, here + 1);
-                            draft.Triangle(here + columns, here + columns + 1, here + 1);
-                        }
-                    }
-                };
+                const f32 middle = 0.5f * (from + to);
+                const glm::vec3 origin = road.At(from).Position;
                 const bool lower = middle < world.StopAlong;
                 const f32 half = lower ? kHalfRoad : kHalfTrack;
-                const f32 high = lower ? 0.55f : 0.35f;
-                // Side by side and not one over the other, which would flicker from far away: a lane each way
-                // where the coaches drive, one for both on the way to the village.
-                f32 edge = -half;
-                const auto band = [&](MeshDraft& draft, f32 to)
+                // `aside` metres to the left of its middle, `over` metres over the road or, with `bed` 0, over the ground.
+                struct Shape
                 {
-                    strip(draft, std::array{ glm::vec3(edge, kRoadRise, 1.0f), glm::vec3(to, kRoadRise, 1.0f) });
-                    edge = to;
+                    f32 Aside, Over, Bed;
                 };
-                for (const f32 lane : lower ? std::initializer_list<f32>{ -kLane, kLane } : std::initializer_list<f32>{ 0.0f })
+                const auto lay = [&](MeshDraft& draft, f32 step, u32 columns, const auto& shapeOf, const auto& uvOf)
                 {
-                    for (const f32 wheel : { lane - kWheels, lane + kWheels })
+                    const auto base = static_cast<u32>(draft.Vertices.Num());
+                    const auto rows = static_cast<u32>(std::ceil((to - from) / step)) + 1;
+                    for (u32 row = 0; row < rows; ++row)
                     {
-                        band(surface, wheel - kHalfTyres);
-                        band(tyres, wheel + kHalfTyres);
+                        const f32 along = std::min(from + static_cast<f32>(row) * step, to);
+                        const auto at = road.At(along);
+                        const glm::vec3 left = LeftOf(at.Forward);
+                        for (u32 column = 0; column < columns; ++column)
+                        {
+                            const Shape shape = shapeOf(along, column);
+                            const glm::vec3 point = at.Position + left * shape.Aside;
+                            const f32 under = ground(flat(point));
+                            const f32 bed = shape.Bed * OnBed(world, flat(point));
+                            const f32 height = under + bed * (at.Position.y - under) + shape.Over;
+                            draft.Vertices.Add(Vertex{ glm::vec3(point.x, height, point.z) - origin, {}, uvOf(along, shape.Aside) });
+                        }
                     }
-                }
-                band(surface, half);
-                // No banks where the coaches turn and people cross.
-                if (std::abs(middle - world.StopAlong) > kTurnFrom)
+                    Weave(draft, base, rows, columns);
+                };
+
+                MeshDraft surface, banks;
+                const f32 wide = half + kSheetMargin;
+                const std::array<Shape, 5> across{ { { -wide, -0.06f, 0.0f }, { -half, kRoadRise, 1.0f }, { 0.0f, kRoadRise, 1.0f }, { half, kRoadRise, 1.0f }, { wide, -0.06f, 0.0f } } };
+                lay(
+                    surface, 2.0f, static_cast<u32>(across.size()),
+                    [&](f32 along, u32 column)
+                    {
+                        Shape shape = across[column];
+                        const auto at = road.At(along);
+                        const glm::vec2 point = flat(at.Position + LeftOf(at.Forward) * shape.Aside);
+                        // Below the turning circle and the yard, not as high as they: the two would flicker.
+                        if (glm::distance(point, flat(world.Circle)) < kTurnGround || glm::distance(point, flat(end.Position)) < kYardLevel)
+                            shape.Over -= 0.1f;
+                        return shape;
+                    },
+                    [&](f32 along, f32 aside)
+                    { return glm::vec2(along / kSheetLength, 0.5f + 0.5f * aside / wide); });
+
+                // What the plough pushed aside, in heaps; none where the coaches turn and people cross, and
+                // none in the gallery. It runs out towards them.
+                const f32 high = lower ? 0.62f : 0.42f;
+                const std::array<Shape, 7> heap{ { { -0.30f, kRoadRise - 0.04f, 1.0f }, { 0.15f, 0.70f * high, 1.0f }, { 0.60f, high, 1.0f }, { 1.15f, 0.92f * high, 0.8f }, { 1.80f, 0.55f * high, 0.5f }, { 2.50f, 0.16f * high, 0.2f }, { 3.20f, -0.40f, 0.0f } } };
+                for (const f32 side : { 1.0f, -1.0f })
                 {
-                    strip(banks, std::array{ glm::vec3(-half - 2.6f, -0.5f, 0.0f), glm::vec3(-half - 0.6f, high, 1.0f), glm::vec3(-half, kRoadRise - 0.02f, 1.0f) });
-                    strip(banks, std::array{ glm::vec3(half, kRoadRise - 0.02f, 1.0f), glm::vec3(half + 0.6f, high, 1.0f), glm::vec3(half + 2.6f, -0.5f, 0.0f) });
+                    const auto last = static_cast<u32>(heap.size()) - 1;
+                    lay(
+                        banks, 0.8f, last + 1,
+                        [&](f32 along, u32 column)
+                        {
+                            // From the right to the left on both sides, so that they face up.
+                            const u32 out = side > 0.0f ? column : last - column;
+                            const u64 salt = side > 0.0f ? 61 : 62;
+                            const f32 grows = Ease((std::abs(along - world.StopAlong) - 17.0f) / 11.0f) * Ease((length - along - 5.0f) / 7.0f) * Ease((along - kGallery - 0.5f) / 5.0f);
+                            const f32 broad = Lumpy(along / 5.3f, 0.0f, salt), lump = Lumpy(along / 1.7f, static_cast<f32>(out) * 0.9f, salt + 2), crumb = Lumpy(along / 0.8f, static_cast<f32>(out) * 1.7f, salt + 4);
+                            Shape shape = heap[out];
+                            if (out > 0 && out < last)
+                            {
+                                shape.Over *= 0.40f + 0.62f * broad + 0.55f * lump + 0.22f * crumb;
+                                shape.Aside += 0.55f * (lump - 0.5f) + 0.3f * (broad - 0.5f);
+                            }
+                            shape.Over = glm::mix(-0.18f, shape.Over, grows);
+                            shape.Aside = side * (half + shape.Aside);
+                            return shape;
+                        },
+                        [&](f32 along, f32 aside)
+                        { return glm::vec2(along, aside) / kTile; });
                 }
-                AddMesh(scene, world, "Valley road", std::move(surface), origin, kDriven, 0.82f);
-                AddMesh(scene, world, "Valley road tyre tracks", std::move(tyres), origin, kTyres, 0.75f);
-                AddMesh(scene, world, "Valley road banks", std::move(banks), origin, kBank, 0.9f);
+                f32 light = 1.0f;
+                for (const auto& [until, left] : kGloom)
+                {
+                    if (light >= 1.0f && middle < until)
+                        light = left;
+                }
+                AddMesh(scene, world, "Valley road", std::move(surface), origin, Darkened(lower ? kRoadSheet : kLaneSheet, light));
+                AddMesh(scene, world, "Valley road banks", std::move(banks), origin, kLooseSnow);
             }
 
-            // The turning circle, out to the platform.
-            MeshDraft disc;
-            constexpr u32 kSpokes = 32;
-            constexpr std::array<f32, 7> kRings{ 5.0f, kTurn - kWheels - kHalfTyres, kTurn - kWheels + kHalfTyres, kTurn + kWheels - kHalfTyres, kTurn + kWheels + kHalfTyres,
-                                                 kTurnGround, kTurnGround + 1.0f };
-            disc.Vertices.Add(Vertex{ { 0.0f, kRoadRise, 0.0f }, {}, {} });
-            for (const f32 radius : kRings)
+            // A round place, laid on the ground from its middle outwards.
+            constexpr u32 kSpokes = 96;
+            const auto disc = [&](std::span<const glm::vec2> rings, const auto& pointOf)
             {
+                MeshDraft draft;
+                draft.Vertices.Add(pointOf(glm::vec2(0.0f), rings[0].y));
+                for (const glm::vec2& ring : rings)
+                {
+                    for (u32 i = 0; i < kSpokes; ++i)
+                    {
+                        const f32 angle = 2.0f * kPi * static_cast<f32>(i) / static_cast<f32>(kSpokes);
+                        draft.Vertices.Add(pointOf(glm::vec2(std::sin(angle), std::cos(angle)) * ring.x, ring.y));
+                    }
+                }
                 for (u32 i = 0; i < kSpokes; ++i)
                 {
-                    const f32 angle = 2.0f * kPi * static_cast<f32>(i) / static_cast<f32>(kSpokes);
-                    const glm::vec2 offset(std::sin(angle) * radius, std::cos(angle) * radius);
-                    const f32 rise = radius > kTurnGround ? -0.3f : kRoadRise;
-                    const f32 height = ground(glm::vec2(world.Circle.x, world.Circle.z) + offset) + rise - world.Circle.y;
-                    disc.Vertices.Add(Vertex{ { offset.x, height, offset.y }, {}, offset * 0.25f });
+                    const u32 next = (i + 1) % kSpokes;
+                    draft.Triangle(0, 1 + i, 1 + next);
+                    for (u32 ring = 0; ring + 1 < static_cast<u32>(rings.size()); ++ring)
+                    {
+                        const u32 inner = 1 + ring * kSpokes, outer = inner + kSpokes;
+                        draft.Triangle(inner + i, outer + i, inner + next);
+                        draft.Triangle(outer + i, outer + next, inner + next);
+                    }
                 }
-            }
-            MeshDraft tyres;
-            tyres.Vertices = disc.Vertices;
-            for (u32 i = 0; i < kSpokes; ++i)
+                return draft;
+            };
+
+            // The turning circle, out to the platform. Rings: radius and height over the ground.
+            constexpr std::array<glm::vec2, 6> kCircle{ { { 5.0f, kRoadRise }, { 10.0f, kRoadRise }, { 13.0f, kRoadRise }, { kTurnGround, kRoadRise }, { 16.0f, 0.02f }, { kCircleReach, -0.12f } } };
+            AddMesh(scene, world, "Coach stop", disc(kCircle, [&](glm::vec2 offset, f32 over)
+                                                     { return Vertex{ { offset.x, ground(flat(world.Circle) + offset) + over - world.Circle.y, offset.y }, {}, 0.5f + 0.5f * offset / kCircleReach }; }),
+                    world.Circle, kCircleSheet);
+
+            // The yard where the road ends: level with it in the middle, down to the ground outside.
+            const glm::vec3 left = LeftOf(end.Forward);
+            const glm::vec2 onward = glm::normalize(flat(end.Forward));
+            const auto yardGround = [&](glm::vec2 point)
             {
-                const u32 next = (i + 1) % kSpokes;
-                disc.Triangle(0, 1 + i, 1 + next);
-                for (u32 ring = 0; ring + 1 < kRings.size(); ++ring)
+                const f32 under = ground(point);
+                return under + (1.0f - Ease((glm::distance(point, flat(end.Position)) - 3.0f) / 6.0f)) * (end.Position.y - under);
+            };
+            constexpr std::array<glm::vec2, 6> kYard{ { { 2.0f, kRoadRise }, { 4.0f, kRoadRise }, { kYardLevel, kRoadRise }, { 7.0f, 0.10f }, { 8.5f, 0.0f }, { kYardReach, -0.14f } } };
+            AddMesh(scene, world, "Village yard", disc(kYard, [&](glm::vec2 offset, f32 over)
+                                                       {
+                const glm::vec2 uv(glm::dot(offset, flat(left)), glm::dot(offset, onward));
+                return Vertex{ { offset.x, yardGround(flat(end.Position) + offset) + over - end.Position.y, offset.y }, {}, 0.5f + 0.5f * uv / kYardReach }; }),
+                    end.Position, kYardSheet);
+
+            // Snow pushed up round both, open for the road, for the people at the stop and for the houses.
+            const auto besideRoad = [&](glm::vec2 point, f32 half)
+            {
+                f32 least = std::numeric_limits<f32>::max();
+                for (const glm::vec3& at : road.Points)
+                    least = std::min(least, glm::distance(point, flat(at)));
+                return Ease((least - half - 1.4f) / 2.2f);
+            };
+            MeshDraft pushed, pushedYard;
+            Heap(pushed, world.Circle, std::array{ 14.2f, 14.9f, 15.6f, 16.5f, 17.6f, 18.8f }, std::array{ kRoadRise - 0.03f, 0.34f, 0.46f, 0.34f, 0.12f, -0.35f }, ground,
+                 [&](glm::vec2 point)
+                 { return besideRoad(point, kHalfRoad) * Ease((glm::distance(point, flat(world.Platform.Position)) - kPlatform - 1.0f) / 3.0f); }, 71);
+            Heap(pushedYard, end.Position, std::array{ 6.2f, 6.9f, 7.6f, 8.4f, 9.4f, 10.6f }, std::array{ 0.06f, 0.34f, 0.52f, 0.36f, 0.12f, -0.35f }, yardGround,
+                 [&](glm::vec2 point)
+                 { return besideRoad(point, kHalfTrack); }, 72);
+            AddMesh(scene, world, "Coach stop banks", std::move(pushed), world.Circle, kLooseSnow);
+            AddMesh(scene, world, "Village yard banks", std::move(pushedYard), end.Position, kLooseSnow);
+        }
+
+        // A gallery against avalanches at the edge of the map, where the coaches come from: a stone wall
+        // towards the mountain, posts towards the valley, a boarded roof with snow. It gets dark inside, and a
+        // coach fits behind the dark.
+        void BuildGallery(Scene& scene, World& world, const GroundAt& ground)
+        {
+            const auto middle = world.Road.At(0.5f * kGallery);
+            const auto frame = glm::mat3(FrameOf({}, YawOf(middle.Forward), std::asin(std::clamp(middle.Forward.y, -1.0f, 1.0f))));
+            const glm::vec3 left = LeftOf(middle.Forward);
+            const auto high = [&](f32 aside)
+            { const glm::vec3 at = middle.Position + left * aside; return ground({ at.x, at.z }); };
+            const f32 hill = high(9.0f) >= high(-9.0f) ? 1.0f : -1.0f;
+            constexpr f32 half = 0.5f * kGallery, foot = -2.2f, eaves = 4.9f, wall = 4.3f;
+            const auto quad = [&](MeshDraft& draft, const std::array<glm::vec3, 4>& corners, const glm::vec3& out, glm::vec2 u, glm::vec2 v)
+            {
+                const auto base = static_cast<u32>(draft.Vertices.Num());
+                const std::array<glm::vec2, 4> uv{ { { u.x, v.x }, { u.y, v.x }, { u.y, v.y }, { u.x, v.y } } };
+                for (sizet i = 0; i < 4; ++i)
+                    draft.Vertices.Add(Vertex{ frame * corners[i], {}, uv[i] / kTile });
+                if (glm::dot(glm::cross(corners[1] - corners[0], corners[2] - corners[0]), out) > 0.0f)
                 {
-                    const u32 inner = 1 + ring * kSpokes, outer = inner + kSpokes;
-                    MeshDraft& draft = ring == 1 || ring == 3 ? tyres : disc;
-                    draft.Triangle(inner + i, outer + i, inner + next);
-                    draft.Triangle(outer + i, outer + next, inner + next);
+                    draft.Triangle(base, base + 1, base + 2);
+                    draft.Triangle(base, base + 2, base + 3);
+                }
+                else
+                {
+                    draft.Triangle(base, base + 2, base + 1);
+                    draft.Triangle(base, base + 3, base + 2);
+                }
+            };
+            const auto box = [&](MeshDraft& draft, const glm::vec3& low, const glm::vec3& top)
+            {
+                for (i32 axis = 0; axis < 3; ++axis)
+                {
+                    const i32 a = (axis + 1) % 3, b = (axis + 2) % 3;
+                    // Boards and courses run the way they would be laid: v is the height, or the length of the roof.
+                    const i32 up = axis == 1 ? 2 : 1, over = a == up ? b : a;
+                    for (const bool upper : { false, true })
+                    {
+                        glm::vec3 corner(0.0f), out(0.0f);
+                        corner[axis] = upper ? top[axis] : low[axis];
+                        out[axis] = upper ? 1.0f : -1.0f;
+                        std::array<glm::vec3, 4> corners{ corner, corner, corner, corner };
+                        for (sizet i = 0; i < 4; ++i)
+                        {
+                            corners[i][over] = i == 1 || i == 2 ? top[over] : low[over];
+                            corners[i][up] = i >= 2 ? top[up] : low[up];
+                        }
+                        quad(draft, corners, out, { low[over], top[over] }, { low[up], top[up] });
+                    }
+                }
+            };
+            const auto spans = [&](f32 a, f32 b)
+            { return glm::vec2(std::min(a, b), std::max(a, b)); };
+
+            MeshDraft stone, boards;
+            // Its foot goes down into the slope, its end is the pillar beside the mouth.
+            const auto hillWall = spans(hill * wall, hill * (wall + 0.7f)), valley = spans(-hill * wall, -hill * (wall + 0.5f));
+            box(stone, { hillWall.x, foot, -half }, { hillWall.y, eaves, half });
+            box(stone, { valley.x, foot, -half }, { valley.y, 1.05f, half });
+            // Closed towards the valley where a coach waits in the dark, posts from there on.
+            const f32 closed = -half + kGloom[0].first;
+            const auto shut = spans(-hill * (wall + 0.12f), -hill * (wall + 0.24f));
+            box(boards, { shut.x, 1.05f, -half }, { shut.y, eaves, closed });
+            for (i32 post = 0; post <= 4; ++post)
+            {
+                const f32 at = glm::mix(closed, half - 0.2f, static_cast<f32>(post) / 4.0f);
+                box(boards, { valley.x + 0.08f, 1.05f, at - 0.18f }, { valley.y - 0.08f, eaves, at + 0.18f });
+            }
+            box(boards, { -wall - 0.9f, eaves + 0.32f, -half - 0.5f }, { wall + 0.9f, eaves + 0.46f, half + 0.6f });
+            for (i32 beam = 0; beam <= 11; ++beam)
+            {
+                const f32 at = glm::mix(-half + 0.2f, half - 0.2f, static_cast<f32>(beam) / 11.0f);
+                box(boards, { -wall - 0.7f, eaves, at - 0.15f }, { wall + 0.7f, eaves + 0.32f, at + 0.15f });
+            }
+            box(boards, { -wall, foot, -half - 0.1f }, { wall, eaves, -half });
+
+            // The linings one sees from outside, darker from piece to piece.
+            f32 from = kPartition;
+            for (const auto& [until, light] : kGloom)
+            {
+                MeshDraft inStone, inBoards;
+                const f32 a = from - half, b = until - half;
+                const f32 inner = hill * (wall - 0.01f), other = -hill * (wall - 0.01f);
+                quad(inStone, { glm::vec3(inner, foot, a), { inner, foot, b }, { inner, eaves, b }, { inner, eaves, a } }, { -hill, 0.0f, 0.0f }, { a, b }, { foot, eaves });
+                quad(inStone, { glm::vec3(other, foot, a), { other, foot, b }, { other, 1.05f, b }, { other, 1.05f, a } }, { hill, 0.0f, 0.0f }, { a, b }, { foot, 1.05f });
+                if (until <= kGloom[0].first)
+                    quad(inBoards, { glm::vec3(other, 1.05f, a), { other, 1.05f, b }, { other, eaves, b }, { other, eaves, a } }, { hill, 0.0f, 0.0f }, { a, b }, { 1.05f, eaves });
+                quad(inBoards, { glm::vec3(-wall, eaves + 0.31f, a), { wall, eaves + 0.31f, a }, { wall, eaves + 0.31f, b }, { -wall, eaves + 0.31f, b } }, { 0.0f, -1.0f, 0.0f }, { -wall, wall }, { a, b });
+                AddMesh(scene, world, "Valley gallery inside", std::move(inStone), middle.Position, Darkened(kStone, light));
+                AddMesh(scene, world, "Valley gallery inside", std::move(inBoards), middle.Position, Darkened(kBoards, light));
+                from = until;
+            }
+            MeshDraft night;
+            const f32 behind = kPartition - half;
+            quad(night, { glm::vec3(-wall, foot, behind), { wall, foot, behind }, { wall, eaves + 0.32f, behind }, { -wall, eaves + 0.32f, behind } }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f }, { 0.0f, 1.0f });
+
+            // A winter's snow on the roof, round at its edges.
+            MeshDraft snow;
+            constexpr std::array<glm::vec2, 11> kRoof{ { { -5.30f, 0.0f }, { -5.42f, 0.16f }, { -5.32f, 0.36f }, { -4.95f, 0.54f }, { -2.6f, 0.68f }, { 0.0f, 0.74f }, { 2.6f, 0.68f }, { 4.95f, 0.54f }, { 5.32f, 0.36f }, { 5.42f, 0.16f }, { 5.30f, 0.0f } } };
+            constexpr u32 kRows = 64;
+            for (u32 row = 0; row <= kRows; ++row)
+            {
+                const f32 z = glm::mix(-half - 0.62f, half + 0.72f, static_cast<f32>(row) / static_cast<f32>(kRows));
+                const f32 away = std::min(z + half + 0.62f, half + 0.72f - z);
+                const f32 round = std::sqrt(std::clamp(away / 0.9f, 0.0f, 1.0f));
+                for (sizet column = 0; column < kRoof.size(); ++column)
+                {
+                    const f32 lump = Lumpy(z / 2.9f, static_cast<f32>(column) * 0.7f, 81);
+                    const f32 x = kRoof[column].x + (column > 0 && column + 1 < kRoof.size() ? 0.22f * (lump - 0.5f) : 0.0f);
+                    const f32 y = eaves + 0.45f + kRoof[column].y * round * (0.78f + 0.44f * lump);
+                    snow.Vertices.Add(Vertex{ frame * glm::vec3(-x, y, z), {}, glm::vec2(z, x) / kTile });
                 }
             }
-            AddMesh(scene, world, "Coach stop", std::move(disc), world.Circle, kDriven, 0.82f);
-            AddMesh(scene, world, "Coach stop tyre tracks", std::move(tyres), world.Circle, kTyres, 0.75f);
+            Weave(snow, 0, kRows + 1, static_cast<u32>(kRoof.size()));
+            AddMesh(scene, world, "Valley gallery", std::move(stone), middle.Position, kStone);
+            AddMesh(scene, world, "Valley gallery", std::move(boards), middle.Position, kBoards);
+            AddMesh(scene, world, "Valley gallery", std::move(night), middle.Position, kNight);
+            AddMesh(scene, world, "Valley gallery snow", std::move(snow), middle.Position, kLooseSnow);
         }
 
         // The village's models, by their registry handles (Tools/ArtPipeline/register_assets.py).
@@ -493,6 +795,7 @@ namespace Kestrel::ValleyVisuals
             { "Models/Buildings/Gasthof/GasthofSnow.gltf", 7535044992156317765ull },
             { "Models/Buildings/Church/ChurchSnow.gltf", 5864991036369394200ull },
         } };
+        constexpr Model kBench{ "Models/Props/Bench/BenchSnow.gltf", 11584009455541933346ull };
         constexpr sizet kGasthof = 3;
         constexpr sizet kChurch = 4;
 
@@ -547,7 +850,6 @@ namespace Kestrel::ValleyVisuals
 
         constexpr glm::vec3 kYellow{ 0.86f, 0.60f, 0.10f };
         constexpr glm::vec3 kBlack{ 0.03f, 0.03f, 0.035f };
-        constexpr glm::vec3 kWood{ 0.13f, 0.075f, 0.028f };
 
         // The stand-in for the post coach (#2147): its size, its axles and its door's side.
         // +Z drives, +X is its left. The last box is the load on the roof.
@@ -585,12 +887,6 @@ namespace Kestrel::ValleyVisuals
         [[nodiscard]] InstanceData BoxAt(u64 id, const glm::mat4& frame, const Box& box)
         {
             return MakeRopeInstance(id, frame * glm::scale(glm::translate(glm::mat4(1.0f), box.Center), box.Size), glm::vec4(box.Color, 1.0f));
-        }
-
-        [[nodiscard]] glm::mat4 FrameOf(const glm::vec3& at, f32 yaw, f32 pitch)
-        {
-            const auto turned = glm::rotate(glm::translate(glm::mat4(1.0f), at), yaw, glm::vec3(0.0f, 1.0f, 0.0f));
-            return glm::rotate(turned, -pitch, glm::vec3(1.0f, 0.0f, 0.0f));
         }
 
         // One batch for each material of each part, empty until a coach or a sled is on the map. Their
@@ -642,8 +938,8 @@ namespace Kestrel::ValleyVisuals
             }
         }
 
-        // The gallery and the stop's sign and bench: boxes until their models are there.
-        void BuildBoxes(Scene& scene, World& world, const GroundAt& ground)
+        // The stop's sign, a board on a post until its model is there, and the bench beside it.
+        void BuildStop(Scene& scene, World& world, const GroundAt& ground)
         {
             Entity owner = Owner(scene, world, "Valley stop");
             auto& batch = owner.AddComponent<InstancedMeshComponent>();
@@ -653,17 +949,6 @@ namespace Kestrel::ValleyVisuals
             const glm::vec3 origin = scene.RebasedToAbsolute(glm::vec3(0.0f));
             const auto add = [&](const glm::mat4& frame, const Box& box)
             { batch.Instances.Add(BoxAt(static_cast<u64>(batch.Instances.Num() + 1), frame, box)); };
-
-            const auto middle = world.Road.At(0.5f * kGallery);
-            const f32 pitch = std::asin(std::clamp(middle.Forward.y, -1.0f, 1.0f));
-            const auto gallery = FrameOf(middle.Position - origin, YawOf(middle.Forward), pitch);
-            constexpr f32 half = 0.5f * kGallery;
-            add(gallery, { { 4.4f, 1.6f, 0.0f }, { 0.4f, 7.2f, kGallery }, kWood });
-            add(gallery, { { -4.4f, 1.6f, 0.0f }, { 0.4f, 7.2f, kGallery }, kWood });
-            add(gallery, { { 0.0f, 5.3f, 0.0f }, { 10.4f, 0.4f, kGallery + 1.6f }, kWood });
-            add(gallery, { { 0.0f, 5.75f, 0.0f }, { 10.0f, 0.5f, kGallery + 1.2f }, kBank });
-            add(gallery, { { 0.0f, 1.6f, -half + 0.2f }, { 9.2f, 7.2f, 0.4f }, kWood });
-            add(gallery, { { 0.0f, 1.6f, -half + kPartition }, { 8.6f, 7.2f, 0.1f }, kBlack });
 
             // Beside the platform, out of the way of the coach.
             const glm::vec3 side = LeftOf(Heading(world.Platform.Yaw));
@@ -675,10 +960,18 @@ namespace Kestrel::ValleyVisuals
             const auto sign = stands(7.6f, -3.0f);
             add(sign, { { 0.0f, 1.3f, 0.0f }, { 0.09f, 2.6f, 0.09f }, kBlack });
             add(sign, { { 0.0f, 2.5f, 0.0f }, { 0.62f, 0.62f, 0.05f }, kYellow });
-            const auto bench = stands(-8.2f, 2.0f);
-            add(bench, { { 0.0f, 0.45f, 0.0f }, { 2.0f, 0.07f, 0.42f }, kWood });
-            add(bench, { { 0.8f, 0.2f, 0.0f }, { 0.1f, 0.45f, 0.36f }, kWood });
-            add(bench, { { -0.8f, 0.2f, 0.0f }, { 0.1f, 0.45f, 0.36f }, kWood });
+            // It looks at the coach, like the people beside it.
+            if (const auto source = Project::HasAssetManager() ? AssetManager::GetAsset<MeshSource>(AssetHandle(kBench.Asset)) : nullptr)
+            {
+                Entity bench = Owner(scene, world, "Valley stop bench");
+                auto& transform = bench.GetComponent<TransformComponent>();
+                transform.Translation = glm::vec3(stands(7.7f, -0.6f)[3]);
+                transform.SetRotationEuler({ 0.0f, world.Platform.Yaw, 0.0f });
+                bench.AddComponent<MeshComponent>(source);
+                Construction::ShareLods(scene, bench, source);
+            }
+            else if (Project::HasAssetManager())
+                OLO_CORE_ERROR("[Kestrel] The stop's '{}' did not load; it is not drawn", kBench.Path);
         }
 
         void Clear(Scene& scene, World& world)
@@ -1027,7 +1320,8 @@ namespace Kestrel::ValleyVisuals
         world.Built = OnGround(scene, [&](const GroundAt& ground)
                                {
             BuildRoad(scene, world, ground);
-            BuildBoxes(scene, world, ground);
+            BuildGallery(scene, world, ground);
+            BuildStop(scene, world, ground);
             BuildMovers(scene, world);
             BuildVillage(scene, world, ground); });
     }
@@ -1214,6 +1508,15 @@ namespace Kestrel::ValleyVisuals
 
     void Register(GameModuleRegistry& registry)
     {
+        registry.AddPackagedContent(std::string(kBench.Path));
+        for (const Finish& finish : { kRoadSheet, kLaneSheet, kCircleSheet, kYardSheet, kStone, kBoards, kLooseSnow })
+        {
+            for (const Asset& picture : { finish.Color, finish.Relief, finish.Orm })
+            {
+                if (picture.Handle)
+                    registry.AddPackagedContent(std::string(picture.Path));
+            }
+        }
         for (const std::span<const Model> models : { std::span<const Model>(kModels), std::span<const Model>(kMovers) })
         {
             for (const Model& model : models)
