@@ -5,6 +5,8 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Reputation/KestrelReputationInputs.h"
@@ -925,6 +927,8 @@ namespace Kestrel::Lifts
             u32 onDuty = 0;
             const auto staff = rows.Column<u32>("Staff");
             const auto power = rows.Column<u32>("PowerWatts");
+            const auto guestsADay = rows.Column<u32>("GuestsADay");
+            const auto shares = Economy::AbilityShares(content.Raw());
             for (i32 row = 0; row < lifts->Operated.Num(); ++row)
             {
                 const Lift& lift = lifts->Operated[row];
@@ -961,6 +965,7 @@ namespace Kestrel::Lifts
                 costToday[row] = lift.CostToday;
                 costPerHour[row] = machine ? machine->EnergyPerHour + machine->MaintenancePerHour : 0;
                 power[row] = machine ? machine->PowerWatts : 0;
+                guestsADay[row] = machine ? Guests::GuestsADay(*machine, lift.LengthMetres, shares) : 0;
             }
             policy.Column<u32>("OperatorLimit")[0] = lifts->OperatorLimit;
             policy.Column<u32>("Hired")[0] = lifts->Roster.Hired;
@@ -1533,7 +1538,8 @@ namespace Kestrel::Lifts
                                   { "CostToday", GameViewColumnType::I64 },
                                   { "CostPerHour", GameViewColumnType::I64 },
                                   { "Staff", GameViewColumnType::U32 },
-                                  { "PowerWatts", GameViewColumnType::U32 } } });
+                                  { "PowerWatts", GameViewColumnType::U32 },
+                                  { "GuestsADay", GameViewColumnType::U32 } } });
         registry.AddStateView({ std::string(kPolicyView),
                                 { { "Staffing", GameViewColumnType::U32 },
                                   { "LoadingDisruption", GameViewColumnType::U32 },

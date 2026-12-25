@@ -107,7 +107,8 @@ namespace Kestrel::Lifts
     //   rider's own missed seats and the loading credit are not counted), OnLine u32, LengthMetres u32, RiseMetres u32, RideSeconds u32,
     //   BoardedToday u64, TurnedAwayToday u64, SeatsOfferedToday u64, SeatsMissedToday u64,
     //   AverageWaitSecondsToday u32, CostToday i64, CostPerHour i64 (minor units),
-    //   PowerWatts u32 (the drive's electrical power), Staff u32 (0 or 1).
+    //   PowerWatts u32 (the drive's electrical power), Staff u32 (0 or 1),
+    //   GuestsADay u32 (about how many guests it keeps moving in a day without a long queue, #2293).
     inline constexpr std::string_view kView = "Kestrel.Lifts";
     // One row: Staffing u32 (StaffingPolicy), LoadingDisruption u32 (1 or 0),
     // OperatorLimit, Hired and OnDuty u32, HourlyWage and UnpostedWages i64,

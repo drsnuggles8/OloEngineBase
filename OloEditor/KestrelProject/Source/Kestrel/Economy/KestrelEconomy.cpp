@@ -7,8 +7,10 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Simulation/KestrelRngDomains.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelCalendar.h"
@@ -758,7 +760,8 @@ namespace Kestrel::Economy
         // Guests::TierOf) from the piste network and running lifts only. Never reads any star rating (G-03).
         [[nodiscard]] BandOffer EvaluateBandOffer(const Scene& scene, const ContentDatabase& content,
                                                   const Guests::RoutingCache& routing, const CalendarConfig& config,
-                                                  u64 overlapFrom, u64 overlapTo, u32 tierIndex, u32 dayRotation)
+                                                  u64 overlapFrom, u64 overlapTo, u32 tierIndex, u32 dayRotation,
+                                                  TArray<u8>& served)
         {
             BandOffer offer;
             if (routing.Homes.IsEmpty() || routing.Lifts.IsEmpty() || overlapFrom >= overlapTo)
@@ -819,6 +822,7 @@ namespace Kestrel::Economy
                 }
                 if (!reachableAndSafe)
                     continue;
+                served[l] = 1;
 
                 u32 capacity = 300;
                 if (liftsComp)
@@ -845,6 +849,42 @@ namespace Kestrel::Economy
             return offer;
         }
 
+        [[nodiscard]] std::array<u32, 3> AbilitySharesOf(const EconomyParameters& model) noexcept
+        {
+            return { model.BeginnerSharePercent, model.IntermediateSharePercent, 100 - model.BeginnerSharePercent - model.IntermediateSharePercent };
+        }
+
+        // The offer to each tier, and how many guests a day the lifts that serve any of them keep moving.
+        struct Offers
+        {
+            std::array<BandOffer, 3> Bands;
+            u64 GuestsADay = 0;
+        };
+
+        [[nodiscard]] Offers EvaluateOffers(const Scene& scene, const ContentDatabase& content, const EconomyParameters& model,
+                                            const Guests::RoutingCache& routing, const CalendarConfig& config, u64 from, u64 to)
+        {
+            Offers offers;
+            TArray<u8> served;
+            served.Init(0, routing.Lifts.Num());
+            const u32 dayRotation = static_cast<u32>(from / kSecondsPerDay);
+            for (u32 t = 0; t < 3; ++t)
+                offers.Bands[t] = EvaluateBandOffer(scene, content, routing, config, from, to, t, dayRotation, served);
+            const KestrelLiftsComponent* lifts = Lifts::Find(scene);
+            for (i32 l = 0; lifts && l < served.Num(); ++l)
+            {
+                const Lifts::Lift* lift = served[l] != 0 ? Lifts::FindLift(*lifts, routing.Lifts[l].Id) : nullptr;
+                const ContentDefinition* type = lift ? content.Find(lift->Type.ToView()) : nullptr;
+                auto machine = type ? Lifts::MachineOf(*type) : std::nullopt;
+                if (!machine)
+                    continue;
+                if (!lifts->LoadingDisruption)
+                    machine->LoadingPercent = { 100, 100, 100 };
+                offers.GuestsADay += Guests::GuestsADay(*machine, lift->LengthMetres, AbilitySharesOf(model));
+            }
+            return offers;
+        }
+
         [[nodiscard]] i32 BandTerrainUtility(const BandOffer& offer, const EconomyParameters& model, i32 dailyNoise) noexcept
         {
             i32 utility = model.BaseVisitUtility + dailyNoise;
@@ -856,6 +896,55 @@ namespace Kestrel::Economy
             // Posted lift waits deter new arrivals modestly when queues build up (G-08).
             utility -= static_cast<i32>(std::min<u32>(offer.AverageWaitSeconds / 180, 20));
             return utility;
+        }
+
+        // The share of each tier's people who would come, in basis points: of the region, of those
+        // who return, and of the season-pass holders, whose pass is paid.
+        struct Interest
+        {
+            std::array<u32, 3> Regional{};
+            std::array<u32, 3> Returning{};
+            std::array<u32, 3> Holders{};
+        };
+
+        // `conditions`: the snow's and the weather's points. Without a day pass on sale
+        // (`pricePoints` empty) only holders come.
+        [[nodiscard]] Interest InterestIn(const Offers& offers, const EconomyParameters& model, i32 noise, i32 conditions, std::optional<i32> pricePoints)
+        {
+            Interest interest;
+            for (u32 t = 0; t < 3; ++t)
+            {
+                if (!offers.Bands[t].Open)
+                    continue;
+                const i32 resort = BandTerrainUtility(offers.Bands[t], model, noise) + conditions;
+                interest.Holders[t] = VisitShareBasisPoints(resort, model.NoVisitUtility);
+                if (!pricePoints)
+                    continue;
+                interest.Regional[t] = VisitShareBasisPoints(resort + *pricePoints, model.NoVisitUtility);
+                interest.Returning[t] = VisitShareBasisPoints(resort + *pricePoints + model.ReturnLoyaltyUtility, model.NoVisitUtility);
+            }
+            return interest;
+        }
+
+        [[nodiscard]] u64 Wanting(const std::array<u64, 3>& people, const std::array<u32, 3>& shareBp) noexcept
+        {
+            u64 wanting = 0;
+            for (u32 t = 0; t < 3; ++t)
+                wanting += people[t] / 10'000 * shareBp[t] + people[t] % 10'000 * shareBp[t] / 10'000;
+            return wanting;
+        }
+
+        // Some of those who would come do not, because of the queues they expect (#2293).
+        void ReckonWithCrowds(Interest& interest, u32 crowdBp) noexcept
+        {
+            for (auto* shares : { &interest.Regional, &interest.Returning, &interest.Holders })
+            {
+                for (u32& share : *shares)
+                {
+                    if (share > 0)
+                        share = std::max(1u, share * crowdBp / 10'000);
+                }
+            }
         }
 
         struct DayPoolSliceContext
@@ -1007,15 +1096,10 @@ namespace Kestrel::Economy
             const i64 dayElasticityBp = dayPassDef ? dayPassDef->GetInteger("ElasticityBasisPoints").value_or(0) : 0;
 
             Guests::RefreshRouting(scene, economy->Routing, overlapFrom);
-            const u32 dayRotation = static_cast<u32>(dayStart / kSecondsPerDay);
-            std::array<BandOffer, 3> offers{
-                EvaluateBandOffer(scene, *content, economy->Routing, config, overlapFrom, overlapTo, 0, dayRotation),
-                EvaluateBandOffer(scene, *content, economy->Routing, config, overlapFrom, overlapTo, 1, dayRotation),
-                EvaluateBandOffer(scene, *content, economy->Routing, config, overlapFrom, overlapTo, 2, dayRotation),
-            };
+            const Offers resort = EvaluateOffers(scene, *content, model, economy->Routing, config, overlapFrom, overlapTo);
+            const std::array<BandOffer, 3>& offers = resort.Bands;
 
-            const u32 expertSharePercent = 100 - model.BeginnerSharePercent - model.IntermediateSharePercent;
-            const std::array<u32, 3> sharesPercent{ model.BeginnerSharePercent, model.IntermediateSharePercent, expertSharePercent };
+            const std::array<u32, 3> sharesPercent = AbilitySharesOf(model);
             const std::array<u64, 3> tierWeights = TierWeightsFromBandShares(sharesPercent);
 
             const bool firstSliceOfDay = economy->EvaluatedDayStart != dayStart;
@@ -1068,6 +1152,16 @@ namespace Kestrel::Economy
                 economy->WeatherModifierPoints = EvaluateWeatherModifier(scene, model);
             }
 
+            const std::optional<i32> dayPricePoints = dayPassDef ? std::optional<i32>(PriceUtilityDelta(dayPrice, dayRefPrice, dayElasticityBp)) : std::nullopt;
+            Interest interest = InterestIn(resort, model, economy->DailyNoise, economy->SnowModifierPoints + economy->WeatherModifierPoints, dayPricePoints);
+            const auto crowdShare = [&]
+            {
+                return CrowdShareBasisPoints(Wanting(economy->RegionalCandidatesByTier, interest.Regional) +
+                                                 Wanting(economy->ReturningCandidatesByTier, interest.Returning) +
+                                                 Wanting(economy->SeasonHolderCandidatesByTier, interest.Holders),
+                                             resort.GuestsADay);
+            };
+
             // Season-pass purchases on the first viable operating slice of the day (E-03, G-03).
             // Post paid fees directly into the ledger before committing holders or counters so a
             // refused posting never leaves unpostable revenue that stalls month close.
@@ -1099,7 +1193,8 @@ namespace Kestrel::Economy
                     const i32 seasonUtility = openUtilitySum / std::max(1, openBands) + economy->SnowModifierPoints +
                                               economy->WeatherModifierPoints +
                                               PriceUtilityDelta(seasonPrice, seasonRef, seasonElasticity);
-                    const u32 buyShareBp = VisitShareBasisPoints(seasonUtility, model.NoVisitUtility);
+                    // Who stays away because of the queues buys no pass either.
+                    const u32 buyShareBp = VisitShareBasisPoints(seasonUtility, model.NoVisitUtility) * crowdShare() / 10'000;
                     if (buyShareBp > 0)
                     {
                         const u64 cw = seasonShoppers * economy->WeekdayBasisPoints;
@@ -1251,20 +1346,11 @@ namespace Kestrel::Economy
             const std::array<u64, 3>& holderByTier = economy->SeasonHolderCandidatesByTier;
             const u64 windowLen = windowEnd - windowOpen;
             const u64 dt = overlapTo - overlapFrom;
-            const i32 dayPricePoints = dayPassDef ? PriceUtilityDelta(dayPrice, dayRefPrice, dayElasticityBp) : 0;
             const i32 accountingMonthIndex = Ledger::LedgerMonth{ date.Year, date.Month }.ToIndex();
 
+            ReckonWithCrowds(interest, crowdShare());
             for (u32 t = 0; t < 3; ++t)
             {
-                const i32 envAndTerrain = BandTerrainUtility(offers[t], model, economy->DailyNoise) +
-                                          economy->SnowModifierPoints + economy->WeatherModifierPoints;
-                const i32 dayVisitUtility = envAndTerrain + dayPricePoints;
-
-                const u32 regShareBp = (dayPassDef && offers[t].Open) ? VisitShareBasisPoints(dayVisitUtility, model.NoVisitUtility) : 0;
-                const u32 retShareBp = (dayPassDef && offers[t].Open)
-                                           ? VisitShareBasisPoints(dayVisitUtility + model.ReturnLoyaltyUtility, model.NoVisitUtility)
-                                           : 0;
-
                 const DayPoolSliceContext sliceCtx{
                     .World = scene,
                     .Economy = *economy,
@@ -1280,8 +1366,8 @@ namespace Kestrel::Economy
                     .Dt = dt,
                     .AccountingMonthIndex = accountingMonthIndex,
                 };
-                AdmitDayPoolSlice(sliceCtx, regionalByTier[t], regShareBp, economy->CandidateCredit[t], economy->VisitCredit[t], false);
-                AdmitDayPoolSlice(sliceCtx, returningByTier[t], retShareBp, economy->ReturningCandidateCredit[t], economy->ReturningVisitCredit[t], true);
+                AdmitDayPoolSlice(sliceCtx, regionalByTier[t], interest.Regional[t], economy->CandidateCredit[t], economy->VisitCredit[t], false);
+                AdmitDayPoolSlice(sliceCtx, returningByTier[t], interest.Returning[t], economy->ReturningCandidateCredit[t], economy->ReturningVisitCredit[t], true);
 
                 // Active season-pass holders choosing whether to ski today (already paid pass, 0 marginal ticket price).
                 const u64 holderTier = holderByTier[t];
@@ -1290,7 +1376,7 @@ namespace Kestrel::Economy
                 economy->SeasonHolderCredit[t] %= windowLen;
                 if (holderCandidatesNow > 0)
                 {
-                    const u32 holderShareBp = offers[t].Open ? VisitShareBasisPoints(envAndTerrain, model.NoVisitUtility) : 0;
+                    const u32 holderShareBp = interest.Holders[t];
                     u32 holderTravelers = 0;
                     if (holderShareBp > 0)
                     {
@@ -1731,6 +1817,52 @@ namespace Kestrel::Economy
             return true;
         }
 
+        [[nodiscard]] u64 PlayersOwnPrices(const Component& economy)
+        {
+            u64 key = 0;
+            for (const PassPriceRecord& pass : economy.Passes)
+                key = key * 1'000'003 + (pass.HasCustomPrice ? static_cast<u64>(pass.Price) + 1 : 0);
+            return key;
+        }
+
+        // Tomorrow's and the next Saturday's guests, read again each hour and after a change.
+        void RefreshOutlook(const Scene& scene, Component& economy, u64 contentKey)
+        {
+            const u64 now = Clock::Now(scene);
+            const auto* site = Construction::Find(scene);
+            const std::array<u64, 6> key{ now / 3'600, site ? site->Revision : 0, PisteNetwork::RevisionOf(scene), contentKey, PlayersOwnPrices(economy), Snow::RunCoverKey(scene) };
+            if (key == economy.AheadKey)
+                return;
+            economy.AheadKey = key;
+            const auto* clock = Clock::Find(scene);
+            const CalendarConfig config = clock ? Clock::ConfigOf(*clock) : CalendarConfig{};
+            const u64 tomorrow = now - now % kSecondsPerDay + kSecondsPerDay;
+            const CalendarDate date = Calendar::DateOf(tomorrow, config);
+            const i64 day = Calendar::DaysFromCivil(date.Year, date.Month, date.Day) % 7; // 0 = Thursday, 2 = Saturday
+            const u64 untilSaturday = static_cast<u64>((2 - day + 14) % 7);
+            Outlook ahead;
+            ahead.Tomorrow = ForecastGuests(scene, tomorrow, economy.AheadRouting, &ahead.GuestsADay);
+            ahead.Saturday = untilSaturday == 0 ? ahead.Tomorrow : ForecastGuests(scene, tomorrow + untilSaturday * kSecondsPerDay, economy.AheadRouting);
+            if (ahead == economy.Ahead)
+                return;
+            economy.Ahead = ahead;
+            ++economy.Revision;
+        }
+
+        bool PublishOutlook(GameStateViewStore& views, const Component* economy)
+        {
+            auto writer = views.BeginPublish(kOutlookView, 1);
+            if (!writer.IsValid())
+                return false;
+            const Outlook ahead = economy ? economy->Ahead : Outlook{};
+            writer.Column<u64>("TomorrowLow")[0] = ahead.Tomorrow.Low;
+            writer.Column<u64>("TomorrowHigh")[0] = ahead.Tomorrow.High;
+            writer.Column<u64>("SaturdayLow")[0] = ahead.Saturday.Low;
+            writer.Column<u64>("SaturdayHigh")[0] = ahead.Saturday.High;
+            writer.Column<u64>("GuestsADay")[0] = ahead.GuestsADay;
+            return true;
+        }
+
         bool PublishDemand(GameStateViewStore& views, const Scene& scene, const ContentDatabase* content, const Component* found)
         {
             auto writer = views.BeginPublish(kDemandView, 1);
@@ -1931,6 +2063,7 @@ namespace Kestrel::Economy
 
             if (economy)
             {
+                RefreshOutlook(scene, *economy, contentKey);
                 const auto publishedStage = views.GetColumn<u32>(kDemandView, "DistressStage");
                 const auto publishedMonths = views.GetColumn<u32>(kDemandView, "ConsecutiveDistressMonths");
                 const EffectiveDistressState liveDistress = EffectiveDistress(scene, *economy);
@@ -1955,7 +2088,8 @@ namespace Kestrel::Economy
                                           : views.BeginPublish(kPassProductsView, 0).IsValid();
             const bool okDemand = PublishDemand(views, scene, content.get(), economy);
             const bool okLoans = PublishLoans(views, economy);
-            if (!okPasses || !okDemand || !okLoans)
+            const bool okOutlook = PublishOutlook(views, economy);
+            if (!okPasses || !okDemand || !okLoans || !okOutlook)
             {
                 if (economy && !std::exchange(economy->ViewErrorReported, true))
                     OLO_ERROR("[Kestrel.Economy] Failed to publish one or more Kestrel.Economy views.");
@@ -2098,6 +2232,103 @@ namespace Kestrel::Economy
         MulDivRemU64(r, e, uRef, fracHundredths, unusedRem);
         const u64 magnitude = std::min<u64>(kMaxMagnitude, (wholeHundredths + fracHundredths) / 100);
         return discount ? static_cast<i32>(magnitude) : -static_cast<i32>(magnitude);
+    }
+
+    u32 CrowdShareBasisPoints(u64 wanting, u64 guestsADay) noexcept
+    {
+        if (wanting == 0)
+            return 10'000;
+        // Both small enough for the square below, their ratio kept.
+        while (guestsADay > 100'000'000'000ull || wanting > 100'000'000'000ull)
+        {
+            guestsADay >>= 1;
+            wanting >>= 1;
+        }
+        const u64 square = guestsADay * 100'000'000ull / (wanting + guestsADay);
+        // The integer square root, bit by bit: the share is at most 10 000.
+        u64 root = 0;
+        for (u64 bit = 1ull << 13; bit != 0; bit >>= 1)
+        {
+            if ((root + bit) * (root + bit) <= square)
+                root += bit;
+        }
+        return static_cast<u32>(root);
+    }
+
+    std::array<u32, 3> AbilityShares(const ContentDatabase* content)
+    {
+        const auto model = content ? ReadEconomyModel(*content) : std::nullopt;
+        return AbilitySharesOf(model.value_or(EconomyParameters{}));
+    }
+
+    GuestForecast ForecastGuests(const Scene& scene, u64 dayStart, Guests::RoutingCache& scratch, u64* guestsADay)
+    {
+        if (guestsADay)
+            *guestsADay = 0;
+        const Component* economy = Find(scene);
+        const auto content = Content::ForScene(scene);
+        const auto maybeModel = content ? ReadEconomyModel(*content) : std::nullopt;
+        if (!economy || !maybeModel)
+            return {};
+        const EconomyParameters& model = *maybeModel;
+        const auto* clock = Clock::Find(scene);
+        const CalendarConfig config = clock ? Clock::ConfigOf(*clock) : CalendarConfig{};
+        const CalendarDate date = Calendar::DateOf(dayStart, config);
+        const u64 open = dayStart + config.LiftsOpenSecond;
+        const u64 close = std::min(dayStart + config.LiftsCloseSecond, open + Guests::Tuning::kArrivalWindowSeconds);
+        const u32 season = SeasonMultiplierBp(date, config, model);
+        if (season == 0 || close <= open)
+            return {};
+        Guests::RefreshRouting(scene, scratch, open);
+        const Offers resort = EvaluateOffers(scene, *content, model, scratch, config, open, close);
+        if (guestsADay)
+            *guestsADay = resort.GuestsADay;
+
+        const auto weights = TierWeightsFromBandShares(AbilitySharesOf(model));
+        const u64 weightSum = std::max<u64>(1, weights[0] + weights[1] + weights[2]);
+        const auto byTier = [&](u64 people)
+        {
+            std::array<u64, 3> tiers{};
+            for (u32 t = 0; t < 3; ++t)
+                tiers[t] = people / weightSum * weights[t] + people % weightSum * weights[t] / weightSum;
+            return tiers;
+        };
+        const auto regional = byTier(MarketSize(*economy, model.BaseDailyCandidates) * WeekdayMultiplierBp(date, model) / 10'000 * season / 10'000);
+        const auto returning = byTier((economy->ReturningPool * model.ReturnDailyVisitBasisPoints + 5'000) / 10'000);
+        const auto holders = byTier(economy->ActiveSeasonPassHolders * model.SeasonPassDailyVisitBasisPoints / 10'000);
+
+        const ContentDefinition* dayPass = PrimaryPassOfKind(*content, PassKind::Day);
+        const Ledger::Money price = dayPass ? EffectivePriceFrom(economy, *dayPass) : 0;
+        const std::optional<i32> pricePoints =
+            dayPass ? std::optional<i32>(PriceUtilityDelta(price, ReferencePriceFrom(*dayPass), dayPass->GetInteger("ElasticityBasisPoints").value_or(0))) : std::nullopt;
+        // Those whose budget covers the pass, per thousand: budgets are drawn evenly.
+        constexpr i64 kBudgets = Guests::Tuning::kBudgetMax - Guests::Tuning::kBudgetMin;
+        const u64 pay = static_cast<u64>(std::clamp<i64>((static_cast<i64>(Guests::Tuning::kBudgetMax) - price) * 1'000 / kBudgets, 0, 1'000));
+
+        const auto visitors = [&](i32 noise, i32 weather)
+        {
+            Interest interest = InterestIn(resort, model, noise, EvaluateSnowModifier(scene, model) + weather, pricePoints);
+            const u64 wanting = Wanting(regional, interest.Regional) + Wanting(returning, interest.Returning) + Wanting(holders, interest.Holders);
+            ReckonWithCrowds(interest, CrowdShareBasisPoints(wanting, resort.GuestsADay));
+            return (Wanting(regional, interest.Regional) + Wanting(returning, interest.Returning)) * pay / 1'000 + Wanting(holders, interest.Holders);
+        };
+        const i32 noise = static_cast<i32>(model.DailyNoisePoints);
+        const u64 least = visitors(-noise, -model.BadWeatherPenalty) * (100 - kForecastSpreadPercent) / 100;
+        const u64 most = visitors(noise, model.ClearWeatherBonus) * (100 + kForecastSpreadPercent) / 100;
+        // In steps of 1, 2 or 5 times a power of ten, at least two of them.
+        const auto step = [](u64 value)
+        {
+            u64 at = 1;
+            for (u32 i = 0;; ++i)
+            {
+                const u64 next = i % 3 == 1 ? at / 2 * 5 : at * 2;
+                if (next * 2 > value)
+                    return at;
+                at = next;
+            }
+        };
+        const u64 down = step(least), up = step(most);
+        return { least / down * down, (most + up - 1) / up * up };
     }
 
     u32 VisitShareBasisPoints(i32 visitUtility, i32 noVisitUtility) noexcept
@@ -2716,6 +2947,13 @@ namespace Kestrel::Economy
                                   { "DistressAssistanceUsed", GameViewColumnType::I64 },
                                   { "DistressAssistanceRemaining", GameViewColumnType::I64 },
                                   { "UnpostedSeasonRevenue", GameViewColumnType::I64 } } });
+
+        registry.AddStateView({ std::string(kOutlookView),
+                                { { "TomorrowLow", GameViewColumnType::U64 },
+                                  { "TomorrowHigh", GameViewColumnType::U64 },
+                                  { "SaturdayLow", GameViewColumnType::U64 },
+                                  { "SaturdayHigh", GameViewColumnType::U64 },
+                                  { "GuestsADay", GameViewColumnType::U64 } } });
 
         registry.AddStateView({ std::string(kBusinessDaysView),
                                 { { "Closed", GameViewColumnType::U32 },

@@ -31,6 +31,7 @@ namespace Kestrel
         public const string PassProducts = "Kestrel.PassProducts";
         public const string Demand = "Kestrel.Demand";
         public const string Loans = "Kestrel.Loans";
+        public const string Outlook = "Kestrel.GuestOutlook";
     }
 
     public static class KestrelEconomyCommands
@@ -263,6 +264,36 @@ namespace Kestrel
             DistressAssistanceRemaining = distressAssistanceRemaining;
             UnpostedSeasonRevenue = unpostedSeasonRevenue;
         }
+    }
+
+    /// <summary>What the player can plan by (#2293): roughly how many guests to expect, and how many
+    /// the open lifts keep moving in a day without a long queue. All 0 when nobody can come.</summary>
+    public sealed class KestrelOutlook
+    {
+        private ulong[] m_Value;
+
+        public ulong Version { get; private set; }
+        public ulong TomorrowLow { get; private set; }
+        public ulong TomorrowHigh { get; private set; }
+        public ulong SaturdayLow { get; private set; }
+        public ulong SaturdayHigh { get; private set; }
+        public ulong GuestsADay { get; private set; }
+
+        public void RefreshIfStale()
+        {
+            ulong version = GameState.GetVersion(KestrelEconomyViews.Outlook);
+            if (version == Version)
+                return;
+            Version = version;
+            TomorrowLow = Read("TomorrowLow");
+            TomorrowHigh = Read("TomorrowHigh");
+            SaturdayLow = Read("SaturdayLow");
+            SaturdayHigh = Read("SaturdayHigh");
+            GuestsADay = Read("GuestsADay");
+        }
+
+        private ulong Read(string column) =>
+            GameState.ReadColumn(KestrelEconomyViews.Outlook, column, ref m_Value) == 1 ? m_Value[0] : 0;
     }
 
     public sealed class KestrelDemand

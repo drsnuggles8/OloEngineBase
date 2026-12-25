@@ -87,6 +87,26 @@ namespace Kestrel::Economy
         [[nodiscard]] auto operator==(const BusinessDay&) const -> bool = default;
     };
 
+    // About how many guests to expect on a day: nothing when nobody can come.
+    struct GuestForecast
+    {
+        u64 Low = 0;
+        u64 High = 0;
+
+        [[nodiscard]] auto operator==(const GuestForecast&) const -> bool = default;
+    };
+
+    // What the player can plan by (#2293): tomorrow, the next Saturday, and how many guests
+    // the open lifts keep moving in a day without a long queue.
+    struct Outlook
+    {
+        GuestForecast Tomorrow;
+        GuestForecast Saturday;
+        u64 GuestsADay = 0;
+
+        [[nodiscard]] auto operator==(const Outlook&) const -> bool = default;
+    };
+
     // A little over one financial year of days is kept.
     inline constexpr i32 kMaxBusinessDays = 400;
     inline constexpr u64 kNoBusinessDay = ~0ull;
@@ -293,6 +313,17 @@ namespace Kestrel
 
         OLO_SERIALIZE(Skip)
         Guests::RoutingCache Routing;
+
+        // The outlook, with the tables of the morning it is read at, and what it was read
+        // from: worked out again every hour and when something it reads changes.
+        OLO_SERIALIZE(Skip)
+        Economy::Outlook Ahead;
+
+        OLO_SERIALIZE(Skip)
+        Guests::RoutingCache AheadRouting;
+
+        OLO_SERIALIZE(Skip)
+        std::array<u64, 6> AheadKey{ ~0ull, ~0ull, ~0ull, ~0ull, ~0ull, ~0ull };
 
         OLO_SERIALIZE(Skip)
         u64 Revision = 0;
