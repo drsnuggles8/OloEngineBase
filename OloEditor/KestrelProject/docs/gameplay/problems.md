@@ -71,7 +71,8 @@ except what costs today's rating.
   instructors, snow or places; a gun without a piste, water, money or research.
 - **The resort**: a day in the season on which 20 people or more thought of coming and nobody did (`NobodyComes` in the scripts): it
   cites the row of the lift closest to serving them, or of its piste, or else says that a day pass is dear or that nothing was
-  open while guests set out; cash below zero, an overdue loan, frozen credit; cash that lasts less than 14 days at the average loss
+  open while guests set out. It is serious, except when only snow is missing: then it is a warning and stands for the
+  snow's own row; cash below zero, an overdue loan, frozen credit; cash that lasts less than 14 days at the average loss
   of the last seven closed days; the three troubles that cost today's rating the most, from 20 guests on, when they cost
   a tenth of a star or more. Guests who went home hungry, and guests who went home cold, have a row each, from 20 of them
   and one in twenty of the day's on.

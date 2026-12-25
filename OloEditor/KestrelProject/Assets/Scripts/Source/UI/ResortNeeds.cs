@@ -95,14 +95,16 @@ namespace Kestrel.UI
                 return Because(lacks.Value);
             if (closed && game.ClosedReturnOf(lift.Id) is ulong next && next != 0 && source.About(next) is IReadOnlyList<ResortProblem> shut && shut.Count > 0)
                 return Because(shut[0]);
-            // Closed only for want of snow it is as expected, and the piste has the row. Closed for another reason it says so.
+            // Closed only for want of snow it is as expected. Closed for another reason it says so.
+            if (closed && (lacks.Value.Level != ProblemLevel.Expected || dry == null))
+                return Because(lacks.Value);
             if (closed)
-                return Because(lacks.Value.Level == ProblemLevel.Expected && dry != null ? dry.Value : lacks.Value);
+                return stands == null ? ForSnow(source, dry.Value) : (ResortProblem?)null;
             // The way of this lift is open: what another piste lacks comes last.
             if (!free && held != null)
                 return since < RoundSeconds ? (ResortProblem?)null : Because(held.Value);
             if (!free && dry != null)
-                return Because(dry.Value);
+                return stands == null ? ForSnow(source, dry.Value) : (ResortProblem?)null;
             // A lift that stands still has its own row.
             if (stands != null)
                 return null;
@@ -113,6 +115,20 @@ namespace Kestrel.UI
             return since < ArrivalSeconds ? (ResortProblem?)null
                                           : Row("No way up and down was open this morning, when guests set out.", "",
                                                 "They set out again tomorrow, in the first three hours after the lifts open.", lift.Id);
+        }
+
+        // Only the winter keeps them away, which is a warning as at the piste (owner, 2026-12-25). It takes the place of the
+        // list's row for the snow (ProblemList.Collect), in that row's words: one cause, one row.
+        private static ResortProblem ForSnow(IResortProblems source, ResortProblem dry)
+        {
+            foreach (ResortProblem row in source.Problems)
+                if (row.Cause == ProblemList.NoSnow && Array.IndexOf(row.Things, dry.Building) >= 0)
+                {
+                    dry = new ResortProblem(row.Level, row.What, row.Why, row.Helps, building: dry.Building, things: row.Things, outlook: row.Outlook);
+                    break;
+                }
+            string why = $"{dry.What}. {dry.Why}";
+            return new ResortProblem(ProblemLevel.Warning, What, why, dry.Helps, building: dry.Building, cause: Cause, things: dry.Things, dailyEvent: $"{What}. {dry.What}.", outlook: dry.Outlook);
         }
 
         private static ResortProblem Because(ResortProblem reason) => Row(reason.What + ".", reason.Helps, reason.Outlook, reason.Building);

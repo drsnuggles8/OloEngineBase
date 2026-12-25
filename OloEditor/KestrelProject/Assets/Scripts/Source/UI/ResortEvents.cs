@@ -97,6 +97,10 @@ namespace Kestrel.UI
                     isNew = Raise(problem.Level, problem.Cause, 0, daily, view.Now);
                 foreach (ulong thing in problem.Things)
                     isNew |= Raise(problem.Level, problem.Cause, thing, daily, view.Now);
+                // A day nobody comes for want of snow stands for the snow's own row: that is not news when it is back at midnight.
+                if (problem.Cause == NobodyComes.Cause)
+                    foreach (ulong thing in problem.Things)
+                        Raise(problem.Level, ProblemList.NoSnow, thing, false, view.Now);
                 if (!isNew || loading)
                     continue;
                 if (daily)
