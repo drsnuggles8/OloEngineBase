@@ -137,6 +137,7 @@ void main()
     // What belongs to the ground stays on the ground: the box reaches up through whoever stands
     // on it. Nothing asks for the entity IDs, and the slot holds none, without such a rule.
     bool besidePlants = false;
+    int pixelOwner = v_EntityID;
     if (u_DecalReceiver.x != -1 || u_DecalReceiver.y != -1)
     {
         ivec2 entityPixel = ivec2(gl_FragCoord.xy);
@@ -144,6 +145,7 @@ void main()
         if (!oloDecalPaintsEntity(entity))
             discard;
         besidePlants = oloDecalBesidePlants(entity, entityPixel);
+        pixelOwner = entity;
     }
 
     // NormalAngleThreshold (u_DecalParams.y): receivers turned too far from the
@@ -180,9 +182,9 @@ void main()
         discard;
 
     FragColor = decalColor;
-    // A ground mark is a picture on its ground, not an object in front of it: a click there
-    // selects the ground, and the ground's selection outline has no hole (#2244).
-    EntityID = (u_DecalReceiver.x != -1) ? u_DecalReceiver.x : v_EntityID;
+    // A ground mark and a map overlay are pictures on their ground, not objects in front of it: a
+    // click there selects what they lie on, and its selection outline has no hole (#2244).
+    EntityID = pixelOwner;
 
     // Camera-motion-only velocity using the reconstructed receiver worldPos.
     // u_PrevViewProjection lives in CameraCommon.glsl (shared include above).

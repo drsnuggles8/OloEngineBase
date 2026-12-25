@@ -95,7 +95,7 @@ others again with each step of the camera (#2282). The renderer tells plants fro
 foliage writes `PlantEntityID(terrain)` (`Renderer/PlantEntityID.h`), and `Renderer3D::SetDecalLeavesOutPlants` names the
 terrain whose plants a decal leaves out. A ground pixel that shares its quad with a plant skips the direction test and
 reads the image's full detail, so no bare rim is left round a trunk (`include/DecalReceiverEntity.glsl`). A frame with an overlay copies
-the picture's entity IDs once.
+the picture's entity IDs once. Its pixels keep those IDs, so a click selects the ground or roof under the overlay.
 
 - `Brightness` multiplies the image's colour, for a scene whose exposure darkens it.
 - `Region` is the part of the terrain the image covers, the whole of it by default: a crop's region.

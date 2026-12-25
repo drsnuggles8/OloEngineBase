@@ -710,6 +710,9 @@ namespace OloEngine::Tests
 
             ASSERT_TRUE(ShowTerrainOverlay(GetScene(), m_Terrain, image));
             ASSERT_NO_FATAL_FAILURE(Capture(on));
+            std::vector<i32> underOverlay(ids.size(), -1);
+            ReadbackR32Int(scene->GetColorAttachmentHandle(1), kSize, kSize, underOverlay);
+            EXPECT_EQ(underOverlay, ids) << "a click on the overlay must select what it lies on";
             if (step == 0 || step + 1 == kSteps)
             {
                 const std::string angle = "Plants" + std::to_string(step);
