@@ -113,7 +113,7 @@ namespace Kestrel::ValleyVisuals
 
         OloEngine::TArray<u64> Owners;
         OloEngine::Ref<OloEngine::Texture2D> Unlit; // one black pixel, for where no light gets to
-        OloEngine::TArray<Mover> Movers; // coaches and sleds, written every frame
+        OloEngine::TArray<Mover> Movers;            // coaches and sleds, written every frame
     };
 
     // The coaches on the map at `now`, whether anybody sits in them or not.

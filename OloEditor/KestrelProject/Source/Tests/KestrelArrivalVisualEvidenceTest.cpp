@@ -215,7 +215,7 @@ namespace Kestrel::Tests
                 std::vector<std::pair<u64, u64>> Parts;
             };
             std::vector shots{ Shot{ "far", 95.0f, 4.0f / 15.0f, { { stops - 40, stops + 165 }, { stops + 290, stops + 370 } } },
-                                    Shot{ "near", 27.0f, 2.0f / 15.0f, { { stops - 14, stops + 125 } } } };
+                               Shot{ "near", 27.0f, 2.0f / 15.0f, { { stops - 14, stops + 125 } } } };
             // Or only the moment when most people stand there.
             if (film == "gathering")
                 shots = { Shot{ "near", 27.0f, 2.0f / 15.0f, { { stops + 35, stops + 70 } } } };

@@ -2005,7 +2005,7 @@ namespace Kestrel::GuestCrowd
                     // Mostly on the shoulder (the owner, #2209).
                     const f32 way = Unit(guest.Id, 50);
                     OnFoot(way < 0.7f ? Clip::Walk : way < 0.85f ? Clip::WalkUnderArm
-                                                                  : Clip::WalkInHand,
+                                                                 : Clip::WalkInHand,
                            figure->Walked / kStepsWithSkis, world.Watching, out);
                     break;
                 }

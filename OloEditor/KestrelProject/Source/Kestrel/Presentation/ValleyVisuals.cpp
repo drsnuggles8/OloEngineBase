@@ -683,8 +683,7 @@ namespace Kestrel::ValleyVisuals
                 return Ease((least - half - 1.4f) / 2.2f);
             };
             MeshDraft pushed, pushedYard;
-            Heap(pushed, world.Circle, std::array{ 14.2f, 14.9f, 15.6f, 16.5f, 17.8f, 19.8f }, std::array{ kRoadRise - 0.03f, 0.34f, 0.46f, 0.32f, 0.10f, -0.12f }, ground,
-                 [&](glm::vec2 point)
+            Heap(pushed, world.Circle, std::array{ 14.2f, 14.9f, 15.6f, 16.5f, 17.8f, 19.8f }, std::array{ kRoadRise - 0.03f, 0.34f, 0.46f, 0.32f, 0.10f, -0.12f }, ground, [&](glm::vec2 point)
                  {
                      f32 coach = std::numeric_limits<f32>::max();
                      for (const glm::vec3& at : world.Drive.Points)
@@ -698,11 +697,8 @@ namespace Kestrel::ValleyVisuals
                      const f32 behind = between(turnTo(world.Drive.At(world.StandsAt - 2.0f * kConvoyGap).Position), middle);
                      const bool back = (here < 0.0f) == (behind < 0.0f);
                      const f32 open = Ease((std::abs(here) - (back ? std::abs(behind) + 0.25f : 0.75f)) / 0.3f);
-                     return besideRoad(point, kHalfRoad) * Ease((coach - 2.2f) / 1.5f) * open;
-                 },
-                 71);
-            Heap(pushedYard, end.Position, std::array{ 6.2f, 6.9f, 7.6f, 8.4f, 9.6f, 11.4f }, std::array{ 0.06f, 0.34f, 0.50f, 0.32f, 0.10f, -0.12f }, yardGround,
-                 [&](glm::vec2 point)
+                     return besideRoad(point, kHalfRoad) * Ease((coach - 2.2f) / 1.5f) * open; }, 71);
+            Heap(pushedYard, end.Position, std::array{ 6.2f, 6.9f, 7.6f, 8.4f, 9.6f, 11.4f }, std::array{ 0.06f, 0.34f, 0.50f, 0.32f, 0.10f, -0.12f }, yardGround, [&](glm::vec2 point)
                  { return besideRoad(point, kHalfTrack); }, 72);
             AddMesh(scene, world, "Coach stop banks", std::move(pushed), world.Circle, kLooseSnow);
             AddMesh(scene, world, "Village yard banks", std::move(pushedYard), end.Position, kLooseSnow);
@@ -1535,9 +1531,9 @@ namespace Kestrel::ValleyVisuals
         const f64 dresses = brought || !seen.Station ? 0.0 : std::min(kPutsOnSkis, 0.4 * (until - begin));
         const bool putsOn = guest.About == Errand::Station && dresses > 0.0, takesOff = guest.About == Errand::Home && dresses > 0.0;
         if (putsOn && now >= until - dresses)
-            return Figure{ *seen.Station, Look::PutOnSkis, 0.0f, {0.0f, 1.0f, 0.0f}, static_cast<f32>(std::clamp((now - until + dresses) / dresses, 0.0, 1.0)) };
+            return Figure{ *seen.Station, Look::PutOnSkis, 0.0f, { 0.0f, 1.0f, 0.0f }, static_cast<f32>(std::clamp((now - until + dresses) / dresses, 0.0, 1.0)) };
         if (takesOff && now < begin + dresses)
-            return Figure{ *seen.Station, Look::PutOnSkis, 0.0f, {0.0f, 1.0f, 0.0f}, static_cast<f32>(std::clamp(1.0 - (now - begin) / dresses, 0.0, 1.0)) };
+            return Figure{ *seen.Station, Look::PutOnSkis, 0.0f, { 0.0f, 1.0f, 0.0f }, static_cast<f32>(std::clamp(1.0 - (now - begin) / dresses, 0.0, 1.0)) };
         const f64 sets = begin + (takesOff ? dresses : 0.0), arrives = until - (putsOn ? dresses : 0.0);
         const f32 share = static_cast<f32>(std::clamp((now - sets) / std::max(arrives - sets, 0.01), 0.0, 1.0));
         const f32 distance = share * length;
