@@ -5,14 +5,13 @@
 // playtest of 25 December 2026 showed trees that flickered while the Quality overlay was on.
 //
 // Runs hidden, in its own process, with OLO_KESTREL_OVERLAY_TREES_VISUAL=gl or vulkan. The PNGs
-// (KestrelOverlayTrees_<Backend>_<Overlay>_<View>_<On|Off>.png) go to git-ignored
+// (KestrelOverlayTrees_<Backend>_<Overlay>_<View>_<Off|Before|On>.png) go to git-ignored
 // OloEditor/assets/tests/visual/; look at them. OLO_KESTREL_OVERLAY_TREES_FILM=1 also writes the middle
-// 1920x1080 pixels of a moving camera under Quality as numbered frames (..._Film_%04d.png).
+// 1920x1080 pixels of a moving camera under Quality as numbered frames (..._Film_<Before|After>_%04d.png).
 //
 // Asserted: no pixel of a tree changes when an overlay comes on, at every step of the moving camera,
-// and the overlay is on the ground between the trees. For the trees as they were, put the older
-// Decal.glsl in place and set OLO_KESTREL_OVERLAY_TREES_BASELINE=1: the pictures are then named _Base
-// and nothing is asserted about the trees.
+// and the overlay is on the ground between the trees. "Before" is the same decal without the overlay's
+// tag, which the renderer then draws like any other decal, as it did before #2282: it must paint the trees.
 
 #include "OloEnginePCH.h"
 
@@ -47,12 +46,14 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <format>
 #include <iostream>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -148,7 +149,6 @@ namespace Kestrel::Tests
         ASSERT_TRUE(*mode == "gl" || *mode == "vulkan") << *mode;
         const bool vulkan = *mode == "vulkan";
         const std::string backend = vulkan ? "Vulkan" : "OpenGL";
-        const bool baseline = Env::Get("OLO_KESTREL_OVERLAY_TREES_BASELINE").value_or("") == "1";
         const bool film = Env::Get("OLO_KESTREL_OVERLAY_TREES_FILM").value_or("") == "1";
 
         const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
@@ -280,7 +280,7 @@ namespace Kestrel::Tests
 
         const auto directory = editorRoot / "assets" / "tests" / "visual";
         const auto fileOf = [&](const std::string& name)
-        { return directory / std::format("KestrelOverlayTrees_{}_{}{}.png", backend, name, baseline ? "_Base" : ""); };
+        { return directory / std::format("KestrelOverlayTrees_{}_{}.png", backend, name); };
         const auto hide = [&]
         { HideTerrainOverlay(*scene, terrain); };
         // As TerrainOverlay.Show does it for the game (ScriptGlue).
@@ -298,6 +298,24 @@ namespace Kestrel::Tests
             presentation.Region = crop.Region;
             ASSERT_TRUE(ShowTerrainOverlay(*scene, terrain, BakeTerrainOverlay(field, description.Legend, crop.Settings), presentation));
         };
+        // The shown overlay as an ordinary decal, which covers trees too, or as the overlay again.
+        const auto drawAsBefore = [&](bool before)
+        {
+            for (const OloEngine::UUID child : terrain.Children())
+            {
+                const auto entity = scene->TryGetEntityWithUUID(child);
+                if (!entity || !entity->HasComponent<DecalComponent>() || !scene->IsRuntimeOwned(*entity))
+                    continue;
+                static std::string s_Tag;
+                auto& tag = entity->GetComponent<TagComponent>().Tag;
+                if (before)
+                    s_Tag = std::exchange(tag, "Ordinary decal");
+                else
+                    tag = s_Tag;
+                return;
+            }
+            FAIL() << "no overlay to change";
+        };
         // One view without and with the overlay, in the same instant: nothing moves between the two.
         const auto measure = [&](const OverlayCase& overlay, const std::string& name, bool save) -> Changed
         {
@@ -306,6 +324,21 @@ namespace Kestrel::Tests
             const auto off = CaptureUIComposite(save ? fileOf(name + "_Off") : std::filesystem::path{}, kWidth, kHeight);
             const auto ids = ReadEntityIDs();
             show(overlay);
+            if (save)
+            {
+                drawAsBefore(true);
+                render(3, 0.0f);
+                const auto before = CaptureUIComposite(fileOf(name + "_Before"), kWidth, kHeight);
+                drawAsBefore(false);
+                if (off.empty() || before.empty() || ids.empty())
+                    return {};
+                const Changed old = Compare(off, before, ids, terrainId);
+                std::cout << std::format("[OverlayTrees] {} {} before #2282: {} of {} tree pixels changed\n", backend, name, old.TreesChanged, old.Trees);
+                if (overlay.CoversEverything)
+                {
+                    EXPECT_GT(old.TreesChanged, old.Trees / 4) << name << ": the control does not paint the trees";
+                }
+            }
             render(3, 0.0f);
             const auto on = CaptureUIComposite(save ? fileOf(name + "_On") : std::filesystem::path{}, kWidth, kHeight);
             if (off.empty() || on.empty() || ids.empty())
@@ -325,10 +358,7 @@ namespace Kestrel::Tests
             {
                 EXPECT_GT(changed.GroundChanged, 5'000u) << "control: the overlay is on the run";
             }
-            if (!baseline)
-            {
-                EXPECT_LT(changed.TreesChanged, changed.Trees / 1'000 + 1) << overlay.Name << " paints the trees";
-            }
+            EXPECT_LT(changed.TreesChanged, changed.Trees / 1'000 + 1) << overlay.Name << " paints the trees";
         };
 
         // The upper part of the first run, with the forest beside it.
@@ -337,8 +367,13 @@ namespace Kestrel::Tests
         render(60);
         auto& foliage = terrain.GetComponent<FoliageComponent>();
         ASSERT_TRUE(foliage.m_Renderer);
-        for (u32 i = 0; i < 2'000 && (foliage.m_NeedsRebuild || foliage.m_Renderer->IsRebuilding()); ++i)
+        // The cut piste is taken out of the forest on a worker thread, many minutes of work in a Debug build on a busy machine.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(60);
+        while ((foliage.m_NeedsRebuild || foliage.m_Renderer->IsRebuilding()) && std::chrono::steady_clock::now() < deadline)
+        {
             render(1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
         ASSERT_FALSE(foliage.m_NeedsRebuild || foliage.m_Renderer->IsRebuilding()) << "the forest never settled";
 
         struct View
@@ -390,23 +425,31 @@ namespace Kestrel::Tests
 
         if (film)
         {
-            ASSERT_NO_FATAL_FAILURE(show(quality));
-            look(focus, 250.0f);
-            render(30);
             std::filesystem::create_directories(directory);
-            for (u32 i = 0; i < 150; ++i)
+            for (const bool before : { true, false })
             {
-                const f32 at = static_cast<f32>(i) / 30.0f;
-                look(focus + at * glm::vec2(6.0f, 4.0f), 250.0f - 12.0f * at);
-                render(1, 1.0f / 30.0f);
-                const auto pixels = ReadUIComposite(kWidth, kHeight);
-                ASSERT_FALSE(pixels.empty());
-                const u8* first = pixels.data() + (static_cast<sizet>(kHeight / 4) * kWidth + kWidth / 4) * 4;
-                ASSERT_NE(stbi_write_png((directory / std::format("KestrelOverlayTrees_{}{}_Film_{:04}.png", backend, baseline ? "_Base" : "", i)).string().c_str(),
-                                         static_cast<int>(kWidth / 2), static_cast<int>(kHeight / 2), 4, first, static_cast<int>(kWidth * 4)),
-                          0);
+                ASSERT_NO_FATAL_FAILURE(show(quality));
+                if (before)
+                    ASSERT_NO_FATAL_FAILURE(drawAsBefore(true));
+                look(focus, 250.0f);
+                render(30);
+                for (u32 i = 0; i < 150; ++i)
+                {
+                    const f32 at = static_cast<f32>(i) / 30.0f;
+                    look(focus + at * glm::vec2(6.0f, 4.0f), 250.0f - 12.0f * at);
+                    render(1, 1.0f / 30.0f);
+                    const auto pixels = ReadUIComposite(kWidth, kHeight);
+                    ASSERT_FALSE(pixels.empty());
+                    const u8* first = pixels.data() + (static_cast<sizet>(kHeight / 4) * kWidth + kWidth / 4) * 4;
+                    const auto file = directory / std::format("KestrelOverlayTrees_{}_Film_{}_{:04}.png", backend, before ? "Before" : "After", i);
+                    ASSERT_NE(stbi_write_png(file.string().c_str(), static_cast<int>(kWidth / 2), static_cast<int>(kHeight / 2), 4, first,
+                                             static_cast<int>(kWidth * 4)),
+                              0);
+                }
+                if (before)
+                    ASSERT_NO_FATAL_FAILURE(drawAsBefore(false));
+                hide();
             }
-            hide();
         }
     }
 } // namespace Kestrel::Tests
