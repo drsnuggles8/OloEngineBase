@@ -119,7 +119,8 @@ Behaviour worth knowing:
   `--parallel N` / `-jN` in your command. `-Jobs N` pins it; `-Jobs -1` runs the command verbatim.
 - Waiting is a **ticket queue** (`olo-build-queue/` in that same shared `git-common-dir`), not a race: tickets sort by priority then
   arrival, only the head attempts the lock, and it reports your position. `-Priority` jumps the
-  queue but never preempts a running build. An identical re-queue from the same worktree supersedes
+  queue but never preempts a running build; it is for a PR the owner approved for merging, or on the
+  owner's word for that build. An identical re-queue from the same worktree supersedes
   the older waiter. Everything fails **open** — an unreadable queue falls back to racing.
 - Serialising builds also reduces the per-user `mspdbsrv` contention that stalls `/Zi` compilation
   across every worktree.
@@ -224,6 +225,11 @@ oloeditor-<port> <url> --header "Authorization: Bearer <token>"`. The discovery 
 and server name are keyed on the **port** (itself a full-path hash), not the worktree
 folder name, so two worktrees that happen to share a leaf directory name still get
 distinct identities and don't clobber each other's registration.
+
+**Launches are silent.** The driver sets `OLO_AUDIO_SILENT=1`, so the app plays to a null device
+and the owner hears nothing. Set it yourself for any other launch of `OloEditor` or `OloRuntime`.
+Pass `-Sound` only when the owner asked to hear it. To measure sound, render it offline
+([ambient-sound.md](../../../docs/guides/ambient-sound.md#measuring-without-a-device)).
 
 **Write tools need `-AllowWrites`.** The `olo_*` surface is read-only by default: every
 mutating tool (`olo_scene_open`, `olo_renderer_settings_set`, `olo_scene_play`,
