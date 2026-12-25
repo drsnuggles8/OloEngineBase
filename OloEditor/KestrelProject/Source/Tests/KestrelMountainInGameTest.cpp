@@ -7,6 +7,9 @@
 //   NoShade  the same without that shade;
 //   Bare     the same with the simulation's snow not drawn: open ground;
 //   NoForm   bare too, the ground as the simulation has it, lit by its own slope.
+// Form alone also gets the strategy camera's own views (the first of a new game, the edge of the play
+// area to its left, the ground from near, straight down from the highest zoom) and then a day of rain
+// and one of snowfall.
 // The horizon's heights and mesh are the same in both: for those, compare with a build from before #2173.
 // The eyes are those of tools/kestrel-terrain/preview_form.py.
 // Run in its own process with OLO_KESTREL_MOUNTAIN=vulkan or gl. Writes PNGs into git-ignored
@@ -18,6 +21,7 @@
 #include "KestrelVisualCapture.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -62,6 +66,13 @@ namespace Kestrel::Tests
             { "2_2500m", { -1300.0f, 1500.0f, 900.0f }, { -3000.0f, 1050.0f, 3100.0f } },
             { "3_10km", { 3600.0f, 2350.0f, -3900.0f }, { -2600.0f, 700.0f, 3600.0f } },
             { "4_Horizon", { -1200.0f, 1550.0f, 2300.0f }, { -1000.0f, 1330.0f, 9000.0f } },
+        };
+        const View kGameViews[] = {
+            { "5_FirstView", FirstDescent::kOverlook, FirstDescent::OverlookTarget() },
+            // The camera looks along +Z, so its left is +X, where the play area ends at 5000 m.
+            { "6_Edge", FirstDescent::kOverlook + glm::vec3(900.0f, 0.0f, 0.0f), FirstDescent::OverlookTarget() + glm::vec3(900.0f, 0.0f, 0.0f) },
+            { "7_Near", { -2350.0f, 0.0f, 2050.0f }, { -2440.0f, 0.0f, 2130.0f } }, // both at 0: on the ground
+            { "8_Down", { 0.0f, 17'000.0f, -10.0f }, { 0.0f, 800.0f, 0.0f } },
         };
 
         struct Hour
@@ -154,9 +165,26 @@ namespace Kestrel::Tests
             const auto shade = Renderer3D::GetRendererSettings().MountainShade;
             EXPECT_NE(shade, MountainShadeQuality::Off);
             // A day for each change that cannot be taken back; the shade is switched within one.
-            const std::vector<std::vector<std::string_view>> days{ { "Form", "NoShade" }, { "Bare" }, { "NoForm" } };
+            const std::vector<std::vector<std::string_view>> days{ { "Form", "NoShade" }, { "Rain" }, { "Snowfall" }, { "Bare" }, { "NoForm" } };
             for (sizet later = 0; later < days.size(); ++later)
             {
+                // The day's weather is written, not waited for: the first one is the campaign's own.
+                if (later > 0)
+                {
+                    ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (day + later) * kDay, 0));
+                    const bool rain = days[later].front() == "Rain";
+                    const bool falls = rain || days[later].front() == "Snowfall";
+                    auto& today = Weather::Find(*scene)->Today;
+                    today.PrecipitationStartHour = 0;
+                    today.PrecipitationHours = 24;
+                    today.Station.TemperatureC = rain ? 14.0f : -6.0f;
+                    today.Summit.TemperatureC = rain ? 8.0f : -12.0f;
+                    for (auto* sky : { &today.Station, &today.Summit })
+                    {
+                        sky->PrecipitationMm = falls ? 24.0f : 0.0f;
+                        sky->CloudFraction = falls ? 0.95f : 0.05f;
+                    }
+                }
                 if (days[later].front() == "Bare")
                     Renderer3D::GetSnowSettings().Surface.Enabled = false; // the simulation's snow (#2165), on ground and trees
                 if (days[later].front() == "NoForm")
@@ -173,19 +201,25 @@ namespace Kestrel::Tests
                     for (const std::string_view stage : days[later])
                     {
                         Renderer3D::GetRendererSettings().MountainShade = stage == "NoShade" ? MountainShadeQuality::Off : shade;
-                        for (const View& view : kViews)
+                        std::vector<View> views(std::begin(kViews), std::end(kViews));
+                        if (stage != "NoShade" && stage != "Bare" && stage != "NoForm")
+                            views.insert(views.end(), std::begin(kGameViews), std::end(kGameViews));
+                        for (const View& view : views)
                         {
                             glm::vec3 eye = view.Eye;
                             const auto floor = C::GroundHeight(*scene, glm::vec2(eye.x, eye.z));
                             ASSERT_TRUE(floor) << view.Name;
                             eye.y = std::max(eye.y, *floor + kClearance);
+                            glm::vec3 target = view.Target;
+                            if (const auto aim = C::GroundHeight(*scene, glm::vec2(target.x, target.z)); aim && target.y < 1.0f)
+                                target.y = *aim;
                             for (int i = 0; i < kWarmupFrames; ++i)
                             {
                                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                                      {
                                     auto& transform = camera.GetComponent<TransformComponent>();
                                     transform.Translation = scene->AbsoluteToRebased(eye);
-                                    transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - eye), glm::vec3(0, 1, 0)));
+                                    transform.SetRotation(glm::quatLookAt(glm::normalize(target - eye), glm::vec3(0, 1, 0)));
                                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
                             }
                             const auto file = directory / (std::string(view.Name) + "_" + hour.Name + "_" + std::string(stage) +
