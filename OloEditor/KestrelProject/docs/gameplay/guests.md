@@ -333,7 +333,8 @@ one. A sled runs straight down to the station. The road is level across: on a hi
 the ground at its upper edge.
 
 `KestrelArrival.*` follows every guest of a day and checks, at the watch speed, that people appear and vanish only at a
-coach or a house.
+coach or a house. One exception, only in a world without a [ski patrol](patrol.md) (labs; every new game has one): somebody
+hurt on a run of less than 47 s lies where they fell until the run is over, and the sled then starts at its end.
 
 ### At the watch speed
 

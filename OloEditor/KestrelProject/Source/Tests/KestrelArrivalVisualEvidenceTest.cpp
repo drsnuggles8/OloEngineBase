@@ -36,6 +36,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -129,6 +130,20 @@ namespace Kestrel::Tests
         scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
         Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
         SceneTransition::ApplySceneRenderSettings(*scene);
+        // Time passes, and orders are given, without a picture: what a step draws or bakes outside
+        // the device's frame is lost on Vulkan (the far trees' atlas came out empty).
+        const auto unseen = [&](const auto& what)
+        {
+            scene->SetRenderingEnabled(false);
+            what();
+            scene->SetRenderingEnabled(true);
+        };
+        const auto advance = [&](u64 when)
+        { unseen([&]
+                 { ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, when, 0)); }); };
+        const auto order = [&](std::string_view command, const auto& payload)
+        { unseen([&]
+                 { ASSERT_NO_FATAL_FAILURE(Apply(*scene, command, payload)); }); };
         scene->SetRenderingEnabled(true);
 
         Entity camera = scene->GetPrimaryCameraEntity();
@@ -189,12 +204,12 @@ namespace Kestrel::Tests
             const auto minutes = [&](u64 hour, u64 minute)
             { return today + kDay + (hour * 60 + minute) * 60; };
             const auto [from, to] = film == "morning" ? std::pair{ minutes(8, 5), minutes(8, 50) } : std::pair{ minutes(16, 25), minutes(17, 26) };
-            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, from, 0));
+            ASSERT_NO_FATAL_FAILURE(advance(from));
             const View view = strategy("Film", stop, 95.0f);
             for (int i = 0; i < kWarmupFrames; ++i)
                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                      { frame(view, 1.0f / 60.0f); }));
-            ASSERT_NO_FATAL_FAILURE(Apply(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
+            ASSERT_NO_FATAL_FAILURE(order(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
             for (u32 i = 0; i < 2'000 && Clock::Now(*scene) < to; ++i)
             {
                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
@@ -205,7 +220,7 @@ namespace Kestrel::Tests
             return;
         }
 
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, today + (11 * 60 + 17) * 60, 0));
+        ASSERT_NO_FATAL_FAILURE(advance(today + (11 * 60 + 17) * 60));
         std::vector<View> views;
         views.push_back({ "Opening", FirstDescent::kOverlook, FirstDescent::OverlookTarget() });
         views.push_back(strategy("Stop_Strategy120m", stop, 120.0f));
@@ -249,11 +264,11 @@ namespace Kestrel::Tests
             return 0;
         };
         const auto minute = [&]
-        { ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) / 60 * 60 + 60, 0)); };
+        { ASSERT_NO_FATAL_FAILURE(advance(Clock::Now(*scene) / 60 * 60 + 60)); };
         for (u32 i = 0; i < 120 && skier() == 0; ++i)
             ASSERT_NO_FATAL_FAILURE(minute());
         ASSERT_NE(skier(), 0u);
-        ASSERT_NO_FATAL_FAILURE(Apply(*scene, Guests::kInjureSkierCommand, Guests::InjureSkierCommand{ skier() }));
+        ASSERT_NO_FATAL_FAILURE(order(Guests::kInjureSkierCommand, Guests::InjureSkierCommand{ skier() }));
         const auto brought = [&]() -> const Guests::Guest*
         {
             for (const auto& guest : guests.Present)
