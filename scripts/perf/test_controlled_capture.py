@@ -1,8 +1,10 @@
 """Invalid capture inputs must not turn into a passing timing gate."""
 import csv
 import importlib.util
+import ctypes
 import json
 import os
+from ctypes import wintypes
 from pathlib import Path
 import shutil
 import subprocess
@@ -106,6 +108,24 @@ class CaptureValidityTest(unittest.TestCase):
                         process.terminate()
                         process.wait(timeout=10)
                         process.stdin.close()
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows host-process probe')
+    def test_frozen_build_is_not_contention_until_it_resumes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            executable = Path(temporary) / 'cmake.exe'
+            shutil.copyfile(Path(os.environ['SystemRoot']) / 'System32/cmd.exe', executable)
+            process = subprocess.Popen([str(executable), '/d', '/c', 'pause'],
+                                       stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+            try:
+                for call, busy in (('NtSuspendProcess', False), ('NtResumeProcess', True)):
+                    with self.subTest(call=call):
+                        self.assertEqual(getattr(ctypes.windll.ntdll, call)(wintypes.HANDLE(int(process._handle))), 0)
+                        found = [p['Id'] for p in capture.host_state()['busyProcesses']]
+                        self.assertEqual(process.pid in found, busy)
+            finally:
+                process.terminate()
+                process.wait(timeout=10)
+                process.stdin.close()
 
     def test_editor_rejects_workload_throttling_and_missing_preferences(self):
         with tempfile.TemporaryDirectory() as temporary:
