@@ -12,6 +12,7 @@
 // and one of snowfall.
 // The horizon's heights and mesh are the same in both: for those, compare with a build from before #2173.
 // The eyes are those of tools/kestrel-terrain/preview_form.py.
+// OLO_KESTREL_MOUNTAIN_DAY=70 shows it in January.
 // Run in its own process with OLO_KESTREL_MOUNTAIN=vulkan or gl. Writes PNGs into git-ignored
 // OloEditor/assets/tests/visual/mountain/.
 
@@ -19,6 +20,7 @@
 
 #include "KestrelConstructionTestSupport.h"
 #include "KestrelVisualCapture.h"
+#include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
@@ -121,26 +123,13 @@ namespace Kestrel::Tests
             clock.StepBudgetMicroseconds = 0;
             scene->OnUpdateRuntime(Timestep{ 0.0f });
 
-            // The first day of the campaign's own weather that is clear at all three hours.
-            const auto clearNow = [&]()
-            {
-                const auto sky = Weather::Sample(*scene, glm::vec3(0.0f, 800.0f, 0.0f));
-                return sky && sky->CloudFraction < 0.25f && Climate::Kind(*sky) == Climate::Precipitation::None;
-            };
-            u64 day = 0;
-            for (u64 candidate = 1; candidate < 90 && day == 0; ++candidate)
-            {
-                bool clear = true;
-                for (const Hour& hour : kHours)
-                {
-                    if (candidate * kDay + hour.Time > Clock::Now(*scene))
-                        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, candidate * kDay + hour.Time, 0));
-                    clear = clear && clearNow();
-                }
-                // Two clear days in a row: the capture needs the morning again.
-                day = clear ? candidate + 1 : 0;
-            }
-            ASSERT_NE(day, 0u) << "no clear day in the first 90";
+            // November by default: snow on the heights, bare ground below. 70 is the middle of January.
+            u64 day = 6;
+            if (const auto wanted = Env::Get("OLO_KESTREL_MOUNTAIN_DAY"))
+                day = std::stoull(*wanted);
+            const std::string season = day == 6 ? "" : "_Day" + std::to_string(day);
+            for (u64 passed = 1; passed <= day; ++passed)
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, passed * kDay, 0));
 
             scene->SetGridVisible(false);
             scene->SetWorldAxisHelperVisible(false);
@@ -168,22 +157,20 @@ namespace Kestrel::Tests
             const std::vector<std::vector<std::string_view>> days{ { "Form", "NoShade" }, { "Rain" }, { "Snowfall" }, { "Bare" }, { "NoForm" } };
             for (sizet later = 0; later < days.size(); ++later)
             {
-                // The day's weather is written, not waited for: the first one is the campaign's own.
+                // The day's weather is written, not waited for.
                 if (later > 0)
-                {
                     ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (day + later) * kDay, 0));
-                    const bool rain = days[later].front() == "Rain";
-                    const bool falls = rain || days[later].front() == "Snowfall";
-                    auto& today = Weather::Find(*scene)->Today;
-                    today.PrecipitationStartHour = 0;
-                    today.PrecipitationHours = 24;
-                    today.Station.TemperatureC = rain ? 14.0f : -6.0f;
-                    today.Summit.TemperatureC = rain ? 8.0f : -12.0f;
-                    for (auto* sky : { &today.Station, &today.Summit })
-                    {
-                        sky->PrecipitationMm = falls ? 24.0f : 0.0f;
-                        sky->CloudFraction = falls ? 0.95f : 0.05f;
-                    }
+                const bool rain = days[later].front() == "Rain";
+                const bool falls = rain || days[later].front() == "Snowfall";
+                auto& today = Weather::Find(*scene)->Today;
+                today.PrecipitationStartHour = 0;
+                today.PrecipitationHours = 24;
+                today.Station.TemperatureC = rain ? 14.0f : -6.0f;
+                today.Summit.TemperatureC = rain ? 8.0f : -12.0f;
+                for (auto* sky : { &today.Station, &today.Summit })
+                {
+                    sky->PrecipitationMm = falls ? 24.0f : 0.0f;
+                    sky->CloudFraction = falls ? 0.95f : 0.05f;
                 }
                 if (days[later].front() == "Bare")
                     Renderer3D::GetSnowSettings().Surface.Enabled = false; // the simulation's snow (#2165), on ground and trees
@@ -193,11 +180,13 @@ namespace Kestrel::Tests
                 {
                     const u64 time = (day + later) * kDay + hour.Time;
                     ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, time, 0));
-                    std::cout << "[Mountain] " << days[later].front() << ' ' << hour.Name << " clear=" << clearNow() << '\n';
+                    std::cout << "[Mountain] " << days[later].front() << ' ' << hour.Name << '\n';
                     // The shown sun follows a time jump at a capped pace, and the weather blends in.
                     for (int i = 0; i < 12; ++i)
                         ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
-                                                             { scene->OnUpdateRuntime(Timestep{ 1.0f }); }));
+                                                             {
+                            WinterLook::Present(*scene, 1.0f); // the game's frame hook, which needs an Application
+                            scene->OnUpdateRuntime(Timestep{ 1.0f }); }));
                     for (const std::string_view stage : days[later])
                     {
                         Renderer3D::GetRendererSettings().MountainShade = stage == "NoShade" ? MountainShadeQuality::Off : shade;
@@ -220,9 +209,10 @@ namespace Kestrel::Tests
                                     auto& transform = camera.GetComponent<TransformComponent>();
                                     transform.Translation = scene->AbsoluteToRebased(eye);
                                     transform.SetRotation(glm::quatLookAt(glm::normalize(target - eye), glm::vec3(0, 1, 0)));
+                                    WinterLook::Present(*scene, 1.0f / 60.0f);
                                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
                             }
-                            const auto file = directory / (std::string(view.Name) + "_" + hour.Name + "_" + std::string(stage) +
+                            const auto file = directory / (std::string(view.Name) + "_" + hour.Name + "_" + std::string(stage) + season +
                                                            (vulkan ? "_Vulkan.png" : "_OpenGL.png"));
                             const auto pixels = CaptureUIComposite(file);
                             ASSERT_FALSE(pixels.empty()) << view.Name;
