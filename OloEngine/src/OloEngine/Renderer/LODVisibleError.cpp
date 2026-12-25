@@ -1,6 +1,8 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/LODVisibleError.h"
 
+#include "OloEngine/Math/Math.h"
+
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
@@ -41,6 +43,53 @@ namespace OloEngine
             return std::isfinite(area) ? area : 0.0;
         }
 
+        // 0 to 5: the axis and direction `normal` points along most.
+        [[nodiscard]] u64 FacingOf(const glm::dvec3& normal)
+        {
+            f64 const x = normal.x < 0.0 ? -normal.x : normal.x;
+            f64 const y = normal.y < 0.0 ? -normal.y : normal.y;
+            f64 const z = normal.z < 0.0 ? -normal.z : normal.z;
+            if (x >= y && x >= z)
+            {
+                return normal.x < 0.0 ? 1u : 0u;
+            }
+            return y >= z ? (normal.y < 0.0 ? 3u : 2u) : (normal.z < 0.0 ? 5u : 4u);
+        }
+
+        // Places along a space-filling curve through a box: near each other on it is near in space.
+        class CurveOrder
+        {
+          public:
+            // In f64: neither the size of a mesh nor its inverse overflows there.
+            CurveOrder(const glm::dvec3& low, const glm::dvec3& high) : m_Low(low)
+            {
+                f64 const size = std::max({ high.x - low.x, high.y - low.y, high.z - low.z });
+                m_Scale = size > 0.0 ? 1023.0 / size : 0.0;
+            }
+
+            // 30 bits.
+            [[nodiscard]] u64 PlaceOf(const glm::dvec3& point) const
+            {
+                return Step(point.x - m_Low.x) | (Step(point.y - m_Low.y) << 1) | (Step(point.z - m_Low.z) << 2);
+            }
+
+          private:
+            // One of 1024 steps, its bits spread to every third. 0 for an offset that is not finite, which no
+            // caller passes.
+            [[nodiscard]] u64 Step(f64 offset) const
+            {
+                f64 const steps = offset * m_Scale;
+                u64 value = steps > 0.0 && steps < 1024.0 ? static_cast<u64>(steps) : 0u;
+                value = (value | (value << 16)) & 0x030000ffull;
+                value = (value | (value << 8)) & 0x0300f00full;
+                value = (value | (value << 4)) & 0x030c30c3ull;
+                return (value | (value << 2)) & 0x09249249ull;
+            }
+
+            glm::dvec3 m_Low;
+            f64 m_Scale = 0.0;
+        };
+
         // The triangles of one surface in a bounding volume hierarchy. Trees over separate ranges of
         // the triangle list share the node array, so one object holds a tree per UV island.
         //
@@ -78,7 +127,10 @@ namespace OloEngine
             // along a space-filling curve, so that one sort serves every depth and a node takes its box
             // from its children. The shape of the tree only decides which value at or below `enough`
             // NearestSquared returns; to within rounding, no caller goes by that value.
-            [[nodiscard]] i32 Build(i32 begin, i32 end)
+            //
+            // `byFacing` keeps triangles that face the same way together, for HasCounterpart: most of
+            // what lies near a point of a thin wall or a slat is its other side.
+            [[nodiscard]] i32 Build(i32 begin, i32 end, bool byFacing = false)
             {
                 if (begin >= end)
                 {
@@ -90,7 +142,7 @@ namespace OloEngine
                 }
                 if (end - begin > kLeafTriangles)
                 {
-                    SortAlongCurve(begin, end);
+                    SortAlongCurve(begin, end, byFacing);
                 }
                 const Triangle* const triangles = m_Triangles.GetData();
                 TriangleCorners* const corners = m_Corners.GetData();
@@ -106,7 +158,8 @@ namespace OloEngine
             [[nodiscard]] f64 NearestSquared(i32 root, const glm::dvec3& point, f64 enough) const
             {
                 f64 best = std::numeric_limits<f64>::max();
-                Walk(root, point, best, [&](i32 triangle)
+                Walk(root, point, best, [](const Node&)
+                     { return true; }, [&](i32 triangle)
                      {
                          f64 weights[3]; // NOLINT(modernize-avoid-c-arrays)
                          best = std::min(best, DistanceSquared(m_Corners.GetData()[triangle], point, weights));
@@ -126,7 +179,9 @@ namespace OloEngine
                 }
                 bool found = false;
                 f64 radius = radiusSquared;
-                Walk(root, point, radius, [&](i32 triangle)
+                bool const anyFacing = !(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z > 0.0);
+                Walk(root, point, radius, [&](const Node& node)
+                     { return anyFacing || MayFace(node, normal); }, [&](i32 triangle)
                      {
                          found = IsCounterpart(triangle, point, normal, radiusSquared);
                          if (found)
@@ -147,6 +202,10 @@ namespace OloEngine
                 static constexpr f32 kMost = std::numeric_limits<f32>::max();
                 f32 Low[3] = { kMost, kMost, kMost };     // NOLINT(modernize-avoid-c-arrays)
                 f32 High[3] = { -kMost, -kMost, -kMost }; // NOLINT(modernize-avoid-c-arrays)
+                // A box around the corners' normals, and the least length an interpolated one can have.
+                f32 NormalLow[3] = { kMost, kMost, kMost };     // NOLINT(modernize-avoid-c-arrays)
+                f32 NormalHigh[3] = { -kMost, -kMost, -kMost }; // NOLINT(modernize-avoid-c-arrays)
+                f32 ShortestNormal = kMost;
                 i32 First = 0;
                 i32 Count = 0; // 0 for an inner node
                 i32 Right = 0; // an inner node's second child
@@ -157,6 +216,7 @@ namespace OloEngine
             {
                 f64 Position[3][3];
                 f64 Normal[3][3];
+                f64 ShortestNormal; // the least length of a normal interpolated between the three, or 0
             };
             // NOLINTEND(modernize-avoid-c-arrays)
 
@@ -172,20 +232,32 @@ namespace OloEngine
                         corners.Normal[k][axis] = vertex.Normal[axis];
                     }
                 }
+                // An interpolated normal is at least as long as its part along the mean of the three, and that
+                // part is at least the smallest of the corners' own.
+                const f64(&n)[3][3] = corners.Normal;
+                f64 const x = n[0][0] + n[1][0] + n[2][0];
+                f64 const y = n[0][1] + n[1][1] + n[2][1];
+                f64 const z = n[0][2] + n[1][2] + n[2][2];
+                if (!std::isfinite(x + y + z))
+                {
+                    for (auto& normal : corners.Normal) // not usable: position alone decides, as for no normal
+                    {
+                        std::ranges::fill(normal, 0.0);
+                    }
+                }
+                else if (f64 const length = std::sqrt(x * x + y * y + z * z); length > 1.0e-9)
+                {
+                    f64 least = std::numeric_limits<f64>::max();
+                    for (i32 k = 0; k < 3; ++k)
+                    {
+                        least = std::min(least, (n[k][0] * x + n[k][1] * y + n[k][2] * z) / length);
+                    }
+                    corners.ShortestNormal = least > 0.0 ? least : 0.0;
+                }
                 return corners;
             }
 
-            // Puts every third bit of the result to a bit of `value`, which has 21.
-            [[nodiscard]] static u64 SpreadBits(u64 value)
-            {
-                value = (value | (value << 32)) & 0x001f00000000ffffull;
-                value = (value | (value << 16)) & 0x001f0000ff0000ffull;
-                value = (value | (value << 8)) & 0x100f00f00f00f00full;
-                value = (value | (value << 4)) & 0x10c30c30c30c30c3ull;
-                return (value | (value << 2)) & 0x1249249249249249ull;
-            }
-
-            void SortAlongCurve(i32 begin, i32 end)
+            void SortAlongCurve(i32 begin, i32 end, bool byFacing)
             {
                 struct Key
                 {
@@ -198,8 +270,7 @@ namespace OloEngine
                 };
                 i32 const count = end - begin;
                 Triangle* const triangles = m_Triangles.GetData() + begin;
-                // The first corner stands for the triangle. In f64: neither the size of a mesh nor its inverse
-                // overflows there.
+                // The first corner stands for the triangle.
                 const auto place = [this](const Triangle& triangle)
                 { return PositionOf(m_Vertices, triangle.Corners[0]); };
                 glm::dvec3 low = place(triangles[0]);
@@ -210,20 +281,16 @@ namespace OloEngine
                     low = glm::min(low, p);
                     high = glm::max(high, p);
                 }
-                f64 const size = std::max({ high.x - low.x, high.y - low.y, high.z - low.z });
-                f64 const scale = size > 0.0 ? 1023.0 / size : 0.0;
-                // 0 for a position that is not finite, which no caller adds.
-                const auto step = [scale](f64 offset)
-                {
-                    f64 const steps = offset * scale;
-                    return SpreadBits(steps > 0.0 && steps < 1024.0 ? static_cast<u64>(steps) : 0u);
-                };
+                CurveOrder const curve(low, high);
                 TArray<Key> keys(count);
                 Key* const key = keys.GetData();
                 for (i32 t = 0; t < count; ++t)
                 {
-                    glm::dvec3 const p = place(triangles[t]);
-                    key[t].Place = step(p.x - low.x) | (step(p.y - low.y) << 1) | (step(p.z - low.z) << 2);
+                    key[t].Place = curve.PlaceOf(place(triangles[t]));
+                    if (byFacing)
+                    {
+                        key[t].Place |= FacingOf(m_Vertices[static_cast<i32>(triangles[t].Corners[0])].Normal) << 32;
+                    }
                     key[t].Item = triangles[t];
                 }
                 std::sort(key, key + count);
@@ -246,6 +313,7 @@ namespace OloEngine
                     const TriangleCorners* const corners = m_Corners.GetData();
                     for (i32 t = begin; t < end; ++t)
                     {
+                        node.ShortestNormal = std::min(node.ShortestNormal, static_cast<f32>(corners[t].ShortestNormal));
                         for (i32 k = 0; k < 3; ++k)
                         {
                             const f64* const p = corners[t].Position[k];
@@ -254,6 +322,9 @@ namespace OloEngine
                                 auto const value = static_cast<f32>(p[axis]);
                                 node.Low[axis] = value < node.Low[axis] ? value : node.Low[axis];
                                 node.High[axis] = value > node.High[axis] ? value : node.High[axis];
+                                auto const normal = static_cast<f32>(corners[t].Normal[k][axis]);
+                                node.NormalLow[axis] = normal < node.NormalLow[axis] ? normal : node.NormalLow[axis];
+                                node.NormalHigh[axis] = normal > node.NormalHigh[axis] ? normal : node.NormalHigh[axis];
                             }
                         }
                     }
@@ -268,10 +339,23 @@ namespace OloEngine
                     {
                         node.Low[axis] = std::min(nodes[left].Low[axis], nodes[node.Right].Low[axis]);
                         node.High[axis] = std::max(nodes[left].High[axis], nodes[node.Right].High[axis]);
+                        node.NormalLow[axis] = std::min(nodes[left].NormalLow[axis], nodes[node.Right].NormalLow[axis]);
+                        node.NormalHigh[axis] = std::max(nodes[left].NormalHigh[axis], nodes[node.Right].NormalHigh[axis]);
                     }
+                    node.ShortestNormal = std::min(nodes[left].ShortestNormal, nodes[node.Right].ShortestNormal);
                 }
                 m_Nodes[id] = node;
                 return id;
+            }
+
+            // Whether a triangle below `node` can pass IsCounterpart's test of the facing: the largest dot
+            // product with `normal` its normals can have, against the least it needs. The margin covers rounding.
+            [[nodiscard]] static bool MayFace(const Node& node, const glm::dvec3& normal)
+            {
+                f64 const most = normal.x * (normal.x > 0.0 ? node.NormalHigh[0] : node.NormalLow[0]) +
+                                 normal.y * (normal.y > 0.0 ? node.NormalHigh[1] : node.NormalLow[1]) +
+                                 normal.z * (normal.z > 0.0 ? node.NormalHigh[2] : node.NormalLow[2]);
+                return !(most < kSameFacingCosine * node.ShortestNormal - 1.0e-3);
             }
 
             // How far `value` lies outside [low, high].
@@ -290,8 +374,9 @@ namespace OloEngine
 
             // Visits the triangles of every leaf nearer than `limit`, nearest subtree first, until
             // `visit` returns true. `limit` is read afresh each time, so a visitor may shrink it.
-            template<typename Visit>
-            void Walk(i32 root, const glm::dvec3& point, const f64& limit, Visit&& visit) const
+            // A node `enter` refuses is skipped with all below it.
+            template<typename Enter, typename Visit>
+            void Walk(i32 root, const glm::dvec3& point, const f64& limit, Enter&& enter, Visit&& visit) const
             {
                 if (root == kNoTree)
                 {
@@ -305,6 +390,8 @@ namespace OloEngine
                 Entry stack[kMaxDepth]; // NOLINT(modernize-avoid-c-arrays): indexed millions of times
                 i32 depth = 0;
                 const Node* const nodes = m_Nodes.GetData();
+                const auto distanceTo = [&](const Node& node)
+                { return enter(node) ? BoxDistanceSquared(node, point) : std::numeric_limits<f64>::infinity(); };
                 stack[depth++] = { root, BoxDistanceSquared(nodes[root], point) };
                 while (depth > 0)
                 {
@@ -325,8 +412,8 @@ namespace OloEngine
                         }
                         continue;
                     }
-                    Entry nearChild{ entry.Id + 1, BoxDistanceSquared(nodes[entry.Id + 1], point) };
-                    Entry farChild{ node.Right, BoxDistanceSquared(nodes[node.Right], point) };
+                    Entry nearChild{ entry.Id + 1, distanceTo(nodes[entry.Id + 1]) };
+                    Entry farChild{ node.Right, distanceTo(nodes[node.Right]) };
                     if (farChild.DistanceSquared < nearChild.DistanceSquared)
                     {
                         std::swap(nearChild, farChild);
@@ -535,6 +622,35 @@ namespace OloEngine
         m_Origin = low;
         glm::dvec3 const size = high - low;
         m_Extent = std::max({ size.x, size.y, size.z });
+
+        // MeasureLostSurface tries the triangle the sample before found. In this order that is a neighbour
+        // facing the same way, and most samples need no search.
+        CurveOrder const curve(low, high);
+        for (TArray<Sample>& samples : m_Samples)
+        {
+            struct Key
+            {
+                u64 Place = 0; // facing, place, index: one order, whatever the sort does with equal keys
+                [[nodiscard]] bool operator<(const Key& other) const
+                {
+                    return Place < other.Place;
+                }
+            };
+            i32 const count = samples.Num();
+            TArray<Key> keys(count);
+            for (i32 i = 0; i < count; ++i)
+            {
+                keys[i].Place = (FacingOf(samples[i].Normal) << 61) | (curve.PlaceOf(samples[i].Position) << 31) | static_cast<u64>(i);
+            }
+            std::sort(keys.GetData(), keys.GetData() + count);
+            TArray<Sample> ordered;
+            ordered.Reserve(count);
+            for (i32 i = 0; i < count; ++i)
+            {
+                ordered.Add(samples[static_cast<i32>(keys[i].Place & 0x7fffffffull)]);
+            }
+            samples = MoveTemp(ordered);
+        }
 
         // ---- UV islands -----------------------------------------------------------------------
         TArray<i32> parent(vertexCount);
@@ -776,7 +892,7 @@ namespace OloEngine
                     surface.Add(part[t], part[t + 1], part[t + 2]);
                 }
             }
-            i32 const root = surface.Build(0, surface.Num());
+            i32 const root = surface.Build(0, surface.Num(), true);
 
             TArray<Sample> left = m_Samples[p];
             f64 leftArea = 0.0;
@@ -793,11 +909,19 @@ namespace OloEngine
                 leftArea = 0.0;
                 bool filled = false;
                 i32 hint = -1;
+                Sample last;
+                bool found = false;
                 i32 remaining = 0;
                 for (i32 i = 0; i < left.Num(); ++i)
                 {
                     Sample const sample = left[i];
-                    if (surface.HasCounterpart(root, sample.Position, sample.Normal, radius * radius, hint))
+                    // Copies of a part in one place give the same sample again.
+                    if (i == 0 || !Math::BitwiseEqual(sample.Position, last.Position) || !Math::BitwiseEqual(sample.Normal, last.Normal))
+                    {
+                        found = surface.HasCounterpart(root, sample.Position, sample.Normal, radius * radius, hint);
+                        last = sample;
+                    }
+                    if (found)
                     {
                         continue;
                     }
