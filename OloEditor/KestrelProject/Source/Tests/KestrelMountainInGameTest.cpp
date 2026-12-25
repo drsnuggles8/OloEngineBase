@@ -8,8 +8,8 @@
 //   Bare     the same with the simulation's snow not drawn: open ground;
 //   NoForm   bare too, the ground as the simulation has it, lit by its own slope.
 // Form alone also gets the strategy camera's own views (the first of a new game, the edge of the play
-// area to its left, the ground from near, straight down from the highest zoom) and then a day of rain
-// and one of snowfall.
+// area to its left, the ground from near, straight down from the highest zoom) and then a day of rain,
+// one of snowfall and one dry under cloud.
 // The horizon's heights and mesh are the same in both: for those, compare with a build from before #2173.
 // The eyes are those of tools/kestrel-terrain/preview_form.py.
 // OLO_KESTREL_MOUNTAIN_DAY=70 shows it in January. OLO_KESTREL_MOUNTAIN_SHOTS=9_6km_Noon_Rain,9_6km_Noon_Snowfall
@@ -180,7 +180,7 @@ namespace Kestrel::Tests
             const auto shade = Renderer3D::GetRendererSettings().MountainShade;
             EXPECT_NE(shade, MountainShadeQuality::Off);
             // A day for each change that cannot be taken back; the shade is switched within one.
-            const std::vector<std::vector<std::string_view>> days{ { "Form", "NoShade" }, { "Rain" }, { "Snowfall" }, { "Bare" }, { "NoForm" } };
+            const std::vector<std::vector<std::string_view>> days{ { "Form", "NoShade" }, { "Rain" }, { "Snowfall" }, { "Overcast" }, { "Bare" }, { "NoForm" } };
             for (sizet later = 0; later < days.size(); ++later)
             {
                 // The day's weather is written, not waited for.
@@ -188,6 +188,7 @@ namespace Kestrel::Tests
                     ASSERT_NO_FATAL_FAILURE(advance((day + later) * kDay));
                 const bool rain = days[later].front() == "Rain";
                 const bool falls = rain || days[later].front() == "Snowfall";
+                const bool overcast = falls || days[later].front() == "Overcast";
                 auto& today = Weather::Find(*scene)->Today;
                 today.PrecipitationStartHour = 0;
                 today.PrecipitationHours = 24;
@@ -196,7 +197,7 @@ namespace Kestrel::Tests
                 for (auto* sky : { &today.Station, &today.Summit })
                 {
                     sky->PrecipitationMm = falls ? 24.0f : 0.0f;
-                    sky->CloudFraction = falls ? 0.95f : 0.05f;
+                    sky->CloudFraction = overcast ? 0.95f : 0.05f;
                 }
                 if (days[later].front() == "Bare")
                     Renderer3D::GetSnowSettings().Surface.Enabled = false; // the simulation's snow (#2165), on ground and trees
