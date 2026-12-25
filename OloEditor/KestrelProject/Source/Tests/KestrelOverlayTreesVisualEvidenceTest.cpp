@@ -301,18 +301,17 @@ namespace Kestrel::Tests
         // The shown overlay as an ordinary decal, which covers trees too, or as the overlay again.
         const auto drawAsBefore = [&](bool before)
         {
+            const std::string overlay = "Terrain Data Overlay", ordinary = "Ordinary decal"; // the engine's tag, and any other
             for (const OloEngine::UUID child : terrain.Children())
             {
-                const auto entity = scene->TryGetEntityWithUUID(child);
-                if (!entity || !entity->HasComponent<DecalComponent>() || !scene->IsRuntimeOwned(*entity))
+                auto entity = scene->TryGetEntityWithUUID(child);
+                if (!entity || !entity->HasComponent<DecalComponent>())
                     continue;
-                static std::string s_Tag;
-                auto& tag = entity->GetComponent<TagComponent>().Tag;
-                if (before)
-                    s_Tag = std::exchange(tag, "Ordinary decal");
-                else
-                    tag = s_Tag;
-                return;
+                if (auto& tag = entity->GetComponent<TagComponent>().Tag; tag == (before ? overlay : ordinary))
+                {
+                    tag = before ? ordinary : overlay;
+                    return;
+                }
             }
             FAIL() << "no overlay to change";
         };
