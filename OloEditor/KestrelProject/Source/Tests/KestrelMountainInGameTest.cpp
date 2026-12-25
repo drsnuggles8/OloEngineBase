@@ -12,7 +12,8 @@
 // and one of snowfall.
 // The horizon's heights and mesh are the same in both: for those, compare with a build from before #2173.
 // The eyes are those of tools/kestrel-terrain/preview_form.py.
-// OLO_KESTREL_MOUNTAIN_DAY=70 shows it in January.
+// OLO_KESTREL_MOUNTAIN_DAY=70 shows it in January. OLO_KESTREL_MOUNTAIN_SHOTS=9_6km_Noon_Rain,9_6km_Noon_Snowfall
+// takes these pictures alone.
 // Run in its own process with OLO_KESTREL_MOUNTAIN=vulkan or gl. Writes PNGs into git-ignored
 // OloEditor/assets/tests/visual/mountain/.
 
@@ -39,6 +40,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <string>
@@ -75,6 +77,8 @@ namespace Kestrel::Tests
             { "6_Edge", FirstDescent::kOverlook + glm::vec3(900.0f, 0.0f, 0.0f), FirstDescent::OverlookTarget() + glm::vec3(900.0f, 0.0f, 0.0f) },
             { "7_Near", { -2350.0f, 0.0f, 2050.0f }, { -2440.0f, 0.0f, 2130.0f } }, // both at 0: on the ground
             { "8_Down", { 0.0f, 17'000.0f, -10.0f }, { 0.0f, 800.0f, 0.0f } },
+            // The tow of the first descent from 6 km, 55 degrees down: the last picture of the film plan kestrel-zoom.
+            { "9_6km", { 3545.0f, 5658.0f, 637.0f }, { 3545.0f, 743.0f, -2805.0f } },
         };
 
         struct Hour
@@ -127,6 +131,12 @@ namespace Kestrel::Tests
             u64 day = 6;
             if (const auto wanted = Env::Get("OLO_KESTREL_MOUNTAIN_DAY"))
                 day = std::stoull(*wanted);
+            std::string shots;
+            if (const auto wanted = Env::Get("OLO_KESTREL_MOUNTAIN_SHOTS"); wanted && !wanted->empty())
+                shots = "," + *wanted + ",";
+            const auto isWanted = [&shots](const View& view, const Hour& hour, std::string_view stage)
+            { return shots.empty() || shots.contains("," + std::string(view.Name) + "_" + hour.Name + "_" + std::string(stage) + ","); };
+            u32 taken = 0;
             const std::string season = day == 6 ? "" : "_Day" + std::to_string(day);
             for (u64 passed = 1; passed <= day; ++passed)
                 ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, passed * kDay, 0));
@@ -178,6 +188,11 @@ namespace Kestrel::Tests
                     ASSERT_NO_FATAL_FAILURE(DropForm(ground.GetComponent<TerrainComponent>()));
                 for (const Hour& hour : kHours)
                 {
+                    const auto isWantedNow = [&](const View& view)
+                    { return std::ranges::any_of(days[later], [&](std::string_view stage)
+                                                 { return isWanted(view, hour, stage); }); };
+                    if (std::ranges::none_of(kViews, isWantedNow) && std::ranges::none_of(kGameViews, isWantedNow))
+                        continue;
                     const u64 time = (day + later) * kDay + hour.Time;
                     ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, time, 0));
                     std::cout << "[Mountain] " << days[later].front() << ' ' << hour.Name << '\n';
@@ -195,6 +210,9 @@ namespace Kestrel::Tests
                             views.insert(views.end(), std::begin(kGameViews), std::end(kGameViews));
                         for (const View& view : views)
                         {
+                            if (!isWanted(view, hour, stage))
+                                continue;
+                            ++taken;
                             glm::vec3 eye = view.Eye;
                             const auto floor = C::GroundHeight(*scene, glm::vec2(eye.x, eye.z));
                             ASSERT_TRUE(floor) << view.Name;
@@ -224,6 +242,7 @@ namespace Kestrel::Tests
                     }
                 }
             }
+            EXPECT_GT(taken, 0u) << "OLO_KESTREL_MOUNTAIN_SHOTS names no picture of this test";
             Renderer3D::GetRendererSettings().MountainShade = shade;
             Renderer3D::GetSnowSettings().Surface.Enabled = true;
         }
