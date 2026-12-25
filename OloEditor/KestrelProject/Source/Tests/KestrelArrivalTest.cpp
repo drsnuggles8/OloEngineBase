@@ -594,10 +594,12 @@ namespace Kestrel::Tests
     // Acceptance: never on or off the screen in one frame. At the watch speed, over the
     // coach in the morning and one in the afternoon, whoever is drawn for the first time or the last is at
     // a coach's door, in a house or in a hut, and nobody jumps in between.
-    void WatchTheValley(bool withPatrol)
+    // The resort has a ski patrol, as every new game has. A lab without one may move somebody who
+    // is hurt on a run of a few seconds from where they fell to the run's end (guests.md).
+    TEST(KestrelArrival, NobodyAppearsOrVanishesInTheOpen)
     {
         Resort resort;
-        ASSERT_NO_FATAL_FAILURE(resort.Open(withPatrol));
+        ASSERT_NO_FATAL_FAILURE(resort.Open(/*withPatrol=*/true));
         auto& scene = *resort.World;
         constexpr f32 kStep = 0.2f;
         u32 appeared = 0, vanished = 0, coaches = 0;
@@ -695,16 +697,5 @@ namespace Kestrel::Tests
         EXPECT_GT(appeared, 10u);
         EXPECT_GT(vanished, 10u);
         EXPECT_GT(coaches, 0u);
-    }
-
-    // As the player has it: a new game opens with a ski patrol.
-    TEST(KestrelArrival, NobodyAppearsOrVanishesInTheOpen)
-    {
-        ASSERT_NO_FATAL_FAILURE(WatchTheValley(true));
-    }
-
-    TEST(KestrelArrival, NobodyAppearsOrVanishesInTheOpenWithoutAPatrol)
-    {
-        ASSERT_NO_FATAL_FAILURE(WatchTheValley(false));
     }
 } // namespace Kestrel::Tests
