@@ -76,6 +76,7 @@ namespace Kestrel.UI
         internal const string SnowTopic = "snow", NobodyTopic = "nobody", UnopenedTopic = "unopened";
         // Guests set out in the first three hours after the lifts open (Guests::Tuning::kArrivalWindowSeconds).
         private const long ArrivalSeconds = 3 * 3600;
+        private const long FirstMinutes = 600;
 
         public static void Add(List<ResortProblem> problems, IResortStateView view, IReadinessView game)
         {
@@ -173,7 +174,8 @@ namespace Kestrel.UI
         private static ResortProblem? Nobody(List<ResortProblem> problems, IResortStateView view, IReadinessView game, IBuildingView lift, Readiness it,
                                              IBuildingView dry, SnowNeed need, bool awaitsPatrol)
         {
-            if (!view.InSkiSeason || !(game.Demand is DemandToday demand) || !demand.NobodyComes)
+            // When an advance stops as the lifts open, the demand is still the day before's for a frame.
+            if (!view.InSkiSeason || SinceOpening(view) < FirstMinutes || !(game.Demand is DemandToday demand) || !demand.NobodyComes)
                 return null;
             ulong place = lift.Id;
             string why, helps;

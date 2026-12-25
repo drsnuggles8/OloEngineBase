@@ -677,6 +677,10 @@ namespace Kestrel.UI
             view.Demand = new DemandToday(19, 0, 500, 500);
             ExpectEqual(null, Why(3), "nineteen are no proof");
             view.Demand = new DemandToday(80, 0, 500, 500);
+            ulong nine = view.NowSeconds;
+            view.NowSeconds = nine / day * day + 8 * hour + 30 * 60 - 60;
+            ExpectEqual(null, Why(3), "as the lifts open the counts are the day before's");
+            view.NowSeconds = nine;
             ExpectEqual("Larch Meadow is closed: not enough snow.", Why(3), "the snow");
             ExpectEqual("3 4 Nobody comes today|2 4 Larch Meadow is closed: not enough snow", Rows(Look(view.Now)), "the worst first, and it shows the run");
             ExpectEqual(1, Told("Nobody comes today."), "told once that day");
