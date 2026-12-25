@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "Tools" / "ArtPipel
 import kestrel_alpine_kit as kit  # noqa: E402
 import kestrel_art as art  # noqa: E402
 import kestrel_slope_kit as slope  # noqa: E402
+import kestrel_slope_sheets  # noqa: E402,F401  the picture
 
 WIDE, FOOT, HEAD = 1.62, 0.86, 2.06  # between the posts, the board's lower and upper edge
 RIDGE, HALF, PITCH = 2.44, 0.34, 0.62
@@ -35,7 +36,7 @@ def map_board(snow: float = 0.0) -> art.Builder:
     for k in range(n):
         kit.plank(b, (0, FOOT + high * (k + 0.5), -0.050 + 0.012 * (k % 2)), (WIDE + 0.02, high + 0.022, 0.024), rng.choice((TIMBER, "TrimTimber:dark2")), rng, bevel=0.004)
     side = 1.04
-    b.picture(-half + 0.075, FOOT + 0.08, side, side, 0.016, 0.030, "TrimJoinery:map", STAIN, margin=0.045)
+    b.picture(-half + 0.075, FOOT + 0.08, side, side, 0.016, 0.030, "PisteMap:picture", STAIN, margin=0.045)
     for k, colour in enumerate(("Blue", "Red", "Black")):
         slope.disc(b, (half - 0.215, FOOT + 0.97 - 0.31 * k, 0.004), 0.115, f"TrimBoards:disc{colour}", back=None, segments=20)
     kit.plank(b, (0, FOOT - 0.040, 0.065), (WIDE + 0.24, 0.036, 0.20), TIMBER, rng, bevel=0.009)

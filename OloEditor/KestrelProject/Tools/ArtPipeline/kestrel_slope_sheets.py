@@ -1,6 +1,6 @@
 """Trim sheets for the slopes: piste furniture, signs and the props beside a run (#2147 part 2).
 
-Four sheets, painted by the same means as kestrel_scans' own (CC0 scans plus seeded wear):
+Sheets, painted by the same means as kestrel_scans' own (CC0 scans plus seeded wear):
 
 - TrimSlope: sign paint on steel, poles, planks, rope and cloth, for whatever stands on a piste.
 - TrimSigns: every lettered board, disc and plate of the lifts and slopes. All of it is cells.
@@ -86,9 +86,12 @@ TRIMS = {
         "tail": Band(864, 1024, (896, 1024)),
     },
 }
+TRIMS["PisteMap"] = {"picture": Band(0, 1024, (0, 1024))}  # the panorama board's picture and nothing else, so that another can take its place
 scans.TRIMS.update(TRIMS)
 for _name, _what in (("TrimSlope", "Sign paint, poles, planks, rope and cloth of the piste"), ("TrimSigns", "Lettered boards, discs and plates"), ("TrimBoards", "Blank markers and arrow boards for the game's own names, with their posts"), ("TrimProps", "Striped canvas, beech, staves, tin and blanket"), ("TrimMachine", "The groomer's paint, track, rust, lamps and seat")):
     LIBRARY[_name] = _m(_name, _what, repeat=SHEET_METRES, size=SHEET * MAP_SCALE, maps=_name, scanned=True, sheet=True)
+
+LIBRARY["PisteMap"] = _m("PisteMap", "The painted mountain on the panorama board (kestrel_panorama.py)", repeat=1.0, size=1024, maps="PisteMap", sheet=True)
 
 # Glass one looks through, and the silvered bowl of a lamp. Glass is written as a thin dark metal: a blended surface shows only its
 # `alpha` of a reflection, and as glass proper (4 %) that is nothing. 0.34 x 0.24 gives the 8 % that a pane's two faces throw back.
@@ -762,16 +765,16 @@ def straw(rng, height: int, width: int) -> Surface:
 
     color = np.full((height, width, 3), (0.23, 0.165, 0.08), np.float32)
     lift = np.zeros((height, width), np.float32)
-    layers = 9
+    layers = 12
     for layer in range(layers):
         pale = 0.45 + 0.55 * layer / (layers - 1)
         stalk, tone = Image.new("L", (width, height), 0), Image.new("L", (width, height), 0)
         one, two = ImageDraw.Draw(stalk), ImageDraw.Draw(tone)
-        for _ in range(round(width * height / 6400)):
-            x, y, long = rng.uniform(-px(300), width + 40), rng.uniform(-10, height + 10), rng.uniform(px(90), px(300))
-            a = rng.normal(0, 0.30) if rng.random() < 0.82 else rng.uniform(-1.4, 1.4)
+        for _ in range(round(width * height / 2300)):
+            x, y, long = rng.uniform(-px(300), width + 40), rng.uniform(-10, height + 10), rng.uniform(px(60), px(210))
+            a = rng.normal(0, 0.24) if rng.random() < 0.86 else rng.uniform(-1.4, 1.4)
             end = x + math.cos(a) * long, y + math.sin(a) * long
-            thick = int(rng.integers(round(px(2.4)), round(px(5.2)) + 1))
+            thick = max(1, round(px(rng.uniform(0.9, 2.1))))  # a stalk is 3 to 5 mm thick, on a picture one metre wide
             one.line([(x, y), end], fill=255, width=thick)
             two.line([(x, y), end], fill=int(rng.integers(120, 255)), width=thick)
         on = np.asarray(stalk, np.float32) / 255
@@ -782,10 +785,22 @@ def straw(rng, height: int, width: int) -> Surface:
     s = blank(height, width, (1, 1, 1), 0.88)
     s.color = np.clip(color * (0.93 + 0.14 * noise(height, width, 5, rng, 4))[..., None], 0, 1).astype(np.float32)
     s.ao = (0.55 + 0.45 * lift).astype(np.float32)
-    s.slope = np.clip(gradient(blur(lift, 1.6) * 0.0050, working_pixel()), -1.2, 1.2)
+    s.slope = np.clip(gradient(blur(lift, 1.0) * 0.0026, working_pixel()), -1.2, 1.2)
+    return s
+
+
+def piste_map(rng) -> Surface:
+    """The panorama on its board: varnished paper, a little uneven where it was pasted down."""
+    from kestrel_panorama import paint as panorama
+
+    size = 1024
+    s = blank(size, size, (1, 1, 1), 0.42)
+    s.color = panorama(size)
+    s.color = np.clip(s.color * (0.975 + 0.04 * noise(size, size, 6, rng, 4))[..., None], 0, 1).astype(np.float32)
+    s.slope = np.clip(gradient(0.0006 * noise(size, size, 9, rng, 3), 1.04 / size), -0.3, 0.3)
     return s
 
 
 # Name -> (builder, seed), as in kestrel_scans.SETS.
-SETS = {"TrimSlope": (trim_slope, 41), "TrimSigns": (trim_signs, 42), "TrimBoards": (trim_boards, 45), "TrimProps": (trim_props, 43), "TrimMachine": (trim_machine, 44)}
+SETS = {"PisteMap": (piste_map, 48), "TrimSlope": (trim_slope, 41), "TrimSigns": (trim_signs, 42), "TrimBoards": (trim_boards, 45), "TrimProps": (trim_props, 43), "TrimMachine": (trim_machine, 44)}
 scans.SETS.update(SETS)

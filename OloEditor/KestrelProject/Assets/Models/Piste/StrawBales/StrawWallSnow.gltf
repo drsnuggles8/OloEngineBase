@@ -101,63 +101,63 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 2601,
+   "count": 3060,
    "max": [
-    1.8224468231201172,
-    0.7342625856399536,
-    1.1246542930603027
+    2.3638107776641846,
+    0.7247380018234253,
+    0.661846399307251
    ],
    "min": [
-    -1.8774340152740479,
-    -0.0381385013461113,
-    -1.0322532653808594
+    -2.370561122894287,
+    -0.03177769482135773,
+    -0.9224556088447571
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 2601,
+   "count": 3060,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 2601,
+   "count": 3060,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 4941,
+   "count": 5400,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 443,
+   "count": 434,
    "max": [
-    1.735405445098877,
+    2.319918632507324,
     0.7672619819641113,
-    1.0505177974700928
+    0.6015523076057434
    ],
    "min": [
-    -1.7976542711257935,
+    -2.334641933441162,
     0.299990177154541,
-    -0.9974052906036377
+    -0.8739804029464722
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 443,
+   "count": 434,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 443,
+   "count": 434,
    "type": "VEC2"
   },
   {
@@ -170,56 +170,56 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 31212,
+   "byteLength": 36720,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 31212,
-   "byteOffset": 31212,
+   "byteLength": 36720,
+   "byteOffset": 36720,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 20808,
-   "byteOffset": 62424,
+   "byteLength": 24480,
+   "byteOffset": 73440,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 9882,
-   "byteOffset": 83232,
+   "byteLength": 10800,
+   "byteOffset": 97920,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 5316,
-   "byteOffset": 93116,
+   "byteLength": 5208,
+   "byteOffset": 108720,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5316,
-   "byteOffset": 98432,
+   "byteLength": 5208,
+   "byteOffset": 113928,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3544,
-   "byteOffset": 103748,
+   "byteLength": 3472,
+   "byteOffset": 119136,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3456,
-   "byteOffset": 107292,
+   "byteOffset": 122608,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 110748,
+   "byteLength": 126064,
    "uri": "StrawWallSnow.bin"
   }
  ],

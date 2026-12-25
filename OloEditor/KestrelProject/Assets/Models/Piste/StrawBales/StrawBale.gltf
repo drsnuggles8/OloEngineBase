@@ -66,67 +66,67 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 450,
+   "count": 588,
    "max": [
-    0.45524659752845764,
-    0.40447691082954407,
-    0.31309768557548523
+    0.5036922097206116,
+    0.3891682028770447,
+    0.3033211827278137
    ],
    "min": [
-    -0.45524659752845764,
-    -0.007133981212973595,
-    -0.31154489517211914
+    -0.4938424825668335,
+    -0.0017995595699176192,
+    -0.30180686712265015
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 450,
+   "count": 588,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 450,
+   "count": 588,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 774,
+   "count": 912,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 5400,
+   "byteLength": 7056,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5400,
-   "byteOffset": 5400,
+   "byteLength": 7056,
+   "byteOffset": 7056,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3600,
-   "byteOffset": 10800,
+   "byteLength": 4704,
+   "byteOffset": 14112,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1548,
-   "byteOffset": 14400,
+   "byteLength": 1824,
+   "byteOffset": 18816,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 15948,
+   "byteLength": 20640,
    "uri": "StrawBale.bin"
   }
  ],

@@ -3,8 +3,9 @@
 Pressed bales, 0.90 x 0.46 x 0.36 m, tied twice with wire, to soften a fall.
 
 - `StrawBale`, `StrawBaleSnow`: one.
-- `StrawWall`, `StrawWallSnow`: nine of them, two courses in a half ring with 1.3 m of room inside, for the uphill side of a lift tower
-  or a hydrant. The ring's closed side looks to +Z: turn that side uphill.
+- `StrawWall`, `StrawWallSnow`: nine of them, two courses in a shallow bow 4.6 m wide, for the uphill side of a lift tower or a hydrant.
+  Its outer side looks to +Z: turn that side uphill. Its origin belongs 1.6 m uphill of the middle of a chairlift's tower (its feet are
+  2.5 m apart), and 0.9 m uphill of a T-bar's.
 
 **Reasoned, not from a photograph of the time:** everything here. Straw at towers and at the edge of race courses is known practice of those years; no licensed photograph of it was found.
 

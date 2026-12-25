@@ -42,7 +42,7 @@ def _cell(width: int, height: int, seed: int, strands: int, sway: float, thick: 
         round_ = np.sqrt(np.clip(1 - (np.abs(x - middle) / np.maximum(half, 1e-4)) ** 2, 0, 1)) * (v < long) * (v > start)
         lift = round_ * (0.62 + 0.38 * i / strands)
         over = lift > top
-        tone = np.where(over & (inside > 0.3), rng.uniform(0.87, 1.09), tone)
+        tone = np.where(over & (inside > 0.3), rng.uniform(0.62, 1.16), tone)  # strands one can tell apart: even in tone, a lock is a plate
         top = np.maximum(top, lift)
         cover = np.maximum(cover, inside)
     return cover, top, tone * (0.78 + 0.26 * top)
@@ -73,12 +73,12 @@ def sheet() -> dict[str, np.ndarray]:
     fine = 4 * SIZE
     color = np.concatenate([np.full((fine, fine, 3), 0.80), np.zeros((fine, fine, 1))], 2)
     normal, orm = np.zeros((fine, fine, 3)), np.zeros((fine, fine, 3))
-    normal[..., 2], orm[...] = 1, (1.0, 0.66, 0.0)
+    normal[..., 2], orm[...] = 1, (1.0, 0.86, 0.0)
     makes = {"lock": (11, 90, 0.08, 0.042, 0.42, 0.02), "wave": (12, 64, 0.13, 0.066, 0.24, 0.05), "wisp": (13, 15, 0.24, 0.062, 0.75, 0.10), "short": (14, 80, 0.05, 0.030, 0.75, 0.03, 0.55)}  # single hairs that begin and end anywhere
     for kind, (seed, *shape) in makes.items():
         a, b = (round(u * fine) for u in CELLS[kind])
         cover, top, tone = _cell(b - a, fine, seed, *shape)
-        color[:, a:b, :3] = np.clip(0.80 * tone, 0, 1)[..., None]
+        color[:, a:b, :3] = np.clip(0.80 * tone * (0.62 + 0.38 * top), 0, 1)[..., None]
         color[:, a:b, 3] = cover
         dx = np.gradient(top, axis=1) * 1.7
         n = np.stack([-dx, np.zeros_like(dx), np.ones_like(dx)], -1)
@@ -253,7 +253,10 @@ def waves(s: Strips, band: tuple) -> None:
     for turn in (140, 154, 168):
         top = edge(turn)
         s.both([(turn, top - 1.0, 0.0010), (turn + 7, top - 11, 0.0028), (turn - 1, top - 22, 0.0034), (turn + 9, -48, 0.0040), (turn + 5, s.bottom(turn + 7) + 5, 0.0030)], 0.036, "wave", 7, 0.88, hang=0.008)
-    s.both([(58, edge(58) - 2, 0.001), (62, -14, 0.003), (60, -28, 0.004), (65, -37, 0.006)], 0.011, "wisp", 5, 0.8)
+    s.both([(58, edge(58) - 2, 0.001), (62, -14, 0.003), (60, -28, 0.004), (65, -37, 0.006)], 0.011, "wisp", 4, 0.8)
+    for turn in (72, 104, 138, 163):  # ends that got away: the lower edge is no line
+        low = s.bottom(turn)
+        s.both([(turn - 3, low + 13, 0.0030), (turn + 1, low + 4, 0.0060), (turn + 2, low - 1, 0.0070)], 0.016, "wisp", 2, 0.9, hang=0.016)
 
 
 def swept_back(s: Strips, band: tuple) -> None:

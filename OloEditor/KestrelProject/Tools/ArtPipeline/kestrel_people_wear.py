@@ -331,6 +331,8 @@ def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, cuff: float = 0
     # The rib grips the head at its lower edge: behind, where the skull runs in to the nape, it follows. Standing off there, it is a hoop.
     grip = np.minimum(ring, _round(np.maximum(s.outline(low, full), s.outline(low + 0.012, full)), 8) + 0.004)
     close = lambda angle: np.interp(angle, turn_, grip, period=2 * math.pi)  # noqa: E731
+    nape = np.minimum(grip, _round(s.outline(low - 0.008, full), 8) + 0.0035)  # what its edge lies on behind, with the hair between
+    lies = lambda angle: np.interp(angle, turn_, nape, period=2 * math.pi)  # noqa: E731
     knee, high = low + cuff + 0.010, s.top + air
     full_ = 2.0 if pompom else 2.45  # without a pompom one sees the tip, and that is round
 
@@ -351,7 +353,12 @@ def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, cuff: float = 0
     def band(angle, k, off):
         wave = 0.0022 * np.sin(3 * angle + seed) + 0.0014 * np.sin(5 * angle + 2 * seed)
         loose = 1 + 0.10 * np.sin(4 * angle + seed)
-        return s.at(angle, low + cuff * k + wave * (0.3 + 0.7 * soft_step(0.3, 0.9, k)), close(angle) + (at(angle) - close(angle)) * soft_step(-0.15, 0.55, k) + off * loose)
+        # Over the nape the edge hangs lower and lies on, and the rib runs in to it in one long curve: seen from the side it is no corner.
+        behind = soft_step(0.10, 0.90, -np.sin(angle))
+        edge = close(angle) + (lies(angle) - close(angle)) * behind
+        rise = soft_step(-0.15, 0.55, k) * (1 - behind) + np.sin(math.pi / 2 * np.clip(k, 0, 1)) * behind
+        off = off * (1 - 0.62 * behind * soft_step(0.8, 0.0, k))
+        return s.at(angle, low + cuff * k - 0.006 * behind * soft_step(0.75, 0.0, k) + wave * (0.3 + 0.7 * soft_step(0.3, 0.9, k)), edge + (at(angle) - edge) * rise + off * loose)
 
     def drawn(surface, rows, m, tip=False):
         """A surface as rings of `m` points; `tip` closes it at the top."""
@@ -370,7 +377,7 @@ def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, cuff: float = 0
     parts = {"crown": rigid(p, f, "Head", {"turn": np.append(a, 0.0)})}
     p, f, a = drawn(band, fold, full)
     parts["band"] = rigid(p, f, "Head", {"turn": a})
-    light = {"crown": drawn(crown, course(8), 32, tip=True)[:2], "band": drawn(band, [fold[i] for i in (1, 3, 5, 7)], 32)[:2]}
+    light = {"crown": drawn(crown, course(8), 32, tip=True)[:2], "band": drawn(band, [fold[i] for i in (1, 2, 3, 5, 7)], 28)[:2]}
     if pompom:
         c = crown(np.linspace(0, 2 * math.pi, 9)[:-1], np.full(8, high - 0.0005)).mean(0) + s.up * pompom * 0.62 - s.ahead * 0.004
 

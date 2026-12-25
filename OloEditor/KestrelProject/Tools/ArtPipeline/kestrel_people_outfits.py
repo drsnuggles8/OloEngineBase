@@ -530,7 +530,7 @@ def loden() -> Figurine:
         wear.anorak_trimmings(f.bits[k], CELLS, ja, k)
     cap = knitted(f)
     f.add(Part("collar", "Outfit", wear.roll_neck(m), (112, 56, 30), front_back, paint.roll_collar, fields=neck_axis))
-    f.add(Part("trousers", "Outfit", wear.trimmed(calmed(tr), lambda c: c[:, 1] < 0.900, lambda p: 0.032 * step(0.826, 0.868, p[:, 1])), (760, 410, 212), legs, paint.ski_trousers, both_sides=(0, 1), keep=crotch, **folds))
+    f.add(Part("trousers", "Outfit", wear.trimmed(calmed(tr), lambda c: c[:, 1] < 0.900, lambda p: 0.032 * step(0.826, 0.868, p[:, 1])), (720, 396, 206), legs, paint.ski_trousers, both_sides=(0, 1), keep=crotch, **folds))
     dress_head(f, cap=cap, collar=above(1.506))
     f.strips = HAIR["loden"](m)[1]
     gear(f, "hickory", cap=cap)
@@ -611,7 +611,7 @@ def garnet() -> Figurine:
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.945, lambda p: 0.024 * step(0.868, 0.908, p[:, 1])), (780, 410, 220), legs, paint.ski_trousers, both_sides=(0, 1), keep=crotch, **folds))
     ((_, hair), (_, band)), f.strips = HAIR["garnet"](m)
     f.add(Part("hairband", "Outfit", band, (320, 110, 44), quarters((0, 1.66, 0), (0, 0.95, -0.31)), paint.headband, fields=around_head(BAND[0])))
-    f.add(Part("hair", "Head", hair, (1010, 420, 170), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
+    f.add(Part("hair", "Head", hair, (965, 420, 170), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
     f.lips = 0.80
     dress_head(f, hair=0.0, counts=(1480, 660, 320), tuck=0.15, under=[hair, band], collar=above(1.496))
     gear(f, "red", goggles=False)

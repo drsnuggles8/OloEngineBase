@@ -7,19 +7,19 @@ AssetSpec:
   Parts:
     - Mesh: StrawBale.gltf
       Kind: SmallProp
-      Size: [0.91, 0.4, 0.62]
-      Footprint: [-0.5, -0.35, 0.5, 0.35]
+      Size: [1.0, 0.39, 0.61]
+      Footprint: [-0.53, -0.35, 0.53, 0.35]
       CloseUps:
         - [1.0, 0.9, 1.4, 0, 0.2, 0, 44]
       Notes:
         Good: >-
-          Pressed straw that bulges between its two wires.
+          Pressed straw with straight sides, two wires that cut in, loose stalks at the edges.
         Not there yet: >-
           One bale; turn it to vary.
     - Mesh: StrawBaleSnow.gltf
       Kind: SmallProp
-      Size: [0.91, 0.44, 0.62]
-      Footprint: [-0.5, -0.35, 0.5, 0.35]
+      Size: [1.0, 0.44, 0.61]
+      Footprint: [-0.53, -0.35, 0.53, 0.35]
       CloseUps:
         - [1.0, 0.9, 1.4, 0, 0.2, 0, 44]
       Notes:
@@ -29,22 +29,22 @@ AssetSpec:
           The game cannot switch to a snow variant yet; one fixed depth of snow.
     - Mesh: StrawWall.gltf
       Kind: SmallProp
-      Size: [3.7, 0.73, 2.16]
-      Footprint: [-1.9, -1.05, 1.85, 1.15]
+      Size: [4.73, 0.72, 1.58]
+      Footprint: [-2.45, -1.0, 2.45, 0.75]
       CloseUps:
-        - [2.2, 1.7, 3.4, 0, 0.4, 0, 44]
+        - [2.6, 1.9, 4.4, 0, 0.4, 0, 44]
         - [0.6, 1.1, 1.6, 0.2, 0.5, 0.8, 46]
       Notes:
         Good: >-
           Two courses, laid over each other's joints, no bale quite in line.
         Not there yet: >-
-          Fits one width of tower foot; the game does not place it yet.
+          One width, for a chairlift's tower; the game does not place it yet.
     - Mesh: StrawWallSnow.gltf
       Kind: SmallProp
-      Size: [3.7, 0.77, 2.16]
-      Footprint: [-1.9, -1.05, 1.85, 1.15]
+      Size: [4.73, 0.77, 1.58]
+      Footprint: [-2.45, -1.0, 2.45, 0.75]
       CloseUps:
-        - [2.2, 1.7, 3.4, 0, 0.4, 0, 44]
+        - [2.6, 1.9, 4.4, 0, 0.4, 0, 44]
       Notes:
         Good: >-
           The same with snow on top.

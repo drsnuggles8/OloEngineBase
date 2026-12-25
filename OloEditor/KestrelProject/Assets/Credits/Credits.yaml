@@ -228,6 +228,12 @@ Assets:
   - {Path: Materials/Library/PaintedSteelSnowNormal.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/PaintedSteelSnowORM.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/PaintedSteelSnowORM.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/PisteMapColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/PisteMapColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/PisteMapNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/PisteMapNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/PisteMapORM.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/PisteMapORM.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/README.md, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/SnowColor.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/SnowColor.png.oloimport, Licence: KESTREL-Proprietary}

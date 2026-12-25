@@ -5,16 +5,16 @@ draws them: [Movement.json](../Skier/README.md) names the bodies guests wear and
 
 | Body | Who | Triangles, LOD 0 / 1 / 2 | Colours |
 |---|---|---:|---|
-| `Loden` | man, gabardine anorak over a roll-neck, wool cap, goggles | 8,888 / 4,267 / 1,861 | Loden, Rust, Sand, Gentian, Claret, Ivory |
-| `Garnet` | woman, belted jacket of milled wool, short waved hair under a knitted band | 8,955 / 4,396 / 1,917 | Garnet, Marine, Moss, Camel, Ink, Sky |
-| `Fjord` | woman, hand-knitted patterned sweater, printed headscarf, two plaits | 8,785 / 4,339 / 1,896 | Fjord, Pine, Berry, Smoke, Amber, Night |
-| `Harrow` | older man, tweed jacket, knickerbockers, knee socks, felt hat | 8,398 / 4,062 / 1,823 | Harrow, Heath, Slate, Peat, Oat |
-| `Comet` | man of the 1960s, zipped racing jacket, stretch trousers, plain cap, goggles | 8,671 / 4,072 / 1,798 | Comet, Scarlet, Lemon, Mint, Coal, Snow |
-| `Alpine` | woman of the 1960s, quilted jacket, stretch trousers, wide knitted band, hair in a bun | 8,986 / 4,377 / 1,887 | Alpine, Glacier, Tangerine, Fir, Violet, Chalk |
-| `Attendant` | staff, at the lifts: older man, ochre wool waistcoat over a ribbed navy jumper, soft peaked cap, moustache, ticket bag | 8,983 / 4,332 / 1,861 | Attendant |
-| `Patroller` | staff, the ski patrol: man, belted ochre jacket with a navy yoke, goggles on the cap, a rucksack with a blanket and a coil of rope | 8,994 / 4,391 / 1,952 | Patroller |
-| `Instructor` | staff, the ski schools: woman, short ochre jacket with navy hoops, brown hair in a knot under a knitted band, a whistle | 8,864 / 4,336 / 1,880 | Instructor |
-| `Groomer` | staff, the crew that grooms the pistes, on foot: older man, long ochre work jacket with leather shoulders, cap with sheepskin ear flaps, tools at the belt | 8,789 / 3,899 / 1,762 | Groomer |
+| `Loden` | man, gabardine anorak over a roll-neck, wool cap, goggles | 8,978 / 4,313 / 1,892 | Loden, Rust, Sand, Gentian, Claret, Ivory |
+| `Garnet` | woman, belted jacket of milled wool, short waved hair under a knitted band | 8,988 / 4,482 / 1,940 | Garnet, Marine, Moss, Camel, Ink, Sky |
+| `Fjord` | woman, hand-knitted patterned sweater, printed headscarf, two plaits | 8,809 / 4,362 / 1,920 | Fjord, Pine, Berry, Smoke, Amber, Night |
+| `Harrow` | older man, tweed jacket, knickerbockers, knee socks, felt hat | 8,422 / 4,087 / 1,846 | Harrow, Heath, Slate, Peat, Oat |
+| `Comet` | man of the 1960s, zipped racing jacket, stretch trousers, plain cap, goggles | 8,725 / 4,117 / 1,830 | Comet, Scarlet, Lemon, Mint, Coal, Snow |
+| `Alpine` | woman of the 1960s, quilted jacket, stretch trousers, wide knitted band, hair in a bun | 8,982 / 4,399 / 1,910 | Alpine, Glacier, Tangerine, Fir, Violet, Chalk |
+| `Attendant` | staff, at the lifts: older man, ochre wool waistcoat over a ribbed navy jumper, soft peaked cap, moustache, ticket bag | 8,981 / 4,355 / 1,886 | Attendant |
+| `Patroller` | staff, the ski patrol: man, belted ochre jacket with a navy yoke, goggles on the cap, a rucksack with a blanket and a coil of rope | 8,972 / 4,427 / 1,978 | Patroller |
+| `Instructor` | staff, the ski schools: woman, short ochre jacket with navy hoops, brown hair in a knot under a knitted band, a whistle | 8,889 / 4,359 / 1,903 | Instructor |
+| `Groomer` | staff, the crew that grooms the pistes, on foot: older man, long ochre work jacket with leather shoulders, cap with sheepskin ear flaps, tools at the belt | 8,828 / 3,919 / 1,773 | Groomer |
 
 A colour is a descriptor of its own, `<Body><Colour>LOD<k>.gltf`, over the same buffer and relief maps; the first has no
 colour in its name.
@@ -68,7 +68,7 @@ even rings (`Part.drawn`), because a reduced one shows corners against the snow.
 
 **On foot with skis.** Every guest can take the skis off: `Walk` carries them on the shoulder, `WalkInHand` in the hand, `WalkUnderArm`
 under the arm, and `PutOnSkis` steps into them. Owner, 25 December 2026: mostly on the shoulder, the other two mixed in.
-`TakeSkis` takes them down from a coach, `OnFoot` and `StandOnFoot` hide them. `<Body>OnFootLOD0` is for whoever never has any with them,
+`TakeSkis` takes them down from a coach, `OnFoot` and `StandOnFoot` hide them. `<Body>OnFootLOD0` to `LOD2` are for whoever never has any with them,
 indoors for example: the same body without skis and poles. [../Props/SkiPair](../Props/SkiPair/README.md) has the skis and poles by
 themselves. `build_on_foot.py` makes both from the finished bodies in two seconds, without Blender; run it after `build_people.py`.
 

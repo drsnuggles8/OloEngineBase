@@ -98,7 +98,7 @@ def facade(b, rng, snow):
 def canopy(b, rng, snow):
     """The lean-to over the whole front, on four hewn posts."""
     reach, drop = 1.62, 0.28
-    kit.lean_to(b, 0.0, W, CANOPY, reach, drop, rng, snow=0.12 if snow else 0.0, braces=2, seed=3.0)
+    kit.lean_to(b, 0.0, W, CANOPY, reach, drop, rng, snow=0.20 if snow else 0.0, braces=2, seed=33.9)  # a seed whose snow has no bare patches: shingles would stick through
     y = CANOPY - drop - 0.13
     b.beam((-0.02, y, reach - 0.16), (W + 0.02, y, reach - 0.16), 0.13, 0.12, kit.HEWN, bevel=0.012)
     for x in (0.12, 2.96, 5.04, W - 0.12):

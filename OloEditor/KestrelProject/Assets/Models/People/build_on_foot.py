@@ -4,8 +4,8 @@
 
 Run it after build_people.py. It reads the finished bodies and writes
 
-- <Body>OnFootLOD0.gltf: the same body with nothing on the boots and in the hands. It shares buffer, maps, joints and clips with
-  <Body>LOD0; only its gear has a small buffer of its own.
+- <Body>OnFootLOD0.gltf, LOD1 and LOD2: the same body with nothing on the boots and in the hands. It shares buffer, maps, joints and
+  clips with <Body>LOD0, LOD1 and LOD2; only its gear has a small buffer of its own.
 - ../Props/SkiPair: a pair of skis base to base in each lacquer, standing on its tails, and a pair of poles standing on their points.
 
 --from reads bodies from another folder, --out writes there; --check changes nothing and fails when a file is out of date.
@@ -36,8 +36,8 @@ WIDE = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 class Gear:
     """What a body wears on feet and hands: its triangles, and the joint each hangs on."""
 
-    def __init__(self, folder: Path, body: str):
-        self.document = json.loads((folder / f"{body}LOD0.gltf").read_text(encoding="utf-8"))
+    def __init__(self, folder: Path, body: str, level: int = 0):
+        self.document = json.loads((folder / f"{body}LOD{level}.gltf").read_text(encoding="utf-8"))
         self.buffers = [(folder / b["uri"]).read_bytes() for b in self.document["buffers"]]
         self.material = next(i for i, m in enumerate(self.document["materials"]) if m["name"] == "Gear")
         self.primitive = next(p for p in self.document["meshes"][0]["primitives"] if p["material"] == self.material)
@@ -67,10 +67,10 @@ def write(document: dict) -> str:
     return json.dumps(document, separators=(",", ":"), allow_nan=False) + "\n"
 
 
-def on_foot(gear: Gear, body: str) -> dict:
+def on_foot(gear: Gear, body: str, level: int) -> dict:
     """The files of a body without skis and poles, {name: content}."""
     fields, triangles = gear.part(~np.char.endswith(gear.joint, "Ski") & ~np.char.endswith(gear.joint, "Pole"))
-    buffer, name = Buffer(), f"{body}OnFootLOD0"
+    buffer, name = Buffer(), f"{body}OnFootLOD{level}"
     attributes = {
         "POSITION": buffer.accessor(rows(fields["POSITION"]), "VEC3", bounds=True, target=34962),
         "NORMAL": buffer.accessor(rows(fields["NORMAL"]), "VEC3", target=34962),
@@ -154,7 +154,8 @@ def poles(gear: Gear, name: str) -> dict:
 def files(source: Path) -> dict:
     made = {}
     for body in BODIES:
-        made |= on_foot(Gear(source, body), body)
+        for level in range(3):
+            made |= on_foot(Gear(source, body, level), body, level)
     for name, body in PAIRS.items():
         made |= skis(Gear(source, body), name)
     made |= poles(Gear(source, "Loden"), "PolePair")

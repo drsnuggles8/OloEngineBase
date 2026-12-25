@@ -6,118 +6,146 @@ AssetSpec:
   Parts:
     - Lods: [LodenLOD0.gltf, LodenLOD1.gltf, LodenLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.81, 1.92]
+      Size: [0.67, 1.83, 1.92]
     - Lods: [LodenRustLOD0.gltf, LodenRustLOD1.gltf, LodenRustLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.81, 1.92]
+      Size: [0.67, 1.83, 1.92]
     - Lods: [LodenSandLOD0.gltf, LodenSandLOD1.gltf, LodenSandLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.81, 1.92]
+      Size: [0.67, 1.83, 1.92]
     - Lods: [LodenGentianLOD0.gltf, LodenGentianLOD1.gltf, LodenGentianLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.81, 1.92]
+      Size: [0.67, 1.83, 1.92]
     - Lods: [LodenClaretLOD0.gltf, LodenClaretLOD1.gltf, LodenClaretLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.81, 1.92]
+      Size: [0.67, 1.83, 1.92]
     - Lods: [LodenIvoryLOD0.gltf, LodenIvoryLOD1.gltf, LodenIvoryLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.81, 1.92]
+      Size: [0.67, 1.83, 1.92]
     - Lods: [GarnetLOD0.gltf, GarnetLOD1.gltf, GarnetLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [GarnetMarineLOD0.gltf, GarnetMarineLOD1.gltf, GarnetMarineLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [GarnetMossLOD0.gltf, GarnetMossLOD1.gltf, GarnetMossLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [GarnetCamelLOD0.gltf, GarnetCamelLOD1.gltf, GarnetCamelLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [GarnetInkLOD0.gltf, GarnetInkLOD1.gltf, GarnetInkLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [GarnetSkyLOD0.gltf, GarnetSkyLOD1.gltf, GarnetSkyLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [FjordLOD0.gltf, FjordLOD1.gltf, FjordLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.76, 1.92]
     - Lods: [FjordPineLOD0.gltf, FjordPineLOD1.gltf, FjordPineLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.76, 1.92]
     - Lods: [FjordBerryLOD0.gltf, FjordBerryLOD1.gltf, FjordBerryLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.76, 1.92]
     - Lods: [FjordSmokeLOD0.gltf, FjordSmokeLOD1.gltf, FjordSmokeLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.76, 1.92]
     - Lods: [FjordAmberLOD0.gltf, FjordAmberLOD1.gltf, FjordAmberLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.76, 1.92]
     - Lods: [FjordNightLOD0.gltf, FjordNightLOD1.gltf, FjordNightLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.76, 1.92]
     - Lods: [HarrowLOD0.gltf, HarrowLOD1.gltf, HarrowLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.78, 1.92]
+      Size: [0.67, 1.8, 1.92]
     - Lods: [HarrowHeathLOD0.gltf, HarrowHeathLOD1.gltf, HarrowHeathLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.78, 1.92]
+      Size: [0.67, 1.8, 1.92]
     - Lods: [HarrowSlateLOD0.gltf, HarrowSlateLOD1.gltf, HarrowSlateLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.78, 1.92]
+      Size: [0.67, 1.8, 1.92]
     - Lods: [HarrowPeatLOD0.gltf, HarrowPeatLOD1.gltf, HarrowPeatLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.78, 1.92]
+      Size: [0.67, 1.8, 1.92]
     - Lods: [HarrowOatLOD0.gltf, HarrowOatLOD1.gltf, HarrowOatLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.78, 1.92]
+      Size: [0.67, 1.8, 1.92]
     - Lods: [CometLOD0.gltf, CometLOD1.gltf, CometLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.79, 1.92]
     - Lods: [CometScarletLOD0.gltf, CometScarletLOD1.gltf, CometScarletLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.79, 1.92]
     - Lods: [CometLemonLOD0.gltf, CometLemonLOD1.gltf, CometLemonLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.79, 1.92]
     - Lods: [CometMintLOD0.gltf, CometMintLOD1.gltf, CometMintLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.79, 1.92]
     - Lods: [CometCoalLOD0.gltf, CometCoalLOD1.gltf, CometCoalLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.79, 1.92]
     - Lods: [CometSnowLOD0.gltf, CometSnowLOD1.gltf, CometSnowLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.75, 1.92]
+      Size: [0.67, 1.79, 1.92]
     - Lods: [AlpineLOD0.gltf, AlpineLOD1.gltf, AlpineLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [AlpineGlacierLOD0.gltf, AlpineGlacierLOD1.gltf, AlpineGlacierLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [AlpineTangerineLOD0.gltf, AlpineTangerineLOD1.gltf, AlpineTangerineLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [AlpineFirLOD0.gltf, AlpineFirLOD1.gltf, AlpineFirLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [AlpineVioletLOD0.gltf, AlpineVioletLOD1.gltf, AlpineVioletLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [AlpineChalkLOD0.gltf, AlpineChalkLOD1.gltf, AlpineChalkLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.74, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [AttendantLOD0.gltf, AttendantLOD1.gltf, AttendantLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.76, 1.92]
+      Size: [0.67, 1.77, 1.92]
     - Lods: [PatrollerLOD0.gltf, PatrollerLOD1.gltf, PatrollerLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.76, 1.92]
+      Size: [0.67, 1.79, 1.92]
     - Lods: [InstructorLOD0.gltf, InstructorLOD1.gltf, InstructorLOD2.gltf]
       Kind: Character
-      Size: [0.67, 1.73, 1.92]
+      Size: [0.67, 1.75, 1.92]
     - Lods: [GroomerLOD0.gltf, GroomerLOD1.gltf, GroomerLOD2.gltf]
       Kind: Character
-      Size: [0.61, 1.73, 0.40]
+      Size: [0.61, 1.77, 0.4]
+    # On foot, without skis and poles (build_on_foot.py).
+    - Lods: [LodenOnFootLOD0.gltf, LodenOnFootLOD1.gltf, LodenOnFootLOD2.gltf]
+      Kind: Character
+      Size: [0.61, 1.83, 0.36]
+    - Lods: [GarnetOnFootLOD0.gltf, GarnetOnFootLOD1.gltf, GarnetOnFootLOD2.gltf]
+      Kind: Character
+      Size: [0.6, 1.75, 0.32]
+    - Lods: [FjordOnFootLOD0.gltf, FjordOnFootLOD1.gltf, FjordOnFootLOD2.gltf]
+      Kind: Character
+      Size: [0.6, 1.76, 0.32]
+    - Lods: [HarrowOnFootLOD0.gltf, HarrowOnFootLOD1.gltf, HarrowOnFootLOD2.gltf]
+      Kind: Character
+      Size: [0.61, 1.8, 0.35]
+    - Lods: [CometOnFootLOD0.gltf, CometOnFootLOD1.gltf, CometOnFootLOD2.gltf]
+      Kind: Character
+      Size: [0.6, 1.79, 0.31]
+    - Lods: [AlpineOnFootLOD0.gltf, AlpineOnFootLOD1.gltf, AlpineOnFootLOD2.gltf]
+      Kind: Character
+      Size: [0.6, 1.75, 0.32]
+    - Lods: [AttendantOnFootLOD0.gltf, AttendantOnFootLOD1.gltf, AttendantOnFootLOD2.gltf]
+      Kind: Character
+      Size: [0.61, 1.77, 0.4]
+    - Lods: [PatrollerOnFootLOD0.gltf, PatrollerOnFootLOD1.gltf, PatrollerOnFootLOD2.gltf]
+      Kind: Character
+      Size: [0.61, 1.79, 0.45]
+    - Lods: [InstructorOnFootLOD0.gltf, InstructorOnFootLOD1.gltf, InstructorOnFootLOD2.gltf]
+      Kind: Character
+      Size: [0.6, 1.75, 0.33]

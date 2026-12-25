@@ -36,6 +36,8 @@ Five more trim sheets, for slopes, machines and props, have their layout and pai
 hemp, iron, cloth), `TrimSigns` (every lettered board, disc and plate, and the clock's dial), `TrimBoards` (markers and arrow boards without text,
 with their post, for the names the game writes; also the signs of rental, workshop and lookout, a blue flag, straw and the finish banner), `TrimProps` (striped canvas, beech, barrel
 oak, light metal, wool) and `TrimMachine` (the groomer's paint, track, glass and lamps).
+The same script writes `PisteMap`, the painted mountain on the panorama board (`kestrel_panorama.py`): one picture of 1,024 pixels, on its own so
+that the player's own runs can take its place (#2296).
 
 ```powershell
 python OloEditor/KestrelProject/Tools/ArtPipeline/build_slope_sheets.py [TrimSigns ...]

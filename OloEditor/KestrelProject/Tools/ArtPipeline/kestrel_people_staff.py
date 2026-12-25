@@ -491,13 +491,13 @@ def whistle(bits: wear.Bits, under: Garment, detail: int) -> None:
 
 
 def ear_flap(model: wear.Model) -> Garment:
-    """The left ear flap of a winter cap, sheepskin outside: from under the cap's rim down to the jaw."""
+    """The left ear flap of a winter cap: the cap's own cloth outside, lined with sheepskin that swells out round its edge; from under the band to the jaw."""
     tree = wear.Dome(model, tuck=True).tree
     ahead = wear._ahead(model)
-    us, vs = np.linspace(-1, 1, 15), np.linspace(0, 1, 15)
+    us, vs = np.array([-1, -0.97, -0.90, -0.78, -0.66, -0.40, 0, 0.40, 0.66, 0.78, 0.90, 0.97, 1]), np.array([0, 0.12, 0.30, 0.50, 0.66, 0.78, 0.86, 0.92, 0.97, 1.0])
     skin_ = np.zeros((len(vs), len(us)))
-    y = np.repeat((1.670 - 0.122 * vs)[:, None], len(us), 1) + 0.010 * vs[:, None] * us[None] ** 2
-    z = ahead + 0.002 + 0.010 * vs[:, None] + us[None] * (0.041 * (1 - 0.42 * vs**2.4))[:, None]
+    y = np.repeat((1.676 - 0.122 * vs)[:, None], len(us), 1) + 0.010 * vs[:, None] * us[None] ** 2
+    z = ahead + 0.002 + 0.010 * vs[:, None] + us[None] * (0.046 * (1 - 0.40 * vs**2.2))[:, None]
     for i in range(len(vs)):
         for j in range(len(us)):
             at = tree.ray_cast([0.3, y[i, j], z[i, j]], [-1.0, 0, 0], 0.3)[0]
@@ -507,13 +507,16 @@ def ear_flap(model: wear.Model) -> Garment:
     for _ in range(3):
         wide = np.pad(skin_, 1, mode="edge")
         skin_ = np.maximum(skin_, (wide[1:-1, :-2] + wide[1:-1, 2:] + wide[:-2, 1:-1] + wide[2:, 1:-1]) / 4)
-    round_ = (1 - np.abs(us) ** 4)[None] * (1 - np.clip((vs - 0.55) / 0.45, 0, 1) ** 4)[:, None]
-    off = 0.0100 * round_**0.5 * (0.45 + 0.55 * wear.soft_step(0.05, 0.22, vs))[:, None] - 0.0015
+    # How far in from the edge, 0 at the edge: a roll of fleece there, then the cloth lying a little lower.
+    inward = np.minimum((1 - np.abs(us))[None] * 0.040, (1 - vs)[:, None] * 0.105)
+    roll = np.sqrt(np.clip(1 - (1 - inward / 0.0065).clip(0, 1) ** 2, 0, 1))
+    off = 0.0165 * roll - 0.0045 * wear.soft_step(0.0085, 0.0135, inward) - 0.0015
+    off = off * (0.62 + 0.38 * wear.soft_step(0.05, 0.25, vs))[:, None]  # its top goes under the band
     p, f = rings(np.stack([skin_ + off, y, z], -1), around=False)
-    p[:, 0] += 0.0011 * ripple(p, 14, 0.012) * (round_.ravel() > 0.2)
+    p[:, 0] += 0.0012 * ripple(p, 14, 0.011) * roll.ravel()
     if (wear.normals(p, Garment(p, f, None, p).tris)[:, 0]).sum() < 0:
         f = [q[::-1] for q in f]
-    return rigid(p, f, "Head")
+    return rigid(p, f, "Head", {"inward": inward.ravel()})
 
 
 POUCH, POUCH_AT = (0.120, 0.125, 0.046), (0.985, 130.0)
@@ -726,6 +729,17 @@ def work_jacket(tx, look, hem=0.840, waist=1.060, cuff=0.885):
     tone = tone * (1 - 0.30 * row) * (1 + 0.16 * ridge(inside - 0.0010, 0.0022)) * (1 + 0.14 * (fold - 0.3)) * (1 + 0.12 * grain(tx.bind, 0.05, 6))
     color = coat.color * (1 - 0.50 * ridge(inside + 0.0018, 0.0026) * (1 - on))[:, None]
     return Coat(color * (1 - on)[:, None] + look["leather"] * (tone * on)[:, None], coat.rough * (1 - on) + np.minimum(dull + 0.24, 0.90) * on, coat.height * (1 - on) + (0.0020 + 1.6 * hide + 0.0014 * fold - 0.0005 * row) * on)
+
+
+def flap_cloth(tx, look):
+    """The ear flap: felt like the cap's with a row of stitches, and the sheepskin of the lining round its edge."""
+    fleece = sheepskin(tx, look)
+    inward = tx.fields["inward"] + 0.0012 * noise(tx.bind, 0.0050, 104)
+    h, tone, rough = paint.wool_felt(tx.bind, 63)
+    row = ridge(inward - 0.0150, 0.0009)
+    k = step(0.0095, 0.0112, inward)
+    tone = tone * (1 - 0.25 * row) * (1 - 0.40 * ridge(inward - 0.0114, 0.0016))
+    return Coat(fleece.color * (1 - k)[:, None] + look["cap"] * (tone * k)[:, None], fleece.rough * (1 - k) + rough * k, fleece.height * (1 - k) + (h - 0.0003 * row) * k)
 
 
 def sheepskin(tx, look):
@@ -943,7 +957,7 @@ def patroller() -> Figurine:
     f.add(Part("belt", "Outfit", waist["belt"], (150, 60, 32), front_back, belt_leather, share={"all": 0.8}, reach=0.010))
     f.add(Part("buckle", "Outfit", waist["buckle"], (36, 18, 10), lambda c, n, p: np.zeros(len(c), int), paint.brass, share={"all": 1.0}, reach=0.006, subdivide=0))
     f.add(Part("roll", "Outfit", roll, (120, 56, 30), front_back, paint.roll_collar, fields=neck_axis))
-    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.895, lambda p: 0.030 * step(0.818, 0.860, p[:, 1])), (562, 340, 184), legs, partial(paint.ski_trousers, cloth=paint.loden), both_sides=(0, 1), keep=crotch, **folds))
+    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.895, lambda p: 0.030 * step(0.818, 0.860, p[:, 1])), (508, 322, 176), legs, partial(paint.ski_trousers, cloth=paint.loden), both_sides=(0, 1), keep=crotch, **folds))
     f.add(Part("straps", "Outfit", tucked_in(laid_on(strap, jacket), jacket), (180, 72, 28), front_back, pack_leather, share={"all": 0.8}, reach=0.010, subdivide=0, mirror=True))
     pack_panels = lambda c, n, part: np.where(n[:, 2] < -0.55, 0, np.where(n[:, 2] > 0.6, 3, np.where(c[:, 0] > 0, 1, 2)))  # noqa: E731
     f.add(Part("pack", "Outfit", rucksack(ja), (240, 112, 46), pack_panels, pack_canvas, share={0: 0.85, 1: 0.6, 2: 0.6, 3: 0.15}, reach=0.014))
@@ -1042,8 +1056,8 @@ def groomer() -> Figurine:
     f.add(Part("cap", "Outfit", cap["cap"], (820, 310, 108), plate, cap_cloth, reach=0.010, subdivide=1, share={"all": 1.05}, keep=0.8 * np.isin(np.arange(len(cap["cap"].bind)) // 40, (1, 2, 5, 6))))
     f.add(Part("peak", "Outfit", cap["peak"], (160, 60, 18), lambda c, n, part: (n @ s.up < 0).astype(int), peak_cloth, reach=0.006, subdivide=1, share={0: 1.2, 1: 0.5}))
     flap = ear_flap(m)
-    f.add(Part("flap", "Outfit", flap, (150, 60, 20), lambda c, n, part: np.zeros(len(c), int), sheepskin, share={"all": 0.9}, reach=0.008, subdivide=1, mirror=True))
-    dress_head(f, hair=0.004, counts=(1700, 760, 360), tuck=0.0, under=[cap["cap"], flap, wear.mirrored(flap)], collar=outfits.above(1.496))
+    f.add(Part("flap", "Outfit", flap, (190, 80, 24), lambda c, n, part: np.zeros(len(c), int), flap_cloth, share={"all": 1.0}, reach=0.008, subdivide=1, mirror=True))
+    dress_head(f, hair=0.004, counts=(1660, 740, 356), tuck=0.0, under=[cap["cap"], flap, wear.mirrored(flap)], collar=outfits.above(1.496))
     f.strips = outfits.short(m)[1]
     f.shared = outfits.gear_set("").parts
     for k in range(3):
