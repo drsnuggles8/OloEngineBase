@@ -111,6 +111,28 @@ namespace Kestrel::Tests
             return out;
         }
 
+        // The mean of the most a channel moves, over the pixels that are snow in `screen` (every channel above 180):
+        // where the forest's difference at the screen's size does not reach. Exposure 5 % off gives 11, a shift of
+        // three pixels 4.5. 255 when nothing is snow or the sizes differ.
+        f64 SnowDifference(const std::vector<u8>& screen, const std::vector<u8>& other)
+        {
+            if (screen.size() != other.size() || screen.empty())
+                return 255.0;
+            u64 sum = 0;
+            u64 count = 0;
+            for (sizet i = 0; i + 3 < screen.size(); i += 4)
+            {
+                if (std::min({ screen[i], screen[i + 1], screen[i + 2] }) <= 180)
+                    continue;
+                int most = 0;
+                for (sizet c = 0; c < 3; ++c)
+                    most = std::max(most, std::abs(static_cast<int>(screen[i + c]) - static_cast<int>(other[i + c])));
+                sum += static_cast<u64>(most);
+                ++count;
+            }
+            return count == 0 ? 255.0 : static_cast<f64>(sum) / static_cast<f64>(count);
+        }
+
         f64 MeanDifference(const std::vector<u8>& a, const std::vector<u8>& b)
         {
             if (a.size() != b.size() || a.empty())
@@ -272,11 +294,16 @@ namespace Kestrel::Tests
         // size equals the view (`same`); the forest's difference is the renderer's at 1080 rows, printed for the record.
         const f64 smaller = MeanDifference(Shrink(two, 2), Shrink(four, 4));
         const f64 againstScreen = MeanDifference(one.Rgba, Shrink(four, 4));
+        // And both larger ones are the screen's picture where it is snow: same exposure, camera and place (2.0 here).
+        const f64 snowTwo = SnowDifference(one.Rgba, Shrink(two, 2));
+        const f64 snowFour = SnowDifference(one.Rgba, Shrink(four, 4));
         std::cout << std::format("[KestrelPicture] {}: the picture against the view {:.2f}, four times the size against twice the size {:.2f}, "
-                                 "against the screen's {:.2f} (levels of 255)\n",
-                                 backend, same, smaller, againstScreen);
+                                 "against the screen's {:.2f}; on the snow twice {:.2f}, four times {:.2f} (levels of 255)\n",
+                                 backend, same, smaller, againstScreen, snowTwo, snowFour);
         EXPECT_LT(same, 2.0);
         EXPECT_LT(smaller, 6.0);
+        EXPECT_LT(snowTwo, 4.0) << "twice the size is the screen's picture where it is snow";
+        EXPECT_LT(snowFour, 4.0) << "four times the size is the screen's picture where it is snow";
         mode.Choices().Scale = 1;
 
         // ── Blur, and an evening with snowfall ──

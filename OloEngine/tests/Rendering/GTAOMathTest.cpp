@@ -738,7 +738,8 @@ TEST(GTAOMath, NDCToViewConstantsUseGLConventionOnBothAxes)
             << pass << ": the D3D top-down Y flip is back — grazing views will collapse to black again";
     }
 
-    // The seam itself, by value: GL convention on both axes, (2u - 1) / proj00 and (2v - 1) / proj11.
+    // The seam itself, by value: GL convention on both axes, (2u - 1) / proj00 and (2v - 1) / proj11. An off-centre
+    // projection's offset, in both row orders, is held by PictureTiles.AmbientOcclusionFindsATilesViewPositions.
     const glm::mat4 projection = glm::perspective(0.8f, 16.0f / 9.0f, 0.5f, 500.0f);
     const RHI::ScreenToView toView = RHI::ScreenToViewOf(projection);
     EXPECT_GT(toView.Mul.y, 0.0f) << "NDCToViewMul lost its GL-convention positive Y term";

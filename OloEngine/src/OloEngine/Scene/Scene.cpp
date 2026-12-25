@@ -20504,9 +20504,17 @@ namespace OloEngine
         }
         const Renderer3D::ScopedView scope(request.View);
         const Camera camera(request.Projection);
+        // The request's frustum for the cascades, for this view only: put back however the view ends.
+        struct ShadowFitScope
+        {
+            std::optional<glm::mat4>& Fit;
+            ~ShadowFitScope()
+            {
+                Fit.reset();
+            }
+        } const shadowFit{ m_ShadowFitProjection };
         m_ShadowFitProjection = request.ShadowFitProjection;
         RenderScene3DFromCamera(camera, request.CameraTransform, request.NearClip, request.FarClip);
-        m_ShadowFitProjection.reset();
     }
 
     Scene::AdditionalViewFrame::AdditionalViewFrame(Scene& scene)
