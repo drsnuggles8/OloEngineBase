@@ -2864,7 +2864,7 @@ namespace Kestrel::GuestCrowd
                 proxy.Pose = Clip::Attendant;
                 proxy.Hold = std::clamp(attendant.Share, 0.0f, kLastPhase);
                 proxy.Body = static_cast<u8>(attendantBody);
-                const u64 stable = kAttendantIds | (attendant.Lift & ((1ull << 61) - 1)); // below the patrol's
+                const u64 stable = kAttendantIds | (attendant.Lift & ((1ull << 60) - 1)); // below the instructors'
                 const glm::mat4* last = nullptr;
                 for (i32 i = before.Num() - 1; i >= 0 && before[i].StableID >= kAttendantIds; --i) // the patrol's too
                 {

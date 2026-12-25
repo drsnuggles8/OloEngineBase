@@ -119,7 +119,7 @@ like the rest of the [crowd](guests.md#on-screen). The building is `kestrel.buil
 Every class with pupils in it has its instructor (`GuestCrowd::MapInstructor`): the
 [Instructor body](../../Assets/Models/People/README.md) stands beside the outermost lane, skis across the slope, shows the plough, points
 at a pupil and waves them on (`Instruct`), then watches for a while. One stands there for as many pupils as `GroupSize` gives an
-instructor. A school without a class in progress shows nobody. The lesson has no sound yet (#1756 brings the resort's sounds).
+instructor, but never two beside the same eight lanes, whatever the group size. A school without a class in progress shows nobody. The lesson has no sound yet (#1756 brings the resort's sounds).
 
 ## Evidence
 

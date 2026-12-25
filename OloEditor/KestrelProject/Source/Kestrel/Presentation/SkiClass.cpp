@@ -189,7 +189,8 @@ namespace Kestrel::SkiClass
             if (pupil.State != SkiSchool::Lesson::Learning)
                 continue;
             world.Pupils.Add({ pupil.Guest, pupil.School, pupil.Place });
-            // One instructor for as many pupils as the content gives one, beside the first of them.
+            // One instructor for as many pupils as the content gives one, beside the first of them; classes
+            // smaller than a group of lanes share theirs.
             const u32 size = std::max(desk.Rules->Group, 1u);
             const Teaching teaching{ pupil.School, pupil.Place / size * size / kLanes };
             if (std::ranges::find(world.Instructors, teaching) == world.Instructors.end())
