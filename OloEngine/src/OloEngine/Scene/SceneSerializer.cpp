@@ -3993,6 +3993,9 @@ namespace OloEngine
                         for (auto const& affixNode : affixes)
                         {
                             ItemAffix affix;
+                            affix.DefinitionID = affixNode["DefinitionID"].as<std::string>("");
+                            affix.Type = AffixTypeFromString(affixNode["Type"].as<std::string>("Prefix"));
+                            affix.Tier = affixNode["Tier"].as<i32>(0);
                             affix.Name = affixNode["Name"].as<std::string>("");
                             affix.Attribute = affixNode["Attribute"].as<std::string>("");
                             affix.Value = affixNode["Value"].as<f32>(0.0f);

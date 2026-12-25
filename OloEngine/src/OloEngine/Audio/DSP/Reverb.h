@@ -1,6 +1,7 @@
 #pragma once
 
-// Reverb DSP effect — Freeverb-based stereo reverb with configurable pre-delay.
+// Reverb DSP effect: Freeverb-based stereo reverb with configurable pre-delay, on any
+// output channel count (other layouts are folded to stereo and spread back out).
 // Wraps ReverbModel as a miniaudio node that can be attached to the audio graph.
 
 #include <memory>
