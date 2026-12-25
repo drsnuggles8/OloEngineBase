@@ -147,8 +147,8 @@ namespace Kestrel.UI
         }
 
         // Kestrel::Problems::Cause: the three the panel words in another place, the first and the last of those
-        // that keep a lift standing and of those that lack a way there or back, a piste the patrol still keeps shut, and what the rating shows.
-        private const uint NotOpen = 0, TestRun = 1, NoLine = 3, OutOfHours = 6, LongQueue = 7, NoAccess = 8, ReturnClosed = 10, SweepPending = 12, GuestTrouble = 21;
+        // that keep a lift standing and of those that cut a piste off, a piste the patrol still keeps shut, and what the rating shows.
+        private const uint NotOpen = 0, TestRun = 1, NoLine = 3, OutOfHours = 6, LongQueue = 7, NoAccess = 8, LiftStopped = 11, SweepPending = 12, GuestTrouble = 21;
         // A panel is about its thing, not a list of everything.
         private const int PanelProblems = 2;
 
@@ -216,11 +216,11 @@ namespace Kestrel.UI
             return false;
         }
 
-        /// <summary>Whether guests do not get to it, or not back: its lift is closed, for one.</summary>
+        /// <summary>Whether guests do not get to it, or not back: its lift is closed or stands still, for one.</summary>
         internal static bool IsCutOff(IReadOnlyList<ResortProblem> about)
         {
             foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
-                if (problem.Cause >= NoAccess && problem.Cause <= ReturnClosed)
+                if (problem.Cause >= NoAccess && problem.Cause <= LiftStopped)
                     return true;
             return false;
         }

@@ -653,7 +653,7 @@ namespace Kestrel::Tests
         }
         EXPECT_EQ(Snow::AnyOpenRun(*scene), run);
         EXPECT_EQ(Clock::Now(*scene), 52 * kSecondsPerDay + opening) << "day " << Clock::Now(*scene) / kSecondsPerDay << " instead of 52, 23 December";
-        // What the feed says of it: swept, still held by the patrol, and with its lift closed (#2177).
+        // What the feed says of it: swept, still held by the patrol, and with a lift that stands still or is closed (#2177).
         ScriptClass seams("Kestrel.UI", "HudSeamChecks");
         MonoMethod* runs = seams.GetMethod("CheckRuns", 3);
         ASSERT_NE(runs, nullptr);
@@ -676,6 +676,9 @@ namespace Kestrel::Tests
         expectBest(2);
         sweeps(Patrol::SweepState::Pending);
         expectBest(1);
+        sweeps(Patrol::SweepState::Swept);
+        ASSERT_NO_FATAL_FAILURE(apply(Lifts::kSetOperatorLimitCommand, Lifts::SetOperatorLimitCommand{ 0 }));
+        expectBest(0);
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kClose, Construction::ObjectCommand{ lift }));
         expectBest(0);
     }
