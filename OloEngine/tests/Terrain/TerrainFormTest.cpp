@@ -14,6 +14,7 @@
 #include "OloEngine/Terrain/TerrainOpenGround.h"
 #include "OloEngine/Terrain/TerrainSurfaceShading.h"
 #include "OloEngine/Terrain/TerrainTile.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <stb_image/stb_image.h>

@@ -8,6 +8,7 @@
 
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainSunVisibility.h"
+#include "TestPaths.h"
 
 #include <glm/gtc/constants.hpp>
 #include <gtest/gtest.h>

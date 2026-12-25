@@ -36,6 +36,7 @@
 
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
+#include "TestPaths.h"
 
 #include <glm/glm.hpp>
 
