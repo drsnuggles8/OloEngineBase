@@ -25,7 +25,7 @@ The season starts on 15 December, so no run opens before it.
 ## Money
 
 The player has 1,758 left after building the tow and the run (5,514 before #2293 made the tow dearer). An open tow costs 80 a day
-from 15 December whether its run has snow or not, so without a loan the money lasts 22 days without guests, until about 5 January.
+from 15 December whether its run has snow or not, so without a loan the money lasts 21 days without guests, until about 5 January.
 Every winter the New game page offers opens the run by 26 December ([below](#the-first-game)), with more than 850 left. In the middle
 one of all 131 winters it opens on 27 December. Whoever types the number of a later one needs the bank before the first guests come.
 The lowest cash of all 131 winters has not been measured again since.
