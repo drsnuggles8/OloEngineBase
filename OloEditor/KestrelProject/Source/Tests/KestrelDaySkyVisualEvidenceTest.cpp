@@ -7,7 +7,8 @@
 // OloEditor/assets/tests/visual/; look at them beside photographs.
 //
 // Then the first resort, with its tow, run and guests, from the camera a game starts with
-// (KestrelDaySky_<Backend>_Resort_<Cell>.png). OLO_KESTREL_DAY_SKY_PART=resort takes only these.
+// (KestrelDaySky_<Backend>_Resort_<Cell>.png), also in a stormy dusk and in a clear and a cloudy
+// night. OLO_KESTREL_DAY_SKY_PART=resort takes only these, =night only the last three.
 //
 // The scene is shown as it is saved, with its own sun, tone curve and automatic exposure (#2166,
 // #2215), in midwinter on the simulation's snow.
@@ -67,7 +68,7 @@ namespace Kestrel::Tests
         const bool vulkan = *mode == "vulkan";
         const std::string backend = vulkan ? "Vulkan" : "OpenGL";
         const std::string part = Env::Get("OLO_KESTREL_DAY_SKY_PART").value_or("");
-        ASSERT_TRUE(part.empty() || part == "resort") << part;
+        ASSERT_TRUE(part.empty() || part == "resort" || part == "night") << part;
 
         const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
         struct RestoreCwd
@@ -202,7 +203,7 @@ namespace Kestrel::Tests
             ASSERT_FALSE(pixels.empty()) << name;
             const f64 level = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
             std::cout << std::format("[KestrelDaySky] {} {}: mean luminance {:.1f}, sun {:.1f} degrees\n", backend, name, level, day.m_SunElevationDegrees);
-            EXPECT_GT(level, 12.0) << "black";
+            EXPECT_GT(level, day.m_SunElevationDegrees > 0.0f ? 12.0 : 4.0) << "black";
             EXPECT_LT(level, 250.0) << "blown out";
         };
 
@@ -210,7 +211,7 @@ namespace Kestrel::Tests
         const glm::quat startTurn = camera.GetComponent<TransformComponent>().GetRotation();
         for (const Cell& cell : kCells)
         {
-            if (part == "resort")
+            if (!part.empty())
                 break;
             setWeather(cell.PrecipitationMm, cell.CloudFraction);
             setHour(cell.Hour);
@@ -289,7 +290,13 @@ namespace Kestrel::Tests
         crowd.WindowTo = crowd.WindowFrom + 3'600;
         ASSERT_GT(Guests::AdmitDemandVisitors(*scene, Simulation::Rng(*scene, RngDomain::Guests), crowd).Admitted, 200u);
         ASSERT_NO_FATAL_FAILURE(runUntil(10 * 3'600 + 30 * 60));
-        for (const Cell& cell : kCells)
+        constexpr std::array<Cell, 3> kDarkCells{ { { "StormyDusk", 17.3f, 24.0f, 1.0f },
+                                                    { "ClearNight", 22.0f, 0.0f, 0.10f },
+                                                    { "CloudyNight", 22.0f, 0.0f, 0.95f } } };
+        std::vector<Cell> resortCells(kDarkCells.begin(), kDarkCells.end());
+        if (part != "night")
+            resortCells.insert(resortCells.begin(), kCells.begin(), kCells.end());
+        for (const Cell& cell : resortCells)
         {
             setWeather(cell.PrecipitationMm, cell.CloudFraction);
             setHour(cell.Hour);
