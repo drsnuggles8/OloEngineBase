@@ -76,7 +76,8 @@ namespace OloEngine
 
             // Builds a tree over [begin, end) and returns its root. Reorders the triangles in the range:
             // along a space-filling curve, so that one sort serves every depth and a node takes its box
-            // from its children. What a query answers does not depend on the shape of the tree.
+            // from its children. The shape of the tree only decides which value at or below `enough`
+            // NearestSquared returns; to within rounding, no caller goes by that value.
             [[nodiscard]] i32 Build(i32 begin, i32 end)
             {
                 if (begin >= end)
@@ -143,8 +144,9 @@ namespace OloEngine
 
             struct Node
             {
-                glm::vec3 Low{ std::numeric_limits<f32>::max() };
-                glm::vec3 High{ std::numeric_limits<f32>::lowest() };
+                static constexpr f32 kMost = std::numeric_limits<f32>::max();
+                f32 Low[3] = { kMost, kMost, kMost };     // NOLINT(modernize-avoid-c-arrays)
+                f32 High[3] = { -kMost, -kMost, -kMost }; // NOLINT(modernize-avoid-c-arrays)
                 i32 First = 0;
                 i32 Count = 0; // 0 for an inner node
                 i32 Right = 0; // an inner node's second child
@@ -196,31 +198,32 @@ namespace OloEngine
                 };
                 i32 const count = end - begin;
                 Triangle* const triangles = m_Triangles.GetData() + begin;
-                const Vertex* const vertices = m_Vertices.GetData();
-                // The first corner stands for the triangle.
-                f32 low[3] = { std::numeric_limits<f32>::max(), std::numeric_limits<f32>::max(), std::numeric_limits<f32>::max() };           // NOLINT(modernize-avoid-c-arrays)
-                f32 high[3] = { std::numeric_limits<f32>::lowest(), std::numeric_limits<f32>::lowest(), std::numeric_limits<f32>::lowest() }; // NOLINT(modernize-avoid-c-arrays)
-                for (i32 t = 0; t < count; ++t)
+                // The first corner stands for the triangle. In f64: neither the size of a mesh nor its inverse
+                // overflows there.
+                const auto place = [this](const Triangle& triangle)
+                { return PositionOf(m_Vertices, triangle.Corners[0]); };
+                glm::dvec3 low = place(triangles[0]);
+                glm::dvec3 high = low;
+                for (i32 t = 1; t < count; ++t)
                 {
-                    const f32* const p = &vertices[triangles[t].Corners[0]].Position.x;
-                    for (i32 axis = 0; axis < 3; ++axis)
-                    {
-                        low[axis] = p[axis] < low[axis] ? p[axis] : low[axis];
-                        high[axis] = p[axis] > high[axis] ? p[axis] : high[axis];
-                    }
+                    glm::dvec3 const p = place(triangles[t]);
+                    low = glm::min(low, p);
+                    high = glm::max(high, p);
                 }
-                f32 size = high[0] - low[0];
-                size = high[1] - low[1] > size ? high[1] - low[1] : size;
-                size = high[2] - low[2] > size ? high[2] - low[2] : size;
-                f32 const scale = size > 0.0f ? 1023.0f / size : 0.0f;
+                f64 const size = std::max({ high.x - low.x, high.y - low.y, high.z - low.z });
+                f64 const scale = size > 0.0 ? 1023.0 / size : 0.0;
+                // 0 for a position that is not finite, which no caller adds.
+                const auto step = [scale](f64 offset)
+                {
+                    f64 const steps = offset * scale;
+                    return SpreadBits(steps > 0.0 && steps < 1024.0 ? static_cast<u64>(steps) : 0u);
+                };
                 TArray<Key> keys(count);
                 Key* const key = keys.GetData();
                 for (i32 t = 0; t < count; ++t)
                 {
-                    const f32* const p = &vertices[triangles[t].Corners[0]].Position.x;
-                    key[t].Place = SpreadBits(static_cast<u64>((p[0] - low[0]) * scale)) |
-                                   (SpreadBits(static_cast<u64>((p[1] - low[1]) * scale)) << 1) |
-                                   (SpreadBits(static_cast<u64>((p[2] - low[2]) * scale)) << 2);
+                    glm::dvec3 const p = place(triangles[t]);
+                    key[t].Place = step(p.x - low.x) | (step(p.y - low.y) << 1) | (step(p.z - low.z) << 2);
                     key[t].Item = triangles[t];
                 }
                 std::sort(key, key + count);
@@ -237,8 +240,6 @@ namespace OloEngine
                 m_Nodes.Add(Node{});
                 Node node;
                 node.First = begin;
-                f32* const low = &node.Low.x;
-                f32* const high = &node.High.x;
                 if (end - begin <= kLeafTriangles)
                 {
                     node.Count = end - begin;
@@ -251,8 +252,8 @@ namespace OloEngine
                             for (i32 axis = 0; axis < 3; ++axis)
                             {
                                 auto const value = static_cast<f32>(p[axis]);
-                                low[axis] = value < low[axis] ? value : low[axis];
-                                high[axis] = value > high[axis] ? value : high[axis];
+                                node.Low[axis] = value < node.Low[axis] ? value : node.Low[axis];
+                                node.High[axis] = value > node.High[axis] ? value : node.High[axis];
                             }
                         }
                     }
@@ -265,12 +266,8 @@ namespace OloEngine
                     const Node* const nodes = m_Nodes.GetData();
                     for (i32 axis = 0; axis < 3; ++axis)
                     {
-                        f32 const leftLow = (&nodes[left].Low.x)[axis];
-                        f32 const rightLow = (&nodes[node.Right].Low.x)[axis];
-                        f32 const leftHigh = (&nodes[left].High.x)[axis];
-                        f32 const rightHigh = (&nodes[node.Right].High.x)[axis];
-                        low[axis] = leftLow < rightLow ? leftLow : rightLow;
-                        high[axis] = leftHigh > rightHigh ? leftHigh : rightHigh;
+                        node.Low[axis] = std::min(nodes[left].Low[axis], nodes[node.Right].Low[axis]);
+                        node.High[axis] = std::max(nodes[left].High[axis], nodes[node.Right].High[axis]);
                     }
                 }
                 m_Nodes[id] = node;
@@ -285,9 +282,9 @@ namespace OloEngine
 
             [[nodiscard]] static f64 BoxDistanceSquared(const Node& node, const glm::dvec3& point)
             {
-                f64 const x = Outside(node.Low.x, node.High.x, point.x);
-                f64 const y = Outside(node.Low.y, node.High.y, point.y);
-                f64 const z = Outside(node.Low.z, node.High.z, point.z);
+                f64 const x = Outside(node.Low[0], node.High[0], point.x);
+                f64 const y = Outside(node.Low[1], node.High[1], point.y);
+                f64 const z = Outside(node.Low[2], node.High[2], point.z);
                 return x * x + y * y + z * z;
             }
 
