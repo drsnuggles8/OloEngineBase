@@ -261,14 +261,14 @@ namespace OloEngine
         ubo.SunDisk = glm::vec4(sunlight * diskLight, table.Horizon);
 
         // A closed cover takes the whole light of the sun and the sky and lets a
-        // third of it through, less when it is full of water (Kasten and Czeplak
-        // 1980 measured a quarter on the mean overcast day). It is three times as
+        // third of it through, a quarter when it is full of water (Kasten and Czeplak
+        // 1980 measured that on the mean overcast day). It is three times as
         // bright overhead as at the horizon: the CIE standard overcast sky, whose
         // light on level ground is 7 pi / 9 of its radiance overhead. What the land throws
         // back meets the cloud's underside, which returns three fifths of it from everywhere
         // alike: over snow an overcast day is brighter, and nearly as bright at the horizon.
         constexpr f32 kPi = glm::pi<f32>();
-        const f32 wetDarkens = 1.0f - 0.55f * wetness;
+        const f32 wetDarkens = 1.0f - 0.3f * wetness;
         const glm::vec3 above = sunlight * std::max(sunDir.y, 0.0f) + table.LevelLight * strength;
         const f32 through = 0.35f * wetDarkens;
         const f32 bounce = air.GroundBrightness * 0.6f;

@@ -84,8 +84,8 @@ sky's light, and the froxel fog glows where the sky's sun stands. The authored g
 with the share of its light the sun has left at the ground (`AtmosphereSky::SunShare`), with a clock
 and without one.
 
-Closed clouds let 35 % of the light through, less when they are wet (Kasten and Czeplak 1980 measured
-a quarter on the mean overcast day), three times as bright overhead as at the horizon (the CIE
+Closed clouds let 35 % of the light through, a quarter when they are wet (what Kasten and Czeplak 1980
+measured on the mean overcast day), three times as bright overhead as at the horizon (the CIE
 overcast sky). That is over dark land. Over snow the light goes to and fro between the ground and the
 clouds' underside, which returns three fifths of it: with a ground of 0.6 the day is half as bright
 again and the horizon has half the light of the sky overhead instead of a third. Fog and falling snow

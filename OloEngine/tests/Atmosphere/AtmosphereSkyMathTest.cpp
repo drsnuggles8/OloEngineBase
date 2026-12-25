@@ -259,7 +259,8 @@ namespace OloEngine::Tests
         EXPECT_NEAR(Luma(white) * 7.0f * glm::pi<f32>() / 9.0f, 0.35f * above, 0.01f * above);
         params.CloudWetness = 1.0f;
         const auto rain = AtmosphereSky::ComputeUBO(params, kResolution);
-        EXPECT_LT(Luma(AtmosphereSky::EvaluateAtDirection(rain, zenith)), 0.5f * Luma(white));
+        EXPECT_NEAR(Luma(AtmosphereSky::EvaluateAtDirection(rain, zenith)) * 7.0f * glm::pi<f32>() / 9.0f, 0.25f * above, 0.01f * above)
+            << "a quarter through wet clouds";
 
         // Half a cover is half of both.
         params.CloudWetness = 0.0f;
