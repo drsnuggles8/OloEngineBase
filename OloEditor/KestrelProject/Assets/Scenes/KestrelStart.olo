@@ -721,8 +721,10 @@ Entities:
       GroundBrightness: 0.6
       EnableSkybox: true
       EnableIBL: true
-      IBLIntensity: 0.7
-      Turbidity: 2
+      # The shade has the sky's own light, and the air half the haze of an ordinary clear day: a low sun's glare
+      # stays small and the evening golden (owner's choice from pictures, 2026-12-25, #2190).
+      IBLIntensity: 1.0
+      Turbidity: 1.5
       CubemapResolution: 128
     TimeOfDayComponent:
       SunIntensityMax: 6.5

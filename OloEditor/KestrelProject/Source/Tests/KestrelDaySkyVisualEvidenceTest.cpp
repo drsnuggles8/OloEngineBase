@@ -6,6 +6,9 @@
 // The PNGs (KestrelDaySky_<Backend>_<View>_<Cell>.png) go to git-ignored
 // OloEditor/assets/tests/visual/; look at them beside photographs.
 //
+// Then the first resort, with its tow, run and guests, from the camera a game starts with
+// (KestrelDaySky_<Backend>_Resort_<Cell>.png).
+//
 // The scene is shown as it is saved, with its own sun, tone curve and automatic exposure (#2166,
 // #2215), in midwinter on the simulation's snow.
 
@@ -14,7 +17,13 @@
 #include "KestrelTestSupport.h"
 #include "KestrelVisualCapture.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/WinterLook.h"
+#include "Kestrel/Simulation/FirstDescentLab.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -24,6 +33,7 @@
 #include "OloEngine/Atmosphere/ClearAir.h"
 #include "OloEngine/Atmosphere/TimeOfDaySystem.h"
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Renderer/TimeOfDaySky.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
@@ -41,6 +51,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -123,7 +134,9 @@ namespace Kestrel::Tests
             {
                 device.Frame([&]
                              {
-                    WinterLook::Present(*scene, 1.0f / 60.0f); // the frame presentation needs a running application
+                    // The frame presentation needs a running application.
+                    GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
+                    WinterLook::Present(*scene, 1.0f / 60.0f);
                     tick(1); });
             }
             scene->SetRenderingEnabled(false);
@@ -168,24 +181,39 @@ namespace Kestrel::Tests
         const auto prefix = editorRoot / "assets" / "tests" / "visual";
         Entity camera = scene->GetPrimaryCameraEntity();
         ASSERT_TRUE(camera);
+        const auto setHour = [&day](f32 hour)
+        {
+            day.m_Paused = true;
+            day.m_DayOfYear = 50;
+            day.m_TimeOfDayHours = hour;
+        };
+        const auto aim = [&](const View& view)
+        {
+            auto& transform = camera.GetComponent<TransformComponent>();
+            transform.Translation = scene->AbsoluteToRebased(view.Eye);
+            transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0.0f, 1.0f, 0.0f)));
+        };
+        const auto capture = [&](const std::string& name)
+        {
+            render(kFramesPerView);
+            const auto pixels = CaptureUIComposite(prefix / std::format("KestrelDaySky_{}_{}.png", backend, name));
+            ASSERT_FALSE(pixels.empty()) << name;
+            const f64 level = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
+            std::cout << std::format("[KestrelDaySky] {} {}: mean luminance {:.1f}, sun {:.1f} degrees\n", backend, name, level, day.m_SunElevationDegrees);
+            EXPECT_GT(level, 12.0) << "black";
+            EXPECT_LT(level, 250.0) << "blown out";
+        };
+
+        const glm::vec3 startEye = scene->RebasedToAbsolute(camera.GetComponent<TransformComponent>().Translation);
+        const glm::quat startTurn = camera.GetComponent<TransformComponent>().GetRotation();
         for (const Cell& cell : kCells)
         {
             setWeather(cell.PrecipitationMm, cell.CloudFraction);
-            day.m_Paused = true;
-            day.m_DayOfYear = 50;
-            day.m_TimeOfDayHours = cell.Hour;
+            setHour(cell.Hour);
             for (const View& view : kViews)
             {
-                auto& transform = camera.GetComponent<TransformComponent>();
-                transform.Translation = scene->AbsoluteToRebased(view.Eye);
-                transform.SetRotation(glm::quatLookAt(glm::normalize(view.Target - view.Eye), glm::vec3(0.0f, 1.0f, 0.0f)));
-                render(kFramesPerView);
-                const auto pixels = CaptureUIComposite(prefix / std::format("KestrelDaySky_{}_{}_{}.png", backend, view.Name, cell.Name));
-                ASSERT_FALSE(pixels.empty()) << view.Name << ' ' << cell.Name;
-                const f64 level = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
-                std::cout << std::format("[KestrelDaySky] {} {} {}: mean luminance {:.1f}, sun {:.1f} degrees\n", backend, view.Name, cell.Name, level, day.m_SunElevationDegrees);
-                EXPECT_GT(level, 12.0) << "black";
-                EXPECT_LT(level, 250.0) << "blown out";
+                aim(view);
+                ASSERT_NO_FATAL_FAILURE(capture(std::format("{}_{}", view.Name, cell.Name)));
             }
             if (cell.CloudFraction < 0.5f && cell.Hour < 13.0f)
             {
@@ -211,14 +239,58 @@ namespace Kestrel::Tests
                 const f32 ratio = fromSun / fromSky;
                 std::cout << std::format("[KestrelDaySky] sun over sky on a surface facing the sun {:.2f}, over the sky on level ground {:.2f}, at {:.0f} m\n", ratio,
                                          fromSun / glm::dot(table.LevelLight, luma), air.HeightKm * 1000.0f);
-                std::cout << std::format("[KestrelDaySky] the scene's IBLIntensity is {:.2f}: the picture's ratio on the facing surface is {:.2f}\n", sky.m_IBLIntensity, ratio / sky.m_IBLIntensity);
                 EXPECT_GE(ratio, 7.0f);
-                EXPECT_LE(ratio, 10.0f);
+                EXPECT_LE(ratio, 13.0f) << "the scene's air is clearer than the issue's clear day";
             }
         }
         const TimeOfDaySky* presenter = sky.m_TimeOfDaySky.Find();
         ASSERT_NE(presenter, nullptr);
         std::cout << std::format("[KestrelDaySky] {} pictures, {} faces, {} ambient blends, {} bakes (the first included) in {} frames with a standing clock\n", presenter->GetPictureCount(),
                                  presenter->GetPaintedFaceCount(), presenter->GetBlendCount(), presenter->GetBakeCount(), kCells.size() * kViews.size() * kFramesPerView);
+
+        // The first morning's tow and piste with their guests, from where a game starts.
+        const auto apply = [&](std::string_view command, const auto& payload)
+        {
+            const auto receipt = scene->GetGameState().Commands.Submit(*scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
+            tick(1);
+            const auto outcome = scene->GetGameState().Commands.GetOutcome(receipt.Id);
+            ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
+        };
+        const auto runUntil = [&](u64 second)
+        {
+            ASSERT_NO_FATAL_FAILURE(apply(Clock::kAdvanceToCommand, AdvanceToCommand{ second, 0, 0 }));
+            for (u32 i = 0; i < 20'000 && Clock::Now(*scene) < second; ++i)
+                tick(1);
+            ASSERT_EQ(Clock::Now(*scene), second);
+        };
+        ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+        const u64 lift = Construction::Find(*scene)->Records[0].Id;
+        const auto built = LiftTool::FindBuilt(*scene, lift);
+        ASSERT_TRUE(built);
+        ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *built)));
+        const u64 piste = Construction::Find(*scene)->Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ lift }));
+        ASSERT_NO_FATAL_FAILURE(runUntil(FirstDescent::kMorning));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ lift }));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ piste }));
+        Guests::DemandArrivalBatch crowd;
+        crowd.AccessNode = built->Bottom;
+        crowd.Tier = 2;
+        crowd.Count = 260;
+        crowd.DayPassPrice = 1;
+        crowd.WindowFrom = Clock::Now(*scene) + 600;
+        crowd.WindowTo = crowd.WindowFrom + 3'600;
+        ASSERT_GT(Guests::AdmitDemandVisitors(*scene, Simulation::Rng(*scene, RngDomain::Guests), crowd).Admitted, 200u);
+        ASSERT_NO_FATAL_FAILURE(runUntil(10 * 3'600 + 30 * 60));
+        for (const Cell& cell : kCells)
+        {
+            setWeather(cell.PrecipitationMm, cell.CloudFraction);
+            setHour(cell.Hour);
+            auto& transform = camera.GetComponent<TransformComponent>();
+            transform.Translation = scene->AbsoluteToRebased(startEye);
+            transform.SetRotation(startTurn);
+            ASSERT_NO_FATAL_FAILURE(capture(std::string("Resort_") + cell.Name));
+        }
     }
 } // namespace Kestrel::Tests
