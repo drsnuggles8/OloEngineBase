@@ -6,12 +6,15 @@
 //
 //     set OLO_WIND_FILM=vulkan                (or gl)
 //     set OLO_WIND_FILM_SHOT=lift             (or valley)
+//     set OLO_WIND_FILM_WIND=strong           (or light)
+//     set OLO_WIND_FILM_POSE=x,y,z,x,y,z      (optional: another camera and what it looks at, absolute metres)
+//     set OLO_WIND_FILM_FRAMES=300            (optional: 1 for a still)
 //     build-cached\GameModule\KestrelProject\Release\Kestrel-Tests.exe --gtest_filter=KestrelWindFilm.*
 //
 // Windowless, one shot a process. The film runs on a clock of its own, thirty frames a second whatever the
 // machine takes for one. Frames go to the git-ignored OloEditor/assets/tests/visual/windfilm/<backend>/:
 //
-//     ffmpeg -framerate 30 -i lift_%04d.jpg -pix_fmt yuv420p lift.mp4
+//     ffmpeg -framerate 30 -i lift_strong_%04d.jpg -pix_fmt yuv420p lift_strong.mp4
 
 #include "OloEnginePCH.h"
 
@@ -22,7 +25,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <iostream>
@@ -37,9 +43,15 @@ namespace Kestrel::Tests
         constexpr glm::vec2 kLiftBottom{ 3545.0f, -2805.0f }; // in front of the start camera
         constexpr glm::vec2 kLiftTop{ 3437.0f, -3084.0f };
         constexpr f32 kStep = 1.0f / 30.0f;
-        constexpr u32 kFrames = 480; // more than one gust from trough to trough
-        constexpr f32 kWind = 5.0f;  // m/s, sustained, and a gust more than twice that
-        constexpr f32 kGust = 12.0f;
+        constexpr u32 kFrames = 300;
+
+        struct Blow
+        {
+            f32 Wind; // m/s, sustained
+            f32 Gust;
+        };
+        constexpr Blow kLight{ 2.0f, 4.5f };
+        constexpr Blow kStrong{ 8.0f, 18.0f };
         constexpr std::array<u16, 3> kSkills{ 100, 400, 700 };
 
         TEST(KestrelWindFilm, OneWindOverForestSnowAndLift)
@@ -50,6 +62,10 @@ namespace Kestrel::Tests
             ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
             const std::string shot = Env::Get("OLO_WIND_FILM_SHOT").value_or("lift");
             ASSERT_TRUE(shot == "lift" || shot == "valley") << shot;
+            const std::string strength = Env::Get("OLO_WIND_FILM_WIND").value_or("strong");
+            ASSERT_TRUE(strength == "light" || strength == "strong") << strength;
+            const Blow& blow = strength == "light" ? kLight : kStrong;
+            const u32 frames = std::max(1u, static_cast<u32>(std::strtoul(Env::Get("OLO_WIND_FILM_FRAMES").value_or(std::to_string(kFrames)).c_str(), nullptr, 10)));
 
             VisualCaptureDevice device;
             ASSERT_NO_FATAL_FAILURE(device.Start(*mode == "vulkan", "KESTREL wind film"));
@@ -65,8 +81,8 @@ namespace Kestrel::Tests
             ASSERT_NE(weather, nullptr);
             for (auto* sky : { &weather->Today.Station, &weather->Today.Summit })
             {
-                sky->WindMetresPerSecond = kWind;
-                sky->GustMetresPerSecond = kGust;
+                sky->WindMetresPerSecond = blow.Wind;
+                sky->GustMetresPerSecond = blow.Gust;
                 sky->PrecipitationMm = 20.0f;
                 sky->CloudFraction = 0.7f;
             }
@@ -78,7 +94,14 @@ namespace Kestrel::Tests
             ASSERT_TRUE(camera);
             GuestCrowd::Present(*scene, 0.0f, true);
             ASSERT_NE(GuestCrowd::LiftFrame(*scene), nullptr);
-            if (shot == "lift") // the valley is filmed from where the game starts
+            if (const auto pose = Env::Get("OLO_WIND_FILM_POSE"); pose && !pose->empty())
+            {
+                glm::vec3 eye(0.0f), target(0.0f);
+                ASSERT_EQ(std::sscanf(pose->c_str(), "%f,%f,%f,%f,%f,%f", &eye.x, &eye.y, &eye.z, &target.x, &target.y, &target.z), 6) << *pose;
+                ASSERT_GT(glm::distance(eye, target), 0.1f) << *pose;
+                Aim(*scene, camera, eye, target);
+            }
+            else if (shot == "lift") // the valley is filmed from where the game starts
             {
                 // Beside the line and a little above the chairs, down it and into the forest.
                 const auto& layout = GuestCrowd::LiftFrame(*scene)->Lines.at(record).Layout;
@@ -88,6 +111,11 @@ namespace Kestrel::Tests
                 const auto along = glm::vec2(layout.Direction());
                 Aim(*scene, camera, cable + glm::vec3(28.0f * along.y - 22.0f * along.x, 3.0f, -28.0f * along.x - 22.0f * along.y), cable + glm::vec3(0.0f, -3.0f, 0.0f));
             }
+
+            const auto& placed = camera.GetComponent<TransformComponent>();
+            const glm::vec3 eye = scene->RebasedToAbsolute(placed.Translation);
+            const glm::vec3 ahead = placed.GetRotation() * glm::vec3(0.0f, 0.0f, -1.0f);
+            std::cout << std::format("[WindFilm] camera {:.1f},{:.1f},{:.1f} looks along {:.2f},{:.2f},{:.2f}\n", eye.x, eye.y, eye.z, ahead.x, ahead.y, ahead.z);
 
             struct RestoreClock
             {
@@ -115,18 +143,18 @@ namespace Kestrel::Tests
 
             const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/windfilm" / *mode;
             std::filesystem::create_directories(directory);
-            for (u32 i = 0; i < kFrames; ++i)
+            for (u32 i = 0; i < frames; ++i)
             {
                 ASSERT_NO_FATAL_FAILURE(frame());
                 const auto pixels = ReadUIComposite();
                 ASSERT_FALSE(pixels.empty());
-                ASSERT_NO_FATAL_FAILURE(SaveFrame(directory / std::format("{}_{:04}.jpg", shot, i), pixels));
+                ASSERT_NO_FATAL_FAILURE(SaveFrame(directory / std::format("{}_{}_{:04}.jpg", shot, strength, i), pixels));
             }
             const auto& wind = scene->GetWindSettings();
-            std::cout << "[WindFilm] " << (directory / shot).string() << " frames=" << kFrames << " wind=" << wind.Speed
+            std::cout << "[WindFilm] " << (directory / (shot + "_" + strength)).string() << " frames=" << frames << " wind=" << wind.Speed
                       << " gust_strength=" << wind.GustStrength << " gust_hz=" << wind.GustFrequency << '\n';
             EXPECT_TRUE(wind.Enabled);
-            EXPECT_NEAR(wind.Speed, kWind, 0.5f) << "the picture is not of the day that was set";
+            EXPECT_NEAR(wind.Speed, blow.Wind, 0.1f * blow.Wind) << "the picture is not of the day that was set";
         }
     } // namespace
 } // namespace Kestrel::Tests
