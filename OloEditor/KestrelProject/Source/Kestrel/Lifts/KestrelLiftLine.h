@@ -207,6 +207,17 @@ namespace Kestrel::LiftLine
     // At a distance along the line, with the ground there.
     [[nodiscard]] Envelope EnvelopeAt(const Layout& line, const Geometry& geometry, f64 distance, f64 ground);
 
+    // What a line of sight meets of a lift: its stations and towers, which hide what is behind them, or the
+    // rope between them, which one sees through.
+    enum class Part : u8
+    {
+        Solid,
+        Rope
+    };
+    // How far along the ray (world, `direction` of length 1) it meets that part before `farthest`; nothing if
+    // it does not. A thin thing far away is a pixel wide, so its reach grows with the distance.
+    [[nodiscard]] std::optional<f64> HitBy(const Layout& line, Part part, const glm::dvec3& origin, const glm::dvec3& direction, f64 farthest);
+
     // The horizontal distance from a point to the station-to-station line.
     [[nodiscard]] f64 DistanceToLine(const Layout& line, glm::dvec2 point);
 
