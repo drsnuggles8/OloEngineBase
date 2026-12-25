@@ -44,11 +44,10 @@ The shared preview samples also drive an engine test of the imported graph.
   [the pipeline guide](../../../../../../docs/guides/kestrel-art-pipeline.md).
   The artist check here measures authored triangle counts and checks authored
   skin and motion.
-- **In the game (#1863):** these three validated bodies are the functional
-  stand-in for every simulated guest. The crowd renderer draws each LOD0 body
-  with its own generated mid and far tiers, so the authored LOD1 and LOD2 are
-  not used there. It plays one clip per guest directly, without the blends of
-  `Skier.oloanimgraph`. Which clip, and when:
+- **In the game (#1863):** the clips made here, on the bodies of [../People](../People/README.md)
+  (#1748). The three bodies in this folder are no longer drawn there; the preview and the tests use them.
+  The crowd renderer draws each LOD0 body with its own generated mid and far tiers. It plays one
+  clip per person directly, without the blends of `Skier.oloanimgraph`. Which clip, and when:
   [guests.md](../../../docs/gameplay/guests.md#on-screen).
 
 ## Movement
@@ -89,6 +88,7 @@ the sets. Another set is another folder with these fields:
 | `bodies` | name and glTF of each, all with every clip |
 | `clips` | the set's own name for a clip, where it differs from the game's (`ClipNames()` in `GuestMotion.cpp`). The rare falls play the common ones here until the clip store of #1928 is in: every clip costs each body graphics memory. Empty `STAND_INS` in `build_skier.py` to see them in the game |
 | `fromSkill`, `steepGrade`, `turns` | the skill each of the four abilities begins at, the fall from which a run is steep, and length and width of the eight lines |
+| `staff` | bodies like those, for who works in the resort: no guest wears one. Optional |
 | `liftAttendant` | in the first set only: the body that works at the lifts |
 
 **Every change of clip needs a pose both have**, because the crowd blends nothing. A turning

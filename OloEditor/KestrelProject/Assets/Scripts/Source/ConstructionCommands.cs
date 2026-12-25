@@ -248,6 +248,9 @@ namespace Kestrel
         /// <summary>A toboggan run (#2185): it is tested, then opened, and can be drawn anew while it is closed.</summary>
         public bool IsRun(ulong id) => KindOf(id) == ConstructionCommands.Kind.Run;
 
+        /// <summary>A levelled place or a clearing: it lies on the ground, whatever stands there.</summary>
+        public bool IsGroundWork(ulong id) => KindOf(id) == ConstructionCommands.Kind.Grade || KindOf(id) == ConstructionCommands.Kind.Clear;
+
         private ConstructionCommands.Kind? KindOf(ulong id)
         {
             for (int i = 0; i < m_Count; ++i)
