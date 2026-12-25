@@ -1106,14 +1106,26 @@ namespace Kestrel.UI
             bool go = m_AdvanceGo.Poll();
             bool cancel = m_AdvanceCancel.Poll();
             if (open && go)
-                m_Advance.Submit(m_View, m_Commands, Runs().Opened);
+                SubmitAdvance();
             else if (open && cancel)
                 m_Advance.Close();
-            if (m_Advance.IsUnderWay && m_Advance.Follow(m_View, m_Commands, Runs().Snow) == AdvanceTarget.FirstRun)
+            if (m_Advance.IsUnderWay && m_Advance.Follow(m_View, m_Commands, m_Resort.Runs.Snow) == AdvanceTarget.FirstRun)
                 m_Events.Add(m_View.Date, NotificationKind.Info, "A run has enough snow: guests can ski");
         }
 
-        private (bool Opened, bool Snow) Runs() => m_BuildMode?.Construction.Snow.Runs(m_View.Buildings) ?? (false, false);
+        private void SubmitAdvance()
+        {
+            (bool opened, bool snow) = m_Resort.Runs;
+            m_Advance.Submit(m_View, m_Commands, opened, snow);
+        }
+
+        /// <summary>The dialog opened, a target chosen and Go pressed, for a test that plays.</summary>
+        internal void AdvanceTo(AdvanceTarget target)
+        {
+            m_Advance.Open(m_View);
+            m_Advance.Select(target);
+            SubmitAdvance();
+        }
 
         // On the way to a target that takes several commands the clock stops for a frame between them.
         private string ClockState() => m_Advance.IsUnderWay ? "Advancing at maximum rate" : HudFormat.ClockState(m_View);

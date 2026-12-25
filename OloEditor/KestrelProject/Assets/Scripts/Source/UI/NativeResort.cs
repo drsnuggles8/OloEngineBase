@@ -83,7 +83,7 @@ namespace Kestrel.UI
         private ulong[] m_WideColumn = new ulong[1];
         private float[] m_WeatherColumn = new float[1];
         private ClockStopKind m_StopKind;
-        private uint m_StopClass;
+        private uint m_StopClass, m_StopCode;
 
         /// <param name="money">Replaces the ledger read, for seam tests that have no ledger.</param>
         internal NativeResort(Func<long?> money = null, Func<ulong, CommandStatus> status = null, Func<ulong, string> refusalReason = null)
@@ -133,11 +133,15 @@ namespace Kestrel.UI
         public string StopReason { get; private set; }
         public bool InSkiSeason { get; private set; } = true;
         public ClockEvent? StoppedBy => m_StopKind == ClockStopKind.Event ? (ClockEvent)m_StopClass : (ClockEvent?)null;
+        public uint StopCode => m_StopCode;
         public string SpeedRefusal { get; private set; }
         public string AdvanceRefusal { get; private set; }
         public uint DefaultStopMask { get; private set; }
         public long Revision { get; private set; }
         internal long ConstructionVersion => m_ConstructionVersion;
+        /// <summary>Whether the player has opened a piste, and whether one of those has the snow it needs, as of this frame's
+        /// Refresh. The build mode's own copy is a frame older when its script runs after the HUD's.</summary>
+        internal (bool Opened, bool Snow) Runs => m_Construction.Snow.Runs(m_Buildings);
         /// <summary>The book the construction site publishes, once the funds have been read.</summary>
         internal (ulong Resort, ulong Owner)? Book => m_Book;
 
@@ -344,10 +348,11 @@ namespace Kestrel.UI
             uint defaultStops = Read("DefaultStopMask");
             var stop = (ClockStopKind)Read("StopReason");
             uint stopClass = stop == ClockStopKind.Event ? Read("StopClass") : 0;
+            uint stopCode = stop == ClockStopKind.Event ? Read("StopCode") : 0;
             if (ClockAvailable && Date.Year == date.Year && Date.Month == date.Month && Date.Day == date.Day &&
                 Date.MinuteOfDay == date.MinuteOfDay && Now == now && Calendar is ResortCalendar known && known.Equals(calendar) &&
                 Speed == speed && LastRunningSpeed == last && MaxSpeed == max && DefaultStopMask == defaultStops &&
-                Advancing == advancing && m_StopKind == stop && m_StopClass == stopClass)
+                Advancing == advancing && m_StopKind == stop && m_StopClass == stopClass && m_StopCode == stopCode)
                 return;
 
             ClockAvailable = true;
@@ -361,12 +366,13 @@ namespace Kestrel.UI
             Advancing = advancing;
             m_StopKind = stop;
             m_StopClass = stopClass;
+            m_StopCode = stopCode;
             InSkiSeason = Read("Phase") != 2; // OperatingPhase::OffSeason in KestrelCalendar.h
             StopReason = stop switch
             {
                 ClockStopKind.Target => "target reached",
                 ClockStopKind.Cancelled => null, // The player chose pause or a running speed.
-                ClockStopKind.Event => ClockEvents.Cause(stopClass),
+                ClockStopKind.Event => ClockEvents.Cause(stopClass, stopCode),
                 ClockStopKind.MonthCloseFailed => "month close failed",
                 _ => null
             };
