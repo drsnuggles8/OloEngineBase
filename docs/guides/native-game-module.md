@@ -179,7 +179,8 @@ a module prefixes its own system and channel names with the module name.
 with the frame's real seconds; a system runs zero or more times a frame at the fixed step, so render
 state it writes moves at the step rate and its previous-frame transforms (motion vectors) are wrong on
 frames that run no step or several. The callback reads the module's state and writes only its own
-runtime-owned render entities. KESTREL's guest crowd is the worked example
+runtime-owned render entities. The editor's render throttle skips the call, so a callback that moves
+something in real time measures the time since its last call. KESTREL's guest crowd is the worked example
 ([guests.md](../../OloEditor/KestrelProject/docs/gameplay/guests.md#on-screen)).
 
 **A game's own simulated time is the game's.** The gameplay schedule runs once per engine step, so it
