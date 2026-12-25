@@ -18,6 +18,7 @@ import kestrel_slope_sheets  # noqa: E402,F401  the sign's sheet
 import kestrel_village_kit as village  # noqa: E402
 
 W, D, BACK = 3.60, 3.20, -0.42
+PIVOT = 0.46  # gallery and steps reach far out in front: all of it stands so much further back, and the pivot is the middle of the footprint
 FOOT = 1.05  # the floor: a winter's drifts stay below it
 ROOF = kit.Roof(ridge=4.20, pitch=21.0, half_width=2.38, z0=-2.42, z1=1.92)
 PIPE = (0.95, -1.15)
@@ -62,6 +63,8 @@ def lookout(snow: bool) -> art.Builder:
     if snow:
         under_snow(b, walls)
     b.settle(0.010, seed=9.0, still=[((-9.0, FOOT + 1.75, -9.0), (9.0, 9.0, 9.0))])
+    for v in b.bm.verts:  # last of all: where a window stands decides which room it shows
+        v.co += art.to_blender((0, 0, -PIVOT))
     return b
 
 
@@ -106,7 +109,7 @@ def under_snow(b, walls):
         """The wind scours the weather side and piles it up behind."""
         return {"front": 0.12, "right": 0.35 if x > 2.4 else 0.14, "back": 0.86, "left": 0.30}[side]
 
-    kit.snow_bank(b, (-W / 2, BACK - D / 2, W / 2, BACK + D / 2), (-3.0, -2.9, 3.0, 2.9), bank, 6.6)
+    kit.snow_bank(b, (-W / 2, BACK - D / 2, W / 2, BACK + D / 2), (-3.0, -2.9, 3.0, 2.9), bank, 6.6, below=kit.foundation(3.0, 2.9 + PIVOT))
     for name, wall in walls.items():
         with wall:
             for x0, y0, x1, _ in LOOK[name]:

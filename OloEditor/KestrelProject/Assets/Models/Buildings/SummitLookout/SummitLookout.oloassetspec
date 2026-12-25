@@ -8,10 +8,10 @@ AssetSpec:
     - Mesh: SummitLookout.gltf
       Kind: Building
       Size: [5.66, 4.99, 6.04]
-      Footprint: [-2.85, -2.5, 2.85, 3.6]
+      Footprint: [-2.85, -2.95, 2.85, 3.15]
       CloseUps:
-        - [5.2, 2.6, 7.0, 0, 2.0, 0, 40]
-        - [-4.6, 3.0, 5.0, 0, 2.2, 0, 42]
+        - [5.2, 2.6, 6.54, 0, 2.0, -0.46, 40]
+        - [-4.6, 3.0, 4.54, 0, 2.2, -0.46, 42]
       Reference: docs/content/reference/timber-hut-notices-thurner-1973.jpg
       Notes:
         Good: >-
@@ -21,9 +21,9 @@ AssetSpec:
     - Mesh: SummitLookoutSnow.gltf
       Kind: Building
       Size: [5.96, 4.99, 6.47]
-      Footprint: [-3.0, -2.9, 3.0, 3.6]
+      Footprint: [-3.0, -3.36, 3.0, 3.15]
       CloseUps:
-        - [5.2, 3.0, 7.5, 0, 2.0, 0, 40]
+        - [5.2, 3.0, 7.04, 0, 2.0, -0.46, 40]
       Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
       Notes:
         Good: >-

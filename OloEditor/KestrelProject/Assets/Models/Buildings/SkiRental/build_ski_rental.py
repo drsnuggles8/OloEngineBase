@@ -89,7 +89,7 @@ def facade(b, rng, snow):
     crossed(b, W / 2, 4.24)
     for x in (2.98, 5.02):
         kit.lamp(b, x, 2.50, reach=0.30)
-    b.picture(2.98, 1.18, 0.34, 0.455, 0.040, 0.034, "TrimJoinery:prices", "TrimJoinery:stain", margin=0.028)
+    b.picture(2.98, 1.18, 0.34, 0.455, 0.060, 0.054, "TrimJoinery:prices", "TrimJoinery:stain", margin=0.028)
     with b.push((0, PLINTH - 0.02, 0)):
         kit.bench(b, 0.70, 0.0, 0.42, 1.9, rng, below=0.0)
     racks(b, rng)

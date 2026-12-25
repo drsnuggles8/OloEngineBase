@@ -46,7 +46,7 @@ def workshop(snow: bool) -> art.Builder:
             openings = [GATE, BENCH] if name == "front" else SIDES[name]
             top = (lambda x: ROOF.y(x - W / 2) - 0.015) if gable else (lambda x: ROOF.y(W / 2) - 0.015)
             with wall as w:
-                village.plaster_wall(b, w, 0.05 if name == "front" else PLINTH, HEAD + 0.05, openings, reveal=0.16, uneven=0.012, foot=PLINTH, cell=0.8 if name == "front" else 1.4)
+                village.plaster_wall(b, w, GATE[1] if name == "front" else PLINTH, HEAD + 0.05, openings, reveal=0.16, uneven=0.012, foot=PLINTH, cell=0.8 if name == "front" else 1.4)
                 kit.board_wall(b, w, HEAD, top, rng, storey=HEAD - 1.0, board=0.22, openings=[ATTIC] if name == "front" else ())
                 for x0, y0, x1, y1 in openings:
                     if (x0, y1) != (GATE[0], GATE[3]):
