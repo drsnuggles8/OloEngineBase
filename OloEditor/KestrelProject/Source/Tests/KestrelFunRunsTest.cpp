@@ -561,7 +561,8 @@ namespace Kestrel::Tests
             EXPECT_EQ(col.size(), 1u);
             return col.empty() ? 99u : col[0];
         };
-        // During operating hours but unstaffed: lift is not running.
+        // During operating hours but without operators: lift is not running.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Lifts::kSetOperatorLimitCommand, Lifts::SetOperatorLimitCommand{ 0 }));
         ASSERT_NO_FATAL_FAILURE(Forward(*m_Scene, 9 * kHour));
         EXPECT_EQ(liftColumn(), 0u);
         // Satisfying staffing updates the view while paused with no guests.
