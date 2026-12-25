@@ -750,6 +750,11 @@ namespace OloEngine::Tests
             Time::SetMockTime(WarmupTime(*m_Loaded, 0));
             m_Attached = true;
             RendererAttachedTest::SetUp();
+            // The fixture skips without a usable card, before the body's own check: a film
+            // someone asked for fails instead (a failure outranks the skip in the result).
+            if (IsSkipped())
+                FAIL() << "--olo-film was given and the renderer could not come up: no usable GPU context"
+                       << RenderPropertyFixture::GpuUnavailableDetail();
         }
 
         void TearDown() override

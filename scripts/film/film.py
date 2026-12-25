@@ -68,6 +68,15 @@ def worktree_of(exe: Path) -> Path:
     raise FilmError(f"{exe} is not inside a checkout, so its assets cannot be found")
 
 
+PROJECT_ASSETS = re.compile(r"^\s*AssetDirectory:\s*(.+?)\s*$", re.M)
+
+
+def asset_directory(project_file: Path) -> str:
+    """The project's AssetDirectory as its .oloproj spells it ("Assets" when it names none)."""
+    found = PROJECT_ASSETS.search(project_file.read_text(encoding="utf-8"))
+    return found.group(1).strip("'\"").rstrip("/") if found else "Assets"
+
+
 def scene_file(plan: dict, editor: Path) -> Path | None:
     """The .olo a plan plays: named directly, or by its fixture."""
     source = plan.get("input", {})
@@ -76,7 +85,10 @@ def scene_file(plan: dict, editor: Path) -> Path | None:
         scene = read_json(editor / source["fixture"]).get("scene")
     if not scene:
         return None
-    return (editor / plan["project"]).parent / "Assets" / scene if plan.get("project") else editor / scene
+    if not plan.get("project"):
+        return editor / scene
+    project_file = editor / plan["project"]
+    return project_file.parent / asset_directory(project_file) / scene
 
 
 ASSET_LINE = re.compile(r"^\s*(?:- )?\w*(?:Path|FilePath):\s*(.+?)\s*$")
@@ -97,12 +109,14 @@ def missing_files(plan: dict, editor: Path) -> list[str]:
     if not scene.is_file():
         return [f"scene: {scene}"]
     project = (editor / plan["project"]).parent if plan.get("project") else None
+    # The engine's rule (ResolveContentPath): "<AssetDirectory>/..." and "../..." are the project's.
+    project_prefixes = (asset_directory(editor / plan["project"]) + "/", "../") if project else ()
     for line in scene.read_text(encoding="utf-8").splitlines():
         found = ASSET_LINE.match(line)
         name = found.group(1).strip("'\"") if found else ""
         if not name or not Path(name).suffix:
             continue
-        base = project if project and name.startswith(("Assets/", "../")) else editor
+        base = project if project and name.startswith(project_prefixes) else editor
         if not (base / name).is_file():
             entry = f"{scene.name} names {base / name}"
             if entry not in missing:
