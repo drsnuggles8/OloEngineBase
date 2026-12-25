@@ -255,6 +255,8 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | D-26 | Accepted; owner decision 2026-12-22, delivered by #2169 | [D-26](gameplay/snow-and-weather.md#d-26) |
 | D-27 | Accepted; owner decision 2026-12-22, delivered by #2169; weather modes in #2184 | [D-27](gameplay/snow-and-weather.md#d-27) |
 | D-28 | Accepted; owner decision 2026-12-23, delivered by #2169; the exact spot is judged at a playtest | [D-28](gameplay/geography.md#d-28) |
+| D-30 | Accepted as a direction; owner decision 2026-12-25; growth later (#2299) | [D-30](gameplay/geography.md#d-30) |
+| D-31 | Accepted as a direction; owner decision 2026-12-25; later (#2298) | [D-31](gameplay/geography.md#d-31) |
 
 AUD-21 to AUD-28 are owner decisions of 2026-11-28 from the EXP-17 backlog reconciliation, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309).
 
@@ -269,5 +271,7 @@ D-21 to D-24 are owner decisions of 2026-12-22 on how KESTREL is designed and pl
 D-25 is an owner decision of 2026-12-22 on the day a new game starts, recorded [on #2169](https://github.com/drsnuggles8/OloEngineBase/issues/2169#issuecomment-7949361285).
 
 D-26 and D-27 are owner decisions of 2026-12-22 on runs without snow and on every winter being different, recorded [on #2169](https://github.com/drsnuggles8/OloEngineBase/issues/2169#issuecomment-7962347875).
+
+D-30 and D-31 are owner decisions of 2026-12-25 on the village and on more arrival places, recorded in [geography.md](gameplay/geography.md#d-30). D-29 belongs to #2209.
 
 Source: [v0.15 register](archive/KESTREL-design-register-v0.15.md) and [v0.4 audit](archive/KESTREL-consistency-audit-v0.4.md).

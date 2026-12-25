@@ -74,6 +74,26 @@ A new game starts higher up the mountain, where the first run opens in most wint
 
 Delivered by #2169 ([the first winter](../validation/first-winter.md)). Provenance: owner decision of 2026-12-23 in the #2169 work session, on the finding that a run on the valley floor never opens in 38% of winters.
 
+<a id="d-30"></a>
+
+### D-30
+
+**Disposition:** Accepted as a direction (owner decision, 2026-12-25). Details wait for a design session.
+
+**The village beside the resort.** The player builds everything in the resort, wherever they want: lifts, tickets, rental, ski school, restaurants, workshop. The village is there from the start and is not the player's. Guests on foot come from it. It is a living place beside the resort and grows by itself when the resort does well. A lift may start at the edge of the village or far away from it; both kinds of resort work.
+
+Growth is a later feature ([#2299](https://github.com/drsnuggles8/OloEngineBase/issues/2299)). In the first version the village does not change ([#2209](https://github.com/drsnuggles8/OloEngineBase/issues/2209)).
+
+<a id="d-31"></a>
+
+### D-31
+
+**Disposition:** Accepted as a direction (owner decision, 2026-12-25). Details wait for a design session.
+
+**More arrival places.** The player can unlock another place where guests arrive, and so open a second part of the mountain. It has to make sense where it stands; connecting it by road to an existing road is the owner's idea for that. Guests choose where they arrive: a place with no lifts or buildings near it gets nobody. Pointing at an arrival place shows a small box with limited information about how many guests arrive there.
+
+This is a later feature ([#2298](https://github.com/drsnuggles8/OloEngineBase/issues/2298)).
+
 ## Validation and acceptance (proposed test focus)
 
 Compare two contrasting regions; validate geography-based cost and operational differences, data coverage, licensing and reproducible processing.
