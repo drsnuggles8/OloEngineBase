@@ -582,7 +582,7 @@ namespace Kestrel::Tests
         GuestCrowd::ProxyWorld world;
         const u32 places = 48, groups = places / SkiClass::kLanes;
         const auto& meadow = world.Classes.Meadows.emplace(school.Id, SkiClass::LayOut(school, places, { 100.0f, 140.0f }, [](glm::vec2 at) -> std::optional<f32>
-                                                                                      { return 60.0f - 0.1f * at.x; }))
+                                                                                       { return 60.0f - 0.1f * at.x; }))
                                  .first->second;
         const f32 corner = 0.5f * std::hypot(school.Size.x, school.Size.z);
         ASSERT_EQ(meadow.Teachers.Num(), static_cast<i32>(groups));
