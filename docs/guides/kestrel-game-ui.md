@@ -187,10 +187,17 @@ overlay's notes and the pointer text cannot disagree. The skill mix is
   tested, out of hours or out of season);
 - queues past the wait guests accept, with the module's cause and remedy;
 - buildings and pistes closed for now by weather or safety,
-- a hurt skier nobody has reached yet, with the piste and the minutes until help comes (#1857).
+- a hurt skier nobody has reached yet, with the piste and the minutes until help comes (#1857);
+- pistes the snow keeps closed, in one row: the depth at the thinnest place and in how many days the usual weather brings
+  enough (`ResortNeeds`);
+- a day in the season on which 20 people or more thought of coming and nobody did, with the reason of the open lift that is
+  closest to serving them: too far from the guests, no piste back, a piste the player has not opened, one without snow or
+  not checked by the patrol yet, a dear day pass, or opened after the morning's arrivals;
+- lifts, pistes and buildings that were built but never tested or never opened, as notes.
 
-It cannot name yet, because no view publishes it: pistes without snow, idle crews,
-unhappy guests (the rating's panel names what costs stars, #1860), a declined loan and why a building cannot stand somewhere. #2177 completes the
+The sign counts every row and is red only when one is more than a note.
+
+It cannot name yet, because no view publishes it: idle crews, unhappy guests (the rating's panel names what costs stars, #1860), a declined loan and why a building cannot stand somewhere. #2177 completes the
 list; a row without a known remedy says only what and why.
 
 ### The event feed
@@ -202,6 +209,11 @@ learns what is there. `HudSeamChecks.TheFeedTakesOnlyEvents` runs eight hours of
 queues through it and expects no entry. Native alerts (#1864) will join through
 `IResortStateView.Notifications`. A new kind of row must be an event: if it can be true for an hour, it
 belongs in the resort's panel or the list of problems.
+
+A problem that is still there is not told again, however far the clock jumps. What `ResortNeeds` finds has one entry each,
+for a minute: missing snow when it begins, with the days; a day nobody comes once that day, in place of the day before's; and
+things never opened on the first day of the season after they were built. `ResortProblem.Topic` keeps such a subject one
+entry while its place and words change. A note without its own text for the feed stands in the list only.
 
 Guests who go home **hungry**, and guests who go home **cold**, are two problems with a pop-up each (the owner, 2026-12-24):
 from 20 guests and one in twenty of the day's on, once a day, for a minute; the list keeps the count until midnight. A

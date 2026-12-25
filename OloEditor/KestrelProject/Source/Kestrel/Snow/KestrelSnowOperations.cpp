@@ -577,6 +577,11 @@ namespace Kestrel::Snow
         return static_cast<i32>(std::lround(1000.0f * std::min(1.0f, (-2.0f - wetBulbC) / 6.0f)));
     }
 
+    bool WasGroomed(const Operation& operation)
+    {
+        return operation.Kind == Service::Piste && operation.Order != Priority::Natural && operation.Units > 0;
+    }
+
     void Groom(Scene& scene, Field& field, const CalendarConfig& config, u64 close)
     {
         const auto* weather = Weather::Find(scene);

@@ -116,6 +116,7 @@ namespace OloEngine
         struct NoiseAnimationState;
     } // namespace Animation
 
+    class AudioListener;
     namespace Audio
     {
         class AudioEventsManager;
@@ -803,6 +804,8 @@ namespace OloEngine
         // session). Without this shared entry point, components added after
         // OnRuntimeStart stay silent until the next InitAudioRuntime.
         void InitializeAudioSoundGraph(entt::entity entity, AudioSoundGraphComponent& sgc) const;
+        // The entity's world position, +Z axis and up axis. A sound source faces its
+        // Orientation; a listener or camera looks along the opposite direction.
         [[nodiscard]] Audio::Transform GetAudioSourceWorldPose(entt::entity entity) const;
 
         // DialogueSystem instantiation. Production code reaches this via
@@ -1809,6 +1812,9 @@ namespace OloEngine
         void UpdateAbilities(Timestep ts);     // gameplay ability system
         void UpdateCombat(Timestep ts);        // weapon input, traces, and projectiles (post-physics)
         void UpdateAudio(Timestep ts);         // listener/source pose sync + events
+        // Places the listener: the active AudioListenerComponent, or the primary camera
+        // in a scene that has none.
+        void SyncAudioListener();
         // Particle update is split by GPU usage (issue #576): the CPU partition
         // is worker-dispatchable (Parallelizable), the GPU partition stays on the
         // game thread because it issues GL compute. UpdateParticlesPartition does
@@ -2782,6 +2788,8 @@ namespace OloEngine
         // Audio Events
         std::unique_ptr<Audio::AudioCommandRegistry> m_AudioCommandRegistry;
         std::unique_ptr<Audio::AudioEventsManager> m_AudioEventsManager;
+        Ref<AudioListener> m_CameraListener;     // the primary camera's, when no entity is the listener
+        std::optional<glm::vec3> m_ListenerCone; // inner angle, outer angle, outer gain: what the audio engine has
 
         // Gameplay event dispatcher (runtime-only; never serialized/copied)
         std::unique_ptr<GameplayEventBus> m_GameplayEventBus;

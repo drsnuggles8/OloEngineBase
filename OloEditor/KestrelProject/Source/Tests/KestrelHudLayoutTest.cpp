@@ -13,11 +13,14 @@
 
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Playtest/FrameRateCounter.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Project/GameModule/GameFixture.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/UI/UILayoutSystem.h"
@@ -31,6 +34,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <format>
 #include <fstream>
@@ -362,6 +366,61 @@ namespace Kestrel::Tests
 
         // Advance stands where the selection's panel does in a theme with a form, so opening it lets go of
         // the selection; in Glacier Instrument at 100 % the two stand side by side.
+        // A serious problem on top of the list, in every theme. Drawing its sign threw in the one a new game has, and
+        // the rows below kept the words of the list before.
+        TEST_F(KestrelHudLayout, TheRowsBelowASeriousProblemSayWhatIsWrongNow)
+        {
+            auto& ledger = *Ledger::Find(*m_Scene);
+            const auto date = Calendar::DateOf(Clock::Now(*m_Scene), Clock::ConfigOf(*Clock::Find(*m_Scene)));
+            const Ledger::Money cash = Ledger::Balance(*Ledger::FindBook(ledger, Construction::kBook), Ledger::Account::Cash);
+            ASSERT_EQ(Ledger::RecordExpense(ledger, Construction::kBook, { date.Year, date.Month }, Ledger::ExpenseCategory::Administration, cash + Ledger::ToMinorUnits(5'000)),
+                      Ledger::PostingError::None);
+            const auto& records = Construction::Find(*m_Scene)->Records;
+            const auto lift = std::ranges::find(records, Construction::Kind::Lift, &Construction::Record::Kind);
+            const auto trail = std::ranges::find(records, Construction::Kind::Trail, &Construction::Record::Kind);
+            ASSERT_TRUE(lift != records.end() && trail != records.end());
+            const std::array<std::pair<u64, std::string>, 2> things{ { { lift->Id, std::format("Lift #{}", lift->Id) }, { trail->Id, std::string(trail->Trail.Name.ToView()) } } };
+            const auto close = [&](u64 id, u32 mask)
+            {
+                auto& queue = m_Scene->GetGameState().Commands;
+                const auto receipt = queue.Submit(*m_Scene, Construction::kSetClosures, Construction::ClosuresCommand{ id, mask });
+                ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+                Steps(1);
+                ASSERT_EQ(queue.GetOutcome(receipt.Id).Status, GameCommandStatus::Applied);
+            };
+            const auto rows = [&]
+            {
+                std::vector<std::string> words;
+                for (i32 i = 0; Entity row = m_Scene->FindEntityByName(std::format("Problem What {}", i)); ++i)
+                {
+                    if (row.GetComponent<UIResolvedRectComponent>().IsVisible())
+                        words.push_back(row.GetComponent<UITextComponent>().m_Text);
+                }
+                return words;
+            };
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const sizet closed : { sizet{ 0 }, sizet{ 1 } })
+                {
+                    SCOPED_TRACE(std::format("theme {}, {} is closed", theme, things[closed].second));
+                    ASSERT_NO_FATAL_FAILURE(close(things[closed].first, 2)); // for the weather
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 13));
+                    const auto words = rows();
+                    ASSERT_GE(words.size(), 2u);
+                    EXPECT_EQ(std::ranges::count(words, "The resort owes money"), 1);
+                    const auto names = [&](const std::string& name)
+                    {
+                        return std::ranges::count_if(words, [&](const std::string& word)
+                                                     { return word.starts_with(name); });
+                    };
+                    EXPECT_EQ(names(things[closed].second), 1);
+                    EXPECT_EQ(names(things[1 - closed].second), 0) << "a row of the list before";
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 14));
+                    ASSERT_NO_FATAL_FAILURE(close(things[closed].first, 0));
+                }
+            }
+        }
+
         TEST_F(KestrelHudLayout, OfTwoPanelsInOnePlaceTheOneOpenedLastStays)
         {
             for (i32 theme = 0; theme < 4; ++theme)

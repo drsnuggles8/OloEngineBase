@@ -169,7 +169,7 @@ namespace Kestrel.UI
                 m_Finished.Add(test.Key);
                 bool passed = row?.Lifecycle == BuildingLifecycle.TestRun || row?.Lifecycle == BuildingLifecycle.Open;
                 m_Events.Add(m_View.Date, passed ? NotificationKind.Info : NotificationKind.Warning,
-                             passed ? $"Lift #{test.Key} passed its test" : $"Lift #{test.Key}: the test stopped, start a new one", building: row?.Id ?? 0);
+                             passed ? $"Lift #{test.Key} passed its test{(row.Lifecycle == BuildingLifecycle.TestRun ? ": open it for guests" : "")}" : $"Lift #{test.Key}: the test stopped, start a new one", building: row?.Id ?? 0);
                 m_PresentedRevision = -1;
             }
             foreach (var id in m_Finished)
@@ -978,7 +978,7 @@ namespace Kestrel.UI
         {
             HudLayout.Set(barRight: m_TopBar.Right, barBottom: m_TopBar.Bottom);
             m_Rail.Update(new RailState(m_Dock?.IsMenuOpen == true, m_Finance.IsOpen, m_Research.IsOpen, m_ResortPanel.IsOpen, m_Problems.IsOpen,
-                                        m_Dock?.ActiveOverlay ?? MapOverlay.None, m_Problems.Problems.Count),
+                                        m_Dock?.ActiveOverlay ?? MapOverlay.None, m_Problems.Problems.Count, m_Problems.Urgent),
                           m_TopBar.Right, m_TopBar.Bottom, m_SpeedControls.Left, m_SpeedControls.Bottom, m_SpeedControls.SignTop);
         }
 

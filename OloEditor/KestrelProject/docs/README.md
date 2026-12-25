@@ -44,11 +44,13 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Camera and mouse pointer: how they behave](experience/camera-and-pointer.md) — for the owner's trial (#2205).
 - [Advisors, automation and onboarding](experience/advisors-and-onboarding.md)
 - [Art direction, animation and audio](experience/art-direction.md)
+- [Resort sound](experience/resort-sound.md): what drives each ambience bed, where the sounds come from and what a person must still judge (#1756).
 - [Winter look](experience/winter-look.md)
 - [Modding, content integrity and sharing](content/modding-and-sharing.md)
 - [Regional and historical data](content/regional-and-historical-data.md)
 - [Environment quality standard: trees, rock and ground](content/environment-quality-standard.md) — what they must look like at each distance (#2166).
 - [Human playtesting and findings](validation/playtesting.md)
+- [Player stories](validation/player-stories.md) — ten short games a session plays in the packaged build before the owner gets it, and what every playtest finding answers.
 - [Automated balancing, replay and acceptance](validation/automated-balancing.md)
 - [Deterministic core: random-number domains and the state digest](validation/deterministic-core.md) — technical contract of the native module (#1841).
 - [CP0 headless fixture and population ladder](validation/headless-fixture.md) — run the same simulation core in repeated and paired seed batches and record its synthetic scale (#1848).

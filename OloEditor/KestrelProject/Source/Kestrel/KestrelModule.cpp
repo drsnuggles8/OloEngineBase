@@ -17,6 +17,7 @@
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
+#include "Kestrel/Presentation/ResortSound.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -72,6 +73,11 @@ namespace OloEngine
         Kestrel::GuestCrowd::Register(registry);
         Kestrel::LiftVisuals::Register(registry);
         Kestrel::Signs::Register(registry);
+        Kestrel::ResortSound::Register(registry);
+        registry.SetFramePresentation([](Scene& scene, f32 frameSeconds)
+                                      {
+                                          Kestrel::GuestCrowd::PresentFrame(scene, frameSeconds);
+                                          Kestrel::ResortSound::PresentFrame(scene, frameSeconds); });
         Kestrel::Stress::RegisterAssets(registry);
         registry.SetWorldStart([](Scene& scene)
                                {
