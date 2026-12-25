@@ -157,8 +157,6 @@ namespace OloEngine::Tests
         wind.TurbulenceIntensity = 0.0f;
         const glm::vec3 middle(0.0f, 500.0f, 0.0f);
         ASSERT_TRUE(WindSystem::IsInitialized());
-        WindSystem::Update(wind, middle, Timestep(kFrame));
-        WindSystem::BindWindTexture();
         for (const f32 limit : { 0.0f, 1.5f })
         {
             settings.WindDriftLimit = limit;
@@ -177,8 +175,12 @@ namespace OloEngine::Tests
             params.WindDriftLimit = limit;
             params.EnableDrag = 1;
             params.DragCoefficient = settings.DragCoefficient;
-            for (u32 i = 0; i < 160; ++i)
-                system.Simulate(params);
+            RunInFrame([&]()
+                       {
+                WindSystem::Update(wind, middle, Timestep(kFrame));
+                WindSystem::BindWindTexture();
+                for (u32 i = 0; i < 160; ++i)
+                    system.Simulate(params); });
             buffer->GetData(particles.data(), static_cast<u32>(particles.size() * sizeof(GPUParticle)), 0);
             const f32 expected = PrecipitationEmitter::SteadyVelocity(settings, wind.Direction, wind.Speed).x;
             // The field blows 0.6 to 1.4 times as hard from its bottom to its top.
