@@ -392,19 +392,19 @@ What it does not see:
   (`MeshOptimization.AutoLODChainChargesATextureThatSlidesInsideAnIsland`), and that is a mean, not a
   bound.
 
-**Time a change to these measures under TSan, in a Debug build.** `KestrelArtPipeline.*` builds the levels of a
-lift some thirty times and has 1,800 s there. The simplifier comes from vcpkg and is not
-instrumented, so in a Windows Debug build it hides the measures' cost: the chair lift was cheaper than before #2196
-on Windows and twice as slow under TSan. Copies of a part in one place are the worst case (`RejectsOverBudgetTriangles`
-stacks 61 towers): a search there meets thousands of triangles that face the wrong way, which is why the tree of
-the level's surface groups them by facing.
-
 The slide was measured with a scratch copy of the chain at 1,500 points per model, levels 1 to 4 (#2196).
 On the church, the first-aid hut, the valley station, the restaurant, a crag and a flagpole at most
 0.1 % of the points slide further than the stored error, which holes and lost parts dominate there. On two smooth
 car bodies (#2147) 1 to 6 % do and up to 2.3 % by more than three times, so at the switch a small part of their
 texture can move by a few pixels. A third measure for it would move the levels of every model again. It
 was not added: look at a smooth model with a strong normal map or lettering before trusting its levels.
+
+**Time a change to these measures under TSan, in a Debug build.** `KestrelArtPipeline.*` builds the levels of a
+lift some thirty times and has 1,800 s there. The simplifier comes from vcpkg and is not
+instrumented, so in a Windows Debug build it hides the measures' cost: the chair lift was cheaper than before #2196
+on Windows and twice as slow under TSan. Copies of a part in one place are the worst case (`RejectsOverBudgetTriangles`
+stacks 61 towers): a search there meets thousands of triangles that face the wrong way, which is why the tree of
+the level's surface groups them by facing.
 
 The search takes samples from LOD 0 (one per triangle) and a tree over each level, about 0.4 s for a
 35,000-triangle car next to 0.6 s for its simplification, once per generated chain (a scratch build

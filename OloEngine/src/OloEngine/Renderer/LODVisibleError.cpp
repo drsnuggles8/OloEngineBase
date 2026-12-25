@@ -349,13 +349,13 @@ namespace OloEngine
             }
 
             // Whether a triangle below `node` can pass IsCounterpart's test of the facing: the largest dot
-            // product with `normal` its normals can have, against the least it needs. The margin covers rounding.
+            // product with `normal` its normals can have, against the least it needs. The margins cover rounding, for normals of any length.
             [[nodiscard]] static bool MayFace(const Node& node, const glm::dvec3& normal)
             {
                 f64 const most = normal.x * (normal.x > 0.0 ? node.NormalHigh[0] : node.NormalLow[0]) +
                                  normal.y * (normal.y > 0.0 ? node.NormalHigh[1] : node.NormalLow[1]) +
                                  normal.z * (normal.z > 0.0 ? node.NormalHigh[2] : node.NormalLow[2]);
-                return !(most < kSameFacingCosine * node.ShortestNormal - 1.0e-3);
+                return !(most < 0.999 * kSameFacingCosine * node.ShortestNormal - 1.0e-3);
             }
 
             // How far `value` lies outside [low, high].
@@ -392,7 +392,7 @@ namespace OloEngine
                 const Node* const nodes = m_Nodes.GetData();
                 const auto distanceTo = [&](const Node& node)
                 { return enter(node) ? BoxDistanceSquared(node, point) : std::numeric_limits<f64>::infinity(); };
-                stack[depth++] = { root, BoxDistanceSquared(nodes[root], point) };
+                stack[depth++] = { root, distanceTo(nodes[root]) };
                 while (depth > 0)
                 {
                     Entry const entry = stack[--depth];
