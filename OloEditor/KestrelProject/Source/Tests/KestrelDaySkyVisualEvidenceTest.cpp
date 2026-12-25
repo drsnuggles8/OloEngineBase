@@ -7,7 +7,7 @@
 // OloEditor/assets/tests/visual/; look at them beside photographs.
 //
 // Then the first resort, with its tow, run and guests, from the camera a game starts with
-// (KestrelDaySky_<Backend>_Resort_<Cell>.png).
+// (KestrelDaySky_<Backend>_Resort_<Cell>.png). OLO_KESTREL_DAY_SKY_PART=resort takes only these.
 //
 // The scene is shown as it is saved, with its own sun, tone curve and automatic exposure (#2166,
 // #2215), in midwinter on the simulation's snow.
@@ -66,6 +66,8 @@ namespace Kestrel::Tests
         ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
         const bool vulkan = *mode == "vulkan";
         const std::string backend = vulkan ? "Vulkan" : "OpenGL";
+        const std::string part = Env::Get("OLO_KESTREL_DAY_SKY_PART").value_or("");
+        ASSERT_TRUE(part.empty() || part == "resort") << part;
 
         const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
         struct RestoreCwd
@@ -208,6 +210,8 @@ namespace Kestrel::Tests
         const glm::quat startTurn = camera.GetComponent<TransformComponent>().GetRotation();
         for (const Cell& cell : kCells)
         {
+            if (part == "resort")
+                break;
             setWeather(cell.PrecipitationMm, cell.CloudFraction);
             setHour(cell.Hour);
             for (const View& view : kViews)
@@ -243,10 +247,12 @@ namespace Kestrel::Tests
                 EXPECT_LE(ratio, 13.0f) << "the scene's air is clearer than the issue's clear day";
             }
         }
-        const TimeOfDaySky* presenter = sky.m_TimeOfDaySky.Find();
-        ASSERT_NE(presenter, nullptr);
-        std::cout << std::format("[KestrelDaySky] {} pictures, {} faces, {} ambient blends, {} bakes (the first included) in {} frames with a standing clock\n", presenter->GetPictureCount(),
-                                 presenter->GetPaintedFaceCount(), presenter->GetBlendCount(), presenter->GetBakeCount(), kCells.size() * kViews.size() * kFramesPerView);
+        if (const TimeOfDaySky* presenter = sky.m_TimeOfDaySky.Find(); part.empty())
+        {
+            ASSERT_NE(presenter, nullptr);
+            std::cout << std::format("[KestrelDaySky] {} pictures, {} faces, {} ambient blends, {} bakes (the first included) in {} frames with a standing clock\n", presenter->GetPictureCount(),
+                                     presenter->GetPaintedFaceCount(), presenter->GetBlendCount(), presenter->GetBakeCount(), kCells.size() * kViews.size() * kFramesPerView);
+        }
 
         // The first morning's tow and piste with their guests, from where a game starts.
         const auto apply = [&](std::string_view command, const auto& payload)
