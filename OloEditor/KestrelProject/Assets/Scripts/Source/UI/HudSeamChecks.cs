@@ -707,6 +707,10 @@ namespace Kestrel.UI
             view.Lifts = new ILiftView[] { new ProblemLift { Id = 1, Name = "Lift #3", Status = LiftStatus.Stopped, StatusCause = LiftCauses.Describe(LiftCause.NoOperators), ConstructionObject = lift } };
             view.Demand = new DemandToday(80, 0, 500, 500);
             ExpectEqual(null, Why(0), "a lift that stands still has its own row");
+            view.Placed.Add(new PlacedThing { Id = 6, Name = "Lift #6" });
+            view.Ready[6] = new Readiness { Kind = BuiltKind.Lift, EverOpened = true };
+            view.NowSeconds = 51 * day + 14 * hour;
+            Expect(Why(0)?.Contains("this morning") == true, "and does not speak for one that runs");
         }
 
         private static void TheResortsPanelSaysWhatIsCounted()

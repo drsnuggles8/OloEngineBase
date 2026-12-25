@@ -104,7 +104,9 @@ namespace Kestrel.UI
                 }
                 if ((building.Closures & ~BuildingClosures.Daily) != BuildingClosures.None)
                     continue; // has its own row
-                if (it.Kind == BuiltKind.Lift && (way == null || Rank(it.Link) < Rank(wayIs.Link)))
+                // Of two that serve them equally well, the one that runs.
+                if (it.Kind == BuiltKind.Lift && (way == null || Rank(it.Link) < Rank(wayIs.Link) ||
+                                                  (Rank(it.Link) == Rank(wayIs.Link) && StandsStill(problems, way.Id) && !StandsStill(problems, building.Id))))
                 {
                     way = building;
                     wayIs = it;
@@ -149,6 +151,10 @@ namespace Kestrel.UI
             1 => 2,
             _ => 3
         };
+
+        // It has a row of its own already.
+        private static bool StandsStill(List<ResortProblem> problems, ulong lift) =>
+            problems.Exists(problem => problem.Level == ProblemLevel.Serious && problem.Building == lift);
 
         private static ResortProblem? Unopened(IBuildingView building, Readiness it)
         {
@@ -204,9 +210,8 @@ namespace Kestrel.UI
                     break;
                 default:
                     // A lift that stands still has its own row.
-                    foreach (ResortProblem problem in problems)
-                        if (problem.Level == ProblemLevel.Serious && problem.Building == lift.Id)
-                            return null;
+                    if (StandsStill(problems, lift.Id))
+                        return null;
                     if (demand.Price > demand.UsualPrice)
                     {
                         why = $"A day pass costs {KestrelMoney.FormatMoney(demand.Price)}, people here are used to {KestrelMoney.FormatMoney(demand.UsualPrice)}.";
