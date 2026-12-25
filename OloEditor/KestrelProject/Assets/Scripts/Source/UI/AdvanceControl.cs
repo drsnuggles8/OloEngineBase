@@ -83,6 +83,17 @@ namespace Kestrel.UI
             (ClockEvent)eventClass == ClockEvent.Alert && code == FirstRunOpen ? "a run has enough snow" : Cause(eventClass);
     }
 
+    /// <summary>How far the open pistes with enough snow are, the best of them.</summary>
+    internal enum FirstRun : uint
+    {
+        /// <summary>Guests do not get there or back yet.</summary>
+        Snow = 0,
+        /// <summary>The patrol keeps guests off until it has swept it (Patrol::HoldsRun).</summary>
+        Held = 1,
+        /// <summary>Guests can ski on it.</summary>
+        Open = 2
+    }
+
     /// <summary>The advance dialog's state: the target, the chosen date and the
     /// ticked stop conditions. It only ever sends a command.</summary>
     public sealed class AdvanceDialog
@@ -304,10 +315,13 @@ namespace Kestrel.UI
             return by == ClockEvent.LiftsOpen || opened ? target : (AdvanceTarget?)null;
         }
 
-        /// <summary>What the feed says at the end of the way to the first run. <paramref name="held"/>: the patrol
-        /// keeps guests off every run with snow until it has swept it (Patrol::HoldsRun).</summary>
-        internal static string FirstRunNews(bool held) =>
-            held ? "A run has enough snow: it opens once the patrol has swept it" : "A run has enough snow and is open";
+        /// <summary>What the feed says at the end of the way to the first run.</summary>
+        internal static string FirstRunNews(FirstRun run) => run switch
+        {
+            FirstRun.Open => "A run has enough snow and is open",
+            FirstRun.Held => "A run has enough snow: it opens once the patrol has swept it",
+            _ => "A run has enough snow" // the list of problems says what it still lacks
+        };
 
         /// <summary>Send the planned request; true when a command went out.</summary>
         public bool Submit(IResortStateView view, IResortCommands commands, bool runOpened = true, bool runHasSnow = false)

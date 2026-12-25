@@ -123,12 +123,12 @@ namespace Kestrel.UI
         }
 
         // What the way to the first open run is decided by, read as the HUD reads it: one refresh, no build mode.
-        public static void CheckRuns(uint opened, uint snow, uint held)
+        public static void CheckRuns(uint opened, uint snow, uint best)
         {
             var resort = new NativeResort();
             resort.Refresh();
-            if (resort.RunsAreHeld != (held != 0))
-                throw new InvalidOperationException($"The HUD takes the runs for {(resort.RunsAreHeld ? "held" : "free")}, and the module does not.");
+            if (resort.BestRun != (FirstRun)best)
+                throw new InvalidOperationException($"The HUD takes the best run for {resort.BestRun}, expected {(FirstRun)best}.");
             if (resort.Runs != (opened != 0, snow != 0))
                 throw new InvalidOperationException($"The HUD reads {resort.Runs}, expected {(opened != 0, snow != 0)}.");
         }
@@ -1167,7 +1167,8 @@ namespace Kestrel.UI
             dialog.Open(view);
             Expect(!dialog.Submit(view, commands, runHasSnow: true), "there is nothing to wait for any more");
             ExpectEqual("Cannot advance: a piste has enough snow already", dialog.StatusText(view), "and it says so");
-            Expect(AdvanceDialog.FirstRunNews(true).EndsWith("once the patrol has swept it") && AdvanceDialog.FirstRunNews(false).EndsWith("and is open"),
+            Expect(AdvanceDialog.FirstRunNews(FirstRun.Held).EndsWith("once the patrol has swept it") && AdvanceDialog.FirstRunNews(FirstRun.Open).EndsWith("and is open") &&
+                   AdvanceDialog.FirstRunNews(FirstRun.Snow).EndsWith("enough snow"),
                    "the feed calls no run open that the patrol still keeps shut");
             ExpectEqual("a run has enough snow", ClockEvents.Cause((uint)ClockEvent.Alert, ClockEvents.FirstRunOpen), "and says why");
             ExpectEqual("resort alert", ClockEvents.Cause((uint)ClockEvent.Alert, 1751), "another alert keeps its name");

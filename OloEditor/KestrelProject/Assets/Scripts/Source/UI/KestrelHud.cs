@@ -1158,7 +1158,7 @@ namespace Kestrel.UI
             else if (open && cancel)
                 m_Advance.Close();
             if (m_Advance.IsUnderWay && m_Advance.Follow(m_View, m_Commands, m_Resort.Runs.Snow) == AdvanceTarget.FirstRun)
-                m_Events.Add(m_View.Date, NotificationKind.Info, AdvanceDialog.FirstRunNews(m_Resort.RunsAreHeld));
+                m_Events.Add(m_View.Date, NotificationKind.Info, AdvanceDialog.FirstRunNews(m_Resort.BestRun));
         }
 
         private void SubmitAdvance()

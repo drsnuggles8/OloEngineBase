@@ -18,6 +18,8 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Patrol/KestrelPatrolComponent.h"
 #include "Kestrel/Playtest/NewGameMorning.h"
 #include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Signs/SignLayout.h"
@@ -651,15 +653,31 @@ namespace Kestrel::Tests
         }
         EXPECT_EQ(Snow::AnyOpenRun(*scene), run);
         EXPECT_EQ(Clock::Now(*scene), 52 * kSecondsPerDay + opening) << "day " << Clock::Now(*scene) / kSecondsPerDay << " instead of 52, 23 December";
-        // What the feed says of it follows from whether the patrol still keeps it shut (#2177).
-        const auto told = Problems::About(*scene, run);
-        u32 opened = 1, snow = 1, held = std::ranges::contains(told, Problems::Cause::SweepPending, &Problems::Problem::Cause) ? 1u : 0u;
+        // What the feed says of it: swept, still held by the patrol, and with its lift closed (#2177).
         ScriptClass seams("Kestrel.UI", "HudSeamChecks");
         MonoMethod* runs = seams.GetMethod("CheckRuns", 3);
         ASSERT_NE(runs, nullptr);
-        void* expected[] = { &opened, &snow, &held };
-        (void)seams.InvokeMethod(nullptr, runs, expected, &threw);
-        EXPECT_FALSE(threw);
+        const auto expectBest = [&](u32 best)
+        {
+            u32 opened = 1, snow = 1;
+            void* expected[] = { &opened, &snow, &best };
+            bool failed = false;
+            (void)seams.InvokeMethod(nullptr, runs, expected, &failed);
+            EXPECT_FALSE(failed) << "best run " << best;
+        };
+        const auto sweeps = [&](Patrol::SweepState state)
+        {
+            for (auto& sweep : Patrol::Find(*scene)->Runs)
+                sweep.State = state;
+        };
+        ASSERT_NE(Patrol::Find(*scene), nullptr);
+        ASSERT_FALSE(Patrol::Find(*scene)->Runs.IsEmpty());
+        sweeps(Patrol::SweepState::Swept);
+        expectBest(2);
+        sweeps(Patrol::SweepState::Pending);
+        expectBest(1);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kClose, Construction::ObjectCommand{ lift }));
+        expectBest(0);
     }
 #endif
 

@@ -468,6 +468,9 @@ namespace Kestrel::Problems
                 // The patrol notes it at its next look only, and that can be after a pause or in the morning.
                 if (sweep.State == Patrol::SweepState::Closed && reading.IsStretchOpen(id, corridor.Edge))
                     sweep.State = Patrol::SweepState::Pending;
+                // A stretch that is closed for another reason does not speak for the others.
+                if (sweep.State == Patrol::SweepState::Closed)
+                    continue;
                 if (!least || sweep.State < least->State)
                     least = sweep;
                 held = held || Patrol::HoldsRun(patrol, id);
@@ -1061,7 +1064,7 @@ namespace Kestrel::Problems
     {
         // The causes ProblemList.cs asks for by number.
         static_assert(static_cast<u32>(Cause::NotOpen) == 0 && static_cast<u32>(Cause::TestRun) == 1 && static_cast<u32>(Cause::NoLine) == 3 &&
-                      static_cast<u32>(Cause::OutOfHours) == 6 && static_cast<u32>(Cause::LongQueue) == 7 &&
+                      static_cast<u32>(Cause::OutOfHours) == 6 && static_cast<u32>(Cause::NoAccess) == 8 && static_cast<u32>(Cause::ReturnClosed) == 10 && static_cast<u32>(Cause::LongQueue) == 7 &&
                       static_cast<u32>(Cause::SweepPending) == 12 && static_cast<u32>(Cause::GuestTrouble) == 21);
 
         // One line a problem: "level\tcause\tlift\tthings\tweight\twhat\twhy\thelps\toutlook\tdaily event", the things

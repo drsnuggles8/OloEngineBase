@@ -154,22 +154,25 @@ namespace Kestrel.UI
         /// <summary>Whether the player has opened a piste, and whether one of those has the snow it needs, as of this frame's
         /// Refresh. The build mode's own copy is a frame older when its script runs after the HUD's.</summary>
         internal (bool Opened, bool Snow) Runs => m_Construction.Snow.Runs(m_Buildings);
-        /// <summary>Whether every open piste with enough snow still waits for the patrol. Asked of the module: the
-        /// patrol's own view learns of a piste a tick after it opened.</summary>
-        internal bool RunsAreHeld
+        /// <summary>The best of the open pistes with enough snow. Asked of the module: the patrol's own view learns of
+        /// a piste a tick after it opened.</summary>
+        internal FirstRun BestRun
         {
             get
             {
-                bool held = false;
+                var best = FirstRun.Snow;
                 foreach (IBuildingView row in m_Buildings)
                 {
                     if (!m_Construction.Snow.HasOpenRun(row))
                         continue;
-                    if (!ProblemList.IsHeld(About(row.Id)))
-                        return false;
-                    held = true;
+                    IReadOnlyList<ResortProblem> about = About(row.Id);
+                    if (ProblemList.IsCutOff(about))
+                        continue;
+                    if (!ProblemList.IsHeld(about))
+                        return FirstRun.Open;
+                    best = FirstRun.Held;
                 }
-                return held;
+                return best;
             }
         }
         /// <summary>The book the construction site publishes, once the funds have been read.</summary>

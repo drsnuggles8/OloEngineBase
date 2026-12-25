@@ -657,8 +657,9 @@ namespace Kestrel::Tests
             ScriptClass checks("Kestrel.UI", "HudSeamChecks");
             auto* method = checks.GetMethod("CheckRuns", 3);
             ASSERT_NE(method, nullptr);
-            u32 held = snow != 0 && std::ranges::contains(Problems::About(*m_Scene, 1), Problems::Cause::SweepPending, &Problems::Problem::Cause) ? 1u : 0u;
-            void* parameters[] = { &opened, &snow, &held };
+            // No patrol and no network here: a run with snow is open.
+            u32 best = snow != 0 ? 2u : 0u;
+            void* parameters[] = { &opened, &snow, &best };
             bool threw = false;
             (void)checks.InvokeMethod(nullptr, method, parameters, &threw);
             EXPECT_FALSE(threw) << "opened " << opened << ", snow " << snow;
