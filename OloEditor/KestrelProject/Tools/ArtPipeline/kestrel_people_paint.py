@@ -805,7 +805,7 @@ def skin_and_hair(tx, look):
     hair = look["hair"] * (0.72 + 0.50 * strand + 0.55 * step(0.35, 0.9, strand) + 0.22 * noise(b, 0.02, 14))[:, None]
     color = color * (1 - k)[:, None] + np.maximum(hair, 0.003) * k[:, None]
     height = height * (1 - k) + 0.0010 * strand * k
-    rough = rough * (1 - k) + 0.68 * k  # glossier, it mirrors the sky and turns blue
+    rough = rough * (1 - k) + 0.80 * k  # glossier, it mirrors the sky and turns blue, or pale where the sun grazes it
     # Brows: short hairs that rise from the nose and lie down towards the temple.
     s = (side - 0.0135) / 0.034
     arch = m["eye"] + 0.0128 + look.get("brow_lift", 0.0) + look.get("brow_arch", 0.0050) * np.sin(np.clip(s * 1.25, 0, 1.25) * 2.0) - 0.0050 * np.clip(s - 0.55, 0, 1) ** 2 * 4

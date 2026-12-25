@@ -174,6 +174,23 @@ def jacket(model: Model, ease, sleeve, grow_body, grow_sleeve: float, under: lis
     return _finish(obj, q, w)
 
 
+def easy(g: Garment, rounds: int = 30) -> Garment:
+    """The same jacket, whose cloth follows the limbs little by little where two of them part.
+
+    At the armpit: where one row of it goes with the chest and the next with the arm, it turns inside out behind a raised elbow and
+    shows black teeth. At the hem behind: where one half goes with the left thigh and the other with the right, it tears into a step."""
+    x, y, z = g.bind.T
+    pit = np.exp(-((np.linalg.norm(np.stack([np.abs(x) - 0.165, (y - 1.300) * 0.8, z * 0.55], 1), axis=1) / 0.085) ** 4))
+    seat = soft_step(0.02, -0.03, z) * soft_step(1.02, 0.96, y) * np.exp(-((x / 0.095) ** 4))
+    e = edges_of(g.tris)
+    k = np.maximum(pit, seat)[:, None]
+    w = g.weights * (1 - k) + smooth_field(g.weights, e, rounds) * k
+    k = seat[:, None]
+    w = w * (1 - k) + smooth_field(w, e, 3 * rounds) * k
+    w /= w.sum(1, keepdims=True)
+    return Garment(g.points, g.faces, w, to_bind(g.points, w), g.fields)
+
+
 # --- built forms: rings of points joined into a skin ----------------------------------------------------------------
 def rings(grid: np.ndarray, around: bool = True, ends: bool = False):
     """Quads over a grid of points (rows, columns, 3); `around` closes the columns, `ends` caps the first and last row."""
@@ -236,16 +253,17 @@ def _ahead(model: Model) -> float:
 class Skull:
     """The head's outline as distances from an axis through it, for hats, hair and scarves."""
 
-    def __init__(self, model: Model, tilt: float = 9.0, centre=(0, 1.672, -0.004), ears: bool = False):
+    def __init__(self, model: Model, tilt: float = 9.0, centre=(0, 1.672, -0.004), ears: bool = False, tuck: float | None = None):
         r = model.rest
+        bind = r.bind if tuck is None else tucked(r.bind, model, tuck)  # `tuck`: with the ears, but pressed flat
         ahead = _ahead(model)
         head = r.group("Head") > 0.5
         keep = head[r.quads].all(1)
-        if not ears:  # ears would dent a hat: leave them out and span the gap
+        if not ears and tuck is None:  # ears would dent a hat: leave them out and span the gap
             c = r.bind[r.quads].mean(1)
             wide = np.abs(c[:, 0]) > 0.0745 * model.person.head_scale
             keep &= ~(wide & (c[:, 1] < 1.665) & (np.abs(c[:, 2] - ahead) < 0.05))
-        self.tree = BVHTree.FromPolygons(r.bind.tolist(), triangles(r.quads[keep]).tolist())
+        self.tree = BVHTree.FromPolygons(bind.tolist(), triangles(r.quads[keep]).tolist())
         a = math.radians(tilt)
         self.centre = np.array(centre, float) + [0, 0, ahead]
         self.up = np.array([0, math.cos(a), -math.sin(a)])
@@ -280,49 +298,88 @@ def _round(values: np.ndarray, rounds: int) -> np.ndarray:
     return values
 
 
-KNEE = 0.022  # where a knitted cap's side turns into its dome, above the skull's axis point
+PRESSED = 0.30  # how much of what an ear stands out is left where a cap lies on it
 
 
-def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, tall: float = 0.014, cuff: float = 0.052, tilt: float = 13.0, low: float = -0.022, air: float = 0.022, peak: float = 0.92) -> dict[str, Garment]:
-    """A hand-knitted wool cap with a turned-up rib and a pompom."""
-    s = Skull(model, tilt=tilt)
-    m = 72
-    high = s.top + air  # the head in it, and some air above it
-    angle = 2 * math.pi * np.arange(m) / m
-    heights = np.concatenate([np.linspace(low, KNEE, 9), KNEE + (high - KNEE) * np.sin(np.linspace(0, math.pi / 2, 12)[1:])])
-    outline = np.array([_round(s.outline(min(h, KNEE), m), 6) for h in heights])
-    ring = outline[:8].max(0) * 0.5 + _round(outline[:8].max(0), 40) * 0.5
-    grid = []
-    for h, r in zip(heights, outline):
-        if h <= KNEE + 1e-9:
-            k = soft_step(0.0, KNEE, h)
-            r = np.maximum(r, ring * (1 - 0.05 * k)) + 0.006 + 0.004 * k
-            grid.append(s.at(angle, h + tall * k, r))
-            last = r
-        else:
-            a = math.asin(min(1.0, (h - KNEE) / (high - KNEE)))
-            grid.append(s.at(angle, h + tall, np.maximum(last * math.cos(a) ** peak, 0.0015)))
-    grid = np.array(grid)
-    p, f = rings(grid)
-    dome = soft_step(0.02, 0.07, (p - s.centre) @ s.up)
-    away = (p - s.centre) / np.linalg.norm(p - s.centre, axis=1, keepdims=True)
-    p = p + away * ((ripple(p, seed, 0.050) * 0.0045 + ripple(p, seed + 1, 0.024) * 0.0018) * dome)[:, None]
-    crown = rigid(p, outward(p, f), "Head", {"turn": np.tile(angle, len(grid)), "rise": np.repeat(np.arange(len(grid)) / (len(grid) - 1.0), m)})
-    layers = [(0.03, 0.0040), (0.0, 0.0080), (0.10, 0.0112), (0.50, 0.0128), (0.90, 0.0122), (1.0, 0.0096), (0.96, 0.0070)]
-    wave = 0.0018 * np.sin(3 * angle + seed) + 0.0012 * np.sin(5 * angle + 2 * seed)
-    grid = np.array([s.at(angle, low - 0.004 + cuff * k + wave * (k > 0.4), ring + off) for k, off in layers])
-    p, f = rings(grid)
-    band = rigid(p, outward(p, f, s.centre), "Head", {"turn": np.tile(angle, len(layers)), "rise": np.repeat([k for k, _ in layers], m)})
-    out = {"crown": crown, "band": band}
+@dataclass
+class Cap:
+    """A knitted cap: its parts as they are baked, the light mesh of each, and where its lower edge runs."""
+
+    parts: dict[str, Garment]
+    light: dict[str, tuple]
+    skull: Skull
+    low: float
+
+    def over(self, p: np.ndarray) -> np.ndarray:
+        """How far below the cap a point of the head lies, 0 at the edge that shows and 1 from 2 cm further up."""
+        return soft_step(self.low - 0.016, self.low + 0.004, (p - self.skull.centre) @ self.skull.up)
+
+
+def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, cuff: float = 0.052, tilt: float = 13.0, low: float = -0.047, air: float = 0.046, slouch: float = 0.020) -> Cap:
+    """A hand-knitted wool cap with a turned-up rib, with or without a pompom, as people wear one in the cold.
+
+    Measured on photographs of real ones: it reaches down to a finger's width above the brows and over the upper third of the ears, and
+    stands about as high above its edge as the face is long below it. The wool rises nearly straight out of the rib, rounds off above
+    the skull with `air` below it, and sags backwards by `slouch`. Close to the skull all over, it would be a bathing cap."""
+    s = Skull(model, tilt=tilt, tuck=PRESSED)
+    full = 72
+    turn_ = 2 * math.pi * np.arange(full) / full
+    outline = np.array([_round(s.outline(h, full), 5) for h in np.linspace(low, 0.024, 8)]).max(0)
+    ring = outline * 0.4 + _round(outline, 40) * 0.6  # wool spans the hollows
+    ring = np.maximum(ring, outline - 0.001)
+    at = lambda angle: np.interp(angle, turn_, ring, period=2 * math.pi)  # noqa: E731
+    knee, high = low + cuff + 0.010, s.top + air
+
+    def crown(angle, h):
+        """The body of the cap at a height above the skull's axis point."""
+        t = np.clip((h - knee) / (high - knee), 0, 1)
+        r = (at(angle) + 0.0070 + 0.0065 * soft_step(low + cuff - 0.012, knee + 0.014, h)) * np.maximum(1 - t**2.0, 0) ** (1 / 1.75)
+        gathers = 0.5 + 0.5 * np.cos(8 * angle + 0.9 * np.sin(2 * angle + seed))  # drawn together at the top
+        r = np.maximum(r * (1 - 0.075 * soft_step(0.45, 0.95, t) * gathers), 0.0012)
+        p = s.at(angle, h, r)
+        p = p - s.ahead * (slouch * t**1.6)[..., None] + np.array([0.35, 0, 0]) * (slouch * t**2)[..., None]
+        away = p - s.centre
+        away = away / np.linalg.norm(away, axis=-1, keepdims=True)
+        q = p.reshape(-1, 3)
+        sag = (0.0058 * ripple(q, seed, 0.062) + 0.0024 * ripple(q, seed + 1, 0.030)).reshape(t.shape) - 0.0030 * np.exp(-(((t - 0.42) / 0.10) ** 2)) * (0.5 - 0.5 * np.sin(angle))
+        return p + away * (sag * soft_step(0.0, 0.22, t))[..., None]
+
+    def band(angle, k, off):
+        wave = 0.0022 * np.sin(3 * angle + seed) + 0.0014 * np.sin(5 * angle + 2 * seed)
+        loose = 1 + 0.10 * np.sin(4 * angle + seed)
+        return s.at(angle, low + cuff * k + wave * (0.3 + 0.7 * soft_step(0.3, 0.9, k)), at(angle) + off * loose)
+
+    def drawn(surface, rows, m, tip=False):
+        """A surface as rings of `m` points; `tip` closes it at the top."""
+        angle = 2 * math.pi * np.arange(m) / m
+        a, h = np.meshgrid(angle, [r[0] for r in rows])
+        grid = surface(a, h, *(np.repeat(np.array(c)[:, None], m, 1) for c in list(zip(*rows))[1:]))
+        p, f = rings(grid)
+        if tip:
+            p = np.concatenate([p, [grid[-1].mean(0) - s.up * 0.0008]])
+            f += [[len(p) - 1, (len(rows) - 1) * m + j, (len(rows) - 1) * m + (j + 1) % m] for j in range(m)]
+        return p, outward(p, f, s.centre), a.ravel()
+
+    course = lambda n: [(low + cuff - 0.020,), *((knee + (high - knee) * math.sin(math.pi / 2 * float(t)),) for t in np.interp(np.linspace(0, 1, n), [0, 0.5, 1], [0.0, 0.42, 0.985]))]  # noqa: E731
+    fold = [(0.05, 0.0035), (0.0, 0.0075), (0.05, 0.0118), (0.35, 0.0150), (0.75, 0.0156), (0.97, 0.0138), (1.0, 0.0108), (0.94, 0.0078)]
+    p, f, a = drawn(crown, course(16), full, tip=True)
+    parts = {"crown": rigid(p, f, "Head", {"turn": np.append(a, 0.0)})}
+    p, f, a = drawn(band, fold, full)
+    parts["band"] = rigid(p, f, "Head", {"turn": a})
+    light = {"crown": drawn(crown, course(8), 32, tip=True)[:2], "band": drawn(band, [fold[i] for i in (1, 3, 5, 7)], 32)[:2]}
     if pompom:
-        lat = np.linspace(-math.pi / 2 * 0.98, math.pi / 2 * 0.98, 13)
-        lon = 2 * math.pi * np.arange(20) / 20
-        c = s.centre + s.up * (high + tall + pompom * 0.72) - s.ahead * 0.006
-        grid = np.array([[c + pompom * np.array([math.cos(a) * math.cos(b), math.sin(a), math.cos(a) * math.sin(b)]) for b in lon] for a in lat])
-        p, f = rings(grid, ends=True)
-        p = c + (p - c) * (1 + 0.10 * ripple(p, seed + 5, 0.013) + 0.05 * ripple(p, seed + 6, 0.006))[:, None]
-        out["pompom"] = rigid(p, outward(p, f), "Head")
-    return out
+        c = crown(np.linspace(0, 2 * math.pi, 9)[:-1], np.full(8, high - 0.0005)).mean(0) + s.up * pompom * 0.62 - s.ahead * 0.004
+
+        def ball(n, m, rough=1.0):
+            lat, lon = np.linspace(-math.pi / 2 * 0.98, math.pi / 2 * 0.98, n), 2 * math.pi * np.arange(m) / m
+            grid = np.array([[c + pompom * np.array([math.cos(x) * math.cos(y), 0.92 * math.sin(x), math.cos(x) * math.sin(y)]) for y in lon] for x in lat])
+            p, f = rings(grid, ends=True)
+            p = c + (p - c) * (1 + 0.09 * ripple(p, seed + 5, 0.016) + 0.05 * rough * ripple(p, seed + 6, 0.006))[:, None]
+            return p, outward(p, f)
+
+        parts["pompom"] = rigid(*ball(15, 24), "Head")
+        light["pompom"] = ball(8, 13, 0.0)
+    return Cap(parts, light, s, low)
 
 
 def felt_hat(model: Model, brim: float = 0.050, tall: float = 0.100, tilt: float = 9.0, low: float = -0.010, seed: int = 1) -> Garment:
@@ -354,12 +411,14 @@ def felt_hat(model: Model, brim: float = 0.050, tall: float = 0.100, tilt: float
     return rigid(p, f, "Head", {"turn": np.concatenate([np.tile(angle, len(rows)), [0]]), "rise": np.append(rise, 0.90 * tall), "reach": np.append(reach, -0.09)})
 
 
-def goggles(model: Model, bits, cells: dict, detail: int = 0, tilt: float = 13.0, height: float = 0.004, stand: float = 0.0180) -> None:
+def goggles(model: Model, bits, cells: dict, detail: int = 0, tilt: float = 13.0, height: float = 0.004, stand: float = 0.0180, over: Garment | None = None) -> None:
     """Round goggles of the period pushed up over the cap: glass in metal rims on a leather pad, an elastic band."""
     s = Skull(model, tilt=tilt)
     full = 72
     turn_ = 2 * math.pi * np.arange(full) / full
-    outline = np.stack([_round(s.outline(h, full), 6) for h in (-0.02, 0.0, 0.02)]).max(0)
+    if over is not None:  # they lie on the cap's rib, not at a distance from the skull
+        s.tree, stand = BVHTree.FromPolygons(over.bind.tolist(), over.tris.tolist()), 0.0022
+    outline = np.stack([_round(s.outline(height + h, full), 6) for h in (-0.012, 0.0, 0.012)]).max(0)
     ring = outline * 0.5 + _round(outline, 40) * 0.5 + stand
     m = (24, 12, 8)[detail]
     angle = 2 * math.pi * np.arange(m) / m
@@ -896,16 +955,39 @@ def closed_lips(bind: np.ndarray, faces: np.ndarray, mesh) -> tuple[np.ndarray, 
     return out, faces, np.exp(-((np.min(np.linalg.norm(out[:, None] - out[sewn][None], axis=2), axis=1) / 0.0036) ** 2)), out[sewn][np.argsort(out[sewn][:, 0])]
 
 
-def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: float = 1.0, under: list | None = None) -> dict[str, Garment]:
+def largest_scrap(faces: np.ndarray) -> np.ndarray:
+    """The faces of the largest piece that hangs together."""
+    first = np.arange(faces.max() + 1)
+    while True:  # every point takes the lowest number among its neighbours until nothing changes
+        low = first[faces].min(1)
+        new = first.copy()
+        np.minimum.at(new, faces.ravel(), np.repeat(low, faces.shape[1]))
+        if (new == first).all():
+            break
+        first = new
+    piece = first[faces[:, 0]]
+    return faces[piece == np.bincount(piece).argmax()]
+
+
+_PRESSED = "expression/units/caucasian/mouth-compression"
+_PULLED = "expression/units/caucasian/mouth-corner-puller"
+SHUT = (  # a woman's and a man's face with the lips pressed together
+    (("chin/chin-width-decr", 0.55), ("chin/chin-bones-decr", 0.55), ("chin/chin-prominent-decr", 0.15), ("head/head-fat-decr", 0.35), (_PULLED, 0.24), (_PRESSED, 0.78)),
+    (("chin/chin-bones-incr", 0.55), ("chin/chin-prominent-incr", 0.35), ("cheek/l-cheek-inner-decr", 0.50), ("cheek/r-cheek-inner-decr", 0.50), (_PULLED, 0.14), (_PRESSED, 0.76)),
+)
+
+
+def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: float = 1.0, under: list | None = None, cap: Cap | None = None) -> dict[str, Garment]:
     """Face, scalp and neck down to the collar, and the two eyes. `hair` is how far cropped hair stands off the scalp;
     `tuck` is how far the ears stand out still, below hair or a scarf that lays them flat, `under` is what hides the scalp: what lies well below it is left out."""
     r = model.rest
     y, z = r.bind[:, 1], r.bind[:, 2]
     near = (r.group("Head", "Neck", "Chest", "Spine") > 0.6) & (y > low)
     faces = r.quads[near[r.quads].all(1)]
-    # Leave out what nobody can see: the inside of the mouth, the backs of the lids. The lips' edge is looked for on the
-    # same face with its lips pressed together; in a mouth that stands a little open it would lie far behind them.
-    shut = Model(replace(model.person, face=(*model.person.face, ("expression/units/caucasian/mouth-compression", 0.36)))).rest
+    # Leave out what nobody can see: the inside of the mouth, the backs of the lids. The lips' edge is looked for on a face with its
+    # lips pressed together; in a mouth that stands a little open it would lie far behind them. It is one face for all men and one for
+    # all women, because every head has the same points: looked for on each face anew, a different smile moves the edge out onto the lip.
+    shut = Model(people.Person("Shut", round(model.person.sex), face=SHUT[round(model.person.sex)])).rest
     tree = shut.tree
     centre = shut.bind[faces].mean(1)
     n = np.cross(shut.bind[faces[:, 1]] - shut.bind[faces[:, 0]], shut.bind[faces[:, 2]] - shut.bind[faces[:, 0]])
@@ -930,6 +1012,16 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: float = 1.
     seen |= rim[faces].any(1)
     faces = faces[seen]
     bind, faces, inner, model.seam = closed_lips(r.bind, faces, model.rest.mesh)
+    # The lids are lined where they lie on the eye. Unrolled beside the face, that lining would take most of the sheet.
+    middle, out = bind[faces].mean(1), np.cross(bind[faces[:, 2]] - bind[faces[:, 0]], bind[faces[:, 3]] - bind[faces[:, 1]])
+    out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-12)
+    for part in ("l-eye", "r-eye"):
+        ball = model.rest.mesh.points[np.unique(model.rest.mesh.quads[model.rest.mesh.parts[part]])]
+        away = middle - (ball.min(0) + ball.max(0)) / 2
+        far = np.linalg.norm(away, axis=1)
+        lining = (far < 0.56 * np.ptp(ball[:, 0]) + 0.003) & ((away * out).sum(1) < -0.30 * far)
+        faces, middle, out = faces[~lining], middle[~lining], out[~lining]
+    faces = largest_scrap(faces)  # two pockets behind the corners of the mouth are left over: nobody sees them, and they take half the sheet
     used = np.unique(faces)
     remap = -np.ones(len(y), int)
     remap[used] = np.arange(len(used))
@@ -939,6 +1031,8 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: float = 1.
     rise = k.copy()
     for a, b in (e.T, e.T[::-1]):
         np.minimum.at(rise, a, k[b])
+    if cap is not None:  # pressed flat below a cap, or it comes through at the nape
+        rise = rise * (1 - 1.35 * cap.over(bind[used]))
     for _ in range(4):
         total, count = np.zeros(len(rise)), np.zeros(len(rise))
         for a, b in (e.T, e.T[::-1]):
@@ -948,6 +1042,10 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: float = 1.
     p = bind[used] + r.normal[used] * (hair * rise)[:, None]
     if tuck < 1:
         p = tucked(p, model, tuck)
+    if cap is not None:  # the ears lie flat below its edge and stand out as before below that
+        flat = cap.over(p)[:, None]
+        p = p * (1 - flat) + tucked(p, model, PRESSED - 0.12) * flat
+        under = [*cap.parts.values()]
     w = r.weights[used]
     faces = remap[faces]
     if under:
@@ -1568,6 +1666,9 @@ def skis(bits: Bits, cells: dict, lacquer: str, detail: int = 0) -> None:
         bits.grid(top, cells[lacquer], side + "Ski", around=False, centre=(x, -5, 0), slide=(1, 0))
         base = ring([(1.0, 0.72, 0), (1.0, 0.0, 0), (-1.0, 0.0, 0), (-1.0, 0.72, 0)])
         bits.grid(base, cells["base"], side + "Ski", around=False, centre=(x, 5, 0), slide=(1, 0))
+        ends = np.concatenate([top[:, ::-1], base[:, ::-1][:, 1:-1]], 1)  # sawn ends: on the shoulder one looks at them
+        for i in (0, -1):
+            bits.disc(ends[None, i], ends[i].mean(0), np.array([1.0, 0, 0]), np.array([0, 1.0, 0]), 0.045, cells[lacquer], side + "Ski", np.array([0, 0, -1.0 if i == 0 else 1.0]))
         up = float(np.interp(0.13, stations, y + thick))
         steel, leather = cells["steel"], cells["strap"]
         if detail < 2:

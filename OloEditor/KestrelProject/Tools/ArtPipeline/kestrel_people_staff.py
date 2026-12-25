@@ -316,23 +316,6 @@ def jumper_neck(model: wear.Model, under: Garment) -> Garment:
     return Garment(wear.skin(p, w, wear.FIT), faces, w, p)
 
 
-def easy(g: Garment, rounds: int = 30) -> Garment:
-    """The same jacket, whose cloth follows the limbs little by little where two of them part.
-
-    At the armpit: where one row of it goes with the chest and the next with the arm, it turns inside out behind a raised elbow and
-    shows black teeth. At the hem behind: where one half goes with the left thigh and the other with the right, it tears into a step."""
-    x, y, z = g.bind.T
-    pit = np.exp(-((np.linalg.norm(np.stack([np.abs(x) - 0.165, (y - 1.300) * 0.8, z * 0.55], 1), axis=1) / 0.085) ** 4))
-    seat = wear.soft_step(0.02, -0.03, z) * wear.soft_step(1.02, 0.96, y) * np.exp(-((x / 0.095) ** 4))
-    e = wear.edges_of(g.tris)
-    k = np.maximum(pit, seat)[:, None]
-    w = g.weights * (1 - k) + wear.smooth_field(g.weights, e, rounds) * k
-    k = seat[:, None]
-    w = w * (1 - k) + wear.smooth_field(w, e, 3 * rounds) * k
-    w /= w.sum(1, keepdims=True)
-    return Garment(g.points, g.faces, w, wear.to_bind(g.points, w), g.fields)
-
-
 def beside(*things: np.ndarray, near: float = 0.022, much: float = 0.5, over: float = 1.34):
     """Finer triangles under the arms and, above the height `over`, wherever one of these things lies on the cloth."""
     points = np.concatenate(things)
@@ -946,7 +929,7 @@ def patroller() -> Figurine:
     f.say("trousers draped")
     ja = draped(wear.jacket, m, [(0.84, 0.032), (0.95, 0.032), (1.02, 0.024), (1.06, 0.013), (1.10, 0.024), (1.18, 0.033), (1.32, 0.030), (1.42, 0.017), (1.48, 0.012)], [(0.87, 0.009), (0.90, 0.012), (0.93, 0.021), (1.12, 0.027), (1.35, 0.026), (1.42, 0.020)],
                 [(0.86, 0.06), (1.0, 0.06), (1.09, 0.12), (1.2, 0.09), (1.4, 0.04)], 0.13, hem=0.850, waist=1.060, bend=1.6, under=[(tr.points, tr.tris)])
-    ja = easy(ja)
+    ja = wear.easy(ja)
     ja = replace(ja, fields={**ja.fields, "armhole": armhole(ja)})
     f.say("jacket draped")
     folds = dict(bend=1.30, fold=0.18, seams=0.022)
@@ -999,7 +982,7 @@ def instructor() -> Figurine:
     f.say("trousers draped")
     ja = draped(wear.jacket, m, [(0.88, 0.024), (0.95, 0.024), (1.03, 0.019), (1.10, 0.013), (1.14, 0.016), (1.20, 0.021), (1.32, 0.022), (1.42, 0.016), (1.48, 0.012)], [(0.87, 0.008), (0.90, 0.010), (0.93, 0.017), (1.12, 0.021), (1.35, 0.022), (1.42, 0.018)],
                 [(0.90, 0.04), (1.05, 0.05), (1.13, 0.08), (1.22, 0.06), (1.4, 0.03)], 0.11, hem=0.900, waist=None, hem_hold=0.5, bend=1.7, under=[(tr.points, tr.tris)])
-    ja = easy(ja)
+    ja = wear.easy(ja)
     f.say("jacket draped")
     folds = dict(bend=1.25, fold=0.18, seams=0.022)
     jacket = f.add(Part("jacket", "Outfit", ja, (1480, 760, 380), jacket_panels, lesson_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
@@ -1041,7 +1024,7 @@ def groomer() -> Figurine:
     f.say("trousers draped")
     ja = draped(wear.jacket, m, [(0.83, 0.036), (0.95, 0.034), (1.02, 0.026), (1.06, 0.015), (1.10, 0.026), (1.18, 0.035), (1.32, 0.032), (1.42, 0.018), (1.48, 0.012)], [(0.87, 0.010), (0.90, 0.013), (0.93, 0.022), (1.12, 0.029), (1.35, 0.028), (1.42, 0.021)],
                 [(0.85, 0.06), (1.0, 0.06), (1.09, 0.12), (1.2, 0.09), (1.4, 0.03)], 0.13, hem=0.840, waist=1.060, bend=2.0, under=[(tr.points, tr.tris)])
-    ja = easy(ja)
+    ja = wear.easy(ja)
     ja = replace(ja, fields={**ja.fields, "armhole": armhole(ja)})
     f.say("jacket draped")
     folds = dict(bend=1.30, fold=0.18, seams=0.022)
