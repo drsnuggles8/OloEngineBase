@@ -266,11 +266,15 @@ namespace Kestrel
         }
     }
 
-    /// <summary>What the player can plan by (#2293): roughly how many guests to expect, and how many
-    /// the open lifts keep moving in a day without a long queue. All 0 when nobody can come.</summary>
+    /// <summary>What the player can plan by (#2293): roughly how many guests to expect (0 when nobody can
+    /// come), how many the open lifts keep moving in a day without a long queue, the lift where they wait
+    /// longest (0 for none), and word of mouth: the share of the region that thinks of coming, and where
+    /// what the last day's guests told moves it.</summary>
     public sealed class KestrelOutlook
     {
         private ulong[] m_Value;
+        private uint[] m_Small;
+        private int[] m_Signed;
 
         public ulong Version { get; private set; }
         public ulong TomorrowLow { get; private set; }
@@ -278,6 +282,14 @@ namespace Kestrel
         public ulong SaturdayLow { get; private set; }
         public ulong SaturdayHigh { get; private set; }
         public ulong GuestsADay { get; private set; }
+        public ulong BottleneckLift { get; private set; }
+        public uint BottleneckWaitSeconds { get; private set; }
+        public uint KnownBasisPoints { get; private set; }
+        public uint ToldBasisPoints { get; private set; }
+        public int KnownChange { get; private set; }
+        public GuestComplaint TopComplaint { get; private set; }
+        public ulong TopComplaintGuests { get; private set; }
+        public ulong GuestsWhoTold { get; private set; }
 
         public void RefreshIfStale()
         {
@@ -290,7 +302,18 @@ namespace Kestrel
             SaturdayLow = Read("SaturdayLow");
             SaturdayHigh = Read("SaturdayHigh");
             GuestsADay = Read("GuestsADay");
+            BottleneckLift = Read("BottleneckLift");
+            BottleneckWaitSeconds = ReadSmall("BottleneckWaitSeconds");
+            KnownBasisPoints = ReadSmall("KnownBasisPoints");
+            ToldBasisPoints = ReadSmall("ToldBasisPoints");
+            KnownChange = GameState.ReadColumn(KestrelEconomyViews.Outlook, "KnownChange", ref m_Signed) == 1 ? m_Signed[0] : 0;
+            TopComplaint = (GuestComplaint)ReadSmall("TopComplaint");
+            TopComplaintGuests = Read("TopComplaintGuests");
+            GuestsWhoTold = Read("GuestsWhoTold");
         }
+
+        private uint ReadSmall(string column) =>
+            GameState.ReadColumn(KestrelEconomyViews.Outlook, column, ref m_Small) == 1 ? m_Small[0] : 0;
 
         private ulong Read(string column) =>
             GameState.ReadColumn(KestrelEconomyViews.Outlook, column, ref m_Value) == 1 ? m_Value[0] : 0;

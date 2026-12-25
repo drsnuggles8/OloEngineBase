@@ -48,7 +48,7 @@ namespace Kestrel::Economy
         using Verdict = GameCommandVerdict;
 
         constexpr Ledger::BookKey kBook = Construction::kBook;
-        constexpr u32 kSaveFormatVersion = 2; // 2: market size and the business day log (#1866)
+        constexpr u32 kSaveFormatVersion = 3; // 2: market size and the business day log (#1866); 3: word of mouth (#2293)
         constexpr u64 kMaxReturningPool = 1'000'000;
         constexpr u64 kSeasonPurchaseCreditDivisor = 1'000'000'000'000ull; // 10 000^3 (weekday x season x buyShare)
         constexpr Ledger::Money kInterestDivisor = 120'000;                // 12 months x 10 000 basis points
@@ -109,6 +109,11 @@ namespace Kestrel::Economy
             Ledger::Money IlliquidityCashThreshold = 0;
             Ledger::Money SoftDistressCreditLimit = 0;
             u32 DistressGraceMonths = 1;
+            u32 KnownLeastBp = 0;
+            u32 WordPoorSatisfaction = 0;
+            u32 WordGoodSatisfaction = 1'000;
+            u32 WordOfMouthDays = 1;
+            u32 WordOfMouthGuests = 1;
         };
 
         [[nodiscard]] std::optional<EconomyParameters> ReadEconomyModel(const ContentDatabase& content)
@@ -154,6 +159,11 @@ namespace Kestrel::Economy
             p.MaxStandardDebt = def.GetInteger("MaxStandardDebt").value_or(0);
             p.IlliquidityCashThreshold = def.GetInteger("IlliquidityCashThreshold").value_or(0);
             p.SoftDistressCreditLimit = def.GetInteger("SoftDistressCreditLimit").value_or(0);
+            p.KnownLeastBp = static_cast<u32>(std::clamp<i64>(def.GetInteger("KnownLeastBasisPoints").value_or(0), 0, 10'000));
+            p.WordPoorSatisfaction = static_cast<u32>(std::clamp<i64>(def.GetInteger("WordPoorSatisfaction").value_or(0), 0, 999));
+            p.WordGoodSatisfaction = static_cast<u32>(std::clamp<i64>(def.GetInteger("WordGoodSatisfaction").value_or(1'000), p.WordPoorSatisfaction + 1, 1'000));
+            p.WordOfMouthDays = static_cast<u32>(std::max<i64>(1, def.GetInteger("WordOfMouthDays").value_or(1)));
+            p.WordOfMouthGuests = static_cast<u32>(std::max<i64>(1, def.GetInteger("WordOfMouthGuests").value_or(1)));
             p.DistressGraceMonths = static_cast<u32>(std::max<i64>(0, def.GetInteger("DistressGraceMonths").value_or(1)));
             return p;
         }
@@ -688,10 +698,11 @@ namespace Kestrel::Economy
             return model.EarlySeasonDemandBp;
         }
 
-        // The content's pool for the slice valley, scaled to this map's market.
+        // The content's pool for the slice valley, scaled to this map's market: those of it who
+        // have heard of the resort (#2293).
         [[nodiscard]] u64 MarketSize(const Component& economy, u32 candidates) noexcept
         {
-            return static_cast<u64>(candidates) * economy.MarketPercent / 100;
+            return static_cast<u64>(candidates) * economy.MarketPercent * economy.KnownBasisPoints / (100 * 10'000);
         }
 
         [[nodiscard]] i32 EvaluateSnowModifier(const Scene& scene, const EconomyParameters& model) noexcept
@@ -934,19 +945,6 @@ namespace Kestrel::Economy
             return wanting;
         }
 
-        // Some of those who would come do not, because of the queues they expect (#2293).
-        void ReckonWithCrowds(Interest& interest, u32 crowdBp) noexcept
-        {
-            for (auto* shares : { &interest.Regional, &interest.Returning, &interest.Holders })
-            {
-                for (u32& share : *shares)
-                {
-                    if (share > 0)
-                        share = std::max(1u, share * crowdBp / 10'000);
-                }
-            }
-        }
-
         struct DayPoolSliceContext
         {
             Scene& World;
@@ -1153,15 +1151,7 @@ namespace Kestrel::Economy
             }
 
             const std::optional<i32> dayPricePoints = dayPassDef ? std::optional<i32>(PriceUtilityDelta(dayPrice, dayRefPrice, dayElasticityBp)) : std::nullopt;
-            Interest interest = InterestIn(resort, model, economy->DailyNoise, economy->SnowModifierPoints + economy->WeatherModifierPoints, dayPricePoints);
-            const auto crowdShare = [&]
-            {
-                return CrowdShareBasisPoints(Wanting(economy->RegionalCandidatesByTier, interest.Regional) +
-                                                 Wanting(economy->ReturningCandidatesByTier, interest.Returning) +
-                                                 Wanting(economy->SeasonHolderCandidatesByTier, interest.Holders),
-                                             resort.GuestsADay);
-            };
-
+            const Interest interest = InterestIn(resort, model, economy->DailyNoise, economy->SnowModifierPoints + economy->WeatherModifierPoints, dayPricePoints);
             // Season-pass purchases on the first viable operating slice of the day (E-03, G-03).
             // Post paid fees directly into the ledger before committing holders or counters so a
             // refused posting never leaves unpostable revenue that stalls month close.
@@ -1193,8 +1183,7 @@ namespace Kestrel::Economy
                     const i32 seasonUtility = openUtilitySum / std::max(1, openBands) + economy->SnowModifierPoints +
                                               economy->WeatherModifierPoints +
                                               PriceUtilityDelta(seasonPrice, seasonRef, seasonElasticity);
-                    // Who stays away because of the queues buys no pass either.
-                    const u32 buyShareBp = VisitShareBasisPoints(seasonUtility, model.NoVisitUtility) * crowdShare() / 10'000;
+                    const u32 buyShareBp = VisitShareBasisPoints(seasonUtility, model.NoVisitUtility);
                     if (buyShareBp > 0)
                     {
                         const u64 cw = seasonShoppers * economy->WeekdayBasisPoints;
@@ -1348,7 +1337,6 @@ namespace Kestrel::Economy
             const u64 dt = overlapTo - overlapFrom;
             const i32 accountingMonthIndex = Ledger::LedgerMonth{ date.Year, date.Month }.ToIndex();
 
-            ReckonWithCrowds(interest, crowdShare());
             for (u32 t = 0; t < 3; ++t)
             {
                 const DayPoolSliceContext sliceCtx{
@@ -1413,6 +1401,20 @@ namespace Kestrel::Economy
             ++economy->Revision;
         }
 
+        // Word of mouth (#2293): what a day's guests tell at home moves the share of the region
+        // that thinks of coming, by a WordOfMouthDays-th of the way a day. It follows their
+        // satisfaction and nothing else, so no resort is stuck: it rises again as soon as its
+        // guests are content, and enough people always come to find that out (KnownLeastBp).
+        void SpreadTheWord(Component& economy, const EconomyParameters& model, u32 satisfaction, u64 guests)
+        {
+            const u32 within = std::clamp(satisfaction, model.WordPoorSatisfaction, model.WordGoodSatisfaction) - model.WordPoorSatisfaction;
+            economy.ToldBasisPoints = model.KnownLeastBp + (10'000 - model.KnownLeastBp) * within / (model.WordGoodSatisfaction - model.WordPoorSatisfaction);
+            const i64 way = static_cast<i64>(economy.ToldBasisPoints) - economy.KnownBasisPoints;
+            const i64 tellers = static_cast<i64>(std::min<u64>(guests, model.WordOfMouthGuests));
+            economy.KnownChange = static_cast<i32>(way * tellers / (static_cast<i64>(model.WordOfMouthGuests) * model.WordOfMouthDays));
+            economy.KnownBasisPoints = static_cast<u32>(economy.KnownBasisPoints + economy.KnownChange);
+        }
+
         // At a midnight: closes the day that ended into the log and opens the next.
         // A month's end has already been delivered, so the last day of a month holds
         // what its close settled.
@@ -1471,6 +1473,7 @@ namespace Kestrel::Economy
                 if (maybeModel && guests && guests->ArrivedToday > 0)
                 {
                     const u32 sat = Guests::Satisfaction(*guests);
+                    SpreadTheWord(*economy, *maybeModel, sat, guests->ArrivedToday);
                     const u64 dayVisitors = guests->ArrivedToday > economy->SeasonPassVisitorsToday
                                                 ? guests->ArrivedToday - economy->SeasonPassVisitorsToday
                                                 : 0;
@@ -1562,6 +1565,8 @@ namespace Kestrel::Economy
         {
             if (economy.MarketPercent > kMaxMarketPercent)
                 return "the market size is outside its range";
+            if (economy.KnownBasisPoints > 10'000 || economy.ToldBasisPoints > 10'000 || std::abs(static_cast<i64>(economy.KnownChange)) > 10'000)
+                return "word of mouth is outside its range";
             // The sum is at most the dearest price for each of them, without multiplying.
             const u64 asked = economy.DayPassAskedToday;
             const u64 sum = static_cast<u64>(economy.DayPassAskedSum);
@@ -1673,7 +1678,7 @@ namespace Kestrel::Economy
                 SerializeBool(ar, loan.DistressFacility);
             }
 
-            ar << economy.MarketPercent << economy.DayPassAskedToday << economy.DayPassAskedSum << economy.DayOpeningStart << economy.DayOpening;
+            ar << economy.MarketPercent << economy.KnownBasisPoints << economy.ToldBasisPoints << economy.KnownChange << economy.DayPassAskedToday << economy.DayPassAskedSum << economy.DayOpeningStart << economy.DayOpening;
             u32 dayCount = static_cast<u32>(economy.Days.Num());
             ar << dayCount;
             if (ar.IsLoading())
@@ -1843,6 +1848,17 @@ namespace Kestrel::Economy
             Outlook ahead;
             ahead.Tomorrow = ForecastGuests(scene, tomorrow, economy.AheadRouting, &ahead.GuestsADay);
             ahead.Saturday = untilSaturday == 0 ? ahead.Tomorrow : ForecastGuests(scene, tomorrow + untilSaturday * kSecondsPerDay, economy.AheadRouting);
+            if (const auto* lifts = Lifts::Find(scene))
+            {
+                for (const Lifts::Lift& lift : lifts->Operated)
+                {
+                    if (const u32 wait = Lifts::AverageWaitSecondsToday(lift); wait > std::max(ahead.BottleneckWaitSeconds, Guests::Tuning::kToleratedWaitSeconds))
+                    {
+                        ahead.BottleneckLift = lift.Id;
+                        ahead.BottleneckWaitSeconds = wait;
+                    }
+                }
+            }
             if (ahead == economy.Ahead)
                 return;
             economy.Ahead = ahead;
@@ -1860,6 +1876,18 @@ namespace Kestrel::Economy
             writer.Column<u64>("SaturdayLow")[0] = ahead.Saturday.Low;
             writer.Column<u64>("SaturdayHigh")[0] = ahead.Saturday.High;
             writer.Column<u64>("GuestsADay")[0] = ahead.GuestsADay;
+            writer.Column<u64>("BottleneckLift")[0] = ahead.BottleneckLift;
+            writer.Column<u32>("BottleneckWaitSeconds")[0] = ahead.BottleneckWaitSeconds;
+            // The last day with guests, whose word it was.
+            const BusinessDay* last = nullptr;
+            for (i32 i = economy ? economy->Days.Num() : 0; i-- > 0 && !last;)
+                last = economy->Days[i].Visitors > 0 ? &economy->Days[i] : nullptr;
+            writer.Column<u32>("KnownBasisPoints")[0] = economy ? economy->KnownBasisPoints : 0;
+            writer.Column<u32>("ToldBasisPoints")[0] = economy ? economy->ToldBasisPoints : 0;
+            writer.Column<i32>("KnownChange")[0] = economy ? economy->KnownChange : 0;
+            writer.Column<u32>("TopComplaint")[0] = last ? last->TopComplaint : 0;
+            writer.Column<u64>("TopComplaintGuests")[0] = last ? last->TopComplaintGuests : 0;
+            writer.Column<u64>("GuestsWhoTold")[0] = last ? last->Visitors : 0;
             return true;
         }
 
@@ -2234,27 +2262,6 @@ namespace Kestrel::Economy
         return discount ? static_cast<i32>(magnitude) : -static_cast<i32>(magnitude);
     }
 
-    u32 CrowdShareBasisPoints(u64 wanting, u64 guestsADay) noexcept
-    {
-        if (wanting == 0)
-            return 10'000;
-        // Both small enough for the square below, their ratio kept.
-        while (guestsADay > 100'000'000'000ull || wanting > 100'000'000'000ull)
-        {
-            guestsADay >>= 1;
-            wanting >>= 1;
-        }
-        const u64 square = guestsADay * 100'000'000ull / (wanting + guestsADay);
-        // The integer square root, bit by bit: the share is at most 10 000.
-        u64 root = 0;
-        for (u64 bit = 1ull << 13; bit != 0; bit >>= 1)
-        {
-            if ((root + bit) * (root + bit) <= square)
-                root += bit;
-        }
-        return static_cast<u32>(root);
-    }
-
     std::array<u32, 3> AbilityShares(const ContentDatabase* content)
     {
         const auto model = content ? ReadEconomyModel(*content) : std::nullopt;
@@ -2307,9 +2314,7 @@ namespace Kestrel::Economy
 
         const auto visitors = [&](i32 noise, i32 weather)
         {
-            Interest interest = InterestIn(resort, model, noise, EvaluateSnowModifier(scene, model) + weather, pricePoints);
-            const u64 wanting = Wanting(regional, interest.Regional) + Wanting(returning, interest.Returning) + Wanting(holders, interest.Holders);
-            ReckonWithCrowds(interest, CrowdShareBasisPoints(wanting, resort.GuestsADay));
+            const Interest interest = InterestIn(resort, model, noise, EvaluateSnowModifier(scene, model) + weather, pricePoints);
             return (Wanting(regional, interest.Regional) + Wanting(returning, interest.Returning)) * pay / 1'000 + Wanting(holders, interest.Holders);
         };
         const i32 noise = static_cast<i32>(model.DailyNoisePoints);
@@ -2867,6 +2872,9 @@ namespace Kestrel::Economy
                 hasher.WriteI64(amount);
         };
         hasher.WriteU32(economy->MarketPercent);
+        hasher.WriteU32(economy->KnownBasisPoints);
+        hasher.WriteU32(economy->ToldBasisPoints);
+        hasher.WriteI32(economy->KnownChange);
         hasher.WriteU64(economy->DayPassAskedToday);
         hasher.WriteI64(economy->DayPassAskedSum);
         hasher.WriteU64(economy->DayOpeningStart);
@@ -2953,7 +2961,15 @@ namespace Kestrel::Economy
                                   { "TomorrowHigh", GameViewColumnType::U64 },
                                   { "SaturdayLow", GameViewColumnType::U64 },
                                   { "SaturdayHigh", GameViewColumnType::U64 },
-                                  { "GuestsADay", GameViewColumnType::U64 } } });
+                                  { "GuestsADay", GameViewColumnType::U64 },
+                                  { "BottleneckLift", GameViewColumnType::U64 },
+                                  { "BottleneckWaitSeconds", GameViewColumnType::U32 },
+                                  { "KnownBasisPoints", GameViewColumnType::U32 },
+                                  { "ToldBasisPoints", GameViewColumnType::U32 },
+                                  { "KnownChange", GameViewColumnType::I32 },
+                                  { "TopComplaint", GameViewColumnType::U32 },
+                                  { "TopComplaintGuests", GameViewColumnType::U64 },
+                                  { "GuestsWhoTold", GameViewColumnType::U64 } } });
 
         registry.AddStateView({ std::string(kBusinessDaysView),
                                 { { "Closed", GameViewColumnType::U32 },

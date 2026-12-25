@@ -37,6 +37,7 @@ namespace Kestrel
         private readonly KestrelLedgerBalances m_Balances = new KestrelLedgerBalances();
         private readonly KestrelPassProducts m_Products = new KestrelPassProducts();
         private readonly KestrelDemand m_Demand = new KestrelDemand();
+        private readonly KestrelOutlook m_Outlook = new KestrelOutlook();
         private readonly KestrelLoans m_Loans = new KestrelLoans();
         private readonly KestrelBusinessDays m_Days = new KestrelBusinessDays();
         private readonly Func<IResortStateView> m_View;
@@ -353,6 +354,7 @@ namespace Kestrel
             m_Balances.RefreshIfStale();
             m_Products.RefreshIfStale();
             m_Demand.RefreshIfStale();
+            m_Outlook.RefreshIfStale(); // published with the demand, so its version is the demand's
             m_Loans.RefreshIfStale();
             m_Days.RefreshIfStale();
             if (m_OfferRevision == GameContent.Revision)
@@ -883,7 +885,9 @@ namespace Kestrel
                 SetInteractable(m_PassMore[i], row != null);
             }
             BusinessDay? today = m_Days.Count > 0 && !m_Days.Row(m_Days.Count - 1).Closed ? m_Days.Row(m_Days.Count - 1) : (BusinessDay?)null;
-            SetText(m_Headline, FinanceText.Demand(m_Demand.Current, FinanceText.PriceAsked(m_Demand.Current, Pass(0), today), Pass(0)?.ReferencePrice));
+            string demand = FinanceText.Demand(m_Demand.Current, FinanceText.PriceAsked(m_Demand.Current, Pass(0), today), Pass(0)?.ReferencePrice);
+            string word = FinanceText.WordOfMouth(m_Outlook.KnownBasisPoints, m_Outlook.KnownChange, m_Outlook.GuestsWhoTold, m_Outlook.TopComplaint, m_Outlook.TopComplaintGuests);
+            SetText(m_Headline, m_Demand.Current?.Present == true ? $"{demand}\n{word}" : demand);
 
             ResortCalendar? calendar = view?.Calendar;
             for (int column = 0; column < DayColumns; ++column)

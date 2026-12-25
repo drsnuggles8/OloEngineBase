@@ -262,7 +262,7 @@ namespace Kestrel::Content
         {
             ContentTypeSchema schema;
             schema.Type = FString(kEconomyModel);
-            schema.Version = 2;
+            schema.Version = 3;
             schema.Fields.Add(F::Integer("OperatorHourlyWage").Range(i64{ 1 }, kMaxOperatorWage / Ledger::kMinorUnitsPerWhole).ScaleIntegerBy(Ledger::kMinorUnitsPerWhole));
             schema.IdPrefix = "kestrel.economy.";
             schema.Fields.Add(F::String("Name").Presentation());
@@ -302,6 +302,12 @@ namespace Kestrel::Content
             schema.Fields.Add(Price("IlliquidityCashThreshold"));
             schema.Fields.Add(Price("SoftDistressCreditLimit"));
             schema.Fields.Add(F::Integer("DistressGraceMonths").Range(i64{ 1 }, i64{ 120 }));
+            // Word of mouth (#2293).
+            schema.Fields.Add(F::Integer("KnownLeastBasisPoints").Range(i64{ 0 }, i64{ 10'000 }));
+            schema.Fields.Add(F::Integer("WordPoorSatisfaction").Range(i64{ 0 }, i64{ 999 }));
+            schema.Fields.Add(F::Integer("WordGoodSatisfaction").Range(i64{ 1 }, i64{ 1'000 }));
+            schema.Fields.Add(F::Integer("WordOfMouthDays").Range(i64{ 1 }, i64{ 1'000 }));
+            schema.Fields.Add(F::Integer("WordOfMouthGuests").Range(i64{ 1 }, i64{ 1'000'000 }));
             return schema;
         }
 

@@ -42,6 +42,7 @@ namespace Kestrel
     //     queue missed, #2191).
     // 16: construction 9 (level pads: several deltas a record, ground sources, #2157).
     // 17: snowpack 4 (whether each run has the snow it needs, #2169).
-    // 18: guests 3 (why a guest stands about, and its breaks because of a queue, #2293).
-    inline constexpr u32 kSaveVersion = 18;
+    // 20: guests 4 (why a guest stands about, and its breaks because of a queue) and economy 3
+    //     (word of mouth, #2293).
+    inline constexpr u32 kSaveVersion = 20;
 } // namespace Kestrel

@@ -60,7 +60,11 @@ namespace Kestrel::Economy
     inline constexpr std::string_view kPassProductsView = "Kestrel.PassProducts";
     inline constexpr std::string_view kDemandView = "Kestrel.Demand";
     inline constexpr std::string_view kLoansView = "Kestrel.Loans";
-    // One row (#2293): TomorrowLow, TomorrowHigh, SaturdayLow, SaturdayHigh, GuestsADay (u64), the Outlook.
+    // One row (#2293): TomorrowLow, TomorrowHigh, SaturdayLow, SaturdayHigh, GuestsADay,
+    // BottleneckLift u64, BottleneckWaitSeconds u32 (the Outlook), and word of mouth:
+    // KnownBasisPoints, ToldBasisPoints u32 and KnownChange i32 (KestrelEconomyComponent),
+    // TopComplaint u32 (as in a business day), TopComplaintGuests and GuestsWhoTold u64: what
+    // bothered most of the last day's guests, and how many guests that day had.
     inline constexpr std::string_view kOutlookView = "Kestrel.GuestOutlook";
     // One row per day, oldest first: the last kPublishedBusinessDays closed days,
     // then the day in progress (Closed 0). Every figure is native; a reader adds
@@ -126,13 +130,6 @@ namespace Kestrel::Economy
     // Choice share in basis points (0..10 000) for visiting vs the G-03 no-visit
     // alternative, using the module's integer 8-point-halving utility weight curve.
     [[nodiscard]] u32 VisitShareBasisPoints(i32 visitUtility, i32 noVisitUtility) noexcept;
-
-    // How many of `wanting` people come, in basis points, when the open lifts keep `guestsADay`
-    // moving without a long queue (#2293): the square root of guestsADay / (wanting + guestsADay).
-    // Few stay away from an empty resort. With far more people than places, twice the people or
-    // twice the lifts bring 1.4 times the guests: weekends stay busier, and a new lift shortens
-    // the queues although it brings guests.
-    [[nodiscard]] u32 CrowdShareBasisPoints(u64 wanting, u64 guestsADay) noexcept;
 
     // The beginners, intermediates and experts among the guests this content describes, in percent:
     // what Guests::GuestsADay asks for.

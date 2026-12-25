@@ -103,6 +103,9 @@ namespace Kestrel::Economy
         GuestForecast Tomorrow;
         GuestForecast Saturday;
         u64 GuestsADay = 0;
+        // The lift with the longest average wait today, once that is more than guests put up with.
+        u64 BottleneckLift = 0;
+        u32 BottleneckWaitSeconds = 0;
 
         [[nodiscard]] auto operator==(const Outlook&) const -> bool = default;
     };
@@ -167,10 +170,25 @@ namespace Kestrel
         OLO_SERIALIZE(Clamp, Min = 0, Max = 100000)
         u32 MarketPercent = 100;
 
+        // The share of that market which has heard enough good of the resort to think of
+        // coming (#2293). A scene says how known its resort is at the start, a new one little.
+        // From then on what each day's guests tell at home moves it.
+        OLO_PROPERTY()
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 10000)
+        u32 KnownBasisPoints = 10'000;
+
         // ── Authoritative runtime state (saved & digested) ──────────────────
 
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<Economy::PassPriceRecord> Passes;
+
+        // What the last day's guests told: the share KnownBasisPoints is on its way to, and how
+        // far it went that midnight.
+        OLO_SERIALIZE(Skip)
+        u32 ToldBasisPoints = 0;
+
+        OLO_SERIALIZE(Skip)
+        i32 KnownChange = 0;
 
         OLO_SERIALIZE(Skip)
         u64 NextLoanId = 1;

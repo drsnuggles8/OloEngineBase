@@ -70,8 +70,8 @@ namespace Kestrel::Guests
 
         // 1: the policy, the arrival sources, every guest on the mountain (#1745).
         // 2: needs, breaks, incidents, daily satisfaction and meal sales (#1746).
-        // 3: why a guest stands about, and its breaks because of a queue (#2293).
-        constexpr u32 kSaveVersion = 3;
+        // 4: why a guest stands about, and its breaks because of a queue (#2293).
+        constexpr u32 kSaveVersion = 4;
         constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 * 8 + 3 * 4 + 2 + 2 + 2;
         constexpr u32 kSourceBytes = 8 + 3 * 4 + 8;
 

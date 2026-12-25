@@ -78,6 +78,10 @@ namespace Kestrel
             Require(FinanceText.PriceAsked(Demand(1, 1, asked: 2), Pass(800, 500), earlier) == 500, "a new price is no reason for those who decided before it");
             Require(FinanceText.PriceAsked(Demand(1, 1), Pass(800, 500), earlier) == null, "season-pass holders were asked nothing");
             Require(FinanceText.Demand(null, null, null).Contains("unavailable"), "a world without an economy is said");
+            Require(FinanceText.WordOfMouth(4_520, -80, 200, GuestComplaint.Queue, 90) ==
+                    "Word of mouth is falling: 45 % of the region think of coming. The last guests complained most about queues.", "where word of mouth goes, and why");
+            Require(FinanceText.WordOfMouth(4_520, 80, 200, GuestComplaint.Queue, 9) == "Word of mouth is rising: 45 % of the region think of coming.", "a few complaints are no reason");
+            Require(!FinanceText.WordOfMouth(4_500, 0, 0, GuestComplaint.None, 0).Contains("holds"), "nobody has told anything before the first guests");
             Require(FinanceText.PassNote(Pass(300, 500)).StartsWith("Below the usual 5: more buy\nSold today 12, 36"), FinanceText.PassNote(Pass(300, 500)));
 
             var date = new ResortDate(1950, 1, 14, 0);
