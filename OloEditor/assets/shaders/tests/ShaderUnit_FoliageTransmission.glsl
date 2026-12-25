@@ -61,6 +61,11 @@
 //   14 CLOSE UP           — case 9 with a hundredth of a millimetre of leaf to
 //                           the pixel: the same frame, not the degenerate one.
 //   15 NO UVS             — a constant texcoord: .r = dot(mapped, N), exactly 1.
+//   16 FAR CARD, Y UP     — the card that stands in for a mesh, its normal 53
+//                           degrees up, seen from 45 degrees below. The normal is
+//                           turned round, the front stays in view: .r and .g are
+//                           case 9's, 0.6 here because the normal leans.
+//   17 FAR CARD, Y DOWN   — the same card with Vulkan's derivatives.
 //
 // Output channel usage (per case, meanings differ by column — the CPU side
 // names them):
@@ -180,7 +185,7 @@ void main()
         float up = caseIndex == 9 ? 1.0 : -1.0;
         vec3 towardsViewer = vec3(0.0, 0.0, right);
         mat3 frame = oloFoliageTangentFrameFrom(vec3(right, 0.0, 0.0), vec3(0.0, up, 0.0), vec2(right, 0.0), vec2(0.0, up), towardsViewer,
-                                                oloFoliageFront(towardsViewer, towardsViewer, false));
+                                                oloFoliageFront(towardsViewer, towardsViewer, vec4(1.0, 0.0, 0.0, 0.0)));
         result.r = dot(frame[0], vec3(1.0, 0.0, 0.0));
         result.g = dot(frame[1], vec3(0.0, 1.0, 0.0));
     }
@@ -189,7 +194,7 @@ void main()
         float up = caseIndex == 12 ? 1.0 : -1.0;
         vec3 N = vec3(0.0, 1.0, 0.0);
         vec3 towardsViewer = vec3(0.0, 0.0, 1.0);
-        vec3 front = oloFoliageFront(N, towardsViewer, true);
+        vec3 front = oloFoliageFront(N, towardsViewer, vec4(0.0));
         const float lean = 0.05;
         mat3 leaningIn = oloFoliageTangentFrameFrom(vec3(1.0, 0.0, 0.0), vec3(0.0, up, up * lean), vec2(1.0, 0.0), vec2(0.0, up), N, front);
         mat3 leaningOut = oloFoliageTangentFrameFrom(vec3(1.0, 0.0, 0.0), vec3(0.0, up, -up * lean), vec2(1.0, 0.0), vec2(0.0, up), N, front);
@@ -208,6 +213,16 @@ void main()
         vec3 N = vec3(0.0, 0.0, 1.0);
         mat3 frame = oloFoliageTangentFrameFrom(vec3(0.01, 0.0, 0.0), vec3(0.0, 0.01, 0.0), vec2(0.0), vec2(0.0), N, N);
         result.r = dot(normalize(frame * vec3(0.4, 0.4, 0.8)), N);
+    }
+    else if (caseIndex == 16 || caseIndex == 17)
+    {
+        float up = caseIndex == 16 ? 1.0 : -1.0;
+        vec3 towardsViewer = normalize(vec3(0.0, -1.0, 1.0));
+        vec3 N = oloFoliageFaceNormal(vec3(0.0, 0.8, 0.6), towardsViewer);
+        mat3 frame = oloFoliageTangentFrameFrom(vec3(1.0, 0.0, 0.0), vec3(0.0, up, 0.0), vec2(1.0, 0.0), vec2(0.0, up), N,
+                                                oloFoliageFront(N, towardsViewer, vec4(0.0, 0.0, 0.0, 1.9)));
+        result.r = dot(frame[0], vec3(1.0, 0.0, 0.0));
+        result.g = dot(frame[1], vec3(0.0, 1.0, 0.0));
     }
 
     o_Color = result;

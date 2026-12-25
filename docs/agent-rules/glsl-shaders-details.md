@@ -1235,7 +1235,7 @@ Four shaders had it. What each takes the side from now:
 |---|---|---|
 | `PBRCommon.glsl`, `applyNormalMapTBN` | normal maps mirrored | the UV Jacobian |
 | `Decal_GBuffer_Normal.glsl` | the surface under a decal faced away | the view ray |
-| `FoliageSurface.glsl`, `oloFoliageTangentFrameFrom` (#2171) | leaf veins shaded as grooves | the shading normal for a mesh, the eye for a card |
+| `FoliageSurface.glsl`, `oloFoliageTangentFrameFrom` (#2171) | leaf veins shaded as grooves | the shading normal for a mesh and for the far card that stands in for one, the eye for the card of a layer without a mesh |
 | `PostProcess_ToneMap.glsl`, underwater caustics (#2171) | the seabed read as a ceiling and had no caustics | the camera |
 
 The shading normal is not always an answer. A flat foliage card's normal is straight up, in the

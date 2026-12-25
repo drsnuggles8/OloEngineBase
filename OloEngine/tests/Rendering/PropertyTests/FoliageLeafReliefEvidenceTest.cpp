@@ -11,6 +11,10 @@
 //   MeshBack  the same leaves from behind, the sun on that side too.
 //   Closeup   the near mesh with less than a millimetre of leaf to the pixel.
 //   MeshCard  the card a layer with a mesh draws beyond the hand-over.
+//   SlopeCard that card on a hillside, seen from the foot of the slope. The leaf
+//             leans back, so its card's normal points up and is turned round below
+//             eye level while its front stays in view; the sun is low behind the
+//             hill, on the side the turned normal faces.
 //   FlatCard  the card of a layer without a mesh. Its shading normal is straight
 //             up, so +v leans it AWAY from the viewer and the order is reversed;
 //             the claim is that both backends agree and that no pixel disagrees.
@@ -72,6 +76,7 @@ namespace OloEngine::Tests
             bool DrawsMesh;
             bool FromBehind;
             f32 FieldOfView;
+            bool OnSlope = false;
         };
     } // namespace
 
@@ -129,13 +134,15 @@ namespace OloEngine::Tests
         // An upright leaf facing +Z, u to the viewer's right and v up. An OBJ's v runs
         // down in this engine (Model's import turns it), hence the vt values. The
         // material's map is what lets the layer's far card stand in for the mesh.
-        [[nodiscard]] static std::string WriteLeaf()
+        // `leanBack` tilts it: the leaf's mean normal, which its far card is lit with,
+        // then points up.
+        [[nodiscard]] static std::string WriteLeaf(const std::string& name, f32 leanBack)
         {
             std::ofstream(TempFile("Leaf.mtl")) << "newmtl Leaf\nKd 1 1 1\nmap_Kd White.png\n";
-            const std::filesystem::path file = TempFile("Leaf.obj");
+            const std::filesystem::path file = TempFile(name);
             std::ofstream(file) << "mtllib Leaf.mtl\no Leaf\n"
-                                   "v -0.5 0 0\nv 0.5 0 0\nv 0.5 1 0\nv -0.5 1 0\n"
-                                   "vt 0 1\nvt 1 1\nvt 1 0\nvt 0 0\n"
+                                << "v -0.5 0 0\nv 0.5 0 0\nv 0.5 1 " << -leanBack << "\nv -0.5 1 " << -leanBack << "\n"
+                                << "vt 0 1\nvt 1 1\nvt 1 0\nvt 0 0\n"
                                    "vn 0 0 1\nusemtl Leaf\n"
                                    "f 1/1/1 2/2/1 3/3/1\nf 1/1/1 3/3/1 4/4/1\n";
             return file.generic_string();
@@ -175,16 +182,19 @@ namespace OloEngine::Tests
         Renderer3D::ApplyRendererSettings();
 
         const std::string white = WriteTexture("White.png", { 255, 255, 255, 255 });
-        const std::string leaf = WriteLeaf();
+        const std::string leaf = WriteLeaf("Leaf.obj", 0.0f);
+        const std::string leafLeaningBack = WriteLeaf("LeafLeaningBack.obj", 3.0f);
         // Tangent-space (0, +-0.57, 0.82): a lean of 35 degrees.
         const std::string up = WriteTexture("Up.png", { 128, 200, 232, 255 });
         const std::string down = WriteTexture("Down.png", { 128, 55, 232, 255 });
 
-        constexpr std::array<Shape, 5> shapes{ { { "Mesh", true, true, false, 30.0f },
+        constexpr std::array<Shape, 6> shapes{ { { "Mesh", true, true, false, 30.0f },
                                                  { "MeshBack", true, true, true, 30.0f },
                                                  { "Closeup", true, true, false, 0.6f },
                                                  { "MeshCard", true, false, false, 30.0f },
-                                                 { "FlatCard", false, false, false, 30.0f } } };
+                                                 { "FlatCard", false, false, false, 30.0f },
+                                                 // Last: it makes the ground a slope.
+                                                 { "SlopeCard", true, false, false, 30.0f, true } } };
         for (const Shape& shape : shapes)
         {
             SCOPED_TRACE(shape.Name);
@@ -196,9 +206,26 @@ namespace OloEngine::Tests
             // Above the leaves: a flat card's upward normal is turned round below eye level.
             camera.SetPose({ 0.0f, 5.0f, 38.0f * side }, shape.FromBehind ? glm::pi<f32>() : 0.0f, 0.1f);
 
+            if (shape.OnSlope)
+            {
+                // Rises by its own length away from the viewer, who looks up at every leaf.
+                constexpr u32 resolution = 65;
+                TArray<f32> heights;
+                for (u32 z = 0; z < resolution; ++z)
+                    for (u32 x = 0; x < resolution; ++x)
+                        heights.Add(1.0f - static_cast<f32>(z) / (resolution - 1));
+                auto& terrain = m_Terrain.GetComponent<TerrainComponent>();
+                terrain.m_TerrainData->SetHeights(resolution, MoveTemp(heights));
+                terrain.m_HeightScale = kSize;
+                terrain.m_NeedsRebuild = true;
+                m_Sun.GetComponent<DirectionalLightComponent>().m_Direction = { 0.0f, -0.1f, 0.995f };
+                camera.SetPose({ 0.0f, 0.0f, 38.0f }, 0.0f, -0.65f);
+            }
+
             FoliageLayer layer;
             layer.Name = "Leaves";
-            layer.MeshPath = shape.HasMesh ? leaf : std::string{};
+            layer.MeshPath = !shape.HasMesh ? std::string{} : shape.OnSlope ? leafLeaningBack
+                                                                            : leaf;
             layer.AlbedoPath = white;
             layer.Density = 0.3f;
             layer.MinScale = layer.MaxScale = 1.0f;
@@ -214,6 +241,7 @@ namespace OloEngine::Tests
             layer.BaseColor = glm::vec3(0.4f);
             layer.Roughness = 1.0f;
             layer.CastShadows = false;
+            layer.MaxSlopeAngle = 60.0f;
 
             auto& foliage = m_Terrain.GetComponent<FoliageComponent>();
             const auto show = [&](const char* arm, const std::string& normalMap)

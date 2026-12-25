@@ -210,15 +210,21 @@ mat3 oloFoliageTangentFrameFrom(vec3 dp1, vec3 dp2, vec2 duv1, vec2 duv2, vec3 N
 
 // The direction oloFoliageTangentFrameFrom takes the shown side from.
 //
-// A mesh answers with its shading normal. A flat card cannot: its normal is
-// straight up, IN the card's plane, so its side of that plane is rounding noise,
-// and a card that sways through the vertical would turn its relief over with
-// every gust. A card asks the eye V, which always sees the side it draws. The
-// little of V in the mesh's answer decides the same tie for a blade modelled
-// with an upward normal.
-vec3 oloFoliageFront(vec3 N, vec3 V, bool isCard)
+// A mesh answers with its shading normal. The card of a layer without a mesh
+// cannot: its normal is straight up, IN the card's plane, so its side of that
+// plane is rounding noise, and a card that sways through the vertical would turn
+// its relief over with every gust. That card asks the eye V, which always sees the
+// side it draws. The little of V in the mesh's answer decides the same tie for a
+// blade modelled with an upward normal.
+//
+// The far card of a layer WITH a mesh (meshParams.w >= 1, foliageIsMeshLayerCard)
+// answers like the mesh. Its normal leans out of its plane, and where the eye looks
+// up a slope at it that normal is turned round while the card's front stays in view:
+// the eye would then turn the relief over.
+vec3 oloFoliageFront(vec3 N, vec3 V, vec4 meshParams)
 {
-    return isCard ? V : N + 0.02 * V;
+    bool normalInPlane = meshParams.x < 0.5 && meshParams.w < 1.0;
+    return normalInPlane ? V : N + 0.02 * V;
 }
 
 #ifdef OLO_FOLIAGE_SURFACE_SAMPLING
@@ -263,7 +269,7 @@ bool oloLeafEnabled()
 mat3 oloFoliageTangentFrame(vec3 worldPos, vec2 uv, vec3 N, vec3 V)
 {
     return oloFoliageTangentFrameFrom(dFdx(worldPos), dFdy(worldPos), dFdx(uv), dFdy(uv), N,
-                                      oloFoliageFront(N, V, u_MeshParams.x < 0.5));
+                                      oloFoliageFront(N, V, u_MeshParams));
 }
 
 struct OloFoliageSurface
