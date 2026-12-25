@@ -16,6 +16,7 @@
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
+#include "Kestrel/Presentation/PeopleAt.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -68,6 +69,7 @@ namespace OloEngine
         // Map overlays: presentation that reads the state above (#1754).
         Kestrel::Overlays::Register(registry);
         Kestrel::GuestCrowd::Register(registry);
+        Kestrel::PeopleAt::Register(registry);
         Kestrel::LiftVisuals::Register(registry);
         Kestrel::Signs::Register(registry);
         Kestrel::Stress::RegisterAssets(registry);

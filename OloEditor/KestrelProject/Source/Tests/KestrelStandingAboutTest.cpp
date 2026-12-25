@@ -1,0 +1,176 @@
+// OLO_TEST_LAYER: Functional
+
+#include "OloEnginePCH.h"
+
+// Who stands about on the start scene, and why (issue #2284). The owner saw somebody in a red
+// jacket beside the top of a rope tow for minutes and took them for a stuck guest. This plays an
+// open day with a tow, its run, the automatic ski patrol and guests, watches everybody as the
+// crowd draws them, and lists whoever does not move for long. A guest may not; somebody at work
+// may, and the pointer says what they are there for (PeopleAt).
+
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/PeopleAt.h"
+#include "Kestrel/Simulation/FirstDescentLab.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
+
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Scene/SceneSerializer.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <iostream>
+#include <map>
+#include <string>
+#include <string_view>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+
+    TEST(KestrelStandingAbout, NoGuestStandsAboutForLongAndWhoeverWorksThereSaysWhy)
+    {
+        ResetWaterSystems();
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+        scene->PinGameContent();
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
+        GameModuleHost::GetActive()->StartWorld(*scene);
+        World::OpenResort(*scene); // as New game does: with a ski patrol
+        auto& clock = Clock::Ensure(*scene);
+        clock.StepBudgetMicroseconds = 0;
+        clock.Pacing.Speed = 0;
+        const auto frame = [&]
+        { scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); };
+        const auto apply = [&](std::string_view command, const auto& payload)
+        {
+            const auto receipt = scene->GetGameState().Commands.Submit(*scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
+            frame();
+            const auto outcome = scene->GetGameState().Commands.GetOutcome(receipt.Id);
+            ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
+        };
+        const auto runUntil = [&](u64 second)
+        {
+            ASSERT_NO_FATAL_FAILURE(apply(Clock::kAdvanceToCommand, AdvanceToCommand{ second, 0, 0 }));
+            for (u32 i = 0; i < 20'000 && Clock::Now(*scene) < second; ++i)
+                frame();
+            ASSERT_EQ(Clock::Now(*scene), second);
+        };
+
+        frame();
+        ASSERT_EQ(Ledger::ContributeCapital(*Ledger::Find(*scene), Construction::kBook, { 1950, 1 }, 1'000'000), Ledger::PostingError::None);
+        ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+        const u64 lift = Construction::Find(*scene)->Records[0].Id;
+        const auto built = LiftTool::FindBuilt(*scene, lift);
+        ASSERT_TRUE(built);
+        ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *built)));
+        const u64 piste = Construction::Find(*scene)->Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ lift }));
+        ASSERT_NO_FATAL_FAILURE(runUntil(FirstDescent::kMorning));
+        for (const u64 object : { lift, piste })
+            ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ object }));
+        ASSERT_TRUE(Patrol::Find(std::as_const(*scene))) << "a new game has a patrol";
+
+        Guests::DemandArrivalBatch crowd;
+        crowd.AccessNode = built->Bottom;
+        crowd.Tier = 1;
+        crowd.Count = 90;
+        crowd.DayPassPrice = 1;
+        crowd.WindowFrom = Clock::Now(*scene) + 600;
+        crowd.WindowTo = crowd.WindowFrom + 3'600;
+        ASSERT_GT(Guests::AdmitDemandVisitors(*scene, Simulation::Rng(*scene, RngDomain::Guests), crowd).Admitted, 60u);
+
+        // Everybody where the crowd draws them, once a simulated minute.
+        struct Watched
+        {
+            glm::vec3 Anchor{ 0.0f };
+            u64 Since = 0;
+            u64 Longest = 0;
+            glm::vec3 Where{ 0.0f };
+            std::string Words;
+        };
+        std::map<u64, Watched> seen;
+        const auto& node = PisteNetwork::Find(*scene)->GetNodes().at(built->Top).Position;
+        const glm::vec2 top{ static_cast<f32>(node.X) / 100.0f, static_cast<f32>(node.Z) / 100.0f };
+        const u64 end = Clock::Now(*scene) + 4 * 3'600;
+        bool pointed = false;
+        while (Clock::Now(*scene) < end)
+        {
+            ASSERT_NO_FATAL_FAILURE(runUntil(Clock::Now(*scene) / 60 * 60 + 60));
+            GuestCrowd::Present(*scene, 1.0f / 60.0f, false);
+            const u64 now = Clock::Now(*scene);
+            for (const auto& body : GuestCrowd::Members(*scene))
+            {
+                for (const auto& member : body)
+                {
+                    const glm::vec3 at = scene->RebasedToAbsolute(glm::vec3(member.Transform[3]));
+                    const auto [it, first] = seen.try_emplace(member.StableID);
+                    auto& person = it->second;
+                    if (first || glm::distance(at, person.Anchor) > 0.5f)
+                    {
+                        person.Anchor = at;
+                        person.Since = now;
+                        continue;
+                    }
+                    if (now - person.Since <= person.Longest)
+                        continue;
+                    person.Longest = now - person.Since;
+                    person.Where = at;
+                    person.Words = PeopleAt::Describe(*scene, member.StableID);
+                    // The pointer over them, as from a camera above the slope.
+                    if (!pointed && (member.StableID & GuestCrowd::kRescuerMember) == GuestCrowd::kPatrolMember)
+                    {
+                        const glm::vec3 eye = at + glm::vec3(18.0f, 25.0f, 12.0f);
+                        const glm::vec3 aim = at + glm::vec3(0.0f, 1.0f, 0.0f);
+                        const auto hit = PeopleAt::Along(*scene, eye, glm::normalize(aim - eye), 1'000.0f);
+                        ASSERT_TRUE(hit);
+                        EXPECT_EQ(hit->Member, member.StableID);
+                        EXPECT_NEAR(hit->Distance, glm::distance(aim, eye), 0.5f);
+                        EXPECT_FALSE(PeopleAt::Along(*scene, eye, glm::normalize(aim - eye), 20.0f)) << "behind something nearer";
+                        const glm::vec3 beside = aim + glm::vec3(0.0f, 0.0f, 2.0f);
+                        const auto miss = PeopleAt::Along(*scene, eye, glm::normalize(beside - eye), 1'000.0f);
+                        EXPECT_TRUE(!miss || miss->Member != member.StableID) << "two metres beside them";
+                        pointed = true;
+                    }
+                }
+            }
+        }
+
+        u32 guests = 0, guards = 0;
+        for (const auto& [id, person] : seen)
+        {
+            const f32 away = glm::distance(glm::vec2(person.Where.x, person.Where.z), top);
+            guests += id < GuestCrowd::kAttendantIds ? 1 : 0;
+            if (person.Longest < 5 * 60)
+                continue;
+            std::cout << "[Standing about] " << (id < GuestCrowd::kAttendantIds ? "guest " : "staff ") << std::hex << id << std::dec << ": "
+                      << person.Longest / 60 << " min, " << away << " m from the lift's top: " << person.Words.substr(0, person.Words.find('\n')) << " / "
+                      << person.Words.substr(person.Words.find('\n') + 1) << '\n';
+            if (id < GuestCrowd::kAttendantIds)
+                ADD_FAILURE() << "a guest stood still for " << person.Longest / 60 << " minutes";
+            else if ((id & GuestCrowd::kRescuerMember) == GuestCrowd::kPatrolMember)
+            {
+                EXPECT_EQ(person.Words, "Ski patroller\nStands by here until somebody is hurt");
+                EXPECT_LT(away, 10.0f) << "the post is at the lift's top";
+                ++guards;
+            }
+        }
+        EXPECT_GT(guests, 40u) << "control: there were guests to watch";
+        EXPECT_GE(guards, 1u) << "the one the owner saw";
+        EXPECT_TRUE(pointed);
+    }
+} // namespace Kestrel::Tests
