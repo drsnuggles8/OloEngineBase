@@ -358,7 +358,7 @@ namespace Kestrel.UI
             string[] stopped = InfoPanel.ForRoute(row, true, new[] { noOperator }, 0, 1_000, null).Summary.Split('\n');
             ExpectEqual(noOperator.Why, stopped[1], "the panel's second line says why");
             ExpectEqual("Helps: " + noOperator.Helps, stopped[2], "then what helps");
-            ExpectEqual(4, stopped.Length, "then what a test costs, last");
+            ExpectEqual(3, stopped.Length, "and nothing after that");
             ExpectEqual("Open, but stopped", InfoPanel.ForRoute(new PlacedThing { Id = 1, Name = "Lift #1" }, true, new[] { noOperator }, 0, 0, null).Summary.Split('\n')[0], "an open lift that stands still says so");
             ExpectEqual("Open", InfoPanel.ForRoute(new PlacedThing { Id = 1, Name = "Lift #1" }, true, new[] { queue }, 0, 0, null).Badge.Label, "one with a queue runs");
             var closing = new ResortProblem(ProblemLevel.Expected, "Lift #1 does not run", "Closing: it serves this queue, then stops.", "", 1, 1, 0, 6, new[] { 1UL });
