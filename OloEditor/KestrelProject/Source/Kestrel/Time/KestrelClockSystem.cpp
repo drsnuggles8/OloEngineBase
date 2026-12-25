@@ -434,6 +434,10 @@ namespace Kestrel
             put(Clock::kViewStartMonth, config.StartMonth);
             put(Clock::kViewStartDay, config.StartDay);
             put(Clock::kViewLiftsOpenSecond, config.LiftsOpenSecond);
+            put(Clock::kViewSeasonOpenMonth, config.SkiSeasonOpenMonth);
+            put(Clock::kViewSeasonOpenDay, config.SkiSeasonOpenDay);
+            put(Clock::kViewSeasonCloseMonth, config.SkiSeasonCloseMonth);
+            put(Clock::kViewSeasonCloseDay, config.SkiSeasonCloseDay);
 
             Entity driven = clock->DriveTimeOfDay ? FindDrivenSun(scene) : Entity{};
             const u64 drivenId = driven ? static_cast<u64>(driven.GetComponent<IDComponent>().ID) : 0;
@@ -992,6 +996,10 @@ namespace Kestrel
                                     { std::string(Clock::kViewStartMonth), GameViewColumnType::U32 },
                                     { std::string(Clock::kViewStartDay), GameViewColumnType::U32 },
                                     { std::string(Clock::kViewLiftsOpenSecond), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewSeasonOpenMonth), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewSeasonOpenDay), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewSeasonCloseMonth), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewSeasonCloseDay), GameViewColumnType::U32 },
                                 } });
     }
 } // namespace Kestrel

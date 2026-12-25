@@ -118,8 +118,15 @@ namespace Kestrel.UI
         /// <summary>Second of the day the lifts open: what "morning" means to the advance targets.</summary>
         public readonly int LiftsOpenSecond;
 
-        public ResortCalendar(int startYear, int startMonth, int startDay, int liftsOpenSecond)
+        /// <summary>The first day of the ski season, and the first one after it.</summary>
+        public readonly int SeasonOpenMonth, SeasonOpenDay, SeasonCloseMonth, SeasonCloseDay;
+
+        public ResortCalendar(int startYear, int startMonth, int startDay, int liftsOpenSecond, int seasonOpenMonth = 12, int seasonOpenDay = 15, int seasonCloseMonth = 4, int seasonCloseDay = 15)
         {
+            SeasonOpenMonth = seasonOpenMonth;
+            SeasonOpenDay = seasonOpenDay;
+            SeasonCloseMonth = seasonCloseMonth;
+            SeasonCloseDay = seasonCloseDay;
             StartYear = startYear;
             StartMonth = startMonth;
             StartDay = startDay;
@@ -144,7 +151,16 @@ namespace Kestrel.UI
             return (ulong)days * SecondsPerDay + (ulong)secondOfDay;
         }
 
+        /// <summary>The morning of the next day with this month and day, as the lifts open.</summary>
+        public ulong NextMorningOf(int month, int day, ulong now)
+        {
+            int year = DateOf(now).Year;
+            ulong? at = SecondsOf(year, month, day, LiftsOpenSecond);
+            return at > now ? at.Value : SecondsOf(year + 1, month, day, LiftsOpenSecond) ?? now;
+        }
+
         public bool Equals(ResortCalendar other) =>
+            SeasonOpenMonth == other.SeasonOpenMonth && SeasonOpenDay == other.SeasonOpenDay && SeasonCloseMonth == other.SeasonCloseMonth && SeasonCloseDay == other.SeasonCloseDay &&
             StartYear == other.StartYear && StartMonth == other.StartMonth && StartDay == other.StartDay &&
             LiftsOpenSecond == other.LiftsOpenSecond;
     }

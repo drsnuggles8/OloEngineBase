@@ -208,6 +208,45 @@ namespace Kestrel.UI
         /// <summary>Whether the player has opened a piste, and whether one of those has the snow it needs, as of this frame's
         /// Refresh. The build mode's own copy is a frame older when its script runs after the HUD's.</summary>
         internal (bool Opened, bool Snow) Runs => m_Construction.Snow.Runs(m_Buildings);
+        /// <summary>What the Advance panel says about where it leads: when the next piste usually opens and what it
+        /// lacks, and what a day brought lately.</summary>
+        internal AdvanceOutlook Outlook()
+        {
+            (bool opened, bool snow) = Runs;
+            int? days = null, lacks = null;
+            foreach (IBuildingView row in m_Buildings)
+            {
+                if (row.Lifecycle != BuildingLifecycle.Open || !(m_Construction.Snow.PisteOf(row.Id) is PisteService piste) || !piste.IsMeasured || !m_Construction.Snow.IsClosedForSnow(row))
+                    continue;
+                int need = Math.Max(1, (piste.OpensAt - piste.Millimetres + 9) / 10);
+                // The one that opens first; one that rarely does this season comes last.
+                bool sooner = lacks == null || (piste.OpensInDays > 0 && (days == null || piste.OpensInDays < days));
+                if (!sooner)
+                    continue;
+                lacks = need;
+                days = piste.OpensInDays > 0 ? piste.OpensInDays : (int?)null;
+            }
+            long sum = 0;
+            int closed = 0;
+            m_Days.RefreshIfStale();
+            for (int i = m_Days.Count - 1; i >= 0 && closed < AdvanceOutlook.Days; --i)
+            {
+                if (!m_Days.Row(i).Closed)
+                    continue;
+                sum += m_Days.Row(i).Result;
+                ++closed;
+            }
+            return new AdvanceOutlook(opened, snow, days, lacks, closed == 0 ? (long?)null : sum / closed);
+        }
+
+        /// <summary>The list as it is now, not as it was up to a second ago.</summary>
+        internal IReadOnlyList<ResortProblem> ProblemsNow()
+        {
+            m_ProblemAge = ProblemSeconds;
+            RefreshProblems(0);
+            return ProblemList.Collect(this);
+        }
+
         /// <summary>The best of the open pistes with enough snow. Asked of the module: the patrol's own view learns of
         /// a piste a tick after it opened.</summary>
         internal FirstRun BestRun
@@ -426,7 +465,8 @@ namespace Kestrel.UI
             GameState.ReadColumn(ClockView, "Year", ref m_SignedColumn);
             var date = new ResortDate(m_SignedColumn[0], (int)Read("Month"), (int)Read("Day"), (int)Read("SecondOfDay") / 60);
             GameState.ReadColumn(ClockView, "StartYear", ref m_SignedColumn);
-            var calendar = new ResortCalendar(m_SignedColumn[0], (int)Read("StartMonth"), (int)Read("StartDay"), (int)Read("LiftsOpenSecond"));
+            var calendar = new ResortCalendar(m_SignedColumn[0], (int)Read("StartMonth"), (int)Read("StartDay"), (int)Read("LiftsOpenSecond"),
+                                              (int)Read("SeasonOpenMonth"), (int)Read("SeasonOpenDay"), (int)Read("SeasonCloseMonth"), (int)Read("SeasonCloseDay"));
             GameState.ReadColumn(ClockView, "Now", ref m_WideColumn);
             ulong now = m_WideColumn[0];
             bool advancing = Read("Advancing") != 0;

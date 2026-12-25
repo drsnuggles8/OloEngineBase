@@ -20,10 +20,6 @@ namespace Kestrel.UI
         public bool ShowRating = true;
 
         private const int SpeedButtons = HudSpeed.Buttons;
-        private const int DateButtons = 6; // day, month, year: back and forward
-        // "<" and ">", not "-" and "+": at the HUD's smallest scale a hyphen's one
-        // thin stroke falls between pixels and the label reads "Day".
-        private static readonly string[] s_DateButtonLabels = { "< Day", "Day >", "< Month", "Month >", "< Year", "Year >" };
         private const float ClickSlopPixels = 5;
         private static readonly Vector2 s_Reference = KestrelStyle.CanvasSize;
 
@@ -33,13 +29,11 @@ namespace Kestrel.UI
         private readonly ButtonClick[] m_SpeedClicks = new ButtonClick[SpeedButtons];
         private MessagesPanel m_Messages; // #2288
 
-        private readonly AdvanceDialog m_Advance = new AdvanceDialog();
-        private readonly ButtonClick[] m_AdvanceTargetClicks = new ButtonClick[(int)AdvanceTarget.Count];
-        private readonly ButtonClick[] m_AdvanceStopClicks = new ButtonClick[(int)ClockEvent.Count];
-        private readonly ButtonClick[] m_AdvanceDateClicks = new ButtonClick[DateButtons];
-        private ButtonClick m_AdvanceOpen, m_AdvanceGo, m_AdvanceCancel;
+        private readonly AdvanceDialog m_Advance;
+        private AdvancePanel m_AdvancePanel; // #2288
+        private ButtonClick m_AdvanceOpen;
         private Entity m_AdvanceDialog, m_AdvanceButton;
-        private PanelFrame m_AdvanceFrame;
+        private PanelFrame AdvanceFrame => m_AdvancePanel?.Frame;
         private int m_PresentedAdvance = -1;
 
         private NativeResort m_Resort;
@@ -117,6 +111,11 @@ namespace Kestrel.UI
         private UIProgressBarComponent m_LiftProgress;
         private UITextComponent m_LiftEyebrow, m_LiftStateHeading;
         private BadgeTone m_LiftTone;
+
+        public KestrelHud()
+        {
+            m_Advance = new AdvanceDialog(() => m_Resort.ProblemsNow());
+        }
 
         internal void Notice(string text)
         {
@@ -627,23 +626,8 @@ namespace Kestrel.UI
             m_AdvanceButton = FindEntityByName("Advance Button");
             m_AdvanceOpen = new ButtonClick(m_AdvanceButton);
             m_AdvanceDialog = FindEntityByName("Advance Dialog");
-            m_AdvanceFrame = new PanelFrame(FindEntityByName, m_Visibility, "Advance Dialog");
-            m_AdvanceGo = new ButtonClick(FindEntityByName("Advance Go"));
-            m_AdvanceCancel = new ButtonClick(FindEntityByName("Advance Cancel"));
-            for (int i = 0; i < m_AdvanceTargetClicks.Length; ++i)
-                m_AdvanceTargetClicks[i] = new ButtonClick(FindEntityByName($"Advance Target {i}"));
-            for (int i = 0; i < m_AdvanceStopClicks.Length; ++i)
-                m_AdvanceStopClicks[i] = new ButtonClick(FindEntityByName($"Advance Stop {i}"));
-            for (int i = 0; i < DateButtons; ++i)
-            {
-                m_AdvanceDateClicks[i] = new ButtonClick(FindEntityByName($"Advance Date Button {i}"));
-                SetText(Text($"Advance Date Label {i}"), s_DateButtonLabels[i]);
-            }
+            m_AdvancePanel = new AdvancePanel(FindEntityByName, m_Visibility, m_Advance);
             SetText(Text("Advance Label"), "Advance");
-            SetText(Text("Advance Title"), "Advance to");
-            SetText(Text("Advance Stops Title"), "Stop early when");
-            SetText(Text("Advance Go Label"), "Go");
-            SetText(Text("Advance Cancel Label"), "Cancel");
 
             m_SettingsRevision = KestrelThemePreferences.Revision;
             m_SettingsTheme = KestrelStyle.LoadSavedTheme();
@@ -822,10 +806,15 @@ namespace Kestrel.UI
             // before this tick so the answer does not depend on which script ran first. An
             // Esc that closes something here is consumed; one that closes nothing reaches
             // the app shell, which opens the pause menu (#1759, #2068).
+            AmountField.Tick();
             if (Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolWasActiveAtTickStart())
             {
                 bool closed = true;
-                if (m_Dock?.IsMenuOpen == true)
+                if (m_AdvancePanel.CancelTyping())
+                {
+                    // The amount is as it was; the panel stays.
+                }
+                else if (m_Dock?.IsMenuOpen == true)
                     m_Dock.SetMenuOpen(false);
                 else if (m_Research.IsOpen)
                     m_Research.Close();
@@ -852,7 +841,7 @@ namespace Kestrel.UI
             // One contextual panel at a time: opening research, finance, the resort's panel, the rating,
             // the advance dialog or the build menu (KestrelBuildDock) closes the others.
             bool advanceWasOpen = m_Advance.IsOpen;
-            HandleAdvanceInput();
+            HandleAdvanceInput(dt);
             bool advanceOpened = !advanceWasOpen && m_Advance.IsOpen;
             if (advanceOpened)
             {
@@ -949,7 +938,6 @@ namespace Kestrel.UI
             HandleWorldClick(cursor, viewport);
             HandlePanelInput(dt, PollLiftShortcut(cursor, viewport));
             m_LiftFrame.Update();
-            m_AdvanceFrame.Update();
             HudLayout.Set(canvas: HudLayout.CanvasOf(viewport), text: UiText.Drawn);
 
             // Rebuild the strings only when the view or the UI's own state changed:
@@ -992,7 +980,7 @@ namespace Kestrel.UI
 
         /// <summary>Whether the wheel turns a panel under the pointer rather than the camera (#2097).</summary>
         internal bool TakesWheel(Vector2 cursor, Vector2 viewport) =>
-            m_LiftFrame.TakesWheel(cursor, viewport) || m_AdvanceFrame.TakesWheel(cursor, viewport) || m_Problems.Frame.TakesWheel(cursor, viewport) ||
+            m_LiftFrame.TakesWheel(cursor, viewport) || AdvanceFrame.TakesWheel(cursor, viewport) || m_Problems.Frame.TakesWheel(cursor, viewport) ||
             m_Research.Frame.TakesWheel(cursor, viewport) || m_Finance.Frame.TakesWheel(cursor, viewport) || m_ResortPanel.Frame.TakesWheel(cursor, viewport) ||
             m_Dock?.TakesWheel(cursor, viewport) == true;
 
@@ -1094,7 +1082,7 @@ namespace Kestrel.UI
 
         // The advance dialog: every click edits only the dialog's own state, and Go
         // sends one Kestrel.AdvanceTo command. A refusal comes back through the view.
-        private void HandleAdvanceInput()
+        private void HandleAdvanceInput(float dt)
         {
             // A dialog the clock can no longer serve closes, so it neither swallows
             // Esc nor comes back by itself.
@@ -1107,34 +1095,15 @@ namespace Kestrel.UI
                 else
                     m_Advance.Open(m_View);
             }
-            // Every button is polled every frame, open or not: a click is a press
-            // then a release seen in consecutive polls, so a skipped frame could
-            // pair a press from before the dialog closed with a later hover.
-            bool open = m_Advance.IsOpen;
-            for (int i = 0; i < m_AdvanceTargetClicks.Length; ++i)
-            {
-                if (m_AdvanceTargetClicks[i].Poll() && open)
-                    m_Advance.Select((AdvanceTarget)i);
-            }
-            for (int i = 0; i < m_AdvanceStopClicks.Length; ++i)
-            {
-                if (m_AdvanceStopClicks[i].Poll() && open)
-                    m_Advance.Toggle((ClockEvent)i);
-            }
-            for (int i = 0; i < DateButtons; ++i)
-            {
-                if (!m_AdvanceDateClicks[i].Poll() || !open)
-                    continue;
-                int step = i % 2 == 0 ? -1 : 1;
-                m_Advance.StepDate(i / 2 == 0 ? step : 0, i / 2 == 1 ? step : 0, i / 2 == 2 ? step : 0);
-            }
-            bool go = m_AdvanceGo.Poll();
-            bool cancel = m_AdvanceCancel.Poll();
-            if (open && go)
+            if (m_AdvancePanel.Update(dt))
                 SubmitAdvance();
-            else if (open && cancel)
-                m_Advance.Close();
-            if (m_Advance.IsUnderWay && m_Advance.Follow(m_View, m_Commands, m_Resort.Runs.Snow) == AdvanceTarget.FirstRun)
+            if (!m_Advance.IsUnderWay)
+                return;
+            AdvanceTarget? reached = m_Advance.Follow(m_View, m_Commands, m_Resort.Runs.Snow);
+            if (!m_Advance.IsUnderWay && m_Advance.EndedAt(m_View.Now) is string ended)
+                m_Events.Add(m_View.Date, reached == AdvanceTarget.Money ? NotificationKind.Good : NotificationKind.Warning, char.ToUpperInvariant(ended[0]) + ended.Substring(1),
+                             topic: ended.Contains("money") || reached == AdvanceTarget.Money ? MessageTopic.Money : MessageTopic.Clock);
+            if (reached == AdvanceTarget.FirstRun)
             {
                 FirstRun run = m_Resort.BestRun;
                 m_Events.Add(m_View.Date, run == FirstRun.Open ? NotificationKind.Good : NotificationKind.Info, AdvanceDialog.FirstRunNews(run), topic: MessageTopic.Piste);
@@ -1156,7 +1125,8 @@ namespace Kestrel.UI
         }
 
         // On the way to a target that takes several commands the clock stops for a frame between them.
-        private string ClockState() => m_Advance.IsUnderWay ? "Advancing at maximum rate" : HudFormat.ClockState(m_View);
+        private string ClockState() => m_Advance.IsUnderWay ? "Advancing at maximum rate"
+            : !m_View.Advancing && m_View.Speed == SimSpeed.Paused && m_Advance.EndedAt(m_View.Now) is string ended ? $"Stopped: {ended}" : HudFormat.ClockState(m_View);
 
         // World picking selects a construction object. Keep that selection for
         // test/open/close, even while showing the registered segment's status.
@@ -1484,78 +1454,11 @@ namespace Kestrel.UI
             m_Visibility.SetShown(m_AdvanceDialog, open);
             if (!open)
                 return;
-            for (int i = 0; i < m_AdvanceTargetClicks.Length; ++i)
-                SetText(Text($"Advance Target Label {i}"), m_Advance.TargetButtonText((AdvanceTarget)i));
-            for (int i = 0; i < m_AdvanceStopClicks.Length; ++i)
-                SetText(Text($"Advance Stop Label {i}"), m_Advance.StopButtonText((ClockEvent)i));
-            SetText(Text("Advance Date"), m_Advance.ChosenDateText());
-            SetText(Text("Advance Status"), m_Advance.StatusText(m_View));
-            LayAdvance();
+            m_AdvancePanel.Present(m_View, m_Resort.Outlook(), AdvanceAtRight);
         }
 
         // In a form, or with large text, the dialog stands at the right edge, where the selection's panel does.
         private static bool AdvanceAtRight => KestrelChrome.HasForm || UiText.Growth >= 1.5f;
-
-        // Targets and stop conditions in two columns, one where they do not fit; Go and Cancel in the foot.
-        private void LayAdvance()
-        {
-            const float gap = 8;
-            bool form = KestrelChrome.HasForm;
-            float pad = form ? PanelFrame.Pad : 10, width = HudLayout.Grow(form ? 340 : 300, 0.5f), inner = width - 2 * pad;
-            float head = m_AdvanceFrame.Head(width, null, Text("Advance Title"), null, null, Vector2.Zero);
-            if (!form)
-            {
-                float title = UiText.Line(Text("Advance Title"), 18);
-                m_Visibility.Place(Text("Advance Title")?.Entity, new Vector2(pad, 6), new Vector2(inner, title));
-                head = title + 10;
-            }
-            float y = 0;
-            float Grid(string button, string label, int count, float least, int columns)
-            {
-                float need = 0, line = 0;
-                for (int i = 0; i < count; ++i)
-                {
-                    need = Math.Max(need, UiText.Width(Text($"{label} {i}")) + 12);
-                    line = Math.Max(line, UiText.Line(Text($"{label} {i}")));
-                }
-                int fit = Math.Max(1, Math.Min(columns, (int)((inner + gap * 0.5f) / (need + gap * 0.5f))));
-                float cell = (inner - gap * 0.5f * (fit - 1)) / fit, height = Math.Max(least, line + (form ? KestrelChrome.Px(12) : 4));
-                for (int i = 0; i < count; ++i)
-                {
-                    m_Visibility.Place(FindEntityByName($"{button} {i}"), new Vector2(pad + i % fit * (cell + gap * 0.5f), y + i / fit * (height + 3)), new Vector2(cell, height));
-                    SetRect(Text($"{label} {i}")?.Entity, columns > 2 ? 0 : 6, 0, columns > 2 ? cell : cell - 8, height);
-                }
-                return (count + fit - 1) / fit * (height + 3);
-            }
-            float Line(string name, float least)
-            {
-                float height = UiText.Wrap(Text(name), inner, least);
-                m_Visibility.Place(FindEntityByName(name), new Vector2(pad, y), new Vector2(inner, height));
-                return height;
-            }
-            y += Grid("Advance Target", "Advance Target Label", m_AdvanceTargetClicks.Length, 24, 2) + 2;
-            y += Line("Advance Date", 18) + 2;
-            y += Grid("Advance Date Button", "Advance Date Label", DateButtons, 22, 6) + 4;
-            y += Line("Advance Stops Title", 16) + 2;
-            y += Grid("Advance Stop", "Advance Stop Label", m_AdvanceStopClicks.Length, 20, 2);
-            // The plan or its obstacle, and the two buttons, stay in view.
-            var status = Text("Advance Status");
-            float words = UiText.Wrap(status, inner, 16), act = Math.Max(24, UiText.Line(Text("Advance Go Label")) + (form ? KestrelChrome.Px(15) : 8));
-            float foot = 4 + words + 5 + act + (form ? KestrelChrome.Px(22) : 8);
-            // Else left of the status column, as authored; further left as the panel grows.
-            bool atRight = AdvanceAtRight;
-            float right = atRight ? HudLayout.Margin : Math.Min(444, Math.Max(HudLayout.Margin, HudLayout.Canvas.X - HudLayout.RailRight - HudLayout.Margin - width));
-            float left = HudLayout.Canvas.X - right - width, upper = atRight ? HudLayout.TopAtRight(width) : HudLayout.RightTop, top = form ? upper : Math.Max(48, upper - 4);
-            float at = atRight ? m_AdvanceFrame.FitAtRight(head, y, foot, top) : m_AdvanceFrame.Fit(head, y, foot, HudLayout.RoomAt(top, left));
-            m_Visibility.Place(status?.Entity, new Vector2(pad, at + 4), new Vector2(inner, words));
-            float half = (inner - gap) * 0.5f;
-            foreach (var (name, x) in new[] { ("Advance Go", pad), ("Advance Cancel", pad + half + gap) })
-            {
-                m_Visibility.Place(FindEntityByName(name), new Vector2(x, at + 4 + words + 5), new Vector2(half, act));
-                SetRect(Text(name + " Label")?.Entity, 0, 0, half, act);
-            }
-            m_AdvanceFrame.MoveTo(-right, top);
-        }
 
         // Whether the selection's panel or the one beside it was opened last.
         private bool m_PanelIsNewer;
@@ -1571,7 +1474,7 @@ namespace Kestrel.UI
         {
             Vector4 selection = m_LiftFrame.Box;
             bool Covers(PanelFrame frame) => selection.Z > 0 && frame != null && PanelFrame.Overlap(selection, frame.Box);
-            bool menu = Covers(m_Dock?.MenuFrame), research = Covers(m_Research.Frame), finance = Covers(m_Finance.Frame), resort = Covers(m_ResortPanel.Frame), rating = Covers(m_Reputation.Frame), advance = Covers(m_AdvanceFrame);
+            bool menu = Covers(m_Dock?.MenuFrame), research = Covers(m_Research.Frame), finance = Covers(m_Finance.Frame), resort = Covers(m_ResortPanel.Frame), rating = Covers(m_Reputation.Frame), advance = Covers(AdvanceFrame);
             bool any = menu || research || finance || resort || rating || advance;
             if (m_PanelIsNewer && any)
             {
@@ -1621,7 +1524,7 @@ namespace Kestrel.UI
             }
             Weigh(m_LiftFrame, true);
             Weigh(m_Problems.Frame, true);
-            Weigh(m_AdvanceFrame, AdvanceAtRight);
+            Weigh(AdvanceFrame, AdvanceAtRight);
             Weigh(m_Dock?.MenuFrame, false);
             Weigh(m_Research.Frame, false);
             Weigh(m_Finance.Frame, false);
@@ -1648,13 +1551,13 @@ namespace Kestrel.UI
         private float LayMessages()
         {
             float right = HudLayout.Canvas.X - HudLayout.Margin;
-            foreach (PanelFrame frame in new[] { m_LiftFrame, m_Problems.Frame, AdvanceAtRight ? m_AdvanceFrame : null })
+            foreach (PanelFrame frame in new[] { m_LiftFrame, m_Problems.Frame, AdvanceAtRight ? AdvanceFrame : null })
                 if (frame != null && frame.Box is Vector4 box && box.Z > 0)
                     right = Math.Min(right, box.X - KestrelStyle.PanelGap - (KestrelChrome.HasForm ? KestrelChrome.Px(20) : 0)); // its title stands out
             float floor = HudLayout.Canvas.Y - HudLayout.Margin - (HudLayout.LegendLeast > 0 ? HudLayout.LegendLeast + KestrelStyle.PanelGap : 0);
             Vector4 Box(PanelFrame frame) => frame?.Box ?? Vector4.Zero;
             float bottom = m_Messages.Lay(right, floor, Box(m_Dock?.MenuFrame), Box(m_Research.Frame), Box(m_Finance.Frame), Box(m_ResortPanel.Frame),
-                                          Box(m_Reputation.Frame), AdvanceAtRight ? Vector4.Zero : Box(m_AdvanceFrame));
+                                          Box(m_Reputation.Frame), AdvanceAtRight ? Vector4.Zero : Box(AdvanceFrame));
             // Beside a panel they are not over the legend, which stands under that panel.
             return right > HudLayout.Canvas.X - HudLayout.Margin - 1 ? bottom : 0;
         }
@@ -1709,30 +1612,7 @@ namespace Kestrel.UI
             m_Messages?.ApplyStyle();
             KestrelStyle.Label(Text("Lift Close Label"));
 
-            m_AdvanceFrame.ApplyStyle(UiPart.Title);
-            foreach (string name in new[] { "Advance Go", "Advance Cancel" })
-                KestrelChrome.Control(FindEntityByName(name)?.GetComponent<UIButtonComponent>());
-            KestrelChrome.PlateTitle(Text("Advance Title"));
-            foreach (string name in new[] { "Advance Date", "Advance Go Label", "Advance Cancel Label" })
-                KestrelChrome.Body(Text(name));
-            KestrelChrome.Caps(Text("Advance Stops Title"), accent: true);
-            KestrelChrome.Small(Text("Advance Status"));
-            for (int i = 0; i < m_AdvanceTargetClicks.Length; ++i)
-            {
-                KestrelChrome.Control(FindEntityByName($"Advance Target {i}")?.GetComponent<UIButtonComponent>());
-                KestrelChrome.Body(Text($"Advance Target Label {i}"));
-            }
-            for (int i = 0; i < m_AdvanceStopClicks.Length; ++i)
-            {
-                KestrelChrome.Control(FindEntityByName($"Advance Stop {i}")?.GetComponent<UIButtonComponent>());
-                KestrelChrome.Small(Text($"Advance Stop Label {i}"), muted: false);
-            }
-            for (int i = 0; i < DateButtons; ++i)
-            {
-                KestrelChrome.Control(FindEntityByName($"Advance Date Button {i}")?.GetComponent<UIButtonComponent>());
-                KestrelChrome.Small(Text($"Advance Date Label {i}"), muted: false);
-            }
-
+            m_AdvancePanel?.ApplyStyle();
             foreach (var panel in new[] { m_Notice, m_Hover })
             {
                 if (KestrelChrome.HasForm)

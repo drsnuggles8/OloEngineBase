@@ -74,7 +74,7 @@ namespace Kestrel
         private bool m_NameInputAtStart;
         // The HUD may poll either side of our update. Keep ownership on
         // the closing tick even after Enter or Escape clears the field.
-        internal bool NamingOwnsTick(int tick) => UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming : m_Trail.WantsKeyboard;
+        internal bool NamingOwnsTick(int tick) => AmountField.HasKeyboard || (UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming : m_Trail.WantsKeyboard);
         internal ulong TrailRating => m_Trail.Rating;
         internal bool DrawingTrail => m_Trail.Active;
         /// <summary>The numbers of the piste being drawn and what is wrong with it, for the card on the map, and the
@@ -463,7 +463,7 @@ namespace Kestrel
             RefreshBuildingsWhenContentChanges(dt);
             m_Construction.Refresh(m_Catalog);
             ToolActiveBeforeInput = IsToolActive;
-            m_NameInputAtStart = m_Trail.WantsKeyboard;
+            m_NameInputAtStart = m_Trail.WantsKeyboard || AmountField.HasKeyboard;
             // An Escape a tool or the piste name field takes is not the pause menu's (#1759).
             if ((ToolActiveBeforeInput || m_NameInputAtStart) && Input.IsKeyJustPressed(KeyCode.Escape))
                 Input.ConsumeKeyPress(KeyCode.Escape);

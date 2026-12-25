@@ -18,11 +18,13 @@ namespace Kestrel.UI
         public bool Resume;
         public bool SimulateLateRefusal;
         public bool SendToHud;
-        // The advance dialog, as a player drives it: open, choose a target, flip the
-        // stop conditions in AdvanceToggleBits (ClockEvent bits), Go.
+        // The advance dialog, as a player drives it: open, choose a target, set the
+        // stop conditions to AdvanceStopBits (ClockEvent bits), Go.
         public bool AdvanceGo;
         public int AdvanceTargetChoice = -1;
-        public int AdvanceToggleBits;
+        public int AdvanceStopBits;
+        // Days after tomorrow, for a chosen date.
+        public int AdvanceDays;
         // Send the HUD a raw advance to the clock's current second, which the clock refuses.
         public bool AdvanceToNow;
         // Show "Parked Widget" with a new WidgetVisibility, as a script instance
@@ -61,11 +63,13 @@ namespace Kestrel.UI
                 m_Dialog.Open(m_Resort);
                 if (AdvanceTargetChoice >= 0)
                     m_Dialog.Select((AdvanceTarget)AdvanceTargetChoice);
+                for (int days = 0; days < AdvanceDays; ++days)
+                    m_Dialog.StepDate(1, 0, 0);
                 for (var c = ClockEvent.Year; c < ClockEvent.Count; ++c)
-                {
-                    if ((AdvanceToggleBits & (int)ClockEvents.Bit(c)) != 0)
+                    if (m_Dialog.IsStopTicked(c) != ((AdvanceStopBits & (int)ClockEvents.Bit(c)) != 0))
                         m_Dialog.Toggle(c);
-                }
+                if (m_Dialog.StopsAtFloor)
+                    m_Dialog.Tick(AdvanceStop.MoneyFloor);
                 m_Dialog.Submit(m_Resort, m_Resort);
                 AdvanceGo = false;
             }
@@ -212,6 +216,8 @@ namespace Kestrel.UI
             TheOpeningDayAndTheFirstRunAreReachedInTheMorning();
             ANewGameBeforeItsSeasonSaysOnceWhatToDo();
             AdvanceStopConditionsAndRefusalsAreInWords();
+            EveryAdvanceSaysWhereItLeads();
+            AnAdvanceWatchesTheMoneyAndNewTroubleEveryEvening();
             LiftOperationIsInWordsAndMissingValuesAreSaid();
             TestProgressComesFromTheRunsDuration();
             AQueueIsExplainedWithSharesThatAddUp();
@@ -1260,7 +1266,7 @@ namespace Kestrel.UI
             var dialog = new AdvanceDialog();
             var commands = new RecordingCommands();
             dialog.Open(view);
-            ExpectEqual(view.DefaultStopMask, dialog.StopMask, "the dialog opens with the clock's default stop conditions");
+            ExpectEqual(ClockEvents.Bit(ClockEvent.Alert), dialog.StopMask, "of the clock's default stop conditions it takes those it shows");
             Expect(dialog.Submit(view, commands), "next morning sends");
             ExpectEqual(1, commands.Advances.Count, "one command per Go");
             ExpectEqual(31 * day + morning, commands.Advances[0].Target, "next morning is tomorrow when the lifts open");
@@ -1274,38 +1280,38 @@ namespace Kestrel.UI
             ExpectEqual(31 * day + morning, commands.Advances[1].Target, "before the lifts open, next morning is today's");
 
             dialog.Open(view);
-            dialog.Select(AdvanceTarget.NextWeek);
+            dialog.StepDate(6, 0, 0);
             dialog.Submit(view, commands);
-            ExpectEqual(38 * day + morning, commands.Advances[2].Target, "in a week is seven mornings on");
+            ExpectEqual(38 * day + morning, commands.Advances[2].Target, "a date is its morning");
+            dialog.Select(AdvanceTarget.NextMorning);
 
             dialog.Open(view);
             dialog.Select(AdvanceTarget.SeasonOpening);
-            dialog.Toggle(ClockEvent.SkiSeasonOpen); // the player unticks it: the target still needs it
             dialog.Submit(view, commands);
             ExpectEqual(0ul, commands.Advances[3].Target, "the season target is the clock's own opening event, not a date");
             Expect((commands.Advances[3].StopMask & ClockEvents.Bit(ClockEvent.SkiSeasonOpen)) != 0, "the opening event ends it");
             Expect((commands.Advances[3].StopMask & ClockEvents.Bit(ClockEvent.Alert)) != 0, "the ticked conditions still apply");
 
             dialog.Open(view);
-            ExpectEqual("Date: Thu 2 Feb 1950", dialog.ChosenDateText(), "the chosen date starts at tomorrow");
+            ExpectEqual("Thu 2 Feb 1950", dialog.ChosenDateText(), "the chosen date starts at tomorrow");
             dialog.StepDate(0, 1, 0);
             dialog.StepDate(0, 0, 1);
             dialog.StepDate(-1, 0, 0);
             ExpectEqual(AdvanceTarget.ChosenDate, dialog.Target, "changing the date chooses the date target");
-            ExpectEqual("Date: Thu 1 Mar 1951", dialog.ChosenDateText(), "month, year and day steps move the date");
+            ExpectEqual("Thu 1 Mar 1951", dialog.ChosenDateText(), "month, year and day steps move the date");
             dialog.Submit(view, commands);
             ulong expected = view.Cal.SecondsOf(1951, 3, 1, (int)morning).Value;
             ExpectEqual(expected, commands.Advances[4].Target, "a chosen date is that morning on the clock's calendar");
             ExpectEqual(new ResortDate(1951, 3, 1, (int)(morning / 60)).Day, view.Cal.DateOf(expected).Day, "and converts back");
             dialog.Open(view);
-            ExpectEqual("Date: Thu 1 Mar 1951", dialog.ChosenDateText(), "a chosen date still ahead stays chosen on reopen");
+            ExpectEqual("Thu 1 Mar 1951", dialog.ChosenDateText(), "a chosen date still ahead stays chosen on reopen");
 
             dialog.Select(AdvanceTarget.NextMorning);
             dialog.Open(view);
-            ExpectEqual("Date: Thu 2 Feb 1950", dialog.ChosenDateText(), "with another target the date starts at tomorrow again");
+            ExpectEqual("Thu 2 Feb 1950", dialog.ChosenDateText(), "with another target the date starts at tomorrow again");
             dialog.StepDate(0, 1, 0);
             dialog.StepDate(31, 0, 0);
-            ExpectEqual("Date: Sun 2 Apr 1950", dialog.ChosenDateText(), "a month step from 2 Feb, then 31 days on");
+            ExpectEqual("Sun 2 Apr 1950", dialog.ChosenDateText(), "a month step from 2 Feb, then 31 days on");
             dialog.Select(AdvanceTarget.NextMorning);
             dialog.Open(view);
             dialog.StepDate(0, 0, -1);
@@ -1320,9 +1326,9 @@ namespace Kestrel.UI
             first.Open(earliest);
             first.StepDate(-1, 0, 0);
             first.StepDate(-1, 0, 0);
-            ExpectEqual("Date: Mon 1 Jan 1", first.ChosenDateText(), "a day step before 1 January 1 is refused");
+            ExpectEqual("Mon 1 Jan 1", first.ChosenDateText(), "a day step before 1 January 1 is refused");
             first.StepDate(1, 0, 0);
-            ExpectEqual("Date: Tue 2 Jan 1", first.ChosenDateText(), "and the date steps on afterwards");
+            ExpectEqual("Tue 2 Jan 1", first.ChosenDateText(), "and the date steps on afterwards");
 
             view.ClockAvailable = false;
             dialog.Select(AdvanceTarget.NextMorning);
@@ -1606,32 +1612,141 @@ namespace Kestrel.UI
             var view = new ClockOnly();
             var dialog = new AdvanceDialog();
             dialog.Open(view);
-            ExpectEqual("[x] Resort alert", dialog.StopButtonText(ClockEvent.Alert), "a ticked condition says so in text");
-            ExpectEqual("[ ] New day", dialog.StopButtonText(ClockEvent.Day), "an unticked one too");
-            dialog.Toggle(ClockEvent.Day);
-            ExpectEqual("[x] New day", dialog.StopButtonText(ClockEvent.Day), "ticking is a command-free UI change");
+            Expect(dialog.IsTicked(AdvanceStop.Serious) && dialog.IsTicked(AdvanceStop.MoneyFloor) && !dialog.IsTicked(AdvanceStop.MonthEnd), "what is ticked at first");
+            dialog.Tick(AdvanceStop.MonthEnd);
+            Expect(dialog.IsStopTicked(ClockEvent.MonthEnd), "a tick is the clock's own event");
             dialog.Close();
             dialog.Open(view);
-            ExpectEqual("[x] New day", dialog.StopButtonText(ClockEvent.Day), "reopening keeps the player's stop conditions");
-            ExpectEqual("> Next morning", dialog.TargetButtonText(AdvanceTarget.NextMorning), "the chosen target is marked in text");
-            ExpectEqual("  In a week", dialog.TargetButtonText(AdvanceTarget.NextWeek), "the others are not");
-            ExpectEqual("Next morning, 3 stop conditions", dialog.StatusText(view), "the status line summarises the plan");
-            var names = new HashSet<string>();
+            Expect(dialog.IsTicked(AdvanceStop.MonthEnd), "reopening keeps the player's stop conditions");
+            ExpectEqual("", dialog.StatusText(view), "nothing is in the way");
             for (var c = ClockEvent.Year; c < ClockEvent.Count; ++c)
-            {
-                names.Add(ClockEvents.StopLabel(c));
                 Expect(ClockEvents.Cause((uint)c) != "clock event", $"{c} has a cause in words");
-            }
-            ExpectEqual((int)ClockEvent.Count, names.Count, "every event class has its own label");
 
             view.Refusal = "the target, simulated second 0, is not in the future: the clock is at 60";
             dialog.Open(view);
             ExpectEqual("Advance refused: the target, simulated second 0, is not in the future: the clock is at 60",
                         dialog.StatusText(view), "the clock's refusal is shown with its reason");
-            dialog.Select(AdvanceTarget.NextWeek);
-            ExpectEqual("In a week, 3 stop conditions", dialog.StatusText(view), "once the player changes the plan, the old refusal is history");
+            dialog.Select(AdvanceTarget.SeasonOpening);
+            ExpectEqual("", dialog.StatusText(view), "once the player changes the plan, the old refusal is history");
             ExpectEqual("Advance refused: the target, simulated second 0, is not in the future: the clock is at 60",
                         HudFormat.AdvanceRefusal(view), "and in the feed after the dialog closed");
+        }
+
+        // Each choice says where it leads (#2288), from what the game knows and never as a promise.
+        private static void EveryAdvanceSaysWhereItLeads()
+        {
+            const ulong day = ResortCalendar.SecondsPerDay;
+            var view = new ClockOnly { Cal = new ResortCalendar(1950, 11, 1, 8 * 3600 + 30 * 60), NowSeconds = 10 * 3600, InSkiSeason = false, Money = 1_864_000 };
+            var dialog = new AdvanceDialog();
+            dialog.Open(view);
+            string Note(AdvanceTarget target, bool opened = true, bool snow = false, int? days = 59, int? lacks = 14, long? daily = null) =>
+                dialog.TargetNote(target, view, new AdvanceOutlook(opened, snow, days, lacks, daily));
+            ExpectEqual("Tomorrow morning", AdvanceDialog.TargetLabel(AdvanceTarget.NextMorning, view), "after the lifts have opened");
+            ExpectEqual("Thu 2 Nov, 08:30", Note(AdvanceTarget.NextMorning), "its day and hour");
+            ExpectEqual("Fri 15 Dec, in 44 days", Note(AdvanceTarget.SeasonOpening), "the opening day");
+            ExpectEqual("Go to 15 Dec", dialog.GoText(view), "and the button says it, too");
+            ExpectEqual("around 30 Dec, it needs 14 cm more snow", Note(AdvanceTarget.FirstRun), "an estimate, and why");
+            ExpectEqual("rarely this season, it needs 14 cm more snow", Note(AdvanceTarget.FirstRun, days: null), "or that it seldom happens");
+            ExpectEqual("Build a piste and open it first", Note(AdvanceTarget.FirstRun, opened: false), "what is missing");
+            Expect(!AdvanceDialog.IsPossible(AdvanceTarget.FirstRun, new AdvanceOutlook(false, false, null, null, null), false), "and then it cannot be chosen");
+            ExpectEqual(2_000_000L, dialog.Goal, "a round amount above the funds is offered");
+            ExpectEqual("first income after 15 Dec", Note(AdvanceTarget.Money), "before the season");
+
+            view.InSkiSeason = true;
+            view.NowSeconds = 60 * day + 10 * 3600; // 31 December
+            dialog.SetGoal(2_500_000);
+            ExpectEqual(AdvanceTarget.Money, dialog.Target, "typing an amount chooses it");
+            ExpectEqual("probably around 6 Jan", Note(AdvanceTarget.Money, daily: 106_000), "six days at what the last ones brought");
+            ExpectEqual("probably not: the last days brought no money", Note(AdvanceTarget.Money, daily: -500), "said before it starts");
+            ExpectEqual("probably not before the season ends", Note(AdvanceTarget.Money, daily: 1_000), "nor in time");
+            ExpectEqual("nobody can say when before the first day is over", Note(AdvanceTarget.Money), "nothing is known yet");
+            view.NowSeconds = 60 * day + 6 * 3600;
+            ExpectEqual("This morning", AdvanceDialog.TargetLabel(AdvanceTarget.NextMorning, view), "before the lifts open it is today's");
+
+            ExpectEqual("25", AmountField.Apply("2", "5x-", out char finish), "only digits are taken");
+            ExpectEqual('\0', finish, "and it goes on");
+            ExpectEqual("2", AmountField.Apply("25", "\b\r", out finish), "backspace takes one away");
+            ExpectEqual('\r', finish, "Enter keeps it");
+            ExpectEqual("12345678", AmountField.Apply("", "1234567890", out _), "no more than the field holds");
+            Expect(AmountField.Amount("") == null && AmountField.Amount("25000") == 2_500_000, "nothing typed changes nothing");
+        }
+
+        // The owner, 2026-12-25: advance until I have an amount of money. The clock knows no money, so every evening is
+        // looked at, and the same evening ends it at every speed.
+        private static void AnAdvanceWatchesTheMoneyAndNewTroubleEveryEvening()
+        {
+            const ulong day = ResortCalendar.SecondsPerDay;
+            const ulong evening = AdvanceDialog.EveningSecond;
+            var wrong = new List<ResortProblem> { new ResortProblem(ProblemLevel.Serious, "Lift #1 does not run", "It has no operator.", "Hire one.", 1, 1, 0, ProblemList.NoOperator, new[] { 1UL }) };
+            var view = new ClockOnly { NowSeconds = 9 * 3600, Money = 1_000_000 };
+            var commands = new RecordingCommands();
+            var dialog = new AdvanceDialog(() => wrong);
+            AdvanceTarget? Evening(ulong at)
+            {
+                view.Advancing = true;
+                dialog.Follow(view, commands, false);
+                view.Advancing = false;
+                view.StoppedBy = null;
+                view.NowSeconds = at;
+                ExpectEqual(null, dialog.Follow(view, commands, false), "one more frame for the views");
+                return dialog.Follow(view, commands, false);
+            }
+            dialog.Open(view);
+            dialog.SetGoal(1_200_000);
+            Expect(dialog.Submit(view, commands), "it goes");
+            ExpectEqual(evening, commands.Advances[0].Target, "to this evening");
+            Expect((commands.Advances[0].StopMask & ClockEvents.Bit(ClockEvent.SkiSeasonClose)) != 0, "and never past the season");
+            view.Money = 1_100_000;
+            ExpectEqual(null, Evening(evening), "not there yet");
+            ExpectEqual(day + evening, commands.Advances[1].Target, "so on to the next one, whatever was wrong before");
+            view.Money = 1_210_000;
+            ExpectEqual(AdvanceTarget.Money, Evening(day + evening), "there");
+            ExpectEqual("you have 12,000", dialog.EndedAt(view.Now), "and it says why it stopped");
+            Expect(!dialog.IsUnderWay && commands.Advances.Count == 2, "nothing follows");
+            Expect(dialog.EndedAt(view.Now + 60) == null, "until the clock moves on");
+
+            dialog.Open(view);
+            Expect(!dialog.Submit(view, commands), "the amount is there already");
+            ExpectEqual("Cannot advance: you have 12,000 already", dialog.StatusText(view), "and it says so");
+
+            // On the way to a date: the floor, then new trouble.
+            dialog.SetFloor(1_000_000);
+            dialog.StepDate(9, 0, 0);
+            dialog.Submit(view, commands);
+            ExpectEqual(2 * day + evening, commands.Advances[2].Target, "a date is watched, too");
+            view.Money = 990_000;
+            ExpectEqual(null, Evening(2 * day + evening), "it does not get there");
+            ExpectEqual("money fell below 10,000", dialog.EndedAt(view.Now), "because of the floor");
+            dialog.Open(view);
+            dialog.Submit(view, commands);
+            view.Money = 980_000;
+            ExpectEqual(null, Evening(3 * day + evening), "funds that were below it from the start stop nothing");
+            Expect(dialog.IsUnderWay, "it goes on");
+            wrong.Add(new ResortProblem(ProblemLevel.Serious, "The resort owes money", "Its cash is below zero.", "Borrow.", cause: ProblemList.Debt));
+            Evening(4 * day + evening);
+            ExpectEqual("the resort owes money", dialog.EndedAt(view.Now), "something serious that is new");
+
+            // A plan with nothing to watch is one command to its end, as before.
+            var plain = new AdvanceDialog(() => wrong);
+            plain.Open(view);
+            plain.Tick(AdvanceStop.Serious);
+            plain.Tick(AdvanceStop.MoneyFloor);
+            plain.StepDate(9, 0, 0);
+            commands.Advances.Clear();
+            plain.Submit(view, commands);
+            ExpectEqual(view.Cal.SecondsOf(plain.ChosenDate.Year, plain.ChosenDate.Month, plain.ChosenDate.Day, view.Cal.LiftsOpenSecond).Value, commands.Advances[0].Target, "straight to the morning");
+            Expect(!plain.IsUnderWay, "and nothing follows");
+
+            // Nobody comes before the first piste opens: that stops no way there.
+            wrong.Clear();
+            var first = new AdvanceDialog(() => wrong);
+            first.Open(view);
+            first.Select(AdvanceTarget.FirstRun);
+            first.Submit(view, commands);
+            wrong.Add(new ResortProblem(ProblemLevel.Serious, NobodyComes.What, "Larch Meadow lacks snow.", "", cause: NobodyComes.Cause));
+            dialog = first;
+            Evening(5 * day + evening);
+            Expect(first.IsUnderWay, "it waits for the snow");
         }
     }
 }

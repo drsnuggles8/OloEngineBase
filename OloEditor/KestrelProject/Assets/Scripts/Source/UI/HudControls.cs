@@ -102,6 +102,129 @@ namespace Kestrel.UI
         }
     }
 
+    /// <summary>An amount of money the player types: a click takes the keyboard, Enter or a click elsewhere keeps
+    /// what stands there, Esc brings the old one back. "&lt;name&gt; Text" is its number.</summary>
+    internal sealed class AmountField
+    {
+        private const int MostDigits = 8;
+        // The one that has the keyboard, and for how many more ticks it keeps the others off it: the build tools may
+        // read the same Enter after the HUD did.
+        private static AmountField s_Typing;
+        private static int s_Release;
+
+        private readonly WidgetVisibility m_Visibility;
+        private readonly Entity m_Entity;
+        private readonly UIButtonComponent m_Button;
+        private readonly UITextComponent m_Text;
+        private readonly ButtonClick m_Click;
+        private string m_Input;
+
+        /// <summary>Whether digits are being typed, so that no key means anything else.</summary>
+        public static bool HasKeyboard => s_Typing != null || s_Release > 0;
+
+        public AmountField(Func<string, Entity> find, WidgetVisibility visibility, string name)
+        {
+            m_Visibility = visibility;
+            m_Entity = find(name);
+            m_Button = m_Entity?.GetComponent<UIButtonComponent>();
+            m_Text = find(name + " Text")?.GetComponent<UITextComponent>();
+            m_Click = new ButtonClick(m_Entity);
+        }
+
+        public bool IsTyping => s_Typing == this;
+
+        /// <summary>Once per frame for all of them, before their Update.</summary>
+        public static void Tick() => s_Release = Math.Max(0, s_Release - 1);
+
+        /// <summary>Lets go of the keyboard and forgets what was typed; true when it had it.</summary>
+        public bool Cancel()
+        {
+            if (!IsTyping)
+                return false;
+            Leave();
+            return true;
+        }
+
+        private void Leave()
+        {
+            m_Input = null;
+            s_Typing = null;
+            s_Release = 2;
+        }
+
+        /// <summary>Once per frame. The amount in the ledger's hundredths when the player has finished one.</summary>
+        public long? Update(bool available)
+        {
+            bool clicked = m_Click.Poll();
+            if (!available)
+            {
+                Cancel();
+                return null;
+            }
+            if (clicked && !IsTyping)
+            {
+                s_Typing?.Leave();
+                s_Typing = this;
+                m_Input = "";
+                Input.GetTypedText(); // what was typed before belongs to nobody
+                return null;
+            }
+            if (!IsTyping)
+                return null;
+            m_Input = Apply(m_Input, Input.GetTypedText(), out char finish);
+            bool elsewhere = Input.IsMouseButtonDown(0) && m_Button != null && m_Button.State != 1 && m_Button.State != 2;
+            if (finish == '\u001b')
+            {
+                Leave();
+                return null;
+            }
+            if (finish != '\r' && !elsewhere)
+                return null;
+            long? amount = Amount(m_Input);
+            Leave();
+            return amount;
+        }
+
+        internal static string Apply(string text, string typed, out char finish)
+        {
+            finish = '\0';
+            foreach (char next in typed ?? "")
+            {
+                if (next == '\r' || next == '\n' || next == '\u001b')
+                {
+                    finish = next == '\n' ? '\r' : next;
+                    break;
+                }
+                if (next == '\b')
+                    text = text.Length > 0 ? text.Substring(0, text.Length - 1) : text;
+                else if (next >= '0' && next <= '9' && text.Length < MostDigits)
+                    text += next;
+            }
+            return text;
+        }
+
+        internal static long? Amount(string typed) => long.TryParse(typed, out long whole) ? whole * 100 : (long?)null;
+
+        private string Shown(long amount) => IsTyping ? (Amount(m_Input) is long typed ? KestrelMoney.FormatMoney(typed) : "") + "_" : KestrelMoney.FormatMoney(amount);
+
+        public void Set(long amount)
+        {
+            string shown = Shown(amount);
+            if (m_Text != null && m_Text.Text != shown)
+                m_Text.Text = shown;
+            KestrelChrome.Field(m_Button, m_Text, IsTyping);
+        }
+
+        public float Width => Math.Max(KestrelChrome.Px(74) * UiText.Growth, UiText.Width(m_Text) + KestrelChrome.Px(22));
+        public float Height => UiText.Line(m_Text) + KestrelChrome.Px(6);
+
+        public void Place(float x, float y, float width)
+        {
+            m_Visibility.Place(m_Entity, new Vector2(x, y), new Vector2(width, Height));
+            m_Visibility.Place(m_Text?.Entity, Vector2.Zero, new Vector2(width, Height));
+        }
+    }
+
     /// <summary>What a press on a crew row asks for.</summary>
     internal enum CrewStep
     {

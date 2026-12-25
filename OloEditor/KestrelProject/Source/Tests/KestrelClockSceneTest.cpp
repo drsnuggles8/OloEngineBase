@@ -1248,8 +1248,8 @@ namespace Kestrel::Tests
         ASSERT_EQ(clock.State.Now, 0u);
         const u32 commandsBefore = static_cast<u32>(m_Scene->GetGameState().Commands.GetPendingCount());
 
-        probe->SetFieldValue<i32>("AdvanceTargetChoice", 1); // In a week
-        probe->SetFieldValue<i32>("AdvanceToggleBits", static_cast<i32>(clock.DefaultStopMask ^ kHudAdvanceStopMask));
+        probe->SetFieldValue<i32>("AdvanceDays", 6); // after tomorrow: a date in a week
+        probe->SetFieldValue<i32>("AdvanceStopBits", static_cast<i32>(kHudAdvanceStopMask));
         probe->SetFieldValue<bool>("AdvanceGo", true);
         RunFrames(1);
         EXPECT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), commandsBefore + 1u) << "Go sends one command";
@@ -1263,7 +1263,7 @@ namespace Kestrel::Tests
         clock.ElementaryTicks = false;
         clock.MaxInstantsPerStep = budget;
         ASSERT_TRUE(clock.Pacing.Advancing);
-        EXPECT_EQ(clock.Pacing.AdvanceTarget, kHudAdvanceTarget) << "In a week is the morning seven days on";
+        EXPECT_EQ(clock.Pacing.AdvanceTarget, kHudAdvanceTarget) << "the morning seven days on";
         EXPECT_EQ(clock.Pacing.AdvanceStopMask, kHudAdvanceStopMask) << "exactly the ticked stop conditions";
         EXPECT_EQ(clock.Pacing.AdvanceSpeed, 0u);
         ASSERT_TRUE(RunUntilStopped(*m_Scene, k60Hz));

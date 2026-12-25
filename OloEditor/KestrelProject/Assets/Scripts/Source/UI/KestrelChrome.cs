@@ -363,6 +363,27 @@ namespace Kestrel.UI
             Icon(tick, "check", on ? KestrelStyle.ContrastInkOn(fill) : Vector4.Zero);
         }
 
+        /// <summary>A field to type in: light with a dark edge, thicker while it has the keyboard.</summary>
+        public static void Field(UIButtonComponent button, UITextComponent text, bool typing)
+        {
+            Vector4 fill = KestrelStyle.CompositeOver(KestrelStyle.SurfaceRaised, KestrelStyle.CompositeOver(KestrelStyle.Surface, Backdrop));
+            fill.W = 1;
+            if (button != null)
+            {
+                Shape(button, typing ? KestrelStyle.Tone(BadgeTone.Caution) : AccentInk, pill: false);
+                button.CornerRadii = Corners(Px(2));
+                button.BorderWidth = Px(typing ? 3.5f : 2.2f);
+                button.NormalColor = button.PressedColor = button.DisabledColor = fill;
+                button.HoveredColor = KestrelStyle.CompositeOver(new Vector4(1, 1, 1, 0.25f), fill);
+            }
+            if (text != null)
+            {
+                Strong(text);
+                text.Color = InkOver(KestrelStyle.Text, fill);
+                text.Alignment = 4;
+            }
+        }
+
         /// <summary>A plain stretch of colour with an edge: a bar and its parts.</summary>
         public static void Bar(UIPanelComponent panel, Vector4 fill, Vector4 border)
         {
