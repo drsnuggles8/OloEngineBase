@@ -47,6 +47,7 @@ namespace OloEngine
 
 namespace Kestrel
 {
+    struct CalendarConfig;
     struct KestrelRng;
 }
 

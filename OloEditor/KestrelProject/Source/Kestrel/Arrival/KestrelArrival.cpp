@@ -478,9 +478,21 @@ namespace Kestrel::Arrival
             road[i] = metres(Places::kRoad[i]);
         visit(road, kRoadReach + 2.5f);
         disc(Places::kStop, kStopReach + 4.0f);
+        // The village stands in a meadow of its own: open along its road, round its houses, and from
+        // each of them towards the place a new game begins at, as far as a tree could hide it from there.
+        constexpr f32 kInSight = 60.0f;
+        const auto first = std::ranges::find_if(Places::kRoad, [](Point point)
+                                                { return point.X < Places::kHouses[0].At.X + 4'000; });
+        const std::span<const glm::vec2> street(road.begin() + (first - Places::kRoad.begin()), road.end());
+        visit(street, 16.0f);
+        const auto seen = [&](Point point, f32 radius)
+        {
+            const glm::vec2 at = metres(point), start(FirstDescent::kOverlook.x, FirstDescent::kOverlook.z);
+            visit(std::array{ at, at + kInSight * glm::normalize(start - at) }, radius);
+        };
         for (const auto& house : Places::kHouses)
-            disc(house.At, kHouseReach + 5.0f);
-        disc(Places::kChurch.At, kChurchReach + 4.0f);
+            seen(house.At, kHouseReach + 9.0f);
+        seen(Places::kChurch.At, kChurchReach + 14.0f);
     }
 
     bool Blocks(glm::vec2 center, glm::vec2 size)

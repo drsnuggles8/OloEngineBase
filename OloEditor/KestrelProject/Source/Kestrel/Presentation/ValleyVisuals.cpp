@@ -322,7 +322,7 @@ namespace Kestrel::ValleyVisuals
             }
         };
 
-        // One material, plain colour: the road is snow, trodden and driven flat.
+        // One material, plain colour: the road is snow driven flat and gritted.
         void AddMesh(Scene& scene, World& world, const std::string& name, MeshDraft draft, const glm::vec3& origin, const glm::vec3& color, f32 roughness)
         {
             if (draft.Indices.IsEmpty())
@@ -359,7 +359,11 @@ namespace Kestrel::ValleyVisuals
             material.SetRoughnessFactor(roughness);
         }
 
-        constexpr glm::vec3 kDriven{ 0.60f, 0.62f, 0.66f };
+        // Dark enough to be found from the highest camera.
+        constexpr glm::vec3 kDriven{ 0.46f, 0.44f, 0.42f };
+        constexpr glm::vec3 kTyres{ 0.25f, 0.24f, 0.23f };
+        constexpr f32 kWheels = 1.0f;     // from a coach's middle
+        constexpr f32 kHalfTyres = 0.25f; // of what they leave
         constexpr glm::vec3 kBank{ 0.86f, 0.89f, 0.94f };
 
         void BuildRoad(Scene& scene, World& world, const GroundAt& ground)
@@ -370,7 +374,7 @@ namespace Kestrel::ValleyVisuals
             {
                 const i32 last = std::min(first + kChunk, road.Points.Num() - 1);
                 const glm::vec3 origin = road.Points[first];
-                MeshDraft surface, banks;
+                MeshDraft surface, tyres, banks;
                 // A profile is metres to the left and metres over the road, or over the ground.
                 const auto strip = [&](MeshDraft& draft, std::span<const glm::vec3> profile)
                 {
@@ -389,8 +393,16 @@ namespace Kestrel::ValleyVisuals
                             draft.Vertices.Add(Vertex{ glm::vec3(point.x, height, point.z) - origin, {}, { road.Along[i] * 0.25f, profile[j].x * 0.25f } });
                         }
                     }
+                    // Under the turning circle there is no road: the two lie equally high.
+                    const auto turns = [&](i32 point)
+                    {
+                        const glm::vec3& at = road.Points[point];
+                        return glm::distance(glm::vec2(at.x, at.z), glm::vec2(world.Circle.x, world.Circle.z)) < kTurnGround - 1.0f;
+                    };
                     for (u32 i = 0; i < static_cast<u32>(last - first); ++i)
                     {
+                        if (turns(first + static_cast<i32>(i)) && turns(first + static_cast<i32>(i) + 1))
+                            continue;
                         for (u32 j = 0; j + 1 < columns; ++j)
                         {
                             const u32 here = base + i * columns + j;
@@ -402,7 +414,23 @@ namespace Kestrel::ValleyVisuals
                 const bool lower = road.Along[first] < world.StopAlong;
                 const f32 half = lower ? kHalfRoad : kHalfTrack;
                 const f32 high = lower ? 0.55f : 0.35f;
-                strip(surface, std::array{ glm::vec3(-half, kRoadRise, 1.0f), glm::vec3(0.0f, kRoadRise, 1.0f), glm::vec3(half, kRoadRise, 1.0f) });
+                // Side by side and not one over the other, which would flicker from far away: a lane each way
+                // where the coaches drive, one for both on the way to the village.
+                f32 edge = -half;
+                const auto band = [&](MeshDraft& draft, f32 to)
+                {
+                    strip(draft, std::array{ glm::vec3(edge, kRoadRise, 1.0f), glm::vec3(to, kRoadRise, 1.0f) });
+                    edge = to;
+                };
+                for (const f32 lane : lower ? std::initializer_list<f32>{ -kLane, kLane } : std::initializer_list<f32>{ 0.0f })
+                {
+                    for (const f32 wheel : { lane - kWheels, lane + kWheels })
+                    {
+                        band(surface, wheel - kHalfTyres);
+                        band(tyres, wheel + kHalfTyres);
+                    }
+                }
+                band(surface, half);
                 // No banks where the coaches turn and people cross.
                 if (road.Along[last] < world.StopAlong - kTurnFrom || road.Along[first] > world.StopAlong + kTurnFrom)
                 {
@@ -410,13 +438,15 @@ namespace Kestrel::ValleyVisuals
                     strip(banks, std::array{ glm::vec3(half, kRoadRise - 0.02f, 1.0f), glm::vec3(half + 0.6f, high, 1.0f), glm::vec3(half + 2.6f, -0.5f, 0.0f) });
                 }
                 AddMesh(scene, world, "Valley road", std::move(surface), origin, kDriven, 0.82f);
+                AddMesh(scene, world, "Valley road tyre tracks", std::move(tyres), origin, kTyres, 0.75f);
                 AddMesh(scene, world, "Valley road banks", std::move(banks), origin, kBank, 0.9f);
             }
 
             // The turning circle, out to the platform.
             MeshDraft disc;
             constexpr u32 kSpokes = 32;
-            constexpr std::array<f32, 4> kRings{ 5.0f, 10.0f, kTurnGround, kTurnGround + 1.0f };
+            constexpr std::array<f32, 7> kRings{ 5.0f, kTurn - kWheels - kHalfTyres, kTurn - kWheels + kHalfTyres, kTurn + kWheels - kHalfTyres, kTurn + kWheels + kHalfTyres,
+                                                 kTurnGround, kTurnGround + 1.0f };
             disc.Vertices.Add(Vertex{ { 0.0f, kRoadRise, 0.0f }, {}, {} });
             for (const f32 radius : kRings)
             {
@@ -429,6 +459,8 @@ namespace Kestrel::ValleyVisuals
                     disc.Vertices.Add(Vertex{ { offset.x, height, offset.y }, {}, offset * 0.25f });
                 }
             }
+            MeshDraft tyres;
+            tyres.Vertices = disc.Vertices;
             for (u32 i = 0; i < kSpokes; ++i)
             {
                 const u32 next = (i + 1) % kSpokes;
@@ -436,11 +468,13 @@ namespace Kestrel::ValleyVisuals
                 for (u32 ring = 0; ring + 1 < kRings.size(); ++ring)
                 {
                     const u32 inner = 1 + ring * kSpokes, outer = inner + kSpokes;
-                    disc.Triangle(inner + i, outer + i, inner + next);
-                    disc.Triangle(outer + i, outer + next, inner + next);
+                    MeshDraft& draft = ring == 1 || ring == 3 ? tyres : disc;
+                    draft.Triangle(inner + i, outer + i, inner + next);
+                    draft.Triangle(outer + i, outer + next, inner + next);
                 }
             }
             AddMesh(scene, world, "Coach stop", std::move(disc), world.Circle, kDriven, 0.82f);
+            AddMesh(scene, world, "Coach stop tyre tracks", std::move(tyres), world.Circle, kTyres, 0.75f);
         }
 
         // The village's models, by their registry handles (Tools/ArtPipeline/register_assets.py).

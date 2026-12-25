@@ -76,7 +76,8 @@ begins or ends anywhere else.** Every number is an EXP-05 tunable (`Arrival::Tun
 | hurt or stranded | the [ski patrol](patrol.md) brings it to the end of its run; from there a sled takes it to its station and on to the stop, and it goes by coach wherever it lives. Whoever is still on the mountain at 22:30 is fetched the same way, so nobody is left at midnight |
 
 Needs count on the way in and stop on the way out. A guest leaves the day's figures (`LeftToday`) when it is off the map.
-Buildings are refused on the road, the stop and the village; lifts and pistes are not. Trees keep clear of all three.
+Buildings are refused on the road, the stop and the village; lifts and pistes are not. Trees keep clear of all three, and of 60 m
+before each house towards the place a new game begins at, so the village shows in the first view.
 
 Not built: a second stop, a railway, guests who stay overnight, walking from one lift to another, a queue at the ticket
 office, and whether a car park brings more guests (the owner has not decided).

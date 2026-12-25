@@ -261,6 +261,12 @@ namespace Kestrel::Tests
 
         const glm::vec2 stop = glm::vec2(static_cast<f32>(A::Places::kStop.X), static_cast<f32>(A::Places::kStop.Z)) * 0.01f;
         EXPECT_TRUE(Construction::ReadForestCleared(*scene, site, stop));
+        // From where a new game begins the church is seen, with the forest behind it.
+        const glm::vec2 church = glm::vec2(static_cast<f32>(A::Places::kChurch.At.X), static_cast<f32>(A::Places::kChurch.At.Z)) * 0.01f;
+        const glm::vec2 from = glm::normalize(glm::vec2(FirstDescent::kOverlook.x, FirstDescent::kOverlook.z) - church);
+        for (const f32 metres : { 20.0f, 40.0f, 60.0f })
+            EXPECT_TRUE(Construction::ReadForestCleared(*scene, site, church + from * metres)) << metres;
+        EXPECT_FALSE(Construction::ReadForestCleared(*scene, site, church - from * 60.0f));
         bool cleared = false;
         for (const auto handle : scene->GetAllEntitiesWith<TerrainComponent>())
         {
