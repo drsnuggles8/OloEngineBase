@@ -108,6 +108,9 @@ gives 38.29, 54.78 and 100.01 cm. The middle reading is still below the
 station sample. The ensemble has longer tails than the observations and
 the Schmittenhöhe median remains 28% low.
 
+Under the measured weather of 1950–2025 the same column can be compared winter by winter
+([measured winters](weather-history.md#simulated-against-measured-snow-depth)).
+
 ## Isolating the high-altitude bias
 
 The same test replays identical storms for each trial. The controls below

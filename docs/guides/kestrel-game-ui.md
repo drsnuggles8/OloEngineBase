@@ -30,6 +30,14 @@ run until something is put right. Out of its hours, out of season and in a test 
 (`LiftVisuals::AttentionOf`). The symbol can be pointed at and clicked like the station; where two would
 overlap, the more pressing one stays, then the nearer.
 
+**A click means what is in front.** After a symbol, `KestrelHud.PickBuilding` takes the nearest house, station or tower
+before the ground; then a rope, which one sees through; then a levelled place or a clearing; then the piste under the
+pointer. A lift is picked by its parts (`LiftLine::HitBy`), never by its record's published extents: those go round the
+whole line and cover the houses beside it.
+
+The feed announces a building only when it appears alone and its own building time is minutes ago: several at once are a
+loaded game's.
+
 Status is never told by colour alone: every badge has a glyph and a text label, every state tile its
 word, the active speed is underlined and named, and every overlay class has a pattern and a label.
 

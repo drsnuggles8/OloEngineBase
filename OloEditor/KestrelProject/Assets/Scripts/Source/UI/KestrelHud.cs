@@ -1395,22 +1395,31 @@ namespace Kestrel.UI
                 return null;
             onTerrain = Physics.Raycast(origin, direction, 40000, out hit) && hit.EntityID == m_Terrain?.ID;
             float terrainDistance = onTerrain ? hit.Distance : float.MaxValue;
-            ulong bestBuilding = 0;
-            float bestDistance = terrainDistance;
+            // What hides something comes first, the nearest of it: houses, stations and towers. Then a rope, which
+            // one sees through, then what lies on the ground.
+            ulong solid = 0, ground = 0;
+            float solidAt = terrainDistance, groundAt = terrainDistance;
             Vector3 absoluteOrigin = origin + ConstructionCommands.WorldOrigin;
             foreach (IBuildingView building in m_View.Buildings)
             {
-                // A trail's anchor and extents do not form a building box.
-                // Its named row in Built selects it for lifecycle actions.
-                if (m_BuildMode?.Construction.IsNamedTrail(building.Id) == true)
+                // The published extents of a lift or a trail go round its whole line, across everything beside it.
+                if (m_BuildMode?.Construction.IsLift(building.Id) == true || m_BuildMode?.Construction.IsNamedTrail(building.Id) == true)
                     continue;
-                if (RayBox(absoluteOrigin, direction, building.Center, building.Size, out float distance) && distance < bestDistance)
+                if (!RayBox(absoluteOrigin, direction, building.Center, building.Size, out float distance))
+                    continue;
+                if (m_BuildMode?.Construction.IsGroundWork(building.Id) == true)
                 {
-                    bestDistance = distance;
-                    bestBuilding = building.Id;
+                    if (distance < groundAt)
+                        (ground, groundAt) = (building.Id, distance);
                 }
+                else if (distance < solidAt)
+                    (solid, solidAt) = (building.Id, distance);
             }
-            return bestBuilding != 0 ? bestBuilding : (ulong?)null;
+            ulong lift = InternalCalls.Lift_GetAlong(ref absoluteOrigin, ref direction, solidAt, 0, out _);
+            if (lift == 0 && solid == 0)
+                lift = InternalCalls.Lift_GetAlong(ref absoluteOrigin, ref direction, terrainDistance, 1, out _);
+            ulong best = lift != 0 ? lift : solid != 0 ? solid : ground;
+            return best != 0 ? best : (ulong?)null;
         }
 
         private static bool RayBox(Vector3 origin, Vector3 direction, Vector3 center, Vector3 size, out float distance)

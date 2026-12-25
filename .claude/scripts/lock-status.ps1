@@ -12,10 +12,22 @@
   A queue ticket is live when its pid is running and was started when the ticket says
   (pids are recycled on Windows). Everything fails soft: an unreadable file is reported,
   never thrown.
+
+.PARAMETER CommonDir
+  The git common directory that holds the lock. Left out, it is the one of the repository this
+  script lies in. Not a mandatory parameter: PowerShell asks for a missing one at the keyboard, and
+  a worker with nobody at it then waits for ever.
 #>
-param([Parameter(Mandatory = $true)][string] $CommonDir)
+param([string] $CommonDir)
 
 $ErrorActionPreference = 'Stop'
+
+if (-not $CommonDir) {
+    $CommonDir = git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir
+    if ($LASTEXITCODE -ne 0 -or -not $CommonDir) {
+        throw "lock-status.ps1: git names no common directory for $PSScriptRoot; pass -CommonDir."
+    }
+}
 
 function Read-Shared([string] $Path) {
     try {

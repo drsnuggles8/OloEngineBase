@@ -13,6 +13,8 @@ namespace Kestrel.UI
         internal const int Kept = 40;
         /// <summary>A queue that hovers around its limit is one event, not one every few minutes.</summary>
         internal const ulong QuietSeconds = 3600;
+        /// <summary>Simulated minutes in which something just built is still new: a frame at the highest speed.</summary>
+        private const int NewMinutes = 10;
 
         private readonly List<ResortNotification> m_All = new List<ResortNotification>();
         private readonly Dictionary<(ProblemLevel, uint, ulong), ulong> m_Raised = new Dictionary<(ProblemLevel, uint, ulong), ulong>();
@@ -21,6 +23,7 @@ namespace Kestrel.UI
         private string m_SpeedRefusal, m_AdvanceRefusal;
         private ulong m_Now;
         private bool m_Started, m_Welcome;
+        private bool m_AwaitsBuildings; // the first look at a world saw none: the next one may bring a loaded game's
         /// <summary>A new game opens at eight in the morning; the hint is not dated in the night before.</summary>
         private const ulong FirstMorning = 8 * 3600;
         internal const string FirstSteps = "The ski season opens on 15 December. Build a lift and a piste and open both; operators come by " +
@@ -52,15 +55,29 @@ namespace Kestrel.UI
             }
             m_Started = true;
             m_Now = view.Now;
-            if (m_Welcome && view.Now >= FirstMorning)
+
+            // Every load starts the HUD anew, so this is all a loaded game can bring. The player builds one thing at a time. A loaded game brings all of its own at once, sometimes a
+            // frame after its clock.
+            IBuildingView added = null;
+            int appeared = 0;
+            foreach (IBuildingView building in view.Buildings ?? Array.Empty<IBuildingView>())
+            {
+                if (!m_Buildings.Add(building.Id))
+                    continue;
+                added = building;
+                ++appeared;
+            }
+            bool loading = learn || m_AwaitsBuildings;
+            m_AwaitsBuildings = learn && appeared == 0;
+            if (appeared == 1 && !loading && IsNew(view, added))
+                Add(view.Date, NotificationKind.Info, $"{added.Name} built", building: added.Id);
+            // One look later than the first, when a loaded game would have shown what stands there.
+            if (m_Welcome && !learn && view.Now >= FirstMorning)
             {
                 m_Welcome = false;
-                Add(view.Date, NotificationKind.Hint, FirstSteps);
+                if (m_Buildings.Count == 0 && (view.Lifts?.Count ?? 0) == 0)
+                    Add(view.Date, NotificationKind.Hint, FirstSteps);
             }
-
-            foreach (IBuildingView building in view.Buildings ?? Array.Empty<IBuildingView>())
-                if (m_Buildings.Add(building.Id) && !learn)
-                    Add(view.Date, NotificationKind.Info, $"{building.Name} built", building: building.Id);
 
             foreach (ResortProblem problem in problems ?? Array.Empty<ResortProblem>())
             {
@@ -103,6 +120,15 @@ namespace Kestrel.UI
                          (daily ? now / ResortCalendar.SecondsPerDay == last / ResortCalendar.SecondsPerDay : now - last < QuietSeconds);
             m_Raised[key] = now;
             return !quiet;
+        }
+
+        // The only building of a loaded game was built at its own time.
+        private static bool IsNew(IResortStateView view, IBuildingView building)
+        {
+            if (!(building.Built is ResortDate built) || built.Year == 0)
+                return true;
+            long days = ResortDate.DayIndex(view.Date.Year, view.Date.Month, view.Date.Day) - ResortDate.DayIndex(built.Year, built.Month, built.Day);
+            return days * 24 * 60 + view.Date.MinuteOfDay - built.MinuteOfDay <= NewMinutes;
         }
 
         private void Refused(ResortDate when, string refusal, ref string last, bool learn)
