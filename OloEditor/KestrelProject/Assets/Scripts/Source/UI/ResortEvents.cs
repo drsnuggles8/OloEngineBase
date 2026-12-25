@@ -108,8 +108,8 @@ namespace Kestrel.UI
                 }
                 else
                 {
-                    // What comes by itself is said with it, and the entry goes after a minute. With snow guns the forecast is part of what helps.
-                    string forecast = problem.Outlook.Length > 0 ? problem.Outlook : problem.Cause == ProblemList.NoSnow ? problem.Helps : "";
+                    // What comes by itself is said with it, and the entry goes after a minute.
+                    string forecast = problem.Outlook;
                     Add(view.Date, problem.Level == ProblemLevel.Serious ? NotificationKind.Problem : NotificationKind.Warning,
                         forecast.Length > 0 ? $"{problem.What}. {forecast}" : problem.What, problem.Lift, problem.Building, passes: forecast.Length > 0,
                         topic: MessageText.TopicOf(problem, view), more: problem.Advice.Length > 0 ? $"{problem.Why}\n{problem.Advice}" : problem.Why);

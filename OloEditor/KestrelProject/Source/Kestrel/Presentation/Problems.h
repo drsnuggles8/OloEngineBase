@@ -144,7 +144,7 @@ namespace Kestrel::Problems
     [[nodiscard]] std::optional<Problem> OfWayHome(World::Link link, bool lacksSnow, bool guns);
     // Whether a run the player opened has the snow it needs (#2169): Operation's Cover, SnowMm and
     // OpensInDays, and RunNeed::OpenMm.
-    [[nodiscard]] std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays, bool guns);
+    [[nodiscard]] std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays, bool guns, const CalendarDate& today);
     // `piste`: it is a piste's night shift, not a building of the snow service.
     [[nodiscard]] std::optional<Problem> Of(Snow::Outcome outcome, bool piste);
     [[nodiscard]] std::optional<Problem> Of(SkiSchool::Status status, bool guns);

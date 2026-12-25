@@ -89,6 +89,8 @@ namespace Kestrel.UI
         private float m_NoticeTime;
         private ulong m_Return, m_HoverId;
         private LiftQueueCard m_QueueCard; // #1861
+        private PistePanel m_Piste; // #2288
+        private CrewRow m_LiftCrew;
         private string m_HoverGuests;
         private float m_HoverAge;
         private ulong m_ReturnLift;
@@ -203,9 +205,9 @@ namespace Kestrel.UI
 
         private void ShowActions(IBuildingView row)
         {
-            bool route = row != null && m_BuildMode?.Construction.HasActions(row.Id) == true;
+            // A piste has a panel of its own (PistePanel).
+            bool route = row != null && !IsPiste(row.Id) && m_BuildMode?.Construction.HasActions(row.Id) == true;
             bool building = route && m_BuildMode.Construction.IsBuilding(row.Id);
-            bool grooming = route && m_BuildMode.Construction.Snow.HasOrder(row.Id);
             bool lift = route && m_BuildMode.Construction.IsLift(row.Id);
             // A ski school's two spare buttons set its price and its instructors (#1859).
             bool school = building && m_BuildMode.Construction.SkiSchool.Has(row.Id);
@@ -231,8 +233,8 @@ namespace Kestrel.UI
                 bool visible = route && (key switch
                 {
                     "Test" => lift || building,
-                    "Return" => grooming || school || (lift && m_Return != 0),
-                    "Edit" => school || (!lift && !building),
+                    "Return" => school || (lift && m_Return != 0),
+                    "Edit" => school,
                     _ => true
                 });
                 m_Visibility.SetShown(action.Entity, visible);
@@ -243,7 +245,6 @@ namespace Kestrel.UI
                     "Test" => closed,
                     "Open" => lift || building ? row.Lifecycle == BuildingLifecycle.TestRun && remaining == 0 : closed,
                     "Close" => !closed,
-                    "Edit" => school || closed,
                     _ => true
                 };
                 StyleRouteAction(key, row);
@@ -252,8 +253,7 @@ namespace Kestrel.UI
                     "Remove" => opened == 0 ? "Undo build" : "Demolish",
                     "Return" when school => m_BuildMode.Construction.SkiSchool.PriceLabel(),
                     "Edit" when school => m_BuildMode.Construction.SkiSchool.InstructorsLabel(row.Id),
-                    "Return" => grooming ? m_BuildMode.Construction.Snow.OrderLabel(row.Id) : m_ReturnLabel,
-                    "Edit" => closed ? "Edit piste" : "Close to edit",
+                    "Return" => m_ReturnLabel,
                     "Close" when closed => "Closed",
                     "Open" when row.Lifecycle == BuildingLifecycle.Open => "Open",
                     "Open" when (lift || building) && closed => "Test first",
@@ -266,6 +266,15 @@ namespace Kestrel.UI
             }
         }
 
+        // Before it opened for the first time taking it away gives the money back.
+        private static bool GivesMoneyBack(ulong id)
+        {
+            InternalCalls.Construction_GetOperation(id, out _, out _, out uint opened, out _);
+            return opened == 0;
+        }
+
+        private static string RemoveAction(ulong id) => GivesMoneyBack(id) ? "Undo" : "Demolish";
+
         private void PollActions()
         {
             ulong id = SelectedBuildingId;
@@ -276,10 +285,7 @@ namespace Kestrel.UI
                     continue;
                 string key = pair.Key;
                 if (key == "Remove")
-                {
-                    InternalCalls.Construction_GetOperation(id, out _, out _, out uint opened, out _);
-                    key = opened == 0 ? "Undo" : "Demolish";
-                }
+                    key = RemoveAction(id);
                 if ((key == "Return" || key == "Edit") && m_BuildMode?.Construction.SkiSchool.Has(id) == true)
                 {
                     m_BuildMode.RouteAction(key == "Return" ? "LessonPrice" : "Instructors", id);
@@ -287,11 +293,6 @@ namespace Kestrel.UI
                 }
                 if (key == "Return")
                 {
-                    if (m_BuildMode?.Construction.Snow.HasOrder(id) == true)
-                    {
-                        m_BuildMode.RouteAction("Groom", id);
-                        break;
-                    }
                     ulong target = InternalCalls.Construction_GetClosedReturn(id);
                     if (target == 0 || target != m_Return)
                         break;
@@ -610,6 +611,9 @@ namespace Kestrel.UI
                 m_LiftStatNote[i] = Text($"Lift Stat Note {i}");
             }
             m_QueueCard = new LiftQueueCard(FindEntityByName, m_Visibility);
+            m_Piste = new PistePanel(FindEntityByName, m_Visibility);
+            m_LiftCrew = new CrewRow(FindEntityByName, m_Visibility, "Lift Crew");
+            m_LiftCrew.Show(false);
             m_LiftCloseEntity = FindEntityByName("Lift Close");
             m_LiftClose = new ButtonClick(m_LiftCloseEntity);
             m_LiftCloseIcon = FindEntityByName("Lift Close Icon")?.GetComponent<UIImageComponent>();
@@ -655,7 +659,7 @@ namespace Kestrel.UI
 
         /// <summary>Puts the HUD in one of the visual evidence stages (#2071), closing everything else:
         /// 0 the mockup view (Build menu on Lifts and a selected lift), 1 Research with an overlay legend,
-        /// 2 the resort's panel (#2207), 3 the Advance dialog, 4 a piste's night shift, 5 to 7 the finance panel's
+        /// 2 the resort's panel (#2207), 3 the Advance dialog, 4 a piste today and 26 its facts (#2288), 5 to 7 the finance panel's
         /// results, prices and loans, 8 the selected building's card, 9 the Guests overlay with a selected lift (#1861), 10 the same
         /// from strategy distance, 11 and 12 those two views without the overlay (their controls), 13 the
         /// list of problems (#2095), 14 the normal view with nothing open, 15 the feed with an event of each
@@ -711,8 +715,9 @@ namespace Kestrel.UI
                     m_Dock?.SetOverlay(MapOverlay.SnowDepth);
                     break;
                 case 4:
+                case 26:
                     Select(-1, liftConstruction);
-                    m_ShowDetail = true;
+                    m_Piste.Tab = stage == 4 ? 0 : 1;
                     break;
                 case 3:
                     if (m_View.ClockAvailable)
@@ -774,10 +779,7 @@ namespace Kestrel.UI
         internal void LookAt(Vector3 place, float distance) => m_BuildMode?.LookAt(place, distance);
 
         /// <summary>Which panels are open, for the visual evidence test to check a stage before capturing it.</summary>
-        internal bool ShowsGroomingOrder() =>
-            m_BuildMode?.Construction.Snow.HasOrder(SelectedBuildingId) == true &&
-            m_Actions.TryGetValue("Return", out var action) && m_Visibility.IsShown(action.Entity) &&
-            action.Button?.Interactable == true && m_ShowDetail;
+        internal bool ShowsGroomingOrder() => m_BuildMode?.Construction.Snow.HasOrder(SelectedBuildingId) == true && m_Piste.IsShown && m_Piste.Tab == 0;
 
         internal string OpenPanels() =>
             $"menu={m_Dock?.IsMenuOpen} lift={m_Visibility.IsShown(m_LiftPanel)} research={m_Research.IsOpen} finance={(m_Finance.IsOpen ? m_Finance.ActiveTab.ToString() : "False")} resort={m_ResortPanel.IsOpen} " + (m_Problems.IsOpen ? "problems=True " : "") +
@@ -1189,36 +1191,25 @@ namespace Kestrel.UI
             m_ShowDetail && !m_Advance.IsOpen && !m_Research.IsOpen && !m_Finance.IsOpen && !m_ResortPanel.IsOpen && !m_Reputation.IsOpen && !m_Problems.IsOpen &&
             m_Dock?.IsMenuOpen != true && m_BuildMode?.IsToolActive != true;
 
-        /// <summary>Page Up and Page Down change the shown lift's operators, or the ski patrol from a piste's details, so the
-        /// camera leaves them alone.</summary>
-        internal bool TakesPageKeys => OperatorKeysOpen && (PatrolKeys ? m_Resort.Patrol.Available : SelectedLift() is IOperatorCoverage staff && !staff.FixtureStaffing);
+        /// <summary>Page Up and Page Down change the shown lift's operators, so the camera leaves them alone.</summary>
+        internal bool TakesPageKeys => OperatorKeysOpen && SelectedLift() is IOperatorCoverage staff && !staff.FixtureStaffing;
 
-        // A piste's details set its sweep and the ski patrol (#1857), a lift's the operators.
-        private bool PatrolKeys => m_BuildMode?.Construction.IsNamedTrail(m_SelectedBuilding) == true;
+        private bool IsPiste(ulong id) => m_BuildMode?.Construction.IsNamedTrail(id) == true;
 
         private void HandleOperatorInput()
         {
             if (!OperatorKeysOpen || m_BuildMode?.NamingOwnsTick(m_UpdateCount) == true || BuildToolWasActiveAtTickStart())
                 return;
 
-            KeyCode key;
-            if (Input.IsKeyJustPressed(KeyCode.Home))
-                key = KeyCode.Home;
-            else if (Input.IsKeyJustPressed(KeyCode.PageDown))
-                key = KeyCode.PageDown;
-            else if (Input.IsKeyJustPressed(KeyCode.PageUp))
-                key = KeyCode.PageUp;
-            else if (Input.IsKeyJustPressed(KeyCode.O))
-                key = KeyCode.O;
-            else
+            CrewStep step = Input.IsKeyJustPressed(KeyCode.Home) ? CrewStep.Automatic
+                          : Input.IsKeyJustPressed(KeyCode.PageDown) ? CrewStep.Fewer
+                          : Input.IsKeyJustPressed(KeyCode.PageUp) ? CrewStep.More : CrewStep.None;
+            if (step == CrewStep.None)
                 return;
 
             if (m_BuildMode != null && ToolShortcutPressed())
                 return;
-            if (PatrolKeys)
-                m_Resort.Patrol.ApplyKey(m_SelectedBuilding, key);
-            else if (key != KeyCode.O)
-                ApplyOperatorKey(SelectedLift(), key);
+            StepOperators(SelectedLift(), step);
         }
 
         // The HUD can run before StrategyBuildMode.UpdateToolAndHistory has
@@ -1233,7 +1224,7 @@ namespace Kestrel.UI
             return false;
         }
 
-        internal static bool ApplyOperatorKey(ILiftView lift, KeyCode key)
+        internal static bool StepOperators(ILiftView lift, CrewStep step)
         {
             if (!(lift is IOperatorCoverage staff) || staff.FixtureStaffing)
                 return false;
@@ -1241,11 +1232,11 @@ namespace Kestrel.UI
             // From automatic, one step down should affect the current pool even
             // on a one-lift mountain. The simulation owns the resulting assignments.
             uint limit = staff.OperatorLimit;
-            uint next = key switch
+            uint next = step switch
             {
-                KeyCode.Home => NativeLifts.Automatic,
-                KeyCode.PageDown => Math.Max(1u, limit == NativeLifts.Automatic ? staff.Hired : limit) - 1,
-                KeyCode.PageUp when limit < NativeLifts.Automatic => limit + 1,
+                CrewStep.Automatic => NativeLifts.Automatic,
+                CrewStep.Fewer => Math.Max(1u, limit == NativeLifts.Automatic ? staff.Hired : limit) - 1,
+                CrewStep.More when limit < NativeLifts.Automatic => limit + 1,
                 _ => limit
             };
             return next != limit && NativeLifts.SetOperatorLimit(next).Accepted;
@@ -1258,6 +1249,18 @@ namespace Kestrel.UI
                 Select(-1, 0);
             if (m_LiftDetails.Poll())
                 m_ShowDetail = !m_ShowDetail;
+            CrewStep operators = m_LiftCrew.Poll();
+            if (operators != CrewStep.None && m_ShowDetail)
+                StepOperators(SelectedLift(), operators);
+            int tab = m_Piste.Tab;
+            PisteAction piste = m_BuildMode == null ? PisteAction.None : m_Piste.Update(m_BuildMode.Construction);
+            if (piste != PisteAction.None)
+                m_BuildMode.RouteAction(piste == PisteAction.Remove ? RemoveAction(SelectedBuildingId) : piste.ToString(), SelectedBuildingId);
+            if (tab != m_Piste.Tab)
+            {
+                m_LiftFrame.Rewind();
+                m_PresentedRevision = -1;
+            }
             if (!liftShortcutPressed)
                 HandleOperatorInput();
 
@@ -1333,6 +1336,8 @@ namespace Kestrel.UI
             if (liftId != m_SelectedLift || buildingId != m_SelectedBuilding)
             {
                 m_ShowDetail = false;
+                if (m_Piste != null)
+                    m_Piste.Tab = 0;
                 m_PanelIsNewer = false;
             }
             m_SelectedLift = liftId;
@@ -1655,12 +1660,12 @@ namespace Kestrel.UI
         internal static InfoPanelContent RoutePanel(IResortStateView view, IBuildingView row, bool isLift, bool expanded)
         {
             ILiftView line = expanded && isLift ? LineFor(view, row.Id) : null;
-            InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out _, out uint committed, out long testCost);
-            return InfoPanel.ForRoute(row, isLift, (view as IResortProblems)?.About(row.Id), remaining, committed != 0, testCost, line);
+            InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out _, out _, out long testCost);
+            return InfoPanel.ForRoute(row, isLift, (view as IResortProblems)?.About(row.Id), remaining, testCost, line);
         }
 
         internal static string PanelEyebrow(bool route, bool isLift, bool line) =>
-            route ? isLift ? "LIFT  ·  CONTROL" : "PISTE  ·  ROUTE" : line ? "LIFT  ·  TELEMETRY" : "BUILDING";
+            route ? isLift ? "LIFT" : "PISTE" : line ? "LIFT" : "BUILDING";
 
         /// <summary>The telemetry cards under a lift's status: riders, queue and the line itself.</summary>
         internal static (string Title, string Value, string Note) LiftStat(ILiftView line, int index) => index switch

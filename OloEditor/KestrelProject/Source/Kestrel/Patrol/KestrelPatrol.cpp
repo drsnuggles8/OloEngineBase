@@ -594,12 +594,12 @@ namespace Kestrel::Patrol
         Verdict ValidateRunSweep(const Scene& scene, const SetRunSweepCommand& command)
         {
             if (command.Order >= static_cast<u32>(SweepOrder::Count) || command.Reserved != 0)
-                return Verdict::Refuse("Choose to sweep the run in turn, to sweep it first, or to open it without waiting.");
+                return Verdict::Refuse("Choose to have the run checked in turn, before the others, or to open it unchecked.");
             if (!Find(scene))
                 return Verdict::Refuse("This resort has no ski patrol.");
             const auto* network = PisteNetwork::Find(scene);
             if (!network || !network->GetCorridors().contains(command.Segment))
-                return Verdict::Refuse("Select a piste to change its opening sweep.");
+                return Verdict::Refuse("Select a piste to change when it is checked.");
             return Verdict::Accept();
         }
 
@@ -752,9 +752,9 @@ namespace Kestrel::Patrol
             case SweepState::Swept:
                 break;
             case SweepState::Pending:
-                return held ? "It waits for the patrol's opening sweep." : "Nobody has checked it today, so more guests get hurt.";
+                return held ? "It waits until the patrol has checked it." : "Nobody has checked it today, so more guests get hurt.";
             case SweepState::Sweeping:
-                return held ? "The patrol sweeps it now, then it opens." : "The patrol sweeps it now.";
+                return held ? "The patrol checks it now, then it opens." : "The patrol checks it now.";
             case SweepState::Count:
                 break;
         }

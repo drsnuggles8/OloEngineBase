@@ -56,7 +56,7 @@ namespace Kestrel.UI
         public readonly string Why;
         /// <summary>Empty where the player has nothing to do.</summary>
         public readonly string Helps;
-        /// <summary>What happens without the player, where nothing they can do helps.</summary>
+        /// <summary>What happens without the player.</summary>
         public readonly string Outlook;
         /// <summary>The lift or the placed thing to show: -1 and 0 for a problem of the whole resort.</summary>
         public readonly int Lift;
@@ -86,8 +86,8 @@ namespace Kestrel.UI
             DailyEvent = dailyEvent ?? "";
         }
 
-        /// <summary>The line under the reason: what helps, or else the outlook. Empty when there is neither.</summary>
-        public string Advice => Helps.Length > 0 ? "Helps: " + Helps : Outlook;
+        /// <summary>The lines under the reason: what comes by itself, then what helps. Empty when there is neither.</summary>
+        public string Advice => Helps.Length == 0 ? Outlook : (Outlook.Length > 0 ? Outlook + "\n" : "") + "Helps: " + Helps;
 
         public bool HasPlace => Lift >= 0 || Building != 0;
     }

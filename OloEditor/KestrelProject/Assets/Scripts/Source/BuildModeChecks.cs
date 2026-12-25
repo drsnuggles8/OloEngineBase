@@ -603,10 +603,11 @@ namespace Kestrel
             Require(sketch.SubmittedSubject == id && request.Poll(), "a delayed edit outcome belongs to the edited piste");
             sketch.Outcome(request);
             Require(sketch.Refusal == "Payment failed", "the edited piste keeps the execution refusal");
-            var panel = InfoPanel.ForTrail(resort.FindBuilding(id));
-            Require(panel.Title == "New piste" && panel.Subtitle == "Piste" && panel.Summary.Contains("Build cost 300") &&
-                    !panel.Summary.Contains("hours") && panel.Detail.Contains("Ctrl+G") && !panel.Detail.Contains("Ctrl+T") && !panel.Detail.Contains("Footprint"),
-                    "the selected piste shows its price and lifecycle without a building footprint");
+            PisteShape shape = PisteShape.Read(id);
+            Require(shape != null && shape.Length > 0 && shape.Widest > 0 && shape.Signed.Length > 0 && shape.Measured.Length > 0 && shape.Heights[0] >= shape.Heights[PisteShape.Points - 1] - 0.5f,
+                    "the selected piste has its facts from the network");
+            Require(resort.FindBuilding(id)?.Name == "New piste" && resort.FindBuilding(id).BuildCost == 30_000 && PisteSurface.Read(id) != null && PisteShape.Read(id + 1000) == null,
+                    "and its price and name from its record");
         }
 
         public static void SubmitHut()

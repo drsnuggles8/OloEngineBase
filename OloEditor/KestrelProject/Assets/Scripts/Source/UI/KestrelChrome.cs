@@ -325,6 +325,88 @@ namespace Kestrel.UI
             sign.CornerRadii = Corners(Px(4));
         }
 
+        /// <summary>A switch (SwitchControl): green with its knob on the right while it is on, grey while it is off.</summary>
+        public static void Switch(UIButtonComponent button, UIPanelComponent knob, UITextComponent state, bool on)
+        {
+            Vector4 fill = on ? KestrelStyle.StateOpen : KestrelStyle.CompositeOver(KestrelStyle.Tone(BadgeTone.Neutral), KestrelStyle.CompositeOver(KestrelStyle.Surface, Backdrop));
+            fill.W = 1;
+            if (button != null)
+            {
+                Shape(button, KestrelStyle.BorderStrong, pill: true);
+                button.NormalColor = button.DisabledColor = fill;
+                button.HoveredColor = KestrelStyle.CompositeOver(new Vector4(1, 1, 1, 0.12f), fill);
+                button.PressedColor = Darken(fill, 0.85f);
+            }
+            if (state != null)
+            {
+                Strong(state);
+                state.Color = KestrelStyle.ContrastInkOn(fill);
+                state.Alignment = 4;
+            }
+            Pill(knob, new Vector4(1, 0.99f, 0.96f, 1), new Vector4(0, 0, 0, 0.45f));
+        }
+
+        /// <summary>The box of a CheckControl: filled with a tick, or empty.</summary>
+        public static void CheckBox(UIPanelComponent box, UIImageComponent tick, bool on)
+        {
+            Vector4 fill = on ? KestrelStyle.Accent : KestrelStyle.SurfaceRaised;
+            if (box != null)
+            {
+                Clear(box);
+                box.Pill = false;
+                box.BackgroundColor = fill;
+                box.CornerRadii = Corners(Px(3));
+                box.BorderWidth = Px(2.5f);
+                box.BorderColor = on ? KestrelStyle.Accent : KestrelStyle.BorderStrong;
+                box.DashedBorder = false;
+            }
+            Icon(tick, "check", on ? KestrelStyle.ContrastInkOn(fill) : Vector4.Zero);
+        }
+
+        /// <summary>A plain stretch of colour with an edge: a bar and its parts.</summary>
+        public static void Bar(UIPanelComponent panel, Vector4 fill, Vector4 border)
+        {
+            if (panel == null)
+                return;
+            Clear(panel);
+            panel.Pill = false;
+            panel.CornerRadii = Vector4.Zero;
+            panel.BackgroundColor = fill;
+            panel.BorderWidth = border.W > 0 ? Px(2) : 0;
+            panel.BorderColor = border;
+            panel.DashedBorder = false;
+        }
+
+        /// <summary>What helps, on a plate of its own.</summary>
+        public static void Tip(UIPanelComponent plate, UITextComponent words)
+        {
+            Small(words, muted: false);
+            if (HasForm)
+            {
+                PartPaint paint = Paint(UiPart.Tip, UiPaint.Map);
+                Dress(plate, UiPart.Tip, paint);
+                if (words != null)
+                    words.Color = paint.Ink;
+                return;
+            }
+            Inset(plate, KestrelStyle.CompositeOver(KestrelStyle.ToneSoft(BadgeTone.Caution), KestrelStyle.CompositeOver(KestrelStyle.SurfaceInset, KestrelStyle.Surface)), KestrelStyle.ToneBorder(BadgeTone.Caution));
+        }
+
+        /// <summary>A button that shows only what stands on it, and a tint under the pointer.</summary>
+        public static void Bare(UIButtonComponent button)
+        {
+            if (button == null)
+                return;
+            KestrelStyle.Button(button);
+            Shape(button, Vector4.Zero, pill: false);
+            button.BorderWidth = 0;
+            button.DisabledDashed = false;
+            Vector4 tint = KestrelStyle.Text;
+            button.NormalColor = button.DisabledColor = Vector4.Zero;
+            button.HoveredColor = WithAlpha(tint, 0.08f);
+            button.PressedColor = WithAlpha(tint, 0.16f);
+        }
+
         /// <summary>The exclamation mark on a serious message's sign.</summary>
         public static void Bang(UIPanelComponent disc, UITextComponent mark)
         {

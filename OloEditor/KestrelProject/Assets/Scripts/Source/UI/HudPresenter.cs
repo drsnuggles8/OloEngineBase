@@ -254,10 +254,7 @@ namespace Kestrel.UI
                     text.Append("Test coverage, no wages\n");
                 else
                 {
-                    string limit = coverage.OperatorLimit == NativeLifts.Automatic ? "auto" : Number(coverage.OperatorLimit);
-                    text.Append($"Resort limit {limit}  |  {Number(coverage.Hired)} hired, {Number(coverage.OnDuty)} on duty\n");
-                    text.Append($"Wage {KestrelMoney.FormatMoney(coverage.HourlyWage)}/hour per operator\n");
-                    text.Append("PgUp/PgDn change limit  |  Home auto\n");
+                    text.Append($"An operator earns {KestrelMoney.FormatMoney(coverage.HourlyWage)} an hour\n");
                 }
             }
             if (lift.PowerKilowatts is float power)
@@ -297,41 +294,28 @@ namespace Kestrel.UI
                                  HudFormat.LiftSummary(lift), HudFormat.LiftDetail(lift));
 
         internal static string TestStatus(ulong remaining) => remaining == 0
-            ? "Test complete   Ctrl+G open"
-            : $"Testing   {remaining} sim s left";
+            ? "The test is done: open it"
+            : $"On its test run, {(remaining + 59) / 60} min left";
 
         /// <summary>What Construction_GetOperation answers for a bottom station guests cannot walk to.</summary>
         internal const uint TooFarForGuests = 2;
 
         /// <param name="about">What the lift or piste does not do now, in the module's words (#2177).</param>
-        internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, IReadOnlyList<ResortProblem> about, ulong remaining, bool committed, long testCost, ILiftView line)
+        internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, IReadOnlyList<ResortProblem> about, ulong remaining, long testCost, ILiftView line)
         {
             StatusBadge badge = RouteBadge(row, about, lift ? "Open, but stopped" : null);
             string state = row.Lifecycle == BuildingLifecycle.TestRun ? TestStatus(remaining) : badge.Label;
-            string correction = committed ? "Ctrl+Del remove" : "Ctrl+Z undo";
-            string action = row.Lifecycle == BuildingLifecycle.Closed
-                ? lift ? $"Test {KestrelMoney.FormatMoney(testCost)} before opening   {correction}" : $"Open directly   {correction}"
-                : row.Lifecycle == BuildingLifecycle.TestRun ? "No guests during testing" : "Ctrl+L close   Ctrl+Del remove";
-            string service = ProblemList.PanelCause(about) ?? "Connected   Morning arrivals";
-            // Four summary lines and seven detail lines fit above the build dock. The shortcuts are the last one.
-            string queue = line == null ? "" : $"Queue {HudFormat.Number(line.QueueLength)}, {line.WaitMinutes} min   {line.RidersPerHour}/{line.CapacityPerHour} riders/h\n";
-            string summary = ProblemList.PanelSummary($"{state}\n{service}", about, queue + action);
+            string action = row.Lifecycle == BuildingLifecycle.Closed ? $"A test costs {KestrelMoney.FormatMoney(testCost)}"
+                : row.Lifecycle == BuildingLifecycle.TestRun ? "It takes no guests during the test" : null;
+            string service = ProblemList.PanelCause(about) ?? "Guests can ride it and get back";
+            string queue = line == null ? null : $"{HudFormat.Number(line.QueueLength)} waiting, {line.WaitMinutes} min   {line.RidersPerHour} of {line.CapacityPerHour} riders an hour";
+            string summary = ProblemList.PanelSummary($"{state}\n{service}", about, queue == null ? action : action == null ? queue : queue + "\n" + action);
             badge = ProblemList.PanelBadge(badge, about);
             string cost = $"Build cost {KestrelMoney.FormatMoney(row.BuildCost)}";
             if (line != null)
                 return new InfoPanelContent(row.Name, $"Valley lift   {cost}", badge, summary, HudFormat.LiftDetail(line));
-            string detail = lift ? $"{cost}\nTest fees stay paid after undo.\nFirst opening ends the refund."
-                                 : $"{cost}\nClose to edit. Open without testing.\nFirst opening ends the refund.";
+            string detail = $"{cost}\nUntil it opens for the first time you can undo it and get this back, but not what tests cost.";
             return new InfoPanelContent(row.Name, lift ? "Valley lift" : "Piste", badge, summary, detail);
-        }
-
-        public static InfoPanelContent ForTrail(IBuildingView trail)
-        {
-            StatusBadge badge = BuildingBadge(trail.Lifecycle, trail.Closures);
-            string built = trail.Built is ResortDate date && date.Year != 0 ? $"Built {HudFormat.Date(date)}" : "Build date unavailable";
-            string summary = $"{badge.Label}\n{built}\nBuild cost {KestrelMoney.FormatMoney(trail.BuildCost)}";
-            const string detail = "Runs shows the route and ratings.\nCtrl+G open   Ctrl+L close\nFirst opening ends the undo refund.";
-            return new InfoPanelContent(trail.Name, "Piste", badge, summary, detail);
         }
 
         public static InfoPanelContent ForBuilding(IBuildingView building)

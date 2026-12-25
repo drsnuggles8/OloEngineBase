@@ -32,9 +32,9 @@ longer than a line of the panel (56 characters), or without a remedy or an outlo
 
 **Advice the player can follow.** Snow guns, and making snow, are named only once their research is done
 (`Snow::HasGunResearch`). Before that nothing the player can do brings snow: the panel and the list then give the outlook
-("It usually opens in about 20 days."), without the word *Helps*.
+("It usually opens around New Year."), without the word *Helps*. A time of the year and never a number of days: a message keeps its words.
 
-**The same order everywhere.** The panel gives the state, the reason, what helps, and the shortcuts last. The text under
+**The same order everywhere.** The panel gives the state, the reason, what comes by itself and what helps. Keys stand in the tooltips of the buttons. A piste's panel words its state in `PisteStatus` (`Waits for snow`), from the same rows. The text under
 the pointer starts with the name and the state (`Larch Meadow   Closed for now`), then the reason. An open piste that lacks snow, or that the patrol has not swept yet, is `Closed for now` in both. An open lift that stands still is `Stopped` under the pointer and `Open, but stopped` in its
 panel.
 

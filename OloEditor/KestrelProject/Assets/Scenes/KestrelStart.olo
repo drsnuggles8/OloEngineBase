@@ -2371,6 +2371,8 @@ Entities:
         - 174000000000083
         - 173000000001045
         - 173800000000012
+        - 228800000000289
+        - 228800000000291
     UIRectTransformComponent:
       AnchorMin: [1, 0]
       AnchorMax: [1, 0]
@@ -10865,6 +10867,147 @@ Entities:
         - 174000000000079
         - 186100000000016
         - 173000000001047
+        - 228800000000106
+        - 228800000000108
+        - 228800000000109
+        - 228800000000110
+        - 228800000000112
+        - 228800000000114
+        - 228800000000115
+        - 228800000000116
+        - 228800000000118
+        - 228800000000120
+        - 228800000000122
+        - 228800000000123
+        - 228800000000127
+        - 228800000000131
+        - 228800000000135
+        - 228800000000139
+        - 228800000000143
+        - 228800000000147
+        - 228800000000148
+        - 228800000000149
+        - 228800000000160
+        - 228800000000161
+        - 228800000000162
+        - 228800000000163
+        - 228800000000164
+        - 228800000000165
+        - 228800000000166
+        - 228800000000167
+        - 228800000000168
+        - 228800000000169
+        - 228800000000170
+        - 228800000000171
+        - 228800000000172
+        - 228800000000173
+        - 228800000000174
+        - 228800000000175
+        - 228800000000178
+        - 228800000000182
+        - 228800000000183
+        - 228800000000184
+        - 228800000000185
+        - 228800000000188
+        - 228800000000192
+        - 228800000000193
+        - 228800000000194
+        - 228800000000196
+        - 228800000000198
+        - 228800000000200
+        - 228800000000201
+        - 228800000000202
+        - 228800000000203
+        - 228800000000204
+        - 228800000000205
+        - 228800000000206
+        - 228800000000207
+        - 228800000000208
+        - 228800000000209
+        - 228800000000210
+        - 228800000000211
+        - 228800000000212
+        - 228800000000213
+        - 228800000000214
+        - 228800000000215
+        - 228800000000216
+        - 228800000000217
+        - 228800000000218
+        - 228800000000219
+        - 228800000000220
+        - 228800000000221
+        - 228800000000222
+        - 228800000000223
+        - 228800000000224
+        - 228800000000225
+        - 228800000000226
+        - 228800000000227
+        - 228800000000228
+        - 228800000000229
+        - 228800000000230
+        - 228800000000231
+        - 228800000000232
+        - 228800000000233
+        - 228800000000234
+        - 228800000000235
+        - 228800000000236
+        - 228800000000237
+        - 228800000000238
+        - 228800000000239
+        - 228800000000240
+        - 228800000000241
+        - 228800000000242
+        - 228800000000243
+        - 228800000000244
+        - 228800000000245
+        - 228800000000246
+        - 228800000000247
+        - 228800000000248
+        - 228800000000249
+        - 228800000000250
+        - 228800000000251
+        - 228800000000252
+        - 228800000000253
+        - 228800000000254
+        - 228800000000255
+        - 228800000000256
+        - 228800000000257
+        - 228800000000258
+        - 228800000000259
+        - 228800000000260
+        - 228800000000261
+        - 228800000000262
+        - 228800000000263
+        - 228800000000264
+        - 228800000000265
+        - 228800000000266
+        - 228800000000267
+        - 228800000000268
+        - 228800000000269
+        - 228800000000270
+        - 228800000000271
+        - 228800000000272
+        - 228800000000273
+        - 228800000000274
+        - 228800000000275
+        - 228800000000276
+        - 228800000000277
+        - 228800000000278
+        - 228800000000279
+        - 228800000000280
+        - 228800000000281
+        - 228800000000282
+        - 228800000000283
+        - 228800000000284
+        - 228800000000285
+        - 228800000000286
+        - 228800000000287
+        - 228800000000288
+        - 228800000000293
+        - 228800000000294
+        - 228800000000295
+        - 228800000000297
+        - 228800000000299
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -17565,6 +17708,3037 @@ Entities:
       Tag: Feed Newest Label
     RelationshipComponent:
       ParentHandle: 228800000000104
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000106
+    TagComponent:
+      Tag: Piste Sign
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000107
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000107
+    TagComponent:
+      Tag: Piste Sign Icon
+    RelationshipComponent:
+      ParentHandle: 228800000000106
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000108
+    TagComponent:
+      Tag: Piste State
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000109
+    TagComponent:
+      Tag: Piste Why
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000110
+    TagComponent:
+      Tag: Piste Toggle
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000111
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000111
+    TagComponent:
+      Tag: Piste Toggle Label
+    RelationshipComponent:
+      ParentHandle: 228800000000110
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000112
+    TagComponent:
+      Tag: Piste Snow Bar
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000113
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000113
+    TagComponent:
+      Tag: Piste Snow Fill
+    RelationshipComponent:
+      ParentHandle: 228800000000112
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000114
+    TagComponent:
+      Tag: Piste Snow Has
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000115
+    TagComponent:
+      Tag: Piste Snow Needs
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000116
+    TagComponent:
+      Tag: Piste Tip
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000117
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000117
+    TagComponent:
+      Tag: Piste Tip Text
+    RelationshipComponent:
+      ParentHandle: 228800000000116
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000118
+    TagComponent:
+      Tag: Piste Tab 0
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000119
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000119
+    TagComponent:
+      Tag: Piste Tab Label 0
+    RelationshipComponent:
+      ParentHandle: 228800000000118
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000120
+    TagComponent:
+      Tag: Piste Tab 1
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000121
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000121
+    TagComponent:
+      Tag: Piste Tab Label 1
+    RelationshipComponent:
+      ParentHandle: 228800000000120
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000122
+    TagComponent:
+      Tag: Piste Tab Rule
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000123
+    TagComponent:
+      Tag: Piste Tile 0
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000124
+        - 228800000000125
+        - 228800000000126
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000124
+    TagComponent:
+      Tag: Piste Tile Caption 0
+    RelationshipComponent:
+      ParentHandle: 228800000000123
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000125
+    TagComponent:
+      Tag: Piste Tile Value 0
+    RelationshipComponent:
+      ParentHandle: 228800000000123
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000126
+    TagComponent:
+      Tag: Piste Tile Note 0
+    RelationshipComponent:
+      ParentHandle: 228800000000123
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000127
+    TagComponent:
+      Tag: Piste Tile 1
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000128
+        - 228800000000129
+        - 228800000000130
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000128
+    TagComponent:
+      Tag: Piste Tile Caption 1
+    RelationshipComponent:
+      ParentHandle: 228800000000127
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000129
+    TagComponent:
+      Tag: Piste Tile Value 1
+    RelationshipComponent:
+      ParentHandle: 228800000000127
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000130
+    TagComponent:
+      Tag: Piste Tile Note 1
+    RelationshipComponent:
+      ParentHandle: 228800000000127
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000131
+    TagComponent:
+      Tag: Piste Tile 2
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000132
+        - 228800000000133
+        - 228800000000134
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000132
+    TagComponent:
+      Tag: Piste Tile Caption 2
+    RelationshipComponent:
+      ParentHandle: 228800000000131
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000133
+    TagComponent:
+      Tag: Piste Tile Value 2
+    RelationshipComponent:
+      ParentHandle: 228800000000131
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000134
+    TagComponent:
+      Tag: Piste Tile Note 2
+    RelationshipComponent:
+      ParentHandle: 228800000000131
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000135
+    TagComponent:
+      Tag: Piste Tile 3
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000136
+        - 228800000000137
+        - 228800000000138
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000136
+    TagComponent:
+      Tag: Piste Tile Caption 3
+    RelationshipComponent:
+      ParentHandle: 228800000000135
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000137
+    TagComponent:
+      Tag: Piste Tile Value 3
+    RelationshipComponent:
+      ParentHandle: 228800000000135
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000138
+    TagComponent:
+      Tag: Piste Tile Note 3
+    RelationshipComponent:
+      ParentHandle: 228800000000135
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000139
+    TagComponent:
+      Tag: Piste Tile 4
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000140
+        - 228800000000141
+        - 228800000000142
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000140
+    TagComponent:
+      Tag: Piste Tile Caption 4
+    RelationshipComponent:
+      ParentHandle: 228800000000139
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000141
+    TagComponent:
+      Tag: Piste Tile Value 4
+    RelationshipComponent:
+      ParentHandle: 228800000000139
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000142
+    TagComponent:
+      Tag: Piste Tile Note 4
+    RelationshipComponent:
+      ParentHandle: 228800000000139
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000143
+    TagComponent:
+      Tag: Piste Tile 5
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000144
+        - 228800000000145
+        - 228800000000146
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000144
+    TagComponent:
+      Tag: Piste Tile Caption 5
+    RelationshipComponent:
+      ParentHandle: 228800000000143
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000145
+    TagComponent:
+      Tag: Piste Tile Value 5
+    RelationshipComponent:
+      ParentHandle: 228800000000143
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000146
+    TagComponent:
+      Tag: Piste Tile Note 5
+    RelationshipComponent:
+      ParentHandle: 228800000000143
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000147
+    TagComponent:
+      Tag: Piste Surface Title
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000148
+    TagComponent:
+      Tag: Piste Surface Note
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000149
+    TagComponent:
+      Tag: Piste Surface Bar
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000150
+        - 228800000000152
+        - 228800000000154
+        - 228800000000156
+        - 228800000000158
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000150
+    TagComponent:
+      Tag: Piste Surface Part 0
+    RelationshipComponent:
+      ParentHandle: 228800000000149
+      Children:
+        - 228800000000151
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000151
+    TagComponent:
+      Tag: Piste Surface Share 0
+    RelationshipComponent:
+      ParentHandle: 228800000000150
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000152
+    TagComponent:
+      Tag: Piste Surface Part 1
+    RelationshipComponent:
+      ParentHandle: 228800000000149
+      Children:
+        - 228800000000153
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000153
+    TagComponent:
+      Tag: Piste Surface Share 1
+    RelationshipComponent:
+      ParentHandle: 228800000000152
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000154
+    TagComponent:
+      Tag: Piste Surface Part 2
+    RelationshipComponent:
+      ParentHandle: 228800000000149
+      Children:
+        - 228800000000155
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000155
+    TagComponent:
+      Tag: Piste Surface Share 2
+    RelationshipComponent:
+      ParentHandle: 228800000000154
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000156
+    TagComponent:
+      Tag: Piste Surface Part 3
+    RelationshipComponent:
+      ParentHandle: 228800000000149
+      Children:
+        - 228800000000157
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000157
+    TagComponent:
+      Tag: Piste Surface Share 3
+    RelationshipComponent:
+      ParentHandle: 228800000000156
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000158
+    TagComponent:
+      Tag: Piste Surface Part 4
+    RelationshipComponent:
+      ParentHandle: 228800000000149
+      Children:
+        - 228800000000159
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000159
+    TagComponent:
+      Tag: Piste Surface Share 4
+    RelationshipComponent:
+      ParentHandle: 228800000000158
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000160
+    TagComponent:
+      Tag: Piste Surface Key 0
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000161
+    TagComponent:
+      Tag: Piste Surface Name 0
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000162
+    TagComponent:
+      Tag: Piste Surface Key 1
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000163
+    TagComponent:
+      Tag: Piste Surface Name 1
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000164
+    TagComponent:
+      Tag: Piste Surface Key 2
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000165
+    TagComponent:
+      Tag: Piste Surface Name 2
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000166
+    TagComponent:
+      Tag: Piste Surface Key 3
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000167
+    TagComponent:
+      Tag: Piste Surface Name 3
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000168
+    TagComponent:
+      Tag: Piste Surface Key 4
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000169
+    TagComponent:
+      Tag: Piste Surface Name 4
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000170
+    TagComponent:
+      Tag: Piste Rule 0
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000171
+    TagComponent:
+      Tag: Piste Rule 1
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000172
+    TagComponent:
+      Tag: Piste Order Icon 0
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000173
+    TagComponent:
+      Tag: Piste Order Name 0
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000174
+    TagComponent:
+      Tag: Piste Order Note 0
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000175
+    TagComponent:
+      Tag: Piste Order Switch 0
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000176
+        - 228800000000177
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000176
+    TagComponent:
+      Tag: Piste Order Switch 0 Knob
+    RelationshipComponent:
+      ParentHandle: 228800000000175
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000177
+    TagComponent:
+      Tag: Piste Order Switch 0 State
+    RelationshipComponent:
+      ParentHandle: 228800000000175
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000178
+    TagComponent:
+      Tag: Piste Order First 0
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000179
+        - 228800000000181
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000179
+    TagComponent:
+      Tag: Piste Order First 0 Box
+    RelationshipComponent:
+      ParentHandle: 228800000000178
+      Children:
+        - 228800000000180
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000180
+    TagComponent:
+      Tag: Piste Order First 0 Tick
+    RelationshipComponent:
+      ParentHandle: 228800000000179
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000181
+    TagComponent:
+      Tag: Piste Order First 0 Label
+    RelationshipComponent:
+      ParentHandle: 228800000000178
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000182
+    TagComponent:
+      Tag: Piste Order Icon 1
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000183
+    TagComponent:
+      Tag: Piste Order Name 1
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000184
+    TagComponent:
+      Tag: Piste Order Note 1
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000185
+    TagComponent:
+      Tag: Piste Order Switch 1
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000186
+        - 228800000000187
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000186
+    TagComponent:
+      Tag: Piste Order Switch 1 Knob
+    RelationshipComponent:
+      ParentHandle: 228800000000185
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000187
+    TagComponent:
+      Tag: Piste Order Switch 1 State
+    RelationshipComponent:
+      ParentHandle: 228800000000185
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000188
+    TagComponent:
+      Tag: Piste Order First 1
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000189
+        - 228800000000191
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000189
+    TagComponent:
+      Tag: Piste Order First 1 Box
+    RelationshipComponent:
+      ParentHandle: 228800000000188
+      Children:
+        - 228800000000190
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000190
+    TagComponent:
+      Tag: Piste Order First 1 Tick
+    RelationshipComponent:
+      ParentHandle: 228800000000189
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000191
+    TagComponent:
+      Tag: Piste Order First 1 Label
+    RelationshipComponent:
+      ParentHandle: 228800000000188
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000192
+    TagComponent:
+      Tag: Piste Crew Name
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000193
+    TagComponent:
+      Tag: Piste Crew Note
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000194
+    TagComponent:
+      Tag: Piste Crew Fewer
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000195
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000195
+    TagComponent:
+      Tag: Piste Crew Fewer Icon
+    RelationshipComponent:
+      ParentHandle: 228800000000194
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000196
+    TagComponent:
+      Tag: Piste Crew More
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000197
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000197
+    TagComponent:
+      Tag: Piste Crew More Icon
+    RelationshipComponent:
+      ParentHandle: 228800000000196
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000198
+    TagComponent:
+      Tag: Piste Crew Automatic
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000199
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000199
+    TagComponent:
+      Tag: Piste Crew Automatic Label
+    RelationshipComponent:
+      ParentHandle: 228800000000198
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000200
+    TagComponent:
+      Tag: Piste Difficulty Title
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000201
+    TagComponent:
+      Tag: Piste Difficulty Swatch
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000202
+    TagComponent:
+      Tag: Piste Difficulty
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000203
+    TagComponent:
+      Tag: Piste Difficulty Note
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000204
+    TagComponent:
+      Tag: Piste Profile Column 0
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000205
+    TagComponent:
+      Tag: Piste Profile Column 1
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000206
+    TagComponent:
+      Tag: Piste Profile Column 2
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000207
+    TagComponent:
+      Tag: Piste Profile Column 3
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000208
+    TagComponent:
+      Tag: Piste Profile Column 4
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000209
+    TagComponent:
+      Tag: Piste Profile Column 5
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000210
+    TagComponent:
+      Tag: Piste Profile Column 6
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000211
+    TagComponent:
+      Tag: Piste Profile Column 7
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000212
+    TagComponent:
+      Tag: Piste Profile Column 8
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000213
+    TagComponent:
+      Tag: Piste Profile Column 9
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000214
+    TagComponent:
+      Tag: Piste Profile Column 10
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000215
+    TagComponent:
+      Tag: Piste Profile Column 11
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000216
+    TagComponent:
+      Tag: Piste Profile Column 12
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000217
+    TagComponent:
+      Tag: Piste Profile Column 13
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000218
+    TagComponent:
+      Tag: Piste Profile Column 14
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000219
+    TagComponent:
+      Tag: Piste Profile Column 15
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000220
+    TagComponent:
+      Tag: Piste Profile Column 16
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000221
+    TagComponent:
+      Tag: Piste Profile Column 17
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000222
+    TagComponent:
+      Tag: Piste Profile Column 18
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000223
+    TagComponent:
+      Tag: Piste Profile Column 19
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000224
+    TagComponent:
+      Tag: Piste Profile Column 20
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000225
+    TagComponent:
+      Tag: Piste Profile Column 21
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000226
+    TagComponent:
+      Tag: Piste Profile Column 22
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000227
+    TagComponent:
+      Tag: Piste Profile Column 23
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000228
+    TagComponent:
+      Tag: Piste Profile Column 24
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000229
+    TagComponent:
+      Tag: Piste Profile Column 25
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000230
+    TagComponent:
+      Tag: Piste Profile Column 26
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000231
+    TagComponent:
+      Tag: Piste Profile Column 27
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000232
+    TagComponent:
+      Tag: Piste Profile Column 28
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000233
+    TagComponent:
+      Tag: Piste Profile Column 29
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000234
+    TagComponent:
+      Tag: Piste Profile Column 30
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000235
+    TagComponent:
+      Tag: Piste Profile Column 31
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000236
+    TagComponent:
+      Tag: Piste Profile Column 32
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000237
+    TagComponent:
+      Tag: Piste Profile Column 33
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000238
+    TagComponent:
+      Tag: Piste Profile Column 34
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000239
+    TagComponent:
+      Tag: Piste Profile Column 35
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000240
+    TagComponent:
+      Tag: Piste Profile Column 36
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000241
+    TagComponent:
+      Tag: Piste Profile Column 37
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000242
+    TagComponent:
+      Tag: Piste Profile Column 38
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000243
+    TagComponent:
+      Tag: Piste Profile Column 39
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000244
+    TagComponent:
+      Tag: Piste Profile Stroke 0
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000245
+    TagComponent:
+      Tag: Piste Profile Stroke 1
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000246
+    TagComponent:
+      Tag: Piste Profile Stroke 2
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000247
+    TagComponent:
+      Tag: Piste Profile Stroke 3
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000248
+    TagComponent:
+      Tag: Piste Profile Stroke 4
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000249
+    TagComponent:
+      Tag: Piste Profile Stroke 5
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000250
+    TagComponent:
+      Tag: Piste Profile Stroke 6
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000251
+    TagComponent:
+      Tag: Piste Profile Stroke 7
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000252
+    TagComponent:
+      Tag: Piste Profile Stroke 8
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000253
+    TagComponent:
+      Tag: Piste Profile Stroke 9
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000254
+    TagComponent:
+      Tag: Piste Profile Stroke 10
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000255
+    TagComponent:
+      Tag: Piste Profile Stroke 11
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000256
+    TagComponent:
+      Tag: Piste Profile Stroke 12
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000257
+    TagComponent:
+      Tag: Piste Profile Stroke 13
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000258
+    TagComponent:
+      Tag: Piste Profile Stroke 14
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000259
+    TagComponent:
+      Tag: Piste Profile Stroke 15
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000260
+    TagComponent:
+      Tag: Piste Profile Stroke 16
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000261
+    TagComponent:
+      Tag: Piste Profile Stroke 17
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000262
+    TagComponent:
+      Tag: Piste Profile Stroke 18
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000263
+    TagComponent:
+      Tag: Piste Profile Stroke 19
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000264
+    TagComponent:
+      Tag: Piste Profile Stroke 20
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000265
+    TagComponent:
+      Tag: Piste Profile Stroke 21
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000266
+    TagComponent:
+      Tag: Piste Profile Stroke 22
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000267
+    TagComponent:
+      Tag: Piste Profile Stroke 23
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000268
+    TagComponent:
+      Tag: Piste Profile Stroke 24
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000269
+    TagComponent:
+      Tag: Piste Profile Stroke 25
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000270
+    TagComponent:
+      Tag: Piste Profile Stroke 26
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000271
+    TagComponent:
+      Tag: Piste Profile Stroke 27
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000272
+    TagComponent:
+      Tag: Piste Profile Stroke 28
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000273
+    TagComponent:
+      Tag: Piste Profile Stroke 29
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000274
+    TagComponent:
+      Tag: Piste Profile Stroke 30
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000275
+    TagComponent:
+      Tag: Piste Profile Stroke 31
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000276
+    TagComponent:
+      Tag: Piste Profile Stroke 32
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000277
+    TagComponent:
+      Tag: Piste Profile Stroke 33
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000278
+    TagComponent:
+      Tag: Piste Profile Stroke 34
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000279
+    TagComponent:
+      Tag: Piste Profile Stroke 35
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000280
+    TagComponent:
+      Tag: Piste Profile Stroke 36
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000281
+    TagComponent:
+      Tag: Piste Profile Stroke 37
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000282
+    TagComponent:
+      Tag: Piste Profile Stroke 38
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000283
+    TagComponent:
+      Tag: Piste Profile Stroke 39
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000284
+    TagComponent:
+      Tag: Piste Profile Steep
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000285
+    TagComponent:
+      Tag: Piste Profile Base
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000286
+    TagComponent:
+      Tag: Piste Profile Steep Text
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000287
+    TagComponent:
+      Tag: Piste Profile Top
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000288
+    TagComponent:
+      Tag: Piste Profile Bottom
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000289
+    TagComponent:
+      Tag: Piste Edit
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 228800000000290
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000290
+    TagComponent:
+      Tag: Piste Edit Label
+    RelationshipComponent:
+      ParentHandle: 228800000000289
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000291
+    TagComponent:
+      Tag: Piste Demolish
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 228800000000292
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000292
+    TagComponent:
+      Tag: Piste Demolish Label
+    RelationshipComponent:
+      ParentHandle: 228800000000291
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000293
+    TagComponent:
+      Tag: Lift Crew Name
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000294
+    TagComponent:
+      Tag: Lift Crew Note
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000295
+    TagComponent:
+      Tag: Lift Crew Fewer
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000296
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000296
+    TagComponent:
+      Tag: Lift Crew Fewer Icon
+    RelationshipComponent:
+      ParentHandle: 228800000000295
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000297
+    TagComponent:
+      Tag: Lift Crew More
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000298
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000298
+    TagComponent:
+      Tag: Lift Crew More Icon
+    RelationshipComponent:
+      ParentHandle: 228800000000297
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000299
+    TagComponent:
+      Tag: Lift Crew Automatic
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 228800000000300
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000300
+    TagComponent:
+      Tag: Lift Crew Automatic Label
+    RelationshipComponent:
+      ParentHandle: 228800000000299
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]

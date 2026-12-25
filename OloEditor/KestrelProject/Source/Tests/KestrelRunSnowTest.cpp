@@ -216,7 +216,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(told[0].Cause, Problems::Cause::NoSnow);
         EXPECT_EQ(told[0].Level, Problems::Level::Warning);
         EXPECT_EQ(told[0].Why.ToView(), Snow::DescribeCover(RunCover::Thin, RunRow(*scene).SnowMm, 300));
-        EXPECT_EQ(told[0].Outlook.ToView(), Snow::DescribeOpening(RunRow(*scene).OpensInDays, false)) << "nobody has researched snow guns";
+        EXPECT_EQ(told[0].Outlook.ToView(), Snow::DescribeOpening(RunRow(*scene).OpensInDays, Calendar::DateOf(Clock::Now(*scene), Clock::ConfigOf(*Clock::Find(*scene))))) << "nobody has researched snow guns";
         EXPECT_TRUE(told[0].Helps.IsEmpty()) << "so there is nothing to do but wait";
         const auto list = Problems::Collect(*scene);
         ASSERT_EQ(list.Num(), 1);

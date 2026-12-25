@@ -65,7 +65,9 @@ namespace Kestrel.UI
                 new HudTooltip("Route Close", "Let no more guests in   Ctrl+L", "Ctrl+L").In("Lift Panel", "Lift Panel Body"),
                 new HudTooltip("Route Test", "Run it without guests first   Ctrl+T", "Ctrl+T").In("Lift Panel", "Lift Panel Body"),
                 new HudTooltip("Route Open", "Let guests in   Ctrl+G", "Ctrl+G").In("Lift Panel", "Lift Panel Body"),
-                new HudTooltip("Route Remove", "Take it away   Ctrl+Delete", "Ctrl+Delete").In("Lift Panel", "Lift Panel Body")
+                new HudTooltip("Route Remove", "Take it away   Ctrl+Delete", "Ctrl+Delete").In("Lift Panel", "Lift Panel Body"),
+                new HudTooltip("Piste Toggle", "Ctrl+G opens it   Ctrl+L closes it", "Ctrl+G", "Ctrl+L").In("Lift Panel", "Lift Panel Body"),
+                new HudTooltip("Piste Demolish", "Take it away   Ctrl+Delete", "Ctrl+Delete").In("Lift Panel")
             };
             for (int speed = 1; speed < HudSpeed.Buttons; ++speed)
                 all.Add(new HudTooltip($"Speed Button {speed}", (SimSpeed)speed == SimSpeed.Watch ? "Watch, at the pace of life   - slower   = faster" : $"Speed {speed}   - slower   = faster", "-", "=").In("HUD Speed"));

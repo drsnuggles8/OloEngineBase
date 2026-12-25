@@ -104,10 +104,6 @@ namespace Kestrel
                 return;
             switch (action)
             {
-                case "Groom":
-                    if (m_Construction.Snow.HasOrder(id))
-                        Track(m_Construction.Snow.Cycle(id), "Grooming priority changed", id);
-                    break;
                 case "LessonPrice":
                     if (m_Construction.SkiSchool.Has(id))
                         Track(m_Construction.SkiSchool.StepPrice(), "Lesson price changed", id);
