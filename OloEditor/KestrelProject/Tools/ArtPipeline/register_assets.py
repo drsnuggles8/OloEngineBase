@@ -2,8 +2,8 @@
 
     python OloEditor/KestrelProject/Tools/ArtPipeline/register_assets.py [--check] [--merge <other.oar>] [--drop-missing]
 
-Registers the model of every part in an .oloassetspec, every picture such a model names and every map in
-Materials/Library that has no entry yet; what is there keeps its handle. A new handle is taken from the file's path, so two branches
+Registers the model of every part in an .oloassetspec, every picture such a model names, every map in
+Materials/Library and every map of the start valley that has no entry yet; what is there keeps its handle. A new handle is taken from the file's path, so two branches
 that add the same file give it the same handle, and --merge can join their registries. A binary file
 cannot be merged by git: take one side, then run this with --merge on the other.
 --check changes nothing and fails when something is missing or an entry's file does not exist.
@@ -81,7 +81,7 @@ def pictures_of(model: Path) -> list[Path]:
 
 
 def wanted() -> dict[str, int]:
-    """Every model a spec names, the pictures it names and every library map: path in the project -> type."""
+    """Every model a spec names, the pictures it names, every library map and the valley's own maps: path in the project -> type."""
     out = {}
     for spec in sorted((PROJECT / "Assets").rglob("*.oloassetspec")):
         for part in yaml.safe_load(spec.read_text(encoding="utf-8"))["AssetSpec"]["Parts"]:
@@ -90,8 +90,9 @@ def wanted() -> dict[str, int]:
                 out[model.relative_to(PROJECT).as_posix()] = MESH_SOURCE
                 for picture in pictures_of(model):
                     out[picture.resolve().relative_to(PROJECT).as_posix()] = TEXTURE
-    for image in sorted((PROJECT / "Assets/Materials/Library").glob("*.png")):
-        out[image.relative_to(PROJECT).as_posix()] = TEXTURE
+    for folder in ("Assets/Materials/Library", "Assets/Terrain/SliceValley", "Assets/Terrain/SliceValley/Horizon"):
+        for image in sorted((PROJECT / folder).glob("*.png")):
+            out[image.relative_to(PROJECT).as_posix()] = TEXTURE
     return out
 
 
