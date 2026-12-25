@@ -16,10 +16,11 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "Skier"))
 sys.path.insert(0, str(HERE.parents[2] / "Tools" / "ArtPipeline"))
 
+import build_on_foot as foot  # noqa: E402
 import kestrel_people_sheets as sheets  # noqa: E402
 from skier_motion import JOINTS  # noqa: E402
 
-ON_FOOT = {"Groomer"}  # without skis, whose thickness is then missing under the boots
+ON_FOOT = re.compile(r"(Groomer|\w+OnFoot)LOD\d")  # without skis, whose thickness is then missing under the boots
 SKI = 0.0225
 BUDGET = (9000, 4500, 2200)  # triangles a level; the first is the Character budget in ArtPipeline.yaml
 MATERIALS = ["Outfit", "Head", "Gear"]
@@ -164,11 +165,37 @@ class PeopleTest(unittest.TestCase):
                 gear = [i["uri"] for i in body.doc["images"] if i["uri"].startswith("SkierGear")]
                 self.assertEqual(len(gear), 3, "boots, skis and poles come from the sheet that all bodies share")
 
+    def test_who_is_on_foot_has_no_skis_and_no_poles(self):
+        walkers = [name for name in BODIES if ON_FOOT.fullmatch(name)]
+        self.assertGreater(len(walkers), len(foot.BODIES))
+        for name in walkers:
+            body = BODIES[name]
+            joints = [body.doc["nodes"][j]["name"] for j in body.doc["skins"][0]["joints"]]
+            for primitive in body.primitives:
+                held = {joints[row[weights.index(max(weights))]] for row, weights in zip(*(body.rows(primitive["attributes"][a]) for a in ("JOINTS_0", "WEIGHTS_0")))}
+                with self.subTest(name, material=primitive["material"]):
+                    self.assertFalse([j for j in held if j.endswith(("Ski", "Pole"))])
+
+    def test_bodies_on_foot_and_carried_skis_are_made_from_the_bodies_as_they_are(self):
+        for name, content in foot.files(HERE).items():
+            with self.subTest(name):
+                there = (HERE / name).read_bytes().replace(b"\r\n", b"\n")
+                self.assertTrue(there == (content.encode("utf-8") if isinstance(content, str) else content).replace(b"\r\n", b"\n"), "run build_on_foot.py")
+
+    def test_a_carried_pair_stands_on_its_tails(self):
+        for name in (*foot.PAIRS, "PolePair"):
+            doc = json.loads((HERE / foot.WHERE / f"{name}.gltf").read_text(encoding="utf-8"))
+            box = doc["accessors"][doc["meshes"][0]["primitives"][0]["attributes"]["POSITION"]]
+            with self.subTest(name):
+                self.assertAlmostEqual(box["min"][1], 0, places=4)
+                self.assertGreater(box["max"][1], 1.0 if name == "PolePair" else 1.8)
+                self.assertLess(max(box["max"][0], box["max"][2], -box["min"][0], -box["min"][2]), 0.20)
+
     def test_nobody_stands_in_the_snow_or_above_it(self):
         for name, body in BODIES.items():
             low = min(body.doc["accessors"][p["attributes"]["POSITION"]]["min"][1] for p in body.primitives)
             with self.subTest(name):
-                self.assertAlmostEqual(low, SKI if name.split("LOD")[0] in ON_FOOT else 0, delta=0.005)
+                self.assertAlmostEqual(low, SKI if ON_FOOT.fullmatch(name) else 0, delta=0.005)
 
 
 if __name__ == "__main__":

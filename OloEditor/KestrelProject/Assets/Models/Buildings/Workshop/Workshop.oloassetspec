@@ -1,0 +1,33 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2292).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: Workshop.gltf
+      Kind: Building
+      Size: [11.76, 5.35, 7.92]
+      Footprint: [-6.15, -4.0, 5.65, 3.95]
+      CloseUps:
+        - [7.5, 2.6, 9.5, 0, 2.0, 0, 44]
+        - [-3.2, 1.7, 7.5, -2.2, 1.6, 2.6, 50]
+        - [8.5, 2.0, 2.5, 2.5, 1.2, 0, 46]
+      Reference: docs/content/reference/ski-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          A level gate for a machine, one long window for the bench, and the lifts' own parts in the yard: a reel of wire rope and a worn sheave.
+        Not there yet: >-
+          No lit windows for the night; no definition in the game yet.
+    - Mesh: WorkshopSnow.gltf
+      Kind: Building
+      Size: [11.91, 5.35, 8.04]
+      Footprint: [-6.25, -4.1, 5.7, 4.0]
+      CloseUps:
+        - [7.5, 3.4, 10.5, 0, 2.0, 0, 44]
+      Reference: docs/content/reference/ski-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          The yard is cleared to the gate; what slid off the roof lies on the left.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet; one fixed depth of snow.

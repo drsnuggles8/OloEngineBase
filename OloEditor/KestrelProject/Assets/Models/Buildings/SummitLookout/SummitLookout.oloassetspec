@@ -1,0 +1,32 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2292).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: SummitLookout.gltf
+      Kind: Building
+      Size: [5.66, 4.99, 6.04]
+      Footprint: [-2.85, -2.5, 2.85, 3.6]
+      CloseUps:
+        - [5.2, 2.6, 7.0, 0, 2.0, 0, 40]
+        - [-4.6, 3.0, 5.0, 0, 2.2, 0, 42]
+      Reference: docs/content/reference/timber-hut-notices-thurner-1973.jpg
+      Notes:
+        Good: >-
+          It stands above the drifts, sees to every side and is stayed with wire against the storm; sled and bell are at hand.
+        Not there yet: >-
+          No lit windows for the night; no definition in the game yet.
+    - Mesh: SummitLookoutSnow.gltf
+      Kind: Building
+      Size: [5.96, 4.99, 6.47]
+      Footprint: [-3.0, -2.9, 3.0, 3.6]
+      CloseUps:
+        - [5.2, 3.0, 7.5, 0, 2.0, 0, 40]
+      Reference: docs/content/reference/lift-top-station-axamer-lizum-1963.jpg
+      Notes:
+        Good: >-
+          The wind has scoured the front and piled the snow up behind.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet; one fixed depth of snow.

@@ -6,7 +6,8 @@ Four sheets, painted by the same means as kestrel_scans' own (CC0 scans plus see
 - TrimSigns: every lettered board, disc and plate of the lifts and slopes. All of it is cells.
 - TrimProps: striped canvas, varnished beech, barrel staves, tin and blanket.
 - TrimBoards: markers and arrow boards without number and name, with their posts: the game writes on them (#2186). One
-  material for a whole sign, because a thousand stand on a mountain.
+  material for a whole sign, because a thousand stand on a mountain. In the space they leave (#2292): the signs of rental,
+  workshop and lookout, a blue flag, straw, and the finish banner.
 - TrimMachine: the groomer: body paint (faded at the strip's top, dirty and chipped at its foot), track belt, grousers, scaled rust, a lamp, a dashboard.
 
 Importing this module adds the sheets to kestrel_scans.TRIMS and SETS and to kestrel_materials.LIBRARY, so a

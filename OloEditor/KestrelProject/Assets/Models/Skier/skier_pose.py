@@ -265,6 +265,10 @@ class Style(Blendable):
     carry: float = 0       # over the right shoulder
     under: float = 0       # under the right arm
     low: float = 0         # in the right hand beside the hip, the tips ahead and up, the tails trailing
+    racked: float = 0      # on end against the back of a coach, half of them above its roof's edge
+    raised: float = 0      # and this far off it, metres up
+    tied: float = 0        # the poles lie along the skis, wherever those are
+    buried: float = 0      # skis and poles far below the ground: this person has none with them
     upright: float = 0     # on end before the right hip, the tails just off the snow
     apart: float = 0       # on end, one before either hand
     laid: float = 0        # flat on the snow, one beside either boot
@@ -424,6 +428,8 @@ def solve_arm(joints, style, side, sign, chest, chest_rot):
 
 SOFT_SNOW = .08  # how far a tip digs in
 LAID = .340  # a ski on the snow beside its boot, from the middle
+RACKED = (-.060, 2.060, .500)  # the bindings of a pair that stands against a coach's back, .62 m ahead of who takes it down
+BURIED = 6.0  # metres
 UPRIGHT = (-.300, .975, .330)  # skis on end: where the bindings are, for the hand that holds them
 
 
@@ -460,7 +466,8 @@ def carry_skis(joints, style, chest, chest_rot):
                   (style.low, low, qmul(low_rot, turned)),
                   (style.upright, add(add(UPRIGHT, sway), (.014 * sign, 0, 0)), end_up),
                   (style.apart, (LAID * sign, .905, .560), angles(-tau / 4)),
-                  (style.laid, (LAID * sign, 0, 0), IDENTITY))
+                  (style.laid, (LAID * sign, 0, 0), IDENTITY),
+                  (style.racked, add(RACKED, (.014 * sign, style.raised, 0)), end_up))
         position, rotation = joints[side + "Ski"]
         for weight, at, turn in places:
             position, rotation = mix3(position, at, weight), slerp(rotation, turn, weight)
@@ -468,6 +475,14 @@ def carry_skis(joints, style, chest, chest_rot):
         ends = [add(position, rotate(rotation, (0, 0, z)))[1] for z in (SKI_PROFILE[0][0], SKI_PROFILE[-1][0])]
         lift = max(0, -min(ends)) * max(style.apart, style.laid)
         joints[side + "Ski"] = add(position, (0, lift, 0)), rotation
+    if style.tied:
+        middle = mul(add(joints["LeftSki"][0], joints["RightSki"][0]), .5)
+        along = rotate(joints["LeftSki"][1], (0, 0, 1))
+        beside = rotate(joints["LeftSki"][1], (1, 0, 0))
+        for side, sign in SIDES:
+            position, rotation = joints[side + "Pole"]
+            grip = add(middle, add(mul(along, .36 + .03 * sign), mul(beside, .062)))
+            joints[side + "Pole"] = mix3(position, grip, style.tied), slerp(rotation, frame_turn(POLE_SHAFT, (1, 0, 0), along, (1, 0, 0)), style.tied)
 
 
 def skier_pose(style, root=(0, 0, 0), heading=IDENTITY):
@@ -514,7 +529,7 @@ def skier_pose(style, root=(0, 0, 0), heading=IDENTITY):
     if style.lost:
         position, rotation = joints["RightSki"]
         joints["RightSki"] = (mix3(position, (style.lost_x, style.lost_y, style.lost_z), style.lost), slerp(rotation, angles(-style.lost_tip, style.lost_yaw), style.lost))
-    if style.carry or style.under or style.low or style.upright or style.apart or style.laid:
+    if style.carry or style.under or style.low or style.upright or style.apart or style.laid or style.racked:
         carry_skis(joints, style, chest, chest_rot)
     if style.both or style.stuck:
         held, held_rot = joints["LeftPole"]
@@ -524,6 +539,10 @@ def skier_pose(style, root=(0, 0, 0), heading=IDENTITY):
         for side, sign in SIDES if style.stuck else ():
             position, rotation = joints[side + "Pole"]
             joints[side + "Pole"] = (mix3(position, stuck_grip(sign), style.stuck), slerp(rotation, stuck_turn(sign), style.stuck))
+    if style.buried:
+        for side, _ in SIDES:
+            for joint in (side + "Ski", side + "Pole"):
+                joints[joint] = add(joints[joint][0], (0, -BURIED * style.buried, 0)), joints[joint][1]
     heading = qmul(heading, axis_angle((0, 1, 0), style.turn)) if style.turn else heading
     for name in JOINTS:
         if name != "Root":

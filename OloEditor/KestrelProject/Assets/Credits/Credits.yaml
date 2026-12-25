@@ -502,6 +502,8 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Props/RescueSled/
     Licence: KESTREL-Proprietary
+  - Path: Models/Props/SkiPair/
+    Licence: KESTREL-Proprietary
   - Path: Models/Rock/Crag/
     Licence: CC0-1.0
     Notice: Models/Rock/Crag/NOTICE.txt

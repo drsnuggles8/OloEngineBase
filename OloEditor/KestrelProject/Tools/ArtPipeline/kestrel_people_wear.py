@@ -332,11 +332,12 @@ def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, cuff: float = 0
     grip = np.minimum(ring, _round(np.maximum(s.outline(low, full), s.outline(low + 0.012, full)), 8) + 0.004)
     close = lambda angle: np.interp(angle, turn_, grip, period=2 * math.pi)  # noqa: E731
     knee, high = low + cuff + 0.010, s.top + air
+    full_ = 2.0 if pompom else 2.45  # without a pompom one sees the tip, and that is round
 
     def crown(angle, h):
         """The body of the cap at a height above the skull's axis point."""
         t = np.clip((h - knee) / (high - knee), 0, 1)
-        r = (at(angle) + 0.0070 + 0.0065 * soft_step(low + cuff - 0.012, knee + 0.014, h)) * np.maximum(1 - t**2.0, 0) ** (1 / 1.75)
+        r = (at(angle) + 0.0070 + 0.0065 * soft_step(low + cuff - 0.012, knee + 0.014, h)) * np.maximum(1 - t**full_, 0) ** (1 / (full_ - 0.25))
         gathers = 0.5 + 0.5 * np.cos(8 * angle + 0.9 * np.sin(2 * angle + seed))  # drawn together at the top
         r = np.maximum(r * (1 - 0.075 * soft_step(0.45, 0.95, t) * gathers), 0.0012)
         p = s.at(angle, h, r)

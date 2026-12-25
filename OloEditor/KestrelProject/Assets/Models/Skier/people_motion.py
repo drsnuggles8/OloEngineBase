@@ -11,7 +11,7 @@ does, so the game can play one without the other.
 from dataclasses import replace
 from math import cos, sin, sqrt, tau
 
-from skier_pose import LAID, TRAIL, UPRIGHT, Arm, Leg, Style, add, ease, loop, mix, mul, poses, pulse, ripple, stuck_grip, track, unit
+from skier_pose import LAID, RACKED, TRAIL, UPRIGHT, Arm, Leg, Style, add, ease, loop, mix, mul, poses, pulse, ripple, stuck_grip, track, unit
 
 HALF = .5
 
@@ -241,6 +241,47 @@ def holding_skis():
     """Stands with the skis on the shoulder."""
     return standing().but(carry=1, both=1, right_arm=ON_THE_SKIS,
                           left_arm=Arm(**STICK), left=Leg(x=.115, z=.030, yaw=.15), right=Leg(x=-.105, z=-.010, yaw=-.12))
+
+
+def stand_with_skis(phase):
+    """Waits with the skis on the shoulder: a look to the left, away from them, the weight on the other leg, and the load
+    hitched up when it has begun to press. Begins and ends as holding_skis, where PutOnSkis begins."""
+    left = pulse(phase, .07, .15, .25, .34)
+    across = pulse(phase, .30, .42, .80, .95)
+    hitch = pulse(phase, .55, .585, .61, .67)
+    dips = pulse(phase, .51, .55, .56, .60)
+    return breathing(holding_skis(), phase, 2).add(
+        look=.62 * left - .06 * across, yaw=.13 * left - .03 * across, nod=.03 * left - .05 * hitch, x=.058 * across, hip_roll=.105 * across, roll=-.045 * across, hip_yaw=-.08 * across,
+        height=-.016 * dips + .010 * hitch, shrug=.026 * hitch, right_arm_y=.012 * hitch, left_x=-.012 * across, pitch=.02 * dips - .015 * hitch)
+
+
+def take_skis(phase):
+    """Takes a pair of skis down from a coach: it stands against the back of the coach, .62 m ahead, its poles tied to it.
+    Reaches up, lifts it off, sets it on its tails beside the right foot, takes the poles in the left hand and swings it onto
+    the shoulder. Begins as Stand, ends as StandWithSkis. Backwards it puts them up again."""
+    end = holding_skis()
+    held = dict(hold=1, slack=.7, elbow=.15, px=.0, py=-.98, pz=.10, long=.04)
+    firm = dict(hold=1, slack=0, elbow=.15, px=.0, py=-1, pz=.02)  # round the poles
+    begin = standing().but(carry=1, upright=1, racked=1, tied=1, both=1)
+    x, y, z = RACKED
+    level = begin.but(x=0, z=0, hip_roll=0, roll=0, hip_yaw=0, yaw=0, tilt=0, look=0, left=Leg(x=.105, z=.030, yaw=.10), right=Leg(x=-.105, z=-.010, yaw=-.10))
+    high = level.but(height=.968, z=.055, pitch=.06, nod=-.42, shrug=.045, left_arm=Arm(hx=x + .070, hy=1.640, hz=z - .055, **held), right_arm=Arm(hx=x - .065, hy=1.900, hz=z - .055, **held)).add(left_heel=.22, right_heel=.22)
+    # The hands come up before the chest, not swung out at the end of straight arms.
+    bends = level.but(height=.957, nod=-.12, shrug=.012, left_arm=Arm(hx=.120, hy=1.260, hz=.290, **{**held, "elbow": .05}), right_arm=Arm(hx=-.190, hy=1.300, hz=.290, **{**held, "elbow": .05}))
+    off = high.but(raised=.055, nod=-.46, height=.972).add(left_arm_hy=.055, right_arm_hy=.055)
+    free = off.but(racked=.72, raised=.02, nod=-.20, height=.950, z=.010, pitch=.03, left_arm=Arm(hx=x + .040, hy=1.420, hz=.440, **held), right_arm=Arm(hx=x - .120, hy=1.690, hz=.430, **held)).add(left_heel=-.16, right_heel=-.16)
+    down = level.but(racked=0, height=.935, pitch=.12, nod=.20, look=-.30, yaw=-.16, left_arm=Arm(hx=UPRIGHT[0] + .060, hy=UPRIGHT[1] + .300, hz=UPRIGHT[2] - .010, **firm),
+                     right_arm=Arm(hx=UPRIGHT[0] - .035, hy=UPRIGHT[1] + .070, hz=UPRIGHT[2] - .020, **held))
+    parts = down.but(tied=0, look=-.12, nod=.14, yaw=-.08, left_arm=Arm(**{**STICK, "x": .180, "y": -.330, "z": .290}))
+    lifts = down.but(tied=.45, look=-.20, nod=.18, left_arm=Arm(hx=-.110, hy=1.310, hz=.215, **firm))  # the poles come away from the skis upright
+    # Past the head on its right: first onto the slant, then up.
+    swings = parts.but(upright=.42, look=.16, yaw=.02, nod=.08, tilt=.06, roll=.03, height=.945, left_arm=Arm(**STICK), right_arm=Arm(x=-.285, y=.045, z=.315, elbow=.12, slack=.6, px=.0, py=-.35, pz=.94))
+    return poses(phase, (0, begin), (.03, begin), (.17, bends), (.31, high), (.34, high), (.39, off), (.48, free), (.61, down), (.64, down), (.69, lifts), (.75, parts), (.88, swings), (.97, end), (1, end))
+
+
+def empty_handed(style):
+    """The same posture of somebody on foot who has neither skis nor poles with them, on a body that has."""
+    return style.but(buried=1)
 
 
 def put_on_skis(phase, queue):

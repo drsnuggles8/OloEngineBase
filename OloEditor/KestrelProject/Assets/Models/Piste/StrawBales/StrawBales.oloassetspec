@@ -1,0 +1,52 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2292).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: StrawBale.gltf
+      Kind: SmallProp
+      Size: [0.91, 0.4, 0.62]
+      Footprint: [-0.5, -0.35, 0.5, 0.35]
+      CloseUps:
+        - [1.0, 0.9, 1.4, 0, 0.2, 0, 44]
+      Notes:
+        Good: >-
+          Pressed straw that bulges between its two wires.
+        Not there yet: >-
+          One bale; turn it to vary.
+    - Mesh: StrawBaleSnow.gltf
+      Kind: SmallProp
+      Size: [0.91, 0.44, 0.62]
+      Footprint: [-0.5, -0.35, 0.5, 0.35]
+      CloseUps:
+        - [1.0, 0.9, 1.4, 0, 0.2, 0, 44]
+      Notes:
+        Good: >-
+          The same with a cap of snow.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet; one fixed depth of snow.
+    - Mesh: StrawWall.gltf
+      Kind: SmallProp
+      Size: [3.7, 0.73, 2.16]
+      Footprint: [-1.9, -1.05, 1.85, 1.15]
+      CloseUps:
+        - [2.2, 1.7, 3.4, 0, 0.4, 0, 44]
+        - [0.6, 1.1, 1.6, 0.2, 0.5, 0.8, 46]
+      Notes:
+        Good: >-
+          Two courses, laid over each other's joints, no bale quite in line.
+        Not there yet: >-
+          Fits one width of tower foot; the game does not place it yet.
+    - Mesh: StrawWallSnow.gltf
+      Kind: SmallProp
+      Size: [3.7, 0.77, 2.16]
+      Footprint: [-1.9, -1.05, 1.85, 1.15]
+      CloseUps:
+        - [2.2, 1.7, 3.4, 0, 0.4, 0, 44]
+      Notes:
+        Good: >-
+          The same with snow on top.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet; one fixed depth of snow.

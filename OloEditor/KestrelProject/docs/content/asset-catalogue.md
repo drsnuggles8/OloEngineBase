@@ -68,10 +68,10 @@ and not by the slice.
 | First-aid hut | `kestrel.building.first_aid_hut`; #1857 | 1950 | P1 | CP4 | 2–6 | close | snow, lit | none | kit | 30,000 | S | **made**, with snow |
 | Groomer depot | `kestrel.building.groomer_depot`; #1738 | 1952 | P1 | CP4 | 1–2 | station | snow, lit, doors open | doors | kit | 40,000 | M | **made**: closed, open and with snow |
 | Pump house | `kestrel.building.reservoir`; [W-06](../gameplay/snow-and-weather.md#w-06) | 1963 | P1 | CP4 | 1–3 | station | snow | none | kit | 25,000 | S | **made**, with snow |
-| Maintenance workshop | #1856 (pool only, no building decided) **P** | 1950 | P2 | CP4 | 1 | station | snow, lit | none | kit | 40,000 | M | none |
-| Ski rental shop | **P** | 1950 | P2 | CP5 | 1–2 | close | snow, lit | none | kit | 30,000 | S | none |
+| Maintenance workshop | #1856 (pool only, no building decided) **P** | 1950 | P2 | CP4 | 1 | station | snow, lit | none | kit | 40,000 | M | **made** (#2292), with snow; not in the game |
+| Ski rental shop | **P** | 1950 | P2 | CP5 | 1–2 | close | snow, lit | none | kit | 30,000 | S | **made** (#2292), with snow; not in the game |
 | Kiosk (tea, sausages) | approved 2026-12-22 | 1950 | P2 | CP3 | 2–6 | close | snow, lit | none | kit | 15,000 | S | **made**, with snow; no definition yet |
-| Patrol lookout at the summit | #1857, **P** | 1950 | P2 | CP4 | 1–3 | slope | snow | none | kit | 15,000 | S | none |
+| Patrol lookout at the summit | #1857, **P** | 1950 | P2 | CP4 | 1–3 | slope | snow | none | kit | 15,000 | S | **made** (#2292), with snow; not in the game |
 | Farmhouses (3) | the valley is inhabited, approved 2026-12-22 ([D-001](../VISION.md#d-001), [U-01](../experience/art-direction.md#u-01)) | 1950 | P1 | CP5 | 30–80 | slope | snow, lit | none | kit | 15,000 | M for three | **made**: log, rendered, with barn, each with snow |
 | Hay barns (2) | approved 2026-12-22; on every slope in the period photographs | 1950 | P1 | CP5 | 40–120 | station | snow | none | kit | 5,000 | S | **made**: log and boards, each with snow |
 | Village church | approved 2026-12-22 | 1950 | P2 | CP5 | 1–2 | slope | snow, lit | none | kit | 20,000 | M | **made**, with snow |
@@ -116,9 +116,9 @@ It is what makes a slope read as a piste rather than a white field. The game pla
 | Avalanche warning board and flag | #1739, #1857 | 1950 | P1 | CP4 | 5–20 | close | danger levels | flag | kit | 1,500 | S | **made**, three dangers, with snow |
 | Snow fence (slatted, on the ridges) | wind-blown snow, approved 2026-12-22 | 1950 | P1 | CP5 | 50–300 m | slope | half buried | none | kit | 800 per 3 m; drift 2,700 | S | **made**, bare and drifted in |
 | Queue fence and rope lanes | #1861's queues | 1950 | P1 | CP3 | 10–40 | close | snow | none | kit | 1,000; snow 2,000 | S | **made**, with snow, and the lift's painted rail |
-| Safety net and straw bales at towers | **P**, period practice | 1950 | P2 | CP5 | 20–60 | station | snow | none | kit + CC0 straw | 1,200 | S | none |
-| Panorama board with the piste map | **P** ([W-15](../gameplay/snow-and-weather.md#w-15) shows maps in the UI) | 1950 | P2 | CP3 | 2–6 | close | snow | none | kit | 2,000 | S | none |
-| Race gates and finish banner | [D-009](../VISION.md#d-009), later | 1950 | P3 | — | 30 | station | — | flags | kit | 300 | S | none |
+| Safety net and straw bales at towers | **P**, period practice | 1950 | P2 | CP5 | 20–60 | station | snow | none | kit + CC0 straw | 1,200 | S | **straw made** (#2292): one bale and a half ring; not in the game. No net |
+| Panorama board with the piste map | **P** ([W-15](../gameplay/snow-and-weather.md#w-15) shows maps in the UI) | 1950 | P2 | CP3 | 2–6 | close | snow | none | kit | 2,000 | S | **made** (#2292), with snow; not in the game |
+| Race gates and finish banner | [D-009](../VISION.md#d-009), later | 1950 | P3 | — | 30 | station | — | flags | kit | 300 | S | **made** (#2292): red, blue, banner; not in the game |
 
 ## Props
 

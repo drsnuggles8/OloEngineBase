@@ -167,8 +167,13 @@ shoulders, arms that swing further back than forward. `WALK_LENGTH` and `SKIS_LE
 of two steps: play a clip at the speed of the person's own way, or the feet skate. The yardstick is a walk past the
 camera in *Health: Your Posture* (Centron, 1953, public domain, Internet Archive `HealthYo1953`, frames
 6640 to 6733), looked at and not copied. `Walk` has the skis on the shoulder, `WalkUnderArm` and
-`WalkInHand` as their names say, both poles in the left hand. `PutOnSkis` begins with the skis on the
+`WalkInHand` as their names say, both poles in the left hand. `StandWithSkis` waits with them on
+the shoulder, and `PutOnSkis` begins with the skis on the
 shoulder and ends as `Queue`; backwards it takes them off.
+
+`TakeSkis` takes a pair down from the back of a coach that stands .62 m ahead: the skis lean there upright, from 1.15 m to 3.06 m
+above the snow (`RACKED`). It begins as `Stand` and ends as `StandWithSkis`; backwards it puts them up. `OnFoot` and
+`StandOnFoot` are `WalkShoes` and `Stand` for a body that has skis but none with it now: they are 6 m below the ground (`BURIED`).
 
 Clips on foot (`WalkShoes`, `Stand`, `Talk`, `SitDown`, `Sit`, `SitTalk`, `Eat`, `PullRoller`,
 `Shovel`) are for bodies without skis and poles. A tool can hang on a pole joint

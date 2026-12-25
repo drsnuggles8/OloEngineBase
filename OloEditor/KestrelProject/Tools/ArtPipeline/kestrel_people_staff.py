@@ -943,14 +943,14 @@ def patroller() -> Figurine:
     f.add(Part("belt", "Outfit", waist["belt"], (150, 60, 32), front_back, belt_leather, share={"all": 0.8}, reach=0.010))
     f.add(Part("buckle", "Outfit", waist["buckle"], (36, 18, 10), lambda c, n, p: np.zeros(len(c), int), paint.brass, share={"all": 1.0}, reach=0.006, subdivide=0))
     f.add(Part("roll", "Outfit", roll, (120, 56, 30), front_back, paint.roll_collar, fields=neck_axis))
-    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.895, lambda p: 0.030 * step(0.818, 0.860, p[:, 1])), (590, 350, 186), legs, partial(paint.ski_trousers, cloth=paint.loden), both_sides=(0, 1), keep=crotch, **folds))
+    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.895, lambda p: 0.030 * step(0.818, 0.860, p[:, 1])), (562, 340, 184), legs, partial(paint.ski_trousers, cloth=paint.loden), both_sides=(0, 1), keep=crotch, **folds))
     f.add(Part("straps", "Outfit", tucked_in(laid_on(strap, jacket), jacket), (180, 72, 28), front_back, pack_leather, share={"all": 0.8}, reach=0.010, subdivide=0, mirror=True))
     pack_panels = lambda c, n, part: np.where(n[:, 2] < -0.55, 0, np.where(n[:, 2] > 0.6, 3, np.where(c[:, 0] > 0, 1, 2)))  # noqa: E731
     f.add(Part("pack", "Outfit", rucksack(ja), (240, 112, 46), pack_panels, pack_canvas, share={0: 0.85, 1: 0.6, 2: 0.6, 3: 0.15}, reach=0.014))
     f.add(Part("blanket", "Outfit", blanket_roll(ja), (140, 68, 30), lambda c, n, part: np.where(np.abs(n[:, 0]) > 0.7, 2 + (n[:, 0] > 0), (n[:, 1] < 0).astype(int)), blanket, share={0: 0.7, 1: 0.4, 2: 0.6, 3: 0.6}, reach=0.012))
     f.add(Part("rope", "Outfit", rope_coil(ja), (204, 100, 46), lambda c, n, part: np.where(n[:, 2] < 0.15, 0, 2) + (c[:, 0] > 0), hemp, share={0: 1.0, 1: 1.0, 2: 0.3, 3: 0.3}, reach=0.010))
     cap = outfits.knitted(f, seed=5, pompom=0.0, cuff=0.050, air=0.036, slouch=0.022)
-    dress_head(f, counts=(1570, 740, 344), cap=cap, collar=outfits.above(1.496))
+    dress_head(f, counts=(1545, 735, 344), cap=cap, collar=outfits.above(1.496))
     f.strips = outfits.short(m)[1]
     gear(f, "hickory", cap=cap)
     return f

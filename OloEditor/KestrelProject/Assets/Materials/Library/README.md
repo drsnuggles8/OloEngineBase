@@ -34,7 +34,7 @@ python OloEditor/KestrelProject/Tools/ArtPipeline/build_scans.py --check
 Five more trim sheets, for slopes, machines and props, have their layout and painters in
 `Tools/ArtPipeline/kestrel_slope_sheets.py` and a script of their own: `TrimSlope` (sign paint, peeled poles, planks, bamboo,
 hemp, iron, cloth), `TrimSigns` (every lettered board, disc and plate, and the clock's dial), `TrimBoards` (markers and arrow boards without text,
-with their post, for the names the game writes), `TrimProps` (striped canvas, beech, barrel
+with their post, for the names the game writes; also the signs of rental, workshop and lookout, a blue flag, straw and the finish banner), `TrimProps` (striped canvas, beech, barrel
 oak, light metal, wool) and `TrimMachine` (the groomer's paint, track, glass and lamps).
 
 ```powershell
