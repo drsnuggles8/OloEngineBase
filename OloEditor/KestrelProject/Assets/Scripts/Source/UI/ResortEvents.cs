@@ -53,12 +53,10 @@ namespace Kestrel.UI
                 m_Welcome = !view.InSkiSeason && view.Now < ResortCalendar.SecondsPerDay &&
                             (view.Buildings?.Count ?? 0) == 0 && (view.Lifts?.Count ?? 0) == 0;
             }
-            // Outside an advance the clock does not jump by an hour: that is a later save.
-            bool jumped = !learn && !view.Advancing && view.Now - m_Now > QuietSeconds;
             m_Started = true;
             m_Now = view.Now;
 
-            // The player builds one thing at a time. A loaded game brings all of its own at once, sometimes a
+            // Every load starts the HUD anew, so this is all a loaded game can bring. The player builds one thing at a time. A loaded game brings all of its own at once, sometimes a
             // frame after its clock.
             IBuildingView added = null;
             int appeared = 0;
@@ -69,8 +67,8 @@ namespace Kestrel.UI
                 added = building;
                 ++appeared;
             }
-            bool loading = learn || jumped || m_AwaitsBuildings;
-            m_AwaitsBuildings = (learn || jumped) && appeared == 0;
+            bool loading = learn || m_AwaitsBuildings;
+            m_AwaitsBuildings = learn && appeared == 0;
             if (appeared == 1 && !loading && IsNew(view, added))
                 Add(view.Date, NotificationKind.Info, $"{added.Name} built", building: added.Id);
             // One look later than the first, when a loaded game would have shown what stands there.

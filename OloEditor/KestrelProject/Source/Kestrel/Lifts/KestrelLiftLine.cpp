@@ -1079,7 +1079,7 @@ namespace Kestrel::LiftLine
 
         // How far along the ray a stretch is first within reach of it: where the two come closest, or at an end of
         // the stretch. A rope that starts beside the eye and leaves the ray slowly is still under the pointer farther
-        // on, and a click on a tower's foot comes closest where the tower meets the ground: its top is met before.
+        // on.
         std::optional<f64> Approach(const glm::dvec3& origin, const glm::dvec3& direction, const glm::dvec3& a, const glm::dvec3& b, f64 reach)
         {
             std::optional<f64> nearest;
@@ -1102,7 +1102,7 @@ namespace Kestrel::LiftLine
             return nearest;
         }
 
-        // A box that turns with the line: half as wide as `half`, `low` to `high` in height.
+        // A box that stands on the ground and turns with the line: half as wide as `half`, `low` to `high` in height.
         std::optional<f64> EnterStation(const glm::dvec3& origin, const glm::dvec3& direction, const glm::dvec2& centre, const glm::dvec2& forward, f64 half, f64 low, f64 high)
         {
             const glm::dvec2 across(forward.y, -forward.x);
@@ -1158,7 +1158,13 @@ namespace Kestrel::LiftLine
                 keep(EnterStation(origin, direction, line.PointAt(support.Distance), line.Direction(), kStationReach, support.Ground - 1.0,
                                   support.Ground + support.Height + 1.5));
             else
-                keep(Approach(origin, direction, place(support, 0.0), place(support, support.Height), kTowerReach));
+            {
+                // As thick as a pointer means it: a click on its foot meets it before the ground there. Half a rope's
+                // reach from afar, or it would cover the house beside it.
+                const glm::dvec3 middle = place(support, 0.5 * support.Height);
+                keep(EnterStation(origin, direction, line.PointAt(support.Distance), line.Direction(),
+                                  std::max(kTowerReach, 0.5 * glm::distance(origin, middle) * kPointerReach), support.Ground, support.Ground + support.Height));
+            }
         }
         return nearest;
     }

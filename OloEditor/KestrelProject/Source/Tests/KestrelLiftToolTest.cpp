@@ -278,7 +278,7 @@ namespace Kestrel::Tests
         EXPECT_TRUE(towards({ 120.0, 142.0, 160.0 }, LL::Part::Solid).has_value());
         const glm::dvec3 tower{ 60.0, 125.0, 80.0 };
         ASSERT_TRUE(towards(tower, LL::Part::Solid).has_value());
-        EXPECT_NEAR(*towards(tower, LL::Part::Solid), glm::distance(eye, tower), 0.5);
+        EXPECT_NEAR(*towards(tower, LL::Part::Solid), glm::distance(eye, tower), 3.0);
 
         // The rope is met between the supports, and does not hide anything.
         const glm::dvec3 rope{ 30.0, 115.5, 40.0 };
@@ -294,9 +294,10 @@ namespace Kestrel::Tests
         const auto above = LL::HitBy(line, LL::Part::Solid, { 60.0, 328.0, 80.0 }, { 0.0, -1.0, 0.0 }, 1.0e6);
         ASSERT_TRUE(above.has_value());
         EXPECT_NEAR(*above, 200.0, 0.5);
-        // A click on a tower's foot, where the ground is as near: seen from far, and from almost straight above.
+        // A click on a tower's foot, where the ground is as near: from the usual view, from far, from almost
+        // straight above, and level from down the hill.
         const glm::dvec3 foot{ 60.0, 120.0, 80.0 };
-        for (const glm::dvec3 from : { glm::dvec3(60.0, 1120.0, -920.0), glm::dvec3(62.0, 420.0, 80.0) })
+        for (const glm::dvec3 from : { eye, glm::dvec3(60.0, 1120.0, -920.0), glm::dvec3(62.0, 420.0, 80.0), glm::dvec3(60.0, 121.0, -20.0) })
         {
             const auto met = LL::HitBy(line, LL::Part::Solid, from, glm::normalize(foot - from), glm::distance(from, foot) - 0.01);
             EXPECT_TRUE(met.has_value()) << "from a height of " << from.y;
