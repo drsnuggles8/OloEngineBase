@@ -138,6 +138,8 @@ TEST_F(TestTempDirRemoval, ADirectoryMarkedForRemovalIsGoneWhenItsTestHasEnded)
     EXPECT_TRUE(std::filesystem::exists(s_Removed / "sub" / "file.txt")) << "it must stay until the test has ended";
 
     EXPECT_NONFATAL_FAILURE(OloEngine::Tests::RemoveAtTestEnd(OloEngine::Tests::TempRoot()), "RemoveAtTestEnd()");
+    EXPECT_NONFATAL_FAILURE(OloEngine::Tests::RemoveAtTestEnd(OloEngine::Tests::TempRoot() / "."), "RemoveAtTestEnd()");
+    EXPECT_NONFATAL_FAILURE(OloEngine::Tests::RemoveAtTestEnd(OloEngine::Tests::TempRoot() / ".."), "RemoveAtTestEnd()");
 }
 
 // Under `--gtest_repeat` this case runs several times in ONE process and resolves

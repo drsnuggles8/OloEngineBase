@@ -217,7 +217,7 @@ namespace OloEngine::Tests
     void RemoveAtTestEnd(const std::filesystem::path& dir)
     {
         // Only a direct child of this process's root: anything else is not this helper's to delete.
-        if (dir.parent_path() != TempRoot() || dir.filename().empty())
+        if (dir.parent_path() != TempRoot() || dir.filename().empty() || dir.filename() == "." || dir.filename() == "..")
         {
             ADD_FAILURE() << "TestTempDir: RemoveAtTestEnd() takes a directory TempDir() returned; got '" << dir.string() << "'";
             return;
