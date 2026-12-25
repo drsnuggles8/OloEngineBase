@@ -1,0 +1,8 @@
+UserSettings:
+  SchemaVersion: 1
+  Display:
+       Width: 60
+  Audio:
+    MasterVolume: 0.35
+  Interface:
+    Theme: gaciint

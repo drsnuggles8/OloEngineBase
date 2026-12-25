@@ -1,0 +1,14 @@
+UserSettings:
+  SchemaVersion: 1
+  Display:
+    Mode: less
+    W: 0
+    Heigh: 0
+    Refre: 0
+  Graphics:
+    Preset: High
+    Ss: t
+    SoftShado: fale
+    AmbiehVolume: 1
+  Interface:
+    Theme: ""

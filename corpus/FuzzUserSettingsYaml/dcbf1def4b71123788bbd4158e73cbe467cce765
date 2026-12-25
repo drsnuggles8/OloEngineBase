@@ -1,0 +1,10 @@
+UserSettings:
+  SchemaVersion: 1
+  Display:
+  Graphics:
+  B: false
+  der: 5.0
+  Interface:
+    Thc1
+  Dlc: true
+  G:   
