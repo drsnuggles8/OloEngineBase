@@ -460,7 +460,8 @@ namespace Kestrel::ResortSound
                 const auto follow = [&](f32& value, f32 timeConstant)
                 {
                     value += (target - value) * (1.0f - std::exp(-seconds / timeConstant));
-                    if (!turns && value < 0.01f)
+                    // Not sooner: a silent motor has no pitch, and the bed is still fading.
+                    if (!turns && value < 1.0e-3f)
                         value = 0.0f;
                 };
                 follow(machine.Drive, kSwitch);
