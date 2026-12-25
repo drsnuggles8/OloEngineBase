@@ -186,6 +186,8 @@ overlay's notes and the pointer text cannot disagree. The skill mix is
   not checked by the patrol yet, a dear day pass, or opened after the morning's arrivals;
 - lifts, pistes and buildings that were built but never tested or never opened, as notes.
 
+The sign counts every row and is red only when one is more than a note.
+
 It cannot name yet, because no view publishes it: idle crews, unhappy guests (the rating's panel names what costs stars, #1860), a declined loan and why a building cannot stand somewhere. #2177 completes the
 list; a row without a known remedy says only what and why.
 

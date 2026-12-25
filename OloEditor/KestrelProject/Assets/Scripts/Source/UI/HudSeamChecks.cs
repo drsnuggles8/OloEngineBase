@@ -1290,6 +1290,10 @@ namespace Kestrel.UI
             ExpectEqual(remedy, problems[3].Helps, "and so is what helps");
             Expect(!problems[0].HasPlace && problems[1].HasPlace, "money has no place to show, a lift does");
             ExpectEqual(0, ProblemList.Collect(new ClockOnly()).Count, "nothing published, nothing wrong");
+            // A serious row threw in the theme without a form, and the rows after it kept their old words.
+            foreach (KestrelForm form in Enum.GetValues(typeof(KestrelForm)))
+                foreach (ProblemLevel level in Enum.GetValues(typeof(ProblemLevel)))
+                    Expect(!ProblemsPanel.HasTriangle(form, level) || level == ProblemLevel.Serious, $"{form} draws a row of level {level}");
         }
 
         // Every part a form cuts, in every theme with one: usable numbers, and an ink that reads at 4.5:1
