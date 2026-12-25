@@ -299,6 +299,10 @@ namespace Kestrel.UI
             Expect(!problems[2].HasPlace && problems[2].Things.Length == 0, "the guests' trouble has no place");
             Expect(problems[2].DailyEvent == "Guests go home hungry." && problems[0].DailyEvent.Length == 0, "what the feed says once a day");
             ExpectEqual("It has no operator.", ProblemList.WhyOf(problems, 14), "the Built tab names every one of them");
+            var closedToday = new ClockOnly { Wrong = Array.Empty<ResortProblem>() };
+            closedToday.Placed.Add(new PlacedThing { Id = 42, Name = "Ticket office", Closures = BuildingClosures.Daily });
+            closedToday.Says[42] = new[] { new ResortProblem(ProblemLevel.Expected, "Ticket office is closed for now", "Closed for the day.", "") };
+            ExpectEqual("Closed for the day.", BuildMenuModel.Built(new[] { PlacedTicketOfficeFixture() }, closedToday)[0].Reason, "one closed for the day says so in the Built tab, though it is no problem");
             Expect(ProblemList.WhyOf(problems, 15) == null && ProblemList.WhyOf(null, 14) == null, "and nothing about a thing that works");
             ExpectEqual(0, ProblemList.Parse("", line => -1).Count, "nothing is wrong");
             ExpectEqual(0, ProblemList.Collect(new ClockOnly()).Count, "a view that knows of no problems has none");
@@ -388,6 +392,7 @@ namespace Kestrel.UI
             ExpectEqual(0, After(600, one, Of(ProblemLevel.Note, 0, 2)), "a note waits in the list");
             ExpectEqual(0, After(600, one, new ResortProblem(ProblemLevel.Warning, "Guests: icy runs", "It costs 0.6 stars today.", "Groom.", cause: 21)), "the rating's panel tells what costs stars");
             ExpectEqual(1, After(600, both), "another lift in the same row is news");
+            ExpectEqual(3UL, events.All[0].SubjectBuilding, "and a click goes to that one, not to the first of the row");
             ExpectEqual(1, After(600, Of(ProblemLevel.Serious, 5, 3)), "the first of a row is repaired: nothing began");
             ExpectEqual(1, After(600, both), "and it comes back within the hour");
             ExpectEqual(2, After(600, both, Of(ProblemLevel.Serious, 9, 1)), "another cause at the same lift is news");
@@ -962,7 +967,7 @@ namespace Kestrel.UI
             public long BuildCost => 0;
             public ResortDate? Built { get; set; }
             public BuildingLifecycle? Lifecycle { get; set; } = BuildingLifecycle.Open;
-            public BuildingClosures Closures => BuildingClosures.None;
+            public BuildingClosures Closures { get; set; }
             public (int Opens, int Closes)? OperatingHours => null;
             public OloEngine.Vector3 Center => OloEngine.Vector3.Zero;
             public OloEngine.Vector3 Size => OloEngine.Vector3.Zero;

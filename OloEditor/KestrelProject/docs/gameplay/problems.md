@@ -1,7 +1,8 @@
 # Problems: what does not work, why, and what helps
 
-Status: implemented by #2177; the numbers are proposed ([EXP-05](../OPEN_QUESTIONS.md)), not decided, and no human
-has played it. Code: `Source/Kestrel/Presentation/Problems.h`. Applies [G-07](guests-and-networks.md#g-07),
+Status: implemented by #2177. The owner keeps the warning at 14 days of cash and the row from a tenth of a star as they
+are, and a piste without snow as a warning (2026-12-25); the other numbers are proposed ([EXP-05](../OPEN_QUESTIONS.md)),
+not decided. No human has played it. Code: `Source/Kestrel/Presentation/Problems.h`. Applies [G-07](guests-and-networks.md#g-07),
 [AUD-14](../experience/art-direction.md#aud-14) and constitution principles 4 and 7.
 
 The player always learns why something does not work, and what to do. One reading of the game's state feeds the list

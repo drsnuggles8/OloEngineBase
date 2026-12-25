@@ -162,8 +162,12 @@ namespace Kestrel.UI
                 StatusBadge badge = InfoPanel.BuildingBadge(building?.Lifecycle, building?.Closures ?? BuildingClosures.None);
                 string refusal = null;
                 refusals?.TryGetValue(record.Id, out refusal);
-                string note = !string.IsNullOrEmpty(refusal) ? $"Refused: {refusal}"
-                    : ProblemList.WhyOf((view as IResortProblems)?.Problems, record.Id) ?? $"Paid {KestrelMoney.FormatMoney(record.Cost)}";
+                var source = view as IResortProblems;
+                string note = !string.IsNullOrEmpty(refusal) ? $"Refused: {refusal}" : ProblemList.WhyOf(source?.Problems, record.Id);
+                // Closed for the day as the player set it is no problem of the list, and still worth a word here.
+                if (note == null && building != null && building.Lifecycle == BuildingLifecycle.Open && building.Closures != BuildingClosures.None && source?.About(record.Id) is IReadOnlyList<ResortProblem> about && about.Count > 0)
+                    note = about[0].Why;
+                note = note ?? $"Paid {KestrelMoney.FormatMoney(record.Cost)}";
                 rows.Add(new BuildMenuRow(record.Id.ToString(), record.Name, badge.Label, true, false, note, badge.Glyph, badge.Tone));
             }
             return rows.ToArray();

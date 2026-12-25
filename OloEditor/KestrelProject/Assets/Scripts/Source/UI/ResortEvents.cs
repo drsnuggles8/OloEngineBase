@@ -93,10 +93,16 @@ namespace Kestrel.UI
                 // By what is wrong and with which thing, not by the row: things with one cause share a row, and
                 // the first of them can change while nothing new happened.
                 bool isNew = false;
+                ulong which = 0; // the first new one of the row
                 if (problem.Things.Length == 0)
                     isNew = Raise(problem.Level, problem.Cause, 0, daily, view.Now);
                 foreach (ulong thing in problem.Things)
-                    isNew |= Raise(problem.Level, problem.Cause, thing, daily, view.Now);
+                {
+                    if (!Raise(problem.Level, problem.Cause, thing, daily, view.Now))
+                        continue;
+                    isNew = true;
+                    which = which != 0 ? which : thing;
+                }
                 // A day nobody comes for want of snow stands for the snow's own row: that is not news when it is back at midnight.
                 if (problem.Cause == NobodyComes.Cause)
                     foreach (ulong thing in problem.Things)
@@ -116,7 +122,9 @@ namespace Kestrel.UI
                     // What comes by itself is said with it, and the entry goes after a minute. With snow guns the forecast is part of what helps.
                     string forecast = problem.Outlook.Length > 0 ? problem.Outlook : problem.Cause == ProblemList.NoSnow ? problem.Helps : "";
                     Add(view.Date, problem.Level == ProblemLevel.Serious ? NotificationKind.Problem : NotificationKind.Warning,
-                        forecast.Length > 0 ? $"{problem.What}. {forecast}" : problem.What, problem.Lift, problem.Building, passes: forecast.Length > 0);
+                        forecast.Length > 0 ? $"{problem.What}. {forecast}" : problem.What,
+                        // A click goes to the one it is about, which need not be the first of its row.
+                        which == 0 || which == problem.Building ? problem.Lift : -1, which != 0 ? which : problem.Building, passes: forecast.Length > 0);
                 }
             }
             if (ForgottenThings.InSeason(view, problems) is (string text, ulong forgotten) && Raise(ProblemLevel.Note, ForgottenThings.Cause, 0, false, view.Now) && !loading)
