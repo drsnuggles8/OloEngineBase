@@ -17,6 +17,10 @@
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Scene/Scene.h"
 
+#if OLO_ENABLE_CSHARP_SCRIPTING
+#include <mono/metadata/object.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 
@@ -208,7 +212,7 @@ namespace Kestrel::PisteReport
         MonoString* ScriptGetShape(u64 record, MonoArray* numbers, MonoArray* heights)
         {
             const Scene* scene = ScriptEngine::GetSceneContext();
-            if (!scene || !numbers || mono_array_length(numbers) != kShapeNumbers || !heights || mono_array_length(heights) != kProfilePoints)
+            if (!scene || !numbers || mono_array_length(numbers) != kShapeNumbers || !heights || mono_array_length(heights) != static_cast<uintptr_t>(kProfilePoints))
                 return nullptr;
             const auto shape = ShapeOf(*scene, record);
             if (!shape)

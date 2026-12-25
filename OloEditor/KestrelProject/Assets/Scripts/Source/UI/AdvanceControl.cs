@@ -559,6 +559,14 @@ namespace Kestrel.UI
             }
         }
 
+        // The next opening day. The season begins at midnight, so on its first morning that is a year away.
+        private static ulong OpeningAfter(ResortCalendar calendar, IResortStateView view)
+        {
+            ulong opening = calendar.NextMorningOf(calendar.SeasonOpenMonth, calendar.SeasonOpenDay, view.Now);
+            bool begun = view.InSkiSeason && opening / ResortCalendar.SecondsPerDay == view.Now / ResortCalendar.SecondsPerDay;
+            return begun ? calendar.NextMorningOf(calendar.SeasonOpenMonth, calendar.SeasonOpenDay, opening) : opening;
+        }
+
         // "Fri 15 Dec", with the year of another year.
         private static string ShortDay(ResortDate date, ResortDate today)
         {
@@ -587,7 +595,7 @@ namespace Kestrel.UI
                 }
                 case AdvanceTarget.SeasonOpening:
                 {
-                    ulong opening = calendar.NextMorningOf(calendar.SeasonOpenMonth, calendar.SeasonOpenDay, view.Now);
+                    ulong opening = OpeningAfter(calendar, view);
                     return $"{ShortDay(calendar.DateOf(opening), today)}, {InDays(opening, view.Now)}";
                 }
                 case AdvanceTarget.FirstRun:
@@ -613,7 +621,7 @@ namespace Kestrel.UI
             if (money >= Goal)
                 return "You have that already";
             if (!view.InSkiSeason)
-                return $"first income after {HudFormat.DayAndMonth(calendar.DateOf(calendar.NextMorningOf(calendar.SeasonOpenMonth, calendar.SeasonOpenDay, view.Now)))}";
+                return $"first income after {HudFormat.DayAndMonth(calendar.DateOf(OpeningAfter(calendar, view)))}";
             if (!(daily is long result))
                 return "nobody can say when before the first day is over";
             if (result <= 0)
@@ -638,7 +646,7 @@ namespace Kestrel.UI
                 case AdvanceTarget.NextMorning:
                     return TargetLabel(Target, view) == "This morning" ? "Go to this morning" : "Go to tomorrow";
                 case AdvanceTarget.SeasonOpening:
-                    return view.Calendar is ResortCalendar calendar ? $"Go to {HudFormat.DayAndMonth(calendar.DateOf(calendar.NextMorningOf(calendar.SeasonOpenMonth, calendar.SeasonOpenDay, view.Now)))}" : "Go";
+                    return view.Calendar is ResortCalendar calendar ? $"Go to {HudFormat.DayAndMonth(calendar.DateOf(OpeningAfter(calendar, view)))}" : "Go";
                 case AdvanceTarget.FirstRun:
                     return "Go until one opens";
                 case AdvanceTarget.Money:

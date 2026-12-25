@@ -173,14 +173,14 @@ namespace Kestrel.UI
                     if (fixtureStaffing != 0)
                         Expect(expanded.Detail.Contains("Test coverage, no wages"), "explicit lab coverage");
                     else
-                        Expect(expanded.Detail.Contains("Resort limit auto") && expanded.Detail.Contains("Wage "), "paid operators");
-                    Expect(expanded.Summary.Contains("Queue"), "operating line details");
+                        Expect(expanded.Detail.Contains("An operator earns "), "paid operators");
+                    Expect(expanded.Summary.Contains(" waiting, "), "operating line details");
                     Expect(expanded.Detail.Split('\n').Length <= 7, "staff panel fits above dock");
                 }
                 else
                 {
                     Expect(KestrelHud.LineFor(resort, row.Id) == null, "another record cannot select the tow");
-                    Expect(expanded.Detail.Contains("Open without testing"), "piste keeps construction details");
+                    Expect(expanded.Detail.Contains("Until it opens for the first time"), "piste keeps construction details");
                 }
                 Expect(!ConstructionCommands.Undo(row.Id).Accepted, "opening is permanent");
             }
@@ -331,7 +331,7 @@ namespace Kestrel.UI
             ExpectEqual("It has no operator.", problems[0].Why, "why, in the module's words");
             Expect(problems[0].Level == ProblemLevel.Serious && problems[0].Lift == 4 && problems[0].Building == 12 && problems[0].HasPlace, "Show goes to the first of them");
             ExpectEqual("A\tB \\ C lacks snow", problems[1].What, "a piste's name can hold anything");
-            Expect(problems[1].Advice == "It usually opens in about 20 days." && problems[0].Advice.StartsWith("Helps: Raise"), "an outlook is not called help");
+            Expect(problems[1].Advice == "It usually opens in about 20 days." && problems[0].Advice.StartsWith("Helps: Hire"), "an outlook is not called help");
             Expect(problems[1].Lift == -1 && problems[1].Building == 7, "a piste has no lift");
             Expect(!problems[2].HasPlace && problems[2].Things.Length == 0, "the guests' trouble has no place");
             Expect(problems[2].DailyEvent == "Guests go home hungry." && problems[0].DailyEvent.Length == 0, "what the feed says once a day");
@@ -435,8 +435,8 @@ namespace Kestrel.UI
             s_Failures.Clear();
             var service = new SnowServiceView();
             Expect(service.Refresh() && service.HasOrder(1), "Piste order was not published");
-            Expect(service.OrderLabel(1).StartsWith("Normal"), "Expected normal service");
-            Expect(service.Cycle(1).Accepted, "Priority command was refused");
+            Expect(service.PisteOf(1)?.Grooming == PisteService.Order.Normal, "Expected normal service");
+            Expect(service.SetGrooming(1, PisteService.Order.First).Accepted, "Priority command was refused");
             if (s_Failures.Length != 0)
                 throw new InvalidOperationException(s_Failures.ToString());
         }
@@ -1662,6 +1662,8 @@ namespace Kestrel.UI
             ExpectEqual("nobody can say when before the first day is over", Note(AdvanceTarget.Money), "nothing is known yet");
             view.NowSeconds = 60 * day + 6 * 3600;
             ExpectEqual("This morning", AdvanceDialog.TargetLabel(AdvanceTarget.NextMorning, view), "before the lifts open it is today's");
+            view.NowSeconds = 44 * day + 6 * 3600; // 15 December, before the lifts open: the season has begun at midnight
+            ExpectEqual("Sat 15 Dec 1951, in 365 days", Note(AdvanceTarget.SeasonOpening), "the next season is a year away, not this morning");
 
             ExpectEqual("25", AmountField.Apply("2", "5x-", out char finish), "only digits are taken");
             ExpectEqual('\0', finish, "and it goes on");

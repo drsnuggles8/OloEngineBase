@@ -76,7 +76,13 @@ namespace Kestrel.UI
             SetText(m_CancelLabel, "Cancel");
         }
 
-        public bool CancelTyping() => m_Goal.Cancel() | m_Floor.Cancel();
+        public bool CancelTyping()
+        {
+            if (!(m_Goal.Cancel() | m_Floor.Cancel()))
+                return false;
+            m_Dialog.Touch(); // the old amount is back on the screen, also while the game is paused
+            return true;
+        }
 
         public void ApplyStyle()
         {

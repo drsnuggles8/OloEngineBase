@@ -381,8 +381,10 @@ namespace Kestrel
             }
             for (int i = 0; i < MostNodes; ++i)
             {
-                m_Visibility.SetShown(m_Node[i], i < count);
-                if (i >= count)
+                // One of a row the page has no room for (ResearchChecks tells before that happens).
+                bool on = i < count && m_Rows.Contains(m_View.Nodes[i].Branch);
+                m_Visibility.SetShown(m_Node[i], on);
+                if (!on)
                     continue;
                 float name = UiText.Line(m_NodeName[i]), note = UiText.Line(m_NodeNote[i]);
                 m_Visibility.Place(m_Node[i], new Vector2(places[i].X - node * 0.5f, places[i].Y - plate * 0.5f), new Vector2(node, plate));
@@ -446,9 +448,11 @@ namespace Kestrel
             for (int i = 0; i < count; ++i)
                 if (m_View.Nodes[i].Branch == m_Rows[row])
                     nodes.Add(i);
-            nodes.Sort((a, b) => Column(a) != Column(b) ? Column(a).CompareTo(Column(b)) : a.CompareTo(b));
+            nodes.Sort((a, b) => Column(a) != Column(b) ? Column(a).CompareTo(Column(b)) : Needs(a, b) ? 1 : Needs(b, a) ? -1 : a.CompareTo(b));
             return nodes;
         }
+
+        private bool Needs(int node, int other) => Array.IndexOf(m_View.Nodes[node].PrerequisiteIds, m_View.Nodes[other].Id) >= 0;
 
         private int Column(int node) => m_View.Nodes[node].IsFree ? int.MinValue : m_View.Nodes[node].Year;
 
@@ -522,7 +526,7 @@ namespace Kestrel
                     int k = 0;
                     while (k < count && m_View.Nodes[k].Id != needs)
                         ++k;
-                    if (k == count)
+                    if (k == count || !m_Rows.Contains(m_View.Nodes[k].Branch) || !m_Rows.Contains(m_View.Nodes[i].Branch))
                         continue;
                     bool known = m_View.Nodes[i].Status == ResearchStatus.Unlocked;
                     Vector2 a = places[k], b = places[i];
@@ -533,7 +537,9 @@ namespace Kestrel
                     }
                     bool down = b.Y > a.Y;
                     Add(a.X - thick * 0.5f, down ? a.Y + plate * 0.5f : b.Y - thick * 0.5f, thick, Math.Abs(b.Y - a.Y) - plate * 0.5f + thick * 0.5f, known);
-                    Add(a.X, b.Y - thick * 0.5f, b.X - node * 0.5f - a.X, thick, known);
+                    // To its nearer side: Spread can have moved it left of what it needs.
+                    float side = b.X >= a.X ? b.X - node * 0.5f : b.X + node * 0.5f;
+                    Add(Math.Min(a.X, side), b.Y - thick * 0.5f, Math.Abs(side - a.X), thick, known);
                 }
             }
             for (int i = used; i < MostLines; ++i)

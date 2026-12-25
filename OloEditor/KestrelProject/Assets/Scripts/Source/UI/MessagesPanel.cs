@@ -140,7 +140,8 @@ namespace Kestrel.UI
         private readonly List<ResortNotification> m_Listed = new List<ResortNotification>();
         private readonly HashSet<int> m_Open = new HashSet<int>();
         private IReadOnlyList<ResortNotification> m_All = Array.Empty<ResortNotification>();
-        private int m_Page;      // of the older ones, or 0 for the newest
+        private int m_From = Latest; // how many are newer than the first one shown, or Latest for the unread ones
+        private const int Latest = -1;
         private int m_Shown;     // rows on the screen
         private int? m_Pointed;  // the row the pointer rests on
         private float m_Rested, m_Left;
@@ -184,22 +185,23 @@ namespace Kestrel.UI
         }
 
         /// <summary>Whether older messages are shown.</summary>
-        public bool ShowsOlder => m_Page > 0;
+        public bool ShowsOlder => m_From != Latest;
         /// <summary>Another value whenever Present has to run again without a new message.</summary>
-        public (int Dismissed, int Page) State => (m_Feed.DismissedCount, m_Page);
+        public (int Dismissed, int From) State => (m_Feed.DismissedCount, m_From);
 
         public void ShowNewest()
         {
-            if (m_Page == 0)
+            if (m_From == Latest)
                 return;
-            m_Page = 0;
+            m_From = Latest;
             m_Open.Clear();
         }
 
         /// <summary>The bell pressed: the next page of all messages.</summary>
         internal void ShowOlder()
         {
-            m_Page = OlderThan(m_Page) > 0 ? m_Page + 1 : 0;
+            // By what had room, so that none is skipped.
+            m_From = m_From == Latest ? 0 : Older() > 0 ? m_From + m_Shown : Latest;
             m_Open.Clear();
         }
 
@@ -240,11 +242,11 @@ namespace Kestrel.UI
                 if (shown.HasValue && m_RowButton[i] != null && (m_RowButton[i].State == 1 || m_RowButton[i].State == 2))
                     pointed = shown;
             }
-            if (keyed && m_Page == 0 && m_Listed.Count > 0)
+            if (keyed && m_From == Latest && m_Listed.Count > 0)
                 opened = opened ?? m_Listed[0].Id;
             Point(dt, pointed);
             // One nobody could see has not been read.
-            m_Feed.Tick(m_Page == 0 && pointed == null ? dt : 0, m_Shown);
+            m_Feed.Tick(m_From == Latest && pointed == null ? dt : 0, m_Shown);
             return opened;
         }
 
@@ -268,19 +270,19 @@ namespace Kestrel.UI
             m_Open.Remove(id);
         }
 
-        // How many are older than what a page shows.
-        private int OlderThan(int page) => page == 0 ? m_All.Count - Math.Min(m_Listed.Count, m_Shown) : Math.Max(0, m_All.Count - page * Rows);
+        // How many the bell has: all but those on the screen, or those older than them.
+        private int Older() => Math.Max(0, m_All.Count - Math.Max(0, m_From) - Math.Min(m_Listed.Count, m_Shown));
 
         private void List()
         {
             m_Listed.Clear();
-            if (m_Page > 0 && (m_Page - 1) * Rows >= m_All.Count)
-                m_Page = 0;
-            if (m_Page == 0)
+            if (m_From >= m_All.Count)
+                m_From = Latest;
+            if (m_From == Latest)
                 m_Listed.AddRange(m_Feed.Visible);
-            for (int i = 0; m_Page > 0 && i < Rows; ++i)
+            for (int i = 0; m_From != Latest && i < Rows; ++i)
             {
-                int at = m_All.Count - 1 - (m_Page - 1) * Rows - i;
+                int at = m_All.Count - 1 - m_From - i;
                 if (at >= 0)
                     m_Listed.Add(m_All[at]);
             }
@@ -325,7 +327,7 @@ namespace Kestrel.UI
 
             float g = UiText.Growth, width = Math.Min(HudLayout.Grow(KestrelChrome.Px(340), 0.4f), right - HudLayout.RailRight - KestrelStyle.PanelGap);
             float left = right - width, top = left < HudLayout.BarRight + KestrelStyle.PanelGap ? Math.Max(HudLayout.RightTop, HudLayout.BarBottom + KestrelStyle.PanelGap) : HudLayout.RightTop;
-            float tall = Math.Min(floor - top, HudLayout.Canvas.Y * (m_Page > 0 ? 0.7f : 0.5f)), gap = KestrelChrome.Px(6);
+            float tall = Math.Min(floor - top, HudLayout.Canvas.Y * (ShowsOlder ? 0.7f : 0.5f)), gap = KestrelChrome.Px(6);
             float bell = UiText.Line(m_BellLabel) + KestrelChrome.Px(12), y = 0;
             bool room = width >= KestrelChrome.Px(200);
             m_Shown = 0;
@@ -412,8 +414,8 @@ namespace Kestrel.UI
         // The bell with how many are older, and the way back from them.
         private float LayFoot(float y, float width, float height, bool room)
         {
-            int older = OlderThan(m_Page);
-            bool bell = room && older > 0, back = room && m_Page > 0;
+            int older = Older();
+            bool bell = room && older > 0, back = room && ShowsOlder;
             m_Visibility.SetShown(m_Bell, bell);
             m_Visibility.SetShown(m_Back, back);
             float right = width, padX = KestrelChrome.Px(14);

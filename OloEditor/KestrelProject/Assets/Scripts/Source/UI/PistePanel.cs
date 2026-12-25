@@ -57,6 +57,8 @@ namespace Kestrel.UI
         /// <summary>0 today, 1 its facts.</summary>
         public int Tab { get; set; }
         public bool IsShown => m_Shown;
+        /// <summary>The piste whose buttons these are, or 0.</summary>
+        public ulong PisteId => m_View?.Row.Id ?? 0;
 
         // The snow of each surface as it is drawn, light to dark; the last is the ground.
         private static readonly Vector4[] s_Snow =
@@ -286,6 +288,9 @@ namespace Kestrel.UI
             // The ground under guests' skis is not changed: the button says what to do first.
             SetText(m_EditLabel, closed ? "Edit piste" : "Close it to edit");
             KestrelChrome.Enable(edit, m_EditLabel, closed);
+            if (m_EditLabel != null)
+                m_EditLabel.Color = closed ? KestrelChrome.InkOver(KestrelStyle.Text, edit?.NormalColor ?? KestrelStyle.SurfaceRaised)
+                                           : KestrelChrome.InkOver(KestrelStyle.TextDisabled, edit?.DisabledColor ?? KestrelStyle.DisabledFill);
             SetText(m_DemolishLabel, view.Demolish);
             float button = Line(m_EditLabel);
             return Stacked(width) ? 2 * button + KestrelChrome.Px(8) : button;

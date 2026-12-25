@@ -951,7 +951,7 @@ namespace Kestrel.UI
                 m_EventsAt = m_View.Revision;
                 m_Events.Update(m_View, m_Problems.Problems);
             }
-            var uiState = (m_SelectedLift, m_SelectedBuilding, m_ShowDetail, shown, m_Messages.State.Dismissed, m_Messages.State.Page, textScale, HudLayout.Revision);
+            var uiState = (m_SelectedLift, m_SelectedBuilding, m_ShowDetail, shown, m_Messages.State.Dismissed, m_Messages.State.From, textScale, HudLayout.Revision);
             // The build mode reads the grooming orders and the ski schools for itself, later in the frame than
             // the resort does: a click while the clock is paused shows only when this is watched too.
             long construction = m_BuildMode?.Construction.Version ?? 0;
@@ -963,7 +963,7 @@ namespace Kestrel.UI
                 m_PresentedAdvance = m_Advance.Revision;
                 Present();
                 // Presenting can move the edges the panels start from; what it settled on is what was shown.
-                m_PresentedUiState = (uiState.m_SelectedLift, uiState.m_SelectedBuilding, uiState.m_ShowDetail, shown, m_Messages.State.Dismissed, m_Messages.State.Page, textScale, HudLayout.Revision);
+                m_PresentedUiState = (uiState.m_SelectedLift, uiState.m_SelectedBuilding, uiState.m_ShowDetail, shown, m_Messages.State.Dismissed, m_Messages.State.From, textScale, HudLayout.Revision);
             }
             LayEdges();
             ShareRoom();
@@ -1228,7 +1228,8 @@ namespace Kestrel.UI
                 StepOperators(SelectedLift(), operators);
             int tab = m_Piste.Tab;
             PisteAction piste = m_BuildMode == null ? PisteAction.None : m_Piste.Update(m_BuildMode.Construction);
-            if (piste != PisteAction.None)
+            // Another thing can have been selected on the frame the click ends.
+            if (piste != PisteAction.None && m_Piste.PisteId == SelectedBuildingId)
                 m_BuildMode.RouteAction(piste == PisteAction.Remove ? RemoveAction(SelectedBuildingId) : piste.ToString(), SelectedBuildingId);
             if (tab != m_Piste.Tab)
             {

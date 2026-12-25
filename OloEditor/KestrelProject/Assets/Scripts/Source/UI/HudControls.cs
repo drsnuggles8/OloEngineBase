@@ -129,6 +129,9 @@ namespace Kestrel.UI
             m_Button = m_Entity?.GetComponent<UIButtonComponent>();
             m_Text = find(name + " Text")?.GetComponent<UITextComponent>();
             m_Click = new ButtonClick(m_Entity);
+            // A field of the game before a load is gone, and must not keep the keyboard.
+            s_Typing = null;
+            s_Release = 0;
         }
 
         public bool IsTyping => s_Typing == this;

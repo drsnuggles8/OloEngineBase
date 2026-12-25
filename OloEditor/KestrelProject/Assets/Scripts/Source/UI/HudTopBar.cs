@@ -317,10 +317,12 @@ namespace Kestrel.UI
                 x = Place(m_Values[i]?.Entity, on, x, UiText.FigureWidth(m_Values[i]) + 1, ref right, gap: CaptionGap);
                 if (i == 0)
                 {
-                    float funds = Math.Max(Inset, x - UiText.FigureWidth(m_Values[i]) - UiText.Width(m_Captions[i]));
+                    // The value's row; today's result too, unless it had to start the next one.
+                    int fundsRow = m_Row;
+                    float funds = Math.Max(Inset, captionRow == m_Row ? start : x - UiText.FigureWidth(m_Values[i])), fundsEnd = x;
                     x = Place(m_Trend?.Entity, on && m_HasTrend, x, UiText.FigureWidth(m_Trend) + 1, ref right, gap: 6);
-                    FundsPosition = new Vector2(funds, m_Row * m_RowHeight);
-                    FundsSize = new Vector2(Math.Max(0, x - funds), on ? m_RowHeight : 0);
+                    FundsPosition = new Vector2(funds, fundsRow * m_RowHeight);
+                    FundsSize = on ? new Vector2((m_Row == fundsRow ? x : fundsEnd) - funds, m_RowHeight) : Vector2.Zero;
                 }
                 if (s_Figures[i] != HudIndicators.Rating || !on)
                     continue;
@@ -441,7 +443,7 @@ namespace Kestrel.UI
                 }
                 if (i == 0)
                 {
-                    FundsPosition = new Vector2(from + edge, top);
+                    FundsPosition = new Vector2(from, top);
                     FundsSize = new Vector2(width, height);
                     if (trend > 0)
                     {
@@ -470,6 +472,7 @@ namespace Kestrel.UI
                 return new Vector2(right, y + row);
             float above = map ? KestrelChrome.Px(9) : KestrelChrome.Px(4);
             RatingPosition = new Vector2(RatingPosition.X + edge, RatingPosition.Y + above); // it moves in with the readouts
+            FundsPosition = new Vector2(FundsPosition.X + edge, FundsPosition.Y + above);
             Vector2 size = MoveIn(edge, right + tail, y + row, above, map ? KestrelChrome.Px(20) : KestrelChrome.Px(4));
             if (map)
             {
@@ -634,9 +637,11 @@ namespace Kestrel.UI
                 return;
             string words = FinanceText.Trend(today.Value);
             SetText(m_Trend, words);
-            Vector4 plate = KestrelChrome.HasForm ? KestrelChrome.Paint(UiPart.Figure, UiPaint.Plain).Fill : KestrelStyle.Surface;
+            // On a beam it stands on the wood beside the counter's window.
+            Vector4 plate = !KestrelChrome.HasForm ? KestrelStyle.Surface
+                          : KestrelStyle.Form == KestrelForm.Boards ? KestrelChrome.Paint(UiPart.Beam, UiPaint.Title).Fill : KestrelChrome.Paint(UiPart.Figure, UiPaint.Plain).Fill;
             m_Trend.Color = words[0] == '-' ? KestrelChrome.InkOver(KestrelStyle.StateClosedText, plate)
-                          : words[0] == '+' ? KestrelChrome.InkOver(KestrelStyle.StateOpenText, plate) : KestrelStyle.TextMuted;
+                          : words[0] == '+' ? KestrelChrome.InkOver(KestrelStyle.StateOpenText, plate) : KestrelChrome.InkOver(KestrelStyle.TextMuted, plate);
         }
 
         /// <summary>Whether the pointer is on the funds.</summary>
