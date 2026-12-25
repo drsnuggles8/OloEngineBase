@@ -45,6 +45,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Camera and mouse pointer: how they behave](experience/camera-and-pointer.md) — for the owner's trial (#2205).
 - [Advisors, automation and onboarding](experience/advisors-and-onboarding.md)
 - [Art direction, animation and audio](experience/art-direction.md)
+- [Resort sound](experience/resort-sound.md): what drives each ambience bed, where the sounds come from and what a person must still judge (#1756).
 - [Winter look](experience/winter-look.md)
 - [Modding, content integrity and sharing](content/modding-and-sharing.md)
 - [Regional and historical data](content/regional-and-historical-data.md)

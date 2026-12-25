@@ -138,7 +138,7 @@ namespace Kestrel::WinterLook
         bool Combed(const Snow::Field& field, u64 constructionObject)
         {
             const auto found = std::ranges::find(field.Operations, constructionObject, &Snow::Operation::Id);
-            return found != field.Operations.end() && found->Kind == Snow::Service::Piste && found->Order != Snow::Priority::Natural && found->Units > 0;
+            return found != field.Operations.end() && Snow::WasGroomed(*found);
         }
 
         void BuildRuns(Mountain& map, const Scene& scene, const Snow::Field& field)

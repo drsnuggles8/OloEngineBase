@@ -116,6 +116,8 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/PointerShapes.h
         Kestrel/Presentation/PisteMarks.cpp
         Kestrel/Presentation/PisteMarks.h
+        Kestrel/Presentation/ResortSound.cpp
+        Kestrel/Presentation/ResortSound.h
         Kestrel/Presentation/SkiClass.cpp
         Kestrel/Presentation/SkiClass.h
         Kestrel/Presentation/SkierAnimation.cpp
@@ -234,6 +236,7 @@ olo_add_game_module(Kestrel
         Tests/PisteSignsVisualEvidenceTest.cpp
         Tests/KestrelOverlaysTest.cpp
         Tests/KestrelProblemsTest.cpp
+        Tests/ResortSoundTest.cpp
         Tests/WinterLookTest.cpp
         Tests/WinterLookVisualEvidenceTest.cpp
         Tests/KestrelPointerTest.cpp
