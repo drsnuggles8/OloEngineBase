@@ -11,9 +11,14 @@
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Gameplay/Strategy/StrategyCameraDriver.h"
+#include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Scene/Scene.h"
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+#include <mono/metadata/object.h>
+#endif
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -130,6 +135,134 @@ namespace Kestrel
         }
         list();
         m_File << '\n';
+    }
+
+    std::optional<bool> SlowSeconds::Add(f32 frameMs)
+    {
+        if (!std::isfinite(frameMs) || frameMs <= 0.0f)
+            return std::nullopt;
+        m_Ms += frameMs;
+        ++m_Frames;
+        if (m_Ms < 1000.0f)
+            return std::nullopt;
+        const bool slow = m_Frames >= kFewestFrames && m_Ms > kSlowMs * static_cast<f32>(m_Frames);
+        m_Ms = 0.0f;
+        m_Frames = 0;
+        return slow;
+    }
+
+    namespace
+    {
+        // Set by the native side, read by the build mode, and the other way round. Game thread only.
+        bool s_AsksWhatIsOpen = false;
+        std::string s_WhatIsOpen;
+    } // namespace
+
+    std::string SlowStretch::Text() const
+    {
+        const f32 frames = static_cast<f32>(std::max(Frames, 1u));
+        std::vector<std::pair<f32, std::string>> most;
+        for (const auto& [name, ms] : Scopes)
+            most.emplace_back(ms / frames, name);
+        std::ranges::sort(most, std::ranges::greater{});
+        std::string text = std::format("{:.1f} s at {:.0f} frames a second, {:.0f} s into the game: {}, {:.1f} steps a frame of {:.1f} ms, graphics {:.1f} ms, "
+                                       "camera {:.0f} m away, snowfall {:.2f}, fog {:.5f}, {} guests; open: {}; processor, ms a frame:",
+                                       Seconds, static_cast<f64>(Frames) / std::max(Seconds, 1e-3), At, State, Steps / frames, StepsMs / std::max(Steps, 1.0f),
+                                       GpuMs / static_cast<f32>(std::max(GpuFrames, 1u)), CameraDistance, Snowfall, FogDensity, Guests, Doing.empty() ? "unknown" : Doing);
+        for (sizet i = 0; i < std::min<sizet>(most.size(), 12); ++i)
+            text += std::format(" {}={:.1f}", most[i].second, most[i].first);
+        return text;
+    }
+
+    void SlowFrames::Add(Scene& scene, f32 frameMs)
+    {
+        const auto* clock = Clock::Find(scene);
+        const auto* profiler = GetGlobalPerformanceProfiler();
+        if (!clock || !profiler)
+            return;
+        if (frameMs > SlowSeconds::kSlowMs || m_Slow)
+        {
+            // Fast frames cost nothing here. A slow second has slow frames in it, and those say why.
+            const auto& scopes = profiler->GetPreviousFrameData();
+            for (const auto& [name, data] : scopes)
+                m_Second.Scopes[name] += data.Time;
+            const auto steps = Scope(scopes, "Scene::SimulateRuntimeStep");
+            m_Second.Steps += static_cast<f32>(steps.Samples);
+            m_Second.StepsMs += steps.Time;
+            if (const auto gpu = GPUPassTimerPool::GetInstance().GetLastFrameGpuSample(); gpu.IsValid())
+            {
+                m_Second.GpuMs += static_cast<f32>(gpu.GpuMs);
+                ++m_Second.GpuFrames;
+            }
+        }
+        ++m_Second.Frames;
+        const f64 seconds = std::isfinite(frameMs) ? static_cast<f64>(std::max(frameMs, 0.0f)) / 1000.0 : 0.0;
+        m_Second.Seconds += seconds;
+        m_Played += seconds;
+        const auto slow = m_Seconds.Add(frameMs);
+        if (!slow)
+            return;
+        SlowStretch second = std::exchange(m_Second, SlowStretch{});
+        if (!*slow)
+        {
+            Close();
+            return;
+        }
+        if (!m_Slow)
+        {
+            m_Slow.emplace();
+            m_Slow->At = m_Played - second.Seconds;
+            s_WhatIsOpen.clear();
+            s_AsksWhatIsOpen = true;
+        }
+        SlowStretch& all = *m_Slow;
+        all.Seconds += second.Seconds;
+        all.Frames += second.Frames;
+        all.Steps += second.Steps;
+        all.StepsMs += second.StepsMs;
+        all.GpuMs += second.GpuMs;
+        all.GpuFrames += second.GpuFrames;
+        for (const auto& [name, ms] : second.Scopes)
+            all.Scopes[name] += ms;
+        // As it was in the last slow second.
+        const auto* guests = Guests::Find(scene);
+        const auto* driver = StrategyCameraDriver::Find(scene);
+        const auto& falling = scene.GetPrecipitationSettings();
+        const auto& fog = scene.GetFogSettings();
+        all.State = SpeedState(*clock);
+        all.CameraDistance = driver ? driver->GetRig().GetDistance() : 0.0f;
+        all.Snowfall = falling.Enabled ? falling.Intensity : 0.0f;
+        all.FogDensity = fog.Enabled ? fog.Density : 0.0f;
+        all.Guests = guests ? static_cast<u32>(guests->Present.Num()) - guests->Departed : 0;
+    }
+
+    void SlowFrames::Close()
+    {
+        s_AsksWhatIsOpen = false;
+        if (!m_Slow)
+            return;
+        m_Slow->Doing = std::exchange(s_WhatIsOpen, {});
+        if (m_Found.size() < kMost)
+        {
+            OLO_CORE_WARN("[Playtest] Slow: {}", m_Slow->Text());
+            m_Found.push_back(std::move(*m_Slow));
+        }
+        m_Slow.reset();
+    }
+
+    void RegisterSlowFrames([[maybe_unused]] GameModuleRegistry& registry)
+    {
+#if OLO_ENABLE_CSHARP_SCRIPTING
+        registry.AddScriptBinding("Kestrel.InternalCalls::Playtest_AsksWhatIsOpen", reinterpret_cast<const void*>(+[]() -> bool
+                                                                                                                     { return s_AsksWhatIsOpen; }));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Playtest_WhatIsOpen", reinterpret_cast<const void*>(+[](MonoString* text)
+                                                                                                                 {
+                if (char* utf8 = text ? mono_string_to_utf8(text) : nullptr)
+                {
+                    s_WhatIsOpen = utf8;
+                    mono_free(utf8);
+                } }));
+#endif
     }
 
     std::vector<SpeedTour::Leg> SpeedTour::Plan(const KestrelClockComponent& clock)

@@ -1,9 +1,19 @@
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Kestrel.UI;
 using OloEngine;
 
 namespace Kestrel
 {
+    internal static partial class InternalCalls
+    {
+        // True while the game has been slow for a second and its report wants to know what is open.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern bool Playtest_AsksWhatIsOpen();
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern void Playtest_WhatIsOpen(string text);
+    }
+
     public sealed class StrategyBuildMode : Entity
     {
         private const float GroundBottom = -100;
@@ -70,6 +80,10 @@ namespace Kestrel
         private KestrelHud m_Hud;
 
         /// <summary>True when a map click places a building, lift or trail point.</summary>
+        // For the slow stretches in a playtest's report (#2281).
+        private string ActiveTool() => m_Trail.Active ? "piste" : m_Lifts.IsActive ? "lift" : m_Signs.Active ? "signs" :
+                                       m_Catalog.SelectedBuilding?.Name ?? (m_Catalog.Selected >= 0 ? "other" : "none");
+
         public bool IsToolActive => m_Catalog.Selected >= 0 || m_Trail.Active || m_Lifts.IsActive || m_Signs.Active;
         private bool m_NameInputAtStart;
         // The HUD may poll either side of our update. Keep ownership on
@@ -532,6 +546,8 @@ namespace Kestrel
                 HideGhost();
 
             ShowLine(IsToolActive ? detail : "");
+            if (InternalCalls.Playtest_AsksWhatIsOpen())
+                InternalCalls.Playtest_WhatIsOpen($"tool={ActiveTool()} pointer-on-ground={overWorld} {m_Hud?.OpenPanels()}");
             ShowArrival();
 
             // The engine moves the camera once per displayed frame; here it learns what belongs to it.

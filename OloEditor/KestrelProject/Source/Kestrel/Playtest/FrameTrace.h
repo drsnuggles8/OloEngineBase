@@ -5,11 +5,15 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 namespace OloEngine
 {
+    class GameModuleRegistry;
     class Scene;
 } // namespace OloEngine
 
@@ -44,6 +48,71 @@ namespace Kestrel
         u64 m_Frame = 0;
         f64 m_Seconds = 0.0;
     };
+
+    // Seconds in which the game was slow throughout, not a single long frame.
+    class SlowSeconds
+    {
+      public:
+        // Slower than this on average over a second is slow: under 30 frames a second.
+        static constexpr f32 kSlowMs = 1000.0f / 30.0f;
+        // A second of fewer frames than this is a hitch or a load.
+        static constexpr u32 kFewestFrames = 4;
+
+        // Whether the second this frame completes was slow; nothing while it goes on.
+        [[nodiscard]] std::optional<bool> Add(f32 frameMs);
+
+      private:
+        f32 m_Ms = 0.0f;
+        u32 m_Frames = 0;
+    };
+
+    // A stretch of slow seconds, and what the game did in it (#2281): the owner should not have to
+    // remember which tool was open when it said 15.
+    struct SlowStretch
+    {
+        f64 At = 0.0; // seconds of play before it
+        f64 Seconds = 0.0;
+        u32 Frames = 0;
+        std::string State; // SpeedState
+        std::string Doing; // the open tool, panels and overlay, as the HUD names them
+        f32 Steps = 0.0f;  // simulation steps, and what they took, over all of it
+        f32 StepsMs = 0.0f;
+        f32 GpuMs = 0.0f; // of all frames that have it
+        u32 GpuFrames = 0;
+        f32 CameraDistance = 0.0f;
+        f32 Snowfall = 0.0f;
+        f32 FogDensity = 0.0f;
+        u32 Guests = 0;
+        std::map<std::string, f32> Scopes; // processor milliseconds by scope
+
+        [[nodiscard]] std::string Text() const;
+    };
+
+    // Finds them while the game runs: each is one line in the log and one entry in the session report.
+    class SlowFrames
+    {
+      public:
+        static constexpr sizet kMost = 64;
+
+        // Between two frames, like FrameTrace::Write.
+        void Add(OloEngine::Scene& scene, f32 frameMs);
+        // Ends a stretch that is still going on.
+        void Close();
+        [[nodiscard]] std::span<const SlowStretch> Found() const
+        {
+            return m_Found;
+        }
+
+      private:
+        SlowSeconds m_Seconds;
+        SlowStretch m_Second;                // the second that goes on
+        std::optional<SlowStretch> m_Slow;   // the stretch that goes on
+        std::vector<SlowStretch> m_Found;
+        f64 m_Played = 0.0;
+    };
+
+    // The build mode's part: it is asked what the player does only while the game is slow.
+    void RegisterSlowFrames(OloEngine::GameModuleRegistry& registry);
 
     // Goes through the speed states on its own.
     class SpeedTour

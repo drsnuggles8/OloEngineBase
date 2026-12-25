@@ -11,6 +11,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Playtest/FrameTrace.h"
 #include "Kestrel/Playtest/KestrelStress.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
@@ -68,6 +69,7 @@ namespace OloEngine
         Kestrel::Snow::Register(registry);
         // Map overlays: presentation that reads the state above (#1754).
         Kestrel::Overlays::Register(registry);
+        Kestrel::RegisterSlowFrames(registry);
         Kestrel::GuestCrowd::Register(registry);
         Kestrel::LiftVisuals::Register(registry);
         Kestrel::Signs::Register(registry);

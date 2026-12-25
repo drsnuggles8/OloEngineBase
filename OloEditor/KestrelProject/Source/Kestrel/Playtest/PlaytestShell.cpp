@@ -377,6 +377,10 @@ namespace Kestrel
                 report.update(FrameSummary({ m_SessionSamples.GetData(), static_cast<sizet>(m_SessionSamples.Num()) },
                                            std::chrono::duration<f64>(Clock::now() - m_Start).count(),
                                            RendererMemoryTracker::GetInstance().BuildReport().Gpu.PeakBytes, m_SimulationSpeed));
+                m_SlowFrames.Close();
+                auto& slow = report["slowStretches"] = nlohmann::json::array();
+                for (const SlowStretch& stretch : m_SlowFrames.Found())
+                    slow.push_back(stretch.Text());
             }
             const auto json = report.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + '\n';
             AtomicWriteOptions options;
@@ -1203,6 +1207,8 @@ namespace Kestrel
         {
             auto& session = *s_Session;
             session.Shell.OnFrame(running);
+            if (session.OnGame && !session.Opening && !session.Shell.BenchmarkActive())
+                session.Shell.WatchFrame(running);
             if (session.Trace && session.OnGame && !session.Opening)
                 session.Trace->Write(running, session.Shell.FrameMs());
             using Choice = PlaytestShell::Choice;

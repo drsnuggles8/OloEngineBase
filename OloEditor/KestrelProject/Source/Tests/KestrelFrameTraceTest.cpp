@@ -33,6 +33,47 @@ namespace Kestrel::Tests
         EXPECT_EQ(SpeedState(clock), "advance");
     }
 
+    TEST(KestrelFrameTrace, ASlowSecondIsOneThatIsSlowThroughout)
+    {
+        const auto second = [](SlowSeconds& watch, f32 ms)
+        {
+            std::optional<bool> done;
+            for (u32 i = 0; i < 2'000 && !done; ++i)
+                done = watch.Add(ms);
+            return done;
+        };
+        SlowSeconds watch;
+        EXPECT_EQ(second(watch, 18.0f), false);
+        EXPECT_EQ(second(watch, 66.0f), true) << "15 frames a second";
+        EXPECT_EQ(second(watch, 30.0f), false);
+        // One long frame, a load, is none.
+        EXPECT_EQ(watch.Add(4'000.0f), false);
+        // Nor is a hitch among fast frames.
+        std::optional<bool> done = watch.Add(300.0f);
+        while (!done)
+            done = watch.Add(16.0f);
+        EXPECT_EQ(done, false);
+        EXPECT_EQ(watch.Add(0.0f), std::nullopt);
+        EXPECT_EQ(watch.Add(-1.0f), std::nullopt);
+    }
+
+    TEST(KestrelFrameTrace, AStretchSaysWhatWasOpenAndWhereTheTimeWent)
+    {
+        SlowStretch stretch;
+        stretch.Seconds = 2.0;
+        stretch.Frames = 30;
+        stretch.State = "paused from watch";
+        stretch.Doing = "tool=piste overlay=Slope";
+        stretch.Steps = 120.0f;
+        stretch.StepsMs = 1'440.0f;
+        stretch.Scopes = { { "Scene::UpdateScripts", 1'350.0f }, { "Small", 3.0f } };
+        const std::string text = stretch.Text();
+        for (const char* part : { "15 frames a second", "paused from watch", "4.0 steps a frame of 12.0 ms", "tool=piste overlay=Slope", "Scene::UpdateScripts=45.0" })
+            EXPECT_NE(text.find(part), std::string::npos) << part << " in: " << text;
+        stretch.Doing.clear();
+        EXPECT_NE(stretch.Text().find("open: unknown"), std::string::npos);
+    }
+
     TEST(KestrelFrameTrace, TheTourShowsEveryStateTwiceInEveryPicture)
     {
         // Speed, the running speed before a pause, distance, weather.
