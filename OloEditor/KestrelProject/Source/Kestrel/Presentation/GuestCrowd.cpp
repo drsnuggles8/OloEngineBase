@@ -1263,7 +1263,7 @@ namespace Kestrel::GuestCrowd
                 }
             }
             // Watched, it skis on from the run it came by.
-            const bool through = world.Watching && !offLift && passage.From != Came::Other;
+            const bool through = world.Watching && !offLift && passage.From != Came::Other && passage.From != Came::Stood;
             // It set off inside a tick, and that is known only since the tick's end.
             // It leaves then, not part-way down the run, and still arrives in its
             // own second: a little faster than it is simulated, never twice as fast.
@@ -1809,7 +1809,7 @@ namespace Kestrel::GuestCrowd
                     if (!stand)
                         stand = StandBeside(world, line.From, guest.Id);
                 }
-                else if (world.Watching && passage.From != Came::Other)
+                else if (world.Watching && passage.From != Came::Other && passage.From != Came::Stood)
                 {
                     if (passage.By.Rest != 0)
                         stand = RestAt(world, passage.By.Rest, guest.Id);
@@ -1823,7 +1823,11 @@ namespace Kestrel::GuestCrowd
                     }
                 }
                 else
+                {
                     stand = StandBeside(world, line.From, guest.Id);
+                    if (stand && passage.From == Came::Stood)
+                        stand = WithinReach(world, line.From, *stand);
+                }
             }
             const auto wayBetween = [&](const glm::vec3& from, const glm::vec3& to)
             {
@@ -2524,9 +2528,12 @@ namespace Kestrel::GuestCrowd
         {
             case Guests::Activity::Deciding:
             {
-                const auto stand = StandBeside(world, guest.Where, guest.Id);
+                auto stand = StandBeside(world, guest.Where, guest.Id);
                 if (!stand)
                     return false;
+                // Watched, it stands where its run ended and where it sets off again.
+                if (world.Watching && (guest.Day.Standing == Guests::Halt::Looking || guest.Day.Standing == Guests::Halt::Queue))
+                    stand = WithinReach(world, guest.Where, *stand);
                 // Just off a lift, it goes over from where the way out ends (#2293).
                 if (const auto ridden = world.Cableways.Records.find(guest.Recent[0]);
                     ridden != world.Cableways.Records.end() && now - static_cast<f64>(guest.Since) < LiftBoarding::kSettleSeconds)

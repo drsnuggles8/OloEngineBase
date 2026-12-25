@@ -68,7 +68,7 @@ namespace Kestrel::LookAhead
                 return Came::Other;
             // It stood about first (#2293), so it sets off from its own place.
             if (before->Day.Standing == Guests::Halt::Looking || before->Day.Standing == Guests::Halt::Queue)
-                return Came::Other;
+                return Came::Stood;
             switch (before->Act)
             {
                 case Activity::Skiing:
