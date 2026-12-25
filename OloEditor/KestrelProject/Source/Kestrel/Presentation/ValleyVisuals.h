@@ -81,11 +81,11 @@ namespace Kestrel::ValleyVisuals
         bool OnRun = false;               // still on the run it fell on, with the ski patrol
     };
 
-    // The entities of one coach or sled: made when it comes, gone when it goes.
+    // The entity that draws one material of a part of every coach, or of every sled.
     struct Mover
     {
-        OloEngine::TArray<u64> Parts;
-        bool Seen = false;
+        u64 Owner = 0;
+        u32 Part = 0;
     };
 
     struct World
@@ -109,7 +109,7 @@ namespace Kestrel::ValleyVisuals
         u64 WaysKey = ~0ull;
 
         OloEngine::TArray<u64> Owners;
-        std::map<u64, Mover> Movers; // coaches and sleds, while they are on the map
+        OloEngine::TArray<Mover> Movers; // coaches and sleds, written every frame
     };
 
     // The coaches on the map at `now`, whether anybody sits in them or not.

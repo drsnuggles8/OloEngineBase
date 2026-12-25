@@ -30,6 +30,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 
 namespace Kestrel::ValleyVisuals
 {
@@ -592,53 +593,53 @@ namespace Kestrel::ValleyVisuals
             return glm::rotate(turned, -pitch, glm::vec3(1.0f, 0.0f, 0.0f));
         }
 
-        // `count` parts of it stay, the others go.
-        void Keep(Scene& scene, Mover& mover, sizet count)
-        {
-            while (static_cast<sizet>(mover.Parts.Num()) > count)
-            {
-                if (auto entity = scene.TryGetEntityWithUUID(UUID(mover.Parts.Last())))
-                    scene.DestroyEntity(*entity);
-                mover.Parts.Pop();
-            }
-        }
-
-        // Puts part `index` of it there, in the frame the renderer sees. Without assets there is nothing to put.
-        void Move(Scene& scene, Mover& mover, sizet index, Part part, const glm::mat4& frame)
-        {
-            if (static_cast<sizet>(mover.Parts.Num()) <= index)
-            {
-                const auto source = Project::HasAssetManager() ? AssetManager::GetAsset<MeshSource>(AssetHandle(kMovers[part].Asset)) : nullptr;
-                Entity entity = scene.CreateEntity("Valley traffic");
-                scene.MarkRuntimeOwned(entity);
-                mover.Parts.Add(static_cast<u64>(entity.GetUUID()));
-                if (source)
-                {
-                    entity.AddComponent<MeshComponent>(source);
-                    Construction::ShareLods(scene, entity, source);
-                }
-            }
-            if (auto entity = scene.TryGetEntityWithUUID(UUID(mover.Parts[static_cast<i32>(index)])))
-            {
-                auto& transform = entity->GetComponent<TransformComponent>();
-                transform.Translation = glm::vec3(frame[3]);
-                transform.SetRotation(glm::quat_cast(glm::mat3(frame)));
-            }
-        }
-
-        // Loads the coach and the sled with the world, so that the first of them does not hold up a frame.
-        void PrepareMovers(Scene& scene)
+        // One batch for each material of each part, empty until a coach or a sled is on the map. Their
+        // instances carry the place themselves: an entity moved here would be drawn where it was a frame ago.
+        void BuildMovers(Scene& scene, World& world)
         {
             if (!Project::HasAssetManager())
                 return;
-            Mover all;
-            for (sizet i = 0; i < kMovers.size(); ++i)
+            for (sizet part = 0; part < kMovers.size(); ++part)
             {
-                if (!AssetManager::GetAsset<MeshSource>(AssetHandle(kMovers[i].Asset)))
-                    OLO_CORE_ERROR("[Kestrel] The valley's '{}' did not load; it is not drawn", kMovers[i].Path);
-                Move(scene, all, i, static_cast<Part>(i), glm::mat4(1.0f));
+                const auto model = AssetManager::GetAsset<MeshSource>(AssetHandle(kMovers[part].Asset));
+                if (!model)
+                {
+                    OLO_CORE_ERROR("[Kestrel] The valley's '{}' did not load; it is not drawn", kMovers[part].Path);
+                    continue;
+                }
+                const auto& all = model->GetVertices();
+                const auto& order = model->GetIndices();
+                for (i32 piece = 0; piece < model->GetSubmeshes().Num(); ++piece)
+                {
+                    const auto& submesh = model->GetSubmeshes()[piece];
+                    TArray<Vertex> vertices;
+                    TArray<u32> indices;
+                    std::unordered_map<u32, u32> kept;
+                    const u32 last = std::min(submesh.m_BaseIndex + submesh.m_IndexCount, static_cast<u32>(order.Num()));
+                    for (u32 index = submesh.m_BaseIndex; index < last; ++index)
+                    {
+                        const u32 vertex = order[static_cast<i32>(index)];
+                        const auto [slot, fresh] = kept.try_emplace(vertex, static_cast<u32>(vertices.Num()));
+                        if (fresh)
+                            vertices.Add(all[static_cast<i32>(vertex)]);
+                        indices.Add(slot->second);
+                    }
+                    if (indices.IsEmpty())
+                        continue;
+                    Submesh whole;
+                    whole.m_IndexCount = static_cast<u32>(indices.Num());
+                    whole.m_VertexCount = static_cast<u32>(vertices.Num());
+                    auto mesh = Ref<MeshSource>::Create(std::move(vertices), std::move(indices));
+                    mesh->AddSubmesh(whole);
+                    mesh->Build();
+                    Entity owner = Owner(scene, world, "Valley traffic");
+                    auto& batch = owner.AddComponent<InstancedMeshComponent>();
+                    batch.UseGPUSceneHistory = true;
+                    batch.MeshSource = mesh;
+                    batch.OverrideMaterial = model->GetImportedMaterialForSubmesh(static_cast<u32>(piece));
+                    world.Movers.Add({ static_cast<u64>(owner.GetUUID()), static_cast<u32>(part) });
+                }
             }
-            Keep(scene, all, 0);
         }
 
         // The gallery and the stop's sign and bench: boxes until their models are there.
@@ -688,9 +689,7 @@ namespace Kestrel::ValleyVisuals
                     scene.DestroyEntity(*owner);
             }
             world.Owners.Reset();
-            for (auto& [id, mover] : world.Movers)
-                Keep(scene, mover, 0);
-            world.Movers.clear();
+            world.Movers.Reset();
             world.Built = false;
         }
 
@@ -1029,7 +1028,7 @@ namespace Kestrel::ValleyVisuals
                                {
             BuildRoad(scene, world, ground);
             BuildBoxes(scene, world, ground);
-            PrepareMovers(scene);
+            BuildMovers(scene, world);
             BuildVillage(scene, world, ground); });
     }
 
@@ -1171,23 +1170,12 @@ namespace Kestrel::ValleyVisuals
 
     void Draw(Scene& scene, World& world, std::span<const Coach> coaches, std::span<const Sled> sleds)
     {
-        if (!world.Built)
-            return;
         const glm::vec3 origin = scene.RebasedToAbsolute(glm::vec3(0.0f));
-        for (auto& [id, mover] : world.Movers)
-            mover.Seen = false;
-        const auto moverOf = [&](u64 id) -> Mover&
-        {
-            Mover& mover = world.Movers[id];
-            mover.Seen = true;
-            return mover;
-        };
+        std::array<TArray<InstanceData>, kMovers.size()> there;
         for (const Coach& coach : coaches)
         {
             if (coach.Hidden)
                 continue;
-            // Its own number, whichever other coaches come and go.
-            Mover& mover = moverOf(coach.Run * 16 + coach.Index);
             const auto frame = FrameOf(coach.At.Position - origin, coach.At.Yaw, coach.Pitch);
             const sizet parts = kCoachParts.size() - (coach.Loaded ? 0 : 1);
             for (sizet i = 0; i < parts; ++i)
@@ -1202,21 +1190,21 @@ namespace Kestrel::ValleyVisuals
                     if (at.x < 0.0f)
                         turned = turned * glm::angleAxis(kPi, glm::vec3(0.0f, 1.0f, 0.0f));
                 }
-                Move(scene, mover, i, part, frame * glm::translate(glm::mat4(1.0f), at) * glm::mat4_cast(turned));
+                // Its own number, whichever other coaches come and go.
+                const u64 id = (coach.Run * 16 + coach.Index) * 16 + i + 1;
+                there[part].Add(MakeRopeInstance(id, frame * glm::translate(glm::mat4(1.0f), at) * glm::mat4_cast(turned), glm::vec4(1.0f)));
             }
-            Keep(scene, mover, parts);
         }
         for (const Sled& sled : sleds)
         {
             const glm::vec3 ahead = glm::normalize(glm::cross(LeftOf(Heading(sled.At.Yaw)), sled.Up));
             const glm::mat4 frame(glm::vec4(glm::cross(sled.Up, ahead), 0.0f), glm::vec4(sled.Up, 0.0f), glm::vec4(ahead, 0.0f), glm::vec4(sled.At.Position - origin, 1.0f));
-            Move(scene, moverOf((1ull << 63) | sled.Guest), 0, RescueSled, frame);
+            there[RescueSled].Add(MakeRopeInstance(sled.Guest, frame, glm::vec4(1.0f)));
         }
-        for (auto mover = world.Movers.begin(); mover != world.Movers.end();)
+        for (const Mover& mover : world.Movers)
         {
-            if (!mover->second.Seen)
-                Keep(scene, mover->second, 0);
-            mover = mover->second.Seen ? std::next(mover) : world.Movers.erase(mover);
+            if (auto owner = scene.TryGetEntityWithUUID(UUID(mover.Owner)); owner && owner->HasComponent<InstancedMeshComponent>())
+                owner->GetComponent<InstancedMeshComponent>().Instances = there[mover.Part];
         }
     }
 
