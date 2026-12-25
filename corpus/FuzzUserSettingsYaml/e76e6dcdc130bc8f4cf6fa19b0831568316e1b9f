@@ -1,8 +1,0 @@
-UserSettings:
-  SchemaVersion: 1
-  Display:
-       Width: 260
-  Audio:
-    MasterVolume: 0.35
-  Interface:
-    Theme: glaciint
