@@ -315,6 +315,12 @@ def _lifts():
 LIFTS = _lifts()
 
 
+def on_mark(lift, seat, share):
+    """AcrossOnMark: `share` of getting on, two stand a little further out until their inner arms are by the hip."""
+    across = seat_across(lift, seat)
+    return across + (.09 * (1 if across > 0 else -1) * (1 - ease(2 * share)) if lift["seats"] > 1 else 0)
+
+
 def seat_across(lift, seat):
     return .29 if lift["kind"] == "RopeTow" else 0.0 if lift["seats"] == 1 else (-.28, .28)[seat]
 
@@ -479,7 +485,7 @@ class Valley:
             return Moment(at[:3], yaw, "Shuffle", mix(begun, ceil(begun + way.length / .55), share) % 1, deck=at[3] > .5, built=at[3])
         end, facing = self.path.at(self.path.length)
         beside = abreast(end, facing, 1) + nose
-        mark = np.array(lift["mark"], float) + (seat_across(lift, seat), 0, 0, 0)
+        mark = np.array(lift["mark"], float) + (on_mark(lift, seat, 0), 0, 0, 0)
         step = (t - step_in) / 1.2
         if step < 1:
             at = mix(beside, mark, ease(step))
@@ -491,14 +497,15 @@ class Valley:
         lift, seat = self.lift, k % self.seats
         since = t - self.passes[k]
         carried = lift["speed"] * since + lift["forward"]
-        mark = np.array(lift["mark"], float) + (seat_across(lift, seat), 0, 0, 0)
-        s = clamp((carried - (mark[2] - self.reach)) / (2 * self.reach))
+        s = clamp((carried - (lift["mark"][2] - self.reach)) / (2 * self.reach))
+        share = .5 + .5 * s if s > 0 else .5 * clamp((since + 1.4) / 1.2)
+        mark = np.array(lift["mark"], float) + (on_mark(lift, seat, share), 0, 0, 0)
         clip = on_this_side(lift, seat, "BoardChair" if self.chair else "BoardBar")
         own = mark + (0, 0, self.reach * s * s, 0)
         if s >= 1:
             return self.riding(k, t)
         height = lift["rope"] - 2.40 if self.chair else 0.0  # the rope is level at the station
-        return Moment(np.array([own[0], mix(own[1], height, s), own[2]]), 0.0, clip, .5 + .5 * s if s > 0 else .5 * clamp((since + 1.4) / 1.2), deck=self.chair)
+        return Moment(np.array([own[0], mix(own[1], height, s), own[2]]), 0.0, clip, share, deck=self.chair)
 
     def taken_at(self, k):
         return self.passes[k] + (self.lift["mark"][2] + self.reach - self.lift["forward"]) / self.lift["speed"]
@@ -526,23 +533,30 @@ class Valley:
         up = np.array([0, 1, -tilted])
         return up / np.linalg.norm(up)
 
-    def helps(self, t):
-        """AttendantShare while carriers with riders come."""
-        meet = (self.lift["mark"][2] - self.lift["forward"]) / self.lift["speed"]
+    def duty(self, t):
+        """AttendantDuty while carriers with riders come: clip, phase."""
+        bar = self.kind == "TBar"
+        begins = -.6867 if bar else (self.lift["mark"][2] - self.lift["forward"]) / self.lift["speed"] - 1.4
         since, until = min((t - p for p in self.passes if p <= t), default=inf), min((p - t for p in self.passes if p > t), default=inf)
         for passed in (since, -until):
-            share = (passed - meet + 1.4) / 3
+            share = (passed - begins) / 3
             if 0 < share < 1:
-                return .5 + .5 * share
-        rested, left = since - meet + 1.4 - 3, until + meet - 1.4
-        if rested < 3:
-            return .5 * rested / 3 if rested >= 0 and left + rested >= 3 else 0.0
-        begun = t % 7
-        return .5 * begun / 3 if rested - begun >= 3 and begun < 3 and left + begun >= 3 else 0.0
+                return "AttendantBar" if bar else "AttendantHelp", share
+        rested, left = since - begins - 3, until + begins
+        clock = rested >= 20 and rested + left >= 24
+        cell = floor((t if clock else rested) / 4)
+        begun, which = (t if clock else rested) - 4 * cell, max(cell, 0) + (0 if clock else sum(p <= t for p in set(self.passes)))
+        if clock and rested - begun < 20:
+            return "Attendant", 0.0
+        if begun + left < 4 and cell > 0 and (not clock or rested - begun - 4 >= 20):
+            begun, which = begun + 4, which - 1
+        whole = begun + left if begun + left < 8 else 4
+        return "Attendant", (which % 4 + begun / whole) / 4 if 0 <= begun < whole and whole >= 2.5 else 0.0
 
     def attendant(self, t):
         x, y, z, floor_ = self.lift["helper"]
-        return Moment(np.array([x, y, z]), pi / 2, "Attendant", min(self.helps(t), LAST_PHASE), deck=True)
+        clip, phase = self.duty(t)
+        return Moment(np.array([x, y, z]), pi / 2, clip, min(phase, LAST_PHASE), deck=True)
 
 
 class Summit:

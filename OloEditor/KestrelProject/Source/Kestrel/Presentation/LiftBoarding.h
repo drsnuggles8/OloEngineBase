@@ -215,13 +215,40 @@ namespace Kestrel::LiftBoarding
     // it at `carried` metres along the line. Past TakenAfter Carried is 1.
     [[nodiscard]] Moment Taking(const Valley& plan, u32 seat, f64 since, f32 carried);
 
-    // The attendant's phase of its clip. `since` and `until` are the seconds from
-    // the last and to the next carrier passing the wheel that somebody boards;
-    // `time` is the drive's own, to look round by when there is nobody to help.
-    [[nodiscard]] f32 AttendantShare(const Valley& plan, f64 since, f64 until, f64 time);
+    // What whoever works at the valley station is at, and the phase of the clip for it.
+    struct Duty
+    {
+        enum class Work : u8
+        {
+            Waits,    // Attendant: stands about, in one of kDutyScenes after another
+            Helps,    // AttendantHelp: a chair or a tow's handle
+            HandsBar, // AttendantBar: a T-bar
+        };
+        Work What = Work::Waits;
+        f32 Share = 0.0f;
+    };
+    inline constexpr u32 kDutyScenes = 4;
+
+    // `since` and `until` are the seconds from the last and to the next carrier passing the wheel
+    // that somebody boards, `round` numbers the last one (which scene comes first after it), and
+    // `time` is the drive's own, to go by when nobody comes. Every scene begins and ends in the pose
+    // the help begins and ends in, and the last one before a carrier lasts until it comes: nobody
+    // stands frozen for longer than a scene takes. A carrier has to be known 8 s before its help begins.
+    [[nodiscard]] Duty AttendantDuty(const Valley& plan, f64 since, f64 until, f64 time, u64 round = 0);
 
     // How far a T-bar is drawn down at `along` metres past the lower wheel.
     [[nodiscard]] f32 BarDrawn(f32 along);
+
+    // Where the hand of whoever hands out a T-bar has the bar's end at a phase of AttendantBar, in
+    // that person's own frame (bar_end in skier_motion.py), and how firmly: 1 while it holds it.
+    struct BarHold
+    {
+        glm::vec3 End{ 0.0f };
+        f32 Weight = 0.0f;
+    };
+    [[nodiscard]] BarHold BarInHand(f32 share);
+    // From the bar's middle to where that hand has it.
+    inline constexpr f32 kBarEndAcross = 0.52f;
 
     // ── The top station ─────────────────────────────────────────────────────
 

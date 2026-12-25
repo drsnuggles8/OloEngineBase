@@ -257,6 +257,8 @@ namespace Kestrel::GuestCrowd
     // three centimetres under the snow are gone (LiftVisuals::StandOn).
     using GroundHeight = std::function<std::optional<f32>(glm::vec2)>;
     void FollowGround(const GroundHeight& ground, f32 weight, Proxy& proxy);
+    // Where a point of the clip's own space is in the world on somebody drawn like that (not rolled).
+    [[nodiscard]] glm::vec3 BodyPoint(const Proxy& proxy, const glm::vec3& local);
 
     // The crowd member for a proxy: transform, previous transform (`previous`, or
     // the transform itself for a guest that just appeared), clip and phase.

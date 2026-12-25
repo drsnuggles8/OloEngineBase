@@ -873,29 +873,100 @@ namespace Kestrel::Tests
         }
     }
 
-    TEST(LiftBoarding, TheAttendantHelpsWhenSomebodyBoardsAndLooksRoundOtherwise)
+    // Whether one instant of the attendant's goes on into the next: inside one clip, or where both are at rest.
+    static bool GoesOn(const LB::Duty& from, const LB::Duty& to)
     {
-        const auto valley = LB::PlanValley(Machine(LB::Kind::TBar, 2), 1.5f);
-        constexpr f64 interval = 8.0;
-        f32 last = LB::AttendantShare(valley, 4.0, 4.0, 0.0);
-        f32 most = 0.0f, least = 1.0f;
-        for (f64 time = 0.01; time < 40.0; time += 0.01)
+        using enum LB::Duty::Work;
+        constexpr f32 scene = 1.0f / static_cast<f32>(LB::kDutyScenes);
+        const auto off = [](const LB::Duty& duty, f32 share)
+        { return std::abs(std::remainder(share, duty.What == Waits ? scene : 1.0f)); };
+        return from.What == to.What ? off(to, to.Share - from.Share) < 0.01f : off(from, from.Share) < 0.01f && off(to, to.Share) < 0.01f;
+    }
+
+    TEST(LiftBoarding, TheAttendantHelpsWhenSomebodyBoardsAndIsNeverFrozenOtherwise)
+    {
+        using enum LB::Duty::Work;
+        constexpr f64 frame = 0.01;
+        for (const auto& [name, valley, summit] : Stations())
         {
-            const f64 since = std::fmod(time + 4.0, interval);
-            const f32 share = LB::AttendantShare(valley, since, interval - since, time);
-            ASSERT_LT(std::abs(std::remainder(share - last, 0.5f)), 0.02f) << time; // 0, 0.5 and 1 are one pose
-            last = share;
-            most = std::max(most, share);
-            least = std::min(least, share);
+            SCOPED_TRACE(name);
+            const auto help = valley.Type == LB::Kind::TBar ? HandsBar : Helps;
+            // Somebody on every carrier, then gaps, and then nobody for two minutes; each known 9 s before.
+            std::vector<f64> passes;
+            for (f64 at = 10.0; at < 60.0; at += 8.0)
+                passes.push_back(at);
+            for (const f64 gap : { 6.0, 12.0, 15.3, 22.1, 27.9, 33.4, 120.0, 8.0 })
+                passes.push_back(passes.back() + gap);
+            LB::Duty last;
+            f64 helped = 0.0, still = 0.0, stillest = 0.0;
+            std::set<i32> scenes;
+            for (f64 time = 0.0; time < passes.back() + 20.0; time += frame)
+            {
+                f64 since = 1.0e9, until = 1.0e9;
+                u64 round = 0;
+                for (const f64 pass : passes)
+                {
+                    if (pass <= time)
+                    {
+                        since = time - pass;
+                        ++round;
+                    }
+                    else if (pass - time < 9.0)
+                        until = std::min(until, pass - time);
+                }
+                if (since > 70.0)
+                    since = 1.0e9; // that carrier's rider has left the lift
+                const auto duty = LB::AttendantDuty(valley, since, until, time, round);
+                ASSERT_TRUE(time < frame || GoesOn(last, duty)) << time << " s: from " << last.Share << " to " << duty.Share;
+                ASSERT_TRUE(duty.What == Waits || duty.What == help) << time;
+                helped += duty.What == help ? frame : 0.0;
+                if (duty.What == Waits && duty.Share > 0.0f)
+                    scenes.insert(static_cast<i32>(duty.Share * static_cast<f32>(LB::kDutyScenes)));
+                still = duty.What == last.What && std::abs(duty.Share - last.Share) < 1e-7f ? still + frame : 0.0;
+                stillest = std::max(stillest, still);
+                last = duty;
+            }
+            EXPECT_NEAR(helped, 3.0 * static_cast<f64>(passes.size()), 0.5);
+            EXPECT_EQ(scenes.size(), LB::kDutyScenes);
+            EXPECT_LT(stillest, 4.1) << "once, from the last carrier's scenes to the clock's";
         }
-        EXPECT_GT(most, 0.9f);
-        EXPECT_LT(least, 0.1f);
-        // Nobody comes: never a hand up, still alive.
-        most = 0.0f;
-        for (f64 time = 0.0; time < 40.0; time += 0.01)
-            most = std::max(most, LB::AttendantShare(valley, 1.0e9, 1.0e9, time));
-        EXPECT_GT(most, 0.3f);
-        EXPECT_LE(most, 0.5f);
+        // Somebody on every bar: no still moment at all.
+        const auto valley = LB::PlanValley(Machine(LB::Kind::TBar, 2), 1.5f);
+        f32 before = -1.0f;
+        for (f64 time = 0.0; time < 80.0; time += frame)
+        {
+            const f64 since = std::fmod(time, 8.0);
+            const f32 share = LB::AttendantDuty(valley, since, 8.0 - since, time, static_cast<u64>(time / 8.0)).Share;
+            ASSERT_NE(share, before) << time;
+            before = share;
+        }
+    }
+
+    TEST(LiftBoarding, TheBarIsInTheHandOnTheWayItComes)
+    {
+        // The clip's hand is where the bar's end is, at any speed of the rope.
+        for (const f32 speed : { 2.0f, 3.0f })
+        {
+            auto valley = LB::PlanValley(Machine(LB::Kind::TBar, 2), 1.5f);
+            valley.RopeSpeed = speed;
+            u32 held = 0;
+            for (f32 along = 0.0f; along < 5.0f; along += 0.01f)
+            {
+                const auto duty = LB::AttendantDuty(valley, along / speed, 1.0e9, 0.0);
+                if (duty.What != LB::Duty::Work::HandsBar)
+                    continue;
+                const auto hand = LB::BarInHand(duty.Share);
+                if (hand.Weight < 0.999f)
+                    continue;
+                ++held;
+                // The attendant looks across the rope: their left is down the line.
+                EXPECT_NEAR(valley.Attendant.z - hand.End.x, along, 0.005f);
+                EXPECT_NEAR(valley.Attendant.x + hand.End.z, valley.HalfGauge - LB::kBarEndAcross, 0.005f);
+            }
+            EXPECT_GT(held, 110u) << "more than a metre";
+        }
+        EXPECT_EQ(LB::BarInHand(0.0f).Weight, 0.0f);
+        EXPECT_EQ(LB::BarInHand(1.0f).Weight, 0.0f);
     }
 
     TEST(LiftBoarding, PeopleWhoWaitStayOffTheGroundALiftNeeds)

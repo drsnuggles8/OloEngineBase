@@ -2589,11 +2589,31 @@ namespace Kestrel::GuestCrowd
             lean.RestAside = 0.5f * (aside - tipped);
             return lean;
         }
+
+        // The body's axes in the world. Seen from above the skis keep their heading: straight down onto the
+        // slope, not square to it, or on a steep run they would point past the way the skier goes. What the
+        // body does not lean, the knees and ankles take up: everything goes down or up as the snow does
+        // under it, and stays upright.
+        [[nodiscard]] glm::mat3 BodyFrame(const Proxy& proxy, const SnowLean& lean)
+        {
+            const f32 c = std::cos(proxy.Yaw), sn = std::sin(proxy.Yaw);
+            const glm::vec3 level(sn, 0.0f, c), right(c, 0.0f, -sn);
+            const glm::vec3 ahead = glm::normalize(level + glm::vec3(0.0f, lean.Ahead, 0.0f));
+            glm::mat3 frame(glm::cross(lean.Up, ahead), lean.Up, ahead);
+            for (i32 axis = 0; axis < 3; ++axis)
+                frame[axis].y += lean.RestAhead * glm::dot(level, frame[axis]) + lean.RestAside * glm::dot(right, frame[axis]);
+            return frame;
+        }
     } // namespace
 
     glm::vec3 BodyUp(const Proxy& proxy)
     {
         return LeanOn(proxy).Up;
+    }
+
+    glm::vec3 BodyPoint(const Proxy& proxy, const glm::vec3& local)
+    {
+        return proxy.Position + BodyFrame(proxy, LeanOn(proxy)) * local;
     }
 
     void FindWays(ProxyWorld& world)
@@ -2657,32 +2677,19 @@ namespace Kestrel::GuestCrowd
                                   glm::vec4(sn, 0.0f, c, -(sn * t.x + c * t.z)), glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
         if (proxy.Ground.y < 0.99999f)
         {
-            // Tilted with the snow. Seen from above the skis keep their heading: straight down onto
-            // the slope, not square to it, or on a steep run they would point past the way the
-            // skier goes.
+            // Tilted with the snow.
             const SnowLean lean = LeanOn(proxy);
-            const glm::vec3 level(sn, 0.0f, c), right(c, 0.0f, -sn);
-            const glm::vec3 ahead = glm::normalize(level + glm::vec3(0.0f, lean.Ahead, 0.0f));
-            const glm::vec3 side = glm::cross(lean.Up, ahead);
-            transform = glm::mat4(glm::vec4(side, 0.0f), glm::vec4(lean.Up, 0.0f), glm::vec4(ahead, 0.0f), glm::vec4(t, 1.0f));
+            const glm::mat3 frame = BodyFrame(proxy, lean);
+            transform = glm::mat4(glm::vec4(frame[0], 0.0f), glm::vec4(frame[1], 0.0f), glm::vec4(frame[2], 0.0f), glm::vec4(t, 1.0f));
             if (std::abs(lean.RestAhead) + std::abs(lean.RestAside) < 1e-5f)
             {
                 // Still a rigid turn, so its inverse is written out the same way.
-                const glm::vec3& up = lean.Up;
+                const glm::vec3 &side = frame[0], &up = frame[1], &ahead = frame[2];
                 member.Normal = glm::mat4(glm::vec4(side, -glm::dot(side, t)), glm::vec4(up, -glm::dot(up, t)), glm::vec4(ahead, -glm::dot(ahead, t)),
                                           glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
             }
             else
-            {
-                // What the body does not lean, the knees and ankles take up: everything goes down or
-                // up as the snow does under it, and stays upright.
-                for (i32 axis = 0; axis < 3; ++axis)
-                {
-                    const glm::vec3 column(transform[axis]);
-                    transform[axis].y += lean.RestAhead * glm::dot(level, column) + lean.RestAside * glm::dot(right, column);
-                }
                 member.Normal = glm::transpose(glm::inverse(transform));
-            }
             member.Transform = transform;
         }
         if (std::abs(proxy.Roll) > 1e-7f)
@@ -2836,8 +2843,10 @@ namespace Kestrel::GuestCrowd
                 proxy.Position = attendant.Position;
                 proxy.Yaw = attendant.Yaw;
                 OnSnow(attendant.Snow, proxy);
-                proxy.Pose = Clip::Attendant;
-                proxy.Hold = std::clamp(attendant.Share, 0.0f, kLastPhase);
+                using enum LiftBoarding::Duty::Work;
+                proxy.Pose = attendant.Doing.What == Waits ? Clip::Attendant : attendant.Doing.What == Helps ? Clip::AttendantHelp
+                                                                                                         : Clip::AttendantBar;
+                proxy.Hold = std::clamp(attendant.Doing.Share, 0.0f, kLastPhase);
                 proxy.Body = static_cast<u8>(attendantBody);
                 const u64 stable = kAttendantIds | (attendant.Lift & ((1ull << 61) - 1)); // below the patrol's
                 const glm::mat4* last = nullptr;

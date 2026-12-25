@@ -36,6 +36,7 @@
 #endif
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
@@ -2047,16 +2048,19 @@ namespace Kestrel::Tests
         const glm::vec3 mark = line.Stations[0].Origin + glm::vec3(line.Bottom.Mark.x, 0.0f, line.Bottom.Mark.z);
         EXPECT_LT(glm::distance(cableways.Attendants[0].Position, mark), 1.6f);
         EXPECT_GT(glm::distance(cableways.Attendants[0].Position, mark), 0.6f) << "beside the riders, not among them";
-        // Its hand is on the carrier when somebody takes it, and only then.
+        // It hands out the bar when somebody takes it, and only then.
         u32 helping = 0;
-        f32 last = cableways.Attendants[0].Share;
+        using enum LiftBoarding::Duty::Work;
+        auto last = cableways.Attendants[0].Doing;
         for (u32 i = 1; i < 55 * 30; ++i)
         {
             (void)watch.At(i / 30.0);
-            const f32 share = cableways.Attendants[0].Share;
-            ASSERT_LT(std::abs(std::remainder(share - last, 0.5f)), 0.05f) << "at " << i / 30.0 << " s";
-            last = share;
-            helping += share > 0.5f;
+            const auto now = cableways.Attendants[0].Doing;
+            const auto off = [](const LiftBoarding::Duty& duty, f32 share)
+            { return std::abs(std::remainder(share, duty.What == Waits ? 0.25f : 1.0f)); };
+            ASSERT_LT(now.What == last.What ? off(now, now.Share - last.Share) : std::max(off(now, now.Share), off(last, last.Share)), 0.03f) << "at " << i / 30.0 << " s";
+            last = now;
+            helping += now.What == HandsBar;
         }
         EXPECT_GT(helping, 6u * 2u * 30u) << "six carriers with somebody on them, about three seconds each";
         EXPECT_LT(helping, 8u * 3u * 30u + 30u);
@@ -2065,6 +2069,265 @@ namespace Kestrel::Tests
         Apply(scene, "Kestrel.SetOperatorLimit", u32{ 0 });
         (void)watch.At(56.0);
         EXPECT_TRUE(cableways.Attendants.IsEmpty());
+    }
+
+    namespace
+    {
+        // The clips of a body as its file has them: where a joint is at a phase, without a renderer.
+        class Clips
+        {
+          public:
+            explicit Clips(const std::filesystem::path& model)
+            {
+                std::ifstream input(model);
+                m_File = nlohmann::json::parse(input);
+                for (const auto& buffer : m_File.at("buffers"))
+                {
+                    std::ifstream bytes(model.parent_path() / buffer.at("uri").get<std::string>(), std::ios::binary);
+                    m_Buffers.emplace_back(std::istreambuf_iterator<char>(bytes), std::istreambuf_iterator<char>());
+                }
+                const auto& nodes = m_File.at("nodes");
+                m_Parent.assign(nodes.size(), -1);
+                for (sizet i = 0; i < nodes.size(); ++i)
+                {
+                    m_Joint[nodes[i].at("name").get<std::string>()] = static_cast<i32>(i);
+                    for (const auto& child : nodes[i].value("children", nlohmann::json::array()))
+                        m_Parent[child.get<sizet>()] = static_cast<i32>(i);
+                }
+                for (const auto& clip : m_File.at("animations"))
+                    m_Clip[clip.at("name").get<std::string>()] = &clip;
+            }
+
+            // Every joint in the clip's own space.
+            [[nodiscard]] std::vector<glm::mat4> At(std::string_view clip, f32 phase) const
+            {
+                const auto& nodes = m_File.at("nodes");
+                std::vector<glm::vec3> places(nodes.size(), glm::vec3(0.0f));
+                std::vector<glm::quat> turns(nodes.size(), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+                for (sizet i = 0; i < nodes.size(); ++i)
+                {
+                    if (const auto rest = nodes[i].find("translation"); rest != nodes[i].end())
+                        places[i] = { (*rest)[0].get<f32>(), (*rest)[1].get<f32>(), (*rest)[2].get<f32>() };
+                }
+                const auto& animation = *m_Clip.at(std::string(clip));
+                for (const auto& channel : animation.at("channels"))
+                {
+                    const auto& sampler = animation.at("samplers")[channel.at("sampler").get<sizet>()];
+                    const auto keys = Floats(sampler.at("input").get<sizet>());
+                    const auto values = Floats(sampler.at("output").get<sizet>());
+                    const f32 time = phase * keys.back();
+                    sizet k = 0;
+                    while (k + 2 < keys.size() && keys[k + 1] <= time)
+                        ++k;
+                    const f32 w = std::clamp((time - keys[k]) / (keys[k + 1] - keys[k]), 0.0f, 1.0f);
+                    const auto node = channel.at("target").at("node").get<sizet>();
+                    if (channel.at("target").at("path") == "translation")
+                    {
+                        const f32 *a = &values[3 * k], *b = a + 3;
+                        places[node] = glm::mix(glm::vec3(a[0], a[1], a[2]), glm::vec3(b[0], b[1], b[2]), w);
+                    }
+                    else
+                    {
+                        const f32 *a = &values[4 * k], *b = a + 4;
+                        turns[node] = glm::slerp(glm::quat(a[3], a[0], a[1], a[2]), glm::quat(b[3], b[0], b[1], b[2]), w);
+                    }
+                }
+                std::vector<glm::mat4> out(nodes.size());
+                for (sizet i = 0; i < nodes.size(); ++i) // parents come first
+                {
+                    const glm::mat4 own = glm::translate(glm::mat4(1.0f), places[i]) * glm::mat4_cast(turns[i]);
+                    out[i] = m_Parent[i] < 0 ? own : out[static_cast<sizet>(m_Parent[i])] * own;
+                }
+                return out;
+            }
+
+            [[nodiscard]] sizet Joint(const char* name) const
+            {
+                return static_cast<sizet>(m_Joint.at(name));
+            }
+            [[nodiscard]] f32 Seconds(std::string_view clip) const
+            {
+                return Floats(m_Clip.at(std::string(clip))->at("samplers")[0].at("input").get<sizet>()).back();
+            }
+
+          private:
+            [[nodiscard]] std::span<const f32> Floats(sizet accessor) const
+            {
+                const auto& of = m_File.at("accessors")[accessor];
+                const auto& view = m_File.at("bufferViews")[of.at("bufferView").get<sizet>()];
+                const sizet width = of.at("type") == "SCALAR" ? 1 : of.at("type") == "VEC3" ? 3
+                                                                                          : 4;
+                const auto& bytes = m_Buffers[view.at("buffer").get<sizet>()];
+                return { reinterpret_cast<const f32*>(bytes.data() + view.value("byteOffset", 0u) + of.value("byteOffset", 0u)), of.at("count").get<sizet>() * width };
+            }
+
+            nlohmann::json m_File;
+            std::vector<std::vector<char>> m_Buffers;
+            std::vector<i32> m_Parent;
+            std::map<std::string, i32> m_Joint;
+            std::map<std::string, const nlohmann::json*> m_Clip;
+        };
+
+        // The middle of the closed fist from the wrist, in the hand's own frame (GRIP in skier_pose.py).
+        constexpr glm::vec3 kFist{ 0.010f, -0.063f, 0.045f };
+
+        struct Limb
+        {
+            glm::vec3 From, To;
+            f32 Radius;
+        };
+
+        // Sleeve, forearm and glove of one side in the world.
+        std::array<Limb, 3> ArmOf(const Clips& clips, const GuestCrowd::Proxy& proxy, bool left)
+        {
+            const auto name = GuestMotion::ClipNames()[static_cast<sizet>(proxy.Pose)];
+            const f32 cycles = proxy.Seconds / clips.Seconds(name);
+            const auto pose = clips.At(name, proxy.Hold >= 0.0f ? proxy.Hold : cycles - std::floor(cycles));
+            const auto at = [&](const char* joint, const glm::vec3& off = glm::vec3(0.0f))
+            { return GuestCrowd::BodyPoint(proxy, glm::vec3(pose[clips.Joint(joint)] * glm::vec4(off, 1.0f))); };
+            const glm::vec3 shoulder = at(left ? "LeftArm" : "RightArm"), elbow = at(left ? "LeftForeArm" : "RightForeArm"), wrist = at(left ? "LeftHand" : "RightHand");
+            const glm::vec3 fist = at(left ? "LeftHand" : "RightHand", { left ? kFist.x : -kFist.x, kFist.y, kFist.z });
+            return { { { shoulder, elbow, 0.060f }, { elbow, wrist, 0.050f }, { wrist, fist, 0.045f } } };
+        }
+
+        // Air between two limbs; below 0 they are in each other.
+        f32 Between(const Limb& a, const Limb& b)
+        {
+            f32 least = 1.0e9f;
+            for (u32 i = 0; i <= 16; ++i)
+            {
+                const glm::vec3 p = glm::mix(a.From, a.To, static_cast<f32>(i) / 16.0f), along = b.To - b.From;
+                const f32 t = std::clamp(glm::dot(p - b.From, along) / glm::dot(along, along), 0.0f, 1.0f);
+                least = std::min(least, glm::distance(p, b.From + t * along));
+            }
+            return least - a.Radius - b.Radius;
+        }
+    } // namespace
+
+    // Acceptance (#2175): the attendant takes the end of the bar out of the air, goes with it and lets go of it
+    // behind the riders. In every frame of that the hand is on the wood, on the level and on a slope both ways.
+    TEST_F(KestrelLiftTool, TheAttendantsHandIsOnTheEndOfTheBarItHandsOut)
+    {
+        const Clips clips(ProjectDirectory() / "Assets/Models/People/AttendantLOD0.gltf");
+        const sizet fists = clips.Joint("LeftHand");
+        for (const bool slope : { false, true })
+        {
+            SCOPED_TRACE(slope ? "on a slope" : "on the level");
+            m_Scene = Scene::Create();
+            m_Scene->SetRenderingEnabled(false);
+            m_Scene->PinGameContent();
+            auto& scene = *m_Scene;
+            const auto built = OpenWithQueue(scene, "kestrel.lift.t_bar", 12, 100.0f, slope, /*hired=*/true);
+            Watched watch{ scene, built.Segment, 12 };
+            u32 held = 0, handed = 0;
+            f32 worst = 0.0f, furthest = 0.0f, bent = 0.0f;
+            bool holding = false;
+            std::map<i32, glm::vec3> before;
+            for (u32 i = 0; i < 40 * 60; ++i)
+            {
+                (void)watch.At(i / 60.0);
+                const auto& cableways = watch.View.Cableways;
+                ASSERT_EQ(cableways.Attendants.Num(), 1);
+                const auto& attendant = cableways.Attendants[0];
+                const auto& line = cableways.Lines.at(built.Record);
+                const auto& bars = scene.TryGetEntityWithUUID(UUID(line.Drawn[1]))->GetComponent<InstancedMeshComponent>().Instances;
+                std::map<i32, glm::vec3> now;
+                for (i32 grip = 0; grip < line.Grips.Num(); ++grip)
+                {
+                    const auto& bar = bars[line.FirstCarrier + grip].Transform;
+                    const glm::vec3 end = scene.RebasedToAbsolute(glm::vec3(bar * glm::vec4(-LiftBoarding::kBarEndAcross, -LiftVisuals::kBarDrop - 0.016f, 0.0f, 1.0f)));
+                    now[grip] = end;
+                    // What the hand does to the bar never makes it jump: it comes down at 3 m/s and less.
+                    if (const auto was = before.find(grip); was != before.end())
+                        ASSERT_LT(glm::distance(end, was->second), 0.10f) << i / 60.0 << " s, carrier " << grip;
+                    bent = std::max(bent, glm::length(glm::vec2(bar[1].x, bar[1].z)));
+                }
+                before = std::move(now);
+                const bool holds = attendant.Doing.What == LiftBoarding::Duty::Work::HandsBar && LiftBoarding::BarInHand(attendant.Doing.Share).Weight >= 0.999f;
+                handed += holds && !holding;
+                holding = holds;
+                if (!holds)
+                    continue;
+                ++held;
+                GuestCrowd::Proxy body;
+                body.Position = attendant.Position;
+                body.Yaw = attendant.Yaw;
+                body.Ground = attendant.Snow;
+                body.Upright = 1.0f;
+                const auto pose = clips.At("AttendantBar", attendant.Doing.Share);
+                const glm::vec3 fist = GuestCrowd::BodyPoint(body, glm::vec3(pose[fists] * glm::vec4(kFist, 1.0f)));
+                f32 nearest = 1.0e9f;
+                for (const auto& [grip, end] : before)
+                    nearest = std::min(nearest, glm::distance(end, fist));
+                worst = std::max(worst, nearest);
+                furthest = std::max(furthest, glm::distance(fist, attendant.Position));
+                ASSERT_LT(nearest, 0.02f) << i / 60.0 << " s, " << attendant.Doing.Share << " of the clip";
+            }
+            std::cout << "[hand on the bar] " << (slope ? "slope" : "level") << ": " << handed << " bars, " << held << " frames, at most " << 1000.0f * worst << " mm off, the bar turned by at most "
+                      << glm::degrees(std::asin(bent)) << " degrees\n";
+            EXPECT_GE(handed, 4u);
+            EXPECT_GT(held, handed * 20u) << "a third of a second each";
+            EXPECT_GT(furthest, 1.5f) << "control: it reaches up for it";
+            EXPECT_LT(bent, 0.10f) << "the bar is held, not torn aside";
+        }
+    }
+
+    // Acceptance (#2175): two side by side keep their arms to themselves, in the queue, on the mark, getting on
+    // and riding up. A quarter of a second apart nobody's sleeve, forearm or glove is in somebody else's.
+    TEST_F(KestrelLiftTool, NobodysArmsAreInANeighbours)
+    {
+        const Clips clips(ProjectDirectory() / "Assets/Models/People/LodenLOD0.gltf");
+        for (const std::string_view type : { "kestrel.lift.t_bar", "kestrel.lift.double_chair" })
+        {
+            SCOPED_TRACE(type);
+            m_Scene = Scene::Create();
+            m_Scene->SetRenderingEnabled(false);
+            m_Scene->PinGameContent();
+            constexpr u32 count = 24;
+            const auto built = OpenWithQueue(*m_Scene, type, count);
+            Watched watch{ *m_Scene, built.Segment, count };
+            f32 closest = 1.0e9f;
+            std::string who;
+            u32 pairs = 0, deep = 0;
+            std::map<std::string, u32> seen;
+            for (u32 i = 0; i < 55 * 10; ++i)
+            {
+                const auto now = watch.At(i / 10.0);
+                std::map<u64, std::array<std::array<Limb, 3>, 2>> arms;
+                for (const auto& [id, proxy] : now)
+                    arms[id] = { ArmOf(clips, proxy, true), ArmOf(clips, proxy, false) };
+                for (auto a = now.begin(); a != now.end(); ++a)
+                {
+                    for (auto b = std::next(a); b != now.end(); ++b)
+                    {
+                        if (glm::distance(a->second.Position, b->second.Position) > 1.6f)
+                            continue;
+                        ++pairs;
+                        f32 air = 1.0e9f;
+                        for (const auto& mine : arms.at(a->first))
+                            for (const auto& theirs : arms.at(b->first))
+                                for (const Limb& one : mine)
+                                    for (const Limb& other : theirs)
+                                        air = std::min(air, Between(one, other));
+                        const auto say = [](const GuestCrowd::Proxy& proxy)
+                        { return std::format("{} {:.2f}", GuestMotion::ClipNames()[static_cast<sizet>(proxy.Pose)], proxy.Hold); };
+                        if (air < closest)
+                        {
+                            closest = air;
+                            who = std::format("{} s: {} beside {}", i / 10.0, say(a->second), say(b->second));
+                        }
+                        // Two gloves on one stem touch.
+                        if (air < -0.01f && ++deep <= 12)
+                            ADD_FAILURE() << i / 10.0 << " s: guest " << a->first << " (" << say(a->second) << ") and guest " << b->first << " (" << say(b->second) << "), " << -100.0f * air << " cm deep";
+                        ++seen[std::string(GuestMotion::ClipNames()[static_cast<sizet>(a->second.Pose)])];
+                    }
+                }
+            }
+            std::cout << "[arms] " << type << ": " << pairs << " pairs, " << deep << " in each other, the closest " << 100.0f * closest << " cm at " << who << '\n';
+            EXPECT_GT(pairs, 2'000u);
+            EXPECT_GT(seen["Queue"] + seen["AtEase"], 200u) << "control: some stand";
+            EXPECT_GT(seen[type == "kestrel.lift.t_bar" ? "BoardBar" : "BoardChair"], 50u) << "control: some get on";
+        }
     }
 
     // The game turns the wheel of a station's model. It is cut out by where it is,

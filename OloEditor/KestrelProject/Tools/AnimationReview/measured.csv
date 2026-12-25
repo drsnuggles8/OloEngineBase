@@ -1,0 +1,103 @@
+movement,in the game,measure,value,good to,wrong from,verdict,second,where
+clip Attendant,lifts,above the snow cm,2.15,1.0,3.0,small,12.20,both skis or boots
+clip Attendant,lifts,arm back,31.58,50,65,good,4.88,Attendant at 0.31
+clip Attendant,lifts,boot back lean,-13.98,15,30,good,11.92,Attendant at 0.74
+clip Attendant,lifts,boot forward lean,13.75,35,45,good,9.50,Attendant at 0.59
+clip Attendant,lifts,boot sideways,4.61,15,25,good,0.03,Attendant at 0.00
+clip Attendant,lifts,boot slides cm,1.27,2,6,good,22.50,"right ball, 15.73 s on the ground"
+clip Attendant,lifts,elbow bend,99.82,140,152,good,2.50,Attendant at 0.16
+clip Attendant,lifts,elbow over-straight,-19.91,0,4,good,21.33,Attendant at 0.33
+clip Attendant,lifts,hand m/s,0.67,3.5,6,good,6.93,RightHand
+clip Attendant,lifts,head down,15.66,50,65,good,10.50,Attendant at 0.66
+clip Attendant,lifts,head side,5.83,35,45,good,0.42,Attendant at 0.03
+clip Attendant,lifts,head turn,47.60,70,85,good,13.55,Attendant at 0.85
+clip Attendant,lifts,head turns deg/s,77.95,300,500,good,3.33,
+clip Attendant,lifts,head up,4.82,55,70,good,21.72,Attendant at 0.36
+clip Attendant,lifts,hip back,-3.83,20,35,good,4.28,Attendant at 0.27
+clip Attendant,lifts,hip bend,22.21,115,130,good,1.50,Attendant at 0.09
+clip Attendant,lifts,hips up or down m/s,0.02,0.9,1.6,good,8.83,
+clip Attendant,lifts,jump of a hand cm,0.41,1.5,4.0,good,10.67,LeftHand in Attendant at 0.67
+clip Attendant,lifts,jump of a turn deg,0.91,4,12,good,26.67,LeftHand in Attendant at 0.67
+clip Attendant,lifts,jump of the body cm,0.06,0.5,1.5,good,11.67,LeftFoot in Attendant at 0.73
+clip Attendant,lifts,knee bend,42.39,135,150,good,5.50,Attendant at 0.34
+clip Attendant,lifts,knee over-straight,-12.56,0,4,good,0.62,Attendant at 0.04
+clip Attendant,lifts,legs apart,16.97,40,50,good,0.00,Attendant at 0.00
+clip Attendant,lifts,legs crossed,8.51,20,30,good,0.00,Attendant at 0.00
+clip Attendant,lifts,limb in body cm,1.31,1.5,4.0,good,7.95,"left forearm in left thigh, Attendant at 0.50"
+clip Attendant,lifts,off balance cm,0.00,6,15,good,0.12,"right 0, behind 0; Attendant at 0.01; 0 % of the time over 6"
+clip Attendant,lifts,shin twist,8.57,35,50,good,8.55,Attendant at 0.53
+clip Attendant,lifts,trunk back,0.08,25,35,good,14.50,Attendant at 0.91
+clip Attendant,lifts,trunk bow,10.00,60,80,good,5.80,Attendant at 0.36
+clip Attendant,lifts,trunk side,10.02,30,40,good,4.03,Attendant at 0.25
+clip Attendant,lifts,trunk turns deg/s,21.19,180,320,good,3.35,
+clip Attendant,lifts,trunk twist,10.64,40,55,good,13.55,Attendant at 0.85
+clip Attendant,lifts,under the snow cm,-1.65,1.0,3.0,good,6.45,ski or boot
+clip Attendant,lifts,wrist bend,25.27,60,80,good,2.50,Attendant at 0.16
+clip AttendantHelp,chairs,above the snow cm,2.14,1.0,3.0,small,0.00,both skis or boots
+clip AttendantHelp,chairs,off balance cm,6.56,6,15,small,0.40,"left 7, behind 0; AttendantHelp at 0.13; 2 % of the time over 6"
+clip AttendantHelp,chairs,arm back,22.91,50,65,good,0.22,AttendantHelp at 0.07
+clip AttendantHelp,chairs,boot back lean,-13.98,15,30,good,3.00,AttendantHelp at 1.00
+clip AttendantHelp,chairs,boot forward lean,20.67,35,45,good,1.78,AttendantHelp at 0.59
+clip AttendantHelp,chairs,boot sideways,4.61,15,25,good,0.00,AttendantHelp at 0.00
+clip AttendantHelp,chairs,boot slides cm,0.82,2,6,good,1.55,"left ball, 1.85 s on the ground"
+clip AttendantHelp,chairs,elbow bend,97.61,140,152,good,0.45,AttendantHelp at 0.15
+clip AttendantHelp,chairs,elbow over-straight,-42.06,0,4,good,3.00,AttendantHelp at 1.00
+clip AttendantHelp,chairs,hand m/s,1.61,3.5,6,good,1.43,LeftHand
+clip AttendantHelp,chairs,head down,7.01,50,65,good,2.42,AttendantHelp at 0.81
+clip AttendantHelp,chairs,head side,6.52,35,45,good,2.33,AttendantHelp at 0.78
+clip AttendantHelp,chairs,head turn,24.55,70,85,good,0.80,AttendantHelp at 0.27
+clip AttendantHelp,chairs,head turns deg/s,117.07,300,500,good,1.48,
+clip AttendantHelp,chairs,head up,12.69,55,70,good,0.77,AttendantHelp at 0.26
+clip AttendantHelp,chairs,hip back,-4.41,20,35,good,0.00,AttendantHelp at 0.00
+clip AttendantHelp,chairs,hip bend,54.22,115,130,good,1.80,AttendantHelp at 0.60
+clip AttendantHelp,chairs,hips up or down m/s,0.16,0.9,1.6,good,2.15,
+clip AttendantHelp,chairs,jump of a hand cm,0.48,1.5,4.0,good,1.17,LeftHand in AttendantHelp at 0.39
+clip AttendantHelp,chairs,jump of a turn deg,1.23,4,12,good,2.92,LeftUpLeg in AttendantHelp at 0.97
+clip AttendantHelp,chairs,jump of the body cm,0.39,0.5,1.5,good,2.92,LeftFoot in AttendantHelp at 0.97
+clip AttendantHelp,chairs,knee bend,56.38,135,150,good,1.80,AttendantHelp at 0.60
+clip AttendantHelp,chairs,knee over-straight,-12.56,0,4,good,0.10,AttendantHelp at 0.03
+clip AttendantHelp,chairs,legs apart,24.55,40,50,good,1.48,AttendantHelp at 0.49
+clip AttendantHelp,chairs,legs crossed,8.51,20,30,good,0.00,AttendantHelp at 0.00
+clip AttendantHelp,chairs,limb in body cm,1.31,1.5,4.0,good,0.00,"left forearm in left thigh, AttendantHelp at 0.00"
+clip AttendantHelp,chairs,shin twist,8.83,35,50,good,1.63,AttendantHelp at 0.54
+clip AttendantHelp,chairs,trunk back,-1.44,25,35,good,0.75,AttendantHelp at 0.25
+clip AttendantHelp,chairs,trunk bow,8.25,60,80,good,1.80,AttendantHelp at 0.60
+clip AttendantHelp,chairs,trunk side,10.03,30,40,good,2.42,AttendantHelp at 0.81
+clip AttendantHelp,chairs,trunk turns deg/s,84.81,180,320,good,1.45,
+clip AttendantHelp,chairs,trunk twist,14.92,40,55,good,0.75,AttendantHelp at 0.25
+clip AttendantHelp,chairs,under the snow cm,-1.79,1.0,3.0,good,2.85,ski or boot
+clip AttendantHelp,chairs,wrist bend,24.79,60,80,good,0.45,AttendantHelp at 0.15
+clip AttendantBar,T-bar,off balance cm,28.88,6,15,wrong,1.02,"left 29, behind 4; AttendantBar at 0.34; 16 % of the time over 6"
+clip AttendantBar,T-bar,above the snow cm,2.14,1.0,3.0,small,0.00,both skis or boots
+clip AttendantBar,T-bar,jump of a hand cm,2.30,1.5,4.0,small,1.40,LeftHand in AttendantBar at 0.47
+clip AttendantBar,T-bar,jump of a turn deg,8.64,4,12,small,1.40,LeftForeArm in AttendantBar at 0.47
+clip AttendantBar,T-bar,jump of the body cm,0.69,0.5,1.5,small,2.47,LeftFoot in AttendantBar at 0.82
+clip AttendantBar,T-bar,arm back,31.73,50,65,good,0.88,AttendantBar at 0.29
+clip AttendantBar,T-bar,boot back lean,-13.98,15,30,good,3.00,AttendantBar at 1.00
+clip AttendantBar,T-bar,boot forward lean,22.48,35,45,good,1.28,AttendantBar at 0.43
+clip AttendantBar,T-bar,boot sideways,14.78,15,25,good,1.50,AttendantBar at 0.50
+clip AttendantBar,T-bar,boot slides cm,0.71,2,6,good,1.30,"left ball, 1.38 s on the ground"
+clip AttendantBar,T-bar,elbow bend,103.40,140,152,good,1.15,AttendantBar at 0.38
+clip AttendantBar,T-bar,elbow over-straight,-19.91,0,4,good,1.53,AttendantBar at 0.51
+clip AttendantBar,T-bar,hand m/s,3.13,3.5,6,good,1.08,LeftHand
+clip AttendantBar,T-bar,head down,3.78,50,65,good,2.37,AttendantBar at 0.79
+clip AttendantBar,T-bar,head side,14.06,35,45,good,1.45,AttendantBar at 0.48
+clip AttendantBar,T-bar,head turn,50.08,70,85,good,0.98,AttendantBar at 0.33
+clip AttendantBar,T-bar,head turns deg/s,253.88,300,500,good,1.35,
+clip AttendantBar,T-bar,head up,20.22,55,70,good,0.93,AttendantBar at 0.31
+clip AttendantBar,T-bar,hip back,-4.02,20,35,good,1.87,AttendantBar at 0.62
+clip AttendantBar,T-bar,hip bend,36.85,115,130,good,1.52,AttendantBar at 0.51
+clip AttendantBar,T-bar,hips up or down m/s,0.20,0.9,1.6,good,1.75,
+clip AttendantBar,T-bar,knee bend,56.36,135,150,good,1.50,AttendantBar at 0.50
+clip AttendantBar,T-bar,knee over-straight,-12.56,0,4,good,0.17,AttendantBar at 0.06
+clip AttendantBar,T-bar,legs apart,26.86,40,50,good,1.50,AttendantBar at 0.50
+clip AttendantBar,T-bar,legs crossed,8.51,20,30,good,0.00,AttendantBar at 0.00
+clip AttendantBar,T-bar,limb in body cm,1.31,1.5,4.0,good,0.00,"left forearm in left thigh, AttendantBar at 0.00"
+clip AttendantBar,T-bar,shin twist,9.18,35,50,good,1.38,AttendantBar at 0.46
+clip AttendantBar,T-bar,trunk back,-2.05,25,35,good,0.00,AttendantBar at 0.00
+clip AttendantBar,T-bar,trunk bow,19.64,60,80,good,1.50,AttendantBar at 0.50
+clip AttendantBar,T-bar,trunk side,16.94,30,40,good,0.98,AttendantBar at 0.33
+clip AttendantBar,T-bar,trunk turns deg/s,160.06,180,320,good,1.35,
+clip AttendantBar,T-bar,trunk twist,21.47,40,55,good,0.62,AttendantBar at 0.21
+clip AttendantBar,T-bar,under the snow cm,-1.80,1.0,3.0,good,1.00,ski or boot
+clip AttendantBar,T-bar,wrist bend,24.98,60,80,good,0.38,AttendantBar at 0.13
