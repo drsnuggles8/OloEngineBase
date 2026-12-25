@@ -1171,40 +1171,44 @@ namespace Kestrel::ValleyVisuals
     void Draw(Scene& scene, World& world, std::span<const Coach> coaches, std::span<const Sled> sleds)
     {
         const glm::vec3 origin = scene.RebasedToAbsolute(glm::vec3(0.0f));
-        std::array<TArray<InstanceData>, kMovers.size()> there;
-        for (const Coach& coach : coaches)
-        {
-            if (coach.Hidden)
-                continue;
-            const auto frame = FrameOf(coach.At.Position - origin, coach.At.Yaw, coach.Pitch);
-            const sizet parts = kCoachParts.size() - (coach.Loaded ? 0 : 1);
-            for (sizet i = 0; i < parts; ++i)
-            {
-                const auto& [part, at] = kCoachParts[i];
-                glm::quat turned(1.0f, 0.0f, 0.0f, 0.0f);
-                if (part == CoachDoor)
-                    turned = glm::angleAxis(kDoorOpens * coach.Door, glm::vec3(0.0f, 1.0f, 0.0f));
-                else if (part == CoachWheelFront || part == CoachWheelRear)
-                {
-                    turned = glm::angleAxis(std::fmod(coach.Along / kWheelRadius, 2.0f * kPi), glm::vec3(1.0f, 0.0f, 0.0f));
-                    if (at.x < 0.0f)
-                        turned = turned * glm::angleAxis(kPi, glm::vec3(0.0f, 1.0f, 0.0f));
-                }
-                // Its own number, whichever other coaches come and go.
-                const u64 id = (coach.Run * 16 + coach.Index) * 16 + i + 1;
-                there[part].Add(MakeRopeInstance(id, frame * glm::translate(glm::mat4(1.0f), at) * glm::mat4_cast(turned), glm::vec4(1.0f)));
-            }
-        }
-        for (const Sled& sled : sleds)
-        {
-            const glm::vec3 ahead = glm::normalize(glm::cross(LeftOf(Heading(sled.At.Yaw)), sled.Up));
-            const glm::mat4 frame(glm::vec4(glm::cross(sled.Up, ahead), 0.0f), glm::vec4(sled.Up, 0.0f), glm::vec4(ahead, 0.0f), glm::vec4(sled.At.Position - origin, 1.0f));
-            there[RescueSled].Add(MakeRopeInstance(sled.Guest, frame, glm::vec4(1.0f)));
-        }
         for (const Mover& mover : world.Movers)
         {
-            if (auto owner = scene.TryGetEntityWithUUID(UUID(mover.Owner)); owner && owner->HasComponent<InstancedMeshComponent>())
-                owner->GetComponent<InstancedMeshComponent>().Instances = there[mover.Part];
+            auto owner = scene.TryGetEntityWithUUID(UUID(mover.Owner));
+            if (!owner || !owner->HasComponent<InstancedMeshComponent>())
+                continue;
+            auto& instances = owner->GetComponent<InstancedMeshComponent>().Instances;
+            instances.Reset();
+            for (const Coach& coach : coaches)
+            {
+                const sizet parts = coach.Hidden || mover.Part == RescueSled ? 0 : kCoachParts.size() - (coach.Loaded ? 0 : 1);
+                for (sizet i = 0; i < parts; ++i)
+                {
+                    const auto& [part, at] = kCoachParts[i];
+                    if (part != mover.Part)
+                        continue;
+                    glm::quat turned(1.0f, 0.0f, 0.0f, 0.0f);
+                    if (part == CoachDoor)
+                        turned = glm::angleAxis(kDoorOpens * coach.Door, glm::vec3(0.0f, 1.0f, 0.0f));
+                    else if (part == CoachWheelFront || part == CoachWheelRear)
+                    {
+                        turned = glm::angleAxis(std::fmod(coach.Along / kWheelRadius, 2.0f * kPi), glm::vec3(1.0f, 0.0f, 0.0f));
+                        if (at.x < 0.0f)
+                            turned = turned * glm::angleAxis(kPi, glm::vec3(0.0f, 1.0f, 0.0f));
+                    }
+                    const auto frame = FrameOf(coach.At.Position - origin, coach.At.Yaw, coach.Pitch);
+                    // Its own number, whichever other coaches come and go.
+                    const u64 id = (coach.Run * 16 + coach.Index) * 16 + i + 1;
+                    instances.Add(MakeRopeInstance(id, frame * glm::translate(glm::mat4(1.0f), at) * glm::mat4_cast(turned), glm::vec4(1.0f)));
+                }
+            }
+            if (mover.Part != RescueSled)
+                continue;
+            for (const Sled& sled : sleds)
+            {
+                const glm::vec3 ahead = glm::normalize(glm::cross(LeftOf(Heading(sled.At.Yaw)), sled.Up));
+                const glm::mat4 frame(glm::vec4(glm::cross(sled.Up, ahead), 0.0f), glm::vec4(sled.Up, 0.0f), glm::vec4(ahead, 0.0f), glm::vec4(sled.At.Position - origin, 1.0f));
+                instances.Add(MakeRopeInstance(sled.Guest, frame, glm::vec4(1.0f)));
+            }
         }
     }
 
