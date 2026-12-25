@@ -21,6 +21,8 @@ namespace OloEngine
         void SetConfig(const AudioListenerConfig& config) const;
         void SetPosition(const glm::vec3& position) const;
         void SetDirection(const glm::vec3& forward) const;
+        // Perpendicular to the direction: together they say which side is right.
+        void SetUp(const glm::vec3& up) const;
         void SetVelocity(const glm::vec3& velocity) const;
 
       private:

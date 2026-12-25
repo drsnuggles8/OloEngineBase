@@ -65,8 +65,11 @@ namespace OloEngine
 
         // The one listener's cone, in radians. miniaudio keeps it in plain floats that the mixer
         // reads, so the mixing thread applies it: it is heard from the next block on. A no-op
-        // before Init.
+        // before Init. RenderOffline applies it before it mixes.
         static void SetListenerCone(f32 innerAngle, f32 outerAngle, f32 outerGain);
+        // Which way is up for the one listener, a unit vector not parallel to its direction. It
+        // reaches the mixer the way the cone does.
+        static void SetListenerUp(const glm::vec3& up);
 
         // The gain that undoes what the spatializer takes from a listener-relative sound: with it
         // the summed power of all speakers does not depend on `direction` (a unit vector in
