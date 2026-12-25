@@ -208,8 +208,11 @@ def face_marks(model) -> dict:
 
 
 # --- shared parts -----------------------------------------------------------------------------------------------------
-def dress_head(f: Figurine, hair: float = 0.006, counts=(1760, 740, 350), tuck: float = 1.0, under: list | None = None) -> None:
+def dress_head(f: Figurine, hair: float = 0.006, counts=(1760, 740, 350), tuck: float = 1.0, under: list | None = None, collar=None) -> None:
+    """Head, neck and eyes. `collar(centres)` says which faces a high collar leaves to be seen."""
     h = wear.head(f.model, hair, tuck=tuck, under=under)
+    if collar is not None:
+        h["face"] = wear.trimmed(h["face"], collar)
     marks = face_marks(f.model)
     face = h["face"]
     b = face.bind

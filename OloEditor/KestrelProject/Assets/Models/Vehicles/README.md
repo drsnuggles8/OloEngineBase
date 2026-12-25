@@ -1,0 +1,99 @@
+# KESTREL vehicles
+
+Cars and working vehicles of the 1950s for the car park and the valley road, all generated, all invented. Each folder has its own README
+that says what keeps the shape from being anybody's real vehicle.
+
+| Folder | Models | Length | Triangles, whole and bare |
+|---|---|---:|---:|
+| [RoundSaloon](RoundSaloon/README.md) | `RoundSaloon`: two-door saloon, **the reference for all others** | 3.85 m | 35,000 |
+| [BubbleCar](BubbleCar/README.md) | `BubbleCar`: egg-shaped two-seater | 2.59 m | 30,600 |
+| [FamilyCar](FamilyCar/README.md) | `FamilySaloon`, `FamilyEstate`: one four-door car with two tails | 4.39 m | 35,000 and 35,200 |
+| [PostCoach](PostCoach/README.md) | `PostCoach`: bonneted mountain coach with a door of its own | 8.25 m | 57,500 |
+| [DeliveryLorry](DeliveryLorry/README.md) | `DeliveryLorry`: bonneted lorry with a timber platform | 6.10 m | 39,000 |
+| [FarmTractor](FarmTractor/README.md) | `FarmTractor`: small tractor in snow chains | 2.72 m | 39,800 |
+
+These are the closest level's figures.
+
+## Names
+
+`<Shape><State><Paint>`, for example `RoundSaloonSnowWine`. Coach, lorry and tractor have one livery each, so their names end with the state.
+
+- **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs), `Body` (without its wheels; the coach also without its door).
+- **Load:** `PostCoachLoad` and `DeliveryLorryLoad` are what the vehicle carries, by itself. The place on the vehicle is in its README.
+- **Paint:** `Dove`, `Ivory`, `Wine`, `Reed`, `Fawn`, `Night`. Dove, Reed and Fawn have a roof in a second colour.
+- `<Shape>Wheel` is one wheel. Its pivot is the middle of its axle and its outer side faces +X; turn it by 180 degrees about +Y for the right side.
+
+The six paints of a state share one `.bin`: a further paint is a descriptor of a few kilobytes. In the game the same can be done
+by changing the one paint material, whose texture layout is the same for all.
+
+A parked vehicle is one model with its wheels on. One that drives is `Body` plus its wheels:
+
+| Shape | Axles, z | Half track, x | Axle height | Wheel radius |
+|---|---|---|---:|---:|
+| RoundSaloon | 1.130, -1.090 | 0.640 | 0.274 m | 0.302 m |
+| BubbleCar | 0.795, -0.785 | 0.580, 0.560 | 0.210 m | 0.238 m |
+| FamilySaloon, FamilyEstate | 1.330, -1.240 | 0.700 | 0.294 m | 0.322 m |
+| PostCoach | 3.110, -1.620 | 0.985, 1.030 | 0.442 m | 0.470 m |
+| DeliveryLorry | 2.230, -1.280 | 0.790, 0.845 | 0.377 m | 0.405 m |
+| FarmTractor | 1.030, -0.690 | 0.610, 0.665 | 0.302, 0.587 m | 0.330, 0.615 m |
+
+- **Pivot:** the ground under the middle of the vehicle, which drives to **+Z**. Its left side, with the steering wheel, is +X.
+- **Ground:** the tyres are pressed flat at the foot and stand 1.5 cm deep, as in trodden snow. A vehicle has to stand on level ground: nothing
+  reaches further down. Tracks and crumbs of snow belong to the ground, not to the model.
+- **Number plates** are invented: white on black as in Austria until 1989, with the letter R, which no province had. Each paint
+  of each shape has its own number.
+- `Body` models are not in the specs: they float by design, and the validator has no pivot rule for that yet.
+
+## Materials
+
+Few, so that 200 cars need few draw calls:
+
+- `CarPaint<Paint>`: body, second colour, seats and plates. Relief and ORM are one pair for all paints.
+- `TrimVehicle`: chrome, rubber, tyres, black, cloth, wood, lamps, instruments. One sheet for the vehicles of all decades.
+- `CarGlass`: windows, see-through, no maps. The cabin behind them is modelled.
+- `CarLens`: the ribbed glass of the headlamps, see-through, on TrimVehicle's maps. Behind it are a bowl and a bulb.
+- `SnowSettled` or `TrimSki` for the two states. The coach's and the lorry's wings and bumpers wear `CarPaintNight`.
+
+They are painted by `Tools/ArtPipeline/kestrel_vehicle_sheets.py`; rebuild them with `build_vehicle_sheets.py` (`--check` compares).
+
+## Levels of detail
+
+The engine makes them from the import settings beside each model and changes level where the error falls below one pixel. Measured on
+1080 lines at 60 degrees, with a copy of the engine's arithmetic that agrees with the validator's log:
+
+| Model | Second level | Third level |
+|---|---|---|
+| RoundSaloon | 17,500 from 77 m | 8,700 from 195 m |
+| BubbleCar | 15,300 from 54 m | 7,700 from 179 m |
+| FamilySaloon | 17,500 from 96 m | 8,700 from 247 m |
+| FamilyEstate | 17,600 from 101 m | 8,800 from 284 m |
+| PostCoach | 28,500 from 264 m | 14,200 from 842 m |
+| DeliveryLorry | 19,500 from 86 m | 9,700 from 274 m |
+| FarmTractor | 19,900 from 165 m | 9,900 from 339 m |
+
+- At each change silhouette, wheels, windows and colours stay. Drawn at that distance from three sides (seven models, two changes
+  each), at most 3.1 % of a vehicle's pixels change by more than a tenth, mostly under 1 %: single pixels along edges.
+- **The levels begin later than the shapes need.** One halving moves the surface by 5 mm. What holds it back is the engine's charge for
+  changed patches of colour, not the model. #2196 changes that.
+- **Shadows always draw the closest level**, however far away the vehicle is.
+- A panel and its own rolled edges share one patch of the sheet (`BodyShell.strip_uv`). As separate patches they counted as a change of
+  colour when they melted together, and the third level began at 534 m instead of 211 m.
+- `MaxStepError: 0.01` ends the chain before the panels are cut so flat that the lining behind them shows through.
+
+## Adding a body
+
+A body is not modelled from boxes. `Tools/ArtPipeline/kestrel_shell.py` melts a few rounded solids, each drawn by its side view and
+plan, into one smooth surface, and `kestrel_vehicle_kit.py` cuts it along curves that are typed in as one would draw them from the
+side, the front or the rear. Every corner gets the surface's exact normal, so that the paint mirrors like a smooth panel.
+
+1. Copy the generator nearest to the new shape. Change `body()` first: side view, plan, wings. Study period photographs for the
+   proportions, then draw a shape of its own.
+2. Move the curves in `windows()` and `skin()`. "Curves cross or touch" names the two and the place.
+3. Keep `at_least` and `near` in the solids: a kink in one of their curves becomes a crease in the paint.
+4. The surface is seen from an axis inside the body, `CHART`. What a wing hides from that axis is bridged by long triangles, and the paint
+   there ripples. Lower the axis, or fill the valley as a real car does with a closing panel. A steep windscreen over a bonnet
+   cannot be seen at all: make two bodies that meet at the bulkhead, as the coach does.
+5. The section of a thin sheet (a guard, a visor) needs a point a few millimetres before each of its edges. Without it the normal leans by
+   45 degrees at the edge and the gloss tilts across the whole sheet, in steps.
+6. Move the fittings, then give the snow and the ski bars their places. The snow fills valleys and thins out at a frayed edge; what lies
+   under it is left out of the model.

@@ -109,3 +109,6 @@ AssetSpec:
     - Lods: [AlpineChalkLOD0.gltf, AlpineChalkLOD1.gltf, AlpineChalkLOD2.gltf]
       Kind: Character
       Size: [0.67, 1.74, 1.92]
+    - Lods: [AttendantLOD0.gltf, AttendantLOD1.gltf, AttendantLOD2.gltf]
+      Kind: Character
+      Size: [0.67, 1.76, 1.92]

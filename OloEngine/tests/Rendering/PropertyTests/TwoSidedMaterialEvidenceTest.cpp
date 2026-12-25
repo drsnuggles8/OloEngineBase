@@ -20,6 +20,9 @@
 // the sun is brighter. It failed in green on OpenGL and in red on Vulkan before the
 // tangent frame followed the UVs.
 //
+// The mirrored test takes a SINGLE-sided material: a negative scale must cull the inside
+// of the sheet, not its outside (issue #2234).
+//
 // Evidence: OloEditor/assets/tests/visual/TwoSided_<Backend>_<Path>_<Case>.png.
 // Runs in the --olo-rhi=vulkan process too.
 //
@@ -283,7 +286,28 @@ namespace OloEngine::Tests
             return material;
         }
 
-        void AddSheet(Kind kind, const glm::vec2& at, bool showBack, const Material& material)
+        // One batch that holds a plain and a mirrored member.
+        void AddMixedBatch(const glm::vec2& plainAt, const glm::vec2& mirroredAt, bool showBack, const Material& material)
+        {
+            Entity sheets = GetScene().CreateEntity("MixedBatch");
+            sheets.AddComponent<MaterialComponent>().m_Material = material;
+            auto& instanced = sheets.AddComponent<InstancedMeshComponent>();
+            instanced.MeshSource = m_Sheet;
+            instanced.CastShadows = false;
+            for (const bool mirrored : { false, true })
+            {
+                InstanceData instance;
+                instance.Transform = glm::translate(glm::mat4(1.0f), glm::vec3(mirrored ? mirroredAt : plainAt, 0.0f));
+                if (showBack)
+                    instance.Transform = glm::rotate(instance.Transform, glm::pi<f32>(), glm::vec3(0.0f, 1.0f, 0.0f));
+                if (mirrored)
+                    instance.Transform = glm::scale(instance.Transform, glm::vec3(-1.0f, 1.0f, 1.0f));
+                instance.PrevTransform = instance.Transform;
+                instanced.Instances.Add(instance);
+            }
+        }
+
+        void AddSheet(Kind kind, const glm::vec2& at, bool showBack, const Material& material, bool mirrored = false)
         {
             Entity sheet = GetScene().CreateEntity("Sheet");
             sheet.AddComponent<MaterialComponent>().m_Material = material;
@@ -307,7 +331,7 @@ namespace OloEngine::Tests
             transform.Translation = position;
             if (showBack)
                 transform.SetRotationEuler(glm::vec3(0.0f, glm::pi<f32>(), 0.0f));
-            if (kind == Kind::Mirrored)
+            if (mirrored || kind == Kind::Mirrored)
                 transform.Scale = glm::vec3(-1.0f, 1.0f, 1.0f);
 
             if (kind == Kind::Virtual)
@@ -444,6 +468,61 @@ namespace OloEngine::Tests
                 EXPECT_GT(front.r, 80.0f) << what;
                 EXPECT_GT(front.r, 1.5f * front.g) << what;
                 ExpectSameColour(front, back, what);
+            }
+        }
+    }
+
+    // A negative scale turns the winding round. A single-sided sheet then showed its
+    // inside: background from the front, red from behind (issue #2234). The inner pair
+    // shows its front, the outer pair its back; plain on the left, mirrored on the right.
+    TEST_P(TwoSidedMaterialEvidence, AMirroredSingleSidedSheetReadsLikeItsPlainTwin)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        AddSun(glm::vec3(0.0f, -0.6f, -1.0f));
+
+        Material singleSided = RedDielectric();
+        singleSided.SetFlag(MaterialFlag::TwoSided, false);
+
+        std::vector<Kind> kinds{ Kind::Static, Kind::Instanced, Kind::Skinned };
+        if (GetParam() == RenderingPath::Deferred)
+            kinds.push_back(Kind::Virtual);
+        constexpr f32 kFrontX = 0.45f;
+        constexpr f32 kBehindX = 1.35f;
+        const auto rowY = [&kinds](sizet row)
+        { return (0.5f * static_cast<f32>(kinds.size() - 1u) - static_cast<f32>(row)) * 0.75f; };
+        for (sizet row = 0; row < kinds.size(); ++row)
+        {
+            for (const bool behind : { false, true })
+            {
+                const f32 x = behind ? kBehindX : kFrontX;
+                if (kinds[row] == Kind::Instanced)
+                {
+                    AddMixedBatch({ -x, rowY(row) }, { x, rowY(row) }, behind, singleSided);
+                    continue;
+                }
+                AddSheet(kinds[row], { -x, rowY(row) }, behind, singleSided);
+                AddSheet(kinds[row], { x, rowY(row) }, behind, singleSided, true);
+            }
+        }
+
+        for (const Raster& raster : Rasters())
+        {
+            Use(raster);
+            std::vector<u8> frame;
+            ASSERT_NO_FATAL_FAILURE(Capture(std::string("MirroredSingleSided_") + raster.Name, frame));
+            for (sizet row = 0; row < kinds.size(); ++row)
+            {
+                const std::string what = std::string(KindName(kinds[row])) + ", single-sided, " + raster.Name;
+                const glm::vec3 plain = Read(frame, { -kFrontX, rowY(row) });
+                const glm::vec3 mirrored = Read(frame, { kFrontX, rowY(row) });
+                EXPECT_GT(plain.r, 80.0f) << what;
+                EXPECT_GT(plain.r, 1.5f * plain.g) << what;
+                ExpectSameColour(plain, mirrored, what + ", from the front");
+
+                const glm::vec3 plainBehind = Read(frame, { -kBehindX, rowY(row) });
+                const glm::vec3 mirroredBehind = Read(frame, { kBehindX, rowY(row) });
+                EXPECT_LT(plainBehind.r, 1.2f * plainBehind.g) << what << ": the plain sheet's back must be culled";
+                ExpectSameColour(plainBehind, mirroredBehind, what + ", from behind");
             }
         }
     }

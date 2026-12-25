@@ -235,6 +235,9 @@ namespace Kestrel
         /// <summary>A placed building of any definition: it is tested, then opened.</summary>
         public bool IsBuilding(ulong id) => KindOf(id) == ConstructionCommands.Kind.Building;
 
+        /// <summary>A levelled place or a clearing: it lies on the ground, whatever stands there.</summary>
+        public bool IsGroundWork(ulong id) => KindOf(id) == ConstructionCommands.Kind.Grade || KindOf(id) == ConstructionCommands.Kind.Clear;
+
         private ConstructionCommands.Kind? KindOf(ulong id)
         {
             for (int i = 0; i < m_Count; ++i)
