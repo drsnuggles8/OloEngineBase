@@ -1076,6 +1076,37 @@ class ClaimWaitTest(unittest.TestCase):
             self.assertIn("granted: render holds the GPU", out.getvalue())
 
 
+@unittest.skipUnless(shutil.which("pwsh"), "needs PowerShell 7")
+class LockStatusFindsItsFolderTest(unittest.TestCase):
+    """lock-status.ps1 without -CommonDir asked for it at the keyboard and hung a worker for hours."""
+
+    def call(self, script: Path):
+        # An open stdin that says nothing is a worker's terminal: a prompt would wait on it.
+        process = subprocess.Popen(["pwsh", "-NoProfile", "-File", str(script)], cwd=script.parent, text=True,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            code = process.wait(timeout=60)
+            return code, process.stdout.read(), process.stderr.read()
+        finally:
+            process.kill()
+            process.communicate()
+
+    def test_in_a_repository_it_reads_that_repositorys_lock(self):
+        with tempfile.TemporaryDirectory(prefix="olo-lock-status-") as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            (Path(tmp) / ".git" / "olo-build.lock").touch()
+            script = Path(shutil.copy(fleet.LOCK_STATUS_SCRIPT, tmp))
+            code, out, err = self.call(script)
+            self.assertEqual(code, 0, err)
+            self.assertEqual([slot["name"] for slot in json.loads(out)["slots"]], ["olo-build.lock"])
+
+    def test_outside_a_repository_it_fails_at_once(self):
+        with tempfile.TemporaryDirectory(prefix="olo-lock-status-") as tmp:
+            code, _, err = self.call(Path(shutil.copy(fleet.LOCK_STATUS_SCRIPT, tmp)))
+            self.assertNotEqual(code, 0)
+            self.assertIn("pass -CommonDir", err)
+
+
 @unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "the build lock's slots are Windows handles")
 class PromotionWaitsForRunningBuildsTest(unittest.TestCase):
     """#1920 item 1 against the real lock-status.ps1: a temporary repository's lock directory with a

@@ -279,15 +279,13 @@ namespace Kestrel::Signs
             {
                 Survey();
                 ReadRuns();
-                return Construction::WithGroundHeights(m_Scene, m_Site, Construction::TerrainRead::Preview,
-                                                       [&](const Construction::GroundHeightQuery& ground, const auto&, const auto&)
-                                                       {
-                                                           m_Ground = &ground;
-                                                           PlacePosts(out);
-                                                           PlaceMarkers(out);
-                                                           PlaceRopes(out);
-                                                           m_Ground = nullptr;
-                                                       })
+                return Construction::WithDrawnHeights(m_Scene, m_Site, [&](const Construction::GroundHeightQuery& ground)
+                                                      {
+                                                          m_Ground = &ground;
+                                                          PlacePosts(out);
+                                                          PlaceMarkers(out);
+                                                          PlaceRopes(out);
+                                                          m_Ground = nullptr; })
                     .Accepted;
             }
 

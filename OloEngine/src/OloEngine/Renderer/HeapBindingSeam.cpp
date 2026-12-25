@@ -368,6 +368,15 @@ namespace OloEngine::HeapBinding
         desc.AddressW = RHI::AddressMode::ClampToBorder;
         desc.Border = RHI::BorderColor::OpaqueWhite;
         desc.Compare = comparison ? RHI::CompareOp::LessOrEqual : RHI::CompareOp::Never;
+        // The raw view is POINT-sampled (OpenGLRendererAPI::CreateDepthArrayCompareOffView):
+        // a depth interpolated across an occluder's edge belongs to neither surface.
+        // Vulkan's raw view is an alias of the comparison array and has no filter of its
+        // own, so this descriptor is the only place that says it (#2236).
+        if (!comparison)
+        {
+            desc.MinFilter = RHI::Filter::Nearest;
+            desc.MagFilter = RHI::Filter::Nearest;
+        }
 
         // NO MIP FILTERING: the arrays are created with one level, and the
         // SamplerDesc default (LinearMipFilter = true) resolves to
