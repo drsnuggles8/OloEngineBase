@@ -85,3 +85,6 @@ Ray-traced vegetation does not use the reach: its snapshots already refresh by t
   readers, a 64-voxel grid holds the same turbulence as a 128-voxel one, a plant past the reach
   keeps its rest position and normal, and each frame's fade comes from that frame's view.
 - `FoliageWindContractTest.cpp`: the half-pixel bound and the displacement bound.
+- `FoliageWindEvidenceTest.cpp`: the sway in every raster path, and velocity that stops with the
+  scene, on OpenGL and in the `--olo-rhi=vulkan` process.
+- `KestrelWindFilmTest.cpp` (opt-in, `OLO_WIND_FILM`): a windy day in KESTREL's start valley as a film.

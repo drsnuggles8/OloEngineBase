@@ -1,9 +1,12 @@
 // OLO_TEST_LAYER: L8
-// Full production raster pipeline: wind on/off, motion and pause across GL paths.
+// Full production raster pipeline: wind on/off, motion and pause on every raster path.
+// In the --olo-rhi=vulkan process the pictures are evidence without a golden, and the
+// two cases that read a shadow map through GL skip.
 #include "OloEnginePCH.h"
 #include "../../TestOptions.h"
 
 #include "RendererAttachedTest.h"
+#include "TestRenderBackend.h"
 #include "RenderPropertyTest.h"
 #include "VisualEvidenceGuards.h"
 #include "RendererStateCheck.h"
@@ -66,6 +69,11 @@ namespace OloEngine::Tests
     {
       protected:
         RendererState::Snapshot m_SavedState;
+
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
 
         void TearDown() override
         {
@@ -171,7 +179,7 @@ namespace OloEngine::Tests
             fs::path dir = fs::path("assets") / "tests" / "visual";
             if (!Options().GoldenVendor.empty())
                 dir /= Options().GoldenVendor;
-            if (!GoldenRebaseRequested())
+            if (!GoldenRebaseRequested() && !TestRenderBackend::IsVulkanProcess())
             {
                 ::stbi_set_flip_vertically_on_load(0);
                 ::stbi_set_flip_vertically_on_load_thread(0);
@@ -209,9 +217,9 @@ namespace OloEngine::Tests
         std::vector<f32> Velocity()
         {
             std::vector<f32> values;
-            const u32 texture = Renderer3D::ResolveFrameGraphTexture(ResourceNames::Velocity);
-            EXPECT_NE(texture, 0u);
-            if (texture != 0)
+            const auto texture = Renderer3D::ResolveFrameGraphTextureHandle(ResourceNames::Velocity);
+            EXPECT_TRUE(texture.IsValid());
+            if (texture.IsValid())
                 ReadbackRgbaFloat(texture, kWidth, kHeight, values);
             return values;
         }
@@ -273,7 +281,7 @@ namespace OloEngine::Tests
                 settings.Path = path;
                 settings.Deferred.MSAASampleCount = samples;
                 Renderer3D::ApplyRendererSettings();
-                const std::string cell = "GL_" + pathName + "_MSAA" + std::to_string(samples);
+                const std::string cell = (TestRenderBackend::IsVulkanProcess() ? "Vulkan_" : "GL_") + pathName + "_MSAA" + std::to_string(samples);
                 Time::SetMockTime(time);
                 std::vector<u8> groundCapture;
                 for (const bool oblique : { false, true })
@@ -330,7 +338,7 @@ namespace OloEngine::Tests
                         ++changed;
                 }
                 EXPECT_GT(changed, 20u) << "wind motion did not reach the velocity attachment";
-                if (GoldenRebaseRequested())
+                if (GoldenRebaseRequested() || TestRenderBackend::IsVulkanProcess())
                 {
                     WriteVelocity("FoliageWind_" + cell + "_Velocity.png", moving);
                     WriteVelocity("FoliageWind_" + cell + "_Pause.png", paused);
@@ -361,6 +369,8 @@ namespace OloEngine::Tests
 
     TEST_F(FoliageWindEvidenceTest, MissingAlbedoShadowDoesNotReuseThePreviousAtlas)
     {
+        if (TestRenderBackend::IsVulkanProcess())
+            GTEST_SKIP() << "reads the shadow map through GL";
         OLO_ENSURE_GPU_OR_SKIP();
         auto& foliage = m_TerrainEntity.GetComponent<FoliageComponent>();
         auto& layer = foliage.m_Layers[0];
@@ -441,6 +451,8 @@ namespace OloEngine::Tests
 
     TEST_F(FoliageWindEvidenceTest, ShadowImpostorAndLodResetFollowTheDeformation)
     {
+        if (TestRenderBackend::IsVulkanProcess())
+            GTEST_SKIP() << "reads the shadow map through GL";
         OLO_ENSURE_GPU_OR_SKIP();
         struct MockClock
         {

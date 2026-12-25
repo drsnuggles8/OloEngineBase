@@ -69,7 +69,7 @@ and velocity remain active in this view.
 Open `FoliageHierarchicalWind.olo` for grass, woody plants, shadows, and a far
 impostor. `FoliageWindContract`, `FoliageWindShader`, and `FoliageWindSaveLoad`
 pin bounds, anchoring, phase, previous positions, pause/reset, and persistence.
-`FoliageWindEvidenceTest` captures the real OpenGL pipeline in each rendering
+`FoliageWindEvidenceTest` captures the real pipeline of either backend in each rendering
 path, including deferred MSAA, two views, wind on/off, motion, and pause.
 
 `FoliageWindPerf.HierarchicalColourAndShadowBudget` records actual foliage and
