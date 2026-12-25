@@ -29,6 +29,9 @@ export type EvidenceVisual = {
   what: string
 }
 
+/** A run that ended and could not be stored: its key (see runKey), and why. */
+export type LostRun = { at: number; run: string; reason: string }
+
 export type EvidenceLedger = {
   runs: EvidenceRun[]
   visuals: EvidenceVisual[]

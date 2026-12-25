@@ -18,6 +18,7 @@ namespace OloEngine
 namespace Kestrel
 {
     struct CalendarConfig;
+    struct CalendarDate;
     struct KestrelRng;
     struct KestrelWeatherComponent;
     namespace Clock
@@ -40,6 +41,8 @@ namespace Kestrel
 
         [[nodiscard]] std::optional<OloEngine::Climate::RegionalNormals> ReadSliceNormals(const OloEngine::ContentDatabase& database);
         [[nodiscard]] OloEngine::Climate::DailyRolls DrawDay(KestrelRng& rng);
+        // The seasonal anomalies are drawn anew on this day.
+        [[nodiscard]] bool StartsClimateYear(const CalendarDate& date);
         [[nodiscard]] KestrelWeatherComponent* Find(OloEngine::Scene& scene);
         [[nodiscard]] const KestrelWeatherComponent* Find(const OloEngine::Scene& scene);
 

@@ -41,6 +41,8 @@ Cold-day precipitation sums the water measured on days with a mean temperature o
 lower. It proxies snowfall water equivalent. Fresh snow depth has narrower coverage and uses
 different units. Compare relative seasonal spread without assuming a snow density. The model
 uses the historical baseline for the 1950 start and generates its own storms and seasons.
+The day-by-day measurements of both stations are a second weather source that no game uses yet
+([measured winters](weather-history.md)).
 
 ## Gameplay and presentation
 

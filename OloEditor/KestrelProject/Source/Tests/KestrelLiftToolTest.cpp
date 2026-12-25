@@ -257,6 +257,70 @@ namespace Kestrel::Tests
 
     using KestrelLiftTool = KestrelSceneTest;
 
+    // What a click means: a house beside a diagonal line stands inside the line's extents, and was not the
+    // thing it opened. Only the stations, the towers and the rope are the lift.
+    TEST(KestrelLiftPicking, ALineOfSightMeetsTheLiftsPartsAndNotItsExtents)
+    {
+        LL::Layout line;
+        line.Bottom = { 0.0, 0.0 };
+        line.Top = { 120.0, 160.0 };
+        line.Horizontal = 200.0;
+        line.Supports.Add({ 0.0, 100.0, 3.0 });
+        line.Supports.Add({ 100.0, 120.0, 8.0 });
+        line.Supports.Add({ 200.0, 140.0, 3.0 });
+        const glm::dvec3 eye{ 60.0, 260.0, -220.0 };
+        const auto towards = [&](glm::dvec3 target, LL::Part part, f64 farthest = 1.0e6)
+        { return LL::HitBy(line, part, eye, glm::normalize(target - eye), farthest); };
+
+        const auto valley = towards({ 0.0, 102.0, 0.0 }, LL::Part::Solid);
+        ASSERT_TRUE(valley.has_value());
+        EXPECT_NEAR(*valley, glm::distance(eye, glm::dvec3(0.0, 102.0, 0.0)), 8.0);
+        EXPECT_TRUE(towards({ 120.0, 142.0, 160.0 }, LL::Part::Solid).has_value());
+        const glm::dvec3 tower{ 60.0, 125.0, 80.0 };
+        ASSERT_TRUE(towards(tower, LL::Part::Solid).has_value());
+        EXPECT_NEAR(*towards(tower, LL::Part::Solid), glm::distance(eye, tower), 3.0);
+
+        // The rope is met between the supports, and does not hide anything.
+        const glm::dvec3 rope{ 30.0, 115.5, 40.0 };
+        EXPECT_FALSE(towards(rope, LL::Part::Solid).has_value());
+        EXPECT_TRUE(towards(rope, LL::Part::Rope).has_value());
+
+        // A house at the foot of the line: inside the extents (0..120, 0..160), 40 m from the rope.
+        const glm::dvec3 house{ 70.0, 106.0, 30.0 };
+        EXPECT_FALSE(towards(house, LL::Part::Solid).has_value());
+        EXPECT_FALSE(towards(house, LL::Part::Rope).has_value());
+
+        // From straight above a tower its top is met, not its foot in the ground.
+        const auto above = LL::HitBy(line, LL::Part::Solid, { 60.0, 328.0, 80.0 }, { 0.0, -1.0, 0.0 }, 1.0e6);
+        ASSERT_TRUE(above.has_value());
+        EXPECT_NEAR(*above, 200.0, 0.5);
+        // A click on a tower's foot, where the ground is as near: from the usual view, from far, from almost
+        // straight above, level, and from below, looking up the hill.
+        const glm::dvec3 foot{ 60.0, 120.0, 80.0 };
+        for (const glm::dvec3 from : { eye, glm::dvec3(60.0, 1120.0, -920.0), glm::dvec3(62.0, 420.0, 80.0), glm::dvec3(60.0, 121.0, -20.0), glm::dvec3(60.0, 105.0, -20.0) })
+        {
+            const auto met = LL::HitBy(line, LL::Part::Solid, from, glm::normalize(foot - from), glm::distance(from, foot) - 0.01);
+            EXPECT_TRUE(met.has_value()) << "from a height of " << from.y;
+        }
+
+        // Beside a rope that passes the eye: looking up along it, the ray leaves it slowly (1 m to 1.5 m) and
+        // meets it farther on; looking away from it, the rope beside the eye is not what the click means.
+        LL::Layout one;
+        one.Top = { 60.0, 80.0 };
+        one.Horizontal = 100.0;
+        one.Supports.Add({ 0.0, 100.0, 3.0 });
+        one.Supports.Add({ 100.0, 120.0, 8.0 });
+        const glm::dvec3 beside{ 30.8, 115.5, 39.4 };
+        const auto ahead = LL::HitBy(one, LL::Part::Rope, beside, glm::normalize(glm::dvec3(61.2, 128.0, 79.1) - beside), 1.0e6);
+        ASSERT_TRUE(ahead.has_value());
+        EXPECT_NEAR(*ahead, 51.7, 1.0);
+        EXPECT_FALSE(LL::HitBy(one, LL::Part::Rope, beside, glm::normalize(glm::dvec3(0.96, 0.0, -0.22)), 1.0e6).has_value());
+
+        // Behind something nearer, and behind the camera, it is not met.
+        EXPECT_FALSE(towards(tower, LL::Part::Solid, 100.0).has_value());
+        EXPECT_FALSE(towards(eye + (eye - tower), LL::Part::Solid).has_value());
+    }
+
     TEST_F(KestrelLiftTool, EveryTypeUsesTheBuiltSupportsAndDropsUndoParts)
     {
         StartSite(*m_Scene, false);

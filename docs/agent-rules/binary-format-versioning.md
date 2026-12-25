@@ -84,6 +84,7 @@ older archive.
 | Lightmap, volume, groom, groom binding | `*BinaryFormat::CurrentVersion` | rejected: re-baked / re-imported |
 | Texture import sidecar (`.oloimport`) | `kSidecarVersion` (`Renderer/TextureImportSettings.cpp`), the required `Version:` key | rejected with an error naming the sidecar; the texture still cooks with automatic settings until the sidecar is fixed |
 | Benchmark capture manifest (YAML) | `Benchmark::kCurrentManifestVersion` (`Renderer/Benchmark/BenchmarkManifest.h`) | rejected: migrate the manifest in the PR (copies under `docs/testing/evidence/` are historical and not read) |
+| KESTREL weather history (`KWEATHER`, `SliceValleyHistory.bin`) | `kVersion` (`OloEditor/KestrelProject/Source/Kestrel/Weather/KestrelWeatherHistory.cpp`) | rejected: regenerate it with `tools/kestrel-climate/build_history.py` |
 
 When you add a format, add a row.
 
