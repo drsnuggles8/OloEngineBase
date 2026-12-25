@@ -370,9 +370,16 @@ namespace Kestrel::ValleyVisuals
         {
             constexpr i32 kChunk = 60; // points: 240 m
             const auto& road = world.Road;
-            for (i32 first = 0; first + 1 < road.Points.Num(); first += kChunk)
+            for (i32 first = 0, last = 0; first + 1 < road.Points.Num(); first = last)
             {
-                const i32 last = std::min(first + kChunk, road.Points.Num() - 1);
+                // A piece ends where the road changes: around the turning circle and at the stop.
+                last = std::min(first + kChunk, road.Points.Num() - 1);
+                for (const f32 change : { world.StopAlong - kTurnFrom, world.StopAlong, world.StopAlong + kTurnFrom })
+                {
+                    if (road.Along[first] < change)
+                        last = std::min(last, static_cast<i32>(std::lower_bound(road.Along.begin(), road.Along.end(), change) - road.Along.begin()));
+                }
+                const f32 middle = 0.5f * (road.Along[first] + road.Along[last]);
                 const glm::vec3 origin = road.Points[first];
                 MeshDraft surface, tyres, banks;
                 // A profile is metres to the left and metres over the road, or over the ground.
@@ -389,20 +396,14 @@ namespace Kestrel::ValleyVisuals
                             const glm::vec3 point = at.Position + left * profile[j].x;
                             const f32 under = ground({ point.x, point.z });
                             const f32 bed = profile[j].z * OnBed(world, { point.x, point.z });
-                            const f32 height = under + bed * (at.Position.y - under) + profile[j].y;
+                            // Below the turning circle, not as high as it: the two would flicker.
+                            const bool below = glm::distance(glm::vec2(point.x, point.z), glm::vec2(world.Circle.x, world.Circle.z)) < kTurnGround;
+                            const f32 height = under + bed * (at.Position.y - under) + profile[j].y - (below ? 0.1f : 0.0f);
                             draft.Vertices.Add(Vertex{ glm::vec3(point.x, height, point.z) - origin, {}, { road.Along[i] * 0.25f, profile[j].x * 0.25f } });
                         }
                     }
-                    // Under the turning circle there is no road: the two lie equally high.
-                    const auto turns = [&](i32 point)
-                    {
-                        const glm::vec3& at = road.Points[point];
-                        return glm::distance(glm::vec2(at.x, at.z), glm::vec2(world.Circle.x, world.Circle.z)) < kTurnGround - 1.0f;
-                    };
                     for (u32 i = 0; i < static_cast<u32>(last - first); ++i)
                     {
-                        if (turns(first + static_cast<i32>(i)) && turns(first + static_cast<i32>(i) + 1))
-                            continue;
                         for (u32 j = 0; j + 1 < columns; ++j)
                         {
                             const u32 here = base + i * columns + j;
@@ -411,7 +412,7 @@ namespace Kestrel::ValleyVisuals
                         }
                     }
                 };
-                const bool lower = road.Along[first] < world.StopAlong;
+                const bool lower = middle < world.StopAlong;
                 const f32 half = lower ? kHalfRoad : kHalfTrack;
                 const f32 high = lower ? 0.55f : 0.35f;
                 // Side by side and not one over the other, which would flicker from far away: a lane each way
@@ -432,7 +433,7 @@ namespace Kestrel::ValleyVisuals
                 }
                 band(surface, half);
                 // No banks where the coaches turn and people cross.
-                if (road.Along[last] < world.StopAlong - kTurnFrom || road.Along[first] > world.StopAlong + kTurnFrom)
+                if (std::abs(middle - world.StopAlong) > kTurnFrom)
                 {
                     strip(banks, std::array{ glm::vec3(-half - 2.6f, -0.5f, 0.0f), glm::vec3(-half - 0.6f, high, 1.0f), glm::vec3(-half, kRoadRise - 0.02f, 1.0f) });
                     strip(banks, std::array{ glm::vec3(half, kRoadRise - 0.02f, 1.0f), glm::vec3(half + 0.6f, high, 1.0f), glm::vec3(half + 2.6f, -0.5f, 0.0f) });
