@@ -154,6 +154,7 @@ clip. `lingering()` gives the phase; `LiftBoarding::PassTheTime` does the same i
 | `StepBackIn`, `GetUpFront` | beside the lost ski; face down | `Queue` |
 | `ShakeOff` | `Queue` | `Queue` |
 | `SitDown` | `Stand` | `Sit`; backwards to get up. The root stays at the feet |
+| `OnSled` | on the back on a rescue sled, whose boards are the height 0; the skis and poles lie beside (`STOWED`); looks ahead once | the same |
 | `StopSignal` | `Attendant` | `Attendant` |
 
 **Falling.** Each fall has a cause of its own. Who falls slides on, slower and slower, for the seconds in

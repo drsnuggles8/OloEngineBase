@@ -317,8 +317,8 @@ class SkierAuthoringTest(unittest.TestCase):
 
     def test_the_pole_never_turns_in_the_fist(self):
         for clip in CLIPS:
-            if clip.name in ("Attendant", "StopSignal", "Walk", "WalkUnderArm", "WalkUpright", "PutOnSkis"):
-                continue  # stuck in the snow, and both in one hand
+            if clip.name in ("Attendant", "StopSignal", "Walk", "WalkUnderArm", "WalkUpright", "PutOnSkis", "OnSled"):
+                continue  # stuck in the snow, both in one hand, and beside whoever is on the sled
             for eighth in range(9):
                 joints = pose(clip.name, eighth / 8)
                 for side, _ in SIDES:
@@ -470,6 +470,17 @@ class SkierAuthoringTest(unittest.TestCase):
             for eighth in range(9):
                 x, y, z = pose(name, eighth / 8)["Hips"][0]
                 self.assertLess(max(abs(x), abs(y - SEAT - .105), abs(z + BENCH_BEHIND)), .004, (name, eighth))
+        # Whoever is on the sled lies on its boards, 0.64 m by 2.05 m, and so do the skis.
+        for eighth in range(8):
+            joints = pose("OnSled", eighth / 8)
+            for joint in ("Hips", "Chest"):
+                self.assertLess(abs(joints[joint][0][1] - .165), .035, (joint, eighth))
+            for joint, (position, _) in joints.items():
+                self.assertLess(abs(position[0]), .32, (joint, eighth))
+                self.assertLess(abs(position[2]), 1.02, (joint, eighth))
+            for side, _ in SIDES:
+                self.assertLess(joints[side + "Ski"][0][1], .06, eighth)
+                self.assertLess(joints[side + "Pole"][0][1], .13, eighth)
         for sixteenth in range(16):
             joints = pose("Sled", sixteenth / 16)
             for side, sign in SIDES:

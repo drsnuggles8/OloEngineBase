@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from math import atan, atan2, cos, hypot, pi, sin, tau
 
 from people_motion import (
-    eat, instruct, pull_roller, put_on_skis, shovel, sit, sit_down, sit_talk, sled, stand, stop_signal, talk, wait_cold, wait_talk, walk_shoes, walk_with_skis,
+    eat, instruct, on_sled, pull_roller, put_on_skis, shovel, sit, sit_down, sit_talk, sled, stand, stop_signal, talk, wait_cold, wait_talk, walk_shoes, walk_with_skis,
 )
 from skier_pose import (
     IDENTITY, JOINTS, POLE_LENGTH, POLE_SHAFT, SIDES, SKI_PROFILE, Arm, Leg, Style, add, angles, axis_angle, clamp, cross,
@@ -128,6 +128,7 @@ CLIPS = (
     Clip("Instruct", 7.00, True, FAST),
     Clip("PullRoller", 1.40, True, FAST),
     Clip("Shovel", 2.60, True, FAST),
+    Clip("OnSled", 8.00, True),
 )
 
 
@@ -482,7 +483,7 @@ def clip_style(name, phase):
     simple = {"AtEase": at_ease, "GetOff": get_off, "GlideOut": glide_out, "Lie": lie, "SideStep": side_step, "FallSlide": slide_on_back, "FallSpin": spin_round, "FallTumble": tumble, "FallLoseSki": lose_a_ski, "RunsInto": runs_into, "IsRunInto": is_run_into, "RestOnBack": rest_on_back,
               "RopeTow": rope_tow, "TBarRight": lambda t: t_bar(t, BAR_BELOW).mirror(), "Skate": skate, "DoublePole": double_pole, "Tuck": tuck, "SideSlip": side_slip, "Hop": hop, "Jump": jump, "JumpFar": jump_far, "JumpBad": jump_badly,
               "WalkShoes": walk_shoes, "Stand": stand, "Talk": talk, "SitDown": sit_down, "Sit": sit, "SitTalk": sit_talk, "Eat": eat,
-              "Sled": sled, "PullRoller": pull_roller, "Shovel": shovel, "FallBack": sit_down_backwards, "FallForward": head_over, "Straight": straight, "Snowplough": snowplough, "Fall": fall, "Queue": queue, "Shuffle": shuffle,
+              "Sled": sled, "OnSled": on_sled, "PullRoller": pull_roller, "Shovel": shovel, "FallBack": sit_down_backwards, "FallForward": head_over, "Straight": straight, "Snowplough": snowplough, "Fall": fall, "Queue": queue, "Shuffle": shuffle,
               "Wait": wait, "Chair": chair, "TBar": t_bar, "Walk": lambda t: walk_with_skis(t, "carry"), "WalkUnderArm": lambda t: walk_with_skis(t, "under"), "WalkUpright": lambda t: walk_with_skis(t, "upright"), "Attendant": attendant}
     if name not in simple:
         raise ValueError(f"Unknown skier clip {name}")

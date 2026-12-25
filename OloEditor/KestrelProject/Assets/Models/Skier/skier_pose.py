@@ -270,6 +270,7 @@ class Style(Blendable):
     both: float = 0        # both poles in the left hand
     stuck: float = 0       # both poles in the snow by the left hand
     planted: float = 0     # skis and poles stuck in the snow beside
+    stowed: float = 0      # skis and poles lie on a rescue sled, one of each along either side of whoever is on it
     turn: float = 0        # the whole person against the way they travel: skis across the hill
     over: float = 0        # the whole person head over heels, forwards, about a point `middle` above the snow
     middle: float = .45
@@ -423,6 +424,7 @@ def solve_arm(joints, style, side, sign, chest, chest_rot):
 
 SOFT_SNOW = .08  # how far a tip digs in
 LAID = .340  # a ski on the snow beside its boot, from the middle
+STOWED = .285  # skis and poles on a rescue sled, from its middle
 UPRIGHT = (-.300, .975, .330)  # skis on end: where the bindings are, for the hand that holds them
 
 
@@ -505,6 +507,13 @@ def skier_pose(style, root=(0, 0, 0), heading=IDENTITY):
         joints["RightSki"] = (mix3(position, (style.lost_x, style.lost_y, style.lost_z), style.lost), slerp(rotation, angles(-style.lost_tip, style.lost_yaw), style.lost))
     if style.carry or style.under or style.upright or style.apart or style.laid:
         carry_skis(joints, style, chest, chest_rot)
+    if style.stowed:
+        for side, sign in SIDES:
+            # The ski on its edge, its base outwards; the pole along the top of it, its point at the feet.
+            for joint, at, turned in (("Ski", (STOWED * sign, .046, 0), axis_angle((0, 0, 1), sign * tau / 4)),
+                                      ("Pole", (STOWED * sign, .115, -.52), frame_turn(POLE_SHAFT, (1, 0, 0), (0, 0, -1), (1, 0, 0)))):
+                position, rotation = joints[side + joint]
+                joints[side + joint] = mix3(position, at, style.stowed), slerp(rotation, turned, style.stowed)
     if style.both or style.stuck:
         held, held_rot = joints["LeftPole"]
         position, rotation = joints["RightPole"]

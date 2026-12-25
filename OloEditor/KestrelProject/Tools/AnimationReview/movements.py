@@ -182,7 +182,7 @@ def alone():
     rows.append(clip("PutOnSkis", tags=("carries",)))
     foot = ("boots", "bare")
     rows += [clip("WalkShoes", 1.30 / SECONDS["WalkShoes"], tags=foot, steps=2 / SECONDS["WalkShoes"]), clip("Stand", tags=foot), clip("Talk", tags=foot), clip("SitDown", tags=(*foot, "seated")), clip("Sit", tags=(*foot, "seated")), clip("SitTalk", tags=(*foot, "seated")),
-             clip("Eat", tags=(*foot, "seated")), clip("StopSignal", tags=foot), clip("Sled", 3.0, STEEP, tags=("drawn",)), clip("Instruct"), clip("PullRoller", .84 / SECONDS["PullRoller"], tags=(*foot, "drawn"), steps=2 / SECONDS["PullRoller"]), clip("Shovel", tags=foot)]
+             clip("Eat", tags=(*foot, "seated")), clip("StopSignal", tags=foot), clip("Sled", 3.0, STEEP, tags=("drawn",)), clip("OnSled", tags=("boots", "drawn")), clip("Instruct"), clip("PullRoller", .84 / SECONDS["PullRoller"], tags=(*foot, "drawn"), steps=2 / SECONDS["PullRoller"]), clip("Shovel", tags=foot)]
     return rows
 
 
