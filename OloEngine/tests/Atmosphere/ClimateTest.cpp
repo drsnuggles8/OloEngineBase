@@ -166,6 +166,14 @@ namespace OloEngine
         Climate::SetPresentationTarget(director, sample);
         EXPECT_EQ(director.m_TargetState, WeatherStateId::Overcast);
         EXPECT_FALSE(director.m_PresetOvercast.PrecipitationEnabled);
+
+        // Under a closed cover there is no sun and no blue sky; a few clouds keep little.
+        sample.CloudFraction = 1.0f;
+        Climate::SetPresentationTarget(director, sample);
+        EXPECT_FLOAT_EQ(director.m_PresetOvercast.SunDimming, 1.0f);
+        sample.CloudFraction = 0.1f;
+        Climate::SetPresentationTarget(director, sample);
+        EXPECT_LT(director.m_PresetClear.SunDimming, 0.05f);
     }
 
     TEST(ClimateTest, ConsecutiveRainDaysBlendFromTheCurrentAppearance)

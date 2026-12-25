@@ -394,7 +394,9 @@ namespace OloEngine::Climate
             target->PrecipitationKind = WeatherPrecipitationType::Rain;
         target->CloudCoverage = conditions.CloudFraction;
         target->CloudWetness = conditions.RelativeHumidity * conditions.CloudFraction;
-        target->SunDimming = 0.6f * conditions.CloudFraction;
+        // A closed cover keeps the whole sun and all of the blue sky from the ground.
+        // A few clouds keep little: their shadows are drawn one by one.
+        target->SunDimming = conditions.CloudFraction * conditions.CloudFraction;
         target->WindSpeed = conditions.WindMetresPerSecond;
         target->PrecipitationEnabled = conditions.PrecipitationMm > 0.0f;
         target->PrecipitationIntensity = target->PrecipitationEnabled ? std::clamp(conditions.PrecipitationMm * 0.045f, 0.08f, 1.0f) : 0.0f;

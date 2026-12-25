@@ -3442,7 +3442,8 @@ namespace OloEngine
         // Lighting / surface response
         // [0,1] The share of the sun the clouds keep from the ground, beyond the
         // per-pixel cloud shadow. The same share of the blue sky goes behind them,
-        // and the light they let through comes from the whole sky instead.
+        // and the light they let through comes from the whole sky instead. It is no
+        // brightness: below about 0.8 a closed cover still shows blue sky and a sun.
         f32 SunDimming = 0.0f;
         f32 Haze = 1.0f;          // how much haze the air holds, over the scene's own (ProceduralSkyComponent::m_Turbidity)
         f32 WetnessTarget = 0.0f; // [0,1] surface wetness this state drives toward
@@ -3490,7 +3491,7 @@ namespace OloEngine
                 p.WindSpeed = 4.0f;
                 p.WindGustStrength = 0.25f;
                 p.WindTurbulence = 0.35f;
-                p.SunDimming = 0.35f;
+                p.SunDimming = 0.8f;
                 p.Haze = 1.6f;
                 break;
             case WeatherStateId::Rain:
@@ -3507,7 +3508,7 @@ namespace OloEngine
                 p.PrecipitationEnabled = true;
                 p.PrecipitationKind = WeatherPrecipitationType::Rain;
                 p.PrecipitationIntensity = 0.6f;
-                p.SunDimming = 0.55f;
+                p.SunDimming = 0.92f;
                 p.Haze = 1.6f;
                 p.WetnessTarget = 0.85f;
                 break;
@@ -3526,7 +3527,7 @@ namespace OloEngine
                 p.PrecipitationEnabled = true;
                 p.PrecipitationKind = WeatherPrecipitationType::Rain;
                 p.PrecipitationIntensity = 1.0f;
-                p.SunDimming = 0.8f;
+                p.SunDimming = 0.97f;
                 p.Haze = 2.0f;
                 p.WetnessTarget = 1.0f;
                 break;
@@ -3546,7 +3547,7 @@ namespace OloEngine
                 p.PrecipitationIntensity = 0.7f;
                 p.SnowAccumulationEnabled = true;
                 p.SnowAccumulationRate = 0.02f;
-                p.SunDimming = 0.5f;
+                p.SunDimming = 0.9f;
                 p.Haze = 1.6f;
                 p.WetnessTarget = 0.15f; // snow reads dry-cold, not rain-slick
                 break;
@@ -3562,7 +3563,7 @@ namespace OloEngine
                 p.WindSpeed = 1.0f;
                 p.WindGustStrength = 0.05f;
                 p.WindTurbulence = 0.1f;
-                p.SunDimming = 0.45f;
+                p.SunDimming = 0.85f;
                 p.Haze = 3.0f;
                 p.WetnessTarget = 0.4f; // dew
                 break;

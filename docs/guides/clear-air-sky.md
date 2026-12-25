@@ -15,7 +15,7 @@ sky is painted again is in [time-of-day-sky.md](time-of-day-sky.md).
 | `m_GroundBrightness` | The share of its light the land around throws back: 0.2 meadow and forest, 0.6 and more under snow. |
 | `m_AltitudeMetres` | The height above the sea of the world's `y = 0`. Under a clock the camera's own height is added. |
 | `WeatherPreset::Haze` | Multiplies the haze (the part of the turbidity above 1). |
-| `WeatherPreset::SunDimming` | The share of the sun the clouds keep from the ground. The same share of the blue sky goes behind them, and the light they let through comes from the whole sky. |
+| `WeatherPreset::SunDimming` | The share of the sun the clouds keep from the ground. The same share of the blue sky goes behind them, and the light they let through comes from the whole sky. It is no brightness slider: a closed cover needs 0.8 (thin) to 0.97 (storm), or a sun and blue sky show through it. |
 
 There is no separate brightness for the sky. With the sun in the frame the numbers follow from the
 air: on a clear alpine day the sun gives a surface that faces it 7 to 10 times what the sky sheds on
@@ -74,7 +74,7 @@ less than the Perez formula it replaces.
 | Reader | What it takes |
 |---|---|
 | Directional light (`TimeOfDaySystem::Apply`) | `ClearAir::Sunlight` times the strength, less the clouds' share |
-| Sky box, reflections, ambient light, path tracer, baked light | the cube map `AtmosphereSky.glsl` paints; below the horizon it shows the lit ground |
+| Sky box, reflections, ambient light, path tracer, baked light | the cube map `AtmosphereSky.glsl` paints; below the horizon it shows the lit ground, which fades in over 3° so that no line shows where a scene's own ground ends |
 | Fog (`FogCommon.glsl`, `fogColorToward`) | the sky 4° up at the same angle to the sun as the line of sight, 16 steps in the fog block. A mountain far away ends in the colour of the sky behind it. The froxel path shadows its own glow round the sun (`EnableScattering`), so it gets the sky's light from aside |
 | Clouds (`CloudscapeRenderState`) | the directional light, and the sky's radiance averaged over all directions, by day and by night |
 

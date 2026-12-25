@@ -490,7 +490,7 @@ Entities:
       # as a silhouette against it, and the sea turns gold. Established by
       # sweeping 0 / -60 / -90 / -120 / 180 live and looking at the frames.
       NorthOffsetDegrees: -60
-      SunIntensityMax: 6
+      SunIntensityMax: 8
       # Up from the 0.12 default. The night leg has to be sailable, and the only
       # thing lighting the sea is the moon.
       MoonIntensityMax: 0.22
@@ -596,7 +596,7 @@ Entities:
         PrecipitationIntensity: 0
         SnowAccumulationEnabled: false
         SnowAccumulationRate: 0
-        SunDimming: 0.4
+        SunDimming: 0.8
         WetnessTarget: 0.15
       PresetStorm:
         CloudCoverage: 0.97
@@ -621,7 +621,7 @@ Entities:
         PrecipitationIntensity: 1
         SnowAccumulationEnabled: false
         SnowAccumulationRate: 0
-        SunDimming: 0.75
+        SunDimming: 0.97
         WetnessTarget: 1
     CloudscapeComponent:
       Enabled: true

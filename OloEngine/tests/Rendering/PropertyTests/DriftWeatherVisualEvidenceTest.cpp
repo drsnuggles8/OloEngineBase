@@ -378,7 +378,7 @@ namespace OloEngine::Tests
                 // for the water to reflect — which is exactly how the first
                 // bake of this golden set came out.
                 tod.m_NorthOffsetDegrees = 120.0f;
-                tod.m_SunIntensityMax = 6.0f;
+                tod.m_SunIntensityMax = 8.0f;
                 tod.m_MoonIntensityMax = 0.22f;
                 tod.m_MoonPhase = 0.5f;
                 tod.m_MoonDiskSize = 1.4f;
