@@ -745,6 +745,8 @@ namespace OloEngine::Tests
         const auto count = plants->GetTotalInstanceCount();
         ASSERT_GT(count, 0u);
         const auto serial = plants->GetPublishedRebuildSerial();
+        // A view says which plants are drawn; without one a layer has no draw.
+        plants->DispatchMainViewCulling(glm::mat4(1.0f), glm::vec3(0.0f));
         const auto oldDraws = plants->GetActiveLayerDrawInfo();
         ASSERT_FALSE(oldDraws.IsEmpty());
         layers[0].AlphaCutoff = 0.7f;
@@ -758,6 +760,7 @@ namespace OloEngine::Tests
         ASSERT_FALSE(plants->IsRebuilding());
         ASSERT_GT(plants->GetPublishedRebuildSerial(), serial);
         EXPECT_EQ(plants->GetTotalInstanceCount(), count);
+        plants->DispatchMainViewCulling(glm::mat4(1.0f), glm::vec3(0.0f));
         const auto draws = plants->GetActiveLayerDrawInfo();
         ASSERT_FALSE(draws.IsEmpty());
         EXPECT_EQ(draws[0].AlbedoTextureID, oldDraws[0].AlbedoTextureID);

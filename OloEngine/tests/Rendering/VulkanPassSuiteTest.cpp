@@ -8940,6 +8940,7 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
     // slot past its chunk for the red one. The green card stays, so a frame that drew nothing
     // at all cannot satisfy these probes.
     refs = { 1u, FoliageTreeTable::MakeRef(1u, 0u), FoliageTreeTable::MakeRef(0u, 3u) };
+    VulkanFrameArena::Get().BeginFrame(0); // a stream that was drawn may be rewritten from the next frame on
     refStream->SetData({ refs.data(), static_cast<u32>(sizeof(refs)) });
     SubmitFrame(drawCards);
     ASSERT_TRUE(vkScene->GetColorAttachmentImage(0)->GetData(rendered, 0));

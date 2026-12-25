@@ -82,8 +82,11 @@ For conifers at 150 trees a hectare, drawing about two thirds of the impostors t
   DensityLodMaxScale: 1.35
   FadeStartDistance: 800
   ViewDistance: 1300
-  MinScreenHeight: 14
+  MinScreenHeight: 6
 ```
+
+Keep `MinScreenHeight` at a few pixels. At 14 (1080 lines) the canopy stands in for trees whose shape still shows: six of seven trees go,
+the slope reads flat and is up to 7 % darker (`ForestEvidence.TheFarLevelsLookLikeTheFullOnes` holds 6 pixels to 4 %).
 
 **The canopy's colour is the plant's.** It is the mean of the mesh's albedo weighed by the surface each texel is on, so the bark in a shared
 atlas counts for the one stem it covers and not for its half of the texture.

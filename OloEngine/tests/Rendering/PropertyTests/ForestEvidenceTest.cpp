@@ -712,7 +712,7 @@ namespace OloEngine::Tests
                 for (sizet arm = 0; arm < frames.size(); ++arm)
                 {
                     Levers::SetFoliageNoFarLevels(arm == 0);
-                    const f32 least = arm == 2 ? 14.0f : 0.0f;
+                    const f32 least = arm == 2 ? 6.0f : 0.0f;
                     if (std::exchange(changedFade, false) || !Math::BitwiseEqual(foliage.m_Layers[0].MinScreenHeight, least))
                     {
                         for (auto& layer : foliage.m_Layers)
@@ -727,7 +727,7 @@ namespace OloEngine::Tests
                     Look(kStrategyPoses[pose], temporal ? 24 : 6);
                     refs[arm] = drawnRefs();
                     ASSERT_NO_FATAL_FAILURE(Save("Far_" + name + (arm == 0 ? "_Full" : arm == 1 ? "_FarLevel"
-                                                                                                : "_FarLevel_14px"),
+                                                                                                : "_FarLevel_6px"),
                                                  frames[arm]));
                 }
                 const u32 changedLevel = ChangedPixels(frames[1], frames[0]);
@@ -742,7 +742,7 @@ namespace OloEngine::Tests
                     const u32 rows = kHeight / 9u;
                     const f64 full = luminance(frames[0], band * rows, rows);
                     EXPECT_NEAR(luminance(frames[1], band * rows, rows), full, 1.0 + 0.02 * full) << "band " << band;
-                    EXPECT_NEAR(luminance(frames[2], band * rows, rows), full, 1.5 + 0.04 * full) << "band " << band << " with 14 px";
+                    EXPECT_NEAR(luminance(frames[2], band * rows, rows), full, 1.5 + 0.04 * full) << "band " << band << " with 6 px";
                 }
             }
         }
@@ -4653,8 +4653,8 @@ namespace OloEngine::Tests
                                                      std::chrono::steady_clock::now() - t0)
                                                      .count();
                            EXPECT_EQ(snapshot.Resolution, kSplatRes);
-                           ASSERT_GT(snapshot.Planes[0].Num(), 1);
-                           EXPECT_EQ(snapshot.Planes[0][1], 255u);
+                           ASSERT_EQ(snapshot.Construction.Num(), exclusionWeights.Num());
+                           EXPECT_EQ(snapshot.Construction[0], 255u);
                            minCpuSnapshotMs = std::min(minCpuSnapshotMs, elapsedMs);
                        }
                        ASSERT_GT(minCpuSnapshotMs, 0.0);

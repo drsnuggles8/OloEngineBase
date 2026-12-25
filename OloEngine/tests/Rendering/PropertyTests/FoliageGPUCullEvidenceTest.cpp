@@ -577,7 +577,8 @@ namespace OloEngine::Tests
                 const glm::vec3 min = box.Min - grow;
                 const glm::vec3 max = box.Max + grow;
                 return base.ViewFrustum.IsBoxVisible(min, max) &&
-                       glm::length(glm::clamp(base.DistanceOrigin, min, max) - base.DistanceOrigin) <= maxDistance;
+                       // MinStretch as in the cull, which measures a hair short on purpose.
+                       glm::length(glm::clamp(base.DistanceOrigin, min, max) - base.DistanceOrigin) * base.MinStretch <= maxDistance;
             };
             std::set<u32> certain;
             std::set<u32> possible;
