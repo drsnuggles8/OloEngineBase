@@ -5,7 +5,7 @@
 //   1. The player's pause: two pictures a second apart are the same, where a running game's are not. Clouds,
 //      their shadows, fog, snowfall and trees stand still.
 //   2. The snow's drift with the wind blowing away from the camera, as the scene limits it and without a
-//      limit: a picture of the flakes' ways over half a second, for the owner to look at. With
+//      limit, on a windy day and in a storm: a picture of the flakes' ways over half a second, for the owner to look at. With
 //      OLO_KESTREL_PAUSE_FILM=1 the frames are kept too:
 //          ffmpeg -framerate 30 -i DriftLimited_50_%04d.jpg -pix_fmt yuv420p drift.mp4
 //
@@ -16,6 +16,7 @@
 #include "KestrelFilmTestSupport.h"
 
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Precipitation/PrecipitationSystem.h"
 #include "OloEngine/Utils/PlatformUtils.h"
 
 #include <gtest/gtest.h>
@@ -82,13 +83,17 @@ namespace Kestrel::Tests
                 scene->OnUpdateRuntime(Timestep{ 1.0f }); // the shown sun follows a time jump at a capped pace
             auto* weather = Weather::Find(*scene);
             ASSERT_NE(weather, nullptr);
-            for (auto* sky : { &weather->Today.Station, &weather->Today.Summit })
+            const auto blow = [&](f32 wind, f32 gust, f32 snowfall)
             {
-                sky->WindMetresPerSecond = kWind;
-                sky->GustMetresPerSecond = kGust;
-                sky->PrecipitationMm = 20.0f;
-                sky->CloudFraction = 0.7f;
-            }
+                for (auto* sky : { &weather->Today.Station, &weather->Today.Summit })
+                {
+                    sky->WindMetresPerSecond = wind;
+                    sky->GustMetresPerSecond = gust;
+                    sky->PrecipitationMm = snowfall;
+                    sky->CloudFraction = 0.7f;
+                }
+            };
+            blow(kWind, kGust, 20.0f);
             weather->Today.PrecipitationStartHour = 0;
             weather->Today.PrecipitationHours = 24;
 
@@ -160,16 +165,26 @@ namespace Kestrel::Tests
             EXPECT_GT(limit, 0.0f) << "KestrelStart.olo limits how far the wind carries a flake";
             if (film)
                 std::filesystem::create_directories(directory / "pausefilm" / *mode);
-            for (const f32 tilt : { 26.0f, 50.0f })
+            struct Shot
             {
+                f32 Tilt;
+                bool Storm;
+            };
+            for (const auto [tilt, storm] : { Shot{ 26.0f, false }, Shot{ 50.0f, false }, Shot{ 26.0f, true } })
+            {
+                if (storm)
+                    blow(9.3f, 21.0f, 40.0f);
                 for (const bool limited : { false, true })
                 {
                     scene->GetPrecipitationSettings().WindDriftLimit = limited ? limit : 0.0f;
                     look(tilt);
                     frames(16 * kSecond); // longer than a flake lives: all of them fell this way
-                    const std::string name = std::format("Drift{}_{:.0f}", limited ? "Limited" : "Free", tilt);
+                    const std::string name = std::format("Drift{}_{:.0f}{}", limited ? "Limited" : "Free", tilt, storm ? "_Storm" : "");
                     std::vector<u8> ways = ReadUIComposite();
                     ASSERT_FALSE(ways.empty());
+                    const auto air = PrecipitationSystem::GetStatistics();
+                    std::cout << "[Drift] " << name << " wind=" << scene->GetWindSettings().Speed << " intensity=" << scene->GetPrecipitationSettings().Intensity
+                              << " near=" << air.NearFieldAlive << " far=" << air.FarFieldAlive << '\n';
                     for (u32 i = 0; i < (film ? 6 * kSecond : kSecond / 2); ++i)
                     {
                         frames(1);
