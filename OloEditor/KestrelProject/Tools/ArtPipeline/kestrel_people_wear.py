@@ -328,6 +328,9 @@ def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, cuff: float = 0
     ring = outline * 0.4 + _round(outline, 40) * 0.6  # wool spans the hollows
     ring = np.maximum(ring, outline - 0.001)
     at = lambda angle: np.interp(angle, turn_, ring, period=2 * math.pi)  # noqa: E731
+    # The rib grips the head at its lower edge: behind, where the skull runs in to the nape, it follows. Standing off there, it is a hoop.
+    grip = np.minimum(ring, _round(np.maximum(s.outline(low, full), s.outline(low + 0.012, full)), 8) + 0.004)
+    close = lambda angle: np.interp(angle, turn_, grip, period=2 * math.pi)  # noqa: E731
     knee, high = low + cuff + 0.010, s.top + air
 
     def crown(angle, h):
@@ -347,7 +350,7 @@ def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, cuff: float = 0
     def band(angle, k, off):
         wave = 0.0022 * np.sin(3 * angle + seed) + 0.0014 * np.sin(5 * angle + 2 * seed)
         loose = 1 + 0.10 * np.sin(4 * angle + seed)
-        return s.at(angle, low + cuff * k + wave * (0.3 + 0.7 * soft_step(0.3, 0.9, k)), at(angle) + off * loose)
+        return s.at(angle, low + cuff * k + wave * (0.3 + 0.7 * soft_step(0.3, 0.9, k)), close(angle) + (at(angle) - close(angle)) * soft_step(-0.15, 0.55, k) + off * loose)
 
     def drawn(surface, rows, m, tip=False):
         """A surface as rings of `m` points; `tip` closes it at the top."""
@@ -361,7 +364,7 @@ def knit_cap(model: Model, seed: int = 1, pompom: float = 0.030, cuff: float = 0
         return p, outward(p, f, s.centre), a.ravel()
 
     course = lambda n: [(low + cuff - 0.020,), *((knee + (high - knee) * math.sin(math.pi / 2 * float(t)),) for t in np.interp(np.linspace(0, 1, n), [0, 0.5, 1], [0.0, 0.42, 0.985]))]  # noqa: E731
-    fold = [(0.05, 0.0035), (0.0, 0.0075), (0.05, 0.0118), (0.35, 0.0150), (0.75, 0.0156), (0.97, 0.0138), (1.0, 0.0108), (0.94, 0.0078)]
+    fold = [(0.05, 0.0030), (0.0, 0.0062), (0.05, 0.0100), (0.35, 0.0138), (0.75, 0.0150), (0.97, 0.0138), (1.0, 0.0108), (0.94, 0.0078)]
     p, f, a = drawn(crown, course(16), full, tip=True)
     parts = {"crown": rigid(p, f, "Head", {"turn": np.append(a, 0.0)})}
     p, f, a = drawn(band, fold, full)
@@ -417,9 +420,9 @@ def goggles(model: Model, bits, cells: dict, detail: int = 0, tilt: float = 13.0
     full = 72
     turn_ = 2 * math.pi * np.arange(full) / full
     if over is not None:  # they lie on the cap's rib, not at a distance from the skull
-        s.tree, stand = BVHTree.FromPolygons(over.bind.tolist(), over.tris.tolist()), 0.0022
+        s.tree, stand = BVHTree.FromPolygons(over.bind.tolist(), over.tris.tolist()), 0.0010
     outline = np.stack([_round(s.outline(height + h, full), 6) for h in (-0.012, 0.0, 0.012)]).max(0)
-    ring = outline * 0.5 + _round(outline, 40) * 0.5 + stand
+    ring = (outline * 0.5 + _round(outline, 40) * 0.5 if over is None else outline) + stand
     m = (24, 12, 8)[detail]
     angle = 2 * math.pi * np.arange(m) / m
     around = np.interp(angle, turn_, ring, period=2 * math.pi)
@@ -606,7 +609,7 @@ def anorak_trimmings(bits, cells: dict, under: Garment, detail: int = 0, waist: 
 
     cord, sides = cells["cord"], 4 if detail == 0 else 3
     for s, long in ((1, 0.098), (-1, 0.086)):  # the cord round the waist, knotted at its ends
-        path = [on(s * 0.011, waist + 0.002, 0.001)[0], on(s * 0.013, waist - 0.010, 0.0050)[0]] + [on(s * (0.013 + 0.012 * k + 0.006 * math.sin(k * 5 + s)), waist - 0.010 - long * k, 0.0034)[0] for k in (0.3, 0.6, 0.85, 1.0)]
+        path = [on(s * 0.011, waist + 0.002, 0.001)[0], on(s * 0.013, waist - 0.010, 0.0050)[0]] + [on(s * (0.013 + 0.012 * k + 0.006 * math.sin(k * 5 + s)), waist - 0.010 - long * k, 0.0062)[0] for k in (0.3, 0.6, 0.85, 1.0)]
         bits.rod(path, 0.0023, cord, "Spine" if s else "Hips", sides=sides)
         if detail == 0:
             end = path[-1]

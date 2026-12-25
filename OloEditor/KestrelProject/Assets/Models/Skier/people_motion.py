@@ -11,7 +11,7 @@ does, so the game can play one without the other.
 from dataclasses import replace
 from math import cos, sin, sqrt, tau
 
-from skier_pose import LAID, UPRIGHT, Arm, Leg, Style, add, ease, loop, mix, mul, poses, pulse, ripple, stuck_grip, track, unit
+from skier_pose import LAID, TRAIL, UPRIGHT, Arm, Leg, Style, add, ease, loop, mix, mul, poses, pulse, ripple, stuck_grip, track, unit
 
 HALF = .5
 
@@ -212,8 +212,11 @@ def walk_shoes(phase):
 STICK = dict(x=.300, y=-.400, z=.170, px=.10, py=-.98, pz=.06, close=.75)  # both poles in the left hand, as a stick
 
 
+ON_THE_SKIS = Arm(x=-.226, y=.105, z=.330, px=.0, py=-.35, pz=.94, elbow=.05, slack=.6)  # the hand over the skis on the shoulder
+
+
 def walk_with_skis(phase, how):
-    """In ski boots with the skis "carry"-ed on the shoulder, "under" the arm or "upright" in the hand: shorter, heavier
+    """In ski boots with the skis "carry"-ed on the shoulder, "under" the arm or "low" in the hand: shorter, heavier
     steps, the body against the load, the poles in the left hand like a stick, set down with every other step."""
     base = step_on(phase, SKIS_LENGTH, .930, lean=.055, arms=.55, wide=.090, heavy=1.0)
     down = 2 * tau * (phase - .055)
@@ -221,11 +224,12 @@ def walk_with_skis(phase, how):
     stick = Arm(**{**STICK, "z": .150 + .105 * cos(tau * (phase - .52)), "y": -.395 + .045 * pulse((phase + .10) % 1, .0, .08, .22, .36),
                    "pz": .02 - .34 * sin(tau * (phase - .52)), "tx": 0, "tz": 0})
     right = {
-        "carry": Arm(x=-.205, y=.030 + .006 * cos(down), z=.330, px=.0, py=-.35, pz=.94, elbow=.05, slack=.6),
-        "under": Arm(x=-.300, y=-.415 + .006 * cos(down), z=.215, px=.0, py=-.20, pz=.98, elbow=.30, slack=.8),
-        "upright": Arm(hx=UPRIGHT[0] + base.x - .035, hy=UPRIGHT[1] + .075, hz=UPRIGHT[2] - .030, hold=1, px=.0, py=-.98, pz=.10, elbow=.10, slack=.7),
+        "carry": ON_THE_SKIS.but(y=ON_THE_SKIS.y + .006 * cos(down)),
+        "under": Arm(x=-.275, y=-.380 + .006 * cos(down), z=.215, px=.0, py=-.20, pz=.98, elbow=.30, slack=.8),
+        # As in a photograph of 1961: the arm hangs, the pair slants through the fist beside the hip.
+        "low": Arm(x=-.292, y=-.545 + .008 * cos(down), z=.105 + .020 * cos(tau * (phase - .5)), px=.0, py=-sin(TRAIL), pz=-cos(TRAIL), elbow=.06),
     }[how]
-    against = {"carry": .045, "under": .055, "upright": .015}[how]
+    against = {"carry": .045, "under": .055, "low": .050}[how]
     return base.but(**{how: 1}, both=1, right_arm=right, left_arm=stick).add(
         roll=-against, x=.012, look=.10 if how == "carry" else 0, tilt=-.05 if how == "carry" else .02, yaw=-.03, shrug=.012 if how == "carry" else 0)
 
@@ -235,7 +239,7 @@ SKIS_LENGTH = 1.16  # metres for two steps with skis
 
 def holding_skis():
     """Stands with the skis on the shoulder."""
-    return standing().but(carry=1, both=1, right_arm=Arm(x=-.205, y=.030, z=.330, px=.0, py=-.35, pz=.94, elbow=.05, slack=.6),
+    return standing().but(carry=1, both=1, right_arm=ON_THE_SKIS,
                           left_arm=Arm(**STICK), left=Leg(x=.115, z=.030, yaw=.15), right=Leg(x=-.105, z=-.010, yaw=-.12))
 
 

@@ -112,7 +112,7 @@ CLIPS = (
     Clip("WaitTalk", 6.00, True),
     # In ski boots, the skis in the hands: Walk has them on the shoulder.
     Clip("WalkUnderArm", 1.34, True),
-    Clip("WalkUpright", 1.34, True),
+    Clip("WalkInHand", 1.34, True),
     Clip("PutOnSkis", 9.00, False, FAST),
     # On foot, for bodies without skis and poles.
     Clip("WalkShoes", 1.30, True, FAST),
@@ -483,7 +483,7 @@ def clip_style(name, phase):
               "RopeTow": rope_tow, "TBarRight": lambda t: t_bar(t, BAR_BELOW).mirror(), "Skate": skate, "DoublePole": double_pole, "Tuck": tuck, "SideSlip": side_slip, "Hop": hop, "Jump": jump, "JumpFar": jump_far, "JumpBad": jump_badly,
               "WalkShoes": walk_shoes, "Stand": stand, "Talk": talk, "SitDown": sit_down, "Sit": sit, "SitTalk": sit_talk, "Eat": eat,
               "Sled": sled, "PullRoller": pull_roller, "Shovel": shovel, "FallBack": sit_down_backwards, "FallForward": head_over, "Straight": straight, "Snowplough": snowplough, "Fall": fall, "Queue": queue, "Shuffle": shuffle,
-              "Wait": wait, "Chair": chair, "TBar": t_bar, "Walk": lambda t: walk_with_skis(t, "carry"), "WalkUnderArm": lambda t: walk_with_skis(t, "under"), "WalkUpright": lambda t: walk_with_skis(t, "upright"), "Attendant": attendant}
+              "Wait": wait, "Chair": chair, "TBar": t_bar, "Walk": lambda t: walk_with_skis(t, "carry"), "WalkUnderArm": lambda t: walk_with_skis(t, "under"), "WalkInHand": lambda t: walk_with_skis(t, "low"), "Attendant": attendant}
     if name not in simple:
         raise ValueError(f"Unknown skier clip {name}")
     return simple[name](phase)
