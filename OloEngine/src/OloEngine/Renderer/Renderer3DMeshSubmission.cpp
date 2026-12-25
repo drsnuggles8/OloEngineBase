@@ -937,7 +937,7 @@ namespace OloEngine
         draw.MaterialDataIndex = FrameDataBufferManager::Get().AllocateMaterialData(
             CreatePODMaterialDataForMaterial(material, draw.ShaderID));
 
-        PODRenderState state = CreatePODRenderStateForMaterial(material);
+        PODRenderState state = CreatePODRenderStateForMaterial(material, false);
         // A see-through debug draw is always visible through geometry, writes
         // colour attachment 0 only (no entity ID, no view normal) and is
         // two-sided when the mesh needs it. BuildMeshPacket sorts it after all
@@ -963,6 +963,9 @@ namespace OloEngine
                 state.cullingEnabled = false;
         }
         draw.RenderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(state);
+        if (state.cullingEnabled)
+            state.cullFace = CreatePODRenderStateForMaterial(material, true).cullFace;
+        draw.MirroredRenderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(state);
 
         // Even opaque sections are order dependent without a depth test.
         draw.FarFieldEligible = draw.Stream == RenderStreamType::Geometry &&
@@ -1010,7 +1013,7 @@ namespace OloEngine
         cmd->entityID = entityID;
         cmd->shaderHandle = material.ShaderHandle;
         cmd->materialDataIndex = material.MaterialDataIndex;
-        cmd->renderStateIndex = material.RenderStateIndex;
+        cmd->renderStateIndex = MirrorsWinding(modelMatrix) ? material.MirroredRenderStateIndex : material.RenderStateIndex;
 
         // No bone matrices for non-animated mesh.
         cmd->isAnimatedMesh = false;
@@ -1286,8 +1289,10 @@ namespace OloEngine
         cmd->materialDataIndex = FrameDataBufferManager::Get().AllocateMaterialData(
             CreatePODMaterialDataForMaterial(material, shaderRendererID));
 
-        // Render state via table.
-        cmd->renderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(CreatePODRenderStateForMaterial(material));
+        // Render state via table. DrawMeshInstanced split the batch, so its first
+        // member speaks for all of them.
+        cmd->renderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(
+            CreatePODRenderStateForMaterial(material, MirrorsWinding(activeTransforms[0])));
 
         cmd->isAnimatedMesh = false;
         cmd->boneBufferOffset = 0;
@@ -1351,6 +1356,19 @@ namespace OloEngine
             if (!ForEachLinkedInstancePacket(instances, drawLinks, submit))
                 OLO_CORE_ERROR("DrawMeshInstanced: expected one draw link per instance");
             return nullptr;
+        }
+
+        // One draw culls one side, so a batch that holds mirrored and plain members
+        // becomes one draw of each. A two-sided material culls neither.
+        if (!material.GetFlag(MaterialFlag::TwoSided))
+        {
+            const auto submit = [&](auto members, auto links)
+            {
+                if (auto* packet = DrawMeshInstanced(mesh, members, material, isStatic, ownerKey, links, frustumCull))
+                    SubmitPacket(packet);
+            };
+            if (SplitMixedHandedness(instances, drawLinks, submit))
+                return nullptr;
         }
 
         // The instance colour is applied by the four PBR programs (issue
@@ -1548,7 +1566,9 @@ namespace OloEngine
         const auto program = routing.ShaderToUse->GetRHIHandle();
         auto& frame = FrameDataBufferManager::Get();
         const auto materialIndex = frame.AllocateMaterialData(CreatePODMaterialDataForMaterial(material, program));
-        const auto stateIndex = frame.AllocateRenderState(CreatePODRenderStateForMaterial(material));
+        // The GPU sorts the members into these draws, so one state serves them all: a
+        // member with a mirroring transform would show its inside (#2234).
+        const auto stateIndex = frame.AllocateRenderState(CreatePODRenderStateForMaterial(material, false));
         if (materialIndex == INVALID_MATERIAL_DATA_INDEX || stateIndex == INVALID_RENDER_STATE_INDEX)
             return false;
         std::array<CommandPacket*, 3> packets{};
@@ -1641,7 +1661,8 @@ namespace OloEngine
         // packets reference the same indices.
         const u32 materialDataIndex = FrameDataBufferManager::Get().AllocateMaterialData(
             CreatePODMaterialDataForMaterial(material, shaderRendererID));
-        const u32 renderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(CreatePODRenderStateForMaterial(material));
+        const u32 renderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(
+            CreatePODRenderStateForMaterial(material, MirrorsWinding(firstWorld)));
 
         const u32 shaderID = shaderRendererID.Index & 0xFFFF;
         const u32 materialID = ComputeMaterialID(material);
@@ -2008,7 +2029,8 @@ namespace OloEngine
             CreatePODMaterialDataForMaterial(material, shaderRendererID));
 
         // Render state via table.
-        cmd->renderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(CreatePODRenderStateForMaterial(material));
+        cmd->renderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(
+            CreatePODRenderStateForMaterial(material, MirrorsWinding(modelMatrix)));
 
         // Animation support - store offset/count into FrameDataBuffer.
         cmd->isAnimatedMesh = true;
