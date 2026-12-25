@@ -1,0 +1,57 @@
+Scene: WinÈuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetÿÿÿœComponeEntity: 1235
+    IKTargetComponent:
+      E  Enabled: true
+    li:
+      Enabled: trud
+    UIGridLayoutComponent:
+     ° œn%ab/////>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>><>>>>>///////thComponent:
+  - Entity: 1236
+    TilemapComponent://///////leComponent:
+    AnimalPathComponent:
+  - Entity: 1236
+    TilemapComponent:
+     ty 12sneiodEndDistanceiptComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿ¿ÿÿÿÿÿ y ntity: 1236
+    Tled: true
+  
+  - Entity: 0122
+    ConvexMeshCollider3DComponentGroomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ: true
+    li:
+      Enabled: trud
+    UIGridLayoutComponent:
+  
+  - Enne5nt:
+  - Entity: 1236
+    TilemapCompoComponent:
+  - Entity:t:///////NameplateComponent AnimalPathComponent:
+  - Entity: 1236
+    TilemapComponent:
+     ty 12sneiodEndDistanceiptComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿ¿ÿÿÿÿÿ y ntity: 1236
+    Tled: true
+  
+  - Entity: 0122
+    Groomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ: true
+    li:
+      Enabled: trud
+    UIGridLayoutComponent:
+     ° œnabled: true
+  
+  - Entity: 0122
+    Groomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{li:
+      Enabled: trud
+    UIGridLayoutComponent:
+     ° œnabled: true
+  
+  - Entity: 0122
+    Groomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ: true
+    li:
+      Enabled:~trud
+    UIGridLayoutComponent:
+     °Scene: W œninUIImageComponentdFuzz
+Version: 2
+Entiabl

@@ -1,0 +1,51 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 0617
+    MaterialCompsntne:
+      E   y   L a  WindDebugdisc|pat:
+      E     Lay  paememponent:
+      nent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponen L a  WindDebugdisc|panabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿtity: 1235
+    SphereCollider3DComponent:
+      WindDÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ y   L a  WindDdbugdisc|paememponent:
+      Enabled: true
+    Entities:
+  
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿtity: 1235
+    SphereCollider3DComponent:
+      EnaÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComprnent:
+      E   y      E     Lay    WindDebugdisc|paemempon    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿtity: 1235
+    SphereCollider3DComponent:
+      EnablerialC E   y   L a  WindDebugdisc|panabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿtity: 1235
+    SphereCollider3DComponent:
+      Enabled: true
+      Layÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿes:
+  - Entity:esc|panabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿtity: 1235
+    SphereCollider3DComponent:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComprnent:
+      E   y      E     Lay    WindDebugdisc|paeemmponenntÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+    : Layent:
+        - Name:

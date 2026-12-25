@@ -1,0 +1,62 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprntne:
+      E   y   L a  WindDebugdi
+  - Entity: 0617
+    E - Entity: 1235
+    PlayerR - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿtity: 123ÿÿÿÿÿÿÿÿÿÿÿ5
+    SphereCollider3DComponent:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComprnent:
+      E   y ãßßß E     Lay    WindDebugdisc|paememponenntity: 1235
+    MaterialCoeprnentÿÿies:
+  - Entity: 1235
+    MaterialComprntne:
+      E   y   L a  WindDebug L a  WindD     Layers:
+        iÿ4ÿ Lay    t:
+      E     ememponent:
+      Enabled: true
+    Entittities:
+  - Entity: 1235
+    MaterialCÿÿies:
+  - Entity: 1235
+    MaterialComprntne:
+      E   y   L a  WindDebugdi
+  - Entity: 0617
+    E - Entity: 1235
+    PlayerE     ememponent:
+      Enabled: true
+    Entittities:
+  - Entity: 1235
+    MaterialCÿÿies:
+  - Entity: 1235
+    MaterialComprntne:
+      E   y   L a  WindDebugdi
+  - Entity: 0617
+    E - Entity: 1235
+    PlayerR - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿtity: 123ÿÿÿÿÿÿÿÿÿÿÿ5
+    SphereCollider3DComponent:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComprnent:
+      E   y ãßßß E     Lay    WindDebugdisc|paemempÿÿ y   L a  WindD     Layers:
+        n    Enabdel: true
+    ClothComponent:
+  - Entiÿ4ÿ Lay    t:
+      E     ememponent:
+      Enabled: true
+    Entittities:
+  - Entity    paememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ y   L a  WindD     Lay^rs:
+        n    Enabdel   Enabled: true
+    Entittities:
+  - Entity: 1234
+    MaterialCompoÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ*ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿŒÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿøÿÿÿÿÿ Lay    t:
+      E     ememponent:
+      : Layent:
+        - Name:

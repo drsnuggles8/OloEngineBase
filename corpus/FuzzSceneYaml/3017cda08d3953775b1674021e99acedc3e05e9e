@@ -1,0 +1,149 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    :
+  - Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdisplacemempone:Compony:  1235
+    IKTargetCtity: 1236
+    FoTerr:nâbdel: true
+    NoiseAnimationComponent:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™gep   WindStr:
+        - Name: Wind
+          ››››››››››››nt:
+            nti true
+    DiscoveredSetComponent:
+  - Entity: 1236
+    Fo›››››››››mponent:
+     Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugd*splacemÿÿÿÿÿÿÿemponent:
+      Enablei: true
+      Layers:
+        Lay:
+        - Name: Wind
+          WindStr:
+        - Name: Wind
+          ››››››››››››nt:
+            nti true
+    DiscoveredSetComponent:
+  - Entity: 1236
+    Fo›››››››››mponent:
+     Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugd*splacememponent:
+      Enablei: true
+      Layers:
+        Layers:
+        - Nanntity: 6963
+    Foli™™™™™™™™™™ggtCompony:  1235
+    IKTarg#tCompon:
+        - Name: Wind
+          WindStr:
+        - Name: Wind
+          ››››››››››››nt:
+            nti true
+    DiscoveredSetComponent:
+  - Entity: 1236
+    Fo›››d›››››mponent:
+     Entity: 1236
+    MaterialOverridesComponenComponent:
+  - Entity: 1236
+    Fo›››››››››mponent:
+     Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugd*splacememponent:
+      Enablei: true
+      Layers:
+        Lay:
+        - Name: Wind
+          WindStr:
+        - Name: Wind
+          ››››››››››››nt:
+            nti true
+    DiscoveredSetComponent:
+  - Entity: 1236
+    Fo››placememponent:
+      Enablei: true
+      Layers:
+        Layers:
+        - e: Wind
+          WindStr:
+        - Name: Wind
+          ››››››››››››nt:
+            nti true
+    DiscoveredSetComponent:
+  - Entity: 1236
+    Fo›››››››››mponent:
+     Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugd*splacememponent:
+      Enablei: true
+      Layers:
+        Layers:
+        - Nanntity: 1236
+    FoliageCompyersGGGGGGGGGGGGrsGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGy: 1235
+    IKTar™™™™™™™™™™™™™™gep   WindStr:
+        - Name: Wind
+          ››››››››››››nt:
+            nti true
+    DiscoveredSetComponent:
+  - Entity: 1236
+    Fo›››››››››mponent:
+     Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugd*splacememponent:
+      Enablei: true
+      Layers:
+        Lay:
+        - Name: Wind
+          WindStr:
+        - Name: Wind
+          ››››››››››››nt:
+            nti true
+    DiscoveredSetComponent:
+  - Entity: 1236
+    Fo›››››››››mponent:
+     Entity: 1236
+    Lay:
+        - Name: Wind
+          WindStr:
+        - Name: Wind
+          ››››››››››››nt:
+            nti true
+    DiscoveredSetComponent:
+  - Entity: 1236
+    Fo››placememponent:
+      Enablei: true
+      Layers:
+        Layers:
+        - e: Wind
+          WindStr:
+        - Name: Wind
+          ››››››››››››nt:
+            nti true
+    DiscoveredSetComponent:
+  - Entity: 1236
+    Fo›››››››››mponent:
+     Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebuGGGGGGGGGGGGG:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    VehicleComponentFoliageComponent:
+      Enabled: true
+:     Layers:
+nt: true
+nne: {ing}

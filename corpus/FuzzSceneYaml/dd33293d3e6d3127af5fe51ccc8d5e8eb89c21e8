@@ -1,0 +1,7 @@
+Scene: WindFz
+Version: 2
+Entities:
+  - Entity: 1235
+    AircraftComponent:
+      E·······d: tr
+      RollTorque

@@ -1,0 +1,24 @@
+Scene: WinFÿzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComp  n    Enabdel: true
+    ClothComponent:
+  - Entity: 1236
+    Fo››››    (Layers:
+        n    Enabdel: true
+    ClothComponent:
+  - Entiÿÿ Lay    t:
+      E     ememponent:
+      Enabled: tMorphTargetComponent
+  - Entity: 1235
+    MaterialComnabled: true
+    s:
+        n    Enabdel: true
+    ClothComponent:
+  - Entity: 1236
+    Fo››››››™›››››››››››ty: 1236
+    TilemapComponent:
+      Layers:
+        - : Layent:
+        - Name:

@@ -1,0 +1,20 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity:Materialled: true
+    E     Lay    WindDebugdisc|paeties:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        nntitliageCompo%nent:
+      Enabled: true
+      Layers:
+        nntity:ities:
+  - Entity: 1236
+    FoliageComponent:
+      Eqabled: true
+      Layers:
+      Enabled: true
+      Oay ememponent:
+      E 

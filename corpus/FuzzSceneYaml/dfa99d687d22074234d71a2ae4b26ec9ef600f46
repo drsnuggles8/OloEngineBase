@@ -1,0 +1,12 @@
+Scene: WinFndzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprntne:
+      E metity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ$ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      MetallicRoughn  MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      MetallicRoughnessMapPath:
+        - Name:

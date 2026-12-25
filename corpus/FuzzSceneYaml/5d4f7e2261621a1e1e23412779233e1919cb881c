@@ -1,0 +1,36 @@
+Scene: WinÈuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 2788
+    IKTarget: true
+    li:
+      Enabled: trud
+    UIGridLayoutComponent:
+    nt:
+    AnimalPathComponent:
+  - Entity: 1236
+    TilemapComponent://///////leComponent:
+    AnimalPatonChmopent:
+  - Entity: 1236
+    TilemaCoent:
+  - Entity: 1236
+    TilemapComponent:
+      E  Ragdoity///leComponent:
+    AnimalPathComponent:
+  - Entity: 1236
+    TilemapComponenÿÿÿÿÿÿÿÿÿÿÿÿÿ­ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿnabled: true
+    li:
+      Enabled: trud
+    UIGridLayoutComponent:
+   
+  - Entity: 0122
+    Groomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ: true
+    li:
+      Enabled: trud
+    UIGridLayoutComponent:
+     ° œnabled: true
+  
+  - Entity: 0122
+    Groomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿponentôÿÿÿ   es:
+ÔÔÔÔgeC am

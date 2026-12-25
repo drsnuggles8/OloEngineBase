@@ -1,0 +1,10 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MatntEntity: 1235
+    InstancedMeshComponent:
+      E   emempdy2En¹abs:
+    titp: 1235
+    PickVolumesComponent:
+         - Name:

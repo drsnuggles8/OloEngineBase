@@ -1,0 +1,22 @@
+Scene: WindFJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJJuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    AftCompMaxThnt:
+      Ena····ntities:
+  - Entity: 1235
+    UIButtonComponent:
+      Ena········ntities:
+  - Entity: 1235
+    AircraftComponent:
+      Ena········ rsnabled: true
+      MaxThnt:
+      Ena····ntities:
+  - Entity: 2506
+    UIButtonComponent:
+      Ena··············&···bdel·: true
+      Lz Ena····ntities:
+  - Entity: 1235
+    UIButtonComponent:
+      Ena····ersnabrust: nt
+rDene: {ing}

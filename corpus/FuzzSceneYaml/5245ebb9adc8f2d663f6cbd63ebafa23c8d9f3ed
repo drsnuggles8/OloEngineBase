@@ -1,0 +1,18 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    Materielnabled: true
+    Entities:
+  - Entity: 1235
+    Matert:
+    Mater_alCompone     E     Lay    Enabled: true
+    Enti Entity: 1236
+    MaterialOverridesComponent:
+      Enableded: true
+    es:
+  - Entity: 1236
+    MaterialOverridesComponent:
+      Ena   Lay    WindDebugd*wplaceed: true
+      Layårs:
+        - : L    Speed: .ÿi

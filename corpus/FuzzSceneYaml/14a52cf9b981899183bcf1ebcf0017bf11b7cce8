@@ -1,0 +1,10 @@
+Scene: WIn!dFuzz
+Version: 2
+s:
+   (   Winz
+Version: 3
+Entities:
+  - Entity: 1236
+    FoliageCob -: 1236
+ 
+    NetworkInterestComponent: true

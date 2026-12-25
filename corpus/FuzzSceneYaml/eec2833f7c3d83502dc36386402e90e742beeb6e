@@ -1,0 +1,25 @@
+Scene: WindF¬zz
+Version: 2
+ersion: 2
+Entn: 2
+Entities:
+  - Entity: 1236
+ 
+    LODG  Lnent:
+
+  - Entity: 1236
+ 
+    UIToggleComponent:
+      Enabled:N4YAML9ExceptionEÝtrWue{{{menroAlbedoColor:
+
+  - Entity: 1237
+ 
+    LODGroupComponent:
+     ponent: 1235
+    StateMachineComponent: true
+  
+  - Entity: 1234
+    IKTar- Entity: 1236
+ 
+led:{ment: true
+nn:{ei ng}

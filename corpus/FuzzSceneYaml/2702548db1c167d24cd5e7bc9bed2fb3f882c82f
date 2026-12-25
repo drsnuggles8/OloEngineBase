@@ -1,0 +1,16 @@
+Scene: WindFuzz
+Version: 2
+EScene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N        ÿÿÿÿÿÿÿ WindBranhWeight: -1
+          W  WindS WindStiffness: .nan
+          FadeStartDistance: -1
+          WindLeafWeight: 2
+          ight: -1
+          Wi n    ÿ0 WindBranhWeØtities:
+  - Eignth5

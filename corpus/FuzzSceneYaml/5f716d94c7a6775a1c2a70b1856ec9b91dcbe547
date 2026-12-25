@@ -1,0 +1,9 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - En yt:21ti36ainCs:
+  - Entity: 1235
+    Foliat:
+      Enaÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ true
+    BoxCollider2DComponent:
+  - Entity: 1235››››

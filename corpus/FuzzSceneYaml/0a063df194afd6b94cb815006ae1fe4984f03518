@@ -1,0 +1,36 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageAomponent:
+      Enabled: true
+      Layers:
+        - Nd: true
+      Layers:
+        - N       indDeLeafWeighﬂﬂﬂﬂﬂdﬂﬂ     WindDebugDis- Entity: 2472
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBrani     WindLeafWeighﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂight12: -1
+          WindCtiffhWeight2472dBranhWeight1236: -1
+          MaxSlopeAngle: .nan
+          WindBraﬂﬂﬂﬂﬂﬂﬂed: .inf
+          WindStiffness: .nan
+          WindBranhWeight8466:
+        - N         WindBrani     WindLeafWeighﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂight12: -1
+          WindCtiff+ess: .nan
+          WindBraﬂﬂﬂﬂﬂﬂﬂed: .inf
+          WindStififfness: .nan
+          WeafWeight: 2
+          SplatmapChannel: .nan
+          WindBranhWeight1236dBranhWeight1236: -1
+          MaxSlopeAngle: .nan
+          WindBraﬂﬂﬂﬂﬂ        WindDebugDisplacies:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         Wind$BranhWeighWeight1236dBranhWeight1236: -1
+          MaxSlopeAngle: .nzn
+          WindB    gDi     WindindBraafWeighﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂt: 2ˇˇ
+          Win$dDebugD°splacement: true

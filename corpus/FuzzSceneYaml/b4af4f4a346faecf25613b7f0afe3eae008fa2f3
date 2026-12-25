@@ -1,0 +1,12 @@
+Scene: WidFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    VirtualMeshComponent:
+      Enabled: true
+      Layers:
+        -:
+  - Entity: 1236
+    VirtualMeshComponent:
+      Enabled: true
+      Ls:      Wi   NULL       "   WindSt[engthrue

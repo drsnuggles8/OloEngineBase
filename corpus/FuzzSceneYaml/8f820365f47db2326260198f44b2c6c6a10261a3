@@ -1,0 +1,27 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemContain%rComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Namty: 36
+    L     - Namty: 36
+    AudioListenerCompon™nt:
+     ty: 1236
+    DirectionalLightComponent:
+  - Entity: 1236
+    ›F›››››o›››››››››››:
+     nent:
+      Enabled: true
+    En     eLodComponeÿÿÿÿÿÿÿL  - N- Entity: 1236
+
+  - Entity: 1236
+    DirectionalLightComponent:
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    DirectionalLightComponent:
+  - Entity: 1236
+    ›F›››››o››››››››››››››››››››››ty: 1  
+    L     mponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  E     emeName:

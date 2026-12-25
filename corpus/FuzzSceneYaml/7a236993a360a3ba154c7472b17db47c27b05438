@@ -1,0 +1,29 @@
+Scene: WinÈuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    IKTargndLeaEntities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N    $   ÿÿÿÿÿÿÿ WindBraffness: .nan
+          MaxScale: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindStiffness: .nan
+          WindBranhWeØight: -1
+          WindLeafWeiindLeaEntities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N    $   ÿÿÿÿÿÿÿ WindBraffness: .nan
+          MaxScale: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindStidStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindStiffness: .nan
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿponent   es:
+ÔÔÔÔgeC am

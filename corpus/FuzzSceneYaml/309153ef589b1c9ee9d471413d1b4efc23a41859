@@ -1,0 +1,14 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliaeCgomÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿéÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ    E    lComponent:
+    MaterialComponent     Wintities:
+  - Entity: 1237
+    DiscoverableComponent:
+  - Entity: 1236
+    Fol*iageComponent:
+      Enabled:ompo)need: true
+    Component:liageCTilemapComponent  mpon     Eugdisc|pmaeem|pity: 2472
+    GroomCoatShadowComponent: 0618
+    Folerr

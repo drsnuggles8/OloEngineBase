@@ -1,0 +1,24 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - EntiRoughnessÿÿÿÿÿnt:
+      Enabled: true
+      Layÿÿÿÿÿÿÿÿÿÿÿie{:
+  - Entity: 1235
+    NetworkInterestComponent:
+      Enanent:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿEnabled: true
+    Entitie{:
+  - Entity: 1235
+    NetworkInterestComponent:
+         Layÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ…ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿEnabled: true
+    Entitie{:
+  - Entity: 0616
+    NetworkInterestComponent:
+      Enabled: true
+      Layÿÿÿÿÿ,ÿugdisc|paemponent:
+      Enabled: true
+    Entities:
+  - Entity: 1236
+    ne: {ing}

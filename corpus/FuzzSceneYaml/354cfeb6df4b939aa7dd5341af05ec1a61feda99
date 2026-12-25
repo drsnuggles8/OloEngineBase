@@ -1,0 +1,32 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprnndDebes:
+  - Entity: 0617
+    MaterialCont:
+      E     Lay    WindDebugdisc|paue
+    ClothComponent:
+  - Entiÿ4ÿ Lay    t:
+      t     e    En  E   y   L a  WindDebugdisc|panabled: true
+    Entities:
+  - Entity: 1235
+    MaterUIDropdownComponentialComponent:
+      E    ÿÿÿÿtity: 9504
+    SphereCollider3DComponent:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿDdbugdi    del: true
+    ClothComponent:
+  - Entiÿ4ÿ Lay    t:
+      E   tittities:
+  - Entity: 1235
+    Materinabdel: true
+    ClothComponent:
+  - Entiÿ4ÿ Lay àßß‹Åõßæ    E     ememponent:
+      Enable[: true
+    Entittities:
+  - Entity: 1235
+    Materiÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     ememponent:
+      : Layent:
+        - Name:

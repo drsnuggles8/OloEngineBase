@@ -1,0 +1,30 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - EMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM——————————————————=////////////////leComponent:
+    UIDropdownComponent:
+  - Entity: 1236
+    TilemapComponent:
+    ——————————————————————————————————  E  Ragdo—  E  Ragdoity: 1236
+    UICheckboxComponent:
+  - Entity: 1236
+    RelationshipComponent:
+  - Entity: 1236
+    TilemapComponent:
+    ——————————————————————————————————  E  Ragdoity: 1236
+    L          WantitieModelComponent      Y  RagdollComponent:
+      En^Entity: 1235
+    UISliderCompargetComntitie:
+  - Ent  œnœnabled: true
+  
+  - Entity: 1234
+    IKTargetComntitie:
+  - Entity: 1236
+    FoliageCompo¼neDnt:
+      Enabled: tRue
+      LarPey slayerRigComponent:
+  - Entity: 1236
+    TEnabled: true
+    lShdoawFullPixelSizeiageC‘’ty: 1236
+
+    li'geC am

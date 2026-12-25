@@ -1,0 +1,18 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name:engthength: .nan
+          MinHeight: .ÿinf
+          WindStiffness: .(an
+          WinchWe11111111110      - Name: Wind
+          WindStre   WindStifí  Layers:
+        - N2me: Wind
+          WindStrength: .nan
+          MinHeight: .ÿinf
+          WbndStiffness: .(an
+          Winc]We1111101111nsityLodEndDistance: true
+nne: {ing}

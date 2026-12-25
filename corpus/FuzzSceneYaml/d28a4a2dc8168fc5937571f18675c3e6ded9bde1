@@ -1,0 +1,23 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      E.aE    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿoEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔKTargetComponeEntity: 4005
+    GroomLodCoÔÔÔÔÔÔÔponent:
+      Enabled: true
+    liageC‘’pnt:
+      œnabled: true
+  
+  - Entity: 0617
+    IKTargetCompony:  1235
+    IKTargetComponeEntity: 1235z
+    IKiTargetComponeIKTargetComponeEntityeC‘    IKTargetComponeEntity: 4005
+    GroomLodComponent:
+      EnablComponent20
+    GroomLodComponeed: true
+    ÔÔÔÔÔÔÔÔÔ-ÔÔÔÔÔÔÔÔÔÔÔgeC am

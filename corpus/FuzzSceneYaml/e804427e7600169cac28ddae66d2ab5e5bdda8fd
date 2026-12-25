@@ -1,0 +1,39 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Ent: 1236
+    F   Layers:
+        - emapC: 123=
+
+  - Entity: 1236
+    FootIKCor- Entity: 12¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      Layers:
+        -
+      Enablit8888888888888888888888888888888888888888ynt: 1236
+    F   Layers:
+        - emapC: 123=
+
+  - Entity: 1236
+    FootIKComponent:
+       L  - N-r- Entity: 12¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      Layers:
+        -
+      Enablit0000000000000000000000000000000930088342yers:
+        - emapC: 1236
+
+  - Entity: 1236
+    FootIKComponent:
+      Enabled:ompo)nent:
+          L  - N-r- Entity: 06¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      Layers:
+        -
+      Enaers:
+        - emapC:- emapC: 123=
+
+    E- Enn

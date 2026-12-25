@@ -1,0 +1,47 @@
+Scene: WindFuz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liageC‘’pnt:
+      œnab
+  
+  - Entity:ies'AimTargetEntity:
+  - Entéty: 1235
+    IKTargetÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ    Enabled: true
+    En     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindÔÔÔÔÔÔÔÔÔtéty: 1235
+    IKTargetÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ            Wnt:
+      EnablCompoent05
+    GroomLodComponent:
+      Eantiti,s:
+  - Entity: 1236
+    FoliageCompo¼neDnt:
+      ponent:
+  - EntigeComponent:
+      Enabdnabled: true
+      Layers:
+        nntity: 123#
+    Foliag           Wantiti,s:
+  - Entity: 1236
+    FoliageCompo¼neDnt:
+      ponent:
+  - Entity: 1236
+    omponent:
+      EnaageCompo¼neDnt:
+      EnabLed: true
+      Layers:
+        nntity: 1236
+    Foliaÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ[ÿÿÿÿÿÿÿÿÿgeComponent:
+      Enabdel: true
+    WaterComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››ty: 1236
+    Fo›››››››››››››››››››››››››UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU ÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔgeC am

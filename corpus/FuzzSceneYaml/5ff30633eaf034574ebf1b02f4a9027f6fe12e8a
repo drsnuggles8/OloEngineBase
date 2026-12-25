@@ -1,0 +1,152 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponent:
+      Enabled: true
+      LayersLayers:
+        -235
+    FoliageC‘’ponent:
+      Enabled: true
+    es:
+  - Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdisplacememponent:
+      Enablei Wintities:
+  - EntoliageC‘îponent:
+      Enabled: true
+    es:
+  - Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdisplacememponent:
+      Enablei: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdisplacememponent:
+           -235
+    FoliageC‘’ponent:
+      Enabled: true
+    es:
+  - Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdisplacememponent:
+      Enablei Wintities:
+  - EntoCiageC‘îponent:
+      Enabled: true
+    es:
+  - Entity: 1236
+    MÙterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdisplacememponent   Enabled: true
+    es:
+  - Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      1ay    WindDebugdisplacememponent:
+      Enablei: true
+      Layers:
+        - Name: Wind
+      ‹‹‹‹y: 1236
+    TerrainComponent:
+      ed: true
+      L  - N- Entity:ty: 1236
+
+  - Entity: 1236
+    PhysicsJoint3DComponent:
+      En  E       Wintities:
+  - Entity: 1236236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdisplacememponent:
+           -235
+    FoliageC‘’ponent:
+      Enabled: true
+    es:
+  - Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    EmpostorStalacemen.isplacty: 7974
+    DialogueComponent:
+      lyaEabners: 7974
+    NavAgentComponent:
+     ıEna—lnEntity: 1236
+    PhysicsJoint3DComponent:
+    9 +Enab - N- Entity: 1236
+
+  - Entity: 1236
+    TerraiÿÿÿÿÿÿÿÿnComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionin(d
+          WindStr- EntEntity: 1236
+    RagdollComponent:
+      Enabled‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹y: 1236
+    TerrainComponent:
+      ed: true
+      L  - N- Entity:ty: 1236
+
+  - Entity: 1236
+    PhWindDebugdisplacememponent:
+      Enablei Wintities:
+  - EntoCiageC‘îponent:
+      Enabled: true
+    es:
+  - Entity: 1236
+    MÙterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdisplacememponent:
+      Enablei: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 12936236
+    MaterialOverridesComponent:
+      Enabled: true
+      Enablei: ue
+      Lay    WindDmpon:
+        - Name: Wind
+          Winti Name: Wind
+        - Wintities:
+  - Entity: 1235
+    FoliageC‘îponent:
+      Enabled: true
+    es:
+  - Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdis:
+      Enablei: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 12936236
+    MaterialOverridesComponent:
+      Enabled: true
+      Enablei: ue
+      Lay    WindDmpon:
+        - Name: Wind
+          Winti Name: Wind
+        - Wintities:
+  - Entity: 1235
+    FoliageC‘îponent:
+      Enabled: true
+    es:
+  - Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: true
+      Lay    WindDebugdisplacemement:
+      Enablei: true
+      Layers:
+        - Name: Wind
+      ent:
+      Enabled: true
+      Layers:
+nt: true
+nne: {ing}

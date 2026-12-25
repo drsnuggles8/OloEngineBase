@@ -1,0 +1,12 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  -
+  
+  - Enties:
+  - Entity: 12354
+    TagComponent:
+      Enabled: true
+      Layers:
+        - Name: WDnabl2
+    TagComponent: tdntity:;12ityue

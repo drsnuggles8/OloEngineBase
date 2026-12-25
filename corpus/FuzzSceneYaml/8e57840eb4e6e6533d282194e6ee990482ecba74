@@ -1,0 +1,9 @@
+Scene: uzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+        intities:
+  - Entity: 1235
+    FoliageComponent:
+      Eed: Wind

@@ -1,0 +1,25 @@
+Scene: WinFndzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprntne:
+      E metity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      MetallicRoughn  MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ$ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      Metaÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      MetallicRoughnessMapPath:
+        Fuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+    Enabled: true
+    liageC‘’pnt:
+      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntCompent: 1235
+    IKTargetCompone- Name:

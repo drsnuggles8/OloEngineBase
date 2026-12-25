@@ -1,0 +1,63 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    UIDataComponent:
+  - Entity: 1236
+    FoliageCompo¼t:
+      M    1236
+    UIDataComponent:
+  - Entity: 1236
+    FoliageCompo¼neDnrs:
+        n    En[abdel: true
+    FluidComponent:nent:
+      M    TilemapCo››››››neDnrs:
+        n    En[abdel: true
+    FluidoliageCompo¼t:
+      M    1236
+    UIDataComponent:
+  - Entity: 1236
+    FoliageCompo¼neDnrs:
+        n    En[abdel: true
+    FluDataComponent:
+  - Entity: 1236
+    FoliageCompo¼neDnrs:
+        n    En[abdel: true
+    FluidComponent:nent:
+      M    TilemapCo››››››neDnrs:
+        n    En[abdel: true
+    FluidoliageCompo¼t:
+      M    1236
+    UIDataComponent:
+  - Entity: 1236
+    FoliageCompo¼neDnrs:
+        n    En[abdel: true
+    FluidComponent:nent:
+      M    TilemapCo››››››neDnrs:
+        n    En[abdel: true
+    FluidComponent:nent:
+      M    0618
+    UIDataComponent:
+  - Entity: 1236
+    FoliageComponent:nent:
+      M    1236
+    UIDataComponent:
+  - Entity: 1236
+    FoliageCompo¼neDnrs:
+        n    En[abdel: true
+    FluidCEnabdel: true
+    FluidComp››››››››››››››››››››››››››››››››››››idComponent:nent:
+      M    TilemapCo››››››neDnrs:
+        n    En[abdel: true
+    FluidComponent:nent:
+      M    0618
+    UIDataComponent:
+  - Entity: 1236
+    FoliageComponent:nent:
+      M    1236
+    UIDataComponent:
+  - Entity: 1236
+    FoliageCompo¼neDnrs:
+        n    En[abdel: true
+    FluidCEnabdel: true
+    FluidComp››››››››››››››››››››››››››››››››››››››}

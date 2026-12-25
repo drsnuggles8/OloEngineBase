@@ -1,0 +1,21 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    It›››››››››››››››››››raphComponent:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    WindDebugD     Wintities:
+  - Entity: 1236
+    UIInputFieldComponent:
+      Enabled:obugD   Ebledtities:
+  - Entity: 1236
+    UIInputFieldComponent:
+      Enabled:ompo)nent:
+        
+  - Entity:C?omponent:
+      Enabled: true
+    : 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    Foliage:

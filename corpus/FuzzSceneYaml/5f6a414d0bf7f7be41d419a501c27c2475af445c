@@ -1,0 +1,30 @@
+Scene: WindFuzz
+Version: 2
+Entities:Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    RagRigidbody2 Layers:
+    :
+      Enabled‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹ L  - N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    9  †º‘“ßÙ   L  - N- Entity: 1236
+
+  - Entity: 1236
+    Ter N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ   L  - N L  - N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ   L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerStr- EntEnt:
+      Enabled: true
+      Layers:
+        - N-

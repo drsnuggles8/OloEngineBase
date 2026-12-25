@@ -1,0 +1,11 @@
+Scene: WindFu:z
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: tr+ue
+      Lomponent:
+      Enabled: tr+ue
+      Layers:
+      ayers:
+      ue

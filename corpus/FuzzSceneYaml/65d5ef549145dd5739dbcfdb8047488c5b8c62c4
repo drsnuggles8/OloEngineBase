@@ -1,0 +1,12 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 0617
+    getCom: true
+  
+  - Entity: 1235
+    erceptybleC    Enabˇled: true
+    PerceptibleComponent: true
+  
+  - Entity: 1235
+    IKT‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘geC am

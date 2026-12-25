@@ -1,0 +1,15 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - EntiRoughnessÿÿÿÿÿnt:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿhtComponent:
+      EnFluidEtity: 1235
+    SphereAreaLightComponent:
+      Enabled: true
+      Layÿÿÿÿÿÿÿÿÿÿÿÿÿÿblde: true
+    Entitie{:
+  - Entity: 1235
+    FluidKillVolumeComponent:
+      EnabindCtiffhWeight0ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿeÿÿÿÿÿÿÿÿÿ  Lay   /@ne: {ing}
+#

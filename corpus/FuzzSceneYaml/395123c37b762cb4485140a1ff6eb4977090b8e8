@@ -1,0 +1,5 @@
+Scene: WldFuzzò
+Version: 2
+Entities:
+  - Entity: 1236
+    MeshComponent

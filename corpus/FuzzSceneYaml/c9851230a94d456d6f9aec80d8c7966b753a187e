@@ -1,0 +1,77 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - EntiRoughnessÿÿÿÿÿnt:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿhtComponent:
+      EnFluidEmitterCoebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 0617
+    SphereAreaLightComponent:
+      Enabled: true
+      Layÿÿÿÿÿÿÿÿÿÿÿûÿÿÿÿÿ     LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿEnabled: true
+    Entitie{:
+  - Entity: 1235
+    NetworkInterestCom   -Entity: 1235
+    NetworkInterEntity: 1235
+    NetworkInterestComponent:
+      Enabled: true
+      Layÿÿÿÿÿÿugdisc|paememnnoept:
+      EnableÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿEnabled: true
+    Entitie{:
+  - : 1235
+    Netw- Entity: 1235
+    SphereAreaLight;omponent:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿßÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿEnablde: true
+    Entitie{:
+  - Entity: 1235
+    FluidKillVolumeComponent:
+      EnabindCtiffhWeight0ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿers:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿýÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿm  - Entity: 1235
+    NetworkInterestComponent:
+      Enabled: true
+      Layÿÿÿÿÿÿugdisc|paememnnoept:
+      EnableÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿEnablde: true
+    Entitie{:
+  - Entity: 1235
+    FluidKillVolumeComponent:
+      EnabindCtifÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿEnablde: true
+    Entitie{:
+  - Entity: 1235
+    FluidKillVolumeComponent:
+      EnabindCtiffhWeight0ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿEntity: 1235
+    NetworkInterestComponent:
+      Enabled: true
+      Layÿÿÿÿÿÿugdisc|paememnnoept:
+      Enabled: true
+    Entities:
+  - Entity: 2470
+    SphereAreaLight;olponent:
+      Enabled: teur
+      Layÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿy   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    SphereAreaLightComponent:
+      Enabled: t1236
+    FphereAreaLightComponent:
+      Enabled: t1236
+    FoliageAomponent:
+      Enabc|paememnnoept:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    SphereAreaLight;omponent:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿEnablde: true
+    Entitie{:
+  - Entity: 1235
+    FluidKillVolumeComponent:
+      EnabindCtiffhWeight0ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿEnablde: true
+    Entitie{:
+  - Entity: 1235
+    FluidKillVolumeComponent:
+      EnabindCtiffhWeight0ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿers:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿýÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  Lay   /@ne: {ing}

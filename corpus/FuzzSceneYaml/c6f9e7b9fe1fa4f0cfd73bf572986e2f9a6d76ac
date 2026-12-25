@@ -1,0 +1,81 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - EntiRoughnessÿÿÿÿÿnt:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿhtComponent:
+      ??????????????????????????????????????????????????????????????????????????????EnFluidEent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    SphereAreaLightComponent:
+      Enabled: true
+      Layÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ]ÿÿÿÿEnabled: tru 1235
+    NetworkInterestComponent:
+      Enabled: true
+      Layÿÿÿÿÿÿugdisc|pae    Enabled: t1236
+    FoliageAomponent:
+      Enabc|paememnnoept:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    Spde: true
+    Entitie{:
+  - Entity: 1235
+    FluidKillVolumeComponent:
+      EnabindCtiffhWeight   Enabled: true
+    es:
+  - Entity: 1236
+    Materia   DialogueComponent:
+    Ities:
+  - Entity: 1235
+    AircraftComponent:
+      EmpostorStalacemen.isplacty: 7974
+    DialogueComponent:
+      lyaEabners: 7974
+    NavAgentComponent:
+     ýEna—lnEntity: 1236
+    PhysicsJoint3DComponent:
+    9ponent:
+      Enabled: true
+      Lay    WindDebugd*splacememponent:
+      Enablei: true
+      Layers:
+       ity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageCneENullntityeC‘    IKTargetComponeEntity: 8010
+    GroomLodComponent:
+      mponeEntityeC‘    IKTargetComponeEntel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››››››nt:
+        ¸    Wantiti,s:
+  - Entity: 1236
+    CinematicComponent:
+      Enabled: true
+    : 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    FoliageComponent:
+    terConentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿdDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    SphereAreaLightComponent:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿEnabled: tru 1235
+    NetworkInterestComponent:
+      Enabled: true
+      Layÿÿÿÿÿÿugdisc|pae    Enabled: t1236
+    FoliageAomponent:
+      Enabc|paememnnoept:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    SphereAreaLight;omponent:
+      Enableblde: true
+    Entitie{:
+  - Entity: 1235
+    FluidKillVolumeComponent:
+      EnabindCtiffhWeight0ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay   /@ne: {ing}

@@ -1,0 +1,11 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entityúnled: te
+  
+  - Entity: 1235
+    IKTargetComponeEntity:  1236
+    TileRendererComponent: 1235
+    IKTargetComponent:
+      Enaåbe
+    liageCC

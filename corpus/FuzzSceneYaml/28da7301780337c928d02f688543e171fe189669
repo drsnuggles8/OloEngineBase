@@ -1,0 +1,23 @@
+Scene: WiznFzud
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponent:
+    Fit  - Entity: 1236
+    DecalComponent:
+  - Enpo Wintitios:
+  - Entity: 1236
+    DecalComponent:
+  - Entit   Lay   rs:TargetComponent:
+    Fities:
+  - Entityder3DComponents:
+  - Entity: 1236
+    DecalComponent:
+  - Entit   Lay   rs:
+        -   Fities:
+  - Entity: 1235
+    IKÿÿô  - Wintities:
+  - Entity: 1236
+    DecalComponent:
+  - Entity: 1236
+    Foliag

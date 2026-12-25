@@ -1,0 +1,21 @@
+Scene: W7974uzz
+Version: 2
+EnScene: WindFuzz
+Version: 1
+Entities:
+  -       -Entities:ÿ
+  - Entity: 2472
+    Terr: 1236
+    Foliag:
+      ÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇÇ1  - N    ››ainCont:
+      En=bled: tÿÿe
+      Layers:
+        -Entities:/
+  - Entity: 1235
+    TerrainComponent:
+      Enabled: true
+      HeightScale:
+       ×Ò+Entities:
+  - Entity: 8318
+    TerrNullainComponent:
+      Enabled: trurue

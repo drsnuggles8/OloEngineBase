@@ -1,0 +1,13 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprnent:
+      E   y   Lm: 1236
+    CapsuleCollider3DComponent: 2472
+    RetargetingComponent:
+      Enabled: true
+    Entities:
+  - Eememponent:
+      E     Lay    W Layent:
+        - Name:

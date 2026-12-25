@@ -1,0 +1,47 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Enies:
+  - Entity: 1235
+    AbilittityeC‘neýÿÿÿty: 1235
+    BuoyancyComponent:
+    óÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  nablComponpnt:
+      œnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿÿnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ    HHHHHHHHHHHHHHHHHHHHHHHHHnablComponpnt:
+      œnabloyancyComponent:
+    óÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿVTMaxTileBakesPerFrameÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  nablComponpnt:
+      œnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ    HHHHHHHHHHHHHHHHHHHHHHHHHnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿHHHHHHHHHHHHHHHHHHHHHHnablComponpnt:
+      œnableÿÿÿ    HHHHHHHHHHHHHHHHHHHHHHHHHnablComponpnt:
+      œnabloyancyComponent:
+    óÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿV:MaxTileBakesPerFrameÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  nablComponpnt:
+      œnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ    HHHHHHHHHHHHHHHHHHHHHHHHHnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿÿÿÿÿÿÿÿÿHHHHHHHHHHHHHHHHHHHHHHnablComponpnt:
+      œnabled: true
+  
+  - Entity: 1235
+    BuoyancyComponent:
+      nÿÿÿÿÿ   nntity: 12~6
+    FoliageComponainComponentliaÿÿÿablComponencyComponent:
+      nab

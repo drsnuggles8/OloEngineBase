@@ -1,0 +1,116 @@
+Scene: WindFuzz
+Version: 2
+Entities:Scene: WindCuzz
+VersioAbilityComponentn: 2
+sioAbilityComponentn: 2
+Entities:
+  - Entþþþþþþþþþþþþþþþþþþþþþþþþþþþ:
+     
+
+  
+    TerrainComponent:
+    dollComponent:
+      Enabled: true
+      L  - N- Entit: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿTerrainComponentþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþ    doþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþConvexMeshCollider0DComponentþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþ:
+     
+
+  
+    TerrainComponent:
+    BoatComponent:
+      Enabled: true
+      L  - N- Entit: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponentþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþ    dollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+     
+
+  
+    TerrainComponent:
+      Enab        1236
+    RagdollComponey: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+     
+
+  
+    TerrainComponent:
+      Enab        1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - .Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - ÅÿeEntities:
+  - Entþþþþþþþþþþþþþþþþþþþþþþþþþþþ:
+     
+
+  
+    TerrainComponent:
+    dollComponent:
+      Enabled: true
+      L  - N- Entit: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿTerrainComponentþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþ    doþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþConvexMeshCollider0DComponentþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþ:
+     
+
+  
+    TerrainComponent:
+    BoatComponent:
+      Enabled: true
+      L  - N- Entit: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponentþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþ    dollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+     
+
+  
+    TerrainComponent:
+      Enab        1236
+    RagdollComponey: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+     
+
+  
+    TerrainComponent:
+      Enab        1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - .Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Åÿe

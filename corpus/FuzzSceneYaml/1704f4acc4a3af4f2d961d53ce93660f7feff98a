@@ -1,0 +1,18 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - EntiRoughnesnabled: true
+    Entities:
+  - Entity: 1235
+    SphereAreaLightComponent:
+      Enabl%d: true
+      Layÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿbu    Enabled: true
+    Entities:
+  - Entity: 2470
+    SphereAreaLightComponent:
+      Enabled: true
+      Layÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿle?: true
+    Entities:
+  - Entity: 1235
+    SphereAreaLightComponent:
+     ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿI  Lay  $/@ne: {ing}

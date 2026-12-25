@@ -1,0 +1,19 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 6323
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N   iffness: .nan
+          WinõBranhWeight: -1
+          WindStiffness: .nan
+          WindBranhWeØight: -1
+          WindLeafWeight: 2
+          WindDebueigt: 2
+          ÿÿÿÿÿÿÿ WindBranhWeight: -1
+          WindStiffness: .nan
+          MaxScale: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindStiffness:ßt: 2
+          WiNullndDebugDisplacement: true

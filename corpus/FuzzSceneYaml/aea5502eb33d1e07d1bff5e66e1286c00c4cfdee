@@ -1,0 +1,9 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 35
+    
+    li:
+      Enabled: trud
+    UIGridLayoutComponent:
+    CoEntity:‘‘‘geC am

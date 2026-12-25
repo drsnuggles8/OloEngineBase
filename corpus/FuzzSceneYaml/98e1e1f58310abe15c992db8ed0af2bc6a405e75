@@ -1,0 +1,37 @@
+Scene: WindFuzz
+Version: 2
+Entities:Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    RagdollComÅont:
+      En    RaogdllCêomponE Entity: 1236
+    AnimationStateComponent:
+    9  Enabl     L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      EnLoyParticleSystemComponentdoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranhWeight: -1
+          WindStiffness: .nan
+          WindBranhWeiness: .nan
+          WindBranhWeight: -11
+          WindStiffness: .nan
+          WindB    DebugDisplacies:
+  - Entity: 1236
+    FoliageComponent:
+      E˜˜˜˜˜˜˜˜˜˜˜˜˜˜˜˜˜˜˜˜˜˜˜˜nabled: true
+      Layers:
+        - N   ight: -1
+          WindLeafWeight: 2
+          UseAuthoredMesh: .nan
+          WindBrafhWeight1236: -1
+          Wind       Wind     Layers:
+        - N   ight: -1
+          WindLeafWeight: 2
+          UseAuthoredMesh: .nan
+          WindBranabled: true
+    Î Layion: 2
+Entiit:y: 12
