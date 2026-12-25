@@ -111,7 +111,7 @@ namespace Kestrel.UI
             if (!(view is IResortProblems source) || source.Problems == null)
                 return new List<ResortProblem>();
             var problems = new List<ResortProblem>(source.Problems);
-            if (view is IDemandView demand && NobodyComes.Today(view, source, demand) is ResortProblem nobody)
+            if ((view as IDemandView)?.Nobody is ResortProblem nobody)
             {
                 int first = problems.FindIndex(problem => problem.Level != ProblemLevel.Serious);
                 problems.Insert(first < 0 ? problems.Count : first, nobody);
@@ -225,16 +225,15 @@ namespace Kestrel.UI
             return null;
         }
 
-        /// <summary>Why a lift stands still, whatever its switch says, or null.</summary>
+        /// <summary>Why an open lift stands still, or null: not out of hours, when it stands as it should.</summary>
         internal static ResortProblem? Stopped(IReadOnlyList<ResortProblem> about)
         {
             foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
-                if (problem.Cause >= NoLine && problem.Cause <= OutOfHours)
+                if (problem.Cause >= NoLine && problem.Cause < OutOfHours)
                     return problem;
             return null;
         }
 
-        /// <summary>Whether a lift stands still, whatever its switch says.</summary>
         internal static bool StandsStill(IReadOnlyList<ResortProblem> about) => Stopped(about) != null;
 
         /// <summary>Whether guests do not get to it, or not back: its lift is closed or stands still, for one.</summary>
@@ -285,28 +284,17 @@ namespace Kestrel.UI
         }
     }
 
-    /// <summary>The module's list, read again about once a second: the list waits for the player, so it
-    /// need not follow every tick of a fast clock.</summary>
+    /// <summary>The module's list as it was last read (NativeResort.RefreshProblems).</summary>
     internal sealed class NativeProblems
     {
-        private const float ReadSeconds = 1.0f;
-        private float m_Age;
-        private ulong m_Now;
         private string m_Rows;
 
+        /// <summary>Null until there is a world.</summary>
         public List<ResortProblem> List { get; private set; }
 
-        /// <summary>Reads at once until there is a list, and when the clock went back: an earlier save was
-        /// loaded, and the feed must not take what it holds for news.</summary>
         /// <returns>True when the list changed.</returns>
-        public bool Refresh(float dt, ulong now, Func<ulong, int> hudLift)
+        public bool Refresh(Func<ulong, int> hudLift)
         {
-            m_Age += dt;
-            bool wait = List != null && now >= m_Now && m_Age < ReadSeconds;
-            m_Now = now;
-            if (wait)
-                return false;
-            m_Age = 0;
             string rows = InternalCalls.Problems_GetList();
             if (rows == m_Rows)
                 return false;

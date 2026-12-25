@@ -422,13 +422,9 @@ namespace Kestrel::Tests
                     const auto words = rows();
                     ASSERT_GE(words.size(), 2u);
                     EXPECT_EQ(std::ranges::count(words, "The resort owes money"), 1);
-                    const auto names = [&](const std::string& name)
-                    {
-                        return std::ranges::count_if(words, [&](const std::string& word)
-                                                     { return word.starts_with(name); });
-                    };
-                    EXPECT_EQ(names(things[closed].second), 1);
-                    EXPECT_EQ(names(things[1 - closed].second), 0) << "a row of the list before";
+                    // The other one can have a row for what this closure does to it, but not the one it had before.
+                    EXPECT_EQ(std::ranges::count(words, things[closed].second + " is closed for now"), 1);
+                    EXPECT_EQ(std::ranges::count(words, things[1 - closed].second + " is closed for now"), 0) << "a row of the list before";
                     ASSERT_NO_FATAL_FAILURE(Show(theme, 14));
                     ASSERT_NO_FATAL_FAILURE(close(things[closed].first, 0));
                 }

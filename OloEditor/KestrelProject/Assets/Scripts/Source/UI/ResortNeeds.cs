@@ -24,6 +24,8 @@ namespace Kestrel.UI
 
     internal interface IDemandView
     {
+        /// <summary>NobodyComes.Today, as the view last asked for it: it reads every open lift and piste.</summary>
+        ResortProblem? Nobody { get; }
         DemandToday? Demand { get; }
         bool IsLift(ulong building);
         bool IsPiste(ulong building);
@@ -55,7 +57,7 @@ namespace Kestrel.UI
             IBuildingView lift = null;
             ResortProblem? lacks = null, stands = null, dry = null, held = null;
             int best = int.MaxValue;
-            bool free = false; // a piste guests can ski on
+            bool free = false; // a piste guests get to and can ski on
             foreach (IBuildingView thing in view.Buildings ?? Array.Empty<IBuildingView>())
             {
                 // One that is closed for now has a row of its own.
@@ -65,9 +67,11 @@ namespace Kestrel.UI
                 {
                     IReadOnlyList<ResortProblem> run = source.About(thing.Id);
                     ResortProblem? snow = ProblemList.Find(run, ProblemList.NoSnow), sweep = ProblemList.Find(run, ProblemList.SweepPending);
-                    dry = dry ?? snow;
+                    // Expected: not measured yet. The one with the most of its snow speaks for them.
+                    if (snow is ResortProblem bare && bare.Level > ProblemLevel.Expected && (dry == null || bare.Weight < dry.Value.Weight))
+                        dry = snow;
                     held = held ?? sweep;
-                    free |= snow == null && sweep == null;
+                    free |= snow == null && sweep == null && !ProblemList.IsCutOff(run);
                 }
                 else if (game.IsLift(thing.Id))
                 {
@@ -88,14 +92,14 @@ namespace Kestrel.UI
                 return Because(lacks.Value);
             if (closed && game.ClosedReturnOf(lift.Id) is ulong next && next != 0 && source.About(next) is IReadOnlyList<ResortProblem> shut && shut.Count > 0)
                 return Because(shut[0]);
-            if (!free && held != null && since < RoundSeconds)
-                return null;
-            if (dry != null && (closed || !free))
-                return Because(dry.Value);
-            if (held != null && !free)
-                return Because(held.Value);
+            // Closed only for want of snow it is as expected, and the piste has the row. Closed for another reason it says so.
             if (closed)
-                return Because(lacks.Value);
+                return Because(lacks.Value.Level == ProblemLevel.Expected && dry != null ? dry.Value : lacks.Value);
+            // The way of this lift is open: what another piste lacks comes last.
+            if (!free && held != null)
+                return since < RoundSeconds ? (ResortProblem?)null : Because(held.Value);
+            if (!free && dry != null)
+                return Because(dry.Value);
             // A lift that stands still has its own row.
             if (stands != null)
                 return null;
@@ -137,7 +141,7 @@ namespace Kestrel.UI
                         ResortDate.DayIndex(built.Year, built.Month, built.Day) >= ResortDate.DayIndex(view.Date.Year, view.Date.Month, view.Date.Day))
                         continue;
                     ++count;
-                    one = (problem.Things.Length == 1 ? $"{problem.What}. {problem.Helps}" : $"{thing.Name} is not open. {problem.Helps}", thing.Id);
+                    one = (problem.Things.Length == 1 ? $"{problem.What}. {problem.Helps}" : $"{thing.Name} {(problem.Cause == ProblemList.TestRun ? "is on its test run" : "is not open")}. {problem.Helps}", thing.Id);
                 }
             }
             return count == 0 ? ((string, ulong)?)null

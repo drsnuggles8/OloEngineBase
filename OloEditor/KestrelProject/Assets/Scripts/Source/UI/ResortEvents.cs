@@ -97,7 +97,7 @@ namespace Kestrel.UI
                     isNew = Raise(problem.Level, problem.Cause, 0, daily, view.Now);
                 foreach (ulong thing in problem.Things)
                     isNew |= Raise(problem.Level, problem.Cause, thing, daily, view.Now);
-                if (!isNew || learn)
+                if (!isNew || loading)
                     continue;
                 if (daily)
                 {
@@ -108,11 +108,14 @@ namespace Kestrel.UI
                     Add(view.Date, NotificationKind.Warning, problem.DailyEvent, problem.Lift, problem.Building, passes: true);
                 }
                 else
-                    // What comes by itself is said with it, and the entry goes after a minute.
+                {
+                    // What comes by itself is said with it, and the entry goes after a minute. With snow guns the forecast is part of what helps.
+                    string forecast = problem.Outlook.Length > 0 ? problem.Outlook : problem.Cause == ProblemList.NoSnow ? problem.Helps : "";
                     Add(view.Date, problem.Level == ProblemLevel.Serious ? NotificationKind.Problem : NotificationKind.Warning,
-                        problem.Outlook.Length > 0 ? $"{problem.What}. {problem.Outlook}" : problem.What, problem.Lift, problem.Building, passes: problem.Outlook.Length > 0);
+                        forecast.Length > 0 ? $"{problem.What}. {forecast}" : problem.What, problem.Lift, problem.Building, passes: forecast.Length > 0);
+                }
             }
-            if (ForgottenThings.InSeason(view, problems) is (string text, ulong forgotten) && Raise(ProblemLevel.Note, ForgottenThings.Cause, 0, false, view.Now) && !learn)
+            if (ForgottenThings.InSeason(view, problems) is (string text, ulong forgotten) && Raise(ProblemLevel.Note, ForgottenThings.Cause, 0, false, view.Now) && !loading)
                 Add(view.Date, NotificationKind.Warning, text, building: forgotten, passes: true);
             (m_Standing, m_Looked) = (m_Looked, m_Standing);
 

@@ -314,21 +314,21 @@ namespace Kestrel.UI
             var resort = new PlaceholderResort(() => 0, () => new List<BuildingRecord> { PlacedTicketOfficeFixture() });
             resort.Advance(0);
             IBuildingView row = resort.FindBuilding(42);
-            string[] stopped = InfoPanel.ForRoute(row, true, new[] { noOperator }, 0, true, 1_000, null, false).Summary.Split('\n');
+            string[] stopped = InfoPanel.ForRoute(row, true, new[] { noOperator }, 0, true, 1_000, null).Summary.Split('\n');
             ExpectEqual(noOperator.Why, stopped[1], "the panel's second line says why");
             ExpectEqual("Helps: " + noOperator.Helps, stopped[2], "then what helps");
             ExpectEqual(4, stopped.Length, "then the keys, last");
-            ExpectEqual("Open, but stopped", InfoPanel.ForRoute(new PlacedThing { Id = 1, Name = "Lift #1" }, true, new[] { noOperator }, 0, true, 0, null, false).Summary.Split('\n')[0], "an open lift that stands still says so");
-            ExpectEqual("Open", InfoPanel.ForRoute(new PlacedThing { Id = 1, Name = "Lift #1" }, true, new[] { queue }, 0, true, 0, null, false).Badge.Label, "one with a queue runs");
+            ExpectEqual("Open, but stopped", InfoPanel.ForRoute(new PlacedThing { Id = 1, Name = "Lift #1" }, true, new[] { noOperator }, 0, true, 0, null).Summary.Split('\n')[0], "an open lift that stands still says so");
+            ExpectEqual("Open", InfoPanel.ForRoute(new PlacedThing { Id = 1, Name = "Lift #1" }, true, new[] { queue }, 0, true, 0, null).Badge.Label, "one with a queue runs");
             var closing = new ResortProblem(ProblemLevel.Expected, "Lift #1 does not run", "Closing: it serves this queue, then stops.", "", 1, 1, 0, 6, new[] { 1UL });
-            ExpectEqual("Open", InfoPanel.ForRoute(new PlacedThing { Id = 1, Name = "Lift #1" }, true, new[] { closing }, 0, true, 0, null, true).Badge.Label, "one that still serves its queue is not stopped");
+            ExpectEqual("Open", InfoPanel.ForRoute(new PlacedThing { Id = 1, Name = "Lift #1" }, true, new[] { closing }, 0, true, 0, null).Badge.Label, "one that serves its last queue, or stands for the night, is not stopped");
             ExpectEqual("Lift #1   Stopped", HudFormat.ThingHead(new PlacedThing { Id = 1, Name = "Lift #1" }, new[] { noOperator }, false, true), "and the pointer says so of one without a line");
             var afterHours = new ResortProblem(ProblemLevel.Expected, "Ski school does not run", "Lessons start when the lifts open.", "", -1, 9, 0, 6, new[] { 9UL });
             ExpectEqual("Ski school   Open", HudFormat.ThingHead(new PlacedThing { Id = 9, Name = "Ski school" }, new[] { afterHours }, false), "a building does not stand still");
             var bareRun = new ResortProblem(ProblemLevel.Warning, "Larch Meadow lacks snow", "It has 0 of 20 cm.", "", -1, 7, 0, 15, new[] { 7UL }, "", "It usually opens in about 20 days.");
             ExpectEqual("Closed\nIt has 0 of 20 cm.\nIt usually opens in about 20 days.\nCtrl+L close", ProblemList.PanelSummary("Closed", new[] { bareRun }, "Ctrl+L close"), "what comes by itself is not called help");
-            Expect(InfoPanel.ForRoute(row, true, new[] { queue }, 0, true, 1_000, null, false).Summary.Contains("Connected"), "a queue is told by its own card");
-            Expect(InfoPanel.ForRoute(row, true, null, 0, true, 1_000, null, false).Summary.Contains("Connected"), "a lift without a problem runs");
+            Expect(InfoPanel.ForRoute(row, true, new[] { queue }, 0, true, 1_000, null).Summary.Contains("Connected"), "a queue is told by its own card");
+            Expect(InfoPanel.ForRoute(row, true, null, 0, true, 1_000, null).Summary.Contains("Connected"), "a lift without a problem runs");
             var good = new StatusBadge(">", "Open", BadgeTone.Good);
             ExpectEqual(BadgeTone.Alert, ProblemList.PanelBadge(good, new[] { queue, noOperator }).Tone, "an open lift that does not run is not shown as well");
             ExpectEqual("Open", ProblemList.PanelBadge(good, new[] { noOperator }).Label, "and it is still open");
@@ -344,9 +344,9 @@ namespace Kestrel.UI
             Expect(ProblemList.IsHeld(new[] { held }) && !ProblemList.IsHeld(new[] { noOperator }) && !ProblemList.IsHeld(null), "guests are kept off a piste that waits for its sweep");
             var meadow = new PlacedThing { Id = 7, Name = "Larch Meadow" };
             ExpectEqual("Larch Meadow   Closed for now", HudFormat.ThingHead(meadow, new[] { held }, false), "so the pointer does not call it open");
-            ExpectEqual("Closed for now", InfoPanel.ForRoute(meadow, false, new[] { held }, 0, true, 0, null, false).Badge.Label, "nor does its panel");
+            ExpectEqual("Closed for now", InfoPanel.ForRoute(meadow, false, new[] { held }, 0, true, 0, null).Badge.Label, "nor does its panel");
             ExpectEqual("Larch Meadow   Open", HudFormat.ThingHead(meadow, null, false), "one that works is open");
-            string[] telemetry = InfoPanel.ForRoute(meadow, true, new[] { noOperator }, 0, true, 0, resort.Lifts[0], false).Summary.Split('\n');
+            string[] telemetry = InfoPanel.ForRoute(meadow, true, new[] { noOperator }, 0, true, 0, resort.Lifts[0]).Summary.Split('\n');
             Expect(telemetry[telemetry.Length - 2].StartsWith("Queue ") && telemetry[telemetry.Length - 1].StartsWith("Ctrl+L"), "the keys stay last under a lift's queue");
             // Red is for what does not work at all: the sign over the list has the colour of its worst row.
             var bare = new ResortProblem(ProblemLevel.Warning, "Larch Meadow lacks snow", "It has 0 of 20 cm.", "Wait until it snows.", -1, 7, 0, 15, new[] { 7UL });
@@ -778,6 +778,21 @@ namespace Kestrel.UI
             single.Update(view, ProblemList.Collect(view));
             ExpectEqual("Larch Meadow is not open. Open it: a piste needs no test.", single.All[single.All.Count - 1].Text, "a single one is named, with what to do");
 
+            // A loaded game's buildings come a frame after its clock: what is wrong with them is not news.
+            var loaded = new ClockOnly { NowSeconds = view.NowSeconds, Wrong = Array.Empty<ResortProblem>() };
+            var quiet = new ResortEvents();
+            quiet.Update(loaded, ProblemList.Collect(loaded));
+            loaded.Placed.Add(tow);
+            loaded.Placed.Add(meadow);
+            loaded.Wrong = new[] { dry, unopened };
+            quiet.Update(loaded, ProblemList.Collect(loaded));
+            ExpectEqual(0, quiet.All.Count, "nor on its second look");
+            var guns = Row(ProblemLevel.Warning, ProblemList.NoSnow, 9, "Upper Run lacks snow", "It usually opens in about 20 days, or sooner with snow guns.");
+            loaded.Wrong = new[] { dry, unopened, guns };
+            loaded.NowSeconds += 60;
+            quiet.Update(loaded, ProblemList.Collect(loaded));
+            ExpectEqual("Upper Run lacks snow. " + guns.Helps, quiet.All[quiet.All.Count - 1].Text, "with snow guns the forecast is told, too");
+
             // Opened, and the snow keeps the run closed.
             tow.Lifecycle = meadow.Lifecycle = BuildingLifecycle.Open;
             view.Wrong = new[] { dry };
@@ -825,13 +840,26 @@ namespace Kestrel.UI
             view.ClosedReturn = 0;
             view.Says[run] = new[] { Row(ProblemLevel.Note, ProblemList.SweepPending, run, "Larch Meadow waits for the patrol", "Sweep it first, or hire another patroller.") };
             Expect(Nobody() == null, "every morning begins with the patrol's round");
+            // Other pistes: one without snow, and one nobody gets to.
+            view.Placed.Add(new PlacedThing { Id = 5, Name = "Dry Run" });
+            view.Placed.Add(new PlacedThing { Id = 8, Name = "Far Run" });
+            view.PisteIds.Add(5);
+            view.PisteIds.Add(8);
+            view.Says[5] = new[] { Row(ProblemLevel.Warning, ProblemList.NoSnow, 5, "Dry Run lacks snow", "", "It rarely opens this season.") };
+            view.Says[8] = new[] { Row(ProblemLevel.Expected, ProblemList.NoAccess, 8, "Far Run is out of guests' reach", "") };
+            Expect(Nobody() == null, "whatever another run lacks");
             view.NowSeconds = 51 * day + 10 * hour;
             ExpectEqual("Larch Meadow waits for the patrol.", Nobody()?.Why, "the patrol, once it takes long");
+            ResortProblem storm = Row(ProblemLevel.Warning, ProblemList.ReturnClosed, lift, "Lift #3 has no open way back", "Open the closed piste on the way down.");
+            ExpectEqual("Lift #3 has no open way back.", Nobody(storm)?.Why, "closed for the weather, not for want of snow elsewhere");
+            view.PisteIds.Remove(5);
+            view.PisteIds.Remove(8);
             view.Says.Remove(run);
             ExpectEqual("Lift #3 is out of guests' reach.", Nobody(Row(ProblemLevel.Note, ProblemList.NoAccess, lift, "Lift #3 is out of guests' reach", "Start a lift where guests arrive."))?.Why, "too far away");
             Expect(Nobody() == null, "in the first hours they may be on their way");
             view.NowSeconds = 51 * day + 13 * hour;
             Expect(Nobody()?.Why.Contains("this morning") == true, "after them the day is lost");
+            Expect(Nobody(Row(ProblemLevel.Expected, 6, lift, "Lift #3 does not run", ""))?.Why.Contains("this morning") == true, "also when the lifts have closed for the day");
             view.Demand = new DemandToday(80, 0, 90_000, 6_000);
             Expect(Nobody() is ResortProblem dear && dear.Why.Contains("900") && dear.Why.Contains("60") && !dear.HasPlace, "a pass nobody buys");
             view.Demand = new DemandToday(80, 1, 500, 500);
@@ -1106,6 +1134,7 @@ namespace Kestrel.UI
             public ulong ClosedReturn;
             public ulong ClosedReturnOf(ulong lift) => ClosedReturn;
             public DemandToday? Demand { get; set; }
+            public ResortProblem? Nobody => NobodyComes.Today(this, this, this);
             public ResortCalendar Cal = new ResortCalendar(1950, 1, 1, 8 * 3600 + 30 * 60);
             public ulong NowSeconds;
             public string Refusal;

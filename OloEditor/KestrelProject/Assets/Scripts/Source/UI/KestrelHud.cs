@@ -1739,9 +1739,9 @@ namespace Kestrel.UI
         // record selected for commands while the expanded panel shows the line.
         internal static InfoPanelContent RoutePanel(IResortStateView view, IBuildingView row, bool isLift, bool expanded)
         {
-            ILiftView lift = isLift ? LineFor(view, row.Id) : null, line = expanded ? lift : null;
+            ILiftView line = expanded && isLift ? LineFor(view, row.Id) : null;
             InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out _, out uint committed, out long testCost);
-            return InfoPanel.ForRoute(row, isLift, (view as IResortProblems)?.About(row.Id), remaining, committed != 0, testCost, line, lift?.Status == LiftStatus.Running);
+            return InfoPanel.ForRoute(row, isLift, (view as IResortProblems)?.About(row.Id), remaining, committed != 0, testCost, line);
         }
 
         internal static string PanelEyebrow(bool route, bool isLift, bool line) =>

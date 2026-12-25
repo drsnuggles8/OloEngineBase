@@ -113,9 +113,18 @@ namespace Kestrel.UI
         private readonly KestrelPassProducts m_Passes = new KestrelPassProducts();
         private DemandToday? m_DemandToday;
         DemandToday? IDemandView.Demand => m_DemandToday;
+        private ResortProblem? m_Nobody;
+        ResortProblem? IDemandView.Nobody => m_Nobody;
         bool IDemandView.IsLift(ulong id) => m_Construction.IsLift(id);
         bool IDemandView.IsPiste(ulong id) => m_Construction.IsNamedTrail(id);
         ulong IDemandView.ClosedReturnOf(ulong lift) => InternalCalls.Construction_GetClosedReturn(lift);
+
+        private bool RefreshNobody()
+        {
+            ResortProblem? before = m_Nobody;
+            m_Nobody = NobodyComes.Today(this, this, this);
+            return before?.Why != m_Nobody?.Why || before?.Advice != m_Nobody?.Advice || before?.Building != m_Nobody?.Building;
+        }
 
         private void RefreshDemand()
         {
@@ -172,11 +181,25 @@ namespace Kestrel.UI
         public IReadOnlyList<ResortProblem> About(ulong construction) =>
             ProblemList.Parse(InternalCalls.Problems_GetAbout(construction), m_Lifts.HudId);
 
-        /// <summary>Once per frame, after Refresh, by whoever shows the list.</summary>
+        private const float ProblemSeconds = 1.0f;
+        private float m_ProblemAge;
+        private ulong m_ProblemsAt;
+        private long m_ProblemsOf = -1;
+
+        /// <summary>Once per frame, after Refresh, by whoever shows the list. It is read about once a second: it waits for
+        /// the player and need not follow every tick of a fast clock. At once when something was built, opened or closed,
+        /// and when the clock went back: an earlier save was loaded, and the feed must not take what it holds for news.</summary>
         /// <returns>True when the list changed.</returns>
         internal bool RefreshProblems(float dt)
         {
-            if (!m_Problems.Refresh(dt, Now, m_Lifts.HudId))
+            m_ProblemAge += dt;
+            bool wait = m_Problems.List != null && Now >= m_ProblemsAt && m_ProblemsOf == m_ConstructionVersion && m_ProblemAge < ProblemSeconds;
+            (m_ProblemsAt, m_ProblemsOf) = (Now, m_ConstructionVersion);
+            if (wait)
+                return false;
+            m_ProblemAge = 0;
+            // Both, whatever the first says.
+            if (!(m_Problems.Refresh(m_Lifts.HudId) | RefreshNobody()))
                 return false;
             ++Revision;
             return true;

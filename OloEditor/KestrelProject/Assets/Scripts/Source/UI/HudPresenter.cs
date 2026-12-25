@@ -311,10 +311,9 @@ namespace Kestrel.UI
         internal const uint TooFarForGuests = 2;
 
         /// <param name="about">What the lift or piste does not do now, in the module's words (#2177).</param>
-        /// <param name="runs">The lift turns: also after closing time, for those who still wait or ride.</param>
-        internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, IReadOnlyList<ResortProblem> about, ulong remaining, bool committed, long testCost, ILiftView line, bool runs)
+        internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, IReadOnlyList<ResortProblem> about, ulong remaining, bool committed, long testCost, ILiftView line)
         {
-            StatusBadge badge = RouteBadge(row, about, lift && !runs ? "Open, but stopped" : null);
+            StatusBadge badge = RouteBadge(row, about, lift ? "Open, but stopped" : null);
             string state = row.Lifecycle == BuildingLifecycle.TestRun ? TestStatus(remaining) : badge.Label;
             string correction = committed ? "Ctrl+Del remove" : "Ctrl+Z undo";
             string action = row.Lifecycle == BuildingLifecycle.Closed
