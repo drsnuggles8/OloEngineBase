@@ -355,12 +355,28 @@ namespace Kestrel::ResortSound
 
     void Refresh(const Scene& scene, SoundMap& map)
     {
-        const u64 revision = PisteNetwork::RevisionOf(scene);
-        if (revision == map.NetworkRevision)
+        const auto* network = PisteNetwork::Find(scene);
+        const bool hasNetwork = network != nullptr;
+        const u64 revision = hasNetwork ? PisteNetwork::RevisionOf(scene) : 0ull;
+        const auto* site = Construction::Find(scene);
+        u64 groundKey = 0;
+        if (site)
+        {
+            const auto mix = [](u64 value)
+            {
+                value += 0x9E3779B97F4A7C15ull;
+                value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9ull;
+                value = (value ^ (value >> 27)) * 0x94D049BB133111EBull;
+                return value ^ (value >> 31);
+            };
+            groundKey = mix(site->Revision ^ mix(Construction::ReadHeightFingerprint(scene, *site)));
+        }
+        if (hasNetwork == map.HasNetwork && revision == map.NetworkRevision && groundKey == map.GroundKey)
             return;
         map = SoundMap{};
+        map.HasNetwork = hasNetwork;
         map.NetworkRevision = revision;
-        const auto* network = PisteNetwork::Find(scene);
+        map.GroundKey = groundKey;
         if (!network)
             return;
         const auto metres = [](const PisteNetwork::Point& point, f32 height)
@@ -390,7 +406,6 @@ namespace Kestrel::ResortSound
             map.Runs.emplace(id, std::move(points));
         }
 
-        const auto* site = Construction::Find(scene);
         for (const auto& [id, node] : network->GetNodes())
         {
             f32 height = 0.0f;

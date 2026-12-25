@@ -15,8 +15,12 @@
 
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Network/KestrelPisteNetworkComponent.h"
 #include "Kestrel/Presentation/ResortSound.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Research/KestrelResearchComponent.h"
@@ -491,5 +495,42 @@ namespace Kestrel::Tests
         ASSERT_TRUE(ears);
         EXPECT_NEAR(ears->Position.x, 2'100.0f, 1e-2f) << "absolute, whatever the render origin";
         EXPECT_NEAR(ears->Forward.x, -1.0f, 1e-4f);
+    }
+
+    // First frame before anything is built, then a network appears and ground changes:
+    // the cached map must not stay empty or keep stale heights.
+    TEST_F(ResortSoundTest, SoundMapRefreshesWhenNetworkAppearsAndWhenGroundChanges)
+    {
+        m_Scene = Scene::Create();
+        Clock::Ensure(*m_Scene).Pacing.Speed = 1;
+        auto& wind = m_Scene->GetWindSettings();
+        wind.Enabled = true;
+        wind.Speed = 5.0f;
+
+        const auto listener = LookingAt({ 0.0f, 30.0f, 40.0f }, { 0.0f, 0.0f, 0.0f });
+        // Present before any network or construction exists.
+        (void)Hold(listener, 0.25f);
+        EXPECT_GT(Gain(RS::Bed::Wind), 0.0f);
+        EXPECT_EQ(Gain(RS::Bed::LiftMotor), 0.0f);
+
+        RS::SoundMap map;
+        RS::Refresh(*m_Scene, map);
+        EXPECT_FALSE(map.HasNetwork);
+        EXPECT_TRUE(map.Nodes.empty());
+        EXPECT_TRUE(map.Lifts.empty());
+
+        // A network appears even at revision 0.
+        auto world = Simulation::WorldEntity(*m_Scene);
+        world.AddComponent<KestrelPisteNetworkComponent>();
+        RS::Refresh(*m_Scene, map);
+        EXPECT_TRUE(map.HasNetwork);
+
+        // Ground changes without touching PisteNetwork::Revision.
+        auto& site = world.AddComponent<KestrelConstructionComponent>();
+        RS::Refresh(*m_Scene, map);
+        const u64 beforeGroundKey = map.GroundKey;
+        site.Revision += 1;
+        RS::Refresh(*m_Scene, map);
+        EXPECT_NE(map.GroundKey, beforeGroundKey);
     }
 } // namespace Kestrel::Tests

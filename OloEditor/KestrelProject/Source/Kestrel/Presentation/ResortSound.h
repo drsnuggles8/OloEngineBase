@@ -69,6 +69,8 @@ namespace Kestrel::ResortSound
         std::unordered_map<u64, glm::vec3> Nodes;
         std::unordered_map<u64, LiftPlace> Lifts; // by lift segment
         u64 NetworkRevision = ~0ull;
+        u64 GroundKey = ~0ull;
+        bool HasNetwork = false;
     };
     void Refresh(const OloEngine::Scene& scene, SoundMap& map);
 
