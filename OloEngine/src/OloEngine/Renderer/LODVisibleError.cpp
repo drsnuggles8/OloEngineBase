@@ -43,6 +43,10 @@ namespace OloEngine
 
         // The triangles of one surface in a bounding volume hierarchy. Trees over separate ranges of
         // the triangle list share the node array, so one object holds a tree per UV island.
+        //
+        // The queries are written out in scalars: they are millions per model, and an unoptimised
+        // build (the sanitizer jobs, which build every KESTREL model's levels) spends most of its
+        // time inside small vector functions otherwise.
         class TriangleTree
         {
           public:
@@ -67,6 +71,7 @@ namespace OloEngine
             void Reserve(i32 triangles)
             {
                 m_Triangles.Reserve(triangles);
+                m_Corners.Reserve(triangles);
             }
 
             // Builds a tree over [begin, end) and returns its root. Reorders the triangles in the range.
@@ -95,6 +100,17 @@ namespace OloEngine
                 }
                 node.First = begin;
                 node.Count = end - begin;
+                if (m_Corners.Num() < end)
+                {
+                    m_Corners.SetNum(end);
+                }
+                if (node.Count <= kLeafTriangles)
+                {
+                    for (i32 t = begin; t < end; ++t) // in their final order
+                    {
+                        m_Corners[t] = CornersOf(m_Triangles[t]);
+                    }
+                }
                 if (node.Count > kLeafTriangles)
                 {
                     glm::vec3 const spread = centreHigh - centreLow;
@@ -120,8 +136,8 @@ namespace OloEngine
                 f64 best = std::numeric_limits<f64>::max();
                 Walk(root, point, best, [&](i32 triangle)
                      {
-                         glm::dvec3 weights;
-                         best = std::min(best, DistanceSquared(m_Triangles[triangle], point, weights));
+                         f64 weights[3]; // NOLINT(modernize-avoid-c-arrays)
+                         best = std::min(best, DistanceSquared(m_Corners.GetData()[triangle], point, weights));
                          return best <= enough; });
                 return best;
             }
@@ -163,6 +179,29 @@ namespace OloEngine
                 i32 Right = 0; // an inner node's second child
             };
 
+            // NOLINTBEGIN(modernize-avoid-c-arrays): plain storage, see the class comment
+            struct TriangleCorners
+            {
+                f64 Position[3][3];
+                f64 Normal[3][3];
+            };
+            // NOLINTEND(modernize-avoid-c-arrays)
+
+            [[nodiscard]] TriangleCorners CornersOf(const Triangle& triangle) const
+            {
+                TriangleCorners corners{};
+                for (i32 k = 0; k < 3; ++k)
+                {
+                    const Vertex& vertex = m_Vertices[static_cast<i32>(triangle.Corners[static_cast<sizet>(k)])];
+                    for (i32 axis = 0; axis < 3; ++axis)
+                    {
+                        corners.Position[k][axis] = vertex.Position[axis];
+                        corners.Normal[k][axis] = vertex.Normal[axis];
+                    }
+                }
+                return corners;
+            }
+
             [[nodiscard]] glm::vec3 CornerSum(const Triangle& triangle) const
             {
                 return m_Vertices[static_cast<i32>(triangle.Corners[0])].Position +
@@ -170,11 +209,18 @@ namespace OloEngine
                        m_Vertices[static_cast<i32>(triangle.Corners[2])].Position;
             }
 
+            // How far `value` lies outside [low, high].
+            [[nodiscard]] static f64 Outside(f64 low, f64 high, f64 value)
+            {
+                return value < low ? low - value : (value > high ? value - high : 0.0);
+            }
+
             [[nodiscard]] static f64 BoxDistanceSquared(const Node& node, const glm::dvec3& point)
             {
-                glm::dvec3 const outside =
-                    glm::max(glm::max(glm::dvec3(node.Low) - point, point - glm::dvec3(node.High)), glm::dvec3(0.0));
-                return glm::dot(outside, outside);
+                f64 const x = Outside(node.Low.x, node.High.x, point.x);
+                f64 const y = Outside(node.Low.y, node.High.y, point.y);
+                f64 const z = Outside(node.Low.z, node.High.z, point.z);
+                return x * x + y * y + z * z;
             }
 
             // Visits the triangles of every leaf nearer than `limit`, nearest subtree first, until
@@ -186,17 +232,23 @@ namespace OloEngine
                 {
                     return;
                 }
-                std::array<i32, kMaxDepth> stack{};
+                struct Entry
+                {
+                    i32 Id;
+                    f64 DistanceSquared; // from `point` to the node's box
+                };
+                Entry stack[kMaxDepth]; // NOLINT(modernize-avoid-c-arrays): indexed millions of times
                 i32 depth = 0;
-                stack[static_cast<sizet>(depth++)] = root;
+                const Node* const nodes = m_Nodes.GetData();
+                stack[depth++] = { root, BoxDistanceSquared(nodes[root], point) };
                 while (depth > 0)
                 {
-                    i32 const id = stack[static_cast<sizet>(--depth)];
-                    const Node& node = m_Nodes[id];
-                    if (BoxDistanceSquared(node, point) > limit)
+                    Entry const entry = stack[--depth];
+                    if (entry.DistanceSquared > limit)
                     {
                         continue;
                     }
+                    const Node& node = nodes[entry.Id];
                     if (node.Count > 0)
                     {
                         for (i32 t = node.First; t < node.First + node.Count; ++t)
@@ -208,56 +260,77 @@ namespace OloEngine
                         }
                         continue;
                     }
-                    i32 nearChild = id + 1;
-                    i32 farChild = node.Right;
-                    if (BoxDistanceSquared(m_Nodes[farChild], point) < BoxDistanceSquared(m_Nodes[nearChild], point))
+                    Entry nearChild{ entry.Id + 1, BoxDistanceSquared(nodes[entry.Id + 1], point) };
+                    Entry farChild{ node.Right, BoxDistanceSquared(nodes[node.Right], point) };
+                    if (farChild.DistanceSquared < nearChild.DistanceSquared)
                     {
                         std::swap(nearChild, farChild);
                     }
-                    stack[static_cast<sizet>(depth++)] = farChild;
-                    stack[static_cast<sizet>(depth++)] = nearChild;
+                    if (farChild.DistanceSquared <= limit)
+                    {
+                        stack[depth++] = farChild;
+                    }
+                    if (nearChild.DistanceSquared <= limit)
+                    {
+                        stack[depth++] = nearChild;
+                    }
                 }
             }
 
             // Squared distance from `point` to the triangle, and the barycentric weights of the nearest
             // point. A triangle whose corners lie on a line (a border edge stored as one) is that line.
-            [[nodiscard]] f64 DistanceSquared(const Triangle& triangle, const glm::dvec3& point, glm::dvec3& weights) const
+            [[nodiscard]] static f64 DistanceSquared(const TriangleCorners& triangle, const glm::dvec3& point, f64 (&weights)[3])
             {
-                std::array<glm::dvec3, 3> const corner = { PositionOf(m_Vertices, triangle.Corners[0]),
-                                                           PositionOf(m_Vertices, triangle.Corners[1]),
-                                                           PositionOf(m_Vertices, triangle.Corners[2]) };
-                glm::dvec3 const ab = corner[1] - corner[0];
-                glm::dvec3 const ac = corner[2] - corner[0];
-                glm::dvec3 const ap = point - corner[0];
-                f64 const abab = glm::dot(ab, ab);
-                f64 const abac = glm::dot(ab, ac);
-                f64 const acac = glm::dot(ac, ac);
+                const f64(&p)[3][3] = triangle.Position;
+                f64 const abx = p[1][0] - p[0][0];
+                f64 const aby = p[1][1] - p[0][1];
+                f64 const abz = p[1][2] - p[0][2];
+                f64 const acx = p[2][0] - p[0][0];
+                f64 const acy = p[2][1] - p[0][1];
+                f64 const acz = p[2][2] - p[0][2];
+                f64 const apx = point.x - p[0][0];
+                f64 const apy = point.y - p[0][1];
+                f64 const apz = point.z - p[0][2];
+                f64 const abab = abx * abx + aby * aby + abz * abz;
+                f64 const abac = abx * acx + aby * acy + abz * acz;
+                f64 const acac = acx * acx + acy * acy + acz * acz;
                 if (f64 const determinant = abab * acac - abac * abac; determinant > 0.0)
                 {
-                    f64 const apab = glm::dot(ap, ab);
-                    f64 const apac = glm::dot(ap, ac);
+                    f64 const apab = apx * abx + apy * aby + apz * abz;
+                    f64 const apac = apx * acx + apy * acy + apz * acz;
                     f64 const v = (acac * apab - abac * apac) / determinant;
                     f64 const w = (abab * apac - abac * apab) / determinant;
                     if (v >= 0.0 && w >= 0.0 && v + w <= 1.0)
                     {
-                        weights = glm::dvec3(1.0 - v - w, v, w);
-                        glm::dvec3 const offset = ap - ab * v - ac * w;
-                        return glm::dot(offset, offset);
+                        weights[0] = 1.0 - v - w;
+                        weights[1] = v;
+                        weights[2] = w;
+                        f64 const x = apx - abx * v - acx * w;
+                        f64 const y = apy - aby * v - acy * w;
+                        f64 const z = apz - abz * v - acz * w;
+                        return x * x + y * y + z * z;
                     }
                 }
                 f64 best = std::numeric_limits<f64>::max();
                 for (i32 from = 0; from < 3; ++from)
                 {
-                    i32 const to = (from + 1) % 3;
-                    glm::dvec3 const edge = corner[static_cast<sizet>(to)] - corner[static_cast<sizet>(from)];
-                    glm::dvec3 const relative = point - corner[static_cast<sizet>(from)];
-                    f64 const length = glm::dot(edge, edge);
-                    f64 const along = length > 0.0 ? std::clamp(glm::dot(relative, edge) / length, 0.0, 1.0) : 0.0;
-                    glm::dvec3 const offset = relative - edge * along;
-                    if (f64 const distance = glm::dot(offset, offset); distance < best)
+                    i32 const to = from == 2 ? 0 : from + 1;
+                    f64 const ex = p[to][0] - p[from][0];
+                    f64 const ey = p[to][1] - p[from][1];
+                    f64 const ez = p[to][2] - p[from][2];
+                    f64 const rx = point.x - p[from][0];
+                    f64 const ry = point.y - p[from][1];
+                    f64 const rz = point.z - p[from][2];
+                    f64 const length = ex * ex + ey * ey + ez * ez;
+                    f64 along = length > 0.0 ? (rx * ex + ry * ey + rz * ez) / length : 0.0;
+                    along = along < 0.0 ? 0.0 : (along > 1.0 ? 1.0 : along);
+                    f64 const x = rx - ex * along;
+                    f64 const y = ry - ey * along;
+                    f64 const z = rz - ez * along;
+                    if (f64 const distance = x * x + y * y + z * z; distance < best)
                     {
                         best = distance;
-                        weights = glm::dvec3(0.0);
+                        weights[0] = weights[1] = weights[2] = 0.0;
                         weights[from] = 1.0 - along;
                         weights[to] = along;
                     }
@@ -267,28 +340,28 @@ namespace OloEngine
 
             [[nodiscard]] bool IsCounterpart(i32 index, const glm::dvec3& point, const glm::dvec3& normal, f64 radiusSquared) const
             {
-                const Triangle& triangle = m_Triangles[index];
-                glm::dvec3 weights(0.0);
+                const TriangleCorners& triangle = m_Corners.GetData()[index];
+                f64 weights[3] = {}; // NOLINT(modernize-avoid-c-arrays)
                 if (!(DistanceSquared(triangle, point, weights) <= radiusSquared))
                 {
                     return false;
                 }
-                glm::dvec3 shading(0.0);
-                for (i32 k = 0; k < 3; ++k)
-                {
-                    shading += weights[k] * glm::dvec3(m_Vertices[static_cast<i32>(triangle.Corners[static_cast<sizet>(k)])].Normal);
-                }
-                f64 const length = glm::length(shading);
+                const f64(&n)[3][3] = triangle.Normal;
+                f64 const x = weights[0] * n[0][0] + weights[1] * n[1][0] + weights[2] * n[2][0];
+                f64 const y = weights[0] * n[0][1] + weights[1] * n[1][1] + weights[2] * n[2][1];
+                f64 const z = weights[0] * n[0][2] + weights[1] * n[1][2] + weights[2] * n[2][2];
+                f64 const length = std::sqrt(x * x + y * y + z * z);
                 // No usable normal on either side: position alone decides.
-                if (!(length > 1.0e-9) || !(glm::dot(normal, normal) > 0.0))
+                if (!(length > 1.0e-9) || !(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z > 0.0))
                 {
                     return true;
                 }
-                return glm::dot(shading, normal) >= kSameFacingCosine * length;
+                return x * normal.x + y * normal.y + z * normal.z >= kSameFacingCosine * length;
             }
 
             const TArray<Vertex>& m_Vertices;
             TArray<Triangle> m_Triangles;
+            TArray<TriangleCorners> m_Corners; // of m_Triangles, for the queries
             TArray<Node> m_Nodes;
         };
 
