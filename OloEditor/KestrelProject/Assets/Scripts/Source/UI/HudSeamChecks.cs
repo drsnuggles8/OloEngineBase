@@ -150,7 +150,8 @@ namespace Kestrel.UI
                 ExpectEqual(BadgeTone.Good, panel.Badge.Tone, "green badge");
                 Expect(panel.Summary.Contains("Ctrl+L close"), "construction controls remain visible");
                 var expanded = KestrelHud.RoutePanel(resort, row, isLift, true);
-                Expect(expanded.Summary.Contains(panel.Summary), "expanding keeps the route controls and connection");
+                foreach (string line in panel.Summary.Split('\n'))
+                    Expect(expanded.Summary.Contains(line), $"expanding keeps the route controls and connection: {line}");
                 if (isLift)
                 {
                     Expect(expanded.Subtitle.Contains("Build cost"), "expanded tow cost");

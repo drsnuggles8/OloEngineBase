@@ -145,7 +145,7 @@ namespace Kestrel::Tests
     {
         auto scene = Scene::Create();
         scene->SetRenderingEnabled(false);
-        StartMountain(*scene);
+        StartMountain(*scene, 1963);
         CoverWithSnow(*scene, 140);
         Trail(*scene, 1, 60);
         Trail(*scene, 2, 100);
