@@ -478,6 +478,10 @@ $gaps = Publish-KestrelCandidate -Target "$Root/out" -Playtest "$Root/KESTREL-CP
             self.assertNotEqual(done.returncode, 0)
             self.assertIn("hasnoKESTREL.exe", squeezed(done.stderr))
             self.assertFalse((Path(folder) / "out").exists(), "half a delivery was left behind")
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "out").mkdir()
+            self.assertNotEqual(powershell(self.PUBLISH, str(self.inputs(folder, game="Other/file.txt")), "page").returncode, 0)
+            self.assertEqual(list((Path(folder) / "out").iterdir()), [], "an empty folder that was there stays, and stays empty")
 
     @unittest.skipUnless(sys.platform == "win32", "drive letters")
     def test_a_drive_that_does_not_exist_is_refused(self) -> None:

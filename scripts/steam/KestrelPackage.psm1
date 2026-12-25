@@ -304,11 +304,15 @@ function Publish-KestrelCandidate {
     if (-not (Test-Path -LiteralPath "$Symbols/OloRuntime.pdb" -PathType Leaf)) {
         throw "$Symbols holds no OloRuntime.pdb."
     }
+    $existed = Test-Path -LiteralPath $Target
     try {
-        Copy-KestrelCandidate @PSBoundParameters
+        Copy-KestrelCandidate -Target $Target -Playtest $Playtest -Benchmark $Benchmark -Symbols $Symbols -Page $Page
     } catch {
-        # Half a delivery looks like a whole one, and it would block the next try.
-        Remove-Item -LiteralPath $Target -Recurse -Force -ErrorAction Continue
+        # Half a delivery looks like a whole one, and it would block the next try. The folder was empty or new.
+        if (Test-Path -LiteralPath $Target) {
+            Get-ChildItem -LiteralPath $Target -Force | Remove-Item -Recurse -Force -ErrorAction Continue
+            if (-not $existed) { Remove-Item -LiteralPath $Target -Recurse -Force -ErrorAction Continue }
+        }
         throw
     }
     return $Page.Contains($PageGap)

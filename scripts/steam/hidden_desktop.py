@@ -169,7 +169,7 @@ def has_picture(bgra: bytes) -> bool:
     return any(bgra[channel::4].strip(b"\0") for channel in range(3))
 
 
-def photograph(window, path: str) -> dict:
+def photograph(window, path: str, stop: threading.Event) -> dict:
     area = wt.RECT()
     user32.GetClientRect(wt.HWND(window), ctypes.byref(area))
     width, height = area.right, area.bottom
@@ -187,6 +187,8 @@ def photograph(window, path: str) -> dict:
     gdi32.DeleteObject(bitmap)
     gdi32.DeleteDC(memory)
     user32.ReleaseDC(window, screen)
+    if stop.is_set():  # it waited for a window that no longer answered, and is of one that is gone
+        return {"path": path, "error": "the run ended before the window gave a picture"}
     if not drawn or not has_picture(pixels.raw):
         return {"path": path, "error": "the window gave no picture"}
     write_png(path, width, height, pixels.raw)
@@ -276,10 +278,10 @@ def follow(run: Run, steps: list[list], report: dict, stop: threading.Event) -> 
         first = first or time.monotonic()
         if games[0]["title"] not in report["titles"]:
             report["titles"].append(games[0]["title"])
-        while steps and time.monotonic() - first >= steps[0][0]:
+        while steps and not stop.is_set() and time.monotonic() - first >= steps[0][0]:
             _, action, *values = steps.pop(0)
             if action == "shot":
-                report["pictures"].append(photograph(window, values[0]))
+                report["pictures"].append(photograph(window, values[0], stop))
             elif action == "key":
                 key, scan = values
                 user32.PostMessageW(window, 0x100, key, 1 | scan << 16)

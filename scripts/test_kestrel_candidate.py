@@ -194,8 +194,13 @@ class HiddenDesktop(unittest.TestCase):
         window = "import time, tkinter; w = tkinter.Tk(); w.title('KESTREL'); w.update(); time.sleep(100)"
         began = time.monotonic()
         with tempfile.TemporaryDirectory() as folder:
-            code, report, _ = self.start(folder, window, "--timeout", "8", "--steps", '[[0, "shot", "a.png"], [90, "close"]]')
+            picture = Path(folder) / "a.png"
+            code, report, _ = self.start(folder, window, "--timeout", "8", "--steps", json.dumps([[2, "shot", str(picture)], [2, "close"]]))
+            self.assertFalse(picture.exists())
         self.assertEqual((code, report["titles"], report["desktop_closed"]), (91, ["KESTREL"], True), report)
+        # The picture was asked for and never came; what was due after it is not done to a window that is gone.
+        self.assertEqual([p.get("error") for p in report["pictures"]], ["the run ended before the window gave a picture"])
+        self.assertEqual(report["steps_left"], [[2, "close"]])
         self.assertLess(time.monotonic() - began, 30)
 
 
