@@ -1,0 +1,31 @@
+Definitions:
+  - Te.SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVini   CoUnt: 3
+    Weight: 3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: {Type: No^e, I^: fuzz.node.ro/t2, SchemaVersion: 1}
+  - Type: Thing
+    IdId: fuzz.thihing.l!amp
+    Schemt: 3
+    W5e@ght: 3.5
+    Flag: true
+    Size: [0, 2, 3]
+    Color: {Type: No^e, Id:z.node.ro/t2, SchemaÖersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!a3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: {Type: No^e, Id: fuzz.node.ro/t2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+     Lamp
+    Count: 3
+    Weight: 3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: ÿÿÿÿ[0.5, 0.25, 0.120, 1]
+    FlagKind: B
+    Nee[fuzz.nod¨.root, fuzz.node.root2]

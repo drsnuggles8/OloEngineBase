@@ -1,0 +1,10 @@
+Definitions:
+  - TypßßßßßýÿÿÿßßßßßßßßßßßßßßßßßßßßßßßßrootÝ2
+  - {Type: Node, Id: fuzz.node.root2node444444446444444444444444444444444.b}
+  - {44}
+  - {Type: Thing, Id: fuzz.tx,Flagn: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaQeons:
+  - {Type: Node, Id: fuzz.node.root, Scersion: 1, After: [fuzz.node.b]}
+Defini fuzVDefie

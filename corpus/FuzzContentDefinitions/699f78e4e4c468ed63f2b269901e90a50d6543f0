@@ -1,0 +1,29 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root1
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fulamp
+    SchemaVersion: 2
+    NNext: fu{z.node.rodt2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    : 0
+    NaDefinitions:
+  - Type: Node
+    Id: fz.node.root2
+  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
+  - aVersion: 0    Name: Lamp
+ : 2
+    Name:  Kind:$B
+ tÿ1]

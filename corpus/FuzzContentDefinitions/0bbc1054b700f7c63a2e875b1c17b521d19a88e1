@@ -1,0 +1,3 @@
+De&inDefinitions:
+  - {Type: Node, Id: fuzz.nnode.b}
+  - {Type: Thing, Id: fuzz.thing.x,c:}

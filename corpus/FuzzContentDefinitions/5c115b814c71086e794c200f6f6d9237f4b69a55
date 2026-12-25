@@ -1,0 +1,11 @@
+Definitions:
+  - Type: Noot
+    Snitions:
+  - {TypNulle: Node, Id: ox, Srsioî: 1}
+  - Typenull: Thing
+    on: 1
+    Name: Lamp
+    Count: 3
+    Weight: 4.5
+    Flag: true
+    S  2]

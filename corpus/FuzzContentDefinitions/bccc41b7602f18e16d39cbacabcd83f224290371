@@ -1,0 +1,3 @@
+Definitions:
+  - {Type:ode,b}
+  - {Type: Thing, Id: fuzz.thin, Needs: [fuzz.nising, fuzz.nod,misode.missng, fuzz.node.ngmissin, fuzz.nodesingitioer]}

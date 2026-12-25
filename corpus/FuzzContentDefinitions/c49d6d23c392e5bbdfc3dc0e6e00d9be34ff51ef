@@ -1,0 +1,78 @@
+Definitions:
+  - Type: Node
+    maVers)ononsns:
+  - Type: Node
+    maVer{)onons:
+  - Type: Node
+    SchemaVers)on: 2}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+     3
+    Weight: 28888.5
+    F: 2}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    h&&&&&&&&&mcaersion: 2
+    N:ode.root2, SchemaVers)on: 2}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    h&&&&&&&&&mcaersion: 2
+    Name: Lamp
+    Count: 3
+    Weigd:ode.root2, SchemaVers)on: 2}
+  - Type: Thing
+    Id: fuzz.tng.lamp
+    h&&&&&&&&&mcaersion: 2
+    Name: Lamp
+    Count: 3
+    Weight: 28888.5
+    F: 2}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    h&&&&&d: fuzz.thing.lamp
+    h&&&&&&&&&mcaersion: 2
+    Name: Lamp
+    Count: 3
+    Weight: 28888.5
+    F: 2}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    h&&&&&&&&&mcaersion: 2
+    Name: Lamp
+    Count: 3
+    Weight: 28888.5
+    Flag:ot4:
+  - Type: Node
+    I SchemaVers)on: 2}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+     3
+    Weight: 28888.5
+    F: 2}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    h&&&&&&&&&mcaersion: 2
+    Name: Lamp
+    Count: 3
+    Weight:Ie:ode.root2, s)on: 2}
+  - Type: Thing
+    Id: fuzz.tng.lamp
+    h&&&&&&&&&mcaersion: 2
+    Name: Lamp
+    Count: 3
+    Weight: 28888.5
+    F: 2}
+  - Type: Thing
+    Id: fuzz.thp
+    h&&&&&&&&&mcaersion: 4
+    Name: Lamp
+    Count: 3
+    Weight: 28888.5
+    F: 2}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    h&&&&&&&&&mcaersion: 2
+    Name: Lamp
+    Count: 3
+    Weight: 28888.5
+    Flag:ot4]

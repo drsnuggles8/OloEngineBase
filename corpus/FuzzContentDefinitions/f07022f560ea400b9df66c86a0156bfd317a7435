@@ -1,0 +1,9 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaV~rsio: fuzz.node.root
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    r:  B
+    Needs: [fuzz.node.root, fuzz.node.root2]

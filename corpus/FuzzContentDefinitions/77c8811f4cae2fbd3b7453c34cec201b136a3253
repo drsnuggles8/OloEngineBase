@@ -1,0 +1,10 @@
+Definitions:
+  - Type: Node
+    Iersion: 1
+    Next: fuzz.n
+    Náme: Lamp
+    ÖW£eight: 3.5
+    Flag: true
+    Size: [1, 1]
+    Kind: B
+    $de.r

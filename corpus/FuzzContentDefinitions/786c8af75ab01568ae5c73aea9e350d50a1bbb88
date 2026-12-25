@@ -1,0 +1,4 @@
+Definitions:
+  - Type: Node
+    rsioNu: 1
+    Next: ot

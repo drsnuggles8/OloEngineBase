@@ -1,0 +1,18 @@
+Definitions:
+  - null: Thing
+    Type:Definitions:
+  - Type: Node
+    Id: fuzz!node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root2
+  - {Type: Node, Id: fuzz.node.root2node444444446444444444444444444444444.b}
+  - {Type: Thiюg, I$:"fuzz.tx, Schem&&&&&&&&&&&SchemaVersi: 2000, Needs: Nod44444444444.b}
+  - {Type: Thing, Id:"fuuzz.tx, Scj44444444444444444444444444444444444444444444444444444444444444444(444444444444444444443`444.b}
+  - {Type: Thing, Id:"fuzz.tx,c Sh44444444444444444444444444444444444444444444444444unt: ::::::::::::::::::::44444444444.b}
+  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count: Null, Needs: Node, Id: fuzz.node.root, &&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&SchemaVersion: 1, After::"fuzz.tx, SchemaV/ersion: 1,F Count: 2000, Needs: Nod44444444444.b}
+  - {Type::"fuzz.tx, Sch4444444444444444444444444444444444444444444444444488888884444444.b}
+  - {Type: Thing, I&&&&&&&&&&&&&&&&&&&&&&&&&&&SchemaVersion: 1, After::"fuzz.,,,,,,ehmaersaVe,,,,,,,,,,,,,,,,,,,,,,,,,,emaVersion: 1,,,,,,,,,,,ттттттт,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,ehmaVersaVe,,,,,,,,,,,,,,,,,,,,,,,,,,emaVersion: 0,F Count: 2000,,,,,,,,,,,,5,,,,,,,,ттттттттт,,,pe: zz.node444444444444џџџџџџџ4444444444444}
+  - {Type: Thing, Id: fuzz.tx, SchemaVersion: 1,F Count: 2000,,,,,,,,,,,,,,,,,,,,,,,,emaVersion: 1,F Count: 2000,,,,,,,,,,,,,,,,,,,,,,,мттттттттт,,,,,,,,<,,,,,,,,,,,,,,,,,,,,,,,,,,,emaVersiersaVe,,,,,,,,,,,,,, Need,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,ehmaVersaVe,,,,,,т,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,ehmaVeCounrsaVe,t, SchemaHVersioSchemaVersion: 1, After: [fuzz.node.b]}
+Definitions:
+  - {Type: Node, Id: fuzz.Rodeb, SchemaVer++++++++++++++++++++++++++After: [fuzz/nod Thing
+    ,,,,,,,,,,,,,,,,,,,,,,,,,emaVersion: 0,FaVersion: 1, Aftewize: [1, 2]

@@ -1,0 +1,10 @@
+Definitions:
+ 
+  - Type: Thing
+    d:sio: 0
+    Flag: Lamp
+    Count: 3#
+    WSize: [, 21, 3]
+    Color: 0, 0.120, 1]
+    Kind: B
+    Ne1ds: [f]

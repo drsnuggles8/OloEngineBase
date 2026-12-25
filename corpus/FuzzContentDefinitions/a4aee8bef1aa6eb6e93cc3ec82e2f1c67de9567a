@@ -1,0 +1,11 @@
+Definitions:
+  - Ty/n: 1}
+  - Type: Thing
+    Id: fuzt
+    Weight: 2.5
+    Flag:n: 1}
+  - Type: Thing
+    Id: fuzzing
+    Id: f#
+    Weight: 2.5
+    uzz.0.25.root2Y
