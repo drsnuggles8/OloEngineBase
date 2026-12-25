@@ -145,7 +145,8 @@ namespace Kestrel.UI
 
         /// <summary>Helper invoked by the visual evidence test: applies a theme and puts the HUD in one
         /// of its stages (KestrelHud.SetVisualStage: 0 mockup view, 1 Research + legend, 2 Resort, 3 Advance,
-        /// 13 the problems, 14 nothing open, 15 events, 16 events and a tool, 17 snow depth, 18 the rating, 19 and 20 a building's card near and far).</summary>
+        /// 13 the problems, 14 nothing open, 15 events, 16 events and a tool, 17 snow depth, 18 the rating, 19 and 20 a building's card near and far,
+        /// 25 the card at the pointer over a building).</summary>
         public static void PrepareVisualStage(ulong liftConstructionId, int themeId, int stage)
         {
             KestrelStyle.SetTheme((KestrelThemeId)themeId);
@@ -202,7 +203,8 @@ namespace Kestrel.UI
                 22 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
                 23 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
                 24 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
-                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-24; the pause menu is the app shell's (#1759)")
+                25 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
+                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-25; the pause menu is the app shell's (#1759)")
             };
             if (stage == 4 && !hud.ShowsGroomingOrder())
                 throw new InvalidOperationException("The selected piste has no grooming control or shift report");

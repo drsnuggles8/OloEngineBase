@@ -431,6 +431,13 @@ namespace Kestrel.UI
         // The card at the pointer: what a control does, then what the map shows there, then a lift.
         private void UpdateHover(float dt, Vector2 cursor, Vector2 viewport)
         {
+            if (m_StagedHover != 0)
+            {
+                SetText(m_HoverText, HoverOf(m_StagedHover) ?? NameOf(m_StagedHover));
+                m_Visibility.SetShown(m_Hover, true);
+                PlaceHover(HudLayout.Canvas * 0.5f, HudLayout.Canvas, KestrelStyle.HoverHeightTwoLines);
+                return;
+            }
             string tooltip = m_Tooltips.Update(dt, m_BuildMode?.LineTooltip(cursor, viewport), cursor, viewport);
             if (tooltip != null || m_Tooltip != null)
             {
@@ -453,6 +460,9 @@ namespace Kestrel.UI
             UpdateMapHover(dt, cursor, viewport);
             UpdateLiftHover(dt, cursor, viewport);
         }
+
+        // The thing an evidence stage points at, as if the pointer were over it in the middle of the picture.
+        private ulong m_StagedHover;
 
         // A lift's name, queue and state, and why anything else does not work (#2177), where no overlay
         // speaks for the place. Ten times a second: the pointer's ray is tried against everything built.
@@ -662,7 +672,8 @@ namespace Kestrel.UI
         /// kind and 16 the same while a piste is drawn (#2207), 17 the snow depth map with its legend,
         /// 18 the rating panel (#1860), 19 the selected building's card with the camera close to the base area (#1859), 20 the same
         /// from its opening distance, 21 a first lift being planned away from where guests arrive, with the first hint
-        /// (#2209), 22 its top station and price, 23 the same place out of the picture.
+        /// (#2209), 22 its top station and price, 23 the same place out of the picture,
+        /// 24 a busy, frosty first day in the feed, 25 the card at the pointer over the selected building (#2177).
         /// The pause menu is the app shell's (#1759). Presentation only.</summary>
         internal void SetVisualStage(int stage, ulong liftConstruction)
         {
@@ -680,6 +691,9 @@ namespace Kestrel.UI
             Select(-1, 0);
             m_BuildMode?.CancelTools();
             m_Events.Clear();
+            if (m_StagedHover != 0)
+                m_Visibility.SetShown(m_Hover, false);
+            m_StagedHover = stage == 25 ? liftConstruction : 0;
             switch (stage)
             {
                 case 0:
