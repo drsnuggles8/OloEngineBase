@@ -5,6 +5,7 @@
 // OLO_KESTREL_THEME_4K=1 writes them at 3840x2160 instead (a "_4K" in the name).
 // OLO_KESTREL_THEME_ARRIVAL=1 stops after the pictures of a first lift being planned (#2209); "snow" takes them in
 // midwinter (a "_Snow" in the name).
+// OLO_KESTREL_THEME_GOALS=1 takes only the first view of a new game on 1 November and its goals (#2285).
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/: fifteen stages per theme
 // (the normal view, the list of problems, the mockup view with the Build menu and a testing lift, Research with an overlay
 // legend, the resort's panel, the feed with events, the same with a tool's line, the snow depth map, the Advance dialog and a night shift, then, twelve days
@@ -174,7 +175,8 @@ namespace Kestrel::Tests
             scene->PinGameContent();
             const auto arrival = Env::Get("OLO_KESTREL_THEME_ARRIVAL");
             const bool onSnow = arrival == "snow";
-            scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : BareJanuary());
+            const bool goalsOnly = Env::Get("OLO_KESTREL_THEME_GOALS") == "1";
+            scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : goalsOnly ? GameNewWorldParams{} : BareJanuary());
             scene->OnRuntimeStart();
             // A fatal assertion returns early: stop Play while the scene and the device are alive, so
             // the shared script runtime lets go of this scene before it is destroyed.
@@ -301,6 +303,24 @@ namespace Kestrel::Tests
                 return pixels;
             };
 
+            if (goalsOnly)
+            {
+                // The game's own goals first, then every step as a stage.
+                for (const ThemeCase& themeCase : kThemes)
+                {
+                    (void)capture(themeCase, { 14, "NewGame" }, 0);
+                    for (const StageCase& stage : kStages)
+                    {
+                        if (stage.Id < 30)
+                            continue;
+                        (void)capture(themeCase, stage, 1);
+                        if (stage.Id == 31 || stage.Id == 36)
+                            for (const f32 textScale : { 2.0f, 3.0f })
+                                (void)capture(themeCase, stage, 1, textScale);
+                    }
+                }
+                return;
+            }
             // Before anything stands: the first lift is planned 200 m from where guests arrive (#2209).
             for (const ThemeCase& themeCase : kThemes)
                 for (const f32 textScale : { 1.0f, 2.0f })
