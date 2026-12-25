@@ -313,6 +313,11 @@ void main()
 #type fragment
 #version 460 core
 
+// OpenGL without its descriptor heap: 32 textures are all a fragment stage gets, and this one
+// reads 32 only because the shadows are compared from the raw arrays (issue #2173).
+#if !defined(OLO_VULKAN) && !defined(OLO_BINDLESS)
+#define OLO_SHADOW_COMPARE_FROM_RAW
+#endif
 #include "include/PBRCommon.glsl"
 #include "include/AtmosphereShading.glsl"
 // The shared camera block (include/CameraCommon.glsl), identical in every
@@ -378,11 +383,14 @@ layout(binding = 30) uniform sampler2D u_SnowDepthMapFS;
 #ifdef OLO_BINDLESS
 #define u_ShadowMapCSM OLO_HEAP_TEX_2D_ARRAY_SHADOW(8)  // TEX_SHADOW
 #define u_ShadowAtlas OLO_HEAP_TEX_2D_ARRAY_SHADOW(13)  // TEX_SHADOW_ATLAS
+#elif defined(OLO_SHADOW_COMPARE_FROM_RAW)
+#define u_ShadowMapCSM u_ShadowMapCSMRaw
+#define u_ShadowAtlas u_ShadowAtlasRaw
 #else
 layout(binding = 8) uniform sampler2DArrayShadow u_ShadowMapCSM;
 layout(binding = 13) uniform sampler2DArrayShadow u_ShadowAtlas;
 #endif
-// Comparison-OFF raw-depth views of the textures above for the PCSS blocker search.
+// Comparison-OFF raw-depth views of the same textures for the PCSS blocker search.
 #ifdef OLO_BINDLESS
 #define u_ShadowMapCSMRaw OLO_HEAP_TEX_2D_ARRAY(33)  // TEX_SHADOW_CSM_RAW
 #define u_ShadowAtlasRaw OLO_HEAP_TEX_2D_ARRAY(34)  // TEX_SHADOW_ATLAS_RAW
@@ -443,14 +451,8 @@ layout(binding = 28) uniform sampler2D u_TerrainSplatmap1;     // Layers 4-7 wei
 layout(binding = 0) uniform sampler2D u_TerrainMacroMap;
 layout(binding = 1) uniform sampler2D u_TerrainSharesMap;
 layout(binding = 2) uniform sampler2D u_TerrainReliefMap;
-#ifdef OLO_VULKAN
 layout(binding = 6) uniform sampler2D u_TerrainCoverMap;
 layout(binding = 7) uniform sampler2DArray u_TerrainGroundDetail;
-#else
-// OpenGL without its descriptor heap: a fragment stage gets 32 textures, and with
-// these two it would read 34 and not link. Scene.cpp says so in the log.
-#define OLO_TERRAIN_NO_OPEN_GROUND
-#endif
 #endif
 // The macro map (issue #1721) sits on TEX_DIFFUSE: terrain is not drawn
 // through the material system, so no material texture can occupy that slot

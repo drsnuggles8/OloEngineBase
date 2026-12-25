@@ -50,7 +50,6 @@
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/SkinnedPoseBounds.h"
 #include "OloEngine/Renderer/RendererAPI.h"
-#include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "OloEngine/Renderer/Support/RendererSupport.h"
 #include "OloEngine/Renderer/SkinLayeredSpecular.h"
 #include "OloEngine/Renderer/GPUScene/GPUSceneLightAdapter.h"
@@ -16551,14 +16550,6 @@ namespace OloEngine
                                         formBindings.GroundDetail = detail->GetRHIHandle();
                                         terrainUBOData.OpenGround =
                                             TerrainOpenGround::PackParams(terrain.m_TerrainData->GetFormLayers().Turf, source.Ground->NearMetres, source.Ground->FarMetres);
-                                        // Terrain_PBR.glsl leaves it out there: see OLO_TERRAIN_NO_OPEN_GROUND.
-                                        if (static bool s_Said = false; !s_Said && RendererAPI::GetAPI() == RendererAPI::API::OpenGL &&
-                                                                        Renderer3D::GetRendererSettings().Path != RenderingPath::Deferred && !RHI::DescriptorHeap::Get().IsEnabled())
-                                        {
-                                            s_Said = true;
-                                            OLO_CORE_WARN("[Terrain] OpenGL's forward paths have no texture unit left for open ground: far slopes show the "
-                                                          "material layers only. Deferred, Vulkan and OLO_RHI_BINDLESS=1 draw it.");
-                                        }
                                     }
                                 }
                             }
