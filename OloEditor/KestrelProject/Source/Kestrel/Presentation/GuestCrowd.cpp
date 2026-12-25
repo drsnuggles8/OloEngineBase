@@ -2527,6 +2527,16 @@ namespace Kestrel::GuestCrowd
                 const auto stand = StandBeside(world, guest.Where, guest.Id);
                 if (!stand)
                     return false;
+                // Just off a lift, it goes over from where the way out ends (#2293).
+                if (const auto ridden = world.Cableways.Records.find(guest.Recent[0]);
+                    ridden != world.Cableways.Records.end() && now - static_cast<f64>(guest.Since) < LiftBoarding::kSettleSeconds)
+                {
+                    if (const auto clear = ClearOf(world.Cableways, ridden->second, guest.Id, guest.Since))
+                    {
+                        Glide(SnowBy(world, guest.Where), *clear, *stand, static_cast<f32>((now - static_cast<f64>(guest.Since)) / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
+                        return true;
+                    }
+                }
                 Standing(stand->Position, stand->Yaw, animation, guest.Id, out);
                 OnSnow(SnowBy(world, guest.Where).Normal(out.Position), out);
                 PassTheTime(guest, world, now, animation, out);

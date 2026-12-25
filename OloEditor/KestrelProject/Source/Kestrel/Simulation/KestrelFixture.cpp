@@ -1031,6 +1031,8 @@ namespace Kestrel
                 { "diverted", guests->DivertedToday },
                 { "rerouted", guests->ReroutedToday },
                 { "turned_away", guests->TurnedAwayToday },
+                { "queue_breaks", guests->QueueBreaksToday },
+                { "left_queue", guests->LeftToday[static_cast<u32>(Guests::Departure::Queue)] },
                 { "revenue_minor", guests->RevenueToday },
                 { "season_sales_minor", seasonSales },
                 { "pass_sales_minor", passSales },
