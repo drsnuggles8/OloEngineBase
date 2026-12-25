@@ -188,7 +188,7 @@ namespace Kestrel::Problems
             const Snow::Field* Mountain = nullptr;
             const KestrelSkiSchoolComponent* Office = nullptr;
             Ref<ContentDatabase> Definitions;
-            bool Guns = false; // Snow::HasGunResearch
+            bool Guns = false;                                                                                                   // Snow::HasGunResearch
             mutable std::array<std::optional<std::map<PisteNetwork::Id, Station>>, static_cast<sizet>(Through::Count)> Stations; // StationsOf, once each
 
             explicit Reading(const Scene& scene)
