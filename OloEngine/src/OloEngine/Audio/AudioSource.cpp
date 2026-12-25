@@ -50,7 +50,7 @@ namespace OloEngine
         params.Volume = m_Config.VolumeMultiplier;
         params.Pitch = m_Config.PitchMultiplier;
         params.Looping = m_Config.Looping;
-        params.Spatialized = m_Spatialization;
+        params.Spatialized = m_Spatialization && !m_ListenerRelative;
         params.Position = m_Position;
         params.MinDistance = m_Config.MinDistance;
         params.MaxDistance = m_Config.MaxDistance;
@@ -441,6 +441,35 @@ namespace OloEngine
         ::ma_sound_set_velocity(m_Sound.get(), velocity.x, velocity.y, velocity.z);
     }
 
+    void AudioSource::SetListenerRelative(const glm::vec3& direction, const f32 focus) const
+    {
+        const f32 length = glm::length(direction);
+        const bool placed = std::isfinite(length) && length > 1e-4f && std::isfinite(focus);
+        const glm::vec3 unit = placed ? direction / length : glm::vec3(0.0f, 0.0f, -1.0f);
+        const f32 amount = placed ? std::clamp(focus, 0.0f, 1.0f) : 0.0f;
+
+        ma_sound* sound = m_Sound.get();
+        if (!m_ListenerRelative)
+        {
+            m_ListenerRelative = true;
+            ::ma_sound_set_spatialization_enabled(sound, MA_TRUE);
+            ::ma_sound_set_positioning(sound, ma_positioning_relative);
+            // miniaudio pans only a sound with an attenuation model: linear with no
+            // roll-off is the one that never attenuates.
+            ::ma_sound_set_attenuation_model(sound, ma_attenuation_model_linear);
+            ::ma_sound_set_rolloff(sound, 0.0f);
+            ::ma_sound_set_doppler_factor(sound, 0.0f);
+            SyncVoiceParams();
+        }
+        ::ma_sound_set_directional_attenuation_factor(sound, amount);
+        ::ma_sound_set_position(sound, unit.x, unit.y, unit.z);
+
+        // The spatializer takes gain away as a sound focuses; undone, or turning the camera would
+        // pump the bed. As the minimum gain (never below 1, all a bed has without it) it ramps
+        // together with that loss, and a listener's cone cannot mute a bed.
+        ::ma_sound_set_min_gain(sound, AudioEngine::GetPlacementGain(unit, amount));
+    }
+
     void AudioSource::InitializeDSP()
     {
         if (m_DSPInitialized)
@@ -479,8 +508,9 @@ namespace OloEngine
                           : m_LowPassFilter ? m_LowPassFilter->GetNode()
                                             : soundNode;
 
-        u32 numChannels = ::ma_node_get_output_channels(chainTail, 0);
-        numChannels = std::max(numChannels, 2u); // Ensure at least stereo for reverb send
+        // The splitter must match its neighbours: miniaudio refuses to attach nodes whose
+        // channel counts differ, so forcing stereo cost a mono device its reverb send.
+        const u32 numChannels = ::ma_node_get_output_channels(chainTail, 0);
         ma_splitter_node_config splitterConfig = ::ma_splitter_node_config_init(numChannels);
 
         m_SplitterNode = new ::ma_splitter_node();

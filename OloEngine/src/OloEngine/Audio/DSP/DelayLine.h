@@ -4,6 +4,7 @@
 // Supports per-channel push/pop with configurable delay in samples or milliseconds.
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cmath>
 #include <vector>
@@ -23,7 +24,7 @@ namespace OloEngine::Audio::DSP
         {
             auto upperLimit = static_cast<float>(m_TotalSize - 1);
             m_Delay = std::clamp(newDelayInSamples, 0.0f, upperLimit);
-            m_DelayInt = static_cast<int>(std::floor(m_Delay));
+            m_DelayInt.store(static_cast<int>(std::floor(m_Delay)), std::memory_order_relaxed);
         }
 
         void SetDelayMs(u32 milliseconds)
@@ -80,7 +81,7 @@ namespace OloEngine::Audio::DSP
             assert(channel >= 0 && channel < static_cast<int>(m_BufferData.size()));
 
             // Compute delay locally to avoid mutating shared m_Delay/m_DelayInt
-            int delayInt = m_DelayInt;
+            int delayInt = m_DelayInt.load(std::memory_order_relaxed);
             if (delayInSamples >= 0.0f)
             {
                 auto upperLimit = static_cast<float>(m_TotalSize - 1);
@@ -105,7 +106,7 @@ namespace OloEngine::Audio::DSP
         std::vector<int> m_WritePos;
         std::vector<int> m_ReadPos;
         float m_Delay = 0.0f;
-        int m_DelayInt = 0;
+        std::atomic<int> m_DelayInt{ 0 }; // set on the game thread while the mixer pops
         int m_TotalSize = 4;
     };
 } // namespace OloEngine::Audio::DSP

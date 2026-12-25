@@ -247,6 +247,8 @@ add_executable(OloEngine-Tests
 		Audio/AudioEventsSceneIntegrationTest.cpp
 		Audio/VoiceManagerTest.cpp
 		Audio/AudioSourceLifetimeTest.cpp
+		Audio/AmbientSoundTest.cpp
+		Audio/ReverbSpeakerLayoutTest.cpp
 		SphericalHarmonicsTest.cpp
 
 		Async/ParkingLotTest.cpp
