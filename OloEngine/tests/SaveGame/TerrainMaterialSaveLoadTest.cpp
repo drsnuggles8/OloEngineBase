@@ -23,6 +23,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstring>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -82,24 +83,31 @@ namespace OloEngine::Tests
             return weights;
         }
 
-        // A splatmap that a GPU brush filled with `Painted`. Its readback returns
-        // `Bytes` bytes, or fails without any.
+        // A splatmap that a GPU brush filled with `painted`. It keeps what is
+        // uploaded to it. Its readback returns `Bytes` bytes, or fails without any.
         class PaintedSplatmap final : public StubTexture2D
         {
           public:
             PaintedSplatmap(const u8 painted, const u32 bytes)
-                : StubTexture2D(0), Painted(painted), Bytes(bytes)
+                : StubTexture2D(0), Pixels(Weights(painted)), Bytes(bytes)
             {
             }
             bool GetData(TArray64<u8>& outData, u32) const override
             {
                 if (Bytes == 0)
                     return false;
-                outData.Init(Painted, static_cast<i64>(Bytes));
+                outData.Reset();
+                outData.Append(Pixels.GetData(), static_cast<i64>(Bytes));
                 return true;
             }
+            void SubImage(u32 x, u32 y, u32 width, u32 height, const void* data, u32) override
+            {
+                for (u32 row = 0; row < height; ++row)
+                    std::memcpy(&Pixels[static_cast<i32>(((y + row) * kSplatRes + x) * 4)],
+                                static_cast<const u8*>(data) + row * width * 4, width * 4);
+            }
 
-            u8 Painted;
+            TArray<u8> Pixels;
             u32 Bytes;
         };
 
@@ -354,14 +362,18 @@ namespace OloEngine::Tests
             EXPECT_TRUE(std::as_const(*material).GetSplatmapData(1) == Weights(10));
             EXPECT_FALSE(material->CopyWithOwnSplatmaps(true)) << "the weights from before the stroke are copied as paint";
 
-            // An upload of one part does not bring the rest of the stroke back.
-            material->UploadSplatmapRegion(0, 0, 0, 1, 1);
+            // An upload of one part does not bring the rest of the stroke back. It
+            // replaces the stroke only where it writes.
+            material->UploadSplatmapRegion(0, 1, 2, 1, 1);
             EXPECT_TRUE(material->AreCPUSplatmapsStale());
 
             second->Bytes = kSplatBytes;
             EXPECT_TRUE(material->SyncSplatmapsFromGPU());
             EXPECT_FALSE(material->AreCPUSplatmapsStale());
-            EXPECT_TRUE(std::as_const(*material).GetSplatmapData(0) == Weights(20));
+            TArray<u8> uploaded = Weights(20);
+            for (i32 channel = 0; channel < 4; ++channel)
+                uploaded[static_cast<i32>((2 * kSplatRes + 1) * 4) + channel] = 10;
+            EXPECT_TRUE(std::as_const(*material).GetSplatmapData(0) == uploaded);
             EXPECT_TRUE(std::as_const(*material).GetSplatmapData(1) == Weights(30));
         }
     }
