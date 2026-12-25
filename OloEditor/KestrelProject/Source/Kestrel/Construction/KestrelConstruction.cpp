@@ -13,6 +13,7 @@
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
@@ -1472,12 +1473,17 @@ namespace Kestrel::Construction
                 if (const auto verdict = Posted(Ledger::PlaceInService(*Ledger::Find(scene), kBook, Month(scene), record.Asset)); !verdict.Accepted)
                     return verdict;
             }
+            const bool noRun = Snow::AnyOpenRun(scene) == 0;
             record.Status = action == Action::Open ? Lifecycle::Green : Lifecycle::Red;
             record.EverOpened |= action == Action::Open;
             record.TestReadyAt = 0;
             ++site.Revision;
             if (action == Action::Open)
+            {
                 Snow::SurveyNewRuns(scene);
+                if (noRun)
+                    Snow::TellAdvanceOfFirstRun(scene);
+            }
             return Verdict::Accept();
         }
 
@@ -1497,8 +1503,11 @@ namespace Kestrel::Construction
             Record& record = *FindRecord(site, command.Id);
             if (record.Closures != command.Mask)
             {
+                const bool noRun = Snow::AnyOpenRun(scene) == 0;
                 record.Closures = command.Mask;
                 ++site.Revision;
+                if (noRun)
+                    Snow::TellAdvanceOfFirstRun(scene);
             }
         }
 

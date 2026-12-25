@@ -115,6 +115,7 @@ namespace Kestrel::Stress
         GuestCrowd::ProxyWorld m_Proxy;
         std::array<GuestCrowd::BodyClips, GuestCrowd::kMaxBodies> m_Clips{};
         std::array<OloEngine::UUID, GuestCrowd::kMaxBodies> m_Owners{};
+        std::vector<u32> m_SkierBodies; // no staff among the synthetic skiers
         OloEngine::TArray<OloEngine::UUID> m_Chairs;
         f32 m_Time = 0;
         u32 m_Members = 0;

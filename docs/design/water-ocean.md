@@ -792,7 +792,8 @@ nothing above water):
   (`CausticPattern`) and pinned by `WaterRenderingTest`.
 - ✅ **Projected onto upward-facing surfaces.** The geometric normal is
   reconstructed in-pass from screen-space derivatives of the depth-reconstructed
-  world position (`dFdx`/`dFdy`); caustics fade by `max(normal.y, 0)`.
+  world position (`dFdx`/`dFdy`), turned towards the camera; caustics fade by
+  `max(normal.y, 0)`.
 - ✅ **Modulated by depth and light angle.** Faded by depth below the per-pixel
   water surface (`CausticDepthFade`, → 0 by `m_CausticsMaxDepth`) and by the
   sun's overhead factor (`max(-sunDir.y, 0)`), then added to the surface radiance

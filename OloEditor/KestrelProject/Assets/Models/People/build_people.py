@@ -24,13 +24,15 @@ import kestrel_people as people  # noqa: E402
 import kestrel_people_hair as strands  # noqa: E402
 import kestrel_people_outfits as outfits  # noqa: E402
 import kestrel_people_sheets as sheets  # noqa: E402
+import kestrel_people_staff as staff  # noqa: E402
 from kestrel_publish import publish  # noqa: E402
 
 WHITE = (1.0, 1.0, 1.0)
+RECIPES = {**outfits.OUTFITS, **staff.OUTFITS}  # the day skiers, then who works in the resort
 
 
 def build(stage: Path, name: str, motion) -> list[str]:
-    figure = outfits.OUTFITS[name]()
+    figure = RECIPES[name]()
     figure.lay("Outfit")
     figure.lay("Head")
     files = people.save(stage, name + "Outfit", figure.bake_sheet("Outfit", figure.looks))
@@ -51,7 +53,7 @@ def main() -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     staged = Path(argv[argv.index("--stage") + 1]).resolve() if "--stage" in argv else None
-    wanted = [a for a in argv if a in outfits.OUTFITS] or ([] if "--gear" in argv else list(outfits.OUTFITS))
+    wanted = [a for a in argv if a in RECIPES] or ([] if "--gear" in argv else list(RECIPES))
     with tempfile.TemporaryDirectory(prefix="kestrel-people-") as scratch:
         stage = staged or Path(scratch)
         stage.mkdir(parents=True, exist_ok=True)

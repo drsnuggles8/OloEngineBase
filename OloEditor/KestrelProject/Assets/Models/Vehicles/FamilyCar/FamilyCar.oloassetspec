@@ -1,0 +1,109 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+# The other five paints of each car are descriptors on the same buffer, written with it.
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: FamilySaloonReed.gltf
+      Kind: Car
+      Size: [1.78, 1.55, 4.39]
+      Footprint: [-0.8, -1.5, 0.8, 1.6]
+      CloseUps:
+        - [3.6, 1.55, 4.7, 0, 0.68, 0.15, 30]
+        - [1.0, 1.1, 3.5, 0.25, 0.62, 1.9, 38]
+        - [-2.2, 1.4, -3.9, -0.1, 0.72, -1.4, 36]
+      Reference: docs/content/reference/parking-patscherkofel-1960.jpg
+      Notes:
+        Good: >-
+          A four-door saloon of the later fifties: full-width body, stepped bright line, barred grille, benches front and rear.
+        Not there yet: >-
+          Lamps do not light; the doors do not open.
+        Made in: >-
+          about 40 minutes of agent session, together with the estate.
+    - Mesh: FamilySaloonSnowDove.gltf
+      Kind: Car
+      Size: [1.78, 1.62, 4.39]
+      Footprint: [-0.8, -1.5, 0.8, 1.6]
+      CloseUps:
+        - [3.4, 1.8, 4.4, 0, 0.75, 0.1, 32]
+      Reference: docs/content/reference/parking-patscherkofel-1960.jpg
+      Notes:
+        Good: >-
+          The same car after a night's snow: on roof, bonnet and boot.
+        Not there yet: >-
+          The snow has one shape; the windows are clear, not frosted.
+        Made in: >-
+          part of its car.
+    - Mesh: FamilySaloonSkisWine.gltf
+      Kind: Car
+      Size: [1.78, 1.81, 4.39]
+      Footprint: [-0.8, -1.5, 0.8, 1.6]
+      CloseUps:
+        - [3.7, 1.9, -4.2, 0, 0.85, 0, 32]
+      Reference: docs/content/reference/parking-patscherkofel-1960.jpg
+      Notes:
+        Good: >-
+          The same car with two ash bars clamped to its drip rails and two pairs of wooden skis strapped on, tips up behind, cables taken off for the drive.
+        Not there yet: >-
+          The skis come from the ski rack's kit in their plain version.
+        Made in: >-
+          part of its car.
+    - Mesh: FamilySaloonWheel.gltf
+      Kind: Wheel
+      Size: [0.16, 0.32, 0.64]
+      Footprint: [-0.1, -0.35, 0.1, 0.35]
+      CloseUps:
+        - [0.8, 0.35, 0.6, 0, 0, 0, 40]
+      Notes:
+        Good: >-
+          The car's wheel by itself, its pivot in the axle's middle, its outer side to +X.
+        Not there yet: >-
+          No game code turns it yet.
+        Made in: >-
+          part of its car.
+    - Mesh: FamilyEstateFawn.gltf
+      Kind: Car
+      Size: [1.78, 1.55, 4.39]
+      Footprint: [-0.8, -1.5, 0.8, 1.6]
+      CloseUps:
+        - [3.6, 1.55, 4.7, 0, 0.68, 0.15, 30]
+        - [3.7, 1.6, -4.6, 0, 0.7, -0.15, 30]
+        - [-1.9, 1.4, -4.2, 0, 0.85, -1.6, 38]
+      Reference: docs/content/reference/parking-patscherkofel-1960.jpg
+      Notes:
+        Good: >-
+          The saloon's front with a long roof, a third side window, a tailgate and a slatted wooden load floor.
+        Not there yet: >-
+          The tailgate does not open; the load floor is empty.
+        Made in: >-
+          part of the saloon's time.
+    - Mesh: FamilyEstateSnowNight.gltf
+      Kind: Car
+      Size: [1.78, 1.63, 4.39]
+      Footprint: [-0.8, -1.5, 0.8, 1.6]
+      CloseUps:
+        - [3.4, 1.8, 4.4, 0, 0.75, 0.1, 32]
+      Reference: docs/content/reference/parking-patscherkofel-1960.jpg
+      Notes:
+        Good: >-
+          The same car after a night's snow: one long cap on the roof, less on the bonnet.
+        Not there yet: >-
+          The snow has one shape; the windows are clear, not frosted.
+        Made in: >-
+          part of its car.
+    - Mesh: FamilyEstateSkisIvory.gltf
+      Kind: Car
+      Size: [1.78, 1.81, 4.39]
+      Footprint: [-0.8, -1.5, 0.8, 1.6]
+      CloseUps:
+        - [3.7, 1.9, -4.2, 0, 0.85, 0, 32]
+      Reference: docs/content/reference/parking-patscherkofel-1960.jpg
+      Notes:
+        Good: >-
+          The same car with two ash bars clamped to its drip rails and two pairs of wooden skis strapped on, tips up behind, cables taken off for the drive.
+        Not there yet: >-
+          The skis come from the ski rack's kit in their plain version.
+        Made in: >-
+          part of its car.

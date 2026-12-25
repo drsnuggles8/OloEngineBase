@@ -1219,9 +1219,43 @@ settled which picture is right: the old order with `textureGrad` and derivatives
 `discard` came within 18 pixels of the new order, and stayed 500 or more away from the old one.
 
 Pinned by `DecalReceiverFacing.EveryDecalShaderSamplesBeforeItsFirstDiscard` and
-`FoliageDepthNormalPrepassShader.TheCutoutIsSampledBeforeTheFirstDiscard`. The leaf surface maps and
-the masked PBR, water and fluid shaders still sample after a `discard`; whether any of them shows it
+`FoliageDepthNormalPrepassShader.TheCutoutIsSampledBeforeTheFirstDiscard`.
+
+A hand-written `dFdx` / `dFdy` breaks the same way. The leaves' tangent frame was built after the alpha
+test, and their normal, roughness and thickness maps were sampled there. On OpenGL (RTX 4090) the
+pixels at the edge of every cutout had no frame and the wrong mip level. A spruce bough close up
+differed from Vulkan by more than 4/255 on 65,000 of 518,400 pixels, and on 178 once the derivatives
+were taken first and handed to `textureGrad`. Moving only the frame made the whole tree no better: fix
+both halves together. Vulkan showed the right picture all along (#2171). Pinned by
+`TheLeafFrameTakesItsDerivativesBeforeTheFirstDiscard` in the same suite and the `Cutout` shape of
+`FoliageLeafReliefEvidence`.
+
+The masked PBR, water and fluid shaders still sample after a `discard`; whether any of them shows it
 is open (#2198).
+
+## 13. The cross product of two screen derivatives changes sign on Vulkan
+
+**Take the side of a derived normal or tangent frame from the surface or the eye, never from the
+order of `dFdx` and `dFdy`.** Vulkan's framebuffer y runs down, so `dFdy` has the opposite sign there
+and `cross(dFdx(p), dFdy(p))` points away from the viewer. Nothing fails: the picture is lit wrongly.
+
+Four shaders had it. What each takes the side from now:
+
+| shader | what Vulkan showed | the side comes from |
+|---|---|---|
+| `PBRCommon.glsl`, `applyNormalMapTBN` | normal maps mirrored | the UV Jacobian |
+| `Decal_GBuffer_Normal.glsl` | the surface under a decal faced away | the view ray |
+| `FoliageSurface.glsl`, `oloFoliageTangentFrameFrom` (#2171) | leaf veins shaded as grooves | the shading normal for a mesh and for the far card that stands in for one, the eye for the card of a layer without a mesh |
+| `PostProcess_ToneMap.glsl`, underwater caustics (#2171) | the seabed read as a ceiling and had no caustics | the camera |
+
+The shading normal is not always an answer. A flat foliage card's normal is straight up, in the
+card's own plane, so its dot product with the plane's normal is rounding noise and turns over as the
+card sways. Ask the eye there.
+
+`abs()`, a length, a ratio of two derivatives and a mip gradient are safe. A test that feeds both
+signs of `dFdy` to the function catches the fault without a Vulkan device
+(`FoliageLeafTransmissionTest`); a captured frame in the `--olo-rhi=vulkan` process catches it end to
+end (`FoliageLeafReliefEvidence`, `UnderwaterCausticsVisualTest`).
 
 ### Per-stage SPIR-V optimization opt-out
 

@@ -27,6 +27,7 @@
 
 #include <gtest/gtest.h>
 
+#include "OloEngine/Particle/ParticleSystem.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/Entity.h"
@@ -112,6 +113,97 @@ TEST(WorldOriginRebaseTest, CheckpointKeepsTheAbsolutePositionOfRebasedRoots)
     const Entity restored = loaded->GetEntityByUUID(id);
     ExpectVec3Near(loaded->GetWorldOrigin(), scene->GetWorldOrigin());
     ExpectVec3Near(loaded->RebasedToAbsolute(WorldTranslation(*loaded, restored)), authored);
+}
+
+namespace
+{
+    // An emitter at `at` with particles in the air, each with a trail behind it.
+    void FillWithParticles(ParticleSystem& system, ParticleSpace space, const glm::vec3& at)
+    {
+        system.SetMaxParticles(64);
+        system.SimulationSpace = space;
+        system.Emitter.RateOverTime = 60.0f;
+        system.Emitter.InitialSpeed = 3.0f;
+        system.Emitter.LifetimeMin = 10.0f;
+        system.Emitter.LifetimeMax = 10.0f;
+        system.TrailModule.Enabled = true;
+        system.TrailModule.TrailLifetime = 10.0f;
+        system.TrailModule.MinVertexDistance = 0.0f;
+        for (i32 i = 0; i < 20; ++i)
+            system.Update(1.0f / 60.0f, at);
+        ASSERT_GT(system.GetAliveCount(), 4u);
+        ASSERT_GT(system.GetTrailData().GetTrail(0).m_Count, 1u);
+    }
+} // namespace
+
+// Smoke already in the air stayed |shift| metres behind its emitter (issue #2214).
+TEST(WorldOriginRebaseTest, LiveParticlesTheirTrailsAndWhatActsOnThemMoveWithTheWorld)
+{
+    auto scene = Scene::Create();
+    const glm::vec3 at{ 4100.0f, 10.0f, -2050.0f };
+    Entity entity = scene->CreateEntity("Smoke");
+    entity.GetComponent<TransformComponent>().Translation = at;
+    auto& component = entity.AddComponent<ParticleSystemComponent>();
+    component.ChildSystems.Emplace();
+    for (ParticleSystem* system : { &component.System, &component.ChildSystems[0] })
+    {
+        ModuleForceField field;
+        field.Position = at;
+        system->ForceFields.Add(field);
+        system->CollisionModule.PlaneNormal = { 0.6f, 0.8f, 0.0f };
+        system->CollisionModule.PlaneOffset = glm::dot(system->CollisionModule.PlaneNormal, at) - 5.0f;
+        system->GPUGroundY = at.y;
+        ASSERT_NO_FATAL_FAILURE(FillWithParticles(*system, ParticleSpace::World, at));
+    }
+    const ParticleSystemComponent before = component;
+
+    const glm::vec3 shift{ -4096.0f, 128.0f, 2048.0f };
+    scene->RebaseOrigin(shift);
+
+    const auto expectMoved = [&](const ParticleSystem& now, const ParticleSystem& was)
+    {
+        ASSERT_EQ(now.GetAliveCount(), was.GetAliveCount());
+        for (u32 i = 0; i < now.GetAliveCount(); ++i)
+        {
+            ExpectVec3Near(now.GetPool().m_Positions[i], was.GetPool().m_Positions[i] + shift);
+            ExpectVec3Near(now.GetPool().m_PrevPositions[i], was.GetPool().m_PrevPositions[i] + shift);
+            const TrailRingBuffer& trail = now.GetTrailData().GetTrail(i);
+            const TrailRingBuffer& wasTrail = was.GetTrailData().GetTrail(i);
+            ASSERT_EQ(trail.m_Count, wasTrail.m_Count);
+            for (u32 point = 0; point < trail.m_Count; ++point)
+                ExpectVec3Near(trail.Get(point).Position, wasTrail.Get(point).Position + shift);
+        }
+        ExpectVec3Near(now.GetEmitterPosition(), was.GetEmitterPosition() + shift);
+        ExpectVec3Near(now.GetBoundingSphere().Center, was.GetBoundingSphere().Center + shift);
+        ExpectVec3Near(now.ForceFields[0].Position, at + shift);
+        EXPECT_NEAR(now.CollisionModule.PlaneOffset, glm::dot(now.CollisionModule.PlaneNormal, at + shift) - 5.0f, 1e-2f);
+        EXPECT_NEAR(now.GPUGroundY, at.y + shift.y, 1e-3f);
+    };
+    expectMoved(component.System, before.System);
+    expectMoved(component.ChildSystems[0], before.ChildSystems[0]);
+}
+
+TEST(WorldOriginRebaseTest, LocalParticlesStayRelativeToTheirEmitter)
+{
+    auto scene = Scene::Create();
+    const glm::vec3 at{ 4100.0f, 10.0f, -2050.0f };
+    Entity entity = scene->CreateEntity("Local smoke");
+    entity.GetComponent<TransformComponent>().Translation = at;
+    auto& system = entity.AddComponent<ParticleSystemComponent>().System;
+    ModuleForceField field;
+    field.Position = { 1.0f, 2.0f, 3.0f };
+    system.ForceFields.Add(field);
+    ASSERT_NO_FATAL_FAILURE(FillWithParticles(system, ParticleSpace::Local, at));
+    const ParticleSystem before = system;
+
+    const glm::vec3 shift{ -4096.0f, 0.0f, 2048.0f };
+    scene->RebaseOrigin(shift);
+
+    for (u32 i = 0; i < system.GetAliveCount(); ++i)
+        ExpectVec3Near(system.GetPool().m_Positions[i], before.GetPool().m_Positions[i]);
+    ExpectVec3Near(system.GetTrailData().GetTrail(0).Get(0).Position, before.GetTrailData().GetTrail(0).Get(0).Position);
+    ExpectVec3Near(system.ForceFields[0].Position, field.Position);
+    ExpectVec3Near(system.GetEmitterPosition(), at + shift);
 }
 
 TEST(WorldOriginRebaseTest, ChildWorldMovesButLocalUnchanged)
