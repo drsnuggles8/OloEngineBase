@@ -17,12 +17,17 @@
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Terrain/Import/ElevationImport.h"
 
 #include <gtest/gtest.h>
 #include <stb_image/stb_image.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <iostream>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -35,10 +40,17 @@ namespace Kestrel::Tests
         constexpr f32 kSide = 256.0f;
         constexpr f32 kCell = kSide / static_cast<f32>(Snow::kResolution);
 
-        void StartValley(Scene& scene)
+        void StartValley(Scene& scene, f32 side = kSide, const std::string& heights = {}, f32 heightScale = 1.0f)
         {
             Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Mountain");
-            terrain.AddComponent<TerrainComponent>().m_WorldSizeX = kSide;
+            auto& surface = terrain.AddComponent<TerrainComponent>();
+            surface.m_WorldSizeX = side;
+            if (!heights.empty())
+            {
+                surface.m_WorldSizeZ = side;
+                surface.m_HeightScale = heightScale;
+                surface.m_HeightmapPath = heights;
+            }
             terrain.AddComponent<KestrelGeoReferenceComponent>(KestrelGeoReferenceComponent{ 47.36f, 12.68f, 800.0f, 180.0f, true, {} });
             terrain.AddComponent<KestrelWeatherComponent>();
             auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
@@ -68,6 +80,52 @@ namespace Kestrel::Tests
         glm::vec2 Centre(i32 x, i32 z)
         {
             return (glm::vec2(static_cast<f32>(x), static_cast<f32>(z)) + 0.5f) * kCell;
+        }
+
+        // 10 km of ridges and side valleys that run across the tiles, never along them.
+        void StartRidges(Scene& scene, std::string_view name)
+        {
+            constexpr u32 kPosts = 257;
+            TArray<f32> heights;
+            for (u32 z = 0; z < kPosts; ++z)
+                for (u32 x = 0; x < kPosts; ++x)
+                {
+                    const glm::vec2 at = glm::vec2(static_cast<f32>(x), static_cast<f32>(z)) / static_cast<f32>(kPosts - 1);
+                    heights.Add(0.5f + 0.3f * std::sin(17.0f * at.x + 11.0f * at.y) + 0.15f * std::sin(9.0f * at.x - 23.0f * at.y));
+                }
+            const auto path = FreshTempDir(std::string(name)) / "ridges.png";
+            FString error;
+            ASSERT_TRUE(WriteHeightmapPng16(path, kPosts, heights, error)) << error.ToView();
+            ASSERT_NO_FATAL_FAILURE(StartValley(scene, 10'000.0f, path.generic_string(), 1'200.0f));
+        }
+
+        Weather::TerrainClimate PlaceOf(const Scene& scene, f32 cellX, f32 cellZ)
+        {
+            return Weather::SampleTerrainUV(*Weather::Find(scene)->Microclimate, glm::vec2(cellX, cellZ) / static_cast<f32>(Snow::kResolution));
+        }
+
+        // The largest step from one cell to the next in what the renderer is given, in 255ths,
+        // over every channel that belongs to the snow and not to a run.
+        i32 LargestStep(const SnowSurfaceMap& map)
+        {
+            const auto cells = map.GetPresented();
+            i32 largest = 0;
+            const auto compare = [&](const SnowSurfaceMap::Cell& a, const SnowSurfaceMap::Cell& b)
+            {
+                for (const auto channel : { &SnowSurfaceMap::Cell::Depth, &SnowSurfaceMap::Cell::Powder, &SnowSurfaceMap::Cell::Wet,
+                                            &SnowSurfaceMap::Cell::Ice, &SnowSurfaceMap::Cell::Wind, &SnowSurfaceMap::Cell::Canopy })
+                    largest = std::max(largest, std::abs(static_cast<i32>(a.*channel) - static_cast<i32>(b.*channel)));
+            };
+            for (i32 z = 0; z < Snow::kResolution; ++z)
+                for (i32 x = 0; x < Snow::kResolution; ++x)
+                {
+                    const auto& cell = cells[static_cast<sizet>(z * Snow::kResolution + x)];
+                    if (x > 0)
+                        compare(cell, cells[static_cast<sizet>(z * Snow::kResolution + x - 1)]);
+                    if (z > 0)
+                        compare(cell, cells[static_cast<sizet>((z - 1) * Snow::kResolution + x)]);
+                }
+            return largest;
         }
 
         // Every kind of snow the player is told about, as a column of the simulation.
@@ -145,13 +203,14 @@ namespace Kestrel::Tests
         {
             i32 X, Z, Millimetres;
         };
-        constexpr std::array<Spot, 5> spots{ { { 20, 20, 1'200 }, { 60, 44, 0 }, { 90, 90, 90 }, { 121, 30, 400 }, { 140, 141, 0 } } };
+        constexpr std::array<Spot, 5> spots{ { { 21, 21, 1'200 }, { 61, 45, 0 }, { 89, 89, 90 }, { 121, 29, 400 }, { 141, 141, 0 } } };
         // Snow everywhere in a gentle gradient, so a smooth read has something true to hit.
         for (i32 i = 0; i < field.Grid.Size(); ++i)
             field.Grid[i].Snow = { .Old = 60'000, .OldDensity = 250 };
         for (const Spot& spot : spots)
-            for (i32 dz = -3; dz <= 3; ++dz)
-                for (i32 dx = -3; dx <= 3; ++dx)
+            // Wide enough for the spot's tile and all around it: snow passes over between tiles (#2240).
+            for (i32 dz = -10; dz <= 10; ++dz)
+                for (i32 dx = -10; dx <= 10; ++dx)
                     ColumnAt(field, spot.X + dx, spot.Z + dz) = spot.Millimetres > 0 ? Snowpack::Column{ .Old = spot.Millimetres * 250, .OldDensity = 250 } : Snowpack::Column{};
         ++field.Revision;
         WinterLook::Present(*m_Scene, 0.016f);
@@ -164,7 +223,96 @@ namespace Kestrel::Tests
             EXPECT_NEAR(shown.DepthMetres, simulated, 0.01f) << spot.X << ", " << spot.Z;
             EXPECT_EQ(SnowSurfaceMap::Coverage(shown.DepthMetres, 0.06f, 0.0f) > 0.0f, spot.Millimetres > 0);
         }
-        EXPECT_GT(map->SampleState(Centre(64, 44)).DepthMetres, 0.1f) << "the bare spot must have snow next to it";
+        EXPECT_GT(map->SampleState(Centre(76, 45)).DepthMetres, 0.1f) << "the bare spot must have snow next to it";
+    }
+
+    // Snow must not end in a straight line where two tiles meet (#2240). Worst case: each tile is
+    // bare or deep under powder, some are split and some are not.
+    void ExpectNoCellJumpsFromTheNext(Scene& scene)
+    {
+        constexpr i32 kLimit = 100; // of 255, which is what two such tiles differ by
+        auto& field = Mountain(scene);
+        const Snowpack::Column deep{ .Fresh = 40'000, .Old = 400'000, .OldDensity = 250 };
+        for (i32 tile = 0; tile < Snow::kSectors; ++tile)
+        {
+            const u32 dice = static_cast<u32>(tile) * 2654435761u >> 16;
+            field.Grid[tile].Snow = dice % 2 == 0 ? deep : Snowpack::Column{};
+            if (dice % 3 == 0)
+                field.Refine(tile); // its cells start as copies, as in the game
+        }
+        ++field.Revision;
+        WinterLook::Present(scene, 0.016f);
+        const auto map = scene.GetSnowSurface();
+        ASSERT_TRUE(map);
+        i32 lowest = 255;
+        i32 highest = 0;
+        for (const auto& cell : map->GetPresented())
+        {
+            lowest = std::min<i32>(lowest, cell.Canopy);
+            highest = std::max<i32>(highest, cell.Canopy);
+        }
+        EXPECT_LT(lowest, 40) << "no bare place is left, so the snow was only smeared";
+        EXPECT_GT(highest, 215);
+        const i32 step = LargestStep(*map);
+        std::cout << "[WinterLook] largest step " << step << " of 255\n";
+        EXPECT_LE(step, kLimit);
+    }
+
+    TEST_F(KestrelWinterLookScene, NoCellJumpsFromTheNextWhereTilesDiffer)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartValley(*m_Scene));
+        ExpectNoCellJumpsFromTheNext(*m_Scene);
+    }
+
+    TEST_F(KestrelWinterLookScene, NoCellJumpsFromTheNextOnSteepRidges)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartRidges(*m_Scene, "WinterLookSteps"));
+        ExpectNoCellJumpsFromTheNext(*m_Scene);
+    }
+
+    // Between the tiles the snow line follows the mountain. The truth here is a snowpack that knows
+    // every cell; the simulation has it only where a tile is split.
+    TEST_F(KestrelWinterLookScene, BetweenTilesSnowFollowsHeightAndSlope)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartRidges(*m_Scene, "WinterLookRidges"));
+        auto& field = Mountain(*m_Scene);
+        const auto truth = [&](f32 cellX, f32 cellZ)
+        {
+            const auto place = PlaceOf(*m_Scene, cellX, cellZ);
+            const f32 metres = (place.GroundAbsoluteY - 600.0f) / 250.0f + 1.5f * place.Local.Downslope.y;
+            return std::clamp(metres, 0.0f, 2.0f);
+        };
+        for (i32 tile = 0; tile < Snow::kSectors; tile += 3)
+            field.Refine(tile);
+        for (auto& cell : field.Grid.Cells())
+        {
+            const f32 half = 0.5f * static_cast<f32>(cell.Width);
+            cell.Snow = { .Old = static_cast<i32>(truth(static_cast<f32>(cell.X) + half, static_cast<f32>(cell.Z) + half) * 1'000.0f) * 250, .OldDensity = 250 };
+        }
+        ++field.Revision;
+        WinterLook::Present(*m_Scene, 0.016f);
+        const auto cells = m_Scene->GetSnowSurface()->GetPresented();
+        f64 shownError = 0.0;
+        f64 paintedError = 0.0; // had each tile kept its own flat value
+        i32 shownWrong = 0;
+        i32 paintedWrong = 0;
+        for (i32 z = 0; z < Snow::kResolution; ++z)
+            for (i32 x = 0; x < Snow::kResolution; ++x)
+            {
+                const f32 real = truth(static_cast<f32>(x) + 0.5f, static_cast<f32>(z) + 0.5f);
+                const f32 shown = SnowSurfaceMap::Decode(cells[static_cast<sizet>(z * Snow::kResolution + x)]).DepthMetres;
+                const f32 painted = static_cast<f32>(field.Grid[field.Grid.Index(x, z)].Snow.DepthMm()) * 0.001f;
+                shownError += std::abs(shown - real);
+                paintedError += std::abs(painted - real);
+                shownWrong += (shown > 0.06f) != (real > 0.06f) ? 1 : 0;
+                paintedWrong += (painted > 0.06f) != (real > 0.06f) ? 1 : 0;
+            }
+        std::cout << "[WinterLook] error " << shownError / cells.size() << " m, flat tiles " << paintedError / cells.size()
+                  << " m; cells on the wrong side of the snow line " << shownWrong << ", flat tiles " << paintedWrong
+                  << "; largest step " << LargestStep(*m_Scene->GetSnowSurface()) << '\n';
+        ASSERT_GT(paintedWrong, 500) << "the snow line crosses too few tiles to prove anything";
+        EXPECT_LT(shownError, 0.45 * paintedError);
+        EXPECT_LT(shownWrong, 0.5 * paintedWrong);
     }
 
     TEST_F(KestrelWinterLookScene, ShowingTheSnowChangesNeitherTheWorldNorItsDigest)
@@ -179,8 +327,10 @@ namespace Kestrel::Tests
         const auto digest = StateDigest::Compute(*m_Scene);
         const auto entities = m_Scene->GetAllEntitiesWith<IDComponent>().size();
         const u64 revision = field.Revision;
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
         for (i32 frame = 0; frame < 120; ++frame)
             WinterLook::Present(*m_Scene, 1.0f / 60.0f);
+        EXPECT_EQ(SaveGameSerializer::CaptureSceneState(*m_Scene), save);
         EXPECT_EQ(StateDigest::Compute(*m_Scene), digest);
         EXPECT_EQ(m_Scene->GetAllEntitiesWith<IDComponent>().size(), entities);
         EXPECT_EQ(field.Revision, revision);
@@ -246,6 +396,19 @@ namespace Kestrel::Tests
         // The first crew packs 16 cells a night, here the top of the run.
         EXPECT_GT(map->SampleState(Centre(25, 19)).Groomed, 0.8f);
         EXPECT_LT(map->SampleState({ 40.0f, 60.0f }).Groomed, 0.1f) << "the night ended before the crew came this far";
+        // The run keeps its own edge: grooming is never spread to the snow beside it (#2240).
+        i32 groomed = 0;
+        for (i32 z = 0; z < Snow::kResolution; ++z)
+            for (i32 x = 0; x < Snow::kResolution; ++x)
+            {
+                const i32 index = field.Grid.Index(x, z);
+                const auto own = SnowSurfaceMap::Encode(WinterLook::Look(field.Grid[index].Snow, field.Wear[index], 0));
+                const auto shown = map->GetPresented()[static_cast<sizet>(z * Snow::kResolution + x)];
+                EXPECT_EQ(shown.Groomed, own.Groomed) << x << ", " << z;
+                EXPECT_EQ(shown.Worn, own.Worn) << x << ", " << z;
+                groomed += own.Groomed > 0 ? 1 : 0;
+            }
+        EXPECT_EQ(groomed, field.Operations[0].Units);
 
         const glm::vec2 heights = map->GetOutsideRange();
         scene.RebaseOrigin({ 100.0f, 25.0f, -60.0f });

@@ -11,6 +11,7 @@
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
 #include <gtest/gtest-spi.h> // EXPECT_NONFATAL_FAILURE
+#include "TestOptions.h"
 #include "TestTempDir.h"
 
 #include <filesystem>
@@ -107,6 +108,38 @@ TEST(TestTempDir, RepeatedCallsWithinOneTestKeepEarlierContent)
     // ...and a DIFFERENT label in the same test must not disturb it either.
     (void)OloEngine::Tests::TempDir("other");
     EXPECT_TRUE(std::filesystem::exists(dir / "first.txt"));
+}
+
+// The check sits in TearDownTestSuite because it must run after the test has ended.
+class TestTempDirRemoval : public ::testing::Test
+{
+  protected:
+    static void TearDownTestSuite()
+    {
+        if (s_Removed.empty()) // the case was filtered out
+        {
+            return;
+        }
+        EXPECT_EQ(OloEngine::Tests::Options().KeepTemp, std::filesystem::exists(s_Removed)) << s_Removed.string();
+        EXPECT_TRUE(std::filesystem::exists(s_Kept)) << "a directory nobody asked to remove is gone: " << s_Kept.string();
+    }
+
+    static inline std::filesystem::path s_Removed;
+    static inline std::filesystem::path s_Kept;
+};
+
+TEST_F(TestTempDirRemoval, ADirectoryMarkedForRemovalIsGoneWhenItsTestHasEnded)
+{
+    s_Removed = OloEngine::Tests::TempDir("removed");
+    s_Kept = OloEngine::Tests::TempDir("kept");
+    std::filesystem::create_directories(s_Removed / "sub");
+    std::ofstream(s_Removed / "sub" / "file.txt") << "x";
+    OloEngine::Tests::RemoveAtTestEnd(s_Removed);
+    EXPECT_TRUE(std::filesystem::exists(s_Removed / "sub" / "file.txt")) << "it must stay until the test has ended";
+
+    EXPECT_NONFATAL_FAILURE(OloEngine::Tests::RemoveAtTestEnd(OloEngine::Tests::TempRoot()), "RemoveAtTestEnd()");
+    EXPECT_NONFATAL_FAILURE(OloEngine::Tests::RemoveAtTestEnd(OloEngine::Tests::TempRoot() / "."), "RemoveAtTestEnd()");
+    EXPECT_NONFATAL_FAILURE(OloEngine::Tests::RemoveAtTestEnd(OloEngine::Tests::TempRoot() / ".."), "RemoveAtTestEnd()");
 }
 
 // Under `--gtest_repeat` this case runs several times in ONE process and resolves

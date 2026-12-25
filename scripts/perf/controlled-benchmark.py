@@ -29,6 +29,8 @@ def host_state() -> dict:
         raise ValueError('controlled host probe currently supports Windows only')
     script = """
     $busy = @(Get-Process cmake,ninja,MSBuild,clang-cl,cl,lld-link,OloEditor,OloEngine-Tests,OloRuntime,OloServer,devenv -ErrorAction SilentlyContinue |
+      # A build frozen for a timing window has every thread suspended and uses no CPU.
+      Where-Object { @($_.Threads | Where-Object { $_.ThreadState -ne 'Wait' -or $_.WaitReason -ne 'Suspended' }).Count } |
       Select-Object ProcessName,Id)
     @{ cpu = @(Get-CimInstance Win32_Processor | Select-Object Name,NumberOfLogicalProcessors)
        gpu = @(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion)

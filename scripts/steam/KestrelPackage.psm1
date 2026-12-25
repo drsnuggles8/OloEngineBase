@@ -14,6 +14,23 @@ function Get-KestrelCommit {
     return $commit
 }
 
+# Playtest builds come from master. A branch may still be packed to try the packing, so this warns
+# and never refuses. It compares with master as last fetched.
+function Write-KestrelBranchWarning {
+    param(
+        [Parameter(Mandatory)] [string]$Repo,
+        [Parameter(Mandatory)] [string]$Commit
+    )
+    git -C $Repo merge-base --is-ancestor $Commit refs/remotes/origin/master 2>$null
+    $answer = $LASTEXITCODE
+    $global:LASTEXITCODE = 0  # "no" is an answer, not a failure of the caller
+    if ($answer -eq 1) {
+        Write-Warning "Commit $Commit is not in origin/master (as last fetched). A build for the owner comes from master."
+    } elseif ($answer -ne 0) {
+        Write-Warning "Could not check whether commit $Commit is in origin/master. A build for the owner comes from master."
+    }
+}
+
 function Assert-KestrelCheckout {
     param(
         [Parameter(Mandatory)] [string]$Repo,
@@ -219,6 +236,114 @@ If the run fails, keep OloEngine.log. No second run is needed.
 Was it easy to follow congestion while zooming and find the report unaided?
 See the launcher Credits and Assets/Credits/Credits.yaml for content attributions.
 "@
+}
+
+# The owner's page beside the ZIPs. What stays the same is written here; what is new in a build has
+# to be written by hand, and $PageGap marks where.
+$PageGap = 'TO WRITE'
+
+function Get-KestrelOwnerPage {
+    param(
+        [Parameter(Mandatory)] [string]$Checkpoint,
+        [Parameter(Mandatory)] [string]$Commit,
+        [Parameter(Mandatory)] [string]$Playtest,
+        [Parameter(Mandatory)] [string]$Benchmark,
+        [Parameter(Mandatory)] [datetime]$Date
+    )
+    $day = $Date.ToString('d MMMM yyyy', [cultureinfo]::InvariantCulture)
+    return @"
+# KESTREL ${Checkpoint}: read me first
+
+Build $Commit, $day. The same number stands at the bottom of the main menu.
+
+| File | For which PC |
+|---|---|
+| ``Playtest\KESTREL`` | your main PC: the playtest, already unpacked |
+| ``$Playtest`` | the same as a ZIP |
+| ``$Benchmark`` | the GTX 1660 SUPER PC: only measures speed |
+
+## Start the game
+
+- **Vulkan:** open PowerShell in ``Playtest\KESTREL`` and run ``.\KESTREL.exe --rhi=vulkan``. The window title ends in [Vulkan].
+- **OpenGL:** double-click ``KESTREL.exe``.
+
+The first start of each prepares shaders and takes longer.
+
+## Try this in 20 minutes
+
+${PageGap}: what to try, and what is new since the last build.
+
+## Benchmark on the GTX 1660 SUPER
+
+1. Unpack, double-click ``RunBenchmark.cmd`` and leave the window alone until the text says it is finished. This is OpenGL.
+2. **Send back the file ``benchmark-....json``** that then lies next to ``RunBenchmark.cmd``.
+3. If you like, Vulkan too: ``.\KESTREL.exe --rhi=vulkan --playtest-benchmark``. That file lands in ``%LOCALAPPDATA%\KESTREL\PlaytestReports``; send the newest one.
+
+## Known, not good yet
+
+${PageGap}: the known limits, in plain words, and what nobody has checked.
+
+## If something goes wrong
+
+Keep ``OloEngine.log`` and, if there is one, the folder ``CrashReports``, both in the ``KESTREL`` folder. F8 in the game opens a feedback form.
+"@
+}
+
+# Puts checked ZIPs where the owner plays them: the ZIPs, the page, the symbols and the playtest
+# unpacked in Playtest/. Returns whether the page still has gaps.
+function Publish-KestrelCandidate {
+    param(
+        [Parameter(Mandatory)] [string]$Target,
+        [Parameter(Mandatory)] [string]$Playtest,
+        [Parameter(Mandatory)] [string]$Benchmark,
+        [Parameter(Mandatory)] [string]$Symbols,
+        [Parameter(Mandatory)] [string]$Page
+    )
+    Assert-KestrelNewFolder $Target
+    # Without the PDB of this exact executable nobody can read a crash from it.
+    if (-not (Test-Path -LiteralPath "$Symbols/OloRuntime.pdb" -PathType Leaf)) {
+        throw "$Symbols holds no OloRuntime.pdb."
+    }
+    $existed = Test-Path -LiteralPath $Target
+    try {
+        Copy-KestrelCandidate -Target $Target -Playtest $Playtest -Benchmark $Benchmark -Symbols $Symbols -Page $Page
+    } catch {
+        # Half a delivery looks like a whole one, and it would block the next try. The folder was empty or new.
+        if (Test-Path -LiteralPath $Target) {
+            Get-ChildItem -LiteralPath $Target -Force | Remove-Item -Recurse -Force -ErrorAction Continue
+            if (-not $existed) { Remove-Item -LiteralPath $Target -Recurse -Force -ErrorAction Continue }
+        }
+        throw
+    }
+    return $Page.Contains($PageGap)
+}
+
+function Copy-KestrelCandidate([string]$Target, [string]$Playtest, [string]$Benchmark, [string]$Symbols, [string]$Page) {
+    New-Item -ItemType Directory -Path "$Target/symbols" -Force | Out-Null
+    Copy-Item -LiteralPath $Playtest, "$Playtest.sha256", $Benchmark -Destination $Target
+    foreach ($zip in @($Playtest, $Benchmark)) {
+        $copy = Join-Path $Target (Split-Path -Leaf $zip)
+        if ((Get-FileHash -LiteralPath $copy).Hash -ne (Get-FileHash -LiteralPath $zip).Hash) {
+            throw "$copy differs from the ZIP that was checked."
+        }
+    }
+    Get-ChildItem -LiteralPath $Symbols -File | Copy-Item -Destination "$Target/symbols"
+    [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $Target (Split-Path -Leaf $Playtest)), "$Target/Playtest")
+    if (-not (Test-Path -LiteralPath "$Target/Playtest/KESTREL/KESTREL.exe" -PathType Leaf)) {
+        throw "The unpacked playtest in $Target has no KESTREL.exe."
+    }
+    Set-Content -LiteralPath "$Target/READ-ME-FIRST.md" -Value $Page -Encoding utf8
+}
+
+# One folder holds one candidate: a second one in it would leave the owner two builds to choose from.
+function Assert-KestrelNewFolder {
+    param([Parameter(Mandatory)] [string]$Path)
+    # Asked before the build: a missing drive would otherwise show only when the ZIPs are copied.
+    $root = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Path))
+    if (-not (Test-Path -LiteralPath $root)) { throw "$root does not exist. Name another -Destination." }
+    if (Get-ChildItem -LiteralPath $Path -Force -ErrorAction SilentlyContinue) {
+        throw "$Path is not empty. Name another -Destination."
+    }
 }
 
 Export-ModuleMember -Function *-Kestrel*

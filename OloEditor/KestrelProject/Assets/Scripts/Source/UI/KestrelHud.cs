@@ -166,7 +166,7 @@ namespace Kestrel.UI
                 m_Finished.Add(test.Key);
                 bool passed = row?.Lifecycle == BuildingLifecycle.TestRun || row?.Lifecycle == BuildingLifecycle.Open;
                 m_Events.Add(m_View.Date, passed ? NotificationKind.Info : NotificationKind.Warning,
-                             passed ? $"Lift #{test.Key} passed its test" : $"Lift #{test.Key}: the test stopped, start a new one", building: row?.Id ?? 0);
+                             passed ? $"Lift #{test.Key} passed its test{(row.Lifecycle == BuildingLifecycle.TestRun ? ": open it for guests" : "")}" : $"Lift #{test.Key}: the test stopped, start a new one", building: row?.Id ?? 0);
                 m_PresentedRevision = -1;
             }
             foreach (var id in m_Finished)
@@ -971,7 +971,7 @@ namespace Kestrel.UI
         {
             HudLayout.Set(barRight: m_TopBar.Right, barBottom: m_TopBar.Bottom);
             m_Rail.Update(new RailState(m_Dock?.IsMenuOpen == true, m_Finance.IsOpen, m_Research.IsOpen, m_ResortPanel.IsOpen, m_Problems.IsOpen,
-                                        m_Dock?.ActiveOverlay ?? MapOverlay.None, m_Problems.Problems.Count),
+                                        m_Dock?.ActiveOverlay ?? MapOverlay.None, m_Problems.Problems.Count, m_Problems.Urgent),
                           m_TopBar.Right, m_TopBar.Bottom, m_SpeedControls.Left, m_SpeedControls.Bottom, m_SpeedControls.SignTop);
         }
 
@@ -1127,14 +1127,26 @@ namespace Kestrel.UI
             bool go = m_AdvanceGo.Poll();
             bool cancel = m_AdvanceCancel.Poll();
             if (open && go)
-                m_Advance.Submit(m_View, m_Commands, Runs().Opened);
+                SubmitAdvance();
             else if (open && cancel)
                 m_Advance.Close();
-            if (m_Advance.IsUnderWay && m_Advance.Follow(m_View, m_Commands, Runs().Snow) == AdvanceTarget.FirstRun)
+            if (m_Advance.IsUnderWay && m_Advance.Follow(m_View, m_Commands, m_Resort.Runs.Snow) == AdvanceTarget.FirstRun)
                 m_Events.Add(m_View.Date, NotificationKind.Info, "A run has enough snow: guests can ski");
         }
 
-        private (bool Opened, bool Snow) Runs() => m_BuildMode?.Construction.Snow.Runs(m_View.Buildings) ?? (false, false);
+        private void SubmitAdvance()
+        {
+            (bool opened, bool snow) = m_Resort.Runs;
+            m_Advance.Submit(m_View, m_Commands, opened, snow);
+        }
+
+        /// <summary>The dialog opened, a target chosen and Go pressed, for a test that plays.</summary>
+        internal void AdvanceTo(AdvanceTarget target)
+        {
+            m_Advance.Open(m_View);
+            m_Advance.Select(target);
+            SubmitAdvance();
+        }
 
         // On the way to a target that takes several commands the clock stops for a frame between them.
         private string ClockState() => m_Advance.IsUnderWay ? "Advancing at maximum rate" : HudFormat.ClockState(m_View);

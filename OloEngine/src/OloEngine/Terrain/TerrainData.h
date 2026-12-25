@@ -7,6 +7,7 @@
 #include "OloEngine/Renderer/Texture.h"
 
 #include <glm/glm.hpp>
+#include <algorithm>
 #include <filesystem>
 #include <iosfwd>
 #include <span>
@@ -31,6 +32,15 @@ namespace OloEngine
         [[nodiscard]] static std::optional<TerrainRecipe> Parse(std::istream& input, const std::filesystem::path& directory);
         [[nodiscard]] static std::string TileName(i32 x, i32 z);
     };
+
+    // The smallest region that holds both. A region of height samples is
+    // (first x, first z, end x, end z), its ends exclusive.
+    [[nodiscard]] inline std::optional<glm::uvec4> UniteHeightRegions(const std::optional<glm::uvec4>& a, const std::optional<glm::uvec4>& b)
+    {
+        if (!a || !b)
+            return a ? a : b;
+        return glm::uvec4(std::min(a->x, b->x), std::min(a->y, b->y), std::max(a->z, b->z), std::max(a->w, b->w));
+    }
 
     class TerrainData : public Asset
     {
@@ -71,6 +81,16 @@ namespace OloEngine
         // Normalised row-major replacement samples. Call Scene::EditTerrainHeights
         // for a field owned by a scene so derived resources follow the edit.
         [[nodiscard]] bool ReplaceRegion(u32 x, u32 z, u32 width, u32 depth, std::span<const f32> samples);
+
+        // Where the field was edited since it was loaded or generated: a grade,
+        // a sculpt stroke or its undo, erosion. A terrain built again from its
+        // source can have other heights there, so what was derived from these
+        // does not fit it. UploadToGPU alone records nothing: use
+        // UploadRegionToGPU after a CPU edit.
+        [[nodiscard]] const std::optional<glm::uvec4>& GetReplacedRegion() const
+        {
+            return m_ReplacedRegion;
+        }
 
         // The decode half of LoadFromFile, with no TerrainData and no GPU in
         // the way: heights normalised to [0, 1], row-major, image row 0 first
@@ -190,11 +210,13 @@ namespace OloEngine
         // Declare the GPU copy newer than the CPU mirror. Called by the GPU brush
         // and by erosion after their dispatches; the next CPU consumer pays for
         // one readback, and a consumer-free stroke pays for none at all.
-        void MarkGPUModified()
+        // `region` is where the heights changed; none means anywhere.
+        void MarkGPUModified(const std::optional<glm::uvec4>& region = std::nullopt)
         {
             m_CPUMirrorStale = true;
             m_HeightBoundsValid = false;
             ++m_HeightRevision; // GPU content changed immediately, before deferred CPU sync
+            RecordEditedRegion(region.value_or(glm::uvec4(0, 0, m_Resolution, m_Resolution)));
         }
 
         // Pull the GPU heightmap back into the CPU mirror if it is stale. This is
@@ -242,11 +264,14 @@ namespace OloEngine
       private:
         [[nodiscard]] static u64 NextRuntimeId() noexcept;
 
+        void RecordEditedRegion(const glm::uvec4& region);
+
         u64 m_RuntimeId = NextRuntimeId();
         std::optional<TerrainRecipe> m_Recipe;
         TArray<ForestCorridor> m_Clearings;
         u64 m_ClearingRevision = 0;
         u32 m_Resolution = 0; // Heightmap is m_Resolution × m_Resolution
+        std::optional<glm::uvec4> m_ReplacedRegion;
         // Mutable because SyncFromGPU() refreshes them from a const read
         // accessor — see the sync-point comment above.
         mutable TArray<f32> m_Heights; // Row-major CPU MIRROR of the heightmap, [0, 1]
