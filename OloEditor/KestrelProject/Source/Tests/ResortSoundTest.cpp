@@ -299,6 +299,7 @@ namespace Kestrel::Tests
         const auto listener = LookingAt(station + glm::vec3(10.0f, 12.0f, 20.0f), station);
         std::vector<f32> mix = Hold(listener, 3.0f);
         const f32 running = Gain(RS::Bed::LiftMotor);
+        const f32 sheaves = Gain(RS::Bed::LiftSheaves);
         ASSERT_GT(running, 0.05f);
 
         auto& lifts = Lifts::Ensure(*m_Scene);
@@ -312,7 +313,10 @@ namespace Kestrel::Tests
         ASSERT_EQ(Lifts::StatusOf(*m_Scene, lifts.Operated[0]).State, Lifts::LiftState::Stopped);
         for (u32 i = 0; i < 6; ++i)
             Frame(listener, mix);
-        EXPECT_LT(Gain(RS::Bed::LiftMotor), 0.998f * running) << "within a tenth of a second";
+        // 1.4 dB is a change people notice in a steady hum; the rope still coasts.
+        const f32 stopping = Gain(RS::Bed::LiftMotor);
+        EXPECT_LT(stopping, 0.85f * running) << "within a tenth of a second";
+        EXPECT_GT(Gain(RS::Bed::LiftSheaves), 0.8f * sheaves) << "the rope coasts";
         const auto* beds = RS::Beds(*m_Scene);
         EXPECT_LT(beds->GetState(beds->Find("LiftMotor")).TargetPitch, 0.98f) << "and it slows down";
         const auto rundown = Hold(listener, 12.0f);
@@ -323,7 +327,20 @@ namespace Kestrel::Tests
         operators(Lifts::StaffingPolicy::FixtureSatisfied, Lifts::kMaxLifts);
         for (u32 i = 0; i < 6; ++i)
             Frame(listener, mix);
-        EXPECT_GT(Gain(RS::Bed::LiftMotor), 0.0f) << "within a tenth of a second";
+        // Every clip has the same loudness, so the gains say what covers what. A hum
+        // 12 dB under broadband wind and voices still stands out of them.
+        const f32 starting = Gain(RS::Bed::LiftMotor);
+        f64 covering = 0.0;
+        for (u32 bed = 0; bed < RS::kBedCount; ++bed)
+        {
+            if (static_cast<RS::Bed>(bed) != RS::Bed::LiftMotor)
+                covering += std::pow(static_cast<f64>(Gain(static_cast<RS::Bed>(bed))), 2.0);
+        }
+        const f64 over = Decibels(starting) - 10.0 * std::log10(std::max(covering, 1e-12));
+        EXPECT_GT(over, -12.0) << "within a tenth of a second";
+        RecordProperty("stop_db", std::format("{:.1f}", Decibels(stopping / running)));
+        RecordProperty("start_db", std::format("{:.1f}", Decibels(starting / running)));
+        RecordProperty("start_over_the_rest_db", std::format("{:.1f}", over));
         const auto again = Hold(listener, 6.0f);
         mix.insert(mix.end(), again.begin(), again.end());
         EXPECT_NEAR(Gain(RS::Bed::LiftMotor), running, 0.03f * running);
@@ -343,7 +360,7 @@ namespace Kestrel::Tests
             const bool chair = type.find("chair") != std::string_view::npos;
             ++(chair ? chairs : surface);
             RS::Memory only; // this lift turns and no other
-            only.Spin[lift.Id] = 1.0f;
+            only.Machines[lift.Id] = { 1.0f, 1.0f };
             for (const glm::vec3& station : { m_Map.Lifts.at(lift.Id).Bottom, m_Map.Lifts.at(lift.Id).Top })
             {
                 const auto mix = RS::Listen(*m_Scene, m_Map, only, LookingAt(station + glm::vec3(8.0f, 6.0f, 12.0f), station), true);
@@ -413,6 +430,7 @@ namespace Kestrel::Tests
         shift.Id = kTrail;
         shift.Kind = Snow::Service::Piste;
         shift.Result = Snow::Outcome::Packed;
+        shift.Units = 64;
         field.Operations.Empty();
         field.Operations.Add(shift);
 
@@ -440,7 +458,13 @@ namespace Kestrel::Tests
         EXPECT_GT(roller, 0.0f);
         EXPECT_EQ(groomer(12 * 3'600), 0.0f) << "not while the lifts run";
         EXPECT_EQ(groomer(3 * 3'600), 0.0f) << "the eight-hour shift has ended";
-        field.Operations[0].Result = Snow::Outcome::NoShift;
+        // A run longer than the shift, or too steep in places, is still packed in part.
+        for (const auto partly : { Snow::Outcome::NoShift, Snow::Outcome::Steep })
+        {
+            field.Operations[0].Result = partly;
+            EXPECT_FLOAT_EQ(groomer(20 * 3'600), roller) << "worked in part, result " << static_cast<u32>(partly);
+        }
+        field.Operations[0].Units = 0;
         EXPECT_EQ(groomer(20 * 3'600), 0.0f) << "a run nobody packed";
     }
 

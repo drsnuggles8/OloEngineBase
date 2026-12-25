@@ -77,9 +77,14 @@ namespace Kestrel::ResortSound
     // What the sound remembers between frames.
     struct Memory
     {
-        // How far each lift's machine has run up, 0 still to 1 at speed. It moves
-        // in real time from the instant the lift starts or stops.
-        std::unordered_map<u64, f32> Spin;
+        // A lift's machine, 0 still to 1 as it runs. Both move in real time from the
+        // instant the lift starts or stops.
+        struct Machine
+        {
+            f32 Drive = 0.0f; // the motor under power: there or gone at once
+            f32 Spin = 0.0f;  // the rope's speed: runs up and coasts down
+        };
+        std::unordered_map<u64, Machine> Machines; // by lift segment
         // Guests standing at each junction, counted a few times a second.
         std::unordered_map<u64, u32> Waiting;
         f32 SinceCount = 1.0e9f;

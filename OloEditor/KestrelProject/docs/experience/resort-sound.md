@@ -22,7 +22,7 @@ The code is `Source/Kestrel/Presentation/ResortSound.*` on the engine's
 | LiftMotor | each lift's bottom station, by its electrical power | the lift turns |
 | LiftSheaves | points along each line | the lift turns |
 | LiftClatter | both stations of a chairlift, by chairs per second; rope tows and T-bars have none | the lift turns |
-| Groomer | the runs the night shift packed, one vehicle per crew | from rollers on; crews on foot are not heard |
+| Groomer | the runs the night shift packed, whole or in part, one vehicle per crew | from rollers on; crews on foot are not heard |
 
 Rules that hold for all of them:
 
@@ -30,8 +30,9 @@ Rules that hold for all of them:
   are counted per lift, junction and run, never played one by one.
 - **Distance.** The camera is the ear. Close to a station the machinery and murmur are full; from the
   massif they are under the wind. Nothing is switched by zoom level: it is one physical fall-off.
-- **Reaction.** A lift's machine runs up or down in real time (about one and two seconds) from the
-  frame its state changes, at every simulation speed. Its pitch follows its rope speed.
+- **Reaction.** From the frame a lift's state changes, at every simulation speed, its motor comes on or
+  cuts out within a tenth of a second. The rope follows in real time (about one and two seconds): the
+  sheaves and chairs run up or down with it, and so does the pitch.
 - **Pause.** While the clock or the game is paused, only the weather is heard. Nothing that stands
   still makes a sound.
 - **Speed.** A faster clock changes how fast the levels move, never the pitch.

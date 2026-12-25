@@ -86,7 +86,11 @@ namespace Kestrel::ResortSound
 
         // A drive of this power is one unit of motor sound.
         constexpr f32 kMotorWatts = 40'000.0f;
-        // Seconds for a machine to reach 63 % of its speed, and to run down.
+        // Seconds for a motor to reach 63 % of its sound when it is switched, on or off.
+        // With the bed's own attack this is what makes a lift's start and stop heard
+        // within a tenth of a second; the rope takes longer.
+        constexpr f32 kSwitch = 0.1f;
+        // Seconds for the rope to reach 63 % of its speed, and to run down.
         constexpr f32 kRunUp = 0.9f;
         constexpr f32 kRunDown = 1.6f;
         // The rope speed at which the lift clips play as recorded.
@@ -195,21 +199,22 @@ namespace Kestrel::ResortSound
             Machines clatter{ Audio::AmbientField(listener, kIron) };
             for (const auto& lift : lifts->Operated)
             {
-                const auto spin = memory.Spin.find(lift.Id);
+                const auto moving = memory.Machines.find(lift.Id);
                 const auto place = map.Lifts.find(lift.Id);
-                if (spin == memory.Spin.end() || place == map.Lifts.end() || spin->second <= 0.0f)
+                if (moving == memory.Machines.end() || place == map.Lifts.end() || moving->second.Spin <= 0.0f)
                     continue;
                 const auto machine = MachineFor(content, lift);
                 if (!machine)
                     continue;
-                const f32 turning = spin->second;
+                const auto [drive, turning] = moving->second;
                 const f32 speed = std::clamp(0.7f + 0.3f * static_cast<f32>(machine->RopeSpeedMm) * 0.001f / kClipRopeSpeed, 0.7f, 1.4f);
                 const f32 pitch = speed * (kStillPitch + (1.0f - kStillPitch) * turning);
                 // Sound power goes with the square of the speed.
                 const f32 power = turning * turning;
                 const auto& [bottom, top] = place->second;
 
-                motor.Add(bottom, power * std::clamp(static_cast<f32>(machine->PowerWatts) / kMotorWatts, 0.3f, 3.0f), pitch);
+                // A motor is loud from the moment it pulls, and only its pitch follows the rope.
+                motor.Add(bottom, drive * drive * std::clamp(static_cast<f32>(machine->PowerWatts) / kMotorWatts, 0.3f, 3.0f), pitch);
 
                 // The clip is a chair's seat and bar, which a rope tow or a T-bar does not have.
                 if (machine->Aerial)
@@ -238,7 +243,7 @@ namespace Kestrel::ResortSound
             put(Bed::LiftClatter, clatter);
         }
 
-        // One vehicle per crew, working its way along the runs last night's plan packed.
+        // One vehicle per crew, working its way along the runs last night's shift packed, whole or in part.
         void HearGrooming(const Scene& scene, const SoundMap& map, const Audio::AmbientListener& listener, Mix& mix)
         {
             const auto* field = Snow::Find(scene);
@@ -276,7 +281,7 @@ namespace Kestrel::ResortSound
             {
                 if (operation.Kind == Snow::Service::Depot && operation.Result == Snow::Outcome::Working)
                     ++crews;
-                if (operation.Kind != Snow::Service::Piste || operation.Result != Snow::Outcome::Packed)
+                if (!Snow::WasGroomed(operation))
                     continue;
                 const auto run = map.RunOf.find(operation.Id);
                 if (run == map.RunOf.end())
@@ -440,21 +445,26 @@ namespace Kestrel::ResortSound
         const f32 seconds = std::isfinite(realSeconds) ? std::max(realSeconds, 0.0f) : 0.0f;
         const auto* lifts = Lifts::Find(scene);
         if (!lifts)
-            memory.Spin.clear();
+            memory.Machines.clear();
         // A paused world keeps its machines at the speed they had.
         else if (running)
         {
-            std::erase_if(memory.Spin, [lifts](const auto& entry)
+            std::erase_if(memory.Machines, [lifts](const auto& entry)
                           { return !Lifts::FindLift(*lifts, entry.first); });
             for (const auto& lift : lifts->Operated)
             {
                 const bool turns = Turns(scene, lift);
                 // A lift first met while it runs is already at speed: a load does not start every motor.
-                auto [entry, met] = memory.Spin.try_emplace(lift.Id, turns ? 1.0f : 0.0f);
-                f32& spin = entry->second;
-                spin += ((turns ? 1.0f : 0.0f) - spin) * (1.0f - std::exp(-seconds / (turns ? kRunUp : kRunDown)));
-                if (!turns && spin < 0.01f)
-                    spin = 0.0f;
+                const f32 target = turns ? 1.0f : 0.0f;
+                auto& machine = memory.Machines.try_emplace(lift.Id, Memory::Machine{ target, target }).first->second;
+                const auto follow = [&](f32& value, f32 timeConstant)
+                {
+                    value += (target - value) * (1.0f - std::exp(-seconds / timeConstant));
+                    if (!turns && value < 0.01f)
+                        value = 0.0f;
+                };
+                follow(machine.Drive, kSwitch);
+                follow(machine.Spin, turns ? kRunUp : kRunDown);
             }
         }
 
