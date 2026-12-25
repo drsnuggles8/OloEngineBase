@@ -853,6 +853,9 @@ namespace Kestrel.UI
             ResortProblem storm = Row(ProblemLevel.Warning, ProblemList.ReturnClosed, lift, "Lift #3 has no open way back", "Open the closed piste on the way down.");
             ExpectEqual("Lift #3 has no open way back.", Nobody(storm)?.Why, "closed for the weather, not for want of snow elsewhere");
             view.PisteIds.Remove(5);
+            view.Says[run] = new[] { dry };
+            view.Says[8] = new[] { new ResortProblem(ProblemLevel.Warning, "Far Run lacks snow", "Why.", "", -1, 8, -1, ProblemList.NoSnow, new[] { 8UL }), Row(ProblemLevel.Warning, ProblemList.NoReturn, 8, "Far Run has no way back", "") };
+            ExpectEqual("Larch Meadow lacks snow.", Nobody(noWay)?.Why, "not the one nobody gets to, though it has more snow");
             view.PisteIds.Remove(8);
             view.Says.Remove(run);
             ExpectEqual("Lift #3 is out of guests' reach.", Nobody(Row(ProblemLevel.Note, ProblemList.NoAccess, lift, "Lift #3 is out of guests' reach", "Start a lift where guests arrive."))?.Why, "too far away");

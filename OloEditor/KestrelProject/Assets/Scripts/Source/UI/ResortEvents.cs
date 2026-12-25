@@ -72,7 +72,7 @@ namespace Kestrel.UI
                 added = building;
                 ++appeared;
             }
-            bool loading = learn || m_AwaitsBuildings;
+            bool loading = learn || (m_AwaitsBuildings && appeared > 0);
             m_AwaitsBuildings = learn && appeared == 0;
             if (appeared == 1 && !loading && IsNew(view, added))
                 Add(view.Date, NotificationKind.Info, $"{added.Name} built", building: added.Id);

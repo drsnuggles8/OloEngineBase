@@ -66,12 +66,15 @@ namespace Kestrel.UI
                 if (game.IsPiste(thing.Id))
                 {
                     IReadOnlyList<ResortProblem> run = source.About(thing.Id);
+                    // One nobody gets to, or whose lift stands still, keeps no guest away and lets none in.
+                    if (ProblemList.IsCutOff(run))
+                        continue;
                     ResortProblem? snow = ProblemList.Find(run, ProblemList.NoSnow), sweep = ProblemList.Find(run, ProblemList.SweepPending);
                     // Expected: not measured yet. The one with the most of its snow speaks for them.
                     if (snow is ResortProblem bare && bare.Level > ProblemLevel.Expected && (dry == null || bare.Weight < dry.Value.Weight))
                         dry = snow;
                     held = held ?? sweep;
-                    free |= snow == null && sweep == null && !ProblemList.IsCutOff(run);
+                    free |= snow == null && sweep == null;
                 }
                 else if (game.IsLift(thing.Id))
                 {
