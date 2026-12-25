@@ -166,7 +166,7 @@ namespace Kestrel.UI
                 m_Finished.Add(test.Key);
                 bool passed = row?.Lifecycle == BuildingLifecycle.TestRun || row?.Lifecycle == BuildingLifecycle.Open;
                 m_Events.Add(m_View.Date, passed ? NotificationKind.Info : NotificationKind.Warning,
-                             passed ? $"Lift #{test.Key} passed its test" : $"Lift #{test.Key}: the test stopped, start a new one", building: row?.Id ?? 0);
+                             passed ? $"Lift #{test.Key} passed its test{(row.Lifecycle == BuildingLifecycle.TestRun ? ": open it for guests" : "")}" : $"Lift #{test.Key}: the test stopped, start a new one", building: row?.Id ?? 0);
                 m_PresentedRevision = -1;
             }
             foreach (var id in m_Finished)

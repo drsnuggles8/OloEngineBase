@@ -32,7 +32,7 @@ longer than a line of the panel (56 characters), or without a remedy or an outlo
 
 **Advice the player can follow.** Snow guns, and making snow, are named only once their research is done
 (`Snow::HasGunResearch`). Before that nothing the player can do brings snow: the panel and the list then give the outlook
-("It usually opens in about 3 weeks."), without the word *Helps*.
+("It usually opens in about 20 days."), without the word *Helps*.
 
 **The same order everywhere.** The panel gives the state, the reason, what helps, and the shortcuts last. The text under
 the pointer starts with the name and the state (`Larch Meadow   Closed for now`), then the reason. An open piste that lacks snow, or that the patrol has not swept yet, is `Closed for now` in both. An open lift that stands still is `Stopped` under the pointer and `Open, but stopped` in its
@@ -69,7 +69,9 @@ except what costs today's rating.
   snow is said at the piste only. A lift whose way down lacks snow says so at the lift; the piste has the row.
 - **Buildings**: closed, testing, closed for now; a kitchen or ski school no guest gets to; a school without
   instructors, snow or places; a gun without a piste, water, money or research.
-- **The resort**: cash below zero, an overdue loan, frozen credit; cash that lasts less than 14 days at the average loss
+- **The resort**: a day in the season on which 20 people or more thought of coming and nobody did (`NobodyComes` in the scripts): it
+  cites the row of the lift closest to serving them, or of its piste, or else says that a day pass is dear or that nothing was
+  open while guests set out; cash below zero, an overdue loan, frozen credit; cash that lasts less than 14 days at the average loss
   of the last seven closed days; the three troubles that cost today's rating the most, from 20 guests on, when they cost
   a tenth of a star or more. Guests who went home hungry, and guests who went home cold, have a row each, from 20 of them
   and one in twenty of the day's on.

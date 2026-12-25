@@ -322,11 +322,11 @@ namespace Kestrel::Tests
                                     { return Problems::OfCover(cover, 125, 200, 20, true); });
         const auto thin = Problems::OfCover(Snow::RunCover::Thin, 125, 200, 20, true);
         EXPECT_EQ(thin->Why.ToView(), "It has 12 of 20 cm of packed snow where it is thinnest.");
-        EXPECT_EQ(thin->Helps.ToView(), "It usually opens in about 3 weeks, or sooner with snow guns.");
+        EXPECT_EQ(thin->Helps.ToView(), "It usually opens in about 20 days, or sooner with snow guns.");
         EXPECT_GT(Problems::OfCover(Snow::RunCover::Thin, 0, 200, 20, true)->Weight, thin->Weight) << "the barest first";
         EXPECT_EQ(Snow::DescribeOpening(0, true), "It rarely opens this season without snow guns.");
         EXPECT_EQ(Snow::DescribeOpening(3, true), "It usually opens in a few days, or sooner with snow guns.");
-        EXPECT_EQ(Snow::DescribeOpening(10, true), "It usually opens in about a week, or sooner with snow guns.");
+        EXPECT_EQ(Snow::DescribeOpening(10, true), "It usually opens in about 10 days, or sooner with snow guns.");
     }
 
     // Planning, 2026-12-25: advice to use snow guns before their research cannot be followed.
@@ -357,7 +357,7 @@ namespace Kestrel::Tests
             }
             EXPECT_EQ(Reputation::Describe(Reputation::Cause::BareRuns, guns).Helps.contains("Make snow"), guns);
         }
-        EXPECT_EQ(Snow::DescribeOpening(20, false), "It usually opens in about 3 weeks.");
+        EXPECT_EQ(Snow::DescribeOpening(20, false), "It usually opens in about 20 days.");
         EXPECT_EQ(Snow::DescribeOpening(0, false), "It rarely opens this season.");
     }
 

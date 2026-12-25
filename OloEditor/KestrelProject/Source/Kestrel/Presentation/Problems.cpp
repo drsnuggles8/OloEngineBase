@@ -1064,8 +1064,8 @@ namespace Kestrel::Problems
     {
         // The causes ProblemList.cs asks for by number.
         static_assert(static_cast<u32>(Cause::NotOpen) == 0 && static_cast<u32>(Cause::TestRun) == 1 && static_cast<u32>(Cause::NoLine) == 3 &&
-                      static_cast<u32>(Cause::OutOfHours) == 6 && static_cast<u32>(Cause::NoAccess) == 8 && static_cast<u32>(Cause::LiftStopped) == 11 && static_cast<u32>(Cause::LongQueue) == 7 &&
-                      static_cast<u32>(Cause::SweepPending) == 12 && static_cast<u32>(Cause::GuestTrouble) == 21);
+                      static_cast<u32>(Cause::OutOfHours) == 6 && static_cast<u32>(Cause::NoAccess) == 8 && static_cast<u32>(Cause::NoReturn) == 9 && static_cast<u32>(Cause::ReturnClosed) == 10 && static_cast<u32>(Cause::LiftStopped) == 11 && static_cast<u32>(Cause::LongQueue) == 7 &&
+                      static_cast<u32>(Cause::SweepPending) == 12 && static_cast<u32>(Cause::NoSnow) == 15 && static_cast<u32>(Cause::GuestTrouble) == 21);
 
         // One line a problem: "level\tcause\tlift\tthings\tweight\twhat\twhy\thelps\toutlook\tdaily event", the things
         // separated by spaces. ProblemList.Parse reads it.

@@ -8,7 +8,7 @@ namespace Kestrel.UI
     // The HUD's state view over the native module (#1976, #1989): every value comes
     // from a published state view, and a value no view holds is null, never a
     // default the game did not produce. Commands are the only way out.
-    internal sealed class NativeResort : IResortStateView, IResortCommands, IResortProblems
+    internal sealed class NativeResort : IResortStateView, IResortCommands, IResortProblems, IDemandView
     {
         private const string ClockView = "Kestrel.Clock";
         private const string WeatherStateView = "Kestrel.Weather";
@@ -107,6 +107,37 @@ namespace Kestrel.UI
         public string Lessons => SkiSchoolView.Feedback(ReadSchool("LessonsToday"), ReadSchool("LearnedToday"), ReadSchool("AverageGain"), ReadSchool("PromotedToday"));
         /// <summary>The ski patrol (#1857); unavailable in a resort without one.</summary>
         public PatrolView Patrol { get; } = new PatrolView();
+
+        // Why nobody comes today (NobodyComes): the day's demand and the price of a day pass.
+        private readonly KestrelDemand m_Demand = new KestrelDemand();
+        private readonly KestrelPassProducts m_Passes = new KestrelPassProducts();
+        private DemandToday? m_DemandToday;
+        DemandToday? IDemandView.Demand => m_DemandToday;
+        bool IDemandView.IsLift(ulong id) => m_Construction.IsLift(id);
+        bool IDemandView.IsPiste(ulong id) => m_Construction.IsNamedTrail(id);
+        ulong IDemandView.ClosedReturnOf(ulong lift) => InternalCalls.Construction_GetClosedReturn(lift);
+
+        private void RefreshDemand()
+        {
+            m_Demand.RefreshIfStale();
+            m_Passes.RefreshIfStale();
+            long price = 0, usual = 0;
+            for (int i = 0; i < m_Passes.Count; ++i)
+            {
+                PassProductViewRow pass = m_Passes.Row(i);
+                if (pass.Kind != KestrelPassKind.Day)
+                    continue;
+                (price, usual) = (pass.EffectivePrice, pass.ReferencePrice);
+                break;
+            }
+            DemandToday? today = m_Demand.Current is DemandViewSnapshot d && d.Present ? new DemandToday(d.CandidatesToday, d.VisitingToday, price, usual) : (DemandToday?)null;
+            // The counts rise all morning; what the HUD says changes only here.
+            bool changed = (today?.NobodyComes == true) != (m_DemandToday?.NobodyComes == true) || today?.Price != m_DemandToday?.Price;
+            m_DemandToday = today;
+            if (changed)
+                ++Revision;
+        }
+
         /// <summary>Meals sold today and what they brought in, at every kitchen; null without guests.</summary>
         internal ulong? MealsToday { get; private set; }
         internal long? FoodIncomeToday { get; private set; }
@@ -263,6 +294,7 @@ namespace Kestrel.UI
                 }
             }
 
+            RefreshDemand();
             m_Names.RefreshIfStale();
             m_Construction.Refresh(m_Names);
             if (m_Construction.Version != m_ConstructionVersion)

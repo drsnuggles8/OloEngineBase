@@ -116,7 +116,7 @@ namespace Kestrel::Problems
         // One short sentence each. Helps is empty where the player has nothing to do.
         OloEngine::FString Why;
         OloEngine::FString Helps;
-        // What happens without the player, where nothing they can do helps: "It usually opens in about 3 weeks."
+        // What happens without the player, where nothing they can do helps: "It usually opens in about 20 days."
         OloEngine::FString Outlook;
         // What the event feed says of it, once a day; empty for one it names by What, whenever it comes back.
         OloEngine::FString DailyEvent;

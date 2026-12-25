@@ -630,9 +630,8 @@ namespace Kestrel::Snow
         const std::string_view sooner = guns ? ", or sooner with snow guns" : "";
         if (days <= 3)
             return std::format("It usually opens in a few days{}.", sooner);
-        if (days <= 10)
-            return std::format("It usually opens in about a week{}.", sooner);
-        return std::format("It usually opens in about {} weeks{}.", (days + 3) / 7, sooner);
+        // An estimate from average weather: beyond ten days to the nearest five.
+        return std::format("It usually opens in about {} days{}.", days <= 10 ? days : (days + 2) / 5 * 5, sooner);
     }
 
     bool HasGunResearch(const Scene& scene)

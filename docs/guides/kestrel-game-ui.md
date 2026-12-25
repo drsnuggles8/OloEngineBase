@@ -186,7 +186,7 @@ works says nothing. The **Built** tab shows the sentence under the name.
 
 The problems sign opens the list. `ProblemList.Collect(view)` is what it draws: `ResortProblem` holds the level, what,
 why, what helps and the lift or building to show. `NativeResort` reads it from the module about once a second and moves the
-view's revision when it changed. Never word a cause in C#: a state's sentence comes from `ProblemList.Describe`, or from
+view's revision when it changed. The scripts add one row the module does not have, a day nobody comes. Never word a cause in C#: a state's sentence comes from `ProblemList.Describe`, or from
 `About` for one thing.
 
 ### The event feed
@@ -200,6 +200,11 @@ learns what is there. `HudSeamChecks.TheFeedTakesOnlyEvents` runs eight hours of
 queues through it and expects no entry. Native alerts (#1864) will join through
 `IResortStateView.Notifications`. A new kind of row must be an event: if it can be true for an hour, it
 belongs in the resort's panel or the list of problems.
+
+A problem that is still there is not told again, however far the clock jumps. What comes without the player is told with it ("Larch
+Meadow lacks snow. It usually opens in about 20 days."), for a minute. A day nobody comes (`NobodyComes`) is told once that
+day, in place of the day before's, in the words of the row it cites. Things never opened (`ForgottenThings`) have one entry
+together, on the first day of the season after they were built; other notes stand in the list only.
 
 Guests who go home **hungry**, and guests who go home **cold**, are two problems with a pop-up each (the owner, 2026-12-24):
 from 20 guests and one in twenty of the day's on (`Problems::OfGoneHome`), once a day, for a minute; the list keeps the count until midnight. A

@@ -105,9 +105,19 @@ namespace Kestrel.UI
     /// <summary>The resort's problems for the HUD. Read only: nothing here changes any state (G-17).</summary>
     public static class ProblemList
     {
-        /// <summary>The list as the view holds it, or an empty one.</summary>
-        public static List<ResortProblem> Collect(IResortStateView view) =>
-            view is IResortProblems source && source.Problems != null ? new List<ResortProblem>(source.Problems) : new List<ResortProblem>();
+        /// <summary>The list as the view holds it, with a day nobody comes to the resort, or an empty one.</summary>
+        public static List<ResortProblem> Collect(IResortStateView view)
+        {
+            if (!(view is IResortProblems source) || source.Problems == null)
+                return new List<ResortProblem>();
+            var problems = new List<ResortProblem>(source.Problems);
+            if (view is IDemandView demand && NobodyComes.Today(view, source, demand) is ResortProblem nobody)
+            {
+                int first = problems.FindIndex(problem => problem.Level != ProblemLevel.Serious);
+                problems.Insert(first < 0 ? problems.Count : first, nobody);
+            }
+            return problems;
+        }
 
         /// <summary>What a level is called beside its sign.</summary>
         public static string LevelName(ProblemLevel level) => level switch
@@ -147,8 +157,8 @@ namespace Kestrel.UI
         }
 
         // Kestrel::Problems::Cause: the three the panel words in another place, the first and the last of those
-        // that keep a lift standing and of those that cut a piste off, a piste the patrol still keeps shut, and what the rating shows.
-        private const uint NotOpen = 0, TestRun = 1, NoLine = 3, OutOfHours = 6, LongQueue = 7, NoAccess = 8, LiftStopped = 11, SweepPending = 12, GuestTrouble = 21;
+        // that keep a lift standing and of those that cut a piste off, a piste the patrol still keeps shut, one without snow, and what the rating shows.
+        internal const uint NotOpen = 0, TestRun = 1, NoLine = 3, OutOfHours = 6, LongQueue = 7, NoAccess = 8, NoReturn = 9, ReturnClosed = 10, LiftStopped = 11, SweepPending = 12, NoSnow = 15, GuestTrouble = 21;
         // A panel is about its thing, not a list of everything.
         private const int PanelProblems = 2;
 
@@ -207,14 +217,25 @@ namespace Kestrel.UI
         internal static string Hover(string head, IReadOnlyList<ResortProblem> about) =>
             about == null || about.Count == 0 ? null : head + "\n" + about[0].Why;
 
-        /// <summary>Whether a lift stands still, whatever its switch says.</summary>
-        internal static bool StandsStill(IReadOnlyList<ResortProblem> about)
+        internal static ResortProblem? Find(IReadOnlyList<ResortProblem> about, uint cause)
+        {
+            foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
+                if (problem.Cause == cause)
+                    return problem;
+            return null;
+        }
+
+        /// <summary>Why a lift stands still, whatever its switch says, or null.</summary>
+        internal static ResortProblem? Stopped(IReadOnlyList<ResortProblem> about)
         {
             foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
                 if (problem.Cause >= NoLine && problem.Cause <= OutOfHours)
-                    return true;
-            return false;
+                    return problem;
+            return null;
         }
+
+        /// <summary>Whether a lift stands still, whatever its switch says.</summary>
+        internal static bool StandsStill(IReadOnlyList<ResortProblem> about) => Stopped(about) != null;
 
         /// <summary>Whether guests do not get to it, or not back: its lift is closed or stands still, for one.</summary>
         internal static bool IsCutOff(IReadOnlyList<ResortProblem> about)
@@ -226,13 +247,7 @@ namespace Kestrel.UI
         }
 
         /// <summary>Whether guests are kept off an open piste until the patrol has swept it.</summary>
-        internal static bool IsHeld(IReadOnlyList<ResortProblem> about)
-        {
-            foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
-                if (problem.Cause == SweepPending)
-                    return true;
-            return false;
-        }
+        internal static bool IsHeld(IReadOnlyList<ResortProblem> about) => Find(about, SweepPending) != null;
 
         /// <summary>How bad the worst of a list is.</summary>
         internal static ProblemLevel WorstOf(IReadOnlyList<ResortProblem> problems)
