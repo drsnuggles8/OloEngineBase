@@ -295,9 +295,9 @@ namespace Kestrel::Tests
         ASSERT_TRUE(above.has_value());
         EXPECT_NEAR(*above, 200.0, 0.5);
         // A click on a tower's foot, where the ground is as near: from the usual view, from far, from almost
-        // straight above, and level from down the hill.
+        // straight above, level, and from below, looking up the hill.
         const glm::dvec3 foot{ 60.0, 120.0, 80.0 };
-        for (const glm::dvec3 from : { eye, glm::dvec3(60.0, 1120.0, -920.0), glm::dvec3(62.0, 420.0, 80.0), glm::dvec3(60.0, 121.0, -20.0) })
+        for (const glm::dvec3 from : { eye, glm::dvec3(60.0, 1120.0, -920.0), glm::dvec3(62.0, 420.0, 80.0), glm::dvec3(60.0, 121.0, -20.0), glm::dvec3(60.0, 105.0, -20.0) })
         {
             const auto met = LL::HitBy(line, LL::Part::Solid, from, glm::normalize(foot - from), glm::distance(from, foot) - 0.01);
             EXPECT_TRUE(met.has_value()) << "from a height of " << from.y;

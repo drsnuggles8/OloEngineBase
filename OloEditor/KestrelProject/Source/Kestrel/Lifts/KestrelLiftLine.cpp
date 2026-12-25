@@ -1163,7 +1163,7 @@ namespace Kestrel::LiftLine
                 // reach from afar, or it would cover the house beside it.
                 const glm::dvec3 middle = place(support, 0.5 * support.Height);
                 keep(EnterStation(origin, direction, line.PointAt(support.Distance), line.Direction(),
-                                  std::max(kTowerReach, 0.5 * glm::distance(origin, middle) * kPointerReach), support.Ground, support.Ground + support.Height));
+                                  std::max(kTowerReach, 0.5 * glm::distance(origin, middle) * kPointerReach), support.Ground - 1.0, support.Ground + support.Height));
             }
         }
         return nearest;
