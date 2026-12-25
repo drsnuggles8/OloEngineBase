@@ -20,6 +20,8 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Playtest/NewGameMorning.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
+#include "Kestrel/Reputation/KestrelReputationComponent.h"
 #include "Kestrel/Signs/SignLayout.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -710,7 +712,15 @@ namespace Kestrel::Tests
                 const auto both = std::ranges::count_if(Guests::Find(*scene)->Present, [](const Guests::Guest& guest)
                                                         { return (guest.Day.Complaints & kBoth) == kBoth; });
                 std::cout << "[Opening] meals sold: " << Guests::Find(*scene)->Day.Meals << ", hungry: " << told(Guests::Reason::Hunger)
-                          << ", cold: " << told(Guests::Reason::Cold) << ", both: " << both << '\n';
+                          << ", cold: " << told(Guests::Reason::Cold) << ", both: " << both << ", queue: " << told(Guests::Reason::Queue) << ", run: " << told(Guests::Reason::Run)
+                          << ", crowded: " << told(Guests::Reason::Crowding) << ", crash: " << told(Guests::Reason::Crash)
+                          << ", weather: " << told(Guests::Reason::Weather) << ", price: " << told(Guests::Reason::Price) << '\n';
+                if (const auto* reputation = Reputation::Find(*scene))
+                {
+                    const auto& today = reputation->Today;
+                    std::cout << "[Opening] runs begun: " << today.Runs << ", bare " << today.BareRuns << ", ice " << today.IcyRuns << ", cut up " << today.CrudRuns << ", soft "
+                              << today.SoftRuns << ", too hard " << today.TooHardRuns << '\n';
+                }
                 if (restaurant == 2 && day == first)
                     openRestaurant();
                 ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (day + 1) * kSecondsPerDay + 8 * 3'600));

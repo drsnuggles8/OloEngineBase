@@ -159,6 +159,9 @@ namespace Kestrel::Guests
         // guest wants adds at least 0, a harder one at least kRunMisery.
         inline constexpr i32 kRunJoy = 6;
         inline constexpr i32 kRunMisery = -12;
+        // The first runs of a day count most: after so many a run moves the mood half as far, after
+        // three times as many a quarter. What a day does to a guest does not grow with every run (#2293).
+        inline constexpr i32 kRunsToGetUsed = 8;
         // A queue: mood lost per 10 minutes of wait past kToleratedWaitSeconds, times patience / 2.
         inline constexpr u32 kToleratedWaitSeconds = 10 * 60;
         // A turned-away queue costs this much mood.

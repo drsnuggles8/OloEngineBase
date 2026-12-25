@@ -74,10 +74,10 @@ Definitions:
     BeginnerSharePercent: 35
     IntermediateSharePercent: 40
     NoVisitUtility: 12
-    BaseVisitUtility: 8
+    BaseVisitUtility: 2
     MatchedTerrainUtility: 10
-    # A small tow is a small attraction (#2293): the full points need 3,000 riders an hour.
-    CapacityReferenceRidersPerHour: 3000
+    # A small tow is a small attraction (#2293): the full points need three of them.
+    CapacityReferenceRidersPerHour: 1800
     CapacityUtilityMax: 16
     DailyNoisePoints: 2
     SatisfiedReturnThreshold: 650
@@ -95,8 +95,8 @@ Definitions:
     RainTemperatureCelsius: 2.0
     BadWeatherPenalty: 10
     ClearWeatherBonus: 5
-    WeekdayDemandBp: 9000
-    FridayDemandBp: 10000
+    WeekdayDemandBp: 10000
+    FridayDemandBp: 11500
     SaturdayDemandBp: 16500
     SundayDemandBp: 15000
     EarlySeasonDemandBp: 8500
@@ -111,7 +111,7 @@ Definitions:
     # WordGoodSatisfaction (0 to 1000), KnownLeastBasisPoints at WordPoorSatisfaction. Fewer
     # than WordOfMouthGuests guests tell fewer people.
     KnownLeastBasisPoints: 1500
-    WordPoorSatisfaction: 300
-    WordGoodSatisfaction: 800
+    WordPoorSatisfaction: 200
+    WordGoodSatisfaction: 700
     WordOfMouthDays: 20
     WordOfMouthGuests: 50

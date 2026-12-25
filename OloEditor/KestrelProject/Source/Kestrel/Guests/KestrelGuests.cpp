@@ -342,14 +342,18 @@ namespace Kestrel::Guests
             const auto snow = static_cast<sizet>(surface);
             guest.WakeAt = at + std::max<u64>(1, SpeedTravel(guest, segment.Travel) * Tuning::kSurfaceTravel[snow] / 1'000);
             const i32 fit = RunMood(guest, segment.AssessedRank);
+            // To the nearest point, the same way up and down.
+            const i32 used = Tuning::kRunsToGetUsed + guest.Runs;
+            const i32 felt = (fit + Tuning::kSurfaceMood[snow]) * Tuning::kRunsToGetUsed;
             const i32 quality = fit + Tuning::kSurfaceMood[snow];
+            const i32 effect = (std::abs(felt) + used / 2) / used;
             if (quality < 0)
             {
                 guest.Day.PoorRun = segment.Id;
-                Complain(context.Guests, guest, Reason::Run, -quality);
+                Complain(context.Guests, guest, Reason::Run, effect);
             }
             else
-                AddMood(context.Guests, guest, quality);
+                AddMood(context.Guests, guest, effect);
             const u32 occupancy = ++context.Guests.Occupancy[segment.Id];
             const bool crowded = segment.Capacity && occupancy > segment.Capacity;
             if (crowded)

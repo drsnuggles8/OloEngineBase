@@ -702,7 +702,9 @@ namespace Kestrel::Economy
         // have heard of the resort (#2293).
         [[nodiscard]] u64 MarketSize(const Component& economy, u32 candidates) noexcept
         {
-            return static_cast<u64>(candidates) * economy.MarketPercent * economy.KnownBasisPoints / (100 * 10'000);
+            // To the nearest, so a market of one still has its one.
+            constexpr u64 kWhole = 100 * 10'000;
+            return (static_cast<u64>(candidates) * economy.MarketPercent * economy.KnownBasisPoints + kWhole / 2) / kWhole;
         }
 
         [[nodiscard]] i32 EvaluateSnowModifier(const Scene& scene, const EconomyParameters& model) noexcept
