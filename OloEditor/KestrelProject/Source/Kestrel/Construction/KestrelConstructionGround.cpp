@@ -524,8 +524,6 @@ namespace Kestrel::Construction
             return std::binary_search(samples.begin(), samples.end(), sample);
         }
 
-        // The parcel's frame and height field, read and checked against the
-        // pinned terrain; valid while the cache lock is held.
         // What lies between a cell's four corners: the ground the rules read, or the picture's.
         enum class CellShape : u8
         {
@@ -533,6 +531,8 @@ namespace Kestrel::Construction
             Drawn,
         };
 
+        // The parcel's frame and height field, read and checked against the
+        // pinned terrain; valid while the cache lock is held.
         struct Parcel
         {
             const TerrainComponent* Terrain = nullptr;
