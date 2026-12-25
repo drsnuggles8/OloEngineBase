@@ -392,7 +392,7 @@ namespace Kestrel.UI
             ExpectEqual(0, After(600, one, Of(ProblemLevel.Note, 0, 2)), "a note waits in the list");
             ExpectEqual(0, After(600, one, new ResortProblem(ProblemLevel.Warning, "Guests: icy runs", "It costs 0.6 stars today.", "Groom.", cause: 21)), "the rating's panel tells what costs stars");
             ExpectEqual(1, After(600, both), "another lift in the same row is news");
-            ExpectEqual(3UL, events.All[0].SubjectBuilding, "and a click goes to that one, not to the first of the row");
+            Expect(events.All[0].SubjectBuilding == 3 && events.All[0].SubjectLiftId < 0, "and a click goes to that one, not to the first of the row");
             ExpectEqual(1, After(600, Of(ProblemLevel.Serious, 5, 3)), "the first of a row is repaired: nothing began");
             ExpectEqual(1, After(600, both), "and it comes back within the hour");
             ExpectEqual(2, After(600, both, Of(ProblemLevel.Serious, 9, 1)), "another cause at the same lift is news");
