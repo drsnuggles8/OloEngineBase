@@ -227,8 +227,10 @@ namespace OloEngine::Tests
             void OnTestStart(const ::testing::TestInfo& info) override
             {
                 const u64 headroom = s_HeadroomBytes.load(std::memory_order_relaxed);
-                const bool setsCeiling = headroom != 0 && !s_FirstTestStarted.exchange(true, std::memory_order_relaxed);
-                if (setsCeiling)
+                const bool firstTest = !s_FirstTestStarted.exchange(true, std::memory_order_relaxed);
+                const bool setsCeiling = firstTest && headroom != 0;
+                // A report too: start-up memory would count as the first test's own.
+                if (setsCeiling || (firstTest && s_Report != nullptr))
                     WaitForStartUpToSettle();
 
                 const u64 resident = CurrentResidentBytes();
