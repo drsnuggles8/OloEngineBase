@@ -2641,7 +2641,7 @@ namespace Kestrel::Guests
             guest.HoldsPass = batch.SeasonPassHolder ? 1 : 0;
             // Two who come to sled together come the same way.
             guest.FromVillage = leader ? leader->FromVillage : rng.UniformU32(100) < Arrival::Tuning::kVillagePercent ? 1
-                                                                                                                       : 0;
+                                                                                                                      : 0;
             if (batch.Run == 0)
                 guest.Home = ChooseStation(scene, guests, valley, batch, rng, guest, at);
             const auto station = MeetingPlace(scene, guest);

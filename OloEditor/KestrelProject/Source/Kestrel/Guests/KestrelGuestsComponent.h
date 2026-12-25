@@ -30,7 +30,7 @@ namespace Kestrel::Guests
         Sledding, // down it
         OnFoot,   // up beside it, to a lift and from it, or down again
         AtRun,    // standing at its finish or its start
-        Departed,   // gone home; its record is dropped at the next compaction
+        Departed, // gone home; its record is dropped at the next compaction
     };
 
     // What a guest on its way in or out is about: what the end of it means.

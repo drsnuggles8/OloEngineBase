@@ -17,9 +17,9 @@ namespace Kestrel::FunRuns
 
     struct RunState
     {
-        u64 Run = 0;       // the construction record
-        u64 BuiltAt = 0;   // when it was built: a rebuilt run starts fresh
-        u64 NextStart = 0; // the second the next sled may start
+        u64 Run = 0;                        // the construction record
+        u64 BuiltAt = 0;                    // when it was built: a rebuilt run starts fresh
+        u64 NextStart = 0;                  // the second the next sled may start
         std::array<u16, kMaxPieces> Wear{}; // per piece, thousandths of its height gone
         // Owed fractions of a person at home who hears of it, and of one who comes (the economy's).
         u64 CandidateCredit = 0;

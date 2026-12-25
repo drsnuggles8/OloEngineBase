@@ -44,7 +44,7 @@ namespace Kestrel::FunRuns
         inline constexpr f64 kStraightCosine = 0.990268;
         // The bed a sled rides in, and the path up beside it.
         inline constexpr f32 kBedHalfWidth = 1.75f;
-        inline constexpr f32 kPathOffset = 4.6f;
+        inline constexpr f32 kPathOffset = 5.0f; // clear of the foot of a wall
         // From the finish to the hut that hires out sleds, on the path's side.
         inline constexpr f32 kHutAside = 8.0f;
         // The ground a run keeps for itself, either side of the drawn line: the bed, a wall,

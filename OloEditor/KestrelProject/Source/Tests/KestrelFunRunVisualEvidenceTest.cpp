@@ -197,6 +197,10 @@ namespace Kestrel::Tests
             return;
         }
 
+        // The light of a new hour takes a few seconds to settle.
+        for (int i = 0; i < 2 * kWarmupFrames; ++i)
+            device.Frame([&]()
+                         { frame(views[0], 1.0f / 60.0f); });
         for (const View& view : views)
             shoot(view);
         // Close to somebody on a sled, and to a pair on the way up.
@@ -221,7 +225,10 @@ namespace Kestrel::Tests
                             const glm::vec3 at = scene->RebasedToAbsolute(glm::vec3(member.Transform[3]));
                             const glm::vec3 ahead = glm::normalize(glm::vec3(member.Transform[2]));
                             const glm::vec3 side(ahead.z, 0.0f, -ahead.x);
-                            shoot({ name, at + 4.0f * ahead + 3.0f * side + glm::vec3(0.0f, 1.8f, 0.0f), at + glm::vec3(0.0f, 0.6f, 0.0f) });
+                            // From the bed ahead of a rider, clear of the walls; from beside somebody on foot.
+                            const bool rides = act == Guests::Activity::Sledding;
+                            const glm::vec3 eye = rides ? 4.5f * ahead + 0.6f * side + glm::vec3(0.0f, 2.2f, 0.0f) : 4.0f * ahead + 3.0f * side + glm::vec3(0.0f, 1.8f, 0.0f);
+                            shoot({ name, at + eye, at + glm::vec3(0.0f, 0.6f, 0.0f) });
                             return;
                         }
                     }

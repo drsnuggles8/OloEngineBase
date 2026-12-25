@@ -46,8 +46,8 @@ namespace Kestrel::FunRunVisuals
 
         // ── Look only: nothing here reaches the simulation ──
         constexpr f32 kStep = FunRuns::Tuning::kStepCm / 100.0f;
-        constexpr f32 kBedRise = 0.12f; // packed snow over the ground
-        constexpr f32 kBerm = 0.30f;    // the low edges along a straight
+        constexpr f32 kBedRise = 0.12f;   // packed snow over the ground
+        constexpr f32 kBerm = 0.30f;      // the low edges along a straight
         constexpr f32 kPullLength = 1.9f; // from somebody walking to the sled behind
         constexpr f32 kSeat = -0.18f;     // the seated pose's origin over the bed: a sled is low
         constexpr f32 kGetUp = 40.0f;     // seconds, as in RideDown
@@ -306,9 +306,16 @@ namespace Kestrel::FunRunVisuals
             const auto& at = track.Slices[std::clamp(slice, 0, track.Slices.Num() - 1)];
             const f32 yaw = YawOf(at.Forward);
             constexpr f32 kPost = 2.6f;
+            // The board hangs level over the higher side, and both posts reach it from their own ground.
+            const f32 board = std::max({ at.Position.y, OnBed(at, -kPost).y, OnBed(at, kPost).y }) + 2.6f;
+            constexpr f32 kBuried = 0.4f;
             for (const f32 side : { -kPost, kPost })
-                AddBox(scene, track, name, OnBed(at, side) + glm::vec3(0.0f, 1.35f, 0.0f), { 0.16f, 3.3f, 0.16f }, yaw, kTimber);
-            AddBox(scene, track, name, at.Position + glm::vec3(0.0f, 2.95f, 0.0f), { 2.0f * kPost + 0.3f, 0.6f, 0.10f }, yaw, color);
+            {
+                const glm::vec3 foot = OnBed(at, side);
+                const f32 tall = board + 0.4f - foot.y + kBuried;
+                AddBox(scene, track, name, foot + glm::vec3(0.0f, 0.5f * tall - kBuried, 0.0f), { 0.16f, tall, 0.16f }, yaw, kTimber);
+            }
+            AddBox(scene, track, name, { at.Position.x, board, at.Position.z }, { 2.0f * kPost + 0.3f, 0.6f, 0.10f }, yaw, color);
         }
 
         void BuildHut(Scene& scene, Track& track)
@@ -450,7 +457,8 @@ namespace Kestrel::FunRunVisuals
                         figure.With = Sled{ guest.Id, on + glm::vec3(0.0f, 0.25f, 0.0f), figure.Yaw + 0.7f, 0.0f, 1.7f };
                     return figure;
                 }
-                const glm::vec3 seat = way / flat * (guest.Trip.With == 0 ? -0.05f : holds ? -0.40f : 0.18f);
+                const glm::vec3 seat = way / flat * (guest.Trip.With == 0 ? -0.05f : holds ? -0.40f
+                                                                                           : 0.18f);
                 figure.Position = on + seat + glm::vec3(0.0f, kSeat, 0.0f);
                 figure.Pose = Look::Sit;
                 if (holds)
