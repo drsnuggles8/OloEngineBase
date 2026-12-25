@@ -88,6 +88,7 @@ namespace Kestrel::LookAhead
             u64 Epoch = 0;
             u64 Guests = 0;
             u64 Lifts = 0;
+            bool Valley = false; // its ground can be read a moment after a load
             [[nodiscard]] bool operator==(const Key&) const = default;
         };
         Key Seen;

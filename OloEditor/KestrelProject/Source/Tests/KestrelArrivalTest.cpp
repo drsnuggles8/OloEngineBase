@@ -370,9 +370,20 @@ namespace Kestrel::Tests
                                                                 << static_cast<u32>(after.About);
         };
 
+        u32 convoys = 0;
         for (u64 when = Clock::Now(scene) + 60; when <= At(23, 0); when += 60)
         {
+            // The coaches that enter in this minute, as the picture draws them before it has run.
+            const auto enters = A::NextEntering(when - 60, config);
+            const bool now = enters && enters->Enters() == when - 60;
+            const u32 drawn = now ? std::max(1u, G::CoachesNeeded(guests, config, *enters)) : 0;
             ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, when));
+            if (now)
+            {
+                const auto sent = std::ranges::find(guests.Coaches, enters->At, &G::CoachRun::At);
+                EXPECT_EQ(sent != guests.Coaches.end() ? std::max(1u, sent->Coaches) : 1u, drawn) << "a coach appears or vanishes on the road";
+                convoys += drawn > 1;
+            }
             // Whoever is new has not acted yet: its record is the one it began with, unless
             // the tick it came in already saw it act.
             std::map<u64, std::vector<G::Guest>> acts;
@@ -418,6 +429,7 @@ namespace Kestrel::Tests
                     EXPECT_LE(std::max(run.In, run.Out), run.Coaches * A::Tuning::kCoachSeats);
             }
         }
+        EXPECT_GT(convoys, 0u) << "one run at least needs more than one coach";
         EXPECT_GT(byCoach, 50u);
         EXPECT_GT(onFoot, 30u);
         EXPECT_GT(skied, 500u);
@@ -589,7 +601,98 @@ namespace Kestrel::Tests
         EXPECT_GT(totalWalking, 0u) << "checkpoints must also exercise a guest walking";
     }
 
+    // The first minute after a load already knows that guests decide to come before the lifts open.
+    TEST(KestrelArrival, ASaveFromBeforeTheFirstGuestDecidesGoesOnTheSame)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(7, 45)));
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, SaveGameSerializer::CaptureSceneState(scene)));
+        Clock::Find(*restored)->StepBudgetMicroseconds = 0;
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*restored, At(8, 20)));
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(8, 20)));
+        EXPECT_GT(G::CensusOf(*G::Find(scene)).OnTheWay, 0u);
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(scene));
+    }
+
+    // The lift can be built away under those who wait for it to open: they walk home, and nobody fetches them.
+    TEST(KestrelArrival, WhoeverWaitsAtALiftThatGoesTurnsBackOnFoot)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(8, 28)));
+        std::vector<u64> waiting;
+        for (const auto& guest : G::Find(scene)->Present)
+        {
+            if (guest.About == G::Errand::Opening)
+                waiting.push_back(guest.Id);
+        }
+        ASSERT_FALSE(waiting.empty());
+        const u64 lift = Construction::Find(scene)->Records[0].Id;
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kClose, Construction::ObjectCommand{ lift }));
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kDemolish, Construction::ObjectCommand{ lift }));
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(8, 31)));
+        ASSERT_FALSE(PisteNetwork::Find(scene)->GetNodes().contains(resort.Bottom)) << "the station is gone";
+        for (const u64 id : waiting)
+        {
+            const auto* guest = Known(scene, id);
+            ASSERT_TRUE(guest);
+            EXPECT_EQ(guest->Act, G::Activity::Walking) << id;
+            EXPECT_EQ(guest->Leaving, G::Departure::NoTerrain) << id;
+        }
+    }
+
     // ── The picture ─────────────────────────────────────────────────────────
+
+    // Whoever comes to the stop in the last seconds and has a seat in the last of ten coaches
+    // runs there from its place on the stop. It is not suddenly beside the coach.
+    TEST(KestrelArrival, WhoeverIsLateRunsToTheLastCoach)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        GC::ProxyWorld world;
+        GC::Refresh(scene, world);
+        const CalendarConfig config = Clock::ConfigOf(*Clock::Find(scene));
+        const auto run = A::NextLeaving(At(16, 40), config);
+        ASSERT_TRUE(run);
+        KestrelGuestsComponent guests;
+        guests.Coaches.Add(G::CoachRun{ run->At, 0, 290, 10 });
+        G::Guest guest;
+        guest.Id = Lifts::kGuestRiderBit | 1'009; // in coach 9
+        guest.Act = G::Activity::Waiting;
+        guest.About = G::Errand::Coach;
+        guest.Where = A::Pack(A::Places::kStop);
+        guest.Destination = run->At;
+        guest.Since = run->Leaves - A::Tuning::kBoardSeconds;
+        guest.WakeAt = run->Leaves;
+        TArray<ValleyVisuals::Coach> coaches;
+        std::optional<glm::vec3> before;
+        f32 farthest = 0.0f, goes = 0.0f;
+        for (f64 now = static_cast<f64>(guest.Since); now < static_cast<f64>(run->Leaves); now += 0.1)
+        {
+            ValleyVisuals::PlaceCoaches(world.Valley, &guests, config, now, coaches);
+            ASSERT_EQ(coaches.Num(), 10);
+            const auto figure = ValleyVisuals::Person(world.Valley, guest, now, { .From = static_cast<f64>(guest.Since), .AtOnce = true, .Coaches = coaches, .Calendar = config });
+            if (!figure)
+                break;
+            if (before)
+            {
+                farthest = std::max(farthest, glm::distance(*before, figure->At.Position));
+                goes += glm::distance(*before, figure->At.Position);
+            }
+            before = figure->At.Position;
+        }
+        ASSERT_TRUE(before);
+        EXPECT_GT(goes, 40.0f);
+        EXPECT_LT(farthest, 1.2f) << "in a tenth of a second";
+        EXPECT_LT(glm::distance(*before, coaches[9].At.Position), 6.0f) << "gets in";
+    }
+
 
     // Acceptance: never on or off the screen in one frame. At the watch speed, over the
     // coach in the morning and one in the afternoon, whoever is drawn for the first time or the last is at

@@ -2099,7 +2099,7 @@ export function mcpFailed(response: unknown): boolean {
 }
 
 /** Use the same checkout and branch checks for PostToolUse as for pre-recorded runs. */
-async function recordEvidence(deps: Deps, cwd: string, work: ($: Engine, identity: Extract<LedgerKeyLookup, { kind: 'ok' }>) => Promise<void>): Promise<void> {
+async function recordEvidence(deps: Deps, cwd: string, work: ($: Engine, identity: Extract<LedgerKeyLookup, { kind: 'ok' }>) => Promise<unknown>): Promise<void> {
   const identity = await lookupLedgerKey(deps, cwd)
   if (identity.kind === 'error') {
     throw new Error(identity.why)

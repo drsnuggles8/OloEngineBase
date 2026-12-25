@@ -8,10 +8,10 @@
 
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { formatRefusal, refusals } from '../../olo-command-guards/hooks/guards.ts'
@@ -31,6 +31,10 @@ const childEnv = (extra: Record<string, string> = {}) => {
 }
 const MODS = resolve(HERE, '..', '..')
 
+/** Every checkout of this run lives in this one folder, so the teardown removes all of them. */
+const RUN_DIR = mkdtempSync(join(tmpdir(), 'olo-codex-'))
+after(() => rmSync(RUN_DIR, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
+
 type Call = { argv: string[]; options: RunOptions }
 type Responder = (argv: string[], options: RunOptions) => RunResult | undefined
 
@@ -39,7 +43,7 @@ const missing: RunResult = { exitCode: 127, stdout: '', stderr: 'ENOENT' }
 
 /** A checkout on disk (optionally with the settings guards' scripts) and Deps whose processes `respond` answers. */
 function setup(options: { settingsGuards?: boolean; stopHook?: boolean; branch?: string; respond?: Responder } = {}) {
-  const base = mkdtempSync(join(tmpdir(), 'olo-codex-'))
+  const base = mkdtempSync(join(RUN_DIR, 'checkout-'))
   const top = join(base, 'repo').replace(/\\/g, '/')
   mkdirSync(join(top, '.git'), { recursive: true })
   if (options.settingsGuards === true || options.stopHook === true) {

@@ -335,7 +335,7 @@ namespace Kestrel::Guests
             return at % kSecondsPerDay >= open ? Patrol::Find(scene) : nullptr;
         }
 
-        void Build(const Scene& scene, RoutingCache& cache, u64 at)
+        void Build(const Scene& scene, RoutingCache& cache, u64 at, const KestrelPatrolComponent* patrol)
         {
             cache.NodeIds.Reset();
             cache.OutStart.Reset();
@@ -407,7 +407,6 @@ namespace Kestrel::Guests
                 }
             }
 
-            const auto* patrol = HoldingPatrol(scene, at);
             for (const auto& [id, segment] : network->GetGraph().Segments)
             {
                 // A run waits for its opening sweep (#1857).
@@ -695,7 +694,7 @@ namespace Kestrel::Guests
         return { stop->first, state, static_cast<f32>(std::sqrt(stop->second)) };
     }
 
-    void RefreshRouting(const Scene& scene, RoutingCache& cache, u64 at)
+    void RefreshRouting(const Scene& scene, RoutingCache& cache, u64 at, bool sweptByThen)
     {
         const u64 network = PisteNetwork::RevisionOf(scene);
         const auto* site = Construction::Find(scene);
@@ -720,7 +719,7 @@ namespace Kestrel::Guests
         // No lift has the ID 0, so it ends their list; the patrol's own number, 0 without one,
         // always stands before the schools'. No list can be read as part of another.
         Mix(liftKey, 0);
-        const auto* patrol = HoldingPatrol(scene, at);
+        const auto* patrol = sweptByThen ? nullptr : HoldingPatrol(scene, at);
         Mix(liftKey, patrol ? patrol->SweepRevision + 1 : 0);
         // A ski school's staffing and the snow it teaches on change no construction record.
         for (const SkiSchool::School& school : SkiSchool::SchoolsOf(scene))
@@ -735,7 +734,7 @@ namespace Kestrel::Guests
         if (cache.Valid && cache.NetworkRevision == network && cache.ConstructionRevision == construction && cache.Content == fingerprint &&
             cache.LiftKey == liftKey)
             return;
-        Build(scene, cache, at);
+        Build(scene, cache, at, patrol);
         cache.NetworkRevision = network;
         cache.ConstructionRevision = construction;
         cache.Content = fingerprint;

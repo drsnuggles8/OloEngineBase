@@ -468,6 +468,11 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(run(60, still));
         EXPECT_EQ(GC::LookAheadRuns(scene), looked + 1) << "the order was seen";
         EXPECT_TRUE(Places(scene, GC::Members(scene)).contains(astray)) << "turned away, it sets off on foot when the clock runs (#2209)";
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, pause(false)));
+        ASSERT_NO_FATAL_FAILURE(run(120, [](u32) {}));
+        const auto after = Places(scene, GC::Members(scene));
+        ASSERT_TRUE(after.contains(astray));
+        EXPECT_GT(glm::distance(after.at(astray), held.at(astray)), 1.0f) << "and does";
     }
 
     // A game saved while it is watched, in the middle of a tick, comes back at the watch

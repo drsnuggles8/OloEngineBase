@@ -509,11 +509,13 @@ namespace Kestrel::Guests
                     GoToStation(context, guest, at, guest.Where);
                     return;
                 case Errand::Station:
+                case Errand::Opening:
                 {
-                    guest.Spot = guest.Destination;
+                    if (guest.About == Errand::Station)
+                        guest.Spot = guest.Destination;
                     if (!MeetingPlace(context.World, guest))
                     {
-                        // Its lift was built away while it walked there.
+                        // Its lift was built away while it walked there, or waited for the opening.
                         guest.Leaving = Departure::NoTerrain;
                         SetOffHome(context, guest, at);
                         return;
@@ -525,9 +527,6 @@ namespace Kestrel::Guests
                         EnterMountain(context, guest, at);
                     return;
                 }
-                case Errand::Opening:
-                    EnterMountain(context, guest, at);
-                    return;
                 case Errand::Home:
                     // Hurt or fetched, it goes with the coach wherever it lives.
                     if (guest.Act == Activity::Brought || guest.Destination == kStopPlace)
@@ -908,21 +907,8 @@ namespace Kestrel::Guests
             Component& guests = context.Guests;
             for (auto run = Arrival::NextEntering(start, context.Config); run && run->Enters() < end; run = Arrival::NextEntering(run->Enters() + 1, context.Config))
             {
-                const bool last = run->At >= CloseOf(context.Config, run->At);
-                u32 owed = 0;
-                for (const Guest& guest : guests.Present)
-                {
-                    const bool byCoach = !guest.FromVillage || guest.Act == Activity::Brought;
-                    if (guest.Act != Activity::Departed && byCoach && guest.About != Errand::Coach && (last || guest.About == Errand::Home))
-                        ++owed;
-                }
-                const auto known = std::ranges::find(guests.Coaches, run->At, &CoachRun::At);
-                if (known == guests.Coaches.end() && owed == 0)
-                    continue; // the one coach that always comes
-                CoachRun& sent = RunOf(guests, run->At);
-                const auto coaches = [](u32 people)
-                { return (people + Arrival::Tuning::kCoachSeats - 1) / Arrival::Tuning::kCoachSeats; };
-                sent.Coaches = std::max({ 1u, coaches(sent.In), coaches(sent.Out + owed) });
+                if (const u32 coaches = CoachesNeeded(guests, context.Config, *run); coaches > 0)
+                    RunOf(guests, run->At).Coaches = coaches;
             }
             i32 gone = 0;
             while (gone < guests.Coaches.Num())
@@ -2504,6 +2490,25 @@ namespace Kestrel::Guests
         return true;
     }
 
+    u32 CoachesNeeded(const KestrelGuestsComponent& guests, const CalendarConfig& config, const Arrival::Run& run)
+    {
+        const bool last = run.At >= CloseOf(config, run.At);
+        u32 owed = 0;
+        for (const Guest& guest : guests.Present)
+        {
+            const bool byCoach = !guest.FromVillage || guest.Act == Activity::Brought;
+            if (guest.Act != Activity::Departed && byCoach && guest.About != Errand::Coach && (last || guest.About == Errand::Home))
+                ++owed;
+        }
+        const auto known = std::ranges::find(guests.Coaches, run.At, &CoachRun::At);
+        if (known == guests.Coaches.end() && owed == 0)
+            return 0;
+        const CoachRun sent = known != guests.Coaches.end() ? *known : CoachRun{ run.At };
+        const auto coaches = [](u32 people)
+        { return (people + Arrival::Tuning::kCoachSeats - 1) / Arrival::Tuning::kCoachSeats; };
+        return std::max({ 1u, coaches(sent.In), coaches(sent.Out + owed) });
+    }
+
     Census CountGuests(const KestrelGuestsComponent& guests)
     {
         Census census;
@@ -2648,7 +2653,8 @@ namespace Kestrel::Guests
             const u64 house = Arrival::Pack(Arrival::HouseOf(guest.Id).At);
             if (guest.FromVillage && station && !Arrival::WalkSeconds(valley, Arrival::Unpack(house), *station))
                 guest.FromVillage = 0;
-            const auto run = guest.FromVillage ? std::nullopt : Arrival::NextEntering(at, config);
+            // Not one that enters in this very second: how many coaches it has is settled.
+            const auto run = guest.FromVillage ? std::nullopt : Arrival::NextEntering(at + 1, config);
             // Its own few seconds: people do not leave a coach or their houses all at once.
             const u64 own = (guest.Id * 0x9E3779B97F4A7C15ull) >> 40;
             if (run)
@@ -3079,6 +3085,8 @@ namespace Kestrel::Guests
             .Name = "Guests",
             .Writes = writes,
             .RngDomains = domains,
+            .Prepare = [](Scene& scene, const CalendarConfig&, const ClockState&)
+            { Arrival::PrepareIfReadable(scene); }, // or the coaches are not due in the first step after a load
             .NextTick = &NextTick,
             .Tick = &Tick,
             .Event = &OnEvent,

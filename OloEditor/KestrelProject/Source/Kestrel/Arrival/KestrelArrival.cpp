@@ -359,7 +359,7 @@ namespace Kestrel::Arrival
         Read(scene, site, false);
     }
 
-    void PrepareForPicture(Scene& scene)
+    void PrepareIfReadable(Scene& scene)
     {
         if (auto* site = const_cast<KestrelConstructionComponent*>(Construction::Find(std::as_const(scene))))
             Read(scene, *site, true);
@@ -439,9 +439,9 @@ namespace Kestrel::Arrival
             const auto gate = Construction::QueryAvailability(scene, record.Id);
             if (!gate || !gate->AcceptsOrdinaryGuests())
                 continue;
-            // In front of the side people come from.
+            // One door, on the side of the coach stop: whoever comes from the village walks round to it.
             const f64 x = record.Center.x * 100.0, z = record.Center.z * 100.0;
-            const f64 dx = from.X - x, dz = from.Z - z;
+            const f64 dx = Places::kStop.X - x, dz = Places::kStop.Z - z;
             const f64 away = std::sqrt(dx * dx + dz * dz);
             const f64 reach = 50.0 * std::max(record.Size.x, record.Size.z) + 150.0;
             const f64 share = away > reach ? reach / away : 0.0;

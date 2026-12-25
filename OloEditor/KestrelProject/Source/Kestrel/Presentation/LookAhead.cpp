@@ -2,6 +2,7 @@
 
 #include "Kestrel/Presentation/LookAhead.h"
 
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -111,7 +112,7 @@ namespace Kestrel::LookAhead
         const auto* lifts = Lifts::Find(scene);
         const auto& commands = scene.GetGameState().Commands;
         const State::Key key{ clock->State.Now, clock->State.DeliveredAtNow, commands.GetAppliedCount(), commands.GetWorldEpoch(), guests->Revision,
-                              lifts ? lifts->Revision : 0 };
+                              lifts ? lifts->Revision : 0, Arrival::Of(std::as_const(scene)) != nullptr };
         if (key == state.Seen)
             return;
         OLO_PERF_SCOPE_AUTO("Kestrel.LookAhead");

@@ -1129,6 +1129,14 @@ namespace Kestrel::GuestCrowd
             out.Hold = std::clamp(phase, 0.0f, kLastPhase);
         }
 
+        // On the back on the sled's boards.
+        void OnSled(f32 animation, u64 id, Proxy& out)
+        {
+            out.Pose = Clip::OnSled;
+            out.Seconds = animation + 10.0f * Unit(id, 3);
+            out.Hold = -1.0f;
+        }
+
         // Of the falls there are for the speed, the one drawn by `share`. A set may play another
         // fall's clip for it: then it is that one altogether, in its length and its slide.
         [[nodiscard]] Tumble FallOf(const GuestMotion::Set& motion, bool beginner, f32 speed, f32 seconds, f32 share)
@@ -1555,7 +1563,7 @@ namespace Kestrel::GuestCrowd
             out.Along = crashAt + further;
             if (casualty && casualty->Taken > 0.0f)
             {
-                // On the sled, on its back, straight down its lane. Whoever lay another way is turned over at
+                // On the sled, on its back, straight down its lane. However it lay, it is laid on it at
                 // once: the rescuers stand before them.
                 RunLine sled(path, guest, motion, cruising);
                 sled.Cycles = sled.Width = 0.0f;
@@ -1569,8 +1577,7 @@ namespace Kestrel::GuestCrowd
                 const glm::vec3 level = RunLine::Flat(here);
                 out.Ground = glm::normalize(glm::cross(here.Tangent, glm::vec3(level.z, here.CrossGrade, -level.x)));
                 out.Upright = 0.0f;
-                out.Pose = Clip::Lie;
-                out.Hold = 0.25f * static_cast<f32>(LiesAs(Clip::FallSlide));
+                OnSled(animation, guest.Id, out);
                 return true;
             }
             if (down <= 0.0 || after < down)
@@ -1909,7 +1916,7 @@ namespace Kestrel::GuestCrowd
             return true;
         }
 
-        // Whoever lies on a sled is this far above the snow.
+        // The sled's boards are this far above the snow.
         constexpr f32 kSledHeight = 0.28f;
 
         // Steps on foot: the Shuffle clip until there is a walking one. At the watch speed a
@@ -1991,8 +1998,7 @@ namespace Kestrel::GuestCrowd
                     Step(figure->Walked, world.Watching, animation, guest.Id, out);
                     break;
                 case ValleyVisuals::Look::Lie:
-                    out.Pose = Clip::Lie;
-                    out.Hold = 0.25f * static_cast<f32>(LiesAs(Clip::FallSlide));
+                    OnSled(animation, guest.Id, out);
                     break;
             }
             out.Ground = figure->Up;
@@ -3116,7 +3122,7 @@ namespace Kestrel::GuestCrowd
         }
         auto& state = *found;
         // Before anything reads it: the ticks ahead run on a copy, which has no terrain to read.
-        Arrival::PrepareForPicture(scene);
+        Arrival::PrepareIfReadable(scene);
         // A new game has a patrol before it has a run: the models load with the first people.
         const auto* patrol = Patrol::Find(std::as_const(scene));
         if (!state.Created && (Guests::Find(scene) || (patrol && !patrol->Crew.IsEmpty())))

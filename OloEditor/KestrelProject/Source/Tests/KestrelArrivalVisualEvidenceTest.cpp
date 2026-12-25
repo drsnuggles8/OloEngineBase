@@ -5,8 +5,8 @@
 // clear winter morning of First Descent.
 // Run in its own process with OLO_KESTREL_ARRIVAL=vulkan or gl. Nothing is shown on screen.
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/arrival/.
-// OLO_KESTREL_ARRIVAL_FILM=morning or evening writes numbered frames of the stop at the watch
-// speed instead, 15 a second.
+// OLO_KESTREL_ARRIVAL_FILM=morning or afternoon writes numbered frames of one coach at the stop
+// instead: 15 a second, four times as fast as the watch speed, two minutes and a quarter in all.
 
 #include "OloEnginePCH.h"
 
@@ -73,7 +73,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
         const bool vulkan = *mode == "vulkan";
         const auto film = Env::Get("OLO_KESTREL_ARRIVAL_FILM").value_or("");
-        ASSERT_TRUE(film.empty() || film == "morning" || film == "evening") << film;
+        ASSERT_TRUE(film.empty() || film == "morning" || film == "afternoon") << film;
 
         VisualCaptureDevice device;
         ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL arrival in the start valley"));
@@ -163,6 +163,7 @@ namespace Kestrel::Tests
                     if (auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(cable.Symbol)))
                     {
                         entity->GetComponent<UIImageComponent>().m_IconName.clear();
+                        entity->GetComponent<UIImageComponent>().m_Color.a = 0.0f; // or a plain square is left
                         entity->GetComponent<UIPanelComponent>() = {};
                         entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
                     }
@@ -203,17 +204,17 @@ namespace Kestrel::Tests
         {
             const auto minutes = [&](u64 hour, u64 minute)
             { return today + kDay + (hour * 60 + minute) * 60; };
-            const auto [from, to] = film == "morning" ? std::pair{ minutes(8, 5), minutes(8, 50) } : std::pair{ minutes(16, 25), minutes(17, 26) };
+            const auto [from, to] = film == "morning" ? std::pair{ minutes(8, 33), minutes(8, 42) } : std::pair{ minutes(14, 33), minutes(14, 42) };
             ASSERT_NO_FATAL_FAILURE(advance(from));
             const View view = strategy("Film", stop, 95.0f);
             for (int i = 0; i < kWarmupFrames; ++i)
                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                      { frame(view, 1.0f / 60.0f); }));
             ASSERT_NO_FATAL_FAILURE(order(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
-            for (u32 i = 0; i < 2'000 && Clock::Now(*scene) < to; ++i)
+            for (u32 i = 0; i < 2'100 && Clock::Now(*scene) < to; ++i)
             {
                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
-                                                     { frame(view, 1.0f / 15.0f); }));
+                                                     { frame(view, 4.0f / 15.0f); }));
                 ASSERT_FALSE(CaptureUIComposite(directory / film / std::format("{:05}.png", i)).empty());
             }
             EXPECT_GE(Clock::Now(*scene), to);

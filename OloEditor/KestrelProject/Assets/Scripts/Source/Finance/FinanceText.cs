@@ -141,7 +141,7 @@ namespace Kestrel
                 : $"Today {HudFormat.Number((long)d.CandidatesToday)} considered a visit: {HudFormat.Number((long)d.VisitingToday)} came, " +
                   $"{HudFormat.Number((long)d.ChoseNotToVisitToday)} stayed at home.";
             if (nobodyReaches)
-                return $"{count}\nNo open lift can be reached from the coach stop, so nobody comes. Start a lift near the stop, or bring a run down to one.";
+                return $"{count}\nNo open lift can be reached from the coach stop, so nobody {(d.VisitingToday > 0 ? "else " : "")}comes. Start a lift near the stop.";
             var draws = new List<string>();
             var deters = new List<string>();
             void Weigh(long points, string good, string bad)
