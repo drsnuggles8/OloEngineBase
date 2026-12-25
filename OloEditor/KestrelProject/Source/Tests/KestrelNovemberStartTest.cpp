@@ -510,10 +510,16 @@ namespace Kestrel::Tests
     // stand in that very hour by day, and on the next morning when the snow came overnight.
     TEST(KestrelNovemberStart, AnAdvanceStopsInTheHourTheFirstRunGetsItsSnow)
     {
-        u32 byDay = 0;
-        for (const std::string_view rating : { "kestrel.piste_rule.eu_red", "kestrel.piste_rule.eu_black" })
+        struct Winter
         {
-            SCOPED_TRACE(rating);
+            u64 Number;
+            std::string_view Rating;
+            bool OpensByDay;
+        };
+        // The first gets its snow in the evening of 15 December, the second at midday.
+        for (const Winter winter : { Winter{ 725'839, "kestrel.piste_rule.eu_red", false }, Winter{ 100'005, "kestrel.piste_rule.eu_blue", true } })
+        {
+            SCOPED_TRACE(winter.Number);
             Ref<Scene> scene;
             u64 run = 0;
             CalendarConfig config;
@@ -528,7 +534,7 @@ namespace Kestrel::Tests
             // To the lifts' opening on 15 December, with a tow and a run the player has opened.
             const auto play = [&]
             {
-                scene = NewGame(Json::object(), 725'839);
+                scene = NewGame(Json::object(), winter.Number);
                 World::OpenResort(*scene);
                 scene->OnUpdateRuntime(Timestep{ 0.0f });
                 ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kNewGameMorning));
@@ -536,7 +542,7 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
                 const u64 lift = records.Last().Id;
                 auto trail = FirstDescent::Run(*scene, *LiftTool::FindBuilt(*scene, lift));
-                trail.Advertised = ContentRef::FromId(rating);
+                trail.Advertised = ContentRef::FromId(winter.Rating);
                 ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, trail));
                 run = records.Last().Id;
                 ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ lift }));
@@ -554,10 +560,8 @@ namespace Kestrel::Tests
             ASSERT_EQ(Snow::AnyOpenRun(*scene), run) << "no snow for the run in this winter's December";
             const u64 hour = opens % kSecondsPerDay;
             const bool day = hour > config.LiftsOpenSecond && hour < config.LiftsCloseSecond;
+            ASSERT_EQ(day, winter.OpensByDay) << "this winter opens its run at " << hour / 3600 << ":00 now; choose another one";
             const u64 morning = opens - hour + (hour > config.LiftsOpenSecond ? kSecondsPerDay : 0) + config.LiftsOpenSecond;
-            RecordProperty(std::format("opens_{}", rating.substr(rating.size() - 3)), std::format("day {} at {}:00", opens / kSecondsPerDay, hour / 3600));
-            std::cout << rating << " opens on day " << opens / kSecondsPerDay << " at " << hour / 3600 << ":00" << std::endl;
-            byDay += day ? 1 : 0;
 
             ASSERT_NO_FATAL_FAILURE(play());
             const auto& clock = *Clock::Find(*scene);
@@ -581,7 +585,6 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + 3 * kSecondsPerDay));
             EXPECT_EQ(alerts(), raised);
         }
-        EXPECT_GT(byDay, 0u) << "no run of this winter opens by day: the advance's own alert was not tried";
     }
 
     // Prints what a player's first open days are like, hour by hour: who comes, who waits and how long.
