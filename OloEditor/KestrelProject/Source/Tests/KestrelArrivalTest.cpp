@@ -666,9 +666,9 @@ namespace Kestrel::Tests
 
     // ── The picture ─────────────────────────────────────────────────────────
 
-    // Whoever comes to the stop in the last seconds and has a seat in the last of ten coaches
-    // runs there from its place on the stop. It is not suddenly beside the coach.
-    TEST(KestrelArrival, WhoeverIsLateRunsToTheLastCoach)
+    // Whoever comes to the stop in the last seconds and has a seat in the last of ten coaches gets into the front
+    // one instead, from its place on the stop. It is not suddenly beside the coach. And how skis are carried.
+    TEST(KestrelArrival, WhoeverIsLateTakesTheFrontCoachAndSkisAreCarriedToTheLift)
     {
         Resort resort;
         ASSERT_NO_FATAL_FAILURE(resort.Open());
@@ -708,9 +708,9 @@ namespace Kestrel::Tests
             before = figure->At.Position;
         }
         ASSERT_TRUE(before);
-        EXPECT_GT(goes, 40.0f);
-        EXPECT_LT(farthest, 1.2f) << "in a tenth of a second";
-        EXPECT_LT(glm::distance(*before, coaches[9].At.Position), 6.0f) << "gets in";
+        EXPECT_GT(goes, 12.0f);
+        EXPECT_LT(farthest, 0.35f) << "in a tenth of a second";
+        EXPECT_LT(glm::distance(*before, coaches[0].At.Position), 6.0f) << "gets in";
 
         // The owner's order (#2209): out of the coach on foot, the skis from its back onto the shoulder, carried to
         // the lift, and put on there. In the evening the same backwards.

@@ -1485,6 +1485,13 @@ namespace Kestrel::ValleyVisuals
                 if (!run || now < static_cast<f64>(run->At) + kBoardFrom)
                     return leaning({ spot, Look::Carry });
                 const f64 leaves = static_cast<f64>(run->Leaves);
+                // Too late to walk to its own coach: into the front one, which stands nearest.
+                if (begin + WithTheCoachTakes(world, *coach, guest.Id, spot) > leaves - 2.0)
+                {
+                    const auto front = std::ranges::find_if(seen.Coaches, [&](const Coach& other)
+                                                            { return other.Run == guest.Destination && other.Index == 0; });
+                    coach = front != seen.Coaches.end() ? &*front : coach;
+                }
                 const f64 turn = static_cast<f64>(run->At) + kBoardFrom + kBoardSpread * Unit(guest.Id, 46);
                 const f64 latest = leaves - std::max(kBoardUntil, WithTheCoachTakes(world, *coach, guest.Id, spot) + 3.0);
                 const f64 boards = std::max(begin, std::min(turn, latest)); // not before it is there
