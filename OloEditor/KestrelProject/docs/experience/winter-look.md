@@ -67,6 +67,8 @@ from the first view about 4 % at 5 km and 8 % at 10 km, along the valley floor 1
 are black in the morning (owner, 2026-12-24). It is far brighter than the ground, and at 35 % it hid the valley from high above. So it
 lies low: by height, not by distance (`FogSettings`, Mode 0 with a far `Start`), which leaves about 5 % for an eye 5 km up at noon. With the
 sun low it is 2.2 times as thick. The sums behind it: [mountain quality standard](../content/mountain-quality-standard.md#the-haze-in-numbers).
+Under cloud and in snowfall it was halved on 2026-12-25 (owner): a slope 6 km away and 300 m below the eye is covered to 15 % under cloud
+and 40 % in snowfall, where the first version had 28 % and 64 %. Rain has 50 %.
 A save keeps the haze it was made with.
 
 `KestrelShell.olo` must carry the same `FogSettings`: the runtime keeps the menu on screen while the game loads only if both scenes' render

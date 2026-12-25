@@ -961,6 +961,9 @@ namespace Kestrel::Tests
             EXPECT_NEAR(fog.AirShare, 0.55f, 1e-6f);
             EXPECT_NEAR(fog.HeightOffset, 700.0f, 1e-3f);
             EXPECT_LT(glm::distance(clear.FogColor, glm::vec3(0.50f, 0.62f, 0.80f)), 1e-5f);
+            // Half of what they first had (owner, 2026-12-25).
+            EXPECT_NEAR(weatherOf(each).m_PresetOvercast.FogDensity, 0.000035f, 1e-9f);
+            EXPECT_NEAR(weatherOf(each).m_PresetSnow.FogDensity, 0.00011f, 1e-9f);
         }
 
         // The share of a place the haze covers, as computeHeightFog in FogCommon.glsl has it.
@@ -982,6 +985,13 @@ namespace Kestrel::Tests
         const f32 at10km = share(weather.m_PresetClear, 1'000.0f, 700.0f, 10'000.0f);
         EXPECT_GT(at10km, 2.0f * at3km);
         EXPECT_GT(share(weather.m_PresetClear, 150.0f, 600.0f, 5'000.0f), 0.10f);
+
+        // The other side of the valley, 6 km away: under cloud nearly as on a clear day, and seen in snowfall.
+        const f32 underCloud = share(weather.m_PresetOvercast, 1'000.0f, 700.0f, 6'000.0f);
+        EXPECT_GT(underCloud, share(weather.m_PresetClear, 1'000.0f, 700.0f, 6'000.0f));
+        EXPECT_LT(underCloud, 0.20f);
+        EXPECT_GT(share(weather.m_PresetSnow, 1'000.0f, 700.0f, 6'000.0f), underCloud);
+        EXPECT_LT(share(weather.m_PresetSnow, 1'000.0f, 700.0f, 6'000.0f), 0.50f) << "snowfall hides the other side of the valley";
 
         // What it adds to a black mountain 6 km away.
         const auto added = [&share](const WeatherPreset& preset)

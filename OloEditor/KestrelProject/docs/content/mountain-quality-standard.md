@@ -2,9 +2,8 @@
 
 Status: **direction approved by the owner on 2026-12-22** (#2173), on previews drawn without the engine. After the first round he
 asked for less haze at noon, for the shadows between mountains, and for bare ground that is less grainy and more real. The second
-round he called an "overall good improvement", with the stones low on the slopes still "a bit flat". The third, with new debris and
-new snow edges, he has not seen yet. The look in the game itself
-is judged once it is built. The page serves
+round he called an "overall good improvement", with the stones low on the slopes still "a bit flat". **He approved the look
+in the game on 2026-12-25**, on bare ground, in rain and in winter. The page serves
 [U-01](../experience/art-direction.md#u-01) (photoreal, romantic Alpine realism) and
 [U-17](../experience/art-direction.md#u-17) (the expected preset looks amazing). It extends the environment quality standard for
 trees, rock and ground (`environment-quality-standard.md`, #2166), which covers what stands on the mountain and the ground within
@@ -118,7 +117,8 @@ a clear day (blue light: 1.6 times that):
 | same, to a summit 20 km away | 9 % | 19 % |
 | along the valley floor, 3 km | 14 % | 28 % |
 
-The far ranges get less than the previews showed (30 % at 20 km). Whether that is enough for lines 16 and 17 is judged in the game.
+The far ranges get less than the previews showed (30 % at 20 km). **Approved by the owner on 2026-12-25** from pictures of the game, with half the
+haze under cloud (3.5 · 10⁻⁵ per metre at 1500 m) and in snowfall (1.1 · 10⁻⁴), green far slopes, and rock where the survey found it.
 
 ## Sun and sky
 
