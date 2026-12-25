@@ -77,7 +77,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $Sound) { $env:OLO_AUDIO_SILENT = '1' }
+if ($Sound) {
+    # Left by an earlier silent run in the same PowerShell session.
+    Remove-Item Env:OLO_AUDIO_SILENT -ErrorAction SilentlyContinue
+} else {
+    $env:OLO_AUDIO_SILENT = '1'
+}
 Add-Type -AssemblyName System.Drawing
 
 # --- Win32 plumbing -------------------------------------------------------

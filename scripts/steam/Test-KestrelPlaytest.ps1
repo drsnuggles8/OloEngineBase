@@ -86,7 +86,7 @@ if ($SoftwareOpenGLDirectory) {
 
 $required = @(
     'KESTREL.exe', 'game.manifest', 'Assets/AssetPack.olopack',
-    'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo', 'Scenes/Scenes/KestrelStress.olo', 'Assets/Audio/ResortSound.yaml', 'Assets/Audio/Beds/Wind.wav', 'Assets/Credits/Credits.yaml',
+    'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo', 'Scenes/Scenes/KestrelStress.olo', 'Assets/Audio/ResortSound.yaml', 'Assets/Credits/Credits.yaml',
     'Resources/Scripts/OloEngine-ScriptCore.dll', 'Resources/Scripts/Kestrel-Scripting.dll',
     'mono/lib/mono/4.5/mscorlib.dll', 'msvcp140.dll', 'vcruntime140.dll',
     'shaderc_shared.dll', 'shaderc_shared.dll.LICENSE.txt', 'assets/shaders/Basic3D.glsl'
@@ -102,6 +102,16 @@ if ($archive) {
     if ((Get-Content -LiteralPath "$isolated/README.txt" -Raw) -notmatch 'KESTREL\.exe --rhi=vulkan') {
         throw 'The README does not say how to start on Vulkan.'
     }
+}
+# The clips are the ones the packaged bed file names: any of them can be replaced by a recording.
+$bedFile = Join-Path $isolated 'Assets/Audio/ResortSound.yaml'
+if (Test-Path -LiteralPath $bedFile -PathType Leaf) {
+    $bedText = (Get-Content -LiteralPath $bedFile -Raw) -replace '(?m)^\s*#.*$', ''
+    $clips = @([regex]::Matches($bedText, '\bClip:\s*["'']?([^"'',}#\r\n]+)') | ForEach-Object { $_.Groups[1].Value.Trim() })
+    if ($clips.Count -eq 0 -or $clips.Count -ne [regex]::Matches($bedText, '\bName:').Count) {
+        throw "Assets/Audio/ResortSound.yaml names $($clips.Count) clips, not one for every bed."
+    }
+    $required += $clips | ForEach-Object { "Assets/$_" }
 }
 foreach ($file in $required) {
     $path = Join-Path $isolated $file

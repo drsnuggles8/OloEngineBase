@@ -430,6 +430,73 @@ class RunBenchmark(unittest.TestCase):
                     process.kill()
 
 
+@unittest.skipUnless(PWSH and sys.platform == "win32", "the packaged game is Windows only")
+class PlaytestCheck(unittest.TestCase):
+    """Test-KestrelPlaytest.ps1 up to its check of the package's files."""
+
+    BEDS = """# Clip: a comment names no clip
+Beds:
+  - {Name: Wind, Clip: Audio/Beds/WindRecorded.wav, GainDb: -4}
+  - Name: Rain
+    Clip: "Audio/Beds/Rain.wav"  # the old one
+"""
+
+    def check(self, beds: str, clips: tuple[str, ...]) -> str:
+        script = (STEAM / "Test-KestrelPlaytest.ps1").read_text(encoding="utf-8")
+        required = re.search(r"(?s)\$required = @\((.*?)\n\)", script)
+        assert required
+        with tempfile.TemporaryDirectory() as folder:
+            package = Path(folder) / "package"
+            files = [name for name in re.findall(r"'([^']+)'", required[1])] + [f"Assets/Audio/Beds/{clip}" for clip in clips]
+            for name in files:
+                (package / name).parent.mkdir(parents=True, exist_ok=True)
+                (package / name).write_text("content", encoding="utf-8")
+            (package / "Assets/Audio/ResortSound.yaml").write_text(beds, encoding="utf-8")
+            done = subprocess.run(
+                [PWSH, "-NoProfile", "-NonInteractive", "-File", str(STEAM / "Test-KestrelPlaytest.ps1")]
+                + ["-PackagePath", str(package), "-EvidenceDirectory", str(Path(folder) / "evidence")],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=NO_WINDOW,
+            )  # fmt: skip
+            self.assertNotEqual(done.returncode, 0)
+            return squeezed(done.stderr)
+
+    def test_the_clips_the_bed_file_names_must_be_there(self) -> None:
+        # The made-up manifest is refused next, so that message means every file was found.
+        self.assertIn("ExpectedaversionedKESTREL", self.check(self.BEDS, ("WindRecorded.wav", "Rain.wav")))
+        self.assertIn("Assets/Audio/Beds/WindRecorded.wav", self.check(self.BEDS, ("Wind.wav", "Rain.wav")))
+        self.assertIn("Assets/Audio/Beds/Rain.wav", self.check(self.BEDS, ("WindRecorded.wav",)))
+        self.assertIn("names1clips", self.check("Beds:\n  - {Name: Wind, Clip: Audio/Beds/Wind.wav}\n  - {Name: Rain}\n", ("Wind.wav",)))
+
+
+@unittest.skipUnless(PWSH, "PowerShell 7 is not installed")
+class DocumentedSweep(unittest.TestCase):
+    """The block of docs/ops/shipping.md that builds the tests of a candidate and runs them."""
+
+    def run_block(self, build: str) -> tuple[subprocess.CompletedProcess[str], bool]:
+        page = (STEAM.parents[1] / "docs/ops/shipping.md").read_text(encoding="utf-8")
+        block = next(b for b in re.findall(r"(?s)```powershell\n(.*?)```", page) if "gtest_sweep.py" in b)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            lock = root / ".claude/skills/run-oloengine/build-lock.ps1"
+            lock.parent.mkdir(parents=True)
+            lock.write_text(build, encoding="utf-8")
+            (root / "block.ps1").write_text("function python { Set-Content swept.txt yes }\n" + block, encoding="utf-8")
+            done = subprocess.run(
+                [PWSH, "-NoProfile", "-NonInteractive", "-File", str(root / "block.ps1")], cwd=root,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=NO_WINDOW,
+            )  # fmt: skip
+            return done, (root / "swept.txt").exists()
+
+    def test_it_sweeps_only_what_it_has_just_built(self) -> None:
+        done, swept = self.run_block("Write-Host '[build-lock] released'; exit 0")
+        self.assertEqual((done.returncode, swept), (0, True), done.stderr)
+        for build in ("exit 3", "Write-Host '[build-lock] superseded - a newer build was queued'; exit 0"):
+            with self.subTest(build):
+                done, swept = self.run_block(build)
+                self.assertFalse(swept)
+                self.assertIn("Kestrel-Testswasnotbuilt", squeezed(done.stderr))
+
+
 @unittest.skipUnless(PWSH, "PowerShell 7")
 class Delivery(unittest.TestCase):
     """What New-KestrelCandidate.ps1 leaves where the owner plays."""
@@ -482,6 +549,25 @@ $gaps = Publish-KestrelCandidate -Target "$Root/out" -Playtest "$Root/KESTREL-CP
             (Path(folder) / "out").mkdir()
             self.assertNotEqual(powershell(self.PUBLISH, str(self.inputs(folder, game="Other/file.txt")), "page").returncode, 0)
             self.assertEqual(list((Path(folder) / "out").iterdir()), [], "an empty folder that was there stays, and stays empty")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows share modes")
+    def test_a_folder_another_delivery_has_reserved_is_left_alone(self) -> None:
+        # The other delivery starts after this one's first look at the folder, and has finished half.
+        other = """param($Root, $Page)
+#body
+$module = Get-Module KestrelPackage
+$held = & $module { param($Target) Lock-KestrelFolder $Target } "$Root/out"
+New-Item -ItemType Directory "$Root/out" | Out-Null
+& $module { function script:Assert-KestrelNewFolder { } }
+Set-Content "$Root/out/theirs.zip" 'theirs'
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            root = self.inputs(folder)
+            done = powershell(other + self.PUBLISH.partition("#body\n")[2], str(root), "page")
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("Anotherdeliveryinto", squeezed(done.stderr))
+            self.assertEqual([p.name for p in (root / "out").iterdir()], ["theirs.zip"])
+            self.assertFalse((root / "out.lock").exists(), "a delivery that ended leaves no reservation")
 
     @unittest.skipUnless(sys.platform == "win32", "drive letters")
     def test_a_drive_that_does_not_exist_is_refused(self) -> None:
