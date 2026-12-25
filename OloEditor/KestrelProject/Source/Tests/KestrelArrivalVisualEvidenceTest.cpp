@@ -226,6 +226,8 @@ namespace Kestrel::Tests
         views.push_back({ "Opening", FirstDescent::kOverlook, FirstDescent::OverlookTarget() });
         views.push_back(strategy("Stop_Strategy120m", stop, 120.0f));
         views.push_back(strategy("Stop_Strategy35m", stop, 35.0f));
+        const glm::vec3 village = onGround(Metres(A::Places::kGate));
+        views.push_back(strategy("Village_Strategy220m", village, 220.0f));
         views.push_back(standing("Stop_EyeHeight", stop, { 1.0f, 0.6f }, 26.0f));
         const auto& road = A::Places::kRoad;
         const auto along = [&](sizet index)
@@ -236,8 +238,6 @@ namespace Kestrel::Tests
         views.push_back(strategy("Road_Strategy900m", along(30), 900.0f));
         views.push_back(standing("Road_EyeHeight", along(30), way(30), 22.0f));
         views.push_back(standing("Gallery_EyeHeight", along(1), way(1), 45.0f));
-        const glm::vec3 village = onGround(Metres(A::Places::kGate));
-        views.push_back(strategy("Village_Strategy220m", village, 220.0f));
         // From the road, where no tree stands in the way.
         views.push_back(standing("Village_EyeHeight", village, Metres(road[road.size() - 6]) - Metres(A::Places::kGate), 34.0f));
         for (const View& view : views)
