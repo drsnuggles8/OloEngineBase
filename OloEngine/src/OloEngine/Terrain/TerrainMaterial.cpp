@@ -721,6 +721,12 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
+        if (keepWeights && HasCPUSplatmaps() && !SyncSplatmapsFromGPU())
+        {
+            OLO_CORE_ERROR("TerrainMaterial: the painted weights could not be read back from the GPU, so they are not copied");
+            return nullptr;
+        }
+
         auto copy = Ref<TerrainMaterial>::Create();
         copy->m_Layers = m_Layers;
         copy->m_LayerCount = m_LayerCount;
@@ -734,7 +740,6 @@ namespace OloEngine
             copy->m_HandPainted = m_HandPainted;
             if (HasCPUSplatmaps())
             {
-                SyncSplatmapsFromGPU();
                 copy->m_CPUSplatmaps = m_CPUSplatmaps;
                 copy->m_SplatmapResolution = m_SplatmapResolution;
                 copy->CreateSplatmapTexturesFromCPU();
@@ -910,36 +915,36 @@ namespace OloEngine
     TArray<u8>& TerrainMaterial::GetSplatmapData(u32 index)
     {
         OLO_CORE_ASSERT(index < 2, "Splatmap index out of bounds");
-        SyncSplatmapsFromGPU();
+        (void)SyncSplatmapsFromGPU();
         return m_CPUSplatmaps[index];
     }
 
     const TArray<u8>& TerrainMaterial::GetSplatmapData(u32 index) const
     {
         OLO_CORE_ASSERT(index < 2, "Splatmap index out of bounds");
-        SyncSplatmapsFromGPU();
+        (void)SyncSplatmapsFromGPU();
         return m_CPUSplatmaps[index];
     }
 
-    void TerrainMaterial::SyncSplatmapsFromGPU() const
+    bool TerrainMaterial::SyncSplatmapsFromGPU() const
     {
         OLO_PROFILE_FUNCTION();
 
         if (!m_CPUSplatmapsStale)
         {
-            return;
+            return true;
         }
-
-        // Cleared first and unconditionally: every failure below is permanent for
-        // this configuration, and leaving the flag set would retry the same doomed
-        // readback on every subsequent splatmap read.
-        m_CPUSplatmapsStale = false;
 
         if (m_SplatmapResolution == 0)
         {
-            return;
+            m_CPUSplatmapsStale = false; // no mirror to refresh
+            return true;
         }
 
+        // Both planes arrive before either is stored: they are one weight field,
+        // and half of it from before a stroke is no state the terrain ever had.
+        // After a failure the mirror stays stale, so the next reader tries again.
+        std::array<TArray64<u8>, 2> readback;
         const sizet expectedBytes = static_cast<sizet>(m_SplatmapResolution) * m_SplatmapResolution * 4;
         for (u32 i = 0; i < 2; ++i)
         {
@@ -948,22 +953,40 @@ namespace OloEngine
                 continue;
             }
 
-            TArray64<u8> readback;
-            if (!m_Splatmaps[i]->GetData(readback))
+            if (!m_Splatmaps[i]->GetData(readback[i]))
             {
                 OLO_CORE_ERROR("TerrainMaterial::SyncSplatmapsFromGPU - Failed to read back splatmap {}", i);
-                continue;
+                return false;
             }
-            if (readback.Num() != expectedBytes)
+            if (readback[i].Num() != expectedBytes)
             {
                 OLO_CORE_ERROR("TerrainMaterial::SyncSplatmapsFromGPU - Splatmap {} readback size mismatch: "
                                "got {} bytes, expected {}",
-                               i, readback.Num(), expectedBytes);
-                continue;
+                               i, readback[i].Num(), expectedBytes);
+                return false;
             }
-            m_CPUSplatmaps[i].Reset();
-            m_CPUSplatmaps[i].Append(readback.GetData(), static_cast<i32>(readback.Num()));
         }
+
+        for (u32 i = 0; i < 2; ++i)
+        {
+            if (m_Splatmaps[i])
+            {
+                m_CPUSplatmaps[i].Reset();
+                m_CPUSplatmaps[i].Append(readback[i].GetData(), static_cast<i32>(readback[i].Num()));
+            }
+        }
+        m_CPUSplatmapsStale = false;
+        return true;
+    }
+
+    void TerrainMaterial::SetSplatmapsForTesting(std::array<Ref<Texture2D>, 2> textures, std::array<TArray<u8>, 2> weights,
+                                                 u32 resolution)
+    {
+        m_Splatmaps = std::move(textures);
+        m_CPUSplatmaps = std::move(weights);
+        m_SplatmapResolution = resolution;
+        m_CPUSplatmapsStale = false;
+        ++m_SplatmapRevision;
     }
 
     void TerrainMaterial::UploadSplatmapRegion(u32 splatmapIndex, u32 x, u32 y, u32 w, u32 h)
@@ -974,9 +997,8 @@ namespace OloEngine
             return;
 
         // The caller reached the mirror through GetSplatmapData(), which synced it
-        // first, so pushing it back puts the two in agreement again.
-        m_CPUSplatmapsStale = false;
-
+        // first. A mirror that is still stale here failed to sync: outside this
+        // region the GPU stays newer, so the flag stays too.
         u32 res = m_SplatmapResolution;
         x = std::min(x, res - 1);
         y = std::min(y, res - 1);

@@ -874,10 +874,6 @@ static const std::set<std::string> kComponentsNotInTuple = {
 //     but ARE persisted by save-games, so they are NOT in this set.
 //   * The four per-tick runtime *StateComponent / UIResolvedRectComponent are
 //     excluded from BOTH (recomputed each frame, never serialized).
-//   * AudioSoundGraphComponent / LocalizedTextComponent ARE in the tuple (they
-//     round-trip through scene YAML) but have no SaveGameComponentSerializer::
-//     Serialize() overload yet, so they cannot appear in the SAVE_COMPONENT list
-//     (it would fail to compile) — excluded here until a serializer is added.
 // A component is in this set iff it has no save serializer. Mirror this with the
 // REGISTER_SAVE_COMPONENT list in SaveGameComponentSerializer.cpp; the guard test
 // SaveGameComponentSerializerCoverageTest fails if the generated lists and the
@@ -891,8 +887,6 @@ static const std::set<std::string> kComponentsNotInSaveGame = {
     "FootIKStateComponent",
     "LocomotionStateComponent",
     "WorldTransformComponent",
-    "AudioSoundGraphComponent",
-    "LocalizedTextComponent",
     // Runtime debris marker (issue #459): spawned at play time, never authored,
     // and transient eye-candy — deliberately not persisted through save-games (a
     // saved mid-explosion would restore orphaned chunks). DestructibleComponent,

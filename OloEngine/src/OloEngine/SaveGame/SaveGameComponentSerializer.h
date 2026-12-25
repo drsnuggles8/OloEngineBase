@@ -50,7 +50,9 @@ namespace OloEngine
     struct ClothComponent;
     struct TextComponent;
     struct ScriptComponent;
+    struct LocalizedTextComponent;
     struct AudioSourceComponent;
+    struct AudioSoundGraphComponent;
     struct AudioListenerComponent;
     struct VideoOverlayComponent;
     struct VideoSurfaceComponent;
@@ -209,7 +211,9 @@ namespace OloEngine
         static void Serialize(FArchive& ar, ClothComponent& c);
         static void Serialize(FArchive& ar, TextComponent& c);
         static void Serialize(FArchive& ar, ScriptComponent& c);
+        static void Serialize(FArchive& ar, LocalizedTextComponent& c);
         static void Serialize(FArchive& ar, AudioSourceComponent& c);
+        static void Serialize(FArchive& ar, AudioSoundGraphComponent& c);
         static void Serialize(FArchive& ar, AudioListenerComponent& c);
         static void Serialize(FArchive& ar, VideoOverlayComponent& c);
         static void Serialize(FArchive& ar, VideoSurfaceComponent& c);

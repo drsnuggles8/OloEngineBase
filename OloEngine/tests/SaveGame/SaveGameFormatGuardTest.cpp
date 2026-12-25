@@ -149,7 +149,8 @@ TEST(SaveGameFormatGuard, AFileFromAnyOtherFormatVersionIsRejectedAtTheHeader)
     SaveGameHeader readBack;
     ASSERT_TRUE(SaveGameFile::ReadHeader(path, readBack)) << "positive control: the current version reads";
 
-    for (const u32 version : { kSaveGameFormatVersion - 1, kSaveGameFormatVersion + 1 })
+    // 60 is the last format released before #2193 took 64.
+    for (const u32 version : { 60u, kSaveGameFormatVersion - 1, kSaveGameFormatVersion + 1 })
     {
         SCOPED_TRACE(version);
         {
@@ -191,7 +192,8 @@ TEST(SaveGameFormatGuard, LoadReportsAnotherFormatVersionAsUnsupportedNotAsCorru
             << "positive control: the current version loads";
     }
 
-    for (const u32 version : { kSaveGameFormatVersion - 1, kSaveGameFormatVersion + 1 })
+    // 60 is the last format released before #2193 took 64.
+    for (const u32 version : { 60u, kSaveGameFormatVersion - 1, kSaveGameFormatVersion + 1 })
     {
         SCOPED_TRACE(version);
         {

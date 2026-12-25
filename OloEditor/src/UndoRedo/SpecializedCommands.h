@@ -400,6 +400,9 @@ namespace OloEngine
             }
 
             m_Material->UploadSplatmapRegion(m_SplatmapIndex, m_RegionX, m_RegionY, m_RegionW, m_RegionH);
+            // The layer rules may have written the weights since the stroke, which
+            // clears this, and Play and a load drop weights without it.
+            m_Material->SetHandPainted(true);
         }
 
         Ref<TerrainMaterial> m_Material;
@@ -501,7 +504,7 @@ namespace OloEngine
             // The GPU heightmap moved; the CPU mirror is now behind it. Marking
             // rather than syncing is the whole point — a chain of undos costs one
             // readback at the next CPU consumer, not one per step.
-            m_TerrainData->MarkGPUModified();
+            m_TerrainData->MarkGPUModified(glm::uvec4(m_RegionX, m_RegionY, m_RegionX + m_RegionW, m_RegionY + m_RegionH));
 
             if (m_ChunkManager)
             {

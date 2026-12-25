@@ -9,6 +9,8 @@
 // OLO_KESTREL_ENVIRONMENT_PATH=ForwardPlus or Deferred draws them on that path and says so in the file name.
 // OLO_KESTREL_ENVIRONMENT_DAY=25 waits for the first clear noon from that day on, for snow on the ground,
 // and OLO_KESTREL_ENVIRONMENT_HOUR=17 takes that hour in place of noon, for a low sun.
+// OLO_KESTREL_ENVIRONMENT_TILES=1 fails a view in which snow ends in straight lines at the borders of
+// the snowpack's 250 m tiles (#2240): DAY=235 with Backlit_1_340m, DAY=45 with Both_4_5km.
 
 #include "OloEnginePCH.h"
 
@@ -16,7 +18,10 @@
 #include "KestrelVisualCapture.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescent.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
+#include "Kestrel/Weather/KestrelMicroclimate.h"
 #include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
@@ -39,6 +44,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -51,7 +57,8 @@ namespace Kestrel::Tests
 
         constexpr u64 kDay = 24 * 3600;
         constexpr u64 kNoon = 12 * 3600;
-        constexpr int kWarmupFrames = 90; // sky bake, terrain pages, clouds and foliage settle
+        constexpr f64 kTileStepLimit = 12.0; // of 255. With flat tiles (#2240) June shows 39 and December 16, spread ones 0 and 7
+        constexpr int kWarmupFrames = 90;    // sky bake, terrain pages, clouds and foliage settle
 
         // A 44 degree slope of the valley with level ground at its foot, facing the winter sun.
         constexpr glm::vec2 kCragSite{ 498.0f, -1602.0f };
@@ -98,6 +105,114 @@ namespace Kestrel::Tests
                     std::cout << "[Times] " << view << ' ' << medians[i].first << " ms " << medians[i].second << '\n';
             }
         };
+
+        // How much the brightness of a picture changes, up or down, across the side between two of the
+        // snowpack's tiles and across lines through the middles of the same two tiles. Only sides between
+        // tiles that differ count, each by its mean over 250 m, so trees and rocks cancel out along it.
+        // Snow that ends at a side makes the step there and none in the middles.
+        // Only the mean over the sides tells: single ones reach an excess of 66 in a good December picture too.
+        struct TileSteps
+        {
+            f64 AtSides = 0.0;
+            f64 AtMiddles = 0.0;
+            f64 Excess = 0.0; // of each side over its own middles, 0 for one without, so that none hides another
+            i32 Sides = 0;
+        };
+
+        TileSteps MeasureTileSteps(const Scene& scene, const std::vector<u8>& pixels, const View& view, const glm::mat4& projection)
+        {
+            const auto& terrain = *Weather::Find(scene)->Microclimate;
+            const glm::mat4 toClip = projection * glm::lookAt(view.Eye, view.Target, glm::vec3(0, 1, 0));
+            // The terrain's frame: absolute metres to UV is affine.
+            const auto uvAt = [&](glm::vec2 at)
+            { return Weather::TerrainUV(terrain, at).value_or(glm::vec2(-1.0f)); };
+            constexpr f32 kProbe = 1000.0f;
+            const glm::vec2 centre = uvAt(glm::vec2(0.0f));
+            const glm::vec2 metresPerUV = kProbe / glm::vec2(uvAt({ kProbe, 0.0f }).x - centre.x, uvAt({ 0.0f, kProbe }).y - centre.y);
+            const auto brightness = [&](glm::vec2 uv) -> std::optional<f64>
+            {
+                const glm::vec2 at = (uv - centre) * metresPerUV;
+                const auto height = C::GroundHeight(scene, at);
+                if (!height)
+                    return std::nullopt;
+                const glm::vec3 ground(at.x, *height, at.y);
+                const glm::vec4 clip = toClip * glm::vec4(ground, 1.0f);
+                if (clip.w <= 1.0f || std::abs(clip.x) > 0.97f * clip.w || std::abs(clip.y) > 0.97f * clip.w)
+                    return std::nullopt;
+                const glm::vec3 toEye = view.Eye - ground;
+                for (f32 t = 0.03f; t < 1.0f; t += 0.03f)
+                {
+                    const glm::vec3 ray = ground + toEye * t;
+                    const auto between = C::GroundHeight(scene, { ray.x, ray.z });
+                    if (between && *between > ray.y)
+                        return std::nullopt;
+                }
+                const auto px = static_cast<i32>((clip.x / clip.w * 0.5f + 0.5f) * static_cast<f32>(kCaptureWidth));
+                const auto py = static_cast<i32>((0.5f - clip.y / clip.w * 0.5f) * static_cast<f32>(kCaptureHeight));
+                f64 sum = 0.0;
+                for (i32 y = py - 1; y <= py + 1; ++y)
+                    for (i32 x = px - 1; x <= px + 1; ++x)
+                    {
+                        const u8* pixel = &pixels[(static_cast<sizet>(y) * kCaptureWidth + static_cast<sizet>(x)) * 4];
+                        sum += 0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2];
+                    }
+                return sum / 9.0;
+            };
+            constexpr i32 kSamples = 12;
+            constexpr f32 kTile = 1.0f / static_cast<f32>(Snow::kTiles);
+            constexpr f32 kAcross = 0.2f * kTile; // 50 m to either side
+            const auto acrossLine = [&](bool alongX, f32 line, i32 tile) -> std::optional<f64>
+            {
+                f64 step = 0.0;
+                i32 seen = 0;
+                for (i32 i = 0; i < kSamples; ++i)
+                {
+                    const f32 along = (static_cast<f32>(tile) + (static_cast<f32>(i) + 0.5f) / static_cast<f32>(kSamples)) * kTile;
+                    const f32 middle = line * kTile;
+                    const auto a = brightness(alongX ? glm::vec2(along, middle - kAcross) : glm::vec2(middle - kAcross, along));
+                    const auto b = brightness(alongX ? glm::vec2(along, middle + kAcross) : glm::vec2(middle + kAcross, along));
+                    if (!a || !b)
+                        continue;
+                    step += *b - *a;
+                    ++seen;
+                }
+                return seen >= kSamples / 2 ? std::optional(step / seen) : std::nullopt;
+            };
+            // How white a tile is: snow in its trees, and snow enough to cover its ground.
+            const auto& field = *Snow::Find(scene);
+            const auto white = [&](i32 x, i32 z)
+            {
+                const auto cell = SnowSurfaceMap::Encode(WinterLook::Look(field.Grid[z * Snow::kTiles + x].Snow, 0, 0));
+                return static_cast<i32>(cell.Canopy) + std::min(255, 4 * static_cast<i32>(cell.Depth));
+            };
+            TileSteps result;
+            for (const bool alongX : { false, true })
+                for (i32 line = 1; line < Snow::kTiles; ++line)
+                    for (i32 tile = 0; tile < Snow::kTiles; ++tile)
+                    {
+                        const i32 more = alongX ? white(tile, line) - white(tile, line - 1) : white(line, tile) - white(line - 1, tile);
+                        if (std::abs(more) < 60)
+                            continue;
+                        const auto side = acrossLine(alongX, static_cast<f32>(line), tile);
+                        const auto before = acrossLine(alongX, static_cast<f32>(line) - 0.5f, tile);
+                        const auto after = acrossLine(alongX, static_cast<f32>(line) + 0.5f, tile);
+                        if (!side || !before || !after)
+                            continue;
+                        const f64 atSide = std::abs(*side);
+                        const f64 atMiddles = 0.5 * (std::abs(*before) + std::abs(*after));
+                        result.AtSides += atSide;
+                        result.AtMiddles += atMiddles;
+                        result.Excess += std::max(atSide - atMiddles, 0.0);
+                        ++result.Sides;
+                    }
+            if (result.Sides > 0)
+            {
+                result.AtSides /= result.Sides;
+                result.AtMiddles /= result.Sides;
+                result.Excess /= result.Sides;
+            }
+            return result;
+        }
 
         TEST(KestrelEnvironmentInGame, SpruceAndRockInTheStartValley)
         {
@@ -307,6 +422,14 @@ namespace Kestrel::Tests
                 std::cout << "[Environment] " << file.string() << " mean_luminance=" << luminance << '\n';
                 EXPECT_GT(luminance, 20.0) << view.Name << " is black";
                 EXPECT_LT(luminance, 250.0) << view.Name << " is blown out";
+                if (Env::Get("OLO_KESTREL_ENVIRONMENT_TILES").value_or("") == "1")
+                {
+                    const auto steps = MeasureTileSteps(*scene, pixels, view, camera.GetComponent<CameraComponent>().Camera.GetProjection());
+                    std::cout << "[Environment] " << view.Name << " brightness step at " << steps.Sides << " tile sides " << steps.AtSides
+                              << ", through the tiles' middles " << steps.AtMiddles << ", excess " << steps.Excess << '\n';
+                    EXPECT_GE(steps.Sides, 3) << view.Name << " shows too few tiles";
+                    EXPECT_LT(steps.Excess, kTileStepLimit) << view.Name << ": snow ends at the borders of the tiles";
+                }
             }
         }
     } // namespace
