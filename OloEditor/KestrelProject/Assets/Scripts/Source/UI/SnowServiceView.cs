@@ -71,6 +71,13 @@ namespace Kestrel.UI
             return (opened, snow);
         }
 
+        /// <summary>What a run the snow keeps closed is short of; null for one that is open or not measured yet.</summary>
+        internal SnowNeed? Need(ulong id)
+        {
+            int i = Row(id);
+            return i >= 0 && (Service)m_Kind[i] == Service.Piste && (Cover)m_Cover[i] == Cover.Thin ? new SnowNeed(m_Snow[i], m_OpensAt[i], m_OpensIn[i]) : (SnowNeed?)null;
+        }
+
         private int Row(ulong id) => m_Count == 0 ? -1 : Array.BinarySearch(m_Ids, 0, m_Count, id);
         private Service Kind(ulong id)
         {
@@ -123,23 +130,15 @@ namespace Kestrel.UI
                                                   uint cover, int millimetres, int opensAt, int opensIn)
         {
             bool thin = (Cover)cover == Cover.Thin;
+            var need = new SnowNeed(millimetres, opensAt, opensIn);
             string depth = (Cover)cover == Cover.Unmeasured ? "Snow not measured yet" :
-                thin ? $"{millimetres / 10} of {opensAt / 10} cm of packed snow at the thinnest place" :
+                thin ? need.Depth :
                 $"{millimetres / 10} cm of packed snow at the thinnest place";
             if (!thin || lifecycle != BuildingLifecycle.Open || closures != BuildingClosures.None)
                 return new InfoPanelContent(panel.Title, panel.Subtitle, panel.Badge, $"{panel.Summary}\n{depth}", panel.Detail);
             var badge = new StatusBadge("=", "Closed for now: not enough snow", BadgeTone.Caution);
             string action = panel.Summary.Substring(panel.Summary.LastIndexOf('\n') + 1);
-            return new InfoPanelContent(panel.Title, panel.Subtitle, badge, $"{badge.Label}\n{depth}\n{Usually(opensIn)}\n{action}", panel.Detail);
-        }
-
-        private static string Usually(int days)
-        {
-            if (days <= 0)
-                return "Rarely opens this season";
-            if (days <= 10)
-                return days <= 3 ? "Usually opens in a few days" : "Usually opens in about a week";
-            return $"Usually opens in about {(days + 3) / 7} weeks";
+            return new InfoPanelContent(panel.Title, panel.Subtitle, badge, $"{badge.Label}\n{depth}\n{need.Usually}\n{action}", panel.Detail);
         }
 
         public InfoPanelContent Describe(IBuildingView row, InfoPanelContent original)
