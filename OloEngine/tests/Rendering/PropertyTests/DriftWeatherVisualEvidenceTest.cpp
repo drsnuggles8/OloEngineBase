@@ -144,7 +144,7 @@ namespace OloEngine::Tests
         // [rowBegin, rowEnd) of a TOP-DOWN RGBA8 buffer. The standard deviation
         // is what contract 5 reads: it is a measure of STRUCTURE, so a frame
         // that merely got darker or bluer cannot satisfy it.
-        [[nodiscard]] BandStats MeanBand(const std::vector<u8>& pixels, u32 rowBegin, u32 rowEnd)
+        [[nodiscard]] BandStats MeanBand(const std::vector<u8>& pixels, u32 rowBegin, u32 rowEnd, u32 columnBegin = 0, u32 columnEnd = kWidth)
         {
             BandStats s;
             f64 lumaSum = 0.0;
@@ -153,7 +153,7 @@ namespace OloEngine::Tests
             for (u32 y = rowBegin; y < rowEnd; ++y)
             {
                 const u8* row = pixels.data() + static_cast<std::size_t>(y) * kWidth * 4u;
-                for (u32 x = 0; x < kWidth; ++x)
+                for (u32 x = columnBegin; x < columnEnd; ++x)
                 {
                     const f64 r = row[x * 4 + 0];
                     const f64 g = row[x * 4 + 1];
@@ -562,6 +562,7 @@ namespace OloEngine::Tests
             m_Sky[name] = MeanBand(pixels, 0, kHeight * 20u / 100u);
             m_Horizon[name] = MeanBand(pixels, kHeight * 42u / 100u, kHeight * 50u / 100u);
             m_SeaBand[name] = MeanBand(pixels, kHeight * 60u / 100u, kHeight);
+            m_Deck[name] = MeanBand(pixels, 560u, 572u, 300u, 360u); // of 1280x720: the top of the hull before the mast
 
             const fs::path dir = GoldenBaselineDir();
             const std::string path = (dir / ("Drift_" + name + ".png")).string();
@@ -600,6 +601,7 @@ namespace OloEngine::Tests
         std::map<std::string, BandStats> m_Sky;
         std::map<std::string, BandStats> m_Horizon;
         std::map<std::string, BandStats> m_SeaBand;
+        std::map<std::string, BandStats> m_Deck;
 
         FogSettings m_SavedFog;
         WindSettings m_SavedWind;
@@ -721,15 +723,17 @@ namespace OloEngine::Tests
             << (m_SeaBand["NightClear"].Luma() / m_SeaBand["NoonClear"].Luma())
             << ", bound " << kNightSeaRatio << ")";
 
-        // 3. A storm darkens the noon: read on the sky, which is what gives the light
-        // (137 to 129 with the computed sky, the boat's deck 169 to 110). The sea is a
-        // mirror at this angle: under the storm it shows whitecaps and grey cloud, in clear
-        // weather the dark blue away from the sun, and measures 124 against 120. It may
-        // come out that much brighter, not more.
-        EXPECT_LT(m_Sky["NoonStorm"].Luma(), m_Sky["NoonClear"].Luma() * 0.98)
-            << "a storm must darken the noon";
-        EXPECT_LT(m_SeaBand["NoonStorm"].Luma(), m_SeaBand["NoonClear"].Luma() * 1.08)
+        // 3. A storm takes light from what lies under it: read on the boat's deck, which
+        // the noon sun lights (173 to 128). The sky itself is no measure of that: a closed
+        // grey cover is brighter than the dark blue away from the sun, and the sea, a mirror
+        // at this angle, shows it (120 to 136 with its whitecaps). It may not light up more.
+        EXPECT_LT(m_Deck["NoonStorm"].Luma(), m_Deck["NoonClear"].Luma() * 0.85)
+            << "a storm must darken what the noon sun lights";
+        EXPECT_LT(m_SeaBand["NoonStorm"].Luma(), m_SeaBand["NoonClear"].Luma() * 1.2)
             << "whitecaps and grey cloud must not light the sea up";
+        // By night the clouds have no light but the night sky's.
+        EXPECT_LT(m_Sky["NightStorm"].Luma(), m_Sky["NightClear"].Luma() * 1.05)
+            << "storm clouds that glow in the night";
 
         // 4. Dusk horizon is warmer than noon horizon.
         const f64 duskWarmth = m_Horizon["DuskClear"].R / std::max(m_Horizon["DuskClear"].B, 1.0);

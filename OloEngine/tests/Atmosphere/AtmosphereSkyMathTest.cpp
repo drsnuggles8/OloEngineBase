@@ -271,7 +271,7 @@ namespace OloEngine::Tests
             EXPECT_NEAR(between[i], 0.5f * (blue[i] + white[i]), 1.0e-3f);
     }
 
-    TEST(AtmosphereSkyMath, OnlyAClosedDeckByDayShinesWithTheCoversLight)
+    TEST(AtmosphereSkyMath, OnlyAClosedDeckShinesWithTheCoversLight)
     {
         auto params = DayParams();
         const auto cover = [&params](f32 clouds)
@@ -286,8 +286,13 @@ namespace OloEngine::Tests
         params.CloudCover = 1.0f;
         const glm::vec3 overhead = AtmosphereSky::EvaluateAtDirection(AtmosphereSky::ComputeUBO(params, kResolution), glm::vec3(0.0f, 1.0f, 0.0f));
         EXPECT_NEAR(Luma(glm::vec3(AtmosphereSky::ClosedCover(closed))), Luma(overhead), 0.01f * Luma(overhead)) << "the light the sky shows overhead";
+
+        // By night it is as bright as the night sky on average, and evenly so.
         params.NightBlendFactor = 1.0f;
-        EXPECT_FLOAT_EQ(cover(0.9f).w, 0.0f);
+        EXPECT_FLOAT_EQ(cover(0.9f).w, 1.0f);
+        const auto dark = AtmosphereSky::ComputeUBO(params, kResolution);
+        EXPECT_FLOAT_EQ(cover(0.9f).b, dark.MeanLight.b);
+        EXPECT_FLOAT_EQ(AtmosphereSky::CoverAtHorizon(dark), 1.0f);
     }
 
     TEST(AtmosphereSkyMath, SnowMakesAnOvercastDayBrighterAndMoreEven)

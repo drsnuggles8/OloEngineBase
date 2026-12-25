@@ -10918,7 +10918,7 @@ namespace OloEngine
             light.TowardSun = glm::vec3(sky.SunDirection);
             light.MeanLight = glm::vec3(sky.MeanLight);
             light.Cover = AtmosphereSky::ClosedCover(sky);
-            light.CoverAtHorizon = sky.NightParams2.w;
+            light.CoverAtHorizon = AtmosphereSky::CoverAtHorizon(sky);
             light.SunShare = sunShare;
             Renderer3D::SetSkyLight(light);
         }

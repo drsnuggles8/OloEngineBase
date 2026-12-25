@@ -1664,7 +1664,7 @@ namespace OloEngine
         std::array<glm::vec3, kFogSteps> Fog{};
         glm::vec3 TowardSun = glm::vec3(0.0f, 1.0f, 0.0f); // the angle's zero; at night the directional light is the moon
         glm::vec3 MeanLight = glm::vec3(0.0f);             // the radiance averaged over all directions, by day and by night
-        glm::vec4 Cover = glm::vec4(0.0f);                 // rgb = what a closed cloud cover sends down, overhead; w = how closed it is by day
+        glm::vec4 Cover = glm::vec4(0.0f);                 // rgb = what a closed cloud cover sends down, overhead; w = how closed it is
         f32 CoverAtHorizon = 1.0f;                         // the same at the horizon, over overhead
         // The sun's light at the ground over what a high sun in clear air gives: what
         // the authored glow of the sun in fog (FogSettings::SunIntensity) goes with.

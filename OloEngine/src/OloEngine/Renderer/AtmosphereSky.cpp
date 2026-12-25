@@ -311,9 +311,10 @@ namespace OloEngine
     glm::vec4 AtmosphereSky::ClosedCover(const AtmosphereSkyUBO& ubo)
     {
         // Single clouds in a blue sky are lit by the sun; a deck that keeps most of it
-        // from the ground is lit from above and passes on what comes through.
+        // from the ground is lit from above and passes on what comes through. By night
+        // it has the night sky's own light, spread evenly.
         const f32 closed = glm::smoothstep(0.2f, 0.8f, ubo.CloudCover.w);
-        return { glm::vec3(ubo.CloudCover), closed * (1.0f - ubo.NightParams.x) };
+        return { glm::mix(glm::vec3(ubo.CloudCover), glm::vec3(ubo.MeanLight), ubo.NightParams.x), closed };
     }
 
     u64 AtmosphereSky::HashParameters(const AtmosphereSkyParameters& params, u32 resolution)
