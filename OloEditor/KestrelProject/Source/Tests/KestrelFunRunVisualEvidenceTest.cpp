@@ -115,6 +115,21 @@ namespace Kestrel::Tests
             return pixels;
         };
 
+        // Orders and time pass without a picture: a step that renders outside a frame would leave the
+        // far trees' atlas empty on Vulkan.
+        const auto order = [&](std::string_view name, const auto& payload)
+        {
+            scene->SetRenderingEnabled(false);
+            Apply(*scene, name, payload);
+            scene->SetRenderingEnabled(true);
+        };
+        const auto advance = [&](u64 when)
+        {
+            scene->SetRenderingEnabled(false);
+            AdvanceTo(*scene, when, 0);
+            scene->SetRenderingEnabled(true);
+        };
+
         // The first pictures come before anything is built, as in the game.
         const auto command = ValleyRun(*scene);
         const auto quote = C::GetRunPreview(*scene, command);
@@ -150,16 +165,16 @@ namespace Kestrel::Tests
                 before.push_back(shoot(view, "Off"));
         }
 
-        ASSERT_NO_FATAL_FAILURE(Apply(*scene, F::kBuild, command));
+        ASSERT_NO_FATAL_FAILURE(order(F::kBuild, command));
         const u64 id = C::Find(*scene)->Records.Last().Id;
-        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ id }));
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (Clock::Now(*scene) + C::Find(*scene)->TestDurationSeconds + 59) / 60 * 60, 0));
-        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ id }));
+        ASSERT_NO_FATAL_FAILURE(order(C::kTest, C::ObjectCommand{ id }));
+        ASSERT_NO_FATAL_FAILURE(advance((Clock::Now(*scene) + C::Find(*scene)->TestDurationSeconds + 59) / 60 * 60));
+        ASSERT_NO_FATAL_FAILURE(order(C::kOpen, C::ObjectCommand{ id }));
         // A clear day on which people come.
         u64 today = 0;
         for (u64 day = Clock::Now(*scene) / kSecondsPerDay + 1, end = day + 40; day < end && today == 0; ++day)
         {
-            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, day * kSecondsPerDay + 11 * 3'600 + 600, 0));
+            ASSERT_NO_FATAL_FAILURE(advance(day * kSecondsPerDay + 11 * 3'600 + 600));
             const auto sky = Weather::Sample(*scene, { on(0, 0.0f).x, 0.0f, on(0, 0.0f).z });
             ASSERT_TRUE(sky);
             const auto census = Guests::CensusOf(*Guests::Find(*scene));
@@ -175,7 +190,7 @@ namespace Kestrel::Tests
             for (int i = 0; i < kWarmupFrames; ++i)
                 device.Frame([&]()
                              { frame(view, 1.0f / 60.0f); });
-            ASSERT_NO_FATAL_FAILURE(Apply(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
+            ASSERT_NO_FATAL_FAILURE(order(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
             for (u32 i = 0; i < 450; ++i)
             {
                 device.Frame([&]()
@@ -219,7 +234,7 @@ namespace Kestrel::Tests
                         }
                     }
                 }
-                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) / 60 * 60 + 60, 0));
+                ASSERT_NO_FATAL_FAILURE(advance(Clock::Now(*scene) / 60 * 60 + 60));
             }
             ADD_FAILURE() << "nobody for " << name;
         };
@@ -236,7 +251,7 @@ namespace Kestrel::Tests
         scene->SetRenderingPath(authored);
         SceneTransition::ApplySceneRenderSettings(*scene);
 
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, today + 16 * 3'600 + 45 * 60, 0));
+        ASSERT_NO_FATAL_FAILURE(advance(today + 16 * 3'600 + 45 * 60));
         shoot(views[1], "Evening");
         shoot(views[4], "Evening");
     }
