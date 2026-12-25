@@ -74,59 +74,30 @@ namespace OloEngine
                 m_Corners.Reserve(triangles);
             }
 
-            // Builds a tree over [begin, end) and returns its root. Reorders the triangles in the range.
+            // Builds a tree over [begin, end) and returns its root. Reorders the triangles in the range:
+            // along a space-filling curve, so that one sort serves every depth and a node takes its box
+            // from its children. What a query answers does not depend on the shape of the tree.
             [[nodiscard]] i32 Build(i32 begin, i32 end)
             {
                 if (begin >= end)
                 {
                     return kNoTree;
                 }
-                i32 const id = m_Nodes.Num();
-                m_Nodes.Add(Node{});
-                Node node;
-                glm::vec3 centreLow(std::numeric_limits<f32>::max());
-                glm::vec3 centreHigh(std::numeric_limits<f32>::lowest());
-                for (i32 t = begin; t < end; ++t)
-                {
-                    for (u32 const corner : m_Triangles[t].Corners)
-                    {
-                        glm::vec3 const& p = m_Vertices[static_cast<i32>(corner)].Position;
-                        node.Low = glm::min(node.Low, p);
-                        node.High = glm::max(node.High, p);
-                    }
-                    glm::vec3 const centre = CornerSum(m_Triangles[t]);
-                    centreLow = glm::min(centreLow, centre);
-                    centreHigh = glm::max(centreHigh, centre);
-                }
-                node.First = begin;
-                node.Count = end - begin;
                 if (m_Corners.Num() < end)
                 {
                     m_Corners.SetNum(end);
                 }
-                if (node.Count <= kLeafTriangles)
+                if (end - begin > kLeafTriangles)
                 {
-                    for (i32 t = begin; t < end; ++t) // in their final order
-                    {
-                        m_Corners[t] = CornersOf(m_Triangles[t]);
-                    }
+                    SortAlongCurve(begin, end);
                 }
-                if (node.Count > kLeafTriangles)
+                const Triangle* const triangles = m_Triangles.GetData();
+                TriangleCorners* const corners = m_Corners.GetData();
+                for (i32 t = begin; t < end; ++t)
                 {
-                    glm::vec3 const spread = centreHigh - centreLow;
-                    i32 axis = spread.y > spread.x ? 1 : 0;
-                    axis = spread.z > spread[axis] ? 2 : axis;
-                    i32 const middle = begin + node.Count / 2;
-                    Triangle* const data = m_Triangles.GetData();
-                    std::nth_element(data + begin, data + middle, data + end,
-                                     [&](const Triangle& x, const Triangle& y)
-                                     { return CornerSum(x)[axis] < CornerSum(y)[axis]; });
-                    node.Count = 0; // an inner node: its left child is the next node
-                    (void)Build(begin, middle);
-                    node.Right = Build(middle, end);
+                    corners[t] = CornersOf(triangles[t]);
                 }
-                m_Nodes[id] = node;
-                return id;
+                return BuildNode(begin, end);
             }
 
             // The squared distance from `point` to the tree's surface, or some value at or below
@@ -202,11 +173,108 @@ namespace OloEngine
                 return corners;
             }
 
-            [[nodiscard]] glm::vec3 CornerSum(const Triangle& triangle) const
+            // Puts every third bit of the result to a bit of `value`, which has 21.
+            [[nodiscard]] static u64 SpreadBits(u64 value)
             {
-                return m_Vertices[static_cast<i32>(triangle.Corners[0])].Position +
-                       m_Vertices[static_cast<i32>(triangle.Corners[1])].Position +
-                       m_Vertices[static_cast<i32>(triangle.Corners[2])].Position;
+                value = (value | (value << 32)) & 0x001f00000000ffffull;
+                value = (value | (value << 16)) & 0x001f0000ff0000ffull;
+                value = (value | (value << 8)) & 0x100f00f00f00f00full;
+                value = (value | (value << 4)) & 0x10c30c30c30c30c3ull;
+                return (value | (value << 2)) & 0x1249249249249249ull;
+            }
+
+            void SortAlongCurve(i32 begin, i32 end)
+            {
+                struct Key
+                {
+                    u64 Place;
+                    Triangle Item;
+                    [[nodiscard]] bool operator<(const Key& other) const
+                    {
+                        return Place < other.Place;
+                    }
+                };
+                i32 const count = end - begin;
+                Triangle* const triangles = m_Triangles.GetData() + begin;
+                const Vertex* const vertices = m_Vertices.GetData();
+                // The first corner stands for the triangle.
+                f32 low[3] = { std::numeric_limits<f32>::max(), std::numeric_limits<f32>::max(), std::numeric_limits<f32>::max() };           // NOLINT(modernize-avoid-c-arrays)
+                f32 high[3] = { std::numeric_limits<f32>::lowest(), std::numeric_limits<f32>::lowest(), std::numeric_limits<f32>::lowest() }; // NOLINT(modernize-avoid-c-arrays)
+                for (i32 t = 0; t < count; ++t)
+                {
+                    const f32* const p = &vertices[triangles[t].Corners[0]].Position.x;
+                    for (i32 axis = 0; axis < 3; ++axis)
+                    {
+                        low[axis] = p[axis] < low[axis] ? p[axis] : low[axis];
+                        high[axis] = p[axis] > high[axis] ? p[axis] : high[axis];
+                    }
+                }
+                f32 size = high[0] - low[0];
+                size = high[1] - low[1] > size ? high[1] - low[1] : size;
+                size = high[2] - low[2] > size ? high[2] - low[2] : size;
+                f32 const scale = size > 0.0f ? 1023.0f / size : 0.0f;
+                TArray<Key> keys(count);
+                Key* const key = keys.GetData();
+                for (i32 t = 0; t < count; ++t)
+                {
+                    const f32* const p = &vertices[triangles[t].Corners[0]].Position.x;
+                    key[t].Place = SpreadBits(static_cast<u64>((p[0] - low[0]) * scale)) |
+                                   (SpreadBits(static_cast<u64>((p[1] - low[1]) * scale)) << 1) |
+                                   (SpreadBits(static_cast<u64>((p[2] - low[2]) * scale)) << 2);
+                    key[t].Item = triangles[t];
+                }
+                std::sort(key, key + count);
+                for (i32 t = 0; t < count; ++t)
+                {
+                    triangles[t] = key[t].Item;
+                }
+            }
+
+            // The node over [begin, end), whose triangles are in their final order.
+            i32 BuildNode(i32 begin, i32 end)
+            {
+                i32 const id = m_Nodes.Num();
+                m_Nodes.Add(Node{});
+                Node node;
+                node.First = begin;
+                f32* const low = &node.Low.x;
+                f32* const high = &node.High.x;
+                if (end - begin <= kLeafTriangles)
+                {
+                    node.Count = end - begin;
+                    const TriangleCorners* const corners = m_Corners.GetData();
+                    for (i32 t = begin; t < end; ++t)
+                    {
+                        for (i32 k = 0; k < 3; ++k)
+                        {
+                            const f64* const p = corners[t].Position[k];
+                            for (i32 axis = 0; axis < 3; ++axis)
+                            {
+                                auto const value = static_cast<f32>(p[axis]);
+                                low[axis] = value < low[axis] ? value : low[axis];
+                                high[axis] = value > high[axis] ? value : high[axis];
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    i32 const middle = begin + (end - begin) / 2;
+                    i32 const left = BuildNode(begin, middle); // the next node
+                    node.Right = BuildNode(middle, end);
+                    const Node* const nodes = m_Nodes.GetData();
+                    for (i32 axis = 0; axis < 3; ++axis)
+                    {
+                        f32 const leftLow = (&nodes[left].Low.x)[axis];
+                        f32 const rightLow = (&nodes[node.Right].Low.x)[axis];
+                        f32 const leftHigh = (&nodes[left].High.x)[axis];
+                        f32 const rightHigh = (&nodes[node.Right].High.x)[axis];
+                        low[axis] = leftLow < rightLow ? leftLow : rightLow;
+                        high[axis] = leftHigh > rightHigh ? leftHigh : rightHigh;
+                    }
+                }
+                m_Nodes[id] = node;
+                return id;
             }
 
             // How far `value` lies outside [low, high].
