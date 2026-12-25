@@ -2699,7 +2699,7 @@ namespace OloEngine
             const f32 density = fog.Density * glm::mix(1.0f, fog.LowSunDensity, data.Scene.FogLowSun);
             gpu.ColorAndDensity = glm::vec4(fog.Color * data.Scene.FogLightLevel, density);
             // The froxel volume carries one transmittance for all colours.
-            gpu.AirParams = fog.EnableVolumetric ? glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) : fog.PackAirParams();
+            gpu.AirParams = fog.EnableVolumetric ? glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) : fog.PackAirParams(data.Scene.FogAirLeft);
             gpu.DistanceParams = glm::vec4(fog.Start, fog.End, fog.HeightFalloff, fog.HeightOffset);
             gpu.ScatterParams = glm::vec4(fog.RayleighStrength, fog.MieStrength, fog.MieDirectionality, fog.SunIntensity);
             gpu.RayleighColorAndMaxOpacity = glm::vec4(fog.RayleighColor, fog.MaxOpacity);

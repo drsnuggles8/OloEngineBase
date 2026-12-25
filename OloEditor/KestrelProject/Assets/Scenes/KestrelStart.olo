@@ -13,6 +13,7 @@ FogSettings:
   # Clean air makes a mountain ten kilometres away blue, not grey. Morning and evening air is thicker than
   # noon's. HeightOffset is where the weather's density holds: 1500 m above the sea. On the valley floor it is
   # three times that (FogHeightFalloff below).
+  # The share of clean air is a clear day's; what bad weather adds is grey.
   AirShare: 0.55
   LowSunDensity: 2.2
   HeightOffset: 700
@@ -765,14 +766,17 @@ Entities:
         FogMaxOpacity: 0.9
       PresetOvercast:
         FogDensity: 0.000035
+        FogColor: [0.60, 0.62, 0.65]
         FogHeightFalloff: 0.0018
         FogMaxOpacity: 0.93
       PresetRain:
         FogDensity: 0.000075
+        FogColor: [0.52, 0.54, 0.57]
         FogHeightFalloff: 0.0018
         FogMaxOpacity: 0.96
       PresetSnow:
         FogDensity: 0.00011
+        FogColor: [0.70, 0.715, 0.735]
         FogHeightFalloff: 0.0018
         FogMaxOpacity: 0.97
       # The game asks for neither, but the engine's own are made for a scene of a few hundred

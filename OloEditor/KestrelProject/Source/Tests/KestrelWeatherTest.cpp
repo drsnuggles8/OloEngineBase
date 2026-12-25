@@ -965,6 +965,12 @@ namespace Kestrel::Tests
             EXPECT_NEAR(weatherOf(each).m_PresetOvercast.FogDensity, 0.000035f, 1e-9f);
             EXPECT_NEAR(weatherOf(each).m_PresetRain.FogDensity, 0.000075f, 1e-9f);
             EXPECT_NEAR(weatherOf(each).m_PresetSnow.FogDensity, 0.00011f, 1e-9f);
+            // Blue haze is a clear day's. In bad weather the light comes from grey cloud (2026-12-25).
+            for (const auto* preset : { &weatherOf(each).m_PresetOvercast, &weatherOf(each).m_PresetRain, &weatherOf(each).m_PresetSnow })
+            {
+                EXPECT_LT(preset->FogColor.b, 1.10f * preset->FogColor.r);
+                EXPECT_LT(fog.AirShare * WeatherSystem::CleanAirLeft(clear, preset->FogDensity), 0.3f);
+            }
         }
 
         // The share of a place the haze covers, as computeHeightFog in FogCommon.glsl has it.

@@ -2058,6 +2058,15 @@ namespace OloEngine
         {
             s_Data.Scene.FogLowSun = std::isfinite(share) ? std::clamp(share, 0.0f, 1.0f) : 0.0f;
         }
+        // How much of FogSettings::AirShare the weather leaves; see RendererSceneState::FogAirLeft.
+        static void SetFogAirLeft(f32 share)
+        {
+            s_Data.Scene.FogAirLeft = std::isfinite(share) ? std::clamp(share, 0.0f, 1.0f) : 1.0f;
+        }
+        [[nodiscard]] static f32 GetFogAirLeft()
+        {
+            return s_Data.Scene.FogAirLeft;
+        }
         [[nodiscard]] static f32 GetFogLightLevel()
         {
             return s_Data.Scene.FogLightLevel;
@@ -3187,6 +3196,10 @@ namespace OloEngine
             // Share of FogSettings::LowSunDensity in force, 0 while the sun is high and 1
             // while it is low or down (Ephemeris::LowSunShare). 0 without a clock.
             f32 FogLowSun = 0.0f;
+            // Part of FogSettings::AirShare in force. The share is a clear day's: weather adds
+            // drops and flakes, not air, so in thicker haze the same air is a smaller part
+            // (WeatherSystem::CleanAirLeft). 1 without a weather director.
+            f32 FogAirLeft = 1.0f;
             // The scene rewrote the environment's textures in place this frame
             // (a time-of-day sky's live sky and IBL blend, issue #1993): same
             // handles, new content, so the environment record does not change

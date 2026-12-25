@@ -235,6 +235,13 @@ namespace OloEngine
         }
     }
 
+    f32 WeatherSystem::CleanAirLeft(const WeatherPreset& clear, f32 density)
+    {
+        if (!clear.FogEnabled || !(clear.FogDensity > 0.0f) || !(density > clear.FogDensity))
+            return 1.0f;
+        return clear.FogDensity / density;
+    }
+
     void WeatherSystem::ApplyBlended(Scene& scene, WeatherStateComponent& component)
     {
         const WeatherPreset& b = component.m_Blended;
@@ -296,6 +303,8 @@ namespace OloEngine
         // closes the standalone-runtime gap where nothing ever synced them.
         Renderer3D::GetWindSettings() = wind;
         Renderer3D::GetFogSettings() = fog;
+        // Published beside the settings, not in them: a save keeps the authored share.
+        Renderer3D::SetFogAirLeft(CleanAirLeft(component.m_PresetClear, fog.Density));
         Renderer3D::GetPrecipitationSettings() = precip;
         Renderer3D::GetSnowAccumulationSettings() = snowAcc;
     }

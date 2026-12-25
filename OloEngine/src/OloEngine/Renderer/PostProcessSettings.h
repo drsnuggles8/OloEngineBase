@@ -1651,7 +1651,8 @@ namespace OloEngine
         // Haze over kilometres (issue #2173). Clean air scatters blue four times as much
         // as red, dust and mist all colours alike. 0 = mist only, one veil for every
         // colour; 1 = clean air only. The far mountains turn blue by it while the near
-        // ones keep their colours. Not for the froxel path, which has one transmittance.
+        // ones keep their colours. Not for the froxel path, which has one transmittance. With a
+        // weather director it is a clear day's share: rain and snow add grey haze to the same air.
         f32 AirShare = 0.0f;
         // How much thicker the fog is with the sun low or down than at noon. 1 = the same.
         // Needs a clock (TimeOfDayComponent).
@@ -1661,9 +1662,11 @@ namespace OloEngine
         static constexpr glm::vec3 kAirExtinction{ 0.51f, 1.0f, 2.23f };
 
         // FogUBOData::AirParams: each colour's density over Density, and whether they differ.
-        [[nodiscard]] glm::vec4 PackAirParams() const
+        // `left` is the part of AirShare the weather leaves (RendererSceneState::FogAirLeft).
+        [[nodiscard]] glm::vec4 PackAirParams(f32 left = 1.0f) const
         {
-            return glm::vec4(glm::mix(glm::vec3(1.0f), kAirExtinction, AirShare), AirShare > 0.0f ? 1.0f : 0.0f);
+            const f32 share = AirShare * left;
+            return glm::vec4(glm::mix(glm::vec3(1.0f), kAirExtinction, share), share > 0.0f ? 1.0f : 0.0f);
         }
 
         bool operator==(const FogSettings&) const = default;

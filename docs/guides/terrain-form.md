@@ -112,7 +112,7 @@ Shadow maps end a kilometre or two from the eye. In low sun a whole valley side 
 
 | Setting | What it does |
 |---|---|
-| `AirShare` | the share of the haze that is clean air, which takes blue four times faster than red. A mountain ten kilometres away turns blue, one at one kilometre keeps its colour. No effect with volumetric fog |
+| `AirShare` | the share of the haze that is clean air, which takes blue four times faster than red. A mountain ten kilometres away turns blue, one at one kilometre keeps its colour. It is a clear day's share: what a `WeatherStateComponent` adds in rain or snowfall is grey (`WeatherSystem::CleanAirLeft`). No effect with volumetric fog |
 | `LowSunDensity` | times the density with the sun below 25°, whole at 4° and through the night. Needs a `TimeOfDayComponent` |
 | `Mode: 0` with a `Start` past every sight line | no haze by distance alone. The thicker of the two is drawn, and the one by distance turns a valley seen from high above white |
 | `HeightOffset`, a weather's `FogHeightFalloff` | below that height the haze thickens. Falloffs made for a scene of a few hundred metres fill a valley solid |
