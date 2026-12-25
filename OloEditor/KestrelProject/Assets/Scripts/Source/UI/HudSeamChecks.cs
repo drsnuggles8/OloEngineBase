@@ -317,6 +317,8 @@ namespace Kestrel.UI
             ExpectEqual(4, stopped.Length, "then the keys, last");
             ExpectEqual("Open, but stopped", InfoPanel.ForRoute(new PlacedThing { Id = 1, Name = "Lift #1" }, true, new[] { noOperator }, 0, true, 0, null).Summary.Split('\n')[0], "an open lift that stands still says so");
             ExpectEqual("Open", InfoPanel.ForRoute(new PlacedThing { Id = 1, Name = "Lift #1" }, true, new[] { queue }, 0, true, 0, null).Badge.Label, "one with a queue runs");
+            var closing = new ResortProblem(ProblemLevel.Expected, "Lift #1 does not run", "Closing: it serves this queue, then stops.", "", 1, 1, 0, 6, new[] { 1UL });
+            ExpectEqual("Open", InfoPanel.ForRoute(new PlacedThing { Id = 1, Name = "Lift #1" }, true, new[] { closing }, 0, true, 0, null, true).Badge.Label, "one that still serves its queue is not stopped");
             ExpectEqual("Lift #1   Stopped", HudFormat.ThingHead(new PlacedThing { Id = 1, Name = "Lift #1" }, new[] { noOperator }, false, true), "and the pointer says so of one without a line");
             var afterHours = new ResortProblem(ProblemLevel.Expected, "Ski school does not run", "Lessons start when the lifts open.", "", -1, 9, 0, 6, new[] { 9UL });
             ExpectEqual("Ski school   Open", HudFormat.ThingHead(new PlacedThing { Id = 9, Name = "Ski school" }, new[] { afterHours }, false), "a building does not stand still");

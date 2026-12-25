@@ -19,6 +19,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Playtest/NewGameMorning.h"
+#include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Signs/SignLayout.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -580,6 +581,14 @@ namespace Kestrel::Tests
             EXPECT_EQ(Clock::Now(*scene), day ? opens : morning);
             EXPECT_EQ(clock.Pacing.LastStop.EventClass, day ? ClockEventClass::Alert : ClockEventClass::LiftsOpen);
             EXPECT_EQ(clock.Pacing.LastStop.Code, day ? Snow::kFirstRunOpenAlertCode : 0u);
+            // The patrol sweeps it first, and the piste says so at the stop already (#2177).
+            if (day)
+            {
+                const auto told = Problems::About(*scene, run);
+                EXPECT_TRUE(std::ranges::any_of(told, [](const auto& problem)
+                                                { return problem.Cause == Problems::Cause::SweepPending; }))
+                    << "guests are kept off it, and nobody says why";
+            }
 
             // Once, not every hour.
             const auto alerts = [&]
