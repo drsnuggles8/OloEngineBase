@@ -159,10 +159,18 @@ namespace Kestrel::Tests
             for (const u64 run : { 1u, 2u })
                 for (const auto& problem : Problems::About(*scene, run))
                     if (problem.Cause == Problems::Cause::NoSnow)
+                    {
+                        EXPECT_EQ(problem.Helps.IsEmpty(), !Snow::HasGunResearch(*scene)) << "waiting is no help";
+                        EXPECT_NE(problem.Helps.IsEmpty(), problem.Outlook.IsEmpty());
                         helps.push_back(problem.Helps.ToStdString() + problem.Outlook.ToStdString());
+                    }
             for (const auto& problem : Problems::Collect(*scene))
                 if (problem.Cause == Problems::Cause::NoSnow)
+                {
+                    EXPECT_EQ(problem.Helps.IsEmpty(), !Snow::HasGunResearch(*scene)) << "waiting is no help";
+                    EXPECT_NE(problem.Helps.IsEmpty(), problem.Outlook.IsEmpty());
                     helps.push_back(problem.Helps.ToStdString() + problem.Outlook.ToStdString());
+                }
             EXPECT_EQ(helps.size(), 3u);
             return helps;
         };

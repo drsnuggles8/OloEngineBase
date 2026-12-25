@@ -307,7 +307,10 @@ namespace Kestrel.UI
             ExpectEqual("Helps: " + noOperator.Helps, stopped[2], "then what helps");
             ExpectEqual(4, stopped.Length, "then the keys, last");
             ExpectEqual("Open, but stopped", InfoPanel.ForRoute(new PlacedThing { Id = 1, Name = "Lift #1" }, true, new[] { noOperator }, 0, true, 0, null).Summary.Split('\n')[0], "an open lift that stands still says so");
-            ExpectEqual("Open", InfoPanel.RouteBadge(new PlacedThing { Id = 1, Name = "Lift #1" }, new[] { queue }).Label, "one with a queue runs");
+            ExpectEqual("Open", InfoPanel.ForRoute(new PlacedThing { Id = 1, Name = "Lift #1" }, true, new[] { queue }, 0, true, 0, null).Badge.Label, "one with a queue runs");
+            ExpectEqual("Lift #1   Stopped", HudFormat.ThingHead(new PlacedThing { Id = 1, Name = "Lift #1" }, new[] { noOperator }, false, true), "and the pointer says so of one without a line");
+            var afterHours = new ResortProblem(ProblemLevel.Expected, "Ski school does not run", "Lessons start when the lifts open.", "", -1, 9, 0, 6, new[] { 9UL });
+            ExpectEqual("Ski school   Open", HudFormat.ThingHead(new PlacedThing { Id = 9, Name = "Ski school" }, new[] { afterHours }, false), "a building does not stand still");
             var bareRun = new ResortProblem(ProblemLevel.Warning, "Larch Meadow lacks snow", "It has 0 of 20 cm.", "", -1, 7, 0, 15, new[] { 7UL }, "", "It usually opens in about 3 weeks.");
             ExpectEqual("Closed\nIt has 0 of 20 cm.\nIt usually opens in about 3 weeks.\nCtrl+L close", ProblemList.PanelSummary("Closed", new[] { bareRun }, "Ctrl+L close"), "what comes by itself is not called help");
             Expect(InfoPanel.ForRoute(row, true, new[] { queue }, 0, true, 1_000, null).Summary.Contains("Connected"), "a queue is told by its own card");

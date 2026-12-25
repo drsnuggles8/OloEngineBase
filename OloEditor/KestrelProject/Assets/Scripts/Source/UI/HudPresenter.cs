@@ -234,8 +234,8 @@ namespace Kestrel.UI
         }
 
         /// <summary>A piste's or building's name and state, as the first line of <see cref="LiftHover"/>.</summary>
-        public static string ThingHead(IBuildingView row, IReadOnlyList<ResortProblem> about, bool closedForSnow) =>
-            $"{row.Name}   {(closedForSnow ? InfoPanel.ClosedForNow : InfoPanel.RouteBadge(row, about).Label)}";
+        public static string ThingHead(IBuildingView row, IReadOnlyList<ResortProblem> about, bool closedForSnow, bool lift = false) =>
+            $"{row.Name}   {(closedForSnow ? InfoPanel.ClosedForNow : InfoPanel.RouteBadge(row, about, lift ? LiftBadge(LiftStatus.Stopped).Label : null).Label)}";
 
         /// <summary>Operational and financial detail, shown on demand (U-05, U-09).</summary>
         public static string LiftDetail(ILiftView lift)
@@ -313,7 +313,7 @@ namespace Kestrel.UI
         /// <param name="about">What the lift or piste does not do now, in the module's words (#2177).</param>
         internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, IReadOnlyList<ResortProblem> about, ulong remaining, bool committed, long testCost, ILiftView line)
         {
-            StatusBadge badge = RouteBadge(row, about);
+            StatusBadge badge = RouteBadge(row, about, lift ? "Open, but stopped" : null);
             string state = row.Lifecycle == BuildingLifecycle.TestRun ? TestStatus(remaining) : badge.Label;
             string correction = committed ? "Ctrl+Del remove" : "Ctrl+Z undo";
             string action = row.Lifecycle == BuildingLifecycle.Closed
@@ -357,11 +357,12 @@ namespace Kestrel.UI
         internal const string ClosedForNow = "Closed for now";
 
         /// <summary>The badge of a lift or piste: an open piste that still waits for its opening sweep is
-        /// closed for now, too, and an open lift that stands still says so, as the pointer does.</summary>
-        internal static StatusBadge RouteBadge(IBuildingView row, IReadOnlyList<ResortProblem> about)
+        /// closed for now, too.</summary>
+        /// <param name="stopped">What an open lift that stands still is called; null for anything but a lift.</param>
+        internal static StatusBadge RouteBadge(IBuildingView row, IReadOnlyList<ResortProblem> about, string stopped)
         {
             StatusBadge badge = BuildingBadge(row.Lifecycle, row.Lifecycle == BuildingLifecycle.Open && ProblemList.IsHeld(about) ? row.Closures | BuildingClosures.Safety : row.Closures);
-            return badge.Tone == BadgeTone.Good && ProblemList.StandsStill(about) ? new StatusBadge(badge.Glyph, "Open, but stopped", badge.Tone) : badge;
+            return stopped != null && badge.Tone == BadgeTone.Good && ProblemList.StandsStill(about) ? new StatusBadge(badge.Glyph, stopped, badge.Tone) : badge;
         }
 
         /// <summary>The lifecycle (AUD-01) in words, never colour alone (U-21). Why an open one is closed

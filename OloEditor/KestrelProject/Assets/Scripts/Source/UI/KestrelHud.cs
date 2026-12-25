@@ -515,7 +515,7 @@ namespace Kestrel.UI
 
         // The first line of the card: its name and its state, as a lift's (HudFormat.LiftHover).
         private string HeadOf(ulong id, IReadOnlyList<ResortProblem> about) => m_View.FindBuilding(id) is IBuildingView row
-            ? HudFormat.ThingHead(row, about, m_BuildMode?.Construction.Snow.IsClosedForSnow(row) == true)
+            ? HudFormat.ThingHead(row, about, m_BuildMode?.Construction.Snow.IsClosedForSnow(row) == true, m_BuildMode?.Construction.IsLift(id) == true)
             : $"Piste #{id}";
 
         private void UpdateMapHover(float dt, Vector2 cursor, Vector2 viewport)

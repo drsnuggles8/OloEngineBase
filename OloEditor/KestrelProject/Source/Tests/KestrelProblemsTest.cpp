@@ -286,6 +286,8 @@ namespace Kestrel::Tests
         EXPECT_FALSE(Problems::OfClosures(0));
         for (u32 closures = 1; closures <= C::kClosureMask; ++closures)
             ExpectNamed(Problems::OfClosures(closures), std::format("closures {}", closures));
+        EXPECT_TRUE(Problems::OfClosures(C::Safety)->Helps.IsEmpty()) << "it ends by itself";
+        EXPECT_TRUE(Problems::Of(L::StopCause::TemporaryClosure)->Helps.IsEmpty());
         EXPECT_EQ(Problems::OfClosures(C::Daily)->Level, Level::Expected);
         EXPECT_EQ(Problems::OfClosures(C::Daily | C::Safety)->Level, Level::Warning);
     }
