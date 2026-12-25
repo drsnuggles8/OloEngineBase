@@ -1,0 +1,456 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "BubbleCarIvory"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "CarPaintWine",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "baseColorFactor": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "occlusionTexture": {
+    "index": 1
+   }
+  },
+  {
+   "doubleSided": true,
+   "name": "CarGlass",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.235,
+     0.25,
+     0.245,
+     0.38
+    ],
+    "roughnessFactor": 0.02,
+    "metallicFactor": 1.0
+   },
+   "alphaMode": "BLEND"
+  },
+  {
+   "doubleSided": true,
+   "name": "TrimVehicle",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "baseColorFactor": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    }
+   },
+   "normalTexture": {
+    "index": 5
+   },
+   "occlusionTexture": {
+    "index": 4
+   }
+  },
+  {
+   "doubleSided": true,
+   "name": "CarLens",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "baseColorFactor": [
+     1.0,
+     1.0,
+     1.0,
+     0.3
+    ],
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    }
+   },
+   "normalTexture": {
+    "index": 5
+   },
+   "occlusionTexture": {
+    "index": 4
+   },
+   "alphaMode": "BLEND"
+  }
+ ],
+ "meshes": [
+  {
+   "name": "BubbleCarIvory.001",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    },
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 2
+    },
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 3
+    }
+   ]
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 6830,
+   "max": [
+    0.6634591817855835,
+    1.343331217765808,
+    1.2822761535644531
+   ],
+   "min": [
+    -0.6634591817855835,
+    0.19229350984096527,
+    -1.2623008489608765
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 6830,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 6830,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 26094,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 366,
+   "max": [
+    0.5858047008514404,
+    1.2286041975021362,
+    0.9527729153633118
+   ],
+   "min": [
+    -0.5858047008514404,
+    0.8479917645454407,
+    -1.0582810640335083
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 366,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 366,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5123,
+   "count": 1590,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 17232,
+   "max": [
+    0.7214704155921936,
+    1.3112127780914307,
+    1.2891261577606201
+   ],
+   "min": [
+    -0.7056282758712769,
+    -0.014999999664723873,
+    -1.2998870611190796
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 17232,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 17232,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5123,
+   "count": 62886,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 258,
+   "max": [
+    0.5000180006027222,
+    0.6700180172920227,
+    1.2639187574386597
+   ],
+   "min": [
+    -0.5000180006027222,
+    0.53398197889328,
+    1.2418687343597412
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 258,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 258,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5123,
+   "count": 1344,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 81960,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 81960,
+   "byteOffset": 81960,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 54640,
+   "byteOffset": 163920,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 52188,
+   "byteOffset": 218560,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 4392,
+   "byteOffset": 270748,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 4392,
+   "byteOffset": 275140,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 2928,
+   "byteOffset": 279532,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 3180,
+   "byteOffset": 282460,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 206784,
+   "byteOffset": 285640,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 206784,
+   "byteOffset": 492424,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 137856,
+   "byteOffset": 699208,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 125772,
+   "byteOffset": 837064,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 3096,
+   "byteOffset": 962836,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 3096,
+   "byteOffset": 965932,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 2064,
+   "byteOffset": 969028,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 2688,
+   "byteOffset": 971092,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 973780,
+   "uri": "BubbleCarIvory.bin"
+  }
+ ],
+ "images": [
+  {
+   "uri": "../../../Materials/Library/CarPaintWineColor.png"
+  },
+  {
+   "uri": "../../../Materials/Library/CarPaintORM.png"
+  },
+  {
+   "uri": "../../../Materials/Library/CarPaintNormal.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimVehicleColor.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimVehicleORM.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimVehicleNormal.png"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  },
+  {
+   "source": 3,
+   "sampler": 0
+  },
+  {
+   "source": 4,
+   "sampler": 0
+  },
+  {
+   "source": 5,
+   "sampler": 0
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ]
+}

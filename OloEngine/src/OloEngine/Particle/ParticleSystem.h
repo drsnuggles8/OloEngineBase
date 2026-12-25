@@ -90,12 +90,11 @@ namespace OloEngine
             return m_EmitterPosition;
         }
 
-        void RebaseEmitterPosition(const glm::vec3& shift)
-        {
-            m_EmitterPosition += shift;
-            if (SimulationSpace == ParticleSpace::Local)
-                m_BoundingSphere.Center += shift;
-        }
+        // Follows Scene::RebaseOrigin: moves everything this system holds in world
+        // space by `shift`, live CPU particles and their trails included. A local
+        // simulation is relative to the emitter, so only the emitter moves there.
+        // Particles already on the GPU keep their old coordinates (#2214).
+        void Rebase(const glm::vec3& shift);
 
         // Get the precomputed bounding sphere for frustum culling
         [[nodiscard]] const BoundingSphere& GetBoundingSphere() const

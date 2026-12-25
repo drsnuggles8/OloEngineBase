@@ -19,6 +19,7 @@ from skier_motion import (
 HERE = Path(__file__).resolve().parent
 PEOPLE = HERE.parent / "People"  # the production bodies (#1748): made in Blender, but they carry these clips
 GUESTS = "Loden", "Garnet", "Fjord", "Harrow", "Comet", "Alpine"  # the bodies the game draws its guests with
+STAFF = ("Attendant",)  # who works in the resort: no guest wears these
 FLOAT, SHORT, UINT = 5126, 5123, 5125
 FORMAT = {FLOAT: "f", SHORT: "H", UINT: "I"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -335,7 +336,8 @@ def movement():
              for steep in (0, 1) for ability in ABILITIES]
     return json.dumps({"name": "Skis", "share": 1, "fromYear": 0,
                        "bodies": [{"name": name, "model": f"Models/People/{name}LOD0.gltf"} for name in GUESTS],
-                       "liftAttendant": "Harrow", "clips": STAND_INS, "fromSkill": [0, 250, 520, 820], "steepGrade": .26, "turns": turns},
+                       "staff": [{"name": name, "model": f"Models/People/{name}LOD0.gltf"} for name in STAFF],
+                       "liftAttendant": "Attendant", "clips": STAND_INS, "fromSkill": [0, 250, 520, 820], "steepGrade": .26, "turns": turns},
                       indent=2, allow_nan=False) + "\n"
 
 

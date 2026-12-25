@@ -257,6 +257,70 @@ namespace Kestrel::Tests
 
     using KestrelLiftTool = KestrelSceneTest;
 
+    // What a click means: a house beside a diagonal line stands inside the line's extents, and was not the
+    // thing it opened. Only the stations, the towers and the rope are the lift.
+    TEST(KestrelLiftPicking, ALineOfSightMeetsTheLiftsPartsAndNotItsExtents)
+    {
+        LL::Layout line;
+        line.Bottom = { 0.0, 0.0 };
+        line.Top = { 120.0, 160.0 };
+        line.Horizontal = 200.0;
+        line.Supports.Add({ 0.0, 100.0, 3.0 });
+        line.Supports.Add({ 100.0, 120.0, 8.0 });
+        line.Supports.Add({ 200.0, 140.0, 3.0 });
+        const glm::dvec3 eye{ 60.0, 260.0, -220.0 };
+        const auto towards = [&](glm::dvec3 target, LL::Part part, f64 farthest = 1.0e6)
+        { return LL::HitBy(line, part, eye, glm::normalize(target - eye), farthest); };
+
+        const auto valley = towards({ 0.0, 102.0, 0.0 }, LL::Part::Solid);
+        ASSERT_TRUE(valley.has_value());
+        EXPECT_NEAR(*valley, glm::distance(eye, glm::dvec3(0.0, 102.0, 0.0)), 8.0);
+        EXPECT_TRUE(towards({ 120.0, 142.0, 160.0 }, LL::Part::Solid).has_value());
+        const glm::dvec3 tower{ 60.0, 125.0, 80.0 };
+        ASSERT_TRUE(towards(tower, LL::Part::Solid).has_value());
+        EXPECT_NEAR(*towards(tower, LL::Part::Solid), glm::distance(eye, tower), 3.0);
+
+        // The rope is met between the supports, and does not hide anything.
+        const glm::dvec3 rope{ 30.0, 115.5, 40.0 };
+        EXPECT_FALSE(towards(rope, LL::Part::Solid).has_value());
+        EXPECT_TRUE(towards(rope, LL::Part::Rope).has_value());
+
+        // A house at the foot of the line: inside the extents (0..120, 0..160), 40 m from the rope.
+        const glm::dvec3 house{ 70.0, 106.0, 30.0 };
+        EXPECT_FALSE(towards(house, LL::Part::Solid).has_value());
+        EXPECT_FALSE(towards(house, LL::Part::Rope).has_value());
+
+        // From straight above a tower its top is met, not its foot in the ground.
+        const auto above = LL::HitBy(line, LL::Part::Solid, { 60.0, 328.0, 80.0 }, { 0.0, -1.0, 0.0 }, 1.0e6);
+        ASSERT_TRUE(above.has_value());
+        EXPECT_NEAR(*above, 200.0, 0.5);
+        // A click on a tower's foot, where the ground is as near: from the usual view, from far, from almost
+        // straight above, level, and from below, looking up the hill.
+        const glm::dvec3 foot{ 60.0, 120.0, 80.0 };
+        for (const glm::dvec3 from : { eye, glm::dvec3(60.0, 1120.0, -920.0), glm::dvec3(62.0, 420.0, 80.0), glm::dvec3(60.0, 121.0, -20.0), glm::dvec3(60.0, 105.0, -20.0) })
+        {
+            const auto met = LL::HitBy(line, LL::Part::Solid, from, glm::normalize(foot - from), glm::distance(from, foot) - 0.01);
+            EXPECT_TRUE(met.has_value()) << "from a height of " << from.y;
+        }
+
+        // Beside a rope that passes the eye: looking up along it, the ray leaves it slowly (1 m to 1.5 m) and
+        // meets it farther on; looking away from it, the rope beside the eye is not what the click means.
+        LL::Layout one;
+        one.Top = { 60.0, 80.0 };
+        one.Horizontal = 100.0;
+        one.Supports.Add({ 0.0, 100.0, 3.0 });
+        one.Supports.Add({ 100.0, 120.0, 8.0 });
+        const glm::dvec3 beside{ 30.8, 115.5, 39.4 };
+        const auto ahead = LL::HitBy(one, LL::Part::Rope, beside, glm::normalize(glm::dvec3(61.2, 128.0, 79.1) - beside), 1.0e6);
+        ASSERT_TRUE(ahead.has_value());
+        EXPECT_NEAR(*ahead, 51.7, 1.0);
+        EXPECT_FALSE(LL::HitBy(one, LL::Part::Rope, beside, glm::normalize(glm::dvec3(0.96, 0.0, -0.22)), 1.0e6).has_value());
+
+        // Behind something nearer, and behind the camera, it is not met.
+        EXPECT_FALSE(towards(tower, LL::Part::Solid, 100.0).has_value());
+        EXPECT_FALSE(towards(eye + (eye - tower), LL::Part::Solid).has_value());
+    }
+
     TEST_F(KestrelLiftTool, EveryTypeUsesTheBuiltSupportsAndDropsUndoParts)
     {
         StartSite(*m_Scene, false);
@@ -387,7 +451,7 @@ namespace Kestrel::Tests
         for (const auto& [id, pose] : frame.Riders)
         {
             const auto root = pose.Transform[3];
-            const auto snow = C::GroundHeight(scene, { root.x, root.z });
+            const auto snow = C::ReadDrawnHeight(scene, *C::Find(scene), { root.x, root.z });
             ASSERT_TRUE(snow);
             EXPECT_NEAR(root.y, *snow, 1e-4);
         }
@@ -450,7 +514,7 @@ namespace Kestrel::Tests
                 // Coming back, or going up with nobody behind it: wound in, and further than
                 // that only where the rope hangs too low over the slope for it.
                 const f32 raised = end.y - at(drums[slot], -LiftVisuals::kBarDrop).y;
-                const auto snow = C::GroundHeight(scene, { end.x, end.z });
+                const auto snow = C::ReadDrawnHeight(scene, *C::Find(scene), { end.x, end.z });
                 ASSERT_TRUE(snow);
                 EXPECT_GT(raised, -1e-3f);
                 EXPECT_GT(end.y - *snow, 0.81f);
@@ -459,7 +523,7 @@ namespace Kestrel::Tests
                 ++woundIn;
                 continue;
             }
-            const auto snow = C::GroundHeight(scene, { end.x, end.z });
+            const auto snow = C::ReadDrawnHeight(scene, *C::Find(scene), { end.x, end.z });
             ASSERT_TRUE(snow);
             EXPECT_NEAR(end.y - *snow, 0.83f, 0.02f);
             ++paidOut;
@@ -514,7 +578,7 @@ namespace Kestrel::Tests
                 const i32 slot = line.FirstCarrier + i;
                 const auto& part = instances(line.Drawn[1])[slot].Transform;
                 const glm::vec3 end(part * glm::vec4(0, -LiftVisuals::kBarDrop, 0, 1));
-                const auto snow = C::GroundHeight(scene, { end.x, end.z });
+                const auto snow = C::ReadDrawnHeight(scene, *C::Find(scene), { end.x, end.z });
                 ASSERT_TRUE(snow);
                 // Between the first metres, where it is drawn down, and the top, where it is let go.
                 const bool uphill = line.DrawnDown[i] > 0.999f;
@@ -1028,7 +1092,7 @@ namespace Kestrel::Tests
         {
             const auto root = frame.Riders.at(id).Transform[3];
             EXPECT_GT(root.x, 40.0f + line.Bottom.HalfGauge + 1.5f);
-            const auto snow = C::GroundHeight(scene, { root.x, root.z });
+            const auto snow = C::ReadDrawnHeight(scene, *C::Find(scene), { root.x, root.z });
             ASSERT_TRUE(snow);
             EXPECT_NEAR(root.y, *snow, 0.03f);
         }
@@ -1404,15 +1468,13 @@ namespace Kestrel::Tests
                     if (here && GuestCrowd::MapGuest(guest, View, now, 0.0f, proxy))
                         drawn.emplace(i, proxy);
                 }
-                // As BuildMembers does near the camera: on the ground as it is.
+                // As BuildMembers does near the camera: on the ground as it is drawn.
                 if (const auto* site = Near ? Construction::Find(World) : nullptr)
                 {
-                    (void)Construction::WithGroundHeights(World, *site, Construction::TerrainRead::Preview,
-                                                          [&](const Construction::GroundHeightQuery& ground, const Construction::GroundCellCrossings&, const LiftLine::BandCeiling&)
-                                                          {
-                                                              for (auto& [id, proxy] : drawn)
-                                                                  GuestCrowd::FollowGround(ground, 1.0f, proxy);
-                                                          });
+                    (void)Construction::WithDrawnHeights(World, *site, [&](const Construction::GroundHeightQuery& ground)
+                                                         {
+                                                             for (auto& [id, proxy] : drawn)
+                                                                 GuestCrowd::FollowGround(ground, 1.0f, proxy); });
                 }
                 return drawn;
             }
@@ -1634,7 +1696,7 @@ namespace Kestrel::Tests
                             const auto over = [&](f32 end) -> std::optional<f32>
                             {
                                 const glm::vec3 at(member.Transform * glm::vec4(0.0f, 0.0f, end, 1.0f));
-                                const auto ground = Construction::ReadGroundHeight(*m_Scene, *site, { at.x, at.z });
+                                const auto ground = Construction::ReadDrawnHeight(*m_Scene, *site, { at.x, at.z });
                                 return ground ? std::optional(at.y - *ground) : std::nullopt;
                             };
                             const f32 stands = over(0.0f).value_or(0.0f);
@@ -1718,10 +1780,12 @@ namespace Kestrel::Tests
                 EXPECT_GE(left.size(), 20u);
                 EXPECT_EQ(steepest > 0.05f, slope) << "whoever is on the snow has the skis on it: " << steepest;
                 // A ski is stiff: it bridges the edge of a station's levelled ground.
-                EXPECT_LT(buried, 0.12f) << "metres some of a ski is under the snow";
+                // The ground is drawn in triangles (#2241), and with posts a metre apart the platform's edge
+                // folds sharply. Placed on the bent cells instead, 0.16 m of a ski's middle was under them.
+                EXPECT_LT(buried, 0.125f) << "metres some of a ski is under the snow";
                 EXPECT_LT(banked, 0.25f) << "metres an end of a ski is in a bank that the skis would span";
                 EXPECT_LT(cornerEnd, 0.37f) << "metres an end is in the bank of somebody who glides past a platform's corner";
-                EXPECT_LT(cornerMiddle, 0.15f) << "metres the middle is, there";
+                EXPECT_LT(cornerMiddle, 0.165f) << "metres the middle is, there";
                 EXPECT_LT(20 * rough[0], onSnow[0] + 1) << "boots and ends more than 3 cm under it, of " << onSnow[0];
                 EXPECT_LT(20 * rough[1], onSnow[1] + 1) << "places between them more than 3 cm under it, of " << onSnow[1];
                 // The most a whole person may turn before one sees it (the movement review's limit).
@@ -3606,7 +3670,7 @@ namespace Kestrel::Tests
                 const f64 now = static_cast<f64>(kNineOClock) + i / 30.0;
                 present(now);
                 ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, now, 0.0f, proxy, passage));
-                const auto snow = C::GroundHeight(scene, { proxy.Position.x, proxy.Position.z });
+                const auto snow = C::ReadDrawnHeight(scene, *C::Find(scene), { proxy.Position.x, proxy.Position.z });
                 ASSERT_TRUE(snow);
                 ASSERT_NEAR(proxy.Position.y, *snow, 0.25f) << i / 30.0 << " s";
                 const glm::vec3 offset = proxy.Position - line.Stations[0].Origin;
@@ -3647,7 +3711,7 @@ namespace Kestrel::Tests
         u32 beyond = 0, off = 0;
         for (const auto& [id, proxy] : people)
         {
-            const auto snow = C::GroundHeight(scene, { proxy.Position.x, proxy.Position.z });
+            const auto snow = C::ReadDrawnHeight(scene, *C::Find(scene), { proxy.Position.x, proxy.Position.z });
             if (!snow)
             {
                 ++off;
@@ -3655,7 +3719,9 @@ namespace Kestrel::Tests
                 continue;
             }
             beyond += proxy.Position.z < 70.0f;
-            EXPECT_NEAR(proxy.Position.y, *snow, 0.06f) << "guest " << id << " at " << proxy.Position.z;
+            // A cell at the edge of the station's levelled ground is folded along its diagonal as it is
+            // drawn, and the readings half a metre apart round the fold off.
+            EXPECT_NEAR(proxy.Position.y, *snow, proxy.Position.z > 185.0f ? 0.12f : 0.06f) << "guest " << id << " at " << proxy.Position.z;
         }
         EXPECT_GT(beyond, 50u) << "control: the queue is longer than 128 m";
         EXPECT_GT(off, 10u);

@@ -122,6 +122,15 @@ namespace Kestrel.UI
                 throw new InvalidOperationException($"Construction {id} has link {link}, expected {expected}.");
         }
 
+        // What the way to the first open run is decided by, read as the HUD reads it: one refresh, no build mode.
+        public static void CheckRuns(uint opened, uint snow)
+        {
+            var resort = new NativeResort();
+            resort.Refresh();
+            if (resort.Runs != (opened != 0, snow != 0))
+                throw new InvalidOperationException($"The HUD reads {resort.Runs}, expected {(opened != 0, snow != 0)}.");
+        }
+
         // The native fixture invokes this with the two live records published.
         public static void CheckFirstDescent(uint fixtureStaffing)
         {
@@ -510,6 +519,18 @@ namespace Kestrel.UI
             ExpectEqual("Restaurant built", events.All[events.All.Count - 1].Text, "something new stands there");
             ExpectEqual(12ul, events.All[events.All.Count - 1].SubjectBuilding, "and a click goes to it");
 
+            int before = events.All.Count;
+            view.Placed.Add(new PlacedThing { Id = 14, Name = "Old hut", Built = new ResortDate(view.Date.Year, view.Date.Month, view.Date.Day, view.Date.MinuteOfDay - 30) });
+            Step(1);
+            view.Placed.Add(new PlacedThing { Id = 16, Name = "Hut of a game saved while paused", Built = view.Date });
+            view.Placed.Add(new PlacedThing { Id = 17, Name = "Its lift", Built = view.Date });
+            Step(1);
+            ExpectEqual(before, events.All.Count, "what a loaded game brings with it was not built now");
+            view.Placed.Add(new PlacedThing { Id = 15, Name = "New hut", Built = view.Date });
+            Step(1);
+            ExpectEqual(before + 1, events.All.Count, "one more thing was");
+            ExpectEqual("New hut built", events.All[events.All.Count - 1].Text, "what was is told");
+
             view.Refusal = "the clock is at 60";
             Step(1);
             Step(1);
@@ -526,6 +547,16 @@ namespace Kestrel.UI
             view.Placed.Add(new PlacedThing { Id = 13, Name = "Ski school" });
             events.Update(view, ProblemList.Collect(view));
             ExpectEqual(0, events.All.Count, "after an earlier save is loaded the feed starts empty");
+
+            var loaded = new ClockOnly { NowSeconds = 9 * hour };
+            var fresh = new ResortEvents();
+            fresh.Update(loaded, new List<ResortProblem>());
+            loaded.Placed.Add(new PlacedThing { Id = 1, Name = "Only hut", Built = loaded.Date });
+            fresh.Update(loaded, new List<ResortProblem>());
+            ExpectEqual(0, fresh.All.Count, "nor is a single building that comes a frame after its clock");
+            loaded.Placed.Add(new PlacedThing { Id = 2, Name = "Second hut", Built = loaded.Date });
+            fresh.Update(loaded, new List<ResortProblem>());
+            ExpectEqual(1, fresh.All.Count, "the next one the player builds is");
         }
 
         // The owner, 2026-12-24: a pop-up when guests are hungry, and one of its own when they are cold.
@@ -995,6 +1026,7 @@ namespace Kestrel.UI
             public bool Advancing { get; set; }
             public bool InSkiSeason { get; set; } = true;
             public ClockEvent? StoppedBy { get; set; }
+            public uint StopCode { get; set; }
             public SimSpeed LastRunningSpeed => SimSpeed.Speed1;
             public SimSpeed MaxSpeed => SimSpeed.Speed5;
             public string StopReason => null;
@@ -1143,6 +1175,31 @@ namespace Kestrel.UI
             ExpectEqual(null, dialog.Follow(view, commands, false), "an alert ends the way there");
             Expect(!dialog.IsUnderWay, "for good");
             ExpectEqual(3, commands.Advances.Count, "nothing follows an alert");
+
+            // A run that gets its snow during a day ends the way there at once, whatever the player ticked.
+            dialog.Open(view);
+            if (dialog.IsStopTicked(ClockEvent.Alert))
+                dialog.Toggle(ClockEvent.Alert);
+            dialog.Submit(view, commands);
+            Expect((commands.Advances[3].StopMask & ClockEvents.Bit(ClockEvent.Alert)) != 0, "the first look waits for the snow's alert");
+            Stop(47 * day + morning, ClockEvent.LiftsOpen);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "no snow in the morning");
+            Expect((commands.Advances[4].StopMask & ClockEvents.Bit(ClockEvent.Alert)) != 0, "and so does every further one");
+            Stop(47 * day + 9 * 3600, ClockEvent.Alert);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "another alert, which the player does not stop for");
+            ExpectEqual(6, commands.Advances.Count, "so it goes on");
+            Stop(47 * day + 9 * 3600 + 60, ClockEvent.Alert);
+            ExpectEqual(null, dialog.Follow(view, commands, true), "also with snow on the run: at night or before the season nobody can ski on it");
+            ExpectEqual(7, commands.Advances.Count, "and goes on");
+            view.StopCode = ClockEvents.FirstRunOpen;
+            Stop(47 * day + 10 * 3600, ClockEvent.Alert);
+            ExpectEqual(AdvanceTarget.FirstRun, dialog.Follow(view, commands, true), "at ten the run opens, and the clock stands");
+            ExpectEqual(7, commands.Advances.Count, "it does not go on to the next morning");
+            dialog.Open(view);
+            Expect(!dialog.Submit(view, commands, runHasSnow: true), "there is nothing to wait for any more");
+            ExpectEqual("Cannot advance: a piste is open already", dialog.StatusText(view), "and it says so");
+            ExpectEqual("a run has enough snow", ClockEvents.Cause((uint)ClockEvent.Alert, ClockEvents.FirstRunOpen), "and says why");
+            ExpectEqual("resort alert", ClockEvents.Cause((uint)ClockEvent.Alert, 1751), "another alert keeps its name");
         }
 
         private static void ANewGameBeforeItsSeasonSaysOnceWhatToDo()
@@ -1162,10 +1219,17 @@ namespace Kestrel.UI
             feed.Tick(600);
             feed.Update(events.All);
             ExpectEqual(1, feed.Visible.Count, "it does not leave by itself");
+            var loaded = new ClockOnly { InSkiSeason = false, NowSeconds = 9 * 3600 };
+            var later = new ResortEvents();
+            later.Update(loaded, none);
+            loaded.Placed.Add(new PlacedThing { Id = 1, Name = "Lift #1", Built = loaded.Date });
+            later.Update(loaded, none);
+            ExpectEqual(0, later.All.Count, "not in a game of the first day whose lift comes a frame after its clock");
             foreach (var other in new[] { new ClockOnly { NowSeconds = 8 * 3600 }, new ClockOnly { InSkiSeason = false, NowSeconds = 9 * ResortCalendar.SecondsPerDay } })
             {
                 var quiet = new ResortEvents();
                 quiet.Update(other, none);
+                quiet.Update(other, none); // the first look only learns
                 ExpectEqual(0, quiet.All.Count, "not in the season, and not in a game that has begun");
             }
         }

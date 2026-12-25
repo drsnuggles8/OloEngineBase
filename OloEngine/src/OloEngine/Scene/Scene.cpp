@@ -4873,9 +4873,9 @@ namespace OloEngine
         // velocity sample then measures movement within a single frame of reference.
         for (auto [entity, particles] : m_Registry.view<ParticleSystemComponent>().each())
         {
-            particles.System.RebaseEmitterPosition(shift);
+            particles.System.Rebase(shift);
             for (auto& child : particles.ChildSystems)
-                child.RebaseEmitterPosition(shift);
+                child.Rebase(shift);
         }
         for (auto& [id, position] : m_RuntimeSnowPrevPositions)
             position += shift;
@@ -10754,7 +10754,8 @@ namespace OloEngine
                 const f32 scale = std::min(vw / texW, vh / texH);
                 const glm::vec2 size = { texW * scale, texH * scale };
                 const glm::vec2 pos = { (vw - size.x) * 0.5f, (vh - size.y) * 0.5f };
-                UIRenderer::DrawRect(pos, size, fullscreenPlayer->GetTexture().GetTexture(), glm::vec4(1.0f));
+                // Video frames are uploaded top row first.
+                UIRenderer::DrawRect(pos, size, fullscreenPlayer->GetTexture().GetTexture(), { 0.0f, 0.0f }, { 1.0f, 1.0f });
             }
         }
 
@@ -18262,17 +18263,32 @@ namespace OloEngine
                 RefreshTerrainOverlays(*this);
                 // What a ground mark may cover: the terrain under its middle, and nobody who stands
                 // there. Over no terrain it keeps the whole of its box (-1).
+                // Every terrain is inverted once, for the first mark that asks.
+                struct MarkGround
+                {
+                    glm::mat4 FromWorld;
+                    glm::vec2 Size;
+                    i32 Id;
+                };
+                TArray<MarkGround> grounds;
+                bool groundsListed = false;
                 const auto groundUnder = [&](const glm::mat4& box) -> i32
                 {
-                    for (const auto candidate : m_Registry.view<TransformComponent, TerrainComponent>())
+                    if (!groundsListed)
                     {
-                        const auto& terrain = m_Registry.get<TerrainComponent>(candidate);
-                        glm::mat4 toTerrain;
-                        if (!TryInvertWorldTransform(GetWorldTransform(candidate), toTerrain))
-                            continue;
-                        const glm::vec4 at = toTerrain * box[3];
-                        if (at.x >= 0.0f && at.z >= 0.0f && at.x <= terrain.m_WorldSizeX && at.z <= terrain.m_WorldSizeZ)
-                            return static_cast<i32>(std::to_underlying(candidate));
+                        groundsListed = true;
+                        for (const auto candidate : m_Registry.view<TransformComponent, TerrainComponent>())
+                        {
+                            const auto& terrain = m_Registry.get<TerrainComponent>(candidate);
+                            if (glm::mat4 fromWorld; TryInvertWorldTransform(GetWorldTransform(candidate), fromWorld))
+                                grounds.Add(MarkGround{ fromWorld, { terrain.m_WorldSizeX, terrain.m_WorldSizeZ }, static_cast<i32>(std::to_underlying(candidate)) });
+                        }
+                    }
+                    for (const MarkGround& ground : grounds)
+                    {
+                        const glm::vec4 at = ground.FromWorld * box[3];
+                        if (at.x >= 0.0f && at.z >= 0.0f && at.x <= ground.Size.x && at.z <= ground.Size.y)
+                            return ground.Id;
                     }
                     return -1;
                 };
