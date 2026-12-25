@@ -618,7 +618,7 @@ namespace OloEngine::Tests
         const Recipe r = LoadRecipe();
         YAML::Node only;
         only["Scene"] = "KestrelTerrainOnly";
-        only["Version"] = 2;
+        only["Version"] = SceneSerializer::CurrentVersion;
         only["Entities"].push_back(StartSceneTerrainEntity());
         YAML::Emitter emitter;
         emitter << only;
