@@ -340,6 +340,34 @@ Assets:
   - {Path: Materials/Library/TrimSlopeNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimSlopeORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimSlopeORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/CarPaintDoveColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintDoveColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintFarmColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintFarmColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintFawnColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintFawnColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintIvoryColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintIvoryColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintLorryColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintLorryColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintNightColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintNightColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintORM.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintORM.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintPostColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintPostColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintReedColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintReedColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintWineColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintWineColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimVehicleColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVehicleColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVehicleNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVehicleNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVehicleORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVehicleORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - Path: Models/Buildings/Church/
     Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Farmhouse/
@@ -487,6 +515,20 @@ Assets:
   - Path: Models/Props/WoodenSled/
     Licence: KESTREL-Proprietary
   - Path: Models/Skier/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/BubbleCar/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/DeliveryLorry/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/FamilyCar/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/FarmTractor/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/PostCoach/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/README.md
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/RoundSaloon/
     Licence: KESTREL-Proprietary
   - Path: Scenes/
     Licence: KESTREL-Proprietary
