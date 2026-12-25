@@ -190,6 +190,9 @@ namespace OloEngine
         // it is pure [0,1]^2 topology with no terrain-specific data in it.
         static const Ref<VertexArray>& GetSharedPatchMesh();
         static u32 GetSharedPatchIndexCount();
+        // That grid's triangles, vertex (x, z) at z * (kPatchGridResolution + 1) + x. How a quad is
+        // split is also what DrawnTerrainCellHeight reads: change both together.
+        [[nodiscard]] static TArray<u32> PatchIndices();
 
         // Number of nodes in a full pyramid of the given depth: (4^(D+1) - 1) / 3.
         [[nodiscard]] static u32 TotalNodeCount(u32 maxDepth);
