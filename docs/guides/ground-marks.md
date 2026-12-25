@@ -46,7 +46,7 @@ A mark is a transparent projected decal on a runtime-owned entity, so it lies on
 detail and on displaced snow, and a save never contains it. It covers only pixels in which the terrain under its
 middle is what one sees, so people, vehicles, stations and trees that stand in its box keep their own colours: the
 decal pass compares the entity IDs of the picture, copied before the first decal in a frame that has such a mark
-(`Renderer3D::SetDecalReceiver`). A mark over no terrain covers whatever faces up in its box. It works in Forward, Forward+ and Deferred, on both backends.
+(`Renderer3D::SetDecalReceiver`). Its pixels keep the terrain's entity ID, so a click on a mark selects the terrain. A mark over no terrain covers whatever faces up in its box and has its own ID. It works in Forward, Forward+ and Deferred, on both backends.
 
 `Dye` uses the blend `source * target + target * (1 - alpha)` with a premultiplied image and masks the
 scene target's velocity and skin lanes. Weighted-blended transparency (`RendererSettings::OITEnabled`, off by
@@ -60,5 +60,5 @@ million. A 300 m piece of a 24 m band at 0.25 m is about 1,200 by 100 pixels: ha
 - `GroundMark.*` (L1): fill, lines and round ends in place on a slanted band; the pieces of one line and the arms
   of a junction give the picture of the whole; limits and bad input.
 - `AllPaths/GroundMarkEvidence.*` (L8, both backends): place, blend against a dimmed sun, order, fading,
-  the script route.
+  the script route, the entity ID under a mark.
 - `ChannelMaskTest.ADyeTintsSceneColourAndNothingElse`: the blend state.

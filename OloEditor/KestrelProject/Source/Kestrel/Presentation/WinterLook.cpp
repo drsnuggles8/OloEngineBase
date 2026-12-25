@@ -33,6 +33,64 @@ namespace Kestrel::WinterLook
         constexpr f32 kRebuildSeconds = 0.25f; // skiers change the field many times a second
         constexpr u64 kJumpHours = 12;         // a longer step than this is a jump, not weather to watch
 
+        // A tile that was never split holds one column for 250 m of mountain, and its
+        // neighbour another. Painted flat they meet in a straight line (#2240), so each cell
+        // takes its snow from the nine tiles around it, by the weights of a quadratic
+        // spline, and more from those as high and as steep as itself.
+        //
+        // These channels pass over from tile to tile. Groomed and Worn do not: they
+        // belong to the single cells of a run.
+        constexpr std::array kSpread{ &SnowSurfaceMap::Cell::Depth, &SnowSurfaceMap::Cell::Powder, &SnowSurfaceMap::Cell::Wet,
+                                      &SnowSurfaceMap::Cell::Ice, &SnowSurfaceMap::Cell::Wind, &SnowSurfaceMap::Cell::Canopy };
+        using Shares = std::array<f32, kSpread.size()>;       // in steps of a Cell's 255
+        using Slopes = std::array<glm::vec3, kSpread.size()>; // the change of each with a Place
+
+        constexpr f32 kPlaceMetres = 100.0f;   // height that counts as much as
+        constexpr f32 kPlaceGradient = 0.5f;   // this much more slope to one side
+        constexpr f32 kPlaceNoise = 0.09f;     // smaller differences between tiles explain no snow
+        constexpr f32 kRunCoverMetres = 0.15f; // hides the ground under a run
+        // The share of what a tile loses to its neighbours that it gets back. With none of it a
+        // lone patch of snow fades out, with all of it the steps between cells grow again.
+        constexpr f32 kKept = 0.5f;
+
+        Shares Read(const SnowSurfaceMap::Cell& cell)
+        {
+            Shares shares;
+            for (sizet c = 0; c < shares.size(); ++c)
+                shares[c] = static_cast<f32>(cell.*kSpread[c]);
+            return shares;
+        }
+
+        // Calls visit(tile, weight) for the nine tiles a cell takes its snow from. The weights sum to 1.
+        template<typename Visit>
+        void ForTilesAround(i32 x, i32 z, const Visit& visit)
+        {
+            const auto weights = [](i32 cell)
+            {
+                const f32 t = (static_cast<f32>(cell % Snowpack::Grid::kSide) + 0.5f) / static_cast<f32>(Snowpack::Grid::kSide);
+                return std::array{ 0.5f * (1.0f - t) * (1.0f - t), 0.75f - (t - 0.5f) * (t - 0.5f), 0.5f * t * t };
+            };
+            const auto across = weights(x);
+            const auto down = weights(z);
+            for (i32 dz = 0; dz < 3; ++dz)
+            {
+                const i32 row = std::clamp(z / Snowpack::Grid::kSide + dz - 1, 0, Snow::kTiles - 1);
+                for (i32 dx = 0; dx < 3; ++dx)
+                {
+                    const i32 column = std::clamp(x / Snowpack::Grid::kSide + dx - 1, 0, Snow::kTiles - 1);
+                    visit(row * Snow::kTiles + column, across[static_cast<sizet>(dx)] * down[static_cast<sizet>(dz)]);
+                }
+            }
+        }
+
+        // The nine tiles around a tile, itself in the middle. Past the edge the edge goes on.
+        i32 TileAround(i32 tile, i32 neighbour)
+        {
+            const i32 column = std::clamp(tile % Snow::kTiles + neighbour % 3 - 1, 0, Snow::kTiles - 1);
+            const i32 row = std::clamp(tile / Snow::kTiles + neighbour / 3 - 1, 0, Snow::kTiles - 1);
+            return row * Snow::kTiles + column;
+        }
+
         f32 Ramp(f32 low, f32 high, f32 value)
         {
             return glm::smoothstep(low, high, value);
@@ -49,6 +107,10 @@ namespace Kestrel::WinterLook
             f32 SinceBuild = kRebuildSeconds;
             bool Shown = false;
             TArray<f32> Ground; // absolute height per fine cell
+            // Per fine cell, how its Place (height and slope) differs from the one its tiles average to.
+            TArray<glm::vec3> Apart;
+            // Per tile, what the snow of each of the nine tiles around it adds to its Slopes.
+            TArray<std::array<glm::vec3, 9>> Fit;
             f32 Lowest = 0.0f;
             f32 Highest = 1.0f;
             std::array<f32, 8> OutsideDepth{};
@@ -62,13 +124,46 @@ namespace Kestrel::WinterLook
             if (map.GroundKey == key && !map.Ground.IsEmpty())
                 return;
             map.GroundKey = key;
+            const auto place = [](const Weather::TerrainClimate& at)
+            { return glm::vec3(at.GroundAbsoluteY / kPlaceMetres, at.Local.Downslope / kPlaceGradient); };
+            // A whole tile's column is simulated for the place at its middle.
+            TArray<glm::vec3> tiles;
+            tiles.SetNumUninitialized(Snow::kSectors);
+            for (i32 tile = 0; tile < Snow::kSectors; ++tile)
+            {
+                const glm::vec2 uv = (glm::vec2(static_cast<f32>(tile % Snow::kTiles), static_cast<f32>(tile / Snow::kTiles)) + 0.5f) / static_cast<f32>(Snow::kTiles);
+                tiles[tile] = place(Weather::SampleTerrainUV(terrain, uv));
+            }
+            map.Fit.SetNumUninitialized(Snow::kSectors);
+            for (i32 tile = 0; tile < Snow::kSectors; ++tile)
+            {
+                glm::vec3 mean(0.0f);
+                for (i32 n = 0; n < 9; ++n)
+                    mean += tiles[TileAround(tile, n)] / 9.0f;
+                // Least squares over the nine, held near zero where they are all alike.
+                glm::mat3 spread(kPlaceNoise);
+                for (i32 n = 0; n < 9; ++n)
+                {
+                    const glm::vec3 apart = tiles[TileAround(tile, n)] - mean;
+                    spread += glm::outerProduct(apart, apart) / 9.0f;
+                }
+                const glm::mat3 solve = glm::inverse(spread);
+                for (i32 n = 0; n < 9; ++n)
+                    map.Fit[tile][static_cast<sizet>(n)] = solve * (tiles[TileAround(tile, n)] - mean) / 9.0f;
+            }
             map.Ground.SetNumUninitialized(Snow::kResolution * Snow::kResolution);
+            map.Apart.SetNumUninitialized(Snow::kResolution * Snow::kResolution);
             for (i32 z = 0; z < Snow::kResolution; ++z)
             {
                 for (i32 x = 0; x < Snow::kResolution; ++x)
                 {
                     const glm::vec2 uv = (glm::vec2(static_cast<f32>(x), static_cast<f32>(z)) + 0.5f) / static_cast<f32>(Snow::kResolution);
-                    map.Ground[z * Snow::kResolution + x] = Weather::SampleTerrainUV(terrain, uv).GroundAbsoluteY;
+                    const auto at = Weather::SampleTerrainUV(terrain, uv);
+                    map.Ground[z * Snow::kResolution + x] = at.GroundAbsoluteY;
+                    glm::vec3 smooth(0.0f);
+                    ForTilesAround(x, z, [&](i32 tile, f32 weight)
+                                   { smooth += weight * tiles[tile]; });
+                    map.Apart[z * Snow::kResolution + x] = place(at) - smooth;
                 }
             }
             const auto [low, high] = std::minmax_element(map.Ground.begin(), map.Ground.end());
@@ -90,6 +185,141 @@ namespace Kestrel::WinterLook
                 const auto encoded = SnowSurfaceMap::Encode(Look(cell.Snow, field.Wear[i], wind[static_cast<sizet>(sector)]));
                 for (i32 z = cell.Z; z < cell.Z + cell.Width; ++z)
                     std::fill_n(map.Cells.GetData() + z * Snow::kResolution + cell.X, cell.Width, encoded);
+            }
+        }
+
+        // Lets the tiles of the cells BuildCells painted pass into each other.
+        void SpreadTiles(Mountain& map, const Snow::Field& field)
+        {
+            constexpr i32 kSide = Snowpack::Grid::kSide;
+            const auto cellOf = [&](i32 tile, i32 child) -> SnowSurfaceMap::Cell&
+            {
+                const i32 x = tile % Snow::kTiles * kSide + child % kSide;
+                const i32 z = tile / Snow::kTiles * kSide + child / kSide;
+                return map.Cells[z * Snow::kResolution + x];
+            };
+            // Skied or groomed since the last snow: says nothing about the snow around it.
+            const auto worked = [](const SnowSurfaceMap::Cell& cell)
+            { return cell.Groomed > 0 || cell.Worn > 0; };
+
+            TArray<Shares> snow; // of each tile, runs left out
+            snow.SetNumZeroed(Snow::kSectors);
+            for (i32 tile = 0; tile < Snow::kSectors; ++tile)
+            {
+                if (!field.Grid.Refined(tile))
+                {
+                    snow[tile] = Read(cellOf(tile, 0));
+                    continue;
+                }
+                i32 untouched = 0;
+                for (i32 child = 0; child < Snowpack::Grid::kChildren; ++child)
+                    untouched += worked(cellOf(tile, child)) ? 0 : 1;
+                const f32 share = 1.0f / static_cast<f32>(untouched > 0 ? untouched : Snowpack::Grid::kChildren);
+                for (i32 child = 0; child < Snowpack::Grid::kChildren; ++child)
+                {
+                    const auto& cell = cellOf(tile, child);
+                    if (untouched > 0 && worked(cell))
+                        continue;
+                    const Shares own = Read(cell);
+                    for (sizet c = 0; c < own.size(); ++c)
+                        snow[tile][c] += share * own[c];
+                }
+            }
+
+            // What the cells take from each tile, so that a tile's own cells hold about what it does.
+            TArray<Shares> given;
+            given.SetNumUninitialized(Snow::kSectors);
+            constexpr std::array kOwnWeights{ 0.1640625f, 0.671875f, 0.1640625f }; // ForTilesAround, averaged over a tile
+            for (i32 tile = 0; tile < Snow::kSectors; ++tile)
+            {
+                Shares held{};
+                for (i32 n = 0; n < 9; ++n)
+                    for (sizet c = 0; c < held.size(); ++c)
+                        held[c] += kOwnWeights[static_cast<sizet>(n % 3)] * kOwnWeights[static_cast<sizet>(n / 3)] * snow[TileAround(tile, n)][c];
+                for (sizet c = 0; c < held.size(); ++c)
+                    given[tile][c] = snow[tile][c] + kKept * (snow[tile][c] - held[c]);
+            }
+
+            TArray<Slopes> slopes;
+            slopes.SetNumZeroed(Snow::kSectors);
+            for (i32 tile = 0; tile < Snow::kSectors; ++tile)
+                for (i32 n = 0; n < 9; ++n)
+                    for (sizet c = 0; c < kSpread.size(); ++c)
+                        slopes[tile][c] += map.Fit[tile][static_cast<sizet>(n)] * given[TileAround(tile, n)][c];
+
+            static const f32 s_RunCover = static_cast<f32>(SnowSurfaceMap::Encode({ .DepthMetres = kRunCoverMetres }).Depth);
+            for (i32 tile = 0; tile < Snow::kSectors; ++tile)
+            {
+                // Summer, or snow alike everywhere here: nothing to pass over to.
+                f32 differs = 0.0f;
+                for (i32 n = 0; n < 9; ++n)
+                    for (sizet c = 0; c < kSpread.size(); ++c)
+                        differs = std::max(differs, std::abs(given[TileAround(tile, n)][c] - snow[tile][c]));
+                if (differs < 0.5f)
+                    continue;
+
+                std::array<Shares, Snowpack::Grid::kChildren> passed;
+                for (i32 child = 0; child < Snowpack::Grid::kChildren; ++child)
+                {
+                    const i32 x = tile % Snow::kTiles * kSide + child % kSide;
+                    const i32 z = tile / Snow::kTiles * kSide + child / kSide;
+                    Shares mean{};
+                    Shares square{};
+                    Slopes slope{};
+                    ForTilesAround(x, z, [&](i32 from, f32 weight)
+                                   {
+                        for (sizet c = 0; c < kSpread.size(); ++c)
+                        {
+                            mean[c] += weight * given[from][c];
+                            square[c] += weight * given[from][c] * given[from][c];
+                            slope[c] += weight * slopes[from][c];
+                        } });
+                    const glm::vec3 apart = map.Apart[z * Snow::kResolution + x];
+                    for (sizet c = 0; c < kSpread.size(); ++c)
+                    {
+                        // Height and slope decide between the tiles around. They never invent more than those hold.
+                        const f32 reach = std::sqrt(std::max(square[c] - mean[c] * mean[c], 0.0f));
+                        passed[static_cast<sizet>(child)][c] = mean[c] + std::clamp(glm::dot(slope[c], apart), -reach, reach);
+                    }
+                }
+
+                // The cells of a split tile start as copies of it and then live on at their own
+                // height and slope. What they grew themselves must not be added a second time.
+                Shares missing;
+                missing.fill(1.0f);
+                const bool split = field.Grid.Refined(tile);
+                if (split)
+                {
+                    Shares along{};
+                    Shares length{};
+                    for (i32 child = 0; child < Snowpack::Grid::kChildren; ++child)
+                    {
+                        if (worked(cellOf(tile, child)))
+                            continue;
+                        const Shares own = Read(cellOf(tile, child));
+                        for (sizet c = 0; c < own.size(); ++c)
+                        {
+                            const f32 expected = passed[static_cast<sizet>(child)][c] - snow[tile][c];
+                            along[c] += (own[c] - snow[tile][c]) * expected;
+                            length[c] += expected * expected;
+                        }
+                    }
+                    for (sizet c = 0; c < missing.size(); ++c)
+                        missing[c] = 1.0f - std::clamp(along[c] / (length[c] + 1.0f), 0.0f, 1.0f);
+                }
+                for (i32 child = 0; child < Snowpack::Grid::kChildren; ++child)
+                {
+                    auto& cell = cellOf(tile, child);
+                    const Shares own = Read(cell);
+                    for (sizet c = 0; c < own.size(); ++c)
+                    {
+                        const f32 shown = own[c] + missing[c] * (passed[static_cast<sizet>(child)][c] - snow[tile][c]);
+                        cell.*kSpread[c] = static_cast<u8>(std::lround(std::clamp(shown, 0.0f, 255.0f)));
+                    }
+                    // A run people ski on shows no grass that is not there.
+                    if (split && worked(cell))
+                        cell.Depth = std::max(cell.Depth, static_cast<u8>(std::min(own[0], s_RunCover)));
+                }
             }
         }
 
@@ -245,6 +475,7 @@ namespace Kestrel::WinterLook
             OLO_PERF_SCOPE_AUTO("Kestrel.WinterLook");
             ReadGround(*map, *weather->Microclimate);
             BuildCells(*map, *field);
+            SpreadTiles(*map, *field);
             BuildOutside(*map);
             BuildRuns(*map, scene, *field);
             const bool targeted = map->SetTarget({ map->Cells.GetData(), static_cast<sizet>(map->Cells.Num()) });

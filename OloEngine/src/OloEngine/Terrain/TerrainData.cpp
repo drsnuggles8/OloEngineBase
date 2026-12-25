@@ -190,8 +190,18 @@ namespace OloEngine
         if (m_GPUHeightmap)
             UploadRegionToGPU(x, z, width, depth);
         else
+        {
             ++m_HeightRevision;
+            RecordEditedRegion({ x, z, x + width, z + depth });
+        }
         return true;
+    }
+
+    void TerrainData::RecordEditedRegion(const glm::uvec4& region)
+    {
+        const glm::uvec4 inside = glm::min(region, glm::uvec4(m_Resolution));
+        if (inside.x < inside.z && inside.y < inside.w)
+            m_ReplacedRegion = UniteHeightRegions(m_ReplacedRegion, inside);
     }
 
     std::optional<glm::vec2> TerrainData::GetHeightRange() const
@@ -284,6 +294,7 @@ namespace OloEngine
         if (!data)
             return false;
 
+        m_ReplacedRegion.reset();
         m_Resolution = data->m_Resolution;
         m_Heights = std::move(data->m_Heights);
         m_Recipe = std::move(data->m_Recipe);
@@ -299,6 +310,7 @@ namespace OloEngine
 
         m_Recipe.reset();
         (void)SetForestClearings({});
+        m_ReplacedRegion.reset();
         m_Resolution = resolution;
         m_Heights.Init(defaultHeight, static_cast<sizet>(resolution) * resolution);
         UploadToGPU();
@@ -312,6 +324,7 @@ namespace OloEngine
 
         m_Recipe.reset();
         (void)SetForestClearings({});
+        m_ReplacedRegion.reset();
         m_Resolution = resolution;
         sizet totalPixels = static_cast<sizet>(resolution) * resolution;
         m_Heights.SetNum(totalPixels, EAllowShrinking::No);
@@ -373,6 +386,7 @@ namespace OloEngine
             return;
         }
 
+        m_ReplacedRegion.reset();
         m_Resolution = resolution;
         m_Heights = std::move(heights);
         UploadToGPU();
@@ -578,6 +592,7 @@ namespace OloEngine
         m_CPUMirrorUnavailable = m_CPUMirrorUnavailable || m_CPUMirrorStale;
         m_CPUMirrorStale = false;
         ++m_HeightRevision; // height content changed — see GetHeightRevision()
+        RecordEditedRegion({ x, y, x + width, y + height });
 
         if (!m_GPUHeightmap || m_Resolution == 0)
         {

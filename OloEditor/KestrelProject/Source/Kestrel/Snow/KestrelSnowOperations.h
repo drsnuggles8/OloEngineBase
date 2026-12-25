@@ -32,6 +32,10 @@ namespace Kestrel::Snow
     // Measures at once if a run is new, so one opened while the clock is paused says at
     // once whether it has snow. A command's part: it changes the simulated state.
     void SurveyNewRuns(OloEngine::Scene& scene);
+    // After a command that can open a run, when none was open before it: the first one stops an advance that is
+    // running, as one that snow opens does (kFirstRunOpenAlertCode). Without an advance nobody waits, and an alert
+    // would lie in the queue and stop the next one at its first second.
+    void TellAdvanceOfFirstRun(OloEngine::Scene& scene);
     // A run was built or rebuilt since the last survey.
     [[nodiscard]] bool NeedsSurvey(const OloEngine::Scene& scene, const Field& field);
     void RegisterOperations(OloEngine::GameModuleRegistry& registry);

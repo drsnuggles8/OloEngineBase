@@ -38,6 +38,7 @@ namespace OloEngine::Automation
             target.m_NeedsRebuild = source.m_NeedsRebuild;
             target.m_MaterialNeedsRebuild = source.m_MaterialNeedsRebuild;
             target.m_AutoSplatNeedsRebuild = source.m_AutoSplatNeedsRebuild;
+            target.m_AutoSplatRefreshRegion = source.m_AutoSplatRefreshRegion;
         }
 
         template<typename T>

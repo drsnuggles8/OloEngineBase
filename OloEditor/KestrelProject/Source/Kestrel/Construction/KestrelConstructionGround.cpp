@@ -15,6 +15,7 @@
 #include "OloEngine/Terrain/TerrainFrame.h"
 #include "OloEngine/Terrain/CorridorMask.h"
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
+#include "OloEngine/Terrain/TerrainHeightSampling.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 
 #include <algorithm>
@@ -523,6 +524,13 @@ namespace Kestrel::Construction
             return std::binary_search(samples.begin(), samples.end(), sample);
         }
 
+        // What lies between a cell's four corners: the ground the rules read, or the picture's.
+        enum class CellShape : u8
+        {
+            Bilinear,
+            Drawn,
+        };
+
         // The parcel's frame and height field, read and checked against the
         // pinned terrain; valid while the cache lock is held.
         struct Parcel
@@ -610,16 +618,16 @@ namespace Kestrel::Construction
                 }
             }
 
-            // World height of a world X/Z point on the ground, bilinear over the
-            // four samples around it, as SampleTerrainHeight interpolates.
-            [[nodiscard]] f32 WorldHeight(const Overlay& overlay, glm::vec2 point) const
+            // World height of a world X/Z point on the ground, from the four samples around
+            // it: bilinear as SampleTerrainHeight interpolates, or as the cell is drawn.
+            [[nodiscard]] f32 WorldHeight(const Overlay& overlay, glm::vec2 point, CellShape shape = CellShape::Bilinear) const
             {
                 return WorldHeightOf([&](u32 x, u32 z)
-                                     { return Height(overlay, x, z); }, point);
+                                     { return Height(overlay, x, z); }, point, shape);
             }
 
             template<typename Fn>
-            [[nodiscard]] f32 WorldHeightOf(Fn&& height, glm::vec2 point) const
+            [[nodiscard]] f32 WorldHeightOf(Fn&& height, glm::vec2 point, CellShape shape = CellShape::Bilinear) const
             {
                 const glm::vec4 local = Inverse * glm::vec4(point.x, 0.0f, point.y, 1.0f);
                 const f32 u = local.x / Extent.x;
@@ -640,7 +648,8 @@ namespace Kestrel::Construction
                 const f32 h11 = height(x1, z1);
                 const f32 h0 = h00 + fracX * (h10 - h00);
                 const f32 h1 = h01 + fracX * (h11 - h01);
-                const f32 terrainY = (h0 + fracZ * (h1 - h0)) * Terrain->m_HeightScale;
+                const f32 between = shape == CellShape::Drawn ? DrawnTerrainCellHeight(h00, h10, h01, h11, fracX, fracZ) : h0 + fracZ * (h1 - h0);
+                const f32 terrainY = between * Terrain->m_HeightScale;
                 return (Frame.Model * glm::vec4(local.x, terrainY, local.z, 1.0f)).y;
             }
 
@@ -1741,19 +1750,44 @@ namespace Kestrel::Construction
             return Verdict::Accept(); });
     }
 
+    namespace
+    {
+        // Empty outside the parcel.
+        std::optional<f32> HeightOn(const Parcel& parcel, const Overlay& overlay, glm::vec2 point, CellShape shape)
+        {
+            if (!parcel.Uv(point))
+                return std::nullopt;
+            const f32 value = parcel.WorldHeight(overlay, point, shape);
+            return std::isfinite(value) ? std::optional(value) : std::nullopt;
+        }
+    } // namespace
+
     std::optional<f32> ReadGroundHeight(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point, TerrainRead read)
     {
         std::optional<f32> height;
         (void)WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
                          {
-            if (parcel.Uv(point))
-            {
-                const f32 value = parcel.WorldHeight(MakeOverlay(site, ground, {}), point);
-                if (std::isfinite(value))
-                    height = value;
-            }
+            height = HeightOn(parcel, MakeOverlay(site, ground, {}), point, CellShape::Bilinear);
             return Verdict::Accept(); });
         return height;
+    }
+
+    std::optional<f32> ReadDrawnHeight(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point)
+    {
+        std::optional<f32> height;
+        (void)WithDrawnHeights(scene, site, [&](const GroundHeightQuery& ground)
+                               { height = ground(point); });
+        return height;
+    }
+
+    GameCommandVerdict WithDrawnHeights(const Scene& scene, const KestrelConstructionComponent& site, const DrawnGroundVisitor& body)
+    {
+        return WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache& ground)
+                          {
+            const auto overlay = MakeOverlay(site, ground, {});
+            body([&](glm::vec2 point)
+                 { return HeightOn(parcel, overlay, point, CellShape::Drawn); });
+            return Verdict::Accept(); });
     }
 
     GameCommandVerdict WithGroundHeights(const Scene& scene, const KestrelConstructionComponent& site, TerrainRead read,
@@ -1762,13 +1796,8 @@ namespace Kestrel::Construction
         return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
                           {
             const auto overlay = MakeOverlay(site, ground, change);
-            const GroundHeightQuery query = [&](glm::vec2 point) -> std::optional<f32>
-            {
-                if (!parcel.Uv(point))
-                    return std::nullopt;
-                const f32 value = parcel.WorldHeight(overlay, point);
-                return std::isfinite(value) ? std::optional(value) : std::nullopt;
-            };
+            const GroundHeightQuery query = [&](glm::vec2 point)
+            { return HeightOn(parcel, overlay, point, CellShape::Bilinear); };
             const GroundCellCrossings cells = [&](glm::dvec2 from, glm::dvec2 to, TArray<f64>& distances)
             {
                 const f64 length = glm::length(to - from);

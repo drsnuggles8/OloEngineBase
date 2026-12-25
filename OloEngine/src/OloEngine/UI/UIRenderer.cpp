@@ -28,6 +28,18 @@ namespace OloEngine
         return glm::translate(glm::mat4(1.0f), center) * glm::scale(glm::mat4(1.0f), { size.x, size.y, 1.0f });
     }
 
+    // The UI's y points down, and a texture's v points up: a file is loaded with its bottom row first.
+    // These are the coordinates at a rect's top left and bottom right that show a picture upright.
+    static constexpr glm::vec2 kPictureTop{ 0.0f, 1.0f };
+    static constexpr glm::vec2 kPictureBottom{ 1.0f, 0.0f };
+
+    // The UI is drawn after the tone map, in display-encoded colours, but an sRGB texture is sampled as
+    // linear light. The quad shader encodes such a sample again, so that it has the file's colour.
+    static bool EncodesForDisplay(const Ref<Texture2D>& texture)
+    {
+        return texture->GetSpecification().SRGB;
+    }
+
     // Clip rect stack for scissor testing
     struct ClipRect
     {
@@ -149,13 +161,13 @@ namespace OloEngine
     void UIRenderer::DrawRect(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor, int entityID)
     {
         Renderer2D::OrderQuadAfterPendingText();
-        Renderer2D::DrawQuad(MakeTransform(position, size), texture, 1.0f, tintColor, entityID);
+        Renderer2D::DrawQuad(MakeTransform(position, size), texture, kPictureTop, kPictureBottom, tintColor, entityID, EncodesForDisplay(texture));
     }
 
     void UIRenderer::DrawRect(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec2& uvMin, const glm::vec2& uvMax, const glm::vec4& tintColor, int entityID)
     {
         Renderer2D::OrderQuadAfterPendingText();
-        Renderer2D::DrawQuad(MakeTransform(position, size), texture, uvMin, uvMax, tintColor, entityID);
+        Renderer2D::DrawQuad(MakeTransform(position, size), texture, uvMin, uvMax, tintColor, entityID, EncodesForDisplay(texture));
     }
 
     void UIRenderer::DrawNineSlice(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& borderInsets, const glm::vec4& tintColor, int entityID)
@@ -172,8 +184,9 @@ namespace OloEngine
         // UV boundaries
         const f32 uLeft = left / texW;
         const f32 uRight = 1.0f - (right / texW);
-        const f32 vTop = top / texH;
-        const f32 vBottom = 1.0f - (bottom / texH);
+        // v points up: the picture's top edge is at 1.
+        const f32 vTop = 1.0f - (top / texH);
+        const f32 vBottom = bottom / texH;
 
         // Position boundaries
         const f32 x0 = position.x;
@@ -189,14 +202,14 @@ namespace OloEngine
             if (pw > 0.0f && ph > 0.0f)
             {
                 Renderer2D::OrderQuadAfterPendingText();
-                Renderer2D::DrawQuad(MakeTransform({ px, py }, { pw, ph }), texture, uvMin, uvMax, tintColor, entityID);
+                Renderer2D::DrawQuad(MakeTransform({ px, py }, { pw, ph }), texture, uvMin, uvMax, tintColor, entityID, EncodesForDisplay(texture));
             }
         };
 
         // Top-left, Top-center, Top-right
-        drawSlice(x0, y0, left, top, { 0.0f, 0.0f }, { uLeft, vTop });
-        drawSlice(x1, y0, x2 - x1, top, { uLeft, 0.0f }, { uRight, vTop });
-        drawSlice(x2, y0, right, top, { uRight, 0.0f }, { 1.0f, vTop });
+        drawSlice(x0, y0, left, top, { 0.0f, 1.0f }, { uLeft, vTop });
+        drawSlice(x1, y0, x2 - x1, top, { uLeft, 1.0f }, { uRight, vTop });
+        drawSlice(x2, y0, right, top, { uRight, 1.0f }, { 1.0f, vTop });
 
         // Middle-left, Center, Middle-right
         drawSlice(x0, y1, left, y2 - y1, { 0.0f, vTop }, { uLeft, vBottom });
@@ -204,9 +217,9 @@ namespace OloEngine
         drawSlice(x2, y1, right, y2 - y1, { uRight, vTop }, { 1.0f, vBottom });
 
         // Bottom-left, Bottom-center, Bottom-right
-        drawSlice(x0, y2, left, bottom, { 0.0f, vBottom }, { uLeft, 1.0f });
-        drawSlice(x1, y2, x2 - x1, bottom, { uLeft, vBottom }, { uRight, 1.0f });
-        drawSlice(x2, y2, right, bottom, { uRight, vBottom }, { 1.0f, 1.0f });
+        drawSlice(x0, y2, left, bottom, { 0.0f, vBottom }, { uLeft, 0.0f });
+        drawSlice(x1, y2, x2 - x1, bottom, { uLeft, vBottom }, { uRight, 0.0f });
+        drawSlice(x2, y2, right, bottom, { uRight, vBottom }, { 1.0f, 0.0f });
     }
 
     void UIRenderer::DrawImage(const glm::vec2& position, const glm::vec2& size, const UIImageComponent& image, int entityID)

@@ -149,7 +149,8 @@ namespace Kestrel::LiftVisuals
             };
             // Under both ropes, on the two spans the level pieces lower, and right at the
             // guide wheels, where that is most. The engineering reads the ground under the
-            // middle of the line; across a slope one rope runs lower than that.
+            // middle of the line; across a slope one rope runs lower than that. Its own ground,
+            // not the drawn one: this keeps the clearance that was checked.
             TArray<Reading> readings;
             (void)Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
                                                   [&](const auto& ground, const auto& cells, const auto&)
@@ -261,7 +262,7 @@ namespace Kestrel::LiftVisuals
                     const auto across = glm::dvec2(dir.y, -dir.x) * (0.5 * line.Gauge);
                     const auto read = [&](glm::dvec2 at)
                     {
-                        const auto ground = Construction::ReadGroundHeight(scene, *site, glm::vec2(at));
+                        const auto ground = Construction::ReadDrawnHeight(scene, *site, glm::vec2(at));
                         return ground.value_or(static_cast<f32>(layout.Supports[0].Ground + fraction * layout.Rise));
                     };
                     line.Ground.Add(read(point + across));
@@ -1401,10 +1402,7 @@ namespace Kestrel::LiftVisuals
                     }
                 }
             };
-            if (!Construction::WithGroundHeights(scene, site, Construction::TerrainRead::Preview,
-                                                 [&](const auto& query, const auto&, const auto&)
-                                                 { read(query); })
-                     .Accepted)
+            if (!Construction::WithDrawnHeights(scene, site, read).Accepted)
                 read({});
         }
 
@@ -1671,10 +1669,7 @@ namespace Kestrel::LiftVisuals
                     const auto board = [&](const Construction::GroundHeightQuery& ground)
                     { boarded = Board(world, line, *lift, joining, now, lifts->LoadingDisruption, ground); };
                     if (line.Machine.Aerial || (lift->QueueLength() == 0 && lift->OnLine() == 0 && joining.empty()) ||
-                        !Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
-                                                         [&](const auto& query, const auto&, const auto&)
-                                                         { board(query); })
-                             .Accepted)
+                        !Construction::WithDrawnHeights(scene, *site, board).Accepted)
                         board({});
                     world.Boarded.emplace(lift->Id, boarded);
                     ShowAttendant(world, line, *lift);
