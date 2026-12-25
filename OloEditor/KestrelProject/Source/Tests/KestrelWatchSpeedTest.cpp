@@ -25,7 +25,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <format>
+#include <iostream>
 #include <map>
 #include <tuple>
 #include <vector>
@@ -255,6 +258,58 @@ namespace Kestrel::Tests
             EXPECT_EQ(stopped, 0u) << "of " << onward << " who ski on";
             EXPECT_GT(boarded, 5u);
         }
+    }
+
+    // At speed 1 a tick takes six real seconds (#2283): nobody waits for its end there either.
+    // From speed 2 on the crowd stays as it was.
+    TEST(KestrelWatchSpeed, SpeedOneLooksAheadTooAndTheFasterSpeedsDoNot)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open(kBusy));
+        auto& scene = *resort.World;
+        const auto& clock = *Clock::Find(scene);
+        for (const u32 speed : { 1u, 2u, 3u, 5u, Clock::kWatchSpeed })
+        {
+            SCOPED_TRACE(speed);
+            const bool ahead = speed == 1 || speed == Clock::kWatchSpeed;
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, 0 }));
+            EXPECT_EQ(Clock::LooksAhead(clock), ahead);
+            const u32 runs = GC::LookAheadRuns(scene);
+            const u64 from = Clock::Now(scene);
+            // Half a second a frame: at speed 1 a dozen frames a tick.
+            for (u32 i = 0; i < 26; ++i)
+            {
+                scene.OnUpdateRuntime(Timestep{ 0.5f });
+                GC::Present(scene, 0.5f, false);
+            }
+            const auto ticks = static_cast<u32>((Clock::Now(scene) - from) / 60);
+            const u32 looked = GC::LookAheadRuns(scene) - runs;
+            if (ahead)
+            {
+                EXPECT_GE(looked, 1u);
+                EXPECT_LE(looked, ticks + 2) << "once a tick, not once a frame";
+            }
+            else
+            {
+                EXPECT_EQ(looked, 0u);
+            }
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 }));
+            EXPECT_EQ(Clock::LooksAhead(clock), ahead) << "a pause shows the same";
+        }
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 1, 0 }));
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ Clock::Now(scene) + 7'200, 0, 1 }));
+        EXPECT_FALSE(Clock::LooksAhead(clock)) << "an advance is not watched";
+
+        std::vector<f64> cost;
+        for (u32 i = 0; i < 20; ++i)
+        {
+            LookAhead::State state;
+            const auto begin = std::chrono::steady_clock::now();
+            LookAhead::Refresh(scene, state);
+            cost.push_back(std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count());
+        }
+        std::ranges::sort(cost);
+        std::cout << std::format("[LookAhead] {} guests: median {:.2f} ms, most {:.2f} ms a look\n", Guests::CensusOf(*Guests::Find(scene)).Present, cost[10], cost.back());
     }
 
     // #2191: with nobody waiting the next carrier is the guest's own. It is seen to take it, not

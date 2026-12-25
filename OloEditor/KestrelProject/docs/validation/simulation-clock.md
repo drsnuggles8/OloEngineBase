@@ -80,7 +80,8 @@ The numbered speeds:
 Rates of 1 and 3 by the owner on 2026-12-25, after a playtest in which speed 1 ran at 60 ("The difference between watch
 speed and 1 is massive"); 2, 4 and 5 are first guesses ([#2283](https://github.com/drsnuggles8/OloEngineBase/issues/2283)).
 A longer way is what an advance is for. At speed 1 a tick takes six real seconds, so what the game shows only at the end of a tick can
-wait that long: numbers, the clock, and [guests who stand until their tick ends](../gameplay/guests.md#at-the-watch-speed).
+wait that long: numbers and the clock. People do not: they are shown from the [look ahead](../gameplay/guests.md#at-the-watch-speed)
+at speed 1 too.
 
 The rates, the start speed, the tick and the step budgets are developer configuration on `KestrelClockComponent` (T-10). The player chooses only a speed, with the command `Kestrel.SetSimulationSpeed` (`Speed` 0 to 5). One real hour per simulated year ([T-02](../gameplay/time-and-history.md#t-02)) remains a playtest hypothesis, not a pacing decision. What is measured is throughput: with 20 000 synthetic agents waking every 1 to 31 minutes, the clock and its scheduler sustained about 300 000 simulated seconds per real second (Release, i7-14700KF, 2026-12-06, [#1960](https://github.com/drsnuggles8/OloEngineBase/pull/1960)). One hour per year needs 8 760. That figure is the scheduler alone: the systems that will run on it (skiers, lifts) are not in it.
 

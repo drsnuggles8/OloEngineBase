@@ -906,13 +906,31 @@ namespace Kestrel
             }
         }
 
+        namespace
+        {
+            // The speed the world is shown at; 0 in an advance.
+            u32 ShownSpeed(const KestrelClockComponent& clock) noexcept
+            {
+                const KestrelClockPacing& pacing = clock.Pacing;
+                // A host that drives the clock decides the pace, in an advance too.
+                if (clock.Rate.DrivePace != kDriveOwnPace)
+                    return clock.Rate.DrivePace == kDriveLevelPace ? clock.Rate.DriveLevel : 0;
+                if (pacing.Advancing)
+                    return 0;
+                return pacing.Speed != 0 ? pacing.Speed : pacing.LastRunningSpeed;
+            }
+        } // namespace
+
         bool IsWatching(const KestrelClockComponent& clock) noexcept
         {
-            const KestrelClockPacing& pacing = clock.Pacing;
-            // A host that drives the clock decides the pace, in an advance too.
-            if (clock.Rate.DrivePace != kDriveOwnPace)
-                return clock.Rate.DrivePace == kDriveLevelPace && clock.Rate.DriveLevel == kWatchSpeed;
-            return !pacing.Advancing && (pacing.Speed == kWatchSpeed || (pacing.Speed == 0 && pacing.LastRunningSpeed == kWatchSpeed));
+            return ShownSpeed(clock) == kWatchSpeed;
+        }
+
+        bool LooksAhead(const KestrelClockComponent& clock) noexcept
+        {
+            constexpr u64 kLongTick = 5; // real seconds
+            const u64 rate = RateOf(clock, ShownSpeed(clock));
+            return rate > 0 && clock.TickSeconds >= kLongTick * rate;
         }
 
         u64 Now(const Scene& scene)
