@@ -36,6 +36,7 @@ namespace Kestrel::Snow
 {
     inline constexpr std::string_view kChannel = "Kestrel.Snowpack";
     struct Field;
+    struct Operation;
 
     // Indices also address the surface legend.
     enum class Quality : u8
@@ -89,6 +90,9 @@ namespace Kestrel::Snow
     bool RecordTraffic(OloEngine::Scene& scene, const Traffic& input);
 
     [[nodiscard]] Clock::SceneListener ClockListener();
+    // Did the last shift work this run? A run too long for the shift or partly too steep
+    // reports that as its result, though the crew packed the rest of it.
+    [[nodiscard]] bool WasGroomed(const Operation& operation);
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hash);
     void Register(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::Snow
