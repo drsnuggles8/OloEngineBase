@@ -107,7 +107,8 @@ namespace Kestrel::Reputation
         std::string_view What;
         std::string_view Helps;
     };
-    [[nodiscard]] Words Describe(Cause cause);
+    // `guns`: Snow::HasGunResearch, whether making snow is advice.
+    [[nodiscard]] Words Describe(Cause cause, bool guns);
 
     // 1000 is five stars.
     inline constexpr u32 kFullScore = 1'000;

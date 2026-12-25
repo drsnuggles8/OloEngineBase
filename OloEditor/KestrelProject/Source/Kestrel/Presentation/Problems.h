@@ -133,18 +133,19 @@ namespace Kestrel::Problems
     [[nodiscard]] std::optional<Problem> Of(Construction::Lifecycle status, Construction::Kind kind, bool everOpened, bool testDone);
     [[nodiscard]] std::optional<Problem> OfClosures(u32 closures);
     [[nodiscard]] std::optional<Problem> Of(Lifts::StopCause cause);
+    // `guns`, here and below: Snow::HasGunResearch. Advice names snow guns only when they can be built.
     // `lacksSnow`: ReturnStatus::LacksSnow.
-    [[nodiscard]] std::optional<Problem> Of(World::Link link, bool lift, bool lacksSnow = false);
+    [[nodiscard]] std::optional<Problem> Of(World::Link link, bool lift, bool lacksSnow, bool guns);
     // The same of a lift or piste that guests reach by other lifts and pistes: the way from there to where
     // guests arrive, and the way there, which is closed. One wording for lifts and pistes: one gap is one row.
-    [[nodiscard]] std::optional<Problem> OfWayThere(bool lacksSnow);
-    [[nodiscard]] std::optional<Problem> OfWayHome(World::Link link, bool lacksSnow = false);
+    [[nodiscard]] std::optional<Problem> OfWayThere(bool lacksSnow, bool guns);
+    [[nodiscard]] std::optional<Problem> OfWayHome(World::Link link, bool lacksSnow, bool guns);
     // Whether a run the player opened has the snow it needs (#2169): Operation's Cover, SnowMm and
     // OpensInDays, and RunNeed::OpenMm.
-    [[nodiscard]] std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays);
+    [[nodiscard]] std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays, bool guns);
     // `piste`: it is a piste's night shift, not a building of the snow service.
     [[nodiscard]] std::optional<Problem> Of(Snow::Outcome outcome, bool piste);
-    [[nodiscard]] std::optional<Problem> Of(SkiSchool::Status status);
+    [[nodiscard]] std::optional<Problem> Of(SkiSchool::Status status, bool guns);
     [[nodiscard]] std::optional<Problem> Of(Guests::FoodStopState state, f32 metres);
     // `held`: guests are kept off until it is swept; `crewless`: the player hires nobody.
     [[nodiscard]] std::optional<Problem> Of(Patrol::SweepState state, bool held, bool crewless, bool liftsOpen);

@@ -217,10 +217,10 @@ namespace Kestrel.UI
         private static void ARunWithoutSnowSaysWhatItNeedsAndWhenItUsuallyOpens()
         {
             var open = new InfoPanelContent("Larch Meadow", "Piste", new StatusBadge(">", "Open", BadgeTone.Good), "Open\nConnected\nCtrl+L close", "Detail");
-            var shut = new InfoPanelContent("Larch Meadow", "Piste", open.Badge, "Open\nIt has 12 of 20 cm of packed snow where it is thinnest.\nCtrl+L close\nHelps: It usually opens in about 3 weeks, or sooner with snow guns.", "Detail");
+            var shut = new InfoPanelContent("Larch Meadow", "Piste", open.Badge, "Open\nIt has 12 of 20 cm of packed snow where it is thinnest.\nHelps: It usually opens in about 3 weeks, or sooner with snow guns.\nCtrl+L close", "Detail");
             var thin = SnowServiceView.WithSnow(shut, BuildingLifecycle.Open, BuildingClosures.None, 2, 125, 200);
             ExpectEqual("Closed for now: not enough snow", thin.Badge.Label, "the badge names the reason");
-            ExpectEqual("Closed for now: not enough snow\nIt has 12 of 20 cm of packed snow where it is thinnest.\nCtrl+L close\nHelps: It usually opens in about 3 weeks, or sooner with snow guns.",
+            ExpectEqual("Closed for now: not enough snow\nIt has 12 of 20 cm of packed snow where it is thinnest.\nHelps: It usually opens in about 3 weeks, or sooner with snow guns.\nCtrl+L close",
                         thin.Summary, "what it needs, when, and the controls");
             var deep = SnowServiceView.WithSnow(open, BuildingLifecycle.Open, BuildingClosures.None, 1, 450, 200);
             ExpectEqual(BadgeTone.Good, deep.Badge.Tone, "enough snow leaves the run open");
@@ -302,7 +302,8 @@ namespace Kestrel.UI
             IBuildingView row = resort.FindBuilding(42);
             string[] stopped = InfoPanel.ForRoute(row, true, new[] { noOperator }, 0, true, 1_000, null).Summary.Split('\n');
             ExpectEqual(noOperator.Why, stopped[1], "the panel's second line says why");
-            Expect(string.Join(" ", stopped).Contains("Helps: " + noOperator.Helps), "and what helps");
+            ExpectEqual("Helps: " + noOperator.Helps, stopped[2], "then what helps");
+            ExpectEqual(4, stopped.Length, "then the keys, last");
             Expect(InfoPanel.ForRoute(row, true, new[] { queue }, 0, true, 1_000, null).Summary.Contains("Connected"), "a queue is told by its own card");
             Expect(InfoPanel.ForRoute(row, true, null, 0, true, 1_000, null).Summary.Contains("Connected"), "a lift without a problem runs");
             var good = new StatusBadge(">", "Open", BadgeTone.Good);
@@ -310,10 +311,26 @@ namespace Kestrel.UI
             ExpectEqual("Open", ProblemList.PanelBadge(good, new[] { noOperator }).Label, "and it is still open");
             ExpectEqual(BadgeTone.Good, ProblemList.PanelBadge(good, new[] { queue }).Tone, "a queue has a card of its own");
             ExpectEqual(BadgeTone.Caution, ProblemList.PanelBadge(new StatusBadge("~", "Test run", BadgeTone.Caution), new[] { noOperator }).Tone, "what is not open keeps its own badge");
-            string shut = ProblemList.PanelSummary("Closed\nIt is not open.\nTest 10 before opening", new[] { closed });
+            string shut = ProblemList.PanelSummary("Closed\nIt is not open.", new[] { closed }, "Test 10 before opening");
             ExpectEqual("Closed\nIt is not open.\nTest 10 before opening", shut, "nothing is said twice, and the buttons say what to do");
             ExpectEqual("Lift #1\nIt has no operator.", ProblemList.Hover("Lift #1", new[] { noOperator, queue }), "the pointer names the thing and says why");
             Expect(ProblemList.Hover("Lift #1", new ResortProblem[0]) == null, "nothing to say about a lift that works");
+            ExpectEqual("Ticket office   " + InfoPanel.BuildingBadge(row.Lifecycle, row.Closures).Label, HudFormat.ThingHead(row, false), "a piste or building gives its state after its name, as a lift does");
+            ExpectEqual("Ticket office   Closed for now", HudFormat.ThingHead(row, true), "one the snow keeps shut is not called open");
+            // Red is for what does not work at all: the sign over the list has the colour of its worst row.
+            var bare = new ResortProblem(ProblemLevel.Warning, "Larch Meadow lacks snow", "It has 0 of 20 cm.", "Wait until it snows.", -1, 7, 0, 15, new[] { 7UL });
+            ExpectEqual(BadgeTone.Neutral, ProblemList.ToneOf(ProblemList.WorstOf(null)), "nothing is wrong");
+            ExpectEqual(BadgeTone.Neutral, ProblemList.ToneOf(ProblemList.WorstOf(new[] { closed })), "a note is no alarm");
+            ExpectEqual(BadgeTone.Caution, ProblemList.ToneOf(ProblemList.WorstOf(new[] { bare, closed })), "a warning is not red");
+            ExpectEqual(BadgeTone.Alert, ProblemList.ToneOf(ProblemList.WorstOf(new[] { noOperator, bare })), "something serious is");
+            var warned = new RailState(false, false, false, false, false, MapOverlay.None, 2, ProblemLevel.Warning);
+            Expect(!warned.Equals(new RailState(false, false, false, false, false, MapOverlay.None, 2, ProblemLevel.Serious)), "the sign is painted again when the worst changes and the number does not");
+            foreach (KestrelTheme theme in KestrelThemePresets.All)
+                if (theme.Form != KestrelForm.Instrument)
+                {
+                    PartPaint amber = KestrelForms.Paint(theme, UiPart.Alarm, ProblemList.PaintOf(ProblemLevel.Warning)), red = KestrelForms.Paint(theme, UiPart.Alarm, ProblemList.PaintOf(ProblemLevel.Serious));
+                    Expect(!amber.Fill.Equals(red.Fill) || !amber.Rim.Equals(red.Rim), $"{theme.Key}: a warning's sign is not a serious one's");
+                }
         }
 
         // What the feed makes of the list (#2207): a problem that begins, by its cause and its things.

@@ -437,12 +437,12 @@ namespace Kestrel::Reputation
         return result;
     }
 
-    Words Describe(Cause cause)
+    Words Describe(Cause cause, bool guns)
     {
         switch (cause)
         {
             case Cause::BareRuns:
-                return { "Bare ground on the runs", "Make snow there, or close the run until it snows" };
+                return { "Bare ground on the runs", guns ? "Make snow there, or close the run until it snows" : "Close the run until it snows" };
             case Cause::IcyRuns:
                 return { "Icy runs", "Groom them overnight" };
             case Cause::CrudRuns:

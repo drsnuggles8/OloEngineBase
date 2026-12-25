@@ -120,11 +120,17 @@ namespace Kestrel::Problems
             return problem;
         }
 
+        // What helps where snow is missing.
+        std::string_view SnowAdvice(bool guns)
+        {
+            return guns ? "Make snow with guns beside it, or wait until it snows." : "Wait until it snows.";
+        }
+
         // The feed's words for guests who went home hungry or cold, without a number: said once a day.
         std::string DailyEventOf(Reputation::Cause cause)
         {
             const std::string_view how = cause == Reputation::Cause::Hunger ? "hungry" : "cold";
-            return std::format("Guests go home {}. {}.", how, Reputation::Describe(cause).Helps);
+            return std::format("Guests go home {}. {}.", how, Reputation::Describe(cause, false).Helps);
         }
 
         // A state nobody has named: no sentence, which the test of every state refuses.
@@ -182,11 +188,13 @@ namespace Kestrel::Problems
             const Snow::Field* Mountain = nullptr;
             const KestrelSkiSchoolComponent* Office = nullptr;
             Ref<ContentDatabase> Definitions;
+            bool Guns = false; // Snow::HasGunResearch
             mutable std::array<std::optional<std::map<PisteNetwork::Id, Station>>, static_cast<sizet>(Through::Count)> Stations; // StationsOf, once each
 
             explicit Reading(const Scene& scene)
                 : World(scene), Now(Clock::Now(scene)), Site(Construction::Find(scene)), Machines(Lifts::Find(scene)), Ways(PisteNetwork::Find(scene)),
-                  Watch(Patrol::Find(scene)), Mountain(Snow::Find(scene)), Office(SkiSchool::Find(scene)), Definitions(Content::ForScene(scene))
+                  Watch(Patrol::Find(scene)), Mountain(Snow::Find(scene)), Office(SkiSchool::Find(scene)), Definitions(Content::ForScene(scene)),
+                  Guns(Snow::HasGunResearch(scene))
             {
                 const auto* clock = Clock::Find(scene);
                 Phase = Calendar::PhaseAt(Now, clock ? Clock::ConfigOf(*clock) : CalendarConfig{});
@@ -326,12 +334,12 @@ namespace Kestrel::Problems
             if (!closed && onARound(Through::Built))
             {
                 if (!reached(Through::Usable))
-                    return { OfWayThere(reached(Through::Opened)), true };
-                return { OfWayHome(World::Link::Closed, onARound(Through::Opened)), true };
+                    return { OfWayThere(reached(Through::Opened), reading.Guns), true };
+                return { OfWayHome(World::Link::Closed, onARound(Through::Opened), reading.Guns), true };
             }
             if (link->State == World::Link::NoAccess && reached(Through::Built))
-                return { OfWayHome(World::Link::Missing) };
-            return { Of(link->State, record.Kind == Construction::Kind::Lift, link->LacksSnow), closed };
+                return { OfWayHome(World::Link::Missing, false, reading.Guns) };
+            return { Of(link->State, record.Kind == Construction::Kind::Lift, link->LacksSnow, reading.Guns), closed };
         }
 
         // ── Lifts ───────────────────────────────────────────────────────────
@@ -466,7 +474,7 @@ namespace Kestrel::Problems
                 // The snow keeps it shut (#2169), so its lift, its sweep and its shift can wait. Before
                 // the season that is as it should be.
                 const i32 openMm = Snow::NeedOf(reading.Definitions.Raw(), run.Trail.Advertised.ToView()).OpenMm;
-                auto thin = OfCover(shift->Cover, shift->SnowMm, openMm, shift->OpensInDays);
+                auto thin = OfCover(shift->Cover, shift->SnowMm, openMm, shift->OpensInDays, reading.Guns);
                 Add(out, reading.Phase == OperatingPhase::OffSeason ? Quietly(std::move(thin)) : std::move(thin));
                 if (noReturn)
                     Add(out, std::move(lacks));
@@ -493,7 +501,7 @@ namespace Kestrel::Problems
             const auto school = std::ranges::find(desk.Schools, building.Id, &SkiSchool::School::Id);
             if (school == desk.Schools.end() || !desk.Rules)
                 return;
-            Add(out, Of(SkiSchool::StatusAt(reading.World, *school, reading.Now)));
+            Add(out, Of(SkiSchool::StatusAt(reading.World, *school, reading.Now), reading.Guns));
             if (school->Today.NoPlace == 0)
                 return;
             Problem full = Make(Cause::SchoolFull, Level::Note, std::format("{} {} no place today.", school->Today.NoPlace, school->Today.NoPlace == 1 ? "guest found" : "guests found"),
@@ -591,7 +599,7 @@ namespace Kestrel::Problems
                 const auto cause = static_cast<Reputation::Cause>(i);
                 if (cause == Reputation::Cause::Hunger || cause == Reputation::Cause::Cold)
                     continue; // OfGoneHome decides when they are many
-                const auto words = Reputation::Describe(cause);
+                const auto words = Reputation::Describe(cause, reading.Guns);
                 const u32 percent = std::max(1u, (effect.SharePerMillion + 5'000) / 10'000);
                 const u32 tenths = (effect.RatingHundredths + Tuning::kStarHundredths / 20) / (Tuning::kStarHundredths / 10);
                 const std::string cost = std::format("{}.{} stars", tenths / 10, tenths % 10);
@@ -662,12 +670,12 @@ namespace Kestrel::Problems
             return a.Cause == b.Cause && a.Level == b.Level && a.Why == b.Why && a.Helps == b.Helps && a.Cause != Cause::LongQueue && a.Cause != Cause::SkierHurt;
         }
 
-        void Join(Problem& row, const Problem& other, u64 record)
+        void Join(Problem& row, const Problem& other, u64 record, bool guns)
         {
             if (row.Why != other.Why)
                 row.Why = FString("There is less packed snow than a piste needs.");
             if (row.Helps != other.Helps)
-                row.Helps = FString("Make snow with guns beside them, or wait until it snows.");
+                row.Helps = FString(guns ? "Make snow with guns beside them, or wait until it snows." : "Wait until it snows.");
             row.Things.Add(record);
             row.Weight = std::max(row.Weight, other.Weight);
         }
@@ -734,7 +742,7 @@ namespace Kestrel::Problems
         return Unnamed();
     }
 
-    std::optional<Problem> Of(World::Link link, bool lift, bool lacksSnow)
+    std::optional<Problem> Of(World::Link link, bool lift, bool lacksSnow, bool guns)
     {
         switch (link)
         {
@@ -751,7 +759,7 @@ namespace Kestrel::Problems
                 // The piste that lacks it is in the list itself.
                 if (lacksSnow)
                     return Make(Cause::ReturnClosed, Level::Expected, lift ? "The piste back down has too little snow." : "Another piste on the way back has too little snow.",
-                                "Make snow with guns beside it, or wait until it snows.");
+                                SnowAdvice(guns));
                 return lift ? Make(Cause::ReturnClosed, Level::Warning, "The piste back down is closed.", "Open the closed piste on the way down.")
                             : Make(Cause::ReturnClosed, Level::Warning, "Another piste on the way back down is closed.", "Open the closed piste on the way down.");
             case World::Link::Count:
@@ -760,14 +768,14 @@ namespace Kestrel::Problems
         return Unnamed();
     }
 
-    std::optional<Problem> OfWayThere(bool lacksSnow)
+    std::optional<Problem> OfWayThere(bool lacksSnow, bool guns)
     {
         if (lacksSnow)
-            return Make(Cause::NoAccess, Level::Expected, "The way there lacks snow.", "Make snow with guns beside it, or wait until it snows.");
+            return Make(Cause::NoAccess, Level::Expected, "The way there lacks snow.", SnowAdvice(guns));
         return Make(Cause::NoAccess, Level::Note, "The way there is closed.", "Open the closed piste or lift that leads there.");
     }
 
-    std::optional<Problem> OfWayHome(World::Link link, bool lacksSnow)
+    std::optional<Problem> OfWayHome(World::Link link, bool lacksSnow, bool guns)
     {
         switch (link)
         {
@@ -779,7 +787,7 @@ namespace Kestrel::Problems
             case World::Link::Closed:
                 // The piste that lacks it is in the list itself.
                 if (lacksSnow)
-                    return Make(Cause::ReturnClosed, Level::Expected, "The way back to where guests arrive lacks snow.", "Make snow with guns beside it, or wait until it snows.");
+                    return Make(Cause::ReturnClosed, Level::Expected, "The way back to where guests arrive lacks snow.", SnowAdvice(guns));
                 return Make(Cause::ReturnClosed, Level::Warning, "The way back to where guests arrive is closed.", "Open the closed piste or lift on the way.");
             case World::Link::Count:
                 break;
@@ -787,7 +795,7 @@ namespace Kestrel::Problems
         return Unnamed();
     }
 
-    std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays)
+    std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays, bool guns)
     {
         const std::string why = Snow::DescribeCover(cover, snowMm, openMm);
         switch (cover)
@@ -798,7 +806,7 @@ namespace Kestrel::Problems
                 return std::nullopt;
             case Snow::RunCover::Thin:
             {
-                Problem thin = Make(Cause::NoSnow, Level::Warning, why, Snow::DescribeOpening(opensInDays));
+                Problem thin = Make(Cause::NoSnow, Level::Warning, why, Snow::DescribeOpening(opensInDays, guns));
                 const u64 need = static_cast<u64>(std::max(1, openMm));
                 thin.Weight = 500 - 500 * std::min(need, static_cast<u64>(std::max(0, snowMm))) / need;
                 return thin;
@@ -816,7 +824,7 @@ namespace Kestrel::Problems
             return std::nullopt;
         const std::string_view why = hungry ? (served ? "They found no place to eat in time." : "They had nowhere to eat.")
                                             : (served ? "They found no place to warm up in time." : "They had nowhere to warm up.");
-        Problem problem = Make(hungry ? Cause::GuestsHungry : Cause::GuestsCold, Level::Warning, why, std::string(Reputation::Describe(cause).Helps) + ".");
+        Problem problem = Make(hungry ? Cause::GuestsHungry : Cause::GuestsCold, Level::Warning, why, std::string(Reputation::Describe(cause, false).Helps) + ".");
         problem.What = FString(std::format("{} {}", Grouped(static_cast<i64>(count)), problem.What.ToView()));
         problem.DailyEvent = FString(DailyEventOf(cause));
         problem.Weight = 250 * std::min(count, arrived) / std::max<u64>(1, arrived);
@@ -864,7 +872,7 @@ namespace Kestrel::Problems
         return Unnamed();
     }
 
-    std::optional<Problem> Of(SkiSchool::Status status)
+    std::optional<Problem> Of(SkiSchool::Status status, bool guns)
     {
         const std::string_view why = SkiSchool::Describe(status);
         switch (status)
@@ -876,7 +884,7 @@ namespace Kestrel::Problems
             case SkiSchool::Status::NoInstructors:
                 return Make(Cause::NoLessons, Level::Warning, why, "Hire an instructor in its panel.");
             case SkiSchool::Status::NoSnow:
-                return Make(Cause::NoLessons, Level::Warning, why, "Make snow there, or wait until it snows.");
+                return Make(Cause::NoLessons, Level::Warning, why, guns ? "Make snow there, or wait until it snows." : "Wait until it snows.");
             case SkiSchool::Status::AfterHours:
                 return Make(Cause::OutOfHours, Level::Expected, why, {});
             case SkiSchool::Status::Count:
@@ -994,7 +1002,7 @@ namespace Kestrel::Problems
                     }
                     else
                     {
-                        Join(rows[row], problem, record.Id);
+                        Join(rows[row], problem, record.Id, reading.Guns);
                     }
                     names[row].Add(FString(NameOf(reading, record)));
                 }
@@ -1076,7 +1084,8 @@ namespace Kestrel::Problems
                     return ScriptText::ToMono(Guests::Describe(static_cast<Guests::FoodStopState>(value), std::isfinite(metres) ? metres : 0.0f));
                 case Text::Reputation:
                 {
-                    const auto words = Reputation::Describe(static_cast<Reputation::Cause>(value));
+                    const Scene* scene = ScriptEngine::GetSceneContext();
+                    const auto words = Reputation::Describe(static_cast<Reputation::Cause>(value), scene && Snow::HasGunResearch(*scene));
                     return ScriptText::ToMono(std::string(words.What) + '\n' + std::string(words.Helps));
                 }
                 case Text::DailyEvent:

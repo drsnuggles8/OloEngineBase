@@ -30,6 +30,12 @@ of problems, the panel of the thing itself and the text under the pointer.
 case in `Problems::Of`. `KestrelProblemStates` walks through every value and fails on one without a sentence, with one
 longer than a line of the panel (56 characters), or without a remedy.
 
+**Advice the player can follow.** Snow guns, and making snow, are named only once their research is done
+(`Snow::HasGunResearch`). Before that the advice is to wait for snow.
+
+**The same order everywhere.** The panel gives the state, the reason, what helps, and the shortcuts last. The text under
+the pointer starts with the name and the state (`Larch Meadow   Closed for now`), then the reason.
+
 ## How bad
 
 | level | meaning | shown |
@@ -38,6 +44,9 @@ longer than a line of the panel (56 characters), or without a remedy.
 | Note | it will not fix itself: built and never opened, tested and never opened, not groomed to the end; or a piste that waits for its sweep while the lifts run | in the list |
 | Warning | it costs guests' patience or money now: a long queue, a piste shut for want of snow or without a patrol, a building nobody gets to | in the list |
 | Serious | it does not work at all: a lift that does not run or has no way back, debt; and a hurt skier | in the list |
+
+Red means Serious and nothing else. The number on the problems sign has the colour of the worst row: red, amber for a
+warning, plain when there are only notes.
 
 The list has the worst first. Problems with the same cause, sentence and remedy are one row: `Lift #1, Lift #4 and 3
 more do not run`. Pistes without snow share a row too, though each has its own depth and date. A queue and a hurt skier keep their own row, because their sentences hold their own numbers. **Show**

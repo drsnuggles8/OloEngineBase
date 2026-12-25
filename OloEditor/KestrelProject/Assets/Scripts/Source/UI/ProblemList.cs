@@ -177,8 +177,8 @@ namespace Kestrel.UI
         }
 
         /// <summary>A panel's summary with why the thing does not work, unless it says so already, and
-        /// what helps. What a closed or tested one needs is on its buttons.</summary>
-        internal static string PanelSummary(string summary, IReadOnlyList<ResortProblem> about)
+        /// what helps, then <paramref name="keys"/>. What a closed or tested one needs is on its buttons.</summary>
+        internal static string PanelSummary(string summary, IReadOnlyList<ResortProblem> about, string keys = null)
         {
             int told = 0;
             foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
@@ -192,13 +192,39 @@ namespace Kestrel.UI
                 if (problem.Helps.Length > 0 && problem.Cause != NotOpen && problem.Cause != TestRun)
                     summary += "\nHelps: " + problem.Helps;
             }
-            return summary;
+            return string.IsNullOrEmpty(keys) ? summary : summary + "\n" + keys;
         }
 
-        /// <summary>What the pointer says about a thing: its name, then why it does not work. Null when it
+        /// <summary>What the pointer says about a thing: its name and state, then why it does not work. Null when it
         /// works.</summary>
-        internal static string Hover(string name, IReadOnlyList<ResortProblem> about) =>
-            about == null || about.Count == 0 ? null : name + "\n" + about[0].Why;
+        internal static string Hover(string head, IReadOnlyList<ResortProblem> about) =>
+            about == null || about.Count == 0 ? null : head + "\n" + about[0].Why;
+
+        /// <summary>How bad the worst of a list is.</summary>
+        internal static ProblemLevel WorstOf(IReadOnlyList<ResortProblem> problems)
+        {
+            var worst = ProblemLevel.Expected;
+            foreach (ResortProblem problem in problems ?? Array.Empty<ResortProblem>())
+                if (problem.Level > worst)
+                    worst = problem.Level;
+            return worst;
+        }
+
+        /// <summary>A level's colour: red is for what does not work at all, and for nothing else.</summary>
+        internal static BadgeTone ToneOf(ProblemLevel level) => level switch
+        {
+            ProblemLevel.Serious => BadgeTone.Alert,
+            ProblemLevel.Warning => BadgeTone.Caution,
+            _ => BadgeTone.Neutral
+        };
+
+        /// <summary>The same on a part of a form.</summary>
+        internal static UiPaint PaintOf(ProblemLevel level) => level switch
+        {
+            ProblemLevel.Serious => UiPaint.Stop,
+            ProblemLevel.Warning => UiPaint.Trial,
+            _ => UiPaint.Plain
+        };
 
         /// <summary>Why the listed thing does not work, or null when the list does not name it.</summary>
         internal static string WhyOf(IReadOnlyList<ResortProblem> problems, ulong construction)

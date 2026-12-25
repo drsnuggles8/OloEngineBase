@@ -623,15 +623,21 @@ namespace Kestrel::Snow
         return {};
     }
 
-    std::string DescribeOpening(i32 days)
+    std::string DescribeOpening(i32 days, bool guns)
     {
         if (days <= 0)
-            return "It rarely opens this season without snow guns.";
+            return guns ? "It rarely opens this season without snow guns." : "It rarely opens this season.";
+        const std::string_view sooner = guns ? ", or sooner with snow guns" : "";
         if (days <= 3)
-            return "It usually opens in a few days, or sooner with snow guns.";
+            return std::format("It usually opens in a few days{}.", sooner);
         if (days <= 10)
-            return "It usually opens in about a week, or sooner with snow guns.";
-        return std::format("It usually opens in about {} weeks, or sooner with snow guns.", (days + 3) / 7);
+            return std::format("It usually opens in about a week{}.", sooner);
+        return std::format("It usually opens in about {} weeks{}.", (days + 3) / 7, sooner);
+    }
+
+    bool HasGunResearch(const Scene& scene)
+    {
+        return Known(scene, "kestrel.tech.snow_guns");
     }
 
     std::optional<Operation> OperationOf(const Field& field, const Construction::Record& record)
@@ -718,7 +724,7 @@ namespace Kestrel::Snow
         if (!unit)
             return;
         const auto records = Refresh(field, *site);
-        const bool unlocked = Known(scene, "kestrel.tech.snow_guns");
+        const bool unlocked = HasGunResearch(scene);
         if (unlocked)
             Supply(field, records, terrain, before, unit);
         for (i32 i = 0; i < records.Num(); ++i)

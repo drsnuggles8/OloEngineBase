@@ -35,8 +35,10 @@ namespace Kestrel::Snow
     // Why the snow keeps a run closed, one short sentence; empty for one with enough. `openMm` is
     // RunNeed::OpenMm.
     [[nodiscard]] std::string DescribeCover(RunCover cover, i32 snowMm, i32 openMm);
-    // When such a run opens (Operation::OpensInDays) and what helps.
-    [[nodiscard]] std::string DescribeOpening(i32 days);
+    // When such a run opens (Operation::OpensInDays) and what helps. `guns`: HasGunResearch.
+    [[nodiscard]] std::string DescribeOpening(i32 days, bool guns);
+    // Whether the player can build snow guns: only then is making snow advice.
+    [[nodiscard]] bool HasGunResearch(const OloEngine::Scene& scene);
     // The service of a construction record as Kestrel.SnowOperations publishes it: a piste's last
     // shift, a building's state now. Empty for a record that is none.
     [[nodiscard]] std::optional<Operation> OperationOf(const Field& field, const Construction::Record& record);

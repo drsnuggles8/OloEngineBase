@@ -233,6 +233,10 @@ namespace Kestrel.UI
             return string.IsNullOrEmpty(cause) ? head : $"{head}\n{cause}";
         }
 
+        /// <summary>A piste's or building's name and state, as the first line of <see cref="LiftHover"/>.</summary>
+        public static string ThingHead(IBuildingView row, bool closedForSnow) =>
+            $"{row.Name}   {(closedForSnow ? InfoPanel.ClosedForNow : InfoPanel.BuildingBadge(row.Lifecycle, row.Closures).Label)}";
+
         /// <summary>Operational and financial detail, shown on demand (U-05, U-09).</summary>
         public static string LiftDetail(ILiftView lift)
         {
@@ -316,7 +320,7 @@ namespace Kestrel.UI
                 ? lift ? $"Test {KestrelMoney.FormatMoney(testCost)} before opening   {correction}" : $"Open directly   {correction}"
                 : row.Lifecycle == BuildingLifecycle.TestRun ? "No guests during testing" : "Ctrl+L close   Ctrl+Del remove";
             string service = ProblemList.PanelCause(about) ?? "Connected   Morning arrivals";
-            string summary = ProblemList.PanelSummary($"{state}\n{service}\n{action}", about);
+            string summary = ProblemList.PanelSummary($"{state}\n{service}", about, action);
             badge = ProblemList.PanelBadge(badge, about);
             string cost = $"Build cost {KestrelMoney.FormatMoney(row.BuildCost)}";
             if (line != null)
@@ -352,6 +356,8 @@ namespace Kestrel.UI
             return new InfoPanelContent(building.Name, "Building", badge, summary, detail);
         }
 
+        internal const string ClosedForNow = "Closed for now";
+
         /// <summary>The lifecycle (AUD-01) in words, never colour alone (U-21). Why an open one is closed
         /// for now is the module's sentence (Construction::DescribeClosures).</summary>
         public static StatusBadge BuildingBadge(BuildingLifecycle? lifecycle, BuildingClosures closures)
@@ -361,7 +367,7 @@ namespace Kestrel.UI
                 case BuildingLifecycle.Open when closures == BuildingClosures.None:
                     return new StatusBadge(">", "Open", BadgeTone.Good);
                 case BuildingLifecycle.Open:
-                    return new StatusBadge("=", "Closed for now", BadgeTone.Caution);
+                    return new StatusBadge("=", ClosedForNow, BadgeTone.Caution);
                 case BuildingLifecycle.TestRun:
                     return new StatusBadge("~", "Test run", BadgeTone.Caution);
                 case BuildingLifecycle.Closed:

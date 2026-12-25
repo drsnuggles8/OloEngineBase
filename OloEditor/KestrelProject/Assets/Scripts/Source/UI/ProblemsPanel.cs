@@ -246,13 +246,13 @@ namespace Kestrel.UI
         private void PaintSign(int row, ProblemLevel level)
         {
             var panel = m_Signs[row]?.GetComponent<UIPanelComponent>();
-            BadgeTone tone = level == ProblemLevel.Serious ? BadgeTone.Alert : level == ProblemLevel.Warning ? BadgeTone.Caution : BadgeTone.Neutral;
+            BadgeTone tone = ProblemList.ToneOf(level);
             if (KestrelChrome.HasForm)
             {
                 UiPart part = level == ProblemLevel.Serious ? UiPart.Alarm : level == ProblemLevel.Warning ? UiPart.Trial : UiPart.Disc;
                 if (KestrelChrome.IsNotebook)
-                    part = UiPart.Alarm; // a pencil ring for each, red and thicker the worse it is
-                PartPaint paint = KestrelChrome.Paint(part, level == ProblemLevel.Serious ? UiPaint.Stop : level == ProblemLevel.Warning ? UiPaint.Trial : UiPaint.Plain);
+                    part = UiPart.Alarm; // a pencil ring for each, thickest and red for the serious ones
+                PartPaint paint = KestrelChrome.Paint(part, ProblemList.PaintOf(level));
                 KestrelChrome.Dress(panel, part, paint);
                 if (panel != null && level == ProblemLevel.Serious)
                     panel.BorderWidth = KestrelChrome.Px(KestrelChrome.IsNotebook ? 4.5f : 3);

@@ -173,7 +173,7 @@ overlay's notes and the pointer text cannot disagree. The skill mix is
 
 Every lift, piste and building says in its panel why it does not work and what helps, in the module's
 words ([problems](../../OloEditor/KestrelProject/docs/gameplay/problems.md), #2177). Point at one on the mountain, with no
-tool active, and the pointer gives its name and the same sentence. A lift also gives its queue; any other thing that
+tool active, and the pointer gives its name, its state and the same sentence. A lift also gives its queue; any other thing that
 works says nothing. The **Built** tab shows the sentence under the name.
 
 The problems sign opens the list. `ProblemList.Collect(view)` is what it draws: `ResortProblem` holds the level, what,

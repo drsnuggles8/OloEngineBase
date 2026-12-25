@@ -433,7 +433,7 @@ namespace Kestrel.UI
         {
             if (m_StagedHover != 0)
             {
-                SetText(m_HoverText, HoverOf(m_StagedHover) ?? NameOf(m_StagedHover));
+                SetText(m_HoverText, HoverOf(m_StagedHover) ?? HeadOf(m_StagedHover));
                 m_Visibility.SetShown(m_Hover, true);
                 PlaceHover(HudLayout.Canvas * 0.5f, HudLayout.Canvas, KestrelStyle.HoverHeightTwoLines);
                 return;
@@ -507,10 +507,12 @@ namespace Kestrel.UI
         private string HoverOf(ulong id)
         {
             IReadOnlyList<ResortProblem> about = m_Resort.About(id);
-            return LineFor(m_View, id) is ILiftView line ? HudFormat.LiftHover(line, ProblemList.PanelCause(about)) : ProblemList.Hover(NameOf(id), about);
+            return LineFor(m_View, id) is ILiftView line ? HudFormat.LiftHover(line, ProblemList.PanelCause(about)) : ProblemList.Hover(HeadOf(id), about);
         }
 
-        private string NameOf(ulong id) => m_View.FindBuilding(id)?.Name ?? $"Piste #{id}";
+        // The first line of the card: its name and its state, as a lift's (HudFormat.LiftHover).
+        private string HeadOf(ulong id) =>
+            m_View.FindBuilding(id) is IBuildingView row ? HudFormat.ThingHead(row, m_BuildMode?.Construction.Snow.IsClosedForSnow(row) == true) : $"Piste #{id}";
 
         private void UpdateMapHover(float dt, Vector2 cursor, Vector2 viewport)
         {
@@ -537,7 +539,7 @@ namespace Kestrel.UI
                 {
                     m_RunHoverAge = 0;
                     m_Visibility.SetShown(m_Hover, true);
-                    string words = ProblemList.Hover(NameOf(id), m_Resort.About(id)) ?? NameOf(id);
+                    string words = ProblemList.Hover(HeadOf(id), m_Resort.About(id)) ?? HeadOf(id);
                     if (id != m_HoverId || m_HoverText?.Text != words)
                         SetText(m_HoverText, words);
                 }
@@ -991,7 +993,7 @@ namespace Kestrel.UI
         {
             HudLayout.Set(barRight: m_TopBar.Right, barBottom: m_TopBar.Bottom);
             m_Rail.Update(new RailState(m_Dock?.IsMenuOpen == true, m_Finance.IsOpen, m_Research.IsOpen, m_ResortPanel.IsOpen, m_Problems.IsOpen,
-                                        m_Dock?.ActiveOverlay ?? MapOverlay.None, m_Problems.Problems.Count),
+                                        m_Dock?.ActiveOverlay ?? MapOverlay.None, m_Problems.Problems.Count, ProblemList.WorstOf(m_Problems.Problems)),
                           m_TopBar.Right, m_TopBar.Bottom, m_SpeedControls.Left, m_SpeedControls.Bottom, m_SpeedControls.SignTop);
         }
 

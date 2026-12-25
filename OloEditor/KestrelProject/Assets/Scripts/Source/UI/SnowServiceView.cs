@@ -69,6 +69,13 @@ namespace Kestrel.UI
             return (opened, snow);
         }
 
+        /// <summary>Whether the player has opened this piste and the snow keeps it shut.</summary>
+        public bool IsClosedForSnow(IBuildingView row) =>
+            Row(row.Id) is var i && i >= 0 && (Service)m_Kind[i] == Service.Piste && IsClosedForSnow(row.Lifecycle, row.Closures, m_Cover[i]);
+
+        private static bool IsClosedForSnow(BuildingLifecycle? lifecycle, BuildingClosures closures, uint cover) =>
+            lifecycle == BuildingLifecycle.Open && closures == BuildingClosures.None && (Cover)cover == Cover.Thin;
+
         private int Row(ulong id) => m_Count == 0 ? -1 : Array.BinarySearch(m_Ids, 0, m_Count, id);
         private Service Kind(ulong id)
         {
@@ -103,9 +110,9 @@ namespace Kestrel.UI
             bool open = lifecycle == BuildingLifecycle.Open && closures == BuildingClosures.None;
             if (open && state == Cover.Unmeasured)
                 return panel;
-            if (open && state == Cover.Thin)
+            if (IsClosedForSnow(lifecycle, closures, cover))
             {
-                var badge = new StatusBadge("=", "Closed for now: not enough snow", BadgeTone.Caution);
+                var badge = new StatusBadge("=", InfoPanel.ClosedForNow + ": not enough snow", BadgeTone.Caution);
                 int first = panel.Summary.IndexOf('\n');
                 string summary = first < 0 ? badge.Label : badge.Label + panel.Summary.Substring(first);
                 return new InfoPanelContent(panel.Title, panel.Subtitle, badge, summary, panel.Detail);
