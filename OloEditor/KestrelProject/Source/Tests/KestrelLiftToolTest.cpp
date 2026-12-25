@@ -2156,7 +2156,7 @@ namespace Kestrel::Tests
                 const auto& of = m_File.at("accessors")[accessor];
                 const auto& view = m_File.at("bufferViews")[of.at("bufferView").get<sizet>()];
                 const sizet width = of.at("type") == "SCALAR" ? 1 : of.at("type") == "VEC3" ? 3
-                                                                                          : 4;
+                                                                                            : 4;
                 const auto& bytes = m_Buffers[view.at("buffer").get<sizet>()];
                 return { reinterpret_cast<const f32*>(bytes.data() + view.value("byteOffset", 0u) + of.value("byteOffset", 0u)), of.at("count").get<sizet>() * width };
             }

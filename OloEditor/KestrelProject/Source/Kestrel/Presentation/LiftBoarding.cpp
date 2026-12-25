@@ -350,6 +350,14 @@ namespace Kestrel::LiftBoarding
         return seats > 1 ? (seat == 0 ? -0.28f : 0.28f) : 0.0f;
     }
 
+    // Where a rider stands on the mark, across the carrier's middle, `share` of BoardBar into it.
+    static f32 AcrossOnMark(const Valley& plan, u32 seat, f32 share)
+    {
+        const f32 across = SeatAcross(plan.Type, plan.Seats, seat);
+        const f32 room = plan.Seats > 1 ? kArmsRoom * (1.0f - Ease(2.0f * share)) : 0.0f;
+        return across + std::copysign(room, across);
+    }
+
     f32 LeadSeconds(const Valley& plan, u32 slot)
     {
         // One more place's length than the way itself: the second of two starts there.
@@ -733,14 +741,6 @@ namespace Kestrel::LiftBoarding
             out.Share = ready.Share;
         }
         return out;
-    }
-
-    // Where a rider stands on the mark, across the carrier's middle, `share` of BoardBar into it.
-    static f32 AcrossOnMark(const Valley& plan, u32 seat, f32 share)
-    {
-        const f32 across = SeatAcross(plan.Type, plan.Seats, seat);
-        const f32 room = plan.Seats > 1 ? kArmsRoom * (1.0f - Ease(2.0f * share)) : 0.0f;
-        return across + std::copysign(room, across);
     }
 
     Moment Taking(const Valley& plan, u32 seat, f64 since, f32 carried)

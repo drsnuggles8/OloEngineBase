@@ -2845,7 +2845,7 @@ namespace Kestrel::GuestCrowd
                 OnSnow(attendant.Snow, proxy);
                 using enum LiftBoarding::Duty::Work;
                 proxy.Pose = attendant.Doing.What == Waits ? Clip::Attendant : attendant.Doing.What == Helps ? Clip::AttendantHelp
-                                                                                                         : Clip::AttendantBar;
+                                                                                                             : Clip::AttendantBar;
                 proxy.Hold = std::clamp(attendant.Doing.Share, 0.0f, kLastPhase);
                 proxy.Body = static_cast<u8>(attendantBody);
                 const u64 stable = kAttendantIds | (attendant.Lift & ((1ull << 61) - 1)); // below the patrol's
