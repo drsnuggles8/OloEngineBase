@@ -56,7 +56,11 @@ namespace Kestrel.UI
             }
             // A lift or piste has it from RoutePanel.
             if (building != null && !route)
-                content = new InfoPanelContent(content.Title, content.Subtitle, content.Badge, ProblemList.PanelSummary(content.Summary, m_Resort.About(building.Id)), content.Detail);
+            {
+                IReadOnlyList<ResortProblem> about = m_Resort.About(building.Id);
+                content = new InfoPanelContent(content.Title, content.Subtitle, ProblemList.PanelBadge(content.Badge, about),
+                                               ProblemList.PanelSummary(content.Summary, about), content.Detail);
+            }
             SetText(m_LiftEyebrow, plant ? "SNOW SERVICE" : food ? "FOOD AND SHELTER" : school ? "SKI SCHOOL" : PanelEyebrow(route, isLift, lift != null));
             SetText(m_LiftTitle, content.Title);
             SetText(m_LiftSubtitle, content.Subtitle);

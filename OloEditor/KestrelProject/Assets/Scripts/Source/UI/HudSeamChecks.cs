@@ -305,6 +305,11 @@ namespace Kestrel.UI
             Expect(string.Join(" ", stopped).Contains("Helps: " + noOperator.Helps), "and what helps");
             Expect(InfoPanel.ForRoute(row, true, new[] { queue }, 0, true, 1_000, null).Summary.Contains("Connected"), "a queue is told by its own card");
             Expect(InfoPanel.ForRoute(row, true, null, 0, true, 1_000, null).Summary.Contains("Connected"), "a lift without a problem runs");
+            var good = new StatusBadge(">", "Open", BadgeTone.Good);
+            ExpectEqual(BadgeTone.Alert, ProblemList.PanelBadge(good, new[] { queue, noOperator }).Tone, "an open lift that does not run is not shown as well");
+            ExpectEqual("Open", ProblemList.PanelBadge(good, new[] { noOperator }).Label, "and it is still open");
+            ExpectEqual(BadgeTone.Good, ProblemList.PanelBadge(good, new[] { queue }).Tone, "a queue has a card of its own");
+            ExpectEqual(BadgeTone.Caution, ProblemList.PanelBadge(new StatusBadge("~", "Test run", BadgeTone.Caution), new[] { noOperator }).Tone, "what is not open keeps its own badge");
             string shut = ProblemList.PanelSummary("Closed\nIt is not open.\nTest 10 before opening", new[] { closed });
             ExpectEqual("Closed\nIt is not open.\nTest 10 before opening", shut, "nothing is said twice, and the buttons say what to do");
             ExpectEqual("Lift #1\nIt has no operator.", ProblemList.Hover("Lift #1", new[] { noOperator, queue }), "the pointer names the thing and says why");

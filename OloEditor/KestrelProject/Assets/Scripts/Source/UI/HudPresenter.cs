@@ -317,6 +317,7 @@ namespace Kestrel.UI
                 : row.Lifecycle == BuildingLifecycle.TestRun ? "No guests during testing" : "Ctrl+L close   Ctrl+Del remove";
             string service = ProblemList.PanelCause(about) ?? "Connected   Morning arrivals";
             string summary = ProblemList.PanelSummary($"{state}\n{service}\n{action}", about);
+            badge = ProblemList.PanelBadge(badge, about);
             string cost = $"Build cost {KestrelMoney.FormatMoney(row.BuildCost)}";
             if (line != null)
             {

@@ -159,6 +159,23 @@ namespace Kestrel.UI
             return null;
         }
 
+        /// <summary>A panel's badge: a thing that is open and does not work is not shown as well.</summary>
+        internal static StatusBadge PanelBadge(StatusBadge badge, IReadOnlyList<ResortProblem> about)
+        {
+            if (badge.Tone != BadgeTone.Good)
+                return badge;
+            var worst = ProblemLevel.Expected;
+            foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
+                if (problem.Cause != LongQueue && problem.Level > worst)
+                    worst = problem.Level;
+            return worst switch
+            {
+                ProblemLevel.Serious => new StatusBadge("!", badge.Label, BadgeTone.Alert),
+                ProblemLevel.Warning => new StatusBadge("=", badge.Label, BadgeTone.Caution),
+                _ => badge
+            };
+        }
+
         /// <summary>A panel's summary with why the thing does not work, unless it says so already, and
         /// what helps. What a closed or tested one needs is on its buttons.</summary>
         internal static string PanelSummary(string summary, IReadOnlyList<ResortProblem> about)
