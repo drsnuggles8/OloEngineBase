@@ -131,7 +131,7 @@ namespace Kestrel.UI
             {
                 string what = dryRuns == 1 ? $"{dry.Name} is closed: not enough snow" : $"{HudFormat.Number(dryRuns)} pistes are closed: not enough snow";
                 problems.Add(new ResortProblem(view.InSkiSeason ? ProblemLevel.Warning : ProblemLevel.Note, what,
-                                               dryRuns == 1 ? $"{need.Depth}." : $"{dry.Name} is the first to open: {need.Depth}.", $"{need.Usually}.", building: dry.Id,
+                                               $"{(dryRuns == 1 ? "" : $"{dry.Name} is the first to open: ")}{need.Depth}.\n{need.Usually}.", "", building: dry.Id,
                                                topic: SnowTopic, told: dryRuns == 1 ? $"{what}. {need.Usually}." : $"{what}. {dry.Name}: {Lower(need.Usually)}."));
             }
             for (int i = 0; i < unopened.Count; ++i)
@@ -178,7 +178,8 @@ namespace Kestrel.UI
             if (!view.InSkiSeason || SinceOpening(view) < FirstMinutes || !(game.Demand is DemandToday demand) || !demand.NobodyComes)
                 return null;
             ulong place = lift.Id;
-            string why, helps;
+            // What is so, what is to be expected, and what the player can do. The feed says the first.
+            string why, then = "", helps = "";
             switch (it.Link)
             {
                 case 2:
@@ -199,16 +200,18 @@ namespace Kestrel.UI
                     return null;
                 case 3 when dry != null:
                     why = $"{dry.Name} is closed: not enough snow.";
-                    helps = $"{need.Usually}.";
+                    then = $"{need.Usually}.";
                     place = dry.Id;
                     break;
                 case 3 when awaitsPatrol:
                     why = "The patrol has not checked the piste yet.";
-                    helps = game.HasPatrollers ? "It opens as soon as they have been there." : "Hire a ski patrol: Page Up in a piste's details.";
+                    if (game.HasPatrollers)
+                        then = "It opens as soon as they have been there.";
+                    else
+                        helps = "Hire a ski patrol: Page Up in a piste's details.";
                     break;
                 case 3:
                     why = $"The piste back to {lift.Name} is closed.";
-                    helps = "";
                     break;
                 default:
                     // A lift that stands still has its own row.
@@ -225,10 +228,10 @@ namespace Kestrel.UI
                     if (SinceOpening(view) < ArrivalSeconds)
                         return null;
                     why = "No way up and down was open this morning, when guests set out.";
-                    helps = "They set out again tomorrow, in the first three hours after the lifts open.";
+                    then = "They set out again tomorrow, in the first three hours after the lifts open.";
                     break;
             }
-            return new ResortProblem(ProblemLevel.Serious, "Nobody comes today", why, helps, building: place, dailyEvent: $"Nobody comes today. {why}", topic: NobodyTopic);
+            return new ResortProblem(ProblemLevel.Serious, "Nobody comes today", then.Length > 0 ? $"{why}\n{then}" : why, helps, building: place, dailyEvent: $"Nobody comes today. {why}", topic: NobodyTopic);
         }
     }
 }

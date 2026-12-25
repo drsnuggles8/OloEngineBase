@@ -628,7 +628,8 @@ namespace Kestrel.UI
                 var rows = new List<string>();
                 foreach (ResortProblem problem in problems)
                 {
-                    Expect(problem.Why.Length > 0 && problem.Helps.Length > 0 && problem.HasPlace, $"'{problem.What}' says why, what helps and where");
+                    Expect(problem.Why.Length > 0 && problem.HasPlace, $"'{problem.What}' says why and where");
+                    Expect(!problem.Helps.StartsWith("Usually", StringComparison.Ordinal), "a forecast is nothing the player can do");
                     rows.Add($"{(int)problem.Level} {problem.Building} {problem.What}");
                 }
                 return string.Join("|", rows);
@@ -658,11 +659,10 @@ namespace Kestrel.UI
             tow.Lifecycle = meadow.Lifecycle = BuildingLifecycle.Open;
             List<ResortProblem> dry = Look(46 * day + 9 * hour);
             ExpectEqual("2 4 Larch Meadow is closed: not enough snow", Rows(dry), "the run says so");
-            ExpectEqual("6 of 20 cm of packed snow at the thinnest place.", dry[0].Why, "with its depth");
-            ExpectEqual("Usually opens in about 20 days.", dry[0].Helps, "and the days it expects");
+            ExpectEqual("6 of 20 cm of packed snow at the thinnest place.\nUsually opens in about 20 days.", dry[0].Why, "with its depth and the days it expects");
             ExpectEqual(1, Told("Larch Meadow is closed: not enough snow. Usually opens in about 20 days."), "told with the days");
             view.Ready[run] = new Readiness { Kind = BuiltKind.Piste, Snow = new SnowNeed(90, 200, 7) };
-            ExpectEqual("Usually opens in about 7 days.", Look(50 * day + 9 * hour)[0].Helps, "fewer as they pass");
+            Expect(Look(50 * day + 9 * hour)[0].Why.EndsWith("Usually opens in about 7 days."), "fewer as they pass");
             ExpectEqual(1, Told("Larch Meadow is closed"), "told once, however the days change");
 
             // Nobody comes: the reason of the lift that is closest to serving them.
@@ -671,7 +671,7 @@ namespace Kestrel.UI
                 view.Ready[lift] = new Readiness { Kind = BuiltKind.Lift, Link = link };
                 foreach (ResortProblem problem in Look(view.Now + 60))
                     if (problem.What == "Nobody comes today")
-                        return problem.Why;
+                        return problem.Why.Split('\n')[0];
                 return null;
             }
             view.Demand = new DemandToday(19, 0, 500, 500);
