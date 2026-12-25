@@ -429,8 +429,9 @@ namespace OloEngine
         const bool sameVariant = layerIndex < static_cast<u32>(m_UnsupportedVariantByLayer.Num()) &&
                                  m_UnsupportedVariantByLayer[layerIndex] == variantUnavailable;
         // Every record of a layer has the same representation/profile/material
-        // inputs. Test one row before scanning a large, unaffected sibling.
-        const auto* firstRecord = Find(GetIdForBufferRow(layerIndex, 0));
+        // inputs. Test one before scanning a large, unaffected sibling. Any of them, not the one
+        // at row 0: a trail may have cleared the first chunk.
+        const auto* firstRecord = Find(FindAnyPlant(layerIndex));
         if (sameVariant)
         {
             if (!firstRecord)

@@ -315,6 +315,41 @@ namespace OloEngine::Tests
         EXPECT_TRUE(edit->GetChunks().IsEmpty());
     }
 
+    TEST(FoliageClearingEdit, ALayerWhoseFirstChunkWasClearedStillFollowsItsMesh)
+    {
+        const auto forest = Forest();
+        auto built = forest.Build();
+        ASSERT_TRUE(built && built->Table);
+        auto& registry = built->Canonical->Registry;
+        // A trail as wide as the square of the layer's first chunk, along the middle of it.
+        const u32 cell = built->Table->GetChunks()[0].Cell;
+        const f32 size = built->Table->GetLayers()[0].ChunkSize;
+        const glm::vec2 corner = glm::vec2(cell & 0xffffu, cell >> 16u) * size;
+        auto cut = forest;
+        cut.Masks.Clearings.Add(ForestCorridor{ corner + glm::vec2(0.0f, 0.5f * size), corner + glm::vec2(size, 0.5f * size), 1.2f * size });
+        auto edit = Prepare(forest, cut, *built);
+        ASSERT_TRUE(edit.has_value());
+        Apply(*edit, cut, *built);
+        ASSERT_EQ(registry.GetIdForBufferRow(0, 0), kInvalidFoliageInstanceId) << "the first chunk still has a plant";
+        ASSERT_NE(registry.FindAnyPlant(0), kInvalidFoliageInstanceId);
+
+        // The layer's mesh has streamed in.
+        registry.BeginMetadataUpdate();
+        EXPECT_TRUE(registry.UpdateLayerMetadata(0, cut.Layers[0], FoliageRepresentation::AuthoredMesh, false, TreeTableForest::Profile()));
+        u32 plants = 0;
+        for (const auto& record : registry.GetRecords())
+        {
+            if (record.m_LayerIndex != 0u)
+                continue;
+            ++plants;
+            ASSERT_EQ(record.m_Representation, FoliageRepresentation::AuthoredMesh);
+        }
+        EXPECT_EQ(registry.GetLastDelta().m_Updated, plants);
+        EXPECT_EQ(registry.GetCensus().m_AuthoredMeshInstances, plants);
+        registry.BeginMetadataUpdate();
+        EXPECT_FALSE(registry.UpdateLayerMetadata(0, cut.Layers[0], FoliageRepresentation::AuthoredMesh, false, TreeTableForest::Profile()));
+    }
+
     TEST(FoliageClearingEdit, WhatIsNotLocalIsRefusedAndNothingChanges)
     {
         const auto forest = Forest();
