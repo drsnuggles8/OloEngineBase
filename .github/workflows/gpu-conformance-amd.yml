@@ -360,6 +360,20 @@ jobs:
           find "$ws" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
           mkdir -p "$ws"
 
+      # On 2026-12-25 the box's /home had under 4 GB free. A full disk fails a build an hour in,
+      # with an error that reads like a compiler fault. After the wipe, so this runner's own old
+      # tree does not count.
+      - &disk
+        name: Require 25 GB of free disk
+        run: |
+          set -euo pipefail
+          free=$(df --output=avail -B1G "$GITHUB_WORKSPACE" | tail -n 1 | tr -d ' ')
+          echo "$free GB free on the disk of $GITHUB_WORKSPACE"
+          if [ "$free" -lt 25 ]; then
+            echo "::error title=Disk almost full::only $free GB are free for $GITHUB_WORKSPACE on $RUNNER_NAME, and a run needs 25. Free some space on the machine, then run this again."
+            exit 1
+          fi
+
       - name: Require both olo-ci slots before starting benchmark work
         if: inputs.kestrel_benchmark && inputs.kestrel_benchmark != 'disabled' && inputs.kestrel_benchmark != 'visual'
         run: |
@@ -1113,10 +1127,22 @@ jobs:
         if: always()
         run: df -h "${{ github.workspace }}" && du -sh build 2>/dev/null || true
 
+      # The next run on this slot may be days away, and its wipe is what would free the space.
+      # Everything git does not track in this job's own checkout: the build tree, the
+      # dependencies and the tests' output. The uploads above are done.
+      - &clean-up
+        name: Clean up the build tree and test output
+        if: always()
+        run: |
+          if [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(realpath "$GITHUB_WORKSPACE")" ]; then
+            git clean -ffdxq
+            df -h "$GITHUB_WORKSPACE"
+          fi
+
   # One cold build instead of two. A cold build takes about 75 minutes (run 51697230154), and
-  # after a day of merges two shards starting together would each pay for the same misses. This job's compiles fill the cache both
-  # slots share, so the shards' own builds hit. They do build: the binary holds the absolute
-  # paths of the runner that built it. Below amd-hardware because a YAML alias follows its anchor.
+  # after a day of merges two shards starting together would each pay for the same misses. This job's
+  # compiles fill the cache both slots share, so the shards' own builds hit. They do build: the
+  # binary holds the absolute paths of the runner that built it. Below amd-hardware because a YAML alias follows its anchor.
   fill-ccache:
     name: Fill the compiler cache for both shards
     if: >-
@@ -1128,6 +1154,7 @@ jobs:
     env: *build-env
     steps:
       - *wipe
+      - *disk
       - *checkout
       - *toolchain
       - *vulkan-sdk
@@ -1137,6 +1164,7 @@ jobs:
       - *build-tests
       - *ccache-stats
       - *compile-memory
+      - *clean-up
 
   # -------------------------------------------------------------------------
   # Make a red streak visible without anyone opening the Actions tab (#1473).
