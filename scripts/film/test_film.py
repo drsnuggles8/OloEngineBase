@@ -90,6 +90,21 @@ class PlanFiles(Case):
         self.scene.unlink()
         self.assertIn("scene:", film.missing_files(self.plan, self.editor)[0])
 
+    def test_a_project_with_another_asset_folder_is_read_from_it(self):
+        (self.editor / "P/P.oloproj").write_text("Project:\n  Name: P\n  AssetDirectory: \"Content\"\n")
+        self.assertIn("scene:", film.missing_files(self.plan, self.editor)[0])
+        (self.editor / "P/Content/Scenes").mkdir(parents=True)
+        (self.editor / "P/Content/tree.obj").write_text("")
+        (self.editor / "P/Content/Scenes/S.olo").write_text("  FoliageComponent:\n    - MeshPath: Content/tree.obj\n")
+        self.assertEqual(film.missing_files(self.plan, self.editor), [])
+
+    def test_an_empty_asset_folder_line_means_the_default(self):
+        for line in ("  AssetDirectory:\n  StartScene: Scenes/Main.olo\n", "  AssetDirectory: \"\"\n"):
+            with self.subTest(line):
+                (self.editor / "P/P.oloproj").write_text("Project:\n  Name: P\n" + line)
+                self.assertEqual(film.asset_directory(self.editor / "P/P.oloproj"), "Assets")
+        self.assertEqual(film.asset_directory(self.editor / "P/None.oloproj"), "Assets")
+
     def test_a_fixtures_scene_is_checked_too(self):
         (self.editor / "f.json").write_text(json.dumps({"scene": "Scenes/None.olo"}))
         self.plan["input"] = {"fixture": "f.json", "configuration": "c.json"}

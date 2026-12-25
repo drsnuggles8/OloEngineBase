@@ -600,13 +600,15 @@ namespace OloEngine::Tests::Film
                 reason = "camera.follow asks for an instance of '" + follow.Entity + "', which has no instanced mesh";
                 return std::nullopt;
             }
-            const auto& instances = entity.GetComponent<InstancedMeshComponent>().Instances;
-            if (*follow.Instance >= static_cast<u32>(instances.Num()))
+            // Inline and placement-asset instances together, as the renderer draws them. Their
+            // transforms are world space: the entity's own transform is not applied on top.
+            const auto instances = scene.ResolveInstancedBatch(entity.GetComponent<InstancedMeshComponent>());
+            if (*follow.Instance >= instances.size())
             {
-                reason = std::format("camera.follow asks for instance {} of '{}', which has {}", *follow.Instance, follow.Entity, instances.Num());
+                reason = std::format("camera.follow asks for instance {} of '{}', which has {}", *follow.Instance, follow.Entity, instances.size());
                 return std::nullopt;
             }
-            world = world * instances[static_cast<i32>(*follow.Instance)].Transform;
+            world = instances[*follow.Instance].Transform;
         }
         return scene.RebasedToAbsolute(glm::vec3(world[3]));
     }
@@ -1056,17 +1058,18 @@ namespace OloEngine::Tests::Film
         for (const auto id : m_Scene.GetAllEntitiesWith<TransformComponent, InstancedMeshComponent>())
         {
             Entity entity{ id, &m_Scene };
-            const auto& group = entity.GetComponent<InstancedMeshComponent>();
-            if (group.Instances.IsEmpty())
+            auto& group = entity.GetComponent<InstancedMeshComponent>();
+            // Inline and placement-asset instances, in world space like the renderer's.
+            const auto instances = m_Scene.ResolveInstancedBatch(group);
+            if (instances.empty())
                 continue;
             if (!group.MeshSource)
             {
                 ++unknown;
                 continue;
             }
-            const glm::mat4 world = m_Scene.ComputeWorldTransform(id);
-            for (const auto& instance : group.Instances)
-                inside(entity, world * instance.Transform, group.MeshSource->GetBoundingBox());
+            for (const auto& instance : instances)
+                inside(entity, instance.Transform, group.MeshSource->GetBoundingBox());
         }
         for (const auto id : m_Scene.GetAllEntitiesWith<TransformComponent, VirtualMeshComponent>())
         {
