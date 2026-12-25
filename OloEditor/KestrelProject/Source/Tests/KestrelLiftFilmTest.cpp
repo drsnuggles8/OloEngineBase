@@ -176,7 +176,12 @@ namespace Kestrel::Tests
             look();
             if (portrait)
             {
-                // Nobody is shown at work until the camera is near the station.
+                // Nobody is shown at work until the camera is near the station, and where it is counts from the
+                // scene update after it was moved.
+                ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                     {
+                    Show(*scene, 0.0f);
+                    scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
                 GuestCrowd::Present(*scene, 0.0f, true);
                 ASSERT_NO_FATAL_FAILURE(portray(kViews[0]));
             }
