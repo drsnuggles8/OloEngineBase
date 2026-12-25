@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <functional>
 #include <optional>
 #include <queue>
@@ -673,6 +674,29 @@ namespace Kestrel::Guests
             }
         }
         return { stop->first, state, static_cast<f32>(std::sqrt(stop->second)) };
+    }
+
+    std::string Describe(FoodStopState state, f32 metres)
+    {
+        const auto away = static_cast<i32>(std::lround(metres));
+        switch (state)
+        {
+            case FoodStopState::None:
+                return std::format("No station or piste end is within {} m.", Tuning::kWalkMetres);
+            case FoodStopState::Open:
+                return std::format("Guests walk {} m from an open stop.", away);
+            case FoodStopState::Closed:
+                return std::format("The stop {} m away is closed.", away);
+            case FoodStopState::NoWayThere:
+                return std::format("No open way leads to the stop {} m away.", away);
+            case FoodStopState::NoWayHome:
+                return std::format("No open way leads home from the stop {} m away.", away);
+            case FoodStopState::Served:
+                return std::format("An older building already serves the stop {} m away.", away);
+            case FoodStopState::Count:
+                break;
+        }
+        return {};
     }
 
     void RefreshRouting(const Scene& scene, RoutingCache& cache, u64 at)

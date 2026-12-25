@@ -86,7 +86,10 @@ namespace Kestrel::SkiSchool
         NoInstructors,
         NoSnow,     // bare ground at the school
         AfterHours, // outside the operating day or the ski season
+        Count,
     };
+    // Why, one short sentence; empty while it teaches.
+    [[nodiscard]] std::string_view Describe(Status status);
 
     // The price of a lesson at every school, minor units (D-8).
     struct SetLessonPriceCommand

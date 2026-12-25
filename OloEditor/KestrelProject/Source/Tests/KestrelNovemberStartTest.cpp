@@ -18,8 +18,11 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Patrol/KestrelPatrolComponent.h"
 #include "Kestrel/Playtest/NewGameMorning.h"
 #include "Kestrel/Playtest/WinterNumber.h"
+#include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Signs/SignLayout.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -619,6 +622,14 @@ namespace Kestrel::Tests
             EXPECT_EQ(Clock::Now(*scene), day ? opens : morning);
             EXPECT_EQ(clock.Pacing.LastStop.EventClass, day ? ClockEventClass::Alert : ClockEventClass::LiftsOpen);
             EXPECT_EQ(clock.Pacing.LastStop.Code, day ? Snow::kFirstRunOpenAlertCode : 0u);
+            // The patrol sweeps it first, and the piste says so at the stop already (#2177).
+            if (day)
+            {
+                const auto told = Problems::About(*scene, run);
+                EXPECT_TRUE(std::ranges::any_of(told, [](const auto& problem)
+                                                { return problem.Cause == Problems::Cause::SweepPending; }))
+                    << "guests are kept off it, and nobody says why";
+            }
 
             // Once, not every hour.
             const auto alerts = [&]
@@ -681,6 +692,34 @@ namespace Kestrel::Tests
         }
         EXPECT_EQ(Snow::AnyOpenRun(*scene), run);
         EXPECT_EQ(Clock::Now(*scene), 52 * kSecondsPerDay + opening) << "day " << Clock::Now(*scene) / kSecondsPerDay << " instead of 52, 23 December";
+        // What the feed says of it: swept, still held by the patrol, and with a lift that stands still or is closed (#2177).
+        ScriptClass seams("Kestrel.UI", "HudSeamChecks");
+        MonoMethod* runs = seams.GetMethod("CheckRuns", 3);
+        ASSERT_NE(runs, nullptr);
+        const auto expectBest = [&](u32 best)
+        {
+            u32 opened = 1, snow = 1;
+            void* expected[] = { &opened, &snow, &best };
+            bool failed = false;
+            (void)seams.InvokeMethod(nullptr, runs, expected, &failed);
+            EXPECT_FALSE(failed) << "best run " << best;
+        };
+        const auto sweeps = [&](Patrol::SweepState state)
+        {
+            for (auto& sweep : Patrol::Find(*scene)->Runs)
+                sweep.State = state;
+        };
+        ASSERT_NE(Patrol::Find(*scene), nullptr);
+        ASSERT_FALSE(Patrol::Find(*scene)->Runs.IsEmpty());
+        sweeps(Patrol::SweepState::Swept);
+        expectBest(2);
+        sweeps(Patrol::SweepState::Pending);
+        expectBest(1);
+        sweeps(Patrol::SweepState::Swept);
+        ASSERT_NO_FATAL_FAILURE(apply(Lifts::kSetOperatorLimitCommand, Lifts::SetOperatorLimitCommand{ 0 }));
+        expectBest(0);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kClose, Construction::ObjectCommand{ lift }));
+        expectBest(0);
     }
 #endif
 
