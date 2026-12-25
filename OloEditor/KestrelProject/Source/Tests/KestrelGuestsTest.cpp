@@ -1677,8 +1677,8 @@ namespace Kestrel::Tests
         }
         u32 savedVersion = 0;
         std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
-        ASSERT_EQ(savedVersion, 3u) << "the format version leads the block";
-        for (const u32 other : { 0u, 2u, 4u })
+        ASSERT_EQ(savedVersion, 4u) << "the format version leads the block";
+        for (const u32 other : { 0u, 3u, 5u })
         {
             auto foreign = bytes;
             std::memcpy(foreign.data(), &other, sizeof(other));
@@ -1727,6 +1727,13 @@ namespace Kestrel::Tests
                 { broken.Sources[0].Credit = G::Tuning::kArrivalWindowSeconds; }, "a whole visitor of unused arrival credit");
         refused([](KestrelGuestsComponent& broken)
                 { broken.Sources[0].BeginnerPercent = 80; }, "a skill mix above 100 %");
+        // Sledders (#2185).
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].Trip.Rides = 1; }, "a sled ride of somebody who skis");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].Trip.Run = 5; broken.Present[0].Trip.Enough = 2; }, "a flag other than 0 or 1");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].Act = G::Activity::Sledding; }, "somebody on a sled without a toboggan run");
     }
 
     // A seeded day is digest-deterministic: the same commands give the same

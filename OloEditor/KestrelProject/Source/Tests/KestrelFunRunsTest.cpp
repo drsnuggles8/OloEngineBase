@@ -60,9 +60,20 @@ namespace Kestrel::Tests
             auto& surface = terrain.AddComponent<TerrainComponent>();
             surface.m_WorldSizeX = surface.m_WorldSizeZ = 1'024.0f;
             surface.m_HeightScale = 0.17f * 1'024.0f;
+            // Posts 8 m apart, as in the start valley: a building's terrace moves those around it only.
             const auto path = FreshTempDir("FunRuns") / "hill.pgm";
-            std::ofstream(path, std::ios::binary) << "P5\n2 2\n255\n"
-                                                  << '\xff' << '\0' << '\xff' << '\0';
+            std::ofstream file(path, std::ios::binary);
+            file << "P5\n129 129\n65535\n";
+            for (i32 z = 0; z < 129; ++z)
+            {
+                for (i32 x = 0; x < 129; ++x)
+                {
+                    const i32 height = 65'535 * (128 - x) / 128;
+                    file.put(static_cast<char>(height >> 8));
+                    file.put(static_cast<char>(height & 0xFF));
+                }
+            }
+            file.close();
             surface.m_HeightmapPath = path.string();
             if (snowy)
             {
@@ -363,6 +374,7 @@ namespace Kestrel::Tests
         EXPECT_GT(onSleds, 0u);
         EXPECT_GT(day->Riders, guests.ArrivedToday * 8 / 10);
         EXPECT_GT(day->Again, day->Riders / 2);
+        EXPECT_LT(day->Falls, day->Rides / 3);
         EXPECT_EQ(G::CensusOf(guests).Present, 0u);
         EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::NoTerrain)], 0u);
         EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::Recovered)], 0u);
@@ -431,6 +443,43 @@ namespace Kestrel::Tests
         EXPECT_EQ(views.GetColumn<u64>(F::kView, "Id")[0], run);
         EXPECT_EQ(views.GetColumn<u32>(F::kView, "AgainToday")[0], day->Again);
         EXPECT_EQ(views.GetColumn<u32>(F::kView, "OnIt")[0], 0u);
+    }
+
+    // The number the panel leads with tells a good run from one on which everybody tips over.
+    TEST_F(KestrelFunRuns, FewerPeopleRideAPoorRunAgain)
+    {
+        std::array<f64, 2> again{};
+        for (const bool good : { true, false })
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            ASSERT_NO_FATAL_FAILURE(StartHill(*scene));
+            auto command = Winding(*scene);
+            if (!good)
+            {
+                // Straight down into bare corners.
+                command.WavesCm = {};
+                command.WallsCm = {};
+                command.Count = 5;
+                command.Points = { F::Point{ 10'000, 50'000 }, { 30'000, 50'000 }, { 30'500, 56'000 }, { 45'000, 56'000 }, { 50'000, 50'000 } };
+                command.QuotedCost = C::GetRunPreview(*scene, command).Cost;
+            }
+            const u64 run = OpenRun(*scene, command);
+            ASSERT_FALSE(HasFatalFailure());
+            ASSERT_NO_FATAL_FAILURE(Forward(*scene, 9 * kHour));
+            Visitors(*scene, run, 100);
+            ASSERT_NO_FATAL_FAILURE(Forward(*scene, 17 * kHour));
+            const auto& guests = *G::Find(*scene);
+            const auto* day = F::StateOf(guests, run);
+            ASSERT_NE(day, nullptr);
+            ASSERT_GT(day->Riders, 50u);
+            again[good ? 0 : 1] = static_cast<f64>(day->Again) / day->Riders;
+            std::cout << "[FunRuns] " << (good ? "good" : "poor") << ": riders=" << day->Riders << " rides=" << day->Rides << " again=" << day->Again
+                      << " falls=" << day->Falls << " fun=" << day->FunSum / day->Rides << " unhappy=" << guests.LeftToday[static_cast<u32>(G::Departure::Unhappy)] << '\n';
+        }
+        EXPECT_GT(again[0], 0.7);
+        EXPECT_LT(again[1], again[0] - 0.2);
     }
 
     // A chairlift beside the run saves the climb; a tow that pulls a standing skier does not.

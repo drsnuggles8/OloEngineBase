@@ -52,7 +52,7 @@ namespace Kestrel.UI
             {
                 InternalCalls.Construction_GetOperation(building.Id, out ulong left, out _, out _, out long testCost);
                 RunService.Row? today = m_BuildMode.Construction.Runs.Find(building.Id);
-                string warning = today is RunService.Row now ? InternalCalls.FunRun_DescribeWarning(now.Warning) : "";
+                string warning = today is RunService.Row now ? InternalCalls.FunRun_GetWarningText(now.Warning) : "";
                 content = m_BuildMode.Construction.Snow.Describe(building, RunService.Describe(building, content, today, left, testCost, warning));
             }
             else if (operable)

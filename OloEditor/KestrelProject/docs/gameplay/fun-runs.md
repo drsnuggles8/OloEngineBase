@@ -77,7 +77,9 @@ costs nothing (the owner's third answer). Seven of ten need a sled and hire one 
 
 Sledders are ordinary guests with an `Outing`. Two thirds come in pairs on one sled: the one with the lower ID decides, the
 other does the same in the same second. They hire, go up, wait their turn (a sled every 12 seconds), ride, and go again
-until they are tired, unhappy, hungry, cold or the lifts close. They need, eat, complain and leave like
+until they have had enough, are tired, hungry or cold, or the lifts close. Everybody has their own idea how much fun (0 to 59)
+is worth another climb, and the same run is 3 points less fun every time, so the share who ride again falls with the fun of
+their own rides, falls included. They need, eat, complain and leave like
 [other guests](guests.md). One fall in 25 hurts, and the injured are brought down.
 
 **The way up** is on foot beside the run (4 km/h and a minute for every 10 m of height: 20 minutes for 800 m and 80 m), or by

@@ -196,8 +196,13 @@ namespace Kestrel::Guests
         inline constexpr i32 kErrorMost = 500;
         // Of a hundred who tip over, those who are hurt.
         inline constexpr u32 kHurtPercent = 4;
-        // A ride this much fun leaves the mood as it is; four points of fun are one of mood.
+        // A ride this much fun leaves the mood as it is; each point more or less is one of mood.
         inline constexpr i32 kDullFun = 35;
+        // Everybody has their own idea how much fun is worth another climb, from none to this
+        // much; the same run is this much less fun every time. So the share who ride again says
+        // how good a run is, falls included.
+        inline constexpr i32 kWantsMost = 60;
+        inline constexpr i32 kStaler = 3;
         // They take the lift while it is not slower than this, percent of the walk: feet get tired.
         inline constexpr u32 kLiftWorthPercent = 150;
     } // namespace Tuning

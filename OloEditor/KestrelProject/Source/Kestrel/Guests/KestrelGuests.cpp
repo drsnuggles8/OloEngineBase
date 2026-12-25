@@ -77,7 +77,7 @@ namespace Kestrel::Guests
         // 3: the way in and out and the coaches' runs (#2209).
         // 4: people who come to sled, and the toboggan runs' wear and riders (#2185).
         constexpr u32 kSaveVersion = 4;
-        constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 + 8 + 3 * 8 + 3 * 4 + 2 + 2 + 3 * 8 + 2 * 2 + 4;
+        constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 + 8 + 3 * 8 + 3 * 4 + 2 + 2 + 3 * 8 + 2 * 2 + 5;
         constexpr u32 kSourceBytes = 8 + 3 * 4 + 8;
         constexpr u32 kCoachRunBytes = 8 + 3 * 4;
         // More runs than two days have: nobody waits for one farther ahead.
@@ -722,6 +722,8 @@ namespace Kestrel::Guests
                 LeaveRun(context, guest, at, Departure::Closing);
             else if (!FunRuns::IsRideable(*run, snow))
                 LeaveRun(context, guest, at, Departure::NoTerrain);
+            else if (guest.Trip.Enough) // after a few rides that was a good day
+                LeaveRun(context, guest, at, guest.Trip.Rides < Tuning::kRidesLeast ? Departure::Unhappy : Departure::Tired);
             else if (guest.Trip.Rides >= Tuning::kRidesLeast + guest.StaminaSeconds / 3'600)
                 LeaveRun(context, guest, at, Departure::Tired);
             else if (const bool buy = !guest.Day.Ate && guest.Day.Hunger >= Tuning::kLunch && guest.Budget >= Tuning::kMealPrice;
@@ -822,7 +824,10 @@ namespace Kestrel::Guests
                 state.Falls += ride.Fell() ? 1 : 0;
                 state.FunSum += static_cast<u64>(ride.Fun);
                 // The same run is less of an adventure every time.
-                AddMood(context.Guests, *one, (ride.Fun - Tuning::kDullFun) / 4 - 2 * (trip.Rides - 1));
+                const i32 felt = ride.Fun - Tuning::kStaler * (trip.Rides - 1);
+                AddMood(context.Guests, *one, felt - Tuning::kDullFun);
+                const auto wants = static_cast<i32>((one->Id * 0x94D049BB133111EBull >> 33) % static_cast<u64>(Tuning::kWantsMost));
+                trip.Enough = felt < wants ? 1 : 0;
                 if (hurt)
                 {
                     ++context.Guests.Day.Crashes;
@@ -2074,7 +2079,7 @@ namespace Kestrel::Guests
             auto& day = guest.Day;
             ar << day.QueueLift << day.PoorRun << day.Facility << day.Hunger << day.Cold << day.Fatigue << day.Complaints << day.Ate << day.Injured;
             auto& trip = guest.Trip;
-            ar << trip.Run << trip.With << trip.Lift << trip.Rides << trip.Fall << trip.Sled << trip.Leads << trip.AtTop << trip.Waited;
+            ar << trip.Run << trip.With << trip.Lift << trip.Rides << trip.Fall << trip.Sled << trip.Leads << trip.AtTop << trip.Waited << trip.Enough;
             if (ar.IsLoading())
             {
                 guest.Act = static_cast<Activity>(act);
@@ -2098,8 +2103,8 @@ namespace Kestrel::Guests
                 IsAtRun(guest.Act) != (guest.About >= Errand::Hire))
                 return "a guest's errand is out of range";
             const auto& trip = guest.Trip;
-            if (trip.Sled > 2 || trip.Leads > 1 || trip.AtTop > 1 || trip.Fall > 1'000 || (trip.With != 0 && (trip.With == guest.Id || trip.Run == 0)) ||
-                (trip.Run == 0 && (trip.Lift || trip.Rides || trip.Fall || trip.Sled || trip.Leads || trip.AtTop || trip.Waited)))
+            if (trip.Sled > 2 || trip.Leads > 1 || trip.AtTop > 1 || trip.Enough > 1 || trip.Fall > 1'000 || (trip.With != 0 && (trip.With == guest.Id || trip.Run == 0)) ||
+                (trip.Run == 0 && (trip.Lift || trip.Rides || trip.Fall || trip.Sled || trip.Leads || trip.AtTop || trip.Waited || trip.Enough)))
                 return "a guest's sledding is out of range";
             if (IsAtRun(guest.Act) && (guest.Where != trip.Run || trip.Run == 0 || guest.Leaving != Departure::None || guest.WakeAt <= guest.Since ||
                                        guest.WakeAt - guest.Since > kSecondsPerDay || (guest.Act == Activity::Sledding) != (guest.About == Errand::Ride)))
@@ -2439,7 +2444,7 @@ namespace Kestrel::Guests
                 hasher.WriteU64(trip.Lift);
                 hasher.WriteU16(trip.Rides);
                 hasher.WriteU16(trip.Fall);
-                for (const u8 value : { trip.Sled, trip.Leads, trip.AtTop, trip.Waited })
+                for (const u8 value : { trip.Sled, trip.Leads, trip.AtTop, trip.Waited, trip.Enough })
                     hasher.WriteU8(value);
             }
         }

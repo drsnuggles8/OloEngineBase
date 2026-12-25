@@ -749,11 +749,11 @@ namespace Kestrel::FunRuns
             .Writes("Kestrel.FunRunsView");
 #if OLO_ENABLE_CSHARP_SCRIPTING
         registry.AddScriptBinding("Kestrel.InternalCalls::FunRun_GetPreview", reinterpret_cast<const void*>(&GetPreview));
-        registry.AddScriptBinding("Kestrel.InternalCalls::FunRun_ReadPreviewLine", reinterpret_cast<const void*>(&ReadPreviewLine));
+        registry.AddScriptBinding("Kestrel.InternalCalls::FunRun_GetPreviewLine", reinterpret_cast<const void*>(&ReadPreviewLine));
         registry.AddScriptBinding("Kestrel.InternalCalls::FunRun_GetSketch", reinterpret_cast<const void*>(&ReadSketch));
         registry.AddScriptBinding("Kestrel.InternalCalls::FunRun_GetAt", reinterpret_cast<const void*>(&RunAt));
         registry.AddScriptBinding("Kestrel.InternalCalls::FunRun_GetNames", reinterpret_cast<const void*>(&GetNames));
-        registry.AddScriptBinding("Kestrel.InternalCalls::FunRun_DescribeWarning", reinterpret_cast<const void*>(&DescribeWarning));
+        registry.AddScriptBinding("Kestrel.InternalCalls::FunRun_GetWarningText", reinterpret_cast<const void*>(&DescribeWarning));
 #endif
     }
 } // namespace Kestrel::FunRuns

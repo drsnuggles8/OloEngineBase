@@ -2278,7 +2278,7 @@ namespace Kestrel::Tests
         // v19 saves toboggan runs in construction 10, and their riders, wear and hire in guests 4 (#2185).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
-            { "KestrelConstructionComponent", 9 },
+            { "KestrelConstructionComponent", 10 },
             { "KestrelEconomyComponent", 2 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGuestsComponent", 4 },

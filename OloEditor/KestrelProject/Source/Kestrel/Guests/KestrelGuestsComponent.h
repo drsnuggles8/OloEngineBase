@@ -121,6 +121,7 @@ namespace Kestrel::Guests
         u8 Leads = 0;  // 1: it chooses for both
         u8 AtTop = 0;  // 1: a lift has just let it out up there
         u8 Waited = 0; // how often in a row it looked for the other one
+        u8 Enough = 0; // 1: the last ride was not worth another climb to it
     };
 
     struct DayReport

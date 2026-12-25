@@ -13,7 +13,7 @@ namespace Kestrel
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern string FunRun_GetPreview(byte[] command, long[] numbers, out string warning);
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern int FunRun_ReadPreviewLine(float[] values);
+        internal static extern int FunRun_GetPreviewLine(float[] values);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern bool FunRun_GetSketch(ulong id, byte[] command, float[] heights);
         [MethodImpl(MethodImplOptions.InternalCall)]
@@ -21,7 +21,7 @@ namespace Kestrel
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern string[] FunRun_GetNames();
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern string FunRun_DescribeWarning(uint warning);
+        internal static extern string FunRun_GetWarningText(uint warning);
     }
 
     /// <summary>
@@ -300,7 +300,7 @@ namespace Kestrel
             m_Quote.Cost = Get(Number.Cost);
             m_Quote.TerrainSource = (ulong)Get(Number.Terrain);
             m_Quote.ForestSource = (ulong)Get(Number.Forest);
-            m_StepCount = InternalCalls.FunRun_ReadPreviewLine(m_Steps);
+            m_StepCount = InternalCalls.FunRun_GetPreviewLine(m_Steps);
         }
 
         private bool Press(KeyCode key) => TrailTool.Pressed(ref m_Held[(int)key], Input.IsKeyDown(key), Input.IsKeyJustPressed(key));
