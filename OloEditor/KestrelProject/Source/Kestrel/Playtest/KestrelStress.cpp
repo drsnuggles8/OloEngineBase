@@ -4,6 +4,7 @@
 
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Presentation/GuestMotion.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "OloEngine/Core/Environment.h"
@@ -25,7 +26,6 @@
 #include <format>
 #include <glm/gtc/constants.hpp>
 #include <numeric>
-#include <span>
 #include <stdexcept>
 #include <nlohmann/json.hpp>
 
@@ -281,10 +281,11 @@ namespace Kestrel::Stress
         if (!terrain && options.Arm != "NoCrowd")
         {
             GuestCrowd::CreateRenderOwners(view, m_Owners, m_Clips);
-            if (GuestCrowd::BodyCount() == 0)
+            m_SkierBodies = GuestMotion::Active().GuestBodies();
+            if (m_SkierBodies.empty())
                 throw std::runtime_error("no stress skiers");
-            for (const auto& clips : std::span(m_Clips).first(GuestCrowd::BodyCount()))
-                if (std::ranges::contains(clips.Index, -1))
+            for (const u32 body : m_SkierBodies)
+                if (std::ranges::contains(m_Clips[body].Index, -1))
                     throw std::runtime_error("missing stress skier model or clip");
         }
         if (!terrain)
@@ -388,7 +389,7 @@ namespace Kestrel::Stress
             for (u32 i = 0; i < m_Options.Population; ++i)
             {
                 auto proxy = m_Paths.Skier(Seed, i, m_Time);
-                proxy.Body = static_cast<u8>(i % bodies);
+                proxy.Body = static_cast<u8>(m_SkierBodies[i % m_SkierBodies.size()]);
                 submit(proxy, i + 1);
             }
         for (u32 i = 0; i < bodies; ++i)

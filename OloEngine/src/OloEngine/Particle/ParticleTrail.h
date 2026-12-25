@@ -104,6 +104,9 @@ namespace OloEngine
         // Clear trail for a particle when it's born
         void ClearTrail(u32 particleIndex);
 
+        // Move every recorded point by `shift`, for a rebase of the world origin
+        void Rebase(const glm::vec3& shift);
+
         // Age all trail points by dt/lifetime
         void AgePoints(f32 dt, f32 trailLifetime);
 

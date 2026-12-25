@@ -1560,6 +1560,12 @@ from behind stays a bump. Facing is winding, corrected for a mirrored instance; 
 also turn round front faces on a smooth silhouette. A fullscreen pass has no `gl_FrontFacing` of
 the triangle: `VirtualVisibilityResolve.glsl` uses the signed area, whose sense flips on Vulkan.
 
+A single-sided mesh with a mirroring transform (`MirrorsWinding`, negative determinant) is drawn by
+culling the OTHER side, and the front-face winding stays as it is (#2234): the shaders already
+correct `gl_FrontFacing` by the same determinant, so turning the winding too would shade it
+backwards. One draw culls one side, so `DrawMeshInstanced` draws the plain and the mirrored members
+of a batch apart. The shadow passes do not do this yet: a mirrored caster is still culled as a plain one.
+
 ## Material anisotropy is a sampler on the bind, and GL units must give it back
 
 Mesh material maps are filtered anisotropically (#2168): `RendererSettings::MaterialAnisotropy`, set

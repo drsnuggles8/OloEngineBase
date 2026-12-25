@@ -47,6 +47,25 @@
 //                           what makes one shadow lookup serve both lobes
 //                           instead of the reflected lobe silently changing its
 //                           bias on foliage.
+//   9  TANGENTS, Y UP     — oloFoliageTangentFrameFrom for a leaf whose u runs
+//                           right and v up, with OpenGL's screen derivatives:
+//                           .r = dot(T, dP/du), .g = dot(B, dP/dv), both +1.
+//   10 TANGENTS, Y DOWN   — the same leaf with Vulkan's derivatives (screen y
+//                           runs down). The same frame, or the relief of the
+//                           leaf turns inside out between the backends.
+//   11 TANGENTS, BACK     — the same leaf seen from behind, y down.
+//   12 CARD, Y UP         — a flat card, whose normal is straight up: B points
+//                           away from the viewer whether the card leans towards
+//                           (.r) or away from (.g) the viewer.
+//   13 CARD, Y DOWN       — the same card with Vulkan's derivatives.
+//   14 CLOSE UP           — case 9 with a hundredth of a millimetre of leaf to
+//                           the pixel: the same frame, not the degenerate one.
+//   15 NO UVS             — a constant texcoord: .r = dot(mapped, N), exactly 1.
+//   16 FAR CARD, Y UP     — the card that stands in for a mesh, its normal 53
+//                           degrees up, seen from 45 degrees below. The normal is
+//                           turned round, the front stays in view: .r and .g are
+//                           case 9's, 0.6 here because the normal leans.
+//   17 FAR CARD, Y DOWN   — the same card with Vulkan's derivatives.
 //
 // Output channel usage (per case, meanings differ by column — the CPU side
 // names them):
@@ -157,6 +176,53 @@ void main()
         vec3 n = oloFoliageShadowNormal(N, Lfront);
         result.r = dot(n, Lfront);
         result.g = dot(n, N);
+    }
+    else if (caseIndex >= 9 && caseIndex <= 11)
+    {
+        // P = (u, v, 0), so dP/du is x and dP/dv is y. A step along screen x
+        // moves right as the viewer sees it, one along screen y up or down.
+        float right = caseIndex == 11 ? -1.0 : 1.0;
+        float up = caseIndex == 9 ? 1.0 : -1.0;
+        vec3 towardsViewer = vec3(0.0, 0.0, right);
+        mat3 frame = oloFoliageTangentFrameFrom(vec3(right, 0.0, 0.0), vec3(0.0, up, 0.0), vec2(right, 0.0), vec2(0.0, up), towardsViewer,
+                                                oloFoliageFront(towardsViewer, towardsViewer, vec4(1.0, 0.0, 0.0, 0.0)));
+        result.r = dot(frame[0], vec3(1.0, 0.0, 0.0));
+        result.g = dot(frame[1], vec3(0.0, 1.0, 0.0));
+    }
+    else if (caseIndex == 12 || caseIndex == 13)
+    {
+        float up = caseIndex == 12 ? 1.0 : -1.0;
+        vec3 N = vec3(0.0, 1.0, 0.0);
+        vec3 towardsViewer = vec3(0.0, 0.0, 1.0);
+        vec3 front = oloFoliageFront(N, towardsViewer, vec4(0.0));
+        const float lean = 0.05;
+        mat3 leaningIn = oloFoliageTangentFrameFrom(vec3(1.0, 0.0, 0.0), vec3(0.0, up, up * lean), vec2(1.0, 0.0), vec2(0.0, up), N, front);
+        mat3 leaningOut = oloFoliageTangentFrameFrom(vec3(1.0, 0.0, 0.0), vec3(0.0, up, -up * lean), vec2(1.0, 0.0), vec2(0.0, up), N, front);
+        result.r = dot(leaningIn[1], -towardsViewer);
+        result.g = dot(leaningOut[1], -towardsViewer);
+    }
+    else if (caseIndex == 14)
+    {
+        vec3 N = vec3(0.0, 0.0, 1.0);
+        mat3 frame = oloFoliageTangentFrameFrom(vec3(1.0e-5, 0.0, 0.0), vec3(0.0, 1.0e-5, 0.0), vec2(1.0e-4, 0.0), vec2(0.0, 1.0e-4), N, N);
+        result.r = dot(frame[0], vec3(1.0, 0.0, 0.0));
+        result.g = dot(frame[1], vec3(0.0, 1.0, 0.0));
+    }
+    else if (caseIndex == 15)
+    {
+        vec3 N = vec3(0.0, 0.0, 1.0);
+        mat3 frame = oloFoliageTangentFrameFrom(vec3(0.01, 0.0, 0.0), vec3(0.0, 0.01, 0.0), vec2(0.0), vec2(0.0), N, N);
+        result.r = dot(normalize(frame * vec3(0.4, 0.4, 0.8)), N);
+    }
+    else if (caseIndex == 16 || caseIndex == 17)
+    {
+        float up = caseIndex == 16 ? 1.0 : -1.0;
+        vec3 towardsViewer = normalize(vec3(0.0, -1.0, 1.0));
+        vec3 N = oloFoliageFaceNormal(vec3(0.0, 0.8, 0.6), towardsViewer);
+        mat3 frame = oloFoliageTangentFrameFrom(vec3(1.0, 0.0, 0.0), vec3(0.0, up, 0.0), vec2(1.0, 0.0), vec2(0.0, up), N,
+                                                oloFoliageFront(N, towardsViewer, vec4(0.0, 0.0, 0.0, 1.9)));
+        result.r = dot(frame[0], vec3(1.0, 0.0, 0.0));
+        result.g = dot(frame[1], vec3(0.0, 1.0, 0.0));
     }
 
     o_Color = result;
