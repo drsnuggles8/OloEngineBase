@@ -122,6 +122,15 @@ namespace Kestrel.UI
                 throw new InvalidOperationException($"Construction {id} has link {link}, expected {expected}.");
         }
 
+        // What the way to the first open run is decided by, read as the HUD reads it: one refresh, no build mode.
+        public static void CheckRuns(uint opened, uint snow)
+        {
+            var resort = new NativeResort();
+            resort.Refresh();
+            if (resort.Runs != (opened != 0, snow != 0))
+                throw new InvalidOperationException($"The HUD reads {resort.Runs}, expected {(opened != 0, snow != 0)}.");
+        }
+
         // The native fixture invokes this with the two live records published.
         public static void CheckFirstDescent(uint fixtureStaffing)
         {

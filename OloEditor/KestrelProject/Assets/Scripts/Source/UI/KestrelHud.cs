@@ -1116,7 +1116,7 @@ namespace Kestrel.UI
                 m_Events.Add(m_View.Date, NotificationKind.Info, "A run has enough snow: guests can ski");
         }
 
-        private (bool Opened, bool Snow) Runs() => m_BuildMode?.Construction.Snow.Runs(m_View.Buildings) ?? (false, false);
+        private (bool Opened, bool Snow) Runs() => m_Resort.Runs;
 
         // On the way to a target that takes several commands the clock stops for a frame between them.
         private string ClockState() => m_Advance.IsUnderWay ? "Advancing at maximum rate" : HudFormat.ClockState(m_View);

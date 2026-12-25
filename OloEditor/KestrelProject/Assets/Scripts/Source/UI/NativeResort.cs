@@ -136,6 +136,9 @@ namespace Kestrel.UI
         public uint DefaultStopMask { get; private set; }
         public long Revision { get; private set; }
         internal long ConstructionVersion => m_ConstructionVersion;
+        /// <summary>Whether the player has opened a piste, and whether one of those has the snow it needs, as of this frame's
+        /// Refresh. The build mode's own copy is a frame older when its script runs after the HUD's.</summary>
+        internal (bool Opened, bool Snow) Runs => m_Construction.Snow.Runs(m_Buildings);
         /// <summary>The book the construction site publishes, once the funds have been read.</summary>
         internal (ulong Resort, ulong Owner)? Book => m_Book;
 

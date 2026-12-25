@@ -282,7 +282,7 @@ namespace Kestrel.UI
                     m_UnderWay = null;
                 return null;
             }
-            // One more frame: the snow's report is read later in the frame than the clock's.
+            // One more frame: the clock is published before the scripts of a frame run, the snow's report after them.
             if (!m_Stopped)
             {
                 m_Stopped = true;

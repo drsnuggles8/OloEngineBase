@@ -587,5 +587,30 @@ namespace Kestrel::Tests
         ASSERT_EQ(orders.Num(), 1);
         EXPECT_EQ(orders[0].Order, Snow::Priority::First);
     }
+
+    // The advance to the first open run is decided by this, in the frame after the clock has stopped.
+    TEST_F(KestrelSnowScript, HudKnowsOfARunsSnowAfterOneFrame)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene));
+        const auto reads = [&](u32 opened, u32 snow)
+        {
+            ScriptClass checks("Kestrel.UI", "HudSeamChecks");
+            auto* method = checks.GetMethod("CheckRuns", 2);
+            ASSERT_NE(method, nullptr);
+            void* parameters[] = { &opened, &snow };
+            bool threw = false;
+            (void)checks.InvokeMethod(nullptr, method, parameters, &threw);
+            EXPECT_FALSE(threw) << "opened " << opened << ", snow " << snow;
+        };
+        RunFrames(1, 0.0f);
+        reads(0, 0);
+        ASSERT_NO_FATAL_FAILURE(CoverWithSnow(*m_Scene, 50));
+        ASSERT_NO_FATAL_FAILURE(Trail(*m_Scene, 1, 60));
+        RunFrames(1, 0.0f);
+        reads(1, 0);
+        ASSERT_NO_FATAL_FAILURE(CoverWithSnow(*m_Scene, 500));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*m_Scene, Clock::Now(*m_Scene) + 3600));
+        reads(1, 1);
+    }
 #endif
 } // namespace Kestrel::Tests
