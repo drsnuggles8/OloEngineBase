@@ -243,6 +243,8 @@ namespace Kestrel::Tests
         WalkThrough<World::Link>("a way home", { World::Link::Connected }, [](World::Link link)
                                  { return Problems::OfWayHome(link); });
         ExpectNamed(Problems::OfWayHome(World::Link::Closed, true), "a way home without snow");
+        ExpectNamed(Problems::OfWayThere(false), "a closed way there");
+        ExpectNamed(Problems::OfWayThere(true), "a way there without snow");
         EXPECT_EQ(Problems::OfWayHome(World::Link::Closed, true)->Level, Level::Expected);
         // A way back that only lacks snow is the piste's row in the list; the player has nothing to open.
         for (const bool lift : { true, false })
@@ -598,6 +600,53 @@ namespace Kestrel::Tests
             for (const Cause cause : { Cause::NoAccess, Cause::NoReturn, Cause::ReturnClosed })
                 EXPECT_EQ(FindCause(about, cause), nullptr);
         }
+
+        // A short way down that is closed changes nothing while the round is open.
+        const u64 direct = Place(scene, C::Kind::Trail, "kestrel.work.trail", 175.0f);
+        AddRun(scene, 204, 11, 10, direct);
+        EXPECT_EQ(FindCause(Problems::About(scene, tow), Cause::ReturnClosed), nullptr);
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ direct });
+
+        // Nobody gets up there any more: the lift and the pistes behind the closed one say so, the tow works.
+        ApplyNow(scene, C::kClose, C::ObjectCommand{ across });
+        const auto shut = Problems::OfWayThere(false);
+        for (const u64 thing : { upper, loop, home })
+        {
+            SCOPED_TRACE(thing);
+            const auto about = Problems::About(scene, thing);
+            const auto* way = FindCause(about, Cause::NoAccess);
+            ASSERT_NE(way, nullptr);
+            EXPECT_EQ(way->Why, shut->Why);
+        }
+        EXPECT_NE(FindCause(Problems::Collect(scene), Cause::NoAccess), nullptr);
+        EXPECT_EQ(FindCause(Problems::About(scene, tow), Cause::ReturnClosed), nullptr);
+    }
+
+    // Guests cannot ski to a station that is closed, so a piste that ends there takes nobody home.
+    TEST_F(KestrelProblems, APisteToAClosedStationIsNoWayHome)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene, FirstDescent::kParcel));
+        const u64 first = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 50.0f), second = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 100.0f);
+        const u64 run = Place(scene, C::Kind::Trail, "kestrel.work.trail", 75.0f);
+        const auto base = FirstDescent::kBase;
+        ApplyNow(scene, N::kEditNode, N::Node{ 10, base, N::NodeKind::LiftStation, first });
+        ApplyNow(scene, N::kEditNode, N::Node{ 11, { base.X, base.Z - 60'000 }, N::NodeKind::LiftStation, first });
+        ApplyNow(scene, N::kEditNode, N::Node{ 30, { base.X + 3'000, base.Z }, N::NodeKind::LiftStation, second });
+        ApplyNow(scene, N::kEditNode, N::Node{ 31, { base.X + 3'000, base.Z - 60'000 }, N::NodeKind::LiftStation, second });
+        ApplyNow(scene, N::kEditLift, N::Link{ 101, 10, 11, 300, 200, first });
+        ApplyNow(scene, N::kEditLift, N::Link{ 102, 30, 31, 300, 200, second });
+        AddRun(scene, 201, 11, 30, run);
+        for (const u64 lift : { first, second })
+            ApplyNow(scene, C::kTest, C::ObjectCommand{ lift });
+        RunUntil(scene, At(9));
+        for (const u64 thing : { first, run })
+            ApplyNow(scene, C::kOpen, C::ObjectCommand{ thing });
+        for (const u64 thing : { first, run })
+            EXPECT_NE(FindCause(Problems::About(scene, thing), Cause::ReturnClosed), nullptr) << thing;
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ second });
+        for (const u64 thing : { first, run })
+            EXPECT_EQ(FindCause(Problems::About(scene, thing), Cause::ReturnClosed), nullptr) << thing;
     }
 
     TEST_F(KestrelProblems, DebtComesFirstAndHasNoPlace)
