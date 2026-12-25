@@ -2,7 +2,7 @@
 #include "AudioEngine.h"
 #include "OloEngine/Audio/DSP/Reverb.h"
 #include "OloEngine/Audio/DSP/Spatializer/Spatializer.h"
-#include "OloEngine/Core/Environment.h"
+#include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Task/NamedThreads.h"
 #include "OloEngine/Debug/Profiler.h"
 
@@ -84,7 +84,7 @@ namespace OloEngine
             config.channels = engineConfig.Channels;
             config.sampleRate = engineConfig.SampleRate;
         }
-        else if (const auto silent = Env::Get("OLO_AUDIO_SILENT"); silent && !silent->empty() && *silent != "0")
+        else if (Levers::AudioSilent())
         {
             const ma_backend backend = ma_backend_null;
             s_SilentContext = new ::ma_context();
