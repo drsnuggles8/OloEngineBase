@@ -4913,7 +4913,9 @@ namespace OloEngine
             mix(&layer.InteractionResponse, sizeof(layer.InteractionResponse));
             mix(&lod0, sizeof(lod0));
             mix(&lod1, sizeof(lod1));
-            mix(&layer.MinScreenHeight, sizeof(layer.MinScreenHeight));
+            // What the draws and the cull take, so a zoom and the lever count too.
+            const f32 screenReach = ActiveScreenReach(layer);
+            mix(&screenReach, sizeof(screenReach));
             const void* albedo = layer.AlbedoTexture.Raw();
             mix(&albedo, sizeof(albedo));
         }

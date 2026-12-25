@@ -772,6 +772,42 @@ namespace OloEngine::Tests
         EXPECT_EQ(std::memcmp(actual.GetData(), pixels.GetData(), pixels.Num()), 0);
     }
 
+    // #2093: a shadow stops where its plant does, so what moves that distance outdates the cached shadow maps.
+    TEST_F(FoliageCostBaselineTest, TheShadowRevisionFollowsTheLeastHeightOnTheScreen)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        struct RestoreLever
+        {
+            ~RestoreLever()
+            {
+                Levers::SetFoliageNoFarLevels(false);
+            }
+        } restoreLever;
+        TerrainData terrain;
+        terrain.CreateFlat(16u);
+        for (const f32 least : { 0.0f, 4.0f })
+        {
+            SCOPED_TRACE(least);
+            TArray<FoliageLayer> layers;
+            layers.Add(FoliageLayer{});
+            layers[0].MinScreenHeight = least;
+            auto plants = Ref<FoliageRenderer>::Create();
+            plants->GenerateInstances(layers, terrain, nullptr, 8.0f, 8.0f, 1.0f);
+            const auto revisionAt = [&plants](f32 pixelScale)
+            {
+                plants->DispatchMainViewCulling(glm::mat4(1.0f), glm::vec3(0.0f), pixelScale);
+                return plants->GetShadowRevision();
+            };
+            const u64 wide = revisionAt(500.0f);
+            EXPECT_EQ(revisionAt(500.0f), wide);
+            EXPECT_EQ(revisionAt(900.0f) != wide, least > 0.0f) << "a zoom";
+            EXPECT_EQ(revisionAt(500.0f), wide);
+            Levers::SetFoliageNoFarLevels(true);
+            EXPECT_EQ(plants->GetShadowRevision() != wide, least > 0.0f) << "the lever";
+            Levers::SetFoliageNoFarLevels(false);
+        }
+    }
+
     // #1911: a published (staged) rebuild hands the cull the new plants, so the
     // survivor-estimate table a camera cut is sized from must describe them.
     // The staged layers are copied from the live ones and their cull tables
