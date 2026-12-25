@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -331,6 +332,51 @@ namespace OloEngine::Tests
         EXPECT_EQ(chunks[1].Count, 36u);
         EXPECT_EQ(chunks[2].Count, 50u);
         EXPECT_EQ(chunks[2].CellX, 2u);
+    }
+
+    // One flat grid over the squares of these terrains would have billions of places, or 2^32, which is none.
+    TEST(FoliageTreeTable, AFewPlantsFarApartAreOrderedUpToTheLastCellAndRefusedPastIt)
+    {
+        for (const u32 lastChunk : { 45056u, 65535u, 65536u, 536870911u })
+        {
+            SCOPED_TRACE(lastChunk);
+            TArray<FoliagePlacement::Placement> plants;
+            const auto add = [&plants](u32 chunkX, u32 chunkZ, u32 cell)
+            {
+                FoliagePlacement::Placement plant;
+                plant.m_CellX = chunkX * FoliageTreeTable::kChunkCells + cell;
+                plant.m_CellZ = chunkZ * FoliageTreeTable::kChunkCells;
+                plant.m_Row.PositionScale = glm::vec4(plant.m_CellX, 0.0f, plant.m_CellZ, 1.0f);
+                plant.m_Row.RotationHeight = glm::vec4(0.0f, 1.0f, 1.0f, 0.0f);
+                plants.Add(plant);
+            };
+            add(lastChunk, lastChunk, 0);
+            add(0, 0, 0);
+            add(lastChunk, lastChunk, 1);
+            add(1, 0, 0);
+            add(lastChunk, 0, 0);
+            TArray<u32> rowOf;
+            TArray<FoliageTreeTable::FChunkSpan> chunks;
+            FoliageTreeTable::OrderIntoChunks(plants, rowOf, chunks);
+            const std::array<u32, 5> rows{ 3u, 0u, 4u, 1u, 2u };
+            ASSERT_EQ(rowOf.Num(), 5);
+            for (i32 i = 0; i < 5; ++i)
+                EXPECT_EQ(rowOf[i], rows[static_cast<sizet>(i)]) << i;
+            ASSERT_EQ(chunks.Num(), 4);
+            EXPECT_EQ(chunks[1].CellX, 1u);
+            EXPECT_EQ(chunks[2].CellX, lastChunk);
+            EXPECT_EQ(chunks[2].CellZ, 0u);
+            EXPECT_EQ(chunks[3].CellX, lastChunk);
+            EXPECT_EQ(chunks[3].CellZ, lastChunk);
+            EXPECT_EQ(chunks[3].First, 3u);
+            EXPECT_EQ(chunks[3].Count, 2u);
+
+            auto table = Ref<FFoliageTreeTable>::Create();
+            TArray<u32> refs;
+            table->AddCover(plants, 1.0f, 3u, TreeTableForest::Profile(), [](glm::vec2)
+                            { return glm::vec3(0.0f, 1.0f, 0.0f); }, refs);
+            EXPECT_EQ(table->Finish(), lastChunk <= 65535u);
+        }
     }
 
     TEST(FoliageTreeTable, ATileIsASquareOfChunksWithItsPlantsInOneRun)

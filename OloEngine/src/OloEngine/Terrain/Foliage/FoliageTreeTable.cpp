@@ -122,38 +122,60 @@ namespace OloEngine
                 firstTile = glm::min(firstTile, tile);
                 lastTile = glm::max(lastTile, tile);
             }
-            const u32 tiles = std::max(lastTile.x - firstTile.x, lastTile.y - firstTile.y) + 1u;
+            const u64 tiles = std::max(lastTile.x - firstTile.x, lastTile.y - firstTile.y) + 1u;
             const glm::uvec2 firstChunk = firstTile * edge;
             // A chunk's place: tile after tile, and rows of chunks within a tile.
-            const auto place = [edge, tiles, firstChunk](const FoliagePlacement::Placement& plant)
+            const auto place = [edge, tiles, firstChunk](const FoliagePlacement::Placement& plant) -> u64
             {
                 const u32 x = plant.m_CellX / kChunkCells - firstChunk.x;
                 const u32 z = plant.m_CellZ / kChunkCells - firstChunk.y;
-                return static_cast<i32>(((z / edge * tiles + x / edge) * edge + z % edge) * edge + x % edge);
+                return ((z / edge * tiles + x / edge) * edge + z % edge) * edge + x % edge;
+            };
+            // A forest fills its square, so every place gets a counter. Where the square is far
+            // larger than any forest (Finish refuses the largest), only the places with plants do.
+            constexpr u64 kMostPlaces = 1u << 22u;
+            const u64 places = tiles * tiles * edge * edge;
+            TArray<u64> filled;
+            if (places > kMostPlaces)
+            {
+                filled.Reserve(count);
+                for (const auto& plant : plants)
+                    filled.Add(place(plant));
+                u64* first = filled.GetData();
+                std::sort(first, first + count);
+                filled.SetNum(static_cast<i32>(std::unique(first, first + count) - first));
+            }
+            const auto counterOf = [&place, &filled](const FoliagePlacement::Placement& plant)
+            {
+                const u64 at = place(plant);
+                const u64* first = filled.GetData();
+                return static_cast<i32>(filled.IsEmpty() ? at : static_cast<u64>(std::lower_bound(first, first + filled.Num(), at) - first));
             };
             // Count each chunk's plants, give each chunk its rows, then deal the rows out in the
             // generator's order.
             TArray<u32> next;
-            next.Init(0u, static_cast<i32>(tiles * tiles * edge * edge));
+            next.Init(0u, filled.IsEmpty() ? static_cast<i32>(places) : filled.Num());
             for (const auto& plant : plants)
-                ++next[place(plant)];
+                ++next[counterOf(plant)];
             u32 row = 0;
             for (i32 at = 0; at < next.Num(); ++at)
             {
                 const u32 held = std::exchange(next[at], row);
                 if (held == 0)
                     continue;
-                const u32 within = static_cast<u32>(at) % (edge * edge);
-                const u32 tile = static_cast<u32>(at) / (edge * edge);
+                const u64 square = filled.IsEmpty() ? static_cast<u64>(at) : filled[at];
+                const u64 tileSize = static_cast<u64>(edge) * edge;
+                const u64 within = square % tileSize;
+                const u64 tile = square / tileSize;
+                const glm::uvec2 chunk = firstChunk + glm::uvec2(tile % tiles * edge + within % edge, tile / tiles * edge + within / edge);
                 // One plant a cell makes 64 the most a chunk can hold. A caller that
                 // repeats a cell gets a second chunk on the same square, never a lost plant.
                 for (u32 first = 0; first < held; first += kChunkPlants)
-                    chunks.Add(FChunkSpan{ firstChunk.x + tile % tiles * edge + within % edge, firstChunk.y + tile / tiles * edge + within / edge,
-                                           row + first, std::min(held - first, kChunkPlants) });
+                    chunks.Add(FChunkSpan{ chunk.x, chunk.y, row + first, std::min(held - first, kChunkPlants) });
                 row += held;
             }
             for (i32 i = 0; i < count; ++i)
-                rowOf[i] = next[place(plants[i])]++;
+                rowOf[i] = next[counterOf(plants[i])]++;
         }
     } // namespace FoliageTreeTable
 
