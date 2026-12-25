@@ -47,10 +47,11 @@ namespace OloEngine
         Kestrel::Construction::RegisterSiteSetup(registry);
         Kestrel::RegisterClock(registry);
         // Before the probe: the guest view publishes ahead of "Scripts" for the
-        // HUD, and the scheduler breaks ties by registration order, so a later
-        // registration would let every module system registered before it run
-        // ahead of the scripts too.
+        // HUD, as the goals are followed ahead of it, and the scheduler breaks ties by
+        // registration order, so a later registration would let every module system
+        // registered before it run ahead of the scripts too.
         Kestrel::Guests::Register(registry);
+        Kestrel::Goals::Register(registry);
         Kestrel::RegisterProbe(registry);
         Kestrel::Content::RegisterContent(registry);
         Kestrel::Ledger::RegisterLedger(registry);
@@ -68,7 +69,6 @@ namespace OloEngine
         Kestrel::Snow::Register(registry);
         // Map overlays: presentation that reads the state above (#1754).
         Kestrel::Overlays::Register(registry);
-        Kestrel::Goals::Register(registry);
         Kestrel::GuestCrowd::Register(registry);
         Kestrel::LiftVisuals::Register(registry);
         Kestrel::Signs::Register(registry);

@@ -420,8 +420,8 @@ namespace Kestrel::Tests
             f32 Dt;
             u32 PausedFrames;
         };
-        for (const Variant& v : { Variant{ "speed 1 at 30 Hz", 1, 1.0f / 30.0f, 0 }, Variant{ "speed 2", 2, k60Hz, 0 },
-                                  Variant{ "speed 3 at 144 Hz", 3, 1.0f / 144.0f, 0 }, Variant{ "speed 3 at 30 Hz", 3, 1.0f / 30.0f, 0 },
+        for (const Variant& v : { Variant{ "speed 1 at 5 Hz", 1, 0.2f, 0 }, Variant{ "speed 2 at 10 Hz", 2, 0.1f, 0 },
+                                  Variant{ "speed 4 at 144 Hz", 4, 1.0f / 144.0f, 0 }, Variant{ "speed 3 at 15 Hz", 3, 1.0f / 15.0f, 0 },
                                   Variant{ "speed 4 with pauses", 4, k60Hz, 90 }, Variant{ "as fast as possible", 0, k60Hz, 0 } })
         {
             const Snapshot other = PlayThePlan(v.Speed, v.Dt, v.PausedFrames);
@@ -1292,7 +1292,7 @@ namespace Kestrel::Tests
             Ref<Scene> headless = NewScene();
             Submit(*headless, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 });
             headless->OnUpdateRuntime(Timestep{ k60Hz });
-            AdvanceTo(*headless, kHudAdvanceTarget, speed, k60Hz, kHudAdvanceStopMask);
+            AdvanceTo(*headless, kHudAdvanceTarget, speed, 0.1f, kHudAdvanceStopMask); // at speed 1 a day is hours of real time
             const ClockStopReport& stop = Clock::Find(*headless)->Pacing.LastStop;
             EXPECT_EQ(stop.Reason, hud.Reason);
             EXPECT_EQ(stop.EventClass, hud.EventClass);

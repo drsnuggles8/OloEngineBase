@@ -212,7 +212,7 @@ namespace Kestrel::Tests
             frames(3);
             scene->SetPaused(false);
             Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
-            frames(20);
+            frames(120); // two hours
             const u64 now = Clock::Now(*scene);
             Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ now + 6 * 3600, 0, 0 });
             for (u32 i = 0; i < 5000 && (i < 2 || Clock::Find(*scene)->Pacing.Advancing); ++i)
@@ -282,7 +282,7 @@ namespace Kestrel::Tests
             Submit(*scene, Construction::kPlace, school);
             frames(20);
             Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
-            frames(20);
+            frames(120); // two hours
             const u64 now = Clock::Now(*scene);
             Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ now + 4 * 3600, 0, 0 });
             for (u32 i = 0; i < 5000 && (i < 2 || Clock::Find(*scene)->Pacing.Advancing); ++i)
@@ -1910,7 +1910,7 @@ namespace Kestrel::Tests
             EXPECT_NE(Construction::Find(*scene), nullptr);
         }
         EXPECT_EQ(StateDigest::Compute(*played), StateDigest::Compute(*prepared));
-        for (u32 i = 0; i < 120; ++i)
+        for (u32 i = 0; i < 420; ++i) // a tick takes six seconds at the start speed
         {
             played->OnUpdateRuntime(Timestep{ kFixedStep });
             prepared->OnUpdateRuntime(Timestep{ kFixedStep });
