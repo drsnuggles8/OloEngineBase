@@ -15,6 +15,8 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Playtest/FrameRateCounter.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
@@ -152,6 +154,18 @@ namespace Kestrel::Tests
                 UILayoutSystem::ResolveLayout(*m_Scene, kWidth, kHeight);
             }
 
+            // The clock as an advance leaves it at its target, or running again.
+            void Stop(const bool stopped)
+            {
+                auto& pacing = Clock::Ensure(*m_Scene).Pacing;
+                if (stopped)
+                    m_Speed = pacing.Speed;
+                pacing.Speed = stopped ? 0 : m_Speed.value_or(pacing.Speed);
+                pacing.LastStop = {};
+                if (stopped)
+                    pacing.LastStop.Reason = ClockStopReason::Target;
+            }
+
             void SetTextSize(const f32 scale, const f32 minimum = 0.0f)
             {
                 auto settings = m_Accessibility;
@@ -270,6 +284,7 @@ namespace Kestrel::Tests
             Ref<Scene> m_Scene;
             std::optional<SceneSession> m_Session;
             AccessibilitySettings m_Accessibility;
+            std::optional<u32> m_Speed;
         };
 
         // Not at 300 %: with the seventh speed (#2182) and the undo buttons (#2207) the tools reach the lower edge in
@@ -282,6 +297,8 @@ namespace Kestrel::Tests
                 for (const f32 scale : { 1.0f, 2.0f })
                 {
                     SetTextSize(scale);
+                    // At 200 % the game has stopped by itself, so the speeds say why beside their buttons.
+                    Stop(scale > 1.5f);
                     for (const Stage& stage : kStages)
                     {
                         SCOPED_TRACE(std::format("theme {} at {} %, {}", theme, static_cast<int>(scale * 100), stage.Name));
@@ -293,9 +310,12 @@ namespace Kestrel::Tests
                         // and the problems sign beside the dial, inside the speed controls' own rect.
                         const bool boards = theme == 2;
                         if (boards)
-                            names.insert(names.end(), { "Speed Dial", "Speed Track", "Advance Button" });
+                            names.insert(names.end(), { "Speed Dial", "Advance Button" });
                         else
                             names.push_back("HUD Speed");
+                        if (boards && scale > 1.5f)
+                            names.push_back("Speed Track");
+                        EXPECT_EQ(BoxOf("HUD Clock").has_value(), scale > 1.5f) << "the clock's state in words, only while it is news";
                         for (const char* name : names)
                         {
                             auto box = BoxOf(name);
@@ -507,6 +527,7 @@ namespace Kestrel::Tests
         TEST_F(KestrelHudLayout, TheLargestMinimumFontSizeKeepsTheSpeedsOffTheReadouts)
         {
             SetTextSize(1.0f, kMaxMinimumFontSize);
+            Stop(true);
             for (i32 theme = 0; theme < 4; ++theme)
             {
                 SCOPED_TRACE(std::format("theme {}", theme));

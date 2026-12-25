@@ -455,6 +455,7 @@ namespace Kestrel.UI
             ExpectEqual(SimSpeed.Speed1, view.Speed, "the UI never sets the speed itself");
             ExpectEqual(0, resort.AppliedSpeedRequests, "the simulation saw no write");
             ExpectEqual("Speed 1", HudFormat.ClockState(view), "clock state in words");
+            Expect(!HudFormat.ClockStateIsNews(view), "which the buttons show already");
         }
 
         private static void TheSimulationAppliesARequestOnItsOwnTick()
