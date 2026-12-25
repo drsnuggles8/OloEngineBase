@@ -1111,7 +1111,7 @@ namespace Kestrel::ValleyVisuals
                 const glm::vec3 at = world.Platform.Position + side * across - Heading(world.Platform.Yaw) * back;
                 return FrameOf(glm::vec3(at.x, ground({ at.x, at.z }), at.z) - origin, world.Platform.Yaw, 0.0f);
             };
-            const auto sign = stands(7.6f, -3.0f);
+            const auto sign = stands(9.1f, -3.0f);
             add(sign, { { 0.0f, 1.3f, 0.0f }, { 0.09f, 2.6f, 0.09f }, kBlack });
             add(sign, { { 0.0f, 2.5f, 0.0f }, { 0.62f, 0.62f, 0.05f }, kYellow });
             // It looks at the coach, like the people beside it.
@@ -1119,7 +1119,7 @@ namespace Kestrel::ValleyVisuals
             {
                 Entity bench = Owner(scene, world, "Valley stop bench");
                 auto& transform = bench.GetComponent<TransformComponent>();
-                transform.Translation = glm::vec3(stands(7.7f, -0.6f)[3]);
+                transform.Translation = glm::vec3(stands(9.3f, -0.6f)[3]);
                 transform.SetRotationEuler({ 0.0f, world.Platform.Yaw, 0.0f });
                 bench.AddComponent<MeshComponent>(source);
                 Construction::ShareLods(scene, bench, source);
