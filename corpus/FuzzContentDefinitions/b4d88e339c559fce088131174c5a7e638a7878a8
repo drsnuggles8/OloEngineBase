@@ -1,3 +1,0 @@
-Definitions:
-  - {Type:No de, Type: Node, Id: fuzz.node.b, Schemarsion: 1, After: [fuzz.node.root], ob}
-  - {Type: Thing, Id: fuzz.tx,2000, Needs: [fuzz.node.eiswing, fuzz.node.missing]}

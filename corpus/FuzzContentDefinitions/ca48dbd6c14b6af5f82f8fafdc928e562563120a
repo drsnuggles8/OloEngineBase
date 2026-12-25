@@ -1,6 +1,0 @@
-Definitions:
-  - {Type: Node,xt: fuzza.node.b}
-  - {Type: Thing, Iduz만만만만만만만�0, Needs: [fuzz.node.missing, fuzz.node.missing]}
-Definitions:
-  - {Type: Node, Id: fuzz.node.b, SchemaVersier: [fuzo.znde.root], Next: fuzza.noodeb}
-  - {Type: Thing, Id: fuzz.thing.x,n: 1, Count: 2000, Needs: [fuzz.node.missing, fuzz.node.missing]}

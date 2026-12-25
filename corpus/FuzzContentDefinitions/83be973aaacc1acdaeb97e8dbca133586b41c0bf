@@ -1,4 +1,0 @@
-Definitions:
-  - {}
-  - {Type: Thing,SchemaVersion: 00000000000000010248191150266280008.b}
-  - {Type: Thing, d: fuzz.tx,}

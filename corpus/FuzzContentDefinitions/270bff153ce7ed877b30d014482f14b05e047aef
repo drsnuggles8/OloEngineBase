@@ -1,6 +1,0 @@
-Definitions:
-  - {Type: z000001053643480.b}
-  - {Type: Thing, Id:  SchemaVersion∆˛ˇ1,F Count: 2000, Needs: Node, Ih: fuzz.node.root, SchemaVersion: 0000000000000001008620444444444444444444444444443643480.b}
-  - {Type: Thing, Id: fuzz.tx, SchemaVersion∆ 1,F Count: 2000, Needs: Node, Ih: fuzz.node.root, SchemaVersion: 00000001024819144414444000000000000000000000000000178306578996847501.b}
-  - {Type: Thing, Id: fuzz.tx, SchemaVersion∆ 1,F Count: 2000, Needs: Node, ds: Node, Ih: fuzz.node.root, SchemaVersion: 00000000000000010248191152060862044444444444444480.b}
-  - {Type: Thing, Id: fuzz.tx, Schem¶Version∆ 1,F Count: 2000, Needs: Node, Ih: fuzz.node.root, SchemaVersion: 0000000000000001024819115206086444444400000000000000000041298275}
