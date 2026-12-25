@@ -272,7 +272,17 @@ namespace Kestrel.UI
             KestrelChrome.Icon(m_WeatherIcon?.GetComponent<UIImageComponent>(), form ? WeatherIcon(view.Weather) : "snow",
                                form ? KestrelChrome.Paint(UiPart.Station, UiPaint.Title).Ink : KestrelStyle.TextMuted);
 
+            m_ShowsTrend = m_HasTrend;
             Vector2 size = form ? PresentPlates(view, shown, clock) : PresentCard(shown, clock);
+            // At the largest text the readouts already take a third of the screen: then today's result is
+            // under the pointer and in Finance only, if that saves a row.
+            if (m_ShowsTrend && size.Y > 0.3f * HudLayout.Canvas.Y)
+            {
+                m_ShowsTrend = false;
+                m_MaxWidth = Math.Max(MinWidth, maxWidth);
+                m_Visibility.SetShown(m_Trend.Entity, false);
+                size = form ? PresentPlates(view, shown, clock) : PresentCard(shown, clock);
+            }
             var barRect = m_Bar.GetComponent<UIRectTransformComponent>();
             // A beam starts beyond the window's edge, as if it came out of a wall; the map lies in the corner.
             bool map = KestrelChrome.IsNotebook;
@@ -320,7 +330,7 @@ namespace Kestrel.UI
                     // The value's row; today's result too, unless it had to start the next one.
                     int fundsRow = m_Row;
                     float funds = Math.Max(Inset, captionRow == m_Row ? start : x - UiText.FigureWidth(m_Values[i])), fundsEnd = x;
-                    x = Place(m_Trend?.Entity, on && m_HasTrend, x, UiText.FigureWidth(m_Trend) + 1, ref right, gap: 6);
+                    x = Place(m_Trend?.Entity, on && m_ShowsTrend, x, UiText.FigureWidth(m_Trend) + 1, ref right, gap: 6);
                     FundsPosition = new Vector2(funds, fundsRow * m_RowHeight);
                     FundsSize = on ? new Vector2((m_Row == fundsRow ? x : fundsEnd) - funds, m_RowHeight) : Vector2.Zero;
                 }
@@ -417,7 +427,7 @@ namespace Kestrel.UI
                 float captionWidth = UiText.Width(m_Captions[i]), valueWidth = UiText.FigureWidth(m_Values[i]);
                 float star = stars ? KestrelChrome.Px(20) * UiText.Growth : 0;
                 // Behind the funds, on their line; on a beam past the counter's window.
-                float trend = i == 0 && m_HasTrend ? UiText.FigureWidth(m_Trend) : 0, trendGap = trend > 0 ? KestrelChrome.Px(9) + (beam ? padX : 0) : 0;
+                float trend = i == 0 && m_ShowsTrend ? UiText.FigureWidth(m_Trend) : 0, trendGap = trend > 0 ? KestrelChrome.Px(9) + (beam ? padX : 0) : 0;
                 // The rating stands beside its caption, over the stars.
                 float inner = stars ? Math.Max(captionWidth + KestrelChrome.Px(6) + valueWidth, 5 * star + KestrelChrome.Px(8)) : Math.Max(captionWidth, valueWidth + trendGap + trend);
                 float width = beam ? inner + 2 * padX : Math.Max(KestrelChrome.Px(104), inner + 2 * padX);
@@ -626,7 +636,8 @@ namespace Kestrel.UI
                 panel.OutlineAngles = new Vector2(degrees % 360, tail);
         }
 
-        private bool m_HasTrend;
+        // Whether there is a result, and whether it has room.
+        private bool m_HasTrend, m_ShowsTrend;
 
         // Green or red, and always with its sign.
         private void PresentTrend(BusinessDay? today, bool shown)

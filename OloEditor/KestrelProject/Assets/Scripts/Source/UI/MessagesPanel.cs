@@ -326,7 +326,7 @@ namespace Kestrel.UI
             m_Laid = key;
 
             float g = UiText.Growth, width = Math.Min(HudLayout.Grow(KestrelChrome.Px(340), 0.4f), right - HudLayout.RailRight - KestrelStyle.PanelGap);
-            float left = right - width, top = left < HudLayout.BarRight + KestrelStyle.PanelGap ? Math.Max(HudLayout.RightTop, HudLayout.BarBottom + KestrelStyle.PanelGap) : HudLayout.RightTop;
+            float left = right - width, top = left < HudLayout.BarRight + KestrelStyle.PanelGap ? Math.Max(HudLayout.RightTop, HudLayout.LeftTop) : HudLayout.RightTop;
             float tall = Math.Min(floor - top, HudLayout.Canvas.Y * (ShowsOlder ? 0.7f : 0.5f)), gap = KestrelChrome.Px(6);
             float bell = UiText.Line(m_BellLabel) + KestrelChrome.Px(12), y = 0;
             bool room = width >= KestrelChrome.Px(200);
@@ -343,7 +343,7 @@ namespace Kestrel.UI
                 ++m_Shown;
                 y += height + gap;
             }
-            y += LayFoot(y, width, bell, room && m_All.Count > 0 && !Covers(blockers, left, top + y, right, top + y + bell));
+            y += LayFoot(y, width, bell, room && m_All.Count > 0 && y + bell <= tall && !Covers(blockers, left, top + y, right, top + y + bell));
             var at = new Vector2(right - HudLayout.Canvas.X, top);
             var size = new Vector2(width, Math.Max(1, y));
             if (Math.Abs(m_Rect.AnchoredPosition.X - at.X) > 0.25f || Math.Abs(m_Rect.AnchoredPosition.Y - at.Y) > 0.25f)

@@ -715,7 +715,10 @@ namespace Kestrel::Problems
             if (row.Why != other.Why)
                 row.Why = FString("There is less packed snow than a piste needs.");
             if (row.Helps != other.Helps || row.Outlook != other.Outlook)
-                Advise(row, guns ? "Make snow with guns beside them, or wait until it snows." : "Wait until it snows.", guns);
+            {
+                row.Outlook = "They open one after another as it snows.";
+                row.Helps = FString(guns ? "Snow guns beside them, once it is cold enough." : "");
+            }
             row.Things.Add(record);
             row.Weight = std::max(row.Weight, other.Weight);
         }
