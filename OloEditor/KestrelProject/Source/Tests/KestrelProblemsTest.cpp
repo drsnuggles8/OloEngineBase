@@ -690,6 +690,15 @@ namespace Kestrel::Tests
         ApplyNow(scene, C::kOpen, C::ObjectCommand{ feed });
         for (const u64 thing : { tow, lower })
             EXPECT_EQ(FindCause(Problems::About(scene, thing), Cause::ReturnClosed), nullptr) << thing;
+
+        // A round that only crosses a piste in its middle does not serve it.
+        const u64 crossing = Place(scene, C::Kind::Trail, "kestrel.work.trail", 125.0f);
+        ApplyNow(scene, N::kEditNode, N::Node{ 40, { base.X - 20'000, base.Z - 40'000 }, N::NodeKind::Junction });
+        ApplyNow(scene, N::kEditNode, N::Node{ 41, { base.X + 20'000, base.Z - 20'000 }, N::NodeKind::Junction });
+        AddRun(scene, 203, 40, 15, crossing);
+        AddRun(scene, 204, 15, 41, crossing);
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ crossing });
+        EXPECT_NE(FindCause(Problems::About(scene, crossing), Cause::NoReturn), nullptr);
     }
 
     TEST_F(KestrelProblems, DebtComesFirstAndHasNoPlace)

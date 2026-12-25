@@ -30,6 +30,7 @@
 #include <cctype>
 #include <cmath>
 #include <format>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -153,6 +154,22 @@ namespace Kestrel::Problems
 
         // ── One reading of the scene ────────────────────────────────────────
 
+        // How much of the network a way may use.
+        enum class Through
+        {
+            Built,  // open or not
+            Opened, // what the player has opened, with or without snow
+            Usable, // open, with the snow it needs
+            Count
+        };
+
+        // The nodes that guests who came in by one station get to over lifts and pistes, and those they get home from.
+        struct Station
+        {
+            std::set<PisteNetwork::Id> There;
+            std::set<PisteNetwork::Id> Home;
+        };
+
         struct Reading
         {
             const Scene& World;
@@ -165,6 +182,7 @@ namespace Kestrel::Problems
             const Snow::Field* Mountain = nullptr;
             const KestrelSkiSchoolComponent* Office = nullptr;
             Ref<ContentDatabase> Definitions;
+            mutable std::array<std::optional<std::map<PisteNetwork::Id, Station>>, static_cast<sizet>(Through::Count)> Stations; // StationsOf, once each
 
             explicit Reading(const Scene& scene)
                 : World(scene), Now(Clock::Now(scene)), Site(Construction::Find(scene)), Machines(Lifts::Find(scene)), Ways(PisteNetwork::Find(scene)),
@@ -220,64 +238,69 @@ namespace Kestrel::Problems
             return record.Status == Construction::Lifecycle::Green && record.Closures == 0;
         }
 
-        enum class Way
+        // The stations where guests arrive, with the ways from and to them. That a lift does not run right
+        // now is no matter: it says so itself.
+        const std::map<PisteNetwork::Id, Station>& StationsOf(const Reading& reading, Through through)
         {
-            There, // from the stations where guests arrive to it
-            Home,  // from its far end to such a station
-        };
-
-        // How much of the network a way may use.
-        enum class Through
-        {
-            Built,  // open or not
-            Opened, // what the player has opened, with or without snow
-            Usable, // open, with the snow it needs
-        };
-
-        // The stations where guests arrive that other lifts and pistes connect with a lift or piste. That a
-        // lift does not run right now is no matter: it says so itself.
-        std::set<PisteNetwork::Id> StationsOf(const Reading& reading, u64 record, Way way, Through through)
-        {
-            std::set<PisteNetwork::Id> stations;
+            auto& stations = reading.Stations[static_cast<sizet>(through)];
+            if (stations)
+                return *stations;
+            stations.emplace();
             if (!reading.Ways)
-                return stations;
+                return *stations;
             const auto& graph = reading.Ways->GetGraph();
+            const auto& nodes = reading.Ways->GetNodes();
+            std::map<u64, bool> known;
             const auto usable = [&](u64 owner)
             {
-                if (through == Through::Built || owner == 0 || owner == record)
+                if (through == Through::Built || owner == 0)
                     return true;
-                const auto status = Construction::QueryAvailability(reading.World, owner);
-                // Closed for the night as the player set it is no gap.
-                return status && status->Status == Construction::Lifecycle::Green && (status->Closures & ~static_cast<u32>(Construction::Daily)) == 0 &&
-                       (through == Through::Opened || !Snow::IsRunClosedForSnow(reading.World, owner));
-            };
-            TArray<PisteNetwork::Id> pending;
-            std::set<PisteNetwork::Id> seen;
-            for (const auto& [id, segment] : graph.Segments)
-            {
-                const PisteNetwork::Id end = way == Way::There ? segment.From : segment.To;
-                if (segment.ConstructionObject == record && seen.insert(end).second)
-                    pending.Add(end);
-            }
-            for (i32 i = 0; i < pending.Num(); ++i)
-            {
-                const auto& node = reading.Ways->GetNodes().at(pending[i]);
-                // A piste to a closed station is closed to guests too.
-                if (!usable(node.ConstructionObject))
-                    continue;
-                if (FirstDescent::HasAccess(*reading.Ways, node))
-                    stations.insert(node.Key);
-                const auto& edges = graph.Nodes.at(node.Key);
-                for (const PisteNetwork::Id id : way == Way::There ? edges.Incoming : edges.Outgoing)
+                const auto [entry, added] = known.try_emplace(owner, false);
+                if (added)
                 {
-                    const auto& segment = graph.Segments.at(id);
-                    const PisteNetwork::Id next = way == Way::There ? segment.From : segment.To;
-                    // Its own way leads to nothing new.
-                    if (segment.ConstructionObject != record && usable(segment.ConstructionObject) && seen.insert(next).second)
-                        pending.Add(next);
+                    const auto status = Construction::QueryAvailability(reading.World, owner);
+                    // Closed for the night as the player set it is no gap.
+                    entry->second = status && status->Status == Construction::Lifecycle::Green && (status->Closures & ~static_cast<u32>(Construction::Daily)) == 0 &&
+                                    (through == Through::Opened || !Snow::IsRunClosedForSnow(reading.World, owner));
                 }
+                return entry->second;
+            };
+            const auto walk = [&](PisteNetwork::Id station, bool onward)
+            {
+                TArray<PisteNetwork::Id> pending;
+                pending.Add(station);
+                std::set<PisteNetwork::Id> seen{ station };
+                for (i32 i = 0; i < pending.Num(); ++i)
+                {
+                    const auto& edges = graph.Nodes.at(pending[i]);
+                    for (const PisteNetwork::Id id : onward ? edges.Outgoing : edges.Incoming)
+                    {
+                        const auto& segment = graph.Segments.at(id);
+                        const PisteNetwork::Id next = onward ? segment.To : segment.From;
+                        // A piste to a closed station is closed to guests too.
+                        if (usable(segment.ConstructionObject) && usable(nodes.at(next).ConstructionObject) && seen.insert(next).second)
+                            pending.Add(next);
+                    }
+                }
+                return seen;
+            };
+            for (const auto& [id, node] : nodes)
+            {
+                if (FirstDescent::HasAccess(*reading.Ways, node) && usable(node.ConstructionObject))
+                    stations->emplace(id, Station{ walk(id, true), walk(id, false) });
             }
-            return stations;
+            return *stations;
+        }
+
+        // Whether guests get to a part of a lift or piste, and with `home` from there back to the station they came in by.
+        bool IsServed(const Reading& reading, u64 record, Through through, bool home)
+        {
+            const auto& stations = StationsOf(reading, through);
+            return !stations.empty() && std::ranges::any_of(reading.Ways->GetGraph().Segments, [&](const auto& entry)
+                                                            {
+                const auto& segment = entry.second;
+                return segment.ConstructionObject == record && std::ranges::any_of(stations, [&](const auto& station)
+                                                                                    { return station.second.There.contains(segment.From) && (!home || station.second.Home.contains(segment.To)); }); });
         }
 
         // What the place of a lift or piste in the network lacks.
@@ -294,13 +317,9 @@ namespace Kestrel::Problems
             if (!link || link->State == World::Link::Connected)
                 return {};
             const auto reached = [&](Through through)
-            { return !StationsOf(reading, record.Id, Way::There, through).empty(); };
+            { return IsServed(reading, record.Id, through, false); };
             const auto onARound = [&](Through through)
-            {
-                const auto home = StationsOf(reading, record.Id, Way::Home, through);
-                return std::ranges::any_of(StationsOf(reading, record.Id, Way::There, through), [&](PisteNetwork::Id station)
-                                           { return home.contains(station); });
-            };
+            { return IsServed(reading, record.Id, through, true); };
             if (onARound(Through::Usable))
                 return {};
             const bool closed = link->State == World::Link::Closed;
