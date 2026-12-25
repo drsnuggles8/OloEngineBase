@@ -85,6 +85,8 @@ namespace Kestrel::GuestMotion
         SideStep,
         // On the back on the rescue sled, skis and poles beside.
         OnSled,
+        // In front of that sled, a handle in either hand.
+        Sled,
         Count
     };
     inline constexpr u32 kClipCount = static_cast<u32>(Clip::Count);

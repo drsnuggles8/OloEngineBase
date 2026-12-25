@@ -424,7 +424,7 @@ def solve_arm(joints, style, side, sign, chest, chest_rot):
 
 SOFT_SNOW = .08  # how far a tip digs in
 LAID = .340  # a ski on the snow beside its boot, from the middle
-STOWED = .285  # skis and poles on a rescue sled, from its middle
+STOWED = .300  # skis and poles strapped to the sides of a rescue sled, from its middle
 UPRIGHT = (-.300, .975, .330)  # skis on end: where the bindings are, for the hand that holds them
 
 
@@ -509,9 +509,9 @@ def skier_pose(style, root=(0, 0, 0), heading=IDENTITY):
         carry_skis(joints, style, chest, chest_rot)
     if style.stowed:
         for side, sign in SIDES:
-            # The ski on its edge, its base outwards; the pole along the top of it, its point at the feet.
-            for joint, at, turned in (("Ski", (STOWED * sign, .046, 0), axis_angle((0, 0, 1), sign * tau / 4)),
-                                      ("Pole", (STOWED * sign, .115, -.52), frame_turn(POLE_SHAFT, (1, 0, 0), (0, 0, -1), (1, 0, 0)))):
+            # The ski on its edge, its base against the sled; the pole above it, its point at the feet.
+            for joint, at, turned in (("Ski", (STOWED * sign, .130, 0), axis_angle((0, 0, 1), -sign * tau / 4)),
+                                      ("Pole", ((STOWED + .012) * sign, .205, -.52), frame_turn(POLE_SHAFT, (1, 0, 0), (0, 0, -1), (1, 0, 0)))):
                 position, rotation = joints[side + joint]
                 joints[side + joint] = mix3(position, at, style.stowed), slerp(rotation, turned, style.stowed)
     if style.both or style.stuck:

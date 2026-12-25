@@ -14,7 +14,7 @@ from skier_motion import (
 )
 from skier_moves import ACROSS, AIR, SITS_AT, flight_height
 from people_motion import BENCH_BEHIND, HANDLES, HALF, LINGER, SEAT, SHOVEL_GRIP, WALK_LENGTH, lingering
-from skier_pose import POLE_LENGTH, POLE_SHAFT, Leg, Style, axis_angle, mul, qmul, unit
+from skier_pose import POLE_LENGTH, POLE_SHAFT, STOWED, Leg, Style, axis_angle, mul, qmul, unit
 from skier_turns import ABILITIES, MANNERS, SPEEDS, TURN_JOINT, linked_turns
 
 
@@ -470,17 +470,20 @@ class SkierAuthoringTest(unittest.TestCase):
             for eighth in range(9):
                 x, y, z = pose(name, eighth / 8)["Hips"][0]
                 self.assertLess(max(abs(x), abs(y - SEAT - .105), abs(z + BENCH_BEHIND)), .004, (name, eighth))
-        # Whoever is on the sled lies on its boards, 0.64 m by 2.05 m, and so do the skis.
+        # Whoever is on the sled lies on its floor, between sides 0.5 m apart; the skis hang outside on them.
         for eighth in range(8):
             joints = pose("OnSled", eighth / 8)
             for joint in ("Hips", "Chest"):
                 self.assertLess(abs(joints[joint][0][1] - .165), .035, (joint, eighth))
             for joint, (position, _) in joints.items():
-                self.assertLess(abs(position[0]), .32, (joint, eighth))
-                self.assertLess(abs(position[2]), 1.02, (joint, eighth))
-            for side, _ in SIDES:
-                self.assertLess(joints[side + "Ski"][0][1], .06, eighth)
-                self.assertLess(joints[side + "Pole"][0][1], .13, eighth)
+                if not joint.endswith(("Ski", "Pole")):
+                    self.assertLess(abs(position[0]), .24, (joint, eighth))
+                self.assertLess(abs(position[2]), 1.0, (joint, eighth))
+            for side, sign in SIDES:
+                for joint in ("Ski", "Pole"):
+                    x, y, _ = joints[side + joint][0]
+                    self.assertAlmostEqual(sign * x, STOWED, delta=.015)
+                    self.assertTrue(.10 < y < .22, (joint, y))
         for sixteenth in range(16):
             joints = pose("Sled", sixteenth / 16)
             for side, sign in SIDES:

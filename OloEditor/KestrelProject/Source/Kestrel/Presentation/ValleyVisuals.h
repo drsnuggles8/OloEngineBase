@@ -10,7 +10,7 @@
 // end is closed, 5 km down the valley, and goes back into it; people step out of a
 // coach's door or out of a house, and leave through one.
 //
-// Coach, sled, gallery and stop are plain stand-ins until their models are in the
+// The gallery and the stop are plain stand-ins until their models are in the
 // game (#2147). The coach's parts are the model's: a body, and the load on its roof,
 // which is there while its passengers still have their skis up there.
 
@@ -69,6 +69,8 @@ namespace Kestrel::ValleyVisuals
         f32 Pitch = 0.0f;
         bool Loaded = false; // skis on the roof
         bool Hidden = false; // all of it inside the gallery
+        f32 Along = 0.0f;    // how far it has driven, for its wheels
+        f32 Door = 0.0f;     // 1 is open
     };
 
     struct Sled
@@ -77,6 +79,13 @@ namespace Kestrel::ValleyVisuals
         Spot At;                          // on the snow
         glm::vec3 Up{ 0.0f, 1.0f, 0.0f }; // the snow's
         bool OnRun = false;               // still on the run it fell on, with the ski patrol
+    };
+
+    // The entities of one coach or sled: made when it comes, gone when it goes.
+    struct Mover
+    {
+        OloEngine::TArray<u64> Parts;
+        bool Seen = false;
     };
 
     struct World
@@ -100,8 +109,7 @@ namespace Kestrel::ValleyVisuals
         u64 WaysKey = ~0ull;
 
         OloEngine::TArray<u64> Owners;
-        u64 Boxes = 0;    // coaches and sleds: one batch of boxes, written every frame
-        i32 Standing = 0; // its first boxes, which never move
+        std::map<u64, Mover> Movers; // coaches and sleds, while they are on the map
     };
 
     // The coaches on the map at `now`, whether anybody sits in them or not.

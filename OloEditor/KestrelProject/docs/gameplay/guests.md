@@ -326,8 +326,10 @@ village (the models of #2147), the coaches on the map and everybody between them
 far end is closed, and goes back into it. People step out of its door or out of a house, and leave through one. The coaches
 of a run drive 11 m apart; at most 12 are drawn, and their passengers share them.
 
-Walkers keep to the side of the road the coaches use and go round buildings. The coach, the sled, the gallery and the
-stop's sign are boxes until their models are in the game, and people walk with the `Shuffle` clip until there is a walking
+Walkers keep to the side of the road the coaches use and go round buildings. The coach is the
+[post coach](../../Assets/Models/Vehicles/PostCoach/README.md): its wheels turn, its door is open while it stands, and its
+roof is loaded while its passengers' skis are up there. The gallery and the stop's sign are boxes until their models are
+in the game, and people walk with the `Shuffle` clip until there is a walking
 one. A sled runs straight down to the station. The road is level across: on a hillside it lies on a bank of snow as high as
 the ground at its upper edge.
 

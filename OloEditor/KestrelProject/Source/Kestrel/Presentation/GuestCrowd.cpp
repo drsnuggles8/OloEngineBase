@@ -193,7 +193,7 @@ namespace Kestrel::GuestCrowd
         // A rescuer stands this far beside the casualty, and skis this far ahead of the sled, where it
         // gets to in the sled's first metres. Patrollers stand by this far from their node.
         constexpr f32 kBesideMetres = 1.4f;
-        constexpr f32 kAheadMetres = 2.5f;
+        constexpr f32 kAheadMetres = 2.0f; // its grips, 1.78 m ahead, and HANDLES in people_motion.py behind who holds them
         constexpr f32 kSledStarts = 8.0f;
         constexpr f32 kPatrolRing = 6.0f;
         // Only network fixtures without a built line need a nominal ride.
@@ -1129,7 +1129,7 @@ namespace Kestrel::GuestCrowd
             out.Hold = std::clamp(phase, 0.0f, kLastPhase);
         }
 
-        // On the back on the sled's boards.
+        // On the back on the sled's floor.
         void OnSled(f32 animation, u64 id, Proxy& out)
         {
             out.Pose = Clip::OnSled;
@@ -1916,8 +1916,8 @@ namespace Kestrel::GuestCrowd
             return true;
         }
 
-        // The sled's boards are this far above the snow.
-        constexpr f32 kSledHeight = 0.28f;
+        // The sled's floor is this far above the snow.
+        constexpr f32 kSledHeight = 0.08f;
 
         // Steps on foot: the Shuffle clip until there is a walking one. At the watch speed a
         // step is as long as the way it covers.
@@ -2608,7 +2608,7 @@ namespace Kestrel::GuestCrowd
             OnSnow(patient.Ground, out);
             if (leads > 0.0f)
             {
-                out.Pose = Clip::Snowplough;
+                out.Pose = Clip::Sled;
                 out.Upright = 0.0f;
             }
             drawn = true;
@@ -3029,7 +3029,7 @@ namespace Kestrel::GuestCrowd
                 proxy = Proxy{};
                 Standing(sled.At.Position + kAheadMetres * (ahead + glm::vec3(0.0f, rise, 0.0f)), sled.At.Yaw, animation, kHelperMember | sled.Guest, proxy);
                 proxy.Ground = sled.Up;
-                proxy.Pose = Clip::Snowplough;
+                proxy.Pose = Clip::Sled;
                 proxy.Upright = 0.0f;
                 proxy.Body = static_cast<u8>(PatrolBody(world.Motion ? *world.Motion : GuestMotion::Active()));
                 place(kHelperMember | sled.Guest);

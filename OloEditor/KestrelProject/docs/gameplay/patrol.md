@@ -115,9 +115,9 @@ it to automatic.
 On the mountain (`GuestCrowd::MapPatroller`, `MapRescuer`) every patroller is the Garnet skier until the
 [patroller model](../content/asset-catalogue.md) exists. They stand at their posts, ski the run they sweep, come
 down to a casualty, stand beside it and lead it to the foot of the run. A patroller on its way over lifts and
-other runs is not drawn, because the state holds no route. The sled has no model in the game yet: in the start valley
-it is a few boxes, elsewhere the casualty slides without one. Whoever is brought down lies on the back, arms on the
-body, with the skis and poles beside (`OnSled`). The patrol makes no sound of its own.
+other runs is not drawn, because the state holds no route. In the start valley the casualty lies in the rescue
+sled, on the back, the skis and poles strapped to its sides (`OnSled`), and the patroller holds its front grips (`Sled`);
+elsewhere it slides without one. The patrol makes no sound of its own.
 
 State views: `Kestrel.Patrol` (one row), `Kestrel.PatrolTasks` (a row per open call) and `Kestrel.PatrolRuns` (a
 row per run, with its cover in seconds). `KestrelPatrol.h` lists the columns.

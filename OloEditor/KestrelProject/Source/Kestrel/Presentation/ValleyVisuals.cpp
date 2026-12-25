@@ -19,6 +19,7 @@
 #include "OloEngine/Scene/Scene.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <array>
@@ -544,37 +545,41 @@ namespace Kestrel::ValleyVisuals
         };
 
         constexpr glm::vec3 kYellow{ 0.86f, 0.60f, 0.10f };
-        constexpr glm::vec3 kCream{ 0.88f, 0.84f, 0.72f };
-        constexpr glm::vec3 kGlass{ 0.08f, 0.10f, 0.13f };
         constexpr glm::vec3 kBlack{ 0.03f, 0.03f, 0.035f };
         constexpr glm::vec3 kWood{ 0.13f, 0.075f, 0.028f };
-        constexpr glm::vec3 kLamp{ 0.95f, 0.92f, 0.80f };
 
         // The stand-in for the post coach (#2147): its size, its axles and its door's side.
         // +Z drives, +X is its left. The last box is the load on the roof.
-        constexpr std::array<Box, 15> kCoach = { {
-            { { 0.0f, 1.15f, -0.55f }, { 2.37f, 1.30f, 7.10f }, kYellow },
-            { { 0.0f, 2.05f, -0.75f }, { 2.30f, 0.65f, 6.60f }, kGlass },
-            { { 0.0f, 2.55f, -0.75f }, { 2.37f, 0.35f, 6.90f }, kCream },
-            { { 0.0f, 1.05f, 3.50f }, { 1.45f, 0.90f, 1.20f }, kYellow },
-            { { 0.92f, 0.75f, 3.25f }, { 0.50f, 0.50f, 1.25f }, kBlack },
-            { { -0.92f, 0.75f, 3.25f }, { 0.50f, 0.50f, 1.25f }, kBlack },
-            { { 0.0f, 0.55f, 4.02f }, { 2.20f, 0.16f, 0.14f }, kBlack },
-            { { 0.62f, 1.05f, 3.98f }, { 0.26f, 0.26f, 0.22f }, kLamp },
-            { { -0.62f, 1.05f, 3.98f }, { 0.26f, 0.26f, 0.22f }, kLamp },
-            { { 0.98f, 0.45f, 3.11f }, { 0.28f, 0.90f, 0.90f }, kBlack },
-            { { -0.98f, 0.45f, 3.11f }, { 0.28f, 0.90f, 0.90f }, kBlack },
-            { { 1.02f, 0.45f, -1.62f }, { 0.34f, 0.90f, 0.90f }, kBlack },
-            { { -1.02f, 0.45f, -1.62f }, { 0.34f, 0.90f, 0.90f }, kBlack },
-            { { -1.19f, 1.35f, kDoorForward }, { 0.04f, 1.70f, 0.75f }, kGlass },
-            { { 0.0f, 2.90f, -1.40f }, { 1.60f, 0.30f, 3.80f }, kWood },
+        // The coach and the rescue sled (#2147), by their registry handles.
+        enum Part : u8
+        {
+            CoachBody,
+            CoachDoor,
+            CoachWheelFront,
+            CoachWheelRear,
+            CoachLoad,
+            RescueSled
+        };
+        constexpr std::array<Model, 6> kMovers = { {
+            { "Models/Vehicles/PostCoach/PostCoachBody.gltf", 13892574474432130788ull },
+            { "Models/Vehicles/PostCoach/PostCoachDoor.gltf", 7668413478961679508ull },
+            { "Models/Vehicles/PostCoach/PostCoachWheelFront.gltf", 13958069003460486667ull },
+            { "Models/Vehicles/PostCoach/PostCoachWheelRear.gltf", 6107258561257032077ull },
+            { "Models/Vehicles/PostCoach/PostCoachLoad.gltf", 4852507153988047519ull },
+            { "Models/Props/RescueSled/RescueSled.gltf", 6834447783753753797ull },
         } };
-        constexpr std::array<Box, 4> kSled = { {
-            { { 0.0f, 0.24f, 0.0f }, { 0.64f, 0.07f, 2.05f }, kWood },
-            { { 0.24f, 0.11f, 0.0f }, { 0.05f, 0.20f, 2.20f }, kWood },
-            { { -0.24f, 0.11f, 0.0f }, { 0.05f, 0.20f, 2.20f }, kWood },
-            { { 0.0f, 0.62f, 1.12f }, { 0.64f, 0.05f, 0.05f }, kBlack },
+        // Where they are on it (Models/Vehicles/PostCoach/README.md). The load comes last: an empty roof has none.
+        constexpr std::array<std::pair<Part, glm::vec3>, 7> kCoachParts = { {
+            { CoachBody, { 0.0f, 0.0f, 0.0f } },
+            { CoachDoor, { -1.046f, 0.640f, 2.092f } },
+            { CoachWheelFront, { 0.985f, 0.442f, 3.110f } },
+            { CoachWheelFront, { -0.985f, 0.442f, 3.110f } },
+            { CoachWheelRear, { 1.030f, 0.442f, -1.620f } },
+            { CoachWheelRear, { -1.030f, 0.442f, -1.620f } },
+            { CoachLoad, { 0.0f, 2.862f, -1.430f } },
         } };
+        constexpr f32 kWheelRadius = 0.470f;
+        constexpr f32 kDoorOpens = 1.6f; // radians about its front edge
 
         [[nodiscard]] InstanceData BoxAt(u64 id, const glm::mat4& frame, const Box& box)
         {
@@ -587,11 +592,59 @@ namespace Kestrel::ValleyVisuals
             return glm::rotate(turned, -pitch, glm::vec3(1.0f, 0.0f, 0.0f));
         }
 
-        // The gallery and the stop's sign and bench, in the batch the coaches are drawn with.
+        // `count` parts of it stay, the others go.
+        void Keep(Scene& scene, Mover& mover, sizet count)
+        {
+            while (static_cast<sizet>(mover.Parts.Num()) > count)
+            {
+                if (auto entity = scene.TryGetEntityWithUUID(UUID(mover.Parts.Last())))
+                    scene.DestroyEntity(*entity);
+                mover.Parts.Pop();
+            }
+        }
+
+        // Puts part `index` of it there, in the frame the renderer sees. Without assets there is nothing to put.
+        void Move(Scene& scene, Mover& mover, sizet index, Part part, const glm::mat4& frame)
+        {
+            if (static_cast<sizet>(mover.Parts.Num()) <= index)
+            {
+                const auto source = Project::HasAssetManager() ? AssetManager::GetAsset<MeshSource>(AssetHandle(kMovers[part].Asset)) : nullptr;
+                Entity entity = scene.CreateEntity("Valley traffic");
+                scene.MarkRuntimeOwned(entity);
+                mover.Parts.Add(static_cast<u64>(entity.GetUUID()));
+                if (source)
+                {
+                    entity.AddComponent<MeshComponent>(source);
+                    Construction::ShareLods(scene, entity, source);
+                }
+            }
+            if (auto entity = scene.TryGetEntityWithUUID(UUID(mover.Parts[static_cast<i32>(index)])))
+            {
+                auto& transform = entity->GetComponent<TransformComponent>();
+                transform.Translation = glm::vec3(frame[3]);
+                transform.SetRotation(glm::quat_cast(glm::mat3(frame)));
+            }
+        }
+
+        // Loads the coach and the sled with the world, so that the first of them does not hold up a frame.
+        void PrepareMovers(Scene& scene)
+        {
+            if (!Project::HasAssetManager())
+                return;
+            Mover all;
+            for (sizet i = 0; i < kMovers.size(); ++i)
+            {
+                if (!AssetManager::GetAsset<MeshSource>(AssetHandle(kMovers[i].Asset)))
+                    OLO_CORE_ERROR("[Kestrel] The valley's '{}' did not load; it is not drawn", kMovers[i].Path);
+                Move(scene, all, i, static_cast<Part>(i), glm::mat4(1.0f));
+            }
+            Keep(scene, all, 0);
+        }
+
+        // The gallery and the stop's sign and bench: boxes until their models are there.
         void BuildBoxes(Scene& scene, World& world, const GroundAt& ground)
         {
-            Entity owner = Owner(scene, world, "Valley coaches");
-            world.Boxes = static_cast<u64>(owner.GetUUID());
+            Entity owner = Owner(scene, world, "Valley stop");
             auto& batch = owner.AddComponent<InstancedMeshComponent>();
             batch.UseGPUSceneHistory = true;
             batch.CastShadows = true;
@@ -625,7 +678,6 @@ namespace Kestrel::ValleyVisuals
             add(bench, { { 0.0f, 0.45f, 0.0f }, { 2.0f, 0.07f, 0.42f }, kWood });
             add(bench, { { 0.8f, 0.2f, 0.0f }, { 0.1f, 0.45f, 0.36f }, kWood });
             add(bench, { { -0.8f, 0.2f, 0.0f }, { 0.1f, 0.45f, 0.36f }, kWood });
-            world.Standing = batch.Instances.Num();
         }
 
         void Clear(Scene& scene, World& world)
@@ -636,8 +688,9 @@ namespace Kestrel::ValleyVisuals
                     scene.DestroyEntity(*owner);
             }
             world.Owners.Reset();
-            world.Boxes = 0;
-            world.Standing = 0;
+            for (auto& [id, mover] : world.Movers)
+                Keep(scene, mover, 0);
+            world.Movers.clear();
             world.Built = false;
         }
 
@@ -795,6 +848,9 @@ namespace Kestrel::ValleyVisuals
                 coach.At = { 0.5f * (ahead + behind), YawOf(axis) };
                 coach.Pitch = std::atan2(axis.y, glm::length(glm::vec2(axis.x, axis.z)));
                 coach.Loaded = inSkis || outSkis;
+                coach.Along = along;
+                // It stands, and nobody is inside its door any more when it closes.
+                coach.Door = Ease(static_cast<f32>(now - stops - 1.0) / 1.5f) * Ease(static_cast<f32>(leaves - 0.2 - now) / 1.5f);
                 coach.Hidden = std::min(along, length - along) + kHalfCoach < kPartition;
                 out.Add(coach);
             }
@@ -973,6 +1029,7 @@ namespace Kestrel::ValleyVisuals
                                {
             BuildRoad(scene, world, ground);
             BuildBoxes(scene, world, ground);
+            PrepareMovers(scene);
             BuildVillage(scene, world, ground); });
     }
 
@@ -1114,36 +1171,61 @@ namespace Kestrel::ValleyVisuals
 
     void Draw(Scene& scene, World& world, std::span<const Coach> coaches, std::span<const Sled> sleds)
     {
-        auto owner = world.Boxes ? scene.TryGetEntityWithUUID(UUID(world.Boxes)) : std::nullopt;
-        if (!owner || !owner->HasComponent<InstancedMeshComponent>())
+        if (!world.Built)
             return;
-        auto& instances = owner->GetComponent<InstancedMeshComponent>().Instances;
-        instances.SetNum(world.Standing, EAllowShrinking::No);
         const glm::vec3 origin = scene.RebasedToAbsolute(glm::vec3(0.0f));
+        for (auto& [id, mover] : world.Movers)
+            mover.Seen = false;
+        const auto moverOf = [&](u64 id) -> Mover&
+        {
+            Mover& mover = world.Movers[id];
+            mover.Seen = true;
+            return mover;
+        };
         for (const Coach& coach : coaches)
         {
             if (coach.Hidden)
                 continue;
+            // Its own number, whichever other coaches come and go.
+            Mover& mover = moverOf(coach.Run * 16 + coach.Index);
             const auto frame = FrameOf(coach.At.Position - origin, coach.At.Yaw, coach.Pitch);
-            // Its own numbers, whichever other coaches come and go.
-            const u64 id = 1'000 + (coach.Run / 60 % 1'440) * (kMostCoaches * 16) + coach.Index * 16;
-            const sizet boxes = coach.Loaded ? kCoach.size() : kCoach.size() - 1;
-            for (sizet i = 0; i < boxes; ++i)
-                instances.Add(BoxAt(id + i, frame, kCoach[i]));
+            const sizet parts = kCoachParts.size() - (coach.Loaded ? 0 : 1);
+            for (sizet i = 0; i < parts; ++i)
+            {
+                const auto& [part, at] = kCoachParts[i];
+                glm::quat turned(1.0f, 0.0f, 0.0f, 0.0f);
+                if (part == CoachDoor)
+                    turned = glm::angleAxis(kDoorOpens * coach.Door, glm::vec3(0.0f, 1.0f, 0.0f));
+                else if (part == CoachWheelFront || part == CoachWheelRear)
+                {
+                    turned = glm::angleAxis(std::fmod(coach.Along / kWheelRadius, 2.0f * kPi), glm::vec3(1.0f, 0.0f, 0.0f));
+                    if (at.x < 0.0f)
+                        turned = turned * glm::angleAxis(kPi, glm::vec3(0.0f, 1.0f, 0.0f));
+                }
+                Move(scene, mover, i, part, frame * glm::translate(glm::mat4(1.0f), at) * glm::mat4_cast(turned));
+            }
+            Keep(scene, mover, parts);
         }
         for (const Sled& sled : sleds)
         {
             const glm::vec3 ahead = glm::normalize(glm::cross(LeftOf(Heading(sled.At.Yaw)), sled.Up));
             const glm::mat4 frame(glm::vec4(glm::cross(sled.Up, ahead), 0.0f), glm::vec4(sled.Up, 0.0f), glm::vec4(ahead, 0.0f), glm::vec4(sled.At.Position - origin, 1.0f));
-            const u64 id = 1'000'000 + (sled.Guest & 0xFFFF'FFFFull) * 8;
-            for (sizet i = 0; i < kSled.size(); ++i)
-                instances.Add(BoxAt(id + i, frame, kSled[i]));
+            Move(scene, moverOf((1ull << 63) | sled.Guest), 0, RescueSled, frame);
+        }
+        for (auto mover = world.Movers.begin(); mover != world.Movers.end();)
+        {
+            if (!mover->second.Seen)
+                Keep(scene, mover->second, 0);
+            mover = mover->second.Seen ? std::next(mover) : world.Movers.erase(mover);
         }
     }
 
     void Register(GameModuleRegistry& registry)
     {
-        for (const Model& model : kModels)
-            registry.AddPackagedContent(std::string(model.Path));
+        for (const std::span<const Model> models : { std::span<const Model>(kModels), std::span<const Model>(kMovers) })
+        {
+            for (const Model& model : models)
+                registry.AddPackagedContent(std::string(model.Path));
+        }
     }
 } // namespace Kestrel::ValleyVisuals

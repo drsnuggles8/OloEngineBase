@@ -443,14 +443,14 @@ def sled(phase):
 
 
 def on_sled(phase):
-    """Whoever the patrol brings down, on the back on the sled's boards (y = 0): the gloves on the belly, the feet ahead,
-    skis and poles stowed beside. Breathes, and lifts the head once to look where it goes."""
+    """Whoever the patrol brings down, on the back on the sled's floor (y = 0): the gloves on the belly, the feet ahead,
+    skis and poles strapped to its sides. Breathes, and lifts the head once to look where it goes."""
     breath = sin(tau * 2 * phase)
     looks = pulse(phase, .30, .42, .56, .70)
-    arm = Arm(hx=.075, hy=.310 + .008 * breath, hz=-.190, hold=1, slack=1, close=.35, elbow=.12)
+    arm = Arm(hx=.075, hy=.340 + .008 * breath, hz=-.190, hold=1, slack=1, close=.6, elbow=.12)
     leg = Leg(x=.085, y=.015, z=.830, yaw=.16, tip=1.25)
     return Style(height=.184, z=-.040, hip_pitch=-1.55, pitch=-1.52 + .008 * breath + .05 * looks, nod=-1.38 + .62 * looks, look=.10 - .16 * looks, boots=1, stowed=1,
-                 left=leg, right=leg.but(yaw=.10).mirror(), left_arm=arm, right_arm=arm.but(hz=-.150, hy=.320 + .008 * breath).mirror())
+                 left=leg, right=leg.but(yaw=.10).mirror(), left_arm=arm, right_arm=arm.but(hz=-.150, hy=.350 + .008 * breath).mirror())
 
 
 def instruct(phase, still):
