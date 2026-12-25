@@ -156,6 +156,15 @@ namespace Kestrel.UI
             hud.SetVisualStage(stage, liftConstructionId);
         }
 
+        /// <summary>The running game's HUD advances to a target of its dialog.</summary>
+        public static void AdvanceHud(int target)
+        {
+            KestrelHud hud = new SceneLookup().Find("Kestrel HUD")?.As<KestrelHud>();
+            if (hud == null)
+                throw new InvalidOperationException("Kestrel HUD script not found");
+            hud.AdvanceTo((AdvanceTarget)target);
+        }
+
         /// <summary>Points the camera at a place (absolute metres) after the stage is set.</summary>
         public static void LookAt(float x, float y, float z, float distance)
         {
