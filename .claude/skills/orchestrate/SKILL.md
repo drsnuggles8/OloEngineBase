@@ -221,6 +221,19 @@ the exclusions are partial).
   The cap is for the 5-hour usage limit; the build lock already limits concurrent builds. The user
   may change the numbers (`fleet.py` `CAPACITY_CAP`, `MODEL_WEIGHTS`). Note their number here when
   they do.
+- **Feature limit** (the owner's rule, 2026-12-25; not the `CAPACITY` cap above, which counts sessions for
+  the usage limit): at most **six features at a time** may need builds or the graphics card. The next one starts
+  when one of them is merged. Fixes for playtest findings and repairs of our own tools and checks come on
+  top. Spare model time goes into work without builds: designs, reviews, issue plans. `fleet.py` does not
+  count this; you do, before each launch.
+- **Merge rounds** (2026-12-25): approved PRs are merged in two rounds a day, around noon and in the evening,
+  because every merge can force long rebuilds in all other branches. After a round, each branch takes in
+  `master` once, just before its final tests. Outside a round, merge only what unblocks another approved PR or
+  causes no rebuilds. Every merge still needs the owner's word (§0).
+- **Build order** (2026-12-25): the builds of a PR the owner approved for merging go first, with
+  `build-lock.ps1 -Priority`. For any other build, `-Priority` stays the owner's decision, build by build.
+- **First look** (2026-12-25): a change the owner will see or hear gets a first picture, short film or sound to
+  the owner before its full tests. Give that short run a card slot early, and stop the tests of a rejected look.
 - **Order**: a hold (`fleet.py hold <slug> --after-pr N …`) records a start condition that a
   `HANDOVER.md` states in prose. Add one when you read such a condition and the ledger lacks it.
 - **Messages**: `SendMessage` reporting success is not receipt. After each message to a worker, run
