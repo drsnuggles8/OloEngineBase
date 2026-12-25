@@ -317,13 +317,14 @@ jobs:
       # this job used to point at (5 GiB default). Same Unix account, so the
       # olo-ci jobs' objects are reachable, though clang's and gcc's never collide.
       CCACHE_DIR: /home/gh-runner-olo/.cache/olo/ccache
-      # Every engine target uses a precompiled header, and ccache refuses to
-      # cache a PCH-using compile unless sloppiness allows pch_defines and
-      # time_macros (ccache manual, "Precompiled headers"). Without this line the
-      # job's own statistics read "Could not use precompiled header: 1417 / 1417",
-      # i.e. a warm cache that rebuilt everything. The two include_file_* entries
-      # are the manual's recommendation for freshly checked-out trees.
+      # As setup-linux-build sets it. The include_file_* entries are the ccache manual's
+      # recommendation for freshly checked-out trees.
       CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+      # The two slots build in different directories. With these two and the prefix map that
+      # OLO_ENABLE_COMPILER_CACHE adds, one slot's objects serve the other. The mechanism is
+      # described in .github/actions/setup-linux-build/action.yml.
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: 1
 
     steps:
       # A self-hosted runner's workspace PERSISTS between jobs. Even with an
@@ -358,6 +359,20 @@ jobs:
           echo "Wiping $ws"
           find "$ws" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
           mkdir -p "$ws"
+
+      # On 2026-12-25 the box's /home had under 4 GB free. A full disk fails a build an hour in,
+      # with an error that reads like a compiler fault. After the wipe, so this runner's own old
+      # tree does not count.
+      - &disk
+        name: Require 25 GB of free disk
+        run: |
+          set -euo pipefail
+          free=$(df --output=avail -B1G "$GITHUB_WORKSPACE" | tail -n 1 | tr -d ' ')
+          echo "$free GB free on the disk of $GITHUB_WORKSPACE"
+          if [ "$free" -lt 25 ]; then
+            echo "::error title=Disk almost full::only $free GB are free for $GITHUB_WORKSPACE on $RUNNER_NAME, and a run needs 25. Free some space on the machine, then run this again."
+            exit 1
+          fi
 
       - name: Require both olo-ci slots before starting benchmark work
         if: inputs.kestrel_benchmark && inputs.kestrel_benchmark != 'disabled' && inputs.kestrel_benchmark != 'visual'
@@ -557,7 +572,10 @@ jobs:
         # OLO_WITH_USD=ON build fails as non-root regardless.
         #
         # ccache: unlike a hosted runner, this box keeps its cache between runs,
-        # so a warm rebuild is minutes rather than an hour.
+        # so a warm rebuild is minutes rather than an hour. Only without the precompiled
+        # header: each run builds a new one, every file that uses it then hashes differently,
+        # and the nightly of 2026-12-25 hit on 28 of 2339 compiles (#2213 measured the same
+        # for the Clang jobs).
         #
         # OLO_LINK_JOBS is the Ninja pool and bounds links WITHIN this build.
         # OLO_LINK_SEMAPHORE_SLOTS bounds them ACROSS jobs: the other CI slot is a
@@ -596,8 +614,9 @@ jobs:
           -DOLO_GAME_PROJECT=${{ inputs.kestrel_benchmark && inputs.kestrel_benchmark != 'disabled' && 'KestrelProject' || '' }}
           -DCMAKE_PREFIX_PATH="$VULKAN_SDK"
           -DVulkan_LIBRARY="$OLO_VULKAN_LIBRARY"
-          -DCMAKE_C_COMPILER_LAUNCHER=ccache
-          -DCMAKE_CXX_COMPILER_LAUNCHER="/bin/sh;$GITHUB_WORKSPACE/scripts/ccache-pch-launcher.sh;ccache"
+          -DOLO_ENABLE_COMPILER_CACHE=ON
+          -DOLO_COMPILER_CACHE_TOOL=ccache
+          -DOLO_ENABLE_PCH=OFF
           -DOLO_VIDEO_FFMPEG=OFF
           -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF
           -DOLO_LINK_JOBS=1
@@ -1108,11 +1127,22 @@ jobs:
         if: always()
         run: df -h "${{ github.workspace }}" && du -sh build 2>/dev/null || true
 
-  # One cold build instead of two. After a day of merges the nightly's build misses the
-  # compiler cache for 99 % of its compiles and takes about 75 minutes (run 51697230154), and
-  # two shards starting together would each pay that. This job's compiles fill the cache both
-  # slots share, so the shards' own builds hit. They do build: the binary holds the absolute
-  # paths of the runner that built it. Below amd-hardware because a YAML alias follows its anchor.
+      # The next run on this slot may be days away, and its wipe is what would free the space.
+      # Everything git does not track in this job's own checkout: the build tree, the
+      # dependencies and the tests' output. The uploads above are done.
+      - &clean-up
+        name: Clean up the build tree and test output
+        if: always()
+        run: |
+          if [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(realpath "$GITHUB_WORKSPACE")" ]; then
+            git clean -ffdxq
+            df -h "$GITHUB_WORKSPACE"
+          fi
+
+  # One cold build instead of two. A cold build takes about 75 minutes (run 51697230154), and
+  # after a day of merges two shards starting together would each pay for the same misses. This job's
+  # compiles fill the cache both slots share, so the shards' own builds hit. They do build: the
+  # binary holds the absolute paths of the runner that built it. Below amd-hardware because a YAML alias follows its anchor.
   fill-ccache:
     name: Fill the compiler cache for both shards
     if: >-
@@ -1124,6 +1154,7 @@ jobs:
     env: *build-env
     steps:
       - *wipe
+      - *disk
       - *checkout
       - *toolchain
       - *vulkan-sdk
@@ -1133,6 +1164,7 @@ jobs:
       - *build-tests
       - *ccache-stats
       - *compile-memory
+      - *clean-up
 
   # -------------------------------------------------------------------------
   # Make a red streak visible without anyone opening the Actions tab (#1473).
@@ -1151,8 +1183,10 @@ jobs:
   # -------------------------------------------------------------------------
   red-streak:
     name: Red-streak alert
-    needs: amd-hardware
-    if: always() && github.repository == 'drsnuggles8/OloEngineBase'
+    needs: [fill-ccache, amd-hardware]
+    # Skipped hardware means the run was cancelled during fill-ccache: no night to judge, and
+    # no job for the script to find.
+    if: always() && needs.amd-hardware.result != 'skipped' && github.repository == 'drsnuggles8/OloEngineBase'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -1175,8 +1209,8 @@ jobs:
         with:
           workflow: ${{ inputs.red_streak_workflow || 'gpu-conformance-amd.yml' }}
           jobs: |
-            ${{ inputs.red_streak_job || 'Linux / AMD Navi 10 (radeonsi, hardware) 1/2' }}
-            ${{ !inputs.red_streak_job && 'Linux / AMD Navi 10 (radeonsi, hardware) 2/2' || '' }}
+            ${{ inputs.red_streak_job || (needs.fill-ccache.result == 'skipped' && 'Linux / AMD Navi 10 (radeonsi, hardware)') || 'Linux / AMD Navi 10 (radeonsi, hardware) 1/2' }}
+            ${{ !inputs.red_streak_job && needs.fill-ccache.result != 'skipped' && 'Linux / AMD Navi 10 (radeonsi, hardware) 2/2' || '' }}
           # The one job of the nights before the split.
           legacy-jobs: ${{ !inputs.red_streak_job && 'Linux / AMD Navi 10 (radeonsi, hardware)' || '' }}
           result: ${{ needs.amd-hardware.result }}

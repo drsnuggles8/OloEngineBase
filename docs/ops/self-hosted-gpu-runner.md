@@ -660,6 +660,9 @@ half. When one shard runs much longer than the other, measure the weights again 
 `gpu_amd_results_1` and `_2` artifacts. A dispatch with a `gtest_filter` or a benchmark, and
 the weekly showcase, are still one job.
 
+Every job of this workflow stops at its start when less than 25 GB are free, and at its end
+removes what git does not track in its own checkout. Nothing cleans the rest of the machine.
+
 ## Rebaking the AMD twins from a branch
 
 A branch that rebakes a golden under `assets/tests/{visual,golden}/` must rebake
