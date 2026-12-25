@@ -49,7 +49,7 @@ namespace Kestrel
 {
     struct CalendarConfig;
     struct KestrelRng;
-}
+} // namespace Kestrel
 
 namespace Kestrel::Arrival
 {

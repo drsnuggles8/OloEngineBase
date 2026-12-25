@@ -701,7 +701,6 @@ namespace Kestrel::Tests
         EXPECT_LT(glm::distance(*before, coaches[9].At.Position), 6.0f) << "gets in";
     }
 
-
     // Acceptance: never on or off the screen in one frame. At the watch speed, over the
     // coach in the morning and one in the afternoon, whoever is drawn for the first time or the last is at
     // a coach's door, in a house or in a hut, and nobody jumps in between.
