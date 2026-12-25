@@ -32,7 +32,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <map>
+#include <string>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -97,6 +99,28 @@ namespace Kestrel::Tests
                     ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Construction::kOpen, Construction::ObjectCommand{ object }));
             }
         };
+
+        // The guest's record and what is foreseen of it, for a failure.
+        std::string DoesWhat(const Scene& scene, const GC::ProxyWorld& world, u64 serial)
+        {
+            const auto line = [](u64 at, const G::Guest& guest)
+            {
+                return std::format("\n  at {}: act {} errand {} where {} to {} home {} since {} until {} leaving {} rides {} runs {}", at, static_cast<u32>(guest.Act),
+                                   static_cast<u32>(guest.About), guest.Where, guest.Destination, guest.Home, guest.Since, guest.WakeAt, static_cast<u32>(guest.Leaving),
+                                   guest.Rides, guest.Runs);
+            };
+            std::string out;
+            const u64 id = Lifts::kGuestRiderBit | serial;
+            const auto* guests = G::Find(scene);
+            if (const auto* guest = guests ? G::FindGuest(*guests, id) : nullptr)
+                out += line(Clock::Now(scene), *guest);
+            for (const auto& act : world.Ahead.Known())
+            {
+                if (act.After.Id == id)
+                    out += line(act.At, act.After);
+            }
+            return out;
+        }
 
         const G::Guest* Known(const Scene& scene, u64 id)
         {
@@ -570,10 +594,10 @@ namespace Kestrel::Tests
     // Acceptance: never on or off the screen in one frame. At the watch speed, over the
     // coach in the morning and one in the afternoon, whoever is drawn for the first time or the last is at
     // a coach's door, in a house or in a hut, and nobody jumps in between.
-    TEST(KestrelArrival, NobodyAppearsOrVanishesInTheOpen)
+    void WatchTheValley(bool withPatrol)
     {
         Resort resort;
-        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        ASSERT_NO_FATAL_FAILURE(resort.Open(withPatrol));
         auto& scene = *resort.World;
         constexpr f32 kStep = 0.2f;
         u32 appeared = 0, vanished = 0, coaches = 0;
@@ -629,7 +653,7 @@ namespace Kestrel::Tests
                 {
                     const auto was = before.find(id);
                     if (was != before.end())
-                        EXPECT_LT(glm::distance(at, was->second), GC::kWatchMetresPerSecond * kStep) << "guest " << id << " jumps at " << now;
+                        EXPECT_LT(glm::distance(at, was->second), GC::kWatchMetresPerSecond * kStep) << "guest " << id << " jumps at " << now << DoesWhat(scene, world, id);
                     else if (!first)
                     {
                         ++appeared;
@@ -671,5 +695,16 @@ namespace Kestrel::Tests
         EXPECT_GT(appeared, 10u);
         EXPECT_GT(vanished, 10u);
         EXPECT_GT(coaches, 0u);
+    }
+
+    // As the player has it: a new game opens with a ski patrol.
+    TEST(KestrelArrival, NobodyAppearsOrVanishesInTheOpen)
+    {
+        ASSERT_NO_FATAL_FAILURE(WatchTheValley(true));
+    }
+
+    TEST(KestrelArrival, NobodyAppearsOrVanishesInTheOpenWithoutAPatrol)
+    {
+        ASSERT_NO_FATAL_FAILURE(WatchTheValley(false));
     }
 } // namespace Kestrel::Tests
