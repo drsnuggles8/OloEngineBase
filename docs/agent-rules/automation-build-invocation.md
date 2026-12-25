@@ -39,8 +39,8 @@ So the caller sets a budget (`lockWaitSeconds`, default 300) and it becomes the 
 300 s becomes 5 minutes, and any non-zero value under a minute rounds **up** to 1 — a caller asking
 for 30 s waits 60. `0` is the one exact case, and it is exact fail-fast: the deadline is already
 past when the first acquisition attempt fails. Report the applied budget alongside the requested
-one, or a refusal is measured against a number the caller never sees. Never pass `-Priority` —
-jumping the queue is a decision the user makes, per build.
+one, or a refusal is measured against a number the caller never sees. Never pass `-Priority`
+from automation: jumping the queue is for a PR the owner approved for merging, or the owner's decision for that build.
 
 When the budget expires the script throws naming the holder's pid and worktree; that text is the
 error. **A build that could not start is an error naming the reason, never an empty success.**

@@ -50,6 +50,7 @@
 #include "OloEngine/Renderer/Shader.h"
 
 #include <cmath>
+#include <utility>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -70,6 +71,15 @@ namespace OloEngine::Tests
             CaseFaceNormalBack = 6,
             CaseShadowNormalBacklit = 7,
             CaseShadowNormalFrontlit = 8,
+            CaseTangentsYUp = 9,
+            CaseTangentsYDown = 10,
+            CaseTangentsBack = 11,
+            CaseCardYUp = 12,
+            CaseCardYDown = 13,
+            CaseCloseUp = 14,
+            CaseNoUvs = 15,
+            CaseFarCardYUp = 16,
+            CaseFarCardYDown = 17,
             CaseCount
         };
 
@@ -223,6 +233,27 @@ namespace OloEngine::Tests
                "that is what lets ONE shadow lookup serve both the reflected and the transmitted lobe, and what "
                "keeps foliage's reflected lobe biased exactly as every other surface's is.";
         EXPECT_GT(red(CaseShadowNormalFrontlit), 0.0f);
+
+        // ── The leaf's normal map ───────────────────────────────────────────
+        for (const auto& [frame, name] : { std::pair{ CaseTangentsYUp, "screen y up (OpenGL)" }, std::pair{ CaseTangentsYDown, "screen y down (Vulkan)" }, std::pair{ CaseTangentsBack, "from behind, screen y down" } })
+        {
+            EXPECT_NEAR(red(frame), 1.0f, kUnitTolerance) << name << ": the tangent does not follow u, so the relief is mirrored or inside out.";
+            EXPECT_NEAR(green(frame), 1.0f, kUnitTolerance) << name << ": the bitangent does not follow v.";
+        }
+        for (const auto& [card, name] : { std::pair{ CaseCardYUp, "screen y up (OpenGL)" }, std::pair{ CaseCardYDown, "screen y down (Vulkan)" } })
+        {
+            EXPECT_NEAR(red(card), 1.0f, kUnitTolerance) << name << ": a card leaning towards the viewer turned its relief over.";
+            EXPECT_NEAR(green(card), 1.0f, kUnitTolerance) << name << ": a card leaning away from the viewer turned its relief over.";
+        }
+        constexpr f32 kHalfFloatTolerance = 1e-3f; // the target cannot hold 0.6 more closely
+        for (const auto& [card, name] : { std::pair{ CaseFarCardYUp, "screen y up (OpenGL)" }, std::pair{ CaseFarCardYDown, "screen y down (Vulkan)" } })
+        {
+            EXPECT_NEAR(red(card), 0.6f, kHalfFloatTolerance) << name << ": a mesh's far card seen from below mirrored its relief.";
+            EXPECT_NEAR(green(card), 0.6f, kHalfFloatTolerance) << name << ": a mesh's far card seen from below turned its relief over.";
+        }
+        EXPECT_NEAR(red(CaseCloseUp), 1.0f, kUnitTolerance) << "a leaf seen close up was taken for one without texcoords and lost its relief.";
+        EXPECT_NEAR(green(CaseCloseUp), 1.0f, kUnitTolerance) << "a leaf seen close up was taken for one without texcoords and lost its relief.";
+        EXPECT_NEAR(red(CaseNoUvs), 1.0f, kUnitTolerance) << "a surface without texcoords was tilted along the world's axes instead of keeping its normal.";
     }
 
 } // namespace OloEngine::Tests

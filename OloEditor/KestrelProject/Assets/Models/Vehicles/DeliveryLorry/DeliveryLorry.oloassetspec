@@ -1,0 +1,78 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+# The other five paints of each car are descriptors on the same buffer, written with it.
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: DeliveryLorry.gltf
+      Kind: HeavyVehicle
+      Size: [2.21, 2.17, 6.1]
+      Footprint: [-0.95, -1.55, 0.95, 2.5]
+      CloseUps:
+        - [4.6, 1.8, 6.1, 0.05, 1.0, 0.15, 32]
+        - [1.9, 1.45, 4.35, 0.42, 0.86, 2.45, 42]
+        - [-4.0, 1.9, -6.0, 0, 0.95, -0.5, 32]
+        - [3.4, 1.5, 2.0, 0.4, 1.15, 0.85, 38]
+      Notes:
+        Good: >-
+          A bonneted lorry with a snout: an egg-shaped mouth with one bar down its middle, lamps on feet, helmet wings, a peak over the divided screen, red wheels, and a platform of single boards with drop sides, irons, hinges and hooks on an oak frame.
+        Not there yet: >-
+          Lamps do not light; doors and drop sides do not open; nobody sits in it.
+        Made in: >-
+          about 30 minutes of agent session on the coach's kit.
+    - Mesh: DeliveryLorrySnow.gltf
+      Kind: HeavyVehicle
+      Size: [2.21, 2.26, 6.1]
+      Footprint: [-0.95, -1.55, 0.95, 2.5]
+      CloseUps:
+        - [4.3, 2.3, 5.7, 0.05, 1.1, 0.1, 32]
+        - [3.0, 3.1, -4.3, 0, 1.15, -1.2, 40]
+      Notes:
+        Good: >-
+          The same lorry after a night's snow: caps on cab, bonnet and wings, a blanket in the empty bed, a ridge on every board.
+        Not there yet: >-
+          The snow has one shape.
+        Made in: >-
+          part of the lorry.
+    - Mesh: DeliveryLorryLoad.gltf
+      Kind: VehicleLoad
+      Size: [2.1, 0.62, 2.71]
+      Footprint: [-1.1, -1.2, 1.05, 1.5]
+      CloseUps:
+        - [2.6, 1.7, 2.4, 0, 0.25, 0.2, 38]
+        - [-2.4, 1.5, -2.2, 0, 0.25, 0.1, 38]
+      Notes:
+        Good: >-
+          What goes up to the restaurant: five barrels made of staves, five crates of beer, three milk churns, seven sacks. By itself, so that the lorry drives up full and down empty.
+        Not there yet: >-
+          The load has one shape: full or not there.
+        Made in: >-
+          part of the lorry.
+    - Mesh: DeliveryLorryWheelFront.gltf
+      Kind: Wheel
+      Size: [0.2, 0.41, 0.81]
+      Footprint: [-0.1, -0.45, 0.15, 0.45]
+      CloseUps:
+        - [1.0, 0.4, 0.75, 0, 0, 0, 42]
+      Notes:
+        Good: >-
+          One wheel of the lorry, painted red: a heavy tyre on a three-part rim, a dished disc with six holes, eight nuts and the hub. Pivot in the axle's middle, outer side to +X.
+        Not there yet: >-
+          No game code turns it yet.
+        Made in: >-
+          part of the lorry.
+    - Mesh: DeliveryLorryWheelRear.gltf
+      Kind: Wheel
+      Size: [0.4, 0.41, 0.81]
+      Footprint: [-0.35, -0.45, 0.1, 0.45]
+      CloseUps:
+        - [1.0, 0.4, 0.75, -0.1, 0, 0, 42]
+      Notes:
+        Good: >-
+          One wheel of the lorry, painted red: a heavy tyre on a three-part rim, a dished disc with six holes, eight nuts and the hub. Pivot in the axle's middle, outer side to +X.
+        Not there yet: >-
+          No game code turns it yet.
+        Made in: >-
+          part of the lorry.

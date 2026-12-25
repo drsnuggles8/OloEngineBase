@@ -32,6 +32,7 @@
 
 #include "OloEngine/Renderer/Frustum.h"
 #include "OloEngine/Terrain/TerrainGPUQuadtree.h"
+#include "OloEngine/Terrain/TerrainHeightSampling.h"
 #include "OloEngine/Terrain/TerrainLodMetric.h"
 #include "OloEngine/Terrain/TerrainQuadtree.h"
 
@@ -730,6 +731,40 @@ namespace OloEngine::Tests
                 << "every " << axis.Name << " boundary joined two nodes at the same level — "
                 << "the seam snapping was never exercised";
         }
+    }
+
+    // Games put feet on DrawnTerrainCellHeight, so it has to be the surface of the mesh's own triangles.
+    TEST(TerrainGPUQuadtree, TheDrawnCellHeightLiesOnThePatchMeshsTriangles)
+    {
+        const TArray<u32> indices = TerrainGPUQuadtree::PatchIndices();
+        ASSERT_EQ(indices.Num(), static_cast<i32>(kK * kK * 6));
+        // Heights with a twist in every cell, of both signs.
+        const auto height = [](glm::uvec2 at)
+        { return static_cast<f32>((at.x * 7 + at.y * 13 + at.x * at.y * 5) % 11); };
+        const auto vertex = [](u32 index)
+        { return glm::uvec2(index % (kK + 1), index / (kK + 1)); };
+        f32 twist = 0.0f;
+        for (i32 i = 0; i < indices.Num(); i += 3)
+        {
+            const std::array<glm::uvec2, 3> corners{ vertex(indices[i]), vertex(indices[i + 1]), vertex(indices[i + 2]) };
+            const glm::uvec2 cell = glm::min(corners[0], glm::min(corners[1], corners[2]));
+            const f32 h00 = height(cell), h10 = height(cell + glm::uvec2(1, 0)), h01 = height(cell + glm::uvec2(0, 1)), h11 = height(cell + 1u);
+            twist = std::max(twist, std::abs(h10 + h01 - h00 - h11) * 0.25f);
+            for (const glm::vec3 weight : { glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, 0, 1), glm::vec3(0.5f, 0.5f, 0.0f), glm::vec3(0.0f, 0.5f, 0.5f),
+                                            glm::vec3(0.5f, 0.0f, 0.5f), glm::vec3(0.5f, 0.25f, 0.25f), glm::vec3(0.125f, 0.25f, 0.625f) })
+            {
+                glm::vec2 at(0.0f);
+                f32 drawn = 0.0f;
+                for (glm::length_t corner = 0; corner < 3; ++corner)
+                {
+                    at += weight[corner] * glm::vec2(corners[static_cast<sizet>(corner)] - cell);
+                    drawn += weight[corner] * height(corners[static_cast<sizet>(corner)]);
+                }
+                ASSERT_NEAR(DrawnTerrainCellHeight(h00, h10, h01, h11, at.x, at.y), drawn, 1e-4f)
+                    << "cell " << cell.x << ", " << cell.y << " at " << at.x << ", " << at.y;
+            }
+        }
+        EXPECT_GT(twist, 1.0f) << "control: in a flat cell every way to split it is right";
     }
 
     TEST(TerrainGPUQuadtree, EdgeSnappingLeavesCornersAndTheUnsnappedInteriorAlone)

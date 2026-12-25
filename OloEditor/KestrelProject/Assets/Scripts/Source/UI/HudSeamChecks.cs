@@ -122,6 +122,15 @@ namespace Kestrel.UI
                 throw new InvalidOperationException($"Construction {id} has link {link}, expected {expected}.");
         }
 
+        // What the way to the first open run is decided by, read as the HUD reads it: one refresh, no build mode.
+        public static void CheckRuns(uint opened, uint snow)
+        {
+            var resort = new NativeResort();
+            resort.Refresh();
+            if (resort.Runs != (opened != 0, snow != 0))
+                throw new InvalidOperationException($"The HUD reads {resort.Runs}, expected {(opened != 0, snow != 0)}.");
+        }
+
         // The native fixture invokes this with the two live records published.
         public static void CheckFirstDescent(uint fixtureStaffing)
         {
@@ -183,6 +192,7 @@ namespace Kestrel.UI
             TheFeedShowsNewestFirstAndForgetsDismissed();
             TheFeedTakesOnlyEvents();
             HungryAndColdGuestsAreToldOnceADayEach();
+            WhatIsBuiltAndServesNobodySaysWhatIsMissing();
             TheResortsPanelSaysWhatIsCounted();
             EveryTooltipNamesItsKeys();
             ALiftUnderThePointerIsNamedWithItsQueueOrItsCause();
@@ -217,7 +227,7 @@ namespace Kestrel.UI
             var open = new InfoPanelContent("Larch Meadow", "Piste", new StatusBadge(">", "Open", BadgeTone.Good), "Open\nConnected\nCtrl+L close", "Detail");
             var thin = SnowServiceView.WithSnow(open, BuildingLifecycle.Open, BuildingClosures.None, 2, 125, 200, 20);
             ExpectEqual("Closed for now: not enough snow", thin.Badge.Label, "the badge names the reason");
-            ExpectEqual("Closed for now: not enough snow\n12 of 20 cm of packed snow at the thinnest place\nUsually opens in about 3 weeks\nCtrl+L close",
+            ExpectEqual("Closed for now: not enough snow\n12 of 20 cm of packed snow at the thinnest place\nUsually opens in about 20 days\nCtrl+L close",
                         thin.Summary, "what it needs, when, and the controls");
             var deep = SnowServiceView.WithSnow(open, BuildingLifecycle.Open, BuildingClosures.None, 1, 450, 200, 0);
             ExpectEqual(BadgeTone.Good, deep.Badge.Tone, "enough snow leaves the run open");
@@ -622,6 +632,122 @@ namespace Kestrel.UI
             ExpectEqual(0, ProblemList.Collect(view).Count, "25 of 543 are few");
         }
 
+        // The owner's first games: a run without snow, a day nobody came and a lift never opened looked like
+        // a game that does nothing. Each is a row with its reason, and one entry in the feed.
+        private static void WhatIsBuiltAndServesNobodySaysWhatIsMissing()
+        {
+            const ulong day = ResortCalendar.SecondsPerDay, hour = 3600;
+            const ulong lift = 3, run = 4;
+            var view = new ClockOnly { NowSeconds = 8 * hour, InSkiSeason = false };
+            var tow = new PlacedThing { Id = lift, Name = "Lift #3", Lifecycle = BuildingLifecycle.Closed, Built = view.Date };
+            var meadow = new PlacedThing { Id = run, Name = "Larch Meadow", Lifecycle = BuildingLifecycle.Closed, Built = view.Date };
+            view.Placed.Add(tow);
+            view.Placed.Add(meadow);
+            view.Placed.Add(new PlacedThing { Id = 9, Name = "Grading", Lifecycle = BuildingLifecycle.Closed });
+            view.Ready[lift] = new Readiness { Kind = BuiltKind.Lift, Link = 3 };
+            view.Ready[run] = new Readiness { Kind = BuiltKind.Piste, Snow = new SnowNeed(60, 200, 22) };
+            var events = new ResortEvents();
+            List<ResortProblem> Look(ulong now)
+            {
+                view.NowSeconds = now;
+                List<ResortProblem> problems = ProblemList.Collect(view);
+                events.Update(view, problems);
+                return problems;
+            }
+            string Rows(List<ResortProblem> problems)
+            {
+                var rows = new List<string>();
+                foreach (ResortProblem problem in problems)
+                {
+                    Expect(problem.Why.Length > 0 && problem.HasPlace, $"'{problem.What}' says why and where");
+                    Expect(!problem.Helps.StartsWith("Usually", StringComparison.Ordinal), "a forecast is nothing the player can do");
+                    rows.Add($"{(int)problem.Level} {problem.Building} {problem.What}");
+                }
+                return string.Join("|", rows);
+            }
+            int Told(string start)
+            {
+                int count = 0;
+                foreach (ResortNotification entry in events.All)
+                    count += entry.Text.StartsWith(start, StringComparison.Ordinal) ? 1 : 0;
+                return count;
+            }
+            ExpectEqual("1 3 Lift #3 is built but not tested|1 4 Larch Meadow is built but not open", Rows(Look(8 * hour)), "a grading is nothing to open");
+            tow.Lifecycle = BuildingLifecycle.TestRun;
+            ExpectEqual("1 4 Larch Meadow is built but not open", Rows(Look(9 * hour)), "a test that runs is no problem");
+            view.Ready[lift] = new Readiness { Kind = BuiltKind.Lift, Link = 3, TestDone = true };
+            ExpectEqual("1 3 Lift #3 has passed its test but is not open|1 4 Larch Meadow is built but not open", Rows(Look(10 * hour)), "a finished one is");
+            ExpectEqual(0, events.All.Count, "nobody is told while they are building before the season");
+
+            // Forgotten until the season: one entry for both, and no second one while days pass in seconds.
+            view.InSkiSeason = true;
+            Look(44 * day + 9 * hour);
+            Look(45 * day + 9 * hour);
+            ExpectEqual(1, events.All.Count, "one entry for two things");
+            ExpectEqual(1, Told("2 things you built are not open yet"), "which says how many");
+
+            // Opened, and the snow keeps the run closed.
+            tow.Lifecycle = meadow.Lifecycle = BuildingLifecycle.Open;
+            List<ResortProblem> dry = Look(46 * day + 9 * hour);
+            ExpectEqual("2 4 Larch Meadow is closed: not enough snow", Rows(dry), "the run says so");
+            ExpectEqual("6 of 20 cm of packed snow at the thinnest place.\nUsually opens in about 20 days.", dry[0].Why, "with its depth and the days it expects");
+            ExpectEqual(1, Told("Larch Meadow is closed: not enough snow. Usually opens in about 20 days."), "told with the days");
+            view.Ready[run] = new Readiness { Kind = BuiltKind.Piste, Snow = new SnowNeed(90, 200, 7) };
+            Expect(Look(50 * day + 9 * hour)[0].Why.EndsWith("Usually opens in about 7 days."), "fewer as they pass");
+            ExpectEqual(1, Told("Larch Meadow is closed"), "told once, however the days change");
+
+            // Nobody comes: the reason of the lift that is closest to serving them.
+            string Why(uint link)
+            {
+                view.Ready[lift] = new Readiness { Kind = BuiltKind.Lift, Link = link };
+                foreach (ResortProblem problem in Look(view.Now + 60))
+                    if (problem.What == "Nobody comes today")
+                        return problem.Why.Split('\n')[0];
+                return null;
+            }
+            view.Demand = new DemandToday(19, 0, 500, 500);
+            ExpectEqual(null, Why(3), "nineteen are no proof");
+            view.Demand = new DemandToday(80, 0, 500, 500);
+            ulong nine = view.NowSeconds;
+            view.NowSeconds = nine / day * day + 8 * hour + 30 * 60 - 60;
+            ExpectEqual(null, Why(3), "as the lifts open the counts are the day before's");
+            view.NowSeconds = nine;
+            ExpectEqual("Larch Meadow is closed: not enough snow.", Why(3), "the snow");
+            ExpectEqual("3 4 Nobody comes today|2 4 Larch Meadow is closed: not enough snow", Rows(Look(view.Now)), "the worst first, and it shows the run");
+            ExpectEqual(1, Told("Nobody comes today."), "told once that day");
+            Look(51 * day + 9 * hour);
+            ExpectEqual(1, Told("Nobody comes today."), "the next day's takes its place");
+            ExpectEqual(52, (int)(ResortDate.DayIndex(events.All[events.All.Count - 1].When.Year, events.All[events.All.Count - 1].When.Month, events.All[events.All.Count - 1].When.Day) -
+                                  ResortDate.DayIndex(1950, 1, 1)) + 1, "with its date");
+            view.ClosedReturn = run;
+            ExpectEqual("Larch Meadow is not open, so nobody gets back to Lift #3.", Why(3), "a piste the player has to open");
+            view.ClosedReturn = 0;
+            view.Ready[run] = new Readiness { Kind = BuiltKind.Piste, AwaitsPatrol = true };
+            ExpectEqual(null, Why(3), "every morning begins with the patrol's round");
+            view.Placed.Add(new PlacedThing { Id = 5, Name = "Dry Run" });
+            view.Ready[5] = new Readiness { Kind = BuiltKind.Piste, Snow = new SnowNeed(10, 200, 30) };
+            ExpectEqual(null, Why(3), "whatever another run lacks");
+            view.Ready.Remove(5);
+            view.NowSeconds = 51 * day + 10 * hour;
+            ExpectEqual("The patrol has not checked the piste yet.", Why(3), "the patrol, once it takes long");
+            view.Ready[run] = new Readiness { Kind = BuiltKind.Piste };
+            Expect(Why(1).Contains("back to its lower end") && Why(2).Contains("too far"), "no piste, and too far away");
+            ExpectEqual(null, Why(0), "in the first hours they may be on their way");
+            view.NowSeconds = 51 * day + 13 * hour;
+            Expect(Why(0).Contains("this morning"), "after them the day is lost");
+            view.Demand = new DemandToday(80, 0, 90_000, 6_000);
+            Expect(Why(0).Contains("900") && Why(0).Contains("60"), "a pass nobody buys");
+            view.Demand = new DemandToday(80, 1, 500, 500);
+            ExpectEqual(null, Why(3), "one guest came");
+            view.Lifts = new ILiftView[] { new ProblemLift { Id = 1, Name = "Lift #3", Status = LiftStatus.Stopped, StatusCause = LiftCauses.Describe(LiftCause.NoOperators), ConstructionObject = lift } };
+            view.Demand = new DemandToday(80, 0, 500, 500);
+            ExpectEqual(null, Why(0), "a lift that stands still has its own row");
+            view.Placed.Add(new PlacedThing { Id = 6, Name = "Lift #6" });
+            view.Ready[6] = new Readiness { Kind = BuiltKind.Lift, EverOpened = true };
+            view.NowSeconds = 51 * day + 14 * hour;
+            Expect(Why(0)?.Contains("this morning") == true, "and does not speak for one that runs");
+        }
+
         private static void TheResortsPanelSaysWhatIsCounted()
         {
             var day = new GuestDay { SatisfactionPercent = 62, Meals = 14, FoodIncome = 124_000 };
@@ -692,7 +818,7 @@ namespace Kestrel.UI
             public string Name { get; set; }
             public long BuildCost => 0;
             public ResortDate? Built { get; set; }
-            public BuildingLifecycle? Lifecycle => BuildingLifecycle.Open;
+            public BuildingLifecycle? Lifecycle { get; set; } = BuildingLifecycle.Open;
             public BuildingClosures Closures => BuildingClosures.None;
             public (int Opens, int Closes)? OperatingHours => null;
             public OloEngine.Vector3 Center => OloEngine.Vector3.Zero;
@@ -874,8 +1000,14 @@ namespace Kestrel.UI
         }
 
         // A view with just what the advance dialog reads.
-        private sealed class ClockOnly : IResortStateView, IGuestDayView
+        private sealed class ClockOnly : IResortStateView, IGuestDayView, IReadinessView
         {
+            public readonly Dictionary<ulong, Readiness> Ready = new Dictionary<ulong, Readiness>();
+            public ulong ClosedReturn;
+            public Readiness? ReadinessOf(ulong id) => Ready.TryGetValue(id, out Readiness it) ? it : (Readiness?)null;
+            public ulong ClosedReturnOf(ulong lift) => ClosedReturn;
+            public DemandToday? Demand { get; set; }
+            public bool HasPatrollers { get; set; } = true;
             public GuestDay Today { get; set; }
             public ResortCalendar Cal = new ResortCalendar(1950, 1, 1, 8 * 3600 + 30 * 60);
             public ulong NowSeconds;
@@ -894,6 +1026,7 @@ namespace Kestrel.UI
             public bool Advancing { get; set; }
             public bool InSkiSeason { get; set; } = true;
             public ClockEvent? StoppedBy { get; set; }
+            public uint StopCode { get; set; }
             public SimSpeed LastRunningSpeed => SimSpeed.Speed1;
             public SimSpeed MaxSpeed => SimSpeed.Speed5;
             public string StopReason => null;
@@ -904,7 +1037,7 @@ namespace Kestrel.UI
             public IReadOnlyList<ResortNotification> Notifications => null;
             public ILiftView FindLift(int id) => null;
             public IReadOnlyList<IBuildingView> Buildings => Placed;
-            public IBuildingView FindBuilding(ulong id) => null;
+            public IBuildingView FindBuilding(ulong id) => Placed.Find(thing => thing.Id == id);
             public long Revision => 0;
         }
 
@@ -1042,6 +1175,31 @@ namespace Kestrel.UI
             ExpectEqual(null, dialog.Follow(view, commands, false), "an alert ends the way there");
             Expect(!dialog.IsUnderWay, "for good");
             ExpectEqual(3, commands.Advances.Count, "nothing follows an alert");
+
+            // A run that gets its snow during a day ends the way there at once, whatever the player ticked.
+            dialog.Open(view);
+            if (dialog.IsStopTicked(ClockEvent.Alert))
+                dialog.Toggle(ClockEvent.Alert);
+            dialog.Submit(view, commands);
+            Expect((commands.Advances[3].StopMask & ClockEvents.Bit(ClockEvent.Alert)) != 0, "the first look waits for the snow's alert");
+            Stop(47 * day + morning, ClockEvent.LiftsOpen);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "no snow in the morning");
+            Expect((commands.Advances[4].StopMask & ClockEvents.Bit(ClockEvent.Alert)) != 0, "and so does every further one");
+            Stop(47 * day + 9 * 3600, ClockEvent.Alert);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "another alert, which the player does not stop for");
+            ExpectEqual(6, commands.Advances.Count, "so it goes on");
+            Stop(47 * day + 9 * 3600 + 60, ClockEvent.Alert);
+            ExpectEqual(null, dialog.Follow(view, commands, true), "also with snow on the run: at night or before the season nobody can ski on it");
+            ExpectEqual(7, commands.Advances.Count, "and goes on");
+            view.StopCode = ClockEvents.FirstRunOpen;
+            Stop(47 * day + 10 * 3600, ClockEvent.Alert);
+            ExpectEqual(AdvanceTarget.FirstRun, dialog.Follow(view, commands, true), "at ten the run opens, and the clock stands");
+            ExpectEqual(7, commands.Advances.Count, "it does not go on to the next morning");
+            dialog.Open(view);
+            Expect(!dialog.Submit(view, commands, runHasSnow: true), "there is nothing to wait for any more");
+            ExpectEqual("Cannot advance: a piste is open already", dialog.StatusText(view), "and it says so");
+            ExpectEqual("a run has enough snow", ClockEvents.Cause((uint)ClockEvent.Alert, ClockEvents.FirstRunOpen), "and says why");
+            ExpectEqual("resort alert", ClockEvents.Cause((uint)ClockEvent.Alert, 1751), "another alert keeps its name");
         }
 
         private static void ANewGameBeforeItsSeasonSaysOnceWhatToDo()
@@ -1200,6 +1358,10 @@ namespace Kestrel.UI
             ExpectEqual(remedy, problems[3].Helps, "and so is what helps");
             Expect(!problems[0].HasPlace && problems[1].HasPlace, "money has no place to show, a lift does");
             ExpectEqual(0, ProblemList.Collect(new ClockOnly()).Count, "nothing published, nothing wrong");
+            // A serious row threw in the theme without a form, and the rows after it kept their old words.
+            foreach (KestrelForm form in Enum.GetValues(typeof(KestrelForm)))
+                foreach (ProblemLevel level in Enum.GetValues(typeof(ProblemLevel)))
+                    Expect(!ProblemsPanel.HasTriangle(form, level) || level == ProblemLevel.Serious, $"{form} draws a row of level {level}");
         }
 
         // Every part a form cuts, in every theme with one: usable numbers, and an ink that reads at 4.5:1
