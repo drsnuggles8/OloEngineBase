@@ -245,10 +245,11 @@ namespace OloEngine::Tests
             EXPECT_NEAR(red(card), 1.0f, kUnitTolerance) << name << ": a card leaning towards the viewer turned its relief over.";
             EXPECT_NEAR(green(card), 1.0f, kUnitTolerance) << name << ": a card leaning away from the viewer turned its relief over.";
         }
+        constexpr f32 kHalfFloatTolerance = 1e-3f; // the target cannot hold 0.6 more closely
         for (const auto& [card, name] : { std::pair{ CaseFarCardYUp, "screen y up (OpenGL)" }, std::pair{ CaseFarCardYDown, "screen y down (Vulkan)" } })
         {
-            EXPECT_NEAR(red(card), 0.6f, kUnitTolerance) << name << ": a mesh's far card seen from below mirrored its relief.";
-            EXPECT_NEAR(green(card), 0.6f, kUnitTolerance) << name << ": a mesh's far card seen from below turned its relief over.";
+            EXPECT_NEAR(red(card), 0.6f, kHalfFloatTolerance) << name << ": a mesh's far card seen from below mirrored its relief.";
+            EXPECT_NEAR(green(card), 0.6f, kHalfFloatTolerance) << name << ": a mesh's far card seen from below turned its relief over.";
         }
         EXPECT_NEAR(red(CaseCloseUp), 1.0f, kUnitTolerance) << "a leaf seen close up was taken for one without texcoords and lost its relief.";
         EXPECT_NEAR(green(CaseCloseUp), 1.0f, kUnitTolerance) << "a leaf seen close up was taken for one without texcoords and lost its relief.";

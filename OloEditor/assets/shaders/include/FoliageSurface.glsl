@@ -266,10 +266,21 @@ bool oloLeafEnabled()
     return u_LeafTransmit.w > 0.0;
 }
 
-mat3 oloFoliageTangentFrame(vec3 worldPos, vec2 uv, vec3 N, vec3 V)
+// What the tangent frame and the mip level of the leaf's maps are taken from. The
+// fragment program takes these BEFORE its first discard and hands them in: after it
+// a quad has lost lanes, and on OpenGL every pixel at the edge of a cutout then had
+// no frame and read the wrong mip level (glsl-shaders.md rule 31).
+struct OloFoliageDerivatives
 {
-    return oloFoliageTangentFrameFrom(dFdx(worldPos), dFdy(worldPos), dFdx(uv), dFdy(uv), N,
-                                      oloFoliageFront(N, V, u_MeshParams));
+    vec3 PositionDx;
+    vec3 PositionDy;
+    vec2 UVDx;
+    vec2 UVDy;
+};
+
+OloFoliageDerivatives oloFoliageDerivatives(vec3 worldPos, vec2 uv)
+{
+    return OloFoliageDerivatives(dFdx(worldPos), dFdy(worldPos), dFdx(uv), dFdy(uv));
 }
 
 struct OloFoliageSurface
@@ -299,7 +310,7 @@ struct OloFoliageSurface
 // missing map falls back to.
 //
 // `V` is surface -> eye, unit.
-OloFoliageSurface oloFoliageSampleSurface(vec3 worldPos, vec3 geometricNormal, vec2 uv,
+OloFoliageSurface oloFoliageSampleSurface(OloFoliageDerivatives derivatives, vec3 geometricNormal, vec2 uv,
                                           vec3 V, vec3 tint, vec4 albedoSample)
 {
     OloFoliageSurface s;
@@ -317,11 +328,12 @@ OloFoliageSurface oloFoliageSampleSurface(vec3 worldPos, vec3 geometricNormal, v
 
     if (oloLeafHasMap(OLO_LEAF_MAP_NORMAL))
     {
-        vec3 tn = texture(u_LeafNormalMap, uv).xyz * 2.0 - 1.0;
+        vec3 tn = textureGrad(u_LeafNormalMap, uv, derivatives.UVDx, derivatives.UVDy).xyz * 2.0 - 1.0;
         // Strength scales the tangential components only, so 0 is exactly the
         // geometric normal and 1 is exactly the map.
         tn.xy *= u_LeafSurface.y;
-        mat3 TBN = oloFoliageTangentFrame(worldPos, uv, N, V);
+        mat3 TBN = oloFoliageTangentFrameFrom(derivatives.PositionDx, derivatives.PositionDy, derivatives.UVDx,
+                                              derivatives.UVDy, N, oloFoliageFront(N, V, u_MeshParams));
         vec3 mapped = TBN * tn;
         float len = length(mapped);
         N = (len > 1e-5) ? (mapped / len) : N;
@@ -333,7 +345,7 @@ OloFoliageSurface oloFoliageSampleSurface(vec3 worldPos, vec3 geometricNormal, v
     // says it means.
     s.Roughness = u_LeafSurface.x;
     if (oloLeafHasMap(OLO_LEAF_MAP_ROUGHNESS))
-        s.Roughness *= texture(u_LeafRoughnessMap, uv).r;
+        s.Roughness *= textureGrad(u_LeafRoughnessMap, uv, derivatives.UVDx, derivatives.UVDy).r;
     s.Roughness = clamp(s.Roughness, 0.02, 1.0);
 
     // Thickness: the authored scale, modulated by the map. With no map the
@@ -343,7 +355,7 @@ OloFoliageSurface oloFoliageSampleSurface(vec3 worldPos, vec3 geometricNormal, v
     s.SnowCatch = 1.0;
     if (oloLeafHasMap(OLO_LEAF_MAP_THICKNESS))
     {
-        vec2 thicknessAndCatch = texture(u_LeafThicknessMap, uv).rg;
+        vec2 thicknessAndCatch = textureGrad(u_LeafThicknessMap, uv, derivatives.UVDx, derivatives.UVDy).rg;
         s.Thickness *= thicknessAndCatch.r;
         s.SnowCatch = thicknessAndCatch.g;
     }

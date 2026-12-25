@@ -1219,8 +1219,18 @@ settled which picture is right: the old order with `textureGrad` and derivatives
 `discard` came within 18 pixels of the new order, and stayed 500 or more away from the old one.
 
 Pinned by `DecalReceiverFacing.EveryDecalShaderSamplesBeforeItsFirstDiscard` and
-`FoliageDepthNormalPrepassShader.TheCutoutIsSampledBeforeTheFirstDiscard`. The leaf surface maps and
-the masked PBR, water and fluid shaders still sample after a `discard`; whether any of them shows it
+`FoliageDepthNormalPrepassShader.TheCutoutIsSampledBeforeTheFirstDiscard`.
+
+A hand-written `dFdx` / `dFdy` breaks the same way. The leaves' tangent frame was built after the alpha
+test, and their normal, roughness and thickness maps were sampled there. On OpenGL (RTX 4090) the
+pixels at the edge of every cutout had no frame and the wrong mip level. A spruce bough close up
+differed from Vulkan by more than 4/255 on 65,000 of 518,400 pixels, and on 178 once the derivatives
+were taken first and handed to `textureGrad`. Moving only the frame made the whole tree no better: fix
+both halves together. Vulkan showed the right picture all along (#2171). Pinned by
+`TheLeafFrameTakesItsDerivativesBeforeTheFirstDiscard` in the same suite and the `Cutout` shape of
+`FoliageLeafReliefEvidence`.
+
+The masked PBR, water and fluid shaders still sample after a `discard`; whether any of them shows it
 is open (#2198).
 
 ## 13. The cross product of two screen derivatives changes sign on Vulkan

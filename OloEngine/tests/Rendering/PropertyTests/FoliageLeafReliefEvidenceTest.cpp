@@ -10,6 +10,7 @@
 //   Mesh      the near mesh from its front.
 //   MeshBack  the same leaves from behind, the sun on that side too.
 //   Closeup   the near mesh with less than a millimetre of leaf to the pixel.
+//   Cutout    the near mesh with every fourth pixel or so at the edge of a hole.
 //   MeshCard  the card a layer with a mesh draws beyond the hand-over.
 //   SlopeCard that card on a hillside, seen from the foot of the slope. The leaf
 //             leans back, so its card's normal points up and is turned round below
@@ -77,6 +78,7 @@ namespace OloEngine::Tests
             bool FromBehind;
             f32 FieldOfView;
             bool OnSlope = false;
+            bool HasHoles = false;
         };
     } // namespace
 
@@ -131,16 +133,26 @@ namespace OloEngine::Tests
             return file;
         }
 
+        // White, with upright slits: four texels of leaf, four of hole.
+        static void WriteHoles(const char* name)
+        {
+            constexpr int size = 64;
+            std::vector<u8> pixels;
+            for (int texel = 0; texel < size * size; ++texel)
+                pixels.insert(pixels.end(), { 255, 255, 255, static_cast<u8>(texel % 8 < 4 ? 255 : 0) });
+            EXPECT_NE(stbi_write_png(TempFile(name).string().c_str(), size, size, 4, pixels.data(), size * 4), 0);
+        }
+
         // An upright leaf facing +Z, u to the viewer's right and v up. An OBJ's v runs
         // down in this engine (Model's import turns it), hence the vt values. The
         // material's map is what lets the layer's far card stand in for the mesh.
         // `leanBack` tilts it: the leaf's mean normal, which its far card is lit with,
         // then points up.
-        [[nodiscard]] static std::string WriteLeaf(const std::string& name, f32 leanBack)
+        [[nodiscard]] static std::string WriteLeaf(const std::string& name, f32 leanBack, const std::string& albedo = "White.png")
         {
-            std::ofstream(TempFile("Leaf.mtl")) << "newmtl Leaf\nKd 1 1 1\nmap_Kd White.png\n";
-            const std::filesystem::path file = TempFile(name);
-            std::ofstream(file) << "mtllib Leaf.mtl\no Leaf\n"
+            std::ofstream(TempFile(name + ".mtl")) << "newmtl Leaf\nKd 1 1 1\nmap_Kd " << albedo << "\n";
+            const std::filesystem::path file = TempFile(name + ".obj");
+            std::ofstream(file) << "mtllib " << name << ".mtl\no Leaf\n"
                                 << "v -0.5 0 0\nv 0.5 0 0\nv 0.5 1 " << -leanBack << "\nv -0.5 1 " << -leanBack << "\n"
                                 << "vt 0 1\nvt 1 1\nvt 1 0\nvt 0 0\n"
                                    "vn 0 0 1\nusemtl Leaf\n"
@@ -182,15 +194,18 @@ namespace OloEngine::Tests
         Renderer3D::ApplyRendererSettings();
 
         const std::string white = WriteTexture("White.png", { 255, 255, 255, 255 });
-        const std::string leaf = WriteLeaf("Leaf.obj", 0.0f);
-        const std::string leafLeaningBack = WriteLeaf("LeafLeaningBack.obj", 3.0f);
+        const std::string leaf = WriteLeaf("Leaf", 0.0f);
+        const std::string leafLeaningBack = WriteLeaf("LeafLeaningBack", 3.0f);
+        WriteHoles("Holes.png");
+        const std::string leafWithHoles = WriteLeaf("LeafWithHoles", 0.0f, "Holes.png");
         // Tangent-space (0, +-0.57, 0.82): a lean of 35 degrees.
         const std::string up = WriteTexture("Up.png", { 128, 200, 232, 255 });
         const std::string down = WriteTexture("Down.png", { 128, 55, 232, 255 });
 
-        constexpr std::array<Shape, 6> shapes{ { { "Mesh", true, true, false, 30.0f },
+        constexpr std::array<Shape, 7> shapes{ { { "Mesh", true, true, false, 30.0f },
                                                  { "MeshBack", true, true, true, 30.0f },
                                                  { "Closeup", true, true, false, 0.6f },
+                                                 { "Cutout", true, true, false, 30.0f, false, true },
                                                  { "MeshCard", true, false, false, 30.0f },
                                                  { "FlatCard", false, false, false, 30.0f },
                                                  // Last: it makes the ground a slope.
@@ -225,6 +240,7 @@ namespace OloEngine::Tests
             FoliageLayer layer;
             layer.Name = "Leaves";
             layer.MeshPath = !shape.HasMesh ? std::string{} : shape.OnSlope ? leafLeaningBack
+                                                          : shape.HasHoles  ? leafWithHoles
                                                                             : leaf;
             layer.AlbedoPath = white;
             layer.Density = 0.3f;
