@@ -534,7 +534,7 @@ class LiveEditor:
         return self.tool("olo_perf_snapshot")["renderFrameNumber"]
 
     def frame(self, before: int) -> tuple[dict, dict]:
-        """The work and the times of a frame drawn at the pose set after frame `before` was the last published one.
+        """The work and the times of a frame drawn at the pose, where `before` was the last published frame once the pose was set.
 
         The editor goes on drawing the paused world, so this need not be the very frame of the screenshot."""
         # The frame after it may have been drawn before the pose, and only the next one publishes it.
@@ -583,8 +583,9 @@ def command_live(args) -> int:
     for checked in read_rows(out / "check"):
         if checked["picture"] > 0:
             editor.step(plan.get("steps_per_picture", 1))
-        drawn = editor.frame_number()
         editor.pose(camera, checked["camera"])
+        # Only after the whole pose: frames published while it was set may show the camera half moved.
+        drawn = editor.frame_number()
         # Rendered fresh at the new pose, with the world held.
         shot = editor.tool("olo_screenshot", forceFrame=True, settleFrames=args.settle, maxWidth=min(4096, plan.get("picture", {}).get("width", 1920)),
                            path=f"films/{plan['id']}-{checked['picture']:04}.png")
