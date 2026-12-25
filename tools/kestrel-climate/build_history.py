@@ -6,7 +6,7 @@ See the content NOTICE.txt for attribution and OloEditor/KestrelProject/docs/val
 weather-history.md for the period, the gaps and the comparison with the simulated snow.
 
 A missing measurement stays missing: the file marks it, and the game fills that value from its
-climate model (Climate::GenerateDay with an Observation), so the model exists once.
+climate model (Climate::CompleteDay), so the model exists once.
 The raw responses (about 3 MB each) are kept outside the repository. GeoSphere corrects old values
 now and then, so --check compares with whatever the cache holds: delete the cache to fetch again.
 """

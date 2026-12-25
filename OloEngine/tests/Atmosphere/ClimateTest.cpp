@@ -331,6 +331,35 @@ namespace OloEngine
         EXPECT_NEAR(warmDay.Summit.PrecipitationMm, 10.0f * (0.25f + 2.25f * expectedWarmRoll * expectedWarmRoll), 1.0e-3f);
     }
 
+    TEST(ClimateTest, AStormsPhaseFollowsTheOtherStationsMeasuredTemperature)
+    {
+        auto normals = TwoStations();
+        auto& summit = normals.Summit.Months[0];
+        summit.SharedTemperatureWeight = 1.0f;
+        summit.ColdPrecipitationScale = 0.5f;
+        summit.WarmPrecipitationScale = 1.25f;
+        // Only the summit's water was measured there. Its temperature follows the valley's, whatever was drawn.
+        const auto hours = [&](f32 valleyC, f32 temperatureRoll)
+        {
+            auto rolls = kRolls;
+            rolls.Temperature = temperatureRoll;
+            Climate::Observation measured;
+            measured.Station.TemperatureC = valleyC;
+            measured.Summit.PrecipitationMm = 10.0f;
+            const auto day = Climate::CompleteDay(normals, 0, 30, nullptr, false, rolls, measured);
+            EXPECT_EQ(day.Summit.TemperatureC <= -1.0f, valleyC < 0.0f);
+            return day.PrecipitationHours;
+        };
+        const auto hoursAt = [](f32 scale)
+        { return static_cast<u8>(3.0f + 15.0f * std::sqrt((1.0f / scale - 0.25f) / 2.25f)); };
+        for (const f32 roll : { 0.01f, 0.5f, 0.99f })
+        {
+            SCOPED_TRACE(roll);
+            EXPECT_EQ(hours(-8.0f, roll), hoursAt(0.5f));
+            EXPECT_EQ(hours(8.0f, roll), hoursAt(1.25f));
+        }
+    }
+
     TEST(ClimateTest, PresentationTargetsReflectTheLocalSample)
     {
         WeatherStateComponent director;

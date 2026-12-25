@@ -130,7 +130,8 @@ winters by more: 1989/90 on Schmittenhöhe had 63 cm and gets 11, 1974/75 had 19
    −39% (66.0 cm against 108.2 cm).
 2. **The valley sits at 0 °C.** Its winter mean is −0.2 °C in the 1950s and 1.7 °C in 1984–2025.
    Lowering the valley readings by 0.5 °C raises the simulated snow of 1984–1999 by 42% (from
-   7.7 to 11.0 cm), so the change of site alone moves the result from one side to the other.
+   7.7 to 11.0 cm). The measured depth is 15.5 cm, so half a degree closes less than half of the
+   gap: the change of site explains a part of the error, not all of it.
 3. **Wet days near freezing.** On days with 5 mm or more and a mean of 0 to 1 °C (196 days) the
    valley gained 0.30 cm per millimetre, and the simulation 0.03. The game gives a wet, overcast
    day the same temperature range as a clear one, so its afternoon rains and melts.

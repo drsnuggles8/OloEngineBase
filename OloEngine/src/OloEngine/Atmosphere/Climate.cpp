@@ -273,41 +273,51 @@ namespace OloEngine::Climate
         const f32 summitDraw = (previous ? previous->SummitTemperatureAnomaly * kTemperatureMemory : 0.0f) + SignedUniform(drawn.SummitTemperature);
 
         Day day;
-        // The larger of the two storms sets how long it lasts.
-        const auto stationTemperature = [&](const StationNormals& station, const std::optional<f32>& measuredTemperature, f32 anomaly)
+        // The two anomalies follow the measured temperatures. They depend on the storm's amount.
+        const auto setAnomalies = [&]
         {
-            return measuredTemperature ? *measuredTemperature : GenerateStation(station, month, daysInMonth, anomaly, day, true, drawn).TemperatureC;
+            const auto valleyMeasured = TemperatureAnomalyOf(normals.Valley, month, daysInMonth, day, valleyWet, drawn, measured.Station.TemperatureC);
+            const auto summitMeasured = TemperatureAnomalyOf(normals.Summit, month, daysInMonth, day, summitWet, drawn, measured.Summit.TemperatureC);
+            f32 valleyAnomaly = valleyMeasured.value_or(valleyDraw);
+            f32 independent = summitDraw;
+            if (summitMeasured && valleyMeasured)
+            {
+                if (own > 0.0f)
+                    independent = (*summitMeasured - shared * valleyAnomaly) / own;
+            }
+            else if (summitMeasured)
+            {
+                // Turn the draw around the measured sum: the sum is exact and the
+                // valley keeps its usual correlation with the summit.
+                valleyAnomaly = shared * *summitMeasured + own * valleyDraw;
+                independent = own * *summitMeasured - shared * valleyDraw;
+            }
+            day.TemperatureAnomaly = std::clamp(valleyAnomaly, -kTemperatureAnomalyRange, kTemperatureAnomalyRange);
+            day.SummitTemperatureAnomaly = std::clamp(independent, -kTemperatureAnomalyRange, kTemperatureAnomalyRange);
         };
+        const auto temperatureOf = [&](const StationNormals& station, const StationObservation& observed, f32 anomaly)
+        {
+            return observed.TemperatureC ? *observed.TemperatureC : GenerateStation(station, month, daysInMonth, anomaly, day, true, drawn).TemperatureC;
+        };
+
+        // The amount follows from the measured water and whether it fell as snow. A temperature nobody
+        // measured is estimated with the drawn amount, from what the other station measured.
+        setAnomalies();
         const f32 valleyAmount = valleyWater && valleyWet
-                                     ? AmountRoll(valley, daysInMonth, *valleyWater, stationTemperature(normals.Valley, measured.Station.TemperatureC, valleyDraw))
+                                     ? AmountRoll(valley, daysInMonth, *valleyWater, temperatureOf(normals.Valley, measured.Station, day.TemperatureAnomaly))
                                      : 0.0f;
         const f32 summitAmount = summitWater && summitWet
                                      ? AmountRoll(summit, daysInMonth, *summitWater,
-                                                  stationTemperature(normals.Summit, measured.Summit.TemperatureC, shared * valleyDraw + own * summitDraw))
+                                                  temperatureOf(normals.Summit, measured.Summit, shared * day.TemperatureAnomaly + own * day.SummitTemperatureAnomaly))
                                      : 0.0f;
         if ((valleyWater && valleyWet) || (summitWater && summitWet))
+        {
+            // The larger of the two storms sets how long it lasts.
             drawn.Amount = std::max(valleyAmount, summitAmount);
-
+            setAnomalies();
+        }
         day.PrecipitationStartHour = static_cast<u8>(24.0f * drawn.PrecipitationWindow);
         day.PrecipitationHours = static_cast<u8>(3.0f + 15.0f * drawn.Amount);
-        const auto valleyMeasured = TemperatureAnomalyOf(normals.Valley, month, daysInMonth, day, valleyWet, drawn, measured.Station.TemperatureC);
-        const auto summitMeasured = TemperatureAnomalyOf(normals.Summit, month, daysInMonth, day, summitWet, drawn, measured.Summit.TemperatureC);
-        f32 valleyAnomaly = valleyMeasured.value_or(valleyDraw);
-        f32 independent = summitDraw;
-        if (summitMeasured && valleyMeasured)
-        {
-            if (own > 0.0f)
-                independent = (*summitMeasured - shared * valleyAnomaly) / own;
-        }
-        else if (summitMeasured)
-        {
-            // Turn the draw around the measured sum: the sum is exact and the
-            // valley keeps its usual correlation with the summit.
-            valleyAnomaly = shared * *summitMeasured + own * valleyDraw;
-            independent = own * *summitMeasured - shared * valleyDraw;
-        }
-        day.TemperatureAnomaly = std::clamp(valleyAnomaly, -kTemperatureAnomalyRange, kTemperatureAnomalyRange);
-        day.SummitTemperatureAnomaly = std::clamp(independent, -kTemperatureAnomalyRange, kTemperatureAnomalyRange);
 
         day.Station = GenerateStation(normals.Valley, month, daysInMonth, day.TemperatureAnomaly, day, valleyWet, drawn);
         day.Summit = GenerateStation(normals.Summit, month, daysInMonth, shared * day.TemperatureAnomaly + own * day.SummitTemperatureAnomaly,
