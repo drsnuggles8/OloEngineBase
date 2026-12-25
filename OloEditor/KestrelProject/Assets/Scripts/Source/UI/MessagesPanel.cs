@@ -111,10 +111,10 @@ namespace Kestrel.UI
             : view is IDemandView network && network.IsPiste(thing) ? MessageTopic.Piste : MessageTopic.Building;
     }
 
-    /// <summary>The messages at the upper right (#2288): a line each, the newest on top, with the sign of what it is
+    /// <summary>The messages at the upper left, under the readouts (#2288, #2307): a line each, the newest on top, with the sign of what it is
     /// about. Resting the pointer on one opens it, and it stays open until the pointer leaves them all, so that nothing
-    /// moves away under the pointer. Older ones are behind the bell. They stand left of a panel at the right edge, and
-    /// wait while another panel takes their place.</summary>
+    /// moves away under the pointer. Older ones are behind the bell. Beside a panel that stands
+    /// in their place they start right of it, and wait where that leaves no room.</summary>
     internal sealed class MessagesPanel
     {
         /// <summary>The lines the scene has; <see cref="Newest"/> of them are shown until the bell is pressed.</summary>
@@ -146,7 +146,7 @@ namespace Kestrel.UI
         private int? m_Pointed;  // the row the pointer rests on
         private float m_Rested, m_Left;
         private int m_Revision = 1;
-        private (int Revision, float Right, float Floor, int Layout, float Growth, int Style, int Blocked) m_Laid;
+        private (int Revision, Vector4 Room, int Layout, float Growth, int Style) m_Laid;
 
         public MessagesPanel(Func<string, Entity> find)
         {
@@ -310,63 +310,45 @@ namespace Kestrel.UI
         // What to do first is open from the start: nobody knows yet that a message can be opened.
         private bool IsOpen(ResortNotification message) => message.More.Length > 0 && (message.Kind == NotificationKind.Hint || m_Open.Contains(message.Id));
 
-        /// <summary>Lays the lines out below the speeds, their right edge at <paramref name="right"/>. Returns where they
-        /// end, or 0 when nothing is shown.</summary>
-        /// <param name="blockers">The panels that stand to the left of the right edge; hidden ones are empty.</param>
-        public float Lay(float right, float floor, params Vector4[] blockers)
+        /// <summary>Lays the lines out from the upper left corner of <paramref name="room"/> (left, top, right, bottom on
+        /// the canvas) down. Where the room is, is decided in one place: KestrelHud.RoomForMessages.</summary>
+        public void Lay(Vector4 room)
         {
             if (m_Rect == null)
-                return 0;
-            int blocked = 0;
-            foreach (Vector4 box in blockers)
-                blocked = blocked * 31 + (int)box.X * 7 + (int)box.Y * 5 + (int)box.Z * 3 + (int)box.W;
-            var key = (m_Revision, right, floor, HudLayout.Revision, UiText.Growth, KestrelStyle.Version, blocked);
+                return;
+            var key = (m_Revision, room, HudLayout.Revision, UiText.Growth, KestrelStyle.Version);
             if (key.Equals(m_Laid))
-                return Bottom;
+                return;
             m_Laid = key;
 
-            float g = UiText.Growth, width = Math.Min(HudLayout.Grow(KestrelChrome.Px(340), 0.4f), right - HudLayout.RailRight - KestrelStyle.PanelGap);
-            float left = right - width, top = left < HudLayout.BarRight + KestrelStyle.PanelGap ? Math.Max(HudLayout.RightTop, HudLayout.LeftTop) : HudLayout.RightTop;
-            float tall = Math.Min(floor - top, HudLayout.Canvas.Y * (ShowsOlder ? 0.7f : 0.5f)), gap = KestrelChrome.Px(6);
+            float g = UiText.Growth, width = Math.Min(HudLayout.Grow(KestrelChrome.Px(340), 0.4f), room.Z - room.X);
+            float tall = Math.Min(room.W - room.Y, HudLayout.Canvas.Y * (ShowsOlder ? 0.7f : 0.5f)), gap = KestrelChrome.Px(6);
             float bell = UiText.Line(m_BellLabel) + KestrelChrome.Px(12), y = 0;
-            bool room = width >= KestrelChrome.Px(200);
+            bool fits = width >= KestrelChrome.Px(200) * Math.Min(g, 1.5f);
             m_Shown = 0;
             for (int i = 0; i < Rows; ++i)
             {
-                bool on = room && i == m_Shown && i < m_Listed.Count;
+                bool on = fits && i == m_Shown && i < m_Listed.Count;
                 float height = on ? LayRow(i, y, width, g) : 0;
                 // The bell stands below them.
-                on &= y + height <= tall - bell - gap && !Covers(blockers, left, top + y, right, top + y + height);
+                on &= y + height <= tall - bell - gap;
                 m_Visibility.SetShown(m_Row[i], on);
                 if (!on)
                     continue;
                 ++m_Shown;
                 y += height + gap;
             }
-            y += LayFoot(y, width, bell, room && m_All.Count > 0 && y + bell <= tall && !Covers(blockers, left, top + y, right, top + y + bell));
-            var at = new Vector2(right - HudLayout.Canvas.X, top);
+            y += LayFoot(y, width, bell, fits && m_All.Count > 0 && y + bell <= tall);
+            var at = new Vector2(room.X, room.Y);
             var size = new Vector2(width, Math.Max(1, y));
             if (Math.Abs(m_Rect.AnchoredPosition.X - at.X) > 0.25f || Math.Abs(m_Rect.AnchoredPosition.Y - at.Y) > 0.25f)
                 m_Rect.AnchoredPosition = at;
             if (Math.Abs(m_Rect.SizeDelta.X - size.X) > 0.25f || Math.Abs(m_Rect.SizeDelta.Y - size.Y) > 0.25f)
                 m_Rect.SizeDelta = size;
-            Bottom = y > 0 ? top + y : 0;
-            Left = y > 0 ? left : HudLayout.Canvas.X;
-            return Bottom;
+            m_IsShown = y > 0;
         }
 
-        /// <summary>Where the messages end, or 0 while none is shown, and where they start.</summary>
-        public float Bottom { get; private set; }
-        public float Left { get; private set; } = 1280;
-
-        private static bool Covers(Vector4[] boxes, float left, float top, float right, float bottom)
-        {
-            var place = new Vector4(left, top, right, bottom);
-            foreach (Vector4 box in boxes)
-                if (box.Z > 0 && PanelFrame.Overlap(box, place))
-                    return true;
-            return false;
-        }
+        private bool m_IsShown;
 
         // The sign, the line and its time; under them what an open one adds.
         private float LayRow(int i, float y, float width, float g)
@@ -418,22 +400,22 @@ namespace Kestrel.UI
             bool bell = room && older > 0, back = room && ShowsOlder;
             m_Visibility.SetShown(m_Bell, bell);
             m_Visibility.SetShown(m_Back, back);
-            float right = width, padX = KestrelChrome.Px(14);
+            float x = 0, padX = KestrelChrome.Px(14), between = KestrelChrome.Px(8);
             if (bell)
             {
                 SetText(m_BellLabel, $"{HudFormat.Number(older)} earlier");
-                float icon = UiText.Line(m_BellLabel) * 0.8f, words = UiText.Width(m_BellLabel), wide = 2 * padX + icon + KestrelChrome.Px(8) + words;
-                m_Visibility.Place(m_Bell, new Vector2(right - wide, y), new Vector2(wide, height));
+                float icon = UiText.Line(m_BellLabel) * 0.8f, words = UiText.Width(m_BellLabel), wide = 2 * padX + icon + between + words;
+                m_Visibility.Place(m_Bell, new Vector2(0, y), new Vector2(wide, height));
                 m_Visibility.Place(m_BellIcon?.Entity, new Vector2(padX, (height - icon) * 0.5f), new Vector2(icon, icon));
-                m_Visibility.Place(m_BellLabel?.Entity, new Vector2(padX + icon + KestrelChrome.Px(8), 0), new Vector2(words, height));
-                right -= wide + KestrelChrome.Px(8);
+                m_Visibility.Place(m_BellLabel?.Entity, new Vector2(padX + icon + between, 0), new Vector2(words, height));
+                x = wide + between;
             }
             if (back)
             {
                 float wide = UiText.Width(m_BackLabel) + 2 * padX;
-                // Under the bell's own line where both do not fit.
-                bool below = right - wide < 0;
-                m_Visibility.Place(m_Back, new Vector2(below ? width - wide : right - wide, below ? y + height + KestrelChrome.Px(6) : y), new Vector2(wide, height));
+                // Under the bell where both do not fit.
+                bool below = x > 0 && x + wide > width;
+                m_Visibility.Place(m_Back, new Vector2(below ? 0 : x, below ? y + height + KestrelChrome.Px(6) : y), new Vector2(wide, height));
                 m_Visibility.Place(m_BackLabel?.Entity, Vector2.Zero, new Vector2(wide, height));
                 if (below)
                     return 2 * height + KestrelChrome.Px(6);
@@ -444,7 +426,7 @@ namespace Kestrel.UI
         /// <summary>Whether the pointer is over a line or the bell; the gaps between them are the mountain's.</summary>
         public bool Contains(Vector2 cursor, Vector2 viewport)
         {
-            if (Bottom <= 0 || !CanvasRect.Contains(m_Root, cursor, viewport, KestrelStyle.CanvasSize))
+            if (!m_IsShown || !CanvasRect.Contains(m_Root, cursor, viewport, KestrelStyle.CanvasSize))
                 return false;
             var root = new[] { m_Root };
             for (int i = 0; i < m_Shown; ++i)

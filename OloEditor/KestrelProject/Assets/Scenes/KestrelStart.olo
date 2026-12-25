@@ -1554,11 +1554,11 @@ Entities:
         - 228800000000101
         - 228800000000104
     UIRectTransformComponent:
-      AnchorMin: [1, 0]
-      AnchorMax: [1, 0]
-      AnchoredPosition: [-320, 600]
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [78, 52]
       SizeDelta: [420, 112]
-      Pivot: [1, 0]
+      Pivot: [0, 0]
   - Entity: 173000000001037
     TagComponent:
       Tag: Lift Panel

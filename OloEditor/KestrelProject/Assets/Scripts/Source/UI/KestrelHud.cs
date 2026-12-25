@@ -1503,7 +1503,8 @@ namespace Kestrel.UI
                 PresentAdvance();
             }
 
-            float edge = HudLayout.Canvas.X - HudLayout.Margin + KestrelStyle.PanelGap, above = LayMessages();
+            float edge = HudLayout.Canvas.X - HudLayout.Margin + KestrelStyle.PanelGap, above = 0;
+            m_Messages.Lay(RoomForMessages());
             bool covered = false;
             int open = 0, bit = 1;
             float free = HudLayout.Canvas.Y - HudLayout.Margin - HudLayout.LegendLeast - KestrelStyle.PanelGap;
@@ -1548,19 +1549,27 @@ namespace Kestrel.UI
             HudLayout.Set(freeRight: edge - KestrelStyle.PanelGap);
         }
 
-        // The messages keep left of what stands at the right edge, over the legend, and wait while a panel stands in their place.
-        private float LayMessages()
+        // Where the messages stand, and the only place that says so (#2307): under the readouts, right of the tools. A panel
+        // that is open there moves them to its right side, as far as what stands at the right edge leaves room.
+        private Vector4 RoomForMessages()
         {
-            float right = HudLayout.Canvas.X - HudLayout.Margin;
-            foreach (PanelFrame frame in new[] { m_LiftFrame, m_Problems.Frame, AdvanceAtRight ? AdvanceFrame : null })
+            float left = HudLayout.RailRight + KestrelStyle.PanelGap, right = HudLayout.Canvas.X - HudLayout.Margin, top = HudLayout.LeftTop;
+            // A theme with a form lets a panel's title stand out at its sides.
+            float beside = KestrelStyle.PanelGap + (KestrelChrome.HasForm ? KestrelChrome.Px(20) : 0);
+            foreach (PanelFrame frame in new[] { m_Dock?.MenuFrame, m_Research.Frame, m_Finance.Frame, m_ResortPanel.Frame, m_Reputation.Frame })
+                if (frame != null && frame.Box is Vector4 open && open.Z > 0)
+                {
+                    left = Math.Max(left, open.Z + beside);
+                    top = Math.Max(top, HudLayout.RightTop);
+                }
+            foreach (PanelFrame frame in new[] { m_LiftFrame, m_Problems.Frame, AdvanceFrame })
                 if (frame != null && frame.Box is Vector4 box && box.Z > 0)
-                    right = Math.Min(right, box.X - KestrelStyle.PanelGap - (KestrelChrome.HasForm ? KestrelChrome.Px(20) : 0)); // its title stands out
-            float floor = HudLayout.Canvas.Y - HudLayout.Margin - (HudLayout.LegendLeast > 0 ? HudLayout.LegendLeast + KestrelStyle.PanelGap : 0);
-            Vector4 Box(PanelFrame frame) => frame?.Box ?? Vector4.Zero;
-            float bottom = m_Messages.Lay(right, floor, Box(m_Dock?.MenuFrame), Box(m_Research.Frame), Box(m_Finance.Frame), Box(m_ResortPanel.Frame),
-                                          Box(m_Reputation.Frame), AdvanceAtRight ? Vector4.Zero : Box(AdvanceFrame));
-            // Beside a panel they are not over the legend, which stands under that panel.
-            return right > HudLayout.Canvas.X - HudLayout.Margin - 1 ? bottom : 0;
+                    right = Math.Min(right, box.X - beside);
+            // Over a tool's line, and over the legend where they reach it.
+            float bottom = HudLayout.ReadoutTop - KestrelStyle.PanelGap;
+            if (HudLayout.LegendLeast > 0 && left + HudLayout.Grow(KestrelChrome.Px(340), 0.4f) > HudLayout.LegendLeft)
+                bottom = Math.Min(bottom, HudLayout.Canvas.Y - HudLayout.Margin - HudLayout.LegendLeast - KestrelStyle.PanelGap);
+            return new Vector4(left, top, right, bottom);
         }
 
         // The same tow has a construction record and an operating line. Keep the
