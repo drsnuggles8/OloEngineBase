@@ -435,7 +435,7 @@ namespace Kestrel.UI
                 PlaceHover(HudLayout.Canvas * 0.5f, HudLayout.Canvas, KestrelStyle.HoverHeightTwoLines);
                 return;
             }
-            string tooltip = m_Tooltips.Update(dt, m_BuildMode?.LineTooltip(cursor, viewport), cursor, viewport);
+            string tooltip = m_Tooltips.Update(dt, m_BuildMode?.LineTooltip(cursor, viewport) ?? FundsTooltip(cursor, viewport), cursor, viewport);
             if (tooltip != null || m_Tooltip != null)
             {
                 if (tooltip != m_Tooltip)
@@ -457,6 +457,10 @@ namespace Kestrel.UI
             UpdateMapHover(dt, cursor, viewport);
             UpdateLiftHover(dt, cursor, viewport);
         }
+
+        // What makes up today's result, while the pointer is on the funds.
+        private string FundsTooltip(Vector2 cursor, Vector2 viewport) =>
+            (m_View as IBusinessToday)?.BusinessToday is BusinessDay today && m_TopBar.IsOverFunds(cursor, viewport) ? FinanceText.TrendDetail(today) : null;
 
         // The thing an evidence stage points at, as if the pointer were over it in the middle of the picture.
         private ulong m_StagedHover;

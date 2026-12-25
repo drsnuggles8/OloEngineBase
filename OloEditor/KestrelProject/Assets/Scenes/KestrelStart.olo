@@ -990,6 +990,7 @@ Entities:
         - 209500000000235
         - 209500000000236
         - 209500000000248
+        - 228800000000301
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -20751,3 +20752,20 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
+  - Entity: 228800000000301
+    TagComponent:
+      Tag: HUD Trend
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3

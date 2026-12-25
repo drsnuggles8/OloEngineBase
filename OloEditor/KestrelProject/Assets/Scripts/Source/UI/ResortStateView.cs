@@ -352,6 +352,13 @@ namespace Kestrel.UI
         }
     }
 
+    /// <summary>A state view that knows how the day in progress goes as a business.</summary>
+    public interface IBusinessToday
+    {
+        /// <summary>The Finance page's row "Today" (Kestrel.BusinessDays), or null in a world without an economy.</summary>
+        BusinessDay? BusinessToday { get; }
+    }
+
     public interface IResortStateView
     {
         ResortDate Date { get; }

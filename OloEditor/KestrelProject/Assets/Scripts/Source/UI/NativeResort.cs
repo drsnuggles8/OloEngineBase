@@ -8,7 +8,7 @@ namespace Kestrel.UI
     // The HUD's state view over the native module (#1976, #1989): every value comes
     // from a published state view, and a value no view holds is null, never a
     // default the game did not produce. Commands are the only way out.
-    internal sealed class NativeResort : IResortStateView, IResortCommands, IResortProblems, IDemandView
+    internal sealed class NativeResort : IResortStateView, IResortCommands, IResortProblems, IDemandView, IBusinessToday
     {
         private const string ClockView = "Kestrel.Clock";
         private const string WeatherStateView = "Kestrel.Weather";
@@ -304,6 +304,7 @@ namespace Kestrel.UI
                 ++Revision;
             }
 
+            RefreshBusinessDay();
             if (Reputation.RefreshIfStale())
             {
                 uint? score = Reputation.Rated ? Reputation.Score : (uint?)null;
@@ -326,6 +327,22 @@ namespace Kestrel.UI
                 m_ConstructionVersion = m_Construction.Version;
                 ++Revision;
             }
+        }
+
+        private readonly KestrelBusinessDays m_Days = new KestrelBusinessDays();
+        public BusinessDay? BusinessToday { get; private set; }
+
+        // The day in progress is the last row of the view.
+        private void RefreshBusinessDay()
+        {
+            if (GameState.GetVersion(KestrelBusinessDays.View) == m_Days.Version)
+                return;
+            m_Days.Refresh();
+            BusinessDay? today = m_Days.Count > 0 && !m_Days.Row(m_Days.Count - 1).Closed ? m_Days.Row(m_Days.Count - 1) : (BusinessDay?)null;
+            if (today?.Income == BusinessToday?.Income && today?.Costs == BusinessToday?.Costs && today?.Result == BusinessToday?.Result)
+                return;
+            BusinessToday = today;
+            ++Revision;
         }
 
         // Cash of the book the construction site publishes. Null without a site, a
