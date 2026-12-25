@@ -473,7 +473,8 @@ namespace Kestrel::ValleyVisuals
             for (u32 step = 0; step <= kSteps; ++step)
             {
                 const f32 turn = static_cast<f32>(step % kSteps) / static_cast<f32>(kSteps);
-                const glm::vec2 way(std::sin(2.0f * kPi * turn), std::cos(2.0f * kPi * turn));
+                // Backwards round, so that it faces up.
+                const glm::vec2 way(-std::sin(2.0f * kPi * turn), std::cos(2.0f * kPi * turn));
                 for (sizet ring = 0; ring < N; ++ring)
                 {
                     const f32 along = turn * 2.0f * kPi * radii[ring];
@@ -778,7 +779,7 @@ namespace Kestrel::ValleyVisuals
                     const f32 lump = Lumpy(z / 2.9f, static_cast<f32>(column) * 0.7f, 81);
                     const f32 x = kRoof[column].x + (column > 0 && column + 1 < kRoof.size() ? 0.22f * (lump - 0.5f) : 0.0f);
                     const f32 y = eaves + 0.45f + kRoof[column].y * round * (0.78f + 0.44f * lump);
-                    snow.Vertices.Add(Vertex{ frame * glm::vec3(-x, y, z), {}, glm::vec2(z, x) / kTile });
+                    snow.Vertices.Add(Vertex{ frame * glm::vec3(x, y, z), {}, glm::vec2(z, x) / kTile });
                 }
             }
             Weave(snow, 0, kRows + 1, static_cast<u32>(kRoof.size()));
