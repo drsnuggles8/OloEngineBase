@@ -363,7 +363,8 @@ namespace Kestrel::ValleyVisuals
         constexpr Finish kYardSheet{ { "Materials/ValleyRoad/YardColor.png", 10689681262480129597ull }, { "Materials/ValleyRoad/YardNormal.png", 3221861254283623017ull } };
         constexpr Finish kStone{ { "Materials/Library/RubbleStoneColor.png", 14017051971456282864ull }, { "Materials/Library/RubbleStoneNormal.png", 13803855583457579341ull }, { "Materials/Library/RubbleStoneORM.png", 8508783978690545701ull } };
         constexpr Finish kBoards{ { "Materials/Library/LarchBoardsColor.png", 1300182001205523318ull }, { "Materials/Library/LarchBoardsNormal.png", 9455147327390857789ull }, { "Materials/Library/LarchBoardsORM.png", 10862824776669539313ull }, { 0.62f, 0.52f, 0.44f } };
-        constexpr Finish kLooseSnow{ { "Materials/Library/SnowSettledColor.png", 15201045599499341542ull }, { "Materials/Library/SnowSettledNormal.png", 4683668278741521565ull }, { "Materials/Library/SnowSettledORM.png", 3840870716329760751ull } };
+        // Tinted as the terrain shows its snow, or its outline would be seen on the ground.
+        constexpr Finish kLooseSnow{ { "Materials/Library/SnowSettledColor.png", 15201045599499341542ull }, { "Materials/Library/SnowSettledNormal.png", 4683668278741521565ull }, { "Materials/Library/SnowSettledORM.png", 3840870716329760751ull }, { 0.72f, 0.82f, 0.88f } };
         // Reflects nothing, not even the sky: a metal without a colour.
         constexpr Finish kNight{ {}, {}, {}, { 0.0f, 0.0f, 0.0f }, 1.0f, 1.0f };
         constexpr f32 kTile = 2.0f; // the library's sheets repeat after this many metres
@@ -465,7 +466,9 @@ namespace Kestrel::ValleyVisuals
         // Inside this the yard at the road's end is as high as the road.
         constexpr f32 kYardLevel = 5.5f;
         // From here on into the gallery it gets dark: metres along the road, and how much light is left before.
-        constexpr std::array<std::pair<f32, f32>, 3> kGloom{ { { 28.0f, 0.10f }, { 36.0f, 0.38f }, { kGallery, 0.75f } } };
+        constexpr std::array<std::pair<f32, f32>, 6> kGloom{ { { 24.0f, 0.03f }, { 28.0f, 0.08f }, { 32.0f, 0.18f }, { 36.0f, 0.34f }, { 40.0f, 0.56f }, { kGallery, 0.82f } } };
+        // Up to here its valley side is boarded up: a coach waits in the dark behind it.
+        constexpr f32 kShut = 28.0f;
 
         // A heap round a round place. `radii` and `heights` from the inside out; `grows` 0 to 1 there.
         template<sizet N>
@@ -505,11 +508,14 @@ namespace Kestrel::ValleyVisuals
             {
                 // A piece ends where the road changes: inside the gallery, at its mouth and at the stop.
                 to = std::min(from + kPiece, length);
-                for (const f32 change : { kGloom[0].first, kGloom[1].first, kGloom[2].first, world.StopAlong })
+                const auto endAt = [&](f32 change)
                 {
                     if (from < change - 0.01f)
                         to = std::min(to, change);
-                }
+                };
+                endAt(world.StopAlong);
+                for (const auto& [until, left] : kGloom)
+                    endAt(until);
                 const f32 middle = 0.5f * (from + to);
                 const glm::vec3 origin = road.At(from).Position;
                 const bool lower = middle < world.StopAlong;
@@ -562,7 +568,7 @@ namespace Kestrel::ValleyVisuals
                 // What the plough pushed aside, in heaps; none where the coaches turn and people cross, and
                 // none in the gallery. It runs out towards them.
                 const f32 high = lower ? 0.62f : 0.42f;
-                const std::array<Shape, 7> heap{ { { -0.30f, kRoadRise - 0.04f, 1.0f }, { 0.15f, 0.70f * high, 1.0f }, { 0.60f, high, 1.0f }, { 1.15f, 0.92f * high, 0.8f }, { 1.80f, 0.55f * high, 0.5f }, { 2.50f, 0.16f * high, 0.2f }, { 3.20f, -0.40f, 0.0f } } };
+                const std::array<Shape, 7> heap{ { { -0.30f, kRoadRise - 0.04f, 1.0f }, { 0.15f, 0.70f * high, 1.0f }, { 0.60f, high, 1.0f }, { 1.15f, 0.92f * high, 0.8f }, { 1.80f, 0.52f * high, 0.5f }, { 2.70f, 0.15f * high, 0.2f }, { 4.40f, -0.12f, 0.0f } } };
                 for (const f32 side : { 1.0f, -1.0f })
                 {
                     const auto last = static_cast<u32>(heap.size()) - 1;
@@ -657,7 +663,7 @@ namespace Kestrel::ValleyVisuals
                 return Ease((least - half - 1.4f) / 2.2f);
             };
             MeshDraft pushed, pushedYard;
-            Heap(pushed, world.Circle, std::array{ 14.2f, 14.9f, 15.6f, 16.5f, 17.6f, 18.8f }, std::array{ kRoadRise - 0.03f, 0.34f, 0.46f, 0.34f, 0.12f, -0.35f }, ground,
+            Heap(pushed, world.Circle, std::array{ 14.2f, 14.9f, 15.6f, 16.5f, 17.8f, 19.8f }, std::array{ kRoadRise - 0.03f, 0.34f, 0.46f, 0.32f, 0.10f, -0.12f }, ground,
                  [&](glm::vec2 point)
                  {
                      f32 coach = std::numeric_limits<f32>::max();
@@ -666,7 +672,7 @@ namespace Kestrel::ValleyVisuals
                      return besideRoad(point, kHalfRoad) * Ease((coach - 2.2f) / 1.5f) * Ease((glm::distance(point, flat(world.Platform.Position)) - kPlatform - 1.0f) / 3.0f);
                  },
                  71);
-            Heap(pushedYard, end.Position, std::array{ 6.2f, 6.9f, 7.6f, 8.4f, 9.4f, 10.6f }, std::array{ 0.06f, 0.34f, 0.52f, 0.36f, 0.12f, -0.35f }, yardGround,
+            Heap(pushedYard, end.Position, std::array{ 6.2f, 6.9f, 7.6f, 8.4f, 9.6f, 11.4f }, std::array{ 0.06f, 0.34f, 0.50f, 0.32f, 0.10f, -0.12f }, yardGround,
                  [&](glm::vec2 point)
                  { return besideRoad(point, kHalfTrack); }, 72);
             AddMesh(scene, world, "Coach stop banks", std::move(pushed), world.Circle, kLooseSnow);
@@ -759,7 +765,7 @@ namespace Kestrel::ValleyVisuals
             box(stone, { hillWall.x, foot, -half }, { hillWall.y, eaves, half });
             box(stone, { valley.x, foot, -half }, { valley.y, 1.05f, half });
             // Closed towards the valley where a coach waits in the dark, posts from there on.
-            const f32 closed = -half + kGloom[0].first;
+            const f32 closed = -half + kShut;
             const auto shut = spans(-hill * (wall + 0.12f), -hill * (wall + 0.24f));
             box(boards, { shut.x, 1.05f, -half }, { shut.y, eaves, closed });
             for (i32 post = 0; post <= 4; ++post)
@@ -784,7 +790,7 @@ namespace Kestrel::ValleyVisuals
                 const f32 inner = hill * (wall - 0.06f), other = -hill * (wall - 0.06f);
                 quad(quad, inStone, { glm::vec3(inner, foot, a), { inner, foot, b }, { inner, eaves, b }, { inner, eaves, a } }, { -hill, 0.0f, 0.0f }, { a, b }, { foot, eaves });
                 quad(quad, inStone, { glm::vec3(other, foot, a), { other, foot, b }, { other, 1.05f, b }, { other, 1.05f, a } }, { hill, 0.0f, 0.0f }, { a, b }, { foot, 1.05f });
-                if (until <= kGloom[0].first)
+                if (until <= kShut)
                     quad(quad, inBoards, { glm::vec3(other, 1.05f, a), { other, 1.05f, b }, { other, eaves, b }, { other, eaves, a } }, { hill, 0.0f, 0.0f }, { a, b }, { 1.05f, eaves });
                 quad(quad, inBoards, { glm::vec3(-wall, eaves + 0.27f, a), { wall, eaves + 0.27f, a }, { wall, eaves + 0.27f, b }, { -wall, eaves + 0.27f, b } }, { 0.0f, -1.0f, 0.0f }, { -wall, wall }, { a, b });
                 AddMesh(scene, world, "Valley gallery inside", std::move(inStone), middle.Position, Darkened(kStone, light));

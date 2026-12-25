@@ -426,7 +426,7 @@ def stop_signal(phase, attendant):
     return held if phase <= .76 else poses(phase, (.76, held), (.86, halfway), (1, attendant))
 
 
-HANDLES = (.290, .850, -.230)  # the rescue sled's front handles, for its left one
+HANDLES = (.290, .800, -.230)  # the rescue sled's front handles, for its left one
 
 
 def sled(phase):

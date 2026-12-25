@@ -31,8 +31,8 @@ YARD, YARD_REACH = 6.5, 10.0  # the small yard at the road's end
 LANE, WHEELS, TURN, GROUND = 1.5, 1.0, 11.0, 15.0  # as in ValleyVisuals.cpp
 
 # Reflectance, linear.
-SNOW = np.array([.86, .89, .94])
-PACKED = np.array([.66, .67, .69])
+SNOW = np.array([.56, .66, .77])  # as the terrain shows its snow, measured in a picture of both
+PACKED = np.array([.58, .61, .65])
 DRIVEN = np.array([.43, .415, .40])
 TYRES = np.array([.235, .225, .215])
 
