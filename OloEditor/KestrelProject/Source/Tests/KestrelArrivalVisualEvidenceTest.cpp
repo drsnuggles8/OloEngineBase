@@ -6,7 +6,7 @@
 // Run in its own process with OLO_KESTREL_ARRIVAL=vulkan or gl. Nothing is shown on screen.
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/arrival/.
 // OLO_KESTREL_ARRIVAL_FILM=morning or afternoon writes numbered frames of one coach at the stop
-// instead, 15 a second: "far" four times as fast as the watch speed, about 70 s, "near" its doors twice as fast.
+// instead, 15 a second: "far" four times as fast as the watch speed, about 70 s, "near" its doors twice as fast; "gathering" only the people at the stop, 17 s.
 
 #include "OloEnginePCH.h"
 
@@ -76,7 +76,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
         const bool vulkan = *mode == "vulkan";
         const auto film = Env::Get("OLO_KESTREL_ARRIVAL_FILM").value_or("");
-        ASSERT_TRUE(film.empty() || film == "morning" || film == "afternoon") << film;
+        ASSERT_TRUE(film.empty() || film == "morning" || film == "afternoon" || film == "gathering") << film;
 
         VisualCaptureDevice device;
         ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL arrival in the start valley"));
@@ -207,15 +207,18 @@ namespace Kestrel::Tests
         {
             // One coach from the forest's edge to the last of its passengers, and how it leaves; then its
             // doors from near by, half as fast.
-            const u64 stops = today + kDay + (film == "morning" ? (8 * 60 + 35) * 60 : (14 * 60 + 35) * 60);
+            const u64 stops = today + kDay + (film == "afternoon" ? (14 * 60 + 35) * 60 : (8 * 60 + 55) * 60);
             struct Shot
             {
                 std::string Name;
                 f32 Distance, Step;
                 std::vector<std::pair<u64, u64>> Parts;
             };
-            const std::array shots{ Shot{ "far", 95.0f, 4.0f / 15.0f, { { stops - 40, stops + 165 }, { stops + 290, stops + 370 } } },
+            std::vector shots{ Shot{ "far", 95.0f, 4.0f / 15.0f, { { stops - 40, stops + 165 }, { stops + 290, stops + 370 } } },
                                     Shot{ "near", 27.0f, 2.0f / 15.0f, { { stops - 14, stops + 125 } } } };
+            // Or only the moment when most people stand there.
+            if (film == "gathering")
+                shots = { Shot{ "near", 27.0f, 2.0f / 15.0f, { { stops + 35, stops + 70 } } } };
             u64 later = 0;
             for (const Shot& shot : shots)
             {
@@ -236,7 +239,7 @@ namespace Kestrel::Tests
                             ASSERT_FALSE(CaptureUIComposite(directory / film / shot.Name / std::format("{:05}.png", number++)).empty());
                     }
                 }
-                EXPECT_GT(number, 500u) << shot.Name;
+                EXPECT_GT(number, 200u) << shot.Name;
                 later += A::Tuning::kEverySeconds; // the next shot is of the next coach
             }
             return;

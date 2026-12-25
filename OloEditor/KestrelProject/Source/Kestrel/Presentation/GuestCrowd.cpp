@@ -2852,11 +2852,11 @@ namespace Kestrel::GuestCrowd
             const auto& eye = world.Cableways.Eye;
             FollowGround(*ground, eye ? 1.0f - Ease((glm::distance(*eye, proxy.Position) - kGroundNear) / kGroundFades) : 1.0f, proxy);
         };
-        // Whether that place is on the snow itself and not on the road's, which lies over it.
+        // Whoever is on the way stands on the snow itself where no road is. Asked only where it can be seen.
         const auto onSnow = [&](const glm::vec3& at)
         {
-            const auto height = ground ? (*ground)({ at.x, at.z }) : std::nullopt;
-            return height && std::abs(at.y - *height) < 0.03f;
+            const auto& eye = world.Cableways.Eye;
+            return ground && (!eye || glm::distance(*eye, at) < kGroundNear + kGroundFades) ? ValleyVisuals::OffRoad(world.Valley, at) : 0.0f;
         };
         // Puts `proxy` among the members of its body. `sled`: what it lies on, moved with it.
         const auto place = [&](u64 stable, ValleyVisuals::Sled* sled = nullptr)
@@ -2906,13 +2906,15 @@ namespace Kestrel::GuestCrowd
             const f32 taken = rescue ? HurtBy(guest, rescue, now).Taken : 0.0f;
             if (taken <= 0.0f && guest.Act != Guests::Activity::Brought)
             {
+                if (guest.About != Guests::Errand::None)
+                    proxy.Snow = std::max(proxy.Snow, onSnow(proxy.Position));
                 place(stable);
                 return;
             }
             // Down its run with the ski patrol, and from there on to the coach stop.
             // The sled is on the ground, and whoever lies on it above that.
             if (taken <= 0.0f)
-                proxy.Snow = onSnow(proxy.Position) ? 1.0f : 0.0f;
+                proxy.Snow = onSnow(proxy.Position);
             follow();
             proxy.Snow = 0.0f;
             ValleyVisuals::Sled sled{ stable, { proxy.Position, proxy.Yaw }, proxy.Ground, taken > 0.0f };

@@ -19,6 +19,8 @@
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/Texture.h"
 
 #include <glm/glm.hpp>
 
@@ -110,6 +112,7 @@ namespace Kestrel::ValleyVisuals
         u64 WaysKey = ~0ull;
 
         OloEngine::TArray<u64> Owners;
+        OloEngine::Ref<OloEngine::Texture2D> Unlit; // one black pixel, for where no light gets to
         OloEngine::TArray<Mover> Movers; // coaches and sleds, written every frame
     };
 
@@ -142,6 +145,9 @@ namespace Kestrel::ValleyVisuals
         CalendarConfig Calendar;
         std::optional<Spot> Station;
     };
+    // 1 on the snow beside the road, the circle and the yard, 0 on them: their driven snow lies over the ground.
+    [[nodiscard]] f32 OffRoad(const World& world, const glm::vec3& at);
+
     // Empty for somebody inside a coach or a house. `guest` is on its way (Guests::Errand).
     [[nodiscard]] std::optional<Figure> Person(const World& world, const Guests::Guest& guest, f64 now, const Seen& seen);
 

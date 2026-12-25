@@ -60,6 +60,8 @@ namespace Kestrel::ValleyVisuals
         constexpr f32 kTurnFrom = 30.0f;
         constexpr f32 kJoinsAt = 17.5f; // from its middle: a coach leaves its lane for the circle
         constexpr f32 kTurnGround = 15.0f;
+        // So far out its driven snow is as high as in the middle, above the road, whose own snow would cut off the tracks.
+        constexpr f32 kCircleLevel = 16.4f;
         // The gallery at the edge of the map: open at one end, with a dark partition a whole
         // coach fits behind.
         constexpr f32 kGallery = 44.0f;
@@ -205,7 +207,7 @@ namespace Kestrel::ValleyVisuals
         [[nodiscard]] f32 RoadRise(const World& world, const GroundAt& ground, glm::vec2 point, f32 edge)
         {
             const f32 bed = OnBed(world, point);
-            f32 rise = kRoadRise * (1.0f - Ease((glm::distance(point, glm::vec2(world.Circle.x, world.Circle.z)) - kTurnGround) / edge));
+            f32 rise = kRoadRise * (1.0f - Ease((glm::distance(point, glm::vec2(world.Circle.x, world.Circle.z)) - kCircleLevel) / edge));
             f32 nearest = std::numeric_limits<f32>::max();
             for (i32 i = 1; i < world.Road.Points.Num(); ++i)
             {
@@ -355,6 +357,7 @@ namespace Kestrel::ValleyVisuals
             glm::vec3 Tint{ 1.0f };
             f32 Roughness = 0.85f;
             f32 Metal = 0.0f;
+            f32 Light = 1.0f; // how much of the sky's light gets there
         };
         // By their registry handles. The road's are painted by Tools/Valley/build_road_snow.py.
         constexpr Finish kRoadSheet{ { "Materials/ValleyRoad/RoadColor.png", 12643215589445646001ull }, { "Materials/ValleyRoad/RoadNormal.png", 1970279229355123039ull } };
@@ -371,7 +374,8 @@ namespace Kestrel::ValleyVisuals
 
         [[nodiscard]] Finish Darkened(Finish finish, f32 light)
         {
-            finish.Tint *= light;
+            finish.Light = light;
+            finish.Tint *= 0.5f + 0.5f * light;
             return finish;
         }
 
@@ -421,6 +425,21 @@ namespace Kestrel::ValleyVisuals
             const auto orm = picture(finish.Orm);
             if (orm)
                 material.SetMetallicRoughnessMap(orm);
+            // Occlusion takes the reflection of the sky with it, which a darker colour would leave.
+            if (finish.Light < 1.0f && Project::HasAssetManager())
+            {
+                if (!world.Unlit)
+                {
+                    u32 black = 0xFF00'0000u;
+                    TextureSpecification pixel;
+                    pixel.GenerateMips = false;
+                    auto map = Texture2D::Create(pixel);
+                    if (map && map->TrySetData(&black, sizeof(black)))
+                        world.Unlit = map;
+                }
+                material.SetAOMap(world.Unlit);
+                material.SetOcclusionStrength(1.0f - finish.Light);
+            }
             material.SetMetallicFactor(orm ? 1.0f : finish.Metal);
             material.SetRoughnessFactor(orm ? 1.0f : finish.Roughness);
         }
@@ -461,8 +480,6 @@ namespace Kestrel::ValleyVisuals
         constexpr f32 kSheetLength = 24.0f;
         constexpr f32 kCircleReach = 17.0f;
         constexpr f32 kYardReach = 10.0f;
-        // So far out the circle's sheet is above the road, whose own snow would cut off the tracks.
-        constexpr f32 kCircleLevel = 16.4f;
         // Inside this the yard at the road's end is as high as the road.
         constexpr f32 kYardLevel = 5.5f;
         // From here on into the gallery it gets dark: metres along the road, and how much light is left before.
@@ -669,7 +686,16 @@ namespace Kestrel::ValleyVisuals
                      f32 coach = std::numeric_limits<f32>::max();
                      for (const glm::vec3& at : world.Drive.Points)
                          coach = std::min(coach, glm::distance(point, flat(at)));
-                     return besideRoad(point, kHalfRoad) * Ease((coach - 2.2f) / 1.5f) * Ease((glm::distance(point, flat(world.Platform.Position)) - kPlatform - 1.0f) / 3.0f);
+                     // Open before the people's place, and as far back as three coaches stand one behind the other.
+                     const auto turnTo = [&](const glm::vec3& at)
+                     { return std::atan2(at.x - world.Circle.x, at.z - world.Circle.z); };
+                     const auto between = [](f32 a, f32 b)
+                     { return std::remainder(a - b, 2.0f * kPi); };
+                     const f32 middle = turnTo(world.Platform.Position), here = between(std::atan2(point.x - world.Circle.x, point.y - world.Circle.z), middle);
+                     const f32 behind = between(turnTo(world.Drive.At(world.StandsAt - 2.0f * kConvoyGap).Position), middle);
+                     const bool back = (here < 0.0f) == (behind < 0.0f);
+                     const f32 open = Ease((std::abs(here) - (back ? std::abs(behind) + 0.25f : 0.75f)) / 0.3f);
+                     return besideRoad(point, kHalfRoad) * Ease((coach - 2.2f) / 1.5f) * open;
                  },
                  71);
             Heap(pushedYard, end.Position, std::array{ 6.2f, 6.9f, 7.6f, 8.4f, 9.6f, 11.4f }, std::array{ 0.06f, 0.34f, 0.50f, 0.32f, 0.10f, -0.12f }, yardGround,
@@ -1119,14 +1145,24 @@ namespace Kestrel::ValleyVisuals
             return glm::normalize(glm::cross(forward, LeftOf(forward)));
         }
 
+        // How the ground lies at the stop.
+        [[nodiscard]] glm::vec3 PlatformUp(const World& world)
+        {
+            return glm::normalize(glm::vec3(-world.PlatformGrade.x, 1.0f, -world.PlatformGrade.y));
+        }
+
         [[nodiscard]] Spot PlatformSpot(const World& world, u64 guest)
         {
-            const f32 radius = kPlatform * std::sqrt(Unit(guest, 41));
-            const f32 angle = 2.0f * kPi * Unit(guest, 42);
+            // Places set like the seeds of a sunflower, over a metre apart: those who come together do not stand
+            // inside one another. A small step off it, so that nobody sees the pattern.
+            constexpr u64 kPlaces = 71;
+            const auto place = static_cast<f32>((guest & ~Lifts::kGuestRiderBit) % kPlaces);
+            const f32 radius = kPlatform * std::sqrt((place + 0.5f) / static_cast<f32>(kPlaces)) + 0.2f * (Unit(guest, 41) - 0.5f);
+            const f32 angle = 2.399963f * place;
             const glm::vec2 offset(std::sin(angle) * radius, std::cos(angle) * radius);
             const glm::vec3& middle = world.Platform.Position;
             const f32 out = glm::length(glm::vec2(middle.x + offset.x - world.Circle.x, middle.z + offset.y - world.Circle.z));
-            const f32 rise = kRoadRise * (1.0f - Ease((out - kTurnGround) / 0.6f));
+            const f32 rise = kRoadRise * (1.0f - Ease((out - kCircleLevel) / 0.6f));
             return { { middle.x + offset.x, middle.y + glm::dot(offset, world.PlatformGrade) + rise, middle.z + offset.y },
                      world.Platform.Yaw + 1.6f * (Unit(guest, 43) - 0.5f) };
         }
@@ -1328,6 +1364,20 @@ namespace Kestrel::ValleyVisuals
         }
     }
 
+    f32 OffRoad(const World& world, const glm::vec3& at)
+    {
+        if (!world.Valley || world.Road.Points.IsEmpty())
+            return 1.0f;
+        const glm::vec2 point(at.x, at.z);
+        const auto from = [&](const glm::vec3& place)
+        { return glm::distance(point, glm::vec2(place.x, place.z)); };
+        f32 off = std::min(Ease((from(world.Circle) - kCircleLevel) / 0.8f), Ease((from(world.Road.Points.Last()) - 9.0f) / 0.8f));
+        f32 least = std::numeric_limits<f32>::max();
+        for (const glm::vec3& place : world.Road.Points)
+            least = std::min(least, from(place));
+        return std::min(off, Ease((least - kHalfRoad - 1.2f) / 0.8f));
+    }
+
     std::optional<Figure> Person(const World& world, const Guests::Guest& guest, f64 now, const Seen& seen)
     {
         using Guests::Activity;
@@ -1338,6 +1388,11 @@ namespace Kestrel::ValleyVisuals
         // What is known only from the end of a tick begins then, and still ends in its second.
         const f64 begin = seen.AtOnce ? since : std::clamp(seen.From, since, until);
         const f64 passed = std::max(now - begin, 0.0);
+        const auto leaning = [&](Figure figure)
+        {
+            figure.Up = PlatformUp(world);
+            return figure;
+        };
         switch (guest.About)
         {
             case Errand::Skis:
@@ -1349,13 +1404,13 @@ namespace Kestrel::ValleyVisuals
                     run = coach.Run <= guest.Since ? std::max(run, coach.Run) : run;
                 const Coach* coach = CoachOf(seen.Coaches, run, guest.Id);
                 if (!coach)
-                    return Figure{ spot };
+                    return leaning({ spot });
                 if (now < begin)
                     return std::nullopt; // still inside
                 const glm::vec3 door = DoorOf(*coach, kDoorInside);
                 const f64 time = std::max(0.75 * (until - begin), 1.0);
                 const Detour out = RoundTheCircle(world, door, spot.Position);
-                return Stroll(out, false, spot, passed, std::max<f64>(kStroll, out.Length() / time));
+                return leaning(Stroll(out, false, spot, passed, std::max<f64>(kStroll, out.Length() / time)));
             }
             case Errand::Paying:
                 return Figure{ OfficeSpot(world, guest.Where, guest.Id) };
@@ -1367,7 +1422,7 @@ namespace Kestrel::ValleyVisuals
                 const Coach* coach = CoachOf(seen.Coaches, guest.Destination, guest.Id);
                 const auto run = coach ? Arrival::RunAt(guest.Destination, seen.Calendar) : std::nullopt;
                 if (!run || now < static_cast<f64>(run->At))
-                    return Figure{ spot };
+                    return leaning({ spot });
                 const f64 leaves = static_cast<f64>(run->Leaves);
                 const glm::vec3 step = DoorOf(*coach, kDoorInside);
                 const Detour in = RoundTheCircle(world, step, spot.Position);
@@ -1376,12 +1431,12 @@ namespace Kestrel::ValleyVisuals
                 const f64 latest = leaves - std::max(kBoardUntil, length / kStroll + 3.0);
                 const f64 boards = std::max(begin, std::min(turn, latest)); // not before it is there
                 if (now < boards)
-                    return Figure{ spot };
+                    return leaning({ spot });
                 // In its seat before the coach moves, however late it came.
                 const f64 pace = std::max<f64>(kStroll, length / std::max(leaves - 2.0 - boards, 1.0));
                 if (now >= boards + length / pace)
                     return std::nullopt; // inside
-                return Stroll(in, true, { step, coach->At.Yaw + 0.5f * kPi }, now - boards, pace);
+                return leaning(Stroll(in, true, { step, coach->At.Yaw + 0.5f * kPi }, now - boards, pace));
             }
             case Errand::Office:
             case Errand::Station:
