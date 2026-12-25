@@ -225,7 +225,8 @@ namespace Kestrel::Guests
             const auto seconds = static_cast<u32>(std::min<u64>(at - std::min(at, guest.Since), kSecondsPerDay));
             day.Hunger += seconds;
             const bool rests = day.Standing == Halt::Looking || day.Standing == Halt::Queue;
-            day.Fatigue += seconds * (guest.Act == Activity::Skiing ? 5u : rests ? 0u : 1u);
+            day.Fatigue += seconds * (guest.Act == Activity::Skiing ? 5u : rests ? 0u
+                                                                                 : 1u);
             const u32 before = day.Cold;
             for (u64 from = at - seconds; from < at;)
             {
