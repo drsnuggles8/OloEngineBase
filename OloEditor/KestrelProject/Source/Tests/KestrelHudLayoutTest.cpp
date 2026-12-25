@@ -66,13 +66,15 @@ namespace Kestrel::Tests
             const char* Panel; // the panel it opens, or null
         };
         // KestrelHud.SetVisualStage's numbers.
-        constexpr std::array<Stage, 14> kStages{ {
+        constexpr std::array<Stage, 16> kStages{ {
             { 14, "Normal", nullptr },
             { 15, "Events", nullptr },
             { 16, "Events and a tool", nullptr },
             { 24, "A busy, frosty first day", nullptr },
             { 17, "Snow depth", nullptr },
             { 8, "Lift", "Lift Panel" },
+            { 4, "Piste today", "Lift Panel" },
+            { 26, "Piste facts", "Lift Panel" },
             { 0, "Build menu", "Build Menu" },
             { 1, "Research", "Research Panel" },
             { 2, "Resort", "Resort Panel" },
@@ -124,7 +126,12 @@ namespace Kestrel::Tests
             {
                 u64 lift = 0;
                 if (const auto* site = Construction::Find(*m_Scene); site && !site->Records.IsEmpty())
+                {
                     lift = site->Records[0].Id;
+                    // These two show a piste.
+                    if (const auto trail = std::ranges::find(site->Records, Construction::Kind::Trail, &Construction::Record::Kind); (stage == 4 || stage == 26) && trail != site->Records.end())
+                        lift = trail->Id;
+                }
                 ScriptClass checks("Kestrel.UI", "ThemeChecks");
                 MonoMethod* prepare = checks.GetMethod("PrepareVisualStage", 3);
                 ASSERT_NE(prepare, nullptr);

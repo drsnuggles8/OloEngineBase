@@ -229,7 +229,7 @@ namespace Kestrel::Tests
                 const char* Name;
             };
             // The pause menu is the app shell's (#1759): KestrelMenuVisualEvidenceTest captures it.
-            constexpr std::array<StageCase, 11> kStages = { {
+            constexpr std::array<StageCase, 12> kStages = { {
                 { 14, "Normal" },
                 { 15, "Events" },
                 { 16, "EventsAndTool" },
@@ -240,7 +240,8 @@ namespace Kestrel::Tests
                 { 1, "ResearchAndLegend" },
                 { 2, "Resort" },
                 { 3, "AdvanceDialog" },
-                { 4, "SnowOperations" },
+                { 4, "PisteToday" },
+                { 26, "PisteFacts" },
             } };
             // These need days to show (#1866).
             constexpr std::array<StageCase, 5> kBusinessStages = { {
@@ -345,7 +346,7 @@ namespace Kestrel::Tests
             {
                 for (const StageCase& stage : kStages)
                 {
-                    std::vector<u8> pixels = capture(kThemes[i], stage, stage.Id == 4 ? pisteId : liftId);
+                    std::vector<u8> pixels = capture(kThemes[i], stage, stage.Id == 4 || stage.Id == 26 ? pisteId : liftId);
                     ASSERT_FALSE(::testing::Test::HasFailure());
                     if (stage.Id == 16 && scale == 1)
                         toolLineContrast[i] = MaxToolLineContrast(pixels, scene->FindEntityByName("Build Readout").GetComponent<UIResolvedRectComponent>(),
@@ -364,8 +365,9 @@ namespace Kestrel::Tests
             for (const ThemeCase& themeCase : problemsOnly ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
                 for (const f32 textScale : { 2.0f, 3.0f })
                     for (const StageCase& stage : { StageCase{ 0, "BuildAndLift" }, StageCase{ 8, "Lift" }, StageCase{ 13, "Problems" }, StageCase{ 1, "ResearchAndLegend" },
-                                                    StageCase{ 14, "Normal" }, StageCase{ 16, "EventsAndTool" }, StageCase{ 24, "HungryAndCold" }, StageCase{ 2, "Resort" } })
-                        (void)capture(themeCase, stage, liftId, textScale);
+                                                    StageCase{ 14, "Normal" }, StageCase{ 16, "EventsAndTool" }, StageCase{ 24, "HungryAndCold" }, StageCase{ 2, "Resort" },
+                                                    StageCase{ 3, "AdvanceDialog" }, StageCase{ 4, "PisteToday" }, StageCase{ 26, "PisteFacts" } })
+                        (void)capture(themeCase, stage, stage.Id == 4 || stage.Id == 26 ? pisteId : liftId, textScale);
             ASSERT_FALSE(::testing::Test::HasFailure());
 
             // Twelve days of business with a restaurant opened on the sixth, then the
