@@ -433,7 +433,7 @@ namespace Kestrel.UI
             if (m_ProblemsLabel != null)
                 m_ProblemsLabel.FontSize = KestrelChrome.BodyType;
             m_Visibility.SetShown(m_ProblemsIcon, false);
-            UiPaint pencil = state.ProblemCount > 0 ? UiPaint.Stop : UiPaint.Plain;
+            UiPaint pencil = state.Urgent ? UiPaint.Stop : UiPaint.Plain;
             PartPaint ring = KestrelChrome.Paint(UiPart.Alarm, pencil);
             KestrelChrome.Dress(m_ProblemsBadge?.GetComponent<UIPanelComponent>(), UiPart.Alarm, ring);
             KestrelChrome.Strong(m_ProblemsCount);
@@ -544,7 +544,7 @@ namespace Kestrel.UI
             if (m_ProblemsLabel != null)
                 m_ProblemsLabel.FontSize = KestrelChrome.BodyType;
             m_Visibility.SetShown(m_ProblemsIcon, false);
-            UiPaint light = state.ProblemCount > 0 ? UiPaint.Stop : UiPaint.Plain;
+            UiPaint light = state.Urgent ? UiPaint.Stop : UiPaint.Plain;
             KestrelChrome.Dress(m_ProblemsBadge?.GetComponent<UIPanelComponent>(), UiPart.Alarm, light);
             KestrelChrome.Strong(m_ProblemsCount);
             if (m_ProblemsCount != null)
