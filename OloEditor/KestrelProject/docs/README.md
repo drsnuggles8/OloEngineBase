@@ -41,6 +41,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Reputation and the star rating: what counts, the switch, views, the panel and save](gameplay/reputation.md) — technical contract of the native module (#1860).
 - [Ski school: lessons, instructors, prices and skill](gameplay/ski-school.md) — technical contract of the native module (#1859).
 - [User experience and interaction](experience/UX.md)
+- [Sketches for pistes, messages, Advance, research and the resort map](experience/mockups/2026-12-piste-ui/README.md) — approved as the starting point (#2287, #2288, #2294 to #2296), not built.
 - [Camera and mouse pointer: how they behave](experience/camera-and-pointer.md) — for the owner's trial (#2205).
 - [Advisors, automation and onboarding](experience/advisors-and-onboarding.md)
 - [Art direction, animation and audio](experience/art-direction.md)
