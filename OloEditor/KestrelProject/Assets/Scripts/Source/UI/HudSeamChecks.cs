@@ -122,6 +122,15 @@ namespace Kestrel.UI
                 throw new InvalidOperationException($"Construction {id} has link {link}, expected {expected}.");
         }
 
+        // What the way to the first open run is decided by, read as the HUD reads it: one refresh, no build mode.
+        public static void CheckRuns(uint opened, uint snow)
+        {
+            var resort = new NativeResort();
+            resort.Refresh();
+            if (resort.Runs != (opened != 0, snow != 0))
+                throw new InvalidOperationException($"The HUD reads {resort.Runs}, expected {(opened != 0, snow != 0)}.");
+        }
+
         // The native fixture invokes this with the two live records published.
         public static void CheckFirstDescent(uint fixtureStaffing)
         {
@@ -982,6 +991,7 @@ namespace Kestrel.UI
             public bool Advancing { get; set; }
             public bool InSkiSeason { get; set; } = true;
             public ClockEvent? StoppedBy { get; set; }
+            public uint StopCode { get; set; }
             public SimSpeed LastRunningSpeed => SimSpeed.Speed1;
             public SimSpeed MaxSpeed => SimSpeed.Speed5;
             public string StopReason => null;
@@ -1130,6 +1140,31 @@ namespace Kestrel.UI
             ExpectEqual(null, dialog.Follow(view, commands, false), "an alert ends the way there");
             Expect(!dialog.IsUnderWay, "for good");
             ExpectEqual(3, commands.Advances.Count, "nothing follows an alert");
+
+            // A run that gets its snow during a day ends the way there at once, whatever the player ticked.
+            dialog.Open(view);
+            if (dialog.IsStopTicked(ClockEvent.Alert))
+                dialog.Toggle(ClockEvent.Alert);
+            dialog.Submit(view, commands);
+            Expect((commands.Advances[3].StopMask & ClockEvents.Bit(ClockEvent.Alert)) != 0, "the first look waits for the snow's alert");
+            Stop(47 * day + morning, ClockEvent.LiftsOpen);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "no snow in the morning");
+            Expect((commands.Advances[4].StopMask & ClockEvents.Bit(ClockEvent.Alert)) != 0, "and so does every further one");
+            Stop(47 * day + 9 * 3600, ClockEvent.Alert);
+            ExpectEqual(null, dialog.Follow(view, commands, false), "another alert, which the player does not stop for");
+            ExpectEqual(6, commands.Advances.Count, "so it goes on");
+            Stop(47 * day + 9 * 3600 + 60, ClockEvent.Alert);
+            ExpectEqual(null, dialog.Follow(view, commands, true), "also with snow on the run: at night or before the season nobody can ski on it");
+            ExpectEqual(7, commands.Advances.Count, "and goes on");
+            view.StopCode = ClockEvents.FirstRunOpen;
+            Stop(47 * day + 10 * 3600, ClockEvent.Alert);
+            ExpectEqual(AdvanceTarget.FirstRun, dialog.Follow(view, commands, true), "at ten the run opens, and the clock stands");
+            ExpectEqual(7, commands.Advances.Count, "it does not go on to the next morning");
+            dialog.Open(view);
+            Expect(!dialog.Submit(view, commands, runHasSnow: true), "there is nothing to wait for any more");
+            ExpectEqual("Cannot advance: a piste is open already", dialog.StatusText(view), "and it says so");
+            ExpectEqual("a run has enough snow", ClockEvents.Cause((uint)ClockEvent.Alert, ClockEvents.FirstRunOpen), "and says why");
+            ExpectEqual("resort alert", ClockEvents.Cause((uint)ClockEvent.Alert, 1751), "another alert keeps its name");
         }
 
         private static void ANewGameBeforeItsSeasonSaysOnceWhatToDo()

@@ -54,7 +54,8 @@ namespace Kestrel.UI
             return true;
         }
 
-        /// <summary>Whether the player has opened a piste, and whether one of those has the snow it needs.</summary>
+        /// <summary>Whether the player has opened a piste, and whether guests can ski on one of those: it has the snow it
+        /// needs and is not closed for now, as Snow::AnyOpenRun has it.</summary>
         public (bool Opened, bool Snow) Runs(System.Collections.Generic.IReadOnlyList<IBuildingView> rows)
         {
             bool opened = false, snow = false;
@@ -64,7 +65,7 @@ namespace Kestrel.UI
                 if (row < 0 || (Service)m_Kind[row] != Service.Piste)
                     continue;
                 opened = true;
-                snow |= (Cover)m_Cover[row] == Cover.Open;
+                snow |= (Cover)m_Cover[row] == Cover.Open && rows[i].Closures == BuildingClosures.None;
             }
             return (opened, snow);
         }
