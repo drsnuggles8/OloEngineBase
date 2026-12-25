@@ -91,7 +91,8 @@ The rates, the start speed, the tick and the step budgets are developer configur
 
 Two targets of the dialog are more than one command. **Ski season opens** goes to the season's opening, which is at
 midnight, and from there to the first morning. **First run opens** stops on every morning of the season until a piste the
-player has opened [has enough snow](../gameplay/snowpack.md#runs-need-snow). The dialog sends the next command when the
+player has opened [has enough snow](../gameplay/snowpack.md#runs-need-snow), and at once when a run gets it during the
+day: the snow raises an alert (`Snow::kFirstRunOpenAlertCode`) when no other run is open. The dialog sends the next command when the
 clock stops for the event it asked for (`AdvanceDialog.Follow`); any other stop, or the player's pause, ends the way
 there. Before a season the dialog offers its opening first, and a new game says once what to build until then.
 `KestrelNovemberStart.WhatIsBuiltInNovemberIsOpenOnTheOpeningDayAFewSecondsLater` measures how long that takes.

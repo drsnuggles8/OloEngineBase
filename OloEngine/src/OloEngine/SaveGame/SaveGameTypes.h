@@ -87,11 +87,13 @@ namespace OloEngine
     //     and counted icons. An older save would also bring back the precipitation lens
     //     effects its scene now turns off.
     // v67 (#2166): FoliageLayer::FaceDownhill and FollowsForest.
-    // v68 (#2190): the sky computed from the air: ProceduralSkyComponent's sun
+    // v68 (#2193): the quest journal's item counts, stats, player class and
+    //     faction, LocalizedTextComponent and AudioSoundGraphComponent.
+    // v69 (#2190): the sky computed from the air: ProceduralSkyComponent's sun
     //      strength, ground and altitude instead of an exposure, no
     //      TimeOfDayComponent::m_SkyExposureDay, WeatherPreset::Haze; and the
     //      weather director's blend, so a transition goes on where it was.
-    static constexpr u32 kSaveGameFormatVersion = 68;
+    static constexpr u32 kSaveGameFormatVersion = 69;
     static constexpr u32 kSaveGameHeaderSize = 128;
 
     // Compression flags (stored in Header.Flags)

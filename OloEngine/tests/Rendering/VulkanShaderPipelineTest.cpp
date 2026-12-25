@@ -1350,21 +1350,23 @@ TEST_F(VulkanShaderPipeline, CompileCacheHitModuleAndPipelineCreationAreCountedA
     builder.ResetRequestCounters();
 
     // A source no cache has seen: the token makes every SPIR-V cache key new.
-    const auto token = std::chrono::steady_clock::now().time_since_epoch().count();
+    // A whole GLSL uint: six digits of a clock with 100 ns ticks are only 10,000 values, and the
+    // cache keeps every earlier run's.
+    const auto token = std::chrono::steady_clock::now().time_since_epoch().count() % 4'294'967'296;
     const auto sourcePath = OloEngine::Tests::TempFile("PsoPreparation.glsl");
     {
         std::ofstream source(sourcePath, std::ios::trunc);
         // Both stages carry the token: a stage whose text was ever compiled
         // before is a cache hit, and the counts below would depend on run order.
         source << "#type vertex\n#version 460 core\n"
-               << "const float kUniqueV = float(" << (token % 1000000) << "u % 991u) / 991.0;\n"
+               << "const float kUniqueV = float(" << token << "u % 991u) / 991.0;\n"
                << "void main() {\n"
                   "    vec2 p = vec2(float((gl_VertexIndex << 1) & 2), float(gl_VertexIndex & 2));\n"
                   "    gl_Position = vec4(p * 2.0 - 1.0, kUniqueV * 0.0, 1.0);\n"
                   "}\n"
                   "#type fragment\n#version 460 core\n"
                   "layout(location = 0) out vec4 o_Color;\n"
-               << "const float kUnique = float(" << (token % 1000000) << "u % 997u) / 997.0;\n"
+               << "const float kUnique = float(" << token << "u % 997u) / 997.0;\n"
                << "void main() { o_Color = vec4(kUnique, 0.0, 0.0, 1.0); }\n";
     }
 

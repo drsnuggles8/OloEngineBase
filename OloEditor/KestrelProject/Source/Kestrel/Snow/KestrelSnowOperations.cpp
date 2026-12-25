@@ -577,6 +577,11 @@ namespace Kestrel::Snow
         return static_cast<i32>(std::lround(1000.0f * std::min(1.0f, (-2.0f - wetBulbC) / 6.0f)));
     }
 
+    bool WasGroomed(const Operation& operation)
+    {
+        return operation.Kind == Service::Piste && operation.Order != Priority::Natural && operation.Units > 0;
+    }
+
     void Groom(Scene& scene, Field& field, const CalendarConfig& config, u64 close)
     {
         const auto* weather = Weather::Find(scene);
@@ -719,6 +724,15 @@ namespace Kestrel::Snow
         SurveyRuns(scene, *field, *Weather::Find(scene), *GeoReference::Find(scene), config, Calendar::DateOf(Clock::Now(scene), config), false);
     }
 
+    void TellAdvanceOfFirstRun(Scene& scene)
+    {
+        auto* clock = Clock::Find(scene);
+        if (!clock || !clock->Pacing.Advancing || Calendar::PhaseAt(Clock::Now(scene), Clock::ConfigOf(*clock)) != OperatingPhase::LiftsOpen)
+            return;
+        if (const u64 run = AnyOpenRun(scene))
+            (void)Clock::RaiseAlert(clock->State, kFirstRunOpenAlertCode, run);
+    }
+
     bool NeedsSurvey(const Scene& scene, const Field& field)
     {
         const auto* site = Construction::Find(scene);
@@ -729,6 +743,20 @@ namespace Kestrel::Snow
         // The survey runs only with a mountain under an open day (Tick).
         const auto* weather = Weather::Find(scene);
         return weather && weather->Microclimate && weather->Normals && weather->DayStart != kNoWeatherDay && GeoReference::Find(scene);
+    }
+
+    u64 AnyOpenRun(const Scene& scene)
+    {
+        const auto* field = Find(scene);
+        const auto* site = Construction::Find(scene);
+        if (!field || !site)
+            return 0;
+        for (const Record& record : site->Records)
+        {
+            if (KindOf(record) == Service::Piste && Open(record) && Read(*field, record, Service::Piste).Cover == RunCover::Open)
+                return record.Id;
+        }
+        return 0;
     }
 
     bool IsRunClosedForSnow(const Scene& scene, u64 constructionObject)

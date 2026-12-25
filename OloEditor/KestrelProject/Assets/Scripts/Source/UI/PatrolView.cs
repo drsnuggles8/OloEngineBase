@@ -65,6 +65,11 @@ namespace Kestrel.UI
         /// <summary>The construction record of the piste the next casualty lies on, or 0.</summary>
         public ulong CasualtyOn { get; private set; }
 
+        /// <summary>Guests are kept off this piste until the patrol has checked it.</summary>
+        internal bool Holds(ulong construction) => Available && Find(construction) is RunState run && run.Held;
+        internal bool HasPatrollers => Available && m_Watch.Hired > 0;
+        internal ulong Version => m_Version;
+
         /// <returns>True when anything changed.</returns>
         public bool Refresh()
         {
