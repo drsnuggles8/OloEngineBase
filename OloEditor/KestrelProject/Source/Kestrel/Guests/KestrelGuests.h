@@ -135,8 +135,8 @@ namespace Kestrel::Guests
         inline constexpr u32 kQueueBreakMin = 10 * 60;
         inline constexpr u32 kQueueBreakMax = 20 * 60;
         inline constexpr u32 kQueueBreaks = 2;
-        inline constexpr i32 kQueueBreakMood = 10;
-        inline constexpr i32 kQueueLeaveMood = 40;
+        inline constexpr i32 kQueueBreakMood = 30;
+        inline constexpr i32 kQueueLeaveMood = 200;
         // What GuestsADay calls no long queue, and the metres of lift line a guest skis down a second.
         inline constexpr u32 kShortQueueSeconds = 2 * 60;
         inline constexpr u32 kLineMetresPerSecond = 5;

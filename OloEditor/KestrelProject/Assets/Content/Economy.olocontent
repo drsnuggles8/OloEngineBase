@@ -70,7 +70,7 @@ Definitions:
     OperatorHourlyWage: 5
     Name: Slice Valley 1950s demand and distress
     BaseDailyCandidates: 480
-    SeasonPassCandidates: 36
+    SeasonPassCandidates: 12
     BeginnerSharePercent: 35
     IntermediateSharePercent: 40
     NoVisitUtility: 12
@@ -112,6 +112,6 @@ Definitions:
     # than WordOfMouthGuests guests tell fewer people.
     KnownLeastBasisPoints: 1500
     WordPoorSatisfaction: 300
-    WordGoodSatisfaction: 850
+    WordGoodSatisfaction: 800
     WordOfMouthDays: 20
     WordOfMouthGuests: 50

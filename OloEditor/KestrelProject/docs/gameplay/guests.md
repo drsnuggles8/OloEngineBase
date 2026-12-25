@@ -104,7 +104,7 @@ these, in this order:
    and sells no meal: a queue never does (see [needs](#needs-and-breaks));
 3. after two such breaks in a day it goes home (`Departure::Queue`).
 
-A break costs 10 points of mood and going home 40, both as a `Queue` complaint with the lift's ID. Whoever goes home also counts
+A break costs 30 points of mood and going home 200, both as a `Queue` complaint with the lift's ID. Whoever goes home also counts
 in the [reputation](reputation.md#how-long-the-queues-were) with the wait it saw. A guest already in a queue stays in it.
 `Guest::Day.Standing` and `QueueLift` say why somebody stands where they do; the panel of a single guest is G-12's (not built).
 
