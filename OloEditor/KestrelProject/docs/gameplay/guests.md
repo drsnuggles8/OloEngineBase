@@ -64,14 +64,14 @@ begins or ends anywhere else.** Every number is an EXP-05 tunable (`Arrival::Tun
 
 | step | rule |
 |---|---|
-| deciding | the resort's demand runs from 40 minutes before the lifts open until three hours after, by what will run when they do. A visitor needs a lift it can still use after the longest way in |
+| deciding | the resort's demand runs from 40 minutes before the lifts open until three hours after, by what will run when they do; a run whose opening sweep is still to come counts as open. A visitor needs a lift it can still use after the longest way in |
 | where to | 40 of 100 live in the village, the others come by coach. Each picks its valley station by what the lifts there offer it, minus a point per minute of walking |
 | the coach | stops from 15 minutes before the opening, every 20 minutes, for 5 minutes; 5 minutes from the edge of the map. The evening run comes 5 minutes after the lifts close and leaves 40 minutes later, and more follow for whoever is late |
 | seats | 29 a coach. When a run comes over the edge of the map it has as many coaches as its passengers need, both ways; the evening run and later ones have a seat for everybody who came by coach. Nobody is turned away for want of a seat. A guest who finds the run full takes the next |
 | on foot | 4 km an hour, a minute more for ten metres of climb, never steeper than 30 %, along the flattest way and on the road where there is one. From the parcel's authored heights: what the player grades does not change it |
 | the station | any valley station within 15 minutes of the stop. A lift may start anywhere; one farther up is reached by a run. The build tool says the minutes, the panel says when nobody can come |
 | the ticket office | an open one is passed when that costs no more than five minutes, and takes one. Season-pass holders walk by. The pass itself is paid, and posted, when the guest decides to come |
-| before the opening | whoever is early waits at the station |
+| before the opening | whoever is early waits at the station. If its lift is taken away meanwhile, it walks back |
 | leaving | from any station it could have come to, not only its own; then on foot to its house or the stop |
 | hurt or stranded | the [ski patrol](patrol.md) brings it to the end of its run; from there a sled takes it to its station and on to the stop, and it goes by coach wherever it lives. Whoever is still on the mountain at 22:30 is fetched the same way, so nobody is left at midnight |
 
@@ -253,7 +253,7 @@ this module could not have written (out of order, an ID without the rider bit or
 an activity, skill or mood out of range, a run that ends before it starts, a source's credit or mix out
 of range), refuses the whole load with an error (D-6). The wake heap, the run occupancy and the routing
 tables are rebuilt on load. The [digest section](../validation/deterministic-core.md#the-state-digest)
-`Kestrel.Guests` (digest version 25) covers the same fields. `KestrelReplayTest`'s `Guests` scenario
+`Kestrel.Guests` (digest version 29) covers the same fields. `KestrelReplayTest`'s `Guests` scenario
 replays guest commands to the same digest at every speed, budget, camera and preset, and on the
 editor's fixed-step path.
 

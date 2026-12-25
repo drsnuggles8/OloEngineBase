@@ -100,7 +100,7 @@ namespace Kestrel::Tests
             hasher.WriteU8(0); // The reference scenes have no economy component.
             // Version 15: the guests (#1745), the default record in these scenes:
             // the placeholder day-pass price, the first serial, nothing today, no
-            // arrival source, no coach run (version 25) and no guest.
+            // arrival source, no coach run (version 29) and no guest.
             hasher.BeginSection("Kestrel.Guests");
             hasher.WriteI64(500);
             hasher.WriteU64(1);

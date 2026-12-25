@@ -1042,7 +1042,8 @@ namespace Kestrel::Economy
             const i64 dayElasticityBp = dayPassDef ? dayPassDef->GetInteger("ElasticityBasisPoints").value_or(0) : 0;
 
             // Whoever decides before the lifts open goes by what will run when they do.
-            Guests::RefreshRouting(scene, economy->Routing, std::max(overlapFrom, dayStart + config.LiftsOpenSecond));
+            const u64 opening = dayStart + config.LiftsOpenSecond;
+            Guests::RefreshRouting(scene, economy->Routing, std::max(overlapFrom, opening), overlapFrom < opening);
             const u32 dayRotation = static_cast<u32>(dayStart / kSecondsPerDay);
             std::array<BandOffer, 3> offers{
                 EvaluateBandOffer(scene, *content, economy->Routing, config, overlapFrom, overlapTo, 0, dayRotation),

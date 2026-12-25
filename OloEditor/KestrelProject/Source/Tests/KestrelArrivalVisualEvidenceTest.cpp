@@ -163,6 +163,7 @@ namespace Kestrel::Tests
                     if (auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(cable.Symbol)))
                     {
                         entity->GetComponent<UIImageComponent>().m_IconName.clear();
+                        entity->GetComponent<UIImageComponent>().m_Color.a = 0.0f; // or a plain square is left
                         entity->GetComponent<UIPanelComponent>() = {};
                         entity->GetComponent<UIPanelComponent>().m_BackgroundColor.a = 0.0f;
                     }

@@ -50,6 +50,11 @@ namespace Kestrel
     struct KestrelRng;
 }
 
+namespace Kestrel::Arrival
+{
+    struct Run;
+}
+
 namespace Kestrel::Clock
 {
     struct SceneListener;
@@ -258,6 +263,9 @@ namespace Kestrel::Guests
     [[nodiscard]] u32 Satisfaction(const KestrelGuestsComponent& guests);
     // The same, counted guest by guest (the fixture checks the two agree).
     [[nodiscard]] Census CountGuests(const KestrelGuestsComponent& guests);
+    // How many coaches a run needs when it comes over the edge of the map, or 0 when nobody
+    // has to do with it (one comes all the same). The picture asks before that tick has run.
+    [[nodiscard]] u32 CoachesNeeded(const KestrelGuestsComponent& guests, const CalendarConfig& config, const Arrival::Run& run);
     // Recomputes the kept counts from the records (after a load or a direct edit).
     void Recount(KestrelGuestsComponent& guests);
 
@@ -311,7 +319,9 @@ namespace Kestrel::Guests
 
     // Rebuilds `cache` when the network, construction, content or running lifts
     // changed since it was built; `at` is the instant the lifts are read at.
-    void RefreshRouting(const OloEngine::Scene& scene, RoutingCache& cache, u64 at);
+    // `sweptByThen`: asked ahead of the opening, when a run whose opening sweep is still
+    // to come counts as open.
+    void RefreshRouting(const OloEngine::Scene& scene, RoutingCache& cache, u64 at, bool sweptByThen = false);
     // The dense index of a node, or kUnreachable.
     [[nodiscard]] u32 NodeIndex(const RoutingCache& cache, u64 node);
     // Table lookups (tier 1..3).

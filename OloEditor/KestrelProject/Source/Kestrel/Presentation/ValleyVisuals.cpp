@@ -535,10 +535,10 @@ namespace Kestrel::ValleyVisuals
             { { 0.0f, 2.90f, -1.40f }, { 1.60f, 0.30f, 3.80f }, kWood },
         } };
         constexpr std::array<Box, 4> kSled = { {
-            { { 0.0f, 0.24f, 0.0f }, { 0.52f, 0.07f, 2.05f }, kWood },
+            { { 0.0f, 0.24f, 0.0f }, { 0.64f, 0.07f, 2.05f }, kWood },
             { { 0.24f, 0.11f, 0.0f }, { 0.05f, 0.20f, 2.20f }, kWood },
             { { -0.24f, 0.11f, 0.0f }, { 0.05f, 0.20f, 2.20f }, kWood },
-            { { 0.0f, 0.62f, 1.12f }, { 0.56f, 0.05f, 0.05f }, kBlack },
+            { { 0.0f, 0.62f, 1.12f }, { 0.64f, 0.05f, 0.05f }, kBlack },
         } };
 
         [[nodiscard]] InstanceData BoxAt(u64 id, const glm::mat4& frame, const Box& box)
@@ -742,6 +742,9 @@ namespace Kestrel::ValleyVisuals
             u32 coaches = known ? known->Coaches : 0u;
             if (coaches == 0 && forecast)
                 coaches = forecast->Coaches;
+            // The tick it enters in has not run yet, and will send as many as this.
+            if (coaches == 0 && guests && static_cast<f64>(run.Enters() + config.TickSeconds) > now)
+                coaches = Guests::CoachesNeeded(*guests, config, run);
             if (coaches == 0 && incoming > 0)
                 coaches = (incoming + Arrival::Tuning::kCoachSeats - 1) / Arrival::Tuning::kCoachSeats;
             const u32 count = std::clamp(coaches, 1u, kMostCoaches);
@@ -807,7 +810,7 @@ namespace Kestrel::ValleyVisuals
                 const f64 length = glm::distance(step, spot.Position);
                 const f64 turn = static_cast<f64>(run->At) + kBoardFrom + kBoardSpread * Unit(guest.Id, 46);
                 const f64 latest = leaves - std::max(kBoardUntil, length / kStroll + 3.0);
-                const f64 boards = std::clamp(turn, std::min(begin, latest), std::max(begin, latest));
+                const f64 boards = std::max(begin, std::min(turn, latest)); // not before it is there
                 if (now < boards)
                     return Figure{ spot };
                 // In its seat before the coach moves, however late it came.
