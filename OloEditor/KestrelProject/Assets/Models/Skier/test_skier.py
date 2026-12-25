@@ -14,7 +14,7 @@ from skier_motion import (
 )
 from skier_moves import ACROSS, AIR, SITS_AT, flight_height
 from people_motion import BENCH_BEHIND, HANDLES, HALF, LINGER, SEAT, SHOVEL_GRIP, WALK_LENGTH, lingering
-from skier_pose import GRIP, POLE_LENGTH, POLE_SHAFT, STOWED, Leg, Style, axis_angle, mul, qmul, unit
+from skier_pose import GRIP, POLE_LENGTH, POLE_SHAFT, STOWED, Leg, Style, axis_angle, inverse, mul, qmul, unit
 from skier_turns import ABILITIES, MANNERS, SPEEDS, TURN_JOINT, linked_turns
 
 
@@ -105,7 +105,7 @@ def pole_point(joints, side):
 
 
 # For bodies without skis and poles; the attendant's stand in the snow beside.
-ON_FOOT = ("WalkShoes", "Stand", "Talk", "SitDown", "Sit", "SitTalk", "Eat", "PullRoller", "Shovel", "Attendant", "StopSignal")
+ON_FOOT = ("WalkShoes", "Stand", "Talk", "SitDown", "Sit", "SitTalk", "Eat", "PullRoller", "Shovel", "Attendant", "StopSignal", "OnFoot", "StandOnFoot")
 
 
 # Clips in which somebody is down in the snow.
@@ -317,7 +317,7 @@ class SkierAuthoringTest(unittest.TestCase):
 
     def test_the_pole_never_turns_in_the_fist(self):
         for clip in CLIPS:
-            if clip.name in ("Attendant", "StopSignal", "Walk", "WalkUnderArm", "WalkUpright", "PutOnSkis", "OnSled", "Sled"):
+            if clip.name in ("Attendant", "StopSignal", "Walk", "WalkUnderArm", "WalkInHand", "StandWithSkis", "PutOnSkis", "TakeSkis", "OnFoot", "StandOnFoot", "OnSled", "Sled"):
                 continue  # stuck in the snow, both in one hand, and on the sled
             for eighth in range(9):
                 joints = pose(clip.name, eighth / 8)
@@ -416,7 +416,7 @@ class SkierAuthoringTest(unittest.TestCase):
             x, y, z = sub(joints[side + b][0], joints[side + a][0])
             return degrees(atan2(z, -y))
 
-        for name in ("WalkShoes", "Walk", "WalkUnderArm", "WalkUpright"):
+        for name in ("WalkShoes", "Walk", "WalkUnderArm", "WalkInHand"):
             steps = [pose(name, k / 40) for k in range(40)]
             for side, half in (("Left", 0), ("Right", 20)):
                 def at(phase):
@@ -444,6 +444,7 @@ class SkierAuthoringTest(unittest.TestCase):
 
     def test_skis_are_put_on_and_lie_still_meanwhile(self):
         self.assertLess(step(pose("PutOnSkis", 1), pose("Queue", 0)), 1e-6)
+        self.assertLess(step(pose("StandWithSkis", 0), pose("PutOnSkis", 0)), 1e-6)  # who waits with them can put them on
         for side, sign in SIDES:
             # Laid down once, and on the boot when it steps in.
             places = [pose("PutOnSkis", phase)[side + "Ski"] for phase in (.36, .45, .60, .72, .83)]
@@ -451,7 +452,7 @@ class SkierAuthoringTest(unittest.TestCase):
             x, _, z = pose("PutOnSkis", .80)[side + "Foot"][0]
             self.assertLess(max(abs(x - places[0][0][0]), abs(z - places[0][0][2])), .02, side)
         # Carried, they are off the snow and out of the face.
-        for name in ("Walk", "WalkUnderArm", "WalkUpright"):
+        for name in ("Walk", "WalkUnderArm", "WalkInHand"):
             for k in range(8):
                 joints = pose(name, k / 8)
                 for side, _ in SIDES:
@@ -461,6 +462,57 @@ class SkierAuthoringTest(unittest.TestCase):
                         self.assertGreater(y, .03, (name, k))
                         away = sub((x, y, ahead), add(joints["Head"][0], (0, .10, .03)))
                         self.assertGreater(sqrt(dot(away, away)), .13, (name, k, side, z))
+
+    def test_carried_skis_pass_beside_the_neck_and_lie_in_the_hand(self):
+        def far(joints, joint, *offset):
+            """From a place on a joint to the board of the nearer ski: 8.4 cm wide, 2.4 cm thick with what curves."""
+            at = add(joints[joint][0], rotate(joints[joint][1], offset))
+            out = []
+            for side, _ in SIDES:
+                ski, turned = joints[side + "Ski"]
+                x, y, z = rotate(inverse(turned), sub(at, ski))
+                off = max(abs(x) - .042, 0), max(abs(y - .010) - .012, 0), max(-.91 - z, z - 1.01, 0)
+                out.append(sqrt(dot(off, off)))
+            return min(out)
+
+        # A roll collar with the edge of a hood round it is 14 cm wide on either side, a face with an ear 9.
+        for name in ("Walk", "WalkUnderArm", "WalkInHand", "StandWithSkis", "PutOnSkis"):
+            for k in range(1 if name == "PutOnSkis" else 16):
+                joints = pose(name, k / 16)
+                self.assertGreater(min(far(joints, "Neck", 0, y, 0) for y in (0, .04, .08)), .17, (name, k, "through the collar"))
+                self.assertGreater(min(far(joints, "Head", *at) for at in ((0, .03, .15), (-.08, .05, 0), (0, .05, -.09))), .115, (name, k, "in the face"))
+                self.assertLess(far(joints, "RightHand", *sub(JOINTS["RightPole"][1], JOINTS["RightHand"][1])), .045, (name, k, "out of the hand"))
+
+    def test_skis_come_down_from_the_coach_in_both_hands(self):
+        self.assertLess(step(pose("TakeSkis", 1), pose("StandWithSkis", 0)), 1e-6)
+        begins, stands = pose("TakeSkis", 0), pose("Stand", 0)
+        body = [name for name in begins if not name.endswith(("Ski", "Pole"))]
+        self.assertLess(step({n: begins[n] for n in body}, {n: stands[n] for n in body}), 1e-6)
+        for k in range(97):
+            joints = pose("TakeSkis", k / 96)
+            for side, _ in SIDES:
+                ski, turned = joints[side + "Ski"]
+                x, y, z = rotate(inverse(turned), sub(add(joints["Head"][0], rotate(joints["Head"][1], (0, .05, .03))), ski))
+                off = max(abs(x) - .042, 0), max(abs(y - .010) - .012, 0), max(-.91 - z, z - 1.01, 0)
+                self.assertGreater(sqrt(dot(off, off)), .15, (k, side, "past the head"))
+                self.assertGreater(min(add(ski, rotate(turned, (0, 0, z)))[1] for z in (-.91, 1.01)), .02, (k, side))
+                self.assertLess(ski[2], .56, (k, side, "into the coach"))
+            if .27 < k / 96 < .64:
+                for side, _ in SIDES:
+                    hand = add(joints[side + "Hand"][0], rotate(joints[side + "Hand"][1], sub(JOINTS[side + "Pole"][1], JOINTS[side + "Hand"][1])))
+                    ski, turned = joints["LeftSki"]
+                    x, y, z = rotate(inverse(turned), sub(hand, ski))
+                    self.assertLess(sqrt(max(abs(x) - .042, 0) ** 2 + max(abs(y) - .03, 0) ** 2), .11, (k, side, "lost"))
+
+    def test_nobody_sees_skis_with_who_has_none(self):
+        for name, whole in (("OnFoot", "WalkShoes"), ("StandOnFoot", "Stand")):
+            for k in range(9):
+                joints, there = pose(name, k / 8), pose(whole, k / 8)
+                for joint, (position, _) in joints.items():
+                    if joint.endswith(("Ski", "Pole")):
+                        self.assertLess(position[1], -4.0, (name, joint))
+                    else:
+                        self.assertLess(max(abs(a - b) for a, b in zip(position, there[joint][0])), 1e-9, (name, joint))
 
     def test_feet_seats_and_tools_stay_where_they_are(self):
         # A walking foot keeps its place on the ground until it leaves it.
