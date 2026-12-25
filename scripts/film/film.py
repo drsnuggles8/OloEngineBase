@@ -68,13 +68,13 @@ def worktree_of(exe: Path) -> Path:
     raise FilmError(f"{exe} is not inside a checkout, so its assets cannot be found")
 
 
-PROJECT_ASSETS = re.compile(r"^\s*AssetDirectory:\s*(.+?)\s*$", re.M)
+PROJECT_ASSETS = re.compile(r"^[ \t]*AssetDirectory:[ \t]*(.*?)[ \t]*$", re.M)
 
 
 def asset_directory(project_file: Path) -> str:
     """The project's AssetDirectory as its .oloproj spells it ("Assets" when it names none)."""
-    found = PROJECT_ASSETS.search(project_file.read_text(encoding="utf-8"))
-    return found.group(1).strip("'\"").rstrip("/") if found else "Assets"
+    found = PROJECT_ASSETS.search(project_file.read_text(encoding="utf-8")) if project_file.is_file() else None
+    return (found.group(1).strip("'\"").rstrip("/") if found else "") or "Assets"
 
 
 def scene_file(plan: dict, editor: Path) -> Path | None:
