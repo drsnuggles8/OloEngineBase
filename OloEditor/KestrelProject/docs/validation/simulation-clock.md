@@ -79,6 +79,12 @@ The numbered speeds:
 
 The rates, the start speed, the tick and the step budgets are developer configuration on `KestrelClockComponent` (T-10). The player chooses only a speed, with the command `Kestrel.SetSimulationSpeed` (`Speed` 0 to 5). One real hour per simulated year ([T-02](../gameplay/time-and-history.md#t-02)) remains a playtest hypothesis, not a pacing decision. What is measured is throughput: with 20 000 synthetic agents waking every 1 to 31 minutes, the clock and its scheduler sustained about 300 000 simulated seconds per real second (Release, i7-14700KF, 2026-12-06, [#1960](https://github.com/drsnuggles8/OloEngineBase/pull/1960)). One hour per year needs 8 760. That figure is the scheduler alone: the systems that will run on it (skiers, lifts) are not in it.
 
+**Which frames are slow.** `KESTREL.exe --playtest-frame-trace=<file>` writes one CSV row for each frame: the speed state (a
+pause carries the speed it was entered from), the frame time, the steps it ran to catch up, the looks ahead, and every
+processor scope and graphics pass from 0.05 ms. `--playtest-speed-tour=<seconds>` plays the comparison by itself and
+quits: the newest save, or a new game, at the watch speed, at 10 and 60 simulated seconds a second (where a speed has that rate) and in a pause of each, near and far, on the day it
+finds and on a day with snowfall. Frame times are timings: read them from a quiet computer only.
+
 ## Advance to a target
 
 `Kestrel.AdvanceTo` (`Target`, `StopMask`, `Speed`) runs until the first instant at or after `Target` (0 = no date), or until an event whose class is in `StopMask` is delivered, then pauses and reports why. `Speed` 0 runs as fast as the step budgets allow. A stop happens after the whole instant is delivered, so stopping and resuming is the same as never stopping.

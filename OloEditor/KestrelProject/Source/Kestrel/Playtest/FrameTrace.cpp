@@ -1,0 +1,235 @@
+#include "OloEnginePCH.h"
+
+#include "Kestrel/Playtest/FrameTrace.h"
+
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Core/Application.h"
+#include "OloEngine/Core/Log.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
+#include "OloEngine/Gameplay/Strategy/StrategyCameraDriver.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
+#include "OloEngine/Scene/Scene.h"
+
+#include <glm/gtc/quaternion.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <functional>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+
+namespace Kestrel
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        // Below this a scope or a pass is left out of its list; the totals still hold it.
+        constexpr f64 kLeastMs = 0.05;
+
+        // A function signature holds commas, the lists' own separators none.
+        std::string Name(std::string_view name)
+        {
+            std::string text(name);
+            std::ranges::replace_if(text, [](char c)
+                                    { return c == ',' || c == ';' || c == '"' || c == '='; }, ' ');
+            return text;
+        }
+
+        // The scope's time and how often it ran in the frame.
+        PerFrameData Scope(const std::unordered_map<std::string, PerFrameData>& scopes, const char* name)
+        {
+            const auto found = scopes.find(name);
+            return found != scopes.end() ? found->second : PerFrameData{};
+        }
+    } // namespace
+
+    std::string SpeedState(const KestrelClockComponent& clock)
+    {
+        const auto& pacing = clock.Pacing;
+        if (pacing.Advancing)
+            return "advance";
+        const auto name = [&clock](u32 speed)
+        { return speed == Clock::kWatchSpeed ? std::string("watch") : std::format("{} a second", Clock::RateOf(clock, speed)); };
+        if (pacing.Speed != 0)
+            return name(pacing.Speed);
+        return pacing.LastRunningSpeed != 0 ? "paused from " + name(pacing.LastRunningSpeed) : std::string("paused");
+    }
+
+    bool FrameTrace::Open(const std::filesystem::path& file)
+    {
+        m_File.open(file, std::ios::trunc);
+        if (!m_File)
+        {
+            OLO_CORE_ERROR("[Playtest] The frame trace cannot be written to {}", file.string());
+            return false;
+        }
+        // gpu_* describe the frame gpu_age frames before this one: the card's times arrive late.
+        m_File << "frame,seconds,state,frame_ms,steps,steps_ms,look_aheads,look_ahead_ms,present_ms,render_ms,swap_ms,gpu_ms,gpu_age,"
+                  "now,commands,guests,guest_revision,lift_revision,camera_distance,precipitation,fog_density,cpu,gpu\n";
+        OLO_CORE_INFO("[Playtest] Tracing every frame to {}", file.string());
+        return true;
+    }
+
+    void FrameTrace::Write(Scene& scene, f32 frameMs)
+    {
+        const auto* clock = Clock::Find(scene);
+        const auto* profiler = GetGlobalPerformanceProfiler();
+        if (!m_File.is_open() || !clock || !profiler || !std::isfinite(frameMs))
+            return;
+        m_Seconds += static_cast<f64>(frameMs) / 1000.0;
+
+        const auto& scopes = profiler->GetPreviousFrameData();
+        const PerFrameData steps = Scope(scopes, "Scene::SimulateRuntimeStep");
+        const PerFrameData ahead = Scope(scopes, "Kestrel.LookAhead");
+        const PerFrameData present = Scope(scopes, "GameModule::PresentFrame");
+        const PerFrameData render = Scope(scopes, "Scene::RenderRuntime");
+        const PerFrameData swap = Scope(scopes, "Application::SwapBuffers");
+        const auto timings = GPUPassTimerPool::GetInstance().GetLastFrameTimings();
+
+        const auto* guests = Guests::Find(scene);
+        const auto* lifts = Lifts::Find(scene);
+        const auto* driver = StrategyCameraDriver::Find(scene);
+        const auto& falling = scene.GetPrecipitationSettings();
+        const auto& fog = scene.GetFogSettings();
+
+        m_File << std::format("{},{:.4f},{},{:.3f},{},{:.3f},{},{:.3f},{:.3f},{:.3f},{:.3f},{},{},{},{},{},{},{},{:.1f},{:.3f},{:.6f},",
+                              m_Frame++, m_Seconds, SpeedState(*clock), frameMs, steps.Samples, steps.Time, ahead.Samples, ahead.Time,
+                              present.Time, render.Time, swap.Time,
+                              timings.Frame.IsValid() ? std::format("{:.3f}", timings.Frame.GpuMs) : std::string{}, timings.AgeFrames,
+                              clock->State.Now, scene.GetGameState().Commands.GetAppliedCount(), guests ? guests->Present.Num() : 0,
+                              guests ? guests->Revision : 0, lifts ? lifts->Revision : 0, driver ? driver->GetRig().GetDistance() : 0.0f,
+                              falling.Enabled ? falling.Intensity : 0.0f, fog.Enabled ? fog.Density : 0.0f);
+
+        std::vector<std::pair<f64, std::string>> parts;
+        const auto list = [&]()
+        {
+            std::ranges::sort(parts, std::ranges::greater{});
+            for (const auto& [ms, text] : parts)
+                m_File << text << ';';
+            parts.clear();
+        };
+        for (const auto& [name, data] : scopes)
+        {
+            if (static_cast<f64>(data.Time) >= kLeastMs)
+                parts.emplace_back(data.Time, std::format("{}={:.3f}x{}", Name(name), data.Time, data.Samples));
+        }
+        list();
+        m_File << ',';
+        for (const auto& pass : timings.Passes)
+        {
+            if (pass.IsValid() && pass.Sample.GpuMs >= kLeastMs)
+                parts.emplace_back(pass.Sample.GpuMs, std::format("{}={:.3f}", Name(pass.Name.ToView()), pass.Sample.GpuMs));
+        }
+        list();
+        m_File << '\n';
+    }
+
+    std::vector<SpeedTour::Leg> SpeedTour::Plan(const KestrelClockComponent& clock)
+    {
+        std::vector<u32> speeds{ Clock::kWatchSpeed };
+        for (const u64 rate : kRates)
+        {
+            for (u32 speed = 1; speed <= Clock::kMaxSpeed; ++speed)
+            {
+                if (Clock::RateOf(clock, speed) == rate)
+                    speeds.push_back(speed);
+            }
+        }
+        std::vector<Leg> plan;
+        for (const bool snowfall : { false, true })
+        {
+            for (const bool distant : { false, true })
+            {
+                for (u32 round = 0; round < 2; ++round)
+                {
+                    for (const u32 speed : speeds)
+                    {
+                        plan.push_back({ speed, distant, snowfall });
+                        plan.push_back({ 0, distant, snowfall });
+                    }
+                }
+            }
+        }
+        return plan;
+    }
+
+    SpeedTour::SpeedTour(f32 secondsPerLeg)
+        : m_SecondsPerLeg(std::isfinite(secondsPerLeg) ? std::clamp(secondsPerLeg, 1.0f, 120.0f) : 5.0f)
+    {
+    }
+
+    bool SpeedTour::Fail(const char* why)
+    {
+        OLO_CORE_ERROR("[Playtest] The speed tour stops at leg {} of {}: {}", m_Leg + 1, m_Plan.size(), why);
+        return true;
+    }
+
+    bool SpeedTour::Begin(Scene& scene)
+    {
+        const Leg& leg = m_Plan[m_Leg];
+        auto* driver = StrategyCameraDriver::Find(scene);
+        if (!driver)
+            return false;
+        if (leg.Far != m_Far)
+        {
+            const auto& rig = driver->GetRig();
+            const auto pose = rig.GetPose();
+            const f32 pitch = -pose.Rotation.x;
+            const f32 distance = rig.GetDistance();
+            const glm::vec3 focus = pose.Position + glm::quat(pose.Rotation) * glm::vec3(0.0f, 0.0f, -distance);
+            const auto settings = rig.GetSettings();
+            if (!StrategyCameraDriver::LookFrom(scene, driver->GetCamera(), settings, focus, pose.Rotation.y, pitch,
+                                                std::clamp(leg.Far ? distance * kFarther : distance / kFarther, settings.MinDistance, settings.MaxDistance)))
+                return false;
+            m_Far = leg.Far;
+        }
+        if (!scene.GetGameState().Commands.Submit(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ leg.Speed, 0 }).Accepted)
+            return false;
+        OLO_CORE_INFO("[Playtest] Speed tour, leg {} of {}: speed {}, {}, {}", m_Leg + 1, m_Plan.size(), leg.Speed, leg.Far ? "far" : "near",
+                      leg.Snowfall ? "snowfall" : "as found");
+        m_InLeg = 0.0f;
+        m_Started = true;
+        return true;
+    }
+
+    bool SpeedTour::Frame(Scene& scene, f32 frameSeconds)
+    {
+        const auto* clock = Clock::Find(scene);
+        if (!clock || !clock->Pacing.Initialized || clock->Pacing.Advancing)
+            return false;
+        if (m_Plan.empty())
+            m_Plan = Plan(*clock);
+        if (m_Started)
+        {
+            m_InLeg += std::isfinite(frameSeconds) ? std::max(frameSeconds, 0.0f) : 0.0f;
+            if (m_InLeg < m_SecondsPerLeg)
+                return false;
+            m_Started = false;
+            if (++m_Leg == m_Plan.size())
+            {
+                OLO_CORE_INFO("[Playtest] The speed tour is complete");
+                return true;
+            }
+        }
+        const bool first = m_Leg == 0 || !m_Plan[m_Leg - 1].Snowfall;
+        const auto& falling = scene.GetPrecipitationSettings();
+        if (m_Plan[m_Leg].Snowfall && first && !(falling.Enabled && falling.Type == PrecipitationType::Snow))
+        {
+            // On to the same hour of the next day.
+            if (++m_Days > kMostDays)
+                return Fail("no snowfall was found");
+            const auto next = scene.GetGameState().Commands.Submit(scene, Clock::kAdvanceToCommand,
+                                                                   AdvanceToCommand{ clock->State.Now + kSecondsPerDay, 0, 0 });
+            return next.Accepted ? false : Fail("the clock refuses to advance");
+        }
+        return Begin(scene) ? false : Fail("the camera or the clock refuses");
+    }
+} // namespace Kestrel

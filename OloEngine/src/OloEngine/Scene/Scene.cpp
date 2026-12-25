@@ -6158,6 +6158,8 @@ namespace OloEngine
 
     void Scene::SimulateRuntimeStep(Timestep const ts)
     {
+        // One sample a step: a slow frame runs several to catch up (#2281).
+        OLO_PERF_SCOPE_AUTO("Scene::SimulateRuntimeStep");
         s_TickedFieldOwner = GetGPUSceneOwnerToken();
 
         // A Lua command can regenerate between two fixed ticks in a frame.
