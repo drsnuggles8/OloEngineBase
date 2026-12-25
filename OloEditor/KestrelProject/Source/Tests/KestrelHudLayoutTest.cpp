@@ -353,6 +353,13 @@ namespace Kestrel::Tests
                         EXPECT_TRUE(goals || stage.Id < 30) << "the goals are shown";
                         EXPECT_TRUE(!goals || stage.Id >= 30) << "a world in its season has no goals";
                         EXPECT_EQ(BoxOf("Goal Text 1").has_value(), stage.Id == 31 || stage.Id == 35 || stage.Id == 36) << "only the second step has two, folded up over a panel";
+                        // An image without an icon is a filled square, so what has nothing to show is away.
+                        EXPECT_EQ(BoxOf("Goals Fold").has_value(), stage.Id >= 30 && stage.Id != 37 && stage.Id != 38);
+                        EXPECT_EQ(BoxOf("Goal Check 0").has_value(), stage.Id == 31);
+                        EXPECT_FALSE(BoxOf("Goal Check 1"));
+                        // The figures on the dial are bare: what a disc has beside its fill would cover them.
+                        const auto& figure = m_Scene->FindEntityByName("Speed Button 3").GetComponent<UIButtonComponent>();
+                        EXPECT_TRUE(!boards || (figure.m_Depth == 0.0f && !figure.m_Radial));
                         if (goals)
                         {
                             ExpectOnScreen(*goals);

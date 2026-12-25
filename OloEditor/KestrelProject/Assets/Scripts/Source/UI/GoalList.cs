@@ -190,10 +190,13 @@ namespace Kestrel.UI
                 Vector4 ink = m_Texts[i]?.Color ?? KestrelStyle.Text;
                 Vector4 fill = goal.Reached ? KestrelStyle.Tone(BadgeTone.Good) : Vector4.Zero;
                 KestrelChrome.Pill(m_Marks[i]?.GetComponent<UIPanelComponent>(), fill, goal.Reached ? fill : ink);
-                KestrelChrome.Icon(m_Checks[i], goal.Reached ? "check" : "", KestrelStyle.ToneGlyph(BadgeTone.Good));
+                // Away, not without a name: an image without an icon is a filled square.
+                m_Visibility.SetShown(m_Checks[i]?.Entity, goal.Reached);
+                KestrelChrome.Icon(m_Checks[i], "check", KestrelStyle.ToneGlyph(BadgeTone.Good));
             }
             SetText(m_Share, m_Folded && m_Goals.Count > 0 ? $"{reached}/{m_Goals.Count}" : "");
-            KestrelChrome.Icon(m_Fold, m_MadeRoom ? "" : m_Folded ? "plus" : "minus", m_Title?.Color ?? KestrelStyle.Text);
+            m_Visibility.SetShown(m_Fold?.Entity, !m_MadeRoom);
+            KestrelChrome.Icon(m_Fold, m_Folded ? "plus" : "minus", m_Title?.Color ?? KestrelStyle.Text);
         }
 
         private static float Pad => KestrelChrome.Px(KestrelChrome.HasForm ? 18 : 14);

@@ -5,7 +5,8 @@
 // OLO_KESTREL_THEME_4K=1 writes them at 3840x2160 instead (a "_4K" in the name).
 // OLO_KESTREL_THEME_ARRIVAL=1 stops after the pictures of a first lift being planned (#2209); "snow" takes them in
 // midwinter (a "_Snow" in the name).
-// OLO_KESTREL_THEME_GOALS=1 takes only the first view of a new game on 1 November and its goals (#2285).
+// OLO_KESTREL_THEME_GOALS=1 takes only the first view of a new game on 1 November and its goals (#2285);
+// "brief" those that show most, in two themes.
 // OLO_KESTREL_THEME_PROBLEMS=1 takes only the pictures of what does not work, in two themes (#2177).
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/: fifteen stages per theme
 // (the normal view, the list of problems, the mockup view with the Build menu and a testing lift, Research with an overlay
@@ -181,7 +182,8 @@ namespace Kestrel::Tests
             scene->PinGameContent();
             const auto arrival = Env::Get("OLO_KESTREL_THEME_ARRIVAL");
             const bool onSnow = arrival == "snow";
-            const bool goalsOnly = Env::Get("OLO_KESTREL_THEME_GOALS") == "1";
+            const auto goalsMode = Env::Get("OLO_KESTREL_THEME_GOALS");
+            const bool goalsBrief = goalsMode == "brief", goalsOnly = goalsBrief || goalsMode == "1";
             scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : goalsOnly ? GameNewWorldParams{} : BareJanuary());
             scene->OnRuntimeStart();
             // A fatal assertion returns early: stop Play while the scene and the device are alive, so
@@ -314,7 +316,8 @@ namespace Kestrel::Tests
             if (goalsOnly) // the game's own goals
             {
                 for (const ThemeCase& themeCase : kThemes)
-                    (void)capture(themeCase, { 14, "NewGame" }, 0);
+                    if (!goalsBrief || themeCase.Id == 1)
+                        (void)capture(themeCase, { 14, "NewGame" }, 0);
             }
             const bool problemsOnly = Env::Get("OLO_KESTREL_THEME_PROBLEMS") == "1";
             // Before anything stands: the first lift is planned 200 m from where guests arrive (#2209).
@@ -365,6 +368,12 @@ namespace Kestrel::Tests
                     for (const StageCase& stage : kStages)
                     {
                         const bool widest = stage.Id == 31 || stage.Id == 37;
+                        if (goalsBrief)
+                        {
+                            if (widest && (themeCase.Id == 1 || themeCase.Id == 2))
+                                (void)capture(themeCase, stage, liftId);
+                            continue;
+                        }
                         if (stage.Id >= 30 && (themeCase.Id == 1 || widest))
                             (void)capture(themeCase, stage, liftId);
                         if (widest)
