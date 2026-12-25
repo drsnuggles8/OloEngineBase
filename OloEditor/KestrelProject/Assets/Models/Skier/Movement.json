@@ -28,7 +28,13 @@
       "model": "Models/People/AlpineLOD0.gltf"
     }
   ],
-  "liftAttendant": "Harrow",
+  "staff": [
+    {
+      "name": "Attendant",
+      "model": "Models/People/AttendantLOD0.gltf"
+    }
+  ],
+  "liftAttendant": "Attendant",
   "clips": {
     "FallSlide": "Fall",
     "FallSpin": "Fall",

@@ -25,6 +25,14 @@ calendar month across the 30 years. Wet days have at least 0.1 mm of water.
 Daily precipitation is liquid-water equivalent. Measured fresh snow is depth.
 Gust coverage is concentrated in the later 1980s. Source retrieved 2026-12-09.
 
+Measured winters (#2184): SliceValleyHistory.bin holds daily observations of
+both stations from 1950-01-01 to 2025-12-31 from the daily dataset above,
+retrieved 2026-12-23. Adaptation by KESTREL: mean temperature, precipitation,
+mean wind, strongest gust and total snow depth rounded to the stored unit,
+humidity and cloud cover rounded to whole percent, the wind direction at 13 UTC
+reduced to eight sectors. Missing values are marked and not filled.
+Reproduce with tools/kestrel-climate/build_history.py.
+
 Snowpack comparison (#1737), GeoSphere Austria, CC BY 4.0, retrieved
 2026-12-12 and 2026-12-13 from the daily and monthly datasets above.
 Adaptation: February manual snow depth ranges from Enzingerboden (15300),

@@ -172,8 +172,8 @@ say what the slice needs from them. Budgets are LOD 0 triangles for the body wit
 
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|
-| Day skiers, women and men (6 outfits) | [U-15](../experience/art-direction.md#u-15) | 1950 | P0 | CP1 | 20,000 | close | 5+ colours; 1950s wool and gabardine, a sleeker 1960s cut | straight run, snowplough, parallel turn, carve, fall, get up, queue, ride chair and T-bar, walk in boots (#1748's list) | kit: [`Models/People`](../../Assets/Models/People/README.md), body from MakeHuman's CC0 data | 9,000 + crowd tiers | first version of all six, not in the game: the owner judges the first one; the crowd still draws the 3 stand-ins; all of these clips exist |
-| Lift attendant, patroller, instructor, groomer crew | #1750, #1857, #1859, #1738 | 1950; crew 1952 | P1 | CP2 attendant, CP4, CP5 instructor | 20–80 | close | winter, rain cape | the skier's; plus help a guest on, stop signal, pull the rescue sled, show an exercise, pull the roller | kit: the skier's body and rig, new clothes and clips | 9,000 | none |
+| Day skiers, women and men (6 outfits) | [U-15](../experience/art-direction.md#u-15) | 1950 | P0 | CP1 | 20,000 | close | 5+ colours; 1950s wool and gabardine, a sleeker 1960s cut | straight run, snowplough, parallel turn, carve, fall, get up, queue, ride chair and T-bar, walk in boots (#1748's list) | kit: [`Models/People`](../../Assets/Models/People/README.md), body from MakeHuman's CC0 data | 9,000 + crowd tiers | all six in the game since 2026-12-24; all of these clips exist |
+| Lift attendant, patroller, instructor, groomer crew | #1750, #1857, #1859, #1738 | 1950; crew 1952 | P1 | CP2 attendant, CP4, CP5 instructor | 20–80 | close | winter, rain cape | the skier's; plus help a guest on, stop signal, pull the rescue sled, show an exercise, pull the roller | kit: the skier's body and rig, new clothes and clips | 9,000 | the lift attendant is made and waits for the owner's word; the others follow it |
 | Seated and standing visitors on foot | restaurant terrace, **P** | 1950 | P1 | CP2 | 50–200 | close | sun, winter coat | sit, eat and drink, talk, stand, walk in shoes | kit: as above, without skis | 6,000 | none |
 | Children | **P** | 1950 | P2 | CP5 | 1,000s | station | 3 outfits | the skier's clips fitted to a shorter body; sledding | kit: as above, own proportions | 6,000 | none |
 
@@ -208,7 +208,7 @@ All of them pass the validator; that is a different question. Part 2 of #2147 re
 | Double chair, T-bar | replaced | Towers and carriers come from the lift kit (#2150), the stations are new (#2147 part 2). |
 | Rope tow | replaced | New at the bar (#2147 part 2). The game still draws the handle as three boxes. |
 | Conifers | far | One of each species, no snow. Good enough at 250 m, not at 50 m. |
-| Skier | far, still drawn | A jointed mannequin; faceless, no folds, no hair or gloves. Its successors are in `Models/People` (#1748) and wait for the owner's approval. |
+| Skier | replaced | A jointed mannequin; faceless, no folds, no hair or gloves. Its successors in `Models/People` (#1748) took its place in the crowd. |
 
 Beyond the models, one thing in the game itself keeps lifts from looking finished (#1744): towers and chairs have no
 levels of detail and cast no shadows. The stations are drawn with their models since #2175.

@@ -137,6 +137,10 @@ Assets:
     Credit:
       - "Monthly climate inputs (Zell am See and Schmittenhöhe)"
       - "Daily climate calibration (Zell am See and Schmittenhöhe)"
+  - Path: Content/SliceValleyHistory.bin
+    Licence: CC-BY-4.0
+    Notice: Content/NOTICE.txt
+    Credit: "Daily climate calibration (Zell am See and Schmittenhöhe)"
   - Path: Content/NOTICE.txt
     Licence: CC-BY-4.0
     Notice: Content/NOTICE.txt

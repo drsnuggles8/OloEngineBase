@@ -4,6 +4,7 @@
 
 #include <array>
 #include <glm/vec2.hpp>
+#include <optional>
 
 namespace OloEngine
 {
@@ -94,6 +95,24 @@ namespace OloEngine
             f32 PrecipitationWindow;
         };
 
+        // One station's measurements of a day. An empty value was not measured.
+        struct StationObservation
+        {
+            std::optional<f32> TemperatureC;
+            std::optional<f32> PrecipitationMm;
+            std::optional<f32> WindMetresPerSecond;
+            std::optional<f32> GustMetresPerSecond;
+            std::optional<f32> RelativeHumidity;
+            std::optional<f32> CloudFraction;
+        };
+
+        struct Observation
+        {
+            StationObservation Station;
+            StationObservation Summit;
+            std::optional<u8> WindDirection; // eight compass points, direction of travel
+        };
+
         struct Forecast
         {
             f32 WetProbability = 0.0f;
@@ -144,6 +163,13 @@ namespace OloEngine
         // first call and start a fresh anomaly at the start of each season.
         [[nodiscard]] Day GenerateDay(const RegionalNormals& normals, u32 month, u32 daysInMonth, const Day* previous,
                                       bool sameMonth, bool newSeason, const DailyRolls& rolls);
+        // A day with its measured values in place. The model draws the missing ones around
+        // them: precipitation at one station makes it likelier at the other, and a measured
+        // temperature carries into the other station and into the following days. The seasonal
+        // anomalies are zero, so a forecast from this day knows the climate and today, and
+        // nothing of how the measured season goes on. Measurements must be finite.
+        [[nodiscard]] Day CompleteDay(const RegionalNormals& normals, u32 month, u32 daysInMonth, const Day* previous,
+                                      bool sameMonth, const DailyRolls& rolls, const Observation& measured);
         [[nodiscard]] Forecast ForecastNextDay(const RegionalNormals& normals, u32 month, u32 daysInMonth, const Day& previous,
                                                bool sameMonth, bool newSeason, f32 altitudeMetres);
         // Ventilated wet bulb over liquid water, in Celsius. Supply local pressure in kPa.

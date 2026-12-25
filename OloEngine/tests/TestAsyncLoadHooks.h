@@ -20,8 +20,9 @@
 
 namespace OloEngine::Tests
 {
-    // A failure bound, never a synchronisation mechanism: only a hung test waits this long. At ten seconds it failed a
-    // healthy one while builds and other test runs kept every core busy.
+    // A failure bound, never a synchronisation mechanism, so a generous one: it costs time only when a test
+    // fails. On a machine that also builds, the workers were seen to get no turn for six seconds, and 300
+    // cancelled loads that take 0.1 s on a quiet one had not drained after ten.
     inline constexpr std::chrono::milliseconds kLoadHookFailAfter{ 60000 };
 
     // A one-shot manual-reset event. std primitives on purpose: the thing under
