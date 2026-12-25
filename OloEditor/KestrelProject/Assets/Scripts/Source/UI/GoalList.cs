@@ -88,8 +88,8 @@ namespace Kestrel.UI
         public override int GetHashCode() => (int)Step * 8 + (LiftOpen ? 4 : 0) + (PisteOpen ? 2 : 0) + (Folded ? 1 : 0);
     }
 
-    /// <summary>The goals on the screen: a card at the foot of the event feed's column, which already keeps clear of
-    /// the tools and of whatever is open. Its title folds it up and shows it again.</summary>
+    /// <summary>The goals on the screen: a card whose title folds it up and shows it again. While a panel needs
+    /// its room only the title is there. KestrelHud.LayGoals says where it stands.</summary>
     internal sealed class GoalsCard
     {
         public const int Rows = 2;
@@ -103,7 +103,7 @@ namespace Kestrel.UI
         private readonly UITextComponent[] m_Texts = new UITextComponent[Rows], m_Counts = new UITextComponent[Rows];
         private readonly ButtonClick m_Click;
         private IReadOnlyList<Goal> m_Goals = Array.Empty<Goal>();
-        private bool m_Folded;
+        private bool m_Folded, m_MadeRoom;
 
         public bool IsShown => m_Visibility.IsShown(m_Card);
 
@@ -128,7 +128,7 @@ namespace Kestrel.UI
         }
 
         /// <summary>Once per frame: true when the player clicked the title.</summary>
-        public bool Clicked() => m_Click.Poll(IsShown);
+        public bool Clicked() => m_Click.Poll(IsShown && !m_MadeRoom);
 
         public bool Contains(Vector2 cursor, Vector2 viewport) => IsShown && CanvasRect.Contains(m_Card, cursor, viewport, KestrelStyle.CanvasSize);
 
@@ -162,10 +162,14 @@ namespace Kestrel.UI
             Present();
         }
 
-        public void Set(GoalsState state)
+        /// <param name="makeRoom">A panel stands under the title: folded up, whatever the player chose.</param>
+        public void Set(GoalsState state, bool makeRoom)
         {
             m_Goals = state.Goals;
-            m_Folded = state.Folded;
+            m_MadeRoom = makeRoom;
+            m_Folded = state.Folded || makeRoom;
+            if (m_Button?.GetComponent<UIButtonComponent>() is UIButtonComponent button)
+                button.Interactable = !makeRoom;
             Present();
         }
 
@@ -189,7 +193,7 @@ namespace Kestrel.UI
                 KestrelChrome.Icon(m_Checks[i], goal.Reached ? "check" : "", KestrelStyle.ToneGlyph(BadgeTone.Good));
             }
             SetText(m_Share, m_Folded && m_Goals.Count > 0 ? $"{reached}/{m_Goals.Count}" : "");
-            KestrelChrome.Icon(m_Fold, m_Folded ? "plus" : "minus", m_Title?.Color ?? KestrelStyle.Text);
+            KestrelChrome.Icon(m_Fold, m_MadeRoom ? "" : m_Folded ? "plus" : "minus", m_Title?.Color ?? KestrelStyle.Text);
         }
 
         private static float Pad => KestrelChrome.Px(KestrelChrome.HasForm ? 18 : 14);
@@ -210,16 +214,37 @@ namespace Kestrel.UI
             }
         }
 
-        /// <summary>Stands the card on <paramref name="bottom"/> and returns its upper edge. Without goals,
-        /// or where they need more than <paramref name="room"/>, it is away and <paramref name="bottom"/> stays.</summary>
-        public float Lay(float left, float most, float bottom, float room)
+        /// <summary>How tall the card is folded up.</summary>
+        public float LineHeight => Math.Max(UiText.Line(m_Title), MarkSize) + Pad * 1.2f;
+
+        /// <summary>Hangs the card from <paramref name="top"/> with its right edge at <paramref name="right"/> and
+        /// returns its lower edge. Where the goals need more than <paramref name="room"/> only the title is shown.</summary>
+        public float Lay(float right, float top, float room)
         {
-            float width = Math.Min(Want, most), inner = width - 2 * Pad, mark = MarkSize, y = Pad * 0.6f;
             if (m_Goals.Count == 0)
             {
                 Hide();
-                return bottom;
+                return top;
             }
+            float height = Fill();
+            if (height > room && !m_Folded)
+            {
+                m_Folded = true;
+                Present();
+                height = Fill();
+            }
+            float width = Want;
+            m_Visibility.Place(m_Card, new Vector2(right - width, top), new Vector2(width, height));
+            m_Visibility.SetShown(m_Card, true);
+            if (KestrelChrome.HasForm)
+                KestrelChrome.FitOutline(m_Card?.GetComponent<UIPanelComponent>(), UiPart.Station, height);
+            return top + height;
+        }
+
+        // Places what is on the card and returns how tall it is.
+        private float Fill()
+        {
+            float width = Want, inner = width - 2 * Pad, mark = MarkSize, y = Pad * 0.6f;
             float title = Math.Max(UiText.Line(m_Title), mark), share = UiText.Width(m_Share) + 1;
             m_Visibility.Place(m_Title?.Entity, new Vector2(Pad, y), new Vector2(UiText.Width(m_Title) + 1, title));
             m_Visibility.Place(m_Share?.Entity, new Vector2(width - Pad - mark - Gap - share, y), new Vector2(share, title));
@@ -239,17 +264,8 @@ namespace Kestrel.UI
                 y += line;
             }
             float height = y + Pad * 0.6f;
-            if (height > room)
-            {
-                Hide();
-                return bottom;
-            }
             m_Visibility.Place(m_Button, Vector2.Zero, new Vector2(width, m_Folded ? height : head));
-            m_Visibility.Place(m_Card, new Vector2(left, bottom - height), new Vector2(width, height));
-            m_Visibility.SetShown(m_Card, true);
-            if (KestrelChrome.HasForm)
-                KestrelChrome.FitOutline(m_Card?.GetComponent<UIPanelComponent>(), UiPart.Station, height);
-            return bottom - height;
+            return height;
         }
 
         public void Hide() => m_Visibility.SetShown(m_Card, false);

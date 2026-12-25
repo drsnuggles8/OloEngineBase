@@ -68,7 +68,7 @@ namespace Kestrel::Tests
             const char* Panel; // the panel it opens, or null
         };
         // KestrelHud.SetVisualStage's numbers.
-        constexpr std::array<Stage, 20> kStages{ {
+        constexpr std::array<Stage, 22> kStages{ {
             { 14, "Normal", nullptr },
             { 15, "Events", nullptr },
             { 16, "Events and a tool", nullptr },
@@ -89,6 +89,8 @@ namespace Kestrel::Tests
             { 34, "Goals folded up", nullptr },
             { 35, "Goals, events and a tool", nullptr },
             { 36, "Goals beside the build menu", "Build Menu" },
+            { 37, "Goals over a lift's panel", "Lift Panel" },
+            { 38, "Goals over the problems", "Problems Panel" },
         } };
 
         struct Box
@@ -214,7 +216,7 @@ namespace Kestrel::Tests
             [[nodiscard]] std::vector<Box> LowerEdge()
             {
                 std::vector<Box> boxes;
-                for (const char* name : { "Undo Button", "Redo Button", "Build Readout", "Feed Row 0", "Feed Row 1", "Feed Row 2", "Feed Row 3", "HUD Goals" })
+                for (const char* name : { "Undo Button", "Redo Button", "Build Readout", "Feed Row 0", "Feed Row 1", "Feed Row 2", "Feed Row 3" })
                 {
                     if (const auto box = BoxOf(name))
                         boxes.push_back(*box);
@@ -346,11 +348,21 @@ namespace Kestrel::Tests
                         // The cold, the hungry and the queue, one below the other.
                         for (const char* row : { "Feed Row 0", "Feed Row 1", "Feed Row 2" })
                             EXPECT_TRUE(stage.Id != 24 || BoxOf(row)) << row << " tells its own problem";
-                        // The goals stand with nothing else open, and beside a menu where that leaves them room (#2285).
+                        // The goals stand at the right edge; a panel that opens there leaves them their title (#2285).
                         const auto goals = BoxOf("HUD Goals");
-                        EXPECT_TRUE(goals || stage.Id < 30 || stage.Id == 36) << "the goals are shown";
+                        EXPECT_TRUE(goals || stage.Id < 30) << "the goals are shown";
                         EXPECT_TRUE(!goals || stage.Id >= 30) << "a world in its season has no goals";
-                        EXPECT_EQ(BoxOf("Goal Text 1").has_value(), goals && (stage.Id == 31 || stage.Id >= 35)) << "only the second step has two";
+                        EXPECT_EQ(BoxOf("Goal Text 1").has_value(), stage.Id == 31 || stage.Id == 35 || stage.Id == 36) << "only the second step has two, folded up over a panel";
+                        if (goals)
+                        {
+                            ExpectOnScreen(*goals);
+                            for (const Box& edge : edges)
+                                ExpectApart(*goals, edge);
+                            for (const Box& box : lower)
+                                ExpectApart(*goals, box);
+                            if (stage.Panel)
+                                ExpectApart(*goals, *BoxOf(stage.Panel));
+                        }
                         const Box corner = FrameRateCorner();
                         for (const Box& edge : edges)
                         {

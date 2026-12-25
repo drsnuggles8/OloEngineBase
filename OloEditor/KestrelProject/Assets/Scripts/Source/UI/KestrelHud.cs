@@ -686,7 +686,8 @@ namespace Kestrel.UI
         /// from its opening distance, 21 a first lift being planned away from where guests arrive
         /// (#2209), 22 its top station and price, 23 the same place out of the picture, 24 a busy, frosty first day in the feed,
         /// 25 the card at the pointer over the selected building (#2177),
-        /// 30 to 33 the goals of a new game step by step (#2285), 34 the same folded up, 35 beside events and a tool, 36 beside the build menu.
+        /// 30 to 33 the goals of a new game step by step (#2285), 34 the same folded up, 35 beside events and a tool, 36 beside the build menu,
+        /// 37 over the selected lift's panel, 38 over the list of problems.
         /// The pause menu is the app shell's (#1759). Presentation only.</summary>
         internal void SetVisualStage(int stage, ulong liftConstruction)
         {
@@ -805,6 +806,14 @@ namespace Kestrel.UI
                     m_StagedGoals = new GoalsState(GoalStep.OpenLiftAndPiste);
                     m_Dock?.SelectTab(BuildMenuTab.Lifts);
                     m_Dock?.SetMenuOpen(true);
+                    break;
+                case 37:
+                case 38:
+                    m_StagedGoals = new GoalsState(GoalStep.OpenLiftAndPiste, pisteOpen: true);
+                    if (stage == 37)
+                        Select(-1, liftConstruction);
+                    else
+                        m_Problems.SetOpen(true);
                     break;
             }
             // The panels were opened here, not by a click: do not let the next tick treat them as new.
@@ -988,6 +997,8 @@ namespace Kestrel.UI
             m_LiftFrame.Update();
             m_AdvanceFrame.Update();
             HudLayout.Set(canvas: HudLayout.CanvasOf(viewport), text: UiText.Drawn);
+
+            LayGoals();
 
             // Rebuild the strings only when the view or the UI's own state changed:
             // formatting every tick allocated a dozen strings per tick for nothing.
@@ -1632,7 +1643,6 @@ namespace Kestrel.UI
         // At the lower left, over the undo buttons and a tool's line, beside the tools; to the right of a panel
         // that stands there. Each row as tall as its words need, the newest on top. The rows that fit two fifths
         // of the canvas are shown; the others wait, all of them while the finance panel takes the whole height.
-        // A new game's goals stand under them (#2285).
         private void LayFeed()
         {
             const float gap = 4;
@@ -1641,20 +1651,9 @@ namespace Kestrel.UI
             float want = 150 * g;
             for (int i = 0; i < m_ShownFeedRows; ++i)
                 want = Math.Max(want, Math.Min(most, UiText.Width(m_FeedText[i]) + textX + 8));
-            m_Goals.Set(m_StagedGoals ?? m_Resort.Goals);
-            want = Math.Max(want, Math.Min(most, m_Goals.Want));
             bool placed = HudLayout.PlaceFeed(want, Math.Min(want, 130 * g), LeftPanelOpen(), out float left, out float width, out float bottom) && !m_Finance.IsOpen;
             // What the menu needs at its least height stays the menu's; the messages that then do not fit wait.
             float ceiling = m_Dock?.IsMenuOpen == true ? Math.Max(HudLayout.LeftTop, m_Dock.MenuLeastBottom + KestrelStyle.PanelGap) : HudLayout.LeftTop;
-            float foot = bottom;
-            if (placed)
-                foot = m_Goals.Lay(left, width, bottom, bottom - ceiling);
-            else
-                m_Goals.Hide();
-            float goalsRight = left + Math.Min(width, m_Goals.Want);
-            bool goals = m_Goals.IsShown;
-            if (goals)
-                bottom = foot - KestrelStyle.PanelGap;
             float tall = placed ? Math.Min(HudLayout.Canvas.Y * 0.4f, bottom - ceiling) : 0, y = 0;
             int rows = 0;
             for (; placed && rows < m_ShownFeedRows; ++rows)
@@ -1673,11 +1672,6 @@ namespace Kestrel.UI
                 m_Visibility.SetShown(m_FeedRows[i], false);
             m_ShownFeedRows = rows;
             m_FeedHeight = y;
-            if (rows == 0 && goals)
-            {
-                HudLayout.Set(feedTop: foot, feedLeft: left, feedRight: goalsRight);
-                return;
-            }
             if (rows == 0)
             {
                 HudLayout.Set(feedTop: HudLayout.Canvas.Y, feedLeft: HudLayout.Canvas.X, feedRight: HudLayout.Canvas.X);
@@ -1692,6 +1686,24 @@ namespace Kestrel.UI
             }
             HudLayout.Set(feedTop: top, feedLeft: left, feedRight: left + width);
         }
+
+        // The one place that says where the goals stand (#2285): at the right edge, under the speeds and the
+        // problems sign. A panel that opens there starts below their title, and they fold up to it meanwhile.
+        private void LayGoals()
+        {
+            GoalsState goals = m_StagedGoals ?? m_Resort.Goals;
+            bool panel = m_SelectedLift >= 0 || m_SelectedBuilding != 0 || m_Problems.IsOpen || (m_Advance.IsOpen && AdvanceAtRight);
+            float legend = m_Dock?.LegendFrame?.Box is Vector4 box && box.Z > 0 ? box.Y - KestrelStyle.PanelGap : HudLayout.Canvas.Y - HudLayout.Margin;
+            var key = (goals, panel, legend, KestrelStyle.Version, HudLayout.Revision);
+            if (key.Equals(m_LaidGoals))
+                return;
+            m_Goals.Set(goals, panel);
+            float top = HudLayout.UnderSpeeds(m_Goals.Want), bottom = m_Goals.Lay(HudLayout.Canvas.X - HudLayout.Margin, top, legend - top);
+            HudLayout.Set(goalsLine: goals.Goals.Count > 0 ? m_Goals.LineHeight + KestrelStyle.PanelGap : 0, goalsBottom: m_Goals.IsShown ? bottom : 0);
+            m_LaidGoals = (goals, panel, legend, KestrelStyle.Version, HudLayout.Revision);
+        }
+
+        private (GoalsState Goals, bool Panel, float Legend, int Style, int Layout) m_LaidGoals;
 
         private bool LeftPanelOpen() => m_Dock?.IsMenuOpen == true || m_Research.IsOpen || m_Finance.IsOpen || m_ResortPanel.IsOpen || m_Reputation.IsOpen;
 
