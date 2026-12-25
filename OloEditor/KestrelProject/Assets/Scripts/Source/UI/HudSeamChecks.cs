@@ -316,7 +316,7 @@ namespace Kestrel.UI
         // The list of problems (#2177): the module's rows as they come, words and order untouched.
         private static void TheProblemListIsTheModulesRows()
         {
-            const string rows = "3\t5\t301\t12 14\t2\tLift #12 and Lift #14 do not run\tIt has no operator.\tRaise the operator limit in its details, or set it to auto.\t\t\n" +
+            const string rows = "3\t5\t301\t12 14\t2\tLift #12 and Lift #14 do not run\tIt has no operator.\tHire more operators in its details, or as many as needed.\t\t\n" +
                                 "2\t15\t0\t7\t0\tA\\tB \\\\ C lacks snow\tIt has 0 of 30 cm of packed snow where it is thinnest.\t\tIt usually opens in about 20 days.\t\n" +
                                 "2\t24\t0\t\t120\t330 guests went home hungry\tThey had nowhere to eat.\tBuild a hut or restaurant where they pass.\t\tGuests go home hungry.";
             List<ResortProblem> problems = ProblemList.Parse(rows, line => line == 301 ? 4 : -1);
@@ -339,7 +339,7 @@ namespace Kestrel.UI
 
         private static void ThePanelAndThePointerSayTheListsSentence()
         {
-            var noOperator = new ResortProblem(ProblemLevel.Serious, "Lift #1 does not run", "It has no operator.", "Raise the operator limit in its details, or set it to auto.", 1, 1, 0, 5, new[] { 1UL });
+            var noOperator = new ResortProblem(ProblemLevel.Serious, "Lift #1 does not run", "It has no operator.", "Hire more operators in its details, or as many as needed.", 1, 1, 0, 5, new[] { 1UL });
             var queue = new ResortProblem(ProblemLevel.Warning, "Lift #1: 90 waiting, 25 min", "At its limit.", "A second lift here.", 1, 1, 416, 7, new[] { 1UL });
             var closed = new ResortProblem(ProblemLevel.Note, "Lift #1 is not open", "It is not open.", "Test it, then open it.", 1, 1, 0, 0, new[] { 1UL });
             var resort = new PlaceholderResort(() => 0, () => new List<BuildingRecord> { PlacedTicketOfficeFixture() });
@@ -949,7 +949,7 @@ namespace Kestrel.UI
             view.Demand = new DemandToday(80, 1, 500, 500);
             Expect(Nobody(noWay) == null, "one guest came");
             view.Demand = new DemandToday(80, 0, 500, 500);
-            ResortProblem noOperator = Row(ProblemLevel.Serious, 5, lift, "Lift #3 does not run", "Raise the operator limit in its details, or set it to auto.");
+            ResortProblem noOperator = Row(ProblemLevel.Serious, 5, lift, "Lift #3 does not run", "Hire more operators in its details, or as many as needed.");
             Expect(Nobody(noOperator) == null, "a lift that stands still has its own row");
             view.Placed.Add(new PlacedThing { Id = 6, Name = "Lift #6" });
             view.LiftIds.Add(6);

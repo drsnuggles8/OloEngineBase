@@ -447,7 +447,7 @@ namespace Kestrel::Problems
             const bool crewless = !patrol.AutomaticCrew && patrol.Patrollers == 0;
             Problem problem = Make(Cause::SkierHurt, Level::Serious,
                                    std::format("{} there in {} min.", next.Outside ? "The valley rescue is" : "The patrol is", minutes),
-                                   crewless ? "Hire a ski patrol: Page Up in a piste's details." : "Hire more patrollers, they get there sooner.");
+                                   crewless ? "Hire a ski patrol in the panel of a piste." : "Hire more patrollers, they get there sooner.");
             problem.Weight = 1'000;
             out.Add(std::move(problem));
         }
@@ -770,7 +770,7 @@ namespace Kestrel::Problems
             case Lifts::StopCause::TemporaryClosure:
                 return MakePassing(Cause::ClosedForNow, Level::Warning, why, "It opens again when the closure ends.");
             case Lifts::StopCause::NoOperators:
-                return Make(Cause::NoOperator, Level::Serious, why, "Raise the operator limit in its details, or set it to auto.");
+                return Make(Cause::NoOperator, Level::Serious, why, "Hire more operators in its details, or as many as needed.");
             case Lifts::StopCause::OutOfSeason:
             case Lifts::StopCause::AfterHours:
                 return Make(Cause::OutOfHours, Level::Expected, why, {});
