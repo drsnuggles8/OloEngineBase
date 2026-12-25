@@ -946,7 +946,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, 1'600.0, 0.0f, casualty, &task));
         EXPECT_LT(glm::distance(helper.Position, casualty.Position), 2.0f) << "beside it";
         EXPECT_LT(glm::distance(casualty.Position, lies), 1e-3f) << "which has not moved";
-        EXPECT_EQ(helper.Body, GuestCrowd::kPatrolBody);
+        EXPECT_EQ(helper.Body, GuestMotion::Active().Patroller);
         ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, static_cast<f64>(task.DoneAt), 0.0f, casualty, &task));
         EXPECT_NEAR(casualty.Position.z, 1'000.0f, 8.0f) << "at the foot of the run";
         EXPECT_EQ(casualty.Pose, GuestCrowd::Clip::Lie);

@@ -289,6 +289,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelUiThemeVisualEvidenceTest.cpp
         Tests/KestrelLiftFilmTest.cpp
         Tests/KestrelRunFilmTest.cpp
+        Tests/KestrelStaffFilmTest.cpp
         Tests/KestrelCrowdMemoryTest.cpp
         Tests/KestrelReferenceAssetsInGameTest.cpp
         Tests/KestrelMenuVisualEvidenceTest.cpp

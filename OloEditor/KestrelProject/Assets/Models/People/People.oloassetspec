@@ -112,3 +112,12 @@ AssetSpec:
     - Lods: [AttendantLOD0.gltf, AttendantLOD1.gltf, AttendantLOD2.gltf]
       Kind: Character
       Size: [0.67, 1.76, 1.92]
+    - Lods: [PatrollerLOD0.gltf, PatrollerLOD1.gltf, PatrollerLOD2.gltf]
+      Kind: Character
+      Size: [0.67, 1.76, 1.92]
+    - Lods: [InstructorLOD0.gltf, InstructorLOD1.gltf, InstructorLOD2.gltf]
+      Kind: Character
+      Size: [0.67, 1.73, 1.92]
+    - Lods: [GroomerLOD0.gltf, GroomerLOD1.gltf, GroomerLOD2.gltf]
+      Kind: Character
+      Size: [0.61, 1.73, 0.40]

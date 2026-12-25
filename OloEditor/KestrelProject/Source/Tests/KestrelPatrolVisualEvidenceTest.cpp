@@ -177,7 +177,7 @@ namespace Kestrel::Tests
         const auto patrollersNear = [&](glm::vec2 spot, f32 metres, bool onACall)
         {
             u32 count = 0;
-            for (const auto& member : GuestCrowd::Members(*scene)[GuestCrowd::kPatrolBody])
+            for (const auto& member : GuestCrowd::Members(*scene)[GuestMotion::Active().Patroller])
             {
                 if ((member.StableID & GuestCrowd::kRescuerMember) != (onACall ? GuestCrowd::kRescuerMember : GuestCrowd::kPatrolMember))
                     continue;

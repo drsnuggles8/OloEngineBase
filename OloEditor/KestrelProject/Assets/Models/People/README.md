@@ -12,6 +12,9 @@ draws them: [Movement.json](../Skier/README.md) names the bodies guests wear and
 | `Comet` | man of the 1960s, zipped racing jacket, stretch trousers, plain cap, goggles | 8,671 / 4,072 / 1,798 | Comet, Scarlet, Lemon, Mint, Coal, Snow |
 | `Alpine` | woman of the 1960s, quilted jacket, stretch trousers, wide knitted band, hair in a bun | 8,986 / 4,377 / 1,887 | Alpine, Glacier, Tangerine, Fir, Violet, Chalk |
 | `Attendant` | staff, at the lifts: older man, ochre wool waistcoat over a ribbed navy jumper, soft peaked cap, moustache, ticket bag | 8,983 / 4,332 / 1,861 | Attendant |
+| `Patroller` | staff, the ski patrol: man, belted ochre jacket with a navy yoke, goggles on the cap, a rucksack with a blanket and a coil of rope | 8,994 / 4,391 / 1,952 | Patroller |
+| `Instructor` | staff, the ski schools: woman, short ochre jacket with navy hoops, brown hair in a knot under a knitted band, a whistle | 8,864 / 4,336 / 1,880 | Instructor |
+| `Groomer` | staff, the crew that grooms the pistes, on foot: older man, long ochre work jacket with leather shoulders, cap with sheepskin ear flaps, tools at the belt | 8,789 / 3,899 / 1,762 | Groomer |
 
 A colour is a descriptor of its own, `<Body><Colour>LOD<k>.gltf`, over the same buffer and relief maps; the first has no
 colour in its name.
@@ -50,8 +53,13 @@ material into up to eight boxes far away. So:
 
 **Staff are known from afar by their clothes:** ochre wool over navy, which no guest wears, and the tool of their work. They are mountain
 people at work: nothing on them may look like a uniform of the 1930s and 1940s, so no high peaked cap, no rows of brass buttons, no badge.
+The patroller has no cross either: blanket and rope say who comes.
 
-`test_people.py` checks the exported files. Beyond what it checks, seven things go wrong easily, so look at them after a change:
+**The groomer crew goes on foot**, so `Groomer` has neither skis nor poles, and only the clips for people on foot suit it. The rig's boots stand
+on a ski: whoever places this body puts it 2.25 cm lower. The roller and the shovel of those clips are not part of the body, because they change with the
+clip. The game shows nobody of the crew yet.
+
+`test_people.py` checks the exported files. Beyond what it checks, eight things go wrong easily, so look at them after a change:
 
 - **Cloth between limbs.** Where the body faces itself, `kestrel_people_cloth._between` keeps the garment's two sides
   apart. Without it trousers and sleeves grow webs at crotch and armpit.
@@ -65,6 +73,8 @@ people at work: nothing on them may look like a uniform of the 1930s and 1940s, 
   cheekbones, a small chin, a slim neck.
 - **What hangs from under a scarf or a cap.** It needs a gap to come out of. At the sides a scarf fits the neck, and a plait there pierces the
   cloth; the plaits come out below its tip at the nape, and as far as the cloth covers them they move with the head alone.
+- **Where limbs part.** Cloth must follow an arm or a thigh little by little (`kestrel_people_staff.easy`), or it shows black teeth behind a
+  raised elbow and a step in the hem behind. The staff's jackets have it; the six guests' do not yet.
 - **Lips.** A light mesh cannot keep two open edges shut, so `closed_lips` sews them together. It stops with an error when
   it does not find exactly one edge.
 

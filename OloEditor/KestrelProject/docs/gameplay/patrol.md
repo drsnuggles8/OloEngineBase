@@ -111,8 +111,8 @@ its work: the runs still to be swept, else the day's average. A piste's details 
 reaches its middle. There, **O** steps the sweep order, **Page Up / Page Down** change the crew and **Home** returns
 it to automatic.
 
-On the mountain (`GuestCrowd::MapPatroller`, `MapRescuer`) every patroller is the Garnet skier until the
-[patroller model](../content/asset-catalogue.md) exists. They stand at their posts, ski the run they sweep, come
+On the mountain (`GuestCrowd::MapPatroller`, `MapRescuer`) every patroller wears the
+[Patroller body](../../Assets/Models/People/README.md), which no guest does: ochre jacket with a navy yoke, a rucksack with a blanket and a rope. They stand at their posts, ski the run they sweep, come
 down to a casualty, stand beside it and lead it to the foot of the run. A patroller on its way over lifts and
 other runs is not drawn, because the state holds no route. The sled has no model yet: the casualty slides in its
 held fall pose. The patrol makes no sound of its own.

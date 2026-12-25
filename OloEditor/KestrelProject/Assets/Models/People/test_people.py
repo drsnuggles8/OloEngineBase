@@ -19,6 +19,8 @@ sys.path.insert(0, str(HERE.parents[2] / "Tools" / "ArtPipeline"))
 import kestrel_people_sheets as sheets  # noqa: E402
 from skier_motion import JOINTS  # noqa: E402
 
+ON_FOOT = {"Groomer"}  # without skis, whose thickness is then missing under the boots
+SKI = 0.0225
 BUDGET = (9000, 4500, 2200)  # triangles a level; the first is the Character budget in ArtPipeline.yaml
 MATERIALS = ["Outfit", "Head", "Gear"]
 FORMAT = {5126: "f", 5123: "H", 5125: "I"}
@@ -166,7 +168,7 @@ class PeopleTest(unittest.TestCase):
         for name, body in BODIES.items():
             low = min(body.doc["accessors"][p["attributes"]["POSITION"]]["min"][1] for p in body.primitives)
             with self.subTest(name):
-                self.assertTrue(-0.005 <= low <= 0.005, low)
+                self.assertAlmostEqual(low, SKI if name.split("LOD")[0] in ON_FOOT else 0, delta=0.005)
 
 
 if __name__ == "__main__":

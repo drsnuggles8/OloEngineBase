@@ -167,15 +167,18 @@ namespace Kestrel::Tests
     {
         const auto& motion = GuestMotion::Active();
         ASSERT_EQ(motion.Sets.size(), 1u);
-        ASSERT_EQ(motion.Bodies.size(), 7u) << "six skiers and the lift attendant";
+        ASSERT_EQ(motion.Bodies.size(), 10u) << "six skiers, the lift attendant, the patroller, the ski instructor and the groomer crew";
         EXPECT_EQ(motion.Bodies[motion.LiftAttendant].Name, "Attendant");
+        EXPECT_EQ(motion.Bodies[motion.Patroller].Name, "Patroller");
+        EXPECT_EQ(motion.Bodies[motion.SkiInstructor].Name, "Instructor");
         // Staff are told from guests by their clothes, so no guest ever wears them.
         EXPECT_EQ(motion.Sets[0].Bodies, 6u);
         std::set<u32> worn;
         for (u64 hash = 0; hash < 1'000; ++hash)
             worn.insert(motion.BodyOf(hash * 0x9E37'79B9'7F4A'7C15ull, 1950).value());
         EXPECT_EQ(worn.size(), 6u);
-        EXPECT_FALSE(worn.contains(motion.LiftAttendant));
+        for (const u32 staff : { motion.LiftAttendant, motion.Patroller, motion.SkiInstructor })
+            EXPECT_FALSE(worn.contains(staff)) << motion.Bodies[staff].Name;
         EXPECT_TRUE(std::ranges::equal(motion.GuestBodies(), worn));
         std::set<GC::Clip> found;
         for (const f32 grade : { 0.1f, 0.5f })

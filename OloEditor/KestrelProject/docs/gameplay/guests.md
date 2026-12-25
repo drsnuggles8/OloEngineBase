@@ -247,7 +247,7 @@ and its riders share one grip transform (#1744).
 | queueing for a lift, boarding, getting off | [at the lifts](#at-the-lifts) |
 | riding | The arrival second and carrier phase identify the grip. A seated skier follows its chair's swing with the `Chair` clip. A chair hangs by its weight, its seat 13 degrees to the front when empty and 6 with somebody in it. T-bar and rope-tow riders use `TBar` on the snow. The clip runs in whole cycles from getting on to getting off, by the lift's own time, so it joins both and hangs still when the lift does. Network fixtures without engineered supports have the queue and an approximate station-to-station ride. |
 | at work on a lift | its attendant, while the lift has hired one and takes riders: the Attendant body, which no guest wears, in boots, skis and poles stuck in the snow beside it |
-| learning at a ski school | practising beside it ([the class on screen](ski-school.md#on-screen)) |
+| learning at a ski school | practising beside it ([the class on screen](ski-school.md#on-screen)), with an instructor: the Instructor body, which no guest wears |
 | resting in a restaurant or hut, gone home | not drawn |
 
 The displayed instant is the clock's second plus the part of a tick it owes (kept through a pause), carried on at
