@@ -327,7 +327,8 @@ python scripts/gtest_sweep.py $tests --cwd OloEditor --out build-cached/sweep/ag
 ```
 
 A process that ends badly outside a case, for example in a suite's teardown, fails the sweep too. `--failed` cannot
-repeat that: read the log named under `DONE`.
+repeat that: read the log named under `DONE`. *used no Vulkan* there is not a failure: with `--per-suite` a suite that needs no
+device runs alone, and `--olo-require-vulkan` fails the sweep only when no process used Vulkan.
 
 What the CP1 night taught:
 

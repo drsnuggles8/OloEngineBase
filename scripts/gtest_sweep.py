@@ -8,8 +8,10 @@
 
 A crash costs one case, not the run: the crashed case runs again alone, up to twice, and the rest of
 its process goes back into the queue. A process that ends badly outside a case (a suite's or the
-program's teardown) has no case to repeat: it fails the sweep, and its log is named at the end. results.json holds every case with its time; give it as
---weights to balance the next run, or as --failed to repeat only what failed (--repeat 3).
+program's teardown) has no case to repeat: it fails the sweep, and its log is named at the end.
+results.json holds every case with its time; give it as --weights to balance the next run, or as
+--failed to repeat only what failed (--repeat 3). --olo-require-vulkan counts for the whole sweep: a
+suite that needs no device may run in a process of its own, as long as another process used Vulkan.
 
 --single runs one case per process. Suites that create a Vulkan device per case need it: the NVIDIA
 driver crashes in a process that creates many (#2122). Claim the GPU first (docs/process/task-loop.md,
@@ -36,6 +38,8 @@ SUITE = re.compile(r"^[A-Za-z_][\w/]*\.(\s+#.*)?$")
 BAD = ("FAILED", "CRASH", "TIMEOUT")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 UNKNOWN_SECONDS = 0.3
+# --olo-require-vulkan and exit 3: no case of this process used Vulkan (OloEngineTest.cpp).
+WITHOUT_VULKAN = "no device-gated Vulkan test executed"
 
 
 def parse_listing(text: str) -> dict[str, list[str]]:
@@ -103,7 +107,7 @@ class Sweep:
         self.cases: dict[str, dict] = {}
         self.events: list[str] = []
         self.tries: collections.Counter[str] = collections.Counter()
-        self.bad_exits = 0
+        self.bad_exits = self.without_vulkan = 0
         self.total = self.next_tag = self.runs = 0
         self.began = time.monotonic()
 
@@ -192,6 +196,10 @@ class Sweep:
             else:
                 # Nothing ran at all: trying the same again would never end.
                 results |= {case: {"status": kind, "ms": 0, "log": tag} for case in left}
+        elif code == 3 and WITHOUT_VULKAN in text and all(result["status"] == "OK" for result in results.values()):
+            # A suite that needs no device, in a process of its own. The sweep keeps the promise, not each process.
+            self.without_vulkan += 1
+            self.events.append(f"{tag} used no Vulkan: {', '.join(sorted({case.split('.')[0] for case in cases}))}")
         elif code and all(result["status"] not in BAD for result in results.values()):
             self.bad_exits += 1
             self.events.append(f"{tag} exit {code & 0xFFFFFFFF:#x} although no case failed")
@@ -240,7 +248,10 @@ class Sweep:
         print(f"DONE {len(self.cases)}/{self.total}: {dict(counts)}, {missing} without a result")
         for event in self.events:
             print(f"  {event}")
-        return 1 if missing or self.bad_exits or any(counts[status] for status in BAD) else 0
+        nothing_on_vulkan = self.runs > 0 and self.without_vulkan == self.runs
+        if nothing_on_vulkan:
+            print("  no process of this sweep used Vulkan, and --olo-require-vulkan asks for it")
+        return 1 if missing or self.bad_exits or nothing_on_vulkan or any(counts[status] for status in BAD) else 0
 
 
 def main(arguments: list[str]) -> int:

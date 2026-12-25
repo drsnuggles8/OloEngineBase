@@ -92,10 +92,10 @@ class SweepResults(unittest.TestCase):
                 sweep.record("p1", ["S.B"], (-1073741819, False, 1.0, "[ RUN      ] S.B\n"))
             self.assertEqual(sweep.cases["S.B"]["status"], "CRASH")
 
-    def finish(self, sweep: gtest_sweep.Sweep, outcomes: list[tuple[int, bool, float, str]]) -> int:
+    def finish(self, sweep: gtest_sweep.Sweep, outcomes: list[tuple[int, bool, float, str]], processes=(["S.A", "S.B"],)) -> int:
         """The sweep's exit code when its processes end with `outcomes`, one after another."""
         sweep.options.workers = 1
-        sweep.fill = lambda: (sweep.add(["S.A", "S.B"]), setattr(sweep, "total", 2))
+        sweep.fill = lambda: ([sweep.add(cases) for cases in processes], setattr(sweep, "total", 2))
         sweep.execute = lambda *_: outcomes.pop(0)
         with contextlib.redirect_stdout(io.StringIO()):
             return sweep.run()
@@ -111,6 +111,20 @@ class SweepResults(unittest.TestCase):
                 sweep = self.sweep(folder)
                 self.assertEqual(self.finish(sweep, outcomes), expected, name)
                 self.assertEqual(sweep.counts(), {"OK": 2}, name)
+
+    def test_a_suite_without_vulkan_is_fine_only_beside_one_with_it(self) -> None:
+        a, b = ("[ RUN      ] S.%s\n[       OK ] S.%s (3 ms)\n" % (case, case) for case in "AB")
+        skipped = "[ RUN      ] S.A\n[  SKIPPED ] S.A (3 ms)\n"
+        complaint = "OloEngine-Tests: --olo-require-vulkan was given but no device-gated Vulkan test executed.\n"
+        for name, outcomes, expected in (
+            ("beside one with it", [(3, False, 1.0, a + complaint), (0, False, 1.0, b)], 0),
+            ("no process used it", [(3, False, 1.0, a + complaint), (3, False, 1.0, b + complaint)], 1),
+            ("its case was skipped", [(3, False, 1.0, skipped + complaint), (0, False, 1.0, b)], 1),
+            ("an abort has the same code", [(3, False, 1.0, a), (0, False, 1.0, b)], 1),
+        ):
+            with tempfile.TemporaryDirectory() as folder:
+                sweep = self.sweep(folder)
+                self.assertEqual(self.finish(sweep, outcomes, [["S.A"], ["S.B"]]), expected, name)
 
     def test_a_filter_that_matches_nothing_is_an_error(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
