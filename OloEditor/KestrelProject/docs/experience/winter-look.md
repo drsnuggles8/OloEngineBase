@@ -34,7 +34,8 @@ width (5.5 m) are the usual dimensions of a machine's comb and blade, and are se
 | 500 m | Runs as clean ribbons. A snow edge with an outline, following height and hollows. Rock faces bare |
 | 2.5 km | The mountain keeps its relief: snow never flattens a slope. The forest as white as its trees are. The horizon wears the snow of its height |
 
-A cell the simulation calls bare shows no snow at all.
+Snow ends along the mountain, never in a straight line. Bare ground shows no snow, except near a tile
+that has some: there [the snow passes over](#between-the-tiles).
 
 ## From the snowpack to the picture
 
@@ -56,6 +57,22 @@ A cell the simulation calls bare shows no snow at all.
 The simulation steps once an hour. The picture moves to each new state over a second or two, and jumps
 only when more than twelve hours pass at once, or a save loads. Mountains outside the parcel take the average
 depth of ground at their height. Ground materials carry no snow colour of their own.
+
+### Between the tiles
+
+The snowpack is one column for each 250 m tile until people ski, groom or make snow there. Then the tile splits into
+16 cells of 62.5 m. Painted as they are, two tiles meet in a straight line
+([#2240](https://github.com/drsnuggles8/OloEngineBase/issues/2240)). `SpreadTiles` therefore gives each cell of the picture:
+
+- the snow of the nine tiles around it, weighted smoothly by distance;
+- more or less of it by its own height and slope, as far as those explain the difference between the nine tiles, and
+  never by more than the nine differ;
+- half of what its tile lost to the tiles around, so that a lone patch of snow does not fade out;
+- in a split tile, its own difference from that tile on top. What its cells have grown by height and slope themselves is
+  not added twice.
+
+Grooming and tracks are not spread: they belong to single cells, so a run keeps its edge. A run that people have skied or
+groomed shows no grass that the simulation does not have: up to 15 cm, its own depth is the least it shows.
 
 **A new game in January starts on bare ground**, because the snowpack
 [invents no autumn history](../gameplay/snowpack.md#clock-and-water). Before #2165 the painted material hid that.
@@ -93,7 +110,9 @@ stations. The map already holds a depth and a canopy load at any place.
 
 ## Evidence
 
-`KestrelWinterLook*` checks the mapping, five spot depths, the digest and the run after its night shift.
+`KestrelWinterLook*` checks the mapping, five spot depths, the steps between cells where tiles differ, the snow line against
+one simulated for every cell, the digest, the save and the run after its night shift.
+`KestrelEnvironmentInGame.*` with `OLO_KESTREL_ENVIRONMENT_TILES=1` measures the tile borders in a picture.
 `KestrelWinterLookVisualEvidence.*` with `OLO_KESTREL_WINTER_VISUAL=gl` or `vulkan` plays a winter from
 November and writes `OloEditor/assets/tests/visual/KestrelWinter_*` at 1920 × 1080, offscreen: six distances, before,
 during and after a snowfall and in a thaw.

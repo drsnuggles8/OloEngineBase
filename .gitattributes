@@ -12,6 +12,7 @@
 *.dll binary
 *.lib binary
 *.dat binary
+*.wav binary
 # Raw buffers and SPIR-V. Fuzz regression seeds use these: text=auto would rewrite a
 # seed holding 0x0A but no NUL to CRLF on Windows, and it would replay a different input.
 *.bin binary

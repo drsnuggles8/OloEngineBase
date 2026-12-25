@@ -370,11 +370,10 @@ namespace OloEngine
         }
     } // namespace
 
-    // Audio listener/source orientation comes from columns of an entity's inverse world
-    // transform. A singular (zero-scale) or non-finite transform makes glm::inverse emit
-    // NaN/Inf, and normalizing a zero/NaN vector yields NaN — which would poison the 3D
-    // spatializer's lookAt/length math (issue #424). Fall back to the canonical axis (what
-    // an identity transform yields) when the basis vector is degenerate.
+    // Audio listener/source orientation comes from the axes of an entity's world transform.
+    // A singular (zero-scale) or non-finite transform has no usable axis, and normalizing a
+    // zero/NaN vector yields NaN — which would poison the 3D spatializer's lookAt/length math
+    // (issue #424). Fall back to the canonical axis (what an identity transform yields).
     static glm::vec3 SafeAudioBasis(const glm::vec3& basis, const glm::vec3& fallback)
     {
         if (std::isfinite(basis.x) && std::isfinite(basis.y) && std::isfinite(basis.z) && glm::length(basis) > 1e-4f)
@@ -1663,31 +1662,13 @@ namespace OloEngine
             return false; });
         Audio::AudioPlayback::SetManager(m_AudioEventsManager.get());
 
-        for (auto listenerView = m_Registry.group<AudioListenerComponent>(entt::get<TransformComponent>); auto e : listenerView)
-        {
-            auto& ac = listenerView.get<AudioListenerComponent>(e);
-            ac.Listener = Ref<AudioListener>::Create();
-            if (ac.Active)
-            {
-                auto pose = GetAudioSourceWorldPose(e);
-                pose.Orientation = -pose.Orientation;
-                ac.Listener->SetConfig(ac.Config);
-                ac.Listener->SetPosition(pose.Position);
-                ac.Listener->SetDirection(pose.Orientation);
-                // Seed the voice budget's listener before the PlayOnAwake loop below, or
-                // the first frame's admission decisions would rank every spatialized
-                // source against the origin instead of the real listener (issue #730).
-                Audio::VoiceManager::Get().SetListenerPosition(pose.Position);
-                // Seed the 3D spatializer's listener pose so SoundGraph voices registered just
-                // below (InitializeAudioSoundGraph) compute their initial relative position
-                // against the real listener, not the default origin (issue #424).
-                if (auto* spatializer = AudioEngine::GetSpatializer())
-                {
-                    spatializer->UpdateListener(pose);
-                }
-                break;
-            }
-        }
+        // Before the PlayOnAwake loop below, or the first frame's admission decisions would
+        // rank every spatialized source against the origin instead of the real listener
+        // (issue #730), and SoundGraph voices would start from it too (issue #424).
+        for (auto view = m_Registry.view<AudioListenerComponent>(); auto&& [e, ac] : view.each())
+            ac.Listener = nullptr;
+        m_ListenerCone.reset(); // the engine may be another one: apply it again
+        SyncAudioListener();
 
         for (auto sourceView = m_Registry.group<AudioSourceComponent>(entt::get<TransformComponent>); auto e : sourceView)
         {
@@ -3270,15 +3251,31 @@ namespace OloEngine
         return { glm::vec3(world[3]), radiusScale };
     }
 
+    // `up` made perpendicular to the unit vector `forward`. A squashed parent can leave an
+    // entity's axes parallel, each valid by itself, and lookAt is NaN for such a pair.
+    static glm::vec3 AudioUpAxis(const glm::vec3& up, const glm::vec3& forward)
+    {
+        constexpr glm::vec3 kUp(0.0f, 1.0f, 0.0f);
+        for (const glm::vec3& candidate : { SafeAudioBasis(up, kUp), kUp })
+        {
+            const glm::vec3 across = candidate - forward * glm::dot(candidate, forward);
+            if (glm::length(across) > 1e-3f)
+                return glm::normalize(across);
+        }
+        // Looking straight up or down: +X stays the listener's right (it looks along -forward),
+        // which is what miniaudio's own spatializer falls back to.
+        return glm::normalize(glm::cross(forward, glm::vec3(1.0f, 0.0f, 0.0f)));
+    }
+
     Audio::Transform Scene::GetAudioSourceWorldPose(entt::entity entity) const
     {
         // Preserve the audio engine's source and listener axis conventions.
         // Audio startup and event posting also run between propagation passes.
+        // The axes are columns of the transform itself: a column of its inverse is the
+        // same axis turned the other way, which mirrored every sound around the listener.
         const glm::mat4 transform = ComputeWorldTransform(entity);
-        const glm::mat4 inverse = glm::inverse(transform);
-        return { glm::vec3(transform[3]),
-                 SafeAudioBasis(glm::vec3(inverse[2]), glm::vec3(0.0f, 0.0f, 1.0f)),
-                 SafeAudioBasis(glm::vec3(inverse[1]), glm::vec3(0.0f, 1.0f, 0.0f)) };
+        const glm::vec3 orientation = SafeAudioBasis(glm::vec3(transform[2]), glm::vec3(0.0f, 0.0f, 1.0f));
+        return { glm::vec3(transform[3]), orientation, AudioUpAxis(glm::vec3(transform[1]), orientation) };
     }
 
     Scene::LocalLightWorldPose Scene::GetLocalLightWorldPose(entt::entity entity) const
@@ -7618,33 +7615,62 @@ namespace OloEngine
         CombatSystem::OnUpdate(this, GetPhysicsScene(), ts.GetSeconds());
     }
 
-    void Scene::UpdateAudio(Timestep ts)
+    void Scene::SyncAudioListener()
     {
+        Ref<AudioListener> listener;
+        AudioListenerConfig config;
+        entt::entity ears = entt::null;
         auto listenerView = m_Registry.group<AudioListenerComponent>(entt::get<TransformComponent>);
         for (auto e : listenerView)
         {
             auto& ac = listenerView.get<AudioListenerComponent>(e);
-            if (ac.Active)
-            {
-                if (!ac.Listener)
-                {
-                    ac.Listener = Ref<AudioListener>::Create();
-                    ac.Listener->SetConfig(ac.Config);
-                }
-                auto pose = GetAudioSourceWorldPose(e);
-                pose.Orientation = -pose.Orientation;
-                ac.Listener->SetPosition(pose.Position);
-                ac.Listener->SetDirection(pose.Orientation);
-                Audio::VoiceManager::Get().SetListenerPosition(pose.Position);
-                // Keep the 3D spatializer's listener in sync each frame so SoundGraph voices
-                // pan/attenuate relative to the live listener pose (issue #424).
-                if (auto* spatializer = AudioEngine::GetSpatializer())
-                {
-                    spatializer->UpdateListener(pose);
-                }
-                break;
-            }
+            if (!ac.Active)
+                continue;
+            if (!ac.Listener)
+                ac.Listener = Ref<AudioListener>::Create();
+            listener = ac.Listener;
+            config = ac.Config;
+            ears = e;
+            break;
         }
+        if (ears == entt::null)
+        {
+            // A scene without a listener is heard from where it is seen. Left alone, every
+            // sound would be placed and ranked against the world origin.
+            const Entity camera = std::as_const(*this).GetPrimaryCameraEntity();
+            if (!camera || !camera.HasComponent<TransformComponent>())
+                return;
+            if (!m_CameraListener)
+                m_CameraListener = Ref<AudioListener>::Create();
+            listener = m_CameraListener;
+            ears = static_cast<entt::entity>(camera);
+        }
+
+        // The audio engine has one listener and every AudioListener writes to it, so whoever
+        // takes over must replace the previous one's cone.
+        const glm::vec3 cone(config.ConeInnerAngle, config.ConeOuterAngle, config.ConeOuterGain);
+        if (!m_ListenerCone || !Math::BitwiseEqual(*m_ListenerCone, cone))
+        {
+            listener->SetConfig(config);
+            m_ListenerCone = cone;
+        }
+
+        auto pose = GetAudioSourceWorldPose(ears);
+        pose.Orientation = -pose.Orientation; // an entity looks along -Z
+        listener->SetPosition(pose.Position);
+        listener->SetDirection(pose.Orientation);
+        Audio::VoiceManager::Get().SetListenerPosition(pose.Position);
+        // The 3D spatializer's listener too, so SoundGraph voices pan and attenuate
+        // relative to the live pose (issue #424).
+        if (auto* spatializer = AudioEngine::GetSpatializer())
+        {
+            spatializer->UpdateListener(pose);
+        }
+    }
+
+    void Scene::UpdateAudio(Timestep ts)
+    {
+        SyncAudioListener();
 
         auto sourceView = m_Registry.group<AudioSourceComponent>(entt::get<TransformComponent>);
         for (auto e : sourceView)
@@ -10098,7 +10124,15 @@ namespace OloEngine
         if (terrain.m_ChunkManager && terrain.m_ChunkManager->IsBuilt() && !terrain.m_NeedsRebuild)
             terrain.m_ChunkManager->QueueHeightEdit({ x, z, x + width, z + depth });
         else
-            terrain.m_NeedsRebuild = terrain.m_AutoSplatNeedsRebuild = true;
+        {
+            terrain.m_NeedsRebuild = true;
+            // Before the first build a load or Play can already have brought
+            // painted weights: the rules then write only the edited part again.
+            if (terrain.m_ChunkManager)
+                terrain.m_AutoSplatNeedsRebuild = true;
+            else
+                terrain.m_AutoSplatRefreshRegion = UniteHeightRegions(terrain.m_AutoSplatRefreshRegion, glm::uvec4(x, z, x + width, z + depth));
+        }
         if (auto* foliage = m_Registry.try_get<FoliageComponent>(terrainEntity))
             foliage->m_NeedsRebuild = true;
         if (terrain.m_VirtualTexture)
@@ -15831,14 +15865,16 @@ namespace OloEngine
                     if (terrain.m_ChunkManager && terrain.m_TerrainData)
                     {
                         const glm::vec2 extent{ terrain.m_WorldSizeX, terrain.m_WorldSizeZ };
-                        const auto edited = terrain.m_ChunkManager->RefreshEditedChunks(*terrain.m_TerrainData, extent, terrain.m_HeightScale);
-                        if (edited)
-                            terrain.m_TerrainData->FollowFormEdit(*edited, terrain.m_HeightScale);
+                        const auto heights = terrain.m_ChunkManager->RefreshEditedChunks(*terrain.m_TerrainData, extent, terrain.m_HeightScale);
+                        if (heights)
+                            terrain.m_TerrainData->FollowFormEdit(*heights, terrain.m_HeightScale);
+                        const auto edited = UniteHeightRegions(heights, terrain.m_AutoSplatRefreshRegion);
                         if (edited && terrain.m_AutoMaterial && !terrain.m_AutoSplatNeedsRebuild && terrain.m_Material &&
                             terrain.m_Material->IsBuilt() && !terrain.m_LayerRules.IsEmpty())
                         {
                             TerrainGenerator::RefreshSplatmapRegion(*terrain.m_Material, *terrain.m_TerrainData, terrain.m_LayerRules,
                                                                     glm::vec3(extent, terrain.m_HeightScale), *edited, formLayers);
+                            terrain.m_AutoSplatRefreshRegion.reset();
                         }
                     }
 
@@ -15856,6 +15892,7 @@ namespace OloEngine
                             terrain.m_SplatmapGenResolution,
                             terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale, formLayers);
                         terrain.m_AutoSplatNeedsRebuild = false;
+                        terrain.m_AutoSplatRefreshRegion.reset();
                         if (terrain.m_Streamer && terrain.m_TerrainData->GetRecipe())
                             terrain.m_Streamer->SetMaterial(nullptr);
                         // The splatmap is a density MASK for foliage placement

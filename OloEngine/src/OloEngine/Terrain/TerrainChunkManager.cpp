@@ -119,14 +119,7 @@ namespace OloEngine
 
     void TerrainChunkManager::QueueHeightEdit(glm::uvec4 bounds)
     {
-        if (m_HeightEdits)
-        {
-            bounds.x = std::min(bounds.x, m_HeightEdits->x);
-            bounds.y = std::min(bounds.y, m_HeightEdits->y);
-            bounds.z = std::max(bounds.z, m_HeightEdits->z);
-            bounds.w = std::max(bounds.w, m_HeightEdits->w);
-        }
-        m_HeightEdits = bounds;
+        m_HeightEdits = UniteHeightRegions(m_HeightEdits, bounds);
     }
 
     std::optional<glm::uvec4> TerrainChunkManager::RefreshEditedChunks(const TerrainData& data, glm::vec2 extent, f32 heightScale)

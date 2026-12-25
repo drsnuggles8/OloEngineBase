@@ -125,8 +125,21 @@ Licences:
 # until someone registers it with its real licence. Materials/ is one flat folder of shared
 # maps, so there every file has its own entry (PerFileRoots).
 PerAssetRoots: [Models/]
-PerFileRoots: [Materials/]
+PerFileRoots: [Audio/, Materials/]
 Assets:
+  # Audio/ is a per-file root like Materials/: a recording dropped into it fails the check until
+  # it is registered. The beds are synthesised by Tools/SoundPipeline/build_sounds.py.
+  - {Path: Audio/ResortSound.yaml, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/Crowd.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/Groomer.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/Gusts.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/LiftClatter.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/LiftMotor.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/LiftSheaves.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/Rain.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/Skis.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/Snowfall.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/Wind.wav, Licence: KESTREL-Proprietary}
   - Path: Benchmarks/
     Licence: KESTREL-Proprietary
   - Path: Content/
