@@ -1031,6 +1031,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/FoliageInteractionShaderTest.cpp
 		Rendering/PropertyTests/FoliageInteractionEvidenceTest.cpp
 		Rendering/PropertyTests/FoliageLeafTransmissionEvidenceTest.cpp
+		Rendering/PropertyTests/FoliageLeafReliefEvidenceTest.cpp
 		Rendering/PropertyTests/FoliageGenerationEvidenceTest.cpp
 		Rendering/PropertyTests/FoliageInstanceIdentityPropertyTests.cpp
 		Rendering/PropertyTests/FoliageInstanceIdentityEvidenceTest.cpp
