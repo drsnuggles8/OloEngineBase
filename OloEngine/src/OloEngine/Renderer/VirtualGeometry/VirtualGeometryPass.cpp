@@ -22,6 +22,7 @@
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Renderer/StorageBuffer.h"
+#include "OloEngine/Renderer/TransformHandedness.h"
 #include "OloEngine/Renderer/UniformBuffer.h"
 #include "OloEngine/Renderer/VirtualGeometry/VirtualMeshGpuData.h"
 #include "OloEngine/Renderer/VirtualGeometry/VirtualMeshRegistry.h"
@@ -718,6 +719,8 @@ namespace OloEngine
                     else
                     {
                         RenderCommand::EnableCulling();
+                        RenderCommand::SetCullFace(MirrorsWinding(instances[i].Gpu.Transform) ? RHI::CullMode::Front
+                                                                                              : RHI::CullMode::Back);
                     }
 
                     if (useMesh)
@@ -738,7 +741,9 @@ namespace OloEngine
                             instances[i].Gpu.ClusterCount, 32u);
                     }
                 } });
-            RenderCommand::EnableCulling(); // restore the pass-wide default
+            // Restore the pass-wide default.
+            RenderCommand::EnableCulling();
+            RenderCommand::SetCullFace(RHI::CullMode::Back);
         };
 
         // ── 2. Phase-1 hardware raster ──

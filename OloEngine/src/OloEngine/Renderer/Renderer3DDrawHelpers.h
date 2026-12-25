@@ -3,6 +3,7 @@
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/Commands/RenderCommand.h"
 #include "OloEngine/Renderer/Material.h"
+#include "OloEngine/Renderer/TransformHandedness.h"
 
 #include <glm/glm.hpp>
 
@@ -141,7 +142,9 @@ namespace OloEngine
 
     // Helper to populate POD render state from material properties.
     // Maps MaterialFlag to PODRenderState for proper render state setup.
-    inline auto CreatePODRenderStateForMaterial(const Material& material) -> PODRenderState
+    // @param mirrored MirrorsWinding() of the drawn transform: the inside of a mirrored
+    //                 single-sided mesh is its FRONT face, so that is the side to cull.
+    inline auto CreatePODRenderStateForMaterial(const Material& material, bool mirrored) -> PODRenderState
     {
         PODRenderState state{};
 
@@ -174,7 +177,7 @@ namespace OloEngine
         else
         {
             state.cullingEnabled = true;
-            state.cullFace = RHI::CullMode::Back;
+            state.cullFace = mirrored ? RHI::CullMode::Front : RHI::CullMode::Back;
         }
 
         return state;
