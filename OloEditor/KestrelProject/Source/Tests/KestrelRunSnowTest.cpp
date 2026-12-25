@@ -263,6 +263,82 @@ namespace Kestrel::Tests
         EXPECT_EQ(Snow::AnyOpenRun(*scene), 1u);
     }
 
+    // Snow is measured on the hour. Where the lifts open on the hour too, a run that opens with them counts.
+    TEST_F(KestrelRunSnow, ARunThatOpensWithTheLiftsStopsAnAdvance)
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        StartMountain(*scene);
+        Freeze(*scene);
+        CoverWithSnow(*scene, 140);
+        Trail(*scene);
+        auto& clock = *Clock::Find(*scene);
+        clock.LiftsOpenMinute = 9 * 60;
+        AdvanceTo(*scene, 8 * kHour);
+        CoverWithSnow(*scene, 500);
+        Apply(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ 5 * kSecondsPerDay, ClockEventBit(ClockEventClass::Alert), 0 });
+        for (u32 i = 0; i < 10'000 && clock.Pacing.Advancing; ++i)
+            scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+        EXPECT_EQ(Clock::Now(*scene), 9 * kHour);
+        EXPECT_EQ(clock.Pacing.LastStop.Code, Snow::kFirstRunOpenAlertCode);
+    }
+
+    // A run with snow that the player opens during an advance stops it. One opened while the game is paused leaves
+    // nothing behind: the next advance goes its whole way.
+    TEST_F(KestrelRunSnow, ARunThePlayerOpensStopsOnlyAnAdvanceThatRuns)
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        StartMountain(*scene);
+        Freeze(*scene);
+        CoverWithSnow(*scene, 500);
+        Trail(*scene);
+        auto& clock = *Clock::Find(*scene);
+        const auto run = [&]
+        {
+            for (u32 i = 0; i < 10'000 && clock.Pacing.Advancing; ++i)
+                scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+            ASSERT_FALSE(clock.Pacing.Advancing);
+        };
+        const u32 alert = ClockEventBit(ClockEventClass::Alert);
+        AdvanceTo(*scene, 10 * kHour);
+        for (const u32 way : { 0u, 1u }) // closed by the player, and for the weather
+        {
+            SCOPED_TRACE(way);
+            const auto shut = [&](bool closed)
+            {
+                if (way == 1)
+                    Apply(*scene, C::kSetClosures, C::ClosuresCommand{ 1, closed ? static_cast<u32>(C::Closure::Weather) : 0u });
+                else if (closed)
+                    Apply(*scene, C::kClose, C::ObjectCommand{ 1 });
+                else
+                    Apply(*scene, C::kOpen, C::ObjectCommand{ 1 });
+            };
+            shut(true);
+            ASSERT_EQ(Snow::AnyOpenRun(*scene), 0u);
+            shut(false); // paused
+            ASSERT_EQ(Snow::AnyOpenRun(*scene), 1u);
+            const u64 target = Clock::Now(*scene) + 1800;
+            Apply(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ target, alert, 0 });
+            ASSERT_NO_FATAL_FAILURE(run());
+            EXPECT_EQ(clock.Pacing.LastStop.Reason, ClockStopReason::Target);
+            EXPECT_EQ(Clock::Now(*scene), target);
+
+            shut(true);
+            clock.ElementaryTicks = true;
+            clock.MaxInstantsPerStep = 1; // so that the advance is still under way when the run opens
+            Apply(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ target + 2 * kSecondsPerDay, alert, 0 });
+            scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+            ASSERT_TRUE(clock.Pacing.Advancing);
+            shut(false);
+            clock.ElementaryTicks = false;
+            clock.MaxInstantsPerStep = KestrelClockComponent{}.MaxInstantsPerStep;
+            ASSERT_NO_FATAL_FAILURE(run());
+            EXPECT_EQ(clock.Pacing.LastStop.Code, Snow::kFirstRunOpenAlertCode);
+            EXPECT_LT(Clock::Now(*scene), target + kHour);
+        }
+    }
+
     TEST_F(KestrelRunSnow, ARunThatGoesBareClosesWithinTheHour)
     {
         auto scene = Scene::Create();

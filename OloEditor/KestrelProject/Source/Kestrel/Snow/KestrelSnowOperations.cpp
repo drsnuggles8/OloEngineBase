@@ -719,6 +719,15 @@ namespace Kestrel::Snow
         SurveyRuns(scene, *field, *Weather::Find(scene), *GeoReference::Find(scene), config, Calendar::DateOf(Clock::Now(scene), config), false);
     }
 
+    void TellAdvanceOfFirstRun(Scene& scene)
+    {
+        auto* clock = Clock::Find(scene);
+        if (!clock || !clock->Pacing.Advancing || Calendar::PhaseAt(Clock::Now(scene), Clock::ConfigOf(*clock)) != OperatingPhase::LiftsOpen)
+            return;
+        if (const u64 run = AnyOpenRun(scene))
+            (void)Clock::RaiseAlert(clock->State, kFirstRunOpenAlertCode, run);
+    }
+
     bool NeedsSurvey(const Scene& scene, const Field& field)
     {
         const auto* site = Construction::Find(scene);

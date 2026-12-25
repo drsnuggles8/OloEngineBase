@@ -611,6 +611,10 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(CoverWithSnow(*m_Scene, 500));
         ASSERT_NO_FATAL_FAILURE(AdvanceTo(*m_Scene, Clock::Now(*m_Scene) + 3600));
         reads(1, 1);
+        // Closed for the weather it has its snow, but nobody can ski: the way to the first run goes on.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ 1, static_cast<u32>(C::Closure::Weather) }));
+        RunFrames(1, 0.0f);
+        reads(1, 0);
     }
 #endif
 } // namespace Kestrel::Tests

@@ -74,8 +74,7 @@ namespace Kestrel::Snow
             const auto first = static_cast<u32>(start % kSecondsPerDay);
             const auto survey = [&](u32 measured, bool beforeOpening)
             {
-                const bool skiing = measured > config.LiftsOpenSecond && measured < config.LiftsCloseSecond &&
-                                    Calendar::IsSkiSeasonDay(date.Month, date.Day, config);
+                const bool skiing = Calendar::PhaseAt(start - first + measured, config) == OperatingPhase::LiftsOpen;
                 const bool waiting = skiing && AnyOpenRun(scene) == 0;
                 SurveyRuns(scene, *field, *weather, *geo, config, date, beforeOpening);
                 // Overnight nobody waits for it: an advance looks when the lifts open.
