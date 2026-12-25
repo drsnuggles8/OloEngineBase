@@ -307,7 +307,7 @@ namespace Kestrel.UI
             string state = row.Lifecycle == BuildingLifecycle.TestRun ? TestStatus(remaining) : badge.Label;
             string action = row.Lifecycle == BuildingLifecycle.Closed ? $"A test costs {KestrelMoney.FormatMoney(testCost)}"
                 : row.Lifecycle == BuildingLifecycle.TestRun ? "It takes no guests during the test" : null;
-            string service = ProblemList.PanelCause(about) ?? "Guests can ride it and get back";
+            string service = ProblemList.PanelCause(about) ?? (lift ? "Guests can ride it and get back" : "Guests can ski on it and get back");
             string queue = line == null ? null : $"{HudFormat.Number(line.QueueLength)} waiting, {line.WaitMinutes} min   {line.RidersPerHour} of {line.CapacityPerHour} riders an hour";
             string summary = ProblemList.PanelSummary($"{state}\n{service}", about, queue == null ? action : action == null ? queue : queue + "\n" + action);
             badge = ProblemList.PanelBadge(badge, about);

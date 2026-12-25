@@ -455,7 +455,7 @@ namespace Kestrel::Tests
                 EXPECT_TRUE(std::ranges::none_of(about, [](const Problems::Problem& problem)
                                                  { return problem.Cause == Problems::Cause::ReturnClosed || problem.Cause == Problems::Cause::NoReturn; }));
             }
-            const std::string expected(about.IsEmpty() ? std::string_view("Connected   Morning arrivals") : about[0].Why.ToView());
+            const std::string expected(about.IsEmpty() ? std::string_view("Guests can ski on it and get back") : about[0].Why.ToView());
             ScriptClass resort("Kestrel.UI", "NativeResort");
             ScriptClass hud("Kestrel.UI", "KestrelHud");
             ASSERT_NE(resort.GetMonoClass(), nullptr);
