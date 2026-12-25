@@ -141,10 +141,11 @@ It is what makes a slope read as a piste rather than a white field. The game pla
 
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
-| Small cars of the 1950s (4 shapes) | parking fills with arrivals, **P** | 1950 | P1 | CP2 | 40–200 | station | 6 paints, snow on the roof, chains | wheels (P3) | buy or kit, own shapes | 10,000 | L for four | none |
-| Post coach | **P**, how most guests arrived | 1950 | P1 | CP2 | 1–4 | close | snow, lit | wheels, door | buy or kit, own shape | 18,000 | L | none |
-| Delivery lorry | **P** | 1950 | P2 | CP5 | 1–4 | station | — | wheels | buy or kit | 12,000 | M | none |
-| Farm tractor, horse sledge | **P** | 1950 | P3 | CP5 | 1–5 | station | — | — | buy | 12,000 | M | none |
+| [Small cars of the 1950s](../../Assets/Models/Vehicles/README.md) (4 shapes: round saloon, bubble car, family saloon, estate) | parking fills with arrivals, **P** | 1950 | P1 | CP2 | 40–200 | station | 6 paints, snow, skis on the roof; no chains yet | wheels (P3) | kit, own shapes | 36,000 | L for four | made (#2147), accepted by the owner on 2026-12-23 |
+| [Post coach](../../Assets/Models/Vehicles/PostCoach/README.md) | **P**, how most guests arrived | 1950 | P1 | CP2 | 1–4 | close | snow; roof rack empty or full (a part of its own); not lit yet | wheels, door, load (separate parts, nothing moves them yet) | kit, own shape | 60,000 | L | made (#2147), accepted by the owner on 2026-12-23 |
+| [Delivery lorry](../../Assets/Models/Vehicles/DeliveryLorry/README.md) | **P** | 1950 | P2 | CP5 | 1–4 | station | snow; bed empty or full (a part of its own) | wheels, load (separate parts, nothing moves them yet) | kit, own shape | 60,000 | M | made (#2147), not yet judged by the owner |
+| [Farm tractor](../../Assets/Models/Vehicles/FarmTractor/README.md) | **P** | 1950 | P3 | CP5 | 1–5 | station | snow; always in chains | wheels (separate parts, nothing moves them yet) | kit, own shape | 60,000 | M | made (#2147), not yet judged by the owner |
+| Horse sledge | **P** | 1950 | P3 | CP5 | 1–5 | station | — | — | buy | 12,000 | M | none: it needs an animated horse |
 
 No vehicle copies a real maker's body or badge: those shapes are protected ([D-009](../VISION.md#d-009) leaves licensed branding
 undecided), so each needs an invented body in period proportions.
@@ -201,7 +202,7 @@ All of them pass the validator; that is a different question. Part 2 of #2147 re
 | Restaurant | replaced | New at the bar (#2147 part 2). |
 | Ski school | replaced | New at the bar (#2147 part 2). |
 | First-aid hut | replaced | New at the bar (#2147 part 2). |
-| Parking | replaced | New at the bar (#2147 part 2). The vehicles it needs are still missing. |
+| Parking | replaced | New at the bar (#2147 part 2). Its vehicles are made and in no scene yet. |
 | Ticket office | replaced | Now a reference. |
 | Single chair | replaced | Now a reference. The old chair's pole went through the rider's place. |
 | Double chair, T-bar | replaced | Towers and carriers come from the lift kit (#2150), the stations are new (#2147 part 2). |

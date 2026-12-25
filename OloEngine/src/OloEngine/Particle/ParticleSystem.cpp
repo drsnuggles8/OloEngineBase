@@ -209,6 +209,29 @@ namespace OloEngine
         m_TrailData.Resize(maxParticles, TrailModule.MaxTrailPoints);
     }
 
+    void ParticleSystem::Rebase(const glm::vec3& shift)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        m_EmitterPosition += shift;
+        m_BoundingSphere.Center += shift;
+        if (SimulationSpace == ParticleSpace::Local)
+            return;
+
+        for (u32 i = 0; i < m_Pool.GetAliveCount(); ++i)
+        {
+            m_Pool.m_Positions[i] += shift;
+            m_Pool.m_PrevPositions[i] += shift; // or the first frame's motion vectors carry the shift
+        }
+        m_TrailData.Rebase(shift);
+
+        // The authored world-space shapes that act on those positions.
+        for (auto& field : ForceFields)
+            field.Position += shift;
+        CollisionModule.PlaneOffset += glm::dot(CollisionModule.PlaneNormal, shift);
+        GPUGroundY += shift.y;
+    }
+
     void ParticleSystem::UpdateLOD(const glm::vec3& cameraPosition, const glm::vec3& emitterPosition)
     {
         OLO_PROFILE_FUNCTION();

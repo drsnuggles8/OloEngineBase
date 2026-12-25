@@ -168,7 +168,9 @@ void main()
         discard;
 
     FragColor = decalColor;
-    EntityID = v_EntityID;
+    // A ground mark is a picture on its ground, not an object in front of it: a click there
+    // selects the ground, and the ground's selection outline has no hole (#2244).
+    EntityID = (u_DecalReceiver.x != -1) ? u_DecalReceiver.x : v_EntityID;
 
     // Camera-motion-only velocity using the reconstructed receiver worldPos.
     // u_PrevViewProjection lives in CameraCommon.glsl (shared include above).

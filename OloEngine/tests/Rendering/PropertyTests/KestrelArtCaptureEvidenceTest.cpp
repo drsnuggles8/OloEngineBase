@@ -104,8 +104,8 @@ namespace OloEngine::Tests
         }
 
         // Pixels the part's own triangles cover from a camera, by projected area: what a wire or a clock hand
-        // can show at most. Hidden triangles count too, so a solid part gets more than it shows.
-        f32 ProjectedPixels(const MeshSource& mesh, const glm::vec3& target, f32 distance, f32 pitchDegrees, f32 yawDegrees, f32 fovDegrees)
+        // can show at most. Hidden triangles count too, so a solid part gets more than it shows. `twoSided`: the backs show as well.
+        f32 ProjectedPixels(const MeshSource& mesh, const glm::vec3& target, f32 distance, f32 pitchDegrees, f32 yawDegrees, f32 fovDegrees, bool twoSided)
         {
             const f32 pitch = glm::radians(pitchDegrees), yaw = glm::radians(yawDegrees);
             const glm::vec3 back{ std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch) };
@@ -127,7 +127,8 @@ namespace OloEngine::Tests
                 const glm::vec2 a = project(vertices[static_cast<i32>(indices[i])].Position);
                 const glm::vec2 b = project(vertices[static_cast<i32>(indices[i + 1])].Position);
                 const glm::vec2 c = project(vertices[static_cast<i32>(indices[i + 2])].Position);
-                pixels += std::max(0.0f, 0.5f * ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)));
+                const f32 area = 0.5f * ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y));
+                pixels += twoSided ? std::abs(area) : std::max(0.0f, area);
             }
             return pixels;
         }
@@ -309,11 +310,16 @@ namespace OloEngine::Tests
             // An OBJ keeps its materials in an .mtl beside it: there every material has a colour map.
             const bool isGltf = mesh.extension() == ".gltf";
             const nlohmann::json gltf = isGltf ? nlohmann::json::parse(std::ifstream(mesh)) : nlohmann::json{};
+            // A foliage layer draws a plant's leaves from both sides (DrawFoliageLayer turns culling off for a mesh), and an .mtl
+            // cannot say so: seen from above, every leaf of Heath shows its back.
+            const bool plant = part.Kind == "GroundCover" || part.Kind == "Tree";
             sizet expectedMaps = 0, loadedMaps = 0;
             for (i32 submesh = 0; submesh < source->GetSubmeshes().Num(); ++submesh)
             {
-                const Ref<Material> material = source->GetImportedMaterialForSubmesh(submesh);
+                Ref<Material> material = source->GetImportedMaterialForSubmesh(submesh);
                 ASSERT_TRUE(material);
+                if (plant)
+                    material->SetFlag(MaterialFlag::TwoSided, true);
                 if (!isGltf)
                 {
                     const Ref<Texture2D> albedo = material->GetAlbedoMap();
@@ -404,7 +410,7 @@ namespace OloEngine::Tests
             {
                 if (pose.Name.starts_with("CloseUp"))
                     continue;
-                const f32 own = ProjectedPixels(*source, pose.Target, pose.Distance, pose.Pitch, pose.Yaw, pose.Fov);
+                const f32 own = ProjectedPixels(*source, pose.Target, pose.Distance, pose.Pitch, pose.Yaw, pose.Fov, plant);
                 ASSERT_GT(own, 0.0f) << pose.Name;
                 // A pole a fifth of a pixel wide meets a whole column of pixel centres or none: below a dozen pixels chance decides.
                 pose.MinPixels = own < 12.0f ? 0 : std::min(pose.MinPixels, static_cast<sizet>(own / 3.0f));
