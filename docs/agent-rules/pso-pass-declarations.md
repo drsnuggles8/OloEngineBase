@@ -29,7 +29,7 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
    `Renderer3D::SubmitRenderStreamPacket` notes each packet's program against its stream's lane
    (`Renderer3D::GetPacketProgram`), and the precache crosses the noted shaders with the lane's
    declared targets. A new command type that carries a program gets a case in `GetPacketProgram`; a
-   submission that bypasses `SubmitRenderStreamPacket` (`DrawMeshParallel`) calls
+   submission that bypasses `SubmitRenderStreamPacket` (`SubmitMeshesParallel` on workers) calls
    `Renderer3D::NoteStreamContent` itself. This is what requests a material new to the project, a
    shader graph or a scene's first terrain.
 4. **The declaration check runs across every test in the Vulkan process.** The

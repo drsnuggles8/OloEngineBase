@@ -222,7 +222,10 @@ namespace OloEngine
                                  ? settings.m_HalfLifeSeconds
                                  : 6.0f;
         s_Data.m_DecayFactor = WaterDisturbance::DecayFactor(halfLife, deltaSeconds);
-        s_Data.m_DeltaSeconds = deltaSeconds;
+        // A zero step skips the foam's advection for this frame, not its decay.
+        // It also drops one frame of drift, which is far below a texel.
+        s_Data.m_DeltaSeconds = s_Data.m_RebasedSinceUpdate ? 0.0f : deltaSeconds;
+        s_Data.m_RebasedSinceUpdate = false;
 
         // The foam gets its OWN half-life, and a shorter default: a whitecap is
         // gone in a few seconds where a boat's churn is not. Sharing the wake's
@@ -416,8 +419,41 @@ namespace OloEngine
 
         s_Data.m_NeedsClear = true;
         s_Data.m_HasValidWindow = false;
+        s_Data.m_RebasedSinceUpdate = false;
         s_Data.m_SplatCount = 0;
         s_Data.m_DroppedSplats = 0;
+    }
+
+    void WaterDisturbanceSystem::RebaseQueuedSplats(glm::vec2 shiftXZ)
+    {
+        for (u32 i = 0; i < s_Data.m_SplatCount; ++i)
+        {
+            s_Data.m_Splats[i].m_From += shiftXZ;
+            s_Data.m_Splats[i].m_To += shiftXZ;
+        }
+    }
+
+    void WaterDisturbanceSystem::Rebase(glm::vec2 shiftXZ)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        if (!s_Data.m_HasValidWindow)
+            return; // the next Update clears the field anyway
+        if (!(glm::dot(shiftXZ, shiftXZ) > 0.0f))
+            return; // a vertical shift moves nothing in this field
+
+        s_Data.m_RebasedSinceUpdate = true;
+        // One shift is at most 2^25 texels, so this keeps the sum in range.
+        constexpr i32 kMaxLattice = 1 << 30;
+        const glm::ivec2 lattice = s_Data.m_LatticeMin;
+        const bool inRange = lattice.x > -kMaxLattice && lattice.x < kMaxLattice && lattice.y > -kMaxLattice && lattice.y < kMaxLattice;
+        if (const auto latticeShift = WaterDisturbance::LatticeShiftKeepingStorage(shiftXZ); inRange && latticeShift)
+        {
+            s_Data.m_LatticeMin = lattice + *latticeShift;
+            return;
+        }
+        s_Data.m_NeedsClear = true;
+        s_Data.m_HasValidWindow = false;
     }
 
     u32 WaterDisturbanceSystem::GetQueuedSplatCount()

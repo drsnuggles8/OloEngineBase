@@ -91,10 +91,17 @@ The canvas entity must be the **parent** of widget entities via `RelationshipCom
 **UIImageComponent** — Displays a texture with optional 9-slice borders.
 - `m_Texture`, `m_Color` (tint), `m_BorderInsets` (left, right, top, bottom for 9-slice)
 
+A widget shows a picture upright and in the file's own colours, whether it is imported as sRGB (the usual setting)
+or as linear: store a normal picture. The UI is drawn after the tone map, so its colours are display-encoded, and an
+sRGB sample is encoded again before the widget's colour multiplies it. C++ that draws a texture itself uses
+`UIRenderer::DrawRect` without texture coordinates for a file, and with `{0, 0}` to `{1, 1}` for pixels it
+uploaded top row first, such as a video frame. `AllPaths/UIImageEvidenceTest` compares each case with the file.
+
 **UITextComponent** — Renders text with font, color, and alignment.
 - `m_Text`, `m_FontAsset`, `m_FontSize`, `m_Color`
 - `m_Alignment` — `TopLeft`, `TopCenter`, ..., `BottomRight` (9 options)
 - `m_Kerning`, `m_LineSpacing`
+- `m_WordWrap` — break lines at the rect's width; [scripts can measure text](ui-shapes.md#text-that-wraps-and-measures)
 
 **UIProgressBarComponent** — Non-interactive fill bar.
 - `m_Value`, `m_MinValue`, `m_MaxValue`
@@ -142,10 +149,25 @@ All interactive widgets have an `m_Interactable` flag. Set to `false` to disable
 
 **UIScrollViewComponent** — Scrollable content container.
 - `m_ScrollPosition`, `m_ContentSize`
+- Everything under it is cut off at its edges, for drawing and for the pointer; an open dropdown list
+  too, and a field scrolled out of view closes its list. Its children take its
+  scroll position off their own. A script tells its `StrategyCamera` with `Allow(..., wheel: false)` that
+  a panel scrolls under the pointer, so the wheel does not zoom the camera too.
 - `m_ScrollDirection` — `Vertical`, `Horizontal`, `Both`
 - `m_ScrollSpeed`
 - `m_ShowHorizontalScrollbar`, `m_ShowVerticalScrollbar`
 - `m_ScrollbarColor`, `m_ScrollbarTrackColor`
+
+## The game's own mouse pointer
+
+`GamePointer` ([GamePointer.h](../../OloEngine/src/OloEngine/Core/GamePointer.h)) makes system cursors from the
+game's pictures, so the pointer never lags behind the hand. A game registers how many shapes it has and
+a function that draws one at a given scale (`SetPictures`); the engine asks for the window's display
+scaling, so draw from shapes and not from one bitmap. C# and Lua pick a shape with `Input.ShowPointer(n)`.
+A drag that turns something calls `Input::HoldPointer`: the pointer is hidden and, for everybody else,
+rests at that place until `LetPointerGo`.
+Over an ImGui window, the editor's panels included, ImGui keeps its own pointer. KESTREL's shapes:
+[kestrel-game-ui.md](kestrel-game-ui.md#the-mouse-pointer).
 
 ## Management screens
 

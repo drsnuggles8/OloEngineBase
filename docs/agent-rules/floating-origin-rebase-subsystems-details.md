@@ -173,6 +173,44 @@ spike.
   (3) beyond ~131 km (`2^17` m) rebased magnitude, the tolerance exceeds ~6 cm on all axes and can
   miss real edits of that size.
 
+## 7. Per-entity pose history — shift the recorded samples
+
+`Scene` keeps two kinds of position history per entity: the snow deformers' previous position, for
+their velocity, and each boat's last 384 hull poses, for its wake (`BoatWakeTrail`). Both are world
+positions in the rebased frame. The snow maps were shifted, the boat trails were not: after a rebase
+the next hull sweep ran from the old coordinates to the new ones, and the V-arms spanned the same
+distance until the samples aged out 2.5 s later. `RebaseOrigin` now shifts both.
+
+The foam those boats leave is world-space history too. `WaterDisturbanceSystem` stores it as texels
+addressed by world position, modulo its 256 m window. `WaterDisturbanceSystem::Rebase` keeps the
+field when the shift is a whole number of windows on both axes, which the default 1024 m grid always
+gives, and clears it otherwise. Without it, a grid below 256 m left most of the foam at its old
+coordinates, and the default grid wiped it at every rebase.
+
+Three more places held positions from before the rebase (#2162):
+
+- `m_InterpPrev` / `m_InterpCurr`, the two poses render interpolation blends between. A frame
+  without a fixed step drew every entity at its old position while terrain tiles and instance batches
+  had moved.
+- `WaterWakeSystem`'s published hull records. The hull footprint and wake shape stayed
+  behind until the next tick.
+- `FoliageInteractionField`'s influences. The next update took the shift for a teleport, so the grass
+  around an actor stood up and bent again.
+
+The foam field, the hull records and the grass influences are process-wide. `RebaseOrigin` moves the
+hulls and the queued splats only for the scene that ticked last (`s_TickedFieldOwner` in `Scene.cpp`),
+and the foam and the grass only for the scene that rendered last (`s_RenderedFieldOwner`).
+
+`ParticleSystem::Rebase` moves the live CPU particles, their previous positions, their trails, and the
+force fields, collision plane and ground height that act on them (#2214). Particles on the GPU (GPU
+emitters, water spray, snow ejecta, rain and snowfall) and the water's wave pattern do not follow a
+rebase yet.
+
+- `OloEngine/tests/Functional/AnimationPhysics/BoatWakeTrailHistoryTest.cpp` — a boat's arm samples
+  stay in its lane, behind its hull, in the tick after a rebase.
+- `OloEngine/tests/Rendering/PropertyTests/WaterDisturbanceRebaseTest.cpp` — the foam field, read back
+  from the texture at world positions, after a shift that keeps it, one that clears it and a
+  rebase of another scene.
 - `OloEngine/tests/Functional/Scene/WorldOriginRebasePhysicsTest.cpp` — cloth (rigid vertex shift +
   no CPU-cache pop), world-anchored Fixed joint (applies, anchor follows, body not yanked), pulley
   (pivots shifted, rebuilt, bodies sane), and a many-rebase traversal asserting absolute-trajectory

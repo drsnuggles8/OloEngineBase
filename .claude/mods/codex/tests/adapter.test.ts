@@ -8,10 +8,10 @@
 
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { formatRefusal, refusals } from '../../olo-command-guards/hooks/guards.ts'
@@ -31,6 +31,10 @@ const childEnv = (extra: Record<string, string> = {}) => {
 }
 const MODS = resolve(HERE, '..', '..')
 
+/** Every checkout of this run lives in this one folder, so the teardown removes all of them. */
+const RUN_DIR = mkdtempSync(join(tmpdir(), 'olo-codex-'))
+after(() => rmSync(RUN_DIR, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
+
 type Call = { argv: string[]; options: RunOptions }
 type Responder = (argv: string[], options: RunOptions) => RunResult | undefined
 
@@ -39,7 +43,7 @@ const missing: RunResult = { exitCode: 127, stdout: '', stderr: 'ENOENT' }
 
 /** A checkout on disk (optionally with the settings guards' scripts) and Deps whose processes `respond` answers. */
 function setup(options: { settingsGuards?: boolean; stopHook?: boolean; branch?: string; respond?: Responder } = {}) {
-  const base = mkdtempSync(join(tmpdir(), 'olo-codex-'))
+  const base = mkdtempSync(join(RUN_DIR, 'checkout-'))
   const top = join(base, 'repo').replace(/\\/g, '/')
   mkdirSync(join(top, '.git'), { recursive: true })
   if (options.settingsGuards === true || options.stopHook === true) {
@@ -2441,6 +2445,37 @@ test('Stop: clean pre-commit, or a checkout without the Stop hook, says nothing'
   const other = setup()
   assert.equal(await stop({ cwd: other.top, stop_hook_active: false }, other.deps), undefined)
   assert.equal(other.calls.filter(c => c.argv[0] === 'pre-commit').length, 0)
+})
+
+test('Stop: a checkout with claude-stop-check.py runs that, and everything when Python is missing', async () => {
+  const isCheck = (argv: string[]) => argv[1]?.endsWith('claude-stop-check.py') === true
+  const isProbe = (argv: string[]) => argv[1] === '-c'
+  const withScript = (respond: Responder, probe = ok('')) => {
+    const made = setup({ stopHook: true, respond: (argv, options) => (isProbe(argv) ? probe : respond(argv, options)) })
+    writeFileSync(join(made.top, '.claude', 'hooks', 'claude-stop-check.py'), '# stand-in\n')
+    return made
+  }
+  const skipped = withScript(argv => (isCheck(argv) ? ok('nothing changed') : undefined))
+  assert.equal(await stop({ cwd: skipped.top, stop_hook_active: false }, skipped.deps), undefined)
+  assert.equal(skipped.calls.find(c => isCheck(c.argv))?.options.cwd, skipped.top)
+  assert.equal(skipped.calls.filter(c => c.argv[0] === 'pre-commit').length, 0)
+
+  const unclean = withScript(argv => (isCheck(argv) ? { exitCode: 1, stdout: 'clang-format....Failed', stderr: '' } : undefined))
+  const out = (await stop({ cwd: unclean.top, stop_hook_active: false }, unclean.deps)) as { decision?: string; reason?: string }
+  assert.equal(out.decision, 'block')
+  assert.match(out.reason ?? '', /clang-format\.\.\.\.Failed/)
+
+  // Not on PATH, the Microsoft Store's stand-in, an old Python.
+  for (const probe of [missing, { ...missing, exitCode: 9009 }, { ...missing, exitCode: 1 }]) {
+    const noPython = withScript(argv => (argv[0] === 'pre-commit' ? ok('all Passed') : undefined), probe)
+    assert.equal(await stop({ cwd: noPython.top, stop_hook_active: false }, noPython.deps), undefined)
+    assert.equal(noPython.calls.filter(c => c.argv[0] === 'pre-commit').length, 1)
+    assert.equal(noPython.calls.filter(c => isCheck(c.argv)).length, 0)
+  }
+
+  const noPreCommit = withScript(argv => (isCheck(argv) ? missing : undefined))
+  const told = (await stop({ cwd: noPreCommit.top, stop_hook_active: false }, noPreCommit.deps)) as { systemMessage?: string }
+  assert.match(told.systemMessage ?? '', /pre-commit is not on PATH/)
 })
 
 // ------------------------------------------------------------------------ main ---

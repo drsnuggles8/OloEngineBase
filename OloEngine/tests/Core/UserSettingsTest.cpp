@@ -35,7 +35,11 @@ namespace OloEngine::Tests
             s.Graphics.Bloom = true;
             s.Graphics.Preset = QualityPreset::Custom;
             s.Audio.MasterVolume = 0.35f;
+            s.Controls.CameraTurnSpeed = 1.75f;
+            s.Controls.InvertCameraTurn = true;
+            s.Controls.InvertCameraTilt = true;
             s.Interface.Theme = "glacier-instrument";
+            s.Interface.FrameRate = FrameRateDisplay::FpsAndTime;
             return s;
         }
 
@@ -90,7 +94,31 @@ namespace OloEngine::Tests
         EXPECT_EQ(loaded.Settings.Display, original.Display);
         EXPECT_EQ(loaded.Settings.Graphics, original.Graphics);
         EXPECT_FLOAT_EQ(loaded.Settings.Audio.MasterVolume, 0.35f);
+        EXPECT_FLOAT_EQ(loaded.Settings.Controls.CameraTurnSpeed, 1.75f);
+        EXPECT_TRUE(loaded.Settings.Controls.InvertCameraTurn);
+        EXPECT_TRUE(loaded.Settings.Controls.InvertCameraTilt);
         EXPECT_EQ(loaded.Settings.Interface.Theme, "glacier-instrument");
+        EXPECT_EQ(loaded.Settings.Interface.FrameRate, FrameRateDisplay::FpsAndTime);
+    }
+
+    // #2207: no choice is told apart from "off", so a game can show it in a playtest build and not
+    // in a release. An older file has no such value; a wrong one is reported and is no choice.
+    TEST(UserSettingsTest, TheFrameRateDisplayIsAChoiceOnlyWhenThePlayerMadeOne)
+    {
+        EXPECT_EQ(UserSettingsData{}.Interface.FrameRate, FrameRateDisplay::GameDefault);
+        for (const auto display : { FrameRateDisplay::GameDefault, FrameRateDisplay::Off, FrameRateDisplay::Fps, FrameRateDisplay::FpsAndTime })
+        {
+            FrameRateDisplay parsed{};
+            EXPECT_TRUE(TryParseFrameRateDisplay(ToString(display), parsed)) << ToString(display);
+            EXPECT_EQ(parsed, display);
+        }
+        const auto older = UserSettings::Parse("UserSettings:\n  SchemaVersion: 1\n  Interface:\n    Theme: alpine-enamel\n");
+        EXPECT_TRUE(older.Problems.IsEmpty());
+        EXPECT_EQ(older.Settings.Interface.FrameRate, FrameRateDisplay::GameDefault);
+        const auto wrong = UserSettings::Parse("UserSettings:\n  SchemaVersion: 1\n  Interface:\n    Theme: alpine-enamel\n    FrameRate: 60\n");
+        EXPECT_EQ(wrong.Problems.Num(), 1);
+        EXPECT_EQ(wrong.Settings.Interface.FrameRate, FrameRateDisplay::GameDefault);
+        EXPECT_EQ(wrong.Settings.Interface.Theme, "alpine-enamel");
     }
 
     TEST(UserSettingsTest, AMissingFileIsTheFirstLaunch)
@@ -192,16 +220,21 @@ namespace OloEngine::Tests
                                                 "  Graphics:\n"
                                                 "    Preset: Medium\n"
                                                 "  Audio:\n"
-                                                "    MasterVolume: .nan\n");
+                                                "    MasterVolume: .nan\n"
+                                                "  Controls:\n"
+                                                "    CameraTurnSpeed: 40\n"
+                                                "    InvertCameraTilt: true\n");
         EXPECT_EQ(loaded.Source, UserSettingsSource::File);
-        // Mode, Width (whose Height then has no partner) and the volume.
-        EXPECT_EQ(loaded.Problems.Num(), 4);
+        // Mode, Width (whose Height then has no partner), the volume and the turning speed.
+        EXPECT_EQ(loaded.Problems.Num(), 5);
         EXPECT_EQ(loaded.Settings.Display.Mode, WindowMode::BorderlessFullscreen);
         EXPECT_EQ(loaded.Settings.Display.Width, 0u);
         EXPECT_EQ(loaded.Settings.Display.Height, 0u);
         EXPECT_TRUE(loaded.Settings.Display.VSync);
         EXPECT_EQ(loaded.Settings.Graphics.Preset, QualityPreset::Medium);
         EXPECT_FLOAT_EQ(loaded.Settings.Audio.MasterVolume, 1.0f);
+        EXPECT_FLOAT_EQ(loaded.Settings.Controls.CameraTurnSpeed, 1.0f);
+        EXPECT_TRUE(loaded.Settings.Controls.InvertCameraTilt);
     }
 
     TEST(UserSettingsTest, ANamedPresetOwnsItsOptionsAndCustomKeepsThePlayers)
@@ -370,6 +403,18 @@ namespace OloEngine::Tests
         EXPECT_TRUE(Equivalent(a, b));
         b.Audio.MasterVolume = 0.5f;
         EXPECT_FALSE(Equivalent(a, b));
+
+        b = a;
+        b.Controls.CameraTurnSpeed = a.Controls.CameraTurnSpeed + 0.00001f;
+        EXPECT_TRUE(Equivalent(a, b));
+        b.Controls.CameraTurnSpeed = 1.5f;
+        EXPECT_FALSE(Equivalent(a, b));
+        b = a;
+        b.Controls.InvertCameraTurn = true;
+        EXPECT_FALSE(Equivalent(a, b)) << "Apply stays available for a switch alone";
+        b = a;
+        b.Controls.InvertCameraTilt = true;
+        EXPECT_FALSE(Equivalent(a, b));
     }
 
     // #1759: the HUD's theme switch saves the theme alone. A command-line window mode (live, not
@@ -488,7 +533,7 @@ namespace OloEngine::Tests
     // #1759 review: a theme save changes Interface.Theme alone. Every other value keeps its
     // written form (a volume with six decimals is not rounded) and keys this version does not
     // know survive.
-    TEST_F(UserSettingsLiveTest, AnInterfaceSaveRewritesOnlyTheTheme)
+    TEST_F(UserSettingsLiveTest, AnInterfaceSaveRewritesOnlyTheInterfaceSettings)
     {
         const auto path = TempFile("Settings.yaml");
         Write(path, "UserSettings:\n  SchemaVersion: 1\n  Audio:\n    MasterVolume: 0.123456\n  Later:\n    Key: 7\n");
@@ -503,6 +548,16 @@ namespace OloEngine::Tests
         const auto reread = UserSettings::LoadFromFile(path);
         EXPECT_EQ(reread.Source, UserSettingsSource::File);
         EXPECT_EQ(reread.Settings.Interface.Theme, "alpine-enamel");
+        EXPECT_EQ(text.find("FrameRate"), std::string::npos) << "a choice the player did not make is not written";
+
+        // The key that switches the frame-rate display saves the same way.
+        ui.FrameRate = FrameRateDisplay::Fps;
+        ASSERT_TRUE(UserSettings::SaveInterface(ui));
+        EXPECT_NE(ReadAll(path).find("0.123456"), std::string::npos);
+        EXPECT_EQ(UserSettings::LoadFromFile(path).Settings.Interface.FrameRate, FrameRateDisplay::Fps);
+        ui.FrameRate = FrameRateDisplay::GameDefault;
+        ASSERT_TRUE(UserSettings::SaveInterface(ui));
+        EXPECT_EQ(UserSettings::LoadFromFile(path).Settings.Interface.FrameRate, FrameRateDisplay::GameDefault) << "and can be taken back";
     }
 
     // #1759 review: Settings > Apply checks the file as it is now, as a theme save does. A file

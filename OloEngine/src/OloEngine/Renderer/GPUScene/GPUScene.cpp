@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <functional>
 #include <map>
 #include <numeric>
 #include <set>
@@ -186,10 +187,21 @@ namespace OloEngine
                 {
                     u64 m_ID;
                     GPUSceneHandle m_Handle;
+                    // This frame keeps the row as committed (GPUScene::RetainStaticGroup).
+                    bool m_Kept = false;
                 };
                 TArray<Pending> m_Pending;
                 TArray<Live> m_Live;
+                i32 m_KeptRows = 0; // m_Live rows with m_Kept set
                 bool m_Ordered = true;
+                // Every live row is kept and nothing is pending, so the commit
+                // leaves m_Live as it is. Decided by RemoveUnstaged, once every
+                // submission of the frame is in.
+                bool m_Retained = false;
+                // Every record was last encoded from an unchanged input, so its
+                // previous transform equals its current one and encoding it again
+                // gives the same bytes.
+                bool m_Settled = false;
 
                 void Stage(u64 id, const Input& input)
                 {
@@ -198,15 +210,36 @@ namespace OloEngine
                     m_Pending.Add(Pending{ id, Entry{ {}, input, true } });
                 }
 
-                [[nodiscard]] GPUSceneHandle Find(u64 id) const
+                [[nodiscard]] const Live* FindLive(u64 id) const
                 {
                     if (m_Live.IsEmpty())
-                        return {};
+                        return nullptr;
                     const auto* end = m_Live.GetData() + m_Live.Num();
                     const auto* it = std::lower_bound(m_Live.GetData(), end, id,
                                                       [](const Live& row, u64 value)
                                                       { return row.m_ID < value; });
-                    return it != end && it->m_ID == id ? it->m_Handle : GPUSceneHandle{};
+                    return it != end && it->m_ID == id ? it : nullptr;
+                }
+
+                [[nodiscard]] GPUSceneHandle Find(u64 id) const
+                {
+                    const Live* row = FindLive(id);
+                    return row ? row->m_Handle : GPUSceneHandle{};
+                }
+
+                // Keep one member. The others of the range are not the caller's.
+                void Keep(u64 id)
+                {
+                    if (auto* row = const_cast<Live*>(FindLive(id)); row && !row->m_Kept)
+                    {
+                        row->m_Kept = true;
+                        ++m_KeptRows;
+                    }
+                }
+
+                [[nodiscard]] bool KeepsEveryRow() const
+                {
+                    return m_KeptRows > 0 && m_KeptRows == m_Live.Num() && m_Pending.IsEmpty();
                 }
 
                 // Reconcile in one ordered walk. A duplicate keeps the last
@@ -243,15 +276,49 @@ namespace OloEngine
             std::map<Key, std::conditional_t<kInstances, InstanceRange, Entry>> m_Entries;
             u32 m_LiveCount = 0;
 
-            void Stage(Key key, const Input& input)
+            // Returns the entry, whose address is stable until it is erased.
+            auto& Stage(Key key, const Input& input)
             {
                 if constexpr (kInstances)
                 {
                     const u64 id = std::exchange(key.m_InstanceId, 0u);
-                    m_Entries[key].Stage(id, input);
+                    InstanceRange& range = m_Entries[key];
+                    range.Stage(id, input);
+                    return range;
                 }
                 else
-                    m_Entries[key].Stage(input);
+                {
+                    Entry& entry = m_Entries[key];
+                    entry.Stage(input);
+                    return entry;
+                }
+            }
+
+            void Retain(Entry& entry)
+            {
+                // m_Pending still holds the committed input, or what another
+                // submission staged over it this frame.
+                entry.m_Staged = true;
+            }
+
+            // A range that keeps some of its rows and not others, or that also has
+            // pending rows, is reconciled like a staged one. The kept rows go in
+            // FRONT: Prepare takes the last of two rows with one ID, and a key that
+            // was staged this frame wins whichever call came first.
+            void StageKeptRows(InstanceRange& range)
+            {
+                if (std::exchange(range.m_KeptRows, 0) == 0)
+                    return;
+                auto staged = MoveTemp(range.m_Pending);
+                range.m_Pending.Reset();
+                range.m_Ordered = true;
+                for (const auto& row : range.m_Live)
+                {
+                    if (row.m_Kept)
+                        range.Stage(row.m_ID, m_Slots[row.m_Handle.m_Index].m_Input);
+                }
+                for (const auto& row : staged)
+                    range.Stage(row.m_ID, row.m_Entry.m_Pending);
             }
 
             [[nodiscard]] bool IsStaged(const Key& key) const
@@ -266,6 +333,9 @@ namespace OloEngine
             std::vector<RetiredSlot> m_RetiredSlots;
             DirtySlots m_PendingDirtySlots;
             bool m_RayInstancesChanged = false;
+            // A key of this table may resolve to another handle than at the last
+            // commit: a slot was acquired, killed or changed generation.
+            bool m_HandlesChanged = false;
             Ref<StorageBuffer> m_Buffer;
             u32 m_BufferCapacity = 0;
             u32 m_LiveEnd = 0;
@@ -309,6 +379,7 @@ namespace OloEngine
             void Kill(u32 index, u64 frameNumber)
             {
                 auto& slot = m_Slots[index];
+                m_HandlesChanged = true;
                 if constexpr (std::is_same_v<Record, GPUSceneInstance>)
                     m_RayInstancesChanged |= (m_Records[index].Flags & GPUSceneInstanceFlagTransformOnly) == 0u;
                 slot.m_Live = false;
@@ -330,6 +401,13 @@ namespace OloEngine
                 {
                     if constexpr (kInstances)
                     {
+                        it->second.m_Retained = it->second.KeepsEveryRow();
+                        if (it->second.m_Retained)
+                        {
+                            ++it;
+                            continue;
+                        }
+                        StageKeptRows(it->second);
                         it->second.Prepare([&](u32 index)
                                            { Kill(index, frameNumber); });
                         if (it->second.m_Pending.IsEmpty())
@@ -350,6 +428,7 @@ namespace OloEngine
             // New key: lowest free slot, else append.
             [[nodiscard]] u32 Acquire()
             {
+                m_HandlesChanged = true;
                 if (!m_FreeSlots.empty())
                 {
                     const auto freeIt = m_FreeSlots.begin();
@@ -453,8 +532,13 @@ namespace OloEngine
             // decides whether a live slot keeps its generation. A staged edit
             // the rule rejects advances the generation in place before the
             // record is stored.
+            //
+            // `reuseSettled` lets a retained range whose records would encode to
+            // the bytes they already hold skip encoding; `onReused` is told how
+            // many records did.
             template<typename Encode, typename Compatible>
-            void CommitStaged(u64 frameNumber, const Encode& encode, const Compatible& compatible)
+            void CommitStaged(u64 frameNumber, const Encode& encode, const Compatible& compatible, bool reuseSettled = false,
+                              const std::function<void(u32)>& onReused = {})
             {
                 m_LiveEnd = 0;
                 m_LiveCount = 0;
@@ -466,6 +550,7 @@ namespace OloEngine
                     Record record = encode(key, input, index, m_Slots[index]);
                     if (m_Slots[index].m_Live && !compatible(m_Records[index], record))
                     {
+                        m_HandlesChanged = true;
                         if (AdvanceGeneration(m_Slots[index].m_Generation))
                         {
                             record.Generation = m_Slots[index].m_Generation;
@@ -488,6 +573,34 @@ namespace OloEngine
                     if constexpr (kInstances)
                     {
                         Key member = key;
+                        if (std::exchange(entry.m_Retained, false))
+                        {
+                            const auto rows = static_cast<u32>(entry.m_Live.Num());
+                            entry.m_KeptRows = 0;
+                            if (reuseSettled && entry.m_Settled)
+                            {
+                                m_LiveCount += rows;
+                                for (auto& row : entry.m_Live)
+                                {
+                                    row.m_Kept = false;
+                                    m_LiveEnd = std::max(m_LiveEnd, row.m_Handle.m_Index + 1u);
+                                }
+                                if (onReused)
+                                    onReused(rows);
+                                continue;
+                            }
+                            for (auto& row : entry.m_Live)
+                            {
+                                member.m_InstanceId = row.m_ID;
+                                Entry kept{ row.m_Handle, m_Slots[row.m_Handle.m_Index].m_Input, true };
+                                commit(member, kept);
+                                row.m_Handle = kept.m_Handle;
+                                row.m_Kept = false;
+                            }
+                            entry.m_Settled = true;
+                            continue;
+                        }
+                        entry.m_Settled = false;
                         for (auto& row : entry.m_Pending)
                         {
                             member.m_InstanceId = row.m_ID;
@@ -692,6 +805,9 @@ namespace OloEngine
             u64 m_LastFrame = 0;
         };
         std::unordered_map<u64, Crowd> m_Crowds;
+
+        // What the instance records were last encoded against.
+        glm::vec3 m_EncodedOrigin{ 0.0f };
         std::chrono::steady_clock::time_point m_ExtractionStart;
 
         RecordTable<GPUSceneGeometryKey, GPUSceneGeometryInput, GPUSceneGeometry> m_Geometries;
@@ -699,6 +815,27 @@ namespace OloEngine
         RecordTable<GPUSceneMaterialKey, GPUSceneMaterialInput, GPUSceneMaterial> m_Materials;
         RecordTable<GPUSceneLightKey, GPUSceneLightInput, GPUSceneLight> m_Lights;
         RecordTable<GPUSceneEnvironmentKey, GPUSceneEnvironmentInput, GPUSceneEnvironment> m_Environments;
+
+        // See GPUScene::BeginStaticGroup. The pointers are map nodes, which live
+        // until RemoveUnstaged erases them: a group that was staged or retained
+        // in frame N has all of its nodes until frame N + 1 ends, and one that
+        // was not is dropped by EndExtraction before the erase.
+        struct StaticGroup
+        {
+            TArray<decltype(Impl::m_Geometries)::Entry*> m_Geometries;
+            // A range holds every member of one (entity, geometry); the group owns
+            // the ones it staged, not the range.
+            struct Member
+            {
+                decltype(Impl::m_Instances)::InstanceRange* m_Range;
+                u64 m_ID;
+            };
+            TArray<Member> m_Instances;
+            u64 m_LastFrame = 0;
+        };
+        std::unordered_map<u64, StaticGroup> m_StaticGroups;
+        StaticGroup* m_OpenGroup = nullptr;
+
         std::array<u32, GPUSceneUnsupportedCategoryCount> m_UnsupportedCounts{};
         u32 m_CrowdRayRecords = 0;
         GPUSceneFoliageStats m_FoliageCensus;
@@ -954,13 +1091,49 @@ namespace OloEngine
     void GPUScene::ExtractGeometry(const GPUSceneGeometryKey& key, const GPUSceneGeometryInput& input)
     {
         OLO_CORE_ASSERT(m_Impl->m_Extracting, "GPUScene::ExtractGeometry requires BeginExtraction");
-        m_Impl->m_Geometries.Stage(key, input);
+        auto& entry = m_Impl->m_Geometries.Stage(key, input);
+        if (m_Impl->m_OpenGroup)
+            m_Impl->m_OpenGroup->m_Geometries.Add(&entry);
     }
 
     void GPUScene::ExtractInstance(const GPUSceneInstanceKey& key, const GPUSceneInstanceInput& input)
     {
         OLO_CORE_ASSERT(m_Impl->m_Extracting, "GPUScene::ExtractInstance requires BeginExtraction");
-        m_Impl->m_Instances.Stage(key, input);
+        auto& range = m_Impl->m_Instances.Stage(key, input);
+        if (m_Impl->m_OpenGroup)
+            m_Impl->m_OpenGroup->m_Instances.Add({ &range, key.m_InstanceId });
+    }
+
+    void GPUScene::BeginStaticGroup(u64 group)
+    {
+        auto& impl = *m_Impl;
+        OLO_CORE_ASSERT(impl.m_Extracting, "GPUScene::BeginStaticGroup requires BeginExtraction");
+        OLO_CORE_ASSERT(!impl.m_OpenGroup, "GPUScene::BeginStaticGroup: another group is open");
+        Impl::StaticGroup& open = impl.m_StaticGroups[group];
+        open.m_Geometries.Reset();
+        open.m_Instances.Reset();
+        open.m_LastFrame = impl.m_FrameNumber;
+        impl.m_OpenGroup = &open;
+    }
+
+    void GPUScene::EndStaticGroup()
+    {
+        m_Impl->m_OpenGroup = nullptr;
+    }
+
+    bool GPUScene::RetainStaticGroup(u64 group)
+    {
+        auto& impl = *m_Impl;
+        OLO_CORE_ASSERT(impl.m_Extracting, "GPUScene::RetainStaticGroup requires BeginExtraction");
+        const auto it = impl.m_StaticGroups.find(group);
+        if (it == impl.m_StaticGroups.end() || it->second.m_LastFrame + 1u != impl.m_FrameNumber)
+            return false;
+        for (auto* geometry : it->second.m_Geometries)
+            impl.m_Geometries.Retain(*geometry);
+        for (const auto& member : it->second.m_Instances)
+            member.m_Range->Keep(member.m_ID);
+        it->second.m_LastFrame = impl.m_FrameNumber;
+        return true;
     }
 
     void GPUScene::ExtractRigidInstances(u64 owner, const GPUSceneMaterialKey& material, u32 visibilityMask,
@@ -1052,6 +1225,8 @@ namespace OloEngine
                 slot.m_Input.m_WorldTransform[3] += offset;
             }
         }
+        for (auto& [key, range] : m_Impl->m_Instances.m_Entries)
+            range.m_Settled = false;
     }
 
     void GPUScene::ReportFoliageCensus(const GPUSceneFoliageStats& census)
@@ -1091,6 +1266,9 @@ namespace OloEngine
         // time this frame. Retain its storage without publishing stale rows.
         std::erase_if(impl.m_Crowds, [frameNumber](const auto& pair)
                       { return frameNumber - pair.second.m_LastFrame > 1u; });
+        impl.m_OpenGroup = nullptr;
+        std::erase_if(impl.m_StaticGroups, [frameNumber](const auto& pair)
+                      { return pair.second.m_LastFrame != frameNumber; });
         impl.ForEachTable([frameNumber](auto& table)
                           { table.RemoveUnstaged(frameNumber); });
         prune.reset();
@@ -1143,6 +1321,14 @@ namespace OloEngine
             { return IsCompatibleGPUSceneEnvironmentEdit(previous, next); });
 
         u32 instancesWithHistory = 0;
+        // A settled record names its geometry and material by handle and holds
+        // render-relative transforms, so it keeps its bytes only while none of
+        // those moved.
+        const bool geometriesChanged = std::exchange(impl.m_Geometries.m_HandlesChanged, false);
+        const bool materialsChanged = std::exchange(impl.m_Materials.m_HandlesChanged, false);
+        const bool reuseSettled = !geometriesChanged && !materialsChanged && !impl.m_ForgetMotionHistory &&
+                                  Math::BitwiseEqual(impl.m_EncodedOrigin, impl.m_RenderOrigin);
+        impl.m_EncodedOrigin = impl.m_RenderOrigin;
         auto commitInstances = ScopedHeadlessProfiler::Zone("GPUScene::CommitInstances");
         // Instance ranges are contiguous by geometry. Adjacent members
         // normally share their material too, even when their tints differ.
@@ -1194,7 +1380,9 @@ namespace OloEngine
                 record.Tint = glm::vec4(input.m_Tint, 1.0f);
                 return record;
             },
-            AlwaysCompatible{});
+            AlwaysCompatible{}, reuseSettled,
+            [&instancesWithHistory](u32 records)
+            { instancesWithHistory += records; });
         commitInstances.reset();
         impl.m_ForgetMotionHistory = false; // one commit, see ForgetMotionHistory
 
@@ -1539,6 +1727,8 @@ namespace OloEngine
 
     void GPUScene::Reset()
     {
+        m_Impl->m_StaticGroups.clear();
+        m_Impl->m_OpenGroup = nullptr;
         auto& impl = *m_Impl;
         // Every reset retires the Vulkan instance table as one unit (#2041),
         // not only a change of owner: Reset forgets the owner, so after a

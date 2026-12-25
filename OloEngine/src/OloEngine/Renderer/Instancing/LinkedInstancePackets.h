@@ -3,6 +3,8 @@
 #include "OloEngine/Renderer/Commands/CommandBucket.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/Instancing/InstanceData.h"
+#include "OloEngine/Renderer/TransformHandedness.h"
+#include "OloEngine/Containers/Array.h"
 
 #include <algorithm>
 #include <span>
@@ -42,6 +44,36 @@ namespace OloEngine
             submit(instances.first(count), links.first(count));
             instances = instances.subspan(count);
             links = links.subspan(count);
+        }
+        return true;
+    }
+
+    // Submits the plain and the mirrored members of a batch apart, each in its own
+    // order with its own links. Returns false, and submits nothing, for a batch whose
+    // members all have the same handedness.
+    template<typename Submit>
+    [[nodiscard]] bool SplitMixedHandedness(std::span<const InstanceData> instances, std::span<const u32> links, Submit submit)
+    {
+        if (instances.empty() || instances.size() != links.size())
+            return false;
+        const bool first = MirrorsWinding(instances.front().Transform);
+        if (std::ranges::all_of(instances, [first](const InstanceData& member)
+                                { return MirrorsWinding(member.Transform) == first; }))
+            return false;
+
+        for (const bool mirrored : { false, true })
+        {
+            TArray<InstanceData> members;
+            TArray<u32> memberLinks;
+            for (sizet i = 0; i < instances.size(); ++i)
+            {
+                if (MirrorsWinding(instances[i].Transform) != mirrored)
+                    continue;
+                members.Add(instances[i]);
+                memberLinks.Add(links[i]);
+            }
+            submit(std::span<const InstanceData>(members.GetData(), static_cast<sizet>(members.Num())),
+                   std::span<const u32>(memberLinks.GetData(), static_cast<sizet>(memberLinks.Num())));
         }
         return true;
     }

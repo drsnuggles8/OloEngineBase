@@ -42,6 +42,13 @@ namespace OloEngine
         f32 MinHeight = 0.5f;       // Min instance height
         f32 MaxHeight = 1.5f;       // Max instance height
         bool RandomRotation = true; // Random Y-axis rotation
+        // For what stands in a slope, such as a rock face: the mesh's +Z looks downhill,
+        // give or take 20 degrees. Wins over RandomRotation.
+        bool FaceDownhill = false;
+        // Trees: where the terrain recipe has a forest, the layer grows only inside it and every
+        // plant gets its own tone. Off for rock and whatever else is not part of the stand; snow
+        // then settles on it by slope instead of clumping as it does on boughs.
+        bool FollowsForest = true;
 
         // ── Species habitat rules (issue #1254) ──────────────────────────────
         //
@@ -132,6 +139,14 @@ namespace OloEngine
         // it sat.
         f32 GroundOffset = 0.0f;    // constant world-unit offset, + is up
         f32 SlopeSinkFactor = 0.0f; // 0 = none, 1 = the full half-width drop
+
+        // Ground cover: above 0 the layer grows only within this many metres of the
+        // camera, and follows it. Grass at several tufts a square metre is out of
+        // reach for a whole mountain. A tuft's place depends on its cell alone, so
+        // the same one is there when the camera comes back. Snow buries it.
+        // Such a layer has no canonical instances, casts no ray-traced shadow and
+        // ignores the forest's own mask.
+        f32 CoverRadius = 0.0f;
 
         // LOD distances
         f32 ViewDistance = 100.0f;     // Max view distance for this layer
@@ -283,6 +298,14 @@ namespace OloEngine
         // still benefits from its far fade dissolving.
         bool LodStochasticCoverage = false;
 
+        // Never draw a plant with holes in it (issue #2204). The dither above
+        // needs a temporal resolve to average out; without one a tree in any of
+        // its fades is a screen door, camera moving or not. On, a plant that is
+        // thinned out or reaches ViewDistance shrinks away instead, and the
+        // mesh hands over to its card along a line that sweeps the plant. Give
+        // this to a layer whose view runs without temporal anti-aliasing.
+        bool LodSolidFade = false;
+
         // Coverage-preserving density reduction. As the layer thins with
         // distance the survivors are grown by exactly the factor that keeps
         // its apparent coverage constant, so a distant meadow reads as the
@@ -328,7 +351,7 @@ namespace OloEngine
         // the texture authoritatively for equality purposes.
         auto operator==(const FoliageLayer& other) const -> bool
         {
-            return Name == other.Name && MeshPath == other.MeshPath && AlbedoPath == other.AlbedoPath && Math::BitwiseEqual(Density, other.Density) && SplatmapChannel == other.SplatmapChannel && Math::BitwiseEqual(MinSlopeAngle, other.MinSlopeAngle) && Math::BitwiseEqual(MaxSlopeAngle, other.MaxSlopeAngle) && Math::BitwiseEqual(MinScale, other.MinScale) && Math::BitwiseEqual(MaxScale, other.MaxScale) && Math::BitwiseEqual(MinHeight, other.MinHeight) && Math::BitwiseEqual(MaxHeight, other.MaxHeight) && RandomRotation == other.RandomRotation && Math::BitwiseEqual(SlopeFeather, other.SlopeFeather) && UseAltitudeBand == other.UseAltitudeBand && Math::BitwiseEqual(MinAltitude, other.MinAltitude) && Math::BitwiseEqual(MaxAltitude, other.MaxAltitude) && Math::BitwiseEqual(AltitudeFeather, other.AltitudeFeather) && UseMoisture == other.UseMoisture && Math::BitwiseEqual(MinMoisture, other.MinMoisture) && Math::BitwiseEqual(MaxMoisture, other.MaxMoisture) && Math::BitwiseEqual(MoistureFeather, other.MoistureFeather) && ExclusionSplatmapChannel == other.ExclusionSplatmapChannel && Math::BitwiseEqual(ExclusionThreshold, other.ExclusionThreshold) && Math::BitwiseEqual(ClumpStrength, other.ClumpStrength) && Math::BitwiseEqual(ClumpScale, other.ClumpScale) && Math::BitwiseEqual(ClumpFalloff, other.ClumpFalloff) && Math::BitwiseEqual(ClumpScaleInfluence, other.ClumpScaleInfluence) && ClumpGroup == other.ClumpGroup && Math::BitwiseEqual(GroundOffset, other.GroundOffset) && Math::BitwiseEqual(SlopeSinkFactor, other.SlopeSinkFactor) && Math::BitwiseEqual(ViewDistance, other.ViewDistance) && Math::BitwiseEqual(FadeStartDistance, other.FadeStartDistance) && UseAuthoredMesh == other.UseAuthoredMesh && Math::BitwiseEqual(MeshViewDistance, other.MeshViewDistance) && Math::BitwiseEqual(MeshFadeStartDistance, other.MeshFadeStartDistance) && Math::BitwiseEqual(WindStrength, other.WindStrength) && Math::BitwiseEqual(WindSpeed, other.WindSpeed) && Math::BitwiseEqual(WindStiffness, other.WindStiffness) && Math::BitwiseEqual(WindBranchWeight, other.WindBranchWeight) && Math::BitwiseEqual(WindLeafWeight, other.WindLeafWeight) && WindDebugDisplacement == other.WindDebugDisplacement && Math::BitwiseEqual(InteractionResponse, other.InteractionResponse) && Math::BitwiseEqual(BaseColor, other.BaseColor) && Math::BitwiseEqual(Roughness, other.Roughness) && Math::BitwiseEqual(AlphaCutoff, other.AlphaCutoff) && NormalMapPath == other.NormalMapPath && RoughnessMapPath == other.RoughnessMapPath && ThicknessMapPath == other.ThicknessMapPath && Math::BitwiseEqual(NormalStrength, other.NormalStrength) && Math::BitwiseEqual(TransmissionStrength, other.TransmissionStrength) && Math::BitwiseEqual(TransmissionColor, other.TransmissionColor) && Math::BitwiseEqual(Thickness, other.Thickness) && Math::BitwiseEqual(TransmissionDistortion, other.TransmissionDistortion) && Math::BitwiseEqual(TransmissionPower, other.TransmissionPower) && Math::BitwiseEqual(TransmissionWrap, other.TransmissionWrap) && Math::BitwiseEqual(TransmissionAmbient, other.TransmissionAmbient) && UseImpostor == other.UseImpostor && Math::BitwiseEqual(ImpostorStartDistance, other.ImpostorStartDistance) && Math::BitwiseEqual(ImpostorTransitionBand, other.ImpostorTransitionBand) && ImpostorFramesPerAxis == other.ImpostorFramesPerAxis && ImpostorAtlasResolution == other.ImpostorAtlasResolution && ImpostorHemiOctahedral == other.ImpostorHemiOctahedral && Math::BitwiseEqual(LodTransitionSpread, other.LodTransitionSpread) && Math::BitwiseEqual(LodHysteresis, other.LodHysteresis) && LodStochasticCoverage == other.LodStochasticCoverage && UseDensityLod == other.UseDensityLod && Math::BitwiseEqual(DensityLodStartDistance, other.DensityLodStartDistance) && Math::BitwiseEqual(DensityLodEndDistance, other.DensityLodEndDistance) && Math::BitwiseEqual(DensityLodMinFraction, other.DensityLodMinFraction) && Math::BitwiseEqual(DensityLodFadeFraction, other.DensityLodFadeFraction) && Math::BitwiseEqual(DensityLodMaxScale, other.DensityLodMaxScale) && Enabled == other.Enabled && CastShadows == other.CastShadows;
+            return Name == other.Name && MeshPath == other.MeshPath && AlbedoPath == other.AlbedoPath && Math::BitwiseEqual(Density, other.Density) && SplatmapChannel == other.SplatmapChannel && Math::BitwiseEqual(MinSlopeAngle, other.MinSlopeAngle) && Math::BitwiseEqual(MaxSlopeAngle, other.MaxSlopeAngle) && Math::BitwiseEqual(MinScale, other.MinScale) && Math::BitwiseEqual(MaxScale, other.MaxScale) && Math::BitwiseEqual(MinHeight, other.MinHeight) && Math::BitwiseEqual(MaxHeight, other.MaxHeight) && RandomRotation == other.RandomRotation && Math::BitwiseEqual(SlopeFeather, other.SlopeFeather) && UseAltitudeBand == other.UseAltitudeBand && Math::BitwiseEqual(MinAltitude, other.MinAltitude) && Math::BitwiseEqual(MaxAltitude, other.MaxAltitude) && Math::BitwiseEqual(AltitudeFeather, other.AltitudeFeather) && UseMoisture == other.UseMoisture && Math::BitwiseEqual(MinMoisture, other.MinMoisture) && Math::BitwiseEqual(MaxMoisture, other.MaxMoisture) && Math::BitwiseEqual(MoistureFeather, other.MoistureFeather) && ExclusionSplatmapChannel == other.ExclusionSplatmapChannel && Math::BitwiseEqual(ExclusionThreshold, other.ExclusionThreshold) && Math::BitwiseEqual(ClumpStrength, other.ClumpStrength) && Math::BitwiseEqual(ClumpScale, other.ClumpScale) && Math::BitwiseEqual(ClumpFalloff, other.ClumpFalloff) && Math::BitwiseEqual(ClumpScaleInfluence, other.ClumpScaleInfluence) && ClumpGroup == other.ClumpGroup && Math::BitwiseEqual(GroundOffset, other.GroundOffset) && Math::BitwiseEqual(SlopeSinkFactor, other.SlopeSinkFactor) && Math::BitwiseEqual(CoverRadius, other.CoverRadius) && Math::BitwiseEqual(ViewDistance, other.ViewDistance) && Math::BitwiseEqual(FadeStartDistance, other.FadeStartDistance) && UseAuthoredMesh == other.UseAuthoredMesh && Math::BitwiseEqual(MeshViewDistance, other.MeshViewDistance) && Math::BitwiseEqual(MeshFadeStartDistance, other.MeshFadeStartDistance) && Math::BitwiseEqual(WindStrength, other.WindStrength) && Math::BitwiseEqual(WindSpeed, other.WindSpeed) && Math::BitwiseEqual(WindStiffness, other.WindStiffness) && Math::BitwiseEqual(WindBranchWeight, other.WindBranchWeight) && Math::BitwiseEqual(WindLeafWeight, other.WindLeafWeight) && WindDebugDisplacement == other.WindDebugDisplacement && Math::BitwiseEqual(InteractionResponse, other.InteractionResponse) && Math::BitwiseEqual(BaseColor, other.BaseColor) && Math::BitwiseEqual(Roughness, other.Roughness) && Math::BitwiseEqual(AlphaCutoff, other.AlphaCutoff) && NormalMapPath == other.NormalMapPath && RoughnessMapPath == other.RoughnessMapPath && ThicknessMapPath == other.ThicknessMapPath && Math::BitwiseEqual(NormalStrength, other.NormalStrength) && Math::BitwiseEqual(TransmissionStrength, other.TransmissionStrength) && Math::BitwiseEqual(TransmissionColor, other.TransmissionColor) && Math::BitwiseEqual(Thickness, other.Thickness) && Math::BitwiseEqual(TransmissionDistortion, other.TransmissionDistortion) && Math::BitwiseEqual(TransmissionPower, other.TransmissionPower) && Math::BitwiseEqual(TransmissionWrap, other.TransmissionWrap) && Math::BitwiseEqual(TransmissionAmbient, other.TransmissionAmbient) && UseImpostor == other.UseImpostor && Math::BitwiseEqual(ImpostorStartDistance, other.ImpostorStartDistance) && Math::BitwiseEqual(ImpostorTransitionBand, other.ImpostorTransitionBand) && ImpostorFramesPerAxis == other.ImpostorFramesPerAxis && ImpostorAtlasResolution == other.ImpostorAtlasResolution && ImpostorHemiOctahedral == other.ImpostorHemiOctahedral && Math::BitwiseEqual(LodTransitionSpread, other.LodTransitionSpread) && Math::BitwiseEqual(LodHysteresis, other.LodHysteresis) && LodStochasticCoverage == other.LodStochasticCoverage && UseDensityLod == other.UseDensityLod && Math::BitwiseEqual(DensityLodStartDistance, other.DensityLodStartDistance) && Math::BitwiseEqual(DensityLodEndDistance, other.DensityLodEndDistance) && Math::BitwiseEqual(DensityLodMinFraction, other.DensityLodMinFraction) && Math::BitwiseEqual(DensityLodFadeFraction, other.DensityLodFadeFraction) && Math::BitwiseEqual(DensityLodMaxScale, other.DensityLodMaxScale) && Enabled == other.Enabled && CastShadows == other.CastShadows && LodSolidFade == other.LodSolidFade && FaceDownhill == other.FaceDownhill && FollowsForest == other.FollowsForest;
         }
     };
 
@@ -350,6 +373,8 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::MinHeight)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::MaxHeight)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::RandomRotation)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayer::FaceDownhill)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayer::FollowsForest)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::SlopeFeather)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::UseAltitudeBand)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::MinAltitude)>::Value &&
@@ -368,6 +393,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::ClumpGroup)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::GroundOffset)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::SlopeSinkFactor)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayer::CoverRadius)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::ViewDistance)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::FadeStartDistance)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::UseAuthoredMesh)>::Value &&
@@ -403,6 +429,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::LodTransitionSpread)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::LodHysteresis)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::LodStochasticCoverage)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayer::LodSolidFade)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::UseDensityLod)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::DensityLodStartDistance)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::DensityLodEndDistance)>::Value &&

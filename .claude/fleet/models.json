@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-19",
+  "updated": "2026-12-24",
   "about": "The fleet's model roster (#2099): fleet_roster.py parses it, fleet_stages.py and fleet.py read every model choice from it. Edit by hand for status, caps and defaults; `fleet.py usage --models --write` rewrites only the `usage` blocks. The owner approves every status change. Rules, sources and the trial procedure: docs/process/model-guidelines.md.",
   "meters": {
     "claude": "the owner's Claude plan: every Claude Code session, the orchestrator included",
@@ -26,8 +26,8 @@
   "review": {
     "order": {
       "claude": [
-        "codex",
-        "agy"
+        "agy",
+        "codex"
       ],
       "codex": [
         "claude",
@@ -411,7 +411,7 @@
       "effort_cap": "high",
       "status": "approved",
       "since": "2026-12-14",
-      "reason": "Codex's worker and Claude work's first reviewer; effort high, never xhigh (owner rule, recorded in #2099's handover)",
+      "reason": "Codex's worker, kept for the engine foundation work since 2026-12-23 (owner); reviews Claude work only when agy cannot, or when a launch names it; effort high, never xhigh (owner rule, recorded in #2099's handover)",
       "stages": [
         "A",
         "B",

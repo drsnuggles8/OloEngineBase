@@ -37,8 +37,13 @@ namespace OloEngine
         // Draw a solid-color rect at pixel coordinates
         static void DrawRect(const glm::vec2& position, const glm::vec2& size, const glm::vec4& color, int entityID = -1);
 
-        // Draw a textured rect at pixel coordinates
+        // Draw a picture at pixel coordinates: upright, and in the file's own colours
         static void DrawRect(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& tintColor = glm::vec4(1.0f), int entityID = -1);
+
+        // Draw a textured rect with explicit texture coordinates at its top left and bottom right. A file
+        // is loaded with its bottom row first, so { 0, 1 } to { 1, 0 } is the whole picture upright;
+        // pixels that were uploaded top row first (video frames) take { 0, 0 } to { 1, 1 }.
+        static void DrawRect(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec2& uvMin, const glm::vec2& uvMax, const glm::vec4& tintColor = glm::vec4(1.0f), int entityID = -1);
 
         // 9-slice: draws a texture with fixed-size borders and stretched center
         static void DrawNineSlice(const glm::vec2& position, const glm::vec2& size, const Ref<Texture2D>& texture, const glm::vec4& borderInsets, const glm::vec4& tintColor = glm::vec4(1.0f), int entityID = -1);

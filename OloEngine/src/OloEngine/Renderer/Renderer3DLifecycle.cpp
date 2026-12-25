@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/LaunchProgress.h"
+#include "OloEngine/Snow/SnowRelief.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Core/CVar.h"
 #include "OloEngine/Core/DebugLevers.h"
@@ -578,6 +579,7 @@ namespace OloEngine
 
         // The groom LOD console variables (#1616, #1612), once per process.
         RegisterGroomCVars();
+        RegisterMaterialFilteringCVars();
 
         // Flipping the aliasing lever has to evict the transient pool, or the
         // A/B compares a mixed state: objects acquired under the previous policy
@@ -792,6 +794,7 @@ namespace OloEngine
         note("LightmapUBO", s_Data.LightmapUBO != nullptr); // #1541
         note("DecalReceiverIntersectionQueries", s_Data.DecalReceiverIntersectionQueries[0].IsValid());
         note("DecalVisibilityQueries", s_Data.DecalVisibilityQueries[0].IsValid());
+        note("SnowSurface", s_Data.Scene.SnowSurface != nullptr); // #2165
         // Reflection-probe cubemap arrays + UBO + cluster-mask SSBO (#705).
         note("ReflectionProbeArray", s_Data.ReflectionProbes.IsInitialized());
         // The GPU path tracer's by-address tables (#1055).
@@ -839,6 +842,7 @@ namespace OloEngine
         census.ScenePublications += scene.GlobalBRDFLutMapID.IsValid() ? 1u : 0u;
         census.ScenePublications += scene.GlobalEnvironmentMapID.IsValid() ? 1u : 0u;
         census.ScenePublications += scene.Cloudscape.Enabled ? 1u : 0u;
+        census.ScenePublications += scene.SnowSurface ? 1u : 0u;
 
         const auto& frame = s_Data.Frame;
         census.FrameHandOffs = static_cast<u32>(frame.RayTracedShadowLightRequests.Num() + frame.GroomStrandRequests.Num() +
@@ -959,6 +963,8 @@ namespace OloEngine
         // Shutdown snow systems
         SnowEjectaSystem::Shutdown();
         SnowAccumulationSystem::Shutdown();
+        SnowRelief::Shutdown();
+        s_Data.Scene.SnowSurface = nullptr;
 
         // Water-disturbance field (issue #967)
         WaterDisturbanceSystem::Shutdown();
@@ -1106,11 +1112,6 @@ namespace OloEngine
         s_Data.DecalGBufferNormalShader.Reset();
         s_Data.DecalGBufferRMAShader.Reset();
         s_Data.DecalGBufferEmissiveShader.Reset();
-        // ParallelSceneContext caches its OWN Ref<Shader> copies for the
-        // worker-thread submission path — the co-owner the teardown
-        // ref-holder scan found at s_Data.ParallelContext (the five
-        // "surviving shader" traces on every close).
-        s_Data.ParallelContext = ParallelSceneContext{};
         m_ShaderLibrary.Clear();
         ShaderLibrary::ShutdownFallbackShader();
 

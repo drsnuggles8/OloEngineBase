@@ -2,6 +2,7 @@
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 
 #include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/MaterialFiltering.h"
 #include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/RendererAPI.h"
@@ -234,6 +235,13 @@ namespace OloEngine::HeapBinding
         return kSampler;
     }
 
+    auto MaterialSurfaceSampler(const u32 anisotropy) -> RHI::SamplerDesc
+    {
+        RHI::SamplerDesc desc = MaterialTexture2DSampler();
+        desc.MaxAnisotropy = static_cast<f32>(SanitizeMaterialAnisotropy(anisotropy));
+        return desc;
+    }
+
     namespace
     {
         // The shared body. `api` is null for the static form, in which case the
@@ -360,6 +368,15 @@ namespace OloEngine::HeapBinding
         desc.AddressW = RHI::AddressMode::ClampToBorder;
         desc.Border = RHI::BorderColor::OpaqueWhite;
         desc.Compare = comparison ? RHI::CompareOp::LessOrEqual : RHI::CompareOp::Never;
+        // The raw view is POINT-sampled (OpenGLRendererAPI::CreateDepthArrayCompareOffView):
+        // a depth interpolated across an occluder's edge belongs to neither surface.
+        // Vulkan's raw view is an alias of the comparison array and has no filter of its
+        // own, so this descriptor is the only place that says it (#2236).
+        if (!comparison)
+        {
+            desc.MinFilter = RHI::Filter::Nearest;
+            desc.MagFilter = RHI::Filter::Nearest;
+        }
 
         // NO MIP FILTERING: the arrays are created with one level, and the
         // SamplerDesc default (LinearMipFilter = true) resolves to
@@ -575,7 +592,7 @@ namespace OloEngine::HeapBinding
         // RENDERING backend's, not the one the engine heap is installed on
         // (#2108). The two live apart. With the engine heap shut down, or its
         // install refused, a Vulkan material shader still indexes the resource
-        // heap by byte offset. Asking the engine heap then answered
+        // heap itself. Asking the engine heap then answered
         // "unsupported", and the GL path's null, 0, went into every material
         // lane. Byte 0 is a descriptor the driver wrote for its own last copy,
         // and the device was lost once that image was freed.

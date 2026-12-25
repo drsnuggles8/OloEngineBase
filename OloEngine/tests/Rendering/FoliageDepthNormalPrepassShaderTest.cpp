@@ -210,6 +210,46 @@ namespace OloEngine::Tests
         EXPECT_EQ(CountOutsideComments(impostor.Fragment, "o_ViewNormal = oloForwardViewNormalOutput(u_View, N);"), 1);
     }
 
+    // After a discard, texture()'s mip level is undefined where a lane of the quad has
+    // left (glsl-shaders.md rule 31), and this sample decides the leaf's cutout. The LOD
+    // hand-over dither discards inside quads, so the sample comes before it.
+    TEST(FoliageDepthNormalPrepassShader, TheCutoutIsSampledBeforeTheFirstDiscard)
+    {
+        const std::string sources[] = {
+            Load("Foliage_Instance.glsl").Fragment,
+            Load("Foliage_Instance_GBuffer.glsl").Fragment,
+            SH::ReadWholeFile(SH::ResolveShaderRoot() / "include" / "FoliageDepthFragmentStage.glsl"),
+        };
+        for (const std::string& source : sources)
+        {
+            const std::string code = StripComments(source);
+            SCOPED_TRACE(code.substr(0, 200));
+            const sizet firstDiscard = code.find("discard;");
+            ASSERT_NE(firstDiscard, std::string::npos);
+            EXPECT_EQ(CountOutsideComments(code, "texture(u_DiffuseTexture"), 1);
+            EXPECT_LT(code.find("texture(u_DiffuseTexture"), firstDiscard) << "the cutout is sampled after a discard";
+        }
+    }
+
+    TEST(FoliageDepthNormalPrepassShader, TheLeafFrameTakesItsDerivativesBeforeTheFirstDiscard)
+    {
+        for (const char* shader : { "Foliage_Instance.glsl", "Foliage_Instance_GBuffer.glsl" })
+        {
+            SCOPED_TRACE(shader);
+            const std::string code = StripComments(Load(shader).Fragment);
+            const sizet firstDiscard = code.find("discard;");
+            ASSERT_NE(firstDiscard, std::string::npos);
+            EXPECT_EQ(CountOutsideComments(code, "= oloFoliageDerivatives("), 1);
+            EXPECT_LT(code.find("= oloFoliageDerivatives("), firstDiscard) << "the leaf's frame is taken after a discard";
+        }
+        // The one place the surface takes a derivative is the function above.
+        const std::string surface = StripComments(SH::ReadWholeFile(SH::ResolveShaderRoot() / "include" / "FoliageSurface.glsl"));
+        EXPECT_EQ(CountOutsideComments(surface, "dFdx("), 2);
+        EXPECT_EQ(CountOutsideComments(surface, "dFdy("), 2);
+        EXPECT_EQ(CountOutsideComments(surface, "texture("), 0) << "a leaf map picks its mip level after a discard";
+        EXPECT_EQ(CountOutsideComments(surface, ", derivatives.UVDx, derivatives.UVDy)"), 3) << "the normal, roughness and thickness maps";
+    }
+
     TEST(FoliageDepthNormalPrepassShader, EachTwinWritesOnlyTheViewNormal)
     {
         for (const Twin& twin : kTwins)

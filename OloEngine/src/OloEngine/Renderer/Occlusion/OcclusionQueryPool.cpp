@@ -3,13 +3,14 @@
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 
+#include <unordered_map>
+
 namespace OloEngine
 {
     namespace
     {
-        // One pool per scene view (ADR 0026). The pool is a two-frame ring:
-        // a frame reads what the previous one issued. Two views sharing one
-        // would each read the other's visibility. Raw pointers because the
+        // One pool per scene view (ADR 0026): visibility is a view's, and two
+        // views sharing a pool would each read the other's answers. Raw pointers because the
         // destructor is private; ReleaseView is the only owner.
         struct ViewPools
         {
@@ -69,25 +70,16 @@ namespace OloEngine
         if (m_Initialized)
             return;
 
-        m_MaxQueries = maxQueries;
-
-        // Create double-buffered query objects
-        for (u32 buf = 0; buf < 2; ++buf)
-        {
-            m_QueryObjects[buf].SetNum(static_cast<i64>(maxQueries));
-            RenderCommand::CreateQueries(RHI::QueryType::OcclusionAnySamples, { m_QueryObjects[buf].GetData(), static_cast<sizet>(m_QueryObjects[buf].Num()) });
-        }
-
-        m_Results.Init(true, static_cast<i64>(maxQueries)); // Default visible until proven otherwise
-        for (u32 buf = 0; buf < 2; ++buf)
-            m_QueryIssued[buf].Init(false, static_cast<i64>(maxQueries));
-        m_WriteBuffer = 0;
-        m_WriteQueryCount = 0;
-        m_ReadableQueryCount = 0;
-        m_FirstFrame = true;
+        m_QueryObjects.SetNum(static_cast<i64>(maxQueries));
+        RenderCommand::CreateQueries(RHI::QueryType::OcclusionAnySamples,
+                                     { m_QueryObjects.GetData(), static_cast<sizet>(m_QueryObjects.Num()) });
+        m_Queries.Init(OcclusionQueryState{}, static_cast<i64>(maxQueries));
+        m_InFlight.Reset();
+        m_IssuedQueryCount = 0;
+        m_ReadQueryCount = 0;
         m_Initialized = true;
 
-        OLO_CORE_INFO("OcclusionQueryPool: Initialized with {} queries (double-buffered)", maxQueries);
+        OLO_CORE_INFO("OcclusionQueryPool: Initialized with {} queries", maxQueries);
     }
 
     void OcclusionQueryPool::Shutdown()
@@ -96,92 +88,73 @@ namespace OloEngine
         if (!m_Initialized)
             return;
 
-        for (u32 buf = 0; buf < 2; ++buf)
-        {
-            if (!m_QueryObjects[buf].IsEmpty())
-            {
-                RenderCommand::DeleteQueries({ m_QueryObjects[buf].GetData(), static_cast<sizet>(m_QueryObjects[buf].Num()) });
-                m_QueryObjects[buf].Reset();
-            }
-        }
-
-        m_Results.Reset();
-        for (u32 buf = 0; buf < 2; ++buf)
-            m_QueryIssued[buf].Reset();
+        if (!m_QueryObjects.IsEmpty())
+            RenderCommand::DeleteQueries({ m_QueryObjects.GetData(), static_cast<sizet>(m_QueryObjects.Num()) });
+        m_QueryObjects.Reset();
+        m_Queries.Reset();
+        m_InFlight.Reset();
         m_Initialized = false;
         m_Active = false;
 
         OLO_CORE_INFO("OcclusionQueryPool: Shutdown");
     }
 
-    bool OcclusionQueryPool::BeginFrame()
+    void OcclusionQueryPool::BeginFrame(u32 frame)
     {
         OLO_PROFILE_FUNCTION();
         if (!m_Initialized)
+            return;
+
+        m_Frame = frame;
+        m_IssuedQueryCount = 0;
+        m_ReadQueryCount = 0;
+        m_Active = true;
+
+        i64 kept = 0;
+        for (i64 i = 0; i < m_InFlight.Num(); ++i)
+        {
+            const u32 index = m_InFlight[i];
+            OcclusionQueryState& query = m_Queries[index];
+            if (RenderCommand::IsQueryResultAvailable(m_QueryObjects[index]))
+            {
+                query.HasResult = true;
+                query.Visible = RenderCommand::GetQueryResultU32(m_QueryObjects[index]) != 0u;
+                query.IssuedFrame = query.InFlightFrame;
+                query.TestedBounds = query.InFlightBounds;
+                query.InFlight = false;
+                ++m_ReadQueryCount;
+            }
+            else if (frame - query.InFlightFrame > kGiveUpAfterFrames)
+            {
+                query = OcclusionQueryState{}; // unknown, which draws the object
+            }
+            else
+            {
+                m_InFlight[kept++] = index;
+            }
+        }
+        m_InFlight.SetNum(kept, EAllowShrinking::No);
+    }
+
+    bool OcclusionQueryPool::BeginQuery(u32 queryIndex, const BoundingBox& testedBounds)
+    {
+        OLO_PROFILE_FUNCTION();
+        if (!m_Active || queryIndex >= GetMaxQueries() || m_Queries[queryIndex].InFlight)
             return false;
 
-        // Swap buffers: the write buffer from last frame becomes the read buffer
-        u32 readBuffer = m_WriteBuffer;
-        m_WriteBuffer = 1 - m_WriteBuffer;
-
-        // Read back results from the previous frame's queries (now in readBuffer)
-        bool hasResults = false;
-        if (!m_FirstFrame)
-        {
-            m_ReadableQueryCount = m_WriteQueryCount; // previous frame's count
-
-            for (u32 i = 0; i < m_ReadableQueryCount; ++i)
-            {
-                // Only read back indices that actually had queries issued
-                if (!m_QueryIssued[readBuffer][i])
-                {
-                    m_Results[i] = true; // Default visible for non-issued queries
-                    continue;
-                }
-
-                const bool available = RenderCommand::IsQueryResultAvailable(m_QueryObjects[readBuffer][i]);
-                if (!available)
-                {
-                    // If result not yet available, assume visible to avoid popping
-                    m_Results[i] = true;
-                    continue;
-                }
-
-                const u32 result = RenderCommand::GetQueryResultU32(m_QueryObjects[readBuffer][i]);
-                m_Results[i] = (result != 0);
-            }
-            hasResults = (m_ReadableQueryCount > 0);
-        }
-
-        m_WriteQueryCount = 0;
-        // Clear issued flags for the new write buffer
-        std::ranges::fill(m_QueryIssued[m_WriteBuffer], false);
-        m_Active = true;
-        m_FirstFrame = false;
-
-        return hasResults;
+        RenderCommand::BeginQuery(RHI::QueryType::OcclusionAnySamples, m_QueryObjects[queryIndex]);
+        OcclusionQueryState& query = m_Queries[queryIndex];
+        query.InFlight = true;
+        query.InFlightFrame = m_Frame;
+        query.InFlightBounds = testedBounds;
+        m_InFlight.Add(queryIndex);
+        ++m_IssuedQueryCount;
+        return true;
     }
 
-    void OcclusionQueryPool::BeginQuery(u32 objectIndex)
+    void OcclusionQueryPool::EndQuery() const
     {
         OLO_PROFILE_FUNCTION();
-        if (!m_Active || objectIndex >= m_MaxQueries)
-            return;
-
-        RenderCommand::BeginQuery(RHI::QueryType::OcclusionAnySamples,
-                                  m_QueryObjects[m_WriteBuffer][objectIndex]);
-        m_QueryIssued[m_WriteBuffer][objectIndex] = true;
-
-        if (objectIndex >= m_WriteQueryCount)
-            m_WriteQueryCount = objectIndex + 1;
-    }
-
-    void OcclusionQueryPool::EndQuery([[maybe_unused]] u32 objectIndex) const
-    {
-        OLO_PROFILE_FUNCTION();
-        if (!m_Active)
-            return;
-
         RenderCommand::EndQuery(RHI::QueryType::OcclusionAnySamples);
     }
 
@@ -191,21 +164,28 @@ namespace OloEngine
         m_Active = false;
     }
 
-    bool OcclusionQueryPool::WasVisible(u32 objectIndex) const
+    void OcclusionQueryPool::ForgetResults()
     {
-        OLO_PROFILE_FUNCTION();
-        if (objectIndex < m_ReadableQueryCount)
-            return m_Results[objectIndex];
-        return true; // Default visible if no query was issued
+        for (OcclusionQueryState& query : m_Queries)
+        {
+            query.HasResult = false;
+            // Frame 0 is before every object's first frame, so the answer of a
+            // query still in flight is ignored when it arrives.
+            query.InFlightFrame = 0;
+        }
     }
 
-    RHI::ResourceHandle OcclusionQueryPool::GetQueryHandle(u32 objectIndex) const
+    const OcclusionQueryState& OcclusionQueryPool::GetQuery(u32 queryIndex) const
+    {
+        static const OcclusionQueryState s_Unknown{};
+        return queryIndex < GetMaxQueries() ? m_Queries[queryIndex] : s_Unknown;
+    }
+
+    RHI::ResourceHandle OcclusionQueryPool::GetQueryHandle(u32 queryIndex) const
     {
         OLO_PROFILE_FUNCTION();
-        if (!m_Initialized || objectIndex >= m_MaxQueries)
+        if (!GetQuery(queryIndex).InFlight)
             return RHI::NullResource;
-        // Return the read buffer's query identity (previous frame)
-        u32 readBuffer = 1 - m_WriteBuffer;
-        return m_QueryObjects[readBuffer][objectIndex];
+        return m_QueryObjects[queryIndex];
     }
 } // namespace OloEngine

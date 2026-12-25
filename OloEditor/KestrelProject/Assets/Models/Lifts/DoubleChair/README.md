@@ -1,7 +1,7 @@
 # KESTREL 1950s double chairlift
 
 Parts: `DoubleChairTower` (tapering lattice mast, a train of six spoked sheaves under each rope),
-`DoubleChairCarrier` (two-seat fixed-grip chair), `DoubleChairValleyStation` and `DoubleChairTopStation`. Gauge 4.2 m; on a tower
+`DoubleChairCarrier` (two-seat fixed-grip chair), `DoubleChairValleyStation` and `DoubleChairTopStation`, both also as `…Snow`. Gauge 4.2 m; on a tower
 the ropes rest at `(±2.1, 10.91, 0)`; the bullwheel is at 3.6 m, radius 2.1 m. The shared interface (pivots,
 line axis): [../README.md](../README.md).
 
@@ -10,8 +10,13 @@ the two riders, whom the game seats 0.28 m either side of the middle. The chair 
 1.92 m below the rope as on the single chair.
 
 The tower and the chair each use **one material** (`TrimLift`), so the game draws them textured; they are made
-from the [single chair's](../SingleChair/README.md) kit, `Tools/ArtPipeline/kestrel_lift_kit.py`. The two stations are still the
-first version (#1930) and the game does not draw them (#1744).
+from the [single chair's](../SingleChair/README.md) kit, `Tools/ArtPipeline/kestrel_lift_kit.py`.
+
+**The stations** (#2147) are timber halls round the wheel: hewn posts and trusses on a rubble plinth, boarded walls, a shingled
+roof. The valley hall holds the drive and is entered by its side door, under the sign SESSELLIFT; the top hall holds the
+tension carriage and is open towards the line, with a ramp out to the +x side. The game does not switch to the snowed ones
+yet. Photographs: [the Hoadl lift's top station, 1963](../../../../docs/content/reference/lift-top-station-axamer-lizum-1963.jpg)
+and [its middle station with the queue, 1965](../../../../docs/content/reference/lift-queue-axamer-lizum-1965.jpg).
 
 Reference: [a double chair and its tower at the Basel trade fair, 1952](../../../../docs/content/reference/double-chair-basel-fair-1952.jpg).
 The canopy and the footrest are left out: the game's riders sit there with their skis on. How the six sheaves share
@@ -21,6 +26,7 @@ Rebuild from this directory (Blender 5.3), then validate:
 
 ```powershell
 blender -b --factory-startup --offline-mode --python-exit-code 1 --python build_double_chair.py
+blender -b --factory-startup --offline-mode --python-exit-code 1 --python build_double_chair_stations.py
 OloEngine-Tests --gtest_filter=KestrelArtPipeline*
 ```
 

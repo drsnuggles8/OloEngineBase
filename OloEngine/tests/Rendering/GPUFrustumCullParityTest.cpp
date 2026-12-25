@@ -50,6 +50,17 @@ namespace OloEngine::Tests
             return p / len;
         }
 
+        // Re-implementation of oloMaxStretch (MathCommon.glsl).
+        f32 MaxStretch_GLSLEquivalent(const glm::mat4& m)
+        {
+            const f32 xy = glm::abs(glm::dot(glm::vec3(m[0]), glm::vec3(m[1])));
+            const f32 xz = glm::abs(glm::dot(glm::vec3(m[0]), glm::vec3(m[2])));
+            const f32 yz = glm::abs(glm::dot(glm::vec3(m[1]), glm::vec3(m[2])));
+            return glm::sqrt(glm::max(glm::max(glm::dot(glm::vec3(m[0]), glm::vec3(m[0])) + xy + xz,
+                                               glm::dot(glm::vec3(m[1]), glm::vec3(m[1])) + xy + yz),
+                                      glm::dot(glm::vec3(m[2]), glm::vec3(m[2])) + xz + yz));
+        }
+
         // Re-implementation of InstanceFrustumCull.comp's per-instance test.
         bool IsInstanceVisible_GLSLEquivalent(const glm::mat4& instanceTransform,
                                               const glm::vec4& localSphere,
@@ -58,11 +69,7 @@ namespace OloEngine::Tests
         {
             const glm::vec4 wc4 = instanceTransform * glm::vec4(glm::vec3(localSphere), 1.0f);
             const glm::vec3 worldCenter = glm::vec3(wc4) / wc4.w;
-            const f32 maxColumnScale = glm::max(glm::max(
-                                                    glm::length(glm::vec3(instanceTransform[0])),
-                                                    glm::length(glm::vec3(instanceTransform[1]))),
-                                                glm::length(glm::vec3(instanceTransform[2])));
-            const f32 worldRadius = localSphere.w * maxColumnScale * radiusExpansion;
+            const f32 worldRadius = localSphere.w * MaxStretch_GLSLEquivalent(instanceTransform) * radiusExpansion;
 
             const std::array<glm::vec4, 6> planes{
                 ExtractPlane_GLSLEquivalent(viewProjection, 0, 1.0f),  // Left
@@ -120,8 +127,9 @@ namespace OloEngine::Tests
         std::uniform_real_distribution<f32> scaleDist(0.25f, 3.5f);
         std::uniform_real_distribution<f32> rotDist(0.0f, glm::two_pi<f32>());
 
-        // 200 random instances. Each is a translate * rotate * scale matrix
-        // covering positions both well inside the frustum and well outside.
+        // 200 random instances covering positions both well inside the frustum and
+        // well outside. Every second one is a rotated child of a non-uniformly
+        // scaled parent, so its matrix is sheared.
         constexpr u32 kInstanceCount = 200;
         u32 visibleCPU = 0;
         u32 visibleGLSL = 0;
@@ -136,7 +144,8 @@ namespace OloEngine::Tests
             const f32 angle = rotDist(rng);
             const glm::vec3 scale{ scaleDist(rng), scaleDist(rng), scaleDist(rng) };
 
-            const glm::mat4 transform = glm::translate(glm::mat4(1.0f), pos) *
+            const glm::mat4 parentScale = glm::scale(glm::mat4(1.0f), (i % 2u) ? glm::vec3(scale.y, scale.z, scale.x) : glm::vec3(1.0f));
+            const glm::mat4 transform = glm::translate(glm::mat4(1.0f), pos) * parentScale *
                                         glm::rotate(glm::mat4(1.0f), angle, axis) *
                                         glm::scale(glm::mat4(1.0f), scale);
 

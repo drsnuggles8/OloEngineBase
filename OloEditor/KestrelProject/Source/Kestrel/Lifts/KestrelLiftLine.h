@@ -11,7 +11,10 @@
 // support as far on as the type's spans allow (backing up from a dead end), each
 // tower the lowest height that keeps the loaded rope at least
 // MinRopeClearanceMetres above the ground, without the empty rope rising more
-// than MaxRopeClearanceMetres above it. C-03's optional fine-tuning: the player may pin towers at chosen points on
+// than MaxRopeClearanceMetres above it. A chair comes in low to its stations, so
+// that people board from a low deck: within its first and last MinSpanMetres,
+// where no tower can stand, its rope need only keep the carriers off the ground
+// (NeededClearance). C-03's optional fine-tuning: the player may pin towers at chosen points on
 // the line (the engineering stands a tower there and fills the rest), and raise
 // every tower by a margin, to carry the rope higher over another lift.
 //
@@ -58,6 +61,8 @@ namespace Kestrel::LiftLine
     inline constexpr f64 kTowerHeightStep = 0.5;
     // The most the player may raise every tower above the type's lowest.
     inline constexpr f32 kMaxClearanceMargin = 30.0f;
+    // Metres a carrier keeps above the ground on its way into a low station.
+    inline constexpr f64 kCarrierGap = 0.3;
     // The longest line: on the map exactly, on the ground station to station in
     // whole metres (rounded, as an operated lift registers its length).
     inline constexpr f64 kMaxLineMetres = 20'000.0;
@@ -86,8 +91,12 @@ namespace Kestrel::LiftLine
 
     // The definition's geometry, or empty with the reason when a field is missing
     // or the fields contradict each other (a tower range that is empty, a span
-    // range that is empty, a station rope below the clearance).
+    // range that is empty, a station rope too low or too high).
     [[nodiscard]] std::optional<Geometry> GeometryOf(const OloEngine::ContentDefinition& type, std::string* reason = nullptr);
+
+    // How far above the ground the loaded rope must run `distance` metres along a
+    // line of `horizontal` metres.
+    [[nodiscard]] f64 NeededClearance(const Geometry& geometry, f64 distance, f64 horizontal);
 
     enum class Refusal : u8
     {
@@ -128,7 +137,9 @@ namespace Kestrel::LiftLine
         f64 Length = 0.0;
         // The rope's length, station to station, loaded.
         f64 RopeLength = 0.0;
-        // The least loaded-rope clearance between supports, and where.
+        // The least loaded-rope clearance between supports, and where, once the rope
+        // has left a low station (NeededClearance); the station's own height when it never does.
+        // Of an engineered line only: a record does not keep it, so it is 0 in a line read back.
         f64 LeastClearance = 0.0;
         f64 LeastClearanceAt = 0.0;
         // Both stations and every tower, by distance.
@@ -175,6 +186,13 @@ namespace Kestrel::LiftLine
     [[nodiscard]] Result Engineer(const Geometry& geometry, std::span<const glm::vec2> points, f64 margin,
                                   const OloEngine::TerrainProfile::HeightQuery& ground, const Blocked& blocked, const Breaks& breaks = {});
 
+    // Whether an engineered line still keeps its type's rules on ground that changed
+    // between the distances `from` and `to` along it (#2157): the rope clearances of
+    // every span reaching there and a surface lift's gradient. Empty when it does,
+    // otherwise the reason. The supports' own ground is the caller's to hold.
+    [[nodiscard]] std::optional<std::string> CheckGround(const Layout& line, const Geometry& geometry, f64 from, f64 to,
+                                                         const OloEngine::TerrainProfile::HeightQuery& ground, const Breaks& breaks);
+
     // The rope's height (world) at a distance along an engineered line: loaded
     // hangs as the type's catenary, empty is the straight chord between the two
     // supports (the highest the rope can be).
@@ -188,6 +206,17 @@ namespace Kestrel::LiftLine
     };
     // At a distance along the line, with the ground there.
     [[nodiscard]] Envelope EnvelopeAt(const Layout& line, const Geometry& geometry, f64 distance, f64 ground);
+
+    // What a line of sight meets of a lift: its stations and towers, which hide what is behind them, or the
+    // rope between them, which one sees through.
+    enum class Part : u8
+    {
+        Solid,
+        Rope
+    };
+    // How far along the ray (world, `direction` of length 1) it meets that part before `farthest`; nothing if
+    // it does not. A thin thing far away is a pixel wide, so its reach grows with the distance.
+    [[nodiscard]] std::optional<f64> HitBy(const Layout& line, Part part, const glm::dvec3& origin, const glm::dvec3& direction, f64 farthest);
 
     // The horizontal distance from a point to the station-to-station line.
     [[nodiscard]] f64 DistanceToLine(const Layout& line, glm::dvec2 point);
@@ -234,8 +263,28 @@ namespace Kestrel::LiftLine
     // Upper bound on ground height in the intersection of the swept lift
     // band and the trail. No value means clearance cannot be proved.
     using BandCeiling = std::function<std::optional<f64>(glm::dvec2, glm::dvec2, f64, const TrailSpan&)>;
-    [[nodiscard]] std::optional<std::string> CheckCrossing(const CrossingLine& lift, const TrailSpan& trail,
-                                                           const Breaks& breaks, const BandCeiling& ceiling);
+
+    // What of a lift is in a trail's way, and where: the piste tool bends the line around it.
+    struct TrailConflict
+    {
+        enum class Kind : u8
+        {
+            Station,    // a station the trail does not join
+            Tower,      // a tower between the trail's edges
+            Track,      // a surface lift, whose riders stand on the same snow
+            LowRope,    // the carriers pass too low over the skiers
+            Unmeasured, // the ground or the rope here cannot be bounded
+        };
+        Kind What = Kind::Unmeasured;
+        glm::dvec2 At{ 0.0 };
+        // LowRope: metres left over the skiers, and what the type needs.
+        f64 Gap = 0.0;
+        f64 Needed = 0.0;
+    };
+    [[nodiscard]] std::optional<TrailConflict> CheckCrossing(const CrossingLine& lift, const TrailSpan& trail,
+                                                             const Breaks& breaks, const BandCeiling& ceiling);
+    // The conflict in the player's words, and what to do about it.
+    [[nodiscard]] std::string Describe(const TrailConflict& conflict, const Geometry& type);
 } // namespace Kestrel::LiftLine
 
 namespace OloEngine

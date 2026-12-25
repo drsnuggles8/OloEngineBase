@@ -12,7 +12,7 @@ namespace OloEngine
 {
     class GPUScene;
 
-    // std430 twin of OloMaterialShaderHeapRecord. Byte offsets belong to the
+    // std430 twin of OloMaterialShaderHeapRecord. Heap indices belong to the
     // Vulkan backend heap, not GPUSceneMaterial's engine-heap slot fields.
     struct alignas(16) MaterialShaderHeapRecord
     {

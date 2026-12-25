@@ -2,8 +2,10 @@
 
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Construction/KestrelConstructionShape.h"
+#include "Kestrel/Construction/KestrelTrailLine.h"
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Core/Hash.h"
 #include "OloEngine/Math/Math.h"
@@ -13,18 +15,25 @@
 #include "OloEngine/Terrain/TerrainFrame.h"
 #include "OloEngine/Terrain/CorridorMask.h"
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
+#include "OloEngine/Terrain/TerrainHeightSampling.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstring>
+#include <format>
 #include <fstream>
 #include <limits>
+#include <list>
+#include <map>
 #include <mutex>
 #include <numbers>
 #include <optional>
+#include <set>
 #include <span>
+#include <tuple>
 #include <utility>
 
 namespace Kestrel::Construction
@@ -68,16 +77,24 @@ namespace Kestrel::Construction
         };
     } // namespace
 
-    // The present records with a terrain or forest delta, and a hash of those
-    // deltas: rebuilt only when the site's effects change (its EffectStamp, which
-    // is never repeated, or the storage the records live in), not on every query,
-    // because the build preview quotes every frame.
+    // One delta of a present record.
+    struct MovedGround
+    {
+        const TerrainDelta* Delta = nullptr;
+        u64 Record = 0;
+        bool Grading = false;
+    };
+
+    // The present records' terrain and forest deltas, and a hash of them: rebuilt
+    // only when the site's effects change (its EffectStamp, which is never repeated,
+    // or the storage the records live in), not on every query, because the build
+    // preview quotes every frame.
     struct EffectSet
     {
         u64 Stamp = ~0ull;
         const Record* Storage = nullptr;
         i32 Count = -1;
-        TArray<const Record*> Grades;
+        TArray<MovedGround> Moved; // in record order
         TArray<const Record*> Clears;
         u64 Key = 0;
     };
@@ -89,6 +106,13 @@ namespace Kestrel::Construction
         EffectSet Effects;
         std::mutex Mutex;
         TArray<f32> Heights;
+        // The ground as it is: Heights with every delta of Effects added in record
+        // order, and a flag per sample some delta reaches. Every building and lift
+        // on a slope moves ground (#2157), and the crowd reads the ground for each
+        // guest, so a plain read must not walk the records.
+        TArray<f32> Composed;
+        TArray<u8> Touched;
+        TArray<u32> Composition; // the samples Touched marks
         u64 SourceKey = 0;
         u64 HeightFingerprint = 0;
         u32 Resolution = 0;
@@ -190,6 +214,11 @@ namespace Kestrel::Construction
             cache.HeightFingerprint = hash.Finish();
             cache.Resolution = resolution;
             cache.LastSample.reset();
+            cache.Effects = {};
+            cache.Composed = cache.Heights;
+            cache.Touched.Reset();
+            cache.Touched.SetNumZeroed(cache.Heights.Num());
+            cache.Composition.Reset();
             return true;
         }
 
@@ -346,43 +375,89 @@ namespace Kestrel::Construction
             return true;
         }
 
-        // The grade and clear effects of the site's present records: what the
-        // ground is, besides the authored heights. The excluded record (one being
-        // modified, undone or redone) is left out of the ground it is checked on.
+        // A delta's offset at a sample, 0 outside its rectangle.
+        f32 OffsetAt(const TerrainDelta& delta, u32 x, u32 z)
+        {
+            if (x < delta.X0 || z < delta.Z0 || x - delta.X0 >= delta.Width || z - delta.Z0 >= delta.Depth)
+                return 0.0f;
+            return delta.Offsets[static_cast<i32>((z - delta.Z0) * delta.Width + (x - delta.X0))];
+        }
+
+        bool Moves(f32 offset)
+        {
+            return offset > 0.0f || offset < 0.0f;
+        }
+
+        template<typename Fn>
+        void ForEachMovedSample(const TerrainDelta& delta, u32 resolution, Fn&& fn)
+        {
+            for (u32 z = 0; z < delta.Depth; ++z)
+            {
+                for (u32 x = 0; x < delta.Width; ++x)
+                {
+                    if (const f32 offset = delta.Offsets[static_cast<i32>(z * delta.Width + x)]; Moves(offset))
+                        fn((delta.Z0 + z) * resolution + delta.X0 + x, offset);
+                }
+            }
+        }
+
+        void HashDelta(CanonicalHasher& key, const TerrainDelta& delta)
+        {
+            key.WriteU32(delta.X0);
+            key.WriteU32(delta.Z0);
+            key.WriteU32(delta.Width);
+            key.WriteU32(delta.Depth);
+            for (const f32 offset : delta.Offsets)
+                key.WriteF32(offset);
+        }
+
+        // The deltas of the site's present records, with one record's replaced: what
+        // the ground is, besides the authored heights.
         struct Overlay
         {
             const EffectSet* Set = nullptr;
-            u64 Exclude = 0;
+            GroundChange Change;
+            bool Changed = false;
             u64 Key = 0;
         };
 
         // The site's effects, from the cache when the records have not changed.
         // Called with the cache's mutex held (WithParcel).
-        Overlay MakeOverlay(const KestrelConstructionComponent& site, GroundCache& ground, u64 exclude)
+        Overlay MakeOverlay(const KestrelConstructionComponent& site, GroundCache& ground, const GroundChange& change)
         {
             EffectSet& set = ground.Effects;
             if (set.Stamp != site.EffectStamp || set.Storage != site.Records.GetData() || set.Count != site.Records.Num())
             {
-                set.Grades.Reset();
+                set.Moved.Reset();
                 set.Clears.Reset();
                 set.Stamp = site.EffectStamp;
                 set.Storage = site.Records.GetData();
                 set.Count = site.Records.Num();
+                for (const u32 sample : ground.Composition)
+                {
+                    ground.Composed[static_cast<i32>(sample)] = ground.Heights[static_cast<i32>(sample)];
+                    ground.Touched[static_cast<i32>(sample)] = 0;
+                }
+                ground.Composition.Reset();
                 CanonicalHasher key;
                 for (const Record& record : site.Records)
                 {
                     if (!record.Present)
                         continue;
-                    if (!record.Terrain.IsEmpty())
+                    for (const TerrainDelta& delta : record.Terrain)
                     {
-                        set.Grades.Add(&record);
+                        set.Moved.Add({ &delta, record.Id, record.Kind == Kind::Grade });
                         key.WriteU64(record.Id);
-                        key.WriteU32(record.Terrain.X0);
-                        key.WriteU32(record.Terrain.Z0);
-                        key.WriteU32(record.Terrain.Width);
-                        key.WriteU32(record.Terrain.Depth);
-                        for (const f32 offset : record.Terrain.Offsets)
-                            key.WriteF32(offset);
+                        HashDelta(key, delta);
+                        // A delta made for another height field (a file replaced under
+                        // the running world) is refused with the fingerprint.
+                        if (delta.X0 + delta.Width > ground.Resolution || delta.Z0 + delta.Depth > ground.Resolution)
+                            continue;
+                        ForEachMovedSample(delta, ground.Resolution, [&](u32 sample, f32 offset)
+                                           {
+                            ground.Composed[static_cast<i32>(sample)] += offset;
+                            if (!std::exchange(ground.Touched[static_cast<i32>(sample)], u8{ 1 }))
+                                ground.Composition.Add(sample); });
                     }
                     if (!record.Forest.Samples.IsEmpty())
                     {
@@ -396,31 +471,50 @@ namespace Kestrel::Construction
             }
             CanonicalHasher key;
             key.WriteU64(set.Key);
-            key.WriteU64(exclude);
-            return { &set, exclude, key.Finish() };
+            key.WriteU64(change.Record);
+            key.WriteU64(change.Without);
+            if (change.Deltas)
+            {
+                for (const TerrainDelta& delta : *change.Deltas)
+                    HashDelta(key, delta);
+            }
+            // Asked only when a query names a record: every plain height read comes here.
+            const bool replaces = (change.Record || change.Without) &&
+                                  std::ranges::any_of(set.Moved, [&](const MovedGround& moved)
+                                                      { return moved.Record == change.Record || moved.Record == change.Without; });
+            return { &set, change, replaces || (change.Deltas && !change.Deltas->IsEmpty()), key.Finish() };
         }
 
-        // The authored height plus the present grades' offsets at a sample, in the
-        // field's normalised units. `grade` receives the record whose nonzero
-        // offset applies there, if any.
-        f32 GroundAt(const GroundCache& cache, const Overlay& overlay, u32 x, u32 z, u64* grade = nullptr)
+        // The authored height plus the present records' offsets at a sample, in the
+        // field's normalised units, added in record order as the composed ground
+        // adds them. `gradings` leaves the level pads out: the slope of the mountain
+        // and its gradings.
+        f32 GroundAt(const GroundCache& cache, const Overlay& overlay, u32 x, u32 z, bool gradings = false)
         {
-            f32 height = cache.Heights[static_cast<i32>(z * cache.Resolution + x)];
-            for (const Record* record : overlay.Set->Grades)
+            const auto index = static_cast<i32>(z * cache.Resolution + x);
+            if (!overlay.Changed && !gradings)
+                return cache.Composed[index];
+            f32 height = cache.Heights[index];
+            const GroundChange& change = overlay.Change;
+            bool added = gradings || !change.Deltas;
+            const auto add = [&]
             {
-                if (record->Id == overlay.Exclude)
-                    continue;
-                const TerrainDelta& delta = record->Terrain;
-                if (x < delta.X0 || z < delta.Z0 || x - delta.X0 >= delta.Width || z - delta.Z0 >= delta.Depth)
-                    continue;
-                const f32 offset = delta.Offsets[static_cast<i32>((z - delta.Z0) * delta.Width + (x - delta.X0))];
-                if (offset > 0.0f || offset < 0.0f)
+                for (const TerrainDelta& delta : *change.Deltas)
+                    height += OffsetAt(delta, x, z);
+                added = true;
+            };
+            if (cache.Touched[index])
+            {
+                for (const MovedGround& moved : overlay.Set->Moved)
                 {
-                    height += offset;
-                    if (grade)
-                        *grade = record->Id;
+                    if (!added && moved.Record > change.Record)
+                        add();
+                    if (moved.Record != change.Record && moved.Record != change.Without && (moved.Grading || !gradings))
+                        height += OffsetAt(*moved.Delta, x, z);
                 }
             }
+            if (!added)
+                add();
             return height;
         }
 
@@ -429,6 +523,13 @@ namespace Kestrel::Construction
             const auto& samples = clear.Forest.Samples;
             return std::binary_search(samples.begin(), samples.end(), sample);
         }
+
+        // What lies between a cell's four corners: the ground the rules read, or the picture's.
+        enum class CellShape : u8
+        {
+            Bilinear,
+            Drawn,
+        };
 
         // The parcel's frame and height field, read and checked against the
         // pinned terrain; valid while the cache lock is held.
@@ -498,14 +599,35 @@ namespace Kestrel::Construction
                     quad.Points[i] = corners[static_cast<sizet>(i)];
             }
 
-            [[nodiscard]] f32 Height(const Overlay& overlay, u32 x, u32 z, u64* grade = nullptr) const
+            [[nodiscard]] f32 Height(const Overlay& overlay, u32 x, u32 z, bool gradings = false) const
             {
-                return GroundAt(*Cache, overlay, x, z, grade);
+                return GroundAt(*Cache, overlay, x, z, gradings);
             }
 
-            // World height of a world X/Z point on the ground, bilinear over the
-            // four samples around it, as SampleTerrainHeight interpolates.
-            [[nodiscard]] f32 WorldHeight(const Overlay& overlay, glm::vec2 point) const
+            // Calls fn(moved) for each delta of a record the overlay keeps that moves
+            // the sample.
+            template<typename Fn>
+            void ForEachDeltaAt(const Overlay& overlay, u32 x, u32 z, Fn&& fn) const
+            {
+                if (!Cache->Touched[static_cast<i32>(Index(x, z))])
+                    return;
+                for (const MovedGround& moved : overlay.Set->Moved)
+                {
+                    if (moved.Record != overlay.Change.Record && moved.Record != overlay.Change.Without && Moves(OffsetAt(*moved.Delta, x, z)))
+                        fn(moved);
+                }
+            }
+
+            // World height of a world X/Z point on the ground, from the four samples around
+            // it: bilinear as SampleTerrainHeight interpolates, or as the cell is drawn.
+            [[nodiscard]] f32 WorldHeight(const Overlay& overlay, glm::vec2 point, CellShape shape = CellShape::Bilinear) const
+            {
+                return WorldHeightOf([&](u32 x, u32 z)
+                                     { return Height(overlay, x, z); }, point, shape);
+            }
+
+            template<typename Fn>
+            [[nodiscard]] f32 WorldHeightOf(Fn&& height, glm::vec2 point, CellShape shape = CellShape::Bilinear) const
             {
                 const glm::vec4 local = Inverse * glm::vec4(point.x, 0.0f, point.y, 1.0f);
                 const f32 u = local.x / Extent.x;
@@ -520,13 +642,14 @@ namespace Kestrel::Construction
                 const u32 z1 = std::min(z0 + 1, Resolution - 1);
                 const f32 fracX = fx - static_cast<f32>(x0);
                 const f32 fracZ = fz - static_cast<f32>(z0);
-                const f32 h00 = Height(overlay, x0, z0);
-                const f32 h10 = Height(overlay, x1, z0);
-                const f32 h01 = Height(overlay, x0, z1);
-                const f32 h11 = Height(overlay, x1, z1);
+                const f32 h00 = height(x0, z0);
+                const f32 h10 = height(x1, z0);
+                const f32 h01 = height(x0, z1);
+                const f32 h11 = height(x1, z1);
                 const f32 h0 = h00 + fracX * (h10 - h00);
                 const f32 h1 = h01 + fracX * (h11 - h01);
-                const f32 terrainY = (h0 + fracZ * (h1 - h0)) * Terrain->m_HeightScale;
+                const f32 between = shape == CellShape::Drawn ? DrawnTerrainCellHeight(h00, h10, h01, h11, fracX, fracZ) : h0 + fracZ * (h1 - h0);
+                const f32 terrainY = between * Terrain->m_HeightScale;
                 return (Frame.Model * glm::vec4(local.x, terrainY, local.z, 1.0f)).y;
             }
 
@@ -543,22 +666,22 @@ namespace Kestrel::Construction
         {
             const auto entity = FindTerrain(scene, site);
             if (!entity)
-                return Verdict::Refuse("The construction parcel has no terrain.");
+                return Fault("the construction parcel has no terrain");
             const auto& terrain = entity->GetComponent<TerrainComponent>();
             const auto frame = AuthoredFrame(scene, *entity, site);
             if (!frame || !ValidMapping(*frame, terrain))
-                return Verdict::Refuse("The construction parcel needs a vertical height field with valid dimensions.");
+                return Fault("the construction parcel needs a vertical height field with valid dimensions");
             if (NeedsBakedTerrain(terrain))
-                return Verdict::Refuse("Bake the procedural construction terrain to a heightmap before construction.");
+                return Fault("the procedural terrain must be baked to a height map before anything is built on it");
             if (!site.Ground)
-                return Verdict::Refuse("The construction site has not read its ground yet.");
+                return Verdict::Refuse("The mountain is still loading. Try again in a moment.");
 
             auto& ground = *site.Ground;
             std::scoped_lock lock(ground.Mutex);
             if (!ReadForPlacement(terrain, ground, read))
-                return Verdict::Refuse("The terrain surface is unavailable.");
+                return Verdict::Refuse("The mountain is still loading. Try again in a moment.");
             if (!site.TerrainFingerprint || *site.TerrainFingerprint != TerrainFingerprint(*frame, terrain, ground))
-                return Verdict::Refuse("The construction terrain differs from the terrain pinned when this world started.");
+                return Verdict::Refuse("The mountain is not the one this game began on. Load the save in the version that made it.");
 
             Parcel parcel;
             parcel.Terrain = &terrain;
@@ -566,7 +689,7 @@ namespace Kestrel::Construction
             parcel.Frame = *frame;
             parcel.Inverse = glm::inverse(frame->Model);
             if (!Math::IsFinite(parcel.Inverse))
-                return Verdict::Refuse("The construction parcel has an invalid transform.");
+                return Fault("the construction parcel has an invalid transform");
             parcel.Resolution = ground.Resolution;
             parcel.Extent = { terrain.m_WorldSizeX, terrain.m_WorldSizeZ };
             const auto cellsAcross = static_cast<f32>(parcel.Resolution - 1);
@@ -589,8 +712,8 @@ namespace Kestrel::Construction
         }
 
         // The cells whose world bounds may meet the footprint, after checking that
-        // the footprint stays on the parcel.
-        Verdict CellRange(const Parcel& parcel, const Footprint& footprint, glm::ivec2& first, glm::ivec2& last)
+        // the footprint stays on the parcel (or, `clip`, of its part on the parcel).
+        Verdict CellRange(const Parcel& parcel, const Footprint& footprint, glm::ivec2& first, glm::ivec2& last, bool clip = false)
         {
             // A corridor is its points' discs and the hull between them, so its
             // parcel-space bounds are the bounds of those discs.
@@ -601,27 +724,37 @@ namespace Kestrel::Construction
                 const glm::vec2 uv = parcel.LocalUv(point);
                 const glm::vec2 low = uv - reach;
                 const glm::vec2 high = uv + reach;
-                if (!Math::IsFinite(low) || !Math::IsFinite(high) || glm::any(glm::lessThan(low, glm::vec2(0.0f))) ||
-                    glm::any(glm::greaterThan(high, glm::vec2(1.0f))))
-                    return Verdict::Refuse("The footprint leaves the construction parcel.");
+                if (!Math::IsFinite(low) || !Math::IsFinite(high) ||
+                    (!clip && (glm::any(glm::lessThan(low, glm::vec2(0.0f))) || glm::any(glm::greaterThan(high, glm::vec2(1.0f))))))
+                    return Verdict::Refuse("This reaches over the edge of the resort's land. Move it inside.");
                 lowUv = glm::min(lowUv, low);
                 highUv = glm::max(highUv, high);
             }
             const auto lastCell = glm::ivec2(static_cast<i32>(parcel.Resolution) - 2);
             const auto cellsAcross = static_cast<f32>(parcel.Resolution - 1);
-            first = glm::clamp(glm::ivec2(glm::floor(lowUv * cellsAcross)), glm::ivec2(0), lastCell);
-            last = glm::clamp(glm::ivec2(glm::floor(highUv * cellsAcross)), glm::ivec2(0), lastCell);
+            // Clamped before the conversion: a clipped footprint may lie far outside.
+            first = glm::clamp(glm::ivec2(glm::floor(glm::clamp(lowUv, 0.0f, 1.0f) * cellsAcross)), glm::ivec2(0), lastCell);
+            last = glm::clamp(glm::ivec2(glm::floor(glm::clamp(highUv, 0.0f, 1.0f) * cellsAcross)), glm::ivec2(0), lastCell);
             return Verdict::Accept();
         }
 
+        // Cells (x, z) of a rectangle, both corners included.
+        struct CellWindow
+        {
+            glm::ivec2 First{ 0 };
+            glm::ivec2 Last{ std::numeric_limits<i32>::max() };
+        };
+
         // Calls fn(x, z) for each cell whose world bounds overlap the footprint,
-        // row by row.
+        // row by row: those in `window` only, when one is given.
         template<typename Fn>
-        Verdict ForEachCoveredCell(const Parcel& parcel, const Footprint& footprint, Fn&& fn)
+        Verdict ForEachCoveredCell(const Parcel& parcel, const Footprint& footprint, Fn&& fn, bool clip = false, const CellWindow& window = {})
         {
             glm::ivec2 first{ 0 }, last{ 0 };
-            if (const auto verdict = CellRange(parcel, footprint, first, last); !verdict.Accepted)
+            if (const auto verdict = CellRange(parcel, footprint, first, last, clip); !verdict.Accepted)
                 return verdict;
+            first = glm::max(first, window.First);
+            last = glm::min(last, window.Last);
             glm::vec2 footprintLow{ 0.0f }, footprintHigh{ 0.0f };
             Shape::Bounds(footprint, footprintLow, footprintHigh);
             Footprint quad;
@@ -682,20 +815,23 @@ namespace Kestrel::Construction
                                                     {
                 const std::array<glm::uvec2, 4> corners{ glm::uvec2{ x, z }, glm::uvec2{ x + 1, z }, glm::uvec2{ x, z + 1 }, glm::uvec2{ x + 1, z + 1 } };
                 std::array<f32, 4> samples{};
+                std::array<f32, 4> mountain{};
                 for (sizet i = 0; i < corners.size(); ++i)
                 {
-                    u64 grade = 0;
-                    samples[i] = parcel.Height(overlay, corners[i].x, corners[i].y, &grade);
-                    if (grade)
-                        AddUnique(result.Grades, grade);
+                    samples[i] = parcel.Height(overlay, corners[i].x, corners[i].y);
+                    mountain[i] = query.CheckSlope ? parcel.Height(overlay, corners[i].x, corners[i].y, true) : 0.0f;
+                    parcel.ForEachDeltaAt(overlay, corners[i].x, corners[i].y, [&](const MovedGround& moved)
+                                          {
+                        if (moved.Grading)
+                            AddUnique(result.Grades, moved.Record); });
                 }
                 for (f32 sample : samples)
                 {
                     if (!std::isfinite(sample))
-                        return Verdict::Refuse("The construction footprint has invalid ground.");
+                        return Verdict::Refuse("Nothing can be built on this ground. Choose another place.");
                 }
-                if (query.CheckSlope && !IsBuildableCell(samples, gradientScale, normalMatrix))
-                    return Verdict::Refuse("The construction footprint is too steep or has invalid ground.");
+                if (query.CheckSlope && !IsBuildableCell(mountain, gradientScale, normalMatrix))
+                    return Verdict::Refuse("The ground is too steep here. Choose a flatter place.");
                 signature.WriteU32(x);
                 signature.WriteU32(z);
                 for (f32 sample : samples)
@@ -721,18 +857,18 @@ namespace Kestrel::Construction
                         const u32 index = parcel.Index(static_cast<u32>(x), static_cast<u32>(z));
                         for (const Record* clear : overlay.Set->Clears)
                         {
-                            if (clear->Id != overlay.Exclude && Clears(*clear, index))
+                            if (clear->Id != overlay.Change.Record && clear->Id != overlay.Change.Without && Clears(*clear, index))
                                 AddUnique(result.Clears, clear->Id);
                         }
                     }
                 }
             }
             if (!parcel.Uv(query.Anchor))
-                return Verdict::Refuse("The footprint leaves the construction parcel.");
+                return Verdict::Refuse("This reaches over the edge of the resort's land. Move it inside.");
             result.Height = parcel.WorldHeight(overlay, query.Anchor);
             result.Signature = signature.Finish();
             if (!std::isfinite(result.Height))
-                return Verdict::Refuse("The construction footprint has invalid ground.");
+                return Verdict::Refuse("Nothing can be built on this ground. Choose another place.");
             return Verdict::Accept();
         }
     } // namespace
@@ -742,10 +878,10 @@ namespace Kestrel::Construction
     {
         result = {};
         if (!query.Shape || query.Shape->Points.IsEmpty())
-            return Verdict::Refuse("The construction footprint has invalid dimensions.");
+            return Fault("the footprint has no points or no size");
         return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
                           {
-            const Overlay overlay = MakeOverlay(site, ground, query.Exclude);
+            const Overlay overlay = MakeOverlay(site, ground, query.Change);
             SampleKey key;
             key.Model = parcel.Frame.Model;
             key.TerrainDimensions = { parcel.Terrain->m_WorldSizeX, parcel.Terrain->m_WorldSizeZ, parcel.Terrain->m_HeightScale };
@@ -773,16 +909,32 @@ namespace Kestrel::Construction
             return Verdict::Accept();
         return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache&)
                           {
+            // Only cells next to a sample can read it: most records are elsewhere.
+            CellWindow window{ glm::ivec2(std::numeric_limits<i32>::max()), glm::ivec2(-1) };
+            for (const u32 sample : samples)
+            {
+                const glm::ivec2 at(static_cast<i32>(sample % parcel.Resolution), static_cast<i32>(sample / parcel.Resolution));
+                window.First = glm::min(window.First, at - 1);
+                window.Last = glm::max(window.Last, at);
+            }
             for (const Record& record : site.Records)
             {
                 if (!record.Present || record.Id == exclude || record.Parcel != site.Parcel)
                     continue;
                 bool reads = false;
-                const auto verdict = ForEachCoveredCell(parcel, record.Shape, [&](u32 x, u32 z)
+                for (const TerrainDelta& delta : record.Terrain)
+                {
+                    if (reads || static_cast<i32>(delta.X0) > window.Last.x || static_cast<i32>(delta.Z0) > window.Last.y ||
+                        static_cast<i32>(delta.X0 + delta.Width) <= window.First.x || static_cast<i32>(delta.Z0 + delta.Depth) <= window.First.y)
+                        continue;
+                    ForEachMovedSample(delta, parcel.Resolution, [&](u32 index, f32)
+                                       { reads = reads || std::binary_search(samples.begin(), samples.end(), index); });
+                }
+                const auto verdict = ForEachCoveredCell(parcel, TracedShape(record), [&](u32 x, u32 z)
                                                         {
                     for (const u32 index : { parcel.Index(x, z), parcel.Index(x + 1, z), parcel.Index(x, z + 1), parcel.Index(x + 1, z + 1) })
                         reads = reads || std::binary_search(samples.begin(), samples.end(), index);
-                    return Verdict::Accept(); });
+                    return Verdict::Accept(); }, false, window);
                 if (!verdict.Accepted)
                     return verdict;
                 if (reads)
@@ -798,15 +950,15 @@ namespace Kestrel::Construction
         moved = 0.0;
         changed.Reset();
         if (!std::isfinite(target))
-            return Verdict::Refuse("The grading's target height is invalid.");
+            return Fault("the grading's target height is not finite");
         return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
                           {
-            const Overlay overlay = MakeOverlay(site, ground, exclude);
+            const Overlay overlay = MakeOverlay(site, ground, { exclude, nullptr });
             TArray<glm::uvec2> inside;
             if (const auto verdict = ForEachInsideSample(parcel, footprint, [&](u32 x, u32 z) { inside.Add({ x, z }); }); !verdict.Accepted)
                 return verdict;
             if (inside.IsEmpty())
-                return Verdict::Refuse("The grading covers no ground sample. Draw a larger area.");
+                return Verdict::Refuse("This area is too small to level. Draw a larger one.");
             glm::uvec2 low = inside[0], high = inside[0];
             for (const glm::uvec2 sample : inside)
             {
@@ -827,8 +979,9 @@ namespace Kestrel::Construction
                 const f64 unit = parcel.SampleWorldHeight(sample.x, sample.y, 1.0) - base;
                 const auto wanted = static_cast<f32>((static_cast<f64>(target) - base) / unit);
                 const f32 offset = wanted - parcel.Height(overlay, sample.x, sample.y);
-                if (!std::isfinite(offset))
-                    return Verdict::Refuse("The grading's target height is outside the terrain's range.");
+                // The renderer's and the physics' field holds 0 to 1 (TerrainData::ReplaceRegion).
+                if (!std::isfinite(offset) || wanted < 0.0f || wanted > 1.0f)
+                    return Verdict::Refuse("The ground cannot be brought that high or that low. Choose a height nearer to it.");
                 delta.Offsets[static_cast<i32>((sample.y - low.y) * delta.Width + (sample.x - low.x))] = offset;
                 moved += std::abs(static_cast<f64>(offset) * unit) * cellArea;
                 if (offset > 0.0f || offset < 0.0f)
@@ -836,6 +989,747 @@ namespace Kestrel::Construction
             }
             // Inside samples come row by row, so the indices are already ascending.
             return Verdict::Accept(); });
+    }
+
+    namespace
+    {
+        // Heights closer than this are the same ground, in metres: the field's own
+        // rounding at a mountain's height is a tenth of it.
+        constexpr f64 kLevelTolerance = 1.0e-3;
+        // Held ground within this of one height is level to build against.
+        constexpr f64 kJoinTolerance = 5.0e-3;
+        // The metres of bank the price looks at around a pad's margin.
+        constexpr f64 kPricedBank = 12.0;
+
+        // A rectangle's own axes: its first corner, its sides and their lengths.
+        struct Box
+        {
+            glm::dvec2 Corner{ 0.0 };
+            glm::dvec2 AlongU{ 0.0 };
+            glm::dvec2 AlongV{ 0.0 };
+            f64 U = 0.0;
+            f64 V = 0.0;
+
+            [[nodiscard]] glm::dvec2 At(f64 u, f64 v) const
+            {
+                return Corner + AlongU * u + AlongV * v;
+            }
+            // How far (u, v) lies outside, in metres; 0 inside.
+            [[nodiscard]] f64 Outside(f64 u, f64 v) const
+            {
+                return glm::length(glm::dvec2(std::max({ -u, u - U, 0.0 }), std::max({ -v, v - V, 0.0 })));
+            }
+        };
+
+        std::optional<Box> BoxOf(const Footprint& area, f64 margin)
+        {
+            if (area.IsCorridor() || area.Points.Num() != 4)
+                return std::nullopt;
+            const glm::dvec2 corner(area.Points[0]);
+            const glm::dvec2 u = glm::dvec2(area.Points[1]) - corner;
+            const glm::dvec2 v = glm::dvec2(area.Points[3]) - corner;
+            Box box{ corner, {}, {}, glm::length(u), glm::length(v) };
+            if (!(box.U > 0.0) || !(box.V > 0.0))
+                return std::nullopt;
+            box.AlongU = u / box.U;
+            box.AlongV = v / box.V;
+            box.Corner -= (box.AlongU + box.AlongV) * margin;
+            box.U += 2.0 * margin;
+            box.V += 2.0 * margin;
+            return box;
+        }
+
+        Footprint AreaOf(const Box& box)
+        {
+            Footprint area;
+            for (const glm::dvec2 corner : { box.At(0.0, 0.0), box.At(box.U, 0.0), box.At(box.U, box.V), box.At(0.0, box.V) })
+                area.Points.Add(glm::vec2(corner));
+            return area;
+        }
+
+        // Levels the sites of one record in turn: a later site stands on the ground
+        // the earlier ones made.
+        class PadBuilder
+        {
+          public:
+            PadBuilder(const Parcel& parcel, const Overlay& overlay, const PadQuery& query, PadResult& result)
+                : m_Parcel(parcel), m_Overlay(overlay), m_Query(query), m_Result(result)
+            {
+            }
+
+            Verdict Build()
+            {
+                for (const PadSite& site : m_Query.Sites)
+                {
+                    if (auto verdict = Level(site); !verdict.Accepted)
+                        return verdict;
+                }
+                for (const auto& [sample, height] : m_Moved)
+                {
+                    if (Moves(height - m_Parcel.Height(m_Overlay, X(sample), Z(sample))))
+                        m_Result.Changed.Add(sample);
+                }
+                return Verdict::Accept();
+            }
+
+          private:
+            using Samples = std::set<u32>;
+
+            [[nodiscard]] u32 X(u32 sample) const
+            {
+                return sample % m_Parcel.Resolution;
+            }
+            [[nodiscard]] u32 Z(u32 sample) const
+            {
+                return sample / m_Parcel.Resolution;
+            }
+            // The ground so far, in the field's units and in metres.
+            [[nodiscard]] f32 Height(u32 x, u32 z) const
+            {
+                const auto it = m_Moved.find(m_Parcel.Index(x, z));
+                return it != m_Moved.end() ? it->second : m_Parcel.Height(m_Overlay, x, z);
+            }
+            [[nodiscard]] f64 Metres(u32 sample) const
+            {
+                return m_Parcel.SampleWorldHeight(X(sample), Z(sample), Height(X(sample), Z(sample)));
+            }
+
+            // The corners of every cell an area touches.
+            void Cover(const Footprint& area, Samples& samples, const CellWindow& window = {}) const
+            {
+                (void)ForEachCoveredCell(m_Parcel, area, [&](u32 x, u32 z)
+                                         {
+                    samples.insert({ m_Parcel.Index(x, z), m_Parcel.Index(x + 1, z), m_Parcel.Index(x, z + 1), m_Parcel.Index(x + 1, z + 1) });
+                    return Verdict::Accept(); }, true, window);
+            }
+
+            template<typename Fn>
+            void ForEachNeighbour(u32 sample, Fn&& fn) const
+            {
+                const auto last = static_cast<i32>(m_Parcel.Resolution) - 1;
+                const auto x = static_cast<i32>(X(sample));
+                const auto z = static_cast<i32>(Z(sample));
+                for (i32 dz = -1; dz <= 1; ++dz)
+                {
+                    for (i32 dx = -1; dx <= 1; ++dx)
+                    {
+                        if ((dx || dz) && x + dx >= 0 && z + dz >= 0 && x + dx <= last && z + dz <= last)
+                            fn(m_Parcel.Index(static_cast<u32>(x + dx), static_cast<u32>(z + dz)));
+                    }
+                }
+            }
+
+            // Sets a sample to a world height; the change so far goes into `site`.
+            Verdict Move(u32 sample, f64 metres, std::map<u32, f32>& site)
+            {
+                const u32 x = X(sample);
+                const u32 z = Z(sample);
+                const f64 base = m_Parcel.SampleWorldHeight(x, z, 0.0);
+                const f64 unit = m_Parcel.SampleWorldHeight(x, z, 1.0) - base;
+                const auto wanted = static_cast<f32>((metres - base) / unit);
+                if (!std::isfinite(wanted) || wanted < 0.0f || wanted > 1.0f)
+                    return Verdict::Refuse("The ground cannot be levelled at this height. Choose another place.");
+                const f32 before = Height(x, z);
+                const f32 offset = wanted - before;
+                site[sample] = offset;
+                // What the delta gives when it is added, not what was asked for.
+                m_Moved[sample] = before + offset;
+                return Verdict::Accept();
+            }
+
+            // The slope of the plane that fits the site's ground best, on the mountain and
+            // its gradings (a neighbour's bank is replaced). Not its steepest cell: a cell
+            // is up to 9.8 m wide, and one the site only touches says little about it.
+            [[nodiscard]] f64 SlopeUnder(const Box& box, i32 columns, i32 rows) const
+            {
+                const f64 du = box.U / columns;
+                const f64 dv = box.V / rows;
+                f64 alongU = 0.0, alongV = 0.0, squaresU = 0.0, squaresV = 0.0;
+                for (i32 j = 0; j < rows; ++j)
+                {
+                    for (i32 i = 0; i < columns; ++i)
+                    {
+                        const f64 u = (i + 0.5) * du;
+                        const f64 v = (j + 0.5) * dv;
+                        const f64 height = m_Parcel.WorldHeightOf([&](u32 x, u32 z)
+                                                                  { return m_Parcel.Height(m_Overlay, x, z, true); }, glm::vec2(box.At(u, v)));
+                        const f64 fromU = u - 0.5 * box.U;
+                        const f64 fromV = v - 0.5 * box.V;
+                        alongU += fromU * height;
+                        alongV += fromV * height;
+                        squaresU += fromU * fromU;
+                        squaresV += fromV * fromV;
+                    }
+                }
+                return glm::length(glm::dvec2(alongU / squaresU, alongV / squaresV));
+            }
+
+            // The held and track samples a pad could reach.
+            void ReadSurroundings(const Samples& level)
+            {
+                const auto reach = static_cast<i32>(std::ceil(kMaxBankReach / std::min(glm::length(m_Parcel.StepX), glm::length(m_Parcel.StepZ)))) + 1;
+                CellWindow window{ glm::ivec2(std::numeric_limits<i32>::max()), glm::ivec2(0) };
+                for (const u32 sample : level)
+                {
+                    const glm::ivec2 at(static_cast<i32>(X(sample)), static_cast<i32>(Z(sample)));
+                    window.First = glm::min(window.First, at - reach);
+                    window.Last = glm::max(window.Last, at + reach);
+                }
+                m_Held.clear();
+                const auto hold = [&](const HeldGround& held)
+                {
+                    Samples samples;
+                    Cover(held.Area, samples, window);
+                    for (const u32 sample : samples)
+                        m_Held.try_emplace(sample, &held);
+                };
+                for (const HeldGround& held : m_Query.Held)
+                    hold(held);
+                for (const HeldGround& own : m_Own)
+                    hold(own);
+                m_Track.clear();
+                if (m_Query.TrackGradient > 0.0 && m_Query.Sites.size() > 1)
+                {
+                    Footprint track;
+                    for (const PadSite& site : m_Query.Sites)
+                    {
+                        const auto box = BoxOf(site.Area, 0.0);
+                        track.Points.Add(glm::vec2(box->At(0.5 * box->U, 0.5 * box->V)));
+                    }
+                    track.HalfWidth = 0.05f;
+                    Cover(track, m_Track, window);
+                }
+            }
+
+            static Verdict CloseStations()
+            {
+                return Verdict::Refuse("The two stations stand too close together to level the ground under both. Make the line longer.");
+            }
+
+            Verdict HeldRefusal(const HeldGround& held) const
+            {
+                if (held.Record == m_Query.Record)
+                    return CloseStations();
+                return Verdict::Refuse(std::format("This would move the ground under another {}. Build farther away from it.",
+                                                   KindName(held.Kind)));
+            }
+
+            Verdict Level(const PadSite& site)
+            {
+                const auto box = BoxOf(site.Area, m_Query.Rules.Margin);
+                if (!box)
+                    return Fault("the footprint has invalid dimensions");
+                const Footprint area = AreaOf(*box);
+                if (!std::ranges::all_of(area.Points, [&](glm::vec2 corner)
+                                         { return m_Parcel.Uv(corner).has_value(); }))
+                    return Verdict::Refuse(std::format("The level ground of the {} would reach over the edge of the resort's land. Move it inside.", site.Name));
+                Samples level;
+                Cover(area, level);
+                if (level.empty())
+                    return Verdict::Refuse("This reaches over the edge of the resort's land. Move it inside.");
+                ReadSurroundings(level);
+
+                // The ground under the pad, read every metre or finer: its mean height
+                // needs as much cut as fill.
+                const auto columns = static_cast<i32>(std::max(4.0, std::ceil(box->U)));
+                const auto rows = static_cast<i32>(std::max(4.0, std::ceil(box->V)));
+                const f64 du = box->U / columns;
+                const f64 dv = box->V / rows;
+                const auto ground = [&](f64 u, f64 v) -> f64
+                {
+                    return m_Parcel.WorldHeightOf([&](u32 x, u32 z)
+                                                  { return Height(x, z); }, glm::vec2(box->At(u, v)));
+                };
+                f64 sum = 0.0;
+                f64 lowest = std::numeric_limits<f64>::infinity();
+                f64 highest = -lowest;
+                for (i32 j = 0; j < rows; ++j)
+                {
+                    for (i32 i = 0; i < columns; ++i)
+                    {
+                        sum += ground((i + 0.5) * du, (j + 0.5) * dv);
+                    }
+                }
+                // The limits hold up to the margin's edge and at the field's own peaks.
+                const auto extend = [&](f64 height)
+                {
+                    lowest = std::min(lowest, height);
+                    highest = std::max(highest, height);
+                };
+                for (i32 j = 0; j <= rows; ++j)
+                {
+                    for (i32 i = 0; i <= columns; ++i)
+                        extend(ground(i * du, j * dv));
+                }
+                for (const u32 sample : level)
+                {
+                    const glm::dvec2 from = glm::dvec2(m_Parcel.SampleAt(X(sample), Z(sample))) - box->Corner;
+                    if (box->Outside(glm::dot(from, box->AlongU), glm::dot(from, box->AlongV)) <= 0.0)
+                        extend(Metres(sample));
+                }
+                if (!std::isfinite(sum))
+                    return Verdict::Refuse("Nothing can be built on this ground. Choose another place.");
+                if (const f64 slope = site.MaxSlope > 0.0 ? SlopeUnder(*box, columns, rows) : 0.0; slope > site.MaxSlope)
+                    return Verdict::Refuse(std::format("The ground is too steep for the {}: it slopes {:.0f} %, and {:.0f} % is the most. Choose a flatter place.", site.Name,
+                                                       100.0 * slope, 100.0 * site.MaxSlope));
+                f64 height = sum / (static_cast<f64>(rows) * columns);
+                const HeldGround* joined = nullptr;
+                f64 joinedHeight = 0.0;
+                for (const u32 sample : level)
+                {
+                    const auto it = m_Held.find(sample);
+                    if (it == m_Held.end())
+                        continue;
+                    const f64 here = Metres(sample);
+                    if (!joined)
+                    {
+                        joined = it->second;
+                        joinedHeight = here;
+                    }
+                    else if (std::abs(here - joinedHeight) > kJoinTolerance)
+                        return HeldRefusal(*it->second);
+                }
+                if (joined)
+                    height = joinedHeight;
+                // Both limits hold inside the margin: what a builder would dig and fill.
+                const f64 cut = std::max(0.0, highest - height);
+                const f64 fill = std::max(0.0, height - lowest);
+                for (const auto& [depth, most, work] : { std::tuple{ cut, m_Query.Rules.MaxCut, "cut" }, std::tuple{ fill, m_Query.Rules.MaxFill, "fill" } })
+                {
+                    if (depth <= most + kLevelTolerance)
+                        continue;
+                    if (joined && joined->Record == m_Query.Record)
+                        return CloseStations();
+                    if (joined)
+                        return Verdict::Refuse(std::format("Level with the {} beside it, the {} needs a {:.1f} m {}, and {:.1f} m is the most. Build "
+                                                           "farther away from it.",
+                                                           KindName(joined->Kind), site.Name, depth, work, most));
+                    return Verdict::Refuse(std::format("The ground is too steep to level: the {} needs a {:.1f} m {}, and {:.1f} m is the most. Choose a flatter place.",
+                                                       site.Name, depth, work, most));
+                }
+
+                GroundPad pad = PadOf(level);
+                pad.Level = static_cast<f32>(height);
+                pad.Cut = cut;
+                pad.Fill = fill;
+                f64 moved = 0.0;
+                const auto around = [](f64 step)
+                { return static_cast<i32>(std::ceil(kPricedBank / step)); };
+                for (i32 j = -around(dv); j < rows + around(dv); ++j)
+                {
+                    for (i32 i = -around(du); i < columns + around(du); ++i)
+                    {
+                        const f64 u = (i + 0.5) * du;
+                        const f64 v = (j + 0.5) * dv;
+                        const f64 bank = box->Outside(u, v) * m_Query.Rules.MaxBank;
+                        if (!m_Parcel.Uv(glm::vec2(box->At(u, v))))
+                            continue;
+                        const f64 here = ground(u, v);
+                        if (std::isfinite(here))
+                            moved += std::abs(here - std::clamp(here, height - bank, height + bank)) * du * dv;
+                    }
+                }
+
+                std::map<u32, f32> offsets;
+                for (const u32 sample : level)
+                {
+                    if (!m_Held.contains(sample) && std::abs(Metres(sample) - height) > kLevelTolerance)
+                    {
+                        if (auto verdict = Move(sample, height, offsets); !verdict.Accepted)
+                            return verdict;
+                    }
+                }
+                if (!offsets.empty())
+                {
+                    pad.Moved = moved;
+                    if (auto verdict = Bank(site, level, height, offsets); !verdict.Accepted)
+                        return verdict;
+                }
+                Keep(level, offsets);
+                m_Result.Pads.Add(pad);
+                // The record's next site joins this one's level ground or keeps off it.
+                m_Own.push_back({ m_Query.Record, Kind::Lift, area });
+                return Verdict::Accept();
+            }
+
+            // Grades the ground around the level samples until it meets the mountain:
+            // outwards from them, only as far as a bank would be steeper than allowed.
+            Verdict Bank(const PadSite& site, const Samples& level, f64 height, std::map<u32, f32>& offsets)
+            {
+                TArray<glm::dvec2> rim;
+                Samples seen = level;
+                TArray<u32> open;
+                for (const u32 sample : level)
+                {
+                    bool edge = false;
+                    ForEachNeighbour(sample, [&](u32 next)
+                                     {
+                        if (level.contains(next))
+                            return;
+                        edge = true;
+                        if (seen.insert(next).second)
+                            open.Add(next); });
+                    if (edge)
+                        rim.Add(glm::dvec2(m_Parcel.SampleAt(X(sample), Z(sample))));
+                }
+                for (i32 k = 0; k < open.Num(); ++k)
+                {
+                    const u32 sample = open[k];
+                    const glm::dvec2 at(m_Parcel.SampleAt(X(sample), Z(sample)));
+                    f64 distance = std::numeric_limits<f64>::infinity();
+                    for (const glm::dvec2 from : rim)
+                        distance = std::min(distance, glm::length(at - from));
+                    const f64 steepest = m_Track.contains(sample) ? std::min(m_Query.TrackGradient, m_Query.Rules.MaxBank) : m_Query.Rules.MaxBank;
+                    const f64 here = Metres(sample);
+                    const f64 banked = std::clamp(here, height - steepest * distance, height + steepest * distance);
+                    if (std::abs(here - banked) <= kLevelTolerance)
+                        continue;
+                    if (const auto held = m_Held.find(sample); held != m_Held.end())
+                        return HeldRefusal(*held->second);
+                    if (distance > kMaxBankReach)
+                        return Verdict::Refuse(std::format("The ground beside the {} is too steep to level. Choose a flatter place.", site.Name));
+                    if (auto verdict = Move(sample, banked, offsets); !verdict.Accepted)
+                        return verdict;
+                    ForEachNeighbour(sample, [&](u32 next)
+                                     {
+                        if (seen.insert(next).second)
+                            open.Add(next); });
+                }
+                return Verdict::Accept();
+            }
+
+            // The cells the level samples bound, as the preview draws them.
+            [[nodiscard]] GroundPad PadOf(const Samples& level) const
+            {
+                glm::uvec2 low(std::numeric_limits<u32>::max()), high(0);
+                for (const u32 sample : level)
+                {
+                    low = glm::min(low, glm::uvec2(X(sample), Z(sample)));
+                    high = glm::max(high, glm::uvec2(X(sample), Z(sample)));
+                }
+                GroundPad pad;
+                const glm::vec2 across = m_Parcel.StepX * static_cast<f32>(high.x - low.x);
+                const glm::vec2 along = m_Parcel.StepZ * static_cast<f32>(high.y - low.y);
+                pad.Center = m_Parcel.SampleAt(low.x, low.y) + 0.5f * (across + along);
+                pad.Size = { glm::length(across), glm::length(along) };
+                pad.AxisX = glm::normalize(m_Parcel.StepX);
+                return pad;
+            }
+
+            // The site's delta, and the records whose moved ground it is built on.
+            void Keep(const Samples& level, const std::map<u32, f32>& offsets)
+            {
+                const auto source = [&](u32 sample)
+                {
+                    m_Parcel.ForEachDeltaAt(m_Overlay, X(sample), Z(sample), [&](const MovedGround& moved)
+                                            { AddUnique(m_Result.Sources, moved.Record); });
+                };
+                for (const u32 sample : level)
+                    source(sample);
+                if (offsets.empty())
+                    return;
+                glm::uvec2 low(std::numeric_limits<u32>::max()), high(0);
+                for (const auto& [sample, offset] : offsets)
+                {
+                    source(sample);
+                    low = glm::min(low, glm::uvec2(X(sample), Z(sample)));
+                    high = glm::max(high, glm::uvec2(X(sample), Z(sample)));
+                }
+                TerrainDelta delta;
+                delta.X0 = low.x;
+                delta.Z0 = low.y;
+                delta.Width = high.x - low.x + 1;
+                delta.Depth = high.y - low.y + 1;
+                delta.Offsets.SetNumZeroed(static_cast<i32>(delta.Width * delta.Depth));
+                for (const auto& [sample, offset] : offsets)
+                    delta.Offsets[static_cast<i32>((Z(sample) - low.y) * delta.Width + (X(sample) - low.x))] = offset;
+                m_Result.Deltas.Add(std::move(delta));
+            }
+
+            const Parcel& m_Parcel;
+            const Overlay& m_Overlay;
+            const PadQuery& m_Query;
+            PadResult& m_Result;
+            std::map<u32, f32> m_Moved; // samples moved so far, their height now
+            std::map<u32, const HeldGround*> m_Held;
+            std::list<HeldGround> m_Own; // the earlier sites; m_Held points into it
+            Samples m_Track;
+        };
+    } // namespace
+
+    GameCommandVerdict BuildPads(const Scene& scene, const KestrelConstructionComponent& site, const PadQuery& query, PadResult& result,
+                                 TerrainRead read)
+    {
+        result = {};
+        return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
+                          {
+            const Overlay overlay = MakeOverlay(site, ground, { query.Record, nullptr });
+            return PadBuilder(parcel, overlay, query, result).Build(); });
+    }
+
+    GameCommandVerdict AddGroundSources(const Scene& scene, const KestrelConstructionComponent& site, std::span<const Footprint> areas,
+                                        u64 record, TArray<u64>& sources, TerrainRead read)
+    {
+        return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
+                          {
+            const Overlay overlay = MakeOverlay(site, ground, { record, nullptr });
+            for (const Footprint& area : areas)
+            {
+                (void)ForEachCoveredCell(parcel, area, [&](u32 x, u32 z)
+                                         {
+                    for (const u32 cornerZ : { z, z + 1 })
+                    {
+                        for (const u32 cornerX : { x, x + 1 })
+                            parcel.ForEachDeltaAt(overlay, cornerX, cornerZ, [&](const MovedGround& moved)
+                                                  { AddUnique(sources, moved.Record); });
+                    }
+                    return Verdict::Accept(); }, true);
+            }
+            return Verdict::Accept(); });
+    }
+
+    GameCommandVerdict MovedSamples(const Scene& scene, const KestrelConstructionComponent& site, const TArray<TerrainDelta>& deltas,
+                                    TArray<u32>& samples, TerrainRead read)
+    {
+        samples.Reset();
+        return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache&)
+                          {
+            for (const TerrainDelta& delta : deltas)
+                ForEachMovedSample(delta, parcel.Resolution, [&](u32 sample, f32)
+                                   { samples.Add(sample); });
+            std::sort(samples.begin(), samples.end());
+            samples.SetNum(static_cast<i32>(std::unique(samples.begin(), samples.end()) - samples.begin()));
+            return Verdict::Accept(); });
+    }
+
+    void ProjectGround(Scene& scene, KestrelConstructionComponent& site)
+    {
+        auto entity = FindTerrain(scene, site);
+        if (!entity)
+            return;
+        auto& terrain = entity->GetComponent<TerrainComponent>();
+        auto& projected = site.ProjectedGround;
+        const auto fieldOf = [&]
+        { return terrain.m_TerrainData ? terrain.m_TerrainData->GetRuntimeId() : u64{ 0 }; };
+        if (projected.Stamp == site.EffectStamp && projected.Field == fieldOf())
+            return;
+        // Another field (a load, a regenerated terrain) starts as it was authored.
+        if (projected.Field != fieldOf())
+            projected.Regions.Reset();
+
+        TArray<glm::uvec4> present;
+        for (const Record& record : site.Records)
+        {
+            if (!record.Present)
+                continue;
+            for (const TerrainDelta& delta : record.Terrain)
+                present.Add({ delta.X0, delta.Z0, delta.Width, delta.Depth });
+        }
+        if (present.IsEmpty() && projected.Regions.IsEmpty())
+        {
+            projected.Field = fieldOf();
+            projected.Stamp = site.EffectStamp;
+            return;
+        }
+
+        // The regions that differ, and their heights one region after another.
+        TArray<glm::uvec4> edits;
+        TArray<f32> heights;
+        bool fits = true;
+        const auto read = WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache& ground)
+                                     {
+            (void)MakeOverlay(site, ground, {}); // composes the ground
+            // Without a renderer nothing has built a field for a terrain that has no
+            // height map: physics then stands on one generated for it alone.
+            if (!terrain.m_TerrainData && terrain.m_HeightmapPath.empty())
+                terrain.m_TerrainData = TerrainData::FromCPUHeights(parcel.Resolution, ground.Heights);
+            fits = !terrain.m_TerrainData || terrain.m_TerrainData->GetResolution() == parcel.Resolution;
+            if (!fits)
+                return Verdict::Accept();
+            const TArray<f32>& drawn = terrain.m_TerrainData ? terrain.m_TerrainData->GetHeightData() : ground.Heights;
+            const auto add = [&](const glm::uvec4& region)
+            {
+                // The overlay leaves out such a delta too.
+                if (region.x + region.z > parcel.Resolution || region.y + region.w > parcel.Resolution)
+                {
+                    fits = false;
+                    return;
+                }
+                const i32 start = heights.Num();
+                bool differs = false;
+                for (u32 z = 0; z < region.w; ++z)
+                {
+                    const auto row = static_cast<i32>((region.y + z) * parcel.Resolution + region.x);
+                    differs = differs || std::memcmp(&drawn[row], &ground.Composed[row], region.z * sizeof(f32)) != 0;
+                    heights.Append(&ground.Composed[row], static_cast<i32>(region.z));
+                }
+                if (differs)
+                    edits.Add(region);
+                else
+                    heights.SetNum(start);
+            };
+            for (const glm::uvec4& region : projected.Regions)
+                add(region);
+            for (const glm::uvec4& region : present)
+                add(region);
+            return Verdict::Accept(); });
+        if (!read.Accepted)
+            return; // The terrain is not readable yet: the next step asks again.
+        std::span<const f32> rest(heights.GetData(), static_cast<sizet>(heights.Num()));
+        for (const glm::uvec4& region : edits)
+        {
+            const sizet count = static_cast<sizet>(region.z) * region.w;
+            if (!scene.EditTerrainHeights(*entity, region.x, region.y, region.z, region.w, rest.first(count)))
+                fits = false;
+            rest = rest.subspan(count);
+        }
+        if (!fits)
+            OLO_CORE_ERROR("[Kestrel.Construction] The parcel's terrain refused the levelled ground: the drawn and the built ground differ.");
+        projected.Field = fieldOf();
+        projected.Stamp = site.EffectStamp;
+        projected.Regions = std::move(present);
+    }
+
+    namespace
+    {
+        // A convex polygon as corridors along its longest side, each through the
+        // middle of its strip: their edge is within half a strip of the polygon's.
+        // Corners that enclose no ground add none.
+        void AddStrips(std::span<const glm::dvec2> corners, TArray<ForestCorridor>& corridors)
+        {
+            const auto next = [&](sizet i)
+            { return corners[(i + 1) % corners.size()]; };
+            glm::dvec2 longest(0.0);
+            for (sizet i = 0; i < corners.size(); ++i)
+            {
+                if (const glm::dvec2 side = next(i) - corners[i]; glm::length(side) > glm::length(longest))
+                    longest = side;
+            }
+            if (corners.size() < 3 || !(glm::length(longest) > 0.0))
+                return;
+            const glm::dvec2 along = longest / glm::length(longest);
+            const glm::dvec2 across(-along.y, along.x);
+            f64 low = std::numeric_limits<f64>::max();
+            f64 high = std::numeric_limits<f64>::lowest();
+            for (const glm::dvec2 corner : corners)
+            {
+                low = std::min(low, glm::dot(corner, across));
+                high = std::max(high, glm::dot(corner, across));
+            }
+            constexpr f64 kWidestStrip = 4.0;
+            const f64 strips = std::max(1.0, std::ceil((high - low) / kWidestStrip));
+            if (!(strips <= 100'000.0))
+                return;
+            const f64 width = (high - low) / strips;
+            for (f64 strip = 0.5; strip < strips; strip += 1.0)
+            {
+                const f64 middle = low + strip * width;
+                f64 from = std::numeric_limits<f64>::max();
+                f64 to = std::numeric_limits<f64>::lowest();
+                for (sizet i = 0; i < corners.size(); ++i)
+                {
+                    const f64 a = glm::dot(corners[i], across) - middle;
+                    const f64 b = glm::dot(next(i), across) - middle;
+                    if ((a < 0.0) == (b < 0.0))
+                        continue;
+                    const f64 at = glm::dot(glm::mix(corners[i], next(i), a / (a - b)), along);
+                    from = std::min(from, at);
+                    to = std::max(to, at);
+                }
+                if (from <= to)
+                    corridors.Add({ glm::vec2(along * from + across * middle), glm::vec2(along * to + across * middle), static_cast<f32>(width) });
+            }
+        }
+
+        // One stretch of a corridor whose half width changes evenly along it, as
+        // pieces of one width that miss the edge by at most a quarter metre.
+        void AddStretch(glm::dvec2 from, glm::dvec2 to, f64 startHalf, f64 endHalf, f64 scale, TArray<ForestCorridor>& corridors)
+        {
+            const f64 pieces = std::max(1.0, std::ceil(std::abs(endHalf - startHalf) / 0.5));
+            for (f64 piece = 0.0; piece < pieces; piece += 1.0)
+            {
+                corridors.Add({ glm::vec2(glm::mix(from, to, piece / pieces)), glm::vec2(glm::mix(from, to, (piece + 1.0) / pieces)),
+                                static_cast<f32>(2.0 * scale * glm::mix(startHalf, endHalf, (piece + 0.5) / pieces)) });
+            }
+        }
+    } // namespace
+
+    void ProjectForest(Scene& scene, KestrelConstructionComponent& site)
+    {
+        auto entity = FindTerrain(scene, site);
+        if (!entity)
+            return;
+        auto& field = entity->GetComponent<TerrainComponent>().m_TerrainData;
+        const ForestProjection projection{ field ? field->GetRuntimeId() : u64{ 0 }, site.EffectStamp };
+        if (!field || site.ProjectedForest == projection)
+            return;
+        TArray<ForestCorridor> corridors;
+        const auto read = WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache&)
+                                     {
+            const auto& terrain = entity->GetComponent<TerrainComponent>();
+            const glm::dvec2 size(terrain.m_WorldSizeX, terrain.m_WorldSizeZ);
+            const auto local = [&](glm::vec2 point)
+            { return glm::dvec2(parcel.LocalUv(point)) * size; };
+            // Local metres per world metre, 1 unless the terrain is scaled.
+            const f64 scale = 0.01 * glm::length(local(parcel.Origin + glm::vec2(100.0f, 0.0f)) - local(parcel.Origin));
+            const auto polygon = [&](const Footprint& area)
+            {
+                std::array<glm::dvec2, kMaxShapePoints> corners{};
+                const auto count = static_cast<sizet>(area.Points.Num());
+                if (count > corners.size())
+                    return;
+                for (i32 i = 0; i < area.Points.Num(); ++i)
+                    corners[i] = local(area.Points[i]);
+                AddStrips(std::span(corners).first(count), corridors);
+            };
+            const auto clear = [&](const Record& record)
+            {
+                const bool trail = record.Trail.Piste != 0;
+                for (const Footprint& area : record.Forest.Areas)
+                    polygon(area);
+                const Footprint& shape = record.Shape;
+                if (record.Kind == Kind::Clear && !shape.IsCorridor())
+                    polygon(shape);
+                if ((!trail && !(record.Kind == Kind::Clear && shape.IsCorridor())) ||
+                    (trail && record.Trail.WidthsCm.Num() != shape.Points.Num()))
+                    return;
+                if (trail)
+                {
+                    // Along the curve it runs, not from corner to corner (#2206).
+                    const auto knots = TraceTrail(record).Knots;
+                    for (i32 i = 1; i < knots.Num(); ++i)
+                        AddStretch(local(knots[i - 1].Position), local(knots[i].Position), knots[i - 1].HalfWidth, knots[i].HalfWidth, scale, corridors);
+                    return;
+                }
+                for (i32 i = 1; i < shape.Points.Num(); ++i)
+                    AddStretch(local(shape.Points[i - 1]), local(shape.Points[i]), shape.HalfWidth, shape.HalfWidth, scale, corridors);
+            };
+            for (const Record& record : site.Records)
+            {
+                if (!record.Present || (record.Trail.Piste == 0 && record.Kind != Kind::Clear && record.Forest.Areas.IsEmpty()))
+                    continue;
+                // The terrain takes all corridors or none: one record's bad ground
+                // must not keep the trees on every other's.
+                const i32 first = corridors.Num();
+                clear(record);
+                const i32 added = corridors.Num() - first;
+                for (i32 i = corridors.Num() - 1; i >= first; --i)
+                {
+                    if (!corridors[i].IsValid())
+                        corridors.RemoveAt(i);
+                }
+                if (added == 0 || corridors.Num() - first != added)
+                    OLO_CORE_ERROR("[Kestrel.Construction] Record {} has ground that cannot be cleared: trees stay on it.", record.Id);
+            }
+            return Verdict::Accept(); });
+        if (!read.Accepted)
+            return; // The terrain is not readable yet: the next step asks again.
+        if (!field->SetForestClearings({ corridors.GetData(), static_cast<sizet>(corridors.Num()) }))
+        {
+            OLO_CORE_ERROR("[Kestrel.Construction] The terrain refused the cleared ground: its trees stay.");
+            return; // Not projected: the next step asks again.
+        }
+        site.ProjectedForest = projection;
     }
 
     GameCommandVerdict BuildClear(const Scene& scene, const KestrelConstructionComponent& site, const Footprint& footprint,
@@ -849,41 +1743,61 @@ namespace Kestrel::Construction
                 !verdict.Accepted)
                 return verdict;
             if (delta.Samples.IsEmpty())
-                return Verdict::Refuse("The clearing covers no ground sample. Draw a larger area.");
+                return Verdict::Refuse("This area is too small to clear. Draw a larger one.");
             std::sort(delta.Samples.begin(), delta.Samples.end());
             const f64 cellArea = std::abs(static_cast<f64>(parcel.StepX.x) * parcel.StepZ.y - static_cast<f64>(parcel.StepX.y) * parcel.StepZ.x);
             area = static_cast<f64>(delta.Samples.Num()) * cellArea;
             return Verdict::Accept(); });
     }
 
+    namespace
+    {
+        // Empty outside the parcel.
+        std::optional<f32> HeightOn(const Parcel& parcel, const Overlay& overlay, glm::vec2 point, CellShape shape)
+        {
+            if (!parcel.Uv(point))
+                return std::nullopt;
+            const f32 value = parcel.WorldHeight(overlay, point, shape);
+            return std::isfinite(value) ? std::optional(value) : std::nullopt;
+        }
+    } // namespace
+
     std::optional<f32> ReadGroundHeight(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point, TerrainRead read)
     {
         std::optional<f32> height;
         (void)WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
                          {
-            if (parcel.Uv(point))
-            {
-                const f32 value = parcel.WorldHeight(MakeOverlay(site, ground, 0), point);
-                if (std::isfinite(value))
-                    height = value;
-            }
+            height = HeightOn(parcel, MakeOverlay(site, ground, {}), point, CellShape::Bilinear);
             return Verdict::Accept(); });
         return height;
     }
 
+    std::optional<f32> ReadDrawnHeight(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point)
+    {
+        std::optional<f32> height;
+        (void)WithDrawnHeights(scene, site, [&](const GroundHeightQuery& ground)
+                               { height = ground(point); });
+        return height;
+    }
+
+    GameCommandVerdict WithDrawnHeights(const Scene& scene, const KestrelConstructionComponent& site, const DrawnGroundVisitor& body)
+    {
+        return WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache& ground)
+                          {
+            const auto overlay = MakeOverlay(site, ground, {});
+            body([&](glm::vec2 point)
+                 { return HeightOn(parcel, overlay, point, CellShape::Drawn); });
+            return Verdict::Accept(); });
+    }
+
     GameCommandVerdict WithGroundHeights(const Scene& scene, const KestrelConstructionComponent& site, TerrainRead read,
-                                         const GroundVisitor& body)
+                                         const GroundVisitor& body, const GroundChange& change)
     {
         return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
                           {
-            const auto overlay = MakeOverlay(site, ground, 0);
-            const GroundHeightQuery query = [&](glm::vec2 point) -> std::optional<f32>
-            {
-                if (!parcel.Uv(point))
-                    return std::nullopt;
-                const f32 value = parcel.WorldHeight(overlay, point);
-                return std::isfinite(value) ? std::optional(value) : std::nullopt;
-            };
+            const auto overlay = MakeOverlay(site, ground, change);
+            const GroundHeightQuery query = [&](glm::vec2 point)
+            { return HeightOn(parcel, overlay, point, CellShape::Bilinear); };
             const GroundCellCrossings cells = [&](glm::dvec2 from, glm::dvec2 to, TArray<f64>& distances)
             {
                 const f64 length = glm::length(to - from);
@@ -929,7 +1843,7 @@ namespace Kestrel::Construction
                         {
                             const f64 h = parcel.SampleWorldHeight(ix, iz, parcel.Height(overlay, ix, iz));
                             if (!std::isfinite(h))
-                                return Verdict::Refuse("The crossing has invalid ground.");
+                                return Fault("the ground under the crossing is not finite");
                             highest = std::max(highest, h);
                         }
                     return Verdict::Accept();
@@ -983,12 +1897,11 @@ namespace Kestrel::Construction
                     continue;
                 if (field.IsEmpty())
                     field.Init(0.0f, count);
-                std::array<CorridorMask::Knot, kMaxShapePoints> knots{};
-                const i32 n = row.Shape.Points.Num();
+                auto knots = TraceTrail(row).Knots;
+                const i32 n = knots.Num();
                 f64 taper = 0.0;
                 for (i32 i = 0; i < n; ++i)
                 {
-                    knots[i] = { row.Shape.Points[i], static_cast<f32>(row.Trail.WidthsCm[i]) / 200.0f };
                     const f64 run = i ? glm::length(glm::dvec2(knots[i].Position) - glm::dvec2(knots[i - 1].Position)) : 0.0;
                     if (run > 0.0)
                         taper = std::max(taper, std::abs(static_cast<f64>(knots[i].HalfWidth) - knots[i - 1].HalfWidth) / run);
@@ -996,8 +1909,8 @@ namespace Kestrel::Construction
                 const auto pad = static_cast<f32>(corner * (1.0 + taper));
                 for (i32 i = 0; i < n; ++i)
                     knots[i].HalfWidth += pad;
-                if (!CorridorMask::Rasterize(grid, { field.GetData(), static_cast<sizet>(count) }, { knots.data(), static_cast<sizet>(n) }))
-                    return Verdict::Refuse("Invalid trail projection.");
+                if (!CorridorMask::Rasterize(grid, { field.GetData(), static_cast<sizet>(count) }, { knots.GetData(), static_cast<sizet>(n) }))
+                    return Fault("a trail could not be projected onto the forest mask");
             }
             return Verdict::Accept(); });
         if (!result.Accepted)
@@ -1009,27 +1922,47 @@ namespace Kestrel::Construction
         return true;
     }
 
+    namespace
+    {
+        // Whether a present record cleared the point, which lies on the parcel at `uv`.
+        bool IsCleared(const Parcel& parcel, const Overlay& overlay, const KestrelConstructionComponent& site, glm::vec2 point, glm::vec2 uv)
+        {
+            const auto cell = glm::uvec2(glm::round(uv * static_cast<f32>(parcel.Resolution - 1)));
+            const u32 index = parcel.Index(cell.x, cell.y);
+            for (const Record* clear : overlay.Set->Clears)
+            {
+                if (Clears(*clear, index))
+                    return true;
+            }
+            for (const Record& row : site.Records)
+            {
+                if (!row.Present)
+                    continue;
+                for (const Footprint& area : row.Forest.Areas)
+                {
+                    if (Shape::Contains(area, point))
+                        return true;
+                }
+                if (!row.Trail.Piste)
+                    continue;
+                const auto knots = TraceTrail(row).Knots;
+                for (i32 i = 1, n = knots.Num(); i < n; ++i)
+                {
+                    if (CorridorMask::DistanceToEdge(point, knots[i - 1], knots[i]) <= 0.0)
+                        return true;
+                }
+            }
+            return false;
+        }
+    } // namespace
+
     bool ReadForestCleared(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point)
     {
         bool cleared = false;
         (void)WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache& ground)
                          {
-            const auto uv = parcel.Uv(point);
-            if (!uv)
-                return Verdict::Accept();
-            const auto cell = glm::uvec2(glm::round(*uv * static_cast<f32>(parcel.Resolution - 1)));
-            const u32 index = parcel.Index(cell.x, cell.y);
-            for (const Record* clear : MakeOverlay(site, ground, 0).Set->Clears)
-                cleared = cleared || Clears(*clear, index);
-            for (const Record& row : site.Records)
-            {
-                if (!row.Present || !row.Trail.Piste)
-                    continue;
-                const auto knot = [&](i32 i)
-                { return CorridorMask::Knot{ row.Shape.Points[i], static_cast<f32>(row.Trail.WidthsCm[i]) / 200.0f }; };
-                for (i32 i = 1, n = row.Shape.Points.Num(); !cleared && i < n; ++i)
-                    cleared = CorridorMask::DistanceToEdge(point, knot(i - 1), knot(i)) <= 0.0;
-            }
+            if (const auto uv = parcel.Uv(point))
+                cleared = IsCleared(parcel, MakeOverlay(site, ground, {}), site, point, *uv);
             return Verdict::Accept(); });
         return cleared;
     }
@@ -1046,7 +1979,7 @@ namespace Kestrel::Construction
         // The ground the slope is read from: the authored field and the present grades.
         CanonicalHasher hash;
         hash.WriteU64(site.Ground->HeightFingerprint);
-        hash.WriteU64(MakeOverlay(site, *site.Ground, 0).Key);
+        hash.WriteU64(MakeOverlay(site, *site.Ground, {}).Key);
         return hash.Finish();
     }
 
@@ -1058,14 +1991,14 @@ namespace Kestrel::Construction
         const auto entity = FindTerrain(scene, site);
         if (!entity)
         {
-            reason = "The construction parcel has no terrain.";
+            reason = "There is no ground here to measure.";
             return false;
         }
         const auto& terrain = entity->GetComponent<TerrainComponent>();
         const auto frame = AuthoredFrame(scene, *entity, site);
         if (NeedsBakedTerrain(terrain) || !frame || !ValidMapping(*frame, terrain))
         {
-            reason = "The parcel terrain has no usable height field.";
+            reason = "The ground here cannot be measured.";
             return false;
         }
         // Gradients are measured in the world, as placement measures them: the local
@@ -1074,7 +2007,7 @@ namespace Kestrel::Construction
         const glm::mat4 inverse = glm::inverse(frame->Model);
         if (!Math::IsFinite(inverse))
         {
-            reason = "The construction parcel has an invalid transform.";
+            reason = "The ground here cannot be measured.";
             return false;
         }
         const glm::mat3 normalMatrix = glm::transpose(glm::mat3(inverse));
@@ -1082,14 +2015,14 @@ namespace Kestrel::Construction
         constexpr f32 kVerticalGradientPercent = 1.0e6f;
         if (!site.Ground)
         {
-            reason = "The construction site has not read its ground yet.";
+            reason = "The mountain is still loading. Try again in a moment.";
             return false;
         }
         auto& ground = *site.Ground;
         std::scoped_lock lock(ground.Mutex);
         if (!ReadForPlacement(terrain, ground, TerrainRead::Preview))
         {
-            reason = "The terrain surface is unavailable.";
+            reason = "The mountain is still loading. Try again in a moment.";
             return false;
         }
         const u32 resolution = ground.Resolution;
@@ -1099,7 +2032,7 @@ namespace Kestrel::Construction
         const f32 riseX = terrain.m_HeightScale / (terrain.m_WorldSizeX / across);
         const f32 riseZ = terrain.m_HeightScale / (terrain.m_WorldSizeZ / across);
         // The ground placement checks: authored heights and the present grades.
-        const Overlay overlay = MakeOverlay(site, ground, 0);
+        const Overlay overlay = MakeOverlay(site, ground, {});
         const auto height = [&](u32 x, u32 z)
         { return GroundAt(ground, overlay, x, z); };
         percent.SetNumUninitialized(static_cast<i32>(cells * cells));
@@ -1137,6 +2070,9 @@ namespace Kestrel::Construction
         const auto frame = AuthoredFrame(scene, *entity, site, &site.TerrainRoot);
         std::scoped_lock lock(site.Ground->Mutex);
         if (frame && ValidMapping(*frame, terrain) && !NeedsBakedTerrain(terrain) && ReadHeightfield(terrain, *site.Ground))
+        {
             site.TerrainFingerprint = TerrainFingerprint(*frame, terrain, *site.Ground);
+            site.TerrainResolution = site.Ground->Resolution;
+        }
     }
 } // namespace Kestrel::Construction

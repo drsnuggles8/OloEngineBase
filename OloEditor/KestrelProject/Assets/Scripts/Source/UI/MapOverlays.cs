@@ -25,6 +25,14 @@ namespace Kestrel
         // "why the lift's queue is what it is\nwhat shortens it", or null for a lift that is not operated.
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern string Overlay_GetQueue(ulong lift, out uint onTheirWay);
+        // The construction record of the lift whose symbol is drawn at a point of the view ((0, 0)
+        // top left to (1, 1)), or 0.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern ulong Lift_GetSymbolAt(float u, float v);
+        // The construction record of the lift whose stations and towers (rope 0) or rope (1) the ray meets first
+        // before `farthest`, and how far along; or 0. Absolute metres.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern ulong Lift_GetAlong(ref Vector3 origin, ref Vector3 direction, float farthest, uint rope, out float distance);
     }
 }
 
@@ -43,7 +51,7 @@ namespace Kestrel.UI
         Guests = 5
     }
 
-    /// <summary>One legend row: the class's pattern (in words and as a glyph), colour and label.
+    /// <summary>One legend row: the class's pattern (in words and drawn), colour and label.
     /// The pattern and label carry the meaning; the colour backs them up (U-21).</summary>
     public readonly struct OverlayLegendEntry
     {
@@ -61,18 +69,30 @@ namespace Kestrel.UI
             Label = label;
         }
 
-        /// <summary>A few characters that look like the pattern, for the legend's swatch.</summary>
-        public string Glyph => Pattern switch
+        /// <summary>The icon that draws the pattern's marks on the legend's swatch, or none.</summary>
+        public string Icon => Kind switch
         {
-            "solid" => "##",
-            "diagonal stripes" => "//",
-            "reverse diagonal stripes" => "\\\\",
-            "cross-hatch" => "XX",
-            "dots" => "::",
-            "horizontal stripes" => "==",
-            "vertical stripes" => "||",
-            _ => "??"
+            TerrainOverlayPattern.Diagonal => "diagonal",
+            TerrainOverlayPattern.AntiDiagonal => "antidiagonal",
+            TerrainOverlayPattern.CrossHatch => "crosshatch",
+            TerrainOverlayPattern.Dots => "dots",
+            TerrainOverlayPattern.Horizontal => "horizontal",
+            TerrainOverlayPattern.Vertical => "vertical",
+            _ => ""
         };
+
+        /// <summary>The marks' colour on the class's own, moved as the map's marks are: towards black, or
+        /// towards white on a dark colour (oloDecalPatterned in DecalPattern.glsl).</summary>
+        public Vector4 MarkColor
+        {
+            get
+            {
+                const float strength = 0.45f;
+                bool dark = 0.2126f * Color.X + 0.7152f * Color.Y + 0.0722f * Color.Z < 0.2f;
+                float Move(float channel) => dark ? channel + (1 - channel) * strength : channel * (1 - strength);
+                return new Vector4(Move(Color.X), Move(Color.Y), Move(Color.Z), 1);
+            }
+        }
     }
 
     /// <summary>What the module says an overlay shows: a title, the legend and notes.</summary>

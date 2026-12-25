@@ -16,7 +16,7 @@ namespace OloEngine
     class GPUScene;
 
     // Mirrors OloPtMaterialTextures' record in GpuPathTracer.glsl (std430, 16
-    // bytes): the BYTE offset of each material texture's descriptor in the
+    // bytes): the heap index of each material texture's descriptor in the
     // resource heap, or RHI::HeapOffset::Invalid. Indexed by GPU Scene
     // material SLOT.
     struct alignas(16) MaterialTextureRecord
@@ -37,7 +37,7 @@ namespace OloEngine
     // from textures needs the shader to pick a descriptor at runtime — which
     // GL_EXT_descriptor_heap gives a Vulkan-only shader directly (ADR 0011
     // amendment (95)). The GPU Scene material records carry each texture's
-    // RHI handle; this table turns those handles into heap BYTE offsets
+    // RHI handle; this table turns those handles into heap indices
     // through the backend's own slot cache (HeapBinding::
     // ResolveShaderHeapTexture), one record per material slot, uploaded by
     // device address like the emissive table. It does not touch the records'
@@ -85,7 +85,7 @@ namespace OloEngine
         {
             return m_ChangedThisFrame;
         }
-        // The material sampler's heap byte offset (HeapBinding::
+        // The material sampler's heap index (HeapBinding::
         // MaterialTexture2DSampler), Invalid where the backend cannot index.
         [[nodiscard]] u32 GetSamplerHeapOffset() const noexcept
         {

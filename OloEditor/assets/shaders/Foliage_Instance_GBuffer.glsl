@@ -35,6 +35,7 @@ layout(location = 5) in float v_Fade;
 layout(location = 6) in vec3 v_PrevWorldPos;
 layout(location = 7) in float v_MeshCoverage;
 layout(location = 8) in float v_InstanceSeed; // this plant's own draw (issue #1237)
+layout(location = 9) flat in vec3 v_PlantPivot; // the plant's foot (issue #2165)
 
 // The shared camera block (include/CameraCommon.glsl), identical in every
 // stage of every program that includes this — GL links a program only if
@@ -75,6 +76,7 @@ layout(binding = 7) uniform sampler2D u_LeafThicknessMap;  // TEX_METALLIC (repu
 #include "include/PBRCommon.glsl"
 #define OLO_FOLIAGE_SURFACE_SAMPLING 1
 #include "include/FoliageSurface.glsl"
+#include "include/FoliageSnow.glsl"
 
 layout(location = 0) out vec4 o_GBufferAlbedo;
 layout(location = 1) out vec4 o_GBufferNormal;
@@ -95,21 +97,24 @@ layout(location = 5) out vec4 o_GBufferBakedGI;
 
 void main()
 {
+    // Taken before the first discard: after it, texture()'s mip level and every
+    // derivative are undefined where a lane of the quad has left (glsl-shaders.md rule 31).
+    vec4 texColor = texture(u_DiffuseTexture, v_TexCoord);
+    OloFoliageDerivatives derivatives = oloFoliageDerivatives(v_WorldPos, v_TexCoord);
+
     // Mesh-to-card hand-over (issue #1233). STOCHASTIC on purpose: the G-Buffer
     // has no alpha to blend, so the two draws partition the pixels between them
     // instead of each fading — see FoliageInstanceGeometry.glsl.
-    if (!foliageLodKeep(u_MeshParams.x > 0.5, v_MeshCoverage, gl_FragCoord.xy, v_InstanceSeed,
-                        foliageStochasticCoverage(u_LodTransition0)))
+    if (!foliageHandoverKeep(u_LodTransition0, u_MeshParams.x > 0.5, v_MeshCoverage, gl_FragCoord.xy, v_InstanceSeed))
         discard;
 
-    vec4 texColor = texture(u_DiffuseTexture, v_TexCoord);
     vec3 albedo = texColor.rgb * v_Color;
 
     if (texColor.a < v_AlphaCutoff)
         discard;
 
     float dist = distance(v_WorldPos, u_CameraPosition);
-    float fadeFactor = 1.0 - smoothstep(u_FadeStart, u_ViewDistance, dist);
+    float fadeFactor = foliageFragmentFarFade(u_LodTransition0, dist, u_FadeStart, u_ViewDistance);
     if (fadeFactor <= 0.001)
         discard;
 
@@ -150,7 +155,14 @@ void main()
     // program calls with the same arguments, so the two paths cannot mean
     // different things by "this leaf".
     vec3 V = normalize(u_CameraPosition - v_WorldPos);
-    OloFoliageSurface leaf = oloFoliageSampleSurface(v_WorldPos, v_Normal, v_TexCoord, V, v_Color, texColor);
+    OloFoliageSurface leaf = oloFoliageSampleSurface(derivatives, v_Normal, v_TexCoord, V, v_Color, texColor);
+
+    // SNOW IN THE TREES (issue #2165), by the side of the leaf the eye sees and
+    // before its normal map. Every foliage program makes this call.
+    float snowLoad = oloFoliageSnowLoad(v_PlantPivot.xz + u_WindFlags.xz);
+    float snowCover = oloFoliageSnowCover(snowLoad,
+                                          oloFoliageFaceNormal(leaf.GeometricNormal, V), V, v_WorldPos - v_PlantPivot, leaf.SnowCatch, leaf.Normal);
+    oloFoliageSnowApply(snowCover, snowLoad, leaf.Albedo, leaf.Normal, leaf.Roughness, leaf.Thickness);
 
     // Foliage is never metallic and carries no baked AO map.
     float metallic = 0.0;

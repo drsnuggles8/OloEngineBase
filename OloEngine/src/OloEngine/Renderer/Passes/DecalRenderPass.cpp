@@ -13,6 +13,7 @@
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/OITBlendState.h"
 
+#include <algorithm>
 #include <array>
 
 namespace OloEngine
@@ -23,11 +24,19 @@ namespace OloEngine
         OLO_CORE_INFO("Creating DecalRenderPass.");
     }
 
+    bool DecalRenderPass::HasReceiverDecal() const
+    {
+        return std::ranges::any_of(m_CommandBucket.GetPackets(), [](const CommandPacket* packet)
+                                   { return packet && packet->GetCommandType() == CommandType::DrawDecal &&
+                                            packet->GetCommandData<DrawDecalCommand>()->receiverEntityID != -1; });
+    }
+
     void DecalRenderPass::Setup(RGBuilder& builder, FrameBlackboard& board)
     {
         RenderGraphNode::Setup(builder, board);
         m_SelectedOITFramebuffer = {};
         m_SelectedSceneDepthTexture = {};
+        m_SelectedSceneEntityTexture = {};
 
         if (!HasSubmittedCommands())
             return;
@@ -43,6 +52,11 @@ namespace OloEngine
         {
             m_SelectedSceneDepthTexture = board.Scene.SceneDepthSnapshot;
             [[maybe_unused]] const auto sceneDepthRead = builder.Read(board.Scene.SceneDepthSnapshot, RGReadUsage::ShaderSample);
+            if (HasReceiverDecal() && board.Scene.DecalSceneEntitySnapshot.IsValid())
+            {
+                m_SelectedSceneEntityTexture = board.Scene.DecalSceneEntitySnapshot;
+                [[maybe_unused]] const auto sceneEntityRead = builder.Read(board.Scene.DecalSceneEntitySnapshot, RGReadUsage::ShaderSample);
+            }
         }
 
         if (m_OITEnabled)
@@ -147,6 +161,39 @@ namespace OloEngine
         RHI::ResourceHandle depthTextureID{};
         if (m_SelectedSceneDepthTexture.IsValid())
             depthTextureID = context.ResolveTextureHandle(m_SelectedSceneDepthTexture);
+        RHI::ResourceHandle entityTextureID{};
+        if (m_SelectedSceneEntityTexture.IsValid())
+            entityTextureID = context.ResolveTextureHandle(m_SelectedSceneEntityTexture);
+        // Both forward variants read depth and entity IDs as pass-level state.
+        const auto publishSceneInputs = [&]()
+        {
+            HeapBinding::PublishTextureOffsetAndBind(ShaderBindingLayout::TEX_POSTPROCESS_DEPTH, depthTextureID,
+                                                     RHI::HeapSlotLifetime::FrameTransient);
+            // Without a decal that has a receiver there is no copy. No draw reads the slot then, but the
+            // shader declares an integer sampler there, and an earlier pass may have left a colour texture.
+            if (!entityTextureID.IsValid())
+            {
+                if (!m_NoEntities)
+                {
+                    TextureSpecification spec;
+                    spec.Width = 1;
+                    spec.Height = 1;
+                    spec.Format = ImageFormat::R32I;
+                    spec.SRGB = false;
+                    spec.GenerateMips = false;
+                    m_NoEntities = Texture2D::Create(spec);
+                    i32 nobody = -1;
+                    if (m_NoEntities)
+                        m_NoEntities->SetData(&nobody, sizeof(nobody));
+                }
+                if (m_NoEntities)
+                    entityTextureID = m_NoEntities->GetRHIHandle();
+            }
+            HeapBinding::PublishTextureOffsetAndBind(ShaderBindingLayout::TEX_USER_2, entityTextureID,
+                                                     RHI::HeapSlotLifetime::FrameTransient);
+            CommandDispatch::InvalidateTextureSlot(ShaderBindingLayout::TEX_USER_2);
+            HeapBinding::FlushOffsets();
+        };
 
         // ISSUE #895 (fixed): the manual restore below only ever covered
         // DepthMask/BlendState(enable)/DepthFunc/Cull, so DepthTest, the
@@ -300,9 +347,7 @@ namespace OloEngine
             // own program. BindTextureOrHeapOffset would fork on whatever program
             // happens to be in flight here — never the decal shaders — so the seam
             // must stage the offset AND issue the bind (issue #691).
-            HeapBinding::PublishTextureOffsetAndBind(ShaderBindingLayout::TEX_POSTPROCESS_DEPTH, depthTextureID,
-                                                     RHI::HeapSlotLifetime::FrameTransient);
-            HeapBinding::FlushOffsets();
+            publishSceneInputs();
 
             m_CommandBucket.SortCommands();
             // The capture records the bucket's prepared packets. The OIT
@@ -338,9 +383,7 @@ namespace OloEngine
 
         // Bind scene depth texture for decal projection (before dispatching commands).
         // Published, not bound — see the OIT variant above.
-        HeapBinding::PublishTextureOffsetAndBind(ShaderBindingLayout::TEX_POSTPROCESS_DEPTH, depthTextureID,
-                                                 RHI::HeapSlotLifetime::FrameTransient);
-        HeapBinding::FlushOffsets();
+        publishSceneInputs();
 
         // Sort and dispatch decal commands through the command bucket
         m_CommandBucket.SortCommands();
@@ -397,6 +440,7 @@ namespace OloEngine
         m_OpaqueDecalsDrained = false;
         m_SelectedOITFramebuffer = {};
         m_SelectedSceneDepthTexture = {};
+        m_SelectedSceneEntityTexture = {};
         // No own framebuffer to reset
     }
 

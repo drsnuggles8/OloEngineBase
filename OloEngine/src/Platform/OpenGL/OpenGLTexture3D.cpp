@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "Platform/OpenGL/OpenGLTexture3D.h"
+#include "Platform/OpenGL/OpenGLSamplers.h"
 #include "Platform/OpenGL/OpenGLUtilities.h"
 #include "OloEngine/Renderer/Commands/FrameResourceManager.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
@@ -159,7 +160,7 @@ namespace OloEngine
     void OpenGLTexture3D::Bind(u32 slot) const
     {
         OLO_PROFILE_FUNCTION();
-        glBindTextureUnit(slot, m_RendererID);
+        OpenGLSamplers::BindTextureUnit(slot, m_RendererID);
         RendererProfiler::GetInstance().IncrementCounter(RendererProfiler::MetricType::TextureBinds, 1);
     }
 

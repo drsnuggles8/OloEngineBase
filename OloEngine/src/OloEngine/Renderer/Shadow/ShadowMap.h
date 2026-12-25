@@ -17,6 +17,7 @@
 #include <glm/glm.hpp>
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -54,6 +55,12 @@ namespace OloEngine
         // scene - and it is not what displaces a shadow from its caster; see
         // DepthBiasTexels for that.
         f32 NormalBias = 0.01f;
+        // The same offset in TEXELS of the cascade sampled, times the sine of
+        // the angle between the surface and the light (#2215, PBRCommon.glsl's
+        // oloCascadeReceiver). It is what clears a cascade's self-shadowing at
+        // every sun height, so DepthBiasTexels can stay near 1. The VSM and the
+        // atlas have their own 1.5 texels and do not read it.
+        f32 NormalBiasTexels = 0.0f;
         // With SoftShadows (PCSS) on, Softness is the light's apparent size — it
         // scales both the blocker-search region and the penumbra width, so larger
         // values give softer, more spread-out shadow edges. With PCSS off it
@@ -61,6 +68,10 @@ namespace OloEngine
         f32 Softness = 1.0f;
         f32 MaxShadowDistance = 200.0f;
         f32 CascadeSplitLambda = 0.5f; // Practical split scheme blending factor
+        // How far the first cascade reaches for a viewer on the ground, in
+        // metres; it grows with the viewer's height (CascadeLayout.h, #2215).
+        // 0: the splits follow CascadeSplitLambda from the near plane instead.
+        f32 FirstCascadeDistance = 0.0f;
         bool Enabled = true;
         // Percentage-Closer Soft Shadows: contact-hardening variable-penumbra
         // filtering (sharp where the occluder touches the receiver, softening with
@@ -117,13 +128,17 @@ namespace OloEngine
 
         // --- Per-frame operations ---
 
-        // Compute CSM cascade splits and light-space matrices for a directional light
+        // Compute CSM cascade splits and light-space matrices for a directional light.
+        // `cameraHeightAboveGround` (metres) is read only with
+        // ShadowSettings::FirstCascadeDistance; without one the first cascade
+        // keeps the size it had.
         void ComputeCSMCascades(
             const glm::vec3& lightDirection,
             const glm::mat4& cameraView,
             const glm::mat4& cameraProjection,
             f32 cameraNear,
-            f32 cameraFar);
+            f32 cameraFar,
+            std::optional<f32> cameraHeightAboveGround = std::nullopt);
 
         // --- Shadow atlas entries (issue #435) ---
 
@@ -399,6 +414,7 @@ namespace OloEngine
             m_CachedSunLatch.Reset();
             m_CachedCells = {};
             m_CachedCoverRadius = {};
+            m_FirstCascadeStep = 0;
         }
 
         // One texel of cascade c, in world metres, as this frame built it.
@@ -604,6 +620,8 @@ namespace OloEngine
         CascadeShadowCache::SunDirectionLatch m_CachedSunLatch;
         std::array<CascadeShadowCache::CellState, MAX_CSM_CASCADES> m_CachedCells{};
         std::array<f32, MAX_CSM_CASCADES> m_CachedCoverRadius{};
+        // The first cascade's size step across frames (CascadeLayout::NextStep).
+        i32 m_FirstCascadeStep = 0;
         std::array<f32, MAX_CSM_CASCADES> m_CascadeTexelWorldSize{};
         u32 m_CachedCascadeMask = 0;
 

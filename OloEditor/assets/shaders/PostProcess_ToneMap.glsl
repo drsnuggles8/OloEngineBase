@@ -45,6 +45,7 @@ layout(location = 0) in vec2 v_TexCoord;
 // Texture uv vs frame uv under a dynamic render scale (#1537).
 #include "include/RenderScaleBounds.glsl"
 #include "include/SkyDepth.glsl"
+#include "include/AgXToneMapping.glsl"
 
 // Heap-bindless conversion (issue #691, bucket 1). The BODY below is
 // byte-identical between the two variants — only these declarations move, and
@@ -68,6 +69,7 @@ layout(binding = 32) uniform sampler2D u_WaterSurfaceDepth;
 #define TONEMAP_REINHARD  1
 #define TONEMAP_ACES      2
 #define TONEMAP_UNCHARTED2 3
+#define TONEMAP_AGX       4
 
 // Depth above this (NDC [0,1], 1.0 = far plane) counts as "open water toward the
 // sun" — light gets through there. Opaque scene geometry writes a nearer depth and
@@ -400,6 +402,11 @@ vec3 applyUnderwaterFog(vec3 color, vec2 uv, float eyeInWater)
     vec3 dPdy = dFdy(worldPos);
     vec3 nCross = cross(dPdx, dPdy);
     vec3 geoN = (dot(nCross, nCross) > 1e-12) ? normalize(nCross) : vec3(0.0, 1.0, 0.0);
+    // The cross product's sign follows the framebuffer's y axis, which points down
+    // on Vulkan: the seabed read as a ceiling there and lost its caustics. What the
+    // camera sees faces the camera.
+    if (dot(geoN, u_UnderwaterCameraPos.xyz - worldPos) < 0.0)
+        geoN = -geoN;
     if (depth < 0.9999 && u_UnderwaterCaustics.x > 0.0)
     {
         float upFacing = max(geoN.y, 0.0);
@@ -554,6 +561,9 @@ void main()
                 break;
             case TONEMAP_UNCHARTED2:
                 mapped = uncharted2ToneMapping(hdrColor);
+                break;
+            case TONEMAP_AGX:
+                mapped = agxToneMapping(hdrColor);
                 break;
             default:
                 mapped = clamp(hdrColor, 0.0, 1.0);

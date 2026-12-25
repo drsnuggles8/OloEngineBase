@@ -165,6 +165,68 @@ vec3 oloFoliageTransmissionAmbient(float thickness, vec3 tint, vec3 backEnvIrrad
     return tint * (thickness * lobe.w) * backEnvIrradiance;
 }
 
+// Cotangent frame from screen-space derivatives.
+//
+// The foliage vertex stream is the engine's 32-byte {position, normal, uv}
+// (FoliageInstanceVertexStage.glsl) and carries NO tangent — shared by the flat
+// card, the authored plant mesh and the impostor. Deriving the frame here keeps
+// all three on one definition instead of adding a tangent to one stream and
+// leaving the others to disagree, and it costs two derivative pairs on a
+// surface that is already alpha-tested.
+//
+// Degenerate UVs (a card with a collapsed texcoord, a mesh seam) make the
+// derivative cross product zero-length; that falls back to the unperturbed
+// normal rather than normalizing a zero vector.
+//
+// The two crossed vectors carry the sign of dot(N, cross(dp1, dp2)). It is
+// negative where screen y runs down, so on all of Vulkan, and on either backend
+// where a smoothed normal leans past the leaf's own plane. Without taking it out
+// again, T and B both point backwards there and veins shade as grooves (#2171;
+// the same fault applyNormalMapTBN had). ShaderUnit_FoliageTransmission passes
+// the derivatives of both conventions.
+//
+// `front` is the direction that says which side of the leaf's plane is shown
+// (oloFoliageFront). It is not always N: see there.
+mat3 oloFoliageTangentFrameFrom(vec3 dp1, vec3 dp2, vec2 duv1, vec2 duv2, vec3 N, vec3 front)
+{
+    float side = dot(front, cross(dp1, dp2)) < 0.0 ? -1.0 : 1.0;
+    dp1 *= side;
+    dp2 *= side;
+    vec3 dp2perp = cross(dp2, N);
+    vec3 dp1perp = cross(N, dp1);
+    vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+    vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+
+    float maxLen = max(dot(T, T), dot(B, B));
+    // maxLen is (leaf per pixel * UV per pixel) squared: at 1e-12 a two metre leaf
+    // nearer than a metre counted as degenerate and lost its relief. Written `!(>)`
+    // so a NaN derivative takes the fallback too.
+    if (!(maxLen > 1e-20))
+        return mat3(vec3(0.0), vec3(0.0), N);
+
+    float invMax = inversesqrt(maxLen);
+    return mat3(T * invMax, B * invMax, N);
+}
+
+// The direction oloFoliageTangentFrameFrom takes the shown side from.
+//
+// A mesh answers with its shading normal. The card of a layer without a mesh
+// cannot: its normal is straight up, IN the card's plane, so its side of that
+// plane is rounding noise, and a card that sways through the vertical would turn
+// its relief over with every gust. That card asks the eye V, which always sees the
+// side it draws. The little of V in the mesh's answer decides the same tie for a
+// blade modelled with an upward normal.
+//
+// The far card of a layer WITH a mesh (meshParams.w >= 1, foliageIsMeshLayerCard)
+// answers like the mesh. Its normal leans out of its plane, and where the eye looks
+// up a slope at it that normal is turned round while the card's front stays in view:
+// the eye would then turn the relief over.
+vec3 oloFoliageFront(vec3 N, vec3 V, vec4 meshParams)
+{
+    bool normalInPlane = meshParams.x < 0.5 && meshParams.w < 1.0;
+    return normalInPlane ? V : N + 0.02 * V;
+}
+
 #ifdef OLO_FOLIAGE_SURFACE_SAMPLING
 
 // -----------------------------------------------------------------------------
@@ -172,7 +234,7 @@ vec3 oloFoliageTransmissionAmbient(float thickness, vec3 tint, vec3 backEnvIrrad
 // -----------------------------------------------------------------------------
 // Requires, from the includer:
 //   * the FoliageParams UBO at binding 12, with u_LeafSurface / u_LeafTransmit
-//     / u_LeafLobe (ShaderBindingLayout::FoliageUBO)
+//     / u_LeafLobe / u_MeshParams (ShaderBindingLayout::FoliageUBO)
 //   * sampler2D u_LeafNormalMap (TEX_NORMAL, 2)
 //   * sampler2D u_LeafRoughnessMap (TEX_ROUGHNESS, 6)
 //   * sampler2D u_LeafThicknessMap (TEX_METALLIC, 7 — repurposed; foliage is
@@ -204,36 +266,21 @@ bool oloLeafEnabled()
     return u_LeafTransmit.w > 0.0;
 }
 
-// Cotangent frame from screen-space derivatives.
-//
-// The foliage vertex stream is the engine's 32-byte {position, normal, uv}
-// (FoliageInstanceVertexStage.glsl) and carries NO tangent — shared by the flat
-// card, the authored plant mesh and the impostor. Deriving the frame here keeps
-// all three on one definition instead of adding a tangent to one stream and
-// leaving the others to disagree, and it costs two derivative pairs on a
-// surface that is already alpha-tested.
-//
-// Degenerate UVs (a card with a collapsed texcoord, a mesh seam) make the
-// derivative cross product zero-length; that falls back to the unperturbed
-// normal rather than normalizing a zero vector.
-mat3 oloFoliageTangentFrame(vec3 worldPos, vec2 uv, vec3 N)
+// What the tangent frame and the mip level of the leaf's maps are taken from. The
+// fragment program takes these BEFORE its first discard and hands them in: after it
+// a quad has lost lanes, and on OpenGL every pixel at the edge of a cutout then had
+// no frame and read the wrong mip level (glsl-shaders.md rule 31).
+struct OloFoliageDerivatives
 {
-    vec3 dp1 = dFdx(worldPos);
-    vec3 dp2 = dFdy(worldPos);
-    vec2 duv1 = dFdx(uv);
-    vec2 duv2 = dFdy(uv);
+    vec3 PositionDx;
+    vec3 PositionDy;
+    vec2 UVDx;
+    vec2 UVDy;
+};
 
-    vec3 dp2perp = cross(dp2, N);
-    vec3 dp1perp = cross(N, dp1);
-    vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
-    vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
-
-    float maxLen = max(dot(T, T), dot(B, B));
-    if (maxLen <= 1e-12)
-        return mat3(vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), N);
-
-    float invMax = inversesqrt(maxLen);
-    return mat3(T * invMax, B * invMax, N);
+OloFoliageDerivatives oloFoliageDerivatives(vec3 worldPos, vec2 uv)
+{
+    return OloFoliageDerivatives(dFdx(worldPos), dFdy(worldPos), dFdx(uv), dFdy(uv));
 }
 
 struct OloFoliageSurface
@@ -252,6 +299,9 @@ struct OloFoliageSurface
     // with no thickness map and zero scale produces.
     float Thickness;
     float Alpha;
+    // How well this spot holds snow (issue #2165): the thickness map's GREEN
+    // channel, 1 where there is no map. An impostor has no leaf maps and takes 1.
+    float SnowCatch;
 };
 
 // Sample the whole vegetation surface. ONE function, called by the forward
@@ -260,7 +310,7 @@ struct OloFoliageSurface
 // missing map falls back to.
 //
 // `V` is surface -> eye, unit.
-OloFoliageSurface oloFoliageSampleSurface(vec3 worldPos, vec3 geometricNormal, vec2 uv,
+OloFoliageSurface oloFoliageSampleSurface(OloFoliageDerivatives derivatives, vec3 geometricNormal, vec2 uv,
                                           vec3 V, vec3 tint, vec4 albedoSample)
 {
     OloFoliageSurface s;
@@ -269,18 +319,21 @@ OloFoliageSurface oloFoliageSampleSurface(vec3 worldPos, vec3 geometricNormal, v
     s.Alpha = albedoSample.a;
 
     // ORDER MATTERS AND IS FIXED HERE. Flip to face the viewer FIRST, then
-    // perturb — a tangent frame built on the un-flipped normal would hand the
-    // back face a left-handed basis and mirror the leaf's veins, which is a
-    // difference the front/back capture pair would show and no CPU test would.
+    // perturb. T and B follow the UVs from both sides (oloFoliageTangentFrameFrom),
+    // so a vein that stands up on the front stands up on the back too. That is
+    // the foliage rule, on both backends; the PBR meshes turn the finished normal
+    // round instead (include/SurfaceFacing.glsl), and there a bump is a dent
+    // from behind.
     vec3 N = oloFoliageFaceNormal(s.GeometricNormal, V);
 
     if (oloLeafHasMap(OLO_LEAF_MAP_NORMAL))
     {
-        vec3 tn = texture(u_LeafNormalMap, uv).xyz * 2.0 - 1.0;
+        vec3 tn = textureGrad(u_LeafNormalMap, uv, derivatives.UVDx, derivatives.UVDy).xyz * 2.0 - 1.0;
         // Strength scales the tangential components only, so 0 is exactly the
         // geometric normal and 1 is exactly the map.
         tn.xy *= u_LeafSurface.y;
-        mat3 TBN = oloFoliageTangentFrame(worldPos, uv, N);
+        mat3 TBN = oloFoliageTangentFrameFrom(derivatives.PositionDx, derivatives.PositionDy, derivatives.UVDx,
+                                              derivatives.UVDy, N, oloFoliageFront(N, V, u_MeshParams));
         vec3 mapped = TBN * tn;
         float len = length(mapped);
         N = (len > 1e-5) ? (mapped / len) : N;
@@ -292,15 +345,20 @@ OloFoliageSurface oloFoliageSampleSurface(vec3 worldPos, vec3 geometricNormal, v
     // says it means.
     s.Roughness = u_LeafSurface.x;
     if (oloLeafHasMap(OLO_LEAF_MAP_ROUGHNESS))
-        s.Roughness *= texture(u_LeafRoughnessMap, uv).r;
+        s.Roughness *= textureGrad(u_LeafRoughnessMap, uv, derivatives.UVDx, derivatives.UVDy).r;
     s.Roughness = clamp(s.Roughness, 0.02, 1.0);
 
     // Thickness: the authored scale, modulated by the map. With no map the
     // whole leaf transmits uniformly at the authored scale, which is the right
     // conservative answer and is also what the impostor gets.
     s.Thickness = u_LeafSurface.z;
+    s.SnowCatch = 1.0;
     if (oloLeafHasMap(OLO_LEAF_MAP_THICKNESS))
-        s.Thickness *= texture(u_LeafThicknessMap, uv).r;
+    {
+        vec2 thicknessAndCatch = textureGrad(u_LeafThicknessMap, uv, derivatives.UVDx, derivatives.UVDy).rg;
+        s.Thickness *= thicknessAndCatch.r;
+        s.SnowCatch = thicknessAndCatch.g;
+    }
     s.Thickness = clamp(s.Thickness, 0.0, 1.0);
 
     return s;

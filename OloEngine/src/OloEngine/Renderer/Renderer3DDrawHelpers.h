@@ -3,6 +3,7 @@
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/Commands/RenderCommand.h"
 #include "OloEngine/Renderer/Material.h"
+#include "OloEngine/Renderer/TransformHandedness.h"
 
 #include <glm/glm.hpp>
 
@@ -80,7 +81,10 @@ namespace OloEngine
     //                     draws into scene colour (or the WB-OIT accum/revealage
     //                     MRT), where the G-Buffer channel routing is meaningless
     //                     and disabling channels would break OIT compositing.
-    inline auto CreateDecalPODRenderState(DrawDecalCommand::DecalMode mode, bool deferredPath) -> PODRenderState
+    // @param dye          a ground mark that tints the lit scene colour: the decal's
+    //                     premultiplied colour times what is there, plus what it leaves
+    //                     uncovered. Forward path only.
+    inline auto CreateDecalPODRenderState(DrawDecalCommand::DecalMode mode, bool deferredPath, bool dye = false) -> PODRenderState
     {
         PODRenderState state = CreateDefaultPODRenderState();
 
@@ -123,13 +127,24 @@ namespace OloEngine
             // map selects.
             state.colorAttachmentChannelMask = DecalGBufferChannelMask(mode);
         }
+        else if (dye)
+        {
+            state.blendSrcFactor = RHI::BlendFactor::DstColor;
+            state.blendDstFactor = RHI::BlendFactor::OneMinusSrcAlpha;
+            // The scene target's velocity (3) and skin diffuse (4) stay the receiver's. With
+            // source-over they do because the shader writes zero coverage there; this blend
+            // would multiply them into the target instead.
+            state.colorAttachmentChannelMask = WithColorChannelMask(WithColorChannelMask(COLOR_CHANNEL_MASK_ALL, 3u, 0u), 4u, 0u);
+        }
 
         return state;
     }
 
     // Helper to populate POD render state from material properties.
     // Maps MaterialFlag to PODRenderState for proper render state setup.
-    inline auto CreatePODRenderStateForMaterial(const Material& material) -> PODRenderState
+    // @param mirrored MirrorsWinding() of the drawn transform: the inside of a mirrored
+    //                 single-sided mesh is its FRONT face, so that is the side to cull.
+    inline auto CreatePODRenderStateForMaterial(const Material& material, bool mirrored) -> PODRenderState
     {
         PODRenderState state{};
 
@@ -162,7 +177,7 @@ namespace OloEngine
         else
         {
             state.cullingEnabled = true;
-            state.cullFace = RHI::CullMode::Back;
+            state.cullFace = mirrored ? RHI::CullMode::Front : RHI::CullMode::Back;
         }
 
         return state;

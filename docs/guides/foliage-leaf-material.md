@@ -28,14 +28,14 @@ clump of authored pines and a shrub layer, under a low sun placed behind them.
 
 | Field | What it does | Notes |
 |---|---|---|
-| **Normal Map** | tangent-space leaf normals — veins, curl | LINEAR data, not sRGB |
+| **Normal Map** | tangent-space leaf normals — veins, curl | LINEAR data, not sRGB. Red leans along +u, green along +v (up in the image), on both backends. A vein that stands up on the front stands up on the back too |
 | **Normal Strength** | tangential scale of that map | 0 = the geometric normal, 1 = the map |
 | **Roughness** | the surface roughness | now read by *all three* paths; a Roughness Map multiplies it |
 | **Roughness Map** | greyscale, red channel | multiplies Roughness, so a white map is a no-op |
 | **Transmission Strength** | how much light gets through | **0 = the material is off** |
 | **Transmission Color** | the colour light takes on the way through | linear, 0..1 |
 | **Thickness** | optical thickness of the lamina | 0..1; the Thickness Map multiplies it |
-| **Thickness Map** | greyscale, red channel | thin tips glow, thick midribs stay dark |
+| **Thickness Map** | red: thickness. Green: snow catch, 1 holds snow, 0 does not | thin tips glow, thick midribs stay dark. A greyscale map works: thick parts then hold more [snow](snow-surface-map.md) |
 | **Lobe Distortion** | how far the exit direction bends back towards N | 0 = a hard glint only when the eye is in line with the light; higher spreads the glow |
 | **Lobe Power** | falloff exponent of the forward-scattering lobe | clamped to ≥ 1 — below 1 the lobe turns inside out |
 | **Lobe Wrap** | Lambertian back-face mix | without it a leaf lit at 90° grows a hard terminator down its middle |

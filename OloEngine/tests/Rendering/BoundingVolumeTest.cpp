@@ -8,6 +8,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <array>
+#include <cmath>
 #include <limits>
 #include <random>
 
@@ -228,6 +229,41 @@ TEST(BoundingSphere, TransformPreservesContainment)
     // Radius should be scaled (with 1.05x safety margin from the implementation)
     EXPECT_GE(transformed.Radius, 2.0f * 2.0f) << "Transformed radius should be at least scale * original";
     ValidateVec3(transformed.Center, "transformed sphere center");
+}
+
+// A parent's non-uniform scale on a rotated child shears it. The longest column of
+// such a matrix is shorter than its largest stretch (#2106).
+TEST(BoundingSphere, TransformHoldsTheBoxUnderAShearedTransform)
+{
+    const glm::mat4 one(1.0f);
+    // Turns the box's diagonal to +Z, so all three columns share the stretch along Z.
+    const glm::mat4 diagonalToZ = glm::rotate(one, std::acos(1.0f / std::sqrt(3.0f)), glm::normalize(glm::vec3(1.0f, -1.0f, 0.0f)));
+    const std::array transforms{
+        glm::scale(one, glm::vec3(10.0f, 1.0f, 1.0f)) * glm::rotate(one, glm::radians(45.0f), glm::vec3(0.0f, 0.0f, 1.0f)),
+        glm::scale(one, glm::vec3(1.0f, 1.0f, 20.0f)) * diagonalToZ,
+        glm::translate(one, glm::vec3(5.0f, -3.0f, 2.0f)) * glm::scale(one, glm::vec3(0.5f, 3.0f, 8.0f)) * diagonalToZ *
+            glm::scale(one, glm::vec3(2.0f, 2.0f, 1.5f)),
+    };
+    const BoundingBox box(glm::vec3(-0.5f), glm::vec3(0.5f));
+    for (sizet i = 0; i < transforms.size(); ++i)
+    {
+        const BoundingSphere world = BoundingSphere(box).Transform(transforms[i]);
+        for (u32 corner = 0; corner < 8; ++corner)
+        {
+            const glm::vec3 local((corner & 1u) ? 0.5f : -0.5f, (corner & 2u) ? 0.5f : -0.5f, (corner & 4u) ? 0.5f : -0.5f);
+            const glm::vec3 placed(transforms[i] * glm::vec4(local, 1.0f));
+            EXPECT_LE(glm::length(placed - world.Center), world.Radius) << "transform " << i << ", corner " << corner;
+        }
+    }
+}
+
+TEST(BoundingSphere, MaxStretchIsTheLargestScaleWithoutShear)
+{
+    const glm::mat4 one(1.0f);
+    const glm::mat4 placed = glm::translate(one, glm::vec3(100.0f, 0.0f, -40.0f)) *
+                             glm::rotate(one, 1.1f, glm::normalize(glm::vec3(1.0f, -2.0f, 0.5f))) *
+                             glm::scale(one, glm::vec3(0.5f, 3.0f, 2.0f));
+    EXPECT_NEAR(MaxStretch(placed), 3.0f, 1e-4f);
 }
 
 TEST(BoundingSphere, ConstructFromZeroPoints)

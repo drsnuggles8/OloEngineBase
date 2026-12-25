@@ -172,7 +172,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [vulkan-parallel-cascade-recording-fault.md](vulkan-parallel-cascade-recording-fault.md): bisect a Vulkan parallel-recording fault by forcing one region inline at a time.
 - [shared-uniform-binding-bind-before-dispatch.md](shared-uniform-binding-bind-before-dispatch.md): call `Bind()` on a uniform buffer before every dispatch that reads it when its binding point is shared.
 - [gpuav-rewrites-the-usage-it-judges-you-against.md](gpuav-rewrites-the-usage-it-judges-you-against.md): attribute a validation message to a layer configuration before changing engine code.
-- [vulkan-heap-offset-zero-is-the-drivers.md](vulkan-heap-offset-zero-is-the-drivers.md): no offset below the slot region may reach a shader that indexes the descriptor heap.
+- [vulkan-heap-offset-zero-is-the-drivers.md](vulkan-heap-offset-zero-is-the-drivers.md): no index below the slot region may reach a shader that indexes the descriptor heap.
 - [vulkan-shader-heap-indexing.md](vulkan-shader-heap-indexing.md): only a shader with no OpenGL twin may index the descriptor heap for any texture.
 - [gpu-path-tracer.md](gpu-path-tracer.md): the GPU reference path tracer mirrors the CPU one term by term, so a change to either tracer's transport is a change to both.
 - [gl-global-setter-resets-indexed-state.md](gl-global-setter-resets-indexed-state.md): `glColorMask` and `glEnable(GL_BLEND)` are indexed calls for every draw buffer; never port one as a fallback.
@@ -204,6 +204,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [render-graph-transient-aliasing.md](render-graph-transient-aliasing.md): `WriteNewVersion` renames a physical resource; use the poison and disable levers to find stale reads.
 - [render-pipeline-caches.md](render-pipeline-caches.md): process-wide render caches invalidate on every topology reset, not only on a fingerprint change.
 - [pso-precache-readiness.md](pso-precache-readiness.md): a pipeline a draw has to create is a counted, classified miss; requests come from pass declarations and, for what no pass declares, the PSO manifest, and render-ready means every selected-configuration request is created.
+- [mesh-submission-and-retained-records.md](mesh-submission-and-retained-records.md): a mesh draw has one implementation run in steps by `DrawMesh` and by mesh batches, an occlusion answer hides only what lies inside the tested box, and a static model's records are kept until an input compared in `ModelRecordCache::StillDescribes` changes.
 - [pso-pass-declarations.md](pso-pass-declarations.md): a pass declares every pipeline it draws with in `Setup()` so it is requested without history, an undeclared draw fails the Vulkan test process, a mesh component whose pipeline is compiling is skipped whole under the runtime's policy, and the packaged runtime opens a scene only once its terrain, water and foliage pipelines exist.
 - [render-graph-out-of-band-work.md](render-graph-out-of-band-work.md): anything a pass touches that the graph cannot back is a named out-of-band boundary declared in `Setup()` and noted where it is accessed.
 - [render-graph-setup-declaration-gates.md](render-graph-setup-declaration-gates.md): a pass whose `Setup()` declares nothing when it has no work must report that gate in the declaration key, or it stays culled while its bucket fills.
@@ -232,7 +233,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [distance-impostor-reflection-probes.md](distance-impostor-reflection-probes.md): one encoding contract is mirrored in three places, and a miss sentinel must not shade from stale sky.
 - [foliage-impostor-card-rendering.md](foliage-impostor-card-rendering.md): separate the three ways impostor cards go missing by reading PNGs from several azimuths.
 - [vegetation-asset-import.md](vegetation-asset-import.md): modelled foliage cannot be decimated, so bake its cards out of the scan.
-- [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md): put a thinning fade band above the keep threshold and compensate the effective keep fraction, not the raw one.
+- [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md): put a thinning fade band above the keep threshold, compensate the effective keep fraction, and give a layer drawn without a temporal resolve the solid fade.
 - [foliage-hierarchical-wind.md](../guides/foliage-hierarchical-wind.md): share deformation across raster passes, bound square impostor corners.
 - [foliage-interaction-bending.md](../guides/foliage-interaction-bending.md): express a recovery in seconds and integrate the spring analytically, and make an empty influence set contribute exactly zero.
 - [procedural-scatter-hash-and-habitat-rules.md](procedural-scatter-hash-and-habitat-rules.md): judge a placement hash by its distinct-offset count, and default every new scatter rule to the multiplicative identity.
@@ -243,6 +244,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [light-path-photometric-parity.md](light-path-photometric-parity.md): the three light evaluators must agree, and a dropped GPU struct field is a dead knob.
 - [forward-deferred-parity-measurement.md](forward-deferred-parity-measurement.md): before blaming a shading function for a Forward/Deferred difference, turn off everything the paths apply differently.
 - [directional-shadow-ownership.md](directional-shadow-ownership.md): the directional cascades belong to light 0 alone.
+- [cascades-keep-a-mountain-beyond-their-depth-range.md](cascades-keep-a-mountain-beyond-their-depth-range.md): never drop terrain from a cascade only because it stands too far toward the light.
 - [requested-shadow-map-is-written-every-frame.md](requested-shadow-map-is-written-every-frame.md): a light that requested shadows gets its map written that frame, casters or not, and an empty cascade is cleared.
 - [lighting-signal-contract.md](lighting-signal-contract.md): every lit-surface term has one owner, never two additive estimates.
 - [volumetric-cloud-debugging.md](volumetric-cloud-debugging.md): eight causes of a uniform veil, and how to tell "darker" from "directionally darker".

@@ -4,6 +4,7 @@
 
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Presentation/GuestMotion.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "OloEngine/Core/Environment.h"
@@ -155,7 +156,6 @@ namespace Kestrel::Stress
         proxy.Yaw = std::atan2(forward.x, forward.z);
         proxy.Pose = forward.x < 0 ? GuestCrowd::Clip::ParallelLeft : GuestCrowd::Clip::ParallelRight;
         proxy.Seconds = seconds + phase;
-        proxy.Body = static_cast<u8>(id % GuestCrowd::kBodyCount);
         return proxy;
     }
 
@@ -281,8 +281,11 @@ namespace Kestrel::Stress
         if (!terrain && options.Arm != "NoCrowd")
         {
             GuestCrowd::CreateRenderOwners(view, m_Owners, m_Clips);
-            for (const auto& clips : m_Clips)
-                if (std::ranges::contains(clips.Index, -1))
+            m_SkierBodies = GuestMotion::Active().GuestBodies();
+            if (m_SkierBodies.empty())
+                throw std::runtime_error("no stress skiers");
+            for (const u32 body : m_SkierBodies)
+                if (std::ranges::contains(m_Clips[body].Index, -1))
                     throw std::runtime_error("missing stress skier model or clip");
         }
         if (!terrain)
@@ -337,9 +340,10 @@ namespace Kestrel::Stress
             return;
         const TerrainGroundSampler ground(view);
         const auto origin = view.RebasedToAbsolute(glm::vec3(0));
-        std::array<TArray<InstanceData>*, GuestCrowd::kBodyCount> instances{};
-        std::array<i32, GuestCrowd::kBodyCount> sizes{};
-        for (u32 i = 0; i < instances.size(); ++i)
+        const u32 bodies = GuestCrowd::BodyCount();
+        std::array<TArray<InstanceData>*, GuestCrowd::kMaxBodies> instances{};
+        std::array<i32, GuestCrowd::kMaxBodies> sizes{};
+        for (u32 i = 0; i < bodies; ++i)
             instances[i] = &view.TryGetEntityWithUUID(m_Owners[i]).value().GetComponent<InstancedMeshComponent>().Instances;
         const auto submit = [&](GuestCrowd::Proxy proxy, u64 id)
         {
@@ -383,8 +387,12 @@ namespace Kestrel::Stress
         }
         else
             for (u32 i = 0; i < m_Options.Population; ++i)
-                submit(m_Paths.Skier(Seed, i, m_Time), i + 1);
-        for (u32 i = 0; i < instances.size(); ++i)
+            {
+                auto proxy = m_Paths.Skier(Seed, i, m_Time);
+                proxy.Body = static_cast<u8>(m_SkierBodies[i % m_SkierBodies.size()]);
+                submit(proxy, i + 1);
+            }
+        for (u32 i = 0; i < bodies; ++i)
             instances[i]->SetNum(sizes[i], EAllowShrinking::No);
     }
 

@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Playtest/SettingsScreen.h"
+#include "Kestrel/Playtest/FrameRateCounter.h"
 #include "Kestrel/Playtest/StyledMenu.h"
 
 #include "OloEngine/Core/Application.h"
@@ -24,36 +25,34 @@ namespace Kestrel
         // larger ones would cover the screen.
         constexpr std::array<VideoMode, 9> kWindowSizes{ { { 960, 540, 0 }, { 1024, 576, 0 }, { 1152, 648, 0 }, { 1280, 720, 0 }, { 1366, 768, 0 }, { 1600, 900, 0 }, { 1920, 1080, 0 }, { 2560, 1440, 0 }, { 3840, 2160, 0 } } };
 
-        // The keys KESTREL reads today. Rebinding them waits for input actions (#2083).
-        struct KeyRow
-        {
-            const char* Keys;
-            const char* Action;
-        };
-        constexpr std::array<KeyRow, 26> kKeys{ {
-            { "W A S D / arrow keys", "Move the camera" },
-            { "Mouse at the screen edge", "Move the camera" },
-            { "Middle mouse drag", "Drag the view" },
-            { "Right mouse drag, Q / E", "Turn the view" },
-            { "Mouse wheel, Page Up / Page Down", "Zoom" },
+        // Rebinding them waits for input actions (#2083).
+        constexpr std::array<SettingsScreen::KeyRow, 29> kKeys{ {
+            { "Right mouse drag", "Turn and tilt the view round the place under the pointer" },
+            { "Mouse wheel", "Zoom to the place under the pointer" },
+            { "Middle mouse drag", "Move the ground with the pointer" },
+            { "W A S D / arrow keys, screen edge", "Move over the mountain" },
+            { "Q / E, Page Up / Page Down", "Turn and zoom round the middle of the view" },
             { "Space", "Pause or resume the clock" },
             { "- / =", "Slower / faster" },
             { "1 - 9", "Choose a building in the build menu" },
             { "T", "Draw a piste" },
+            { "F", "Lead the piste to the bottom station" },
             { "X", "Select the next piste point" },
             { "Shift+click", "Move the selected piste point; fix a lift's top station, then pin towers" },
             { "Delete", "Remove the selected piste point" },
-            { "R", "Cycle the piste rating" },
-            { "Enter", "Submit the piste" },
+            { "R", "Sign the piste with its own difficulty, or with one you choose" },
+            { "Enter", "Build the piste" },
             { "F2", "Name the piste" },
             { "L", "Lift tool: the next lift type, put away after the last" },
-            { "Backspace", "Lift tool: undo the last pinned tower, then the top, then the bottom station" },
+            { "Backspace", "Take back the last step: a piste point; a lift's pinned tower, its top, its bottom station" },
             { "[ / ]", "Piste width, lift clearance" },
             { "Ctrl+Z / Ctrl+Y", "Undo / redo construction" },
             { "Ctrl+T", "Test run the selected construction" },
             { "Ctrl+G / Ctrl+L", "Open / close the selected construction" },
             { "Ctrl+M / Ctrl+Delete", "Modify / demolish the selected construction" },
-            { "N", "Open the newest notification" },
+            { "Home", "Lift details: hire operators automatically; Page Up / Page Down change their limit" },
+            { "N", "Go to the newest notification" },
+            { "F3", "Frame rate: off, on, with frame time" },
             { "F5", "Quick save" },
             { "F8", "Send feedback" },
             { "Esc", "Cancel the tool or close the panel, then the pause menu" },
@@ -65,6 +64,18 @@ namespace Kestrel
                                                     : std::format("{} x {}", mode.Width, mode.Height);
         }
     } // namespace
+
+    std::span<const SettingsScreen::KeyRow> SettingsScreen::Keys()
+    {
+        return kKeys;
+    }
+
+    void SettingsScreen::DrawKeys(Menu::Ui& ui)
+    {
+        // Wrapped at each column's edge: a long row is never cut off in a small window.
+        for (const auto& row : kKeys)
+            ui.TableRow(row.Keys, row.Action);
+    }
 
     const char* SettingsScreen::ModeLabel(const WindowMode mode)
     {
@@ -147,6 +158,8 @@ namespace Kestrel
         OLO_CORE_INFO("[Menu] Settings applied: {} {}x{}, vsync {}, graphics {}, master volume {:.2f}, theme {}, saved {}", ToString(m_Edit.Display.Mode),
                       m_Edit.Display.Width, m_Edit.Display.Height, m_Edit.Display.VSync, QualityPresetToString(m_Edit.Graphics.Preset),
                       m_Edit.Audio.MasterVolume, Menu::ThemeFor(m_Edit.Interface.Theme).Key, saved);
+        OLO_CORE_INFO("[Menu] Camera controls: turning speed {:.2f}, sideways {}, up and down {}", m_Edit.Controls.CameraTurnSpeed,
+                      m_Edit.Controls.InvertCameraTurn ? "inverted" : "normal", m_Edit.Controls.InvertCameraTilt ? "inverted" : "normal");
         return saved;
     }
 
@@ -351,11 +364,19 @@ namespace Kestrel
 
     void SettingsScreen::DrawControls(Menu::Ui& ui)
     {
-        ui.Note("Rebinding keys is not available yet (#2083). These are KESTREL's keys (Page Up / Page Down scroll the list):");
+        auto& controls = m_Edit.Controls;
+        constexpr auto percentOf = [](const f32 speed)
+        { return static_cast<i32>(std::lround(speed * 100.0f)); };
+        constexpr i32 least = static_cast<i32>(UserControlSettings::LeastTurnSpeed * 100.0f);
+        constexpr i32 largest = static_cast<i32>(UserControlSettings::LargestTurnSpeed * 100.0f);
+        if (i32 percent = percentOf(controls.CameraTurnSpeed); ui.Slider("Camera turning speed", percent, least, largest, " %"))
+            controls.CameraTurnSpeed = static_cast<f32>(std::clamp(percent, least, largest)) / 100.0f;
+        ui.Toggle("Turn the other way when dragging sideways", controls.InvertCameraTurn);
+        ui.Toggle("Tilt the other way when dragging up and down", controls.InvertCameraTilt);
         ui.Spacing();
-        // Wrapped at each column's edge: a long row is never cut off in a small window.
-        for (const auto& row : kKeys)
-            ui.TableRow(row.Keys, row.Action);
+        ui.Note("The keys cannot be changed yet. These are KESTREL's keys (Page Up / Page Down scroll the list):");
+        ui.Spacing();
+        DrawKeys(ui);
     }
 
     void SettingsScreen::DrawInterface(Menu::Ui& ui)
@@ -370,6 +391,13 @@ namespace Kestrel
             ui.Warning(std::format("The saved theme \"{}\" is not one of KESTREL's themes, so {} is shown.", m_Edit.Interface.Theme,
                                    current.DisplayName));
         ui.Spacing();
-        ui.Note("The theme styles these menus and the in-game HUD. The HUD's own theme switcher changes the same setting.");
+        ui.Note("The theme styles these menus and the game's panels.");
+        ui.Spacing();
+        constexpr std::array<FrameRateDisplay, 3> displays{ FrameRateDisplay::Off, FrameRateDisplay::Fps, FrameRateDisplay::FpsAndTime };
+        const FrameRateDisplay shown = FrameRateCounter::Shown(m_Edit.Interface.FrameRate);
+        const auto at = static_cast<sizet>(std::ranges::find(displays, shown) - displays.begin());
+        if (const i32 step = ui.Stepper("Frame rate", FrameRateCounter::Label(shown), at > 0, at + 1 < displays.size()); step != 0)
+            m_Edit.Interface.FrameRate = displays[static_cast<sizet>(static_cast<i32>(at) + step)];
+        ui.Note("Shown in the lower left corner. F3 switches it while you play.");
     }
 } // namespace Kestrel

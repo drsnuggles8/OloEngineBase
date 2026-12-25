@@ -2,10 +2,11 @@
 // KESTREL's generated models reference one shared material library through "../" paths (#1930).
 // The shipping runtime has only the asset pack: a packed model must still carry every library map
 // its glTF names, and its saved import settings. Covered: the hut, every part of the three
-// reference assets (#2147), which bring the scan-based sets and the trim sheets, and the other
-// lifts' towers and carriers (#2150). Loose import resolves the maps inside the
-// project's asset directory; the pack writer must resolve and store the same files. The glTF's
-// material bindings and the sidecar are the references.
+// reference assets (#2147), which bring the scan-based sets and the trim sheets, the other
+// lifts' towers and carriers (#2150), and the vehicles, whose paints share two of their maps.
+// Loose import resolves the maps inside the project's asset directory; the pack writer must
+// resolve and store the same files. The glTF's material bindings and the sidecar are the
+// references.
 #include "OloEnginePCH.h"
 
 #include "RendererAttachedTest.h"
@@ -38,23 +39,28 @@ namespace OloEngine::Tests
         struct Delivery
         {
             const char* Name;
-            const char* Folder; // relative to Assets/
-            std::vector<const char*> Models;
+            std::vector<const char*> Models; // glTFs without their extension, relative to Assets/Models/
 
             // Without this gtest prints the bytes, pointers included, so the listing differs per run.
             friend void PrintTo(const Delivery& delivery, std::ostream* out)
             {
-                *out << delivery.Folder;
+                *out << delivery.Name << ", " << delivery.Models.size() << " models";
             }
         };
 
         const Delivery kDeliveries[] = {
-            { "Hut", "Models/Buildings/Hut", { "Hut" } },
-            { "TicketOffice", "Models/Buildings/TicketOffice", { "TicketOffice", "TicketOfficeSnow" } },
-            { "SingleChair", "Models/Lifts/SingleChair", { "SingleChairTower", "SingleChairCarrier", "SingleChairValleyStation", "SingleChairTopStation" } },
-            { "DoubleChair", "Models/Lifts/DoubleChair", { "DoubleChairTower", "DoubleChairCarrier" } },
-            { "TBar", "Models/Lifts/TBar", { "TBarTower", "TBarCarrier" } },
-            { "SkiRack", "Models/Props/SkiRack", { "SkiRack" } },
+            // Together, because they share their maps: importing those is most of the time.
+            { "Buildings", { "Buildings/TicketOffice/TicketOffice", "Buildings/TicketOffice/TicketOfficeSnow", "Buildings/Hut/Hut", "Buildings/Hut/HutSnow", "Buildings/Hut/HutStone", "Buildings/Hut/HutStoneSnow", "Buildings/FirstAidHut/FirstAidHut", "Buildings/FirstAidHut/FirstAidHutSnow", "Buildings/SkiSchool/SkiSchool", "Buildings/SkiSchool/SkiSchoolSnow", "Buildings/Restaurant/Restaurant", "Buildings/Restaurant/RestaurantSnow", "Buildings/GroomerDepot/GroomerDepot", "Buildings/GroomerDepot/GroomerDepotOpen", "Buildings/GroomerDepot/GroomerDepotSnow", "Buildings/PumpHouse/PumpHouse", "Buildings/PumpHouse/PumpHouseSnow", "Buildings/Parking/Parking", "Buildings/Parking/ParkingSnow", "Buildings/Kiosk/Kiosk", "Buildings/Kiosk/KioskSnow", "Buildings/HayBarn/HayBarnLog", "Buildings/HayBarn/HayBarnLogSnow", "Buildings/HayBarn/HayBarnBoards", "Buildings/HayBarn/HayBarnBoardsSnow", "Buildings/Farmhouse/FarmhouseLog", "Buildings/Farmhouse/FarmhouseLogSnow", "Buildings/Farmhouse/FarmhouseRendered", "Buildings/Farmhouse/FarmhouseRenderedSnow", "Buildings/Farmhouse/FarmhouseBarn", "Buildings/Farmhouse/FarmhouseBarnSnow", "Buildings/Church/Church", "Buildings/Church/ChurchSnow", "Buildings/Gasthof/Gasthof", "Buildings/Gasthof/GasthofSnow" } },
+            { "SingleChair", { "Lifts/SingleChair/SingleChairTower", "Lifts/SingleChair/SingleChairCarrier", "Lifts/SingleChair/SingleChairValleyStation", "Lifts/SingleChair/SingleChairValleyStationSnow", "Lifts/SingleChair/SingleChairTopStation", "Lifts/SingleChair/SingleChairTopStationSnow" } },
+            { "DoubleChair", { "Lifts/DoubleChair/DoubleChairCarrier", "Lifts/DoubleChair/DoubleChairTopStation", "Lifts/DoubleChair/DoubleChairTopStationSnow", "Lifts/DoubleChair/DoubleChairTower", "Lifts/DoubleChair/DoubleChairValleyStation", "Lifts/DoubleChair/DoubleChairValleyStationSnow" } },
+            { "TBar", { "Lifts/TBar/TBarCarrier", "Lifts/TBar/TBarTopStation", "Lifts/TBar/TBarTopStationSnow", "Lifts/TBar/TBarTower", "Lifts/TBar/TBarValleyStation", "Lifts/TBar/TBarValleyStationSnow" } },
+            { "RopeTow", { "Lifts/RopeTow/RopeTowDrive", "Lifts/RopeTow/RopeTowDriveSnow", "Lifts/RopeTow/RopeTowHandle", "Lifts/RopeTow/RopeTowPost", "Lifts/RopeTow/RopeTowPostSnow", "Lifts/RopeTow/RopeTowReturn", "Lifts/RopeTow/RopeTowReturnSnow" } },
+            { "Machines", { "Machines/Groomer/Groomer", "Machines/Groomer/GroomerDrag", "Machines/Groomer/GroomerDragSnow", "Machines/Groomer/GroomerSnow", "Machines/Hydrant/HoseRun", "Machines/Hydrant/HoseRunSnow", "Machines/Hydrant/Hydrant", "Machines/Hydrant/HydrantSnow", "Machines/SnowGun/SnowGun", "Machines/SnowGun/SnowGunIced", "Machines/SnowRoller/SnowRoller", "Machines/SnowRoller/SnowRollerDrum", "Machines/SnowRoller/SnowRollerFrame" } },
+            { "Piste", { "Piste/ArrowBoard/ArrowBoardBlack", "Piste/ArrowBoard/ArrowBoardBlackSnow", "Piste/ArrowBoard/ArrowBoardBlue", "Piste/ArrowBoard/ArrowBoardBlueSnow", "Piste/ArrowBoard/ArrowBoardPlain", "Piste/ArrowBoard/ArrowBoardPlainSnow", "Piste/ArrowBoard/ArrowBoardRed", "Piste/ArrowBoard/ArrowBoardRedSnow", "Piste/ArrowBoard/SignpostPole", "Piste/ArrowBoard/SignpostPoleSnow", "Piste/AvalancheBoard/AvalancheBoardHigh", "Piste/AvalancheBoard/AvalancheBoardHighSnow", "Piste/AvalancheBoard/AvalancheBoardLow", "Piste/AvalancheBoard/AvalancheBoardLowSnow", "Piste/AvalancheBoard/AvalancheBoardMid", "Piste/AvalancheBoard/AvalancheBoardMidSnow", "Piste/AvalancheFlag/AvalancheFlag", "Piste/AvalancheFlag/AvalancheFlagSnow", "Piste/ClosedRope/ClosedRope", "Piste/ClosedRope/ClosedRopeSnow", "Piste/EdgePole/EdgePoleBlue", "Piste/EdgePole/EdgePoleRed", "Piste/PisteMarker/PisteMarkerBlack", "Piste/PisteMarker/PisteMarkerBlackBlank", "Piste/PisteMarker/PisteMarkerBlackBlankSnow", "Piste/PisteMarker/PisteMarkerBlackSnow", "Piste/PisteMarker/PisteMarkerBlue", "Piste/PisteMarker/PisteMarkerBlueBlank", "Piste/PisteMarker/PisteMarkerBlueBlankSnow", "Piste/PisteMarker/PisteMarkerBlueSnow", "Piste/PisteMarker/PisteMarkerRed", "Piste/PisteMarker/PisteMarkerRedBlank", "Piste/PisteMarker/PisteMarkerRedBlankSnow", "Piste/PisteMarker/PisteMarkerRedSnow", "Piste/QueueFence/QueueFence", "Piste/QueueFence/QueueFenceSnow", "Piste/QueueFence/QueueRail", "Piste/QueueFence/QueueRailSnow", "Piste/QueueFence/RopeLane", "Piste/QueueFence/RopeLaneSnow", "Piste/Signpost/Signpost", "Piste/Signpost/SignpostExit", "Piste/Signpost/SignpostExitSnow", "Piste/Signpost/SignpostLift", "Piste/Signpost/SignpostLiftSnow", "Piste/Signpost/SignpostSnow", "Piste/SnowFence/SnowFence", "Piste/SnowFence/SnowFenceSnow" } },
+            { "Props", { "Props/Barrels/Barrel", "Props/Barrels/BarrelGroup", "Props/Barrels/BarrelGroupSnow", "Props/Barrels/BarrelSnow", "Props/Bench/Bench", "Props/Bench/BenchSnow", "Props/Bench/LogBench", "Props/Bench/LogBenchSnow", "Props/DeckChair/DeckChairBlue", "Props/DeckChair/DeckChairFolded", "Props/DeckChair/DeckChairGreen", "Props/DeckChair/DeckChairRed", "Props/Firewood/ChoppingBlock", "Props/Firewood/ChoppingBlockSnow", "Props/Firewood/FirewoodStack", "Props/Firewood/FirewoodStackSnow", "Props/Flagpole/Flagpole", "Props/Flagpole/FlagpoleBare", "Props/Flagpole/FlagpoleCalm", "Props/FloodlightMast/FloodlightMast", "Props/FloodlightMast/FloodlightMastSnow", "Props/LampPost/LampPost", "Props/LampPost/LampPostCast", "Props/LampPost/LampPostCastSnow", "Props/LampPost/LampPostSnow", "Props/Loudspeaker/LoudspeakerPole", "Props/Loudspeaker/LoudspeakerPoleSnow", "Props/Loudspeaker/LoudspeakerWall", "Props/MilkCans/MilkCan", "Props/MilkCans/MilkCanStand", "Props/MilkCans/MilkCanStandSnow", "Props/RescueSled/RescueSled", "Props/RescueSled/RescueSledPacked", "Props/SkisInSnow/SkisBlack", "Props/SkisInSnow/SkisBlue", "Props/SkisInSnow/SkisGroup", "Props/SkisInSnow/SkisHickory", "Props/SkisInSnow/SkisHoney", "Props/SkisInSnow/SkisRed", "Props/StationClock/ClockHourHand", "Props/StationClock/ClockMinuteHand", "Props/StationClock/StationClock", "Props/StationClock/StationClockArm", "Props/StationClock/StationClockArmSnow", "Props/StationClock/StationClockCase", "Props/TelephonePole/TelephonePole", "Props/TelephonePole/TelephonePoleSnow", "Props/TelephonePole/TelephonePoleStrut", "Props/TelephonePole/TelephonePoleStrutSnow", "Props/TelephonePole/TelephoneWires", "Props/TerraceTable/TerraceTable", "Props/TerraceTable/TerraceTableLaid", "Props/TerraceTable/TerraceTableSnow", "Props/WoodenSled/WoodenSled", "Props/WoodenSled/WoodenSledHorned" } },
+            { "SkiRack", { "Props/SkiRack/SkiRack" } },
+            // One model for each shape, state and paint: every paint has its own colour map and shares the other two.
+            { "Vehicles", { "Vehicles/RoundSaloon/RoundSaloonDove", "Vehicles/RoundSaloon/RoundSaloonSnowWine", "Vehicles/RoundSaloon/RoundSaloonSkisReed", "Vehicles/RoundSaloon/RoundSaloonWheel", "Vehicles/BubbleCar/BubbleCarIvory", "Vehicles/FamilyCar/FamilySaloonReed", "Vehicles/FamilyCar/FamilyEstateFawn", "Vehicles/FamilyCar/FamilyEstateSnowNight", "Vehicles/PostCoach/PostCoach", "Vehicles/PostCoach/PostCoachSnow", "Vehicles/PostCoach/PostCoachLoad", "Vehicles/DeliveryLorry/DeliveryLorry", "Vehicles/DeliveryLorry/DeliveryLorrySnow", "Vehicles/DeliveryLorry/DeliveryLorryLoad", "Vehicles/FarmTractor/FarmTractor", "Vehicles/FarmTractor/FarmTractorSnow", "Vehicles/FarmTractor/FarmTractorWheelRear", "Vehicles/PostCoach/PostCoachDoor", "Vehicles/PostCoach/PostCoachWheelRear" } },
         };
 
         // Every glTF material that names a colour map is on a submesh, with its three maps loaded
@@ -100,8 +106,10 @@ namespace OloEngine::Tests
             const fs::path root = TempDir() / "source";
             const fs::path package = TempDir() / "shipping";
             const fs::path pack = package / "Assets/AssetPack.olopack";
-            const fs::path folder = fs::path("Assets") / GetParam().Folder;
-            for (const char* sub : { GetParam().Folder, "Materials/Library" })
+            std::set<fs::path> folders{ "Materials/Library" };
+            for (const char* model : GetParam().Models)
+                folders.insert((fs::path("Models") / model).parent_path());
+            for (const fs::path& sub : folders)
             {
                 fs::create_directories(root / "Assets" / sub);
                 fs::copy(kestrel / "Assets" / sub, root / "Assets" / sub, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
@@ -115,7 +123,7 @@ namespace OloEngine::Tests
             std::vector<Part> parts;
             for (const char* model : GetParam().Models)
             {
-                const fs::path file = folder / (std::string(model) + ".gltf");
+                const fs::path file = fs::path("Assets/Models") / (std::string(model) + ".gltf");
                 parts.push_back({ file, Json::parse(std::ifstream(root / file)) });
             }
 

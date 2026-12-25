@@ -53,6 +53,7 @@ namespace OloEngine
         glm::vec2 TexCoord;
         f32 TexIndex;
         f32 TilingFactor;
+        f32 EncodeSRGB; // 1: the texture's samples are linear light, the target takes display-encoded colours
 
         // Editor-only
         int EntityID;
@@ -211,6 +212,7 @@ namespace OloEngine
                                              { ShaderDataType::Float2, "a_TexCoord" },
                                              { ShaderDataType::Float, "a_TexIndex" },
                                              { ShaderDataType::Float, "a_TilingFactor" },
+                                             { ShaderDataType::Float, "a_EncodeSRGB" },
                                              { ShaderDataType::Int, "a_EntityID" } });
         s_Data.QuadVertexArray->AddVertexBuffer(s_Data.QuadVertexBuffer);
 
@@ -245,6 +247,10 @@ namespace OloEngine
                               { ShaderDataType::Float4, "a_Border" },
                               { ShaderDataType::Float4, "a_Shadow" },
                               { ShaderDataType::Float4, "a_OffsetBlurIcon" },
+                              { ShaderDataType::Float4, "a_Outline" },
+                              { ShaderDataType::Float4, "a_Material" },
+                              { ShaderDataType::Float4, "a_LineDepth" },
+                              { ShaderDataType::Float4, "a_Line" },
                               { ShaderDataType::Int, "a_EntityID" } });
         s_Data.UIVertexArray->AddVertexBuffer(uiBuffer);
         s_Data.UIVertexArray->SetIndexBuffer(quadIB);
@@ -637,6 +643,7 @@ namespace OloEngine
             call.Kind = FlushBatchKind::Shape;
             call.Shader = s_Data.UIShader;
             call.Textures.push_back(s_Data.UIAtlas);
+            call.Textures.push_back(s_Data.Shapes.Material() ? s_Data.Shapes.Material() : s_Data.WhiteTexture);
             call.IndexCount = count * 6;
             call.VertexBufferBase = s_Data.Shapes.Data();
             call.VertexBufferSize = count * 4 * sizeof(UIShapeVertex);
@@ -782,7 +789,7 @@ namespace OloEngine
     void Renderer2D::DrawUIShape(glm::vec2 position, glm::vec2 size, const UIShape& shape, int entityID)
     {
         // Flush draws shapes first. A later panel must still cover earlier labels and images.
-        if (s_Data.Shapes.Full() || s_Data.QuadIndexCount > 0 || s_Data.TextIndexCount > 0)
+        if (!s_Data.Shapes.Takes(shape) || s_Data.QuadIndexCount > 0 || s_Data.TextIndexCount > 0)
         {
             NextBatch();
         }
@@ -856,6 +863,7 @@ namespace OloEngine
             s_Data.QuadVertexBufferPtr->TexCoord = textureCoords[i];
             s_Data.QuadVertexBufferPtr->TexIndex = textureIndex;
             s_Data.QuadVertexBufferPtr->TilingFactor = tilingFactor;
+            s_Data.QuadVertexBufferPtr->EncodeSRGB = 0.0f;
             s_Data.QuadVertexBufferPtr->EntityID = entityID;
             ++s_Data.QuadVertexBufferPtr;
         }
@@ -910,6 +918,7 @@ namespace OloEngine
             s_Data.QuadVertexBufferPtr->TexCoord = textureCoords[i];
             s_Data.QuadVertexBufferPtr->TexIndex = textureIndex;
             s_Data.QuadVertexBufferPtr->TilingFactor = tilingFactor;
+            s_Data.QuadVertexBufferPtr->EncodeSRGB = 0.0f;
             s_Data.QuadVertexBufferPtr->EntityID = entityID;
             ++s_Data.QuadVertexBufferPtr;
         }
@@ -919,7 +928,7 @@ namespace OloEngine
         ++s_Data.Stats.QuadCount;
     }
 
-    void Renderer2D::DrawQuad(const glm::mat4& transform, const Ref<Texture2D>& texture, const glm::vec2& uvMin, const glm::vec2& uvMax, const glm::vec4& tintColor, const int entityID)
+    void Renderer2D::DrawQuad(const glm::mat4& transform, const Ref<Texture2D>& texture, const glm::vec2& uvMin, const glm::vec2& uvMax, const glm::vec4& tintColor, const int entityID, const bool encodeSRGB)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -969,6 +978,7 @@ namespace OloEngine
             s_Data.QuadVertexBufferPtr->TexCoord = textureCoords[i];
             s_Data.QuadVertexBufferPtr->TexIndex = textureIndex;
             s_Data.QuadVertexBufferPtr->TilingFactor = 1.0f;
+            s_Data.QuadVertexBufferPtr->EncodeSRGB = encodeSRGB ? 1.0f : 0.0f;
             s_Data.QuadVertexBufferPtr->EntityID = entityID;
             ++s_Data.QuadVertexBufferPtr;
         }
@@ -1000,6 +1010,7 @@ namespace OloEngine
             s_Data.QuadVertexBufferPtr->TexCoord = textureCoords[i];
             s_Data.QuadVertexBufferPtr->TexIndex = textureIndex;
             s_Data.QuadVertexBufferPtr->TilingFactor = tilingFactor;
+            s_Data.QuadVertexBufferPtr->EncodeSRGB = 0.0f;
             s_Data.QuadVertexBufferPtr->EntityID = entityID;
             ++s_Data.QuadVertexBufferPtr;
         }
@@ -1053,6 +1064,7 @@ namespace OloEngine
             s_Data.QuadVertexBufferPtr->TexCoord = texCoords[i];
             s_Data.QuadVertexBufferPtr->TexIndex = textureIndex;
             s_Data.QuadVertexBufferPtr->TilingFactor = tilingFactor;
+            s_Data.QuadVertexBufferPtr->EncodeSRGB = 0.0f;
             s_Data.QuadVertexBufferPtr->EntityID = entityID;
             ++s_Data.QuadVertexBufferPtr;
         }

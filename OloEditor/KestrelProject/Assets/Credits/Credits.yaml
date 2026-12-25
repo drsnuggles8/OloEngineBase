@@ -18,6 +18,18 @@ Attributions:
     Licence: "Licence for Copernicus DEM instance COP-DEM-GLO-30-F Global 30m Full, Free & Open, Article 6(b) and 6(c)"
     LicenceUrl: "https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf"
     Data: Assets/Terrain/SliceValley/NOTICE.txt
+  - Subject: Mountain form (ridges, rock faces and the mountains around the valley)
+    Notice: "Data source: Bundesamt für Eich- und Vermessungswesen (BEV), ALS DTM, 1 m height raster, reference date 15 September 2024, CC BY 4.0. KESTREL resampled the heights, merged them with other elevation data at the borders, and derived slopes, rock and scree from them."
+    SourceUrl: "https://doi.org/10.48677/5f1a1cd9-1690-4b48-87ba-81016ce006fd"
+    Licence: "Creative Commons Attribution 4.0 International"
+    LicenceUrl: "https://creativecommons.org/licenses/by/4.0/"
+    Data: Assets/Menu/NOTICE.txt
+  - Subject: Alpine turf (the grain of open ground)
+    Notice: "Data source: Bundesamt für Eich- und Vermessungswesen (BEV), Digitales Orthophoto Farbe und Infrarot (DOP RGBI), Operat 2024260, flown 30 July 2024, CC BY 4.0. KESTREL took the brightness of eight patches of turf from it, evened it out and joined the pieces into a repeating tile."
+    SourceUrl: "https://doi.org/10.48677/01499a91-34b3-4a14-a728-89a0bd397529"
+    Licence: "Creative Commons Attribution 4.0 International"
+    LicenceUrl: "https://creativecommons.org/licenses/by/4.0/"
+    Data: Assets/Menu/NOTICE.txt
   - Subject: Monthly climate inputs (Zell am See and Schmittenhöhe)
     Notice: "Data source: GeoSphere Austria, CC BY 4.0. KESTREL aggregated the 1961–1990 monthly observations and converted humidity to a fraction."
     SourceUrl: "https://doi.org/10.60669/923n-p390"
@@ -30,6 +42,47 @@ Attributions:
     Licence: "Creative Commons Attribution 4.0 International"
     LicenceUrl: "https://creativecommons.org/licenses/by/4.0/"
     Data: Assets/Content/NOTICE.txt
+  - Subject: Lettering of the main menu and the loading picture (Jost)
+    Notice: "Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type)"
+    SourceUrl: "https://github.com/indestructible-type/Jost"
+    Licence: "SIL Open Font License, Version 1.1"
+    LicenceUrl: "https://openfontlicense.org"
+    Data: Assets/Credits/NOTICE.txt
+  - Subject: Lettering of the Alpine Enamel theme (Barlow Semi Condensed)
+    Notice: "Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)"
+    SourceUrl: "https://github.com/jpt/barlow"
+    Licence: "SIL Open Font License, Version 1.1"
+    LicenceUrl: "https://openfontlicense.org"
+    Data: Assets/Credits/NOTICE.txt
+  - Subject: Lettering of the Timber & Brass theme (Vollkorn)
+    Notice: "Copyright 2017 The Vollkorn Project Authors (https://github.com/FAlthausen/Vollkorn-Typeface)"
+    SourceUrl: "https://github.com/FAlthausen/Vollkorn-Typeface"
+    Licence: "SIL Open Font License, Version 1.1"
+    LicenceUrl: "https://openfontlicense.org"
+    Data: Assets/Credits/NOTICE.txt
+  - Subject: Lettering of the Timber & Brass theme (Alegreya Sans)
+    Notice: "Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans)"
+    SourceUrl: "https://github.com/huertatipografica/Alegreya-Sans"
+    Licence: "SIL Open Font License, Version 1.1"
+    LicenceUrl: "https://openfontlicense.org"
+    Data: Assets/Credits/NOTICE.txt
+  - Subject: Lettering of the Map & Notebook theme (Caveat)
+    Notice: "Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat)"
+    SourceUrl: "https://github.com/googlefonts/caveat"
+    Licence: "SIL Open Font License, Version 1.1"
+    LicenceUrl: "https://openfontlicense.org"
+    Data: Assets/Credits/NOTICE.txt
+  - Subject: Lettering of the Map & Notebook theme (Patrick Hand)
+    Notice: "Copyright (c) 2010-2012 Patrick Wagesreiter (mail@patrickwagesreiter.at)"
+    Licence: "SIL Open Font License, Version 1.1"
+    LicenceUrl: "https://openfontlicense.org"
+    Data: Assets/Credits/NOTICE.txt
+  - Subject: Lettering of the Map & Notebook theme (Courier Prime)
+    Notice: "Copyright 2015 The Courier Prime Project Authors (https://github.com/quoteunquoteapps/CourierPrime)."
+    SourceUrl: "https://github.com/quoteunquoteapps/CourierPrime"
+    Licence: "SIL Open Font License, Version 1.1"
+    LicenceUrl: "https://openfontlicense.org"
+    Data: Assets/Credits/NOTICE.txt
 
 # The allowlist. KESTREL is proprietary (PR #1919), so every licence here must permit commercial
 # distribution. Attribution: true means each asset under it names its Attributions entry (Credit),
@@ -48,6 +101,11 @@ Licences:
   - Id: CC-BY-4.0
     Name: "Creative Commons Attribution 4.0 International"
     Url: "https://creativecommons.org/licenses/by/4.0/"
+    Commercial: true
+    Attribution: true
+  - Id: OFL-1.1
+    Name: "SIL Open Font License, Version 1.1"
+    Url: "https://openfontlicense.org"
     Commercial: true
     Attribution: true
   - Id: Copernicus-DEM-GLO-30
@@ -79,6 +137,10 @@ Assets:
     Credit:
       - "Monthly climate inputs (Zell am See and Schmittenhöhe)"
       - "Daily climate calibration (Zell am See and Schmittenhöhe)"
+  - Path: Content/SliceValleyHistory.bin
+    Licence: CC-BY-4.0
+    Notice: Content/NOTICE.txt
+    Credit: "Daily climate calibration (Zell am See and Schmittenhöhe)"
   - Path: Content/NOTICE.txt
     Licence: CC-BY-4.0
     Notice: Content/NOTICE.txt
@@ -86,6 +148,29 @@ Assets:
       - "Monthly climate inputs (Zell am See and Schmittenhöhe)"
       - "Daily climate calibration (Zell am See and Schmittenhöhe)"
   - Path: Credits/
+    Licence: KESTREL-Proprietary
+  # The fonts themselves lie with the engine's, outside Assets/; this list of them stands for them
+  # here, so the register names their licence and the Credits page their authors.
+  - Path: Credits/NOTICE.txt
+    Licence: OFL-1.1
+    Notice: Credits/NOTICE.txt
+    Credit:
+      - "Lettering of the main menu and the loading picture (Jost)"
+      - "Lettering of the Alpine Enamel theme (Barlow Semi Condensed)"
+      - "Lettering of the Timber & Brass theme (Vollkorn)"
+      - "Lettering of the Timber & Brass theme (Alegreya Sans)"
+      - "Lettering of the Map & Notebook theme (Caveat)"
+      - "Lettering of the Map & Notebook theme (Patrick Hand)"
+      - "Lettering of the Map & Notebook theme (Courier Prime)"
+  # The main menu's pictures: drawn from both elevation sources and the turf photograph.
+  - Path: Menu/
+    Licence: CC-BY-4.0
+    Notice: Menu/NOTICE.txt
+    Credit:
+      - "Mountain form (ridges, rock faces and the mountains around the valley)"
+      - "Alpine turf (the grain of open ground)"
+      - "Terrain elevation (the vertical-slice valley)"
+  - Path: Menu/Shade.png
     Licence: KESTREL-Proprietary
   # Materials/ is a per-file root: one entry per library file, generated by
   # Tools/ArtPipeline/build_materials.py from seeded noise.
@@ -107,12 +192,6 @@ Assets:
   - {Path: Materials/Library/GalvanisedSteelNormal.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/GalvanisedSteelORM.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/GalvanisedSteelORM.png.oloimport, Licence: KESTREL-Proprietary}
-  - {Path: Materials/Library/GravelColor.png, Licence: KESTREL-Proprietary}
-  - {Path: Materials/Library/GravelColor.png.oloimport, Licence: KESTREL-Proprietary}
-  - {Path: Materials/Library/GravelNormal.png, Licence: KESTREL-Proprietary}
-  - {Path: Materials/Library/GravelNormal.png.oloimport, Licence: KESTREL-Proprietary}
-  - {Path: Materials/Library/GravelORM.png, Licence: KESTREL-Proprietary}
-  - {Path: Materials/Library/GravelORM.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/LarchBoardsColor.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/LarchBoardsColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/LarchBoardsNormal.png, Licence: KESTREL-Proprietary}
@@ -163,6 +242,18 @@ Assets:
   - {Path: Materials/Library/LimeRenderNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/LimeRenderORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/LimeRenderORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/BoardWallColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/BoardWallColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/BoardWallNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/BoardWallNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/BoardWallORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/BoardWallORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/GravelYardColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/GravelYardColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/GravelYardNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/GravelYardNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/GravelYardORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/GravelYardORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/RubbleStoneColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/RubbleStoneColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/RubbleStoneNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
@@ -205,12 +296,123 @@ Assets:
   - {Path: Materials/Library/TrimTimberNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimTimberORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimTimberORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVillageColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVillageColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVillageNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVillageNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVillageORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVillageORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimWindowColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimWindowColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimWindowNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimWindowNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimWindowORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimWindowORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/NOTICE.txt, Licence: KESTREL-Proprietary}
+  # The slopes' sheets, by Tools/ArtPipeline/build_slope_sheets.py.
+  - {Path: Materials/Library/TrimMachineColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimMachineColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimMachineNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimMachineNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimMachineORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimMachineORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimBoardsColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimBoardsColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimBoardsNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimBoardsNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimBoardsORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimBoardsORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimPropsColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimPropsColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimPropsNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimPropsNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimPropsORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimPropsORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSignsColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSignsColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSignsNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSignsNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSignsORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSignsORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSlopeColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSlopeColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSlopeNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSlopeNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSlopeORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimSlopeORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/CarPaintDoveColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintDoveColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintFarmColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintFarmColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintFawnColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintFawnColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintIvoryColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintIvoryColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintLorryColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintLorryColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintNightColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintNightColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintORM.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintORM.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintPostColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintPostColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintReedColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintReedColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintWineColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintWineColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimVehicleColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVehicleColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVehicleNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVehicleNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVehicleORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVehicleORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - Path: Models/Buildings/Church/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/Farmhouse/
+    Licence: KESTREL-Proprietary
+  - {Path: Materials/UI/ArrivalBus.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBus.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusLeft.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusLeft.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusRight.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusRight.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusUp.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusUp.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusDown.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ArrivalBusDown.png.oloimport, Licence: KESTREL-Proprietary}
+  # The map's lines are contours of the slice valley's elevation data.
+  - Path: Materials/UI/ContourMapColor.jpg
+    Licence: Copernicus-DEM-GLO-30
+    Notice: Terrain/SliceValley/NOTICE.txt
+    Credit: ["Terrain elevation (the vertical-slice valley)"]
+  - {Path: Materials/UI/ContourMapColor.jpg.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/PaperColor.jpg, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/PaperColor.jpg.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ParchmentColor.jpg, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/ParchmentColor.jpg.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/WoodDarkColor.jpg, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/WoodDarkColor.jpg.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/WoodLightColor.jpg, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/WoodLightColor.jpg.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/WoodUprightColor.jpg, Licence: KESTREL-Proprietary}
+  - {Path: Materials/UI/WoodUprightColor.jpg.oloimport, Licence: KESTREL-Proprietary}
   - Path: Models/Buildings/FirstAidHut/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/Gasthof/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/GroomerDepot/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/HayBarn/
     Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Hut/
     Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/Kiosk/
+    Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Parking/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/PumpHouse/
     Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Restaurant/
     Licence: KESTREL-Proprietary
@@ -220,24 +422,121 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Conifers/
     Licence: KESTREL-Proprietary
+  - Path: Models/GuestMovement.json
+    Licence: KESTREL-Proprietary
+  - Path: Models/Conifers/Spruce/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Conifers/Spruce/SpruceAtlasColor.png
+    Licence: CC0-1.0
+    Notice: Models/Conifers/Spruce/NOTICE.txt
+  - Path: Models/Conifers/Spruce/SpruceAtlasNormal.png
+    Licence: CC0-1.0
+    Notice: Models/Conifers/Spruce/NOTICE.txt
   - Path: Models/Lifts/DoubleChair/
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/README.md
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/RopeTow/
     Licence: KESTREL-Proprietary
+  - Path: Models/GroundCover/
+    Licence: KESTREL-Proprietary
   - Path: Models/Lifts/SingleChair/
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/TBar/
     Licence: KESTREL-Proprietary
+  - Path: Models/Machines/Groomer/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Machines/Hydrant/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Machines/SnowGun/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Machines/SnowRoller/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/ArrowBoard/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/AvalancheBoard/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/AvalancheFlag/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/ClosedRope/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/EdgePole/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/PisteMarker/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/QueueFence/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/Signpost/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/SnowFence/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/Barrels/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/Bench/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/DeckChair/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/Firewood/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/Flagpole/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/FloodlightMast/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/LampPost/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/Loudspeaker/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/MilkCans/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/RescueSled/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Rock/Crag/
+    Licence: CC0-1.0
+    Notice: Models/Rock/Crag/NOTICE.txt
+  - Path: Models/Rock/Faces/
+    Licence: CC0-1.0
+    Notice: Models/Rock/Faces/NOTICE.txt
   - Path: Models/Props/SkiRack/
     Licence: KESTREL-Proprietary
+  # Bodies, heads and hands from MakeHuman's CC0 data: github.com/makehumancommunity/makehuman at commit
+  # a8bc2d54ff0ac92e78ff71431b1023eda42bf482, and makehuman_system_assets_cc0.zip, SHA-256
+  # b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107. The clothes and gear are KESTREL's own (NOTICE.txt).
+  - Path: Models/People/
+    Licence: CC0-1.0
+    Notice: Models/People/NOTICE.txt
+  - Path: Models/Props/SkisInSnow/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/StationClock/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/TelephonePole/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/TerraceTable/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/WoodenSled/
+    Licence: KESTREL-Proprietary
   - Path: Models/Skier/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/BubbleCar/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/DeliveryLorry/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/FamilyCar/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/FarmTractor/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/PostCoach/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/README.md
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/RoundSaloon/
     Licence: KESTREL-Proprietary
   - Path: Scenes/
     Licence: KESTREL-Proprietary
   - Path: Scripts/
     Licence: KESTREL-Proprietary
+  - Path: Terrain/Ground/
+    Licence: CC0-1.0
+    Notice: Terrain/Ground/NOTICE.txt
   - Path: Terrain/SliceValley/
     Licence: Copernicus-DEM-GLO-30
     Notice: Terrain/SliceValley/NOTICE.txt

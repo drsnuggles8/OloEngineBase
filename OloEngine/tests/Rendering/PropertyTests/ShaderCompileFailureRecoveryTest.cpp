@@ -377,17 +377,18 @@ namespace OloEngine::Tests
             glDeleteTextures(1, &target);
         }
 
-        void CheckFailedReload(const char* vertex, const char* fragment, u64 expectedLinks)
+        // `firstStage` is the #type of the rejected edit's first stage.
+        void CheckFailedReload(const char* first, const char* fragment, u64 expectedLinks, const char* firstStage = "vertex")
         {
             ScopedDisableShaderCache noCache;
             ScopedIndexedGLState indexed;
             GLStateGuard guard("ShaderCompileFailureRecovery", GLStateGuard::Policy::Restore);
             const auto path = TempFile("ReloadKeepsProgram.glsl");
-            const auto write = [&](const char* vs, const char* fs)
+            const auto write = [&](const char* source, const char* fs, const char* stage = "vertex")
             {
                 std::ofstream out(path, std::ios::binary | std::ios::trunc);
-                out << "#type vertex\n"
-                    << vs << "#type fragment\n"
+                out << "#type " << stage << "\n"
+                    << source << "#type fragment\n"
                     << fs;
             };
             write(kPointVertexSrc, kTintFragmentSrc);
@@ -417,7 +418,7 @@ namespace OloEngine::Tests
             tint->Unbind();
             registry->SetUniformBuffer("Tint", tint);
 
-            write(vertex, fragment);
+            write(first, fragment, firstStage);
             ASSERT_NE(OpenGLShader::ComputeContentHash(file), hash);
             const auto links = ShaderPreparationCounters::Get().Snapshot().ProgramLinks;
             EXPECT_FALSE(shader->Reload());
@@ -523,21 +524,22 @@ namespace OloEngine::Tests
     TEST(ShaderCompileFailureRecovery, GraphicsLinkFailureKeepsTheLiveProgram)
     {
         OLO_ENSURE_GPU_OR_SKIP();
-        // Both stages compile alone. Only GL sees the incompatible types at
-        // location zero, after reflection has discovered Tint at a new slot.
+        // Both stages compile alone, and reflection has discovered Tint at a new slot
+        // before GL sees the program. A tessellation evaluation stage in a non-separable
+        // program with no vertex stage fails LinkProgram (OpenGL 4.6 core, 7.3). Mismatched
+        // varying types would not do: Mesa links SPIR-V stages without comparing them.
         CheckFailedReload(R"(
             #version 450 core
-            layout(location = 0) flat out ivec4 v_Color;
-            void main() { gl_Position = vec4(1.0); v_Color = ivec4(1); }
+            layout(triangles, equal_spacing, ccw) in;
+            void main() { gl_Position = vec4(gl_TessCoord, 1.0); }
         )",
                           R"(
             #version 450 core
-            layout(location = 0) flat in vec4 v_Color;
             layout(std140, binding = 14) uniform Tint { vec4 u_Color; };
             layout(location = 0) out vec4 o_Color;
-            void main() { o_Color = u_Color * v_Color; }
+            void main() { o_Color = u_Color; }
         )",
-                          1);
+                          1, "tess_evaluation");
     }
 
     TEST(ShaderCompileFailureRecovery, MissingComputeIncludeCanBeRepairedByName)

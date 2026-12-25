@@ -867,8 +867,9 @@ namespace OloEngine
         }
 
         // Capture the center of mass BEFORE mutating so NotifyShapeChanged computes the
-        // correct position delta (SetHeights can shift the height field's COM).
-        const JPH::RVec3 prevCOM = bodyInterface.GetCenterOfMassPosition(bodyID);
+        // correct position delta. The SHAPE's own, not the body's place in the world: Jolt
+        // moves the body by the difference, so a terrain away from the origin would jump.
+        const JPH::Vec3 prevCOM = heightField->GetCenterOfMass();
 
         JPH::TempAllocatorMalloc allocator;
         WakeBodiesOnTerrain(*m_JoltSystem, bodyID);
