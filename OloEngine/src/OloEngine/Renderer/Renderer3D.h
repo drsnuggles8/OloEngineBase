@@ -737,7 +737,7 @@ namespace OloEngine
         // the frame clock alone.
         static void ResetSceneState();
         // Whether any pass on any view still holds a world cache
-        // (RenderGraphNode::HoldsWorldCache). False right after ResetSceneState.
+        // (RenderGraphNode::HoldsWorldCache), or MountainShadeMap does. False right after ResetSceneState.
         [[nodiscard]] static bool HoldsWorldCache();
         static void ResetGPUScene();
         [[nodiscard]] static const GPUSceneFrameStats& GetGPUSceneStats();

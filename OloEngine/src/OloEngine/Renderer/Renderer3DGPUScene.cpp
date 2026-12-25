@@ -10,6 +10,7 @@
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/MountainShadeMap.h"
 #include "OloEngine/Renderer/Occlusion/OcclusionQueryPool.h"
 #include "OloEngine/Renderer/Occlusion/OcclusionState.h"
 #include "OloEngine/Renderer/Passes/GpuPathTracerPass.h"
@@ -1373,6 +1374,8 @@ namespace OloEngine
         // The snow depth field is the process-wide one of the same kind:
         // snowfall and footprints accumulated over the previous world's ground.
         SnowAccumulationSystem::Reset();
+        // So are the shade between mountains and the heights it is made from (#2173).
+        MountainShadeMap::Shutdown();
         // The decal diagnostic's target is an entity of the previous world,
         // and each view has its own.
         ForEachView([]()
@@ -1400,7 +1403,7 @@ namespace OloEngine
 
     bool Renderer3D::HoldsWorldCache()
     {
-        bool holds = false;
+        bool holds = MountainShadeMap::HoldsWorldCache();
         ForEachView(
             [&holds]()
             {

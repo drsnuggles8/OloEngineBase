@@ -134,7 +134,10 @@ namespace OloEngine
         void ReleaseTexture()
         {
             if (s_Data.Texture)
+            {
                 CommandDispatch::InvalidateTextureBinding(s_Data.Texture->GetRHIHandle());
+                CommandDispatch::SetMountainShadeTexture({});
+            }
             s_Data.Texture = nullptr;
             s_Data.Side = 0;
             s_Data.Ready = false;
@@ -346,5 +349,10 @@ namespace OloEngine
         const auto quality = s_Data.Quality;
         s_Data = Data{};
         s_Data.Quality = quality;
+    }
+
+    bool MountainShadeMap::HoldsWorldCache()
+    {
+        return s_Data.Ground.Near || s_Data.Ground.Wide || s_Data.Texture || s_Data.Task || s_Data.Job || s_Data.Copying;
     }
 } // namespace OloEngine

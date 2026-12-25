@@ -79,7 +79,10 @@ namespace OloEngine
         // For a pass that runs after something else has used the slot.
         static void BindForShading();
 
-        // Free the texture and wait for the worker. Safe to call twice.
+        // Free the texture and the heights, and wait for the worker; the quality stays. Safe to
+        // call twice. Renderer3D::ResetSceneState calls it too: the next world starts without this one's ridges.
         static void Shutdown();
+        // Whether anything of a world is held (Renderer3D::HoldsWorldCache).
+        [[nodiscard]] static bool HoldsWorldCache();
     };
 } // namespace OloEngine
