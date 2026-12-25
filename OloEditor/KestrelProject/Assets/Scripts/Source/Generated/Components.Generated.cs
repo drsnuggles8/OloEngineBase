@@ -19,6 +19,8 @@ namespace Kestrel
 		public uint DistressSetting => InternalCalls.KestrelEconomyComponent_GetDistressSetting(Entity.ID);
 
 		public uint MarketPercent => InternalCalls.KestrelEconomyComponent_GetMarketPercent(Entity.ID);
+
+		public uint KnownBasisPoints => InternalCalls.KestrelEconomyComponent_GetKnownBasisPoints(Entity.ID);
 	}
 
 	public partial class KestrelGeoReferenceComponent : OloEngine.Component
