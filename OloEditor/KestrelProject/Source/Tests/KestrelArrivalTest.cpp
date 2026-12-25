@@ -683,7 +683,7 @@ namespace Kestrel::Tests
         {
             ValleyVisuals::PlaceCoaches(world.Valley, &guests, config, now, coaches);
             ASSERT_EQ(coaches.Num(), 10);
-            const auto figure = ValleyVisuals::Person(world.Valley, guest, now, { .From = static_cast<f64>(guest.Since), .AtOnce = true, .Coaches = coaches, .Calendar = config });
+            const auto figure = ValleyVisuals::Person(world.Valley, guest, now, { .From = static_cast<f64>(guest.Since), .AtOnce = true, .Coaches = std::span<const ValleyVisuals::Coach>(coaches.GetData(), static_cast<sizet>(coaches.Num())), .Calendar = config });
             if (!figure)
                 break;
             if (before)
