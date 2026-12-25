@@ -78,6 +78,12 @@ namespace OloEngine::Tests
     /// silently escaping.
     [[nodiscard]] std::filesystem::path TempFile(std::string_view name);
 
+    /// Delete `dir` (a path `TempDir()` returned in this test) as soon as the current test has ended, instead of
+    /// at process exit. For cases that stage hundreds of megabytes: a suite of them otherwise holds every copy at
+    /// once, which filled a 3 GB `/tmp`, and a run that is killed leaves them all behind.
+    /// `--olo-keep-temp` still keeps everything. Needs `RegisterCleanSlateListener()`.
+    void RemoveAtTestEnd(const std::filesystem::path& dir);
+
     /// Arm the clean-slate behaviour described on `TempDir()`. Call once from
     /// `main()` before `RUN_ALL_TESTS()`, alongside the other global listeners.
     void RegisterCleanSlateListener();

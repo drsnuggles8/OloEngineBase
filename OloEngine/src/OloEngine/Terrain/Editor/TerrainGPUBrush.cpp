@@ -210,7 +210,7 @@ namespace OloEngine
 
         // The GPU heightmap is now ahead of the CPU mirror. Nothing is read back
         // here; the next CPU consumer pays for exactly one sync.
-        terrainData.MarkGPUModified();
+        terrainData.MarkGPUModified(glm::uvec4(rect.X, rect.Y, rect.X + rect.Width, rect.Y + rect.Height));
 
         dirty.X = rect.X;
         dirty.Y = rect.Y;
