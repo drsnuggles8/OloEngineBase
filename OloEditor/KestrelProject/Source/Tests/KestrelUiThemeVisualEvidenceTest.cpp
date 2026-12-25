@@ -412,6 +412,7 @@ namespace Kestrel::Tests
                     said({ 25, "PointerLiftWithoutReturn" }, liftId);
                     said({ 25, "PointerPisteWithoutSnow" }, pisteId);
                     said({ 8, "PisteWithoutSnow" }, pisteId);
+                    said({ 13, "NobodyComes" }, liftId);
                     ASSERT_NO_FATAL_FAILURE(submit(Lifts::kSetOperatorLimitCommand, Lifts::SetOperatorLimitCommand{ 0 }));
                     said({ 25, "PointerStoppedLift" }, liftId);
                     said({ 8, "StoppedLift" }, liftId);

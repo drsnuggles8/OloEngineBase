@@ -113,6 +113,8 @@ namespace Kestrel.UI
             var problems = new List<ResortProblem>(source.Problems);
             if ((view as IDemandView)?.Nobody is ResortProblem nobody)
             {
+                // For want of snow it stands for the snow's row, too.
+                problems.RemoveAll(problem => problem.Cause == NoSnow && Array.Exists(problem.Things, thing => Array.IndexOf(nobody.Things, thing) >= 0));
                 int first = problems.FindIndex(problem => problem.Level != ProblemLevel.Serious);
                 problems.Insert(first < 0 ? problems.Count : first, nobody);
             }

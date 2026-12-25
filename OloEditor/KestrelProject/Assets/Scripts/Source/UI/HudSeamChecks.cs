@@ -336,6 +336,10 @@ namespace Kestrel.UI
             Expect(!problems[2].HasPlace && problems[2].Things.Length == 0, "the guests' trouble has no place");
             Expect(problems[2].DailyEvent == "Guests go home hungry." && problems[0].DailyEvent.Length == 0, "what the feed says once a day");
             ExpectEqual("It has no operator.", ProblemList.WhyOf(problems, 14), "the Built tab names every one of them");
+            var closedToday = new ClockOnly { Wrong = Array.Empty<ResortProblem>() };
+            closedToday.Placed.Add(new PlacedThing { Id = 42, Name = "Ticket office", Closures = BuildingClosures.Daily });
+            closedToday.Says[42] = new[] { new ResortProblem(ProblemLevel.Expected, "Ticket office is closed for now", "Closed for the day.", "") };
+            ExpectEqual("Closed for the day.", BuildMenuModel.Built(new[] { PlacedTicketOfficeFixture() }, closedToday)[0].Reason, "one closed for the day says so in the Built tab, though it is no problem");
             Expect(ProblemList.WhyOf(problems, 15) == null && ProblemList.WhyOf(null, 14) == null, "and nothing about a thing that works");
             ExpectEqual(0, ProblemList.Parse("", line => -1).Count, "nothing is wrong");
             ExpectEqual(0, ProblemList.Collect(new ClockOnly()).Count, "a view that knows of no problems has none");
@@ -425,6 +429,7 @@ namespace Kestrel.UI
             ExpectEqual(0, After(600, one, Of(ProblemLevel.Note, 0, 2)), "a note waits in the list");
             ExpectEqual(0, After(600, one, new ResortProblem(ProblemLevel.Warning, "Guests: icy runs", "It costs 0.6 stars today.", "Groom.", cause: 21)), "the rating's panel tells what costs stars");
             ExpectEqual(1, After(600, both), "another lift in the same row is news");
+            Expect(events.All[0].SubjectBuilding == 3 && events.All[0].SubjectLiftId < 0, "and a click goes to that one, not to the first of the row");
             ExpectEqual(1, After(600, Of(ProblemLevel.Serious, 5, 3)), "the first of a row is repaired: nothing began");
             ExpectEqual(1, After(600, both), "and it comes back within the hour");
             ExpectEqual(2, After(600, both, Of(ProblemLevel.Serious, 9, 1)), "another cause at the same lift is news");
@@ -910,16 +915,28 @@ namespace Kestrel.UI
             Expect(Nobody(noWay) == null, "as the lifts open the counts are the day before's");
             view.NowSeconds = nine;
             ResortProblem? snow = Nobody(noWay);
-            ExpectEqual("Larch Meadow lacks snow.", snow?.Why, "the snow, as the piste's own row has it");
+            ExpectEqual("Larch Meadow lacks snow. Why.", snow?.Why, "the snow, as the piste's own row has it");
+            Expect(snow?.Level == ProblemLevel.Warning, "the winter does it: a warning, like the piste without snow");
             ExpectEqual("It usually opens in about 7 days.", snow?.Advice, "with its days, and nothing called help");
             ExpectEqual(run, snow?.Building, "and it shows the run");
             List<ResortProblem> list = Look(view.Now);
-            Expect(list.Count == 2 && list[0].What == NobodyComes.What && list[0].Level == ProblemLevel.Serious, "the worst first");
+            Expect(list.Count == 1 && list[0].What == NobodyComes.What, "one row for one cause: the piste's own is in it");
+            view.Wrong = new[] { untested, dry };
+            list = Look(view.Now);
+            Expect(list.Count == 2 && list[0].What == NobodyComes.What && list[1].What == untested.What, "and nothing else goes");
+            view.Wrong = new[] { dry };
             ExpectEqual(1, Told("Nobody comes today. Larch Meadow lacks snow."), "told once that day");
             Look(51 * day + 9 * hour);
             ExpectEqual(1, Told(NobodyComes.What), "the next day's takes its place");
             ExpectEqual(52, (int)(ResortDate.DayIndex(events.All[events.All.Count - 1].When.Year, events.All[events.All.Count - 1].When.Month, events.All[events.All.Count - 1].When.Day) -
                                   ResortDate.DayIndex(1950, 1, 1)) + 1, "with its date");
+            int told = Told("Larch Meadow lacks snow");
+            view.Demand = null;
+            ExpectEqual(1, Look(51 * day + 14 * hour).Count, "without it the piste has its row again");
+            ExpectEqual(told, Told("Larch Meadow lacks snow"), "which is no news");
+            view.Demand = new DemandToday(80, 0, 500, 500);
+            view.NowSeconds = 51 * day + 9 * hour;
+            Look(view.Now);
             view.ClosedReturn = run;
             view.Says[run] = new[] { unopened };
             ResortProblem? shut = Nobody(noWay);
@@ -942,7 +959,7 @@ namespace Kestrel.UI
             view.PisteIds.Remove(5);
             view.Says[run] = new[] { dry };
             view.Says[8] = new[] { new ResortProblem(ProblemLevel.Warning, "Far Run lacks snow", "Why.", "", -1, 8, -1, ProblemList.NoSnow, new[] { 8UL }), Row(ProblemLevel.Warning, ProblemList.NoReturn, 8, "Far Run has no way back", "") };
-            ExpectEqual("Larch Meadow lacks snow.", Nobody(noWay)?.Why, "not the one nobody gets to, though it has more snow");
+            ExpectEqual("Larch Meadow lacks snow. Why.", Nobody(noWay)?.Why, "not the one nobody gets to, though it has more snow");
             view.PisteIds.Remove(8);
             view.Says.Remove(run);
             ExpectEqual("Lift #3 is out of guests' reach.", Nobody(Row(ProblemLevel.Note, ProblemList.NoAccess, lift, "Lift #3 is out of guests' reach", "Start a lift where guests arrive."))?.Why, "too far away");
@@ -957,6 +974,9 @@ namespace Kestrel.UI
             view.Demand = new DemandToday(80, 0, 500, 500);
             ResortProblem noOperator = Row(ProblemLevel.Serious, 5, lift, "Lift #3 does not run", "Hire more operators in its details, or as many as needed.");
             Expect(Nobody(noOperator) == null, "a lift that stands still has its own row");
+            view.Says[run] = new[] { dry };
+            Expect(Nobody(noWay, noOperator) == null, "also when its piste lacks snow: that is not the only reason");
+            view.Says.Remove(run);
             view.Placed.Add(new PlacedThing { Id = 6, Name = "Lift #6" });
             view.LiftIds.Add(6);
             Expect(Nobody(noOperator)?.Why.Contains("this morning") == true, "and does not speak for one that runs");
@@ -1034,7 +1054,7 @@ namespace Kestrel.UI
             public long BuildCost => 0;
             public ResortDate? Built { get; set; }
             public BuildingLifecycle? Lifecycle { get; set; } = BuildingLifecycle.Open;
-            public BuildingClosures Closures => BuildingClosures.None;
+            public BuildingClosures Closures { get; set; }
             public (int Opens, int Closes)? OperatingHours => null;
             public OloEngine.Vector3 Center => OloEngine.Vector3.Zero;
             public OloEngine.Vector3 Size => OloEngine.Vector3.Zero;
