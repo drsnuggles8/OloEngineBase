@@ -183,7 +183,8 @@ namespace Kestrel::Tests
 
         if (film)
         {
-            const View view = strategy("Film", on(bend, 0.0f), 55.0f);
+            // The last stretch, in the open: from beside the finish up to the last bend.
+            const View view{ "Film", on(last, 7.0f) + glm::vec3(16.0f, 0.0f, 10.0f), on(last - 24, 1.0f) };
             for (int i = 0; i < kWarmupFrames; ++i)
                 device.Frame([&]()
                              { frame(view, 1.0f / 60.0f); });
