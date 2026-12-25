@@ -1,0 +1,66 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2147).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+# The other five paints of each car are descriptors on the same buffer, written with it.
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: FarmTractor.gltf
+      Kind: HeavyVehicle
+      Size: [1.7, 1.79, 2.72]
+      Footprint: [-0.85, -1.05, 0.85, 1.3]
+      CloseUps:
+        - [2.5, 1.5, 3.1, 0.02, 0.78, 0.1, 32]
+        - [1.25, 1.35, 2.35, 0.16, 0.86, 0.85, 42]
+        - [-2.2, 1.65, -2.75, 0, 0.74, -0.22, 34]
+        - [1.5, 1.95, -1.9, 0, 1.0, -0.45, 38]
+      Notes:
+        Good: >-
+          A small tractor with a round sieve for a mouth, lamps on arms, finned cylinders, injection pump and pipes under the bonnet, a seat on its spring, a bench on one guard and a tool box on the other, field tyres with lugs under snow chains whose links are modelled.
+        Not there yet: >-
+          Lamps do not light; nobody sits on it; the steering does not turn.
+        Made in: >-
+          about 45 minutes of agent session on the lorry's kit.
+    - Mesh: FarmTractorSnow.gltf
+      Kind: HeavyVehicle
+      Size: [1.7, 1.79, 2.72]
+      Footprint: [-0.85, -1.05, 0.85, 1.3]
+      CloseUps:
+        - [2.3, 1.95, 2.9, 0, 0.85, 0, 34]
+        - [1.5, 1.95, -1.9, 0, 1.0, -0.45, 38]
+      Notes:
+        Good: >-
+          The same tractor after a night's snow: on bonnet, guards, bench, tool box and seat.
+        Not there yet: >-
+          The snow has one shape.
+        Made in: >-
+          part of the tractor.
+    - Mesh: FarmTractorWheelFront.gltf
+      Kind: Wheel
+      Size: [0.15, 0.33, 0.66]
+      Footprint: [-0.1, -0.35, 0.1, 0.35]
+      CloseUps:
+        - [0.8, 0.35, 0.6, 0, 0, 0, 42]
+        - [-0.8, 0.35, 0.6, 0, 0, 0, 42]
+      Notes:
+        Good: >-
+          The small wheel, seen from both sides: its back has a rim and a brake drum. Pivot in the axle's middle, outer side to +X.
+        Not there yet: >-
+          No game code turns it yet.
+        Made in: >-
+          part of the tractor.
+    - Mesh: FarmTractorWheelRear.gltf
+      Kind: Wheel
+      Size: [0.32, 0.62, 1.26]
+      Footprint: [-0.2, -0.65, 0.2, 0.65]
+      CloseUps:
+        - [1.4, 0.55, 1.05, 0, 0, 0, 44]
+        - [0.7, 0.9, 1.5, 0, 0.1, 0, 44]
+      Notes:
+        Good: >-
+          The large wheel: a field tyre with sixteen lugs on each side under a snow chain, link by link. Pivot in the axle's middle, outer side to +X.
+        Not there yet: >-
+          No game code turns it yet; the chain cannot be taken off.
+        Made in: >-
+          part of the tractor.

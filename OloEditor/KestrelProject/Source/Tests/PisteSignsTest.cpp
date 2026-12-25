@@ -221,7 +221,7 @@ namespace Kestrel::Tests
             ASSERT_NE(network, nullptr);
             const auto onGround = [&](glm::vec3 p)
             {
-                const auto ground = C::GroundHeight(scene, { p.x, p.z });
+                const auto ground = C::ReadDrawnHeight(scene, *C::Find(scene), { p.x, p.z });
                 ASSERT_TRUE(ground) << name;
                 EXPECT_NEAR(p.y, *ground, 0.01f) << name << ": a sign in the air or under the snow";
             };
@@ -788,7 +788,7 @@ namespace Kestrel::Tests
                     EXPECT_NEAR(std::abs(left.y - right.y), 1.2f, 0.02f) << "the case needs a slope";
                     for (const glm::vec3 foot : { left, right })
                     {
-                        const auto ground = C::GroundHeight(*m_Scene, { foot.x, foot.z });
+                        const auto ground = C::ReadDrawnHeight(*m_Scene, *C::Find(*m_Scene), { foot.x, foot.z });
                         ASSERT_TRUE(ground);
                         EXPECT_NEAR(foot.y, *ground, 0.02f);
                         ++pickets;

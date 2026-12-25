@@ -85,6 +85,7 @@ void main()
 #version 450 core
 
 #include "include/BindlessHeap.glsl"
+#include "include/SrgbEncode.glsl"
 #ifdef OLO_BINDLESS
 #define u_Texture OLO_HEAP_TEX_2D(0)
 #define u_Material OLO_HEAP_TEX_2D(1)
@@ -406,11 +407,11 @@ void main()
     float tileSize = v_Material.x;
     if (tileSize > 0.0)
     {
-        vec3 material = texture(u_Material, v_Local / tileSize).rgb;
+        // v_Local's y points down and a texture's v points up: a file is loaded with its bottom row first.
+        vec3 material = texture(u_Material, vec2(v_Local.x, -v_Local.y) / tileSize).rgb;
         // UI colours are display-encoded; an sRGB texture reads back as linear light.
         if (v_LineDepth.w > 0.5)
-            material = mix(12.92 * material, 1.055 * pow(max(material, vec3(1e-6)), vec3(1.0 / 2.4)) - 0.055,
-                           step(vec3(0.0031308), material));
+            material = oloLinearToSrgb(material);
         fill.rgb *= material;
     }
     float hatch = v_Material.y;

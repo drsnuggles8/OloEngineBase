@@ -51,6 +51,17 @@ namespace OloEngine
         std::swap(m_Trails[a], m_Trails[b]);
     }
 
+    void ParticleTrailData::Rebase(const glm::vec3& shift)
+    {
+        for (auto& trail : m_Trails)
+        {
+            for (u32 i = 0; i < trail.m_Count; ++i)
+            {
+                trail.Get(i).Position += shift;
+            }
+        }
+    }
+
     void ParticleTrailData::ClearTrail(u32 particleIndex)
     {
         if (particleIndex < m_Trails.Num())
