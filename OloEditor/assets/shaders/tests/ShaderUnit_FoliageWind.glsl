@@ -39,7 +39,7 @@ void main()
         // per-plant modulation every layer takes (#1502).
         vec3 actual = foliageWindOffset(vertex, pivot, pivot.xz, 1.0, u_Time);
         vec3 expected = foliageStillAirSway(pivot.xz, u_Time, u_WindSpeed, u_WindStrength, vertex.y) *
-                        (0.8 + 0.2 * sin(u_Time * u_WindSpeed * 0.8 + 1.0));
+                        (0.7 + 0.3 * sin(u_Time * u_WindSpeed * (0.8 + 0.4 * fract(7.31)) + 1.0));
         o_Result = vec4(actual - expected, 1.0);
         return;
     }
@@ -60,7 +60,7 @@ void main()
         FoliageDeformation actual = foliageDeform(vec3(0.0), vertex, pivot, 1.0, mat4(1.0), mat4(1.0));
         float gust = 1.0 + u_WindGust.x * sin(u_Time * u_WindGust.y * 6.2831853 - pivot.x * 0.05);
         vec3 expected = u_WindDirection.xyz * min(100.0 * gust, 20.0) * u_WindStrength * vertex.y * 0.1 *
-                        (0.8 + 0.2 * sin(u_Time * u_WindSpeed * 0.8 + 1.0));
+                        (0.7 + 0.3 * sin(u_Time * u_WindSpeed * (0.8 + 0.4 * fract(7.31)) + 1.0));
         o_Result = vec4(actual.Current - expected, 1.0);
         return;
     }

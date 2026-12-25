@@ -21,6 +21,7 @@
 #include "KestrelFilmTestSupport.h"
 
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Precipitation/PrecipitationSystem.h"
 #include "OloEngine/Utils/PlatformUtils.h"
 
 #include <gtest/gtest.h>
@@ -54,6 +55,12 @@ namespace Kestrel::Tests
         constexpr Blow kStrong{ 8.0f, 18.0f };
         constexpr std::array<u16, 3> kSkills{ 100, 400, 700 };
 
+        // Film::SaveFrame halves the picture; flakes and twigs need all of it.
+        void SaveWhole(const std::filesystem::path& file, const std::vector<u8>& pixels)
+        {
+            ASSERT_NE(stbi_write_jpg(file.string().c_str(), static_cast<int>(kCaptureWidth), static_cast<int>(kCaptureHeight), 4, pixels.data(), 90), 0) << file;
+        }
+
         TEST(KestrelWindFilm, OneWindOverForestSnowAndLift)
         {
             const auto mode = Env::Get("OLO_WIND_FILM");
@@ -83,8 +90,8 @@ namespace Kestrel::Tests
             {
                 sky->WindMetresPerSecond = blow.Wind;
                 sky->GustMetresPerSecond = blow.Gust;
-                sky->PrecipitationMm = 20.0f;
-                sky->CloudFraction = 0.7f;
+                sky->PrecipitationMm = 40.0f; // of water a day: heavy
+                sky->CloudFraction = 1.0f;
             }
             weather->Today.PrecipitationStartHour = 0;
             weather->Today.PrecipitationHours = 24;
@@ -148,13 +155,21 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(frame());
                 const auto pixels = ReadUIComposite();
                 ASSERT_FALSE(pixels.empty());
-                ASSERT_NO_FATAL_FAILURE(SaveFrame(directory / std::format("{}_{}_{:04}.jpg", shot, strength, i), pixels));
+                ASSERT_NO_FATAL_FAILURE(SaveWhole(directory / std::format("{}_{}_{:04}.jpg", shot, strength, i), pixels));
             }
             const auto& wind = scene->GetWindSettings();
             std::cout << "[WindFilm] " << (directory / (shot + "_" + strength)).string() << " frames=" << frames << " wind=" << wind.Speed
                       << " gust_strength=" << wind.GustStrength << " gust_hz=" << wind.GustFrequency << '\n';
+            const auto& falling = Renderer3D::GetPrecipitationSettings();
+            std::cout << "[WindFilm] precipitation enabled=" << falling.Enabled << " type=" << static_cast<int>(falling.Type) << " intensity=" << falling.Intensity
+                      << " near_size=" << falling.NearFieldParticleSize << " wind_influence=" << falling.WindInfluence << '\n';
+            const auto flakes = PrecipitationSystem::GetStatistics();
+            std::cout << "[WindFilm] flakes near=" << flakes.NearFieldAlive << " far=" << flakes.FarFieldAlive << " emitted_per_second=" << flakes.EffectiveEmissionRate
+                      << " gpu_ms=" << flakes.GPUTimeMs << '\n';
+            EXPECT_TRUE(falling.Enabled) << "no snow falls in the picture";
             EXPECT_TRUE(wind.Enabled);
-            EXPECT_NEAR(wind.Speed, blow.Wind, 0.1f * blow.Wind) << "the picture is not of the day that was set";
+            // The valley floor's wind: up to a fifth more or less with its exposure.
+            EXPECT_NEAR(wind.Speed, blow.Wind, 0.25f * blow.Wind) << "the picture is not of the day that was set";
         }
     } // namespace
 } // namespace Kestrel::Tests

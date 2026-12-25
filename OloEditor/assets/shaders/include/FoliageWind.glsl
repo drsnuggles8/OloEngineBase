@@ -37,7 +37,9 @@ vec3 foliageWindOffset(vec3 vertex, vec3 root, vec2 localRootXZ, float phase, fl
     {
         trunk = foliageStillAirSway(localRootXZ, time, u_WindSpeed, u_WindStrength, bend);
     }
-    trunk *= 0.8 + 0.2 * sin(time * u_WindSpeed * 0.8 + phase);
+    // Each plant rocks in the gust in a rhythm of its own, so neighbours do not move in step.
+    float rhythm = 0.8 + 0.4 * fract(phase * 7.31);
+    trunk *= 0.7 + 0.3 * sin(time * u_WindSpeed * rhythm + phase);
     // Macro gust phase is spatially coherent. Identity only modulates smaller
     // branch/leaf modes, so adjacent plants share gusts without moving in lockstep.
     float branchMask = h * h;
