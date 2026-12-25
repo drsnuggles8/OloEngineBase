@@ -54,8 +54,10 @@ namespace Kestrel.UI
         public readonly ProblemLevel Level;
         public readonly string What;
         public readonly string Why;
-        /// <summary>Empty where nothing needs to be done.</summary>
+        /// <summary>Empty where the player has nothing to do.</summary>
         public readonly string Helps;
+        /// <summary>What happens without the player, where nothing they can do helps.</summary>
+        public readonly string Outlook;
         /// <summary>The lift or the placed thing to show: -1 and 0 for a problem of the whole resort.</summary>
         public readonly int Lift;
         public readonly ulong Building;
@@ -69,12 +71,13 @@ namespace Kestrel.UI
         internal readonly string DailyEvent;
 
         public ResortProblem(ProblemLevel level, string what, string why, string helps, int lift = -1, ulong building = 0, long weight = 0,
-                             uint cause = 0, ulong[] things = null, string dailyEvent = "")
+                             uint cause = 0, ulong[] things = null, string dailyEvent = "", string outlook = "")
         {
             Level = level;
             What = what;
             Why = why;
             Helps = helps ?? "";
+            Outlook = outlook ?? "";
             Lift = lift;
             Building = building;
             Weight = weight;
@@ -82,6 +85,9 @@ namespace Kestrel.UI
             Things = things ?? Array.Empty<ulong>();
             DailyEvent = dailyEvent ?? "";
         }
+
+        /// <summary>The line under the reason: what helps, or else the outlook. Empty when there is neither.</summary>
+        public string Advice => Helps.Length > 0 ? "Helps: " + Helps : Outlook;
 
         public bool HasPlace => Lift >= 0 || Building != 0;
     }
@@ -115,7 +121,7 @@ namespace Kestrel.UI
         internal static string Describe(ProblemText text, uint value, float metres = 0) =>
             InternalCalls.Problems_GetWords((uint)text, value, metres) ?? "";
 
-        /// <summary>The module's rows: "level, cause, lift, things, weight, what, why, helps, daily event", separated by
+        /// <summary>The module's rows: "level, cause, lift, things, weight, what, why, helps, outlook, daily event", separated by
         /// tabs. <paramref name="hudLift"/> turns a lift's native ID into the HUD's, or -1.</summary>
         internal static List<ResortProblem> Parse(string rows, Func<ulong, int> hudLift)
         {
@@ -125,8 +131,8 @@ namespace Kestrel.UI
             foreach (string row in rows.Split('\n'))
             {
                 string[] parts = row.Split('\t');
-                if (parts.Length != 9)
-                    throw new FormatException($"A problem has 9 fields, not {parts.Length}: '{row}'");
+                if (parts.Length != 10)
+                    throw new FormatException($"A problem has 10 fields, not {parts.Length}: '{row}'");
                 string[] ids = parts[3].Length == 0 ? Array.Empty<string>() : parts[3].Split(' ');
                 var things = new ulong[ids.Length];
                 for (int i = 0; i < ids.Length; ++i)
@@ -135,14 +141,14 @@ namespace Kestrel.UI
                 problems.Add(new ResortProblem((ProblemLevel)int.Parse(parts[0], CultureInfo.InvariantCulture), OverlayDescription.Unescape(parts[5]),
                                                OverlayDescription.Unescape(parts[6]), OverlayDescription.Unescape(parts[7]), lift == 0 ? -1 : hudLift(lift),
                                                things.Length > 0 ? things[0] : 0, long.Parse(parts[4], CultureInfo.InvariantCulture),
-                                               uint.Parse(parts[1], CultureInfo.InvariantCulture), things, OverlayDescription.Unescape(parts[8])));
+                                               uint.Parse(parts[1], CultureInfo.InvariantCulture), things, OverlayDescription.Unescape(parts[9]), OverlayDescription.Unescape(parts[8])));
             }
             return problems;
         }
 
-        // Kestrel::Problems::Cause: the three the panel words in another place, a piste the patrol still keeps
-        // shut, and what the rating shows.
-        private const uint NotOpen = 0, TestRun = 1, LongQueue = 7, SweepPending = 12, GuestTrouble = 21;
+        // Kestrel::Problems::Cause: the three the panel words in another place, the first and the last of those
+        // that keep a lift standing, a piste the patrol still keeps shut, and what the rating shows.
+        private const uint NotOpen = 0, TestRun = 1, NoLine = 3, OutOfHours = 6, LongQueue = 7, SweepPending = 12, GuestTrouble = 21;
         // A panel is about its thing, not a list of everything.
         private const int PanelProblems = 2;
 
@@ -190,8 +196,8 @@ namespace Kestrel.UI
                     break;
                 if (!summary.Contains(problem.Why))
                     summary += "\n" + problem.Why;
-                if (problem.Helps.Length > 0 && problem.Cause != NotOpen && problem.Cause != TestRun)
-                    summary += "\nHelps: " + problem.Helps;
+                if (problem.Advice.Length > 0 && problem.Cause != NotOpen && problem.Cause != TestRun)
+                    summary += "\n" + problem.Advice;
             }
             return string.IsNullOrEmpty(keys) ? summary : summary + "\n" + keys;
         }
@@ -200,6 +206,15 @@ namespace Kestrel.UI
         /// works.</summary>
         internal static string Hover(string head, IReadOnlyList<ResortProblem> about) =>
             about == null || about.Count == 0 ? null : head + "\n" + about[0].Why;
+
+        /// <summary>Whether a lift stands still, whatever its switch says.</summary>
+        internal static bool StandsStill(IReadOnlyList<ResortProblem> about)
+        {
+            foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
+                if (problem.Cause >= NoLine && problem.Cause <= OutOfHours)
+                    return true;
+            return false;
+        }
 
         /// <summary>Whether guests are kept off an open piste until the patrol has swept it.</summary>
         internal static bool IsHeld(IReadOnlyList<ResortProblem> about)

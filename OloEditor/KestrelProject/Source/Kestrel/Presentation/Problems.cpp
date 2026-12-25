@@ -120,10 +120,26 @@ namespace Kestrel::Problems
             return problem;
         }
 
-        // What helps where snow is missing.
-        std::string_view SnowAdvice(bool guns)
+        // Where snow is missing: `words` helps once the player can make snow, and until then is only an outlook.
+        void Advise(Problem& problem, std::string_view words, bool guns)
         {
-            return guns ? "Make snow with guns beside it, or wait until it snows." : "Wait until it snows.";
+            problem.Helps = FString(guns ? words : std::string_view{});
+            problem.Outlook = FString(guns ? std::string_view{} : words);
+        }
+
+        // Only time ends it.
+        Problem MakePassing(Cause cause, Level level, std::string_view why, std::string_view outlook)
+        {
+            Problem problem = Make(cause, level, why, {});
+            problem.Outlook = FString(outlook);
+            return problem;
+        }
+
+        Problem MakeSnowless(Cause cause, Level level, std::string_view why, bool guns)
+        {
+            Problem problem = Make(cause, level, why, {});
+            Advise(problem, guns ? "Make snow with guns beside it, or wait until it snows." : "Wait until it snows.", guns);
+            return problem;
         }
 
         // The feed's words for guests who went home hungry or cold, without a number: said once a day.
@@ -414,7 +430,7 @@ namespace Kestrel::Problems
             const bool crewless = !patrol.AutomaticCrew && patrol.Patrollers == 0;
             Problem problem = Make(Cause::SkierHurt, Level::Serious,
                                    std::format("{} there in {} min.", next.Outside ? "The valley rescue is" : "The patrol is", minutes),
-                                   crewless ? "Hire a ski patrol: Page Up in a piste's details." : "More patrollers are there sooner.");
+                                   crewless ? "Hire a ski patrol: Page Up in a piste's details." : "Hire more patrollers, they get there sooner.");
             problem.Weight = 1'000;
             out.Add(std::move(problem));
         }
@@ -667,15 +683,15 @@ namespace Kestrel::Problems
             // Every thin run has its own depth and date: one row for all of them (Join).
             if (a.Cause == Cause::NoSnow && b.Cause == Cause::NoSnow)
                 return a.Level == b.Level;
-            return a.Cause == b.Cause && a.Level == b.Level && a.Why == b.Why && a.Helps == b.Helps && a.Cause != Cause::LongQueue && a.Cause != Cause::SkierHurt;
+            return a.Cause == b.Cause && a.Level == b.Level && a.Why == b.Why && a.Helps == b.Helps && a.Outlook == b.Outlook && a.Cause != Cause::LongQueue && a.Cause != Cause::SkierHurt;
         }
 
         void Join(Problem& row, const Problem& other, u64 record, bool guns)
         {
             if (row.Why != other.Why)
                 row.Why = FString("There is less packed snow than a piste needs.");
-            if (row.Helps != other.Helps)
-                row.Helps = FString(guns ? "Make snow with guns beside them, or wait until it snows." : "Wait until it snows.");
+            if (row.Helps != other.Helps || row.Outlook != other.Outlook)
+                Advise(row, guns ? "Make snow with guns beside them, or wait until it snows." : "Wait until it snows.", guns);
             row.Things.Add(record);
             row.Weight = std::max(row.Weight, other.Weight);
         }
@@ -706,8 +722,8 @@ namespace Kestrel::Problems
         if (closures == 0)
             return std::nullopt;
         // A daily closing time is as the player set it.
-        return Make(Cause::ClosedForNow, (closures & ~static_cast<u32>(Construction::Daily)) != 0 ? Level::Warning : Level::Expected,
-                    Construction::DescribeClosures(closures), "It opens again when the closure ends.");
+        return MakePassing(Cause::ClosedForNow, (closures & ~static_cast<u32>(Construction::Daily)) != 0 ? Level::Warning : Level::Expected,
+                           Construction::DescribeClosures(closures), "It opens again when the closure ends.");
     }
 
     std::optional<Problem> Of(Lifts::StopCause cause)
@@ -728,7 +744,7 @@ namespace Kestrel::Problems
             case Lifts::StopCause::TestRun:
                 return Make(Cause::TestRun, Level::Expected, why, "Open it when the test is done.");
             case Lifts::StopCause::TemporaryClosure:
-                return Make(Cause::ClosedForNow, Level::Warning, why, "It opens again when the closure ends.");
+                return MakePassing(Cause::ClosedForNow, Level::Warning, why, "It opens again when the closure ends.");
             case Lifts::StopCause::NoOperators:
                 return Make(Cause::NoOperator, Level::Serious, why, "Raise the operator limit in its details, or set it to auto.");
             case Lifts::StopCause::OutOfSeason:
@@ -758,8 +774,7 @@ namespace Kestrel::Problems
             case World::Link::Closed:
                 // The piste that lacks it is in the list itself.
                 if (lacksSnow)
-                    return Make(Cause::ReturnClosed, Level::Expected, lift ? "The piste back down has too little snow." : "Another piste on the way back has too little snow.",
-                                SnowAdvice(guns));
+                    return MakeSnowless(Cause::ReturnClosed, Level::Expected, lift ? "The piste back down has too little snow." : "Another piste on the way back has too little snow.", guns);
                 return lift ? Make(Cause::ReturnClosed, Level::Warning, "The piste back down is closed.", "Open the closed piste on the way down.")
                             : Make(Cause::ReturnClosed, Level::Warning, "Another piste on the way back down is closed.", "Open the closed piste on the way down.");
             case World::Link::Count:
@@ -771,7 +786,7 @@ namespace Kestrel::Problems
     std::optional<Problem> OfWayThere(bool lacksSnow, bool guns)
     {
         if (lacksSnow)
-            return Make(Cause::NoAccess, Level::Expected, "The way there lacks snow.", SnowAdvice(guns));
+            return MakeSnowless(Cause::NoAccess, Level::Expected, "The way there lacks snow.", guns);
         return Make(Cause::NoAccess, Level::Note, "The way there is closed.", "Open the closed piste or lift that leads there.");
     }
 
@@ -787,7 +802,7 @@ namespace Kestrel::Problems
             case World::Link::Closed:
                 // The piste that lacks it is in the list itself.
                 if (lacksSnow)
-                    return Make(Cause::ReturnClosed, Level::Expected, "The way back to where guests arrive lacks snow.", SnowAdvice(guns));
+                    return MakeSnowless(Cause::ReturnClosed, Level::Expected, "The way back to where guests arrive lacks snow.", guns);
                 return Make(Cause::ReturnClosed, Level::Warning, "The way back to where guests arrive is closed.", "Open the closed piste or lift on the way.");
             case World::Link::Count:
                 break;
@@ -806,7 +821,8 @@ namespace Kestrel::Problems
                 return std::nullopt;
             case Snow::RunCover::Thin:
             {
-                Problem thin = Make(Cause::NoSnow, Level::Warning, why, Snow::DescribeOpening(opensInDays, guns));
+                Problem thin = Make(Cause::NoSnow, Level::Warning, why, {});
+                Advise(thin, Snow::DescribeOpening(opensInDays, guns), guns);
                 const u64 need = static_cast<u64>(std::max(1, openMm));
                 thin.Weight = 500 - 500 * std::min(need, static_cast<u64>(std::max(0, snowMm))) / need;
                 return thin;
@@ -884,7 +900,11 @@ namespace Kestrel::Problems
             case SkiSchool::Status::NoInstructors:
                 return Make(Cause::NoLessons, Level::Warning, why, "Hire an instructor in its panel.");
             case SkiSchool::Status::NoSnow:
-                return Make(Cause::NoLessons, Level::Warning, why, guns ? "Make snow there, or wait until it snows." : "Wait until it snows.");
+            {
+                Problem bare = Make(Cause::NoLessons, Level::Warning, why, {});
+                Advise(bare, guns ? "Make snow there, or wait until it snows." : "Wait until it snows.", guns);
+                return bare;
+            }
             case SkiSchool::Status::AfterHours:
                 return Make(Cause::OutOfHours, Level::Expected, why, {});
             case SkiSchool::Status::Count:
@@ -1022,10 +1042,11 @@ namespace Kestrel::Problems
     namespace
     {
         // The causes ProblemList.cs asks for by number.
-        static_assert(static_cast<u32>(Cause::NotOpen) == 0 && static_cast<u32>(Cause::TestRun) == 1 && static_cast<u32>(Cause::LongQueue) == 7 &&
+        static_assert(static_cast<u32>(Cause::NotOpen) == 0 && static_cast<u32>(Cause::TestRun) == 1 && static_cast<u32>(Cause::NoLine) == 3 &&
+                      static_cast<u32>(Cause::OutOfHours) == 6 && static_cast<u32>(Cause::LongQueue) == 7 &&
                       static_cast<u32>(Cause::SweepPending) == 12 && static_cast<u32>(Cause::GuestTrouble) == 21);
 
-        // One line a problem: "level\tcause\tlift\tthings\tweight\twhat\twhy\thelps\tdaily event", the things
+        // One line a problem: "level\tcause\tlift\tthings\tweight\twhat\twhy\thelps\toutlook\tdaily event", the things
         // separated by spaces. ProblemList.Parse reads it.
         MonoString* Rows(const TArray<Problem>& problems)
         {
@@ -1035,9 +1056,9 @@ namespace Kestrel::Problems
                 std::string things;
                 for (const u64 id : problem.Things)
                     things += (things.empty() ? "" : " ") + std::to_string(id);
-                text += std::format("{}{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", text.empty() ? "" : "\n", static_cast<u32>(problem.Level), static_cast<u32>(problem.Cause),
+                text += std::format("{}{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", text.empty() ? "" : "\n", static_cast<u32>(problem.Level), static_cast<u32>(problem.Cause),
                                     problem.Lift, things, problem.Weight, ScriptText::Escape(problem.What.ToView()), ScriptText::Escape(problem.Why.ToView()),
-                                    ScriptText::Escape(problem.Helps.ToView()), ScriptText::Escape(problem.DailyEvent.ToView()));
+                                    ScriptText::Escape(problem.Helps.ToView()), ScriptText::Escape(problem.Outlook.ToView()), ScriptText::Escape(problem.DailyEvent.ToView()));
             }
             return ScriptText::ToMono(text);
         }

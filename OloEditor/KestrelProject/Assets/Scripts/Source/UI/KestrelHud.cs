@@ -361,7 +361,10 @@ namespace Kestrel.UI
                 m_HoverDrawn = drawn;
                 m_HoverStyle = KestrelStyle.Version;
                 float room = HudLayout.Canvas.X * 0.45f, most = Math.Max(KestrelStyle.HoverWidth, Math.Min(UiText.Width(m_HoverText) + 20, room));
-                m_HoverSize = new Vector2(most, UiText.Wrap(m_HoverText, most - 16) + 10);
+                // The words keep clear of a rim, too.
+                PartShape? frame = KestrelChrome.HasForm ? KestrelForms.Shape(KestrelStyle.Form, UiPart.Station) : (PartShape?)null;
+                float rim = frame is PartShape cut ? KestrelChrome.Px(2 * cut.Rim + cut.Depth) : 0;
+                m_HoverSize = new Vector2(most, UiText.Wrap(m_HoverText, most - 16) + 10 + rim);
             }
             var size = new Vector2(m_HoverSize.X, Math.Max(height, m_HoverSize.Y));
             m_Visibility.Place(m_HoverText?.Entity, new Vector2(8, 0), new Vector2(size.X - 16, size.Y));

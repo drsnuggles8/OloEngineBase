@@ -273,15 +273,16 @@ namespace Kestrel.UI
         // The list of problems (#2177): the module's rows as they come, words and order untouched.
         private static void TheProblemListIsTheModulesRows()
         {
-            const string rows = "3\t5\t301\t12 14\t2\tLift #12 and Lift #14 do not run\tIt has no operator.\tRaise the operator limit in its details, or set it to auto.\t\n" +
-                                "2\t15\t0\t7\t0\tA\\tB \\\\ C lacks snow\tIt has 0 of 30 cm of packed snow where it is thinnest.\tIt usually opens in about 3 weeks, or sooner with snow guns.\t\n" +
-                                "2\t24\t0\t\t120\t330 guests went home hungry\tThey had nowhere to eat.\tBuild a hut or restaurant where they pass.\tGuests go home hungry.";
+            const string rows = "3\t5\t301\t12 14\t2\tLift #12 and Lift #14 do not run\tIt has no operator.\tRaise the operator limit in its details, or set it to auto.\t\t\n" +
+                                "2\t15\t0\t7\t0\tA\\tB \\\\ C lacks snow\tIt has 0 of 30 cm of packed snow where it is thinnest.\t\tIt usually opens in about 3 weeks.\t\n" +
+                                "2\t24\t0\t\t120\t330 guests went home hungry\tThey had nowhere to eat.\tBuild a hut or restaurant where they pass.\t\tGuests go home hungry.";
             List<ResortProblem> problems = ProblemList.Parse(rows, line => line == 301 ? 4 : -1);
             ExpectEqual(3, problems.Count, "one problem a row");
             ExpectEqual("Lift #12 and Lift #14 do not run", problems[0].What, "what does not work");
             ExpectEqual("It has no operator.", problems[0].Why, "why, in the module's words");
             Expect(problems[0].Level == ProblemLevel.Serious && problems[0].Lift == 4 && problems[0].Building == 12 && problems[0].HasPlace, "Show goes to the first of them");
             ExpectEqual("A\tB \\ C lacks snow", problems[1].What, "a piste's name can hold anything");
+            Expect(problems[1].Advice == "It usually opens in about 3 weeks." && problems[0].Advice.StartsWith("Helps: Raise"), "an outlook is not called help");
             Expect(problems[1].Lift == -1 && problems[1].Building == 7, "a piste has no lift");
             Expect(!problems[2].HasPlace && problems[2].Things.Length == 0, "the guests' trouble has no place");
             Expect(problems[2].DailyEvent == "Guests go home hungry." && problems[0].DailyEvent.Length == 0, "what the feed says once a day");
@@ -305,6 +306,10 @@ namespace Kestrel.UI
             ExpectEqual(noOperator.Why, stopped[1], "the panel's second line says why");
             ExpectEqual("Helps: " + noOperator.Helps, stopped[2], "then what helps");
             ExpectEqual(4, stopped.Length, "then the keys, last");
+            ExpectEqual("Open, but stopped", InfoPanel.ForRoute(new PlacedThing { Id = 1, Name = "Lift #1" }, true, new[] { noOperator }, 0, true, 0, null).Summary.Split('\n')[0], "an open lift that stands still says so");
+            ExpectEqual("Open", InfoPanel.RouteBadge(new PlacedThing { Id = 1, Name = "Lift #1" }, new[] { queue }).Label, "one with a queue runs");
+            var bareRun = new ResortProblem(ProblemLevel.Warning, "Larch Meadow lacks snow", "It has 0 of 20 cm.", "", -1, 7, 0, 15, new[] { 7UL }, "", "It usually opens in about 3 weeks.");
+            ExpectEqual("Closed\nIt has 0 of 20 cm.\nIt usually opens in about 3 weeks.\nCtrl+L close", ProblemList.PanelSummary("Closed", new[] { bareRun }, "Ctrl+L close"), "what comes by itself is not called help");
             Expect(InfoPanel.ForRoute(row, true, new[] { queue }, 0, true, 1_000, null).Summary.Contains("Connected"), "a queue is told by its own card");
             Expect(InfoPanel.ForRoute(row, true, null, 0, true, 1_000, null).Summary.Contains("Connected"), "a lift without a problem runs");
             var good = new StatusBadge(">", "Open", BadgeTone.Good);

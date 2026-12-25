@@ -113,9 +113,11 @@ namespace Kestrel::Problems
         Problems::Level Level = Problems::Level::Expected;
         // "Lift #1 does not run"; from the Of functions "does not run", for the caller to name.
         OloEngine::FString What;
-        // One short sentence each. Helps is empty only where nothing needs to be done.
+        // One short sentence each. Helps is empty where the player has nothing to do.
         OloEngine::FString Why;
         OloEngine::FString Helps;
+        // What happens without the player, where nothing they can do helps: "It usually opens in about 3 weeks."
+        OloEngine::FString Outlook;
         // What the event feed says of it, once a day; empty for one it names by What, whenever it comes back.
         OloEngine::FString DailyEvent;
         // The operated lift's segment, or 0.
@@ -127,8 +129,8 @@ namespace Kestrel::Problems
     };
 
     // ── One state each ──────────────────────────────────────────────────────
-    // Empty for a state in which it works. Every other one has a sentence, and what helps
-    // unless it is Expected: KestrelProblemsTest walks through all of them.
+    // Empty for a state in which it works. Every other one has a sentence, and what helps or
+    // its outlook unless it is Expected: KestrelProblemsTest walks through all of them.
 
     [[nodiscard]] std::optional<Problem> Of(Construction::Lifecycle status, Construction::Kind kind, bool everOpened, bool testDone);
     [[nodiscard]] std::optional<Problem> OfClosures(u32 closures);
@@ -174,7 +176,7 @@ namespace OloEngine
         using Row = Kestrel::Problems::Problem;
         static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Row::Cause)> && TIsTriviallyRelocatable_V<decltype(Row::Level)> &&
                                       TIsTriviallyRelocatable_V<decltype(Row::What)> && TIsTriviallyRelocatable_V<decltype(Row::Why)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Row::Helps)> && TIsTriviallyRelocatable_V<decltype(Row::DailyEvent)> && TIsTriviallyRelocatable_V<decltype(Row::Lift)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Row::Helps)> && TIsTriviallyRelocatable_V<decltype(Row::Outlook)> && TIsTriviallyRelocatable_V<decltype(Row::DailyEvent)> && TIsTriviallyRelocatable_V<decltype(Row::Lift)> &&
                                       TIsTriviallyRelocatable_V<decltype(Row::Things)> && TIsTriviallyRelocatable_V<decltype(Row::Weight)>;
     };
 } // namespace OloEngine

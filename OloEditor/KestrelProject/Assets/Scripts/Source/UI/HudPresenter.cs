@@ -357,9 +357,12 @@ namespace Kestrel.UI
         internal const string ClosedForNow = "Closed for now";
 
         /// <summary>The badge of a lift or piste: an open piste that still waits for its opening sweep is
-        /// closed for now, too.</summary>
-        internal static StatusBadge RouteBadge(IBuildingView row, IReadOnlyList<ResortProblem> about) =>
-            BuildingBadge(row.Lifecycle, row.Lifecycle == BuildingLifecycle.Open && ProblemList.IsHeld(about) ? row.Closures | BuildingClosures.Safety : row.Closures);
+        /// closed for now, too, and an open lift that stands still says so, as the pointer does.</summary>
+        internal static StatusBadge RouteBadge(IBuildingView row, IReadOnlyList<ResortProblem> about)
+        {
+            StatusBadge badge = BuildingBadge(row.Lifecycle, row.Lifecycle == BuildingLifecycle.Open && ProblemList.IsHeld(about) ? row.Closures | BuildingClosures.Safety : row.Closures);
+            return badge.Tone == BadgeTone.Good && ProblemList.StandsStill(about) ? new StatusBadge(badge.Glyph, "Open, but stopped", badge.Tone) : badge;
+        }
 
         /// <summary>The lifecycle (AUD-01) in words, never colour alone (U-21). Why an open one is closed
         /// for now is the module's sentence (Construction::DescribeClosures).</summary>

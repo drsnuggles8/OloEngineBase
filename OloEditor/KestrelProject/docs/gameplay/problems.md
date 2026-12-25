@@ -28,13 +28,15 @@ of problems, the panel of the thing itself and the text under the pointer.
 
 **A new state needs a cause.** Add the value before `Count` in its enum, word it in the `Describe` above and give it a
 case in `Problems::Of`. `KestrelProblemStates` walks through every value and fails on one without a sentence, with one
-longer than a line of the panel (56 characters), or without a remedy.
+longer than a line of the panel (56 characters), or without a remedy or an outlook.
 
 **Advice the player can follow.** Snow guns, and making snow, are named only once their research is done
-(`Snow::HasGunResearch`). Before that the advice is to wait for snow.
+(`Snow::HasGunResearch`). Before that nothing the player can do brings snow: the panel and the list then give the outlook
+("It usually opens in about 3 weeks."), without the word *Helps*.
 
 **The same order everywhere.** The panel gives the state, the reason, what helps, and the shortcuts last. The text under
-the pointer starts with the name and the state (`Larch Meadow   Closed for now`), then the reason. An open piste that lacks snow, or that the patrol has not swept yet, is `Closed for now` in both.
+the pointer starts with the name and the state (`Larch Meadow   Closed for now`), then the reason. An open piste that lacks snow, or that the patrol has not swept yet, is `Closed for now` in both. An open lift that stands still is `Stopped` under the pointer and `Open, but stopped` in its
+panel.
 
 ## How bad
 

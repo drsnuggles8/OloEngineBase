@@ -72,8 +72,9 @@ namespace Kestrel::Tests
             EXPECT_LT(problem->Level, Level::Count);
             if (problem->Level == Level::Expected)
                 return;
-            EXPECT_FALSE(problem->Helps.IsEmpty()) << why << " What helps?";
-            EXPECT_TRUE(problem->Helps.ToView().ends_with('.')) << problem->Helps.ToView();
+            EXPECT_NE(problem->Helps.IsEmpty(), problem->Outlook.IsEmpty()) << why << " What helps, or else what comes by itself?";
+            const auto advice = problem->Helps.IsEmpty() ? problem->Outlook.ToView() : problem->Helps.ToView();
+            EXPECT_TRUE(advice.ends_with('.')) << advice;
         }
 
         // Every value of a state: the ones in `works` have no problem, every other one is named.
@@ -234,6 +235,7 @@ namespace Kestrel::Tests
             ASSERT_TRUE(row != list.end()) << "the list does not name it";
             EXPECT_EQ(row->Why, about[0].Why);
             EXPECT_EQ(row->Helps, about[0].Helps);
+            EXPECT_EQ(row->Outlook, about[0].Outlook);
         }
     } // namespace
 
@@ -344,9 +346,12 @@ namespace Kestrel::Tests
             for (const auto& problem : told)
             {
                 ExpectNamed(problem, guns ? "with guns" : "without guns");
+                // Without them there is nothing to do but wait: that is no help, only what comes.
                 const std::string_view helps = problem->Helps.ToView();
-                EXPECT_FALSE(helps.empty());
                 EXPECT_EQ(helps.contains("guns") || helps.contains("Make snow"), guns) << helps;
+                EXPECT_EQ(helps.empty(), !guns) << helps;
+                EXPECT_EQ(problem->Outlook.IsEmpty(), guns) << problem->Outlook.ToView();
+                EXPECT_FALSE(problem->Outlook.ToView().contains("guns") || problem->Outlook.ToView().contains("Make snow")) << problem->Outlook.ToView();
             }
             EXPECT_EQ(Reputation::Describe(Reputation::Cause::BareRuns, guns).Helps.contains("Make snow"), guns);
         }

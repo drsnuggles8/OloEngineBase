@@ -152,7 +152,7 @@ namespace Kestrel.UI
             if (a.Count != b.Count)
                 return false;
             for (int i = 0; i < a.Count; ++i)
-                if (a[i].Level != b[i].Level || a[i].What != b[i].What || a[i].Why != b[i].Why || a[i].Helps != b[i].Helps ||
+                if (a[i].Level != b[i].Level || a[i].What != b[i].What || a[i].Why != b[i].Why || a[i].Helps != b[i].Helps || a[i].Outlook != b[i].Outlook ||
                     a[i].Lift != b[i].Lift || a[i].Building != b[i].Building || !SameThings(a[i].Things, b[i].Things))
                     return false;
             return true;
@@ -219,7 +219,7 @@ namespace Kestrel.UI
                 }
                 SetText(m_Numbers[i], (i + 1).ToString());
                 SetText(m_Whats[i], problem.What);
-                SetText(m_Whys[i], problem.Helps.Length > 0 ? $"{problem.Why}\nHelps: {problem.Helps}" : problem.Why);
+                SetText(m_Whys[i], problem.Advice.Length > 0 ? $"{problem.Why}\n{problem.Advice}" : problem.Why);
                 PaintSign(i, problem.Level);
                 float what = UiText.Wrap(m_Whats[i], textWidth), why = UiText.Wrap(m_Whys[i], textWidth);
                 float levelLine = UiText.Line(m_Levels[i]);
