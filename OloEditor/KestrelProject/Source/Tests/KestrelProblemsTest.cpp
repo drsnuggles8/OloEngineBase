@@ -240,6 +240,10 @@ namespace Kestrel::Tests
         for (const bool lift : { true, false })
             WalkThrough<World::Link>(lift ? "a lift's return" : "a piste's return", { World::Link::Connected }, [lift](World::Link link)
                                      { return Problems::Of(link, lift); });
+        WalkThrough<World::Link>("a way home", { World::Link::Connected }, [](World::Link link)
+                                 { return Problems::OfWayHome(link); });
+        ExpectNamed(Problems::OfWayHome(World::Link::Closed, true), "a way home without snow");
+        EXPECT_EQ(Problems::OfWayHome(World::Link::Closed, true)->Level, Level::Expected);
         // A way back that only lacks snow is the piste's row in the list; the player has nothing to open.
         for (const bool lift : { true, false })
         {
@@ -552,9 +556,48 @@ namespace Kestrel::Tests
         const auto stranded = Problems::About(scene, upper);
         EXPECT_EQ(FindCause(stranded, Cause::NoAccess), nullptr) << "the tow and a piste lead there";
         EXPECT_NE(FindCause(stranded, Cause::NoReturn), nullptr) << "and nothing leads home";
+        EXPECT_NE(FindCause(Problems::About(scene, tow), Cause::NoReturn), nullptr) << "nor from the tow";
+
+        // Round and round up there: the lift and its piste are one row.
+        const u64 loop = Place(scene, C::Kind::Trail, "kestrel.work.trail", 150.0f);
+        AddRun(scene, 203, 21, 20, loop);
+        for (const u64 lift : { tow, upper })
+            ApplyNow(scene, C::kTest, C::ObjectCommand{ lift });
+        RunUntil(scene, At(9));
+        for (const u64 thing : { tow, upper, across, loop })
+            ApplyNow(scene, C::kOpen, C::ObjectCommand{ thing });
+        const auto nowhere = Problems::OfWayHome(World::Link::Missing);
+        ExpectSaid(scene, upper, Cause::NoReturn, Level::Serious, nowhere->Why.ToView());
+        ExpectSaid(scene, loop, Cause::NoReturn, Level::Serious, nowhere->Why.ToView());
+        const auto circling = Problems::Collect(scene);
+        EXPECT_EQ(std::ranges::count_if(circling, [&](const Problem& row)
+                                        { return row.Why == nowhere->Why; }),
+                  1);
+
+        // Built and closed: whoever is up there does not get home, whatever they ride or ski.
         AddRun(scene, 202, 21, 10, home);
-        EXPECT_EQ(FindCause(Problems::About(scene, upper), Cause::NoReturn), nullptr);
-        EXPECT_EQ(FindCause(Problems::About(scene, upper), Cause::NoAccess), nullptr);
+        const auto closed = Problems::OfWayHome(World::Link::Closed);
+        for (const u64 thing : { tow, upper, across, loop })
+        {
+            SCOPED_TRACE(thing);
+            const auto about = Problems::About(scene, thing);
+            const auto* way = FindCause(about, Cause::ReturnClosed);
+            ASSERT_NE(way, nullptr);
+            EXPECT_EQ(way->Why, closed->Why);
+            EXPECT_EQ(way->Level, Level::Warning);
+            EXPECT_EQ(FindCause(about, Cause::NoReturn), nullptr);
+        }
+        EXPECT_NE(FindCause(Problems::Collect(scene), Cause::ReturnClosed), nullptr);
+
+        // Open, the round over both lifts is whole: none of them needs a way of its own.
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ home });
+        for (const u64 thing : { tow, upper, across, loop, home })
+        {
+            SCOPED_TRACE(thing);
+            const auto about = Problems::About(scene, thing);
+            for (const Cause cause : { Cause::NoAccess, Cause::NoReturn, Cause::ReturnClosed })
+                EXPECT_EQ(FindCause(about, cause), nullptr);
+        }
     }
 
     TEST_F(KestrelProblems, DebtComesFirstAndHasNoPlace)

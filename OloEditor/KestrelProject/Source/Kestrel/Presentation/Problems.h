@@ -135,6 +135,9 @@ namespace Kestrel::Problems
     [[nodiscard]] std::optional<Problem> Of(Lifts::StopCause cause);
     // `lacksSnow`: ReturnStatus::LacksSnow.
     [[nodiscard]] std::optional<Problem> Of(World::Link link, bool lift, bool lacksSnow = false);
+    // The same of a lift or piste that guests reach by other lifts and pistes: their way from it to
+    // where guests arrive. The same words for both, so that one gap is one row.
+    [[nodiscard]] std::optional<Problem> OfWayHome(World::Link link, bool lacksSnow = false);
     // Whether a run the player opened has the snow it needs (#2169): Operation's Cover, SnowMm and
     // OpensInDays, and RunNeed::OpenMm.
     [[nodiscard]] std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays);

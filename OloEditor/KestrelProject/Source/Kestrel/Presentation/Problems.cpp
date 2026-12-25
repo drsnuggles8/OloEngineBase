@@ -226,13 +226,28 @@ namespace Kestrel::Problems
             Home,  // from its far end back to the base area
         };
 
-        // Whether other lifts and pistes connect a lift or piste with the base area, open or not:
-        // what makes one that nobody can walk to worth its place.
-        bool HasWay(const Reading& reading, u64 record, Way way)
+        // How much of the network a way may use.
+        enum class Through
+        {
+            Built,  // open or not
+            Opened, // what the player has opened, with or without snow
+            Usable, // open, with the snow it needs
+        };
+
+        // Whether other lifts and pistes connect a lift or piste with the base area. That a lift does not
+        // run right now is no matter: it says so itself.
+        bool HasWay(const Reading& reading, u64 record, Way way, Through through)
         {
             if (!reading.Ways)
                 return false;
             const auto& graph = reading.Ways->GetGraph();
+            const auto usable = [&](u64 owner)
+            {
+                if (through == Through::Built || owner == 0 || owner == record)
+                    return true;
+                const auto status = Construction::QueryAvailability(reading.World, owner);
+                return status && status->AcceptsOrdinaryGuests() && (through == Through::Opened || !Snow::IsRunClosedForSnow(reading.World, owner));
+            };
             TArray<PisteNetwork::Id> pending;
             std::set<PisteNetwork::Id> seen;
             for (const auto& [id, segment] : graph.Segments)
@@ -243,20 +258,42 @@ namespace Kestrel::Problems
             }
             for (i32 i = 0; i < pending.Num(); ++i)
             {
-                const PisteNetwork::Id at = pending[i];
-                if (FirstDescent::HasAccess(*reading.Ways, reading.Ways->GetNodes().at(at)))
+                const auto& node = reading.Ways->GetNodes().at(pending[i]);
+                // Where guests arrive they walk, whether or not the lift there is open.
+                if (FirstDescent::HasAccess(*reading.Ways, node))
                     return true;
-                const auto& edges = graph.Nodes.at(at);
+                if (!usable(node.ConstructionObject))
+                    continue;
+                const auto& edges = graph.Nodes.at(node.Key);
                 for (const PisteNetwork::Id id : way == Way::There ? edges.Incoming : edges.Outgoing)
                 {
                     const auto& segment = graph.Segments.at(id);
                     const PisteNetwork::Id next = way == Way::There ? segment.From : segment.To;
                     // Its own way leads to nothing new.
-                    if (segment.ConstructionObject != record && seen.insert(next).second)
+                    if (segment.ConstructionObject != record && usable(segment.ConstructionObject) && seen.insert(next).second)
                         pending.Add(next);
                 }
             }
             return false;
+        }
+
+        // What the place of a lift or piste in the network lacks. One that other lifts and pistes lead to need not
+        // bring guests back to a bottom station of its own, but they have to get home from it.
+        std::optional<Problem> OfPlace(const Reading& reading, const Record& record, const std::optional<World::ReturnStatus>& link)
+        {
+            if (!link)
+                return std::nullopt;
+            const bool alone = link->State == World::Link::Missing || link->State == World::Link::NoAccess;
+            if (alone && HasWay(reading, record.Id, Way::There, Through::Built))
+            {
+                if (HasWay(reading, record.Id, Way::Home, Through::Usable))
+                    return std::nullopt;
+                if (HasWay(reading, record.Id, Way::Home, Through::Built))
+                    return OfWayHome(World::Link::Closed, HasWay(reading, record.Id, Way::Home, Through::Opened));
+                if (link->State == World::Link::NoAccess)
+                    return OfWayHome(World::Link::Missing);
+            }
+            return Of(link->State, record.Kind == Construction::Kind::Lift, link->LacksSnow);
         }
 
         // ── Lifts ───────────────────────────────────────────────────────────
@@ -265,33 +302,28 @@ namespace Kestrel::Problems
         {
             const Lifts::Lift* lift = reading.LiftOf(record.Id);
             const auto link = World::ReturnOf(reading.World, record, reading.Now);
-            // What its place in the network lacks. A lift reached by other lifts need not bring guests back to
-            // its own bottom station, but it has to bring them home.
-            std::optional<Problem> strayed;
-            if (link && link->State == World::Link::Missing)
-                strayed = Of(link->State, true);
-            else if (link && link->State == World::Link::NoAccess && !HasWay(reading, record.Id, Way::There))
-                strayed = Of(link->State, true);
-            else if (link && link->State == World::Link::NoAccess && !HasWay(reading, record.Id, Way::Home))
-                strayed = Of(World::Link::Missing, true);
+            auto place = OfPlace(reading, record, link);
+            const bool wayClosed = place && place->Cause == Cause::ReturnClosed;
             if (record.Status != Construction::Lifecycle::Green)
             {
                 // What it still needs before it is worth opening.
-                Add(out, Quietly(std::move(strayed)));
+                if (!wayClosed)
+                    Add(out, Quietly(std::move(place)));
                 (void)IsOpen(reading, record, out);
                 return;
             }
             if (!IsOpen(reading, record, out))
                 return;
-            Add(out, std::move(strayed));
+            if (!wayClosed)
+                Add(out, std::move(place));
             const Lifts::Status status = lift ? Lifts::StatusOf(reading.World, *lift) : Lifts::Status{ Lifts::LiftState::Stopped, Lifts::StopCause::NotInNetwork };
             if (auto stopped = Of(status.Cause))
             {
                 stopped->Why = FString(Lifts::Describe(status, record.Closures));
                 Add(out, std::move(stopped));
             }
-            if (link && link->State == World::Link::Closed)
-                Add(out, Of(link->State, true, link->LacksSnow));
+            if (wayClosed)
+                Add(out, std::move(place));
             if (!lift || status.State != Lifts::LiftState::Running)
                 return;
             // A queue is a problem while something shortens it: the queue's own sentence and remedy.
@@ -376,10 +408,12 @@ namespace Kestrel::Problems
         void OfPiste(const Reading& reading, const Record& run, TArray<Problem>& out)
         {
             const auto link = World::ReturnOf(reading.World, run, reading.Now);
+            auto place = OfPlace(reading, run, link);
+            const bool noReturn = place && place->Cause == Cause::NoReturn;
             if (run.Status != Construction::Lifecycle::Green)
             {
-                if (link && link->State == World::Link::Missing)
-                    Add(out, Quietly(Of(link->State, false)));
+                if (noReturn)
+                    Add(out, Quietly(std::move(place)));
                 (void)IsOpen(reading, run, out);
                 OfCasualties(reading, run, out);
                 return;
@@ -397,14 +431,13 @@ namespace Kestrel::Problems
                 const i32 openMm = Snow::NeedOf(reading.Definitions.Raw(), run.Trail.Advertised.ToView()).OpenMm;
                 auto thin = OfCover(shift->Cover, shift->SnowMm, openMm, shift->OpensInDays);
                 Add(out, reading.Phase == OperatingPhase::OffSeason ? Quietly(std::move(thin)) : std::move(thin));
-                if (link && link->State == World::Link::Missing)
-                    Add(out, Of(link->State, false));
+                if (noReturn)
+                    Add(out, std::move(place));
                 OfCasualties(reading, run, out);
                 return;
             }
-            const bool reached = link && link->State == World::Link::NoAccess && HasWay(reading, run.Id, Way::There);
-            if (link && link->State != World::Link::Connected && !reached)
-                Add(out, Of(link->State, false, link->LacksSnow));
+            if (place)
+                Add(out, std::move(place));
             else if (link && link->Cause != Lifts::StopCause::None)
                 out.Add(Make(Cause::LiftStopped, Level::Expected, "Its lift does not run.", {}));
             OfCasualties(reading, run, out);
@@ -684,6 +717,26 @@ namespace Kestrel::Problems
                                 "Make snow with guns beside it, or wait until it snows.");
                 return lift ? Make(Cause::ReturnClosed, Level::Warning, "The piste back down is closed.", "Open the closed piste on the way down.")
                             : Make(Cause::ReturnClosed, Level::Warning, "Another piste on the way back down is closed.", "Open the closed piste on the way down.");
+            case World::Link::Count:
+                break;
+        }
+        return Unnamed();
+    }
+
+    std::optional<Problem> OfWayHome(World::Link link, bool lacksSnow)
+    {
+        switch (link)
+        {
+            case World::Link::Connected:
+                return std::nullopt;
+            case World::Link::Missing:
+            case World::Link::NoAccess:
+                return Make(Cause::NoReturn, Level::Serious, "No way leads from it back to where guests arrive.", "Build a piste from there down to where guests arrive.");
+            case World::Link::Closed:
+                // The piste that lacks it is in the list itself.
+                if (lacksSnow)
+                    return Make(Cause::ReturnClosed, Level::Expected, "The way back to where guests arrive lacks snow.", "Make snow with guns beside it, or wait until it snows.");
+                return Make(Cause::ReturnClosed, Level::Warning, "The way back to where guests arrive is closed.", "Open the closed piste or lift on the way.");
             case World::Link::Count:
                 break;
         }
