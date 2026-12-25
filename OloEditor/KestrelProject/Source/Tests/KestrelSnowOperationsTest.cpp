@@ -343,7 +343,7 @@ namespace Kestrel::Tests
             field.Grid[index].Snow = i == 0 ? Snowpack::Column{} : Snowpack::Column{ .Fresh = 60'000, .FreshDensity = 450 };
             field.Wear[index] = i == 1 ? 300 : 0;
             if (i == 2)
-                field.Grid[index].Snow = { .Old = 60'000, .OldDensity = 450, .Crust = 600 };
+                field.Grid[index].Snow = { .Old = 60'000, .Crust = 600, .OldDensity = 450 };
             if (i == 3)
                 field.Grid[index].Snow.Liquid = 100;
         }
