@@ -234,7 +234,7 @@ namespace Kestrel::LiftBoarding
         // Where the notice stands that tells them to (the model's; a chairlift has none). Release is so far before it
         // that the hand is open by then: letting go takes kGetOffSeconds, the hand kHandOpenSeconds of them.
         std::optional<f32> Notice;
-        Way Path;           // from there to clear of the station
+        Way Path; // from there to clear of the station
         glm::vec3 Clear{ 0.0f };
         glm::vec4 Footprint{ 0.0f };
 
