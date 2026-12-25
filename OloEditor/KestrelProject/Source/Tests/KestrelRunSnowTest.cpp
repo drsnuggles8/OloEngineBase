@@ -169,13 +169,16 @@ namespace Kestrel::Tests
         { return Snow::IsGoodFirstWinter(*normals, seed, FirstDescent::kBaseAltitudeMetres, need); };
         for (const u64 bad : { 1735, 1737, 1740, 1741, 1744, 1745, 1747, 1748, 1749, 1752, 1755, 1763, 1901, 1902, 1903, 1904, 1905, 1906, 1909, 1912, 1916, 1917, 1921, 1922, 1923, 1927, 1929, 1931, 1932, 1937, 1940, 1944, 1946, 1948, 1950, 1951, 1954, 1956, 1959, 1962, 1963, 1965, 1966, 1967, 1968, 1969, 1971, 1972, 1973, 1974, 1980, 1981, 1982, 1984, 1985, 1988, 1989, 1991, 1993, 1994, 1996, 1998 })
             EXPECT_FALSE(good(bad)) << "winter " << bad;
-        for (const u64 open : { 1736, 1739, 1742, 1900, 1907, 1911, 1767, 1770, 1776 })
+        for (const u64 open : { 300001, 300002, 300005, 300008, 300012, 300026, 300041, 300046, 300049, 300054, 300056, 300059 })
             EXPECT_TRUE(good(open)) << "winter " << open;
+        // Enough snow by New Year, but the run opened up to twelve days into the season.
+        for (const u64 late : { 145800, 300022, 300024, 300037 })
+            EXPECT_FALSE(good(late)) << "winter " << late;
         u32 count = 0;
         for (u64 seed = 1; seed <= 300; ++seed)
             count += good(seed) ? 1 : 0;
-        EXPECT_GT(count, 60u) << "a menu page tries a few numbers, not dozens";
-        EXPECT_LT(count, 150u);
+        EXPECT_GT(count, 40u) << "a menu page tries a few numbers, not dozens";
+        EXPECT_LT(count, 100u);
         // Higher up it is never worse.
         const auto low = Snow::PreviewFirstWinter(*normals, 1950, 1'000.0f, need);
         const auto high = Snow::PreviewFirstWinter(*normals, 1950, 1'800.0f, need);

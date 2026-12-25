@@ -40,10 +40,11 @@ number whose first winter is good, in every new game. A number the player types 
 the first are left to chance.
 
 **Good** means: the seed's own weather, falling on one column of level ground at 1,543 m, gives twice the snow the run
-needs by New Year and holds it for 80 days of the season (`Snow::IsGoodFirstWinter`). The test takes about 1 ms in Debug, and three
-numbers in ten pass. It needs twice the snow because the column has no wind, no sunny slope and no skiers.
+needs by New Year and holds it for 80 days of the season (`Snow::IsGoodFirstWinter`). It needs twice the snow because the column
+has no wind, no sunny slope and no skiers. Since 2026-12-25 the run must also be [open on the opening day](#open-on-the-opening-day). A
+test takes about 5 ms in Debug, and two numbers in ten pass.
 
-What the full simulation makes of the winters the rule accepts:
+What the full simulation made of the winters the rule accepted before the opening day was added:
 
 | | 35 of the 131 winters it was set with | 42 winters it had not seen |
 |---|---|---|
@@ -53,17 +54,21 @@ What the full simulation makes of the winters the rule accepts:
 
 The game opens at 08:00 on 1 November, in daylight. The launcher runs the clock through the night as the game opens.
 
-## Proposal: open on the opening day
+## Open on the opening day
 
-Not built; the owner decides. A playtest on 2026-12-24 was offered winter 145800, whose run had 6 cm of snow on 15 December
-and opened on the 23rd, though the New game page says that the number "starts with a snowy winter". The test and the game do not
-disagree: for 145800 the test's column holds the run's 20 cm eight days after 15 December, and in the game the run opened after
-eight days. The rule allows it, because it asks for enough snow by New Year.
+The owner decided on 2026-12-25 that the first run of an offered winter is open on 15 December, and that the New game page
+keeps its text. **This holds for a blue run at the start area's height**, built on the first morning. A red run needs
+30 cm and can open later in the same winter, and so can a run lower down.
+
+A test game on 2026-12-24 was offered winter 145800, whose run had 6 cm of snow on 15 December
+and opened on the 23rd, though the New game page says that the number "starts with a snowy winter". The test and the game
+agreed: for 145800 the test's column holds the run's 20 cm eight days after 15 December, and in the game the run opened after
+eight days. The old rule allowed it, because it asked only for enough snow by New Year.
 
 Measured on 2026-12-25 in the full simulation, with the First Descent run, over the first 42 numbers from 300000 on that the
-rule accepts. In 55 winters the column and the game were never more than one day apart.
+old rule accepts. In 55 winters the column and the game were never more than one day apart.
 
-| | Today's rule | Also: a quarter more snow than the run needs on 15 December |
+| | Old rule | New rule: also a quarter more snow than the run needs on 15 December |
 |---|---|---|
 | Winters accepted, of these 42 | 42 | 35 |
 | Run open on the morning of 15 December | 39 | 35 |
@@ -71,12 +76,11 @@ rule accepts. In 55 winters the column and the game were never more than one day
 | Numbers that pass, of 2,000 | 570 | 417 |
 | Time until one is found, Debug build | 16 ms | 21 ms |
 
-1. **The stricter rule** (recommended). The page's text is then true. Without the reserve one accepted winter in 39 still
-   opened a day late.
-2. **Today's rule with an honest text**: "The offered number brings a winter in which the first run opens by New Year."
+Without the quarter more, one accepted winter in 39 still opened a day late.
+`KestrelNovemberStart.TheFirstRunOfAnOfferedWinterIsOpenOnTheFirstMorning` plays eight offered numbers in the full game. The
+older sample above had 31 of 42 winters open on 15 December; its numbers were not kept, so the difference cannot be explained.
 
-Both speak of a blue run at the start area's height. A red run needs 30 cm and can open later in the same winter. The older
-sample above had 31 of 42 winters open on 15 December; its numbers were not kept, so the difference cannot be explained.
+The 42 winters. The new rule accepts those with 25 cm on 15 December.
 
 | Winter | Column has 20 cm | Column has 25 cm | In the game, 15 December | Run opens in the game |
 |---|---|---|---|---|
@@ -129,6 +133,6 @@ Simulating October before the first day takes 32 to 36 ms in a Release build and
 
 ## Open for the owner
 
-The [depths](content-definitions.md#pisterule), the rule for a good winter, the estimate and the exact spot of the start
+The [depths](content-definitions.md#pisterule), the estimate and the exact spot of the start
 area are proposals, judged at a playtest. In the 7% of winters without a run the player still builds higher, makes snow
 or borrows; the game must tell a beginner so before the money runs out.
