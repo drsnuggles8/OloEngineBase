@@ -225,7 +225,7 @@ namespace Kestrel.UI
                 float levelLine = UiText.Line(m_Levels[i]);
                 float height = Math.Max(what + why + (under && problem.HasPlace ? showHeight + gap : 0), sign + levelLine);
                 m_Visibility.Place(m_Signs[i], new Vector2(pad + (level - sign) * 0.5f, y), new Vector2(sign, sign));
-                bool triangle = problem.Level == ProblemLevel.Serious && KestrelForms.Shape(KestrelStyle.Form, UiPart.Alarm).Outline == UIOutline.Triangle;
+                bool triangle = HasTriangle(KestrelStyle.Form, problem.Level);
                 m_Visibility.Place(m_Numbers[i]?.Entity, Vector2.Zero, new Vector2(sign, triangle ? sign * 0.94f : sign));
                 if (m_Numbers[i] != null)
                     m_Numbers[i].Alignment = triangle ? 7 : 4;
@@ -241,6 +241,10 @@ namespace Kestrel.UI
             m_Frame.FitAtRight(head, y, KestrelChrome.Px(24), upper);
             m_Frame.MoveTo(-HudLayout.Margin - (KestrelChrome.HasForm ? KestrelChrome.Px(14) : 0), upper);
         }
+
+        // Whether the row's number stands on a triangle: only a theme with a form cuts its parts.
+        internal static bool HasTriangle(KestrelForm form, ProblemLevel level) =>
+            form != KestrelForm.Instrument && level == ProblemLevel.Serious && KestrelForms.Shape(form, UiPart.Alarm).Outline == UIOutline.Triangle;
 
         // Three levels, three shapes: a triangle, a diamond and a disc, each with its word below.
         private void PaintSign(int row, ProblemLevel level)

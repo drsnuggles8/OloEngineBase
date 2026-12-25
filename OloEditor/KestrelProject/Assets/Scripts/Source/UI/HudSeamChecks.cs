@@ -334,6 +334,10 @@ namespace Kestrel.UI
             ExpectEqual(BadgeTone.Alert, ProblemList.ToneOf(ProblemList.WorstOf(new[] { noOperator, bare })), "something serious is");
             var warned = new RailState(false, false, false, false, false, MapOverlay.None, 2, ProblemLevel.Warning);
             Expect(!warned.Equals(new RailState(false, false, false, false, false, MapOverlay.None, 2, ProblemLevel.Serious)), "the sign is painted again when the worst changes and the number does not");
+            // A serious row threw in the theme without a form, and the rows after it kept their old words.
+            foreach (KestrelForm form in Enum.GetValues(typeof(KestrelForm)))
+                foreach (ProblemLevel level in Enum.GetValues(typeof(ProblemLevel)))
+                    Expect(!ProblemsPanel.HasTriangle(form, level) || level == ProblemLevel.Serious, $"{form} draws a row of level {level}");
             foreach (KestrelTheme theme in KestrelThemePresets.All)
                 if (theme.Form != KestrelForm.Instrument)
                 {
