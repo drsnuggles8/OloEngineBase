@@ -918,47 +918,53 @@ namespace OloEngine::Tests
     TEST_F(ShadowFamilyVisualEvidence, FrozenCullingRetainsFoliageShadowsBeyondTheRenderEyeDistance)
     {
         OLO_ENSURE_GPU_OR_SKIP();
-        AddFamily(Family::FoliageCard);
-        SetLight(0);
-        auto& layer = m_Caster.GetComponent<FoliageComponent>().m_Layers[0];
-        layer.ViewDistance = 40.0f;
-        layer.FadeStartDistance = 39.0f;
-        Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
-        Renderer3D::ApplyRendererSettings();
-        EditorCamera anchor(45.0f, static_cast<f32>(kWidth) / kHeight, 0.1f, 200.0f);
-        anchor.SetViewportSize(kWidth, kHeight);
-        anchor.SetPose({ 4, 14, 26 }, 0.0f, 0.45f);
-        RunEditorFrames(anchor, 8, 0.0f);
-        Renderer3D::SetCullingCameraFrozen(true);
-        struct RestoreCulling
+        // A solid fade ends the plant in the vertex stage, the other one in the range test.
+        for (const bool solidFade : { false, true })
         {
-            ~RestoreCulling()
+            SCOPED_TRACE(solidFade ? "solid fade" : "dissolve");
+            AddFamily(Family::FoliageCard);
+            SetLight(0);
+            auto& layer = m_Caster.GetComponent<FoliageComponent>().m_Layers[0];
+            layer.ViewDistance = 40.0f;
+            layer.FadeStartDistance = 39.0f;
+            layer.LodSolidFade = solidFade;
+            Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
+            Renderer3D::ApplyRendererSettings();
+            EditorCamera anchor(45.0f, static_cast<f32>(kWidth) / kHeight, 0.1f, 200.0f);
+            anchor.SetViewportSize(kWidth, kHeight);
+            anchor.SetPose({ 4, 14, 26 }, 0.0f, 0.45f);
+            RunEditorFrames(anchor, 8, 0.0f);
+            Renderer3D::SetCullingCameraFrozen(true);
+            struct RestoreCulling
             {
-                Renderer3D::SetCullingCameraFrozen(false);
+                ~RestoreCulling()
+                {
+                    Renderer3D::SetCullingCameraFrozen(false);
+                }
+            } restoreCulling;
+            EditorCamera observer(45.0f, static_cast<f32>(kWidth) / kHeight, 0.1f, 200.0f);
+            observer.SetViewportSize(kWidth, kHeight);
+            observer.SetPose({ 4, 14, 50 }, 0.0f, 0.3f);
+            std::array<ShadowMoment, 2> moments;
+            for (u32 mode = 0; mode < 2; ++mode)
+            {
+                auto settings = Renderer3D::GetShadowMap().GetSettings();
+                settings.Enabled = true;
+                settings.VSM.Enabled = mode != 0;
+                Renderer3D::GetShadowMap().SetSettings(settings);
+                const std::string cell = (TestRenderBackend::EvidenceName("FoliageFrozen") + (solidFade ? "Solid" : "") + "Deferred_") + (mode ? "VSM" : "CSM");
+                Cast(false);
+                const auto lit = Capture(observer, cell + "_lit");
+                Cast(true);
+                const auto shadow = Capture(observer, cell + "_shadow");
+                moments[mode] = Measure(observer, lit, shadow);
+                Record(cell, moments[mode]);
+                EXPECT_GT(moments[mode].Pixels, 30u);
             }
-        } restoreCulling;
-        EditorCamera observer(45.0f, static_cast<f32>(kWidth) / kHeight, 0.1f, 200.0f);
-        observer.SetViewportSize(kWidth, kHeight);
-        observer.SetPose({ 4, 14, 50 }, 0.0f, 0.3f);
-        std::array<ShadowMoment, 2> moments;
-        for (u32 mode = 0; mode < 2; ++mode)
-        {
-            auto settings = Renderer3D::GetShadowMap().GetSettings();
-            settings.Enabled = true;
-            settings.VSM.Enabled = mode != 0;
-            Renderer3D::GetShadowMap().SetSettings(settings);
-            const std::string cell = (TestRenderBackend::EvidenceName("FoliageFrozen") + "Deferred_") + (mode ? "VSM" : "CSM");
-            Cast(false);
-            const auto lit = Capture(observer, cell + "_lit");
-            Cast(true);
-            const auto shadow = Capture(observer, cell + "_shadow");
-            moments[mode] = Measure(observer, lit, shadow);
-            Record(cell, moments[mode]);
-            EXPECT_GT(moments[mode].Pixels, 30u);
+            EXPECT_GT(moments[1].Mass, moments[0].Mass * 0.15);
+            EXPECT_LT(glm::length(moments[0].Position - moments[1].Position), 1.5);
+            GetScene().DestroyEntity(m_Caster);
         }
-        EXPECT_GT(moments[1].Mass, moments[0].Mass * 0.15);
-        EXPECT_LT(glm::length(moments[0].Position - moments[1].Position), 1.5);
-        GetScene().DestroyEntity(m_Caster);
     }
 
     // The frozen eye is near enough for the plants' mesh, the drawn one so far that they are cards.

@@ -5176,8 +5176,8 @@ namespace OloEngine
                 // The w lanes are the layer's OWN far fade, whatever range casts
                 // here: a solid fade shrinks the plant by it, and its shadow with
                 // it (issue #2204).
-                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, draw.FadeStart);
-                foliageUBOData.PrevMeshViewPos.w = draw.ViewDistance;
+                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, draw.FadeStart + eyeOffset);
+                foliageUBOData.PrevMeshViewPos.w = draw.ViewDistance + eyeOffset;
                 foliageUBOData.MiddleBand = glm::vec4(draw.MiddleStart, draw.MiddleEnd, 0.0f, 0.0f);
                 // The #1237 lanes, from the draw the enumeration packed them on.
                 foliageUBOData.LodTransition0 = draw.LodTransition0;
