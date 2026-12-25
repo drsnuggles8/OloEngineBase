@@ -5053,8 +5053,9 @@ namespace OloEngine
         OLO_SERIALIZE(Skip)
         bool m_AutoSplatNeedsRebuild = true; // Regenerate the auto-material splatmap on next tick
         // The part of kept weights that was written for heights this terrain does
-        // not have (a grade of the world they come from). The layer rules write
-        // only that part again once the height field is built.
+        // not have: the world they come from was edited there, or this one was
+        // before its first build. The layer rules write only that part again once
+        // the height field is built.
         OLO_SERIALIZE(Skip)
         std::optional<glm::uvec4> m_AutoSplatRefreshRegion;
 
@@ -5249,8 +5250,8 @@ namespace OloEngine
         // own, so generating them cannot overwrite what the other world has
         // painted (#2193). Paint over the same ground comes along, and the first
         // height build then leaves it alone (see m_ChunkManager in
-        // Scene::ProcessScene3DSharedLogic), except where `source` was graded:
-        // this terrain has the ungraded heights.
+        // Scene::ProcessScene3DSharedLogic), except where `source` was graded,
+        // sculpted or eroded: this terrain has the heights from before.
         void TakeMaterialOf(const TerrainComponent& source)
         {
             m_Material = source.m_Material;

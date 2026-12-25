@@ -388,6 +388,32 @@ namespace OloEngine::Tests
         EXPECT_EQ(stale, 0u) << "the restored ground has the weights of the later grade";
         EXPECT_EQ(lostPaint, 0u) << "the load dropped paint beside the grade";
 
+        // The same load, and the grade is made again before the first frame, as
+        // the simulation does for a restored site.
+        TArray<f32> source = std::as_const(*terrainOf(GetScene()).m_TerrainData).GetHeightData();
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*play, save));
+        terrainOf(*play).m_TerrainData = TerrainData::FromCPUHeights(192, std::move(source));
+        ASSERT_TRUE(play->EditTerrainHeights(*play->TryGetEntityWithUUID(ground), kGradedFrom, kGradedFrom, kGradedSize, kGradedSize, plateau));
+        RunEditorFramesOn(*play, camera, 2);
+        const TArray<u8> early = weightsOf(terrainOf(*play).m_Material);
+        ASSERT_EQ(early.Num(), painted.Num());
+        u32 earlyLost = 0;
+        u32 earlyStale = 0;
+        for (u32 z = 0; z < resolution; ++z)
+        {
+            for (u32 x = 0; x < resolution; ++x)
+            {
+                const auto same = [at = (z * resolution + x) * 4](const TArray<u8>& a, const TArray<u8>& b)
+                { return std::equal(a.GetData() + at, a.GetData() + at + 4, b.GetData() + at); };
+                if (isWithin(x, 0) && isWithin(z, 0))
+                    earlyStale += !same(early, graded);
+                else if (!isWithin(x, 4) || !isWithin(z, 4))
+                    earlyLost += !same(early, painted);
+            }
+        }
+        EXPECT_EQ(earlyLost, 0u) << "a grade before the first build dropped paint beside it";
+        EXPECT_EQ(earlyStale, 0u) << "the graded part has the weights of the ungraded ground";
+
         // A checkpoint of the same ground.
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(GetScene(), save));
         RunEditorFrames(camera, 2);

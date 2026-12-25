@@ -82,9 +82,11 @@ namespace OloEngine
         // for a field owned by a scene so derived resources follow the edit.
         [[nodiscard]] bool ReplaceRegion(u32 x, u32 z, u32 width, u32 depth, std::span<const f32> samples);
 
-        // Where ReplaceRegion changed the field since it was loaded or
-        // generated. A terrain built again from its source has other heights
-        // there, so what was derived from these does not fit it.
+        // Where the field was edited since it was loaded or generated: a grade,
+        // a sculpt stroke or its undo, erosion. A terrain built again from its
+        // source can have other heights there, so what was derived from these
+        // does not fit it. UploadToGPU alone records nothing: use
+        // UploadRegionToGPU after a CPU edit.
         [[nodiscard]] const std::optional<glm::uvec4>& GetReplacedRegion() const
         {
             return m_ReplacedRegion;
@@ -208,11 +210,13 @@ namespace OloEngine
         // Declare the GPU copy newer than the CPU mirror. Called by the GPU brush
         // and by erosion after their dispatches; the next CPU consumer pays for
         // one readback, and a consumer-free stroke pays for none at all.
-        void MarkGPUModified()
+        // `region` is where the heights changed; none means anywhere.
+        void MarkGPUModified(const std::optional<glm::uvec4>& region = std::nullopt)
         {
             m_CPUMirrorStale = true;
             m_HeightBoundsValid = false;
             ++m_HeightRevision; // GPU content changed immediately, before deferred CPU sync
+            RecordEditedRegion(region.value_or(glm::uvec4(0, 0, m_Resolution, m_Resolution)));
         }
 
         // Pull the GPU heightmap back into the CPU mirror if it is stale. This is
@@ -259,6 +263,8 @@ namespace OloEngine
 
       private:
         [[nodiscard]] static u64 NextRuntimeId() noexcept;
+
+        void RecordEditedRegion(const glm::uvec4& region);
 
         u64 m_RuntimeId = NextRuntimeId();
         std::optional<TerrainRecipe> m_Recipe;

@@ -10096,7 +10096,15 @@ namespace OloEngine
         if (terrain.m_ChunkManager && terrain.m_ChunkManager->IsBuilt() && !terrain.m_NeedsRebuild)
             terrain.m_ChunkManager->QueueHeightEdit({ x, z, x + width, z + depth });
         else
-            terrain.m_NeedsRebuild = terrain.m_AutoSplatNeedsRebuild = true;
+        {
+            terrain.m_NeedsRebuild = true;
+            // Before the first build a load or Play can already have brought
+            // painted weights: the rules then write only the edited part again.
+            if (terrain.m_ChunkManager)
+                terrain.m_AutoSplatNeedsRebuild = true;
+            else
+                terrain.m_AutoSplatRefreshRegion = UniteHeightRegions(terrain.m_AutoSplatRefreshRegion, glm::uvec4(x, z, x + width, z + depth));
+        }
         if (auto* foliage = m_Registry.try_get<FoliageComponent>(terrainEntity))
             foliage->m_NeedsRebuild = true;
         if (terrain.m_VirtualTexture)

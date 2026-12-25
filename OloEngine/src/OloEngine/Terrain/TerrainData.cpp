@@ -190,9 +190,18 @@ namespace OloEngine
         if (m_GPUHeightmap)
             UploadRegionToGPU(x, z, width, depth);
         else
+        {
             ++m_HeightRevision;
-        m_ReplacedRegion = UniteHeightRegions(m_ReplacedRegion, glm::uvec4(x, z, x + width, z + depth));
+            RecordEditedRegion({ x, z, x + width, z + depth });
+        }
         return true;
+    }
+
+    void TerrainData::RecordEditedRegion(const glm::uvec4& region)
+    {
+        const glm::uvec4 inside = glm::min(region, glm::uvec4(m_Resolution));
+        if (inside.x < inside.z && inside.y < inside.w)
+            m_ReplacedRegion = UniteHeightRegions(m_ReplacedRegion, inside);
     }
 
     std::optional<glm::vec2> TerrainData::GetHeightRange() const
@@ -583,6 +592,7 @@ namespace OloEngine
         m_CPUMirrorUnavailable = m_CPUMirrorUnavailable || m_CPUMirrorStale;
         m_CPUMirrorStale = false;
         ++m_HeightRevision; // height content changed — see GetHeightRevision()
+        RecordEditedRegion({ x, y, x + width, y + height });
 
         if (!m_GPUHeightmap || m_Resolution == 0)
         {

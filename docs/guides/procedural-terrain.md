@@ -99,10 +99,13 @@ build the terrain in another world, with splatmaps of its own, and keep the
 strokes when the ground and the rules are the same
 (`TerrainComponent::TakeMaterialOf`). If the strokes cannot be read back from the
 GPU, the log says so and the rules write the new world's weights; after Play the
-edited terrain still has its strokes. Where the other world was graded with
-`Scene::EditTerrainHeights`, the rules write the weights again for the ungraded
-ground, so strokes on the graded part are lost
-(`TerrainComponent::m_AutoSplatRefreshRegion`).
+edited terrain still has its strokes. Where the ground of the other world was
+edited after it was built (`Scene::EditTerrainHeights`, the sculpt brush and its
+undo, erosion), the rules write the weights again for the ground from before, so
+strokes on the edited part are lost (`TerrainComponent::m_AutoSplatRefreshRegion`).
+The edited part is one rectangle around all edits (`TerrainData::GetReplacedRegion`);
+erosion counts as the whole terrain. A grade that comes before the new world has
+built its terrain costs only the strokes under it too.
 
 `MakeDefaultLayers()` + `MakeDefaultRules()` provide a ready sand/grass/rock/snow
 biome (solid colours — no texture files needed) so "enable procedural + auto

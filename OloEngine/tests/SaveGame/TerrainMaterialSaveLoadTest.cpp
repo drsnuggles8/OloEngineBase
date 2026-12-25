@@ -15,6 +15,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Terrain/TerrainChunkManager.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 #include "UndoRedo/SpecializedCommands.h"
@@ -272,6 +273,70 @@ namespace OloEngine::Tests
         terrain = snapshot;
         EXPECT_TRUE(terrain.m_AutoSplatNeedsRebuild);
         EXPECT_FALSE(terrain.m_AutoSplatRefreshRegion);
+    }
+
+    // The GPU brush, its undo and erosion change the heights without a grade. Play
+    // and an inspector undo build the ground from before them (#2193).
+    TEST(TerrainMaterialSaveLoad, PaintOnSculptedOrErodedGroundIsWrittenAgainThere)
+    {
+        const std::pair<std::optional<glm::uvec4>, glm::uvec4> edits[] = {
+            { glm::uvec4(2, 3, 5, 7), { 2, 3, 5, 7 } },     // a stroke
+            { glm::uvec4(12, 0, 20, 4), { 12, 0, 16, 4 } }, // its rectangle passes the edge
+            { std::nullopt, { 0, 0, 16, 16 } },             // erosion
+        };
+        for (const auto& [edit, expected] : edits)
+        {
+            SCOPED_TRACE(expected.x);
+            auto scene = Scene::Create();
+            auto& terrain = AddPaintedAutoGround(*scene);
+            const TerrainComponent snapshot = terrain;
+            TArray<f32> heights;
+            heights.Init(0.5f, 16 * 16);
+            terrain.m_TerrainData = TerrainData::FromCPUHeights(16, std::move(heights));
+            terrain.m_TerrainData->MarkGPUModified(edit);
+
+            const auto play = Scene::Copy(scene);
+            const auto& played = play->TryGetEntityWithUUID(UUID(kGround))->GetComponent<TerrainComponent>();
+            EXPECT_FALSE(played.m_AutoSplatNeedsRebuild);
+            EXPECT_TRUE(played.m_AutoSplatRefreshRegion == expected) << "Play keeps the weights of ground it does not have";
+
+            terrain = snapshot;
+            EXPECT_FALSE(terrain.m_AutoSplatNeedsRebuild);
+            EXPECT_TRUE(terrain.m_AutoSplatRefreshRegion == expected) << "the undo keeps the weights of ground it drops";
+        }
+    }
+
+    // The simulation levels a restored site again before the first frame builds the
+    // ground. That must not cost the paint beside it (#2193).
+    TEST(TerrainMaterialSaveLoad, AGradeBeforeTheFirstBuildKeepsThePaintBesideIt)
+    {
+        auto scene = Scene::Create();
+        const auto graded = Grade(AddPaintedAutoGround(*scene));
+        ASSERT_TRUE(graded);
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*scene);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*scene, save));
+
+        const Entity ground = *scene->TryGetEntityWithUUID(UUID(kGround));
+        auto& terrain = scene->TryGetEntityWithUUID(UUID(kGround))->GetComponent<TerrainComponent>();
+        TArray<f32> heights;
+        heights.Init(0.5f, 16 * 16);
+        terrain.m_TerrainData = TerrainData::FromCPUHeights(16, std::move(heights));
+        const std::array<f32, 2> levelled{ 0.2f, 0.2f };
+        ASSERT_TRUE(scene->EditTerrainHeights(ground, 11, 4, 2, 1, levelled));
+        EXPECT_TRUE(terrain.m_NeedsRebuild);
+        EXPECT_FALSE(terrain.m_AutoSplatNeedsRebuild) << "the first build drops all the paint the load kept";
+        EXPECT_TRUE(terrain.m_AutoSplatRefreshRegion == glm::uvec4(2, 3, 13, 10));
+
+        // Weights that the rules still have to write stay due.
+        terrain.m_AutoSplatNeedsRebuild = true;
+        ASSERT_TRUE(scene->EditTerrainHeights(ground, 11, 4, 2, 1, levelled));
+        EXPECT_TRUE(terrain.m_AutoSplatNeedsRebuild);
+
+        // A ground that is built again gets all its weights again.
+        terrain.m_AutoSplatNeedsRebuild = false;
+        terrain.m_ChunkManager = Ref<TerrainChunkManager>::Create();
+        ASSERT_TRUE(scene->EditTerrainHeights(ground, 11, 4, 2, 1, levelled));
+        EXPECT_TRUE(terrain.m_AutoSplatNeedsRebuild);
     }
 
     // One plane without the other is a state the terrain never had (#2193).
