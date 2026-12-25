@@ -197,6 +197,12 @@ namespace Kestrel::Construction
     [[nodiscard]] std::optional<f32> ReadGroundHeight(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point,
                                                       TerrainRead read = TerrainRead::Preview);
 
+    // The same ground as the picture has it near the camera (#2241): the renderer draws a cell as two
+    // flat triangles (DrawnTerrainCellHeight), where ReadGroundHeight bends through its four corners.
+    // On the mountain the two are up to a metre apart in the middle of a cell. For whatever is only
+    // placed to be seen; a rule, a price or anything saved or digested reads ReadGroundHeight.
+    [[nodiscard]] std::optional<f32> ReadDrawnHeight(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point);
+
     // Many ground heights under one read of the parcel: `body` gets a height query
     // (empty outside the parcel) valid only during the call, which holds the
     // ground cache, so it must not read the ground any other way. A command's
@@ -212,6 +218,11 @@ namespace Kestrel::Construction
     [[nodiscard]] OloEngine::GameCommandVerdict WithGroundHeights(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
                                                                   TerrainRead read,
                                                                   const GroundVisitor& body, const GroundChange& change = {});
+
+    // Many drawn heights (ReadDrawnHeight) under one read, by the same rules.
+    using DrawnGroundVisitor = std::function<void(const GroundHeightQuery&)>;
+    [[nodiscard]] OloEngine::GameCommandVerdict WithDrawnHeights(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                                 const DrawnGroundVisitor& body);
 
     // Whether a named trail or a lift station's clearing covers the point or a
     // clearing covers its nearest sample.

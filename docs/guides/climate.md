@@ -25,6 +25,12 @@ lower values. Calibrated cold and warm scales adjust how much water falls in eac
 The wind sector tends to persist and uses different wind
 roses for wet and dry fronts. The gust estimate is at least the mean wind.
 
+`CompleteDay` opens a day from measurements instead. Pass an `Observation` with the values a
+station reported; an empty one was not measured. Measured values stay as they are, and the model draws
+the rest around them from the same packet of uniforms. The returned day has no seasonal anomaly,
+so `ForecastNextDay` learns nothing about how the measured season continues. Check that the
+measurements are finite before the call.
+
 `SampleLocal` interpolates station conditions by altitude. Temperature extrapolates up to half
 a station separation beyond either station. Wind, precipitation and humidity stay within the
 station range before local terrain effects. A cold-pool index cools terrain most under clear

@@ -522,6 +522,7 @@ add_executable(OloEngine-Tests
 		Rendering/RenderGraphOutOfBandTest.cpp
 		Rendering/RenderGraphOutOfBandScheduleTest.cpp
 		Rendering/PODRenderStateChannelMaskTest.cpp
+		Rendering/MirroredCullingTest.cpp
 		#Rendering/CommandDispatchTest.cpp  # Requires full engine (calls CommandDispatch::Initialize which pulls in OpenGL statics)
 		# Listed directly since #1305 dropped it from the heavy-compile pool (0.94 GiB, #34);
 		# it no longer needs the variable indirection that held it out of this list.
@@ -1031,6 +1032,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/FoliageInteractionShaderTest.cpp
 		Rendering/PropertyTests/FoliageInteractionEvidenceTest.cpp
 		Rendering/PropertyTests/FoliageLeafTransmissionEvidenceTest.cpp
+		Rendering/PropertyTests/FoliageLeafReliefEvidenceTest.cpp
 		Rendering/PropertyTests/FoliageGenerationEvidenceTest.cpp
 		Rendering/PropertyTests/FoliageInstanceIdentityPropertyTests.cpp
 		Rendering/PropertyTests/FoliageInstanceIdentityEvidenceTest.cpp
@@ -2130,6 +2132,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/UIDataVisualEvidenceTest.cpp
 		Rendering/PropertyTests/UITextScaleVisualEvidenceTest.cpp
 		Rendering/PropertyTests/UIShapesEvidenceTest.cpp
+		Rendering/PropertyTests/UIImageEvidenceTest.cpp
 		Functional/Accessibility/SubtitlesFollowDialogueStateTest.cpp
 
 		# HDR display output (#1353): the transfer/gamut/EETF contract, the diagnosed

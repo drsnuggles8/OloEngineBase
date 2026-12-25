@@ -201,9 +201,10 @@ layout(binding = 12) uniform sampler2D u_BRDFLutMap;       // TEX_USER_2
 
 void main()
 {
-    // Sampled before the first discard: after it, texture()'s mip level is undefined
-    // where a lane of the quad has left (glsl-shaders.md rule 31).
+    // Taken before the first discard: after it, texture()'s mip level and every
+    // derivative are undefined where a lane of the quad has left (glsl-shaders.md rule 31).
     vec4 texColor = texture(u_DiffuseTexture, v_TexCoord);
+    OloFoliageDerivatives derivatives = oloFoliageDerivatives(v_WorldPos, v_TexCoord);
 
     // Mesh-to-card hand-over (issue #1233). The layer's authored-mesh draw and
     // its card draw run this with the same coverage and the same dither, so
@@ -257,7 +258,7 @@ void main()
     // gl_FrontFacing so the culled card, the two-sided mesh and the impostor
     // all answer alike.
     vec3 V = normalize(u_CameraPosition - v_WorldPos);
-    OloFoliageSurface leaf = oloFoliageSampleSurface(v_WorldPos, v_Normal, v_TexCoord, V, v_Color, texColor);
+    OloFoliageSurface leaf = oloFoliageSampleSurface(derivatives, v_Normal, v_TexCoord, V, v_Color, texColor);
     o_ViewNormal = oloForwardViewNormalOutput(u_View, leaf.Normal);
 
     // THE DEPTH-NORMAL PREPASS DRAW (#1840): the discards above are this

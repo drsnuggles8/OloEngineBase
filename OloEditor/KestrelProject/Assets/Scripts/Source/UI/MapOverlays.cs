@@ -29,6 +29,10 @@ namespace Kestrel
         // top left to (1, 1)), or 0.
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern ulong Lift_GetSymbolAt(float u, float v);
+        // The construction record of the lift whose stations and towers (rope 0) or rope (1) the ray meets first
+        // before `farthest`, and how far along; or 0. Absolute metres.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern ulong Lift_GetAlong(ref Vector3 origin, ref Vector3 direction, float farthest, uint rope, out float distance);
     }
 }
 

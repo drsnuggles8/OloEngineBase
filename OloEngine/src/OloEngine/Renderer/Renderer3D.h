@@ -2812,6 +2812,9 @@ namespace OloEngine
             AssetHandle ShaderHandle = 0;
             u16 MaterialDataIndex = INVALID_MATERIAL_DATA_INDEX;
             u16 RenderStateIndex = INVALID_RENDER_STATE_INDEX;
+            // For a mesh whose transform mirrors it (MirrorsWinding). The same index as
+            // above for a material that is not culled.
+            u16 MirroredRenderStateIndex = INVALID_RENDER_STATE_INDEX;
             u32 MaterialID = 0;
             bool Blended = false;
             bool DebugDraw = false;
