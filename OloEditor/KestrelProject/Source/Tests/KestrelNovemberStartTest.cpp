@@ -40,6 +40,9 @@
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#if OLO_ENABLE_CSHARP_SCRIPTING
+#include "OloEngine/Scripting/C#/ScriptEngine.h"
+#endif
 
 #include <nlohmann/json.hpp>
 
@@ -586,6 +589,61 @@ namespace Kestrel::Tests
             EXPECT_EQ(alerts(), raised);
         }
     }
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+    // The same as a player does it: a new game from the start scene with its own scripts, never saved, and the HUD's
+    // dialog. In this winter the run opens on 23 December at two in the morning. The HUD's script runs before the
+    // build mode's here, whose copy of the snow's report was a frame old: the clock stood on the 24th.
+    TEST(KestrelNovemberStart, InANewGameTheHudsAdvanceStopsOnTheMorningTheFirstRunIsOpen)
+    {
+        ASSERT_TRUE(StartScriptRuntimeOnce());
+        auto scene = StartScene();
+        scene->PrepareNewGameWorld({ .Seed = 145'800 });
+        const SceneSession session(*scene);
+        const auto apply = [&](std::string_view command, const auto& payload)
+        {
+            const auto receipt = scene->GetGameState().Commands.Submit(*scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            const auto outcome = scene->GetGameState().Commands.GetOutcome(receipt.Id);
+            ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
+        };
+        World::OpenResort(*scene);
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kNewGameMorning));
+        const auto& records = Construction::Find(*scene)->Records;
+        ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+        const u64 lift = records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *LiftTool::FindBuilt(*scene, lift))));
+        const u64 run = records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ lift }));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + Construction::Find(*scene)->TestDurationSeconds));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ lift }));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ run }));
+        const u64 opening = Clock::ConfigOf(*Clock::Find(*scene)).LiftsOpenSecond;
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, 44 * kSecondsPerDay + opening));
+        ASSERT_EQ(Snow::AnyOpenRun(*scene), 0u);
+
+        ScriptClass checks("Kestrel.UI", "ThemeChecks");
+        MonoMethod* advance = checks.GetMethod("AdvanceHud", 1);
+        ASSERT_NE(advance, nullptr);
+        i32 firstRun = 3; // AdvanceTarget.FirstRun
+        void* arguments[] = { &firstRun };
+        bool threw = false;
+        (void)checks.InvokeMethod(nullptr, advance, arguments, &threw);
+        ASSERT_FALSE(threw);
+        // The dialog sends one advance after another: it is there once the clock has stood still for a while.
+        u32 still = 0;
+        for (u32 i = 0; i < 20'000 && still < 30; ++i)
+        {
+            const u64 before = Clock::Now(*scene);
+            scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+            still = Clock::Now(*scene) == before ? still + 1 : 0;
+        }
+        EXPECT_EQ(Snow::AnyOpenRun(*scene), run);
+        EXPECT_EQ(Clock::Now(*scene), 52 * kSecondsPerDay + opening) << "day " << Clock::Now(*scene) / kSecondsPerDay << " instead of 52, 23 December";
+    }
+#endif
 
     // Prints what a player's first open days are like, hour by hour: who comes, who waits and how long.
     // OLO_KESTREL_OPENING_DAYS lists the runs to play as winters:lifts:market:restaurant, for example "3:1:100:0,1:2:50:0".
