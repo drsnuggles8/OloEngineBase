@@ -67,6 +67,9 @@ whenever the terrain's list of layers changes (`TerrainData::ResolveFormLayers`)
   `TEX_METALLIC`. Bind them tracked, like the macro map. `TEX_HEIGHT` to `TEX_EMISSIVE` are the snow surface's.
 
 - **Foliage does not read the form.** Trees are placed by the height map's slope.
+- OpenGL gives a fragment stage 32 textures, and `Terrain_PBR.glsl` uses all of them. So Forward and Forward+ on OpenGL draw no
+  open ground (the log says so once): far slopes keep the material layers. Deferred, Vulkan and `OLO_RHI_BINDLESS=1` have it. One more
+  texture in that shader fails `ShaderReflectionBinding.AllProductionShaderBindingsMatchCppLayout`: take another out on that route.
 
 ## Snow drift
 

@@ -25,6 +25,8 @@
 //   - include/TerrainParamsBlock.glsl (binding 10),
 //   - the samplers u_TerrainSharesMap, u_TerrainCoverMap, u_TerrainGroundDetail and
 //     u_TerrainAlbedoArray, whose layer u_TerrainOpenGround.w is the turf up close.
+// With OLO_TERRAIN_NO_OPEN_GROUND defined the material layers stay at every distance and
+// u_TerrainCoverMap and u_TerrainGroundDetail need not exist.
 //
 // Python twin: open_ground in tools/kestrel-terrain/preview_form.py, which draws the
 // previews. C++ twin of the parts a test pins: Terrain/TerrainOpenGround.h.
@@ -32,6 +34,22 @@
 
 #ifndef OLO_TERRAIN_OPEN_GROUND_GLSL
 #define OLO_TERRAIN_OPEN_GROUND_GLSL
+
+#ifdef OLO_TERRAIN_NO_OPEN_GROUND
+
+bool oloTerrainLayersSeen(float viewDistance)
+{
+    return true;
+}
+
+void oloTerrainApplyOpenGround(vec3 place, vec2 placeDx, vec2 placeDy, vec2 uv, vec2 uvDx, vec2 uvDy, float viewDistance,
+                               vec3 localNormal, mat3 normalMatrix, inout vec3 albedo, inout vec3 normal,
+                               inout float roughness, inout float metallic, inout float ao, inout vec3 footing,
+                               inout float stand)
+{
+}
+
+#else
 
 const float OPEN_GROUND_TILE = 204.8;       // metres one tile covers
 const float OPEN_GROUND_FINER = 4.3;        // the second reading of the same tile
@@ -242,5 +260,7 @@ void oloTerrainApplyOpenGround(vec3 place, vec2 placeDx, vec2 placeDy, vec2 uv, 
     footing = normalize(mix(footing, groundN, share));
     stand = tall * share;
 }
+
+#endif // OLO_TERRAIN_NO_OPEN_GROUND
 
 #endif // OLO_TERRAIN_OPEN_GROUND_GLSL

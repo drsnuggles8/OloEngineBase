@@ -443,8 +443,14 @@ layout(binding = 28) uniform sampler2D u_TerrainSplatmap1;     // Layers 4-7 wei
 layout(binding = 0) uniform sampler2D u_TerrainMacroMap;
 layout(binding = 1) uniform sampler2D u_TerrainSharesMap;
 layout(binding = 2) uniform sampler2D u_TerrainReliefMap;
+#ifdef OLO_VULKAN
 layout(binding = 6) uniform sampler2D u_TerrainCoverMap;
 layout(binding = 7) uniform sampler2DArray u_TerrainGroundDetail;
+#else
+// OpenGL without its descriptor heap: a fragment stage gets 32 textures, and with
+// these two it would read 34 and not link. Scene.cpp says so in the log.
+#define OLO_TERRAIN_NO_OPEN_GROUND
+#endif
 #endif
 // The macro map (issue #1721) sits on TEX_DIFFUSE: terrain is not drawn
 // through the material system, so no material texture can occupy that slot
