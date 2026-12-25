@@ -32,4 +32,17 @@ namespace OloEngine
         const f32 h1 = h01 + fracX * (h11 - h01);
         return h0 + fracZ * (h1 - h0);
     }
+
+    // The height the renderer draws inside a cell at its finest level, from the cell's four
+    // corners: two flat triangles that meet on the diagonal from (x, z + 1) to (x + 1, z), the
+    // corner order of TerrainGPUQuadtree::PatchIndices. SampleTerrainHeight bends through the
+    // same corners, and in the middle the two are (h10 + h01 - h00 - h11) / 4 apart. Whatever
+    // has to stand on the ground in the picture takes this one.
+    // It holds where a drawn quad is one cell: a field of 64 * 2^n cells a side.
+    [[nodiscard]] inline f32 DrawnTerrainCellHeight(f32 h00, f32 h10, f32 h01, f32 h11, f32 fracX, f32 fracZ)
+    {
+        if (fracX + fracZ <= 1.0f)
+            return h00 + fracX * (h10 - h00) + fracZ * (h01 - h00);
+        return h11 + (1.0f - fracX) * (h01 - h11) + (1.0f - fracZ) * (h10 - h11);
+    }
 } // namespace OloEngine

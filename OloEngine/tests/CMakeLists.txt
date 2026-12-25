@@ -246,6 +246,8 @@ add_executable(OloEngine-Tests
 		Audio/AudioEventsSceneIntegrationTest.cpp
 		Audio/VoiceManagerTest.cpp
 		Audio/AudioSourceLifetimeTest.cpp
+		Audio/AmbientSoundTest.cpp
+		Audio/ReverbSpeakerLayoutTest.cpp
 		SphericalHarmonicsTest.cpp
 
 		Async/ParkingLotTest.cpp
@@ -524,6 +526,7 @@ add_executable(OloEngine-Tests
 		Rendering/RenderGraphOutOfBandTest.cpp
 		Rendering/RenderGraphOutOfBandScheduleTest.cpp
 		Rendering/PODRenderStateChannelMaskTest.cpp
+		Rendering/MirroredCullingTest.cpp
 		#Rendering/CommandDispatchTest.cpp  # Requires full engine (calls CommandDispatch::Initialize which pulls in OpenGL statics)
 		# Listed directly since #1305 dropped it from the heavy-compile pool (0.94 GiB, #34);
 		# it no longer needs the variable indirection that held it out of this list.
@@ -1040,6 +1043,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/FoliageInteractionShaderTest.cpp
 		Rendering/PropertyTests/FoliageInteractionEvidenceTest.cpp
 		Rendering/PropertyTests/FoliageLeafTransmissionEvidenceTest.cpp
+		Rendering/PropertyTests/FoliageLeafReliefEvidenceTest.cpp
 		Rendering/PropertyTests/FoliageGenerationEvidenceTest.cpp
 		Rendering/PropertyTests/FoliageInstanceIdentityPropertyTests.cpp
 		Rendering/PropertyTests/FoliageInstanceIdentityEvidenceTest.cpp
@@ -1328,7 +1332,9 @@ add_executable(OloEngine-Tests
 		# #1533: FoliageLayer::CastShadows round-trips, and an older file casts.
 		SaveGame/FoliageShadowCasterSaveLoadTest.cpp
 		SaveGame/FoliageLodTransitionSaveLoadTest.cpp
+		SaveGame/StubTexture2D.h
 		SaveGame/TerrainMaterialSaveLoadTest.cpp
+		SaveGame/AuthoredFieldsSaveLoadTest.cpp
 		SaveGame/DestructibleComponentSaveLoadSanitizeTest.cpp
 		SaveGame/SaveFileWorldDatabaseTest.cpp
 		# Navigation Tests
@@ -2138,6 +2144,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/UIDataVisualEvidenceTest.cpp
 		Rendering/PropertyTests/UITextScaleVisualEvidenceTest.cpp
 		Rendering/PropertyTests/UIShapesEvidenceTest.cpp
+		Rendering/PropertyTests/UIImageEvidenceTest.cpp
 		Functional/Accessibility/SubtitlesFollowDialogueStateTest.cpp
 
 		# HDR display output (#1353): the transfer/gamut/EETF contract, the diagnosed
@@ -2218,11 +2225,17 @@ olo_copy_aftermath_runtime(OloEngine-Tests)
 # that test it (#1386, see OloEngine/CMakeLists.txt), so it skips the precompiled header for the
 # same reason those do. UsdStage::Open needs USD's plugInfo tree next to the binary, staged the way
 # OloEditor/src/CMakeLists.txt stages it for the editor.
-if(OLO_WITH_USD AND OLO_USD_PLUGIN_TREE)
+#
+# The tree's path is read at generate time from the OloEngine target, not from OLO_USD_PLUGIN_TREE:
+# OloEngine/CMakeLists.txt adds this directory near its top and resolves USD hundreds of lines
+# later, so on a fresh configure that variable was still empty here and the test was silently
+# compiled out (issue #828's ordering fault, a third time). A second configure read it from the cache.
+# GENEX_EVAL because the path holds its own $<CONFIG> choice, which a custom property does not evaluate.
+if(OLO_WITH_USD)
 	set_property(SOURCE UsdStageImportTest.cpp APPEND PROPERTY COMPILE_DEFINITIONS OLO_WITH_USD=1)
 	set_property(SOURCE UsdStageImportTest.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 	add_custom_command(TARGET OloEngine-Tests POST_BUILD
-		COMMAND ${CMAKE_COMMAND} -E copy_directory "${OLO_USD_PLUGIN_TREE}" "$<TARGET_FILE_DIR:OloEngine-Tests>/usd"
+		COMMAND ${CMAKE_COMMAND} -E copy_directory "$<GENEX_EVAL:$<TARGET_PROPERTY:OloEngine,OLO_USD_PLUGIN_TREE>>" "$<TARGET_FILE_DIR:OloEngine-Tests>/usd"
 		COMMENT "Staging USD plugInfo tree next to OloEngine-Tests")
 endif()
 

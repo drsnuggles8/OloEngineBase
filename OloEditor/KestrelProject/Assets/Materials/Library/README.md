@@ -45,6 +45,10 @@ python OloEditor/KestrelProject/Tools/ArtPipeline/build_slope_sheets.py --check
 Colour and normal maps are 2048 pixels, 683 to 1,024 per metre (2,560 where `GravelYard` is used as `Granite`), ORM maps half that: 12 MiB
 a set on the graphics card. The layout is counted in 1024 units whatever the map size (`MAP_SCALE`).
 
+`TrimVehicle` and the paints `CarPaint<Colour>` belong to the vehicles and have a script of their own, `build_vehicle_sheets.py`
+(layout and painters in `kestrel_vehicle_sheets.py`). A paint has only a colour map, 1024 pixels; `CarPaintNormal` and `CarPaintORM`
+serve all of them.
+
 The scans (about 580 MB) are downloaded once into `~/.cache/kestrel-scans`, checked against the
 pinned hashes, and never committed.
 

@@ -8,9 +8,11 @@
 #include "KestrelConstructionTestSupport.h"
 #include "Kestrel/Construction/KestrelTrailLine.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Physics3D/JoltScene.h"
@@ -21,6 +23,7 @@
 #include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Terrain/TerrainHeightSampling.h"
 
 #include <gtest/gtest.h>
 
@@ -990,5 +993,128 @@ namespace Kestrel::Tests
         RunFrames(2);
         ASSERT_NO_FATAL_FAILURE(groundAnswers("after the restaurant"));
         m_Scene->OnRuntimeStop();
+    }
+
+    namespace
+    {
+        // Rising gently, and north of z 136 every cell of posts 8 m apart twisted: a ridge or a
+        // hollow along the line between two of its corners.
+        f32 Twisted(f32 x, f32 z)
+        {
+            const bool high = std::lround((x + z) / 8.0f) % 2 != 0;
+            return 60.0f + 0.05f * z + (z >= 135.0f && high ? 1.5f : 0.0f);
+        }
+
+        // On the triangles the renderer makes of the terrain's own field.
+        f32 OnTheDrawnTriangles(Scene& scene, glm::vec2 point)
+        {
+            const auto& field = *scene.TryGetEntityWithUUID(UUID(kTerrainId))->GetComponent<TerrainComponent>().m_TerrainData;
+            const auto across = static_cast<i32>(field.GetResolution());
+            const glm::vec2 at = point / (kParcel / static_cast<f32>(across - 1));
+            const glm::ivec2 cell = glm::min(glm::ivec2(at), across - 2);
+            const auto post = [&](i32 x, i32 z)
+            { return field.GetHeightData()[(cell.y + z) * across + cell.x + x]; };
+            return kHeightScale * DrawnTerrainCellHeight(post(0, 0), post(1, 0), post(0, 1), post(1, 1), at.x - static_cast<f32>(cell.x), at.y - static_cast<f32>(cell.y));
+        }
+    } // namespace
+
+    // #2241: what is placed for the picture reads the two triangles, on levelled ground and after the
+    // world's origin has moved; the rules go on reading the bent cell.
+    TEST_F(KestrelLevelGround, TheDrawnHeightIsTheRenderersTrianglesAndTheRulesKeepTheirs)
+    {
+        StartSlope(*m_Scene, Twisted, kCoarse);
+        const f32 before = Height(*m_Scene, { 100, 92 });
+        Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.restaurant", 100, 100));
+        ASSERT_GT(std::abs(Height(*m_Scene, { 100, 92 }) - before), 0.02f) << "the restaurant levelled no ground, so this proves less";
+        const auto agrees = [&](std::string_view when)
+        {
+            f32 worst = 0.0f, apart = 0.0f, onPosts = 0.0f;
+            for (f32 z = 0.0f; z <= kParcel; z += 1.0f)
+            {
+                for (f32 x = 0.0f; x <= kParcel; x += 1.0f)
+                {
+                    const auto drawn = C::ReadDrawnHeight(*m_Scene, *C::Find(*m_Scene), { x, z });
+                    ASSERT_TRUE(drawn) << when;
+                    worst = std::max(worst, std::abs(*drawn - OnTheDrawnTriangles(*m_Scene, { x, z })));
+                    const f32 bent = std::abs(*drawn - Height(*m_Scene, { x, z }));
+                    apart = std::max(apart, bent);
+                    if (static_cast<i32>(x) % 8 == 0 && static_cast<i32>(z) % 8 == 0)
+                        onPosts = std::max(onPosts, bent);
+                }
+            }
+            EXPECT_LT(worst, 1.0e-3f) << when;
+            EXPECT_LT(onPosts, 1.0e-3f) << when;
+            EXPECT_NEAR(apart, 0.75f, 0.01f) << when << ": the rules' height in the middle of a cell";
+        };
+        ASSERT_NO_FATAL_FAILURE(agrees("at first"));
+        m_Scene->RebaseOrigin({ -3072.0f, 0.0f, 2048.0f });
+        ASSERT_NO_FATAL_FAILURE(agrees("after the origin moved"));
+        EXPECT_FALSE(C::ReadDrawnHeight(*m_Scene, *C::Find(*m_Scene), { -1.0f, 100.0f })) << "off the land";
+    }
+
+    // #2241: on the way to the lift everybody's skis vanished in the snow for 0.3 s. The crowd stood on
+    // the bent cell, which on a ridge lies under the two triangles that are drawn.
+    TEST_F(KestrelLevelGround, PeopleStandOnTheGroundAsItIsDrawn)
+    {
+        StartSlope(*m_Scene, Twisted, kCoarse);
+        // The terrain has a field of its own once something is built.
+        Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.restaurant", 100, 100));
+        ASSERT_TRUE(m_Scene->TryGetEntityWithUUID(UUID(kTerrainId))->GetComponent<TerrainComponent>().m_TerrainData);
+        auto& guests = Guests::Ensure(*m_Scene);
+        guests.Present.Reset();
+        GuestCrowd::ProxyWorld world;
+        struct Place
+        {
+            glm::vec2 Middle;
+            f32 Over; // how far the triangles are over the bent cell
+        };
+        constexpr std::array<Place, 2> places{ { { { 100, 164 }, 0.75f }, { { 108, 164 }, -0.75f } } };
+        for (u64 i = 0; i < places.size(); ++i)
+        {
+            Guests::Guest guest;
+            guest.Id = Lifts::kGuestRiderBit | (i + 1);
+            guest.Act = Guests::Activity::Deciding;
+            guest.Where = i + 1;
+            guests.Present.Add(guest);
+            // Its node is where that guest waits right in the middle of the cell.
+            const glm::vec2 node = places[i].Middle - LiftBoarding::PlaceBeside(guest.Id, {}, {}).Offset;
+            const f32 bent = Height(*m_Scene, places[i].Middle);
+            ASSERT_NEAR(OnTheDrawnTriangles(*m_Scene, places[i].Middle) - bent, places[i].Over, 0.01f) << "control: the cell is twisted";
+            world.Nodes.emplace(guest.Where, glm::vec3(node.x, bent, node.y));
+        }
+        std::array<GuestCrowd::BodyClips, GuestCrowd::kMaxBodies> clips{};
+        for (auto& body : clips)
+            body.Duration.fill(1.0f);
+        const auto stand = [&](std::string_view when)
+        {
+            GuestCrowd::Frame frame;
+            ASSERT_EQ(GuestCrowd::BuildMembers(*m_Scene, world, 0.0, 0.0f, clips, {}, frame), 2u) << when;
+            u32 found = 0;
+            for (const auto& members : frame.Members)
+            {
+                for (const InstanceData& member : members)
+                {
+                    if (member.StableID == 0 || member.StableID > places.size())
+                        continue;
+                    ++found;
+                    const auto& place = places[member.StableID - 1];
+                    const glm::vec3 boots = m_Scene->RebasedToAbsolute(glm::vec3(member.Transform[3]));
+                    ASSERT_LT(glm::distance(glm::vec2(boots.x, boots.z), place.Middle), 0.01f) << when;
+                    const f32 over = boots.y - OnTheDrawnTriangles(*m_Scene, place.Middle);
+                    if (place.Over > 0.0f)
+                        EXPECT_NEAR(over, 0.0f, 0.01f) << when << ": on the ridge";
+                    else
+                    {
+                        // The skis bridge the hollow, as they do any other.
+                        EXPECT_GT(over, -0.01f) << when << ": in the hollow";
+                        EXPECT_LT(over, LiftVisuals::kBootsMost + 0.01f) << when << ": in the hollow";
+                    }
+                }
+            }
+            EXPECT_EQ(found, 2u) << when;
+        };
+        ASSERT_NO_FATAL_FAILURE(stand("at first"));
+        m_Scene->RebaseOrigin({ -3072.0f, 0.0f, 2048.0f });
+        ASSERT_NO_FATAL_FAILURE(stand("after the origin moved"));
     }
 } // namespace Kestrel::Tests

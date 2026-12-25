@@ -399,6 +399,10 @@ table says so above itself.
 CPU or contract tests are not sufficient for a visual change. Capture from several angles and **look
 at the images**: an assertion that passes on an empty frame is the normal failure here.
 
+**A new look goes to the owner before the full tests.** As soon as the change can be seen, take a first
+picture or short film, save it where the owner looks at pictures, and tell the orchestrator or the owner.
+Go on working, but run the long suites and the full matrix after that first look: a rejected look makes them worthless.
+
 The `run-oloengine` skill's `attach` action starts the editor with the MCP server; `olo_screenshot`,
 `olo_camera_*`, `olo_render_capture_target` and `olo_shader_errors` inspect the real frame. Write
 access needs both `OLO_MCP_AUTOSTART=1` and `OLO_MCP_ALLOW_WRITES=1` set *before* launch.
@@ -984,7 +988,9 @@ Do **not** submit a formal approval (`gh pr review --approve`): it can satisfy b
 2. **Capture any reusable lesson, repo first.** Repo lessons belong in the PR (Phase 4); if one
    only surfaces now, it goes back through commit, push and the exit gate. A non-obvious engine gotcha goes to
    `docs/agent-rules/`: a failure story as its own postmortem file, an incremental fact appended to
-   the relevant `notes-*.md`. Link a new file from both parts of
+   the relevant `notes-*.md`. A fix for an owner's playtest finding says in its PR body
+   [what should have caught it](../../OloEditor/KestrelProject/docs/validation/player-stories.md#after-every-playtest):
+   a test, a player story, or only a person. Link a new file from both parts of
    [agent-rules/README.md](../agent-rules/README.md) (subsystem index and failure-mode table). Rule
    first, story second, under about 10 KB. `CLAUDE.md` gets nothing.
 
