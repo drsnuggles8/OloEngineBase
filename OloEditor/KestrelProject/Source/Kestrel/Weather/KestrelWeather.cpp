@@ -11,6 +11,7 @@
 #include "Kestrel/Weather/KestrelGeoReference.h"
 #include "Kestrel/Weather/KestrelMicroclimate.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
+#include "Kestrel/Weather/KestrelWeatherSource.h"
 
 #include "OloEngine/Atmosphere/WeatherSystem.h"
 #include "OloEngine/Core/Log.h"
@@ -105,11 +106,6 @@ namespace Kestrel::Weather
             auto conditions = Climate::SampleLocal(weather.Today, *weather.Normals, altitude, LocalTerrain(weather, { absolute.x, absolute.z }), wind);
             conditions.PrecipitationMm *= PrecipitationScale(altitude, weather.Normals->Summit.AltitudeMetres);
             return conditions;
-        }
-
-        bool StartsClimateYear(const CalendarDate& date)
-        {
-            return date.Day == 1 && date.Month == kClimateYearStartMonth;
         }
 
         std::optional<Climate::Forecast> ForecastTomorrow(const KestrelWeatherComponent& weather, const CalendarConfig& config)
@@ -428,6 +424,11 @@ namespace Kestrel::Weather
                  rng.UniformFloat01(), rng.UniformFloat01(), rng.UniformFloat01() };
     }
 
+    bool StartsClimateYear(const CalendarDate& date)
+    {
+        return date.Day == 1 && date.Month == kClimateYearStartMonth;
+    }
+
     KestrelWeatherComponent* Find(Scene& scene)
     {
         return FindIn(scene);
@@ -445,8 +446,9 @@ namespace Kestrel::Weather
         const CalendarDate date = Calendar::DateOf(dayStart, config);
         KestrelRng& rng = Simulation::Rng(scene, RngDomain::Weather);
         const Climate::Day* previous = weather.DayStart == kNoWeatherDay ? nullptr : &weather.Today;
-        weather.Today = Climate::GenerateDay(*weather.Normals, date.Month - 1, Calendar::DaysInMonth(date.Year, date.Month),
-                                             previous, date.Day != 1, StartsClimateYear(date), DrawDay(rng));
+        // The only source a world has until the start of a game offers the choice (#2184).
+        static const ClimateSource source{};
+        weather.Today = source.OpenDay({ *weather.Normals, date, previous, DrawDay(rng) }).Weather;
         weather.DayStart = dayStart;
     }
 

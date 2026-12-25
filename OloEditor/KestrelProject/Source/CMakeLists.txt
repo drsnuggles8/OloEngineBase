@@ -204,6 +204,10 @@ olo_add_game_module(Kestrel
         Kestrel/Weather/KestrelWeather.cpp
         Kestrel/Weather/KestrelWeather.h
         Kestrel/Weather/KestrelWeatherComponent.h
+        Kestrel/Weather/KestrelWeatherHistory.cpp
+        Kestrel/Weather/KestrelWeatherHistory.h
+        Kestrel/Weather/KestrelWeatherSource.cpp
+        Kestrel/Weather/KestrelWeatherSource.h
     TEST_MAIN Tests/KestrelTestMain.cpp
     TEST_SOURCES
         Tests/KestrelStressTest.cpp
@@ -276,6 +280,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelClockCostTest.cpp
         Tests/KestrelWatchSpeedTest.cpp
         Tests/KestrelWeatherTest.cpp
+        Tests/KestrelWeatherHistoryTest.cpp
         Tests/KestrelSnowOperationsTest.cpp
         Tests/KestrelRunSnowTest.cpp
         Tests/KestrelSnowpackTest.cpp
