@@ -62,7 +62,7 @@ namespace Kestrel::Tests
             const char* Panel; // the panel it opens, or null
         };
         // KestrelHud.SetVisualStage's numbers.
-        constexpr std::array<Stage, 14> kStages{ {
+        constexpr std::array<Stage, 20> kStages{ {
             { 14, "Normal", nullptr },
             { 15, "Events", nullptr },
             { 16, "Events and a tool", nullptr },
@@ -77,6 +77,12 @@ namespace Kestrel::Tests
             { 6, "Finance prices", "Finance Panel" },
             { 13, "Problems", "Problems Panel" },
             { 18, "Rating", "Reputation Panel" },
+            { 30, "First goal", nullptr },
+            { 31, "Two goals", nullptr },
+            { 33, "Last goal", nullptr },
+            { 34, "Goals folded up", nullptr },
+            { 35, "Goals, events and a tool", nullptr },
+            { 36, "Goals beside the build menu", "Build Menu" },
         } };
 
         struct Box
@@ -190,7 +196,7 @@ namespace Kestrel::Tests
             [[nodiscard]] std::vector<Box> LowerEdge()
             {
                 std::vector<Box> boxes;
-                for (const char* name : { "Undo Button", "Redo Button", "Build Readout", "Feed Row 0", "Feed Row 1", "Feed Row 2", "Feed Row 3" })
+                for (const char* name : { "Undo Button", "Redo Button", "Build Readout", "Feed Row 0", "Feed Row 1", "Feed Row 2", "Feed Row 3", "HUD Goals" })
                 {
                     if (const auto box = BoxOf(name))
                         boxes.push_back(*box);
@@ -310,12 +316,17 @@ namespace Kestrel::Tests
                         const auto lower = LowerEdge();
                         const bool tool = BoxOf("Build Readout").has_value(), events = BoxOf("Feed Row 0").has_value();
                         ASSERT_TRUE(BoxOf("Undo Button") && BoxOf("Redo Button"));
-                        EXPECT_EQ(tool, stage.Id == 16) << "the box at the lower left is there only while a tool is active (#2207)";
+                        EXPECT_EQ(tool, stage.Id == 16 || stage.Id == 35) << "the box at the lower left is there only while a tool is active (#2207)";
                         // The clock runs, and a queue that grows is an event at any stage.
                         EXPECT_TRUE(events || (stage.Id != 15 && stage.Id != 16)) << "the feed is there when something happened";
-                        // The cold, the hungry and the queue, one below the other; the first hint may have to wait.
+                        // The cold, the hungry and the queue, one below the other.
                         for (const char* row : { "Feed Row 0", "Feed Row 1", "Feed Row 2" })
                             EXPECT_TRUE(stage.Id != 24 || BoxOf(row)) << row << " tells its own problem";
+                        // The goals stand with nothing else open, and beside a menu where that leaves them room (#2285).
+                        const auto goals = BoxOf("HUD Goals");
+                        EXPECT_TRUE(goals || stage.Id < 30 || stage.Id == 36) << "the goals are shown";
+                        EXPECT_TRUE(!goals || stage.Id >= 30) << "a world in its season has no goals";
+                        EXPECT_EQ(BoxOf("Goal Text 1").has_value(), goals && (stage.Id == 31 || stage.Id >= 35)) << "only the second step has two";
                         const Box corner = FrameRateCorner();
                         for (const Box& edge : edges)
                         {

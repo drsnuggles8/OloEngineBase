@@ -1472,7 +1472,7 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(apply(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 }));
                 EXPECT_EQ(Clock::Find(scene)->Pacing.LastStop.Reason, ClockStopReason::Cancelled);
                 EXPECT_EQ(Clock::Now(scene), pausedAt);
-                ASSERT_NO_FATAL_FAILURE(apply(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 3, 0 }));
+                ASSERT_NO_FATAL_FAILURE(apply(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 4, 0 }));
                 for (u32 i = 0; i < 10; ++i)
                     EditorFrame(scene, frame++);
                 EXPECT_GT(Clock::Now(scene), pausedAt);
@@ -2276,11 +2276,13 @@ namespace Kestrel::Tests
         // school 1 and guests in a lesson (#1859); guests stay 2.
         // v16 gives construction 9 its level pads (#2157).
         // v17 adds each run's snow to snowpack 4 (#2169).
+        // v19 adds goals 1 (#2285); v18 is #2209's.
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 9 },
             { "KestrelEconomyComponent", 2 },
             { "KestrelGeoReferenceComponent", kUnversioned },
+            { "KestrelGoalsComponent", 1 },
             { "KestrelGuestsComponent", 2 },
             { "KestrelLedgerComponent", 4 },
             { "KestrelLiftsComponent", 3 },
@@ -2295,7 +2297,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 4 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 17u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 19u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

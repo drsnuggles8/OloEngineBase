@@ -193,7 +193,6 @@ namespace Kestrel.UI
         {
             NotificationKind.Problem => new StatusBadge("!", "Problem", BadgeTone.Alert),
             NotificationKind.Warning => new StatusBadge("?", "Warning", BadgeTone.Caution),
-            NotificationKind.Hint => new StatusBadge(">", "Next", BadgeTone.Good),
             _ => new StatusBadge("i", "Info", BadgeTone.Neutral)
         };
 

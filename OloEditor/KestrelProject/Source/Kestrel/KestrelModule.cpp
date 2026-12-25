@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Goals/KestrelGoals.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
@@ -67,6 +68,7 @@ namespace OloEngine
         Kestrel::Snow::Register(registry);
         // Map overlays: presentation that reads the state above (#1754).
         Kestrel::Overlays::Register(registry);
+        Kestrel::Goals::Register(registry);
         Kestrel::GuestCrowd::Register(registry);
         Kestrel::LiftVisuals::Register(registry);
         Kestrel::Signs::Register(registry);

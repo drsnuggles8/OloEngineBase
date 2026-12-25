@@ -53,8 +53,6 @@ namespace Kestrel.UI
     public enum NotificationKind
     {
         Info,
-        /// <summary>What to do next. It stays until it is clicked away.</summary>
-        Hint,
         Warning,
         Problem
     }

@@ -223,7 +223,7 @@ namespace Kestrel::Tests
                 const char* Name;
             };
             // The pause menu is the app shell's (#1759): KestrelMenuVisualEvidenceTest captures it.
-            constexpr std::array<StageCase, 11> kStages = { {
+            constexpr std::array<StageCase, 18> kStages = { {
                 { 14, "Normal" },
                 { 15, "Events" },
                 { 16, "EventsAndTool" },
@@ -235,6 +235,13 @@ namespace Kestrel::Tests
                 { 2, "Resort" },
                 { 3, "AdvanceDialog" },
                 { 4, "SnowOperations" },
+                { 30, "GoalsLift" },
+                { 31, "GoalsLiftAndPiste" },
+                { 32, "GoalsTicketOffice" },
+                { 33, "GoalsSeason" },
+                { 34, "GoalsFolded" },
+                { 35, "GoalsEventsAndTool" },
+                { 36, "GoalsAndBuildMenu" },
             } };
             // These need days to show (#1866).
             constexpr std::array<StageCase, 5> kBusinessStages = { {
@@ -357,7 +364,8 @@ namespace Kestrel::Tests
             for (const ThemeCase& themeCase : kThemes)
                 for (const f32 textScale : { 2.0f, 3.0f })
                     for (const StageCase& stage : { StageCase{ 0, "BuildAndLift" }, StageCase{ 8, "Lift" }, StageCase{ 13, "Problems" }, StageCase{ 1, "ResearchAndLegend" },
-                                                    StageCase{ 14, "Normal" }, StageCase{ 16, "EventsAndTool" }, StageCase{ 24, "HungryAndCold" }, StageCase{ 2, "Resort" } })
+                                                    StageCase{ 14, "Normal" }, StageCase{ 16, "EventsAndTool" }, StageCase{ 24, "HungryAndCold" }, StageCase{ 2, "Resort" },
+                                                    StageCase{ 31, "GoalsLiftAndPiste" }, StageCase{ 36, "GoalsAndBuildMenu" } })
                         (void)capture(themeCase, stage, liftId, textScale);
             ASSERT_FALSE(::testing::Test::HasFailure());
 

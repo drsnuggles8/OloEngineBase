@@ -56,6 +56,7 @@ namespace Kestrel.UI
             var all = new List<HudTooltip>
             {
                 Building, Lift, Piste, Signs,
+                new HudTooltip("Goals Button", "Fold the goals up, or show them").In("HUD Goals"),
                 new HudTooltip("Undo Button", "Undo the last step   Ctrl+Z", "Ctrl+Z"),
                 new HudTooltip("Redo Button", "Do it again   Ctrl+Y", "Ctrl+Y"),
                 new HudTooltip("Dock Build", "Lifts, pistes and buildings\nL a lift   T a piste   1 - 9 a building\nCtrl+M puts the chosen building in the selected one's place",

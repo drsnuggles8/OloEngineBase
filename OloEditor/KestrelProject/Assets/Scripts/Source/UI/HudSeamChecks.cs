@@ -196,7 +196,7 @@ namespace Kestrel.UI
             BuildingStatusIsInWordsFromTheLifecycle();
             AdvanceTargetsBecomeOneCommandOnTheClocksCalendar();
             TheOpeningDayAndTheFirstRunAreReachedInTheMorning();
-            ANewGameBeforeItsSeasonSaysOnceWhatToDo();
+            TheGoalsSayWhatToReachAndCountIt();
             AdvanceStopConditionsAndRefusalsAreInWords();
             LiftOperationIsInWordsAndMissingValuesAreSaid();
             TestProgressComesFromTheRunsDuration();
@@ -1044,36 +1044,29 @@ namespace Kestrel.UI
             ExpectEqual(3, commands.Advances.Count, "nothing follows an alert");
         }
 
-        private static void ANewGameBeforeItsSeasonSaysOnceWhatToDo()
+        private static void TheGoalsSayWhatToReachAndCountIt()
         {
-            var none = new List<ResortProblem>();
-            var view = new ClockOnly { InSkiSeason = false };
-            var events = new ResortEvents();
-            events.Update(view, none);
-            ExpectEqual(0, events.All.Count, "nothing in the night before the first morning");
-            view.NowSeconds = 8 * 3600;
-            events.Update(view, none);
-            events.Update(view, none);
-            ExpectEqual(1, events.All.Count, "one hint in the morning");
-            ExpectEqual(NotificationKind.Hint, events.All[0].Kind, "as a hint, which stays until it is clicked away");
-            var feed = new NotificationFeed(3);
-            feed.Update(events.All);
-            feed.Tick(600);
-            feed.Update(events.All);
-            ExpectEqual(1, feed.Visible.Count, "it does not leave by itself");
-            var loaded = new ClockOnly { InSkiSeason = false, NowSeconds = 9 * 3600 };
-            var later = new ResortEvents();
-            later.Update(loaded, none);
-            loaded.Placed.Add(new PlacedThing { Id = 1, Name = "Lift #1", Built = loaded.Date });
-            later.Update(loaded, none);
-            ExpectEqual(0, later.All.Count, "not in a game of the first day whose lift comes a frame after its clock");
-            foreach (var other in new[] { new ClockOnly { NowSeconds = 8 * 3600 }, new ClockOnly { InSkiSeason = false, NowSeconds = 9 * ResortCalendar.SecondsPerDay } })
+            string Lines(GoalsState state)
             {
-                var quiet = new ResortEvents();
-                quiet.Update(other, none);
-                quiet.Update(other, none); // the first look only learns
-                ExpectEqual(0, quiet.All.Count, "not in the season, and not in a game that has begun");
+                var text = new List<string>();
+                foreach (Goal goal in state.Goals)
+                    text.Add($"{goal.Text} {goal.Count}".Trim());
+                return string.Join("; ", text);
             }
+            ExpectEqual("Build a lift 0/1", Lines(new GoalsState(GoalStep.BuildLift)), "a new game shows one goal");
+            ExpectEqual("Build a piste and open it 0/1; Test the lift and open it 0/1", Lines(new GoalsState(GoalStep.OpenLiftAndPiste)), "then two");
+            ExpectEqual("Build a piste and open it 1/1; Test the lift and open it 0/1", Lines(new GoalsState(GoalStep.OpenLiftAndPiste, pisteOpen: true)),
+                        "each with its own count");
+            ExpectEqual("Build a ticket office 0/1", Lines(new GoalsState(GoalStep.TicketOffice)), "then the ticket office");
+            ExpectEqual("Advance to the start of the season", Lines(new GoalsState(GoalStep.SeasonStart)), "the last one has nothing to count");
+            ExpectEqual("", Lines(GoalsState.None), "and then none");
+            Expect(!new GoalsState(GoalStep.BuildLift, folded: true).Equals(new GoalsState(GoalStep.BuildLift)), "folding the list up is a change to show");
+
+            var view = new ClockOnly { InSkiSeason = false, NowSeconds = 8 * 3600 };
+            var events = new ResortEvents();
+            for (int look = 0; look < 3; ++look)
+                events.Update(view, new List<ResortProblem>());
+            ExpectEqual(0, events.All.Count, "a new game starts without a text about its first steps");
         }
 
         // The native lift view (#1743): the HUD's statuses and causes come from the

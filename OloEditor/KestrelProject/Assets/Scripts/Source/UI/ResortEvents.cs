@@ -13,7 +13,7 @@ namespace Kestrel.UI
         internal const int Kept = 40;
         /// <summary>A queue that hovers around its limit is one event, not one every few minutes.</summary>
         internal const ulong QuietSeconds = 3600;
-        /// <summary>Simulated minutes in which something just built is still new: a frame at the highest speed.</summary>
+        /// <summary>Simulated minutes in which something just built is still new: more than a frame at any speed.</summary>
         private const int NewMinutes = 10;
 
         private readonly List<ResortNotification> m_All = new List<ResortNotification>();
@@ -22,13 +22,8 @@ namespace Kestrel.UI
         private readonly HashSet<int> m_Seen = new HashSet<int>();
         private string m_SpeedRefusal, m_AdvanceRefusal;
         private ulong m_Now;
-        private bool m_Started, m_Welcome;
+        private bool m_Started;
         private bool m_AwaitsBuildings; // the first look at a world saw none: the next one may bring a loaded game's
-        /// <summary>A new game opens at eight in the morning; the hint is not dated in the night before.</summary>
-        private const ulong FirstMorning = 8 * 3600;
-        internal const string FirstSteps = "The ski season opens on 15 December. Build a lift and a piste and open both; operators come by " +
-                                           "themselves. Guests arrive at the lower end of this clearing: start there. Then press Advance: " +
-                                           "it takes you to the opening day.";
         private int m_NextId = 1;
 
         public void Clear() => m_All.Clear();
@@ -49,9 +44,6 @@ namespace Kestrel.UI
                 m_Raised.Clear();
                 m_Buildings.Clear();
                 m_Seen.Clear();
-                // Once, in a new game that starts before its first season.
-                m_Welcome = !view.InSkiSeason && view.Now < ResortCalendar.SecondsPerDay &&
-                            (view.Buildings?.Count ?? 0) == 0 && (view.Lifts?.Count ?? 0) == 0;
             }
             m_Started = true;
             m_Now = view.Now;
@@ -71,13 +63,6 @@ namespace Kestrel.UI
             m_AwaitsBuildings = learn && appeared == 0;
             if (appeared == 1 && !loading && IsNew(view, added))
                 Add(view.Date, NotificationKind.Info, $"{added.Name} built", building: added.Id);
-            // One look later than the first, when a loaded game would have shown what stands there.
-            if (m_Welcome && !learn && view.Now >= FirstMorning)
-            {
-                m_Welcome = false;
-                if (m_Buildings.Count == 0 && (view.Lifts?.Count ?? 0) == 0)
-                    Add(view.Date, NotificationKind.Hint, FirstSteps);
-            }
 
             foreach (ResortProblem problem in problems ?? Array.Empty<ResortProblem>())
             {
