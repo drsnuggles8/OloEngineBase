@@ -10,7 +10,7 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | **Resort** button and panel, top bar (beside **Research**) | How today is going: the satisfaction of today's guests, what they complained about with each number's reason (`12 about the weather, 3 about queues`), the meals sold and how the lifts run (`Lifts 3 of 4 running, 2,140 riders/h …`). States stand here, never in the feed (#2207) | Click **Resort** to open or close; **x** or Esc closes |
 | Speed controls, top right | A lamp (green running, amber paused) and the clock state in words (`Speed 2`, `Paused`, `Stopped: <reason>`), then a segmented track of pause, `W` (watch, #2182) and speeds 1–5 with the running one filled and underlined | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it); `-` and `=` (or keypad `-` `+`) step a running clock and do nothing while it is paused or stopped |
 | **Advance** button on the speed panel; its dialog | Advance to a target: **Next morning**, **In a week**, **Ski season opens** or **Chosen date** (with day, month and year steps), and the stop conditions as `[x]`/`[ ]` text, one per clock event class. Morning is when the lifts open. The chosen target is marked `>` in its text, and reopening keeps the ticked conditions. The status line names the plan, or why it cannot run | **Advance** opens and closes the dialog; **Go** sends one `Kestrel.AdvanceTo` at the maximum rate and closes it; **Cancel** or Esc closes it. The clock names the stop's cause (`Stopped: lifts closed`, `Stopped: target reached`) |
-| Event feed, lower left beside the tools | What happened, each row with its time: a wait past what guests accept, a lift that stops, something built, a test passed, a refused speed or advance. Nothing that is merely so. A good message leaves after 20 seconds; guests who go home hungry or cold are told once a day each, for a minute; any other warning or problem stays until it is opened or four newer ones push it out ([below](#the-event-feed)) | Click a row to select its place and turn the camera there; **N** goes to the newest |
+| Messages, upper right under the speeds | What happened, one short line each, the newest on top, at most five: a wait past what guests accept, a lift that stops, something built, a test passed, a refused speed or advance. Nothing that is merely so. The icon says what it is about; its shape and colour say how serious it is: a green ring for good news, a blue one for a note, a yellow diamond for a warning, a red triangle with an exclamation mark for what does not work at all. One from today shows its time, any other its date too (`1 Nov 08:32`). Good news leaves after 20 seconds; guests who go home hungry or cold are told once a day each, for a minute; any other warning or problem stays until it is opened or five newer ones push it out ([below](#messages)) | Rest the pointer on a line to open it: why, what helps, and **Show**. Click it, or **Show**, to select its place and turn the camera there. The **bell** has the older ones, ten at a time, and **Newest** goes back. **N** goes to the newest |
 | **Undo** and **Redo**, lower left | Two small buttons, dimmed while there is nothing to undo or redo | Click, or Ctrl+Z and Ctrl+Y |
 | A tool's line, lower left | While a tool is active, one line with what to do next, or why it cannot be done here. Without a tool there is nothing | Rest the pointer on it for the numbers and the tool's keys |
 | Tooltips | What a control does and the keys that do it too. A lift under the pointer: its name, its state and its queue | Rest the pointer on it |
@@ -189,7 +189,7 @@ why, what helps and the lift or building to show. `NativeResort` reads it from t
 view's revision when it changed. The scripts add one row the module does not have, a day nobody comes. Never word a cause in C#: a state's sentence comes from `ProblemList.Describe`, or from
 `About` for one thing.
 
-### The event feed
+### Messages
 
 `ResortEvents` derives the feed from the state views: a problem that begins (`ProblemList`, once an hour at
 most for the same one, so a queue around its limit is one event), a thing that is newly built, a test that
@@ -200,6 +200,12 @@ learns what is there. `HudSeamChecks.TheFeedTakesOnlyEvents` runs eight hours of
 queues through it and expects no entry. Native alerts (#1864) will join through
 `IResortStateView.Notifications`. A new kind of row must be an event: if it can be true for an hour, it
 belongs in the resort's panel or the list of problems.
+
+`MessagesPanel` shows them (#2288). `ResortNotification.Head` is the line, the first sentence of its text; `More` is what an
+open one adds. `MessageText.TopicOf` gives the icon, by the problem's cause or by the thing it is wrong with, and
+`KestrelChrome.MessageSign` cuts the same three shapes in every theme. A line the pointer rested on stays open until the
+pointer leaves all of them, so nothing moves away under it. They stand left of a panel at the right edge, over the
+overlay legend, and wait while another panel takes their place; one that had no room yet does not count as shown.
 
 A problem that is still there is not told again, however far the clock jumps. What comes without the player is told with it ("Larch
 Meadow lacks snow. It usually opens in about 20 days."), for a minute. A day nobody comes (`NobodyComes`) is told once that
@@ -306,11 +312,10 @@ never assumes a filled row or a dark plate.
 icons and buttons grow up to 300 %; a minimum font size beyond that only draws the words larger, and
 then the readouts and the speeds go below each other. Four parts use it:
 
-- `HudLayout` keeps where the readouts, speeds, tools, feed, undo buttons and a tool's line end, so panels start clear
+- `HudLayout` keeps where the readouts, speeds, tools, undo buttons and a tool's line end, so panels start clear
   of them. `KestrelHud` writes it; its `Revision` tells panels to lay out again.
 - `KestrelHud.ShareRoom` settles what would overlap: of two panels in one place the one opened last stays;
-  a tool's line and the feed keep left of what is open at the right edge (`FreeRight`). With a panel open on
-  the left the feed stands near the middle of the lower edge, and waits where nothing is free.
+  a tool's line and the messages keep left of what is open at the right edge (`FreeRight`).
 - `PanelFrame` is a panel with a head, a middle and a foot. It grows with the text up to its limit, its
   words wrap, then the middle scrolls: "More below" shows there is more and turns a page. Title and
   buttons stay in view. The wheel over a scrolling panel does not zoom the camera.
@@ -336,7 +341,7 @@ its plain fill.
 
 Checks: `ThemeChecks` (tokens, contrast, live swaps), `HudSeamChecks` (problems, figures, every part and
 paint of a form), `KestrelHudLayout.*` (every panel at 100 and 200 % in every theme; at 300 % the tools and some panels still overlap: labels fit,
-panels stay on the screen and apart, from the feed, the undo buttons, a tool's line, the frame rate's corner and the legend too) and `KestrelUiThemeVisualEvidence.*`
+panels stay on the screen and apart, from the messages, the undo buttons, a tool's line, the frame rate's corner and the legend too) and `KestrelUiThemeVisualEvidence.*`
 (`OLO_KESTREL_THEME_VISUAL=gl` or `vulkan`, with `OLO_KESTREL_THEME_4K=1` at 3840×2160), which writes a picture of every panel.
 
 Today's widgets have no click event, visibility flag or pointer-over-UI query for scripts. `UiWidgets.cs`

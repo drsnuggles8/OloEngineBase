@@ -292,9 +292,6 @@ namespace Kestrel.UI
                    (IsLegendShown && m_LegendFits && CanvasRect.Contains(m_Legend, cursor, viewport, s_Reference));
         }
 
-        /// <summary>Where the menu ends at its least height: it cannot give way to the feed beyond that.</summary>
-        internal float MenuLeastBottom { get; private set; }
-
         /// <summary>Where the panel above the legend ends, in canvas units, or 0 without one. The
         /// legend's notes take the room that is left; the More button turns their pages. Where less than its
         /// least height is left, or its place is <paramref name="covered"/> by a panel, the legend waits
@@ -500,7 +497,6 @@ namespace Kestrel.UI
                 at = form ? KestrelChrome.Px(20) : 37;
 
             float footer = UiText.Wrap(m_MenuFooter, inner, 18), foot = 5 + footer + (form ? KestrelChrome.Px(20) : 4);
-            MenuLeastBottom = HudLayout.LeftTop + PanelFrame.LeastHeight(y, at, foot);
             float end = m_MenuFrame.Fit(y, at, foot, HudLayout.RoomBelow(HudLayout.LeftTop));
             Entity footerRule = FindEntityByName("Build Menu Footer Rule");
             m_Visibility.SetShown(footerRule, !form);

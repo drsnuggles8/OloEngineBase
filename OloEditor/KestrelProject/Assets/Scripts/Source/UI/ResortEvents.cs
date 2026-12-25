@@ -29,9 +29,8 @@ namespace Kestrel.UI
         private bool m_AwaitsBuildings; // the first look at a world saw none: the next one may bring a loaded game's
         /// <summary>A new game opens at eight in the morning; the hint is not dated in the night before.</summary>
         private const ulong FirstMorning = 8 * 3600;
-        internal const string FirstSteps = "The ski season opens on 15 December. Build a lift and a piste and open both; operators come by " +
-                                           "themselves. Guests arrive at the lower end of this clearing: start there. Then press Advance: " +
-                                           "it takes you to the opening day.";
+        internal const string FirstSteps = "Build a lift and a piste, and open both. Guests arrive at the lower end of this clearing: start there. " +
+                                           "Operators come by themselves. Then press Advance: it takes you to 15 December, when the ski season opens.";
         private int m_NextId = 1;
 
         public void Clear() => m_All.Clear();
@@ -75,13 +74,13 @@ namespace Kestrel.UI
             bool loading = learn || (m_AwaitsBuildings && appeared > 0);
             m_AwaitsBuildings = learn && appeared == 0;
             if (appeared == 1 && !loading && IsNew(view, added))
-                Add(view.Date, NotificationKind.Info, $"{added.Name} built", building: added.Id);
+                Add(view.Date, NotificationKind.Good, $"{added.Name} built", building: added.Id, topic: MessageText.TopicOf(added.Id, view));
             // One look later than the first, when a loaded game would have shown what stands there.
             if (m_Welcome && !learn && view.Now >= FirstMorning)
             {
                 m_Welcome = false;
                 if (m_Buildings.Count == 0 && (view.Lifts?.Count ?? 0) == 0)
-                    Add(view.Date, NotificationKind.Hint, FirstSteps);
+                    Add(view.Date, NotificationKind.Hint, FirstSteps, topic: MessageTopic.Building);
             }
 
             m_Looked.Clear();
@@ -105,24 +104,25 @@ namespace Kestrel.UI
                     if (m_LastOf.TryGetValue(problem.Cause, out int yesterday))
                         m_All.RemoveAll(old => old.Id == yesterday);
                     m_LastOf[problem.Cause] = m_NextId;
-                    Add(view.Date, NotificationKind.Warning, problem.DailyEvent, problem.Lift, problem.Building, passes: true);
+                    Add(view.Date, NotificationKind.Warning, problem.DailyEvent, problem.Lift, problem.Building, passes: true, topic: MessageText.TopicOf(problem, view));
                 }
                 else
                 {
                     // What comes by itself is said with it, and the entry goes after a minute. With snow guns the forecast is part of what helps.
                     string forecast = problem.Outlook.Length > 0 ? problem.Outlook : problem.Cause == ProblemList.NoSnow ? problem.Helps : "";
                     Add(view.Date, problem.Level == ProblemLevel.Serious ? NotificationKind.Problem : NotificationKind.Warning,
-                        forecast.Length > 0 ? $"{problem.What}. {forecast}" : problem.What, problem.Lift, problem.Building, passes: forecast.Length > 0);
+                        forecast.Length > 0 ? $"{problem.What}. {forecast}" : problem.What, problem.Lift, problem.Building, passes: forecast.Length > 0,
+                        topic: MessageText.TopicOf(problem, view), more: problem.Advice.Length > 0 ? $"{problem.Why}\n{problem.Advice}" : problem.Why);
                 }
             }
             if (ForgottenThings.InSeason(view, problems) is (string text, ulong forgotten) && Raise(ProblemLevel.Note, ForgottenThings.Cause, 0, false, view.Now) && !loading)
-                Add(view.Date, NotificationKind.Warning, text, building: forgotten, passes: true);
+                Add(view.Date, NotificationKind.Warning, text, building: forgotten, passes: true, topic: MessageText.TopicOf(forgotten, view));
             (m_Standing, m_Looked) = (m_Looked, m_Standing);
 
             // What the simulation itself reports, once it does (#1864).
             foreach (ResortNotification notification in view.Notifications ?? Array.Empty<ResortNotification>())
                 if (m_Seen.Add(notification.Id) && !learn)
-                    Add(notification.When, notification.Kind, notification.Text, notification.SubjectLiftId, notification.SubjectBuilding);
+                    Add(notification.When, notification.Kind, notification.Text, notification.SubjectLiftId, notification.SubjectBuilding, topic: notification.Topic, more: notification.More);
 
             Refused(view.Date, HudFormat.SpeedRefusal(view), ref m_SpeedRefusal, learn);
             Refused(view.Date, HudFormat.AdvanceRefusal(view), ref m_AdvanceRefusal, learn);
@@ -151,13 +151,14 @@ namespace Kestrel.UI
         private void Refused(ResortDate when, string refusal, ref string last, bool learn)
         {
             if (refusal != null && refusal != last && !learn)
-                Add(when, NotificationKind.Warning, refusal);
+                Add(when, NotificationKind.Warning, refusal, topic: MessageTopic.Clock);
             last = refusal;
         }
 
-        public void Add(ResortDate when, NotificationKind kind, string text, int lift = -1, ulong building = 0, bool passes = false)
+        public void Add(ResortDate when, NotificationKind kind, string text, int lift = -1, ulong building = 0, bool passes = false,
+                        MessageTopic topic = MessageTopic.Lift, string more = null)
         {
-            m_All.Add(new ResortNotification(m_NextId++, kind, text, when, lift, building) { Passes = passes });
+            m_All.Add(new ResortNotification(m_NextId++, kind, text, when, lift, building, topic, more) { Passes = passes });
             if (m_All.Count > Kept)
                 m_All.RemoveRange(0, m_All.Count - Kept);
         }

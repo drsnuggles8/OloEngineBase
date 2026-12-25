@@ -73,6 +73,10 @@ namespace Kestrel.UI
             return $"{weekday} {date.Day} {month} {date.Year}";
         }
 
+        /// <summary>"1 Nov": for a message or an estimate of this year.</summary>
+        public static string DayAndMonth(ResortDate date) =>
+            $"{date.Day} {(date.Month >= 1 && date.Month <= 12 ? s_Months[date.Month - 1] : "?")}";
+
         public static string WeatherName(WeatherKind kind) => kind switch
         {
             WeatherKind.Clear => "Clear",
@@ -189,14 +193,6 @@ namespace Kestrel.UI
             _ => new StatusBadge("-", "Closed", BadgeTone.Neutral)
         };
 
-        public static StatusBadge NotificationBadge(NotificationKind kind) => kind switch
-        {
-            NotificationKind.Problem => new StatusBadge("!", "Problem", BadgeTone.Alert),
-            NotificationKind.Warning => new StatusBadge("?", "Warning", BadgeTone.Caution),
-            NotificationKind.Hint => new StatusBadge(">", "Next", BadgeTone.Good),
-            _ => new StatusBadge("i", "Info", BadgeTone.Neutral)
-        };
-
         public static string LiftKindName(LiftKind kind) => kind switch
         {
             LiftKind.TBar => "T-bar",
@@ -273,9 +269,6 @@ namespace Kestrel.UI
         public static string LiftSubtitle(ILiftView lift) =>
             $"{lift.TypeName ?? LiftKindName(lift.Kind)}, " +
             (lift.BuiltYear is int year ? $"built {year.ToString(s_Culture)}" : "build date unavailable");
-
-        public static string NotificationLine(ResortNotification notification) =>
-            $"{Time(notification.When)}  {notification.Text}";
     }
 
     /// <summary>The selected lift, building or named piste (U-06).</summary>
@@ -390,7 +383,7 @@ namespace Kestrel.UI
     /// it out, or for a while when the list of problems keeps it (<see cref="ResortNotification.Passes"/>).</summary>
     public sealed class NotificationFeed
     {
-        /// <summary>Real seconds an <see cref="NotificationKind.Info"/> row is shown.</summary>
+        /// <summary>Real seconds an <see cref="NotificationKind.Info"/> or <see cref="NotificationKind.Good"/> row is shown.</summary>
         internal const float InfoSeconds = 20;
         /// <summary>And one that passes though it is a warning.</summary>
         internal const float PassingSeconds = 60;
@@ -413,15 +406,17 @@ namespace Kestrel.UI
         public int DismissedCount => m_Dismissed.Count;
 
         /// <summary>Once per frame, in real time: how long each visible row has been there.</summary>
-        public void Tick(float seconds)
+        /// <param name="shown">How many of them have room on the screen: the others wait.</param>
+        public void Tick(float seconds, int shown = int.MaxValue)
         {
-            foreach (ResortNotification row in m_Visible)
+            for (int i = 0; i < m_Visible.Count && i < shown; ++i)
             {
-                if (row.Kind != NotificationKind.Info && !row.Passes)
+                ResortNotification row = m_Visible[i];
+                if (row.Kind != NotificationKind.Info && row.Kind != NotificationKind.Good && !row.Passes)
                     continue;
-                m_Shown.TryGetValue(row.Id, out float shown);
-                m_Shown[row.Id] = shown += seconds;
-                if (shown >= (row.Passes ? PassingSeconds : InfoSeconds))
+                m_Shown.TryGetValue(row.Id, out float there);
+                m_Shown[row.Id] = there += seconds;
+                if (there >= (row.Passes ? PassingSeconds : InfoSeconds))
                     m_Dismissed.Add(row.Id);
             }
         }

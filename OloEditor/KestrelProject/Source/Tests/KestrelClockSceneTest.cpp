@@ -1051,8 +1051,8 @@ namespace Kestrel::Tests
         probe->SetFieldValue<i32>("Request", static_cast<i32>(Clock::kWatchSpeed) + 1);
         RunFrames(2);
         EXPECT_TRUE(probe->GetFieldValue<bool>("Refused"));
-        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.ends_with("  Speed refused: the speed is 0 (paused) to 5, or 6 to watch, and 7 is not"))
-            << feed.GetComponent<UITextComponent>().m_Text; // after its time
+        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text == "Speed refused: the speed is 0 (paused) to 5, or 6 to watch, and 7 is not")
+            << feed.GetComponent<UITextComponent>().m_Text;
         EXPECT_EQ(clock.Pacing.Speed, 4u);
 
         // Range validation for this command is state-independent. Feed the
@@ -1291,7 +1291,7 @@ namespace Kestrel::Tests
         // A request the clock refuses comes back with the clock's own reason.
         probe->SetFieldValue<bool>("AdvanceToNow", true);
         RunFrames(2);
-        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.starts_with("16:30  Advance refused: the target, simulated second 59400, is not in the future"))
+        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.starts_with("Advance refused: the target, simulated second 59400, is not in the future"))
             << feed.GetComponent<UITextComponent>().m_Text;
         EXPECT_FALSE(clock.Pacing.Advancing);
     }

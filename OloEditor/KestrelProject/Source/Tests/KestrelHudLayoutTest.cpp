@@ -190,11 +190,11 @@ namespace Kestrel::Tests
                 return { "the frame rate", low, low + glm::vec2(width, FrameRateCounter::BoxHeight()) * unit };
             }
 
-            // The undo buttons, a tool's line, and the rows of the feed that are shown.
-            [[nodiscard]] std::vector<Box> LowerEdge()
+            // The undo buttons, a tool's line, and the messages that are shown.
+            [[nodiscard]] std::vector<Box> Loose()
             {
                 std::vector<Box> boxes;
-                for (const char* name : { "Undo Button", "Redo Button", "Build Readout", "Feed Row 0", "Feed Row 1", "Feed Row 2", "Feed Row 3" })
+                for (const char* name : { "Undo Button", "Redo Button", "Build Readout", "Feed Row 0", "Feed Row 1", "Feed Row 2", "Feed Row 3", "Feed Row 4", "Feed Bell", "Feed Newest" })
                 {
                     if (const auto box = BoxOf(name))
                         boxes.push_back(*box);
@@ -309,14 +309,14 @@ namespace Kestrel::Tests
                             for (const Box& edge : edges)
                                 ExpectApart(*panel, edge);
                         }
-                        // What stands at the lower edge keeps clear of itself, of the tools and of a panel at the
-                        // right edge, and nothing at all stands in the frame rate's corner.
-                        const auto lower = LowerEdge();
+                        // The undo buttons, a tool's line and the messages keep clear of each other, of the tools and
+                        // of a panel at the right edge, and nothing at all stands in the frame rate's corner.
+                        const auto lower = Loose();
                         const bool tool = BoxOf("Build Readout").has_value(), events = BoxOf("Feed Row 0").has_value();
                         ASSERT_TRUE(BoxOf("Undo Button") && BoxOf("Redo Button"));
                         EXPECT_EQ(tool, stage.Id == 16) << "the box at the lower left is there only while a tool is active (#2207)";
                         // The clock runs, and a queue that grows is an event at any stage.
-                        EXPECT_TRUE(events || (stage.Id != 15 && stage.Id != 16)) << "the feed is there when something happened";
+                        EXPECT_TRUE(events || (stage.Id != 15 && stage.Id != 16)) << "the messages are there when something happened";
                         // The cold, the hungry and the queue, one below the other; the first hint may have to wait.
                         for (const char* row : { "Feed Row 0", "Feed Row 1", "Feed Row 2" })
                             EXPECT_TRUE(stage.Id != 24 || BoxOf(row)) << row << " tells its own problem";
@@ -349,6 +349,51 @@ namespace Kestrel::Tests
                         // At 100 % a few authored boxes in Glacier Instrument are a hair tight.
                         ExpectLabelsFit(scale < 1.5f ? 6.0f : 1.5f);
                     }
+                }
+            }
+        }
+
+        // Pointing at a message opens it (#2288): its words fit, it pushes the ones below it down, and nothing moves
+        // away under the pointer. The bell shows the older ones, and the way back.
+        TEST_F(KestrelHudLayout, AMessageOpensUnderThePointerAndTheBellShowsTheOlderOnes)
+        {
+            Clock::Find(*m_Scene)->Pacing.Speed = 0; // or a new message comes with every step
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const f32 scale : { 1.0f, 2.0f })
+                {
+                    SCOPED_TRACE(std::format("theme {} at {} %", theme, static_cast<int>(scale * 100)));
+                    SetTextSize(scale);
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 15));
+                    const auto closed = BoxOf("Feed Row 0"), next = BoxOf("Feed Row 1");
+                    ASSERT_TRUE(closed && next);
+                    EXPECT_FALSE(BoxOf("Feed Show 0")) << "a closed one is a line";
+                    EXPECT_TRUE(m_Scene->FindEntityByName("Feed When 2").GetComponent<UITextComponent>().m_Text.starts_with("1 Nov ")) << "one from another day says which";
+                    for (int i = 0; i < 20; ++i)
+                        ASSERT_NO_FATAL_FAILURE(Hold("Feed Row 0", UIButtonState::Hovered));
+                    const auto open = BoxOf("Feed Row 0"), below = BoxOf("Feed Row 1");
+                    ASSERT_TRUE(open && below);
+                    EXPECT_NEAR(open->Min.y, closed->Min.y, 0.5f) << "it stays where the pointer is";
+                    EXPECT_GT(open->Max.y, closed->Max.y + 10.0f) << "it says more";
+                    EXPECT_TRUE(BoxOf("Feed Show 0")) << "and has a place to show";
+                    ExpectApart(*open, *below);
+                    ExpectOnScreen(*open);
+                    ExpectLabelsFit(scale < 1.5f ? 6.0f : 1.5f);
+                    ASSERT_NO_FATAL_FAILURE(Hold("Feed Row 0", UIButtonState::Normal));
+                    Steps(60);
+                    UILayoutSystem::ResolveLayout(*m_Scene, kWidth, kHeight);
+                    EXPECT_FALSE(BoxOf("Feed Show 0")) << "it closes once the pointer is gone";
+
+                    // Dismissed by a click, it is behind the bell.
+                    ASSERT_NO_FATAL_FAILURE(Click("Feed Row 2"));
+                    ASSERT_TRUE(BoxOf("Feed Bell"));
+                    EXPECT_FALSE(BoxOf("Feed Newest"));
+                    ASSERT_NO_FATAL_FAILURE(Click("Feed Bell"));
+                    EXPECT_TRUE(BoxOf("Feed Row 2")) << "it is among all of them";
+                    ASSERT_TRUE(BoxOf("Feed Newest"));
+                    ExpectLabelsFit(scale < 1.5f ? 6.0f : 1.5f);
+                    ASSERT_NO_FATAL_FAILURE(Click("Feed Newest"));
+                    EXPECT_FALSE(BoxOf("Feed Newest"));
                 }
             }
         }

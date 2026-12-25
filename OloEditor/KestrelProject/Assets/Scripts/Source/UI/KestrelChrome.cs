@@ -261,6 +261,77 @@ namespace Kestrel.UI
             panel.Pill = false;
         }
 
+        /// <summary>A plate over the mountain that can be pressed: a message, the bell. One that cannot be pressed is
+        /// still read, so it keeps the plate's own colours.</summary>
+        public static void Plate(UIButtonComponent button)
+        {
+            Control(button);
+            if (button == null)
+                return;
+            if (HasForm)
+            {
+                PartPaint plate = Paint(UiPart.Station, UiPaint.Plain);
+                Dress(button, UiPart.Station, plate);
+                button.DisabledColor = plate.Fill;
+                button.BorderColor = plate.Rim;
+                return;
+            }
+            // Over snow it needs the panel's opacity, and its own shadow.
+            button.NormalColor = KestrelStyle.Surface;
+            button.DisabledColor = KestrelStyle.Surface;
+            button.ShadowBlur = Px(14);
+            button.ShadowOffset = new Vector2(0, Px(4));
+            button.ShadowColor = ShadowColor;
+            button.DisabledDashed = false;
+        }
+
+        /// <summary>The sign of a message (#2288): what it is about as its icon, how serious it is as its shape and
+        /// colour. The same three shapes in every theme, in the theme's colours.</summary>
+        public static void MessageSign(UIPanelComponent sign, UIImageComponent icon, string name, MessageLevel level)
+        {
+            Vector4 card = KestrelStyle.CompositeOver(KestrelStyle.SurfaceRaised, KestrelStyle.CompositeOver(KestrelStyle.Surface, Backdrop));
+            card.W = 1;
+            Vector4 fill = card, rim, ink;
+            switch (level)
+            {
+                case MessageLevel.Serious:
+                    rim = KestrelStyle.StateClosed;
+                    ink = InkOver(KestrelStyle.StateClosedText, card);
+                    break;
+                case MessageLevel.Warning:
+                    fill = KestrelStyle.Tone(BadgeTone.Caution);
+                    rim = ink = KestrelStyle.ToneGlyph(BadgeTone.Caution);
+                    break;
+                case MessageLevel.Good:
+                    rim = KestrelStyle.Tone(BadgeTone.Good);
+                    ink = InkOver(KestrelStyle.ToneText(BadgeTone.Good), card);
+                    break;
+                default:
+                    rim = KestrelStyle.Accent;
+                    ink = InkOver(KestrelStyle.Accent, card);
+                    break;
+            }
+            Icon(icon, name, ink);
+            if (sign == null)
+                return;
+            Clear(sign);
+            sign.Pill = false;
+            sign.BackgroundColor = fill;
+            sign.BorderWidth = Px(level == MessageLevel.Serious ? 3 : 2.6f);
+            sign.BorderColor = rim;
+            sign.DashedBorder = false;
+            sign.Outline = (int)(level == MessageLevel.Serious ? UIOutline.Triangle : level == MessageLevel.Warning ? UIOutline.Diamond : UIOutline.Ellipse);
+            sign.OutlineSize = 0;
+            sign.CornerRadii = Corners(Px(4));
+        }
+
+        /// <summary>The exclamation mark on a serious message's sign.</summary>
+        public static void Bang(UIPanelComponent disc, UITextComponent mark)
+        {
+            KestrelStyle.BadgeGlyph(mark, BadgeTone.Alert);
+            Pill(disc, KestrelStyle.Tone(BadgeTone.Alert), Vector4.Zero);
+        }
+
         /// <summary>A badge or lamp: a pill in a fill colour with an optional border.</summary>
         public static void Pill(UIPanelComponent panel, Vector4 fill, Vector4 border)
         {

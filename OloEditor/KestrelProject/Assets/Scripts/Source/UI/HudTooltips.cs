@@ -60,6 +60,7 @@ namespace Kestrel.UI
                 new HudTooltip("Redo Button", "Do it again   Ctrl+Y", "Ctrl+Y"),
                 new HudTooltip("Dock Build", "Lifts, pistes and buildings\nL a lift   T a piste   1 - 9 a building\nCtrl+M puts the chosen building in the selected one's place",
                                "L", "T", "1 - 9", "Ctrl+M").In("Build Dock"),
+                new HudTooltip("Feed Bell", "What happened before   N goes to the newest message", "N").In("HUD Feed"),
                 new HudTooltip("Speed Button 0", "Pause or go on   Space", "Space").In("HUD Speed"),
                 new HudTooltip("Route Close", "Let no more guests in   Ctrl+L", "Ctrl+L").In("Lift Panel", "Lift Panel Body"),
                 new HudTooltip("Route Test", "Run it without guests first   Ctrl+T", "Ctrl+T").In("Lift Panel", "Lift Panel Body"),
@@ -68,8 +69,6 @@ namespace Kestrel.UI
             };
             for (int speed = 1; speed < HudSpeed.Buttons; ++speed)
                 all.Add(new HudTooltip($"Speed Button {speed}", (SimSpeed)speed == SimSpeed.Watch ? "Watch, at the pace of life   - slower   = faster" : $"Speed {speed}   - slower   = faster", "-", "=").In("HUD Speed"));
-            for (int row = 0; row < KestrelHud.FeedRows; ++row)
-                all.Add(new HudTooltip($"Feed Row {row}", "Click to go there   N opens the newest", "N").In("HUD Feed"));
             return all.ToArray();
         }
 

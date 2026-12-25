@@ -54,7 +54,7 @@ The list has the worst first. Problems with the same cause, sentence and remedy 
 more do not run`. Pistes without snow share a row too, though each has its own depth and date. A queue and a hurt skier keep their own row, because their sentences hold their own numbers. **Show**
 goes to the first thing of a row.
 
-A warning or something serious that begins is also an event in the [feed](../../../../docs/guides/kestrel-game-ui.md#the-event-feed),
+A warning or something serious that begins is also a [message](../../../../docs/guides/kestrel-game-ui.md#messages),
 except what costs today's rating.
 
 ## What is checked

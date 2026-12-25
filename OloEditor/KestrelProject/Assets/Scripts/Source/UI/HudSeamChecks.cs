@@ -193,6 +193,7 @@ namespace Kestrel.UI
             ABreakdownStopsTheClockAndNamesItsCause();
             TheStopConditionFiresAtTheSameInstantAtEverySpeed();
             TheFeedShowsNewestFirstAndForgetsDismissed();
+            AMessageIsOneLineWithItsSignAndItsDay();
             TheFeedTakesOnlyEvents();
             HungryAndColdGuestsAreToldOnceADayEach();
             WhatIsBuiltAndServesNobodySaysWhatIsMissing();
@@ -507,8 +508,7 @@ namespace Kestrel.UI
                 ResortNotification n = resort.Notifications[0];
                 Expect(n.Text.StartsWith("The Weisshorn T-bar has broken down."), $"names its cause: '{n.Text}'");
                 ExpectEqual(PlaceholderResort.TBarId, n.SubjectLiftId, "points at the lift");
-                StatusBadge badge = HudFormat.NotificationBadge(n.Kind);
-                Expect(badge.Glyph.Length > 0 && badge.Label == "Problem", "text plus icon, not colour alone");
+                ExpectEqual(MessageLevel.Serious, MessageText.LevelOf(n.Kind), "a sign of its own, not colour alone");
             }
             ILiftView tbar = resort.FindLift(PlaceholderResort.TBarId);
             StatusBadge liftBadge = HudFormat.LiftBadge(tbar.Status);
@@ -575,6 +575,57 @@ namespace Kestrel.UI
             }
             ExpectEqual(2, timed.Visible.Count, "the info row is gone after its seconds, the warning and the problem are not");
             ExpectEqual(2, timed.Visible[0].Id, "the warning is on top now");
+        }
+
+        // The owner's playtest of 2026-12-25: "Usually opens in about 60 days" of 1 November still stood there on 15 December,
+        // with a time and no date.
+        private static void AMessageIsOneLineWithItsSignAndItsDay()
+        {
+            var today = new ResortDate(1950, 12, 15, 8 * 60 + 30);
+            ExpectEqual("08:32", MessageText.When(new ResortDate(1950, 12, 15, 8 * 60 + 32), today), "one from today has its time alone");
+            ExpectEqual("1 Nov 08:32", MessageText.When(new ResortDate(1950, 11, 1, 8 * 60 + 32), today), "one from another day says which");
+            ExpectEqual("15 Dec 1949 08:32", MessageText.When(new ResortDate(1949, 12, 15, 8 * 60 + 32), today), "and one from another year, too");
+
+            var view = new ClockOnly { NowSeconds = 9 * 3600 };
+            view.LiftIds.Add(5);
+            view.PisteIds.Add(6);
+            ResortProblem About(uint cause, ulong thing, ProblemLevel level = ProblemLevel.Warning) =>
+                new ResortProblem(level, $"Something {cause} is wrong with {thing}", "This is why.", "Do this.", -1, thing, 0, cause, thing == 0 ? null : new[] { thing });
+            foreach (var (problem, topic, icon) in new[]
+            {
+                (About(ProblemList.NotOpen, 5), MessageTopic.Lift, "chair"), (About(ProblemList.NotOpen, 6), MessageTopic.Piste, "flag"),
+                (About(ProblemList.NotOpen, 7), MessageTopic.Building, "building"), (About(ProblemList.NoSnow, 6), MessageTopic.Snow, "snow"),
+                (About(ProblemList.SkierHurt, 6), MessageTopic.Patrol, "cross"), (About(ProblemList.Debt, 0), MessageTopic.Money, "money"),
+                (About(ProblemList.GuestsCold, 0), MessageTopic.Guests, "figure"), (About(NobodyComes.Cause, 5), MessageTopic.Guests, "figure")
+            })
+            {
+                ExpectEqual(topic, MessageText.TopicOf(problem, view), $"cause {problem.Cause} of {problem.Building}");
+                ExpectEqual(icon, MessageText.IconOf(topic), $"the icon of {topic}");
+            }
+
+            var events = new ResortEvents();
+            events.Update(view, new List<ResortProblem>());
+            view.NowSeconds += 60;
+            events.Update(view, new List<ResortProblem> { About(ProblemList.NoOperator, 5, ProblemLevel.Serious) });
+            ResortNotification told = events.All[0];
+            ExpectEqual(MessageLevel.Serious, MessageText.LevelOf(told.Kind), "what does not work at all is serious");
+            ExpectEqual("Something 5 is wrong with 5", told.Head, "the line says what");
+            ExpectEqual("This is why.\nHelps: Do this.", told.More, "opened it says why, and what helps");
+            view.Placed.Add(new PlacedThing { Id = 5, Name = "Lift #5", Built = view.Date });
+            events.Update(view, new List<ResortProblem>());
+            ExpectEqual(MessageLevel.Good, MessageText.LevelOf(events.All[1].Kind), "something built is good news");
+            ExpectEqual(MessageTopic.Lift, events.All[1].Topic, "about a lift");
+            var daily = new ResortNotification(1, NotificationKind.Warning, "Guests go home cold. A hut on the way warms them up.", today, -1);
+            Expect(daily.Head == "Guests go home cold" && daily.More == "A hut on the way warms them up.", "the first sentence is the line, the rest is under it");
+            Expect(MessageText.Head(ResortEvents.FirstSteps) == "Build a lift and a piste, and open both", "the first hint says what to do in its line");
+
+            // A message that found no room on the screen has not been shown.
+            var feed = new NotificationFeed(5);
+            var good = new List<ResortNotification> { new ResortNotification(1, NotificationKind.Good, "a", today, -1), new ResortNotification(2, NotificationKind.Good, "b", today, -1) };
+            feed.Update(good);
+            feed.Tick(NotificationFeed.InfoSeconds + 1, 1);
+            feed.Update(good);
+            Expect(feed.Visible.Count == 1 && feed.Visible[0].Id == 1, "only the one that was seen leaves");
         }
 
         // The owner's complaint of 2026-12-23: satisfaction, meals and a count of complaints stood in the feed.

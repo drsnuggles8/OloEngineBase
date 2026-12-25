@@ -53,6 +53,8 @@ namespace Kestrel.UI
     public enum NotificationKind
     {
         Info,
+        /// <summary>Something the player did or waited for has come true. It leaves by itself, as Info does.</summary>
+        Good,
         /// <summary>What to do next. It stays until it is clicked away.</summary>
         Hint,
         Warning,
@@ -318,7 +320,13 @@ namespace Kestrel.UI
     {
         public int Id { get; }
         public NotificationKind Kind { get; }
+        /// <summary>All of it: the line, then what an open message adds.</summary>
         public string Text { get; }
+        public MessageTopic Topic { get; }
+        /// <summary>The one short line that is always shown.</summary>
+        public string Head { get; }
+        /// <summary>What the message says once it is opened, or empty.</summary>
+        public string More { get; }
         public ResortDate When { get; }
         /// <summary>The lift this notification is about, or -1.</summary>
         public int SubjectLiftId { get; }
@@ -329,11 +337,15 @@ namespace Kestrel.UI
         /// <summary>It leaves by itself: the list of problems keeps saying it.</summary>
         public bool Passes { get; set; }
 
-        public ResortNotification(int id, NotificationKind kind, string text, ResortDate when, int subjectLiftId, ulong subjectBuilding = 0)
+        public ResortNotification(int id, NotificationKind kind, string text, ResortDate when, int subjectLiftId, ulong subjectBuilding = 0,
+                                  MessageTopic topic = MessageTopic.Lift, string more = null)
         {
             Id = id;
             Kind = kind;
             Text = text;
+            Topic = topic;
+            Head = MessageText.Head(text);
+            More = more ?? MessageText.Rest(text);
             When = when;
             SubjectLiftId = subjectLiftId;
             SubjectBuilding = subjectBuilding;

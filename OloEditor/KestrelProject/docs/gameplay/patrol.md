@@ -104,7 +104,7 @@ A guest named in a rescue must be down (`Guests::kDown`) on a run, and goes home
 ## On screen
 
 A hurt skier nobody has reached is a serious problem: the list names the run and the minutes until help and can show the
-place, and the feed says it once ([problems](../../../../docs/guides/kestrel-game-ui.md)). While no patroller is on the way,
+place, and a message says it once ([messages](../../../../docs/guides/kestrel-game-ui.md#messages)). While no patroller is on the way,
 the minutes are those until the mountain rescue comes (`Valley rescue in 38 min.`), so they count down from the fall. Late in
 the evening they are the minutes until midnight, when everybody still out is taken home. The resort's panel has the patrol at
 its work: the runs still to be swept, else the day's average. A piste's details say whether it is swept and when it opens, and how soon help
