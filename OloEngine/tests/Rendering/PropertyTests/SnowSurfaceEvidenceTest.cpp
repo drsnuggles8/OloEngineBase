@@ -15,6 +15,7 @@
 #include "OloEnginePCH.h"
 #include "TestPaths.h"
 
+#include "FoliageTestSupport.h"
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
 #include "TestRenderBackend.h"
@@ -27,7 +28,6 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Snow/SnowSurfaceMap.h"
-#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 
@@ -35,7 +35,6 @@
 #include <stb_image/stb_image_write.h>
 
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <string>
@@ -169,22 +168,6 @@ namespace OloEngine::Tests
         // read back the same bytes after its first frame as after its last, whether that
         // was the 4th or the 40th. Two leaves a frame of margin.
         static constexpr u32 kSettleFrames = 2u;
-
-        // A changed layer's plants are placed by a worker, so how many frames pass until they
-        // stand depends on the machine. The deadline is for a hang: one frame that compiles
-        // its shaders on a slow software rasteriser takes a minute or more.
-        void WaitForPlants()
-        {
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(10);
-            const auto& foliage = m_Terrain.GetComponent<FoliageComponent>();
-            do
-            {
-                RunEditorFrames(m_Camera, 1u, 0.0f);
-                if (foliage.m_Renderer && !foliage.m_NeedsRebuild && !foliage.m_Renderer->IsRebuilding())
-                    return;
-            } while (std::chrono::steady_clock::now() < deadline);
-            FAIL() << "the plants were not placed within ten minutes";
-        }
 
         [[nodiscard]] std::vector<u8> Capture(const std::string& name)
         {
@@ -350,7 +333,8 @@ namespace OloEngine::Tests
             Fill(withLoad(0.0f));
             const auto ground = Capture(TestRenderBackend::EvidenceName("SnowTreesGround") + PathName(path) + "_" + shape);
             foliage.m_Enabled = true;
-            ASSERT_NO_FATAL_FAILURE(WaitForPlants());
+            ASSERT_NO_FATAL_FAILURE(WaitForPlants(m_Terrain, [this]()
+                                                  { RunEditorFrames(m_Camera, 1u, 0.0f); }));
             const auto bare = Capture(TestRenderBackend::EvidenceName("SnowTreesOff") + PathName(path) + "_" + shape);
             Fill(withLoad(0.8f));
             const auto snowy = Capture(TestRenderBackend::EvidenceName("SnowTrees") + PathName(path) + "_" + shape);
