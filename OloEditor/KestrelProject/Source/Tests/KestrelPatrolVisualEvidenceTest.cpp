@@ -185,7 +185,7 @@ namespace Kestrel::Tests
                 if (glm::distance(glm::vec2(at.x, at.z), spot) >= metres)
                     continue;
                 ++count;
-                const auto ground = Construction::ReadGroundHeight(*scene, *Construction::Find(*scene), { at.x, at.z });
+                const auto ground = Construction::ReadDrawnHeight(*scene, *Construction::Find(*scene), { at.x, at.z });
                 EXPECT_TRUE(ground) << "off the map";
                 EXPECT_NEAR(at.y, ground.value_or(at.y), 0.5f) << "neither buried nor floating";
             }
