@@ -61,6 +61,9 @@
 #version 460 core
 
 layout(location = 0) out vec4 FragColor;
+// Scene attachment 1: whose pixel this is (PlantEntityID.h). Without it a leaf kept
+// the ID of whatever stood behind it, or an undefined one (#2282).
+layout(location = 1) out int o_EntityID;
 // Scene attachment 2: the octahedral view normal the forward AO passes read
 // (issue #1452). Written in the prepass draw, where CommandDispatch opens
 // attachment 2 alone, and by the colour draw too, the same value, so the
@@ -190,6 +193,7 @@ layout(binding = 12) uniform sampler2D u_BRDFLutMap;       // TEX_USER_2
 #include "include/FoliageParams.glsl"
 
 #include "include/FoliageInstanceGeometry.glsl"
+#include "include/InstanceBlock_Single.glsl"
 
 // The shared vegetation material, sampling half included: this program owns the
 // foliage UBO and the leaf samplers it needs.
@@ -200,6 +204,8 @@ layout(binding = 12) uniform sampler2D u_BRDFLutMap;       // TEX_USER_2
 
 void main()
 {
+    o_EntityID = instances[0].EntityID; // one record per layer draw
+
     // Taken before the first discard: after it, texture()'s mip level and every
     // derivative are undefined where a lane of the quad has left (glsl-shaders.md rule 31).
     vec4 texColor = texture(u_DiffuseTexture, v_TexCoord);

@@ -1,0 +1,412 @@
+// OLO_TEST_LAYER: L6
+
+// Trees under the five map overlays (#2282): the first slope in its forest at 3840x2160 and the High
+// preset, from a camera that stands and from one that moves, with every overlay on and off. The owner's
+// playtest of 25 December 2026 showed trees that flickered while the Quality overlay was on.
+//
+// Runs hidden, in its own process, with OLO_KESTREL_OVERLAY_TREES_VISUAL=gl or vulkan. The PNGs
+// (KestrelOverlayTrees_<Backend>_<Overlay>_<View>_<On|Off>.png) go to git-ignored
+// OloEditor/assets/tests/visual/; look at them. OLO_KESTREL_OVERLAY_TREES_FILM=1 also writes the middle
+// 1920x1080 pixels of a moving camera under Quality as numbered frames (..._Film_%04d.png).
+//
+// Asserted: no pixel of a tree changes when an overlay comes on, at every step of the moving camera,
+// and the overlay is on the ground between the trees. For the trees as they were, put the older
+// Decal.glsl in place and set OLO_KESTREL_OVERLAY_TREES_BASELINE=1: the pictures are then named _Base
+// and nothing is asserted about the trees.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelTestSupport.h"
+#include "KestrelVisualCapture.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Presentation/KestrelOverlays.h"
+#include "Kestrel/Presentation/WinterLook.h"
+#include "Kestrel/Simulation/FirstDescentLab.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Core/Environment.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Renderer/PlantEntityID.h"
+#include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Renderer/QualityTiering.h"
+#include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Renderer/ResourceHandle.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Scene/SceneTransition.h"
+#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
+#include "OloEngine/Terrain/TerrainDataOverlay.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <filesystem>
+#include <format>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    namespace
+    {
+        using namespace OloEngine;
+
+        constexpr u32 kWidth = 3840;
+        constexpr u32 kHeight = 2160;
+
+        struct OverlayCase
+        {
+            Overlays::Kind Kind;
+            const char* Name;
+            bool CoversEverything; // else only the runs and queues
+        };
+        constexpr std::array<OverlayCase, 5> kOverlays{ { { Overlays::Kind::Slope, "Slope", true },
+                                                          { Overlays::Kind::RunDifficulty, "Runs", false },
+                                                          { Overlays::Kind::SnowDepth, "Depth", true },
+                                                          { Overlays::Kind::SnowQuality, "Quality", true },
+                                                          { Overlays::Kind::Guests, "Guests", false } } };
+
+        // Whose pixel each one is, rows top-down like ReadUIComposite's.
+        std::vector<i32> ReadEntityIDs()
+        {
+            const auto target = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+            EXPECT_TRUE(target);
+            if (!target || target->GetSpecification().Width != kWidth || target->GetSpecification().Height != kHeight)
+            {
+                ADD_FAILURE() << "no scene picture at the frame's own size";
+                return {};
+            }
+            std::vector<i32> ids(static_cast<sizet>(kWidth) * kHeight);
+            if (!RenderCommand::ReadTextureImage(target->GetColorAttachmentHandle(1), 0, RHI::Format::R32Int, ids.size() * sizeof(i32), ids.data()))
+            {
+                ADD_FAILURE() << "the entity IDs could not be read";
+                return {};
+            }
+            if (RHI::RenderTargetRowsAreBottomUp())
+            {
+                for (u32 y = 0; y < kHeight / 2; ++y)
+                    std::swap_ranges(ids.data() + static_cast<sizet>(kWidth) * y, ids.data() + static_cast<sizet>(kWidth) * (y + 1),
+                                     ids.data() + static_cast<sizet>(kWidth) * (kHeight - 1 - y));
+            }
+            return ids;
+        }
+
+        struct Changed
+        {
+            u64 Trees = 0, TreesChanged = 0;
+            u64 Ground = 0, GroundChanged = 0;
+        };
+
+        // The pixels of trees and of ground, and how many differ by more than 8 between two frames.
+        // Only pixels whose eight neighbours are of the same kind: anti-aliasing mixes the rest.
+        Changed Compare(const std::vector<u8>& off, const std::vector<u8>& on, const std::vector<i32>& ids, i32 terrain)
+        {
+            Changed result;
+            const i32 plants = PlantEntityID(terrain);
+            for (u32 y = 1; y + 1 < kHeight; ++y)
+            {
+                for (u32 x = 1; x + 1 < kWidth; ++x)
+                {
+                    const sizet at = static_cast<sizet>(y) * kWidth + x;
+                    const i32 id = ids[at];
+                    if (id != plants && id != terrain)
+                        continue;
+                    bool inside = true;
+                    for (i32 dy = -1; inside && dy <= 1; ++dy)
+                        for (i32 dx = -1; inside && dx <= 1; ++dx)
+                            inside = ids[at + static_cast<sizet>(static_cast<i64>(dy) * kWidth + dx)] == id;
+                    if (!inside)
+                        continue;
+                    int most = 0;
+                    for (sizet c = 0; c < 3; ++c)
+                        most = std::max(most, std::abs(static_cast<int>(on[at * 4 + c]) - static_cast<int>(off[at * 4 + c])));
+                    ++(id == plants ? result.Trees : result.Ground);
+                    if (most > 8)
+                        ++(id == plants ? result.TreesChanged : result.GroundChanged);
+                }
+            }
+            return result;
+        }
+    } // namespace
+
+    TEST(KestrelOverlayTreesVisualEvidence, TreesKeepTheirPictureUnderEveryOverlay)
+    {
+        const auto mode = Env::Get("OLO_KESTREL_OVERLAY_TREES_VISUAL");
+        if (!mode || mode->empty())
+            GTEST_SKIP() << "Set OLO_KESTREL_OVERLAY_TREES_VISUAL=gl or vulkan to capture the trees under the map overlays";
+        ASSERT_TRUE(*mode == "gl" || *mode == "vulkan") << *mode;
+        const bool vulkan = *mode == "vulkan";
+        const std::string backend = vulkan ? "Vulkan" : "OpenGL";
+        const bool baseline = Env::Get("OLO_KESTREL_OVERLAY_TREES_BASELINE").value_or("") == "1";
+        const bool film = Env::Get("OLO_KESTREL_OVERLAY_TREES_FILM").value_or("") == "1";
+
+        const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
+        struct RestoreCwd
+        {
+            std::filesystem::path Path = std::filesystem::current_path();
+            ~RestoreCwd()
+            {
+                std::error_code ignored;
+                std::filesystem::current_path(Path, ignored);
+            }
+        } restoreCwd;
+        std::filesystem::current_path(editorRoot);
+
+        VisualCaptureDevice device;
+        ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL overlay trees capture", kWidth, kHeight));
+
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+        // The test moves the camera itself, and the HUD would cover the view.
+        for (const auto entity : scene->GetAllEntitiesWith<ScriptComponent>())
+            scene->GetAllEntitiesWith<ScriptComponent>().get<ScriptComponent>(entity).ClassName.clear();
+        std::vector<Entity> canvases;
+        for (const auto entity : scene->GetAllEntitiesWith<UICanvasComponent>())
+            canvases.emplace_back(entity, scene.get());
+        for (Entity canvas : canvases)
+            canvas.RemoveComponent<UICanvasComponent>();
+        scene->SetIs3DModeEnabled(true);
+        scene->OnViewportResize(kWidth, kHeight);
+        Renderer3D::OnWindowResize(kWidth, kHeight);
+        SceneTransition::ApplySceneRenderSettings(*scene);
+        scene->PinGameContent();
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
+        scene->OnRuntimeStart();
+        struct StopRuntimeOnExit
+        {
+            Ref<Scene>& Target;
+            ~StopRuntimeOnExit()
+            {
+                Target->OnRuntimeStop();
+            }
+        } stopRuntime{ scene };
+
+        auto* clock = Clock::Find(*scene);
+        ASSERT_NE(clock, nullptr);
+        clock->StepBudgetMicroseconds = 0;
+        clock->Pacing.Speed = 0;
+        const auto tick = [&](f32 dt = 1.0f / 60.0f)
+        { scene->OnUpdateRuntime(Timestep{ dt }); };
+        const auto render = [&](u32 frames, f32 dt = 1.0f / 60.0f)
+        {
+            scene->SetRenderingEnabled(true);
+            for (u32 i = 0; i < frames; ++i)
+                device.Frame([&]
+                             {
+                                 WinterLook::Present(*scene, dt); // the simulation's snow on the ground
+                                 tick(dt); });
+            scene->SetRenderingEnabled(false);
+        };
+        const auto apply = [&](std::string_view command, const auto& payload)
+        {
+            const auto receipt = scene->GetGameState().Commands.Submit(*scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
+            tick();
+            const auto outcome = scene->GetGameState().Commands.GetOutcome(receipt.Id);
+            ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
+        };
+        const auto runUntil = [&](u64 second)
+        {
+            apply(Clock::kAdvanceToCommand, AdvanceToCommand{ second, 0, 0 });
+            for (u32 i = 0; i < 20'000 && Clock::Now(*scene) < second; ++i)
+                tick();
+            ASSERT_EQ(Clock::Now(*scene), second);
+        };
+
+        // A tow, its piste and guests on it: the Runs and Guests overlays draw nothing without them.
+        tick();
+        ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+        const u64 liftId = Construction::Find(*scene)->Records[0].Id;
+        const auto built = LiftTool::FindBuilt(*scene, liftId);
+        ASSERT_TRUE(built);
+        ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *built)));
+        const u64 pisteId = Construction::Find(*scene)->Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ liftId }));
+        ASSERT_NO_FATAL_FAILURE(runUntil(FirstDescent::kMorning));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ liftId }));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ pisteId }));
+        Guests::DemandArrivalBatch crowd;
+        crowd.AccessNode = built->Bottom;
+        crowd.Tier = 2;
+        crowd.Count = 260;
+        crowd.DayPassPrice = 1;
+        crowd.WindowFrom = Clock::Now(*scene) + 600;
+        crowd.WindowTo = crowd.WindowFrom + 3'600;
+        ASSERT_GT(Guests::AdmitDemandVisitors(*scene, Simulation::Rng(*scene, RngDomain::Guests), crowd).Admitted, 200u);
+        ASSERT_NO_FATAL_FAILURE(runUntil(10 * 3'600 + 30 * 60));
+        for (u32 i = 0; i < 64; ++i)
+            tick(0.25f); // the shown sun catches up with the calendar's hour
+
+        SceneTransition::ApplyQualityTier(GetPresetSettings(QualityPreset::High));
+        // What an overlay may change beyond its own pixels: the exposure of the frame and its glow.
+        auto& post = Renderer3D::GetPostProcessSettings();
+        post.AutoExposureEnabled = false;
+        post.BloomEnabled = false;
+
+        Entity terrain = *scene->TryGetEntityWithUUID(OloEngine::UUID(FirstDescent::kParcel));
+        ASSERT_TRUE(terrain.HasComponent<FoliageComponent>());
+        const i32 terrainId = static_cast<i32>(std::to_underlying(static_cast<entt::entity>(terrain)));
+        const auto groundAt = [&](glm::vec2 xz) -> f32
+        {
+            const auto& surface = terrain.GetComponent<TerrainComponent>();
+            if (!surface.m_TerrainData)
+                return FirstDescent::kOverlook.y - 100.0f; // until the first frame has loaded the terrain
+            const glm::vec3 origin = scene->RebasedToAbsolute(terrain.GetComponent<TransformComponent>().Translation);
+            const glm::vec2 at = (xz - glm::vec2(origin.x, origin.z)) / glm::vec2(surface.m_WorldSizeX, surface.m_WorldSizeZ);
+            return origin.y + surface.m_TerrainData->GetHeightAt(at.x, at.y) * surface.m_HeightScale;
+        };
+        Entity camera = scene->GetPrimaryCameraEntity();
+        ASSERT_TRUE(camera);
+        const auto look = [&](glm::vec2 focus, f32 distance)
+        {
+            constexpr f32 kPitch = 0.75f;
+            const glm::vec3 target(focus.x, groundAt(focus) + 2.0f, focus.y);
+            auto& transform = camera.GetComponent<TransformComponent>();
+            transform.Translation = scene->AbsoluteToRebased(target + distance * glm::vec3(0.0f, std::sin(kPitch), std::cos(kPitch)));
+            transform.SetRotationEuler({ -kPitch, 0.0f, 0.0f });
+        };
+
+        const auto directory = editorRoot / "assets" / "tests" / "visual";
+        const auto fileOf = [&](const std::string& name)
+        { return directory / std::format("KestrelOverlayTrees_{}_{}{}.png", backend, name, baseline ? "_Base" : ""); };
+        const auto hide = [&]
+        { HideTerrainOverlay(*scene, terrain); };
+        // As TerrainOverlay.Show does it for the game (ScriptGlue).
+        const auto show = [&](const OverlayCase& overlay)
+        {
+            Overlays::Description description;
+            TerrainOverlayField field;
+            u64 covered = 0;
+            std::string reason;
+            ASSERT_TRUE(Overlays::Describe(*scene, overlay.Kind, description, reason)) << reason;
+            ASSERT_TRUE(Overlays::BuildField(*scene, overlay.Kind, field, covered, reason)) << reason;
+            ASSERT_EQ(covered, FirstDescent::kParcel);
+            const auto crop = CropTerrainOverlay(field);
+            TerrainOverlayPresentation presentation;
+            presentation.Region = crop.Region;
+            ASSERT_TRUE(ShowTerrainOverlay(*scene, terrain, BakeTerrainOverlay(field, description.Legend, crop.Settings), presentation));
+        };
+        // One view without and with the overlay, in the same instant: nothing moves between the two.
+        const auto measure = [&](const OverlayCase& overlay, const std::string& name, bool save) -> Changed
+        {
+            hide();
+            render(3, 0.0f);
+            const auto off = CaptureUIComposite(save ? fileOf(name + "_Off") : std::filesystem::path{}, kWidth, kHeight);
+            const auto ids = ReadEntityIDs();
+            show(overlay);
+            render(3, 0.0f);
+            const auto on = CaptureUIComposite(save ? fileOf(name + "_On") : std::filesystem::path{}, kWidth, kHeight);
+            if (off.empty() || on.empty() || ids.empty())
+                return {};
+            return Compare(off, on, ids, terrainId);
+        };
+        const auto expectTreesUntouched = [&](const Changed& changed, const OverlayCase& overlay, const std::string& view)
+        {
+            std::cout << std::format("[OverlayTrees] {} {} {}: {} of {} tree pixels changed, {} of {} ground pixels\n", backend, overlay.Name, view,
+                                     changed.TreesChanged, changed.Trees, changed.GroundChanged, changed.Ground);
+            ASSERT_GT(changed.Trees, 50'000u) << "no forest in the frame, or its pixels do not say whose they are";
+            if (overlay.CoversEverything)
+            {
+                EXPECT_GT(changed.GroundChanged, changed.Ground * 8 / 10) << "control: the overlay is on the ground";
+            }
+            else
+            {
+                EXPECT_GT(changed.GroundChanged, 5'000u) << "control: the overlay is on the run";
+            }
+            if (!baseline)
+            {
+                EXPECT_LT(changed.TreesChanged, changed.Trees / 1'000 + 1) << overlay.Name << " paints the trees";
+            }
+        };
+
+        // The upper part of the first run, with the forest beside it.
+        const glm::vec2 focus = glm::mix(FirstDescent::Metres(FirstDescent::kRun[1]), FirstDescent::Metres(FirstDescent::kRun[2]), 0.35f);
+        look(focus, 300.0f);
+        render(60);
+        auto& foliage = terrain.GetComponent<FoliageComponent>();
+        ASSERT_TRUE(foliage.m_Renderer);
+        for (u32 i = 0; i < 2'000 && (foliage.m_NeedsRebuild || foliage.m_Renderer->IsRebuilding()); ++i)
+            render(1);
+        ASSERT_FALSE(foliage.m_NeedsRebuild || foliage.m_Renderer->IsRebuilding()) << "the forest never settled";
+
+        struct View
+        {
+            const char* Name;
+            f32 Metres;
+        };
+        constexpr std::array<View, 3> kViews{ { { "Near", 90.0f }, { "Middle", 250.0f }, { "Strategy", 600.0f } } };
+        for (const auto& view : kViews)
+        {
+            look(focus, view.Metres);
+            render(30); // the terrain's tiles and textures for this view
+            for (const auto& overlay : kOverlays)
+                ASSERT_NO_FATAL_FAILURE(expectTreesUntouched(measure(overlay, std::format("{}_{}", overlay.Name, view.Name), true), overlay, view.Name));
+        }
+
+        // A camera that moves, with the wind: every step is a new set of leaves under each pixel.
+        constexpr u32 kSteps = 8;
+        for (const auto& overlay : kOverlays)
+        {
+            Changed all;
+            for (u32 step = 0; step < kSteps; ++step)
+            {
+                look(focus + static_cast<f32>(step) * glm::vec2(0.63f, 0.41f), 250.0f - 1.7f * static_cast<f32>(step));
+                render(1);
+                const Changed changed = measure(overlay, "", false);
+                all.Trees += changed.Trees;
+                all.TreesChanged += changed.TreesChanged;
+                all.Ground += changed.Ground;
+                all.GroundChanged += changed.GroundChanged;
+            }
+            ASSERT_NO_FATAL_FAILURE(expectTreesUntouched(all, overlay, "Moving"));
+        }
+
+        // The other rendering paths draw the same overlay: Quality, one view each.
+        const RenderingPath authored = scene->GetRenderingPath();
+        const auto& quality = kOverlays[3];
+        for (const RenderingPath path : { RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred })
+        {
+            Renderer3D::GetRendererSettings().Path = path;
+            Renderer3D::ApplyRendererSettings();
+            look(focus, 250.0f);
+            render(30);
+            const auto name = std::format("{}{}", ToToken(path), path == authored ? "Authored" : "");
+            ASSERT_NO_FATAL_FAILURE(expectTreesUntouched(measure(quality, std::format("Quality_{}", name), true), quality, name));
+        }
+        Renderer3D::GetRendererSettings().Path = authored;
+        Renderer3D::ApplyRendererSettings();
+
+        if (film)
+        {
+            ASSERT_NO_FATAL_FAILURE(show(quality));
+            look(focus, 250.0f);
+            render(30);
+            std::filesystem::create_directories(directory);
+            for (u32 i = 0; i < 150; ++i)
+            {
+                const f32 at = static_cast<f32>(i) / 30.0f;
+                look(focus + at * glm::vec2(6.0f, 4.0f), 250.0f - 12.0f * at);
+                render(1, 1.0f / 30.0f);
+                const auto pixels = ReadUIComposite(kWidth, kHeight);
+                ASSERT_FALSE(pixels.empty());
+                const u8* first = pixels.data() + (static_cast<sizet>(kHeight / 4) * kWidth + kWidth / 4) * 4;
+                ASSERT_NE(stbi_write_png((directory / std::format("KestrelOverlayTrees_{}{}_Film_{:04}.png", backend, baseline ? "_Base" : "", i)).string().c_str(),
+                                         static_cast<int>(kWidth / 2), static_cast<int>(kHeight / 2), 4, first, static_cast<int>(kWidth * 4)),
+                          0);
+            }
+            hide();
+        }
+    }
+} // namespace Kestrel::Tests

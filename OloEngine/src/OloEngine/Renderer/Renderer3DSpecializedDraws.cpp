@@ -94,6 +94,12 @@ namespace OloEngine
             command->receiverEntityID = receiverEntityID;
     }
 
+    void Renderer3D::SetDecalLeavesOutPlants(CommandPacket* packet, i32 terrainEntityID)
+    {
+        if (auto* command = packet ? packet->GetCommandData<DrawDecalCommand>() : nullptr)
+            command->plantFreeTerrainID = terrainEntityID;
+    }
+
     CommandPacket* Renderer3D::DrawDecal(
         const glm::mat4& decalTransform,
         const glm::mat4& inverseDecalTransform,

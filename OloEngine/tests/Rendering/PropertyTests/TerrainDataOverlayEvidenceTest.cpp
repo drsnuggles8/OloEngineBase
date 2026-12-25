@@ -20,6 +20,11 @@
 // That pins DecalComponent::m_NormalAngleThreshold, which no decal shader read
 // before #1754.
 //
+// Pines stand on the flat part in one test (#2282). Their crowns lie inside the projection box and
+// a leaf may face any way, so the overlay painted some of a crown's pixels and not others, and
+// others again after each step of the camera. Every plant pixel must keep its picture, on every
+// step, and every ground pixel beside a plant must still take the overlay.
+//
 // Writes TerrainDataOverlay[Off|Wall|WallNoThreshold]_<Backend>_<Path>_<Angle>.png
 // to OloEditor/assets/tests/visual/. SKIPs cleanly without a GPU context.
 // =============================================================================
@@ -27,17 +32,21 @@
 #include "OloEnginePCH.h"
 
 #include "RendererAttachedTest.h"
+#include "RenderPropertyTest.h"
 #include "TestRenderBackend.h"
 #include "../../TestTempDir.h"
 
 #include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/PlantEntityID.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Renderer/ResourceHandle.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
 
 #include <gtest/gtest.h>
@@ -51,6 +60,7 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -638,6 +648,121 @@ namespace OloEngine::Tests
     {
         OLO_ENSURE_GPU_OR_SKIP();
         ExpectTheThresholdKeepsTheOverlayOffTheWall(true);
+    }
+
+    // A tree kept its picture in some pixels and took the overlay in others, and which ones changed
+    // with every step of the camera (#2282).
+    TEST_P(TerrainDataOverlayEvidence, PlantsKeepTheirPictureAndTheGroundBesideThemTakesTheOverlay)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        GetScene().DestroyEntity(m_Wall);
+        auto& foliage = m_Terrain.AddComponent<FoliageComponent>();
+        foliage.m_Enabled = true;
+        FoliageLayer pines;
+        pines.Name = "Pines";
+        pines.MeshPath = "SandboxProject/Assets/Models/Vegetation/pine.obj";
+        pines.Density = 0.02f;
+        pines.SplatmapChannel = -1;
+        pines.MinSlopeAngle = 0.0f;
+        pines.MaxSlopeAngle = 60.0f;
+        pines.MinHeight = 7.0f;
+        pines.MaxHeight = 10.0f;
+        pines.ViewDistance = 400.0f;
+        pines.FadeStartDistance = 360.0f;
+        // Both near representations in one frame: meshes in front, cards behind.
+        pines.UseAuthoredMesh = true;
+        pines.MeshViewDistance = 50.0f;
+        pines.MeshFadeStartDistance = 45.0f;
+        pines.WindStrength = 0.0f; // the same crowns in both frames of a pair
+        pines.BaseColor = glm::vec3(0.18f, 0.42f, 0.14f);
+        foliage.m_Layers.Add(pines);
+        foliage.m_NeedsRebuild = true;
+
+        const TerrainOverlayImage image = QuadrantImage();
+        const i32 ground = static_cast<i32>(std::to_underlying(static_cast<entt::entity>(m_Terrain)));
+        m_Camera.GetComponent<CameraComponent>().Camera.SetPerspective(glm::radians(45.0f), 0.5f, 1000.0f);
+        const auto stepTo = [&](u32 step)
+        {
+            auto& transform = m_Camera.GetComponent<TransformComponent>();
+            transform.Translation = { 20.0f + 0.37f * static_cast<f32>(step), 26.0f, 74.0f - 0.23f * static_cast<f32>(step) };
+            transform.SetRotationEuler({ -0.6f, 0.0f, 0.0f });
+        };
+        stepTo(0);
+        std::vector<u8> off, on;
+        ASSERT_NO_FATAL_FAILURE(Capture(off));
+        for (u32 i = 0; i < 500 && (foliage.m_NeedsRebuild || foliage.m_Renderer->IsRebuilding()); ++i)
+            RunFrames(1);
+        ASSERT_GT(foliage.m_Renderer->GetTotalInstanceCount(), 0u) << "no pines were planted";
+
+        constexpr u32 kSteps = 6;
+        for (u32 step = 0; step < kSteps; ++step)
+        {
+            SCOPED_TRACE(step);
+            stepTo(step);
+            HideTerrainOverlay(GetScene(), m_Terrain);
+            ASSERT_NO_FATAL_FAILURE(Capture(off));
+            const Ref<Framebuffer> scene = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+            ASSERT_TRUE(scene);
+            ASSERT_EQ(scene->GetSpecification().Width, kSize);
+            ASSERT_EQ(scene->GetSpecification().Height, kSize);
+            std::vector<i32> ids(static_cast<sizet>(kSize) * kSize, -1);
+            ReadbackR32Int(scene->GetColorAttachmentHandle(1), kSize, kSize, ids);
+
+            ASSERT_TRUE(ShowTerrainOverlay(GetScene(), m_Terrain, image));
+            ASSERT_NO_FATAL_FAILURE(Capture(on));
+            if (step == 0 || step + 1 == kSteps)
+            {
+                const std::string angle = "Plants" + std::to_string(step);
+                WriteEvidence(EvidenceName("TerrainDataOverlayOff", angle.c_str()), off);
+                WriteEvidence(EvidenceName("TerrainDataOverlay", angle.c_str()), on);
+            }
+
+            u32 plants = 0, painted = 0, open = 0, covered = 0, beside = 0, bare = 0;
+            for (u32 y = 2; y + 2 < kSize; ++y)
+            {
+                for (u32 x = 2; x + 2 < kSize; ++x)
+                {
+                    // How many of the nine pixels here show a plant, and the ground.
+                    u32 plantsHere = 0, groundHere = 0;
+                    for (u32 dy = 0; dy < 3; ++dy)
+                    {
+                        for (u32 dx = 0; dx < 3; ++dx)
+                        {
+                            const i32 id = ids[static_cast<sizet>(y + dy - 1) * kSize + x + dx - 1];
+                            plantsHere += id == PlantEntityID(ground) ? 1u : 0u;
+                            groundHere += id == ground ? 1u : 0u;
+                        }
+                    }
+                    const sizet at = static_cast<sizet>(y) * kSize + x;
+                    int most = 0;
+                    for (sizet c = 0; c < 3; ++c)
+                        most = std::max(most, std::abs(static_cast<int>(on[at * 4 + c]) - static_cast<int>(off[at * 4 + c])));
+                    if (ids[at] == PlantEntityID(ground))
+                    {
+                        ++plants;
+                        painted += most > 6 ? 1u : 0u;
+                    }
+                    else if (ids[at] == ground && groundHere == 9)
+                    {
+                        ++open;
+                        covered += most > 6 ? 1u : 0u;
+                    }
+                    else if (ids[at] == ground && plantsHere > 0)
+                    {
+                        ++beside;
+                        bare += most > 6 ? 0u : 1u;
+                    }
+                }
+            }
+            std::cout << "[TerrainDataOverlay] " << EvidenceName("TerrainDataOverlay", "Plants") << " step " << step << ": " << painted << " of " << plants
+                      << " plant pixels painted, " << covered << " of " << open << " open ground pixels covered, " << bare << " of " << beside
+                      << " ground pixels beside a plant left bare\n";
+            ASSERT_GT(plants, 1'000u) << "no plant wrote its own entity ID, or none is in the frame";
+            ASSERT_GT(beside, 200u);
+            EXPECT_EQ(painted, 0u) << "the overlay paints the trees";
+            EXPECT_GT(covered, open * 99 / 100) << "control: the overlay is on the ground";
+            EXPECT_LT(bare, beside / 50) << "a bare rim round the trees";
+        }
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, TerrainDataOverlayEvidence,

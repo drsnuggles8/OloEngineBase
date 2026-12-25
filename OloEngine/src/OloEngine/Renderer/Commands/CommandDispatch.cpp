@@ -7,6 +7,7 @@
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Wind/WindSystem.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
+#include "OloEngine/Renderer/PlantEntityID.h"
 #include "OloEngine/Renderer/Commands/CommandDispatchRecordingState.h"
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/MaterialFiltering.h"
@@ -3704,6 +3705,7 @@ namespace OloEngine
             decalData.DecalColor = cmd->decalColor;
             decalData.DecalParams = params;
             decalData.DecalReceiver.x = cmd->receiverEntityID;
+            decalData.DecalReceiver.y = PlantEntityID(cmd->plantFreeTerrainID);
             decalUBO->SetData(&decalData, ShaderBindingLayout::DecalUBO::GetSize());
             api.BindUniformBuffer(ShaderBindingLayout::UBO_DECAL, decalUBO->GetRHIHandle());
         };
@@ -3827,7 +3829,7 @@ namespace OloEngine
             ShaderBindingLayout::ModelUBO modelData{};
             modelData.Model = cmd->modelTransform;
             modelData.Normal = cmd->normalMatrix;
-            modelData.EntityID = cmd->entityID;
+            modelData.EntityID = PlantEntityID(cmd->entityID);
             modelData.PrevModel = cmd->modelTransform; // foliage: no per-instance prev history — alias current for zero motion
             UploadModelInstance(modelData, Data().Uploads.ModelInstanceBuffer);
         }
