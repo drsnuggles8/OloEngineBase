@@ -17,10 +17,10 @@ namespace Kestrel.UI
         private const int NewMinutes = 10;
 
         private readonly List<ResortNotification> m_All = new List<ResortNotification>();
-        private readonly Dictionary<(ProblemLevel, int, ulong, string), ulong> m_Raised = new Dictionary<(ProblemLevel, int, ulong, string), ulong>();
+        private readonly Dictionary<(ProblemLevel, uint, ulong), ulong> m_Raised = new Dictionary<(ProblemLevel, uint, ulong), ulong>();
         // The problems of the last look: one that is still there has been told, however far the clock jumped.
-        private HashSet<(ProblemLevel, int, ulong, string)> m_Standing = new HashSet<(ProblemLevel, int, ulong, string)>(), m_Looked = new HashSet<(ProblemLevel, int, ulong, string)>();
-        private readonly Dictionary<string, int> m_LastOf = new Dictionary<string, int>(); // a daily entry's ID by its subject
+        private HashSet<(ProblemLevel, uint, ulong)> m_Standing = new HashSet<(ProblemLevel, uint, ulong)>(), m_Looked = new HashSet<(ProblemLevel, uint, ulong)>();
+        private readonly Dictionary<uint, int> m_LastOf = new Dictionary<uint, int>(); // a daily entry's ID by its cause
         private readonly HashSet<ulong> m_Buildings = new HashSet<ulong>();
         private readonly HashSet<int> m_Seen = new HashSet<int>();
         private string m_SpeedRefusal, m_AdvanceRefusal;
@@ -72,7 +72,7 @@ namespace Kestrel.UI
                 added = building;
                 ++appeared;
             }
-            bool loading = learn || m_AwaitsBuildings;
+            bool loading = learn || (m_AwaitsBuildings && appeared > 0);
             m_AwaitsBuildings = learn && appeared == 0;
             if (appeared == 1 && !loading && IsNew(view, added))
                 Add(view.Date, NotificationKind.Info, $"{added.Name} built", building: added.Id);
@@ -87,33 +87,48 @@ namespace Kestrel.UI
             m_Looked.Clear();
             foreach (ResortProblem problem in problems ?? Array.Empty<ResortProblem>())
             {
-                bool daily = problem.DailyEvent != null;
-                // A note does not cost anything yet: the list has it, the feed only when it asks to be told.
-                if (problem.Level == ProblemLevel.Note && !daily && problem.Told == null)
+                if (!ProblemList.IsNews(problem))
                     continue;
-                (ProblemLevel, int, ulong, string) key = problem.Topic != null ? (ProblemLevel.Note, -1, 0ul, problem.Topic)
-                                                                               : (problem.Level, problem.Lift, problem.Building, problem.DailyEvent ?? "");
-                m_Looked.Add(key);
-                bool quiet = m_Raised.TryGetValue(key, out ulong last) &&
-                             (daily ? view.Now / ResortCalendar.SecondsPerDay == last / ResortCalendar.SecondsPerDay : m_Standing.Contains(key) || view.Now - last < QuietSeconds);
-                m_Raised[key] = view.Now;
-                if (quiet || learn)
+                bool daily = problem.DailyEvent.Length > 0;
+                // By what is wrong and with which thing, not by the row: things with one cause share a row, and
+                // the first of them can change while nothing new happened.
+                bool isNew = false;
+                ulong which = 0; // the first new one of the row
+                if (problem.Things.Length == 0)
+                    isNew = Raise(problem.Level, problem.Cause, 0, daily, view.Now);
+                foreach (ulong thing in problem.Things)
+                {
+                    if (!Raise(problem.Level, problem.Cause, thing, daily, view.Now))
+                        continue;
+                    isNew = true;
+                    which = which != 0 ? which : thing;
+                }
+                // A day nobody comes for want of snow stands for the snow's own row: that is not news when it is back at midnight.
+                if (problem.Cause == NobodyComes.Cause)
+                    foreach (ulong thing in problem.Things)
+                        Raise(problem.Level, ProblemList.NoSnow, thing, false, view.Now);
+                if (!isNew || loading)
                     continue;
                 if (daily)
                 {
                     // Yesterday's goes: days that pass in seconds must not fill the feed with it.
-                    string subject = problem.Topic ?? problem.DailyEvent;
-                    if (m_LastOf.TryGetValue(subject, out int yesterday))
+                    if (m_LastOf.TryGetValue(problem.Cause, out int yesterday))
                         m_All.RemoveAll(old => old.Id == yesterday);
-                    m_LastOf[subject] = m_NextId;
+                    m_LastOf[problem.Cause] = m_NextId;
                     Add(view.Date, NotificationKind.Warning, problem.DailyEvent, problem.Lift, problem.Building, passes: true);
                 }
-                else if (problem.Told != null)
-                    Add(view.Date, NotificationKind.Warning, problem.Told, problem.Lift, problem.Building, passes: true);
                 else
-                    Add(view.Date, problem.Level == ProblemLevel.Serious ? NotificationKind.Problem : NotificationKind.Warning, problem.What, problem.Lift, problem.Building);
+                {
+                    // What comes by itself is said with it, and the entry goes after a minute. With snow guns the forecast is part of what helps.
+                    string forecast = problem.Outlook.Length > 0 ? problem.Outlook : problem.Cause == ProblemList.NoSnow ? problem.Helps : "";
+                    Add(view.Date, problem.Level == ProblemLevel.Serious ? NotificationKind.Problem : NotificationKind.Warning,
+                        forecast.Length > 0 ? $"{problem.What}. {forecast}" : problem.What,
+                        // A click goes to the one it is about, which need not be the first of its row.
+                        which == 0 || which == problem.Building ? problem.Lift : -1, which != 0 ? which : problem.Building, passes: forecast.Length > 0);
+                }
             }
-
+            if (ForgottenThings.InSeason(view, problems) is (string text, ulong forgotten) && Raise(ProblemLevel.Note, ForgottenThings.Cause, 0, false, view.Now) && !loading)
+                Add(view.Date, NotificationKind.Warning, text, building: forgotten, passes: true);
             (m_Standing, m_Looked) = (m_Looked, m_Standing);
 
             // What the simulation itself reports, once it does (#1864).
@@ -123,6 +138,17 @@ namespace Kestrel.UI
 
             Refused(view.Date, HudFormat.SpeedRefusal(view), ref m_SpeedRefusal, learn);
             Refused(view.Date, HudFormat.AdvanceRefusal(view), ref m_AdvanceRefusal, learn);
+        }
+
+        // True for one that was not there at the last look or within the last hour, or today for one told once a day.
+        private bool Raise(ProblemLevel level, uint cause, ulong thing, bool daily, ulong now)
+        {
+            var key = (level, cause, thing);
+            m_Looked.Add(key);
+            bool quiet = m_Raised.TryGetValue(key, out ulong last) &&
+                         (daily ? now / ResortCalendar.SecondsPerDay == last / ResortCalendar.SecondsPerDay : m_Standing.Contains(key) || now - last < QuietSeconds);
+            m_Raised[key] = now;
+            return !quiet;
         }
 
         // The only building of a loaded game was built at its own time.

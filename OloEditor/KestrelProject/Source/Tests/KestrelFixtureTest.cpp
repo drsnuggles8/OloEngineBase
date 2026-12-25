@@ -9,6 +9,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -33,6 +34,7 @@
 #include <cstddef>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -436,10 +438,24 @@ namespace Kestrel::Tests
     namespace
     {
         // Call the real collapsed piste panel without adding a test entry point
-        // to the shipped script assembly. Refresh from the current published rows.
-        void CheckPistePanel(u64 id, std::string_view expectedConnection)
+        // to the shipped script assembly. Refresh from the current published rows. The panel
+        // says why the piste does not work in the module's own words (#2177), which name `cause`
+        // first or, without one, no trouble with the way back.
+        void CheckPistePanel(const Scene& scene, u64 id, std::optional<Problems::Cause> cause)
         {
             SCOPED_TRACE(id);
+            const auto about = Problems::About(scene, id);
+            if (cause)
+            {
+                ASSERT_FALSE(about.IsEmpty());
+                EXPECT_EQ(about[0].Cause, *cause) << about[0].Why.ToView();
+            }
+            else
+            {
+                EXPECT_TRUE(std::ranges::none_of(about, [](const Problems::Problem& problem)
+                                                 { return problem.Cause == Problems::Cause::ReturnClosed || problem.Cause == Problems::Cause::NoReturn; }));
+            }
+            const std::string expected(about.IsEmpty() ? std::string_view("Connected   Morning arrivals") : about[0].Why.ToView());
             ScriptClass resort("Kestrel.UI", "NativeResort");
             ScriptClass hud("Kestrel.UI", "KestrelHud");
             ASSERT_NE(resort.GetMonoClass(), nullptr);
@@ -483,7 +499,7 @@ namespace Kestrel::Tests
             const auto first = lines.find('\n');
             ASSERT_NE(first, std::string_view::npos) << lines;
             const auto connection = lines.substr(first + 1);
-            EXPECT_EQ(connection.substr(0, connection.find('\n')), expectedConnection);
+            EXPECT_EQ(connection.substr(0, connection.find('\n')), expected);
         }
     } // namespace
 
@@ -642,14 +658,14 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ low, Construction::Weather }));
         check(high, 3);
         check(low, 3);
-        CheckPistePanel(high, "Return piste closed");
+        CheckPistePanel(*scene, high, Problems::Cause::ReturnClosed);
         check(tow->Record, 0);
         check(west, 0);
-        CheckPistePanel(west, "Connected   Morning arrivals");
+        CheckPistePanel(*scene, west, std::nullopt);
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ west, Construction::Weather }));
         check(tow->Record, 3);
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ low, 0 }));
-        CheckPistePanel(high, "Connected   Morning arrivals");
+        CheckPistePanel(*scene, high, std::nullopt);
         check(tow->Record, 0);
         check(west, 3);
 

@@ -153,7 +153,7 @@ enough snow closes by itself, says why, and opens again by itself. `KestrelRunSn
 - **Closes at any hour** below 3 cm, so guests never ski on grass.
 - **The player's own open or closed state does not change.** Routes, demand and guests treat the run as closed
   (`Snow::IsRunClosedForSnow` in `PisteNetwork::MakeAvailabilitySnapshot`), and grooming and snow guns go on working on it.
-- **The estimate** on the run's panel ("Usually opens in about 20 days") comes from the region's average weather at the
+- **The estimate** on the run's panel ("It usually opens in about 20 days, or sooner with snow guns.", `Snow::DescribeOpening`; the guns only once they are researched) comes from the region's average weather at the
   thinnest cell's altitude. It draws from no random stream and does not know the coming weather.
 
 A scene without a snow field, such as a flat fixture, has no such closures. The view publishes `Cover`, `SnowMm`,

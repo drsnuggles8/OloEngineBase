@@ -10,12 +10,12 @@ namespace Kestrel.UI
         public readonly bool Build, Finance, Research, Resort, Problems;
         public readonly MapOverlay Map;
         public readonly int ProblemCount;
-        /// <summary>One of them costs guests or worse: only then is the sign an alarm. Notes just count.</summary>
-        public readonly bool Urgent;
+        /// <summary>The worst problem of the list: its colour is the sign's.</summary>
+        public readonly ProblemLevel Worst;
         public readonly float Growth;
         public readonly int Style, Layout;
 
-        public RailState(bool build, bool finance, bool research, bool resort, bool problems, MapOverlay map, int problemCount, bool urgent)
+        public RailState(bool build, bool finance, bool research, bool resort, bool problems, MapOverlay map, int problemCount, ProblemLevel worst)
         {
             Build = build;
             Finance = finance;
@@ -24,7 +24,7 @@ namespace Kestrel.UI
             Problems = problems;
             Map = map;
             ProblemCount = problemCount;
-            Urgent = urgent;
+            Worst = worst;
             Growth = UiText.Growth;
             Style = KestrelStyle.Version;
             Layout = HudLayout.Revision;
@@ -32,7 +32,7 @@ namespace Kestrel.UI
 
         public bool Equals(RailState other) =>
             Build == other.Build && Finance == other.Finance && Research == other.Research && Resort == other.Resort && Problems == other.Problems &&
-            Map == other.Map && ProblemCount == other.ProblemCount && Urgent == other.Urgent && Math.Abs(Growth - other.Growth) < 0.001f && Style == other.Style && Layout == other.Layout;
+            Map == other.Map && ProblemCount == other.ProblemCount && Worst == other.Worst && Math.Abs(Growth - other.Growth) < 0.001f && Style == other.Style && Layout == other.Layout;
     }
 
     // The tools and maps on the left edge, Finance, Research and Resort, and the problems sign
@@ -141,7 +141,7 @@ namespace Kestrel.UI
             else
                 LayCards(state, barRight, barBottom, speedLeft, speedBottom);
             // Laying out can move the shared edges, which is part of the state.
-            m_Laid = new RailState(state.Build, state.Finance, state.Research, state.Resort, state.Problems, state.Map, state.ProblemCount, state.Urgent);
+            m_Laid = new RailState(state.Build, state.Finance, state.Research, state.Resort, state.Problems, state.Map, state.ProblemCount, state.Worst);
             m_IsLaid = true;
         }
 
@@ -224,7 +224,7 @@ namespace Kestrel.UI
             m_Visibility.Place(m_ProblemsIcon, new Vector2(column * 0.5f - icon, 6), new Vector2(icon, icon));
             m_Visibility.Place(m_ProblemsLabel?.Entity, new Vector2(0, 6 + icon), new Vector2(column, UiText.Line(m_ProblemsLabel, 14)));
             Align(m_ProblemsLabel, 4);
-            BadgeTone tone = state.Urgent ? BadgeTone.Alert : BadgeTone.Neutral;
+            BadgeTone tone = ProblemList.ToneOf(state.Worst);
             KestrelChrome.Pill(m_ProblemsBadge?.GetComponent<UIPanelComponent>(), KestrelStyle.Tone(tone), Vector4.Zero);
             KestrelChrome.Strong(m_ProblemsCount);
             if (m_ProblemsCount != null)
@@ -405,7 +405,7 @@ namespace Kestrel.UI
             m_Visibility.SetShown(m_ProblemsIcon, false);
             PartPaint calm = KestrelChrome.Paint(UiPart.Alarm, UiPaint.Plain);
             KestrelChrome.Dress(m_ProblemsBadge?.GetComponent<UIPanelComponent>(), UiPart.Alarm,
-                                state.Urgent ? new PartPaint(calm.Fill, calm.Hover, calm.Pressed, KestrelStyle.StateClosed, Vector4.Zero, calm.Ink) : calm);
+                                state.Worst >= ProblemLevel.Warning ? new PartPaint(calm.Fill, calm.Hover, calm.Pressed, KestrelStyle.Tone(ProblemList.ToneOf(state.Worst)), Vector4.Zero, calm.Ink) : calm);
             KestrelChrome.Strong(m_ProblemsCount);
             Align(m_ProblemsCount, 7);
             float triangle = KestrelChrome.Px(50) * g, triangleWidth = triangle * 1.12f;
@@ -420,7 +420,7 @@ namespace Kestrel.UI
             HudLayout.Set(leftTop: top, rightTop: signTop + triangle + KestrelChrome.Px(18), railRight: railRight);
         }
 
-        // The problems on a slip of paper: how many, ringed in red pencil, and the word.
+        // The problems on a slip of paper: how many, ringed in pencil in the worst one's colour, and the word.
         private void LaySlip(RailState state, float signTop, float top, float railRight)
         {
             KestrelChrome.Part(m_Problems?.GetComponent<UIButtonComponent>(), m_ProblemsLabel, UiPart.Figure, false);
@@ -433,7 +433,7 @@ namespace Kestrel.UI
             if (m_ProblemsLabel != null)
                 m_ProblemsLabel.FontSize = KestrelChrome.BodyType;
             m_Visibility.SetShown(m_ProblemsIcon, false);
-            UiPaint pencil = state.Urgent ? UiPaint.Stop : UiPaint.Plain;
+            UiPaint pencil = ProblemList.PaintOf(state.Worst);
             PartPaint ring = KestrelChrome.Paint(UiPart.Alarm, pencil);
             KestrelChrome.Dress(m_ProblemsBadge?.GetComponent<UIPanelComponent>(), UiPart.Alarm, ring);
             KestrelChrome.Strong(m_ProblemsCount);
@@ -538,13 +538,13 @@ namespace Kestrel.UI
                 m_Visibility.Place(item.Bulge, new Vector2(right - tall + (place.X < x ? -bulge : 0), place.Y + KestrelChrome.Px(2)), new Vector2(tall + bulge, tall));
             }
 
-            // Problems: the word on a wooden plate, how many on a red lamp, both beside the speeds.
+            // Problems: the word on a wooden plate, how many on a lamp in the worst one's colour, both beside the speeds.
             float lamp = KestrelChrome.Px(48) * HudLayout.Instrument(KnobGrowth), edgeRight = HudLayout.Canvas.X - HudLayout.Margin;
             KestrelChrome.Part(m_Problems?.GetComponent<UIButtonComponent>(), m_ProblemsLabel, UiPart.Button, state.Problems);
             if (m_ProblemsLabel != null)
                 m_ProblemsLabel.FontSize = KestrelChrome.BodyType;
             m_Visibility.SetShown(m_ProblemsIcon, false);
-            UiPaint light = state.Urgent ? UiPaint.Stop : UiPaint.Plain;
+            UiPaint light = ProblemList.PaintOf(state.Worst);
             KestrelChrome.Dress(m_ProblemsBadge?.GetComponent<UIPanelComponent>(), UiPart.Alarm, light);
             KestrelChrome.Strong(m_ProblemsCount);
             if (m_ProblemsCount != null)

@@ -744,6 +744,23 @@ namespace Kestrel::Patrol
         return !run || run->State != SweepState::Swept;
     }
 
+    std::string_view Describe(SweepState state, bool held)
+    {
+        switch (state)
+        {
+            case SweepState::Closed:
+            case SweepState::Swept:
+                break;
+            case SweepState::Pending:
+                return held ? "It waits for the patrol's opening sweep." : "Nobody has checked it today, so more guests get hurt.";
+            case SweepState::Sweeping:
+                return held ? "The patrol sweeps it now, then it opens." : "The patrol sweeps it now.";
+            case SweepState::Count:
+                break;
+        }
+        return {};
+    }
+
     Help HelpOf(const Task& task)
     {
         const u64 midnight = task.ReportedAt - task.ReportedAt % kSecondsPerDay + kSecondsPerDay;

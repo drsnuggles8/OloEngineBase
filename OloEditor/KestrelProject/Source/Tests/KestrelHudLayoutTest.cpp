@@ -353,6 +353,31 @@ namespace Kestrel::Tests
             }
         }
 
+        // The card at the pointer says why a thing does not work (#2177): whole and on the screen.
+        TEST_F(KestrelHudLayout, TheCardAtThePointerShowsAllOfItsWords)
+        {
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const f32 scale : { 1.0f, 2.0f, 3.0f })
+                {
+                    SCOPED_TRACE(std::format("theme {} at {} %", theme, static_cast<int>(scale * 100)));
+                    SetTextSize(scale);
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 25));
+                    const auto card = BoxOf("Run Hover");
+                    ASSERT_TRUE(card);
+                    ExpectOnScreen(*card);
+                    const auto& text = m_Scene->FindEntityByName("Run Hover Text").GetComponent<UITextComponent>();
+                    const auto& room = m_Scene->FindEntityByName("Run Hover Text").GetComponent<UIResolvedRectComponent>();
+                    EXPECT_NE(text.m_Text.find('\n'), std::string::npos) << "its name, then what it does: " << text.m_Text;
+                    const glm::vec2 need = UITextLayout::Measure(text, text.m_WordWrap ? room.m_Size.x : 0.0f);
+                    EXPECT_LE(need.x, room.m_Size.x + 1.5f) << text.m_Text;
+                    EXPECT_LE(need.y, room.m_Size.y + 1.5f) << text.m_Text;
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 14));
+                    EXPECT_FALSE(BoxOf("Run Hover")) << "gone with the pointer";
+                }
+            }
+        }
+
         // Advance stands where the selection's panel does in a theme with a form, so opening it lets go of
         // the selection; in Glacier Instrument at 100 % the two stand side by side.
         // A serious problem on top of the list, in every theme. Drawing its sign threw in the one a new game has, and
@@ -397,13 +422,9 @@ namespace Kestrel::Tests
                     const auto words = rows();
                     ASSERT_GE(words.size(), 2u);
                     EXPECT_EQ(std::ranges::count(words, "The resort owes money"), 1);
-                    const auto names = [&](const std::string& name)
-                    {
-                        return std::ranges::count_if(words, [&](const std::string& word)
-                                                     { return word.starts_with(name); });
-                    };
-                    EXPECT_EQ(names(things[closed].second), 1);
-                    EXPECT_EQ(names(things[1 - closed].second), 0) << "a row of the list before";
+                    // The other one can have a row for what this closure does to it, but not the one it had before.
+                    EXPECT_EQ(std::ranges::count(words, things[closed].second + " is closed for now"), 1);
+                    EXPECT_EQ(std::ranges::count(words, things[1 - closed].second + " is closed for now"), 0) << "a row of the list before";
                     ASSERT_NO_FATAL_FAILURE(Show(theme, 14));
                     ASSERT_NO_FATAL_FAILURE(close(things[closed].first, 0));
                 }

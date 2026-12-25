@@ -177,10 +177,8 @@ namespace Kestrel.UI
                 _ => school.State switch
                 {
                     Status.Teaching => $"{school.Learning} of {school.Places} places taken",
-                    Status.NoInstructors => "No instructors: nobody can teach",
-                    Status.NoSnow => "No snow here: no lessons",
-                    Status.AfterHours => "Lessons start when the lifts open",
-                    _ => original.Badge.Label
+                    Status.NotOpen => original.Badge.Label,
+                    _ => ProblemList.Describe(ProblemText.School, (uint)school.State)
                 }
             };
             bool reached = Reached(stop);
