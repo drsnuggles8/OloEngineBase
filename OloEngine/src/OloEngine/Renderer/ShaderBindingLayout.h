@@ -2585,7 +2585,8 @@ namespace OloEngine
             glm::vec4 Misc = glm::vec4(0.0f);                                    // temporal blend, frame index, shadow strength, enabled
             glm::vec4 SunDirection = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);          // xyz toward active body, w = night blend
             glm::vec4 SunColor = glm::vec4(1.0f, 1.0f, 1.0f, 0.0f);              // rgb = colour * intensity, w = ground fade [0,1] (#2151)
-            glm::vec4 Ambient = glm::vec4(0.4f, 0.5f, 0.7f, 0.0f);               // rgb = sky ambient estimate
+            glm::vec4 Ambient = glm::vec4(0.4f, 0.5f, 0.7f, 1.0f);               // rgb = sky ambient estimate, w = a closed cover at the horizon over overhead
+            glm::vec4 Cover = glm::vec4(0.0f);                                   // rgb = what a closed cover sends down, overhead; w = how closed it is [0,1]
 
             static constexpr u32 GetSize()
             {
@@ -2594,7 +2595,7 @@ namespace OloEngine
         };
 
         static_assert(sizeof(CloudscapeUBO) % 16 == 0, "CloudscapeUBO must be 16-byte aligned for std140");
-        static_assert(sizeof(CloudscapeUBO) == 144, "CloudscapeUBO std140 size drifted from GLSL expectation (144 B)");
+        static_assert(sizeof(CloudscapeUBO) == 160, "CloudscapeUBO std140 size drifted from GLSL expectation (160 B)");
 
         // @brief The shared MEDIA-OCCLUSION block (issues #633, #723), uploaded
         // once per frame at UBO_ATMOSPHERE_SHADING and consumed by the PBR

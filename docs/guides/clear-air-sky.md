@@ -76,7 +76,7 @@ less than the Perez formula it replaces.
 | Directional light (`TimeOfDaySystem::Apply`) | `ClearAir::Sunlight` times the strength, less the clouds' share |
 | Sky box, reflections, ambient light, path tracer, baked light | the cube map `AtmosphereSky.glsl` paints; below the horizon it shows the lit ground, which fades in over 3° so that no line shows where a scene's own ground ends |
 | Fog (`FogCommon.glsl`, `fogColorToward`) | the sky 4° up at the same angle to the sun as the line of sight, 16 steps in the fog block. A mountain far away ends in the colour of the sky behind it. The froxel path shadows its own glow round the sun (`EnableScattering`), so it gets the sky's light from aside |
-| Clouds (`CloudscapeRenderState`) | the directional light, and the sky's radiance averaged over all directions, by day and by night |
+| Clouds (`CloudscapeRenderState`) | the directional light, and the sky's radiance averaged over all directions, by day and by night. Seen from below, a closed deck takes the closed cover's own light (`AtmosphereSky::ClosedCover`), the same that lights the ground |
 
 The directional light, the clouds and the fog share one sun: the light the clock drives
 (`TimeOfDaySystem::FindClockLight`). In a scene without a directional light the clouds get only the
@@ -121,4 +121,6 @@ picture (`m_CubemapResolution`): at 128 texels a face the disc is 3.6° across, 
 - `ProceduralSkyBakeTest.TheShaderPaintsWhatTheProcessorComputes` compares every texel on both
   backends with the processor.
 - `AllPaths/ClearAirSkyEvidence.*` writes `ClearAirSky_<Backend>_<Path>_<hour or weather>.png` and
-  measures the ratio of sunlit to shaded snow in the finished frame.
+  measures the ratio of sunlit to shaded snow in the finished frame. It also checks that a closed
+  cloud deck is as bright as the light it sends down. A deck that outshines its light makes the
+  automatic exposure close, and the snow under it turns grey.

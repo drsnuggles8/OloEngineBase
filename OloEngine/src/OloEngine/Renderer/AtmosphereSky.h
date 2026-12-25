@@ -110,6 +110,12 @@ namespace OloEngine
         static constexpr u32 kFogLightSteps = 16;
         [[nodiscard]] static std::array<glm::vec3, kFogLightSteps> FogLight(const AtmosphereSkyUBO& ubo);
 
+        // What the underside of a closed cloud deck shines with: rgb overhead (NightParams2.w of it
+        // at the horizon), w = how far the clouds are such a deck, 0 in a sky with single clouds and
+        // at night. Read by PostProcess_Cloudscape.glsl, so that the clouds one sees and the light
+        // on the ground under them are one.
+        [[nodiscard]] static glm::vec4 ClosedCover(const AtmosphereSkyUBO& ubo);
+
         // What of a sky is compared to tell whether its picture still stands (SkyRepaint.h).
         [[nodiscard]] static SkyLook LookOf(const AtmosphereSkyUBO& ubo);
 

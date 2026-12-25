@@ -19,6 +19,9 @@
 //      warm toward a low sun, grey and shadowless when overcast, and far hills
 //      that end in the colour of the sky behind them.
 //
+//   3. THE CLOUDS under a closed cover are as bright as the light they send down: the sky
+//      looks the same with the volumetric deck before it as without.
+//
 // Evidence: OloEditor/assets/tests/visual/ClearAirSky_<Backend>_<Path>_<cell>.png
 // (git-ignored). Look at them beside photographs. Runs in the --olo-rhi=vulkan
 // process too.
@@ -403,6 +406,43 @@ namespace OloEngine::Tests
                   << low.b << ", snow " << Luma(Mean(noon, kSnow)) << "; evening toward the sun " << toward.r << ',' << toward.g << ',' << toward.b
                   << "; overcast " << grey.r << ',' << grey.g << ',' << grey.b << ", snow " << Luma(Mean(overcast, kSnow)) << "; night sky "
                   << Luma(Mean(night, kTop)) << '\n';
+    }
+
+    TEST_P(ClearAirSkyEvidence, AClosedDeckIsAsBrightAsTheLightItSendsDown)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& pp = Renderer3D::GetPostProcessSettings();
+        pp.Tonemap = TonemapOperator::None; // clamp, then gamma 2.2: what was drawn can be read back
+        pp.Exposure = 0.3f;
+        auto& weather = m_Sun.AddComponent<WeatherStateComponent>();
+        weather.m_PresetOvercast.SunDimming = 0.95f;
+        weather.m_PresetOvercast.CloudCoverage = 1.0f;
+        weather.m_PresetOvercast.FogEnabled = false;
+        weather.m_CurrentState = weather.m_TargetState = WeatherStateId::Overcast;
+        WeatherSystem::ApplyImmediate(GetScene());
+        Aim({ -20.0f, 9.0f, -46.0f }, { 6.0f, 24.0f, 0.0f });
+        const auto linear = [](const glm::dvec3& c)
+        { return Luma(glm::pow(c / 255.0, glm::dvec3(2.2))); };
+        constexpr Region kSky{ 60, 4, 580, 80 };
+        constexpr Region kGround{ 20, 340, 620, 358 };
+
+        std::vector<u8> picture;
+        ASSERT_NO_FATAL_FAILURE(Render(picture, 6));
+        const f64 without = linear(Mean(picture, kSky));
+        const f64 snow = linear(Mean(picture, kGround));
+        auto& clouds = m_Sun.AddComponent<CloudscapeComponent>();
+        clouds.m_Enabled = true;
+        clouds.m_AffectIBL = false;
+        ASSERT_NO_FATAL_FAILURE(Render(picture, 12)); // the temporal blend settles
+        const f64 with = linear(Mean(picture, kSky));
+        const std::string name = TestRenderBackend::EvidenceName("ClearAirSky") + PathName(GetParam());
+        WriteEvidence(name + "_ClosedDeck", picture);
+        std::cout << "[ClearAirSky] " << name << ": closed cover " << without << ", with the deck before it " << with << ", snow " << snow << '\n';
+        ASSERT_GT(without, 0.02);
+        ASSERT_LT(with, 0.95) << "clipped";
+        EXPECT_GT(with, 0.75 * without);
+        EXPECT_LT(with, 1.35 * without) << "a deck brighter than its light makes the snow below look dark";
+        EXPECT_NE(with, without) << "no deck was drawn";
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, ClearAirSkyEvidence,

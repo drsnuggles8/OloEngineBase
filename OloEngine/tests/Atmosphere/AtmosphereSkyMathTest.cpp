@@ -271,6 +271,25 @@ namespace OloEngine::Tests
             EXPECT_NEAR(between[i], 0.5f * (blue[i] + white[i]), 1.0e-3f);
     }
 
+    TEST(AtmosphereSkyMath, OnlyAClosedDeckByDayShinesWithTheCoversLight)
+    {
+        auto params = DayParams();
+        const auto cover = [&params](f32 clouds)
+        {
+            params.CloudCover = clouds;
+            return AtmosphereSky::ClosedCover(AtmosphereSky::ComputeUBO(params, kResolution));
+        };
+        EXPECT_FLOAT_EQ(cover(0.1f).w, 0.0f) << "single clouds are lit by the sun";
+        EXPECT_GT(cover(0.6f).w, cover(0.4f).w);
+        EXPECT_FLOAT_EQ(cover(0.9f).w, 1.0f);
+        const auto closed = AtmosphereSky::ComputeUBO(params, kResolution);
+        params.CloudCover = 1.0f;
+        const glm::vec3 overhead = AtmosphereSky::EvaluateAtDirection(AtmosphereSky::ComputeUBO(params, kResolution), glm::vec3(0.0f, 1.0f, 0.0f));
+        EXPECT_NEAR(Luma(glm::vec3(AtmosphereSky::ClosedCover(closed))), Luma(overhead), 0.01f * Luma(overhead)) << "the light the sky shows overhead";
+        params.NightBlendFactor = 1.0f;
+        EXPECT_FLOAT_EQ(cover(0.9f).w, 0.0f);
+    }
+
     TEST(AtmosphereSkyMath, SnowMakesAnOvercastDayBrighterAndMoreEven)
     {
         const auto over = [](f32 ground)

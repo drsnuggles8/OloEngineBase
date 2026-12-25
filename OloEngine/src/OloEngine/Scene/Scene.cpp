@@ -10917,6 +10917,8 @@ namespace OloEngine
             light.Fog = AtmosphereSky::FogLight(sky);
             light.TowardSun = glm::vec3(sky.SunDirection);
             light.MeanLight = glm::vec3(sky.MeanLight);
+            light.Cover = AtmosphereSky::ClosedCover(sky);
+            light.CoverAtHorizon = sky.NightParams2.w;
             light.SunShare = sunShare;
             Renderer3D::SetSkyLight(light);
         }
@@ -15330,7 +15332,11 @@ namespace OloEngine
                     // sky the frame shows (issue #2190); a plain day sky estimate
                     // without one.
                     if (skyLight.Active)
+                    {
                         cloudState.AmbientColor = skyLight.MeanLight;
+                        cloudState.Cover = skyLight.Cover;
+                        cloudState.CoverAtHorizon = skyLight.CoverAtHorizon;
+                    }
                     // The first enabled clock, the one TimeOfDaySystem runs.
                     auto todView = m_Registry.view<TimeOfDayComponent>();
                     for (auto todEntity : todView)
