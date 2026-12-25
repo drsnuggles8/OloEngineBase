@@ -13,7 +13,7 @@ Beds:
   - {Name: Rain, Clip: Audio/Beds/Rain.wav, GainDb: -8, AttackSeconds: 1.0, ReleaseSeconds: 1.5, Priority: 0.35}
   - {Name: Crowd, Clip: Audio/Beds/Crowd.wav, GainDb: -5, AttackSeconds: 0.5, ReleaseSeconds: 0.8, Priority: 0.45}
   - {Name: Skis, Clip: Audio/Beds/Skis.wav, GainDb: -9, AttackSeconds: 0.4, ReleaseSeconds: 0.7, Priority: 0.4}
-  - {Name: LiftMotor, Clip: Audio/Beds/LiftMotor.wav, GainDb: -5, AttackSeconds: 0.1, ReleaseSeconds: 0.1, Priority: 0.45}
+  - {Name: LiftMotor, Clip: Audio/Beds/LiftMotor.wav, GainDb: -5, AttackSeconds: 0.05, ReleaseSeconds: 0.05, Priority: 0.45}
   - {Name: LiftSheaves, Clip: Audio/Beds/LiftSheaves.wav, GainDb: -8, AttackSeconds: 0.2, ReleaseSeconds: 0.25, Priority: 0.4}
   - {Name: LiftClatter, Clip: Audio/Beds/LiftClatter.wav, GainDb: -7, AttackSeconds: 0.2, ReleaseSeconds: 0.25, Priority: 0.4}
   - {Name: Groomer, Clip: Audio/Beds/Groomer.wav, GainDb: -6, AttackSeconds: 0.8, ReleaseSeconds: 1.5, Priority: 0.4}
