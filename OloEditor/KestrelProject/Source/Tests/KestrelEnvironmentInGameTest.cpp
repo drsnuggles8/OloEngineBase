@@ -57,7 +57,7 @@ namespace Kestrel::Tests
 
         constexpr u64 kDay = 24 * 3600;
         constexpr u64 kNoon = 12 * 3600;
-        constexpr f64 kTileStepLimit = 16.0; // of 255. With flat tiles (#2240) June shows 61 and December 22, spread ones 4 and 11
+        constexpr f64 kTileStepLimit = 12.0; // of 255. With flat tiles (#2240) June shows 39 and December 16, spread ones 0 and 7
         constexpr int kWarmupFrames = 90;    // sky bake, terrain pages, clouds and foliage settle
 
         // A 44 degree slope of the valley with level ground at its foot, facing the winter sun.
@@ -106,14 +106,16 @@ namespace Kestrel::Tests
             }
         };
 
-        // How much brighter a picture gets across the side between two of the snowpack's tiles, from the one
-        // with less snow to the one with more, and across lines through the middles of the same two tiles.
-        // Only sides between tiles that differ count, by their mean over 250 m, so trees and rocks cancel
-        // out. Snow that ends at a side makes the step there and none in the middles.
+        // How much the brightness of a picture changes, up or down, across the side between two of the
+        // snowpack's tiles and across lines through the middles of the same two tiles. Only sides between
+        // tiles that differ count, each by its mean over 250 m, so trees and rocks cancel out along it.
+        // Snow that ends at a side makes the step there and none in the middles.
+        // Only the mean over the sides tells: single ones reach an excess of 66 in a good December picture too.
         struct TileSteps
         {
             f64 AtSides = 0.0;
             f64 AtMiddles = 0.0;
+            f64 Excess = 0.0; // of each side over its own middles, 0 for one without, so that none hides another
             i32 Sides = 0;
         };
 
@@ -196,15 +198,18 @@ namespace Kestrel::Tests
                         const auto after = acrossLine(alongX, static_cast<f32>(line) + 0.5f, tile);
                         if (!side || !before || !after)
                             continue;
-                        const f64 sign = more > 0 ? 1.0 : -1.0;
-                        result.AtSides += sign * *side;
-                        result.AtMiddles += sign * 0.5 * (*before + *after);
+                        const f64 atSide = std::abs(*side);
+                        const f64 atMiddles = 0.5 * (std::abs(*before) + std::abs(*after));
+                        result.AtSides += atSide;
+                        result.AtMiddles += atMiddles;
+                        result.Excess += std::max(atSide - atMiddles, 0.0);
                         ++result.Sides;
                     }
             if (result.Sides > 0)
             {
                 result.AtSides /= result.Sides;
                 result.AtMiddles /= result.Sides;
+                result.Excess /= result.Sides;
             }
             return result;
         }
@@ -421,9 +426,9 @@ namespace Kestrel::Tests
                 {
                     const auto steps = MeasureTileSteps(*scene, pixels, view, camera.GetComponent<CameraComponent>().Camera.GetProjection());
                     std::cout << "[Environment] " << view.Name << " brightness step at " << steps.Sides << " tile sides " << steps.AtSides
-                              << ", through the tiles' middles " << steps.AtMiddles << '\n';
+                              << ", through the tiles' middles " << steps.AtMiddles << ", excess " << steps.Excess << '\n';
                     EXPECT_GE(steps.Sides, 3) << view.Name << " shows too few tiles";
-                    EXPECT_LT(steps.AtSides, kTileStepLimit) << view.Name << ": snow ends at the borders of the tiles";
+                    EXPECT_LT(steps.Excess, kTileStepLimit) << view.Name << ": snow ends at the borders of the tiles";
                 }
             }
         }
