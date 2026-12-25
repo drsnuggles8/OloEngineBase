@@ -44,7 +44,7 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kReadyAt = 0.2f;
         // The second of two leaves a moment after the first.
         constexpr f32 kSecondLater = 0.7f;
-        constexpr f32 kAbreast = 0.3f;
+        constexpr f32 kAbreast = 0.42f; // arms and poles of two who step along need it
         constexpr f32 kBesideSpread = 0.45f;
         constexpr f32 kLastSteps = 1.2f;
         // Fidgets: half a waiting clip, which may linger, then nothing for a moment.
@@ -82,7 +82,10 @@ namespace Kestrel::LiftBoarding
         constexpr f64 kShortDuty = 2.5;
         constexpr f64 kNobodySeconds = 20.0;
         // Two on the mark stand this much further out until their inner arms are off the poles and by the hip.
-        constexpr f32 kArmsRoom = 0.09f;
+        constexpr f32 kArmsRoom = 0.14f;
+        // At the top their arms open: they slide apart to this far from the middle, in so many seconds.
+        constexpr f32 kApartOut = 0.46f;
+        constexpr f32 kApartSeconds = 0.55f;
         // People waiting by a station stand in this ring, or in the narrower one by a plain junction.
         constexpr f32 kRingInner = 5.0f;
         constexpr f32 kRingOuter = 13.0f;
@@ -889,8 +892,13 @@ namespace Kestrel::LiftBoarding
         const f32 gone = plan.RopeSpeed * (t - 0.5f * slowing * slowing / std::max(stop - straight, 0.01f));
         out.Place = plan.Path.At(gone);
         // The way starts on the rope's own line, where the rope tow's rider already stands beside it.
-        const f32 apart = plan.Type == Kind::RopeTow ? 0.0f : SeatAcross(plan.Type, seats, seat);
+        const f32 seated = plan.Type == Kind::RopeTow ? 0.0f : SeatAcross(plan.Type, seats, seat);
+        const f32 further = seats > 1 ? std::copysign(kApartOut - std::abs(seated), seated) : 0.0f;
+        const f32 gives = std::min(t / kApartSeconds, 1.0f);
+        const f32 apart = seated + further * Ease(gives);
         const f32 heading = out.Place.Yaw;
+        // The skis go where the rider goes.
+        out.Place.Yaw += std::atan(further * 6.0f * gives * (1.0f - gives) / kApartSeconds / plan.RopeSpeed);
         out.Place.At.x += apart * std::cos(heading);
         out.Place.At.z -= apart * std::sin(heading);
         if (t < kGetOffSeconds)

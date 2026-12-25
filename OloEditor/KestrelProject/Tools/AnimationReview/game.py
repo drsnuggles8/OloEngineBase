@@ -318,7 +318,7 @@ LIFTS = _lifts()
 def on_mark(lift, seat, share):
     """AcrossOnMark: `share` of getting on, two stand a little further out until their inner arms are by the hip."""
     across = seat_across(lift, seat)
-    return across + (.09 * (1 if across > 0 else -1) * (1 - ease(2 * share)) if lift["seats"] > 1 else 0)
+    return across + (.14 * (1 if across > 0 else -1) * (1 - ease(2 * share)) if lift["seats"] > 1 else 0)
 
 
 def seat_across(lift, seat):
@@ -471,7 +471,7 @@ class Valley:
         nose = np.array([0, 0, -side * .45, 0])
 
         def abreast(at, yaw, w):
-            return at + (side * .3 * w * cos(yaw), 0, -side * .3 * w * sin(yaw), 0)
+            return at + (side * .42 * w * cos(yaw), 0, -side * .42 * w * sin(yaw), 0)
 
         if t < arrive:
             start, facing = self.place(k, left)
@@ -573,6 +573,7 @@ class Summit:
         gone = lift["speed"] * u - .5 * lift["speed"] * u * u / self.stop
         at, way = self.out.at(gone)
         apart = 0.0 if self.kind == "RopeTow" else seat_across(lift, self.seat)
+        apart += (.46 * np.sign(apart) - apart) * ease(since / .55)  # they slide apart as their arms open
         way *= ease(gone / .6)
         return np.array([at[0] + apart * cos(way), at[1], at[2] - apart * sin(way)]), way, at[3] > .5
 

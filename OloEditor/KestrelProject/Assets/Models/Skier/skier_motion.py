@@ -255,7 +255,9 @@ def get_off(phase):
     if u >= .5:
         return straight(0).blend(rides[(int(quarter) + 1) % 4], ease(2 * u - 1))
     u *= 2
-    body = rides[int(quarter)].blend(straight(0), ease(u))
+    # The arms come after the body: two who rode together have to be further apart before they open (Leaving in the game).
+    ride, opens = rides[int(quarter)], ease((u - .25) / .75)
+    body = ride.blend(straight(0), ease(u)).but(left_arm=ride.left_arm.blend(straight(0).left_arm, opens), right_arm=ride.right_arm.blend(straight(0).right_arm, opens))
     rises = pulse(u, 0, .45, .55, 1)
     if LETS_GO[int(quarter)] == "Chair":  # leans over the feet, then stands up
         return body.add(pitch=.22 * rises, z=.05 * rises, nod=-.06 * rises)

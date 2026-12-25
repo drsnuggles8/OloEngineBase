@@ -623,7 +623,7 @@ class SkierAuthoringTest(unittest.TestCase):
         for one, other in (("BoardBar", "BoardBarRight"), ("TBar", "TBarRight"), ("BoardChair", "BoardChair"), ("Chair", "Chair")):
             for k in range(49):
                 # Until the arms are by the hips they stand further apart (AcrossOnMark in LiftBoarding.cpp).
-                wider = .09 * (1 - ease(k / 24)) if one.startswith("Board") else 0
+                wider = .14 * (1 - ease(k / 24)) if one.startswith("Board") else 0
                 self.assertGreater(room(one, other, k / 48, wider), -.005, (one, k))
         self.assertLess(room("Queue", "Queue", 0), 0)  # control: why they do
 

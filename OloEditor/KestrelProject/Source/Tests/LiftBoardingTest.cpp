@@ -834,7 +834,7 @@ namespace Kestrel::Tests
             {
                 const auto left = LB::ClearPlace(summit, valley.Seats, 0);
                 const auto right = LB::ClearPlace(summit, valley.Seats, 1);
-                EXPECT_NEAR(Flat(left.At, right.At), 0.56f, 0.02f) << "two who rode together do not end in one place";
+                EXPECT_NEAR(Flat(left.At, right.At), 0.92f, 0.02f) << "two who rode together do not end in one place";
                 EXPECT_LT(Flat(left.At, LB::Leaving(summit, valley.Seats, 0, 100.0).Place.At), 1e-3f) << "where the way out ends";
             }
             EXPECT_LT(summit.ExitSeconds(), 6.0f) << "stopped before the next carrier's riders come";
@@ -921,7 +921,7 @@ namespace Kestrel::Tests
                 ASSERT_TRUE(duty.What == Waits || duty.What == help) << time;
                 helped += duty.What == help ? frame : 0.0;
                 if (duty.What == Waits && duty.Share > 0.0f)
-                    scenes.insert(static_cast<i32>(duty.Share * static_cast<f32>(LB::kDutyScenes)));
+                    scenes.insert(std::min(static_cast<i32>(duty.Share * static_cast<f32>(LB::kDutyScenes)), static_cast<i32>(LB::kDutyScenes) - 1));
                 still = duty.What == last.What && std::abs(duty.Share - last.Share) < 1e-7f ? still + frame : 0.0;
                 stillest = std::max(stillest, still);
                 last = duty;
