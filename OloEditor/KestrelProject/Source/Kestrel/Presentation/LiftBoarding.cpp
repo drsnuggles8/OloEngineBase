@@ -779,23 +779,26 @@ namespace Kestrel::LiftBoarding
         switch (plan.Type)
         {
             case Kind::TBar:
-                // Under the notice, then out between the portals.
-                plan.Release = -1.2f;
+                // Let go before the notice (#2284), under it, then out between the portals.
+                plan.Notice = -1.52f;
+                plan.Release = -3.1f;
                 plan.Path.Add(Snow(g, plan.Release));
                 plan.Path.Add(Snow(g, 0.2f));
                 plan.Path.Add(Snow(g + 1.1f, 0.85f));
                 plan.Path.Add(Snow(g + 3.2f, 1.1f));
-                plan.Straight = 1.0f;
+                plan.Straight = 2.9f;
                 plan.Footprint = { -3.2f, -3.4f, 3.2f, 4.5f };
                 break;
             case Kind::RopeTow:
-                // Past the notice, out before the cord that stops the engine.
-                plan.Release = -3.2f;
+                // Let go before the notice and turn aside right after it, round its post (#2284): the tips of
+                // the skis stay clear of the wheel and of the cord that stops the engine.
+                plan.Notice = -2.53f;
+                plan.Release = -3.55f;
                 plan.Path.Add(Snow(g + 0.29f, plan.Release));
-                plan.Path.Add(Snow(g + 0.29f, -2.2f));
-                plan.Path.Add(Snow(g + 1.0f, -1.55f));
-                plan.Path.Add(Snow(g + 3.0f, -1.3f));
-                plan.Straight = 0.7f;
+                plan.Path.Add(Snow(g + 0.29f, -2.35f));
+                plan.Path.Add(Snow(g + 0.9f, -1.75f));
+                plan.Path.Add(Snow(g + 3.0f, -1.45f));
+                plan.Straight = 1.1f;
                 plan.Footprint = { -1.8f, -2.8f, 2.4f, 4.1f };
                 break;
             case Kind::Chair:

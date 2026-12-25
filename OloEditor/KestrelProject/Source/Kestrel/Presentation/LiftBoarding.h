@@ -231,6 +231,9 @@ namespace Kestrel::LiftBoarding
         f32 RopeSpeed = 2.0f;
         f32 HalfGauge = 1.0f;
         f32 Release = 0.0f; // where riders let go, metres from the wheel along the line
+        // Where the notice stands that tells them to (the model's; a chairlift has none). Release is so far before it
+        // that the hand is open by then: letting go takes kGetOffSeconds, the hand kHandOpenSeconds of them.
+        std::optional<f32> Notice;
         Way Path;           // from there to clear of the station
         glm::vec3 Clear{ 0.0f };
         glm::vec4 Footprint{ 0.0f };
@@ -255,6 +258,8 @@ namespace Kestrel::LiftBoarding
     inline constexpr f32 kSettleSeconds = 6.0f;
     // Seconds it takes to get up from the carrier, and to stand up straight at the end.
     inline constexpr f32 kGetOffSeconds = 0.5f;
+    // The hand that held on is open this long after letting go began (get_off in skier_motion.py).
+    inline constexpr f32 kHandOpenSeconds = 0.3f;
     inline constexpr f32 kSettleUpSeconds = 1.2f;
 
     // ── Beside a station ────────────────────────────────────────────────────

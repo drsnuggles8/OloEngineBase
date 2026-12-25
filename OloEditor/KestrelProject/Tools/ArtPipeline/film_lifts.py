@@ -33,11 +33,11 @@ def lifts():
     g = .9
     tow = dict(folder="RopeTow", names=("RopeTowDrive", "RopeTowPost", None, "RopeTowReturn"), g=g, seats=1, speed=2.5, spacing=15.0, rope=1.0, tower=1.12, level=1.35, first=14.0,
                queue=[(g + .42, -1.4), (g + .60, -3.2), (g + 1.90, -6.5), (g + 1.90, -400)], path=[(g + .42, 0, -1.4, 0), (g + .42, 0, 1.2, 0), (g + 1.05, 0, 2.6, 0)],
-               mark=(g, 0, 2.2, 0), forward=-.26, take=1.0, helper=(g - .75, 0, 2.5, 0), release=-3.2, out=[(g + .29, 0, -3.2, 0), (g + .29, 0, -2.2, 0), (g + 1.0, 0, -1.55, 0), (g + 3.0, 0, -1.3, 0)])
+               mark=(g, 0, 2.2, 0), forward=-.26, take=1.0, helper=(g - .75, 0, 2.5, 0), release=-3.55, out=[(g + .29, 0, -3.55, 0), (g + .29, 0, -2.35, 0), (g + .9, 0, -1.75, 0), (g + 3.0, 0, -1.45, 0)])
     g = 1.5
     bar = dict(folder="TBar", names=("TBarValleyStation", "TBarTower", "TBarCarrier", "TBarTopStation"), g=g, seats=2, speed=3.0, spacing=24.0, rope=5.0, tower=7.41, level=2.05, first=26.0,
                queue=[(g + .25, -1.2), (g + .60, -2.4), (g + 1.10, -3.6), (g + 2.10, -6.5), (g + 2.10, -400)], path=[(g + .25, 0, -1.2, 0), (g + .20, 0, .6, 0), (g + .85, 0, g + .6, 0)],
-               mark=(g, 0, g + .8, 0), forward=.12, take=1.2, helper=(g - .95, 0, g + .4, 0), release=-1.2, out=[(g, 0, -1.2, 0), (g, 0, .2, 0), (g + 1.1, 0, .85, 0), (g + 3.2, 0, 1.1, 0)])
+               mark=(g, 0, g + .8, 0), forward=.12, take=1.2, helper=(g - .95, 0, g + .4, 0), release=-3.1, out=[(g, 0, -3.1, 0), (g, 0, .2, 0), (g + 1.1, 0, .85, 0), (g + 3.2, 0, 1.1, 0)])
     g = 1.2
     one = dict(folder="SingleChair", names=("SingleChairValleyStation", "SingleChairTower", "SingleChairCarrier", "SingleChairTopStation"), g=g, seats=1, speed=2.0, spacing=15.0, rope=3.2, tower=8.91,
                level=1.77, first=30.0, queue=[(3.3, 5.0), (3.6, 2.0), (4.4, -3.0), (4.4, -400)], path=[(3.3, 0, 5.0, 0), (1.9, 0, 5.2, 0), (1.75, .62, 4.1, 1), (1.85, .62, 2.7, 1)],

@@ -274,7 +274,7 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 | going to the carrier | 8 to 13 s before it: past the wheel (up a ramp or steps to a chair's deck) to a place beside the boarding mark, and onto the mark once the riders before have gone |
 | a missed seat (G-07) | the guest is beside the mark, its carrier goes by without it, and it waits there for the next one. An empty T-bar stays wound in, so it shows on the line too |
 | getting on | knees bent, looking back; the carrier comes up from behind and they meet at the rope's speed |
-| getting off | under the notice of the station (T-bar, rope tow) or on the deck (chairs): up while they go straight on for a metre, then out to one side on bent knees, slower, upright at the end, and over to its own place once the lift has handed it back |
+| getting off | shortly before the notice of the station (T-bar, rope tow), so that the hand is open where the notice stands (`Summit::Notice`), or as soon as the deck is under the skis (chairs, which have no notice): up while they go straight on, then out to one side, at the rope tow round the notice's post and clear of the wheel, on bent knees, slower, upright at the end, and over to its own place once the lift has handed it back |
 | the attendant | beside the mark; reaches for each carrier somebody boards, looks round otherwise |
 
 ### At the watch speed

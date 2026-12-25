@@ -841,6 +841,69 @@ namespace Kestrel::Tests
         }
     }
 
+    // The owner saw riders let go beside the wheel, past the notice (#2284). At the speeds the lifts
+    // are sold with: the hand is open before the notice, which stands where the model has it, and
+    // nothing of a rider or their skis comes near the wheel or the cord behind it.
+    TEST(LiftBoarding, RidersHaveLetGoAtTheNoticeAndStayClearOfTheWheel)
+    {
+        struct Case
+        {
+            const char* Name;
+            const char* Model;
+            LB::Kind Type;
+            u32 Seats;
+            u32 SpeedMm;
+            f32 HalfGauge;
+        };
+        for (const auto& lift : { Case{ "rope tow", "RopeTow/RopeTowReturn", LB::Kind::RopeTow, 1, 2'500, 0.9f }, Case{ "T-bar", "TBar/TBarTopStation", LB::Kind::TBar, 2, 3'000, 1.5f } })
+        {
+            SCOPED_TRACE(lift.Name);
+            auto machine = Machine(lift.Type, lift.Seats);
+            machine.RopeSpeedMm = lift.SpeedMm;
+            const auto summit = LB::PlanSummit(machine, lift.HalfGauge);
+            ASSERT_TRUE(summit.Notice);
+
+            std::ifstream file(ProjectDirectory() / "Assets/Models/Lifts" / (std::string(lift.Model) + ".gltf"));
+            ASSERT_TRUE(file);
+            const auto model = nlohmann::json::parse(file);
+            std::optional<f32> stands;
+            for (const auto& mesh : model.at("meshes"))
+            {
+                for (const auto& part : mesh.at("primitives"))
+                {
+                    if (model.at("materials").at(part.at("material").get<sizet>()).at("name") == "TrimSigns")
+                        stands = model.at("accessors").at(part.at("attributes").at("POSITION").get<sizet>()).at("min").at(2).get<f32>();
+                }
+            }
+            ASSERT_TRUE(stands) << "the station has lost its notice";
+            EXPECT_NEAR(*stands, *summit.Notice, 0.02f);
+
+            for (const u32 seat : { 0u, lift.Seats - 1u })
+            {
+                EXPECT_LT(LB::Leaving(summit, lift.Seats, seat, LB::kHandOpenSeconds).Place.At.z, *summit.Notice) << "still holds on past the notice";
+                EXPECT_LT(LB::Leaving(summit, lift.Seats, seat, 0.0).Place.At.z, *summit.Notice - 1.0f);
+            }
+        }
+
+        // The rope tow's wheel lies at the height of the hips, the T-bar's five metres up.
+        auto tow = Machine(LB::Kind::RopeTow, 1);
+        tow.RopeSpeedMm = 2'500;
+        const auto summit = LB::PlanSummit(tow, 0.9f);
+        constexpr f32 wheel = 0.99f, cord = -0.80f, tips = 1.1f, tails = -0.85f; // build_rope_tow.py; the skis from the boots
+        for (f32 since = 0.0f; since < summit.ExitSeconds() + 1.0f; since += 0.02f)
+        {
+            const auto place = LB::Leaving(summit, 1, 0, since).Place;
+            for (f32 along = tails; along <= tips; along += 0.05f)
+            {
+                const glm::vec2 ski(place.At.x + along * std::sin(place.Yaw), place.At.z + along * std::cos(place.Yaw));
+                ASSERT_GT(glm::length(ski), wheel + 0.5f) << since << " s after letting go";
+                ASSERT_LT(ski.y, cord - 0.25f) << since << " s after letting go, at x " << ski.x;
+            }
+            // The board hangs at the height of the head, beside the track.
+            ASSERT_GT(glm::distance(glm::vec2(place.At.x, place.At.z), glm::vec2(1.60f, *summit.Notice)), 0.35f) << "through the notice";
+        }
+    }
+
     // Films showed riders whirled round by a quarter turn while they still sat, and then sliding
     // away as they would stand in a queue.
     TEST(LiftBoarding, RidersGetUpFirstThenTurnAndSlideOnBentKnees)
