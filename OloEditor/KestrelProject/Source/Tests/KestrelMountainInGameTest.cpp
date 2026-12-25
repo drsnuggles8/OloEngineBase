@@ -43,6 +43,8 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <set>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -131,12 +133,18 @@ namespace Kestrel::Tests
             u64 day = 6;
             if (const auto wanted = Env::Get("OLO_KESTREL_MOUNTAIN_DAY"))
                 day = std::stoull(*wanted);
-            std::string shots;
+            std::set<std::string, std::less<>> shots;
             if (const auto wanted = Env::Get("OLO_KESTREL_MOUNTAIN_SHOTS"); wanted && !wanted->empty())
-                shots = "," + *wanted + ",";
-            const auto isWanted = [&shots](const View& view, const Hour& hour, std::string_view stage)
-            { return shots.empty() || shots.contains("," + std::string(view.Name) + "_" + hour.Name + "_" + std::string(stage) + ","); };
-            u32 taken = 0;
+            {
+                std::istringstream list(*wanted);
+                for (std::string shot; std::getline(list, shot, ',');)
+                    shots.insert(shot);
+            }
+            auto missing = shots;
+            const auto nameOf = [](const View& view, const Hour& hour, std::string_view stage)
+            { return std::string(view.Name) + "_" + hour.Name + "_" + std::string(stage); };
+            const auto isWanted = [&](const View& view, const Hour& hour, std::string_view stage)
+            { return shots.empty() || shots.contains(nameOf(view, hour, stage)); };
             // Time passes undrawn: these steps are outside a device frame, where Vulkan drops every upload and
             // dispatch. The trees near the camera and half of the snow map were missing for it.
             const auto advance = [&scene](u64 to)
@@ -220,7 +228,7 @@ namespace Kestrel::Tests
                         {
                             if (!isWanted(view, hour, stage))
                                 continue;
-                            ++taken;
+                            missing.erase(nameOf(view, hour, stage));
                             glm::vec3 eye = view.Eye;
                             const auto floor = C::GroundHeight(*scene, glm::vec2(eye.x, eye.z));
                             ASSERT_TRUE(floor) << view.Name;
@@ -250,7 +258,8 @@ namespace Kestrel::Tests
                     }
                 }
             }
-            EXPECT_GT(taken, 0u) << "OLO_KESTREL_MOUNTAIN_SHOTS names no picture of this test";
+            for (const std::string& shot : missing)
+                ADD_FAILURE() << "OLO_KESTREL_MOUNTAIN_SHOTS names no picture of this test: " << shot;
             Renderer3D::GetRendererSettings().MountainShade = shade;
             Renderer3D::GetSnowSettings().Surface.Enabled = true;
         }

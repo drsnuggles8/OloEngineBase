@@ -196,6 +196,8 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
+        // Without a director the authored share holds; ApplyBlended says otherwise.
+        Renderer3D::SetFogAirLeft(1.0f);
         auto view = scene.GetAllEntitiesWith<WeatherStateComponent>();
         for (auto entity : view)
         {
@@ -222,6 +224,7 @@ namespace OloEngine
 
     void WeatherSystem::ApplyImmediate(Scene& scene)
     {
+        Renderer3D::SetFogAirLeft(1.0f); // as in Tick
         auto view = scene.GetAllEntitiesWith<WeatherStateComponent>();
         for (auto entity : view)
         {
