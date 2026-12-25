@@ -654,7 +654,13 @@ namespace Kestrel::ValleyVisuals
             MeshDraft pushed, pushedYard;
             Heap(pushed, world.Circle, std::array{ 14.2f, 14.9f, 15.6f, 16.5f, 17.6f, 18.8f }, std::array{ kRoadRise - 0.03f, 0.34f, 0.46f, 0.34f, 0.12f, -0.35f }, ground,
                  [&](glm::vec2 point)
-                 { return besideRoad(point, kHalfRoad) * Ease((glm::distance(point, flat(world.Platform.Position)) - kPlatform - 1.0f) / 3.0f); }, 71);
+                 {
+                     f32 coach = std::numeric_limits<f32>::max();
+                     for (const glm::vec3& at : world.Drive.Points)
+                         coach = std::min(coach, glm::distance(point, flat(at)));
+                     return besideRoad(point, kHalfRoad) * Ease((coach - 2.2f) / 1.5f) * Ease((glm::distance(point, flat(world.Platform.Position)) - kPlatform - 1.0f) / 3.0f);
+                 },
+                 71);
             Heap(pushedYard, end.Position, std::array{ 6.2f, 6.9f, 7.6f, 8.4f, 9.4f, 10.6f }, std::array{ 0.06f, 0.34f, 0.52f, 0.36f, 0.12f, -0.35f }, yardGround,
                  [&](glm::vec2 point)
                  { return besideRoad(point, kHalfTrack); }, 72);
