@@ -137,6 +137,14 @@ namespace Kestrel::Tests
             const auto isWanted = [&shots](const View& view, const Hour& hour, std::string_view stage)
             { return shots.empty() || shots.contains("," + std::string(view.Name) + "_" + hour.Name + "_" + std::string(stage) + ","); };
             u32 taken = 0;
+            // Time passes undrawn: these steps are outside a device frame, where Vulkan drops every upload and
+            // dispatch. The trees near the camera and half of the snow map were missing for it.
+            const auto advance = [&scene](u64 to)
+            {
+                scene->SetRenderingEnabled(false);
+                AdvanceTo(*scene, to, 0);
+                scene->SetRenderingEnabled(true);
+            };
             const std::string season = day == 6 ? "" : "_Day" + std::to_string(day);
             for (u64 passed = 1; passed <= day; ++passed)
                 ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, passed * kDay, 0));
@@ -169,7 +177,7 @@ namespace Kestrel::Tests
             {
                 // The day's weather is written, not waited for.
                 if (later > 0)
-                    ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (day + later) * kDay, 0));
+                    ASSERT_NO_FATAL_FAILURE(advance((day + later) * kDay));
                 const bool rain = days[later].front() == "Rain";
                 const bool falls = rain || days[later].front() == "Snowfall";
                 auto& today = Weather::Find(*scene)->Today;
@@ -194,7 +202,7 @@ namespace Kestrel::Tests
                     if (std::ranges::none_of(kViews, isWantedNow) && std::ranges::none_of(kGameViews, isWantedNow))
                         continue;
                     const u64 time = (day + later) * kDay + hour.Time;
-                    ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, time, 0));
+                    ASSERT_NO_FATAL_FAILURE(advance(time));
                     std::cout << "[Mountain] " << days[later].front() << ' ' << hour.Name << '\n';
                     // The shown sun follows a time jump at a capped pace, and the weather blends in.
                     for (int i = 0; i < 12; ++i)
