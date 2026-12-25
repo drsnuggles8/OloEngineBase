@@ -871,7 +871,7 @@ def attendant() -> Figurine:
     """The man at the lift: near sixty, broad, a full moustache; ochre waistcoat, navy jumper, soft cap, a ticket bag across his chest."""
     man = people.Person("Attendant", 1.0, age=0.62, muscle=0.58, weight=0.68, stature=1.725,
                         head_scale=1.02, face=(("head/head-round", 0.50), ("nose/nose-volume-incr", 0.55), ("nose/nose-point-width-incr", 0.45), ("nose/nose-scale-depth-incr", 0.12), ("chin/chin-width-incr", 0.30),
-                                               *both("cheek/#-cheek-volume-incr", 0.40), *both("eyes/#-eye-bag-incr", 0.10), *outfits.BONES, *outfits.SMILE),
+                                               *both("cheek/#-cheek-volume-incr", 0.40), *both("eyes/#-eye-bag-incr", 0.10), *outfits.JAW, *outfits.EASE),
                         skin="middleage_caucasian_male/middleage_lightskinned_male_diffuse.png")
     base = dict(eyes=srgb("#5a6a64"), hair=srgb("#7b6e66"), stubble=0.22, lash=0.40, lines=0.75, tan_line=0.05, cold=1.15, skin_tint=np.array([0.73, 0.57, 0.45]), brow_lift=-0.0022, brow_arch=0.0030, brow_width=0.0066)
     f = dressed("Attendant", man, base, ATTENDANT, ("jacket", "braid", "jumper", "cap", "leather", "trousers"))
@@ -898,7 +898,7 @@ def attendant() -> Figurine:
     plate = lambda c, n, part: np.where(((c - s.centre) @ s.up > s.top - 0.012) & (n @ s.up > 0.7), 4, crown(c, n, part))  # noqa: E731
     f.add(Part("cap", "Outfit", cap["cap"], (820, 300, 104), plate, cap_cloth, reach=0.010, subdivide=1, share={"all": 1.15}, keep=0.8 * np.isin(np.arange(len(cap["cap"].bind)) // 40, (1, 2, 5, 6))))
     f.add(Part("peak", "Outfit", cap["peak"], (160, 56, 16), lambda c, n, part: (n @ s.up < 0).astype(int), peak_cloth, reach=0.006, subdivide=1, share={0: 1.2, 1: 0.5}))
-    dress_head(f, hair=0.008, counts=(1690, 740, 350), under=[cap["cap"]], collar=lambda c: c[:, 1] > 1.488 - 0.014 * c[:, 2] / np.maximum(np.hypot(c[:, 0], c[:, 2]), 1e-6))
+    dress_head(f, hair=0.008, counts=(1665, 740, 350), under=[cap["cap"]], collar=lambda c: c[:, 1] > 1.488 - 0.014 * c[:, 2] / np.maximum(np.hypot(c[:, 0], c[:, 2]), 1e-6))
     next(p for p in f.parts if p.name == "face").share.update({1: 0.72, 2: 0.72})  # the crown under the cap is left out: its room goes to the hair one sees
     f.add(Part("moustache", "Head", moustache(m, outfits.face_marks(m)), (130, 52, 16), lambda c, n, part: np.zeros(len(c), int), whiskers, share={"all": 1.3}, reach=0.008, subdivide=1))
     f.strips = outfits.short(m)[1]
@@ -917,7 +917,7 @@ def patroller() -> Figurine:
     on the cap, and on the back a rucksack with a blanket and a coil of rope. No cross and no badge: the load says it."""
     man = people.Person("Patroller", 1.0, age=0.47, muscle=0.66, weight=0.52, stature=1.735,
                         head_scale=1.01, face=(("head/head-rectangular", 0.50), ("nose/nose-hump-incr", 0.40), ("nose/nose-scale-depth-incr", 0.24), ("chin/chin-prominent-incr", 0.20),
-                                               *both("cheek/#-cheek-volume-decr", 0.35), *both("cheek/#-cheek-bones-incr", 0.30), *outfits.BONES, *outfits.SMILE),
+                                               *both("cheek/#-cheek-volume-decr", 0.35), *both("cheek/#-cheek-bones-incr", 0.30), *outfits.JAW, *outfits.EASE),
                         skin="middleage_caucasian_male/middleage_lightskinned_male_diffuse.png")
     base = dict(eyes=srgb("#4f6472"), hair=srgb("#4a3524"), stubble=0.85, lash=0.45, lines=0.62, tan_line=0.42, cold=1.0, skin_tint=np.array([0.70, 0.53, 0.40]), brow_lift=-0.0030, brow_arch=0.0024, brow_width=0.0060,
                 blanket=srgb("#7d786c"), stripe=srgb("#7e3326"), rope=srgb("#c2aa78"))
@@ -949,13 +949,10 @@ def patroller() -> Figurine:
     f.add(Part("pack", "Outfit", rucksack(ja), (240, 112, 46), pack_panels, pack_canvas, share={0: 0.85, 1: 0.6, 2: 0.6, 3: 0.15}, reach=0.014))
     f.add(Part("blanket", "Outfit", blanket_roll(ja), (140, 68, 30), lambda c, n, part: np.where(np.abs(n[:, 0]) > 0.7, 2 + (n[:, 0] > 0), (n[:, 1] < 0).astype(int)), blanket, share={0: 0.7, 1: 0.4, 2: 0.6, 3: 0.6}, reach=0.012))
     f.add(Part("rope", "Outfit", rope_coil(ja), (204, 100, 46), lambda c, n, part: np.where(n[:, 2] < 0.15, 0, 2) + (c[:, 0] > 0), hemp, share={0: 1.0, 1: 1.0, 2: 0.3, 3: 0.3}, reach=0.010))
-    cap = wear.knit_cap(m, low=-0.034, cuff=0.050, tall=0.004, pompom=0.0, air=0.020, peak=1.05)
-    s = wear.Skull(m, tilt=13)
-    f.add(Part("crown", "Outfit", cap["crown"], (348, 120, 48), quarters(s.centre, s.up), paint.knit_crown, fields=outfits.around_head()))
-    f.add(Part("band", "Outfit", cap["band"], (206, 74, 32), quarters(s.centre, s.up), paint.knit_band, fields=outfits.around_head()))
-    dress_head(f, counts=(1720, 740, 344))
+    cap = outfits.knitted(f, seed=5, pompom=0.0, cuff=0.050, air=0.036, slouch=0.022)
+    dress_head(f, counts=(1570, 740, 344), cap=cap, collar=outfits.above(1.496))
     f.strips = outfits.short(m)[1]
-    gear(f, "hickory")
+    gear(f, "hickory", cap=cap)
     return f
 
 
@@ -995,7 +992,7 @@ def instructor() -> Figurine:
     f.add(Part("hairband", "Outfit", band, (320, 110, 44), quarters((0, 1.66, 0), (0, 0.95, -0.31)), paint.headband, fields=outfits.around_head(outfits.BAND[0])))
     f.add(Part("hair", "Head", hair, (900, 380, 160), quarters((0, 1.655, -0.006)), combed_hair, share={"all": 0.66}, reach=0.012, fold=0.35))
     f.lips = 0.80
-    dress_head(f, hair=0.0, counts=(1480, 660, 320), tuck=0.15, under=[hair, band])
+    dress_head(f, hair=0.0, counts=(1480, 660, 320), tuck=0.15, under=[hair, band], collar=outfits.above(1.496))
     gear(f, "blue", goggles=False)
     for k in range(3):
         whistle(f.bits[k], ja, k)
@@ -1014,7 +1011,7 @@ def groomer() -> Figurine:
     shovels with belongs to the scene, because it changes from clip to clip."""
     man = people.Person("Groomer", 1.0, age=0.48, muscle=0.66, weight=0.74, stature=1.715,
                         head_scale=1.03, face=(("head/head-square", 0.45), ("head/head-round", 0.20), ("nose/nose-volume-incr", 0.45), ("nose/nose-point-width-incr", 0.40), ("nose/nose-flaring-incr", 0.30), ("chin/chin-width-incr", 0.45),
-                                               ("mouth/mouth-scale-horiz-incr", 0.25), *both("cheek/#-cheek-volume-incr", 0.25), *both("eyes/#-eye-bag-incr", 0.12), *outfits.BONES, *outfits.SMILE),
+                                               ("mouth/mouth-scale-horiz-incr", 0.25), *both("cheek/#-cheek-volume-incr", 0.25), *both("eyes/#-eye-bag-incr", 0.12), *outfits.JAW, *outfits.EASE),
                         skin="middleage_caucasian_male/middleage_lightskinned_male_diffuse.png")
     base = dict(eyes=srgb("#5a4a34"), hair=srgb("#6b4a30"), stubble=0.95, lash=0.40, lines=0.70, tan_line=0.05, cold=1.30, skin_tint=np.array([0.72, 0.55, 0.42]), brow_lift=-0.0026, brow_arch=0.0026, brow_width=0.0068,
                 fleece=srgb("#a8967a"))
@@ -1046,7 +1043,7 @@ def groomer() -> Figurine:
     f.add(Part("peak", "Outfit", cap["peak"], (160, 60, 18), lambda c, n, part: (n @ s.up < 0).astype(int), peak_cloth, reach=0.006, subdivide=1, share={0: 1.2, 1: 0.5}))
     flap = ear_flap(m)
     f.add(Part("flap", "Outfit", flap, (150, 60, 20), lambda c, n, part: np.zeros(len(c), int), sheepskin, share={"all": 0.9}, reach=0.008, subdivide=1, mirror=True))
-    dress_head(f, hair=0.004, counts=(1700, 760, 360), tuck=0.0, under=[cap["cap"], flap, wear.mirrored(flap)])
+    dress_head(f, hair=0.004, counts=(1700, 760, 360), tuck=0.0, under=[cap["cap"], flap, wear.mirrored(flap)], collar=outfits.above(1.496))
     f.strips = outfits.short(m)[1]
     f.shared = outfits.gear_set("").parts
     for k in range(3):

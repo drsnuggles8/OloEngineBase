@@ -242,17 +242,17 @@ class Strips:
 
 # --- how it was worn ----------------------------------------------------------------------------------------------------
 def waves(s: Strips, band: tuple) -> None:
-    """The fifties: brushed off the brow from under the band, over the ears and back to the nape in one sweep, the ends turned in."""
+    """The fifties: brushed off the brow from under the band, over the ears and back to the nape in waves, the ends turned in."""
     s.ceiling = edge = lambda turn: s.below(band, turn)  # noqa: E731
     for k, (start, end) in enumerate(((3, 44), (14, 62), (28, 78))):  # off the brow
         s.both([(start, edge(start) - 0.8, 0.0008), (start + 10, edge(start + 10) - 3.0 - k, 0.0035), ((start + end) / 2 + 6, edge((start + end) / 2) - 9 - 2 * k, 0.0040), (end, edge(end) - 17 - 3 * k, 0.0026)], 0.022, "lock", 5, 0.75)
     for k, turn in enumerate((52, 64, 76, 88, 100, 112, 124)):  # one long lock beside the other, all the same way
         top, low = edge(turn), s.bottom(turn + 27) + 4
         way = lambda q: top + (low - top) * q  # noqa: E731
-        s.both([(turn, top - 1.0, 0.0010), (turn + 5, way(0.22), 0.0026), (turn + 13, way(0.48), 0.0034), (turn + 22, way(0.76), 0.0038), (turn + 27, low, 0.0026)], 0.034, "wave", 6, 0.80, hang=0.018)
+        s.both([(turn, top - 1.0, 0.0010), (turn + 9, way(0.20), 0.0026), (turn + 9, way(0.38), 0.0032), (turn + 21, way(0.58), 0.0036), (turn + 20, way(0.78), 0.0038), (turn + 28, low, 0.0030)], 0.034, "wave", 8, 0.85, hang=0.007)
     for turn in (140, 154, 168):
         top = edge(turn)
-        s.both([(turn, top - 1.0, 0.0010), (turn + 3, top - 12, 0.0028), (turn + 6, -44, 0.0040), (turn + 7, s.bottom(turn + 7) + 5, 0.0028)], 0.036, "wave", 5, 0.85, hang=0.021)
+        s.both([(turn, top - 1.0, 0.0010), (turn + 7, top - 11, 0.0028), (turn - 1, top - 22, 0.0034), (turn + 9, -48, 0.0040), (turn + 5, s.bottom(turn + 7) + 5, 0.0030)], 0.036, "wave", 7, 0.88, hang=0.008)
     s.both([(58, edge(58) - 2, 0.001), (62, -14, 0.003), (60, -28, 0.004), (65, -37, 0.006)], 0.011, "wisp", 5, 0.8)
 
 

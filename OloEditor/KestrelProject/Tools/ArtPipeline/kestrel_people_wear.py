@@ -974,10 +974,7 @@ def largest_scrap(faces: np.ndarray) -> np.ndarray:
 
 _PRESSED = "expression/units/caucasian/mouth-compression"
 _PULLED = "expression/units/caucasian/mouth-corner-puller"
-SHUT = (  # a woman's and a man's face with the lips pressed together
-    (("chin/chin-width-decr", 0.55), ("chin/chin-bones-decr", 0.55), ("chin/chin-prominent-decr", 0.15), ("head/head-fat-decr", 0.35), (_PULLED, 0.24), (_PRESSED, 0.78)),
-    (("chin/chin-bones-incr", 0.55), ("chin/chin-prominent-incr", 0.35), ("cheek/l-cheek-inner-decr", 0.50), ("cheek/r-cheek-inner-decr", 0.50), (_PULLED, 0.14), (_PRESSED, 0.76)),
-)
+SHUT = (("chin/chin-bones-incr", 0.55), ("chin/chin-prominent-incr", 0.35), ("cheek/l-cheek-inner-decr", 0.50), ("cheek/r-cheek-inner-decr", 0.50), (_PULLED, 0.14), (_PRESSED, 0.76))  # a man's face, its lips pressed together
 
 
 def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: float = 1.0, under: list | None = None, cap: Cap | None = None) -> dict[str, Garment]:
@@ -988,9 +985,11 @@ def head(model: Model, hair: float = 0.006, low: float = 1.452, tuck: float = 1.
     near = (r.group("Head", "Neck", "Chest", "Spine") > 0.6) & (y > low)
     faces = r.quads[near[r.quads].all(1)]
     # Leave out what nobody can see: the inside of the mouth, the backs of the lids. The lips' edge is looked for on a face with its
-    # lips pressed together; in a mouth that stands a little open it would lie far behind them. It is one face for all men and one for
-    # all women, because every head has the same points: looked for on each face anew, a different smile moves the edge out onto the lip.
-    shut = Model(people.Person("Shut", round(model.person.sex), face=SHUT[round(model.person.sex)])).rest
+    # lips pressed together; in a mouth that stands a little open it would lie far behind them. For all men that is one and the same
+    # face, because every head has the same points: looked for on each face anew, a different smile moves the edge out onto the lip.
+    # Women's fuller lips differ too much for that, so theirs is their own.
+    man = model.person.sex > 0.5
+    shut = Model(people.Person("Shut", 1.0, face=SHUT) if man else replace(model.person, face=(*model.person.face, (_PRESSED, 0.36)))).rest
     tree = shut.tree
     centre = shut.bind[faces].mean(1)
     n = np.cross(shut.bind[faces[:, 1]] - shut.bind[faces[:, 0]], shut.bind[faces[:, 2]] - shut.bind[faces[:, 0]])
@@ -1139,11 +1138,12 @@ class Dome:
         return out
 
 
-def hairdo(model: Model, length: float = 0.55, volume: float = 0.020, wave: float = 0.0045, part_side: float = 0.35, seed: int = 1, under: float = 1.0, band: tuple | None = None, back: bool = False) -> Garment:
+def hairdo(model: Model, length: float = 0.55, volume: float = 0.020, wave: float = 0.0045, part_side: float = 0.35, seed: int = 1, under: float = 1.0, band: tuple | None = None, back: bool = False, curl: float = 0.0) -> Garment:
     """A woman's hair of the 1950s: brushed back from the brow in soft waves, turned under at the nape and over the ears.
 
     `length` 0 ends at the ears, 1 at the collar. `under` < 1 flattens the crown for a hat or a scarf, `band` (tilt, height, width)
-    presses it down where a knitted band runs, `back` combs it tightly back so that the ears stay free."""
+    presses it down where a knitted band runs, `back` combs it tightly back so that the ears stay free,
+    `curl` sets it in waves that end in a rolled edge, by so many metres: with volume alone it is a smooth bowl."""
     dome = Dome(model, tuck=not back)  # over the ears, which it presses flat
     n, m = 46, 96
     azimuth = 2 * math.pi * np.arange(m) / m  # 0 the person's left, a quarter ahead
@@ -1186,6 +1186,14 @@ def hairdo(model: Model, length: float = 0.55, volume: float = 0.020, wave: floa
         off = np.abs((d * out[..., None]) @ np.array([0, math.cos(a), -math.sin(a)]) - band[1] - band_line(90 - np.degrees(azimuth))[None]) / (band[2] / 2)
         out = out - 0.0026 * (1 - soft_step(0.70, 1.20, off)) * full + 0.0009 * np.exp(-(((off - 1.40) / 0.28) ** 2)) * full  # and it swells beside it
         out = np.maximum(out, bare + 0.0015)
+    if curl:
+        lies = soft_step(0.30, 0.05, height) * soft_step(0.80, 0.45, ahead)[None]  # not over the brow
+        if band:
+            lies = lies * soft_step(1.05, 1.90, off)  # nor below the band, which would show every wave
+        swing = 2.6 * np.sin(2 * azimuth + 0.7 * seed) + 0.9 * np.sin(5 * azimuth + seed)
+        out = out + curl * 0.62 * lies * np.sin(polar * 11.5 + swing)
+        lobes = 0.72 + 0.28 * np.sin(13 * azimuth + 1.6 * np.sin(3 * azimuth))
+        out = out + curl * 1.25 * lies * np.exp(-(((edge - 0.13) / 0.085) ** 2)) * lobes
     # At the cheeks and the temples it lies against the skin; standing off, it leaves a dark gap beside the face.
     close = soft_step(-0.10, 0.15, ahead)[None] * (1 - soft_step(0.0, 0.24, edge))
     out = out * (1 - close) + (bare + 0.0010) * close
@@ -1276,7 +1284,7 @@ def head_band(model: Model, over: Garment | None = None, wide: float = 0.062, ti
     angle = 2 * math.pi * np.arange(m) / m
     a = math.radians(tilt)
     up, ahead = np.array([0, math.cos(a), -math.sin(a)]), np.array([0, math.sin(a), math.cos(a)])
-    layers = [(-0.52, -0.0030), (-0.40, 0.0028), (0.0, 0.0040), (0.40, 0.0026), (0.52, -0.0030)]  # its edges sink into the hair
+    layers = [(-0.52, -0.0030), (-0.40, 0.0040), (0.0, 0.0054), (0.40, 0.0038), (0.52, -0.0030)]  # its edges sink into the hair
     rows = []
     for k, off in layers:
         h = height + band_line(90 - np.degrees(angle)) + wide * k * (1 + 0.14 * np.sin(angle + math.pi))

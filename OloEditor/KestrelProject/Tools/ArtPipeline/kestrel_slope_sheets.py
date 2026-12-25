@@ -70,6 +70,12 @@ TRIMS = {
         "discBlue": Band(496, 752, (0, 256)),
         "discRed": Band(496, 752, (256, 512)),
         "discBlack": Band(496, 752, (512, 768)),
+        "flagBlue": Band(496, 752, (768, 1024)),
+        "signRental": Band(752, 848, (0, 512)),
+        "signWorkshop": Band(752, 848, (512, 1024)),
+        "straw": Band(848, 1024, (0, 512)),
+        "signLookout": Band(848, 936, (512, 1024)),
+        "banner": Band(936, 1024, (512, 1024)),
     },
     "TrimProps": _stack(("canvasRed", 224), ("canvasBlue", 224), ("canvasGreen", 224), ("beech", 64), ("oak", 96), ("hoop", 32), ("tin", 64), ("blanket", 96)),
     "TrimMachine": {
@@ -730,7 +736,53 @@ def trim_boards(rng) -> Surface:
     for band, color in (("discBlue", BLUE), ("discRed", RED), ("discBlack", BLACK)):
         disc(rng, sheet, band, color, "")
     weathered_dull(sheet, [n for n in TRIMS["TrimBoards"] if n.startswith(("arrow", "disc"))])
+    # Below them: three house signs, the finish banner of a race and the straw of the bales beside it. A random source of their own keeps what is above as it was.
+    rng = np.random.default_rng(47)
+    for band, text, ground, ink in (("signRental", "SKIVERLEIH", RED, IVORY), ("signWorkshop", "WERKSTATT", GREEN, CREAM), ("signLookout", "GIPFELWACHT", CREAM, INK)):
+        h, w = sheet.size(band)
+        s = boarded(rng, h, w, ground, 0.64, int(rng.integers(300, 1200)))
+        paint(s, [(scans.frame_mask(h, w, 9, 6), ink), (letters(text, h, w, px(60), px(12), spacing=3.0, fit_to=0.84), ink)], rng)
+        sheet.put(band, weather(screws(s, [(0.025, 0.5), (0.975, 0.5)]), rng, 0.45, 0.6))
+    h, w = sheet.size("banner")
+    s = cloth(rng, h, w, IVORY, fade=0.18, folds=0.35)
+    edge = np.zeros((h, w), np.float32)
+    edge[: round(0.10 * h)] = edge[-round(0.10 * h):] = 1
+    paint(s, [(edge, RED), (letters("ZIEL", h, w, 0.52 * h, 0.115 * h, spacing=3.2), RED)], rng, 0.0)
+    sheet.put("banner", s)
+    sheet.put("flagBlue", cloth(rng, *sheet.size("flagBlue"), (0.055, 0.150, 0.42), 2.6, 0.26, folds=0.6))
+    sheet.put("straw", straw(rng, *sheet.size("straw")))
+    weathered_dull(sheet, ["signRental", "signWorkshop", "signLookout"])
     return sheet.surface
+
+
+def straw(rng, height: int, width: int) -> Surface:
+    """The side of a pressed bale: broken stalks lying mostly along it, pale ones over dark ones."""
+    from PIL import Image, ImageDraw
+
+    color = np.full((height, width, 3), (0.23, 0.165, 0.08), np.float32)
+    lift = np.zeros((height, width), np.float32)
+    layers = 9
+    for layer in range(layers):
+        pale = 0.45 + 0.55 * layer / (layers - 1)
+        stalk, tone = Image.new("L", (width, height), 0), Image.new("L", (width, height), 0)
+        one, two = ImageDraw.Draw(stalk), ImageDraw.Draw(tone)
+        for _ in range(round(width * height / 6400)):
+            x, y, long = rng.uniform(-px(300), width + 40), rng.uniform(-10, height + 10), rng.uniform(px(90), px(300))
+            a = rng.normal(0, 0.30) if rng.random() < 0.82 else rng.uniform(-1.4, 1.4)
+            end = x + math.cos(a) * long, y + math.sin(a) * long
+            thick = int(rng.integers(round(px(2.4)), round(px(5.2)) + 1))
+            one.line([(x, y), end], fill=255, width=thick)
+            two.line([(x, y), end], fill=int(rng.integers(120, 255)), width=thick)
+        on = np.asarray(stalk, np.float32) / 255
+        k = np.asarray(tone, np.float32)[..., None] / 255
+        hue = np.array([0.80, 0.64, 0.36], np.float32) * (0.55 + 0.55 * k) * pale
+        color = color * (1 - on[..., None]) + hue * on[..., None]
+        lift = np.maximum(lift, on * (layer + 1) / layers)
+    s = blank(height, width, (1, 1, 1), 0.88)
+    s.color = np.clip(color * (0.93 + 0.14 * noise(height, width, 5, rng, 4))[..., None], 0, 1).astype(np.float32)
+    s.ao = (0.55 + 0.45 * lift).astype(np.float32)
+    s.slope = np.clip(gradient(blur(lift, 1.6) * 0.0050, working_pixel()), -1.2, 1.2)
+    return s
 
 
 # Name -> (builder, seed), as in kestrel_scans.SETS.
