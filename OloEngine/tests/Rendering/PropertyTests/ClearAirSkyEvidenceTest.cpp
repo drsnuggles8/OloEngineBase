@@ -371,7 +371,7 @@ namespace OloEngine::Tests
         EXPECT_GT(toward.r, 1.1 * toward.b) << "warm toward a low sun";
         EXPECT_LT(Luma(Mean(evening, kSnow)), Luma(Mean(noon, kSnow))) << "and darker than noon";
 
-        // Overcast at noon: the clouds keep nine tenths of the sun, no blue is left.
+        // Overcast at noon: the clouds keep nine tenths of the sun.
         std::vector<u8> overcast;
         tod.m_TimeOfDayHours = 12.0f;
         auto& weather = m_Sun.AddComponent<WeatherStateComponent>();
@@ -384,7 +384,10 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(Render(overcast));
         WriteEvidence(name + "_Overcast", overcast);
         const glm::dvec3 grey = Mean(overcast, kTop);
-        EXPECT_LT(std::abs(grey.b - grey.r), 0.15 * Luma(grey)) << "a grey sky";
+        // Light under clouds is that of a body at 6000 to 7500 K. A camera set to 5500 K shows it a
+        // little cool: 7 to 22 % between red and blue. The clear sky above shows 30 % and more.
+        EXPECT_LT(std::abs(grey.b - grey.r), 0.22 * Luma(grey)) << "a grey sky";
+        EXPECT_LT((grey.b - grey.r) / Luma(grey), 0.6 * (top.b - top.r) / Luma(top)) << "and much greyer than the clear one";
         EXPECT_LT(Luma(Mean(overcast, kSnow)), Luma(Mean(noon, kSnow)));
         EXPECT_GT(Luma(Mean(overcast, kSnow)), 60.0) << "an overcast noon is still day";
         GetScene().GetAllEntitiesWith<WeatherStateComponent>().get<WeatherStateComponent>(m_Sun).m_Enabled = false;

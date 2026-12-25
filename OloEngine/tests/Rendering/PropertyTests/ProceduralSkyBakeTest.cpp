@@ -139,34 +139,6 @@ namespace OloEngine::Tests
                "over-bright-bake regression).";
     }
 
-    TEST_F(ProceduralSkyBakeTest, HigherTurbidityProducesBrighterAverage)
-    {
-        // Hazier skies scatter more light, so the average radiance (SH DC
-        // term) should rise with turbidity. This catches a regression where
-        // the haze stops feeding the tables.
-        AtmosphereSkyParameters clear;
-        clear.SunDirection = glm::normalize(glm::vec3(0.2f, 0.8f, 0.3f));
-        clear.Air.Haze = ClearAir::HazeFromTurbidity(2.0f);
-        clear.ShowSunDisk = false; // Disk would swamp the average
-
-        AtmosphereSkyParameters hazy = clear;
-        hazy.Air.Haze = ClearAir::HazeFromTurbidity(8.0f);
-
-        auto clearMap = Generate(clear, 64);
-        auto hazyMap = Generate(hazy, 64);
-        ASSERT_TRUE(clearMap && clearMap->GetEnvironmentMap());
-        ASSERT_TRUE(hazyMap && hazyMap->GetEnvironmentMap());
-
-        const auto clearDC = IBLPrecompute::ProjectCubemapToSH(clearMap->GetEnvironmentMap()).Coefficients[0];
-        const auto hazyDC = IBLPrecompute::ProjectCubemapToSH(hazyMap->GetEnvironmentMap()).Coefficients[0];
-
-        const f32 clearLum = clearDC.r + clearDC.g + clearDC.b;
-        const f32 hazyLum = hazyDC.r + hazyDC.g + hazyDC.b;
-
-        EXPECT_GT(hazyLum, clearLum)
-            << "Higher turbidity must brighten the average sky radiance.";
-    }
-
     TEST_F(ProceduralSkyBakeTest, CubemapReadbackToleratesLeakedGLError)
     {
         // Regression for the cross-suite flake: an earlier test left a pending GL
@@ -600,6 +572,40 @@ namespace OloEngine::Tests
             TimeOfDaySky::Frame Frame;
         };
     } // namespace
+
+    TEST_F(ProceduralSkyBakeTest, AHazierSkyShedsMoreLight)
+    {
+        // Haze takes light from the sun's beam and hands part of it to the sky, so the
+        // sky's own light on level ground rises with it. Only the sky counts: the cube
+        // map's lower half is the land, which gets less light in all under thick haze.
+        const auto skyLight = [this](f32 turbidity)
+        {
+            AtmosphereSkyParameters params;
+            params.SunDirection = glm::normalize(glm::vec3(0.2f, 0.8f, 0.3f));
+            params.Air.Haze = ClearAir::HazeFromTurbidity(turbidity);
+            params.ShowSunDisk = false;
+            constexpr u32 kFace = 64;
+            const auto baked = Generate(params, kFace);
+            f64 light = 0.0;
+            for (u32 face = 0; baked && face < 6; ++face)
+            {
+                const std::vector<glm::vec4> texels = ReadFace(baked->GetEnvironmentMap(), face);
+                for (u32 i = 0; i < texels.size(); ++i)
+                {
+                    const glm::vec3 direction = TexelDirection(face, i % kFace, i / kFace, kFace);
+                    const f32 longest = std::max({ std::abs(direction.x), std::abs(direction.y), std::abs(direction.z) });
+                    const f32 solidAngle = 4.0f / static_cast<f32>(kFace * kFace) * longest * longest * longest;
+                    light += static_cast<f64>((texels[i].r + texels[i].g + texels[i].b) * std::max(direction.y, 0.0f) * solidAngle);
+                }
+            }
+            return light;
+        };
+        const f64 clear = skyLight(2.0f);
+        const f64 hazy = skyLight(8.0f);
+        std::cout << "[ComputedSky] the sky's light on level ground: turbidity 2 " << clear << ", turbidity 8 " << hazy << "\n";
+        EXPECT_GT(clear, 0.0);
+        EXPECT_GT(hazy, 1.2 * clear);
+    }
 
     TEST_F(ProceduralSkyBakeTest, TheShaderPaintsWhatTheProcessorComputes)
     {
