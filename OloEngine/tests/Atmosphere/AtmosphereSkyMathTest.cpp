@@ -240,6 +240,7 @@ namespace OloEngine::Tests
     TEST(AtmosphereSkyMath, CloudsTakeFromTheSkyWhatTheyTakeFromTheSun)
     {
         auto params = DayParams();
+        params.Air.GroundBrightness = 0.0f; // the cover alone, without the land's light on it
         const glm::vec3 zenith(0.0f, 1.0f, 0.0f);
         const auto clear = AtmosphereSky::ComputeUBO(params, kResolution);
         const glm::vec3 blue = AtmosphereSky::EvaluateAtDirection(clear, zenith);
@@ -267,6 +268,34 @@ namespace OloEngine::Tests
         const glm::vec3 between = AtmosphereSky::EvaluateAtDirection(half, zenith);
         for (int i = 0; i < 3; ++i)
             EXPECT_NEAR(between[i], 0.5f * (blue[i] + white[i]), 1.0e-3f);
+    }
+
+    TEST(AtmosphereSkyMath, SnowMakesAnOvercastDayBrighterAndMoreEven)
+    {
+        const auto over = [](f32 ground)
+        {
+            auto params = DayParams();
+            params.Air.GroundBrightness = ground;
+            params.CloudCover = 1.0f;
+            return AtmosphereSky::ComputeUBO(params, kResolution);
+        };
+        const auto low = [](const AtmosphereSkyUBO& ubo)
+        { return Luma(AtmosphereSky::EvaluateAtDirection(ubo, glm::normalize(glm::vec3(1.0f, 0.01f, 0.0f)))); };
+        const auto overhead = [](const AtmosphereSkyUBO& ubo)
+        { return Luma(AtmosphereSky::EvaluateAtDirection(ubo, glm::vec3(0.0f, 1.0f, 0.0f))); };
+        const auto forest = over(0.1f);
+        const auto snow = over(0.8f);
+        // Light goes to and fro between snow and cloud: 1 / (1 - 0.8 x 0.6) = 1.9 times as much of it.
+        EXPECT_GT(overhead(snow), 1.4f * overhead(forest));
+        EXPECT_GT(low(snow), 0.6f * overhead(snow));
+        EXPECT_LT(low(forest), 0.45f * overhead(forest));
+
+        // Falling snow takes the light of clouds and land, so it veils a mountain in white, not in grey.
+        for (const glm::vec3& light : AtmosphereSky::FogLight(snow))
+        {
+            EXPECT_GT(Luma(light), 0.7f * overhead(snow));
+            EXPECT_NEAR(Luma(light), Luma(glm::vec3(snow.MeanLight)), 0.02f * Luma(light));
+        }
     }
 
     TEST(AtmosphereSkyMath, NoLineIsDrawnAlongTheHorizon)

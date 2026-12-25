@@ -64,7 +64,7 @@ namespace OloEngine
         glm::vec4 MoonDirection; // xyz = toward moon (unit), w = cos(angular radius the disk is drawn with)
         glm::vec4 NightParams;   // x = night blend, y = star intensity, z = moon intensity, w = night brightness
         glm::vec4 NightParams2;  // x = star rotation (rad), y = moon illuminated fraction,
-                                 // z = cloud coverage, w = cloud wetness
+                                 // z = cloud coverage, w = a closed cover at the horizon over overhead
         std::array<glm::vec4, ClearAir::SkyTable::kTexels> SkyAir;
         std::array<glm::vec4, ClearAir::SkyTable::kTexels> SkyHaze;
         std::array<glm::vec4, ClearAir::SkyTable::kTexels> SkyEven;

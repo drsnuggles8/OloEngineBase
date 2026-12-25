@@ -78,7 +78,7 @@ layout(std140, binding = 52) uniform AtmosphereSkyData {
     vec4 u_MoonDirection; // xyz = toward moon (unit), w = cos(angular radius the disk is drawn with)
     vec4 u_NightParams;   // x = night blend, y = star intensity, z = moon intensity, w = night brightness
     vec4 u_NightParams2;  // x = star rotation (rad), y = moon illuminated fraction,
-                          // z = cloud coverage, w = cloud wetness
+                          // z = cloud coverage, w = a closed cover at the horizon over overhead
     vec4 u_SkyAir[SKY_TEXELS];  // rgb = scattered once by air, without its phase function
     vec4 u_SkyHaze[SKY_TEXELS]; // rgb = scattered once by haze, without its phase function
     vec4 u_SkyEven[SKY_TEXELS]; // rgb = the even glow and the lit ground
@@ -133,11 +133,12 @@ vec3 clearAirSky(vec3 viewDir, float elevation)
 }
 
 // The light under a closed cloud cover: three times as bright overhead as at the
-// horizon (CIE standard overcast sky), and what the ground throws back of it.
+// horizon (CIE standard overcast sky) over dark land and more even over snow, and what
+// the ground throws back of it.
 // Mirrors AtmosphereSky::DaylightAtDirection.
 vec3 closedCover(vec3 viewDir, float elevation)
 {
-    return u_CloudCover.rgb * (elevation >= u_SunDisk.w ? (1.0 + 2.0 * max(viewDir.y, 0.0)) / 3.0 : u_CloudTint.w);
+    return u_CloudCover.rgb * (elevation >= u_SunDisk.w ? mix(u_NightParams2.w, 1.0, max(viewDir.y, 0.0)) : u_CloudTint.w);
 }
 
 vec3 daylight(vec3 viewDir, float elevation)

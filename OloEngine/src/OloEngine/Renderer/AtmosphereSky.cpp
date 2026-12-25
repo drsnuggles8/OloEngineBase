@@ -264,16 +264,24 @@ namespace OloEngine
         // third of it through, less when it is full of water (Kasten and Czeplak
         // 1980 measured a quarter on the mean overcast day). It is three times as
         // bright overhead as at the horizon: the CIE standard overcast sky, whose
-        // light on level ground is 7 pi / 9 of its radiance overhead.
+        // light on level ground is 7 pi / 9 of its radiance overhead. What the land throws
+        // back meets the cloud's underside, which returns three fifths of it from everywhere
+        // alike: over snow an overcast day is brighter, and nearly as bright at the horizon.
         constexpr f32 kPi = glm::pi<f32>();
         const f32 wetDarkens = 1.0f - 0.55f * wetness;
         const glm::vec3 above = sunlight * std::max(sunDir.y, 0.0f) + table.LevelLight * strength;
-        const glm::vec3 overhead = above * (0.35f * wetDarkens * 9.0f / (7.0f * kPi));
-        const f32 groundOverOverhead = air.GroundBrightness * 7.0f / 9.0f;
+        const f32 through = 0.35f * wetDarkens;
+        const f32 bounce = air.GroundBrightness * 0.6f;
+        const f32 onGround = through / (1.0f - bounce);
+        const f32 fromAbove = through * 9.0f / (7.0f * kPi);
+        const f32 returned = onGround * bounce / kPi;
+        const glm::vec3 overhead = above * (fromAbove + returned);
+        const f32 horizonOverOverhead = (fromAbove / 3.0f + returned) / (fromAbove + returned);
+        const f32 groundOverOverhead = onGround * air.GroundBrightness / kPi / (fromAbove + returned);
         ubo.CloudCover = glm::vec4(overhead, cover);
         ubo.CloudTint = glm::vec4(above * (0.7f * wetDarkens / kPi), groundOverOverhead);
-        // The cover's own mean: 2/3 of the overhead radiance above, the ground's below.
-        const glm::vec3 dayMean = glm::mix(table.MeanLight * strength, overhead * (0.5f * (2.0f / 3.0f + groundOverOverhead)), cover);
+        // The cover's own mean: half way between horizon and overhead above, the ground's below.
+        const glm::vec3 dayMean = glm::mix(table.MeanLight * strength, overhead * (0.5f * (0.5f * (1.0f + horizonOverOverhead) + groundOverOverhead)), cover);
 
         // ── Night ──
         // A zero or NaN vector points down (moon absent) rather than poisoning the bake.
@@ -288,7 +296,7 @@ namespace OloEngine
         ubo.NightParams2 = glm::vec4(std::isfinite(params.StarRotationRadians) ? params.StarRotationRadians : 0.0f,
                                      SanitizeClamped(params.MoonIlluminatedFraction, 0.0f, 1.0f, 0.5f),
                                      SanitizeClamped(params.CloudCoverage, 0.0f, 1.0f, 0.0f),
-                                     wetness);
+                                     horizonOverOverhead);
 
         // The night's mean, for the clouds: the gradient (a quarter of the way up
         // stands for the whole sphere), the moon's halo (cos^24 averages 1/50) and the
@@ -340,7 +348,7 @@ namespace OloEngine
         const auto light = [&ubo, horizon](const glm::vec3& direction, bool sky)
         {
             const glm::vec3 clear = ClearAir::SkyRadiance(ubo.SkyAir, ubo.SkyHaze, ubo.SkyEven, horizon, direction, glm::vec3(ubo.SunDirection));
-            const glm::vec3 cover = glm::vec3(ubo.CloudCover) * (sky ? (1.0f + 2.0f * std::max(direction.y, 0.0f)) / 3.0f : ubo.CloudTint.w);
+            const glm::vec3 cover = glm::vec3(ubo.CloudCover) * (sky ? glm::mix(ubo.NightParams2.w, 1.0f, std::max(direction.y, 0.0f)) : ubo.CloudTint.w);
             return glm::mix(clear, cover, ubo.CloudCover.w);
         };
         const glm::vec3 seen = light(viewDir, elevation >= horizon);
@@ -367,6 +375,11 @@ namespace OloEngine
         const f32 nightBlend = ubo.NightParams.x;
         const glm::vec3 night = nightBlend > 0.0f ? NightGradient(up, ubo) * ubo.NightParams.w : glm::vec3(0.0f);
 
+        // Under a closed cover fog and falling snow are lit from all round, by the clouds
+        // and by the land, and not by the strip of sky behind them.
+        const f32 coverAround = 0.5f * (0.5f * (1.0f + ubo.NightParams2.w) + ubo.CloudTint.w);
+        const glm::vec3 around = glm::vec3(ubo.CloudCover) * ((coverAround - glm::mix(ubo.NightParams2.w, 1.0f, up)) * ubo.CloudCover.w);
+
         std::array<glm::vec3, kFogLightSteps> light{};
         for (u32 i = 0; i < kFogLightSteps; ++i)
         {
@@ -377,7 +390,7 @@ namespace OloEngine
             const f32 cosTurn = std::clamp((cosAngle - up * sunUp) / std::max(level * sunLevel, 1.0e-4f), -1.0f, 1.0f);
             const f32 sinTurn = std::sqrt(std::max(1.0f - cosTurn * cosTurn, 0.0f));
             const glm::vec2 toward = (compass * cosTurn + aside * sinTurn) * level;
-            const glm::vec3 day = nightBlend < 1.0f ? DaylightAtDirection(ubo, glm::vec3(toward.x, up, toward.y)) : glm::vec3(0.0f);
+            const glm::vec3 day = nightBlend < 1.0f ? DaylightAtDirection(ubo, glm::vec3(toward.x, up, toward.y)) + around : glm::vec3(0.0f);
             light[i] = glm::max(glm::mix(day, night, nightBlend), glm::vec3(0.0f));
         }
         return light;
