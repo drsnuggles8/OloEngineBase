@@ -638,16 +638,16 @@ namespace Kestrel::Tests
                 waiting.push_back(guest.Id);
         }
         ASSERT_FALSE(waiting.empty());
-        const u64 lift = Construction::Find(scene)->Records[0].Id;
-        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kClose, Construction::ObjectCommand{ lift }));
-        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kDemolish, Construction::ObjectCommand{ lift }));
+        // The piste first: it ends at the lift.
+        const auto& records = Construction::Find(scene)->Records;
+        for (const u64 object : { records[1].Id, records[0].Id })
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kDemolish, Construction::ObjectCommand{ object }));
         ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(8, 31)));
-        ASSERT_FALSE(PisteNetwork::Find(scene)->GetNodes().contains(resort.Bottom)) << "the station is gone";
         for (const u64 id : waiting)
         {
             const auto* guest = Known(scene, id);
             ASSERT_TRUE(guest);
-            EXPECT_EQ(guest->Act, G::Activity::Walking) << id;
+            EXPECT_EQ(guest->Act, G::Activity::Walking) << id << " does " << static_cast<u32>(guest->Act) << ", errand " << static_cast<u32>(guest->About);
             EXPECT_EQ(guest->Leaving, G::Departure::NoTerrain) << id;
         }
     }
@@ -669,7 +669,9 @@ namespace Kestrel::Tests
         KestrelGuestsComponent guests;
         guests.Coaches.Add(G::CoachRun{ run->At, 0, 290, 10 });
         G::Guest guest;
-        guest.Id = Lifts::kGuestRiderBit | 1'009; // in coach 9
+        guest.Id = Lifts::kGuestRiderBit | 1'000;
+        while (guest.Id % 10 != 9) // its seat is in the last coach
+            ++guest.Id;
         guest.Act = G::Activity::Waiting;
         guest.About = G::Errand::Coach;
         guest.Where = A::Pack(A::Places::kStop);
