@@ -297,6 +297,11 @@ $candidate = ./scripts/steam/Build-KestrelPlaytest.ps1 -OutputRoot ./build-cache
     -BetaBranch playtest -OutputDir ./build-cached/playtest-steam-preview -WhatIf
 ```
 
+Before a candidate goes to the owner, a session that built none of its features plays the
+[player stories](../../OloEditor/KestrelProject/docs/validation/player-stories.md) in the packaged game.
+A *failed* story holds the delivery unless the owner takes the build as it is; an *unclear* one is named on its
+`READ-ME-FIRST.md`. No script asks for the results yet: do it by hand.
+
 Configure again after every commit before the Release build: the build ID and commit are
 captured at configure time. The builder refuses a candidate whose manifest (written from the
 editor's build identity) names a different commit than the checkout; `Test-KestrelPlaytest.ps1`
