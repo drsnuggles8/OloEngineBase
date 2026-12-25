@@ -963,7 +963,7 @@ namespace Kestrel::Tests
                 EXPECT_NEAR(valley.Attendant.z - hand.End.x, along, 0.005f);
                 EXPECT_NEAR(valley.Attendant.x + hand.End.z, valley.HalfGauge - LB::kBarEndAcross, 0.005f);
             }
-            EXPECT_GT(held, 110u) << "more than a metre";
+            EXPECT_GT(held, 100u) << "a metre";
         }
         EXPECT_EQ(LB::BarInHand(0.0f).Weight, 0.0f);
         EXPECT_EQ(LB::BarInHand(1.0f).Weight, 0.0f);

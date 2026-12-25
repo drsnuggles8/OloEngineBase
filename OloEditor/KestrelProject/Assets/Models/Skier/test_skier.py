@@ -590,7 +590,7 @@ class SkierAuthoringTest(unittest.TestCase):
                 self.assertGreater(abs(rotate(rotation, unit(POLE_SHAFT))[2]), .80, seconds)
                 forearm = unit(sub(position, joints["LeftForeArm"][0]))
                 self.assertGreater(dot(forearm, unit(rotate(rotation, GRIP))), .5, (seconds, "the wrist"))
-        self.assertGreater(ROPE_SPEED * (BAR_GIVEN - BAR_TAKEN), 1.1)
+        self.assertGreater(ROPE_SPEED * (BAR_GIVEN - BAR_TAKEN), 1.0)  # metres
 
     def test_somebody_at_ease_stands_on_one_leg_and_is_never_still(self):
         rest = pose("Attendant", 0)

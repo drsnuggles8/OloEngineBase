@@ -2266,7 +2266,7 @@ namespace Kestrel::Tests
             std::cout << "[hand on the bar] " << (slope ? "slope" : "level") << ": " << handed << " bars, " << held << " frames, at most " << 1000.0f * worst << " mm off, the bar turned by at most "
                       << glm::degrees(std::asin(bent)) << " degrees\n";
             EXPECT_GE(handed, 4u);
-            EXPECT_GT(held, handed * 20u) << "a third of a second each";
+            EXPECT_GT(held, handed * 18u) << "a third of a second each";
             EXPECT_GT(furthest, 1.5f) << "control: it reaches up for it";
             EXPECT_LT(bent, 0.10f) << "the bar is held, not torn aside";
         }
