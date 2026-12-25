@@ -961,6 +961,50 @@ namespace OloEngine::Tests
         GetScene().DestroyEntity(m_Caster);
     }
 
+    // The frozen eye is near enough for the plants' mesh, the drawn one so far that they are cards.
+    TEST_F(ShadowFamilyVisualEvidence, FrozenCullingKeepsThePlantsTheDrawnEyeShowsAsCards)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        AddFamily(Family::FoliageMesh);
+        SetLight(0);
+        Cast(false);
+        auto& layer = m_Caster.GetComponent<FoliageComponent>().m_Layers[0];
+        layer.MeshViewDistance = 35.0f;
+        layer.MeshFadeStartDistance = 30.0f;
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
+        Renderer3D::ApplyRendererSettings();
+        EditorCamera anchor(45.0f, static_cast<f32>(kWidth) / kHeight, 0.1f, 200.0f);
+        anchor.SetViewportSize(kWidth, kHeight);
+        anchor.SetPose({ 4, 10, 16 }, 0.0f, 0.45f);
+        EditorCamera observer(45.0f, static_cast<f32>(kWidth) / kHeight, 0.1f, 200.0f);
+        observer.SetViewportSize(kWidth, kHeight);
+        observer.SetPose({ 4, 14, 50 }, 0.0f, 0.3f);
+        const std::string cell = TestRenderBackend::EvidenceName("FoliageFrozenLevels") + "Deferred_";
+        const auto live = Capture(observer, cell + "live");
+        RunEditorFrames(anchor, 8, 0.0f);
+        Renderer3D::SetCullingCameraFrozen(true);
+        const auto frozen = Capture(observer, cell + "frozen");
+        Renderer3D::SetCullingCameraFrozen(false);
+        m_Caster.GetComponent<FoliageComponent>().m_Enabled = false;
+        const auto empty = Capture(observer, cell + "empty");
+        const auto differing = [](const EvidenceFrame& a, const EvidenceFrame& b)
+        {
+            u32 count = 0;
+            for (sizet at = 0; at + 3 < std::min(a.Pixels.size(), b.Pixels.size()); at += 4)
+            {
+                i32 delta = 0;
+                for (sizet channel = 0; channel < 3; ++channel)
+                    delta = std::max(delta, std::abs(static_cast<i32>(a.Pixels[at + channel]) - static_cast<i32>(b.Pixels[at + channel])));
+                count += delta > 16;
+            }
+            return count;
+        };
+        const u32 plants = differing(live, empty);
+        EXPECT_GT(plants, 100u) << "the frame shows no plants, so none could go missing";
+        EXPECT_LT(differing(live, frozen), plants / 20u);
+        GetScene().DestroyEntity(m_Caster);
+    }
+
     TEST_F(ShadowFamilyVisualEvidence, OffscreenTerrainStillCastsOntoTheVisibleReceiver)
     {
         OLO_ENSURE_GPU_OR_SKIP();

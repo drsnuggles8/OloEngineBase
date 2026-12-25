@@ -2055,6 +2055,18 @@ namespace OloEngine
 
     void FoliageRenderer::RebuildVertexArrays(LayerRenderData& data) const
     {
+        RebuildUncompactedVertexArrays(data);
+
+        // The GPU cull's arrays stream the SAME geometry over a different
+        // instance buffer, so a geometry change invalidates them too (issue
+        // #1235). Rebuilding here rather than at each call site is the same
+        // argument this function was split out for.
+        for (u32 slot = 0; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
+            RebuildCulledVertexArrays(data, slot);
+    }
+
+    void FoliageRenderer::RebuildUncompactedVertexArrays(LayerRenderData& data) const
+    {
         // The ref stream has to be bound into EVERY vertex array the layer
         // draws from, so the arrays
         // are rebuilt from the surviving geometry buffers rather than each call
@@ -2076,13 +2088,6 @@ namespace OloEngine
             if (data.AllRefs)
                 data.MeshVAO->AddInstanceBuffer(data.AllRefs);
         }
-
-        // The GPU cull's arrays stream the SAME geometry over a different
-        // instance buffer, so a geometry change invalidates them too (issue
-        // #1235). Rebuilding here rather than at each call site is the same
-        // argument this function was split out for.
-        for (u32 slot = 0; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
-            RebuildCulledVertexArrays(data, slot);
     }
 
     void FoliageRenderer::RebuildCulledVertexArrays(LayerRenderData& data, u32 slot) const
@@ -2125,7 +2130,10 @@ namespace OloEngine
             refs.Reset();
             m_Table.GetSource()->AppendRefs(static_cast<u32>(i), refs);
             layer.AllRefs = FoliageGPUCuller::CreateRefStream(static_cast<u32>(refs.Num()), refs.GetData());
-            RebuildVertexArrays(layer);
+            // Only the arrays that stream it. A shadow view gets here after the main view's draws
+            // were submitted, and those name the culled arrays. None names these two: a draw
+            // takes them only once AllRefs exists.
+            RebuildUncompactedVertexArrays(layer);
         }
     }
 
@@ -5047,6 +5055,18 @@ namespace OloEngine
         m_PreviousInfluenceBoxes = std::move(influenceBoxes);
     }
 
+    namespace
+    {
+        // How far the eye the cull measures from is from the one the vertex stages measure from, in
+        // metres. Zero unless the culling camera is frozen (#726).
+        [[nodiscard]] f32 CullEyeOffset()
+        {
+            return Renderer3D::IsCullingCameraFrozen()
+                       ? glm::distance(Renderer3D::GetCullViewPosition(), CommandDispatch::GetViewPosition())
+                       : 0.0f;
+        }
+    } // namespace
+
     FoliageGPUCuller::ViewInputs FoliageRenderer::MakeVsmClipCullInputs(const glm::mat4& worldViewProjection,
                                                                         const glm::vec3& mainViewWorldPosition,
                                                                         u32 clipLevel, const glm::ivec2& pageOffset,
@@ -5091,6 +5111,11 @@ namespace OloEngine
         // See Render(): the MAIN view, not the shadow camera.
         const glm::vec3 renderRelativeViewPos =
             MakePositionRelative(CommandDispatch::GetViewPosition(), Renderer3D::GetRenderOrigin());
+
+        // The cull measures a layer's range from the CULLING eye, the depth stages from the drawn
+        // one. With culling frozen (#726) they are apart: by this much longer, no plant the cull
+        // kept is dropped here. An uncompacted view then keeps a few too many.
+        const f32 eyeOffset = CullEyeOffset();
 
         const CullViewSlot& shadowView = m_CullSlots[shadowSlot];
         const bool shadowViewCulled = shadowCulled && shadowView.Active && shadowView.Resources.DrawArgs;
@@ -5165,10 +5190,10 @@ namespace OloEngine
                 // The range the cull gives this view, for the uncompacted fallback too: past it a plant is
                 // not drawn, so it casts nothing.
                 const bool shorter = m_CasterDistance > 0.0f && m_CasterDistance < draw.ViewDistance;
-                foliageUBOData.ViewDistance = shorter ? m_CasterDistance : draw.ViewDistance;
+                foliageUBOData.ViewDistance = (shorter ? m_CasterDistance : draw.ViewDistance) + eyeOffset;
                 if (impostor)
                 {
-                    foliageUBOData.FadeStart = shorter ? std::min(draw.FadeStart, 0.8f * m_CasterDistance) : draw.FadeStart;
+                    foliageUBOData.FadeStart = (shorter ? std::min(draw.FadeStart, 0.8f * m_CasterDistance) : draw.FadeStart) + eyeOffset;
                     foliageUBOData.ImpostorParams0 = glm::vec4(layer.Impostor.FramesPerAxis, layer.Impostor.Hemi ? 1.0f : 0.0f, layer.ImpostorStartDistance, layer.ImpostorTransitionBand);
                     foliageUBOData.ImpostorParams1 = glm::vec4(1.0f, layer.Impostor.Radius, 0.5f, 0.0f);
                     foliageUBOData.ImpostorAnchor = glm::vec4(layer.Impostor.Center, layer.SnowBySlope ? 1.0f : 0.0f);
@@ -6202,6 +6227,9 @@ namespace OloEngine
         layers.SetNum(tableLayers);
         parts.Reset();
         firstPart.Init(0u, m_Layers.Num());
+        // The vertex stages pick a plant's level from the drawn eye, so a frozen cull has to list it
+        // for every level that eye can give it.
+        const f32 eyeOffset = CullEyeOffset();
         TArray<LayerDraw> draws;
         for (i32 i = 0; i < std::min(tableLayers, m_Layers.Num()); ++i)
         {
@@ -6241,6 +6269,7 @@ namespace OloEngine
                     view.MiddleFrom = from(bands.MiddleStart, bands.MiddleEnd);
                     view.NearTo = reach(bands.MiddleStart, bands.MiddleEnd);
                 }
+                view.WidenBands(eyeOffset);
             }
             for (const LayerDraw& draw : draws)
             {

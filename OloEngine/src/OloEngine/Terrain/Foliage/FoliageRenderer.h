@@ -1171,6 +1171,9 @@ namespace OloEngine
         // has to be bound into EVERY vertex array the layer draws from, and a
         // capacity grow replaces it.
         void RebuildVertexArrays(LayerRenderData& data) const;
+        // Only VAO and MeshVAO, the two over AllRefs. The views' culled arrays, which submitted
+        // draws may name, stay.
+        void RebuildUncompactedVertexArrays(LayerRenderData& data) const;
         FFoliageRebuildTimings m_RebuildTimings;
         FFoliageGenerationLayerSpec PrepareLayerRenderData(LayerRenderData& data, const FoliageLayer& layer);
         using FRebuildLoads = TCancellableLoadSet<u64, Ref<FFoliageGenerationPayload>, Ref<FFoliageGenerationInput>>;

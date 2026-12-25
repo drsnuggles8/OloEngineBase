@@ -175,6 +175,7 @@ namespace OloEngine
             if (view.MaxDistance < 0.0f)
                 continue;
             const f32 meshTo = std::max(view.NearTo, view.MiddleTo);
+            const u64 levels = view.MiddleTo >= 0.0f && view.PictureFrom <= view.NearTo ? 3u : 2u;
             for (const FFoliageTreeTile& tile : table.GetTiles(static_cast<u32>(i)))
             {
                 // The chunk pass's test over a box that holds every chunk box of the tile.
@@ -184,7 +185,7 @@ namespace OloEngine
                 const f32 distance = glm::length(glm::clamp(inputs.DistanceOrigin, box.Min, box.Max) - inputs.DistanceOrigin) * inputs.MinStretch;
                 if (distance > view.MaxDistance || !inputs.ViewFrustum.IsBoundingBoxVisible(box))
                     continue;
-                refs += distance <= meshTo ? 2u * static_cast<u64>(tile.Plants) : tile.Plants;
+                refs += distance <= meshTo ? levels * static_cast<u64>(tile.Plants) : tile.Plants;
             }
         }
         return static_cast<u32>(std::min<u64>(refs, MostRefs(table.GetHeader().RowCount)));

@@ -150,6 +150,16 @@ namespace OloEngine
             f32 MiddleFrom = 0.0f;
             f32 MiddleTo = -1.0f;
             f32 PictureFrom = 0.0f;
+            // Hold for an eye up to `metres` away from the one the cull measures from.
+            void WidenBands(f32 metres)
+            {
+                if (NearTo >= 0.0f)
+                    NearTo += metres;
+                MiddleFrom -= metres;
+                if (MiddleTo >= 0.0f)
+                    MiddleTo += metres;
+                PictureFrom -= metres;
+            }
             // How far away a plant one metre tall is still drawn (FoliageLod::ScreenReach), 0 = no
             // limit. Not part of what a stream is sized for: it changes with the resolution, and
             // it only ever leaves plants out.
@@ -257,10 +267,11 @@ namespace OloEngine
         // small turn does not immediately overflow.
         static constexpr u32 kMinStreamCapacity = 4096;
 
-        // The refs `plants` plants can need: a plant inside a hand-over is in two levels.
+        // The refs `plants` plants can need: a plant inside a hand-over is in two levels, and in
+        // all three while the bands are widened (LayerView::WidenBands).
         [[nodiscard]] static constexpr u32 MostRefs(u32 plants)
         {
-            return plants > (~0u >> 1u) ? ~0u : 2u * plants;
+            return plants > ~0u / 3u ? ~0u : 3u * plants;
         }
 
         // The capacity a stream gets for `refs` expected refs: half

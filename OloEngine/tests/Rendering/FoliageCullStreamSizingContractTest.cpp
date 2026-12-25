@@ -58,8 +58,8 @@ namespace OloEngine::Tests
 
     TEST(FoliageCullStreamSizing, CapacityNeverExceedsTheLayerNorDropsBelowTheFloor)
     {
-        // Ceiling: no cull can write more refs than two a plant.
-        EXPECT_EQ(FoliageGPUCuller::MostRefs(179'000u), 358'000u);
+        // Ceiling: no cull can write more refs than one a plant and level.
+        EXPECT_EQ(FoliageGPUCuller::MostRefs(179'000u), 537'000u);
         EXPECT_EQ(FoliageGPUCuller::MostRefs(~0u), ~0u);
         EXPECT_EQ(FoliageGPUCuller::StreamCapacityFor(300'000u, 358'000u), 358'000u);
         EXPECT_EQ(FoliageGPUCuller::StreamCapacityFor(~0u, 358'000u), 358'000u);
@@ -219,6 +219,42 @@ namespace OloEngine::Tests
             return count;
         }
     } // namespace
+
+    // A frozen cull (#726) measures from one eye and the vertex stages from another. Every level the
+    // second eye gives a plant has to be in the list the first one made.
+    TEST(FoliageCullStreamSizing, WidenedBandsHoldEveryLevelTheOtherEyeGives)
+    {
+        FoliageGPUCuller::LayerView bands;
+        bands.NearTo = 12.0f;
+        bands.MiddleFrom = 9.0f;
+        bands.MiddleTo = 40.0f;
+        bands.PictureFrom = 30.0f;
+        const auto levels = [](const FoliageGPUCuller::LayerView& view, f32 distance) // FoliagePlantMark.comp
+        {
+            return (distance <= view.NearTo ? 1u : 0u) | (distance >= view.MiddleFrom && distance <= view.MiddleTo ? 2u : 0u) |
+                   (distance >= view.PictureFrom ? 4u : 0u);
+        };
+        constexpr f32 kApart = 25.0f;
+        auto widened = bands;
+        widened.WidenBands(kApart);
+        u32 lostWithout = 0;
+        for (u32 cull = 0; cull <= 90; ++cull)
+        {
+            for (u32 drawn = cull > 25 ? cull - 25 : 0; drawn <= cull + 25; ++drawn)
+            {
+                const u32 wanted = levels(bands, static_cast<f32>(drawn));
+                EXPECT_EQ(wanted & ~levels(widened, static_cast<f32>(cull)), 0u) << cull << " m and " << drawn << " m";
+                lostWithout += (wanted & ~levels(bands, static_cast<f32>(cull))) != 0u;
+            }
+        }
+        EXPECT_GT(lostWithout, 0u) << "the bands as they are have to lose plants, or this shows nothing";
+
+        // Levels a view does not draw stay out.
+        FoliageGPUCuller::LayerView cardsOnly;
+        cardsOnly.WidenBands(kApart);
+        EXPECT_EQ(levels(cardsOnly, 0.0f), 4u);
+        EXPECT_EQ(levels(cardsOnly, 60.0f), 4u);
+    }
 
     TEST(FoliageCullStreamSizing, ACameraCutFromTheOpeningViewGrowsTheSlotBeforeTheCull)
     {
