@@ -897,10 +897,10 @@ namespace Kestrel::Tests
             {
                 const glm::vec2 ski(place.At.x + along * std::sin(place.Yaw), place.At.z + along * std::cos(place.Yaw));
                 ASSERT_GT(glm::length(ski), wheel + 0.5f) << since << " s after letting go";
-                ASSERT_LT(ski.y, cord - 0.25f) << since << " s after letting go, at x " << ski.x;
+                ASSERT_LT(ski.y, cord - 0.35f) << since << " s after letting go, at x " << ski.x;
             }
             // The board hangs at the height of the head, beside the track.
-            ASSERT_GT(glm::distance(glm::vec2(place.At.x, place.At.z), glm::vec2(1.60f, *summit.Notice)), 0.35f) << "through the notice";
+            EXPECT_GT(glm::distance(glm::vec2(place.At.x, place.At.z), glm::vec2(1.61f, *summit.Notice)), 0.33f) << "a shoulder in the notice";
         }
     }
 

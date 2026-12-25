@@ -790,13 +790,13 @@ namespace Kestrel::LiftBoarding
                 plan.Footprint = { -3.2f, -3.4f, 3.2f, 4.5f };
                 break;
             case Kind::RopeTow:
-                // Let go before the notice and turn aside right after it, round its post (#2284): the tips of
-                // the skis stay clear of the wheel and of the cord that stops the engine.
+                // Let go before the notice and turn aside past it (#2284): shoulders clear of its board, the tips
+                // of the skis clear of the wheel and of the cord that stops the engine.
                 plan.Notice = -2.53f;
                 plan.Release = -3.55f;
                 plan.Path.Add(Snow(g + 0.29f, plan.Release));
-                plan.Path.Add(Snow(g + 0.29f, -2.35f));
-                plan.Path.Add(Snow(g + 0.9f, -1.75f));
+                plan.Path.Add(Snow(g + 0.29f, -1.9f));
+                plan.Path.Add(Snow(g + 1.1f, -1.7f));
                 plan.Path.Add(Snow(g + 3.0f, -1.45f));
                 plan.Straight = 1.1f;
                 plan.Footprint = { -1.8f, -2.8f, 2.4f, 4.1f };
