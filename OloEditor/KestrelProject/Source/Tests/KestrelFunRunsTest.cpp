@@ -353,7 +353,8 @@ namespace Kestrel::Tests
                 stands({ slice.Path.x, slice.Path.z });
             }
             stands({ hut.x, hut.z });
-            const glm::vec2 beside = glm::vec2(hut.x, hut.z) + glm::vec2(-60.0f, 0.0f);
+            const glm::vec3 start = world.FunRuns.Tracks.at(id).Slices[0].Position; // far from the village
+            const glm::vec2 beside = glm::vec2(start.x, start.z) + glm::vec2(-40.0f, 0.0f);
             EXPECT_FALSE(IsForestCleared(data->GetForestClearings(), beside - glm::vec2(corner.x, corner.z))) << "and nowhere else";
         }
         EXPECT_GT(checked, 600u);
