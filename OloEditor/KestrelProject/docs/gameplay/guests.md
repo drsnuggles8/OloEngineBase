@@ -292,7 +292,8 @@ At a lift with nobody waiting the next carrier is the guest's own and can come w
 ends its run on the way to the mark, as far along as it has to be. One who has just arrived, or comes out of a building,
 comes into the picture as near as it has to be. One who gets off another lift there hurries over.
 
-Left for #1928: speeds 1 to 5, which still show a guest standing until its tick ends.
+Left for #1928: speeds 1 to 5, which still show a guest standing until its tick ends, up to six real seconds at speed 1
+(ten simulated seconds a second since #2283). They do not look ahead: at speed 1 that would copy the world every six seconds.
 A picture mode (#2183) can use `Clock::IsWatching` and the watch speed as they are.
 
 Guests who stand about elsewhere stay longer in such a pose, and do not talk, as nobody is known to stand beside them. In the
@@ -316,8 +317,8 @@ and the end at the lift, and one skier from the top to the lift, from close, nor
 
 What this cannot show: the clock moves in ticks of 60 s, and a guest's choice inside one is known at its end. A guest who
 reaches a lift with nobody waiting joins and boards inside one tick and is first seen on its carrier. #1928's
-interpolation between two ticks is where that ends. At speed 1 a second of the lift is a sixtieth of a second on screen,
-so a boarding is over in about a tenth of a second.
+interpolation between two ticks is where that ends. At speed 1 a second of the lift is a tenth of a second on screen,
+so a boarding is over in less than a second.
 
 **Invariance.** `KestrelInvariance` replays every scenario with the crowd presenting before each step, with the
 camera still and moving (`*_GuestCrowd`, `*_GuestCrowdMovingCamera`), to the recorded digest. `GuestCrowd.*` in

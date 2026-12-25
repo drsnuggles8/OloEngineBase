@@ -41,7 +41,8 @@ namespace Kestrel
     {
         constexpr u64 kMicrosPerSecond = 1'000'000;
         // The least cap on how fast the shown sun moves, in game hours per real
-        // second (PresentClockSystem).
+        // second (PresentClockSystem). Its own number: slower speeds (#2283) must not
+        // make the sun take longer to catch up after an advance.
         constexpr f32 kSolarHandoffHoursPerSecond = 6.0f;
 
         [[nodiscard]] u64 SaturatingAdd(u64 a, u64 b) noexcept
@@ -446,8 +447,8 @@ namespace Kestrel
                 auto& timeOfDay = driven.GetComponent<TimeOfDayComponent>();
                 const auto* geo = GeoReference::FindReference(scene);
                 // The shown sun follows the calendar's hour forward, never
-                // faster than a cap: at least speed 5's tempo (six game hours
-                // per real second) and twice the clock's own rate. Every
+                // faster than a cap: at least six game hours per real second,
+                // speed 5's tempo and twice the clock's own rate. Every
                 // numbered speed moves slower than that, so there the sun is
                 // the calendar's own hour, night included (D-13). An advance
                 // as fast as possible jumps days per frame, or ends inside one

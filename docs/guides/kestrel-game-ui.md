@@ -282,7 +282,7 @@ A theme also has a **form** (`KestrelForm`): how its parts are cut and laid out.
 
 | Theme | Form | Parts |
 | --- | --- | --- |
-| Glacier Instrument (default) | `Instrument` | rounded glass cards, pills, icon tiles |
+| Glacier Instrument | `Instrument` | rounded glass cards, pills, icon tiles |
 | Alpine Enamel | `Signs` | enamelled signs (#2095): arrows on a signpost, notched plates, discs, triangles; the queue counted out in figures |
 | Timber & Brass | `Boards` | larch boards under a snowy gable (#2095): one beam for the readouts, brass knobs on a board, a dial for the speeds, lamps for the states |
 | Map & Notebook | `Notebook` | paper (#2095): a walking map with slips and a date stamp, torn pages, cloth index tabs, luggage tags for buttons, a pencil ring round what is chosen, a yellow crayon under the pointer |

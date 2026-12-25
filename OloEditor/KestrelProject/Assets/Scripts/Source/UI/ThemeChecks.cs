@@ -334,7 +334,7 @@ namespace Kestrel.UI
 
         private static void EveryPresetDefinesEveryToken()
         {
-            ExpectEqual(KestrelThemeId.GlacierInstrument, KestrelThemePresets.Default.Id, "Glacier Instrument is the default theme");
+            ExpectEqual(KestrelThemeId.AlpineEnamel, KestrelThemePresets.Default.Id, "Alpine Enamel is the default theme");
             ExpectEqual(4, KestrelThemePresets.All.Count, "every approved theme exists as a preset");
 
             var ids = new HashSet<KestrelThemeId>();

@@ -1552,13 +1552,15 @@ namespace Kestrel::Tests
         };
 
         // Every speed (1 to Clock::kMaxSpeed, and the watch speed), every way of pacing that must not matter.
+        // The numbered speeds in steps of a tenth of a second: at speed 1's ten simulated seconds a
+        // real one (#2283), a trace of days in frames of 1/60 s would be half a million a day.
         const InvarianceVariant kVariants[] = {
             { "Headless" },
-            { "Speed1", GameReplayPace::Level, 1 },
-            { "Speed2", GameReplayPace::Level, 2 },
-            { "Speed3", GameReplayPace::Level, 3 },
-            { "Speed4", GameReplayPace::Level, 4 },
-            { "SpeedMax", GameReplayPace::Level, Clock::kMaxSpeed },
+            { .Name = "Speed1", .Pace = GameReplayPace::Level, .Level = 1, .StepSeconds = 0.1f },
+            { .Name = "Speed2", .Pace = GameReplayPace::Level, .Level = 2, .StepSeconds = 0.1f },
+            { .Name = "Speed3", .Pace = GameReplayPace::Level, .Level = 3, .StepSeconds = 0.1f },
+            { .Name = "Speed4", .Pace = GameReplayPace::Level, .Level = 4, .StepSeconds = 0.1f },
+            { .Name = "SpeedMax", .Pace = GameReplayPace::Level, .Level = Clock::kMaxSpeed, .StepSeconds = 0.1f },
             // With people on screen, who look two ticks ahead of the clock (#2182). At its one
             // simulated second a real one, a trace of days would be millions of display frames.
             { "WatchSpeed", GameReplayPace::Level, Clock::kWatchSpeed, std::nullopt, false, std::nullopt, false, true, false, 4.0f },
@@ -1573,7 +1575,7 @@ namespace Kestrel::Tests
             { "GuestCrowd", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, false, true },
             { "GuestCrowdMovingCamera", GameReplayPace::AsFastAsPossible, 0, std::nullopt, true, std::nullopt, false, true },
             { "GuestFlow", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, false, false, true },
-            { "GuestFlowSpeed1MovingCamera", GameReplayPace::Level, 1, std::nullopt, true, std::nullopt, false, false, true },
+            { "GuestFlowSpeed1MovingCamera", GameReplayPace::Level, 1, std::nullopt, true, std::nullopt, false, false, true, 0.1f },
         };
 
         // What a placed overlay projects, without a renderer to make one.
