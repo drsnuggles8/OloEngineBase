@@ -1321,7 +1321,9 @@ add_executable(OloEngine-Tests
 		# #1533: FoliageLayer::CastShadows round-trips, and an older file casts.
 		SaveGame/FoliageShadowCasterSaveLoadTest.cpp
 		SaveGame/FoliageLodTransitionSaveLoadTest.cpp
+		SaveGame/StubTexture2D.h
 		SaveGame/TerrainMaterialSaveLoadTest.cpp
+		SaveGame/AuthoredFieldsSaveLoadTest.cpp
 		SaveGame/DestructibleComponentSaveLoadSanitizeTest.cpp
 		SaveGame/SaveFileWorldDatabaseTest.cpp
 		# Navigation Tests
