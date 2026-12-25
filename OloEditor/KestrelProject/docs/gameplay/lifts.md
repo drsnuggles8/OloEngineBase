@@ -153,7 +153,7 @@ queue: the next carrier, then the seats the queue ahead needs at its loading sha
 counted), `OnLine`,
 `LengthMetres`, `RiseMetres`, `RideSeconds`, and today's `BoardedToday`, `TurnedAwayToday`,
 `SeatsOfferedToday`, `SeatsMissedToday`, `AverageWaitSecondsToday` and `CostToday`, with `CostPerHour` and
-`PowerWatts` and `Staff` (0 or 1 assigned).
+`PowerWatts`, `Staff` (0 or 1 assigned) and `GuestsADay` ([about how many guests](guests.md#lifts) it keeps moving in a day without a long queue, #2293).
 `Kestrel.LiftPolicy` publishes `Staffing`, `OperatorLimit`, `Hired`, `OnDuty` (currently paid),
 `HourlyWage`, `UnpostedWages`, `LoadingDisruption` and `UnpostedCost` (machine costs only). The day's figures
 reset at midnight. The [Guests overlay and the panel's queue section](guests.md#flow-overlay) (#1861) show the same figures.
