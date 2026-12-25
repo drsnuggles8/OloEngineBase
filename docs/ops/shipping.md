@@ -285,6 +285,70 @@ close on its own.
 
 ## KESTREL playtest candidate
 
+One command builds, packs and checks both ZIPs from the checked-out commit and puts them where the owner
+plays, `D:/Playtest/KESTREL-<checkpoint>-<date>/` (`-Destination` names another folder):
+
+```powershell
+./scripts/steam/New-KestrelCandidate.ps1 -Checkpoint CP2 -HiddenDesktop
+```
+
+The folder then holds both ZIPs, the playtest unpacked in `Playtest/`, the `symbols/` that read a crash of this
+build, and `READ-ME-FIRST.md`. The script writes the parts of that page that never change and marks the rest
+with *TO WRITE*: what to try, what is new, what is not good yet. Give a finished page with `-Page`.
+
+`-Checkout <folder>` builds another checkout with this one's scripts: a frozen checkpoint keeps its code and still
+gets today's checks.
+
+The script warns when the commit is not in `origin/master` as last fetched, and goes on: builds for the owner come from
+master, but a branch can be packed to try the packing.
+
+It needs a clean checkout, Python and an empty target on a drive that exists, and stops at the first problem. Nothing is copied before every check has passed, and a copy that fails is removed again: the
+builders' own refusals (below), every texture of an imported material in the pack
+(`check_asset_pack.py`), and `Test-KestrelPlaytest.ps1` and `Test-KestrelBenchmark.ps1` on the ZIPs. About
+45 minutes with a warm compiler cache.
+
+- **`-HiddenDesktop`** adds the launcher, save and load, menu round trip and First Descent checks on Vulkan and
+  OpenGL. The game runs windowed on a Win32 desktop that is never switched to (`hidden_desktop.py`), so it does not
+  disturb whoever uses the PC. The run ends itself if a window or the focus reaches the visible desktop. Claim
+  the GPU first.
+- **Not on a hidden desktop:** `-Settings`, the benchmark, full screen, a display mode or vertical sync. They need
+  the word of the person at the PC.
+- **Pictures of the packaged game** work there on Vulkan (`hidden_desktop.py --steps`). On OpenGL the window keeps showing
+  its splash; take those from the windowless captures of `Kestrel-Tests`.
+
+**The tests of a candidate** run on its exact commit, in Release, with [gtest_sweep.py](../../scripts/gtest_sweep.py) under a
+correctness claim. With three processes on the RTX 4090 PC: KESTREL 3 minutes, Vulkan 3, OpenGL about 90. The candidate
+script does not build them. Run all of this in the folder the candidate was built from, so in `-Checkout`'s folder if you gave
+one, after the candidate script has configured it. A commit from before `gtest_sweep.py` needs that script's full path in this checkout.
+
+```powershell
+foreach ($target in 'Kestrel-Tests', 'OloEngine-Tests') {
+    pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command `
+        "cmake --build build-cached --target $target --config Release --parallel 6"
+}
+$tests = 'build-cached/OloEngine/tests/Release/OloEngine-Tests.exe'
+python scripts/gtest_sweep.py build-cached/GameModule/KestrelProject/Release/Kestrel-Tests.exe --out build-cached/sweep/kestrel
+python scripts/gtest_sweep.py $tests --cwd OloEditor --out build-cached/sweep/vk --per-suite `
+    --filter-file OloEngine/tests/vulkan_scene_filter.txt -- --olo-rhi=vulkan --olo-require-vulkan
+python scripts/gtest_sweep.py $tests --cwd OloEditor --out build-cached/sweep/gl --single 'Vulkan|GpuPathTracerDevice' `
+    --last 'Dog|Groom|Breed|Fox|Hair|Fur|Skin|Drift'
+python scripts/gtest_sweep.py $tests --cwd OloEditor --out build-cached/sweep/again --workers 1 --failed build-cached/sweep/gl/results.json --repeat 3
+```
+
+A process that ends badly outside a case, for example in a suite's teardown, fails the sweep too. `--failed` cannot
+repeat that: read the log named under `DONE`. *used no Vulkan* there is not a failure: with `--per-suite` a suite that needs no
+device, or skips, runs alone, and `--olo-require-vulkan` fails the sweep only when no process used Vulkan.
+
+What the CP1 night taught:
+
+- **Look at the packaged game after Continue**, beside a new game. CP1's ground had lost its snow after every load,
+  and no test and no launcher check saw it.
+- **Keep the PC quiet during a sweep.** Tests with a 30 s limit fail beside a compile or a render and pass alone.
+- **A fix changes the commit**, so editor and runtime are built and both ZIPs packed again: plan an hour.
+- **A packed material tries the recorded source path first.** On the PC that cooked it a missing texture therefore looks fine.
+
+### The steps by hand
+
 Build a Windows Release editor and runtime with the KESTREL native module and C# enabled.
 Run these commands from the repository root in an x64 Visual Studio developer shell.
 
@@ -332,7 +396,7 @@ shipped C# assembly and asserts exit code 0. On a PC with graphics support, pass
 `-Backend OpenGL` or `-Backend Vulkan` to exercise actual presentation and
 the launcher script and verify the resulting local session report. That run starts
 the launcher on its Credits page (`--playtest-credits`) and requires it to show every
-entry of the packaged `Credits.yaml` without scrolling, and requires the same content fingerprint in the
+entry of the packaged `Credits.yaml`, and requires the same content fingerprint in the
 log, the launcher and the report. Headless verification opens no world, so it loads no
 content and checks no fingerprint.
 
