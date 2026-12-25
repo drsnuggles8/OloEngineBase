@@ -216,6 +216,20 @@ namespace Kestrel::Problems
                 Phase = Calendar::PhaseAt(Now, clock ? Clock::ConfigOf(*clock) : CalendarConfig{});
             }
 
+            mutable std::optional<PisteNetwork::AvailabilityProvider> Availability;
+
+            // Whether a stretch and both its ends are open to guests, but for the patrol.
+            [[nodiscard]] bool IsStretchOpen(PisteNetwork::Id id, const PisteNetwork::Link& stretch) const
+            {
+                if (!Ways)
+                    return false;
+                if (!Availability)
+                    Availability = PisteNetwork::MakeAvailabilitySnapshot(World, *Ways);
+                const auto open = [this](PisteNetwork::ElementKind kind, PisteNetwork::Id element)
+                { return (*Availability)(kind, element).State == PisteNetwork::Availability::Open; };
+                return open(PisteNetwork::ElementKind::Segment, id) && open(PisteNetwork::ElementKind::Node, stretch.From) && open(PisteNetwork::ElementKind::Node, stretch.To);
+            }
+
             // The operated lift of a construction record, or null.
             [[nodiscard]] const Lifts::Lift* LiftOf(u64 record) const
             {
@@ -441,39 +455,27 @@ namespace Kestrel::Problems
             if (!reading.Watch || !reading.Ways)
                 return;
             const KestrelPatrolComponent& patrol = *reading.Watch;
-            const Patrol::RunSweep* least = nullptr;
-            auto state = Patrol::SweepState::Closed;
+            if (!patrol.Started)
+                return;
+            std::optional<Patrol::RunSweep> least;
             bool held = false;
-            // The patrol has not looked at a stretch that opened within this tick: guests are kept off it already.
-            std::optional<PisteNetwork::AvailabilityProvider> availability;
-            const auto opensNow = [&](PisteNetwork::Id id, const PisteNetwork::Link& stretch)
-            {
-                if (!availability)
-                    availability = PisteNetwork::MakeAvailabilitySnapshot(reading.World, *reading.Ways);
-                const auto open = [&](PisteNetwork::ElementKind kind, PisteNetwork::Id element)
-                { return (*availability)(kind, element).State == PisteNetwork::Availability::Open; };
-                return open(PisteNetwork::ElementKind::Segment, id) && open(PisteNetwork::ElementKind::Node, stretch.From) && open(PisteNetwork::ElementKind::Node, stretch.To);
-            };
             for (const auto& [id, corridor] : reading.Ways->GetCorridors())
             {
                 if (corridor.Edge.ConstructionObject != run.Id)
                     continue;
-                const auto* sweep = Patrol::FindRun(patrol, id);
-                if (!sweep || !patrol.Started)
-                    continue;
-                const bool holds = Patrol::HoldsRun(patrol, id);
-                const auto now = sweep->State == Patrol::SweepState::Closed && holds && opensNow(id, corridor.Edge) ? Patrol::SweepState::Pending : sweep->State;
-                if (!least || now < state)
-                {
+                const auto* known = Patrol::FindRun(patrol, id);
+                Patrol::RunSweep sweep = known ? *known : Patrol::RunSweep{ id };
+                // The patrol notes it at its next look only, and that can be after a pause or in the morning.
+                if (sweep.State == Patrol::SweepState::Closed && reading.IsStretchOpen(id, corridor.Edge))
+                    sweep.State = Patrol::SweepState::Pending;
+                if (!least || sweep.State < least->State)
                     least = sweep;
-                    state = now;
-                }
-                held = held || holds;
+                held = held || Patrol::HoldsRun(patrol, id);
             }
             if (!least)
                 return;
             const bool liftsOpen = reading.Phase == OperatingPhase::LiftsOpen;
-            if (auto sweep = Of(state, held, !patrol.AutomaticCrew && patrol.Patrollers == 0, liftsOpen))
+            if (auto sweep = Of(least->State, held, !patrol.AutomaticCrew && patrol.Patrollers == 0, liftsOpen))
             {
                 // An order not to wait, or no sweeps at all, is the player's word.
                 if (sweep->Cause == Cause::Unswept && (least->Order == Patrol::SweepOrder::Waived || patrol.Sweeps == static_cast<u32>(Patrol::SweepPolicy::Off)))

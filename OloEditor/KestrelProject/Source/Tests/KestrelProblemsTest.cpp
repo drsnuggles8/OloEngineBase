@@ -510,6 +510,15 @@ namespace Kestrel::Tests
         ASSERT_FALSE(about.IsEmpty());
         EXPECT_EQ(about[0].Cause, Cause::SweepPending) << about[0].Why.ToView();
         EXPECT_EQ(about[0].Level, Level::Note) << "guests are kept off it while the lifts run, and the crew is on its way";
+        // Before the patrol has looked at a piste that has just opened, or has a record of a new one: the same.
+        auto& patrol = *P::Find(scene);
+        for (auto& sweep : patrol.Runs)
+            sweep.State = P::SweepState::Closed;
+        ExpectSaid(scene, mountain.Run, Cause::SweepPending, Level::Note, P::Describe(P::SweepState::Pending, true));
+        patrol.Runs.Reset();
+        ExpectSaid(scene, mountain.Run, Cause::SweepPending, Level::Note, P::Describe(P::SweepState::Pending, true));
+        patrol.AutomaticCrew = false;
+        ExpectSaid(scene, mountain.Run, Cause::Unswept, Level::Warning, P::Describe(P::SweepState::Pending, false));
     }
 
     // A hurt skier nobody has reached is the worst thing in the list, at its piste.

@@ -140,7 +140,6 @@ namespace Kestrel.UI
             string time = calendar is ResortCalendar known && run.At != 0 ? HudFormat.Time(known.DateOf(run.At)) : null;
             string sweep = run.State switch
             {
-                Sweep.Closed => "Swept once it opens",
                 Sweep.Sweeping => time == null ? "Being swept" : run.Held ? $"Being swept, opens {time}" : $"Being swept until {time}",
                 Sweep.Swept => time == null ? "Swept today" : $"Swept at {time}",
                 _ => "Not swept yet" // why that matters is the panel's summary (#2177)
