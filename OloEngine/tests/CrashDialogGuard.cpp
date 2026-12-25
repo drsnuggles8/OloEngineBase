@@ -26,6 +26,7 @@
 #include "CrashDialogGuard.h"
 
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Debug/CrashReporterPlatform.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -62,6 +63,7 @@ namespace
     std::atomic<bool> s_DumpWritten{ false };
 
     // Straight to the handle: the crashing thread may hold the CRT's stream lock.
+    // It takes little stack: an overflow may have left little.
     void WriteStderr(std::string_view text) noexcept
     {
         const HANDLE handle = ::GetStdHandle(STD_ERROR_HANDLE);
@@ -219,19 +221,27 @@ namespace
             // ends the process. This thread's own: the dump is written, or crashed.
             for (int i = 0; owner != self && !s_DumpDone.load() && i < 600; ++i)
                 ::Sleep(100);
+            if (!s_DumpDone.load())
+                WriteStderr(owner == self ? "[ CRASH DUMP ] NOT WRITTEN: the thread writing it crashed\n"
+                                          : "[ CRASH DUMP ] NOT WRITTEN: another thread's dump took over 60 s\n");
             return s_DumpWritten.load();
         }
 
         s_Job.Exception = exception;
         s_Job.ThreadId = crashedThread;
-        // A stack overflow left this thread a page or two; borrow another's stack.
+        // A stack overflow left this thread little stack; borrow another's.
         // Only then: a new thread needs the loader lock, which a crash may hold.
         HANDLE helper = nullptr;
         if (self == crashedThread && exception->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW)
+        {
+            // First, and with next to no stack: if the rest dies, the output says of what.
+            WriteStderr("[ CRASH DUMP ] stack overflow; without another line here no dump was written\n");
             helper = ::CreateThread(nullptr, 0, RunDumpJob, nullptr, 0, nullptr);
+        }
         if (helper != nullptr)
         {
-            (void)::WaitForSingleObject(helper, 90'000);
+            if (::WaitForSingleObject(helper, 90'000) != WAIT_OBJECT_0)
+                WriteStderr("[ CRASH DUMP ] NOT WRITTEN: the dump thread did not end within 90 s\n");
             ::CloseHandle(helper);
         }
         else
@@ -306,6 +316,9 @@ namespace
     bool Install()
     {
         ReadCommandLine();
+        // Also links the callback that does this for every other thread.
+        if (!OloEngine::CrashReporterPlatform::KeepStackForCrashHandler())
+            WriteStderr("[ CRASH DUMP ] no stack kept for the crash handler: a stack overflow may leave no dump\n");
         // The engine's own assert box. The test mains turn it off too, but only
         // after start-up, and the fuzzers have no main of their own.
         OloEngine::SetAssertDialogsEnabled(false);
