@@ -252,6 +252,8 @@ namespace OloEngine::Tests::Film
             chair.Transform = glm::translate(glm::mat4(1.0f), glm::vec3(x, 30.0f, 0.0f));
             group.Instances.Add(chair);
         }
+        // Instances are in world space: the entity's own transform does not move them.
+        chairs.GetComponent<TransformComponent>().Translation = { 100, 0, 0 };
         std::string reason;
         CameraFollow follow{ .Entity = "Lift carriers", .Instance = 1u };
         const auto target = FindTarget(*scene, follow, reason);
@@ -412,6 +414,16 @@ namespace OloEngine::Tests::Film
         hut.AddComponent<MeshComponent>(mesh);
         EXPECT_TRUE(Says(at({ 130, 122, 126 }), "the box of the object 'Hut'"));
         EXPECT_EQ(at({ 133, 122, 126 }), "");
+        // An instance's box stands where the instance does, not offset by its entity's transform.
+        Entity gondolas = scene->CreateEntity("Gondolas");
+        gondolas.GetComponent<TransformComponent>().Translation = { 500, 0, 0 };
+        auto& group = gondolas.AddComponent<InstancedMeshComponent>();
+        group.MeshSource = mesh;
+        InstanceData gondola;
+        gondola.Transform = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(140, 120, 140)), glm::vec3(2.0f));
+        group.Instances.Add(gondola);
+        EXPECT_TRUE(Says(at({ 141, 121, 141 }), "the box of the object 'Gondolas'"));
+        EXPECT_EQ(at({ 641, 121, 141 }), "");
         Clearance allowed(*scene, 0.5f, { "Hut" });
         EXPECT_TRUE(allowed.Check({ 130, 122, 126 }).empty());
     }
