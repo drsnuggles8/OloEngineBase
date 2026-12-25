@@ -27,6 +27,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Snow/SnowSurfaceMap.h"
+#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 
@@ -34,6 +35,7 @@
 #include <stb_image/stb_image_write.h>
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <string>
@@ -119,6 +121,10 @@ namespace OloEngine::Tests
             terrain.m_HeightScale = 1.0f;
             terrain.m_CollisionEnabled = false;
             terrain.m_TessellationEnabled = true;
+            // The ground is a plane, so finer triangles draw the same picture: at 8 pixels,
+            // the default, at most 764 of the 518,400 pixels differ, and a software
+            // rasteriser takes 3 to 5 times as long for a frame.
+            terrain.m_TargetTriangleSize = 32.0f;
             terrain.m_TerrainData = Ref<TerrainData>::Create();
             terrain.m_TerrainData->CreateFlat(65, 0.0f);
             terrain.m_Material = Ref<TerrainMaterial>::Create();
@@ -159,9 +165,30 @@ namespace OloEngine::Tests
             Renderer3D::ApplyRendererSettings();
         }
 
-        [[nodiscard]] std::vector<u8> Capture(const std::string& name, u32 frames = 8)
+        // The scene is still, with no TAA and no auto exposure: on lavapipe every capture
+        // read back the same bytes after its first frame as after its last, whether that
+        // was the 4th or the 40th. Two leaves a frame of margin.
+        static constexpr u32 kSettleFrames = 2u;
+
+        // A changed layer's plants are placed by a worker, so how many frames pass until they
+        // stand depends on the machine. The deadline is for a hang: one frame that compiles
+        // its shaders on a slow software rasteriser takes a minute or more.
+        void WaitForPlants()
         {
-            RunEditorFrames(m_Camera, frames, 0.0f);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(10);
+            const auto& foliage = m_Terrain.GetComponent<FoliageComponent>();
+            do
+            {
+                RunEditorFrames(m_Camera, 1u, 0.0f);
+                if (foliage.m_Renderer && !foliage.m_NeedsRebuild && !foliage.m_Renderer->IsRebuilding())
+                    return;
+            } while (std::chrono::steady_clock::now() < deadline);
+            FAIL() << "the plants were not placed within ten minutes";
+        }
+
+        [[nodiscard]] std::vector<u8> Capture(const std::string& name)
+        {
+            RunEditorFrames(m_Camera, kSettleFrames, 0.0f);
             std::vector<u8> pixels;
             u32 width = 0;
             u32 height = 0;
@@ -321,11 +348,12 @@ namespace OloEngine::Tests
             ShowSnow(true);
             foliage.m_Enabled = false;
             Fill(withLoad(0.0f));
-            const auto ground = Capture(TestRenderBackend::EvidenceName("SnowTreesGround") + PathName(path) + "_" + shape, 4);
+            const auto ground = Capture(TestRenderBackend::EvidenceName("SnowTreesGround") + PathName(path) + "_" + shape);
             foliage.m_Enabled = true;
-            const auto bare = Capture(TestRenderBackend::EvidenceName("SnowTreesOff") + PathName(path) + "_" + shape, 40);
+            ASSERT_NO_FATAL_FAILURE(WaitForPlants());
+            const auto bare = Capture(TestRenderBackend::EvidenceName("SnowTreesOff") + PathName(path) + "_" + shape);
             Fill(withLoad(0.8f));
-            const auto snowy = Capture(TestRenderBackend::EvidenceName("SnowTrees") + PathName(path) + "_" + shape, 6);
+            const auto snowy = Capture(TestRenderBackend::EvidenceName("SnowTrees") + PathName(path) + "_" + shape);
 
             f64 sum = 0.0;
             u64 count = 0;
