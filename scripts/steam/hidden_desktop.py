@@ -164,6 +164,11 @@ def write_png(path: str, width: int, height: int, bgra: bytes) -> None:
         file.write(chunk(b"IDAT", zlib.compress(bytes(rows), 6)) + chunk(b"IEND", b""))
 
 
+def has_picture(bgra: bytes) -> bool:
+    """Whether any pixel is not black, whatever its alpha says."""
+    return any(bgra[channel::4].strip(b"\0") for channel in range(3))
+
+
 def photograph(window, path: str) -> dict:
     area = wt.RECT()
     user32.GetClientRect(wt.HWND(window), ctypes.byref(area))
@@ -182,7 +187,7 @@ def photograph(window, path: str) -> dict:
     gdi32.DeleteObject(bitmap)
     gdi32.DeleteDC(memory)
     user32.ReleaseDC(window, screen)
-    if not drawn or not any(pixels.raw[1::388]):
+    if not drawn or not has_picture(pixels.raw):
         return {"path": path, "error": "the window gave no picture"}
     write_png(path, width, height, pixels.raw)
     return {"path": path, "size": [width, height]}
@@ -231,8 +236,10 @@ class Run:
         kernel32.GetExitCodeProcess(self.started.process, ctypes.byref(code))
         return code.value
 
-    def end(self) -> bool:
+    def stop(self) -> None:
         kernel32.TerminateJobObject(self.job, EXIT_TIMEOUT)
+
+    def end(self) -> bool:
         for handle in (self.started.process, self.started.thread, self.job):
             kernel32.CloseHandle(handle)
         time.sleep(0.5)  # its windows are gone a moment after the processes
@@ -338,13 +345,17 @@ def main() -> int:
     report |= {"titles": [], "pictures": []}
     run = Run(command, options.cwd, options.log)
     stop, began = threading.Event(), time.monotonic()
-    driver = threading.Thread(target=drive, args=(run, steps, report, stop))
+    driver = threading.Thread(target=drive, args=(run, steps, report, stop), daemon=True)
     driver.start()
     try:
         code = watch(run, screen, options.timeout, report)
     finally:
         stop.set()
-        driver.join()
+        # First the programs: a picture of a window that no longer answers returns only when the window is gone.
+        run.stop()
+        driver.join(30)
+        if driver.is_alive():
+            report["drive_error"] = "the steps did not end with the programs"
         report["desktop_closed"] = run.end()
     report["steps_left"] = steps
     if code == 0 and (steps or "drive_error" in report or any("error" in picture for picture in report["pictures"])):

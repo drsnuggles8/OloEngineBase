@@ -136,21 +136,49 @@ class PackageChecks(unittest.TestCase):
         self.assertIn(squeezed(f"Commit {self.git('rev-parse', '--short=10', 'HEAD')} is not in origin/master"), squeezed(outside.stdout))
         self.assertEqual(outside.returncode, in_master.returncode)
 
+    def run_candidate(self, tools: Path) -> subprocess.CompletedProcess[str]:
+        """New-KestrelCandidate.ps1 on the checkout, with the CMake in `tools`."""
+        return subprocess.run(
+            [PWSH, "-NoProfile", "-NonInteractive", "-File", str(STEAM / "New-KestrelCandidate.ps1"), "-Checkpoint", "CP2"]
+            + ["-Checkout", str(self.root), "-Destination", str(tools / "out"), "-WorkFolder", str(tools / "work")],
+            env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=NO_WINDOW,
+        )  # fmt: skip
+
     def failed_candidate(self) -> tuple[subprocess.CompletedProcess[str], list[str]]:
         """New-KestrelCandidate.ps1 on the checkout with a CMake that fails, and what CMake was asked for."""
         with tempfile.TemporaryDirectory() as folder:
             tools = Path(folder)
             (tools / "cmake.cmd").write_text('@>"%~dp0arguments.txt" echo %*\n@exit /b 3\n', encoding="ascii")
-            done = subprocess.run(
-                [PWSH, "-NoProfile", "-NonInteractive", "-File", str(STEAM / "New-KestrelCandidate.ps1"), "-Checkpoint", "CP2"]
-                + ["-Checkout", str(self.root), "-Destination", str(tools / "out"), "-WorkFolder", str(tools / "work")],
-                env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"},
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=NO_WINDOW,
-            )  # fmt: skip
+            done = self.run_candidate(tools)
             self.assertNotEqual(done.returncode, 0)
             self.assertIn("Configurefailedwithexitcode3", squeezed(done.stderr))
             self.assertEqual(sorted(p.name for p in tools.iterdir()), ["arguments.txt", "cmake.cmd"])
             return done, (tools / "arguments.txt").read_text(encoding="utf-8").split()
+
+    @unittest.skipUnless(sys.platform == "win32", "a .cmd stands in for CMake")
+    def test_a_candidate_stops_when_nothing_was_built_or_the_commit_moved(self) -> None:
+        lock = self.root / ".claude/skills/run-oloengine/build-lock.ps1"
+        lock.parent.mkdir(parents=True)
+        # $PSScriptRoot is the checkout's: the second stand-in commits there while it "builds".
+        move = "git -C $PSScriptRoot -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m moved"
+        for name, build, message in (
+            ("stood down", "Write-Host '[build-lock] superseded - a newer build was queued'; exit 0", "OloRuntimewasnotbuilt"),
+            ("moved", f"{move}; exit 0", "Thecheckoutmovedfrom"),
+            ("built", "Write-Host '[build-lock] released'; exit 0", "BuildOloEditorandOloRuntimeinReleasewith"),
+        ):
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                lock.write_text(build, encoding="utf-8")
+                if not (self.root / ".git").exists():
+                    self.checkout()
+                else:
+                    self.git("commit", "-q", "-a", "-m", name)
+                tools = Path(folder)
+                (tools / "cmake.cmd").write_text("@exit /b 0\n", encoding="ascii")
+                done = self.run_candidate(tools)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn(message, squeezed(done.stderr))
+                self.assertFalse((tools / "out").exists())
 
     def test_only_a_commit_outside_master_is_warned_about_and_the_exit_code_stays(self) -> None:
         self.checkout()
@@ -449,6 +477,7 @@ $gaps = Publish-KestrelCandidate -Target "$Root/out" -Playtest "$Root/KESTREL-CP
             done = powershell(self.PUBLISH, str(self.inputs(folder, game="Other/file.txt")), "page")
             self.assertNotEqual(done.returncode, 0)
             self.assertIn("hasnoKESTREL.exe", squeezed(done.stderr))
+            self.assertFalse((Path(folder) / "out").exists(), "half a delivery was left behind")
 
     @unittest.skipUnless(sys.platform == "win32", "drive letters")
     def test_a_drive_that_does_not_exist_is_refused(self) -> None:
@@ -464,6 +493,7 @@ $gaps = Publish-KestrelCandidate -Target "$Root/out" -Playtest "$Root/KESTREL-CP
             done = powershell(self.PUBLISH, str(root), "page")
             self.assertNotEqual(done.returncode, 0)
             self.assertIn("holdsnoOloRuntime.pdb", squeezed(done.stderr))
+            self.assertFalse((root / "out").exists())
 
     def test_the_written_page_names_this_build_and_says_what_is_missing(self) -> None:
         page = powershell(

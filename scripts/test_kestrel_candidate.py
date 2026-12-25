@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -119,12 +120,24 @@ class SweepResults(unittest.TestCase):
         for name, outcomes, expected in (
             ("beside one with it", [(3, False, 1.0, a + complaint), (0, False, 1.0, b)], 0),
             ("no process used it", [(3, False, 1.0, a + complaint), (3, False, 1.0, b + complaint)], 1),
-            ("its case was skipped", [(3, False, 1.0, skipped + complaint), (0, False, 1.0, b)], 1),
+            ("its case was skipped", [(3, False, 1.0, skipped + complaint), (0, False, 1.0, b)], 0),
             ("an abort has the same code", [(3, False, 1.0, a), (0, False, 1.0, b)], 1),
+            ("a crash is no proof of it", [(5, False, 1.0, "[ RUN      ] S.A\n"), (3, False, 1.0, b + complaint), (3, False, 1.0, a + complaint)], 1),
+            ("a crash beside one with it", [(5, False, 1.0, "[ RUN      ] S.A\n"), (0, False, 1.0, b), (3, False, 1.0, a + complaint)], 0),
         ):
             with tempfile.TemporaryDirectory() as folder:
                 sweep = self.sweep(folder)
                 self.assertEqual(self.finish(sweep, outcomes, [["S.A"], ["S.B"]]), expected, name)
+                self.assertFalse(outcomes, name)
+
+    def test_the_failures_of_a_repeated_run_can_be_repeated_again(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            before = Path(folder) / "before.json"
+            tries = {"S/T.A/0#p0000": "FAILED", "S/T.A/0#p0001": "OK", "S/T.A/0#p0002": "CRASH", "S.B": "FAILED", "S.C": "OK"}
+            before.write_text(json.dumps({"cases": {case: {"status": status} for case, status in tries.items()}}), encoding="utf-8")
+            sweep = gtest_sweep.Sweep(argparse.Namespace(program="t", out=folder, failed=str(before), repeat=2), [])
+            sweep.fill()
+        self.assertEqual([cases for _, cases in sweep.queue], [["S/T.A/0"], ["S/T.A/0"], ["S.B"], ["S.B"]])
 
     def test_a_filter_that_matches_nothing_is_an_error(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -176,8 +189,22 @@ class HiddenDesktop(unittest.TestCase):
             code, report, _ = self.start(folder, "pass", "--steps", '[[0, "shot", "a.png"]]')
         self.assertEqual((code, report["exit"], report["steps_left"]), (92, 92, [[0, "shot", "a.png"]]))
 
+    def test_a_window_that_no_longer_answers_does_not_hold_up_the_end(self) -> None:
+        # The picture waits for the window's thread, which sleeps.
+        window = "import time, tkinter; w = tkinter.Tk(); w.title('KESTREL'); w.update(); time.sleep(100)"
+        began = time.monotonic()
+        with tempfile.TemporaryDirectory() as folder:
+            code, report, _ = self.start(folder, window, "--timeout", "8", "--steps", '[[0, "shot", "a.png"], [90, "close"]]')
+        self.assertEqual((code, report["titles"], report["desktop_closed"]), (91, ["KESTREL"], True), report)
+        self.assertLess(time.monotonic() - began, 30)
+
 
 class Steps(unittest.TestCase):
+    def test_a_picture_in_any_colour_counts_and_an_empty_one_does_not(self) -> None:
+        for name, pixel in (("blue", b"\x01\0\0\xff"), ("green", b"\0\x01\0\xff"), ("red", b"\0\0\x01\xff")):
+            self.assertTrue(hidden_desktop.has_picture(b"\0\0\0\xff" * 500 + pixel + b"\0\0\0\xff" * 500), name)
+        self.assertFalse(hidden_desktop.has_picture(b"\0\0\0\xff" * 1000))
+
     def test_a_wrong_step_is_refused_before_the_start(self) -> None:
         good = '[[14, "key", 40, 336], [15, "text", "name"], [16, "wheel", -5], [17, "shot", "a.png"], [18, "close"]]'
         self.assertEqual(len(hidden_desktop.read_steps(good)), 5)

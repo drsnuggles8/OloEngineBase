@@ -107,7 +107,7 @@ class Sweep:
         self.cases: dict[str, dict] = {}
         self.events: list[str] = []
         self.tries: collections.Counter[str] = collections.Counter()
-        self.bad_exits = self.without_vulkan = 0
+        self.bad_exits = self.without_vulkan = self.completed = 0
         self.total = self.next_tag = self.runs = 0
         self.began = time.monotonic()
 
@@ -134,7 +134,8 @@ class Sweep:
     def fill(self) -> None:
         if self.options.failed:
             before = json.loads(Path(self.options.failed).read_text(encoding="utf-8"))["cases"]
-            bad = [case for case, result in before.items() if result["status"] in BAD]
+            # A repeated case is stored once per try, as Suite.Case#p0001.
+            bad = dict.fromkeys(case.split("#")[0] for case, result in before.items() if result["status"] in BAD)
             chunks = [[case] for case in bad for _ in range(self.options.repeat)]
         else:
             seconds = {}
@@ -177,6 +178,7 @@ class Sweep:
             m.group(2): {"status": m.group(1).strip(), "ms": int(m.group(3)), "log": tag} for m in RESULT.finditer(text)
         }
         left = [case for case in cases if case not in results]
+        self.completed += not left
         kind = "TIMEOUT" if late else "CRASH"
         if left:
             started = re.findall(r"\[ RUN      \] (\S+)", text)
@@ -196,10 +198,12 @@ class Sweep:
             else:
                 # Nothing ran at all: trying the same again would never end.
                 results |= {case: {"status": kind, "ms": 0, "log": tag} for case in left}
-        elif code == 3 and WITHOUT_VULKAN in text and all(result["status"] == "OK" for result in results.values()):
-            # A suite that needs no device, in a process of its own. The sweep keeps the promise, not each process.
+        elif code == 3 and WITHOUT_VULKAN in text and all(result["status"] not in BAD for result in results.values()):
+            # A suite that needs no device, or skipped, in a process of its own. The sweep keeps the promise, not each process.
             self.without_vulkan += 1
-            self.events.append(f"{tag} used no Vulkan: {', '.join(sorted({case.split('.')[0] for case in cases}))}")
+            skipped = sum(result["status"] == "SKIPPED" for result in results.values())
+            suites = ", ".join(sorted({case.split(".")[0] for case in cases}))
+            self.events.append(f"{tag} used no Vulkan: {suites}" + (f" ({skipped} of {len(cases)} skipped)" if skipped else ""))
         elif code and all(result["status"] not in BAD for result in results.values()):
             self.bad_exits += 1
             self.events.append(f"{tag} exit {code & 0xFFFFFFFF:#x} although no case failed")
@@ -248,7 +252,8 @@ class Sweep:
         print(f"DONE {len(self.cases)}/{self.total}: {dict(counts)}, {missing} without a result")
         for event in self.events:
             print(f"  {event}")
-        nothing_on_vulkan = self.runs > 0 and self.without_vulkan == self.runs
+        # A crashed process proves nothing either way: only finished ones are compared.
+        nothing_on_vulkan = self.without_vulkan > 0 and self.without_vulkan == self.completed
         if nothing_on_vulkan:
             print("  no process of this sweep used Vulkan, and --olo-require-vulkan asks for it")
         return 1 if missing or self.bad_exits or nothing_on_vulkan or any(counts[status] for status in BAD) else 0

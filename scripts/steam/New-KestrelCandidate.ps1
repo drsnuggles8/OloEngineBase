@@ -81,7 +81,12 @@ if (-not $SkipBuild) {
         foreach ($binary in @('OloRuntime', 'OloEditor')) {
             Invoke-Step "Build $binary" {
                 pwsh -NoProfile -File "$repo/.claude/skills/run-oloengine/build-lock.ps1" -Command `
-                    "cmake --build build-cached --target $binary --config Release --parallel 6"
+                    "cmake --build build-cached --target $binary --config Release --parallel 6" |
+                    Tee-Object -Variable said
+                # It then ends with 0 and has built nothing: the older binary may have other options.
+                if ($said -match '^\[build-lock\] superseded') {
+                    throw "$binary was not built: this folder queued the same build again. Run one candidate at a time."
+                }
             }
         }
     } finally {
@@ -89,6 +94,8 @@ if (-not $SkipBuild) {
     }
 }
 
+# The builders take the commit they find. It has to be the one named above, before and after packing.
+Assert-KestrelCheckout $repo -Commit $commit
 New-Item -ItemType Directory -Path $work | Out-Null
 Write-Host '== Pack'
 $playtest = & "$PSScriptRoot/Build-KestrelPlaytest.ps1" -OutputRoot "$work/playtest" -Checkout $repo -OwnerZip -IncludeVulkan -Checkpoint $Checkpoint `
@@ -96,6 +103,11 @@ $playtest = & "$PSScriptRoot/Build-KestrelPlaytest.ps1" -OutputRoot "$work/playt
     Select-Object -Last 1
 $benchmark = & "$PSScriptRoot/Build-KestrelBenchmark.ps1" -OutputRoot "$work/benchmark" -Checkout $repo -AcceptCookWarning $AcceptCookWarning |
     Select-Object -Last 1
+
+foreach ($zip in @($playtest, $benchmark)) {
+    $manifest = Join-Path (Split-Path -Parent $zip) 'KESTREL/game.manifest'
+    Assert-KestrelManifest (Get-Content -LiteralPath $manifest -Raw) $commit | Out-Null
+}
 
 Invoke-Step 'Every texture is in the packs' {
     python "$PSScriptRoot/check_asset_pack.py" (@($playtest, $benchmark) |

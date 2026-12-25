@@ -300,6 +300,21 @@ function Publish-KestrelCandidate {
         [Parameter(Mandatory)] [string]$Page
     )
     Assert-KestrelNewFolder $Target
+    # Without the PDB of this exact executable nobody can read a crash from it.
+    if (-not (Test-Path -LiteralPath "$Symbols/OloRuntime.pdb" -PathType Leaf)) {
+        throw "$Symbols holds no OloRuntime.pdb."
+    }
+    try {
+        Copy-KestrelCandidate @PSBoundParameters
+    } catch {
+        # Half a delivery looks like a whole one, and it would block the next try.
+        Remove-Item -LiteralPath $Target -Recurse -Force -ErrorAction Continue
+        throw
+    }
+    return $Page.Contains($PageGap)
+}
+
+function Copy-KestrelCandidate([string]$Target, [string]$Playtest, [string]$Benchmark, [string]$Symbols, [string]$Page) {
     New-Item -ItemType Directory -Path "$Target/symbols" -Force | Out-Null
     Copy-Item -LiteralPath $Playtest, "$Playtest.sha256", $Benchmark -Destination $Target
     foreach ($zip in @($Playtest, $Benchmark)) {
@@ -308,17 +323,12 @@ function Publish-KestrelCandidate {
             throw "$copy differs from the ZIP that was checked."
         }
     }
-    # Without the PDB of this exact executable nobody can read a crash from it.
     Get-ChildItem -LiteralPath $Symbols -File | Copy-Item -Destination "$Target/symbols"
-    if (-not (Test-Path -LiteralPath "$Target/symbols/OloRuntime.pdb" -PathType Leaf)) {
-        throw "$Symbols holds no OloRuntime.pdb."
-    }
     [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $Target (Split-Path -Leaf $Playtest)), "$Target/Playtest")
     if (-not (Test-Path -LiteralPath "$Target/Playtest/KESTREL/KESTREL.exe" -PathType Leaf)) {
         throw "The unpacked playtest in $Target has no KESTREL.exe."
     }
     Set-Content -LiteralPath "$Target/READ-ME-FIRST.md" -Value $Page -Encoding utf8
-    return $Page.Contains($PageGap)
 }
 
 # One folder holds one candidate: a second one in it would leave the owner two builds to choose from.
