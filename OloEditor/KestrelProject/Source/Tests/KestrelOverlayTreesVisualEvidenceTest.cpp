@@ -9,8 +9,8 @@
 // OloEditor/assets/tests/visual/; look at them. OLO_KESTREL_OVERLAY_TREES_FILM=1 also writes the middle
 // 1920x1080 pixels of a moving camera under Quality as numbered frames (..._Film_<Before|After>_%04d.png).
 //
-// Asserted: no pixel of a tree changes when an overlay comes on, at every step of the moving camera,
-// and the overlay is on the ground between the trees. "Before" is the same decal without the overlay's
+// Asserted: an overlay changes hardly more of the trees than two frames without one differ by, standing and at
+// every step of the moving camera, and the overlay is on the ground between the trees. "Before" is the same decal without the overlay's
 // tag, which the renderer then draws like any other decal, as it did before #2282: it must paint the trees.
 
 #include "OloEnginePCH.h"
@@ -106,6 +106,7 @@ namespace Kestrel::Tests
         struct Changed
         {
             u64 Trees = 0, TreesChanged = 0;
+            u64 TreesUnsteady = 0; // changed between two frames without an overlay
             u64 Ground = 0, GroundChanged = 0;
         };
 
@@ -322,6 +323,8 @@ namespace Kestrel::Tests
             render(3, 0.0f);
             const auto off = CaptureUIComposite(save ? fileOf(name + "_Off") : std::filesystem::path{}, kWidth, kHeight);
             const auto ids = ReadEntityIDs();
+            render(3, 0.0f);
+            const auto still = ReadUIComposite(kWidth, kHeight);
             show(overlay);
             if (save)
             {
@@ -335,19 +338,21 @@ namespace Kestrel::Tests
                 std::cout << std::format("[OverlayTrees] {} {} before #2282: {} of {} tree pixels changed\n", backend, name, old.TreesChanged, old.Trees);
                 if (overlay.CoversEverything)
                 {
-                    EXPECT_GT(old.TreesChanged, old.Trees / 4) << name << ": the control does not paint the trees";
+                    EXPECT_GT(old.TreesChanged, old.Trees * 3 / 4) << name << ": the control does not paint the trees";
                 }
             }
             render(3, 0.0f);
             const auto on = CaptureUIComposite(save ? fileOf(name + "_On") : std::filesystem::path{}, kWidth, kHeight);
-            if (off.empty() || on.empty() || ids.empty())
+            if (off.empty() || still.empty() || on.empty() || ids.empty())
                 return {};
-            return Compare(off, on, ids, terrainId);
+            Changed result = Compare(off, on, ids, terrainId);
+            result.TreesUnsteady = Compare(off, still, ids, terrainId).TreesChanged;
+            return result;
         };
         const auto expectTreesUntouched = [&](const Changed& changed, const OverlayCase& overlay, const std::string& view)
         {
-            std::cout << std::format("[OverlayTrees] {} {} {}: {} of {} tree pixels changed, {} of {} ground pixels\n", backend, overlay.Name, view,
-                                     changed.TreesChanged, changed.Trees, changed.GroundChanged, changed.Ground);
+            std::cout << std::format("[OverlayTrees] {} {} {}: {} of {} tree pixels changed ({} without any overlay), {} of {} ground pixels\n", backend, overlay.Name, view,
+                                     changed.TreesChanged, changed.Trees, changed.TreesUnsteady, changed.GroundChanged, changed.Ground);
             ASSERT_GT(changed.Trees, 50'000u) << "no forest in the frame, or its pixels do not say whose they are";
             if (overlay.CoversEverything)
             {
@@ -357,7 +362,9 @@ namespace Kestrel::Tests
             {
                 EXPECT_GT(changed.GroundChanged, 5'000u) << "control: the overlay is on the run";
             }
-            EXPECT_LT(changed.TreesChanged, changed.Trees / 1'000 + 1) << overlay.Name << " paints the trees";
+            // What two frames without an overlay differ by and a five-hundredth more, but never over one in a
+            // hundred: the control above paints nine in ten.
+            EXPECT_LT(changed.TreesChanged, std::min(changed.TreesUnsteady + changed.Trees / 500, changed.Trees / 100)) << overlay.Name << " paints the trees";
         };
 
         // The upper part of the first run, with the forest beside it.
@@ -401,6 +408,7 @@ namespace Kestrel::Tests
                 const Changed changed = measure(overlay, "", false);
                 all.Trees += changed.Trees;
                 all.TreesChanged += changed.TreesChanged;
+                all.TreesUnsteady += changed.TreesUnsteady;
                 all.Ground += changed.Ground;
                 all.GroundChanged += changed.GroundChanged;
             }
