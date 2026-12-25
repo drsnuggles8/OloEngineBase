@@ -6,6 +6,9 @@ The shape is our own drawing (arrival_bus_shape.png, white on nothing). It gets 
 and a soft shadow here, at twice the size it has on a screen of 1080 lines. Every picture has the bus in its
 middle, so the game places them all alike (ArrivalMarker.cs knows these numbers). A picture keeps its handle
 when it is made again: the start scene names it by that. Needs Pillow.
+
+They are imported as "Linear", like the main menu's pictures: an image widget shows the file's colours either way,
+but an sRGB texture is made smaller in linear light, which draws the outline a little thinner than the owner chose it.
 """
 
 import struct
@@ -20,7 +23,7 @@ OUTLINE = 8
 GAP, ARROW = 9, 20  # between the outline and the arrow, and the arrow's length
 FINE = 4  # drawn that much larger, then made smaller
 AMBER, DARK = (255, 176, 32), (38, 24, 10)
-IMPORT = "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: sRGB\n  GenerateMips: true\n"
+IMPORT = "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: Linear\n  GenerateMips: true\n"
 
 
 def shape(way):
