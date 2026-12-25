@@ -412,13 +412,14 @@ namespace Kestrel::Tests
                     said({ 25, "PointerStoppedLift" }, liftId);
                     said({ 8, "StoppedLift" }, liftId);
 
-                    auto* patrol = Patrol::Find(*scene);
+                    // The world the labs start has no patrol.
+                    auto& patrol = Patrol::Ensure(*scene);
                     const auto* ways = PisteNetwork::Find(*scene);
-                    ASSERT_TRUE(patrol && ways);
+                    ASSERT_TRUE(ways);
                     const auto corridor = std::ranges::find_if(ways->GetCorridors(), [&](const auto& entry)
                                                                { return entry.second.Edge.ConstructionObject == pisteId; });
                     ASSERT_TRUE(corridor != ways->GetCorridors().end());
-                    patrol->Tasks.Add({ .Id = 1, .Subject = 1, .Segment = corridor->first, .ReportedAt = Clock::Now(*scene), .Kind = Patrol::TaskKind::Crash });
+                    patrol.Tasks.Add({ .Id = 1, .Subject = 1, .Segment = corridor->first, .ReportedAt = Clock::Now(*scene), .Kind = Patrol::TaskKind::Crash });
                     auto& guests = Guests::Ensure(*scene);
                     guests.ArrivedToday = 350;
                     guests.Day.Complaints[static_cast<sizet>(Guests::Reason::Hunger)] = 60;
