@@ -2224,7 +2224,8 @@ namespace Kestrel::Guests
             const u64 house = Arrival::Pack(Arrival::HouseOf(guest.Id).At);
             if (guest.FromVillage && station && !Arrival::WalkSeconds(valley, Arrival::Unpack(house), *station))
                 guest.FromVillage = 0;
-            const auto run = guest.FromVillage ? std::nullopt : Arrival::NextEntering(at, config);
+            // Not one that enters in this very second: how many coaches it has is settled.
+            const auto run = guest.FromVillage ? std::nullopt : Arrival::NextEntering(at + 1, config);
             // Its own few seconds: people do not leave a coach or their houses all at once.
             const u64 own = (guest.Id * 0x9E3779B97F4A7C15ull) >> 40;
             if (run)
