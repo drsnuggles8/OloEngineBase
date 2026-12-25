@@ -222,8 +222,8 @@ namespace Kestrel::Problems
 
         enum class Way
         {
-            There, // from the base area to its lower or upper end
-            Home,  // from its far end back to the base area
+            There, // from the stations where guests arrive to it
+            Home,  // from its far end to such a station
         };
 
         // How much of the network a way may use.
@@ -234,12 +234,13 @@ namespace Kestrel::Problems
             Usable, // open, with the snow it needs
         };
 
-        // Whether other lifts and pistes connect a lift or piste with the base area. That a lift does not
-        // run right now is no matter: it says so itself.
-        bool HasWay(const Reading& reading, u64 record, Way way, Through through)
+        // The stations where guests arrive that other lifts and pistes connect with a lift or piste. That a
+        // lift does not run right now is no matter: it says so itself.
+        std::set<PisteNetwork::Id> StationsOf(const Reading& reading, u64 record, Way way, Through through)
         {
+            std::set<PisteNetwork::Id> stations;
             if (!reading.Ways)
-                return false;
+                return stations;
             const auto& graph = reading.Ways->GetGraph();
             const auto usable = [&](u64 owner)
             {
@@ -265,7 +266,7 @@ namespace Kestrel::Problems
                 if (!usable(node.ConstructionObject))
                     continue;
                 if (FirstDescent::HasAccess(*reading.Ways, node))
-                    return true;
+                    stations.insert(node.Key);
                 const auto& edges = graph.Nodes.at(node.Key);
                 for (const PisteNetwork::Id id : way == Way::There ? edges.Incoming : edges.Outgoing)
                 {
@@ -276,7 +277,7 @@ namespace Kestrel::Problems
                         pending.Add(next);
                 }
             }
-            return false;
+            return stations;
         }
 
         // What the place of a lift or piste in the network lacks.
@@ -286,30 +287,31 @@ namespace Kestrel::Problems
             bool Shut = false; // it is all built, and part of it is closed
         };
 
-        // One that other lifts and pistes lead to need not bring guests back to a bottom station of its own, but
-        // they have to get there and home from it.
+        // It has to be on a round: guests get to it, and from it home to the station they came in by, as their
+        // routing has it, over any lifts and pistes. It need not have a way back of its own.
         Place PlaceOf(const Reading& reading, const Record& record, const std::optional<World::ReturnStatus>& link)
         {
             if (!link || link->State == World::Link::Connected)
                 return {};
-            const auto has = [&](Way way, Through through)
-            { return HasWay(reading, record.Id, way, through); };
-            const bool closed = link->State == World::Link::Closed;
-            if (closed && has(Way::Home, Through::Usable))
-                return {};
-            if (!closed && has(Way::There, Through::Built))
+            const auto reached = [&](Through through)
+            { return !StationsOf(reading, record.Id, Way::There, through).empty(); };
+            const auto onARound = [&](Through through)
             {
-                if (has(Way::Home, Through::Built))
-                {
-                    if (!has(Way::There, Through::Usable))
-                        return { OfWayThere(has(Way::There, Through::Opened)), true };
-                    if (!has(Way::Home, Through::Usable))
-                        return { OfWayHome(World::Link::Closed, has(Way::Home, Through::Opened)), true };
-                    return {};
-                }
-                if (link->State == World::Link::NoAccess)
-                    return { OfWayHome(World::Link::Missing) };
+                const auto home = StationsOf(reading, record.Id, Way::Home, through);
+                return std::ranges::any_of(StationsOf(reading, record.Id, Way::There, through), [&](PisteNetwork::Id station)
+                                           { return home.contains(station); });
+            };
+            if (onARound(Through::Usable))
+                return {};
+            const bool closed = link->State == World::Link::Closed;
+            if (!closed && onARound(Through::Built))
+            {
+                if (!reached(Through::Usable))
+                    return { OfWayThere(reached(Through::Opened)), true };
+                return { OfWayHome(World::Link::Closed, onARound(Through::Opened)), true };
             }
+            if (link->State == World::Link::NoAccess && reached(Through::Built))
+                return { OfWayHome(World::Link::Missing) };
             return { Of(link->State, record.Kind == Construction::Kind::Lift, link->LacksSnow), closed };
         }
 

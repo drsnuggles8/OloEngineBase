@@ -622,8 +622,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(FindCause(Problems::About(scene, tow), Cause::ReturnClosed), nullptr);
     }
 
-    // Guests cannot ski to a station that is closed, so a piste that ends there takes nobody home.
-    TEST_F(KestrelProblems, APisteToAClosedStationIsNoWayHome)
+    // Two lifts where guests arrive: they go home to the station they came in by, and cannot ski to a closed one.
+    TEST_F(KestrelProblems, HomeIsTheStationGuestsCameInBy)
     {
         Scene& scene = *m_Scene;
         ASSERT_NO_FATAL_FAILURE(StartWorld(scene, FirstDescent::kParcel));
@@ -640,12 +640,55 @@ namespace Kestrel::Tests
         for (const u64 lift : { first, second })
             ApplyNow(scene, C::kTest, C::ObjectCommand{ lift });
         RunUntil(scene, At(9));
-        for (const u64 thing : { first, run })
+        for (const u64 thing : { first, second, run })
             ApplyNow(scene, C::kOpen, C::ObjectCommand{ thing });
+        for (const u64 thing : { first, second, run })
+            EXPECT_NE(FindCause(Problems::About(scene, thing), Cause::NoReturn), nullptr) << thing << ": it ends at another lift's station";
+
+        // On by that lift and down again to the first station: a round.
+        const u64 back = Place(scene, C::Kind::Trail, "kestrel.work.trail", 125.0f);
+        AddRun(scene, 202, 31, 10, back);
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ back });
+        for (const u64 thing : { first, second, run, back })
+        {
+            SCOPED_TRACE(thing);
+            const auto about = Problems::About(scene, thing);
+            for (const Cause cause : { Cause::NoAccess, Cause::NoReturn, Cause::ReturnClosed })
+                EXPECT_EQ(FindCause(about, cause), nullptr);
+        }
+
+        ApplyNow(scene, C::kSetClosures, C::ClosuresCommand{ second, C::Weather });
         for (const u64 thing : { first, run })
             EXPECT_NE(FindCause(Problems::About(scene, thing), Cause::ReturnClosed), nullptr) << thing;
-        ApplyNow(scene, C::kOpen, C::ObjectCommand{ second });
-        for (const u64 thing : { first, run })
+        EXPECT_NE(FindCause(Problems::About(scene, back), Cause::NoAccess), nullptr);
+        // Closed for the night as the player set it: nothing is missing.
+        ApplyNow(scene, C::kSetClosures, C::ClosuresCommand{ second, C::Daily });
+        for (const u64 thing : { first, run, back })
+            EXPECT_FALSE(FindCause(Problems::About(scene, thing), Cause::ReturnClosed) || FindCause(Problems::About(scene, thing), Cause::NoAccess)) << thing;
+    }
+
+    // A descent of two pistes: the lower one says that the upper one is closed.
+    TEST_F(KestrelProblems, TheLowerPisteOfADescentNeedsTheUpperOne)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene, FirstDescent::kParcel));
+        const u64 tow = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 50.0f);
+        const u64 feed = Place(scene, C::Kind::Trail, "kestrel.work.trail", 75.0f), lower = Place(scene, C::Kind::Trail, "kestrel.work.trail", 100.0f);
+        const auto base = FirstDescent::kBase;
+        ApplyNow(scene, N::kEditNode, N::Node{ 10, base, N::NodeKind::LiftStation, tow });
+        ApplyNow(scene, N::kEditNode, N::Node{ 11, { base.X, base.Z - 60'000 }, N::NodeKind::LiftStation, tow });
+        ApplyNow(scene, N::kEditNode, N::Node{ 15, { base.X, base.Z - 30'000 }, N::NodeKind::Junction });
+        ApplyNow(scene, N::kEditLift, N::Link{ 101, 10, 11, 300, 200, tow });
+        AddRun(scene, 201, 11, 15, feed);
+        AddRun(scene, 202, 15, 10, lower);
+        ApplyNow(scene, C::kTest, C::ObjectCommand{ tow });
+        RunUntil(scene, At(9));
+        for (const u64 thing : { tow, lower })
+            ApplyNow(scene, C::kOpen, C::ObjectCommand{ thing });
+        for (const u64 thing : { tow, lower })
+            EXPECT_NE(FindCause(Problems::About(scene, thing), Cause::ReturnClosed), nullptr) << thing;
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ feed });
+        for (const u64 thing : { tow, lower })
             EXPECT_EQ(FindCause(Problems::About(scene, thing), Cause::ReturnClosed), nullptr) << thing;
     }
 

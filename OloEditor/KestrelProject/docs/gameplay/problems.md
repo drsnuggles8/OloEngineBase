@@ -51,8 +51,8 @@ except what costs today's rating.
 - **Lifts**: closed, testing, closed for now, no operator, no line, unknown type, out of hours; in the slice valley also
   no way back down, a closed way back, and a bottom station guests can neither walk to nor reach by other lifts; a queue
   the module has a remedy for. A lift or piste that is part of a longer round needs no way back of its own: guests have
-  to get to it and home from it, over any lifts and pistes. No way home, a closed one, or a closed way there is said at
-  each of them.
+  to get to it and from it to the station they came in by, over any lifts and pistes. No way home, a closed
+  one, or a closed way there is said at each of them.
 - **Pistes**: closed, closed for now, no lift, a closed way on, waiting for the opening sweep, never checked, a hurt
   skier, too little snow to open ([#2169](snowpack.md)), and what the last night shift left undone. Before the season thin
   snow is said at the piste only. A lift whose way down lacks snow says so at the lift; the piste has the row.
