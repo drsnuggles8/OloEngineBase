@@ -20,14 +20,15 @@
 // ── Why the bindings are 15 and 17..19 ───────────────────────────────────────
 // The engine SSBO namespace is full (ShaderBindingLayout.h). These are the instance-cull
 // family's numbers in the roles GPUFrustumCuller gives them: 15 compacted output, 17
-// indirect args, and its two dispatch-local slots 18 and 19. The cull is a standalone compute
-// dispatch and every consumer of those numbers rebinds before its own use.
+// indirect args, and its two dispatch-local slots 18 and 19. The table keeps the number it has
+// in the drawing shaders (GPUSceneFoliage.glsl): one block name, one binding. The cull is a
+// standalone compute dispatch and every consumer of those numbers rebinds before its own use.
 
 #ifndef OLO_FOLIAGE_CULL_COMMON_GLSL
 #define OLO_FOLIAGE_CULL_COMMON_GLSL
 
-// ── binding 18: the tree table, immutable between publications. ──────────────
-layout(std430, binding = 18) readonly buffer OloTreeTable
+// ── binding 19: the tree table, immutable between publications. ──────────────
+layout(std430, binding = 19) readonly buffer OloTreeTable
 {
     uvec4 t_Counts;  // layers, chunks, rows, moved poses
     uvec4 t_Offsets; // where each of the four starts in t_Words
@@ -36,8 +37,8 @@ layout(std430, binding = 18) readonly buffer OloTreeTable
 };
 #include "FoliageTreeTable.glsl"
 
-// ── binding 19: this view. The CPU seeds it up to s_StreamDemand for every cull. ─
-layout(std430, binding = 19) buffer FoliageCullState
+// ── binding 18: this view. The CPU seeds it up to s_StreamDemand for every cull. ─
+layout(std430, binding = 18) buffer FoliageCullState
 {
     // The view being culled FOR, in the terrain's local space, where the plants are.
     vec4 s_Planes[6];

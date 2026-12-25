@@ -17,9 +17,8 @@ namespace OloEngine
 {
     namespace
     {
-        // FoliageGPUCuller binds the table at 18 and the draws bind it at 19; the number a buffer is
-        // created with is only its default.
-        constexpr u32 kTableBinding = 18;
+        // The cull (FoliageCullCommon.glsl) and the draws (GPUSceneFoliage.glsl) both read it at 19.
+        constexpr u32 kTableBinding = 19;
 
         [[nodiscard]] u64 KeyOf(std::span<const f32> reaches, f32 minStretch)
         {

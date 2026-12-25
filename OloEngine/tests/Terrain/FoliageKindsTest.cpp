@@ -288,6 +288,7 @@ namespace OloEngine::Tests
         ASSERT_LT(alone.Depth(centre), 1.0f);
         layers.Add(Forest());
         layers[1].FollowsForest = false;
+        layers[1].Density = 0.08f; // Dense enough to be forest on its own, once it counts.
         const auto withRock = Place(layers, WithOpening(120.0f));
         ASSERT_GT(withRock[1].Num(), withRock[0].Num()) << "the rock stands in the opening too";
         EXPECT_LT(FoliageKinds::ForestEdge::Measure(layers, withRock, glm::vec2(kExtent)).Depth(centre), 1.0f);

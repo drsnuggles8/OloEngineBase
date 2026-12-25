@@ -51,9 +51,9 @@ bool oloTreeChunkIsResident(uint chunkWord)
     return t_Words[chunkWord + 1u] != 0xffffffffu;
 }
 
-float oloTreeUnorm16(uint packed)
+float oloTreeUnorm16(uint lanes)
 {
-    return float(packed & 0xffffu) * (1.0 / 65535.0);
+    return float(lanes & 0xffffu) * (1.0 / 65535.0);
 }
 
 // FoliagePlacement::HashCell over this plant's own bits, so every stage and the CPU draw the
@@ -108,9 +108,9 @@ FoliageTree oloTreeDecode(uint chunkWord, uint slot)
 }
 
 // The normal of one corner of a ground-cover chunk: x | z << 8, each a byte for -1 to 1.
-vec3 oloTreeCornerNormal(uint packed)
+vec3 oloTreeCornerNormal(uint lanes)
 {
-    vec2 side = vec2(packed & 0xffu, (packed >> 8u) & 0xffu) / 127.5 - 1.0;
+    vec2 side = vec2(lanes & 0xffu, (lanes >> 8u) & 0xffu) / 127.5 - 1.0;
     return vec3(side.x, sqrt(max(1.0 - dot(side, side), 0.0)), side.y);
 }
 

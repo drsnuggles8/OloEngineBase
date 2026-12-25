@@ -215,7 +215,7 @@ namespace OloEngine
             // VK_BUFFER_USAGE_STORAGE_BUFFER_BIT and BindStorageBuffer resolves
             // its device address).
             Ref<VertexBuffer> Stream;
-            Ref<StorageBuffer> State;    // binding 19: view, counters, layers, chunk lists
+            Ref<StorageBuffer> State;    // binding 18: view, counters, layers, chunk lists
             Ref<StorageBuffer> DrawArgs; // binding 17: one command per part
             u32 Capacity = 0;            // refs the stream holds
             u32 LayerCapacity = 0;       // what State's tail was laid out for

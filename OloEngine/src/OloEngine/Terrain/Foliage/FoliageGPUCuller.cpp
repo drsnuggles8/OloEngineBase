@@ -39,8 +39,8 @@ namespace OloEngine
         // instance-cull family's own numbers used for their own roles; 18/19 are
         // the two dispatch-local slots GPUFrustumCuller already borrows. See the
         // binding note at the top of FoliageCullCommon.glsl.
-        constexpr u32 kTableBinding = 18;
-        constexpr u32 kStateBinding = 19;
+        constexpr u32 kTableBinding = 19;
+        constexpr u32 kStateBinding = 18;
 
         // The state buffer's tail, in words: a FoliageLayerView a layer, then a flag, a list entry
         // and three masks with their offsets a chunk.
@@ -365,7 +365,7 @@ namespace OloEngine
 
         // ── 3. Bind and dispatch ──
         RenderCommand::BindStorageBuffer(kTableBinding, table.GetHandle());
-        view.State->Bind();    // 19
+        view.State->Bind();    // 18
         view.DrawArgs->Bind(); // 17
         RenderCommand::BindStorageBuffer(ShaderBindingLayout::SSBO_INSTANCE_DATA, view.Stream->GetRHIHandle());
 
