@@ -6,7 +6,7 @@
 // Run in its own process with OLO_KESTREL_ARRIVAL=vulkan or gl. Nothing is shown on screen.
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/arrival/.
 // OLO_KESTREL_ARRIVAL_FILM=morning or afternoon writes numbered frames of one coach at the stop
-// instead: 15 a second, four times as fast as the watch speed, two minutes and a quarter in all.
+// instead, 15 a second: "far" four times as fast as the watch speed, about 70 s, "near" its doors twice as fast.
 
 #include "OloEnginePCH.h"
 
@@ -58,6 +58,9 @@ namespace Kestrel::Tests
             glm::vec3 Eye{ 0.0f };
             glm::vec3 Target{ 0.0f };
         };
+
+        // From the middle of the circle to where the first coach's door and the people beside it are.
+        constexpr glm::vec2 kDoorsFrom{ -11.0f, 9.0f };
 
         glm::vec2 Metres(A::Point point)
         {
@@ -202,22 +205,40 @@ namespace Kestrel::Tests
         const glm::vec3 stop = onGround(Metres(A::Places::kStop));
         if (!film.empty())
         {
-            const auto minutes = [&](u64 hour, u64 minute)
-            { return today + kDay + (hour * 60 + minute) * 60; };
-            const auto [from, to] = film == "morning" ? std::pair{ minutes(8, 33), minutes(8, 42) } : std::pair{ minutes(14, 33), minutes(14, 42) };
-            ASSERT_NO_FATAL_FAILURE(advance(from));
-            const View view = strategy("Film", stop, 95.0f);
-            for (int i = 0; i < kWarmupFrames; ++i)
-                ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
-                                                     { frame(view, 1.0f / 60.0f); }));
-            ASSERT_NO_FATAL_FAILURE(order(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
-            for (u32 i = 0; i < 2'100 && Clock::Now(*scene) < to; ++i)
+            // One coach from the forest's edge to the last of its passengers, and how it leaves; then its
+            // doors from near by, half as fast.
+            const u64 stops = today + kDay + (film == "morning" ? (8 * 60 + 35) * 60 : (14 * 60 + 35) * 60);
+            struct Shot
             {
-                ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
-                                                     { frame(view, 4.0f / 15.0f); }));
-                ASSERT_FALSE(CaptureUIComposite(directory / film / std::format("{:05}.png", i)).empty());
+                std::string Name;
+                f32 Distance, Step;
+                std::vector<std::pair<u64, u64>> Parts;
+            };
+            const std::array shots{ Shot{ "far", 95.0f, 4.0f / 15.0f, { { stops - 40, stops + 165 }, { stops + 290, stops + 370 } } },
+                                    Shot{ "near", 27.0f, 2.0f / 15.0f, { { stops - 14, stops + 125 } } } };
+            u64 later = 0;
+            for (const Shot& shot : shots)
+            {
+                const View view = strategy("Film", shot.Distance < 50.0f ? onGround(Metres(A::Places::kStop) + kDoorsFrom) : stop, shot.Distance);
+                u32 number = 0;
+                for (const auto& [from, to] : shot.Parts)
+                {
+                    ASSERT_NO_FATAL_FAILURE(order(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 }));
+                    ASSERT_NO_FATAL_FAILURE(advance((later + from) / 60 * 60));
+                    ASSERT_NO_FATAL_FAILURE(order(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
+                    for (u32 i = 0; i < 1'500 && GuestCrowd::PresentationSeconds(*scene) < static_cast<f64>(later + to); ++i)
+                    {
+                        // Up to its first second nothing is kept: the picture settles.
+                        const bool kept = GuestCrowd::PresentationSeconds(*scene) >= static_cast<f64>(later + from);
+                        ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                             { frame(view, shot.Step); }));
+                        if (kept)
+                            ASSERT_FALSE(CaptureUIComposite(directory / film / shot.Name / std::format("{:05}.png", number++)).empty());
+                    }
+                }
+                EXPECT_GT(number, 500u) << shot.Name;
+                later += A::Tuning::kEverySeconds; // the next shot is of the next coach
             }
-            EXPECT_GE(Clock::Now(*scene), to);
             return;
         }
 

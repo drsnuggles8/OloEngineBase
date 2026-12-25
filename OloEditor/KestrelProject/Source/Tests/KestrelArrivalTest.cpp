@@ -775,6 +775,13 @@ namespace Kestrel::Tests
                 };
                 for (const auto& [id, at] : places)
                 {
+                    for (const auto& coach : frame.Coaches)
+                    {
+                        const glm::vec2 away(at.x - coach.At.Position.x, at.z - coach.At.Position.z), ahead(std::sin(coach.At.Yaw), std::cos(coach.At.Yaw));
+                        const f32 along = glm::dot(away, ahead), left = glm::dot(away, glm::vec2(ahead.y, -ahead.x));
+                        const bool door = left < 0.0f && std::abs(along - 2.1f) < 1.2f;
+                        EXPECT_FALSE(std::abs(left) < 0.95f && std::abs(along) < 4.0f && !door) << "guest " << id << " walks through coach " << coach.Index << " at " << now;
+                    }
                     const auto was = before.find(id);
                     if (was != before.end())
                         EXPECT_LT(glm::distance(at, was->second), GC::kWatchMetresPerSecond * kStep) << "guest " << id << " jumps at " << now << DoesWhat(scene, world, id);

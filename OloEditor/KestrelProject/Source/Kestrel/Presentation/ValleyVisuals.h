@@ -67,7 +67,7 @@ namespace Kestrel::ValleyVisuals
         u32 Index = 0; // in its convoy, 0 in front
         Spot At;
         f32 Pitch = 0.0f;
-        bool Loaded = false; // skis on the roof
+        f32 Load = 0.0f;     // of the skis, on its roof: 1 all of them
         bool Hidden = false; // all of it inside the gallery
         f32 Along = 0.0f;    // how far it has driven, for its wheels
         f32 Door = 0.0f;     // 1 is open
@@ -86,6 +86,7 @@ namespace Kestrel::ValleyVisuals
     {
         u64 Owner = 0;
         u32 Part = 0;
+        u32 Share = 0; // of the load on the roof
     };
 
     struct World

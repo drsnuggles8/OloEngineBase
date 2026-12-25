@@ -85,7 +85,7 @@ namespace Kestrel::ValleyVisuals
         constexpr f64 kBoardUntil = 14.0;
         // A way begins and ends at a person's own place, joined to the common line over this.
         constexpr f32 kJoin = 14.0f;
-        constexpr f32 kAbreast = 1.2f;
+        constexpr f32 kAbreast = 2.0f;
         // Walkers keep this far from the middle of the coaches' road.
         constexpr f32 kRoadside = 4.4f;
         // Inside a house nobody is drawn.
@@ -877,7 +877,9 @@ namespace Kestrel::ValleyVisuals
             { "Models/Vehicles/PostCoach/PostCoachLoad.gltf", 4852507153988047519ull },
             { "Models/Props/RescueSled/RescueSled.gltf", 6834447783753753797ull },
         } };
-        // Where they are on it (Models/Vehicles/PostCoach/README.md). The load comes last: an empty roof has none.
+        // The roof is unloaded in so many steps.
+        constexpr u32 kLoadShares = 8;
+        // Where they are on it (Models/Vehicles/PostCoach/README.md).
         constexpr std::array<std::pair<Part, glm::vec3>, 7> kCoachParts = { {
             { CoachBody, { 0.0f, 0.0f, 0.0f } },
             { CoachDoor, { -1.046f, 0.640f, 2.092f } },
@@ -893,6 +895,44 @@ namespace Kestrel::ValleyVisuals
         [[nodiscard]] InstanceData BoxAt(u64 id, const glm::mat4& frame, const Box& box)
         {
             return MakeRopeInstance(id, frame * glm::scale(glm::translate(glm::mat4(1.0f), box.Center), box.Size), glm::vec4(box.Color, 1.0f));
+        }
+
+        // Which share of the load each vertex belongs to: whatever hangs together stays together.
+        [[nodiscard]] std::unordered_map<u32, u32> ThingsOf(const TArray<Vertex>& all, const TArray<u32>& order, u32 first, u32 last)
+        {
+            // By place, to the tenth of a millimetre: a hard edge has two vertices there.
+            std::map<std::array<i32, 3>, u32> at;
+            std::unordered_map<u32, u32> above;
+            const auto placeOf = [&](u32 vertex)
+            {
+                const glm::vec3 p = all[static_cast<i32>(vertex)].Position * 10'000.0f;
+                return at.try_emplace({ static_cast<i32>(std::lround(p.x)), static_cast<i32>(std::lround(p.y)), static_cast<i32>(std::lround(p.z)) }, vertex).first->second;
+            };
+            const auto top = [&](u32 vertex)
+            {
+                while (above.at(vertex) != vertex)
+                    vertex = above[vertex] = above.at(above.at(vertex));
+                return vertex;
+            };
+            for (u32 index = first; index < last; ++index)
+            {
+                const u32 place = placeOf(order[static_cast<i32>(index)]);
+                above.try_emplace(place, place);
+            }
+            for (u32 index = first; index + 2 < last; index += 3)
+            {
+                const u32 a = top(placeOf(order[static_cast<i32>(index)]));
+                for (const u32 corner : { 1u, 2u })
+                    above[top(placeOf(order[static_cast<i32>(index + corner)]))] = a;
+            }
+            std::unordered_map<u32, u32> things, shares;
+            for (u32 index = first; index < last; ++index)
+            {
+                const u32 vertex = order[static_cast<i32>(index)];
+                const u32 thing = things.try_emplace(top(placeOf(vertex)), static_cast<u32>(things.size())).first->second;
+                shares.emplace(vertex, static_cast<u32>(Unit(thing, 91) * static_cast<f32>(kLoadShares)) % kLoadShares);
+            }
+            return shares;
         }
 
         // One batch for each material of each part, empty until a coach or a sled is on the map. Their
@@ -914,32 +954,41 @@ namespace Kestrel::ValleyVisuals
                 for (i32 piece = 0; piece < model->GetSubmeshes().Num(); ++piece)
                 {
                     const auto& submesh = model->GetSubmeshes()[piece];
-                    TArray<Vertex> vertices;
-                    TArray<u32> indices;
-                    std::unordered_map<u32, u32> kept;
                     const u32 last = std::min(submesh.m_BaseIndex + submesh.m_IndexCount, static_cast<u32>(order.Num()));
-                    for (u32 index = submesh.m_BaseIndex; index < last; ++index)
+                    // Each ski and each case of the load whole in one of its shares.
+                    std::unordered_map<u32, u32> shareOf;
+                    if (part == CoachLoad)
+                        shareOf = ThingsOf(all, order, submesh.m_BaseIndex, last);
+                    for (u32 share = 0; share < (part == CoachLoad ? kLoadShares : 1u); ++share)
                     {
-                        const u32 vertex = order[static_cast<i32>(index)];
-                        const auto [slot, fresh] = kept.try_emplace(vertex, static_cast<u32>(vertices.Num()));
-                        if (fresh)
-                            vertices.Add(all[static_cast<i32>(vertex)]);
-                        indices.Add(slot->second);
+                        TArray<Vertex> vertices;
+                        TArray<u32> indices;
+                        std::unordered_map<u32, u32> kept;
+                        for (u32 index = submesh.m_BaseIndex; index < last; ++index)
+                        {
+                            const u32 vertex = order[static_cast<i32>(index)];
+                            if (part == CoachLoad && shareOf.at(vertex) != share)
+                                continue;
+                            const auto [slot, fresh] = kept.try_emplace(vertex, static_cast<u32>(vertices.Num()));
+                            if (fresh)
+                                vertices.Add(all[static_cast<i32>(vertex)]);
+                            indices.Add(slot->second);
+                        }
+                        if (indices.IsEmpty())
+                            continue;
+                        Submesh whole;
+                        whole.m_IndexCount = static_cast<u32>(indices.Num());
+                        whole.m_VertexCount = static_cast<u32>(vertices.Num());
+                        auto mesh = Ref<MeshSource>::Create(std::move(vertices), std::move(indices));
+                        mesh->AddSubmesh(whole);
+                        mesh->Build();
+                        Entity owner = Owner(scene, world, "Valley traffic");
+                        auto& batch = owner.AddComponent<InstancedMeshComponent>();
+                        batch.UseGPUSceneHistory = true;
+                        batch.MeshSource = mesh;
+                        batch.OverrideMaterial = model->GetImportedMaterialForSubmesh(static_cast<u32>(piece));
+                        world.Movers.Add({ static_cast<u64>(owner.GetUUID()), static_cast<u32>(part), share });
                     }
-                    if (indices.IsEmpty())
-                        continue;
-                    Submesh whole;
-                    whole.m_IndexCount = static_cast<u32>(indices.Num());
-                    whole.m_VertexCount = static_cast<u32>(vertices.Num());
-                    auto mesh = Ref<MeshSource>::Create(std::move(vertices), std::move(indices));
-                    mesh->AddSubmesh(whole);
-                    mesh->Build();
-                    Entity owner = Owner(scene, world, "Valley traffic");
-                    auto& batch = owner.AddComponent<InstancedMeshComponent>();
-                    batch.UseGPUSceneHistory = true;
-                    batch.MeshSource = mesh;
-                    batch.OverrideMaterial = model->GetImportedMaterialForSubmesh(static_cast<u32>(piece));
-                    world.Movers.Add({ static_cast<u64>(owner.GetUUID()), static_cast<u32>(part) });
                 }
             }
         }
@@ -1047,15 +1096,46 @@ namespace Kestrel::ValleyVisuals
             return found != coaches.end() ? &*found : nullptr;
         }
 
-        // A few steps at `pace` metres a second: more only from the last coach of a long row.
-        [[nodiscard]] Figure Stroll(const glm::vec3& from, const Spot& to, f64 seconds, f64 pace)
+        // From a coach's door to a place at the stop and back: straight out from the door, then round the outside
+        // of the circle, past the other coaches and not through them.
+        [[nodiscard]] Track RoundTheCircle(const World& world, const glm::vec3& door, const glm::vec3& place)
         {
-            const glm::vec3 way = to.Position - from;
-            const f32 length = glm::length(glm::vec2(way.x, way.z));
+            const auto polar = [&](const glm::vec3& at)
+            {
+                const glm::vec2 offset(at.x - world.Circle.x, at.z - world.Circle.z);
+                return glm::vec2(glm::length(offset), std::atan2(offset.x, offset.y));
+            };
+            const auto level = [&](glm::vec2 point)
+            { return glm::dot(point - glm::vec2(world.Platform.Position.x, world.Platform.Position.z), world.PlatformGrade); };
+            const glm::vec2 from = polar(door), to = polar(place);
+            f32 turn = to.y - from.y;
+            turn -= 2.0f * kPi * std::round(turn / (2.0f * kPi));
+            // As far out as the coaches' doors open, and three steps more.
+            const f32 clear = std::max(kTurn + 3.4f, from.x);
+            const f32 low = door.y - level({ door.x, door.z }), high = place.y - level({ place.x, place.z });
+            Track track;
+            track.Add(door);
+            constexpr i32 kSteps = 12;
+            for (i32 i = 0; i <= kSteps; ++i)
+            {
+                const f32 share = static_cast<f32>(i) / static_cast<f32>(kSteps);
+                const f32 radius = std::max(glm::mix(clear, to.x, share), std::min(clear, to.x)), angle = from.y + turn * share;
+                const glm::vec2 point(world.Circle.x + std::sin(angle) * radius, world.Circle.z + std::cos(angle) * radius);
+                track.Add({ point.x, level(point) + glm::mix(low, high, share), point.y });
+            }
+            track.Add(place);
+            return track;
+        }
+
+        // Along it at `pace` metres a second, or back, to `to`: more than a stroll only from the last coach of a row.
+        [[nodiscard]] Figure Stroll(const Track& track, bool back, const Spot& to, f64 seconds, f64 pace)
+        {
+            const f32 length = track.Length();
             const f32 done = std::min(static_cast<f32>(std::max(seconds, 0.0) * pace), length);
             if (done >= length)
                 return { to, Look::Stand };
-            Figure figure{ { from + way * (done / length), YawOf(way) }, Look::Walk, done };
+            const auto at = track.At(back ? length - done : done);
+            Figure figure{ { at.Position, YawOf(back ? -at.Forward : at.Forward) }, Look::Walk, done };
             figure.At.Yaw = MixAngle(to.Yaw, figure.At.Yaw, Ease((length - done) / 0.8f));
             return figure;
         }
@@ -1123,8 +1203,10 @@ namespace Kestrel::ValleyVisuals
             }
             const u32 incoming = std::max(known ? known->In : 0u, forecast ? forecast->In : 0u);
             const u32 outgoing = std::max(known ? known->Out : 0u, forecast ? forecast->Out : 0u);
-            const bool inSkis = incoming > 0 && now < stops + Arrival::Tuning::kAlightSeconds + 0.5 * Arrival::Tuning::kSkisSeconds;
-            const bool outSkis = outgoing > 0 && now >= leaves - 30.0;
+            // The skis come off the roof one after the other once people are out, and go up as they board.
+            using namespace Arrival::Tuning;
+            const f32 left = incoming > 0 ? 1.0f - static_cast<f32>(std::clamp((now - stops - 25.0) / (kAlightSeconds + 0.6 * kSkisSeconds - 25.0), 0.0, 1.0)) : 0.0f;
+            const f32 loaded = outgoing > 0 ? static_cast<f32>(std::clamp((now - (leaves - 140.0)) / 115.0, 0.0, 1.0)) : 0.0f;
             u32 coaches = known ? known->Coaches : 0u;
             if (coaches == 0 && forecast)
                 coaches = forecast->Coaches;
@@ -1145,7 +1227,7 @@ namespace Kestrel::ValleyVisuals
                 coach.Index = i;
                 coach.At = { 0.5f * (ahead + behind), YawOf(axis) };
                 coach.Pitch = std::atan2(axis.y, glm::length(glm::vec2(axis.x, axis.z)));
-                coach.Loaded = inSkis || outSkis;
+                coach.Load = std::max(left, loaded);
                 coach.Along = along;
                 // It stands, and nobody is inside its door any more when it closes.
                 coach.Door = Ease(static_cast<f32>(now - stops - 1.0) / 1.5f) * Ease(static_cast<f32>(leaves - 0.2 - now) / 1.5f);
@@ -1181,7 +1263,8 @@ namespace Kestrel::ValleyVisuals
                     return std::nullopt; // still inside
                 const glm::vec3 door = DoorOf(*coach, kDoorInside);
                 const f64 time = std::max(0.75 * (until - begin), 1.0);
-                return Stroll(door, spot, passed, std::max<f64>(kStroll, glm::distance(door, spot.Position) / time));
+                const Track out = RoundTheCircle(world, door, spot.Position);
+                return Stroll(out, false, spot, passed, std::max<f64>(kStroll, out.Length() / time));
             }
             case Errand::Paying:
                 return Figure{ OfficeSpot(world, guest.Where, guest.Id) };
@@ -1196,7 +1279,8 @@ namespace Kestrel::ValleyVisuals
                     return Figure{ spot };
                 const f64 leaves = static_cast<f64>(run->Leaves);
                 const glm::vec3 step = DoorOf(*coach, kDoorInside);
-                const f64 length = glm::distance(step, spot.Position);
+                const Track in = RoundTheCircle(world, step, spot.Position);
+                const f64 length = in.Length();
                 const f64 turn = static_cast<f64>(run->At) + kBoardFrom + kBoardSpread * Unit(guest.Id, 46);
                 const f64 latest = leaves - std::max(kBoardUntil, length / kStroll + 3.0);
                 const f64 boards = std::max(begin, std::min(turn, latest)); // not before it is there
@@ -1206,7 +1290,7 @@ namespace Kestrel::ValleyVisuals
                 const f64 pace = std::max<f64>(kStroll, length / std::max(leaves - 2.0 - boards, 1.0));
                 if (now >= boards + length / pace)
                     return std::nullopt; // inside
-                return Stroll(spot.Position, { step, coach->At.Yaw + 0.5f * kPi }, now - boards, pace);
+                return Stroll(in, true, { step, coach->At.Yaw + 0.5f * kPi }, now - boards, pace);
             }
             case Errand::Office:
             case Errand::Station:
@@ -1250,7 +1334,9 @@ namespace Kestrel::ValleyVisuals
         const auto place = [&](f32 along)
         {
             const auto at = track.At(along);
-            glm::vec3 point = at.Position + LeftOf(at.Forward) * aside;
+            // Nobody walks a straight line, and no two the same one.
+            const f32 strays = 0.45f * std::sin(along / (5.0f + 4.0f * Unit(guest.Id, 48)) + 6.28f * Unit(guest.Id, 49));
+            glm::vec3 point = at.Position + LeftOf(at.Forward) * (aside + strays);
             if (from)
                 point = glm::mix(from->Position, point, Ease(along / join));
             if (to)
@@ -1480,11 +1566,11 @@ namespace Kestrel::ValleyVisuals
             instances.Reset();
             for (const Coach& coach : coaches)
             {
-                const sizet parts = coach.Hidden || mover.Part == RescueSled ? 0 : kCoachParts.size() - (coach.Loaded ? 0 : 1);
+                const sizet parts = coach.Hidden || mover.Part == RescueSled ? 0 : kCoachParts.size();
                 for (sizet i = 0; i < parts; ++i)
                 {
                     const auto& [part, at] = kCoachParts[i];
-                    if (part != mover.Part)
+                    if (part != mover.Part || (part == CoachLoad && static_cast<f32>(mover.Share) >= coach.Load * static_cast<f32>(kLoadShares)))
                         continue;
                     glm::quat turned(1.0f, 0.0f, 0.0f, 0.0f);
                     if (part == CoachDoor)
