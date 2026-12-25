@@ -123,6 +123,21 @@ class PackageChecks(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "a .cmd stands in for CMake")
     def test_a_candidate_names_every_build_option_and_stops_when_cmake_fails(self) -> None:
         self.checkout()
+        self.git("update-ref", "refs/remotes/origin/master", "HEAD")
+        in_master, options = self.failed_candidate()
+        # Left out, a build folder's earlier choice would stay.
+        self.assertLessEqual(
+            {"-DOLO_GAME_PROJECT=KestrelProject", "-DOLO_WITH_CSHARP=ON", "-DOLO_WITH_STEAM=OFF", "-DKESTREL_PLAYTEST_BUILD=ON"}, set(options)
+        )
+        self.assertNotIn("WARNING", in_master.stdout)
+        # A commit outside master is warned about and gets just as far, with the same exit code.
+        self.git("commit", "-q", "--allow-empty", "-m", "two")
+        outside, _ = self.failed_candidate()
+        self.assertIn(squeezed(f"Commit {self.git('rev-parse', '--short=10', 'HEAD')} is not in origin/master"), squeezed(outside.stdout))
+        self.assertEqual(outside.returncode, in_master.returncode)
+
+    def failed_candidate(self) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+        """New-KestrelCandidate.ps1 on the checkout with a CMake that fails, and what CMake was asked for."""
         with tempfile.TemporaryDirectory() as folder:
             tools = Path(folder)
             (tools / "cmake.cmd").write_text('@>"%~dp0arguments.txt" echo %*\n@exit /b 3\n', encoding="ascii")
@@ -135,11 +150,30 @@ class PackageChecks(unittest.TestCase):
             self.assertNotEqual(done.returncode, 0)
             self.assertIn("Configurefailedwithexitcode3", squeezed(done.stderr))
             self.assertEqual(sorted(p.name for p in tools.iterdir()), ["arguments.txt", "cmake.cmd"])
-            options = (tools / "arguments.txt").read_text(encoding="utf-8").split()
-        # Left out, a build folder's earlier choice would stay.
-        self.assertLessEqual(
-            {"-DOLO_GAME_PROJECT=KestrelProject", "-DOLO_WITH_CSHARP=ON", "-DOLO_WITH_STEAM=OFF", "-DKESTREL_PLAYTEST_BUILD=ON"}, set(options)
-        )
+            return done, (tools / "arguments.txt").read_text(encoding="utf-8").split()
+
+    def test_only_a_commit_outside_master_is_warned_about_and_the_exit_code_stays(self) -> None:
+        self.checkout()
+        # LASTEXITCODE is what a caller such as Invoke-Step reads next.
+        check = "param($Repo, $Commit)\n#body\nWrite-KestrelBranchWarning $Repo $Commit\nexit $LASTEXITCODE"
+
+        def said() -> str:
+            commit = self.git("rev-parse", "--short=10", "HEAD")
+            done = powershell(check, str(self.root), commit)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return squeezed(done.stdout).replace(commit, "HEAD")
+
+        self.assertIn("CouldnotcheckwhethercommitHEADisinorigin/master", said())
+        self.git("update-ref", "refs/remotes/origin/master", "HEAD")
+        self.assertEqual(said(), "")
+        self.git("commit", "-q", "--allow-empty", "-m", "two")
+        self.assertIn("CommitHEADisnotinorigin/master", said())
+        # Master moved on: an older commit of it is still fine.
+        older = self.git("rev-parse", "HEAD")
+        self.git("commit", "-q", "--allow-empty", "-m", "three")
+        self.git("update-ref", "refs/remotes/origin/master", "HEAD")
+        self.git("checkout", "-q", "--detach", older)
+        self.assertEqual(said(), "")
 
     def test_a_checkout_that_moved_during_the_cook_is_refused(self) -> None:
         asset = self.checkout()

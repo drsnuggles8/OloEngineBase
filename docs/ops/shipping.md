@@ -299,6 +299,9 @@ with *TO WRITE*: what to try, what is new, what is not good yet. Give a finished
 `-Checkout <folder>` builds another checkout with this one's scripts: a frozen checkpoint keeps its code and still
 gets today's checks.
 
+The script warns when the commit is not in `origin/master` as last fetched, and goes on: builds for the owner come from
+master, but a branch can be packed to try the packing.
+
 It needs a clean checkout, Python and an empty target on a drive that exists, and stops at the first problem. Nothing is copied before every check has passed: the
 builders' own refusals (below), every texture of an imported material in the pack
 (`check_asset_pack.py`), and `Test-KestrelPlaytest.ps1` and `Test-KestrelBenchmark.ps1` on the ZIPs. About

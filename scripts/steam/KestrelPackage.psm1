@@ -14,6 +14,23 @@ function Get-KestrelCommit {
     return $commit
 }
 
+# Playtest builds come from master. A branch may still be packed to try the packing, so this warns
+# and never refuses. It compares with master as last fetched.
+function Write-KestrelBranchWarning {
+    param(
+        [Parameter(Mandatory)] [string]$Repo,
+        [Parameter(Mandatory)] [string]$Commit
+    )
+    git -C $Repo merge-base --is-ancestor $Commit refs/remotes/origin/master 2>$null
+    $answer = $LASTEXITCODE
+    $global:LASTEXITCODE = 0  # "no" is an answer, not a failure of the caller
+    if ($answer -eq 1) {
+        Write-Warning "Commit $Commit is not in origin/master (as last fetched). A build for the owner comes from master."
+    } elseif ($answer -ne 0) {
+        Write-Warning "Could not check whether commit $Commit is in origin/master. A build for the owner comes from master."
+    }
+}
+
 function Assert-KestrelCheckout {
     param(
         [Parameter(Mandatory)] [string]$Repo,

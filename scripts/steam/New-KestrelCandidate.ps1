@@ -50,6 +50,7 @@ Import-Module "$PSScriptRoot/KestrelPackage.psm1" -Force
 $repo = (Resolve-Path -LiteralPath ($Checkout ? $Checkout : "$PSScriptRoot/../..")).Path
 $commit = Get-KestrelCommit $repo
 Assert-KestrelCheckout $repo
+Write-KestrelBranchWarning $repo $commit
 if (-not $Destination) { $Destination = "D:/Playtest/KESTREL-$Checkpoint-$(Get-Date -Format yyyy-MM-dd)" }
 $target = [IO.Path]::GetFullPath($Destination)
 Assert-KestrelNewFolder $target
@@ -129,5 +130,7 @@ if (-not $pageText) {
 $gaps = Publish-KestrelCandidate -Target $target -Playtest $playtest -Benchmark $benchmark -Page $pageText `
     -Symbols (Join-Path (Split-Path -Parent $playtest) 'symbols')
 Write-Host "Candidate $commit is in $target. Evidence: $work/evidence."
+# Again: the first one is an hour of output further up.
+Write-KestrelBranchWarning $repo $commit
 if ($gaps) { Write-Warning "$target/READ-ME-FIRST.md still says TO WRITE. Finish it before the owner reads it." }
 if (-not $HiddenDesktop) { Write-Host 'Not checked on a graphics backend: run again with -HiddenDesktop, or by hand.' }
