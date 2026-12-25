@@ -1644,6 +1644,24 @@ namespace Kestrel::Construction
                                 static_cast<f32>(2.0 * scale * glm::mix(startHalf, endHalf, (piece + 0.5) / pieces)) });
             }
         }
+
+        // The stretches of ground a toboggan run's trees make way for, with half their width, metres:
+        // the bed with its walls and the path beside it, then the place of the sled hire.
+        template<typename Visit>
+        void ForEachRunOpening(const Record& run, Visit visit)
+        {
+            constexpr f32 kBedClearing = 6.5f, kHutClearing = 5.0f;
+            const auto& line = run.Run.Line;
+            if (run.Kind != Kind::Run || line.Num() < 2)
+                return;
+            const auto at = [&](i32 i)
+            { return glm::vec2(static_cast<f32>(line[i].X / 100.0), static_cast<f32>(line[i].Z / 100.0)); };
+            const i32 last = line.Num() - 1;
+            for (i32 i = 0; i < last; i += 4)
+                visit(at(i), at(std::min(i + 4, last)), kBedClearing);
+            const glm::vec2 way = glm::normalize(at(last) - at(last - 1));
+            visit(at(last), at(last) + glm::vec2(-way.y, way.x) * FunRuns::Tuning::kHutAside, kHutClearing);
+        }
     } // namespace
 
     void ProjectForest(Scene& scene, KestrelConstructionComponent& site)
@@ -1676,6 +1694,8 @@ namespace Kestrel::Construction
             };
             const auto clear = [&](const Record& record)
             {
+                ForEachRunOpening(record, [&](glm::vec2 from, glm::vec2 to, f32 half)
+                                  { AddStretch(local(from), local(to), half, half, scale, corridors); });
                 const bool trail = record.Trail.Piste != 0;
                 for (const Footprint& area : record.Forest.Areas)
                     polygon(area);
@@ -1706,7 +1726,7 @@ namespace Kestrel::Construction
             }
             for (const Record& record : site.Records)
             {
-                if (!record.Present || (record.Trail.Piste == 0 && record.Kind != Kind::Clear && record.Forest.Areas.IsEmpty()))
+                if (!record.Present || (record.Trail.Piste == 0 && record.Kind != Kind::Clear && record.Kind != Kind::Run && record.Forest.Areas.IsEmpty()))
                     continue;
                 // The terrain takes all corridors or none: one record's bad ground
                 // must not keep the trees on every other's.
@@ -1850,23 +1870,6 @@ namespace Kestrel::Construction
             return Verdict::Accept(); });
     }
 
-    namespace
-    {
-        // Half the width a run's trees make way for: the bed, its walls and the path beside it.
-        constexpr f32 kRunClearing = 6.5f;
-
-        // Every eight metres of its laid line, and its end.
-        template<typename Visit>
-        void ForEachRunKnot(const Record& run, Visit visit)
-        {
-            const auto& line = run.Run.Line;
-            for (i32 i = 0; i < line.Num(); i += 4)
-                visit(glm::vec2(static_cast<f32>(line[i].X / 100.0), static_cast<f32>(line[i].Z / 100.0)));
-            if (line.Num() > 1 && (line.Num() - 1) % 4 != 0)
-                visit(glm::vec2(static_cast<f32>(line.Last().X / 100.0), static_cast<f32>(line.Last().Z / 100.0)));
-        }
-    } // namespace
-
     void ProjectTrails(const Scene& scene, KestrelConstructionComponent& site)
     {
         auto entity = FindTerrain(scene, site);
@@ -1946,11 +1949,14 @@ namespace Kestrel::Construction
                     continue;
                 if (field.IsEmpty())
                     field.Init(0.0f, count);
-                TArray<CorridorMask::Knot> knots;
-                ForEachRunKnot(row, [&](glm::vec2 point)
-                               { knots.Add({ point, kRunClearing + static_cast<f32>(corner) }); });
-                if (!CorridorMask::Rasterize(grid, { field.GetData(), static_cast<sizet>(count) }, { knots.GetData(), static_cast<sizet>(knots.Num()) }))
-                    return Verdict::Refuse("Invalid toboggan run projection.");
+                bool projected = true;
+                ForEachRunOpening(row, [&](glm::vec2 from, glm::vec2 to, f32 half)
+                                  {
+                    const f32 wide = half + static_cast<f32>(corner);
+                    const std::array<CorridorMask::Knot, 2> knots{ { { from, wide }, { to, wide } } };
+                    projected = projected && CorridorMask::Rasterize(grid, { field.GetData(), static_cast<sizet>(count) }, { knots.data(), knots.size() }); });
+                if (!projected)
+                    return Fault("a toboggan run could not be projected onto the forest mask");
             }
             return Verdict::Accept(); });
         if (!result.Accepted)
@@ -2007,11 +2013,8 @@ namespace Kestrel::Construction
                 if (!row.Present || row.Kind != Kind::Run)
                     continue;
                 bool cleared = false;
-                std::optional<glm::vec2> last;
-                ForEachRunKnot(row, [&](glm::vec2 here)
-                               {
-                    cleared = cleared || (last && CorridorMask::DistanceToEdge(point, { *last, kRunClearing }, { here, kRunClearing }) <= 0.0);
-                    last = here; });
+                ForEachRunOpening(row, [&](glm::vec2 from, glm::vec2 to, f32 half)
+                                  { cleared = cleared || CorridorMask::DistanceToEdge(point, { from, half }, { to, half }) <= 0.0; });
                 if (cleared)
                     return true;
             }

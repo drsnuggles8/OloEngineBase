@@ -28,6 +28,7 @@
 
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Terrain/Foliage/Forest.h"
 #include "OloEngine/Terrain/TerrainData.h"
 
 #include <gtest/gtest.h>
@@ -332,6 +333,31 @@ namespace Kestrel::Tests
         GuestCrowd::Refresh(*scene, world);
         ASSERT_TRUE(world.FunRuns.Tracks.contains(id));
         EXPECT_EQ(world.FunRuns.Tracks.at(id).Slices.Num(), run.Run.Line.Num());
+        // No tree on the bed, the path or the hut, on the terrain the forest is planted from (#1855).
+        const glm::vec3 hut = world.FunRuns.Tracks.at(id).Hut;
+        u32 trees = 0, checked = 0;
+        for (const auto handle : scene->GetAllEntitiesWith<TerrainComponent>())
+        {
+            Entity terrain{ handle, scene.Raw() };
+            const auto& data = terrain.GetComponent<TerrainComponent>().m_TerrainData;
+            ASSERT_TRUE(data);
+            const glm::vec3 corner = scene->RebasedToAbsolute(terrain.GetComponent<TransformComponent>().Translation);
+            const auto stands = [&](glm::vec2 at)
+            {
+                ++checked;
+                trees += IsForestCleared(data->GetForestClearings(), at - glm::vec2(corner.x, corner.z)) ? 0 : 1;
+            };
+            for (const auto& slice : world.FunRuns.Tracks.at(id).Slices)
+            {
+                stands({ slice.Position.x, slice.Position.z });
+                stands({ slice.Path.x, slice.Path.z });
+            }
+            stands({ hut.x, hut.z });
+            const glm::vec2 beside = glm::vec2(hut.x, hut.z) + glm::vec2(-60.0f, 0.0f);
+            EXPECT_FALSE(IsForestCleared(data->GetForestClearings(), beside - glm::vec2(corner.x, corner.z))) << "and nowhere else";
+        }
+        EXPECT_GT(checked, 600u);
+        EXPECT_EQ(trees, 0u);
 
         const u64 today = Clock::Now(*scene) / kSecondsPerDay * kSecondsPerDay + kSecondsPerDay;
         ASSERT_NO_FATAL_FAILURE(Forward(*scene, today + 7 * kHour));

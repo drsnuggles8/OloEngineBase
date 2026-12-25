@@ -48,7 +48,6 @@ namespace Kestrel::FunRunVisuals
         constexpr f32 kStep = FunRuns::Tuning::kStepCm / 100.0f;
         constexpr f32 kBedRise = 0.12f; // packed snow over the ground
         constexpr f32 kBerm = 0.30f;    // the low edges along a straight
-        constexpr f32 kHutAside = 8.0f;
         constexpr f32 kPullLength = 1.9f; // from somebody walking to the sled behind
         constexpr f32 kSeat = -0.18f;     // the seated pose's origin over the bed: a sled is low
         constexpr f32 kGetUp = 40.0f;     // seconds, as in RideDown
@@ -590,7 +589,7 @@ namespace Kestrel::FunRunVisuals
                     pass /= whole;
 
                 const auto& foot = track.Slices.Last();
-                track.Hut = foot.Position - LeftOf(foot.Forward) * kHutAside;
+                track.Hut = foot.Position - LeftOf(foot.Forward) * FunRuns::Tuning::kHutAside;
                 track.Hut.y = ground(track.Hut, foot.Position.y);
                 track.HutYaw = YawOf(LeftOf(foot.Forward)); // its counter looks at the finish
                 TArray<FunRuns::LiftWay> ways;

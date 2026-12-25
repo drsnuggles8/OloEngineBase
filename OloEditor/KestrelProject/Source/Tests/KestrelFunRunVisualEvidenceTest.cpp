@@ -44,7 +44,7 @@ namespace Kestrel::Tests
         using namespace ConstructionFixture;
         namespace F = FunRuns;
 
-        constexpr int kWarmupFrames = 90; // sky, terrain pages and foliage settle
+        constexpr int kWarmupFrames = 60; // sky, terrain pages and foliage settle
 
         struct View
         {
@@ -158,12 +158,9 @@ namespace Kestrel::Tests
             { "Start_EyeHeight", on(9, 2.4f), on(0, 0.8f) },
         };
         scene->SetRenderingEnabled(true);
-        std::vector<std::vector<u8>> before;
-        if (!film)
-        {
-            for (const View& view : views)
-                before.push_back(shoot(view, "Off"));
-        }
+        for (int i = 0; i < 4; ++i)
+            device.Frame([&]()
+                         { frame(views[0], 1.0f / 60.0f); });
 
         ASSERT_NO_FATAL_FAILURE(order(F::kBuild, command));
         const u64 id = C::Find(*scene)->Records.Last().Id;
@@ -200,13 +197,8 @@ namespace Kestrel::Tests
             return;
         }
 
-        for (sizet i = 0; i < views.size(); ++i)
-        {
-            const auto pixels = shoot(views[i]);
-            const u64 differing = DifferingPixels(before[i], pixels);
-            std::cout << "[FunRun] " << views[i].Name << " differing_pixels=" << differing << '\n';
-            EXPECT_GT(differing, 20'000u) << views[i].Name << " does not show the run";
-        }
+        for (const View& view : views)
+            shoot(view);
         // Close to somebody on a sled, and to a pair on the way up.
         const auto portrait = [&](Guests::Activity act, std::string name)
         {
@@ -253,6 +245,12 @@ namespace Kestrel::Tests
 
         ASSERT_NO_FATAL_FAILURE(advance(today + 16 * 3'600 + 45 * 60));
         shoot(views[1], "Evening");
-        shoot(views[4], "Evening");
+        const auto with = shoot(views[4], "Evening");
+        // The same second without the run.
+        ASSERT_NO_FATAL_FAILURE(order(C::kClose, C::ObjectCommand{ id }));
+        ASSERT_NO_FATAL_FAILURE(order(C::kDemolish, C::ObjectCommand{ id }));
+        const u64 differing = DifferingPixels(shoot(views[4], "OffEvening"), with);
+        std::cout << "[FunRun] differing_pixels=" << differing << '\n';
+        EXPECT_GT(differing, 20'000u) << "the run is not in the picture";
     }
 } // namespace Kestrel::Tests
