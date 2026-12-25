@@ -426,3 +426,19 @@ feature's acceptance was argued from the evidence test (the brush consumes
 `TerrainRaycast`'s output verbatim) rather than observed. `olo_terrain_pick`
 (PR #1028) has since added the direct query: it casts the `TerrainGPUPicker`
 from a viewport pixel or a world ray.
+
+## 13. The drawn ground is not the sampled ground
+
+`TerrainData::GetHeightAt` bends through a cell's four corners. The renderer draws the cell as two flat triangles
+that meet on the diagonal from (x, z + 1) to (x + 1, z). In the middle of a cell the two are
+`(h10 + h01 - h00 - h11) / 4` apart. With 9.8 m cells in the Alps that is 6 cm for half of the cells and over 21 cm
+for one in ten, and people's skis vanished in the snow (#2241).
+
+Cutting the triangles near the viewer finer fixes the colour passes alone: the shadow mesh stays coarse and shades
+the finer ground falsely. So the picture's placement follows the triangles instead, through
+`DrawnTerrainCellHeight` (`TerrainHeightSampling.h`), and rules, physics and saves keep `GetHeightAt`.
+
+It holds where a drawn quad is one cell: the height map has 64 * 2^n cells a side, the finest level is drawn, and the
+ground is not a rock ledge, which is cut finer. With a 45 degree view and `TargetTriangleSize` 10 a map of 1024 cells
+over 10 km keeps the finest level's vertices for 1.6 m and its unfiltered heights for 1.2 m of distance for each line
+of the picture: at 1080 lines, 1.8 km and 1.3 km. Farther away the quads are larger.

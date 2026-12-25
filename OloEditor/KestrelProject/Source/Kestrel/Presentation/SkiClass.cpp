@@ -142,7 +142,7 @@ namespace Kestrel::SkiClass
             world.Meadows.clear();
             const auto* site = Construction::Find(scene);
             const Ground ground = [&](glm::vec2 at) -> std::optional<f32>
-            { return site ? Construction::ReadGroundHeight(scene, *site, at) : std::nullopt; };
+            { return site ? Construction::ReadDrawnHeight(scene, *site, at) : std::nullopt; };
             for (const SkiSchool::School& school : desk.Schools)
             {
                 // Its pupils walk from the nearest node; the lowest ID on a tie.

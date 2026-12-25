@@ -205,8 +205,12 @@ void RasterizeTriangle(uint swRecordIndex, uint triangleIndex)
     // compile-time #define per backend would avoid it, at the cost of the
     // source-identical property this seam exists to preserve.
     bool backFacing = (u_FrontFaceSign > 0.0) ? (signedArea < 0.0) : (signedArea > 0.0);
-    if (backFacing && !twoSided)
-        return; // back-facing, single-sided material
+    // A mirrored instance turns every triangle's winding round, so its outside reads as
+    // the back here; the hardware path swaps glCullFace for it (issue #2234). `orient`
+    // below follows the area's own sign and needs nothing.
+    bool mirrored = determinant(mat3(inst.Transform)) < 0.0;
+    if (backFacing != mirrored && !twoSided)
+        return; // the inside of a single-sided material
     float orient = (signedArea < 0.0) ? -1.0 : 1.0;
     float area = signedArea * orient;
     if (!(area > 0.0))
