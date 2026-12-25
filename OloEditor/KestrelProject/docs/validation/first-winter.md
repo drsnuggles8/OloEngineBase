@@ -24,14 +24,39 @@ The season starts on 15 December, so no run opens before it.
 
 ## Money
 
-| | Without a loan | With the whole bank credit line, unspent |
-|---|---|---|
-| Lowest cash, middle winter | 4,477 | 29,372 |
-| Lowest cash, worst winter | −4,357 | 20,077 |
-| Winters that go below zero | 11 of 131 | 0 of 131 |
+The player has 1,758 left after building the tow and the run (5,514 before #2293 made the tow dearer). An open tow costs 80 a day
+from 15 December whether its run has snow or not, so without a loan the money lasts 22 days without guests, until about 5 January.
+Every winter the New game page offers opens the run by 26 December ([below](#the-first-game)), with more than 850 left. In the middle
+one of all 131 winters it opens on 27 December. Whoever types the number of a later one needs the bank before the first guests come.
+The lowest cash of all 131 winters has not been measured again since.
 
-The player starts with 5,514 left after building the tow and the run. Lifts and wages cost money from 15 December whether the
-run is open or not. In every winter that opens the run by the middle of January, cash stays above 3,000.
+## The first weeks
+
+Measured by `KestrelGuestNumbers` over five of the offered winters, the middle one of each (#2293). One tow and one run, nothing built after that:
+
+| | One tow | Two tows |
+|---|---|---|
+| First open weekday: guests | 168 | 196 |
+| the wait at noon | 10 min | 8 min |
+| First Saturday: guests | 222 | 254 |
+| the wait at noon | 16 min | 14 min |
+| The next tow is paid for | after 6 open days | |
+
+Before #2293 the first open Friday brought 347 guests and a wait of 38 minutes at noon. What changed is not a limit by what the tow carries:
+
+| | Value | Why |
+|---|---|---|
+| Known at the start (`KnownBasisPoints`) | 60 % of the region | a new resort is not known to everybody |
+| Appeal of the resort itself (`BaseVisitUtility`) | 2, was 18 | one tow is not much to come for |
+| Riders an hour for the full appeal of the lifts | 1,800, was 600 | a second and a third tow still make the resort more attractive |
+| A day from Monday to Thursday, a Friday (`WeekdayDemandBp`, `FridayDemandBp`) | 100 %, 115 %; were 75 %, 100 % | Saturday stays at 165 % |
+| People who think of a season pass a day (`SeasonPassCandidates`) | 12, was 36 | their passes alone paid for a tow in three days |
+| The rope tow, before its length (`BaseCost`) | 5,500, was 2,000 | about one good week for the next one |
+| Word of mouth: worst, best | satisfaction 200, 700 | about what a day on ice without food and a good day come to |
+| Stops at the top | 2 to 7 minutes on average | the same tow keeps more guests moving |
+
+Without a restaurant most guests go home hungry or cold in the afternoon, and word of mouth falls: from 60 % to about half of the region in
+the first four weeks. With one it rises to about 70 %, and then the queue at a single tow is what holds it there.
 
 ## The first game
 

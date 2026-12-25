@@ -123,7 +123,9 @@ visitor never stays the night.
 
 **Moving.** A run takes its `TravelSeconds` x (1300 - 0.6 x skill) / 1000: beginners 1.3 times as long,
 experts 0.7. A run adds up to 6 mood points, less one per fit point: a run easier than the guest wants
-adds at least 0 (dull, not miserable), a harder one at least -12. A queue costs
+adds at least 0 (dull, not miserable), a harder one at least -12. The first runs of a day count most: with the
+[surface](#crashes-and-satisfaction) added, the points are multiplied by 8 / (8 + runs so far today), so a day on poor snow costs a guest
+about as much as its first ten runs would, however many it skis (#2293). A queue costs
 one point plus patience / 2 per 10 minutes past 10 minutes. A turned-away queue costs 30.
 
 ## Needs and breaks
