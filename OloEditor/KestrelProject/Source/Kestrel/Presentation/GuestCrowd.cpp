@@ -1935,10 +1935,12 @@ namespace Kestrel::GuestCrowd
         // foot slides.
         constexpr f32 kStepsWithSkis = 1.16f;
         constexpr f32 kStepsWithout = 1.30f;
-        void OnFoot(Clip clip, f32 cycles, Proxy& out)
+        void OnFoot(Clip clip, f32 cycles, bool watching, Proxy& out)
         {
             out.Pose = clip;
-            out.Hold = std::min(cycles - std::floor(cycles), kLastPhase);
+            // Faster than the watch speed a way goes by in no time: then the legs keep their own.
+            if (watching)
+                out.Hold = std::min(cycles - std::floor(cycles), kLastPhase);
         }
 
         // Where somebody stands by a node after a run that ended there: at the watch speed a
@@ -2004,11 +2006,11 @@ namespace Kestrel::GuestCrowd
                     const f32 way = Unit(guest.Id, 50);
                     OnFoot(way < 0.7f ? Clip::Walk : way < 0.85f ? Clip::WalkUnderArm
                                                                   : Clip::WalkInHand,
-                           figure->Walked / kStepsWithSkis, out);
+                           figure->Walked / kStepsWithSkis, world.Watching, out);
                     break;
                 }
                 case ValleyVisuals::Look::OnFoot:
-                    OnFoot(Clip::OnFoot, figure->Walked / kStepsWithout, out);
+                    OnFoot(Clip::OnFoot, figure->Walked / kStepsWithout, world.Watching, out);
                     break;
                 case ValleyVisuals::Look::Carry:
                     out.Pose = Clip::StandWithSkis;

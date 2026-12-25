@@ -78,7 +78,7 @@ namespace Kestrel::ValleyVisuals
         constexpr f32 kDoorOutside = 1.75f;
         constexpr f32 kDoorInside = 0.5f;
         // People waiting stand within this of the platform's middle, and by the office's door.
-        constexpr f32 kPlatform = 6.0f;
+        constexpr f32 kPlatform = 7.5f;
         constexpr f32 kByTheOffice = 2.2f;
         constexpr f32 kStroll = 1.5f; // metres a second over a few steps
         // As long as the clips TakeSkis and PutOnSkis.
@@ -1156,10 +1156,11 @@ namespace Kestrel::ValleyVisuals
 
         [[nodiscard]] Spot PlatformSpot(const World& world, u64 guest)
         {
-            // Places set like the seeds of a sunflower, over a metre apart: those who come together do not stand
+            // Places set like the seeds of a sunflower, 0.8 m apart and more: those who come together do not stand
             // inside one another. A small step off it, so that nobody sees the pattern.
-            constexpr u64 kPlaces = 71;
-            const auto place = static_cast<f32>((guest & ~Lifts::kGuestRiderBit) % kPlaces);
+            // Taken all over it and not from the middle outwards. Both numbers are primes.
+            constexpr u64 kPlaces = 251, kApart = 97;
+            const auto place = static_cast<f32>((guest & ~Lifts::kGuestRiderBit) % kPlaces * kApart % kPlaces);
             const f32 radius = kPlatform * std::sqrt((place + 0.5f) / static_cast<f32>(kPlaces)) + 0.2f * (Unit(guest, 41) - 0.5f);
             const f32 angle = 2.399963f * place;
             const glm::vec2 offset(std::sin(angle) * radius, std::cos(angle) * radius);
@@ -1272,7 +1273,7 @@ namespace Kestrel::ValleyVisuals
         [[nodiscard]] Spot RackOf(const Coach& coach, u64 guest)
         {
             constexpr f32 kBack = -4.16f, kReach = 0.62f;
-            return { ByCoach(coach, -0.9f + 0.6f * static_cast<f32>(guest % 4), kBack - kReach), coach.At.Yaw };
+            return { ByCoach(coach, -0.9f + 0.6f * std::floor(4.0f * Unit(guest, 51)), kBack - kReach), coach.At.Yaw };
         }
 
         // Between the coach's door and its rack, along its side; and between the rack and somebody's place at the stop.
@@ -1436,9 +1437,17 @@ namespace Kestrel::ValleyVisuals
         const auto from = [&](const glm::vec3& place)
         { return glm::distance(point, glm::vec2(place.x, place.z)); };
         f32 off = std::min(Ease((from(world.Circle) - kCircleLevel) / 0.8f), Ease((from(world.Road.Points.Last()) - 9.0f) / 0.8f));
+        if (off <= 0.0f)
+            return 0.0f;
+        // Its points are kRoadStep apart: far from the road most of them need no look.
+        constexpr f32 kReach = kHalfRoad + 2.0f;
         f32 least = std::numeric_limits<f32>::max();
-        for (const glm::vec3& place : world.Road.Points)
-            least = std::min(least, from(place));
+        for (i32 i = 0; i < world.Road.Points.Num();)
+        {
+            const f32 away = from(world.Road.Points[i]);
+            least = std::min(least, away);
+            i += std::max(1, static_cast<i32>((away - kReach) / kRoadStep));
+        }
         return std::min(off, Ease((least - kHalfRoad - 1.2f) / 0.8f));
     }
 
@@ -1485,15 +1494,21 @@ namespace Kestrel::ValleyVisuals
                 if (!run || now < static_cast<f64>(run->At) + kBoardFrom)
                     return leaning({ spot, Look::Carry });
                 const f64 leaves = static_cast<f64>(run->Leaves);
+                const f64 turn = static_cast<f64>(run->At) + kBoardFrom + kBoardSpread * Unit(guest.Id, 46);
+                // From the last coach of the longest row it takes less than this.
+                constexpr f64 kLongestWay = 150.0;
+                if (now < std::min(turn, leaves - kLongestWay))
+                    return leaning({ spot, Look::Carry });
+                f64 takes = WithTheCoachTakes(world, *coach, guest.Id, spot);
                 // Too late to walk to its own coach: into the front one, which stands nearest.
-                if (begin + WithTheCoachTakes(world, *coach, guest.Id, spot) > leaves - 2.0)
+                if (begin + takes > leaves - 2.0)
                 {
                     const auto front = std::ranges::find_if(seen.Coaches, [&](const Coach& other)
                                                             { return other.Run == guest.Destination && other.Index == 0; });
                     coach = front != seen.Coaches.end() ? &*front : coach;
+                    takes = WithTheCoachTakes(world, *coach, guest.Id, spot);
                 }
-                const f64 turn = static_cast<f64>(run->At) + kBoardFrom + kBoardSpread * Unit(guest.Id, 46);
-                const f64 latest = leaves - std::max(kBoardUntil, WithTheCoachTakes(world, *coach, guest.Id, spot) + 3.0);
+                const f64 latest = leaves - std::max(kBoardUntil, takes + 3.0);
                 const f64 boards = std::max(begin, std::min(turn, latest)); // not before it is there
                 if (now < boards)
                     return leaning({ spot, Look::Carry });
@@ -1524,7 +1539,7 @@ namespace Kestrel::ValleyVisuals
         if (takesOff && now < begin + dresses)
             return Figure{ *seen.Station, Look::PutOnSkis, 0.0f, {0.0f, 1.0f, 0.0f}, static_cast<f32>(std::clamp(1.0 - (now - begin) / dresses, 0.0, 1.0)) };
         const f64 sets = begin + (takesOff ? dresses : 0.0), arrives = until - (putsOn ? dresses : 0.0);
-        const f32 share = static_cast<f32>(std::clamp((now - sets) / std::max(arrives - sets, 1.0), 0.0, 1.0));
+        const f32 share = static_cast<f32>(std::clamp((now - sets) / std::max(arrives - sets, 0.01), 0.0, 1.0));
         const f32 distance = share * length;
         if (guest.Act == Activity::Brought)
         {
