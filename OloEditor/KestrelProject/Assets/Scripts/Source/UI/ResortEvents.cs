@@ -53,13 +53,10 @@ namespace Kestrel.UI
                 m_Welcome = !view.InSkiSeason && view.Now < ResortCalendar.SecondsPerDay &&
                             (view.Buildings?.Count ?? 0) == 0 && (view.Lifts?.Count ?? 0) == 0;
             }
+            // Outside an advance the clock does not jump by an hour: that is a later save.
+            bool jumped = !learn && !view.Advancing && view.Now - m_Now > QuietSeconds;
             m_Started = true;
             m_Now = view.Now;
-            if (m_Welcome && view.Now >= FirstMorning)
-            {
-                m_Welcome = false;
-                Add(view.Date, NotificationKind.Hint, FirstSteps);
-            }
 
             // The player builds one thing at a time. A loaded game brings all of its own at once, sometimes a
             // frame after its clock.
@@ -72,10 +69,17 @@ namespace Kestrel.UI
                 added = building;
                 ++appeared;
             }
-            bool loading = learn || m_AwaitsBuildings;
-            m_AwaitsBuildings = learn && appeared == 0;
+            bool loading = learn || jumped || m_AwaitsBuildings;
+            m_AwaitsBuildings = (learn || jumped) && appeared == 0;
             if (appeared == 1 && !loading && IsNew(view, added))
                 Add(view.Date, NotificationKind.Info, $"{added.Name} built", building: added.Id);
+            // One look later than the first, when a loaded game would have shown what stands there.
+            if (m_Welcome && !learn && view.Now >= FirstMorning)
+            {
+                m_Welcome = false;
+                if (m_Buildings.Count == 0 && (view.Lifts?.Count ?? 0) == 0)
+                    Add(view.Date, NotificationKind.Hint, FirstSteps);
+            }
 
             foreach (ResortProblem problem in problems ?? Array.Empty<ResortProblem>())
             {

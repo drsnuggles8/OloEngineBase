@@ -294,6 +294,14 @@ namespace Kestrel::Tests
         const auto above = LL::HitBy(line, LL::Part::Solid, { 60.0, 328.0, 80.0 }, { 0.0, -1.0, 0.0 }, 1.0e6);
         ASSERT_TRUE(above.has_value());
         EXPECT_NEAR(*above, 200.0, 0.5);
+        // A click on a tower's foot, where the ground is as near: seen from far, and from almost straight above.
+        const glm::dvec3 foot{ 60.0, 120.0, 80.0 };
+        for (const glm::dvec3 from : { glm::dvec3(60.0, 1120.0, -920.0), glm::dvec3(62.0, 420.0, 80.0) })
+        {
+            const auto met = LL::HitBy(line, LL::Part::Solid, from, glm::normalize(foot - from), glm::distance(from, foot) - 0.01);
+            EXPECT_TRUE(met.has_value()) << "from a height of " << from.y;
+        }
+
         // Beside a rope that passes the eye: looking up along it, the ray leaves it slowly (1 m to 1.5 m) and
         // meets it farther on; looking away from it, the rope beside the eye is not what the click means.
         LL::Layout one;

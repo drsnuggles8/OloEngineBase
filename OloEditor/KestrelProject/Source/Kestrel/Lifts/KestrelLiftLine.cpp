@@ -1077,32 +1077,29 @@ namespace Kestrel::LiftLine
         constexpr f64 kRopeReach = 2.5;
         constexpr f64 kPointerReach = 0.006;
 
-        // How far along the ray a stretch is within reach of it: where the two come closest, or at an end of the
-        // stretch. A rope that starts beside the eye and leaves the ray slowly is still under the pointer farther on.
+        // How far along the ray a stretch is first within reach of it: where the two come closest, or at an end of
+        // the stretch. A rope that starts beside the eye and leaves the ray slowly is still under the pointer farther
+        // on, and a click on a tower's foot comes closest where the tower meets the ground: its top is met before.
         std::optional<f64> Approach(const glm::dvec3& origin, const glm::dvec3& direction, const glm::dvec3& a, const glm::dvec3& b, f64 reach)
         {
-            const auto within = [&](const glm::dvec3& point) -> std::optional<f64>
+            std::optional<f64> nearest;
+            const auto take = [&](const glm::dvec3& point)
             {
                 const f64 distance = glm::dot(point - origin, direction);
-                if (distance <= 0.0 || glm::length(origin + direction * distance - point) > std::max(reach, distance * kPointerReach))
-                    return std::nullopt;
-                return distance;
+                if (distance > 0.0 && (!nearest || distance < *nearest) &&
+                    glm::length(origin + direction * distance - point) <= std::max(reach, distance * kPointerReach))
+                    nearest = distance;
             };
+            take(a);
+            take(b);
             const glm::dvec3 stretch = b - a;
             const glm::dvec3 start = origin - a;
             const f64 length = glm::dot(stretch, stretch);
             const f64 along = glm::dot(direction, stretch);
             const f64 across = length - along * along; // squared length across the ray
             if (across > 1e-9 * std::max(length, 1.0))
-            {
-                const f64 at = std::clamp((glm::dot(start, stretch) - glm::dot(start, direction) * along) / across, 0.0, 1.0);
-                if (const auto closest = within(a + stretch * at))
-                    return closest;
-            }
-            const auto first = within(a);
-            const auto last = within(b);
-            return first && last ? std::min(first, last) : first ? first
-                                                                 : last;
+                take(a + stretch * std::clamp((glm::dot(start, stretch) - glm::dot(start, direction) * along) / across, 0.0, 1.0));
+            return nearest;
         }
 
         // A box that turns with the line: half as wide as `half`, `low` to `high` in height.

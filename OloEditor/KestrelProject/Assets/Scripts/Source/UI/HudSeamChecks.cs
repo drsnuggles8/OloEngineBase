@@ -1061,6 +1061,16 @@ namespace Kestrel.UI
             feed.Tick(600);
             feed.Update(events.All);
             ExpectEqual(1, feed.Visible.Count, "it does not leave by itself");
+            var loaded = new ClockOnly { InSkiSeason = false, NowSeconds = 9 * 3600 };
+            var later = new ResortEvents();
+            later.Update(loaded, none);
+            loaded.Placed.Add(new PlacedThing { Id = 1, Name = "Lift #1", Built = loaded.Date });
+            later.Update(loaded, none);
+            ExpectEqual(0, later.All.Count, "not in a game of the first day whose lift comes a frame after its clock");
+            loaded.NowSeconds += 5 * 3600;
+            loaded.Placed.Add(new PlacedThing { Id = 2, Name = "Hut of a later save", Built = loaded.Date });
+            later.Update(loaded, none);
+            ExpectEqual(0, later.All.Count, "nor does a later save bring news");
             foreach (var other in new[] { new ClockOnly { NowSeconds = 8 * 3600 }, new ClockOnly { InSkiSeason = false, NowSeconds = 9 * ResortCalendar.SecondsPerDay } })
             {
                 var quiet = new ResortEvents();
