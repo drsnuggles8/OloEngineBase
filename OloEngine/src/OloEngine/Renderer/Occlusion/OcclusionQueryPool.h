@@ -59,7 +59,9 @@ namespace OloEngine
         /// @brief The query object to gate a draw on, for conditional rendering.
         ///
         /// Only a query that is in flight has one: it was issued in an earlier frame
-        /// and has not been read. RHI::NullResource otherwise, so a draw can never be
+        /// and has not been read. A gated draw can hold the answer back until that draw
+        /// has run (radeonsi), so do not gate on one query frame after frame:
+        /// ResolveOcclusion decides which draws are gated. RHI::NullResource otherwise, so a draw can never be
         /// gated on a query that was not issued. The identity matters: a Shutdown() +
         /// Initialize() in between frees the native names, and GL may hand one of them
         /// back to an unrelated query (issue #691).
