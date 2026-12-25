@@ -276,6 +276,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelReputationTest.cpp
         Tests/KestrelResearchTest.cpp
         Tests/KestrelResortServicesTest.cpp
+        Tests/KestrelGuestNumbersTest.cpp
         Tests/KestrelGuestsTest.cpp
         Tests/KestrelGuestsScaleTest.cpp
         Tests/KestrelPatrolTest.cpp
