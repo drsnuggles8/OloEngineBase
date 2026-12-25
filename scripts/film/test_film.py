@@ -284,6 +284,8 @@ class Live(Case):
             self.parents = {}
             self.calls = []
             self.shots = None
+            self.drawn_while_posing = 0  # frames the editor publishes between the two moves of a pose
+            self.screenshot_frames = 8
 
         def named(self, name):
             return [arguments for called, arguments in self.calls if called == name]
@@ -309,12 +311,14 @@ class Live(Case):
                 return {"paused": True}
             if name == "olo_scene_open":
                 return {"ok": True}
+            if name == "olo_entity_set_field" and arguments["field"] == "Translation":
+                self.frames += self.drawn_while_posing
             if name == "olo_entity_set_field" and arguments["field"] == "Rotation":
                 self.posed.append(self.frames)
             if name in ("olo_scene_play", "olo_entity_set_field"):
                 return {}
             if name == "olo_screenshot":
-                self.frames += 8
+                self.frames += self.screenshot_frames
                 shot = self.shots / f"{len(self.named(name))}.png"
                 shot.write_text("")
                 return {"path": str(shot)}
@@ -404,6 +408,15 @@ class Live(Case):
             self.assertGreater(filmed["frame"]["draw_calls"], posed, "a frame from before the camera was there")
         self.assertEqual(rows[1]["timing"]["cpu_ms"], 1.0)
         self.assertNotIn("no state digest", text)
+
+    def test_frames_drawn_while_the_camera_moves_do_not_count_as_its_frame(self):
+        # Two frames publish between the two moves, and the screenshot (one settle frame) publishes none.
+        self.client.drawn_while_posing = 2
+        self.client.screenshot_frames = 0
+        code, text, rows, _ = self.film_live()
+        self.assertEqual(code, 0, text)
+        for filmed, posed in zip(rows, self.client.posed, strict=True):
+            self.assertGreater(filmed["frame"]["draw_calls"], posed, "a frame from before the camera was there")
 
     def test_an_editor_without_a_digest_is_not_reported_as_having_one(self):
         self.client.digest = {"available": False, "reason": "No game module is active"}
