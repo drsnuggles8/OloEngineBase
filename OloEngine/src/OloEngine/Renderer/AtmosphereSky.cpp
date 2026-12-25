@@ -335,11 +335,22 @@ namespace OloEngine
     glm::vec3 AtmosphereSky::DaylightAtDirection(const AtmosphereSkyUBO& ubo, const glm::vec3& viewDir)
     {
         const f32 horizon = ubo.SunDisk.w;
-        const glm::vec3 clear = ClearAir::SkyRadiance(ubo.SkyAir, ubo.SkyHaze, ubo.SkyEven, horizon, viewDir, glm::vec3(ubo.SunDirection));
-        // Mirrors closedCover() in AtmosphereSky.glsl.
-        const bool sky = std::asin(std::clamp(viewDir.y, -1.0f, 1.0f)) >= horizon;
-        const glm::vec3 cover = glm::vec3(ubo.CloudCover) * (sky ? (1.0f + 2.0f * std::max(viewDir.y, 0.0f)) / 3.0f : ubo.CloudTint.w);
-        return glm::mix(clear, cover, ubo.CloudCover.w);
+        const f32 elevation = std::asin(std::clamp(viewDir.y, -1.0f, 1.0f));
+        // Mirrors daylight() in AtmosphereSky.glsl.
+        const auto light = [&ubo, horizon](const glm::vec3& direction, bool sky)
+        {
+            const glm::vec3 clear = ClearAir::SkyRadiance(ubo.SkyAir, ubo.SkyHaze, ubo.SkyEven, horizon, direction, glm::vec3(ubo.SunDirection));
+            const glm::vec3 cover = glm::vec3(ubo.CloudCover) * (sky ? (1.0f + 2.0f * std::max(direction.y, 0.0f)) / 3.0f : ubo.CloudTint.w);
+            return glm::mix(clear, cover, ubo.CloudCover.w);
+        };
+        const glm::vec3 seen = light(viewDir, elevation >= horizon);
+        const f32 below = (horizon - elevation) / kLandFadesIn;
+        if (below <= 0.0f || below >= 1.0f)
+            return seen;
+        const f32 up = horizon + 1.0e-3f; // in the sky for certain, whatever asin rounds to
+        const f32 level = std::cos(up) / std::max(std::cos(elevation), 1.0e-4f);
+        const glm::vec3 edge = light(glm::vec3(viewDir.x * level, std::sin(up), viewDir.z * level), true);
+        return glm::mix(edge, seen, below * below * (3.0f - 2.0f * below));
     }
 
     std::array<glm::vec3, AtmosphereSky::kFogLightSteps> AtmosphereSky::FogLight(const AtmosphereSkyUBO& ubo)

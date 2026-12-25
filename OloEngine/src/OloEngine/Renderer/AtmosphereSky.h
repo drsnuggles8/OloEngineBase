@@ -97,6 +97,10 @@ namespace OloEngine
                                                            const glm::vec3& viewDir);
 
         // The day's sky behind its cloud cover, without the sun's disc.
+        // The land begins at the horizon and takes over within three degrees below it:
+        // a scene's own ground or sea ends short of the horizon, and a hard edge there
+        // would draw a line along it.
+        static constexpr f32 kLandFadesIn = 0.0523599f; // radians
         [[nodiscard]] static glm::vec3 DaylightAtDirection(const AtmosphereSkyUBO& ubo, const glm::vec3& viewDir);
 
         // The light fog and distant haze take on: the sky four degrees up, at the

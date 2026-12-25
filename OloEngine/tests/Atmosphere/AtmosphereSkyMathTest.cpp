@@ -269,6 +269,30 @@ namespace OloEngine::Tests
             EXPECT_NEAR(between[i], 0.5f * (blue[i] + white[i]), 1.0e-3f);
     }
 
+    TEST(AtmosphereSkyMath, NoLineIsDrawnAlongTheHorizon)
+    {
+        // A scene's ground or sea ends short of the horizon. The land in the sky's
+        // picture fades in below it, by day, in the evening and under clouds.
+        for (const f32 sun : { 40.0f, 3.0f })
+        {
+            for (const f32 cover : { 0.0f, 1.0f })
+            {
+                auto params = DayParams();
+                params.SunDirection = glm::vec3(std::cos(glm::radians(sun)), std::sin(glm::radians(sun)), 0.0f);
+                params.CloudCover = cover;
+                const auto ubo = AtmosphereSky::ComputeUBO(params, kResolution);
+                const auto at = [&ubo](f32 degrees)
+                {
+                    const f32 elevation = ubo.SunDisk.w + glm::radians(degrees);
+                    return Luma(AtmosphereSky::DaylightAtDirection(ubo, glm::vec3(0.0f, std::sin(elevation), std::cos(elevation))));
+                };
+                const f32 whole = std::abs(at(0.2f) - at(-4.0f));
+                for (f32 degrees = 0.2f; degrees > -4.0f; degrees -= 0.1f)
+                    EXPECT_LT(std::abs(at(degrees) - at(degrees - 0.1f)), 0.1f * whole + 0.01f * at(0.2f)) << "sun " << sun << ", cover " << cover << ", at " << degrees;
+            }
+        }
+    }
+
     TEST(AtmosphereSkyMath, FogTakesTheColourOfTheSkyBehindIt)
     {
         auto params = DayParams();

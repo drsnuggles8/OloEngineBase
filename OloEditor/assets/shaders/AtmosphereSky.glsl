@@ -140,10 +140,23 @@ vec3 closedCover(vec3 viewDir, float elevation)
     return u_CloudCover.rgb * (elevation >= u_SunDisk.w ? (1.0 + 2.0 * max(viewDir.y, 0.0)) / 3.0 : u_CloudTint.w);
 }
 
+vec3 daylight(vec3 viewDir, float elevation)
+{
+    return mix(clearAirSky(viewDir, elevation), closedCover(viewDir, elevation), u_CloudCover.w);
+}
+
 vec3 dayLayer(vec3 viewDir)
 {
     float elevation = asin(clamp(viewDir.y, -1.0, 1.0));
-    vec3 day = mix(clearAirSky(viewDir, elevation), closedCover(viewDir, elevation), u_CloudCover.w);
+    vec3 day = daylight(viewDir, elevation);
+    // The land takes over within three degrees below the horizon (kLandFadesIn).
+    float below = (u_SunDisk.w - elevation) / 0.0523599;
+    if (below > 0.0 && below < 1.0)
+    {
+        float up = u_SunDisk.w + 1.0e-3;
+        vec3 edge = daylight(vec3(viewDir.xz * (cos(up) / max(cos(elevation), 1.0e-4)), sin(up)).xzy, up);
+        day = mix(edge, day, below * below * (3.0 - 2.0 * below));
+    }
     float c = dot(viewDir, u_SunDirection.xyz);
     if (c > u_SunDirection.w && elevation >= u_SunDisk.w)
         day += u_SunDisk.rgb * diskShape(c, u_SunDirection.w);
