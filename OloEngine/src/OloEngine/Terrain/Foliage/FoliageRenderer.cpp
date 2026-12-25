@@ -5160,13 +5160,12 @@ namespace OloEngine
                 // as a detached shadow rather than as a missing feature.
                 ApplyFoliageInteraction(foliageUBOData, layer.InteractionResponse);
                 foliageUBOData.InteractionParams.w = ActiveScreenReach(layer);
-                // Ordinary depth draws have no distance fade by default. A
-                // configured range also applies to the uncompacted fallback.
-                foliageUBOData.ViewDistance = m_CasterDistance;
+                // The range the cull gives this view, for the uncompacted fallback too: past it a plant is
+                // not drawn, so it casts nothing.
+                const bool shorter = m_CasterDistance > 0.0f && m_CasterDistance < draw.ViewDistance;
+                foliageUBOData.ViewDistance = shorter ? m_CasterDistance : draw.ViewDistance;
                 if (impostor)
                 {
-                    const bool shorter = m_CasterDistance > 0.0f && m_CasterDistance < draw.ViewDistance;
-                    foliageUBOData.ViewDistance = shorter ? m_CasterDistance : draw.ViewDistance;
                     foliageUBOData.FadeStart = shorter ? std::min(draw.FadeStart, 0.8f * m_CasterDistance) : draw.FadeStart;
                     foliageUBOData.ImpostorParams0 = glm::vec4(layer.Impostor.FramesPerAxis, layer.Impostor.Hemi ? 1.0f : 0.0f, layer.ImpostorStartDistance, layer.ImpostorTransitionBand);
                     foliageUBOData.ImpostorParams1 = glm::vec4(1.0f, layer.Impostor.Radius, 0.5f, 0.0f);
