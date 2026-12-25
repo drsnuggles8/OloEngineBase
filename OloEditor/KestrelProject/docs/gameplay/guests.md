@@ -309,7 +309,7 @@ renderer does not blend two clips of a member. The crowd bakes a clip for a body
 
 Beyond 400 m from the camera a guest stands in its place in the queue until its carrier has it; nothing else changes.
 
-`KestrelLiftFilm.*` in `Kestrel-Tests` (opt-in) films one station of one lift type at eye height, at the watch speed; `OLO_LIFT_FILM_OF=attendant` films who works there from close by.
+`KestrelLiftFilm.*` in `Kestrel-Tests` (opt-in) films one station of one lift type at eye height, at the watch speed; `OLO_LIFT_FILM_OF=attendant` films who works there from close by. A film needs more than 20 GB of memory that can still be reserved.
 `KestrelRunFilm.*` (opt-in) films skiers of every ability on a gentle and a steep run: steep, flat, a bend, a junction
 and the end at the lift, and one skier from the top to the lift, from close, normal and far.
 `LiftVisualBenchmark.TwentyThousandGuestsAtBuiltStations` (opt-in) measures what all this costs. `LiftBoarding.*` and `KestrelLiftTool.*` check the motion by numbers.

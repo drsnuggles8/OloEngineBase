@@ -176,6 +176,7 @@ namespace Kestrel::Tests
             worn.insert(motion.BodyOf(hash * 0x9E37'79B9'7F4A'7C15ull, 1950).value());
         EXPECT_EQ(worn.size(), 6u);
         EXPECT_FALSE(worn.contains(motion.LiftAttendant));
+        EXPECT_TRUE(std::ranges::equal(motion.GuestBodies(), worn));
         std::set<GC::Clip> found;
         for (const f32 grade : { 0.1f, 0.5f })
         {
@@ -226,6 +227,10 @@ namespace Kestrel::Tests
         ASSERT_TRUE(library) << reason;
         ASSERT_EQ(library->Bodies.size(), skiers + 1u);
         EXPECT_EQ(library->Bodies[skiers].Model, "Models/Board/RiderLOD0.gltf");
+        const auto guests = library->GuestBodies();
+        EXPECT_EQ(guests.size(), skis.at("bodies").size() + 1u);
+        EXPECT_FALSE(std::ranges::contains(guests, library->LiftAttendant)) << "staff stand between the two sets' guests";
+        EXPECT_EQ(guests.back(), skiers);
         EXPECT_EQ(library->Sets[1].Clips[static_cast<u32>(GC::Clip::Queue)], "StandOneFootOut");
         EXPECT_EQ(library->Sets[1].Clips[static_cast<u32>(GC::Clip::Wait)], "Wait");
 

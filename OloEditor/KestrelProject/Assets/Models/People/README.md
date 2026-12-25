@@ -11,7 +11,7 @@ draws them: [Movement.json](../Skier/README.md) names the bodies guests wear and
 | `Harrow` | older man, tweed jacket, knickerbockers, knee socks, felt hat | 8,398 / 4,062 / 1,823 | Harrow, Heath, Slate, Peat, Oat |
 | `Comet` | man of the 1960s, zipped racing jacket, stretch trousers, plain cap, goggles | 8,671 / 4,072 / 1,798 | Comet, Scarlet, Lemon, Mint, Coal, Snow |
 | `Alpine` | woman of the 1960s, quilted jacket, stretch trousers, wide knitted band, hair in a bun | 8,986 / 4,377 / 1,887 | Alpine, Glacier, Tangerine, Fir, Violet, Chalk |
-| `Attendant` | staff, at the lifts: older man, ochre wool waistcoat over a ribbed navy jumper, soft peaked cap, moustache, ticket bag | 8,984 / 4,333 / 1,861 | Attendant |
+| `Attendant` | staff, at the lifts: older man, ochre wool waistcoat over a ribbed navy jumper, soft peaked cap, moustache, ticket bag | 8,983 / 4,332 / 1,861 | Attendant |
 
 A colour is a descriptor of its own, `<Body><Colour>LOD<k>.gltf`, over the same buffer and relief maps; the first has no
 colour in its name.

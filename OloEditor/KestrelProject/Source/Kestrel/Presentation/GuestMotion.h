@@ -172,6 +172,9 @@ namespace Kestrel::GuestMotion
         // The body of the guest whose fixed random number is `hash`, in `year`. Nothing
         // if no set has begun yet.
         [[nodiscard]] std::optional<u32> BodyOf(u64 hash, i32 year) const;
+
+        // Every body a guest can have: all but the staff's.
+        [[nodiscard]] std::vector<u32> GuestBodies() const;
     };
 
     // The list of sets, asset-relative: also what the module packages.

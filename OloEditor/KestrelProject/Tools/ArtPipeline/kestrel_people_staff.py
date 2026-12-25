@@ -191,6 +191,18 @@ def laid_on(g: Garment, part: Part, gap: float = 0.0034, shoulder: float = 0.006
     return Garment(points, g.faces, g.weights, wear.to_bind(points, g.weights), g.fields)
 
 
+def tucked_in(g: Garment, part: Part, deep: float = 0.0020, near: float = 0.010, far: float = 0.020) -> Garment:
+    """A strap whose two edges go down into what it lies on, so that nobody sees the snow between them. Where it leaves the cloth, between `near` and `far`, they come out again."""
+    light = part.lights[0]
+    cloth = BVHTree.FromPolygons(light["p"].tolist(), light["t"].tolist())
+    points, side = g.points.copy(), np.abs(g.fields["side"])
+    for i in np.flatnonzero(side > side.max() - 1e-6):
+        at, normal, _, dist = cloth.find_nearest(points[i].tolist())
+        if at is not None and dist < far:
+            points[i] += (np.array(at) - np.array(normal) * deep - points[i]) * (1 - wear.soft_step(near, far, dist))
+    return Garment(points, g.faces, g.weights, wear.to_bind(points, g.weights), g.fields)
+
+
 def ticket_bag(under: Garment, size=BAG) -> Garment:
     """A leather bag before the left hip, clear of the arm that hangs beside it."""
     c, side, out = bag_place(under, size=size)
@@ -482,7 +494,7 @@ def attendant() -> Figurine:
     jacket = f.add(Part("jacket", "Outfit", ja, (1770, 860, 400), jacket_panels, waistcoat, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=lies, **folds))
     f.add(Part("collar", "Outfit", jumper_neck(m, ja), (350, 110, 44), front_back, paint.roll_collar, fields=neck_axis))
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.925, lambda p: 0.030 * step(0.846, 0.888, p[:, 1])), (700, 390, 200), legs, partial(paint.ski_trousers, cloth=paint.loden), both_sides=(0, 1), keep=crotch, **folds))
-    f.add(Part("strap", "Outfit", laid_on(strap, jacket), (360, 120, 48), lambda c, n, part: (c[:, 2] < 0.10 * (1.475 - c[:, 1]) / 0.48).astype(int), strap_leather, share={"all": 0.9}, reach=0.010, subdivide=0))
+    f.add(Part("strap", "Outfit", tucked_in(laid_on(strap, jacket), jacket), (360, 120, 48), lambda c, n, part: (c[:, 2] < 0.10 * (1.475 - c[:, 1]) / 0.48).astype(int), strap_leather, share={"all": 0.9}, reach=0.010, subdivide=0))
     f.add(Part("bag", "Outfit", ticket_bag(ja), (150, 84, 36), front_back, bag_leather, share={0: 1.4, 1: 0.8}, reach=0.012, subdivide=0))
     cap = soft_cap(m)
     s = wear.Skull(m, tilt=CAP_TILT)
