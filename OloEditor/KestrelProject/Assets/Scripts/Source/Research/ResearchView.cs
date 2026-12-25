@@ -34,9 +34,16 @@ namespace Kestrel
         public string MissingPrerequisite { get; }
         /// <summary>Display names of the buildings and lift types this node is required for.</summary>
         public string[] Unlocks { get; }
+        public string[] PrerequisiteIds { get; }
+        /// <summary>The row of the Research page it stands in.</summary>
+        public string Branch { get; }
+        /// <summary>What it brings, in a sentence or two; may be empty.</summary>
+        public string About { get; }
+        /// <summary>Known to every resort, without research.</summary>
+        public bool IsFree => Cost == 0;
 
         public ResearchNode(string id, ulong reference, string name, int year, long cost, ResearchStatus status, ulong researchedAt,
-                            string[] prerequisites, string missingPrerequisite, string[] unlocks)
+                            string[] prerequisites, string missingPrerequisite, string[] unlocks, string[] prerequisiteIds = null, string branch = "Other", string about = "")
         {
             Id = id;
             Reference = reference;
@@ -48,6 +55,9 @@ namespace Kestrel
             Prerequisites = prerequisites ?? Array.Empty<string>();
             MissingPrerequisite = missingPrerequisite;
             Unlocks = unlocks ?? Array.Empty<string>();
+            PrerequisiteIds = prerequisiteIds ?? Array.Empty<string>();
+            Branch = branch;
+            About = about ?? "";
         }
     }
 
@@ -188,7 +198,8 @@ namespace Kestrel
                 string missingId = m_Missing[i] != 0 ? IdOf(m_Missing[i]) : null;
                 string missing = missingId != null ? GameContent.GetString(missingId, "Name") : null;
                 nodes.Add(new ResearchNode(id, m_Keys[i], GameContent.GetString(id, "Name"), m_Years[i], m_Costs[i],
-                                           (ResearchStatus)m_Status[i], m_ResearchedAt[i], names, missing, unlocks));
+                                           (ResearchStatus)m_Status[i], m_ResearchedAt[i], names, missing, unlocks, prerequisites,
+                                           GameContent.GetString(id, "Branch"), GameContent.GetString(id, "About")));
             }
             Nodes = nodes;
         }

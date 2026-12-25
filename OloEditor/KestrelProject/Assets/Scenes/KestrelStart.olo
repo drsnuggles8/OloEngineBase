@@ -1817,14 +1817,16 @@ Entities:
         - 209500000000070
         - 173000000001203
         - 173000000001204
-        - 173000000001206
-        - 173000000001238
-        - 173000000001240
         - 209500000000072
         - 209500000000073
         - 209500000000074
         - 173000000001235
-        - 173000000001237
+        - 228800000000538
+        - 228800000000539
+        - 228800000000541
+        - 228800000000542
+        - 228800000000543
+        - 228800000000544
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -1856,7 +1858,7 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001202
       Children:
-        - 173000000001205
+        - 228800000000349
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -1869,489 +1871,6 @@ Entities:
       PressedColor: [0.26, 0.32, 0.36, 0.98]
       DisabledColor: [0.06, 0.07, 0.08, 0.55]
       Interactable: true
-  - Entity: 173000000001205
-    TagComponent:
-      Tag: Research Close Label
-    RelationshipComponent:
-      ParentHandle: 173000000001204
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [76, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: "Close"
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 4
-  - Entity: 173000000001206
-    TagComponent:
-      Tag: Research Subtitle
-    RelationshipComponent:
-      ParentHandle: 173000000001202
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 32]
-      SizeDelta: [436, 16]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 11
-      Color: [1, 1, 1, 1]
-      Alignment: 3
-  - Entity: 173000000001210
-    TagComponent:
-      Tag: Research Row 0
-    RelationshipComponent:
-      ParentHandle: 209500000000072
-      Children:
-        - 173000000001211
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 54]
-      SizeDelta: [436, 22]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173000000001211
-    TagComponent:
-      Tag: Research Row Text 0
-    RelationshipComponent:
-      ParentHandle: 173000000001210
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [6, 0]
-      SizeDelta: [430, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 3
-  - Entity: 173000000001212
-    TagComponent:
-      Tag: Research Row 1
-    RelationshipComponent:
-      ParentHandle: 209500000000072
-      Children:
-        - 173000000001213
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 78]
-      SizeDelta: [436, 22]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173000000001213
-    TagComponent:
-      Tag: Research Row Text 1
-    RelationshipComponent:
-      ParentHandle: 173000000001212
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [6, 0]
-      SizeDelta: [430, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 3
-  - Entity: 173000000001214
-    TagComponent:
-      Tag: Research Row 2
-    RelationshipComponent:
-      ParentHandle: 209500000000072
-      Children:
-        - 173000000001215
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 102]
-      SizeDelta: [436, 22]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173000000001215
-    TagComponent:
-      Tag: Research Row Text 2
-    RelationshipComponent:
-      ParentHandle: 173000000001214
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [6, 0]
-      SizeDelta: [430, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 3
-  - Entity: 173000000001216
-    TagComponent:
-      Tag: Research Row 3
-    RelationshipComponent:
-      ParentHandle: 209500000000072
-      Children:
-        - 173000000001217
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 126]
-      SizeDelta: [436, 22]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173000000001217
-    TagComponent:
-      Tag: Research Row Text 3
-    RelationshipComponent:
-      ParentHandle: 173000000001216
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [6, 0]
-      SizeDelta: [430, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 3
-  - Entity: 173000000001218
-    TagComponent:
-      Tag: Research Row 4
-    RelationshipComponent:
-      ParentHandle: 209500000000072
-      Children:
-        - 173000000001219
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 150]
-      SizeDelta: [436, 22]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173000000001219
-    TagComponent:
-      Tag: Research Row Text 4
-    RelationshipComponent:
-      ParentHandle: 173000000001218
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [6, 0]
-      SizeDelta: [430, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 3
-  - Entity: 173000000001220
-    TagComponent:
-      Tag: Research Row 5
-    RelationshipComponent:
-      ParentHandle: 209500000000072
-      Children:
-        - 173000000001221
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 174]
-      SizeDelta: [436, 22]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173000000001221
-    TagComponent:
-      Tag: Research Row Text 5
-    RelationshipComponent:
-      ParentHandle: 173000000001220
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [6, 0]
-      SizeDelta: [430, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 3
-  - Entity: 173000000001222
-    TagComponent:
-      Tag: Research Row 6
-    RelationshipComponent:
-      ParentHandle: 209500000000072
-      Children:
-        - 173000000001223
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 198]
-      SizeDelta: [436, 22]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173000000001223
-    TagComponent:
-      Tag: Research Row Text 6
-    RelationshipComponent:
-      ParentHandle: 173000000001222
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [6, 0]
-      SizeDelta: [430, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 3
-  - Entity: 173000000001224
-    TagComponent:
-      Tag: Research Row 7
-    RelationshipComponent:
-      ParentHandle: 209500000000072
-      Children:
-        - 173000000001225
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 222]
-      SizeDelta: [436, 22]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173000000001225
-    TagComponent:
-      Tag: Research Row Text 7
-    RelationshipComponent:
-      ParentHandle: 173000000001224
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [6, 0]
-      SizeDelta: [430, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 3
-  - Entity: 173000000001226
-    TagComponent:
-      Tag: Research Row 8
-    RelationshipComponent:
-      ParentHandle: 209500000000072
-      Children:
-        - 173000000001227
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 246]
-      SizeDelta: [436, 22]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173000000001227
-    TagComponent:
-      Tag: Research Row Text 8
-    RelationshipComponent:
-      ParentHandle: 173000000001226
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [6, 0]
-      SizeDelta: [430, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 3
-  - Entity: 173000000001228
-    TagComponent:
-      Tag: Research Row 9
-    RelationshipComponent:
-      ParentHandle: 209500000000072
-      Children:
-        - 173000000001229
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 270]
-      SizeDelta: [436, 22]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173000000001229
-    TagComponent:
-      Tag: Research Row Text 9
-    RelationshipComponent:
-      ParentHandle: 173000000001228
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [6, 0]
-      SizeDelta: [430, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 3
-  - Entity: 173000000001230
-    TagComponent:
-      Tag: Research Row 10
-    RelationshipComponent:
-      ParentHandle: 209500000000072
-      Children:
-        - 173000000001231
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 294]
-      SizeDelta: [436, 22]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173000000001231
-    TagComponent:
-      Tag: Research Row Text 10
-    RelationshipComponent:
-      ParentHandle: 173000000001230
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [6, 0]
-      SizeDelta: [430, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 3
-  - Entity: 173000000001232
-    TagComponent:
-      Tag: Research Row 11
-    RelationshipComponent:
-      ParentHandle: 209500000000072
-      Children:
-        - 173000000001233
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 318]
-      SizeDelta: [436, 22]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173000000001233
-    TagComponent:
-      Tag: Research Row Text 11
-    RelationshipComponent:
-      ParentHandle: 173000000001232
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [6, 0]
-      SizeDelta: [430, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 3
-  - Entity: 173000000001234
-    TagComponent:
-      Tag: Research Detail
-    RelationshipComponent:
-      ParentHandle: 209500000000072
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [12, 346]
-      SizeDelta: [436, 46]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 11
-      Color: [1, 1, 1, 1]
-      Alignment: 0
   - Entity: 173000000001235
     TagComponent:
       Tag: Research Go
@@ -2385,95 +1904,6 @@ Entities:
       Pivot: [0, 0]
     UITextComponent:
       Text: "Research"
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 4
-  - Entity: 173000000001237
-    TagComponent:
-      Tag: Research Result
-    RelationshipComponent:
-      ParentHandle: 173000000001202
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [200, 394]
-      SizeDelta: [248, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 11
-      Color: [1, 1, 1, 1]
-      Alignment: 3
-  - Entity: 173000000001238
-    TagComponent:
-      Tag: Research Previous
-    RelationshipComponent:
-      ParentHandle: 173000000001202
-      Children:
-        - 173000000001239
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [300, 8]
-      SizeDelta: [32, 22]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173000000001239
-    TagComponent:
-      Tag: Research Previous Label
-    RelationshipComponent:
-      ParentHandle: 173000000001238
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [32, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: "<"
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 4
-  - Entity: 173000000001240
-    TagComponent:
-      Tag: Research Next
-    RelationshipComponent:
-      ParentHandle: 173000000001202
-      Children:
-        - 173000000001241
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [336, 8]
-      SizeDelta: [32, 22]
-      Pivot: [0, 0]
-    UIButtonComponent:
-      NormalColor: [0.12, 0.15, 0.17, 0.9]
-      HoveredColor: [0.18, 0.22, 0.25, 0.95]
-      PressedColor: [0.26, 0.32, 0.36, 0.98]
-      DisabledColor: [0.06, 0.07, 0.08, 0.55]
-      Interactable: true
-  - Entity: 173000000001241
-    TagComponent:
-      Tag: Research Next Label
-    RelationshipComponent:
-      ParentHandle: 173000000001240
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [32, 22]
-      Pivot: [0, 0]
-    UITextComponent:
-      Text: ">"
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
@@ -10608,19 +10038,145 @@ Entities:
     RelationshipComponent:
       ParentHandle: 173000000001202
       Children:
-        - 173000000001210
-        - 173000000001212
-        - 173000000001214
-        - 173000000001216
-        - 173000000001218
-        - 173000000001220
-        - 173000000001222
-        - 173000000001224
-        - 173000000001226
-        - 173000000001228
-        - 173000000001230
-        - 173000000001232
-        - 173000000001234
+        - 228800000000350
+        - 228800000000351
+        - 228800000000352
+        - 228800000000353
+        - 228800000000354
+        - 228800000000355
+        - 228800000000356
+        - 228800000000357
+        - 228800000000358
+        - 228800000000359
+        - 228800000000360
+        - 228800000000361
+        - 228800000000362
+        - 228800000000363
+        - 228800000000364
+        - 228800000000365
+        - 228800000000366
+        - 228800000000367
+        - 228800000000368
+        - 228800000000369
+        - 228800000000370
+        - 228800000000371
+        - 228800000000372
+        - 228800000000373
+        - 228800000000374
+        - 228800000000375
+        - 228800000000376
+        - 228800000000377
+        - 228800000000378
+        - 228800000000379
+        - 228800000000380
+        - 228800000000381
+        - 228800000000382
+        - 228800000000383
+        - 228800000000384
+        - 228800000000385
+        - 228800000000386
+        - 228800000000387
+        - 228800000000388
+        - 228800000000389
+        - 228800000000390
+        - 228800000000391
+        - 228800000000392
+        - 228800000000393
+        - 228800000000394
+        - 228800000000395
+        - 228800000000396
+        - 228800000000397
+        - 228800000000398
+        - 228800000000399
+        - 228800000000400
+        - 228800000000401
+        - 228800000000402
+        - 228800000000403
+        - 228800000000404
+        - 228800000000405
+        - 228800000000406
+        - 228800000000407
+        - 228800000000408
+        - 228800000000409
+        - 228800000000410
+        - 228800000000411
+        - 228800000000412
+        - 228800000000413
+        - 228800000000414
+        - 228800000000415
+        - 228800000000416
+        - 228800000000417
+        - 228800000000418
+        - 228800000000419
+        - 228800000000420
+        - 228800000000421
+        - 228800000000422
+        - 228800000000423
+        - 228800000000424
+        - 228800000000425
+        - 228800000000426
+        - 228800000000427
+        - 228800000000428
+        - 228800000000429
+        - 228800000000430
+        - 228800000000431
+        - 228800000000432
+        - 228800000000433
+        - 228800000000434
+        - 228800000000435
+        - 228800000000436
+        - 228800000000437
+        - 228800000000438
+        - 228800000000439
+        - 228800000000440
+        - 228800000000441
+        - 228800000000442
+        - 228800000000443
+        - 228800000000444
+        - 228800000000445
+        - 228800000000446
+        - 228800000000447
+        - 228800000000448
+        - 228800000000450
+        - 228800000000451
+        - 228800000000452
+        - 228800000000453
+        - 228800000000454
+        - 228800000000455
+        - 228800000000456
+        - 228800000000457
+        - 228800000000458
+        - 228800000000459
+        - 228800000000460
+        - 228800000000461
+        - 228800000000462
+        - 228800000000463
+        - 228800000000464
+        - 228800000000465
+        - 228800000000466
+        - 228800000000469
+        - 228800000000472
+        - 228800000000475
+        - 228800000000478
+        - 228800000000481
+        - 228800000000484
+        - 228800000000487
+        - 228800000000490
+        - 228800000000493
+        - 228800000000496
+        - 228800000000499
+        - 228800000000502
+        - 228800000000505
+        - 228800000000508
+        - 228800000000511
+        - 228800000000514
+        - 228800000000517
+        - 228800000000520
+        - 228800000000523
+        - 228800000000526
+        - 228800000000529
+        - 228800000000532
+        - 228800000000535
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -20733,3 +20289,3149 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
+  - Entity: 228800000000349
+    TagComponent:
+      Tag: Research Close Icon
+    RelationshipComponent:
+      ParentHandle: 173000000001204
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000350
+    TagComponent:
+      Tag: Research Year Line 0
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000351
+    TagComponent:
+      Tag: Research Year Line 1
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000352
+    TagComponent:
+      Tag: Research Year Line 2
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000353
+    TagComponent:
+      Tag: Research Year Line 3
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000354
+    TagComponent:
+      Tag: Research Year Line 4
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000355
+    TagComponent:
+      Tag: Research Year Line 5
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000356
+    TagComponent:
+      Tag: Research Year Line 6
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000357
+    TagComponent:
+      Tag: Research Year Line 7
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000358
+    TagComponent:
+      Tag: Research Year Line 8
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000359
+    TagComponent:
+      Tag: Research Year Line 9
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000360
+    TagComponent:
+      Tag: Research Year Line 10
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000361
+    TagComponent:
+      Tag: Research Year Line 11
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000362
+    TagComponent:
+      Tag: Research Year Line 12
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000363
+    TagComponent:
+      Tag: Research Year Line 13
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000364
+    TagComponent:
+      Tag: Research Year Line 14
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000365
+    TagComponent:
+      Tag: Research Year Line 15
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000366
+    TagComponent:
+      Tag: Research Year Line 16
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000367
+    TagComponent:
+      Tag: Research Year Line 17
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000368
+    TagComponent:
+      Tag: Research Year Line 18
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000369
+    TagComponent:
+      Tag: Research Year Line 19
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000370
+    TagComponent:
+      Tag: Research Row Line 0
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000371
+    TagComponent:
+      Tag: Research Row Line 1
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000372
+    TagComponent:
+      Tag: Research Row Line 2
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000373
+    TagComponent:
+      Tag: Research Row Line 3
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000374
+    TagComponent:
+      Tag: Research Row Line 4
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000375
+    TagComponent:
+      Tag: Research Row Line 5
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000376
+    TagComponent:
+      Tag: Research Row Line 6
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000377
+    TagComponent:
+      Tag: Research Row Line 7
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000378
+    TagComponent:
+      Tag: Research Now Line
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000379
+    TagComponent:
+      Tag: Research Line 0
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000380
+    TagComponent:
+      Tag: Research Line 1
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000381
+    TagComponent:
+      Tag: Research Line 2
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000382
+    TagComponent:
+      Tag: Research Line 3
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000383
+    TagComponent:
+      Tag: Research Line 4
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000384
+    TagComponent:
+      Tag: Research Line 5
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000385
+    TagComponent:
+      Tag: Research Line 6
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000386
+    TagComponent:
+      Tag: Research Line 7
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000387
+    TagComponent:
+      Tag: Research Line 8
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000388
+    TagComponent:
+      Tag: Research Line 9
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000389
+    TagComponent:
+      Tag: Research Line 10
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000390
+    TagComponent:
+      Tag: Research Line 11
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000391
+    TagComponent:
+      Tag: Research Line 12
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000392
+    TagComponent:
+      Tag: Research Line 13
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000393
+    TagComponent:
+      Tag: Research Line 14
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000394
+    TagComponent:
+      Tag: Research Line 15
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000395
+    TagComponent:
+      Tag: Research Line 16
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000396
+    TagComponent:
+      Tag: Research Line 17
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000397
+    TagComponent:
+      Tag: Research Line 18
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000398
+    TagComponent:
+      Tag: Research Line 19
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000399
+    TagComponent:
+      Tag: Research Line 20
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000400
+    TagComponent:
+      Tag: Research Line 21
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000401
+    TagComponent:
+      Tag: Research Line 22
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000402
+    TagComponent:
+      Tag: Research Line 23
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000403
+    TagComponent:
+      Tag: Research Line 24
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000404
+    TagComponent:
+      Tag: Research Line 25
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000405
+    TagComponent:
+      Tag: Research Line 26
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000406
+    TagComponent:
+      Tag: Research Line 27
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000407
+    TagComponent:
+      Tag: Research Line 28
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000408
+    TagComponent:
+      Tag: Research Line 29
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000409
+    TagComponent:
+      Tag: Research Line 30
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000410
+    TagComponent:
+      Tag: Research Line 31
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000411
+    TagComponent:
+      Tag: Research Line 32
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000412
+    TagComponent:
+      Tag: Research Line 33
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000413
+    TagComponent:
+      Tag: Research Line 34
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000414
+    TagComponent:
+      Tag: Research Line 35
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000415
+    TagComponent:
+      Tag: Research Line 36
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000416
+    TagComponent:
+      Tag: Research Line 37
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000417
+    TagComponent:
+      Tag: Research Line 38
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000418
+    TagComponent:
+      Tag: Research Line 39
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000419
+    TagComponent:
+      Tag: Research Line 40
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000420
+    TagComponent:
+      Tag: Research Line 41
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000421
+    TagComponent:
+      Tag: Research Line 42
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000422
+    TagComponent:
+      Tag: Research Line 43
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000423
+    TagComponent:
+      Tag: Research Line 44
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000424
+    TagComponent:
+      Tag: Research Line 45
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000425
+    TagComponent:
+      Tag: Research Line 46
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000426
+    TagComponent:
+      Tag: Research Line 47
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000427
+    TagComponent:
+      Tag: Research Start
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000428
+    TagComponent:
+      Tag: Research Year 0
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000429
+    TagComponent:
+      Tag: Research Year 1
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000430
+    TagComponent:
+      Tag: Research Year 2
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000431
+    TagComponent:
+      Tag: Research Year 3
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000432
+    TagComponent:
+      Tag: Research Year 4
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000433
+    TagComponent:
+      Tag: Research Year 5
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000434
+    TagComponent:
+      Tag: Research Year 6
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000435
+    TagComponent:
+      Tag: Research Year 7
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000436
+    TagComponent:
+      Tag: Research Year 8
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000437
+    TagComponent:
+      Tag: Research Year 9
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000438
+    TagComponent:
+      Tag: Research Year 10
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000439
+    TagComponent:
+      Tag: Research Year 11
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000440
+    TagComponent:
+      Tag: Research Year 12
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000441
+    TagComponent:
+      Tag: Research Year 13
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000442
+    TagComponent:
+      Tag: Research Year 14
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000443
+    TagComponent:
+      Tag: Research Year 15
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000444
+    TagComponent:
+      Tag: Research Year 16
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000445
+    TagComponent:
+      Tag: Research Year 17
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000446
+    TagComponent:
+      Tag: Research Year 18
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000447
+    TagComponent:
+      Tag: Research Year 19
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000448
+    TagComponent:
+      Tag: Research Now
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000449
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000449
+    TagComponent:
+      Tag: Research Now Text
+    RelationshipComponent:
+      ParentHandle: 228800000000448
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000450
+    TagComponent:
+      Tag: Research Row Icon 0
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000451
+    TagComponent:
+      Tag: Research Row Name 0
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000452
+    TagComponent:
+      Tag: Research Row Icon 1
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000453
+    TagComponent:
+      Tag: Research Row Name 1
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000454
+    TagComponent:
+      Tag: Research Row Icon 2
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000455
+    TagComponent:
+      Tag: Research Row Name 2
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000456
+    TagComponent:
+      Tag: Research Row Icon 3
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000457
+    TagComponent:
+      Tag: Research Row Name 3
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000458
+    TagComponent:
+      Tag: Research Row Icon 4
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000459
+    TagComponent:
+      Tag: Research Row Name 4
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000460
+    TagComponent:
+      Tag: Research Row Icon 5
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000461
+    TagComponent:
+      Tag: Research Row Name 5
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000462
+    TagComponent:
+      Tag: Research Row Icon 6
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000463
+    TagComponent:
+      Tag: Research Row Name 6
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000464
+    TagComponent:
+      Tag: Research Row Icon 7
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000465
+    TagComponent:
+      Tag: Research Row Name 7
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228800000000466
+    TagComponent:
+      Tag: Research Node 0
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000467
+        - 228800000000468
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000467
+    TagComponent:
+      Tag: Research Node Name 0
+    RelationshipComponent:
+      ParentHandle: 228800000000466
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000468
+    TagComponent:
+      Tag: Research Node Note 0
+    RelationshipComponent:
+      ParentHandle: 228800000000466
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000469
+    TagComponent:
+      Tag: Research Node 1
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000470
+        - 228800000000471
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000470
+    TagComponent:
+      Tag: Research Node Name 1
+    RelationshipComponent:
+      ParentHandle: 228800000000469
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000471
+    TagComponent:
+      Tag: Research Node Note 1
+    RelationshipComponent:
+      ParentHandle: 228800000000469
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000472
+    TagComponent:
+      Tag: Research Node 2
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000473
+        - 228800000000474
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000473
+    TagComponent:
+      Tag: Research Node Name 2
+    RelationshipComponent:
+      ParentHandle: 228800000000472
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000474
+    TagComponent:
+      Tag: Research Node Note 2
+    RelationshipComponent:
+      ParentHandle: 228800000000472
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000475
+    TagComponent:
+      Tag: Research Node 3
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000476
+        - 228800000000477
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000476
+    TagComponent:
+      Tag: Research Node Name 3
+    RelationshipComponent:
+      ParentHandle: 228800000000475
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000477
+    TagComponent:
+      Tag: Research Node Note 3
+    RelationshipComponent:
+      ParentHandle: 228800000000475
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000478
+    TagComponent:
+      Tag: Research Node 4
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000479
+        - 228800000000480
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000479
+    TagComponent:
+      Tag: Research Node Name 4
+    RelationshipComponent:
+      ParentHandle: 228800000000478
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000480
+    TagComponent:
+      Tag: Research Node Note 4
+    RelationshipComponent:
+      ParentHandle: 228800000000478
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000481
+    TagComponent:
+      Tag: Research Node 5
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000482
+        - 228800000000483
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000482
+    TagComponent:
+      Tag: Research Node Name 5
+    RelationshipComponent:
+      ParentHandle: 228800000000481
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000483
+    TagComponent:
+      Tag: Research Node Note 5
+    RelationshipComponent:
+      ParentHandle: 228800000000481
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000484
+    TagComponent:
+      Tag: Research Node 6
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000485
+        - 228800000000486
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000485
+    TagComponent:
+      Tag: Research Node Name 6
+    RelationshipComponent:
+      ParentHandle: 228800000000484
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000486
+    TagComponent:
+      Tag: Research Node Note 6
+    RelationshipComponent:
+      ParentHandle: 228800000000484
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000487
+    TagComponent:
+      Tag: Research Node 7
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000488
+        - 228800000000489
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000488
+    TagComponent:
+      Tag: Research Node Name 7
+    RelationshipComponent:
+      ParentHandle: 228800000000487
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000489
+    TagComponent:
+      Tag: Research Node Note 7
+    RelationshipComponent:
+      ParentHandle: 228800000000487
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000490
+    TagComponent:
+      Tag: Research Node 8
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000491
+        - 228800000000492
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000491
+    TagComponent:
+      Tag: Research Node Name 8
+    RelationshipComponent:
+      ParentHandle: 228800000000490
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000492
+    TagComponent:
+      Tag: Research Node Note 8
+    RelationshipComponent:
+      ParentHandle: 228800000000490
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000493
+    TagComponent:
+      Tag: Research Node 9
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000494
+        - 228800000000495
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000494
+    TagComponent:
+      Tag: Research Node Name 9
+    RelationshipComponent:
+      ParentHandle: 228800000000493
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000495
+    TagComponent:
+      Tag: Research Node Note 9
+    RelationshipComponent:
+      ParentHandle: 228800000000493
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000496
+    TagComponent:
+      Tag: Research Node 10
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000497
+        - 228800000000498
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000497
+    TagComponent:
+      Tag: Research Node Name 10
+    RelationshipComponent:
+      ParentHandle: 228800000000496
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000498
+    TagComponent:
+      Tag: Research Node Note 10
+    RelationshipComponent:
+      ParentHandle: 228800000000496
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000499
+    TagComponent:
+      Tag: Research Node 11
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000500
+        - 228800000000501
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000500
+    TagComponent:
+      Tag: Research Node Name 11
+    RelationshipComponent:
+      ParentHandle: 228800000000499
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000501
+    TagComponent:
+      Tag: Research Node Note 11
+    RelationshipComponent:
+      ParentHandle: 228800000000499
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000502
+    TagComponent:
+      Tag: Research Node 12
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000503
+        - 228800000000504
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000503
+    TagComponent:
+      Tag: Research Node Name 12
+    RelationshipComponent:
+      ParentHandle: 228800000000502
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000504
+    TagComponent:
+      Tag: Research Node Note 12
+    RelationshipComponent:
+      ParentHandle: 228800000000502
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000505
+    TagComponent:
+      Tag: Research Node 13
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000506
+        - 228800000000507
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000506
+    TagComponent:
+      Tag: Research Node Name 13
+    RelationshipComponent:
+      ParentHandle: 228800000000505
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000507
+    TagComponent:
+      Tag: Research Node Note 13
+    RelationshipComponent:
+      ParentHandle: 228800000000505
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000508
+    TagComponent:
+      Tag: Research Node 14
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000509
+        - 228800000000510
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000509
+    TagComponent:
+      Tag: Research Node Name 14
+    RelationshipComponent:
+      ParentHandle: 228800000000508
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000510
+    TagComponent:
+      Tag: Research Node Note 14
+    RelationshipComponent:
+      ParentHandle: 228800000000508
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000511
+    TagComponent:
+      Tag: Research Node 15
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000512
+        - 228800000000513
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000512
+    TagComponent:
+      Tag: Research Node Name 15
+    RelationshipComponent:
+      ParentHandle: 228800000000511
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000513
+    TagComponent:
+      Tag: Research Node Note 15
+    RelationshipComponent:
+      ParentHandle: 228800000000511
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000514
+    TagComponent:
+      Tag: Research Node 16
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000515
+        - 228800000000516
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000515
+    TagComponent:
+      Tag: Research Node Name 16
+    RelationshipComponent:
+      ParentHandle: 228800000000514
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000516
+    TagComponent:
+      Tag: Research Node Note 16
+    RelationshipComponent:
+      ParentHandle: 228800000000514
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000517
+    TagComponent:
+      Tag: Research Node 17
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000518
+        - 228800000000519
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000518
+    TagComponent:
+      Tag: Research Node Name 17
+    RelationshipComponent:
+      ParentHandle: 228800000000517
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000519
+    TagComponent:
+      Tag: Research Node Note 17
+    RelationshipComponent:
+      ParentHandle: 228800000000517
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000520
+    TagComponent:
+      Tag: Research Node 18
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000521
+        - 228800000000522
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000521
+    TagComponent:
+      Tag: Research Node Name 18
+    RelationshipComponent:
+      ParentHandle: 228800000000520
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000522
+    TagComponent:
+      Tag: Research Node Note 18
+    RelationshipComponent:
+      ParentHandle: 228800000000520
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000523
+    TagComponent:
+      Tag: Research Node 19
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000524
+        - 228800000000525
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000524
+    TagComponent:
+      Tag: Research Node Name 19
+    RelationshipComponent:
+      ParentHandle: 228800000000523
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000525
+    TagComponent:
+      Tag: Research Node Note 19
+    RelationshipComponent:
+      ParentHandle: 228800000000523
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000526
+    TagComponent:
+      Tag: Research Node 20
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000527
+        - 228800000000528
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000527
+    TagComponent:
+      Tag: Research Node Name 20
+    RelationshipComponent:
+      ParentHandle: 228800000000526
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000528
+    TagComponent:
+      Tag: Research Node Note 20
+    RelationshipComponent:
+      ParentHandle: 228800000000526
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000529
+    TagComponent:
+      Tag: Research Node 21
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000530
+        - 228800000000531
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000530
+    TagComponent:
+      Tag: Research Node Name 21
+    RelationshipComponent:
+      ParentHandle: 228800000000529
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000531
+    TagComponent:
+      Tag: Research Node Note 21
+    RelationshipComponent:
+      ParentHandle: 228800000000529
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000532
+    TagComponent:
+      Tag: Research Node 22
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000533
+        - 228800000000534
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000533
+    TagComponent:
+      Tag: Research Node Name 22
+    RelationshipComponent:
+      ParentHandle: 228800000000532
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000534
+    TagComponent:
+      Tag: Research Node Note 22
+    RelationshipComponent:
+      ParentHandle: 228800000000532
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000535
+    TagComponent:
+      Tag: Research Node 23
+    RelationshipComponent:
+      ParentHandle: 209500000000072
+      Children:
+        - 228800000000536
+        - 228800000000537
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228800000000536
+    TagComponent:
+      Tag: Research Node Name 23
+    RelationshipComponent:
+      ParentHandle: 228800000000535
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000537
+    TagComponent:
+      Tag: Research Node Note 23
+    RelationshipComponent:
+      ParentHandle: 228800000000535
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 228800000000538
+    TagComponent:
+      Tag: Research Rule
+    RelationshipComponent:
+      ParentHandle: 173000000001202
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000539
+    TagComponent:
+      Tag: Research Pick
+    RelationshipComponent:
+      ParentHandle: 173000000001202
+      Children:
+        - 228800000000540
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 228800000000540
+    TagComponent:
+      Tag: Research Pick Icon
+    RelationshipComponent:
+      ParentHandle: 228800000000539
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228800000000541
+    TagComponent:
+      Tag: Research Pick Name
+    RelationshipComponent:
+      ParentHandle: 173000000001202
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000542
+    TagComponent:
+      Tag: Research Detail
+    RelationshipComponent:
+      ParentHandle: 173000000001202
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000543
+    TagComponent:
+      Tag: Research Result
+    RelationshipComponent:
+      ParentHandle: 173000000001202
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 228800000000544
+    TagComponent:
+      Tag: Research Left
+    RelationshipComponent:
+      ParentHandle: 173000000001202
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 1

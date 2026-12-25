@@ -325,6 +325,43 @@ namespace Kestrel.UI
             sign.CornerRadii = Corners(Px(4));
         }
 
+        /// <summary>A technology on the Research page: known, to be had now, or later; the words under its name say which.</summary>
+        public static void Technology(UIButtonComponent button, UITextComponent name, UITextComponent note, bool chosen, bool known, bool now)
+        {
+            Strong(name);
+            Small(note, muted: false);
+            Vector4 card = KestrelStyle.CompositeOver(KestrelStyle.SurfaceRaised, KestrelStyle.CompositeOver(KestrelStyle.Surface, Backdrop)), fill = card, rim = AccentInk;
+            card.W = fill.W = 1;
+            if (known)
+                (fill, rim) = (KestrelStyle.CompositeOver(new Vector4(KestrelStyle.StateOpen.X, KestrelStyle.StateOpen.Y, KestrelStyle.StateOpen.Z, 0.16f), card), KestrelStyle.StateOpen);
+            else if (!now)
+                (fill, rim) = (KestrelStyle.CompositeOver(new Vector4(0.45f, 0.45f, 0.45f, 0.22f), card), KestrelStyle.Tone(BadgeTone.Neutral));
+            Vector4 ink = InkOver(known || now ? KestrelStyle.Text : KestrelStyle.TextMuted, fill);
+            if (chosen)
+            {
+                Part(button, name, UiPart.Button, true);
+                ink = name?.Color ?? ink;
+            }
+            else if (HasForm)
+                Dress(button, UiPart.Button, new PartPaint(fill, KestrelStyle.CompositeOver(new Vector4(1, 1, 1, 0.3f), fill), KestrelStyle.CompositeOver(new Vector4(0, 0, 0, 0.12f), fill), rim, Vector4.Zero, ink));
+            else if (button != null)
+            {
+                Shape(button, rim, pill: false);
+                button.NormalColor = fill;
+                button.HoveredColor = KestrelStyle.CompositeOver(new Vector4(1, 1, 1, 0.12f), fill);
+                button.PressedColor = KestrelStyle.CompositeOver(new Vector4(0, 0, 0, 0.2f), fill);
+            }
+            foreach (UITextComponent text in new[] { name, note })
+            {
+                if (text == null)
+                    continue;
+                text.Color = ink;
+                text.Alignment = 4;
+            }
+            if (name != null)
+                name.FontSize = BodyType;
+        }
+
         /// <summary>A switch (SwitchControl): green with its knob on the right while it is on, grey while it is off.</summary>
         public static void Switch(UIButtonComponent button, UIPanelComponent knob, UITextComponent state, bool on)
         {

@@ -216,6 +216,9 @@ namespace Kestrel::Content
             schema.Version = 2;
             schema.IdPrefix = "kestrel.tech.";
             schema.Fields.Add(F::String("Name").Presentation());
+            // For the Research page: the row it stands in, in the order the rows are first named, and what it brings, one or two sentences.
+            schema.Fields.Add(F::String("Branch").Presentation().Optional(ContentValue::MakeString("Other")));
+            schema.Fields.Add(F::String("About").Presentation().Optional(ContentValue::MakeString("")));
             // The first year the node can be researched.
             schema.Fields.Add(F::Integer("Year").Range(i64{ 1900 }, i64{ 2100 }));
             schema.Fields.Add(Price("ResearchCost"));

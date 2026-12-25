@@ -89,12 +89,15 @@ writes the same three fields per record; a world without the component digests a
 
 ## The panel
 
-The HUD's **Research** button (top edge) opens a contextual panel: one row per node with a glyph and a
-word for its status (`+` Researched or Known, `o` Available, `x` From a year or Needs a technology),
-its year and its cost, twelve rows to a page (`<` and `>` page through a longer tree), and below the list why the selected node is or is not available and what it unlocks. The
-button under the list researches it for the cost it names. Opening it closes the advance dialog, and the
-reverse. Its look is a first pass in `KestrelStyle`; the owner's "Quiet edges" setup is the general
-approach only.
+The HUD's **Research** button opens the page (#2288, sketch 9 of 2026-12-25, approved as a starting point): a row for
+each `Branch` of the content, the years from left to right with the year now as a red line, and each technology where it
+can first be had. Under its name stands `known`, its price, `from 1958` or `needs Snow rollers`; lines lead from what it
+needs to itself. Below, the chosen one: its `About`, what can then be built, the button with its price, and what is left
+of the funds after that or how much is missing. The page starts with the first technology the player can research.
+
+Where the years have no room side by side (large text), the technologies of a row follow each other under its name.
+`ResearchPanel.MostNodes` and `MostRows` are what the scene has widgets for; `ResearchChecks.BeforeResearch` fails when the content outgrows
+them. Opening the page closes the other panels, and the reverse.
 
 ## Open and not built
 
