@@ -66,10 +66,27 @@ namespace Kestrel::PeopleAt
             }
         }
 
+        [[nodiscard]] std::string_view Hurt(const Scene& scene, const Guests::Guest& guest)
+        {
+            if (const auto* patrol = Patrol::Find(scene))
+            {
+                for (const auto& task : patrol->Tasks)
+                {
+                    if (task.Kind == Patrol::TaskKind::AvalancheControl || task.Subject != guest.Id)
+                        continue;
+                    if (task.State == Patrol::TaskState::Working)
+                        return "Hurt, help is here";
+                    if (task.State == Patrol::TaskState::OnTheWay)
+                        return "Hurt, help is on the way";
+                }
+            }
+            return "Hurt, waits for help";
+        }
+
         [[nodiscard]] std::string_view Doing(const Scene& scene, const Guests::Guest& guest)
         {
             if (guest.Day.Injured == Guests::kDown)
-                return "Hurt, waits for help";
+                return Hurt(scene, guest);
             switch (guest.Act)
             {
                 case Guests::Activity::WithLift:

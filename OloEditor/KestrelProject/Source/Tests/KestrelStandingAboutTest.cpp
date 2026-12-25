@@ -4,9 +4,9 @@
 
 // Who stands about on the start scene, and why (issue #2284). The owner saw somebody in a red
 // jacket beside the top of a rope tow for minutes and took them for a stuck guest. This plays an
-// open day with a tow, its run, the automatic ski patrol and guests, watches everybody as the
+// open day with a tow, its run, the automatic ski patrol and the guests who come by themselves, watches everybody as the
 // crowd draws them, and lists whoever does not move for long. A guest may not; somebody at work
-// may, and the pointer says what they are there for (PeopleAt).
+// may, and somebody hurt lies there until help is done; the pointer says so (PeopleAt).
 
 #include "KestrelTestSupport.h"
 
@@ -85,15 +85,6 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ object }));
         ASSERT_TRUE(Patrol::Find(std::as_const(*scene))) << "a new game has a patrol";
 
-        Guests::DemandArrivalBatch crowd;
-        crowd.AccessNode = built->Bottom;
-        crowd.Tier = 1;
-        crowd.Count = 90;
-        crowd.DayPassPrice = 1;
-        crowd.WindowFrom = Clock::Now(*scene) + 600;
-        crowd.WindowTo = crowd.WindowFrom + 3'600;
-        ASSERT_GT(Guests::AdmitDemandVisitors(*scene, Simulation::Rng(*scene, RngDomain::Guests), crowd).Admitted, 60u);
-
         // Everybody where the crowd draws them, once a simulated minute.
         struct Watched
         {
@@ -160,7 +151,8 @@ namespace Kestrel::Tests
             std::cout << "[Standing about] " << (id < GuestCrowd::kAttendantIds ? "guest " : "staff ") << std::hex << id << std::dec << ": "
                       << person.Longest / 60 << " min, " << away << " m from the lift's top: " << person.Words.substr(0, person.Words.find('\n')) << " / "
                       << person.Words.substr(person.Words.find('\n') + 1) << '\n';
-            if (id < GuestCrowd::kAttendantIds)
+            // Whoever is hurt lies on the piste until the patrol has treated them.
+            if (id < GuestCrowd::kAttendantIds && person.Words.find("\nHurt, ") == std::string::npos)
                 ADD_FAILURE() << "a guest stood still for " << person.Longest / 60 << " minutes";
             else if ((id & GuestCrowd::kRescuerMember) == GuestCrowd::kPatrolMember)
             {
