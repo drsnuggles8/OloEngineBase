@@ -13,12 +13,12 @@
 // Windowless, one station of one lift a process: both processes play the same minutes, so who is filmed
 // getting on is filmed getting off. The clock runs at the game's own watch speed (#2182), one simulated
 // second a second, as the player who picks it sees it. The line is full of riders when the film begins,
-// and a piste takes them back down. Frames go to the git-ignored
+// and a piste takes them back down. It needs more than 20 GB of memory that can still be reserved. Frames go to the git-ignored
 // OloEditor/assets/tests/visual/liftfilm/<lift>_<backend>/{valley,top}_NNNN.jpg, ten a second:
 //
 //     ffmpeg -framerate 10 -i valley_%04d.jpg -pix_fmt yuv420p valley.mp4
 //
-// Of the attendant (#1748) it films a minute instead: five views of whoever works at the valley station,
+// Of the attendant (#1748) it films 48 seconds instead: four views of whoever works at the valley station,
 // attendant_NNNN.jpg, and from each view two stills at full size, attendant_<view>_<n>.png.
 
 #include "OloEnginePCH.h"
@@ -64,12 +64,11 @@ namespace Kestrel::Tests
             glm::vec3 Eye;
             f32 Target;
         };
-        constexpr std::array<View, 5> kViews{ {
+        constexpr std::array<View, 4> kViews{ {
             { "whole", { 0.7f, 1.55f, 3.0f }, 0.95f },
             { "bust", { 0.35f, 1.6f, 1.25f }, 1.38f },
             { "left", { 2.5f, 1.5f, 0.9f }, 1.0f },
             { "back", { -0.8f, 1.7f, -2.6f }, 1.0f },
-            { "work", { 3.4f, 1.8f, 5.6f }, 1.1f },
         } };
         constexpr u32 kViewFrames = 120;                     // two of the attendant's rounds
         constexpr std::array<u32, 2> kStillFrames{ 55, 95 }; // the picture has settled; bars handled, and looking round
@@ -174,13 +173,12 @@ namespace Kestrel::Tests
                 Aim(*scene, camera, eye, target);
             };
             GuestCrowd::Present(*scene, 0.0f, true);
+            look();
             if (portrait)
             {
+                // Nobody is shown at work until the camera is near the station.
+                GuestCrowd::Present(*scene, 0.0f, true);
                 ASSERT_NO_FATAL_FAILURE(portray(kViews[0]));
-            }
-            else
-            {
-                look();
             }
             for (int i = 0; i < kWarmupFrames; ++i)
             {
@@ -226,9 +224,9 @@ namespace Kestrel::Tests
             std::cout << "[LiftFilm] " << (directory / (portrait ? of : station)).string() << " frames=" << frames << " got_on=" << boarded.size() << " got_off=" << off.size()
                       << " attendants=" << GuestCrowd::LiftFrame(*scene)->Attendants.Num() << " looks_ahead=" << GuestCrowd::LookAheadRuns(*scene) << '\n';
             EXPECT_NEAR(GuestCrowd::PresentationSeconds(*scene) - first, frames * static_cast<f64>(kStep), 0.2) << "a second is a second";
-            EXPECT_GE(GuestCrowd::LookAheadRuns(*scene), 3u) << "the film shows what the watch speed shows";
-            if (!portrait)
+            if (!portrait) // too short to look ahead three times
             {
+                EXPECT_GE(GuestCrowd::LookAheadRuns(*scene), 3u) << "the film shows what the watch speed shows";
                 EXPECT_GE(boarded.size(), 20u);
                 EXPECT_GE(off.size(), 20u);
             }

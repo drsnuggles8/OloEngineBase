@@ -198,6 +198,17 @@ namespace Kestrel::GuestMotion
         return chosen->FirstBody + static_cast<u32>(hash % chosen->Bodies);
     }
 
+    std::vector<u32> Library::GuestBodies() const
+    {
+        std::vector<u32> bodies;
+        for (const Set& set : Sets)
+        {
+            for (u32 body = 0; body < set.Bodies; ++body)
+                bodies.push_back(set.FirstBody + body);
+        }
+        return bodies;
+    }
+
     std::optional<Library> Load(const std::filesystem::path& assets, std::string& reason)
     {
         Library library;
