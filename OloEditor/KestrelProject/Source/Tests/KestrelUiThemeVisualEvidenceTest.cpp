@@ -405,6 +405,8 @@ namespace Kestrel::Tests
                             for (const f32 textScale : { 1.0f, 2.0f, 3.0f })
                                 (void)capture(themeCase, stage, thing, textScale);
                     };
+                    // After the morning's opening, so that the lift runs.
+                    ASSERT_NO_FATAL_FAILURE(advanceTo(10 * 3'600));
                     said({ 25, "PointerLiftWithoutReturn" }, liftId);
                     said({ 25, "PointerPisteWithoutSnow" }, pisteId);
                     said({ 8, "PisteWithoutSnow" }, pisteId);
