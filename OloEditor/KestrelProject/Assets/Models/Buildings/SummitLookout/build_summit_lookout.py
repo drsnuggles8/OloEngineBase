@@ -63,8 +63,7 @@ def lookout(snow: bool) -> art.Builder:
     if snow:
         under_snow(b, walls)
     b.settle(0.010, seed=9.0, still=[((-9.0, FOOT + 1.75, -9.0), (9.0, 9.0, 9.0))])
-    for v in b.bm.verts:  # last of all: where a window stands decides which room it shows
-        v.co += art.to_blender((0, 0, -PIVOT))
+    b.move((0, 0, -PIVOT))
     return b
 
 
