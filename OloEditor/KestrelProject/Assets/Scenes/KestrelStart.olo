@@ -754,7 +754,7 @@ Entities:
       TransitionDuration: 2.5
       # Kilometre-scale sight lines need a thinner veil than the engine presets. A clear day has one too (owner,
       # 2026-12-24): without it the mountains behind the valley are black. A density is 3.9 over the visual range in
-      # metres at 1500 m: 220 km clear, 110 km under cloud, 26 km in rain, 35 km in snowfall (cloud and snowfall halved by
+      # metres at 1500 m: 220 km clear, 110 km under cloud, 52 km in rain, 35 km in snowfall (all but the clear day halved by
       # the owner, 2026-12-25). A low MaxOpacity would give every ridge past the first few kilometres the same veil; what keeps the valley readable from high above is FogSettings, Mode 0.
       PresetClear:
         FogEnabled: true
@@ -767,7 +767,7 @@ Entities:
         FogHeightFalloff: 0.0018
         FogMaxOpacity: 0.93
       PresetRain:
-        FogDensity: 0.00015
+        FogDensity: 0.000075
         FogHeightFalloff: 0.0018
         FogMaxOpacity: 0.96
       PresetSnow:

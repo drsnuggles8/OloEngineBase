@@ -963,6 +963,7 @@ namespace Kestrel::Tests
             EXPECT_LT(glm::distance(clear.FogColor, glm::vec3(0.50f, 0.62f, 0.80f)), 1e-5f);
             // Half of what they first had (owner, 2026-12-25).
             EXPECT_NEAR(weatherOf(each).m_PresetOvercast.FogDensity, 0.000035f, 1e-9f);
+            EXPECT_NEAR(weatherOf(each).m_PresetRain.FogDensity, 0.000075f, 1e-9f);
             EXPECT_NEAR(weatherOf(each).m_PresetSnow.FogDensity, 0.00011f, 1e-9f);
         }
 
@@ -986,11 +987,13 @@ namespace Kestrel::Tests
         EXPECT_GT(at10km, 2.0f * at3km);
         EXPECT_GT(share(weather.m_PresetClear, 150.0f, 600.0f, 5'000.0f), 0.10f);
 
-        // The other side of the valley, 6 km away: under cloud nearly as on a clear day, and seen in snowfall.
+        // The other side of the valley, 6 km away: under cloud nearly as on a clear day, and seen in rain and snowfall.
         const f32 underCloud = share(weather.m_PresetOvercast, 1'000.0f, 700.0f, 6'000.0f);
         EXPECT_GT(underCloud, share(weather.m_PresetClear, 1'000.0f, 700.0f, 6'000.0f));
         EXPECT_LT(underCloud, 0.20f);
-        EXPECT_GT(share(weather.m_PresetSnow, 1'000.0f, 700.0f, 6'000.0f), underCloud);
+        const f32 inRain = share(weather.m_PresetRain, 1'000.0f, 700.0f, 6'000.0f);
+        EXPECT_GT(inRain, underCloud);
+        EXPECT_GT(share(weather.m_PresetSnow, 1'000.0f, 700.0f, 6'000.0f), inRain) << "snowfall hides more than rain";
         EXPECT_LT(share(weather.m_PresetSnow, 1'000.0f, 700.0f, 6'000.0f), 0.50f) << "snowfall hides the other side of the valley";
 
         // What it adds to a black mountain 6 km away.

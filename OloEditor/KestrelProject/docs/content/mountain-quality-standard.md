@@ -118,7 +118,7 @@ a clear day (blue light: 1.6 times that):
 | along the valley floor, 3 km | 14 % | 28 % |
 
 The far ranges get less than the previews showed (30 % at 20 km). **Approved by the owner on 2026-12-25** from pictures of the game, with half the
-haze under cloud (3.5 · 10⁻⁵ per metre at 1500 m) and in snowfall (1.1 · 10⁻⁴), green far slopes, and rock where the survey found it.
+haze under cloud (3.5 · 10⁻⁵ per metre at 1500 m), in rain (7.5 · 10⁻⁵) and in snowfall (1.1 · 10⁻⁴), green far slopes, and rock where the survey found it.
 
 ## Sun and sky
 
