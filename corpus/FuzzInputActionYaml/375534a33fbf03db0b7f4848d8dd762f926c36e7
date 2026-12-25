@@ -1,94 +1,0 @@
-InputActionContexts:
-  - Coλλλλλλλÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿexts:
-  - Cneot  Naes:
-  - Context²²²²-N ameÿÿÿÿÿÿÿs:
-  - Context: Gameplay
-    Map:
-      : Tÿÿÿÿÿÿÿÿÿÿÿοÿÿÿÿt
-      Actions:
-        -      Namns:
-        -      Name: Ter²²²²²²
-        -      Name: Tes²²²²²²
-        -      Name: Tes²²²Ί²χ Nÿ²
-        -      Name: Tes²²²²²²²²
-        -      Name: Tes²²²ÿ/ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿay
-    Maext:
-  - cλλλλλλλλλλλλλλλÿλλλλeot  Naes:
-
-  - Context: Gameplay
-    Map:
-      : Tÿÿÿÿÿÿÿÿÿÿÿοÿÿÿÿt
-      Actions:
-        -      Namns:
-        -      Name: Ter²²²²²²
-        -      Name: Tes²²²²²²
-        -      Name: T
-        -      Name: Tes²²²²²χ Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ²
-        -      Name: Tes²²²ÿÿÿÿÿÿÿÿ²
-        -      λamns:
-        -      Name: Ter²²²²²²
-        -      Name: Tes²²²²²
-        -      λλλλλλλΪΪÒΪΪΪΪΪΪΪΪΪΪΪtΪtions:
-        -      Namns:
-        -      Name: Ter²²²²²²
-        -      Name: Tes²²²²²²
-        -      Name: Tes²²²Ί²χ Nÿ²
-        -     Context Naes:
-
-  - Context: Gameplay
-    Map:
-      : Tÿÿÿÿÿÿÿÿÿÿÿοÿÿÿÿt
-      Actions:
-        -      Namns:
-        -      Name: Ter²²²²²²
-        -      Name: Tes²²²²²²
-        -      Name: T
-        -      Naÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ²
-        -      Name: Tes²²²ÿÿÿÿÿÿÿÿ²
-        -      λamns:
-        -      Name: Ter²²²²²²
-        -      Name: Tes²²²²²²
-        -   Tes²²²²²χ Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ²
-        -      Name: Tes²²²ÿÿÿÿÿÿÿÿ²
-        -      λλλλλλλΪΪÒΪΪΪΪΪΪΪΪΪΪΪtΪtitions:
-        -      Namns:
-        -      Name: Ter²²²²²²
-        -      Name: Tes²²²²²²
-        -      Name: T
-        -      Name: Tes²²²²²χ Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ²
-        -      Name: Tes²²²ÿÿÿÿÿÿÿÿ²
-        -      λamns:
-        -      Name: Ter²²²²²²
-        -      Name: Tes²²²²²²
-        -    -      Name: Tes²²²²²χ Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ²
-        - ons:
-        -      Namns:
-        -      Name: Ter²²²²²²
-        -      Name: Tes²²²²²²
-        -      Name: Tes²²²Ί²χ Nÿ²
-        -      Name: Tes²²²²²²²²
-    K    -      Name: Tes²²²ÿ/ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿay
-    Maext:
-  - cλλλλλλλλλλλλλλλÿλλλλeot  Naes:
-
-  - Context: Gameplay
-    Map:
-      : Tÿÿÿÿÿÿÿÿÿÿÿοÿÿÿÿt
-      Actions:
-        -      Nam²²²
-    K    -      Not  Naes:
-
-  - Context: Gameplay
-    Map:
-      : Tÿÿÿÿÿÿÿÿÿÿÿοÿÿÿÿt
-      Actions:
-        -      Namns:
-        -      Name: Ter²²²²²²
-        -      Name: Te[s²²²²²²
-        -      Name: T
-        -      Name: Tes²²²²²χ Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ²
-        -      Name: Tes²²²ÿÿÿÿÿÿÿÿ²
-        -      λamns:
-        -      Name: Ter²²²²²²
-        -      Name: Tes²²²²²²
-        -    -      Name: Tes²²²²²χ Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿ
