@@ -1,9 +1,0 @@
-Scene: WindFuPlayerRigComponentzz
-Version: 2
-Entities:
-  - Entity: 1235
-    Aircraft~ties: 1235
-    AircraftComponent:
-      Ena··········: true
-      RollTotComponent:······d: true
-      AirDensity

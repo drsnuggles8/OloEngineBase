@@ -1,7 +1,0 @@
-Scene: WinFudzz
-Version: 2
-Entities:
-  - Entity: 1235
-    ItemContponentMaterL aindDty: 36
-    AudioListenerComponent:
-      -      - Name:2
