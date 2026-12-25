@@ -172,6 +172,14 @@ namespace Kestrel::Tests
             ApplyNow(scene, N::kEditCorridor, corridor);
         }
 
+        // The same as a piste the player drew: only those are asked for their way back (World::ReturnOf).
+        void AddPiste(Scene& scene, N::Id id, N::Id from, N::Id to, u64 record)
+        {
+            AddRun(scene, id, from, to, record);
+            auto& records = scene.TryGetEntityWithUUID(UUID(kSiteId))->GetComponent<KestrelConstructionComponent>().Records;
+            std::ranges::find(records, record, &C::Record::Id)->Trail.Piste = record;
+        }
+
         // Mountain i, 1 or 2: a lift with its line and a piste from its top to its bottom,
         // both built and not open, and the ways to and from the entrance.
         Mountain Build(Scene& scene, u32 i)
@@ -554,7 +562,7 @@ namespace Kestrel::Tests
         ApplyNow(scene, N::kEditLift, N::Link{ 101, 10, 11, 300, 200, tow });
         ApplyNow(scene, N::kEditLift, N::Link{ 102, 20, 21, 300, 200, upper });
         EXPECT_NE(FindCause(Problems::About(scene, upper), Cause::NoAccess), nullptr) << "nobody gets to it";
-        AddRun(scene, 201, 11, 20, across);
+        AddPiste(scene, 201, 11, 20, across);
         const auto stranded = Problems::About(scene, upper);
         EXPECT_EQ(FindCause(stranded, Cause::NoAccess), nullptr) << "the tow and a piste lead there";
         EXPECT_NE(FindCause(stranded, Cause::NoReturn), nullptr) << "and nothing leads home";
@@ -562,7 +570,7 @@ namespace Kestrel::Tests
 
         // Round and round up there: the lift and its piste are one row.
         const u64 loop = Place(scene, C::Kind::Trail, "kestrel.work.trail", 150.0f);
-        AddRun(scene, 203, 21, 20, loop);
+        AddPiste(scene, 203, 21, 20, loop);
         for (const u64 lift : { tow, upper })
             ApplyNow(scene, C::kTest, C::ObjectCommand{ lift });
         RunUntil(scene, At(9));
@@ -577,7 +585,7 @@ namespace Kestrel::Tests
                   1);
 
         // Built and closed: whoever is up there does not get home, whatever they ride or ski.
-        AddRun(scene, 202, 21, 10, home);
+        AddPiste(scene, 202, 21, 10, home);
         const auto closed = Problems::OfWayHome(World::Link::Closed);
         for (const u64 thing : { tow, upper, across, loop })
         {
@@ -603,7 +611,7 @@ namespace Kestrel::Tests
 
         // A short way down that is closed changes nothing while the round is open.
         const u64 direct = Place(scene, C::Kind::Trail, "kestrel.work.trail", 175.0f);
-        AddRun(scene, 204, 11, 10, direct);
+        AddPiste(scene, 204, 11, 10, direct);
         EXPECT_EQ(FindCause(Problems::About(scene, tow), Cause::ReturnClosed), nullptr);
         ApplyNow(scene, C::kOpen, C::ObjectCommand{ direct });
 
@@ -636,7 +644,7 @@ namespace Kestrel::Tests
         ApplyNow(scene, N::kEditNode, N::Node{ 31, { base.X + 3'000, base.Z - 60'000 }, N::NodeKind::LiftStation, second });
         ApplyNow(scene, N::kEditLift, N::Link{ 101, 10, 11, 300, 200, first });
         ApplyNow(scene, N::kEditLift, N::Link{ 102, 30, 31, 300, 200, second });
-        AddRun(scene, 201, 11, 30, run);
+        AddPiste(scene, 201, 11, 30, run);
         for (const u64 lift : { first, second })
             ApplyNow(scene, C::kTest, C::ObjectCommand{ lift });
         RunUntil(scene, At(9));
@@ -647,7 +655,7 @@ namespace Kestrel::Tests
 
         // On by that lift and down again to the first station: a round.
         const u64 back = Place(scene, C::Kind::Trail, "kestrel.work.trail", 125.0f);
-        AddRun(scene, 202, 31, 10, back);
+        AddPiste(scene, 202, 31, 10, back);
         ApplyNow(scene, C::kOpen, C::ObjectCommand{ back });
         for (const u64 thing : { first, second, run, back })
         {
@@ -679,8 +687,8 @@ namespace Kestrel::Tests
         ApplyNow(scene, N::kEditNode, N::Node{ 11, { base.X, base.Z - 60'000 }, N::NodeKind::LiftStation, tow });
         ApplyNow(scene, N::kEditNode, N::Node{ 15, { base.X, base.Z - 30'000 }, N::NodeKind::Junction });
         ApplyNow(scene, N::kEditLift, N::Link{ 101, 10, 11, 300, 200, tow });
-        AddRun(scene, 201, 11, 15, feed);
-        AddRun(scene, 202, 15, 10, lower);
+        AddPiste(scene, 201, 11, 15, feed);
+        AddPiste(scene, 202, 15, 10, lower);
         ApplyNow(scene, C::kTest, C::ObjectCommand{ tow });
         RunUntil(scene, At(9));
         for (const u64 thing : { tow, lower })
@@ -696,7 +704,7 @@ namespace Kestrel::Tests
         ApplyNow(scene, N::kEditNode, N::Node{ 40, { base.X - 20'000, base.Z - 40'000 }, N::NodeKind::Junction });
         ApplyNow(scene, N::kEditNode, N::Node{ 41, { base.X + 20'000, base.Z - 20'000 }, N::NodeKind::Junction });
         AddRun(scene, 203, 40, 15, crossing);
-        AddRun(scene, 204, 15, 41, crossing);
+        AddPiste(scene, 204, 15, 41, crossing);
         ApplyNow(scene, C::kOpen, C::ObjectCommand{ crossing });
         EXPECT_NE(FindCause(Problems::About(scene, crossing), Cause::NoReturn), nullptr);
     }
