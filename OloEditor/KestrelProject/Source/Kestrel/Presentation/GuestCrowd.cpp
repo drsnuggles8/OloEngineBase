@@ -3037,7 +3037,7 @@ namespace Kestrel::GuestCrowd
                 proxy = Proxy{};
                 Standing(sled.At.Position + kAheadMetres * (ahead + glm::vec3(0.0f, rise, 0.0f)), sled.At.Yaw, animation, kHelperMember | sled.Guest, proxy);
                 proxy.Ground = sled.Up;
-                proxy.Snow = onSnow(sled.At.Position) ? 1.0f : 0.0f;
+                // On the sled's own slope, which the ground has already given it: so the hands stay at its grips.
                 proxy.Pose = Clip::Sled;
                 proxy.Upright = 0.0f;
                 proxy.Body = static_cast<u8>(PatrolBody(world.Motion ? *world.Motion : GuestMotion::Active()));

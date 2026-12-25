@@ -460,6 +460,8 @@ namespace Kestrel::ValleyVisuals
         constexpr f32 kSheetLength = 24.0f;
         constexpr f32 kCircleReach = 17.0f;
         constexpr f32 kYardReach = 10.0f;
+        // So far out the circle's sheet is above the road, whose own snow would cut off the tracks.
+        constexpr f32 kCircleLevel = 16.4f;
         // Inside this the yard at the road's end is as high as the road.
         constexpr f32 kYardLevel = 5.5f;
         // From here on into the gallery it gets dark: metres along the road, and how much light is left before.
@@ -550,8 +552,8 @@ namespace Kestrel::ValleyVisuals
                         const auto at = road.At(along);
                         const glm::vec2 point = flat(at.Position + LeftOf(at.Forward) * shape.Aside);
                         // Below the turning circle and the yard, not as high as they: the two would flicker.
-                        if (glm::distance(point, flat(world.Circle)) < kTurnGround || glm::distance(point, flat(end.Position)) < kYardLevel)
-                            shape.Over -= 0.1f;
+                        if (glm::distance(point, flat(world.Circle)) < kCircleLevel || glm::distance(point, flat(end.Position)) < kYardLevel)
+                            shape.Over -= 0.12f;
                         return shape;
                     },
                     [&](f32 along, f32 aside)
@@ -626,7 +628,7 @@ namespace Kestrel::ValleyVisuals
 
             // The turning circle, out to the platform. Rings: radius and height over the ground. A picture's top
             // is v = 1, and the circle's has -Z there.
-            constexpr std::array<glm::vec2, 6> kCircle{ { { 5.0f, kRoadRise }, { 10.0f, kRoadRise }, { 13.0f, kRoadRise }, { kTurnGround, kRoadRise }, { 16.0f, 0.02f }, { kCircleReach, -0.12f } } };
+            constexpr std::array<glm::vec2, 6> kCircle{ { { 5.0f, kRoadRise }, { 10.0f, kRoadRise }, { 13.0f, kRoadRise }, { kTurnGround, kRoadRise }, { kCircleLevel, 0.12f }, { kCircleReach, -0.12f } } };
             AddMesh(scene, world, "Coach stop", disc(kCircle, [&](glm::vec2 offset, f32 over)
                                                      { return Vertex{ { offset.x, ground(flat(world.Circle) + offset) + over - world.Circle.y, offset.y }, {}, glm::vec2(0.5f) + 0.5f * glm::vec2(offset.x, -offset.y) / kCircleReach }; }),
                     world.Circle, kCircleSheet);
@@ -779,12 +781,12 @@ namespace Kestrel::ValleyVisuals
             {
                 MeshDraft inStone, inBoards;
                 const f32 a = from - half, b = until - half;
-                const f32 inner = hill * (wall - 0.01f), other = -hill * (wall - 0.01f);
+                const f32 inner = hill * (wall - 0.06f), other = -hill * (wall - 0.06f);
                 quad(quad, inStone, { glm::vec3(inner, foot, a), { inner, foot, b }, { inner, eaves, b }, { inner, eaves, a } }, { -hill, 0.0f, 0.0f }, { a, b }, { foot, eaves });
                 quad(quad, inStone, { glm::vec3(other, foot, a), { other, foot, b }, { other, 1.05f, b }, { other, 1.05f, a } }, { hill, 0.0f, 0.0f }, { a, b }, { foot, 1.05f });
                 if (until <= kGloom[0].first)
                     quad(quad, inBoards, { glm::vec3(other, 1.05f, a), { other, 1.05f, b }, { other, eaves, b }, { other, eaves, a } }, { hill, 0.0f, 0.0f }, { a, b }, { 1.05f, eaves });
-                quad(quad, inBoards, { glm::vec3(-wall, eaves + 0.31f, a), { wall, eaves + 0.31f, a }, { wall, eaves + 0.31f, b }, { -wall, eaves + 0.31f, b } }, { 0.0f, -1.0f, 0.0f }, { -wall, wall }, { a, b });
+                quad(quad, inBoards, { glm::vec3(-wall, eaves + 0.27f, a), { wall, eaves + 0.27f, a }, { wall, eaves + 0.27f, b }, { -wall, eaves + 0.27f, b } }, { 0.0f, -1.0f, 0.0f }, { -wall, wall }, { a, b });
                 AddMesh(scene, world, "Valley gallery inside", std::move(inStone), middle.Position, Darkened(kStone, light));
                 AddMesh(scene, world, "Valley gallery inside", std::move(inBoards), middle.Position, Darkened(kBoards, light));
                 from = until;
