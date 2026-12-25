@@ -2716,8 +2716,12 @@ namespace OloEngine
 
             // Accumulate time for noise animation. Mockable dt (issue #974) —
             // a fog golden holds still / steps exactly with a mocked clock.
+            // Sampled in a weather pause too, so its length is not owed afterwards.
             if (primaryView)
-                data.Clock.FogTime += SampleMockableDt(data.Clock.FogPrevTimeSeconds, 0.1f);
+            {
+                const f32 fogDt = SampleMockableDt(data.Clock.FogPrevTimeSeconds, 0.1f);
+                data.Clock.FogTime += data.WeatherPaused ? 0.0f : fogDt;
+            }
 
             const f32 effectiveNoiseIntensity = fog.EnableNoise ? fog.NoiseIntensity : 0.0f;
             gpu.NoiseParams = glm::vec4(fog.NoiseScale, fog.NoiseSpeed, effectiveNoiseIntensity, data.Clock.FogTime);
@@ -2864,7 +2868,7 @@ namespace OloEngine
                 glm::vec3 windDir = (windXZLen > 1e-6f) ? (windXZ / windXZLen) : glm::vec3(1.0f, 0.0f, 0.0f);
                 f32 windSpeed = data.Scene.Wind.Speed;
                 if (primaryView)
-                    PrecipitationSystem::Update(data.Scene.Precipitation, data.View.ViewPos, windDir, windSpeed, Timestep(dt));
+                    PrecipitationSystem::Update(data.Scene.Precipitation, data.View.ViewPos, windDir, windSpeed, Timestep(dt), data.WeatherPaused);
 
                 // Rain-impact ripples (issue #1034, §7.3) — the SKY half of the
                 // gate. The water half was published by the scene; the two meet
@@ -2893,7 +2897,7 @@ namespace OloEngine
                 {
                     glm::vec2 windDirScreen = glm::vec2(windDir.x, -windDir.z);
                     if (primaryView)
-                        ScreenSpacePrecipitation::Update(data.Scene.Precipitation, PrecipitationSystem::GetCurrentIntensity(), windDirScreen, windSpeed, dt);
+                        ScreenSpacePrecipitation::Update(data.Scene.Precipitation, PrecipitationSystem::GetCurrentIntensity(), windDirScreen, windSpeed, data.WeatherPaused ? 0.0f : dt);
                     PrecipitationSystem::UpdateScreenEffectsUBO(data.Scene.Precipitation, windDirScreen, data.Clock.FogTime);
                 }
             }
@@ -2927,7 +2931,8 @@ namespace OloEngine
                 // (AtmosphereVisualEvidenceTest).
                 if (primaryView)
                 {
-                    const f32 cloudDt = SampleMockableDt(data.Clock.CloudPrevTimeSeconds, 0.1f);
+                    const f32 cloudPassed = SampleMockableDt(data.Clock.CloudPrevTimeSeconds, 0.1f);
+                    const f32 cloudDt = data.WeatherPaused ? 0.0f : cloudPassed;
                     const glm::vec2 cloudWindXZ(data.Scene.Wind.Direction.x, data.Scene.Wind.Direction.z);
                     if (const f32 cloudWindLen = glm::length(cloudWindXZ); cloudWindLen > 1e-6f)
                     {

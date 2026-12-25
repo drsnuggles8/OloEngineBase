@@ -7,6 +7,18 @@
 
 namespace OloEngine
 {
+    namespace
+    {
+        // A particle lives up to this many times its layer's lifetime.
+        constexpr f32 kLongestLife = 1.2f;
+
+        // Particles a second for one layer.
+        f32 LayerRate(const PrecipitationSettings& settings, f32 intensity, PrecipitationLayer layer)
+        {
+            return PrecipitationEmitter::CalculateEmissionRate(settings.BaseEmissionRate, intensity) * (layer == PrecipitationLayer::NearField ? 0.4f : 0.6f);
+        }
+    } // namespace
+
     FastRandom<PCG32Algorithm> PrecipitationEmitter::s_Rng;
 
     void PrecipitationEmitter::Seed(u32 seed)
@@ -66,6 +78,72 @@ namespace OloEngine
             return {};
         }
 
+        // Calculate emission count for this frame
+        f32 effectiveRate = LayerRate(settings, intensity, layer);
+        f32 particlesToEmitF = effectiveRate * dt;
+
+        // Fractional accumulation: use probabilistic rounding
+        u32 particlesToEmit = static_cast<u32>(particlesToEmitF);
+        if (f32 fractional = particlesToEmitF - static_cast<f32>(particlesToEmit); s_Rng.GetFloat32() < fractional)
+        {
+            ++particlesToEmit;
+        }
+
+        if (particlesToEmit == 0)
+        {
+            return {};
+        }
+
+        // Cap per-frame emission to avoid overflow
+        particlesToEmit = std::min(particlesToEmit, 4096u);
+
+        // Velocity-compensated spawning: offset to counteract camera motion
+        return Spawn(particlesToEmit, cameraPos, cameraPos - lastCameraPos, settings, layer, windDir, windSpeed);
+    }
+
+    glm::vec3 PrecipitationEmitter::SteadyVelocity(const PrecipitationSettings& settings, const glm::vec3& windDir, f32 windSpeed)
+    {
+        const f32 resistance = settings.DragCoefficient + settings.WindInfluence;
+        const f32 limit = std::isfinite(settings.WindDriftLimit) ? std::max(settings.WindDriftLimit, 0.0f) : 0.0f;
+        const f32 carried = limit > 0.0f ? windSpeed * limit / (limit + std::abs(windSpeed)) : windSpeed;
+        const glm::vec3 push = settings.WindInfluence * carried * windDir - glm::vec3(0.0f, 9.81f * settings.GravityScale, 0.0f);
+        // Without anything to slow it, it goes on as it was let go.
+        return resistance > 1e-3f ? push / resistance : glm::vec3(0.0f, -settings.NearFieldSpeedMax * settings.GravityScale, 0.0f);
+    }
+
+    std::pair<glm::vec3, glm::vec3> PrecipitationEmitter::ComputeOccupiedVolume(const glm::vec3& cameraPos, const PrecipitationSettings& settings,
+                                                                                PrecipitationLayer layer, const glm::vec3& windDir, f32 windSpeed)
+    {
+        const bool nearField = layer == PrecipitationLayer::NearField;
+        auto [boxMin, boxMax] = ComputeSpawnVolume(cameraPos, nearField ? settings.NearFieldExtent : settings.FarFieldExtent, windDir, windSpeed);
+        const glm::vec3 way = SteadyVelocity(settings, windDir, windSpeed) * (nearField ? settings.NearFieldLifetime : settings.FarFieldLifetime) * kLongestLife;
+        // Gusts and turbulence carry some of them further.
+        const glm::vec3 stray = 0.25f * glm::abs(way) + 5.0f;
+        return { boxMin + glm::min(way, 0.0f) - stray, boxMax + glm::max(way, 0.0f) + stray };
+    }
+
+    std::vector<GPUParticle> PrecipitationEmitter::GenerateStanding(const glm::vec3& cameraPos, const PrecipitationSettings& settings, f32 intensity,
+                                                                    PrecipitationLayer layer, const glm::vec3& windDir, f32 windSpeed)
+    {
+        const bool nearField = layer == PrecipitationLayer::NearField;
+        const f32 lifetime = nearField ? settings.NearFieldLifetime : settings.FarFieldLifetime;
+        const u32 most = nearField ? settings.MaxParticlesNearField : settings.MaxParticlesFarField;
+        const f32 falling = intensity > 0.001f ? LayerRate(settings, intensity, layer) * std::max(lifetime, 0.0f) : 0.0f;
+        auto particles = Spawn(static_cast<u32>(std::min(falling, static_cast<f32>(most))), cameraPos, glm::vec3(0.0f), settings, layer, windDir, windSpeed);
+        const glm::vec3 velocity = SteadyVelocity(settings, windDir, windSpeed);
+        for (auto& particle : particles)
+        {
+            const f32 age = particle.PositionLifetime.w * s_Rng.GetFloat32InRange(0.0f, 0.99f);
+            particle.PositionLifetime += glm::vec4(velocity * age, -age);
+            particle.VelocityMaxLifetime = glm::vec4(velocity, particle.VelocityMaxLifetime.w);
+        }
+        return particles;
+    }
+
+    std::vector<GPUParticle> PrecipitationEmitter::Spawn(u32 count, const glm::vec3& cameraPos, const glm::vec3& cameraDelta,
+                                                         const PrecipitationSettings& settings, PrecipitationLayer layer,
+                                                         const glm::vec3& windDir, f32 windSpeed)
+    {
         // Select layer-specific parameters
         const glm::vec3& extent = (layer == PrecipitationLayer::NearField)
                                       ? settings.NearFieldExtent
@@ -89,31 +167,8 @@ namespace OloEngine
                                   ? 1.0f
                                   : settings.FarFieldAlphaMultiplier;
 
-        // Calculate emission count for this frame
-        f32 layerRateFraction = (layer == PrecipitationLayer::NearField) ? 0.4f : 0.6f;
-        f32 effectiveRate = CalculateEmissionRate(settings.BaseEmissionRate, intensity) * layerRateFraction;
-        f32 particlesToEmitF = effectiveRate * dt;
-
-        // Fractional accumulation: use probabilistic rounding
-        u32 particlesToEmit = static_cast<u32>(particlesToEmitF);
-        if (f32 fractional = particlesToEmitF - static_cast<f32>(particlesToEmit); s_Rng.GetFloat32() < fractional)
-        {
-            ++particlesToEmit;
-        }
-
-        if (particlesToEmit == 0)
-        {
-            return {};
-        }
-
-        // Cap per-frame emission to avoid overflow
-        particlesToEmit = std::min(particlesToEmit, 4096u);
-
         // Compute spawn volume
         auto [aabbMin, aabbMax] = ComputeSpawnVolume(cameraPos, extent, windDir, windSpeed);
-
-        // Velocity-compensated spawning: offset to counteract camera motion
-        glm::vec3 cameraDelta = cameraPos - lastCameraPos;
 
         // Type-dependent velocity jitter parameters
         f32 horizontalJitter = 0.2f;
@@ -139,9 +194,9 @@ namespace OloEngine
                 break;
         }
 
-        std::vector<GPUParticle> particles(particlesToEmit);
+        std::vector<GPUParticle> particles(count);
 
-        for (u32 i = 0; i < particlesToEmit; ++i)
+        for (u32 i = 0; i < count; ++i)
         {
             // Random position within AABB
             f32 px = s_Rng.GetFloat32InRange(aabbMin.x, aabbMax.x);
@@ -186,7 +241,7 @@ namespace OloEngine
                 s_Rng.GetFloat32InRange(-horizontalJitter, horizontalJitter));
 
             // Lifetime with slight variance
-            f32 lt = lifetime * s_Rng.GetFloat32InRange(0.8f, 1.2f);
+            f32 lt = lifetime * s_Rng.GetFloat32InRange(0.8f, kLongestLife);
 
             // Size with variance
             f32 size = particleSize + s_Rng.GetFloat32InRange(-sizeVariance, sizeVariance);

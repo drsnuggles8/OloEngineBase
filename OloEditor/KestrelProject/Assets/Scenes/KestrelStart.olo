@@ -42,7 +42,8 @@ SnowSettings:
     TreeSnow: 1
     TreeAlbedo: [0.90, 0.92, 0.94]
 # The strategy camera has no lens that gets wet: no flakes or streaks across the picture (#2204).
-PrecipitationSettings: { ScreenStreaksEnabled: false, LensImpactsEnabled: false }
+# Nor does the wind carry flakes up the screen (#2281): at 1.5 m/s none climbs it, however hard it blows, up to a tilt of 55 degrees.
+PrecipitationSettings: { ScreenStreaksEnabled: false, LensImpactsEnabled: false, WindDriftLimit: 1.5 }
 Entities:
   - Entity: 173000000000001
     TagComponent:

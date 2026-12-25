@@ -988,6 +988,7 @@ namespace OloEngine
         out << YAML::Key << "FarFieldAlphaMultiplier" << YAML::Value << ps.FarFieldAlphaMultiplier;
         out << YAML::Key << "GravityScale" << YAML::Value << ps.GravityScale;
         out << YAML::Key << "WindInfluence" << YAML::Value << ps.WindInfluence;
+        out << YAML::Key << "WindDriftLimit" << YAML::Value << ps.WindDriftLimit;
         out << YAML::Key << "DragCoefficient" << YAML::Value << ps.DragCoefficient;
         out << YAML::Key << "TurbulenceStrength" << YAML::Value << ps.TurbulenceStrength;
         out << YAML::Key << "TurbulenceFrequency" << YAML::Value << ps.TurbulenceFrequency;
@@ -1052,6 +1053,7 @@ namespace OloEngine
             TrySet(ps.FarFieldAlphaMultiplier, psNode["FarFieldAlphaMultiplier"]);
             TrySet(ps.GravityScale, psNode["GravityScale"]);
             TrySet(ps.WindInfluence, psNode["WindInfluence"]);
+            TrySet(ps.WindDriftLimit, psNode["WindDriftLimit"]);
             TrySet(ps.DragCoefficient, psNode["DragCoefficient"]);
             TrySet(ps.TurbulenceStrength, psNode["TurbulenceStrength"]);
             TrySet(ps.TurbulenceFrequency, psNode["TurbulenceFrequency"]);

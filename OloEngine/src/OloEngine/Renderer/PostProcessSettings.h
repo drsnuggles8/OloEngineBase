@@ -1732,6 +1732,10 @@ namespace OloEngine
         // Physics
         f32 GravityScale = 0.8f;
         f32 WindInfluence = 1.0f;
+        // Metres a second the wind carries a particle at most, approached as it blows harder; 0: no
+        // limit. For a camera that looks down: a flake that drifts away from it climbs the screen
+        // when it drifts faster than it falls times the cotangent of the angle it is seen at (#2281).
+        f32 WindDriftLimit = 0.0f;
         f32 DragCoefficient = 0.3f;
         f32 TurbulenceStrength = 0.8f;
         f32 TurbulenceFrequency = 0.5f;

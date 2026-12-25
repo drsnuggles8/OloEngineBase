@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -41,6 +42,7 @@ namespace OloEngine
         p.EnableDrag = 1;
         p.EnableWind = 1;
         p.WindInfluence = settings.WindInfluence;
+        p.WindDriftLimit = std::isfinite(settings.WindDriftLimit) ? std::max(settings.WindDriftLimit, 0.0f) : 0.0f;
         p.EnableNoise = 1;
         p.NoiseStrength = settings.TurbulenceStrength;
         p.NoiseFrequency = settings.TurbulenceFrequency;
@@ -261,12 +263,19 @@ namespace OloEngine
                                      const glm::vec3& cameraPos,
                                      const glm::vec3& windDir,
                                      f32 windSpeed,
-                                     Timestep dt)
+                                     Timestep dt,
+                                     bool standing)
     {
         OLO_PROFILE_FUNCTION();
 
         if (!s_Data.m_Initialized)
         {
+            return;
+        }
+
+        if (standing)
+        {
+            Stand(settings, cameraPos, windDir, windSpeed);
             return;
         }
 
@@ -320,6 +329,7 @@ namespace OloEngine
         // 1. Intensity interpolation
         s_Data.m_LastBaseEmissionRate = settings.BaseEmissionRate;
         s_Data.m_TargetIntensity = settings.Intensity;
+        s_Data.m_FallingType = settings.Type;
         f32 lerpFactor = std::clamp(settings.TransitionSpeed * deltaTime, 0.0f, 1.0f);
         s_Data.m_CurrentIntensity = std::lerp(s_Data.m_CurrentIntensity, s_Data.m_TargetIntensity, lerpFactor);
 
@@ -454,6 +464,59 @@ namespace OloEngine
         }
 
         s_Data.m_LastCameraPos = cameraPos;
+    }
+
+    void PrecipitationSystem::Stand(const PrecipitationSettings& settings, const glm::vec3& cameraPos, const glm::vec3& windDir, f32 windSpeed)
+    {
+        const bool inTheAir = s_Data.m_CurrentIntensity > 0.001f || s_Data.m_DrainTimeRemaining > 0.0f;
+        // Flying over a paused mountain leads from rain into snow and out of it.
+        const bool renew = settings.Enabled ? s_Data.m_CurrentIntensity <= 0.001f || s_Data.m_FallingType != settings.Type : inTheAir;
+        if (renew)
+        {
+            s_Data.m_CurrentIntensity = settings.Enabled ? settings.Intensity : 0.0f;
+            s_Data.m_TargetIntensity = s_Data.m_CurrentIntensity;
+            s_Data.m_FallingType = settings.Type;
+            s_Data.m_DrainTimeRemaining = 0.0f;
+        }
+        else if (!settings.Enabled)
+        {
+            s_Data.m_LastCameraPos = cameraPos;
+            s_Data.m_LastAccumulationFeedCount = 0;
+            return;
+        }
+
+        for (const auto layer : { PrecipitationLayer::NearField, PrecipitationLayer::FarField })
+        {
+            auto& system = layer == PrecipitationLayer::NearField ? *s_Data.m_NearFieldSystem : *s_Data.m_FarFieldSystem;
+            if (renew)
+            {
+                // Longer than anything lives, then a compaction: every slot is free again.
+                GPUSimParams clear{};
+                clear.DeltaTime = 1.0e6f;
+                clear.MaxParticles = system.GetMaxParticles();
+                system.Simulate(clear);
+                system.Compact();
+                const auto particles = PrecipitationEmitter::GenerateStanding(cameraPos, settings, s_Data.m_CurrentIntensity * s_Data.m_EmissionReductionFactor,
+                                                                              layer, windDir, windSpeed);
+                for (std::span<const GPUParticle> left(particles); !left.empty();)
+                {
+                    const auto batch = left.first(std::min<sizet>(left.size(), GPUParticleSystem::MAX_EMIT_BATCH));
+                    system.EmitParticles(batch);
+                    left = left.subspan(batch.size());
+                }
+            }
+            GPUSimParams still{}; // no time, no force: only the wrap round the camera
+            still.MaxParticles = system.GetMaxParticles();
+            const auto [low, high] = PrecipitationEmitter::ComputeOccupiedVolume(cameraPos, settings, layer, windDir, windSpeed);
+            still.EnableWrap = 1;
+            still.WrapMin = low;
+            still.WrapSize = high - low;
+            system.Simulate(still);
+            system.Compact();
+            system.PrepareIndirectDraw();
+        }
+        s_Data.m_LastCameraPos = cameraPos;
+        s_Data.m_LastAccumulationFeedCount = 0;
     }
 
     void PrecipitationSystem::Render()

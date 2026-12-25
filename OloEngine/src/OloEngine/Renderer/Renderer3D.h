@@ -2329,6 +2329,13 @@ namespace OloEngine
             s_Data.WindPaused = paused;
         }
 
+        // Clouds, their shadows, drifting fog and precipitation stand still in the frames
+        // submitted from now on; the camera may still move through them (#2281).
+        static void SetWeatherPaused(bool paused)
+        {
+            s_Data.WeatherPaused = paused;
+        }
+
         static WindSettings& GetWindSettings()
         {
             return s_Data.Scene.Wind;
@@ -3815,6 +3822,7 @@ namespace OloEngine
             Ref<UniformBuffer> UnderwaterFogBuffer;
             // The editor's wind pause toggle: the user's, not the scene's.
             bool WindPaused = false;
+            bool WeatherPaused = false;
 
             // Skin profile identity table (issue #1231).
             SkinProfileTable SkinProfiles;

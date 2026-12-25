@@ -79,6 +79,11 @@ The numbered speeds:
 
 The rates, the start speed, the tick and the step budgets are developer configuration on `KestrelClockComponent` (T-10). The player chooses only a speed, with the command `Kestrel.SetSimulationSpeed` (`Speed` 0 to 5). One real hour per simulated year ([T-02](../gameplay/time-and-history.md#t-02)) remains a playtest hypothesis, not a pacing decision. What is measured is throughput: with 20 000 synthetic agents waking every 1 to 31 minutes, the clock and its scheduler sustained about 300 000 simulated seconds per real second (Release, i7-14700KF, 2026-12-06, [#1960](https://github.com/drsnuggles8/OloEngineBase/pull/1960)). One hour per year needs 8 760. That figure is the scheduler alone: the systems that will run on it (skiers, lifts) are not in it.
 
+**In a pause the weather's picture stands still** (owner decision of 2026-12-25, #2281): clouds, their shadows, drifting
+fog, snowfall, trees and water. The clock's presentation says so with `Scene::SetWeatherPaused`. Flakes hang where they are, and the
+camera still flies through them; where the view leads into other weather, it is there at once. An advance is no
+pause.
+
 **Which frames are slow.** `KESTREL.exe --playtest-frame-trace=<file>` writes one CSV row for each frame: the speed state (a
 pause carries the speed it was entered from), the frame time, the steps it ran to catch up, the looks ahead, and every
 processor scope and graphics pass from 0.05 ms. `--playtest-speed-tour=<seconds>` plays the comparison by itself and

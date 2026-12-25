@@ -566,6 +566,27 @@ namespace Kestrel::Tests
         EXPECT_FALSE(Clock::IsWatching(clock));
     }
 
+    // Clouds, their shadows and snowfall stand still in a pause and at no other time (#2281).
+    TEST_F(KestrelClockScene, TheWeatherStandsStillInAPause)
+    {
+        Ref<Scene> scene = NewScene();
+        AdvanceTo(*scene, At(1950, 1, 1, 9), 0, k60Hz);
+        const auto standsAt = [&](u32 speed)
+        {
+            Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, 0 });
+            scene->OnUpdateRuntime(Timestep{ k60Hz });
+            return scene->IsWeatherPaused();
+        };
+        EXPECT_FALSE(standsAt(1));
+        EXPECT_TRUE(standsAt(0)) << "a pause of speed 1";
+        EXPECT_FALSE(standsAt(Clock::kWatchSpeed));
+        EXPECT_TRUE(standsAt(0)) << "a pause of the watch speed";
+        // An advance runs at speed 0 too: as fast as it can.
+        Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ Clock::Now(*scene) + 30 * kSecondsPerDay, 0, 1 });
+        scene->OnUpdateRuntime(Timestep{ k60Hz });
+        EXPECT_FALSE(scene->IsWeatherPaused());
+    }
+
     // When the step budget cannot keep up with the speed, the clock reports the
     // rate it achieved, logs it, and delivers every event, only later in real time.
     TEST_F(KestrelClockScene, ASaturatedClockReportsTheAchievedRateLogsItAndDropsNoEvent)
