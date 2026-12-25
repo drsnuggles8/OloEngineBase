@@ -107,8 +107,8 @@ def lifts():
             snow = lambda p, v=valley: p[:, 1] - v.snow(p[:, 2])
             deck = () if not valley.chair else None
             person = lambda t, k=k, v=valley: v.moment(k, t)
-            rows.append(Movement(f"lift goes to the mark {who}", "at every lift", passes - 2.6 - leaves, person, None if deck is None else snow, (), leaves, steps=2 * round(path / .55) / (passes - 3.6 - leaves)))
-            rows.append(Movement(f"lift steps onto the mark {who}", "at every lift", 1.2, person, None if deck is None else snow, (), passes - 2.6, steps=2 / 1.2))
+            rows.append(Movement(f"lift goes to the mark {who}", "at every lift", passes - 3.8 - leaves, person, None if deck is None else snow, (), leaves, steps=max(round(2 * path / 1.8), 1) / (passes - 4.6 - leaves)))
+            rows.append(Movement(f"lift steps onto the mark {who}", "at every lift", 2.4, person, None if deck is None else snow, (), passes - 3.8, steps=2 * max(round(.85 / .55), 1) / 2.4))
             rows.append(Movement(f"lift gets on {who}", "at every lift", taken - passes + 1.4 + 1.5, person, None if deck is None else snow, ("drawn",), passes - 1.4))
             rows.append(Movement(f"lift rides {who}", "at every lift", 6, person, None if deck is None else snow, ("drawn", "seated") if valley.chair else ("drawn",), taken + 2))
         k = 6

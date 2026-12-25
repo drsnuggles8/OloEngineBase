@@ -33,7 +33,7 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kCornerRadius = 0.6f;
         // The row moves up over kShuffleSeconds, each place a moment after the one ahead.
         constexpr f32 kShuffleSeconds = 1.2f;
-        constexpr f32 kWavePerPlace = 0.12f;
+        constexpr f32 kWavePerPlace = 0.2f;
         constexpr f32 kWaveMost = 2.6f;  // no more: ForgottenAfterSeconds
         constexpr f32 kWalkSpeed = 1.1f; // metres a second, on skis among others
         // Before the carrier passes the wheel: at the place beside the mark, stepping
@@ -268,11 +268,12 @@ namespace Kestrel::LiftBoarding
                     // In at the side door, up the steps to the deck, out through the open front.
                     plan.Mark = { g, 1.06f, 2.3f };
                     plan.MarkFloor = 1.0f;
-                    plan.Queue.Add(Snow(4.9f, 0.4f));
+                    plan.Queue.Add(Snow(5.05f, -0.55f)); // so far back that whoever leaves it to the left is past the next one's place
                     plan.Queue.Add(Snow(5.3f, -1.6f));
                     plan.Queue.Add(Snow(6.4f, -5.0f));
                     plan.Queue.Add(Snow(6.4f, -400.0f));
-                    plan.Path.Add(Snow(4.9f, 0.4f));
+                    plan.Path.Add(Snow(5.05f, -0.55f));
+                    plan.Path.Add(Snow(4.85f, 0.5f));
                     plan.Path.Add(Snow(4.2f, 0.73f));
                     plan.Path.Add(Built(3.4f, 0.46f, 0.73f));
                     plan.Path.Add(Built(2.6f, 0.46f, 0.80f));
@@ -726,6 +727,8 @@ namespace Kestrel::LiftBoarding
         const f32 step = static_cast<f32>((time - stepIn) / (kStepInFrom - kStepInTo));
         const f32 share = Steadily(step);
         out.Place.At = glm::mix(beside, plan.Mark + glm::vec3(across, 0.0f, 0.0f), share);
+        // Level with each other only at the end: after a missed seat the two change sides, one before the other.
+        out.Place.At.z = glm::mix(beside.z, plan.Mark.z, Ease((share - 0.35f) / 0.65f));
         out.Place.Floor = glm::mix(besideFloor, plan.MarkFloor, share);
         if (step > 0.0f && step < 1.0f)
         {
@@ -789,14 +792,17 @@ namespace Kestrel::LiftBoarding
             return { Duty::Work::Waits, (static_cast<f32>(which % kDutyScenes) + static_cast<f32>(begun / whole)) / static_cast<f32>(kDutyScenes) };
         };
         // Scenes from the last help on, and by the clock once nobody has come for a while.
-        const bool clock = rested >= kNobodySeconds && rested + left >= kNobodySeconds + kDutySeconds;
+        // The last scene before that lasts until the clock's first one.
+        const bool nobody = rested + left >= kNobodySeconds + kDutySeconds;
+        const f64 joins = kDutySeconds * std::ceil((time - rested + kNobodySeconds) / kDutySeconds) - (time - rested);
+        const bool clock = nobody && rested >= joins;
+        if (constexpr f64 last = kNobodySeconds - kDutySeconds; nobody && !clock && rested >= last)
+            return scene(rested - last, joins - last, static_cast<u64>(last / kDutySeconds) + round);
         const f64 cell = std::floor((clock ? time : rested) / kDutySeconds);
         f64 begun = (clock ? time : rested) - cell * kDutySeconds;
         auto which = static_cast<u64>(std::max(cell, 0.0)) + (clock ? 0 : round);
-        if (clock && rested - begun < kNobodySeconds)
-            return {}; // from the one to the other
         // What is left before the next help goes to the last scene that fits.
-        if (begun + left < kDutySeconds && cell > 0.0 && (!clock || rested - begun - kDutySeconds >= kNobodySeconds))
+        if (begun + left < kDutySeconds && cell > 0.0 && (!clock || rested - begun - kDutySeconds >= joins - 0.001))
         {
             begun += kDutySeconds;
             --which;

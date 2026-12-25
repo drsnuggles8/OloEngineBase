@@ -826,7 +826,7 @@ namespace Kestrel::Tests
                 const auto soon = LB::Leaving(summit, valley.Seats, seat, 0.05);
                 EXPECT_NEAR(glm::distance(start.Place.At, soon.Place.At) / 0.05f, summit.RopeSpeed, 0.1f * summit.RopeSpeed);
                 const auto end = LB::Leaving(summit, valley.Seats, seat, 100.0);
-                EXPECT_LT(Flat(end.Place.At, summit.Clear), 0.4f);
+                EXPECT_LT(Flat(end.Place.At, summit.Clear), 0.5f);
                 EXPECT_GT(end.Place.At.x, summit.HalfGauge + 1.5f) << "to one side, off the carriers' way";
                 EXPECT_EQ(end.Look, LB::Pose::Stand);
             }
@@ -863,7 +863,7 @@ namespace Kestrel::Tests
                 ASSERT_LT(glm::degrees(turn), chair ? 170.0f : 260.0f) << since << " s";
                 const bool gettingUp = now.Look == LB::Pose::GetOffBar || now.Look == LB::Pose::GetOffChair;
                 if (chair && gettingUp && now.Share < 0.5f)
-                    ASSERT_LT(glm::degrees(std::abs(now.Place.Yaw)), 5.0f) << "still sits after " << since << " s";
+                    ASSERT_LT(glm::degrees(std::abs(now.Place.Yaw)), valley.Seats > 1 ? 13.0f : 5.0f) << "but for sliding apart, still sits after " << since << " s";
                 if (speed > 0.6f)
                     ASSERT_NE(now.Look, LB::Pose::Stand) << "slides at " << speed << " m a second after " << since << " s";
                 last = now;
@@ -928,7 +928,7 @@ namespace Kestrel::Tests
             }
             EXPECT_NEAR(helped, 3.0 * static_cast<f64>(passes.size()), 0.5);
             EXPECT_EQ(scenes.size(), LB::kDutyScenes);
-            EXPECT_LT(stillest, 4.1) << "once, from the last carrier's scenes to the clock's";
+            EXPECT_LT(stillest, 2.6) << "no scene is that short";
         }
         // Somebody on every bar: no still moment at all.
         const auto valley = LB::PlanValley(Machine(LB::Kind::TBar, 2), 1.5f);

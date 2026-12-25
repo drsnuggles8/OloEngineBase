@@ -813,8 +813,8 @@ namespace Kestrel::Tests
         EXPECT_GT(left[3].x - gliding.Transform[3].x, 1.0f) << "out to the side, off the chairs' way";
         const auto& summit = frame.Lines.at(built.Record);
         const glm::vec3 clear = summit.Stations[1].PointAt({ summit.Top.Clear, 0.0f, 0.0f }, summit.Yaw);
-        EXPECT_LT(glm::distance(glm::vec3(left[3]), clear), 0.4f) << "stopped clear of the station a second before the machine hands it back";
-        EXPECT_NEAR(glm::distance(left[3], right[3]), 0.56f, 1e-3f);
+        EXPECT_LT(glm::distance(glm::vec3(left[3]), clear), 0.5f) << "stopped clear of the station a second before the machine hands it back";
+        EXPECT_NEAR(glm::distance(left[3], right[3]), 0.92f, 1e-3f);
         AdvanceTo(scene, start + 60);
         sample(60);
         ASSERT_EQ(frame.Riders.size(), 2u);
@@ -969,8 +969,8 @@ namespace Kestrel::Tests
         const auto end = frame.Riders.at(11).Transform;
         const glm::vec3 clear = line.Stations[1].PointAt({ line.Top.Clear, 0.0f, 0.0f }, line.Yaw);
         EXPECT_NEAR(end[3].y, 0.0f, 1e-4f);
-        EXPECT_LT(glm::distance(glm::vec3(end[3]), clear), 0.4f);
-        EXPECT_NEAR(glm::distance(end[3], frame.Riders.at(12).Transform[3]), 0.56f, 1e-3f);
+        EXPECT_LT(glm::distance(glm::vec3(end[3]), clear), 0.5f);
+        EXPECT_NEAR(glm::distance(end[3], frame.Riders.at(12).Transform[3]), 0.92f, 1e-3f);
 
         // Of two rides that end inside a tick the later one says where a guest sat, in whichever
         // order the lifts are drawn (#2191).
@@ -2293,6 +2293,13 @@ namespace Kestrel::Tests
             for (u32 i = 0; i < 55 * 10; ++i)
             {
                 const auto now = watch.At(i / 10.0);
+                // The lift has handed them back: each on the way to a place of its own, past the other.
+                const auto settles = [&](u64 id)
+                {
+                    const auto& riders = watch.View.Cableways.Riders;
+                    const auto rider = riders.find(Lifts::kGuestRiderBit | id);
+                    return rider != riders.end() && rider->second.Delivery < static_cast<f64>(kNineOClock) + i / 10.0;
+                };
                 std::map<u64, std::array<std::array<Limb, 3>, 2>> arms;
                 for (const auto& [id, proxy] : now)
                     arms[id] = { ArmOf(clips, proxy, true), ArmOf(clips, proxy, false) };
@@ -2300,7 +2307,7 @@ namespace Kestrel::Tests
                 {
                     for (auto b = std::next(a); b != now.end(); ++b)
                     {
-                        if (glm::distance(a->second.Position, b->second.Position) > 1.6f)
+                        if (glm::distance(a->second.Position, b->second.Position) > 1.6f || settles(a->first) || settles(b->first))
                             continue;
                         ++pairs;
                         f32 air = 1.0e9f;

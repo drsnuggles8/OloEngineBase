@@ -233,7 +233,7 @@ namespace Kestrel::LiftBoarding
     // that somebody boards, `round` numbers the last one (which scene comes first after it), and
     // `time` is the drive's own, to go by when nobody comes. Every scene begins and ends in the pose
     // the help begins and ends in, and the last one before a carrier lasts until it comes: nobody
-    // stands frozen for longer than a scene takes. A carrier has to be known 8 s before its help begins.
+    // stands frozen for longer than the 2.5 s no scene fits in. A carrier has to be known 8 s before its help begins.
     [[nodiscard]] Duty AttendantDuty(const Valley& plan, f64 since, f64 until, f64 time, u64 round = 0);
 
     // How far a T-bar is drawn down at `along` metres past the lower wheel.
