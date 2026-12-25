@@ -221,9 +221,10 @@ namespace
             // ends the process. This thread's own: the dump is written, or crashed.
             for (int i = 0; owner != self && !s_DumpDone.load() && i < 600; ++i)
                 ::Sleep(100);
-            if (!s_DumpDone.load())
+            // An elapsed wait does not say that the write failed.
+            if (!s_DumpDone.load() && !s_DumpWritten.load())
                 WriteStderr(owner == self ? "[ CRASH DUMP ] NOT WRITTEN: the thread writing it crashed\n"
-                                          : "[ CRASH DUMP ] NOT WRITTEN: another thread's dump took over 60 s\n");
+                                          : "[ CRASH DUMP ] timed out: another thread's dump was not finished after 60 s\n");
             return s_DumpWritten.load();
         }
 
@@ -240,8 +241,8 @@ namespace
         }
         if (helper != nullptr)
         {
-            if (::WaitForSingleObject(helper, 90'000) != WAIT_OBJECT_0)
-                WriteStderr("[ CRASH DUMP ] NOT WRITTEN: the dump thread did not end within 90 s\n");
+            if (::WaitForSingleObject(helper, 90'000) != WAIT_OBJECT_0 && !s_DumpWritten.load())
+                WriteStderr("[ CRASH DUMP ] timed out: the dump was not finished after 90 s\n");
             ::CloseHandle(helper);
         }
         else
