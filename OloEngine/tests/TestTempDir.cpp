@@ -170,6 +170,8 @@ namespace OloEngine::Tests
         // start by the listener below.
         std::mutex s_PreparedMutex;
         std::set<std::string, std::less<>> s_Prepared;
+        // Directories the current test asked to have deleted at its end.
+        std::set<std::filesystem::path> s_RemoveAtTestEnd;
 
         class CleanSlateListener final : public ::testing::EmptyTestEventListener
         {
@@ -178,6 +180,31 @@ namespace OloEngine::Tests
                 const std::lock_guard lock(s_PreparedMutex);
                 s_Prepared.clear();
             }
+
+            // gtest calls this after the fixture is destroyed, so nothing of the test holds a file open any more.
+            void OnTestEnd(const ::testing::TestInfo&) override
+            {
+                std::set<std::filesystem::path> dirs;
+                {
+                    const std::lock_guard lock(s_PreparedMutex);
+                    dirs.swap(s_RemoveAtTestEnd);
+                }
+                if (KeepTempOnExit())
+                {
+                    return;
+                }
+                for (const std::filesystem::path& dir : dirs)
+                {
+                    std::error_code ec;
+                    std::filesystem::remove_all(dir, ec);
+                    if (ec)
+                    {
+                        // The removal of the whole root at process exit tries again.
+                        (void)std::fprintf(stderr, "[TestTempDir] could not remove %s at the end of its test: %s\n",
+                                           dir.string().c_str(), ec.message().c_str());
+                    }
+                }
+            }
         };
     } // namespace
 
@@ -185,6 +212,18 @@ namespace OloEngine::Tests
     {
         // gtest takes ownership.
         ::testing::UnitTest::GetInstance()->listeners().Append(new CleanSlateListener);
+    }
+
+    void RemoveAtTestEnd(const std::filesystem::path& dir)
+    {
+        // Only a direct child of this process's root: anything else is not this helper's to delete.
+        if (dir.parent_path() != TempRoot() || dir.filename().empty() || dir.filename() == "." || dir.filename() == "..")
+        {
+            ADD_FAILURE() << "TestTempDir: RemoveAtTestEnd() takes a directory TempDir() returned; got '" << dir.string() << "'";
+            return;
+        }
+        const std::lock_guard lock(s_PreparedMutex);
+        s_RemoveAtTestEnd.insert(dir);
     }
 
     const std::filesystem::path& TempRoot()

@@ -38,30 +38,15 @@ namespace OloEngine::Audio::DSP
         [[nodiscard("mode must be used")]] float GetMode() const;
 
       private:
-        void Update();
-
-        // Thread-safe parameter block: Update() writes to inactive slot, then swaps.
-        // ProcessReplace() reads from active slot without locks.
-        struct ParamBlock
-        {
-            float Gain = 0.0f;
-            float RoomSize1 = 0.0f;
-            float Damp1 = 0.0f;
-            float Wet1 = 0.0f;
-            float Wet2 = 0.0f;
-            float Dry = 0.0f;
-        };
-
-        ParamBlock m_Params[2]{};
-        std::atomic<int> m_ActiveParamIndex{ 0 };
-
-        // Authoring-side state (only modified by game thread via setters)
-        float m_RoomSize = 0.0f;
-        float m_Damp = 0.0f;
-        float m_Wet = 0.0f;
-        float m_Dry = 0.0f;
-        float m_Width = 0.0f;
-        float m_Mode = 0.0f;
+        // Each setter stores one value on the game thread. ProcessReplace() reads them once per
+        // buffer on the mixing thread and derives everything else there, so it never combines
+        // halves of two settings; it alone touches the filters.
+        std::atomic<float> m_RoomSize{ 0.0f };
+        std::atomic<float> m_Damp{ 0.0f };
+        std::atomic<float> m_Wet{ 0.0f };
+        std::atomic<float> m_Dry{ 0.0f };
+        std::atomic<float> m_Width{ 0.0f };
+        std::atomic<float> m_Mode{ 0.0f };
 
         CombFilter m_CombL[NumCombs];
         CombFilter m_CombR[NumCombs];

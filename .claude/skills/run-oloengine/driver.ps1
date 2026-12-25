@@ -39,6 +39,9 @@ param(
     [switch]$KeepOpen,                  # capture: leave the app running afterwards
     [int]$McpPort = 0,                  # attach: override the per-worktree MCP port (0 = derive from worktree path)
     [string]$McpName,                   # attach: override the per-worktree MCP server name (default oloeditor-<port>)
+    # Play sound through the speakers. Off by default: the app gets OLO_AUDIO_SILENT=1 and
+    # plays to a silent device, because an agent's run must never be heard on the owner's PC.
+    [switch]$Sound,
     # attach: start the session at MCP write consent 'Allow all' via OLO_MCP_ALLOW_WRITES.
     # Needed for any mutating olo_* tool (olo_scene_open, olo_renderer_settings_set, ...):
     # the consent control is an ImGui radio group, so a detached launch has nobody to
@@ -74,6 +77,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $Sound) { $env:OLO_AUDIO_SILENT = '1' }
 Add-Type -AssemblyName System.Drawing
 
 # --- Win32 plumbing -------------------------------------------------------
