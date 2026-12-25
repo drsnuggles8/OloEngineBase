@@ -345,7 +345,10 @@ namespace Kestrel.UI
             button.LineWidth = 0;
             button.ShadowBlur = 0;
             button.ShadowColor = Vector4.Zero;
+            // Depth and a round shade are painted whatever the fill: they made a black disc of a clear one.
             button.Sheen = 0;
+            button.Depth = 0;
+            button.Radial = false;
         }
 
         private void Resize(float width, float height)
