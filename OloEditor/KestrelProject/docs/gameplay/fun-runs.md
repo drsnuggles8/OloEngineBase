@@ -105,4 +105,10 @@ the same fields.
 ## Tests
 
 `KestrelFunRunShapeTest` (the ride) and `KestrelFunRunsTest` (building, a whole day, chairlift and tow, low snow, wear and
-mending, saving, demand, three runs with 300 people).
+mending, saving, demand, a good and a poor run, a day in the start valley, three runs with 300 people).
+`KestrelFunRunEvidence` writes pictures of the run in the start valley, and a film: `OLO_KESTREL_FUNRUN=vulkan` or `gl`,
+`OLO_KESTREL_FUNRUN_FILM=1`.
+
+**The start valley is steep.** Straight down beside the first lift it falls 20 to 30 %, more than feet can brake (15 %), and
+everybody tips over. A run that leads across the slope works: 634 m, 90 m down, 34 km/h, 2 falls in 114 rides
+(`ValleyRun` in `KestrelFunRunTestSupport.h`).
