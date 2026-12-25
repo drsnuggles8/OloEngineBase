@@ -364,6 +364,8 @@ namespace Kestrel.UI
         bool InSkiSeason { get; }
         /// <summary>The clock's event that ended the last advance, or null.</summary>
         ClockEvent? StoppedBy { get; }
+        /// <summary>That event's own code: which alert it was.</summary>
+        uint StopCode { get; }
         /// <summary>Why the clock stopped by itself (a stop condition fired), or
         /// null while it runs or when the player paused it.</summary>
         string StopReason { get; }
