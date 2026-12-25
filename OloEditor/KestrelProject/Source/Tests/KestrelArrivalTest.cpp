@@ -711,6 +711,61 @@ namespace Kestrel::Tests
         EXPECT_GT(goes, 40.0f);
         EXPECT_LT(farthest, 1.2f) << "in a tenth of a second";
         EXPECT_LT(glm::distance(*before, coaches[9].At.Position), 6.0f) << "gets in";
+
+        // The owner's order (#2209): out of the coach on foot, the skis from its back onto the shoulder, carried to
+        // the lift, and put on there. In the evening the same backwards.
+        using ValleyVisuals::Look;
+        const auto looks = [&](const G::Guest& who, const std::optional<ValleyVisuals::Spot>& station)
+        {
+            std::vector<Look> order;
+            for (f64 now = static_cast<f64>(who.Since); now < static_cast<f64>(who.WakeAt); now += 0.1)
+            {
+                ValleyVisuals::PlaceCoaches(world.Valley, &guests, config, now, coaches);
+                const auto figure = ValleyVisuals::Person(world.Valley, who, now, { .From = static_cast<f64>(who.Since), .AtOnce = true, .Coaches = std::span<const ValleyVisuals::Coach>(coaches.GetData(), static_cast<sizet>(coaches.Num())), .Calendar = config, .Station = station });
+                if (figure && (order.empty() || order.back() != figure->Pose))
+                    order.push_back(figure->Pose);
+            }
+            return order;
+        };
+        const auto morning = A::RunAt(At(8, 35), config);
+        ASSERT_TRUE(morning);
+        guests.Coaches.Reset();
+        guests.Coaches.Add(G::CoachRun{ morning->At, 29, 0, 1 });
+        G::Guest arrives = guest;
+        arrives.About = G::Errand::Skis;
+        arrives.Destination = 0;
+        arrives.Since = morning->At + 20;
+        arrives.WakeAt = arrives.Since + A::Tuning::kSkisSeconds;
+        EXPECT_EQ(looks(arrives, std::nullopt), (std::vector{ Look::OnFoot, Look::TakeSkis, Look::Walk, Look::Carry }));
+
+        arrives.Act = G::Activity::Walking;
+        arrives.About = G::Errand::Station;
+        arrives.Home = resort.Bottom;
+        const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
+        arrives.Destination = A::Pack(station);
+        arrives.Since = arrives.WakeAt;
+        arrives.WakeAt = arrives.Since + *A::WalkSeconds(*world.Valley.Valley, A::Places::kStop, station);
+        ValleyVisuals::LayWay(scene, world.Valley, arrives);
+        const glm::vec2 lift = glm::vec2(static_cast<f32>(station.X), static_cast<f32>(station.Z)) * 0.01f;
+        const ValleyVisuals::Spot there{ { lift.x, world.Valley.Platform.Position.y, lift.y }, 0.0f };
+        const auto in = looks(arrives, there);
+        ASSERT_GE(in.size(), 2u);
+        EXPECT_EQ(in.back(), Look::PutOnSkis);
+        EXPECT_TRUE(std::ranges::find(in, Look::Stand) == in.end() && std::ranges::find(in, Look::Walk) != in.end()) << "carries them all the way";
+
+        std::swap(arrives.Where, arrives.Destination);
+        arrives.About = G::Errand::Home;
+        ValleyVisuals::LayWay(scene, world.Valley, arrives);
+        const auto home = looks(arrives, there);
+        ASSERT_GE(home.size(), 2u);
+        EXPECT_EQ(home.front(), Look::PutOnSkis) << "backwards: off";
+        EXPECT_TRUE(std::ranges::find(home, Look::Stand) == home.end());
+
+        guests.Coaches.Reset();
+        guests.Coaches.Add(G::CoachRun{ run->At, 0, 29, 1 });
+        G::Guest leaves = guest;
+        leaves.Since = run->At;
+        EXPECT_EQ(looks(leaves, std::nullopt), (std::vector{ Look::Carry, Look::Walk, Look::TakeSkis, Look::OnFoot }));
     }
 
     // Acceptance: never on or off the screen in one frame. At the watch speed, over the

@@ -81,6 +81,9 @@ namespace Kestrel::ValleyVisuals
         constexpr f32 kPlatform = 6.0f;
         constexpr f32 kByTheOffice = 2.2f;
         constexpr f32 kStroll = 1.5f; // metres a second over a few steps
+        // As long as the clips TakeSkis and PutOnSkis.
+        constexpr f64 kTakesSkis = 4.0;
+        constexpr f64 kPutsOnSkis = 9.0;
         // Boarding begins this long after the coach stopped, spread over this long, and ends
         // this long before it leaves.
         constexpr f64 kBoardFrom = 75.0;
@@ -1202,29 +1205,37 @@ namespace Kestrel::ValleyVisuals
             return found != coaches.end() ? &*found : nullptr;
         }
 
-        // From a coach's door to a place at the stop and back: straight out from the door, then round the outside
-        // of the circle, past the other coaches and not through them.
-        struct Detour
+        // A few points one after the other, on the stack: many people walk at the stop at once.
+        struct Path
         {
-            static constexpr sizet kPoints = 15;
-            std::array<glm::vec3, kPoints> Points{};
-            std::array<f32, kPoints> Along{};
+            std::array<glm::vec3, 24> Points{};
+            std::array<f32, 24> Along{};
+            sizet Count = 0;
 
+            void Add(const glm::vec3& point)
+            {
+                if (Count == Points.size())
+                    return;
+                Along[Count] = Count ? Along[Count - 1] + glm::distance(Points[Count - 1], point) : 0.0f;
+                Points[Count++] = point;
+            }
             [[nodiscard]] f32 Length() const
             {
-                return Along.back();
+                return Count ? Along[Count - 1] : 0.0f;
             }
-            [[nodiscard]] Track::Place At(f32 distance) const
+            [[nodiscard]] glm::vec3 At(f32 distance) const
             {
-                const auto next = std::clamp<sizet>(static_cast<sizet>(std::ranges::upper_bound(Along, distance) - Along.begin()), 1, kPoints - 1);
-                const glm::vec3 way = Points[next] - Points[next - 1];
+                const auto end = Along.begin() + static_cast<std::ptrdiff_t>(Count);
+                const auto next = std::clamp<sizet>(static_cast<sizet>(std::upper_bound(Along.begin(), end, distance) - Along.begin()), 1, Count - 1);
                 const f32 span = Along[next] - Along[next - 1];
-                return { Points[next - 1] + way * (span > 0.0f ? std::clamp((distance - Along[next - 1]) / span, 0.0f, 1.0f) : 0.0f), span > 0.0f ? way / span : glm::vec3(0.0f, 0.0f, 1.0f) };
+                return glm::mix(Points[next - 1], Points[next], span > 0.0f ? std::clamp((distance - Along[next - 1]) / span, 0.0f, 1.0f) : 0.0f);
             }
         };
 
-        [[nodiscard]] Detour RoundTheCircle(const World& world, const glm::vec3& door, const glm::vec3& place)
+        // On round the outside of the circle to `place`, past the coaches and not through them.
+        void RoundTheCircle(const World& world, const glm::vec3& place, Path& way)
         {
+            const glm::vec3 start = way.Points[way.Count - 1];
             const auto polar = [&](const glm::vec3& at)
             {
                 const glm::vec2 offset(at.x - world.Circle.x, at.z - world.Circle.z);
@@ -1232,39 +1243,92 @@ namespace Kestrel::ValleyVisuals
             };
             const auto level = [&](glm::vec2 point)
             { return glm::dot(point - glm::vec2(world.Platform.Position.x, world.Platform.Position.z), world.PlatformGrade); };
-            const glm::vec2 from = polar(door), to = polar(place);
+            const glm::vec2 from = polar(start), to = polar(place);
             f32 turn = to.y - from.y;
             turn -= 2.0f * kPi * std::round(turn / (2.0f * kPi));
             // As far out as the coaches' doors open, and a step more.
             const f32 clear = std::max(kTurn + 3.4f, from.x);
-            const f32 low = door.y - level({ door.x, door.z }), high = place.y - level({ place.x, place.z });
-            Detour way;
-            constexpr sizet kRound = Detour::kPoints - 2;
-            way.Points.front() = door;
-            for (sizet i = 0; i < kRound; ++i)
+            const f32 low = start.y - level({ start.x, start.z }), high = place.y - level({ place.x, place.z });
+            constexpr i32 kRound = 13;
+            for (i32 i = 0; i < kRound; ++i)
             {
                 const f32 share = static_cast<f32>(i) / static_cast<f32>(kRound - 1);
                 const f32 radius = std::max(glm::mix(clear, to.x, share), std::min(clear, to.x)), angle = from.y + turn * share;
                 const glm::vec2 point(world.Circle.x + std::sin(angle) * radius, world.Circle.z + std::cos(angle) * radius);
-                way.Points[i + 1] = { point.x, level(point) + glm::mix(low, high, share), point.y };
+                way.Add({ point.x, level(point) + glm::mix(low, high, share), point.y });
             }
-            way.Points.back() = place;
-            for (sizet i = 1; i < Detour::kPoints; ++i)
-                way.Along[i] = way.Along[i - 1] + glm::distance(way.Points[i - 1], way.Points[i]);
+            way.Add(place);
+        }
+
+        // Beside or behind a coach: metres to its left and ahead of its middle.
+        [[nodiscard]] glm::vec3 ByCoach(const Coach& coach, f32 left, f32 ahead)
+        {
+            const glm::vec3 forward = Heading(coach.At.Yaw);
+            return coach.At.Position + LeftOf(forward) * left + forward * (ahead * std::cos(coach.Pitch)) + glm::vec3(0.0f, ahead * std::sin(coach.Pitch), 0.0f);
+        }
+
+        // Where somebody takes the skis from the coach, or puts them up: behind it, in one of four places. TakeSkis
+        // (people_motion.py) is made for this distance, with the skis leaning at its back.
+        [[nodiscard]] Spot RackOf(const Coach& coach, u64 guest)
+        {
+            constexpr f32 kBack = -4.16f, kReach = 0.62f;
+            return { ByCoach(coach, -0.9f + 0.6f * static_cast<f32>(guest % 4), kBack - kReach), coach.At.Yaw };
+        }
+
+        // Between the coach's door and its rack, along its side; and between the rack and somebody's place at the stop.
+        [[nodiscard]] Path DoorToRack(const Coach& coach, u64 guest)
+        {
+            Path way;
+            way.Add(DoorOf(coach, kDoorInside));
+            way.Add(ByCoach(coach, -2.3f, kDoorForward));
+            way.Add(ByCoach(coach, -2.3f, -4.9f));
+            way.Add(RackOf(coach, guest).Position);
+            return way;
+        }
+        [[nodiscard]] Path RackToPlace(const World& world, const Coach& coach, u64 guest, const glm::vec3& place)
+        {
+            Path way;
+            way.Add(RackOf(coach, guest).Position);
+            way.Add(ByCoach(coach, -2.0f, -5.0f));
+            RoundTheCircle(world, place, way);
             return way;
         }
 
-        // Along it at `pace` metres a second, or back, to `to`: more than a stroll only from the last coach of a row.
-        [[nodiscard]] Figure Stroll(const Detour& track, bool back, const Spot& to, f64 seconds, f64 pace)
+        // `done` metres along it, or along it backwards.
+        [[nodiscard]] Figure Along(const Path& way, bool back, f32 done, Look look)
         {
-            const f32 length = track.Length();
-            const f32 done = std::min(static_cast<f32>(std::max(seconds, 0.0) * pace), length);
-            if (done >= length)
-                return { to, Look::Stand };
-            const auto at = track.At(back ? length - done : done);
-            Figure figure{ { at.Position, YawOf(back ? -at.Forward : at.Forward) }, Look::Walk, done };
-            figure.At.Yaw = MixAngle(to.Yaw, figure.At.Yaw, Ease((length - done) / 0.8f));
-            return figure;
+            const f32 length = way.Length(), at = back ? length - done : done;
+            // Round its corners, not on the spot.
+            const glm::vec3 heading = (way.At(std::min(at + 0.4f, length)) - way.At(std::max(at - 0.4f, 0.0f))) * (back ? -1.0f : 1.0f);
+            return { { way.At(at), YawOf(heading) }, look, done };
+        }
+
+        // From the coach to `place`: on foot to the rack, the skis down onto the shoulder, and on with them. Backwards
+        // with `back`: that is how one gets in. Nothing before it began and once somebody is inside.
+        [[nodiscard]] std::optional<Figure> WithTheCoach(const World& world, const Coach& coach, u64 guest, const Spot& place, bool back, f64 seconds, f64 within)
+        {
+            const Path beside = DoorToRack(coach, guest), on = RackToPlace(world, coach, guest, place.Position);
+            const f64 takes = std::min(kTakesSkis, 0.25 * within);
+            // More than a stroll only from the last coach of a row, or when it is late.
+            const f64 pace = std::max<f64>(kStroll, (beside.Length() + on.Length()) / std::max(within - takes, 0.5));
+            const f64 first = (back ? on : beside).Length() / pace, second = (back ? beside : on).Length() / pace;
+            if (seconds < first)
+                return Along(back ? on : beside, back, static_cast<f32>(seconds * pace), back ? Look::Walk : Look::OnFoot);
+            if (seconds < first + takes)
+            {
+                Figure figure{ RackOf(coach, guest), Look::TakeSkis };
+                const f32 share = static_cast<f32>((seconds - first) / takes);
+                figure.Share = back ? 1.0f - share : share;
+                return figure;
+            }
+            if (seconds < first + takes + second)
+                return Along(back ? beside : on, back, static_cast<f32>((seconds - first - takes) * pace), back ? Look::OnFoot : Look::Walk);
+            return back ? std::nullopt : std::optional(Figure{ place, Look::Carry });
+        }
+        // How long that takes at a stroll.
+        [[nodiscard]] f64 WithTheCoachTakes(const World& world, const Coach& coach, u64 guest, const Spot& place)
+        {
+            return (DoorToRack(coach, guest).Length() + RackToPlace(world, coach, guest, place.Position).Length()) / kStroll + kTakesSkis;
         }
     } // namespace
 
@@ -1404,16 +1468,13 @@ namespace Kestrel::ValleyVisuals
                     run = coach.Run <= guest.Since ? std::max(run, coach.Run) : run;
                 const Coach* coach = CoachOf(seen.Coaches, run, guest.Id);
                 if (!coach)
-                    return leaning({ spot });
+                    return leaning({ spot, Look::Carry });
                 if (now < begin)
                     return std::nullopt; // still inside
-                const glm::vec3 door = DoorOf(*coach, kDoorInside);
-                const f64 time = std::max(0.75 * (until - begin), 1.0);
-                const Detour out = RoundTheCircle(world, door, spot.Position);
-                return leaning(Stroll(out, false, spot, passed, std::max<f64>(kStroll, out.Length() / time)));
+                return leaning(*WithTheCoach(world, *coach, guest.Id, spot, false, passed, std::max(0.85 * (until - begin), 1.0)));
             }
             case Errand::Paying:
-                return Figure{ OfficeSpot(world, guest.Where, guest.Id) };
+                return Figure{ OfficeSpot(world, guest.Where, guest.Id), Look::Carry };
             case Errand::Opening:
                 return seen.Station ? std::optional(Figure{ *seen.Station }) : std::nullopt;
             case Errand::Coach:
@@ -1421,22 +1482,17 @@ namespace Kestrel::ValleyVisuals
                 const Spot spot = PlatformSpot(world, guest.Id);
                 const Coach* coach = CoachOf(seen.Coaches, guest.Destination, guest.Id);
                 const auto run = coach ? Arrival::RunAt(guest.Destination, seen.Calendar) : std::nullopt;
-                if (!run || now < static_cast<f64>(run->At))
-                    return leaning({ spot });
+                if (!run || now < static_cast<f64>(run->At) + kBoardFrom)
+                    return leaning({ spot, Look::Carry });
                 const f64 leaves = static_cast<f64>(run->Leaves);
-                const glm::vec3 step = DoorOf(*coach, kDoorInside);
-                const Detour in = RoundTheCircle(world, step, spot.Position);
-                const f64 length = in.Length();
                 const f64 turn = static_cast<f64>(run->At) + kBoardFrom + kBoardSpread * Unit(guest.Id, 46);
-                const f64 latest = leaves - std::max(kBoardUntil, length / kStroll + 3.0);
+                const f64 latest = leaves - std::max(kBoardUntil, WithTheCoachTakes(world, *coach, guest.Id, spot) + 3.0);
                 const f64 boards = std::max(begin, std::min(turn, latest)); // not before it is there
                 if (now < boards)
-                    return leaning({ spot });
+                    return leaning({ spot, Look::Carry });
                 // In its seat before the coach moves, however late it came.
-                const f64 pace = std::max<f64>(kStroll, length / std::max(leaves - 2.0 - boards, 1.0));
-                if (now >= boards + length / pace)
-                    return std::nullopt; // inside
-                return leaning(Stroll(in, true, { step, coach->At.Yaw + 0.5f * kPi }, now - boards, pace));
+                const auto figure = WithTheCoach(world, *coach, guest.Id, spot, true, now - boards, std::max(leaves - 2.0 - boards, 1.0));
+                return figure ? std::optional(leaning(*figure)) : std::nullopt;
             }
             case Errand::Office:
             case Errand::Station:
@@ -1452,7 +1508,16 @@ namespace Kestrel::ValleyVisuals
             return std::nullopt;
         const Track& track = way->second;
         const f32 length = track.Length();
-        const f32 share = static_cast<f32>(std::clamp((now - begin) / std::max(until - begin, 1.0), 0.0, 1.0));
+        // At the lift the skis are put on before the way is over, and taken off before it begins.
+        const bool brought = guest.Act == Activity::Brought;
+        const f64 dresses = brought || !seen.Station ? 0.0 : std::min(kPutsOnSkis, 0.4 * (until - begin));
+        const bool putsOn = guest.About == Errand::Station && dresses > 0.0, takesOff = guest.About == Errand::Home && dresses > 0.0;
+        if (putsOn && now >= until - dresses)
+            return Figure{ *seen.Station, Look::PutOnSkis, 0.0f, {0.0f, 1.0f, 0.0f}, static_cast<f32>(std::clamp((now - until + dresses) / dresses, 0.0, 1.0)) };
+        if (takesOff && now < begin + dresses)
+            return Figure{ *seen.Station, Look::PutOnSkis, 0.0f, {0.0f, 1.0f, 0.0f}, static_cast<f32>(std::clamp(1.0 - (now - begin) / dresses, 0.0, 1.0)) };
+        const f64 sets = begin + (takesOff ? dresses : 0.0), arrives = until - (putsOn ? dresses : 0.0);
+        const f32 share = static_cast<f32>(std::clamp((now - sets) / std::max(arrives - sets, 1.0), 0.0, 1.0));
         const f32 distance = share * length;
         if (guest.Act == Activity::Brought)
         {
@@ -1497,7 +1562,7 @@ namespace Kestrel::ValleyVisuals
             figure.At.Yaw = MixAngle(from->Yaw, figure.At.Yaw, Ease(distance / 1.2f));
         if (to)
             figure.At.Yaw = MixAngle(to->Yaw, figure.At.Yaw, Ease((length - distance) / 1.2f));
-        figure.Pose = now > begin && now < until ? Look::Walk : Look::Stand;
+        figure.Pose = now > sets && now < arrives ? Look::Walk : Look::Carry;
         figure.Walked = distance;
         if (figure.Pose == Look::Walk)
             figure.Up = UpOf(track.At(distance).Forward);

@@ -329,8 +329,12 @@ of a run drive 11 m apart; at most 12 are drawn, and their passengers share them
 Walkers keep to the side of the road the coaches use and go round buildings. The coach is the
 [post coach](../../Assets/Models/Vehicles/PostCoach/README.md): its wheels turn, its door is open while it stands, and its
 roof is loaded while its passengers' skis are up there. The gallery and the stop's sign are boxes until their models are
-in the game, and people walk with the `Shuffle` clip until there is a walking
-one. A sled runs straight down to the station. The road is level across: on a hillside it lies on a bank of snow as high as
+in the game.
+
+People get out of the coach on foot, take their skis from its back (`TakeSkis`), carry them to the ticket office and on to the
+lift, seven of ten on the shoulder (`Walk`), the others under the arm or in the hand, and put them on there (`PutOnSkis`)
+before they join the queue. In the evening it is the same backwards; whoever lives in the village carries them home.
+This is the picture only: the simulation knows the ways and their times. A sled runs straight down to the station. The road is level across: on a hillside it lies on a bank of snow as high as
 the ground at its upper edge.
 
 `KestrelArrival.*` follows every guest of a day and checks, at the watch speed, that people appear and vanish only at a

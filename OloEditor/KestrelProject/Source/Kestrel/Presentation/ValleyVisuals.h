@@ -123,9 +123,13 @@ namespace Kestrel::ValleyVisuals
     // How somebody on the way in or out is drawn.
     enum class Look : u8
     {
-        Stand,
-        Walk,
-        Lie, // on a sled
+        Stand,     // on skis
+        Walk,      // the skis carried
+        Carry,     // stands with them on the shoulder
+        OnFoot,    // walks with nothing in the hands: the skis are on the coach
+        TakeSkis,  // down from the coach; backwards up onto it
+        PutOnSkis, // at the lift; backwards off
+        Lie,       // on a sled
     };
     struct Figure
     {
@@ -133,6 +137,7 @@ namespace Kestrel::ValleyVisuals
         Look Pose = Look::Stand;
         f32 Walked = 0.0f;                // metres on this way, for the step
         glm::vec3 Up{ 0.0f, 1.0f, 0.0f }; // the ground's
+        f32 Share = 0.0f;                 // of TakeSkis and PutOnSkis
     };
 
     // What Person needs besides the record: from which second the picture may show it, the

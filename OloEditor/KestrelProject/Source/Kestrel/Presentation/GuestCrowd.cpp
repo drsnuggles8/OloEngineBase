@@ -1931,6 +1931,16 @@ namespace Kestrel::GuestCrowd
                 out.Seconds = animation + 10.0f * Unit(id, 3);
         }
 
+        // The metres of two steps, SKIS_LENGTH and WALK_LENGTH in people_motion.py: played by the way walked, so no
+        // foot slides.
+        constexpr f32 kStepsWithSkis = 1.16f;
+        constexpr f32 kStepsWithout = 1.30f;
+        void OnFoot(Clip clip, f32 cycles, Proxy& out)
+        {
+            out.Pose = clip;
+            out.Hold = std::min(cycles - std::floor(cycles), kLastPhase);
+        }
+
         // Where somebody stands by a node after a run that ended there: at the watch speed a
         // run ends within reach of where it leads (MapSkiing).
         [[nodiscard]] std::optional<Stand> StoppedBeside(const ProxyWorld& world, u64 node, u64 guest)
@@ -1989,7 +1999,24 @@ namespace Kestrel::GuestCrowd
                 case ValleyVisuals::Look::Stand:
                     break;
                 case ValleyVisuals::Look::Walk:
-                    Step(figure->Walked, world.Watching, animation, guest.Id, out);
+                {
+                    // Mostly on the shoulder (the owner, #2209).
+                    const f32 way = Unit(guest.Id, 50);
+                    OnFoot(way < 0.7f ? Clip::Walk : way < 0.85f ? Clip::WalkUnderArm
+                                                                  : Clip::WalkInHand,
+                           figure->Walked / kStepsWithSkis, out);
+                    break;
+                }
+                case ValleyVisuals::Look::OnFoot:
+                    OnFoot(Clip::OnFoot, figure->Walked / kStepsWithout, out);
+                    break;
+                case ValleyVisuals::Look::Carry:
+                    out.Pose = Clip::StandWithSkis;
+                    break;
+                case ValleyVisuals::Look::TakeSkis:
+                case ValleyVisuals::Look::PutOnSkis:
+                    out.Pose = figure->Pose == ValleyVisuals::Look::TakeSkis ? Clip::TakeSkis : Clip::PutOnSkis;
+                    out.Hold = std::clamp(figure->Share, 0.0f, kLastPhase);
                     break;
                 case ValleyVisuals::Look::Lie:
                     OnSled(animation, guest.Id, out);
