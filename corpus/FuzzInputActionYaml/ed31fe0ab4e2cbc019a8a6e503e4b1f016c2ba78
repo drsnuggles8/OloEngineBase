@@ -1,0 +1,8 @@
+InputActionContexts:
+  - s:
+  - Context: Gameplay
+    Map:
+      Actions:
+        - Name: Tes
+        - Name: Tes²ÿÿÿ¿ÿ²
+        -      Name: 1Tes²Act

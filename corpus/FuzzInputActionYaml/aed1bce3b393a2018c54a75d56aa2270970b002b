@@ -1,0 +1,30 @@
+InputActionContexts:
+  - Contex -   
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:s!en g}
+          Bindings:
+        -     Tytexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{l:sen g}
+          Bindings:
+     
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+        -     TypeeyBoaryBoard       npuAcnCiottontexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{l:sen g}
+          Bindings:
+        -     TypeeyBoard      Ty 0d         66

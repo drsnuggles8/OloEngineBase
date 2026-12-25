@@ -1,0 +1,11 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+        -     Actio
+        - Name: e{d:sen g}
+          Bindings:
+   

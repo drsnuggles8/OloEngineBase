@@ -1,0 +1,107 @@
+InputActionContexts:
+  - Context: Gamepla@y
+    Map:
+      Na       Bindings:
+        -     TypeeyBoard      Ty tions:
+        - Name: e{d:sen g}
+          Bindings:
+        -     TypeeyBoaryBoard       nputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{l:sen g}
+          Bindings:
+        -     Typ  -     TypeeyBoard       nputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+        -     T
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{l:sen g}
+          Bindings:
+        -     TypeeyBoard      Ty tions:
+        - Name: e{d:sen g}
+          Bindings:
+        -     TypeeyBoaryBoard       nputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{l:sen g}
+          Bindings:
+        -     Typ  -     TypeeyBoard       nputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+        -     TypeeyBoaryBoard  ontexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+        -     TypeeyBoaryBoard       nputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{l:sen g}
+          Bindings:
+        -     Typ  -     TyputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+        -     TypeeyBoaryBoard       nputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{l:sen g}
+          Bindings:
+        -     TypeeyBoard      Ty tions:
+        - Name: e{d:sen g}
+          Bindings:
+        -     TypeeyBoaryBoard       nputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{l:sen g}
+          Bindings:
+        -     Typ  -     TypeeyBoard       nputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+        -     TypeeyBoaryBoard       nputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{l:sen g}
+          Bindings:ontexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+        -     TypeeyB      Actions:
+        - Name: e{l:sen g}
+          Bindings:
+        -     TypeeyBoard      Ty 30d         66
