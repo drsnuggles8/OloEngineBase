@@ -119,7 +119,8 @@ Behaviour worth knowing:
   `--parallel N` / `-jN` in your command. `-Jobs N` pins it; `-Jobs -1` runs the command verbatim.
 - Waiting is a **ticket queue** (`olo-build-queue/` in that same shared `git-common-dir`), not a race: tickets sort by priority then
   arrival, only the head attempts the lock, and it reports your position. `-Priority` jumps the
-  queue but never preempts a running build. An identical re-queue from the same worktree supersedes
+  queue but never preempts a running build; it is for a PR the owner approved for merging, or on the
+  owner's word for that build. An identical re-queue from the same worktree supersedes
   the older waiter. Everything fails **open** — an unreadable queue falls back to racing.
 - Serialising builds also reduces the per-user `mspdbsrv` contention that stalls `/Zi` compilation
   across every worktree.

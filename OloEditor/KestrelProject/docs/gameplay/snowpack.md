@@ -163,7 +163,8 @@ A scene without a snow field, such as a flat fixture, has no such closures. The 
 
 The simulated depth is the only source of snow in the picture (#2165). Ground materials carry no
 white, the procedural height-and-slope cover and the camera's accumulation clipmap stay off in the start
-scene, and a zero depth means zero snow weight. Never combine another mask with the simulated cover by
+scene, and a zero depth means zero snow weight, except
+where snow [passes over from the next tile](../experience/winter-look.md#between-the-tiles). Never combine another mask with the simulated cover by
 its maximum. How a column becomes a look: [Winter look](../experience/winter-look.md). The two inspection maps
 are independent of it.
 
