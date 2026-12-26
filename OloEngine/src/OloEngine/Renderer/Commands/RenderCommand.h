@@ -1190,7 +1190,7 @@ namespace OloEngine
         // validity check and the profiler read, and the number the uncompacted
         // fallback draws.
         u32 instanceCount = 0;
-        // First plant row of the direct draw.
+        // First plant ref of the direct draw.
         u32 firstInstance = 0;
 
         // GPU patch + instance cull result (issue #1235). Valid = draw
@@ -1222,15 +1222,19 @@ namespace OloEngine
         f32 fadeStart = 80.0f;
         f32 alphaCutoff = 0.5f;
         f32 prevTime = 0.0f; // Previous-frame time for wind velocity reprojection
-        // Authored-mesh near field (issue #1233). isAuthoredMesh picks the
-        // vertex stage's scaling rule; the hand-over band is the same on the
-        // mesh and card draws of a layer, and each keeps the pixels the other
-        // does not, so the two never overlap.
-        f32 isAuthoredMesh = 0.0f;
+        // Authored meshes (issues #1233, #2093). meshLevel is Renderer3D::FoliageLadder::Level:
+        // it picks the vertex stage's scaling rule and which pixels the draw keeps.
+        // The two hand-over bands are the same on every draw of a layer, and each
+        // draw keeps the pixels the others do not, so they never overlap.
+        f32 meshLevel = 0.0f;
+        f32 middleHandoverStart = 0.0f;
+        f32 middleHandoverEnd = 0.0f;
         f32 meshHandoverStart = 0.0f;
         f32 meshHandoverEnd = 0.0f;
         // The far card's normal lane (#1533), FoliageUBO::MeshParams.w.
         f32 cardNormalLane = 0.0f;
+        // How far away a plant one metre tall is still drawn (#2093), FoliageUBO::InteractionParams.w.
+        f32 screenReach = 0.0f;
         glm::vec4 baseColor = glm::vec4(1.0f); // xyz = color, w = unused
 
         // Albedo texture (0 = no texture). On the impostor path this is the
@@ -1240,7 +1244,7 @@ namespace OloEngine
         // Octahedral impostor atlas (issue #433): normal+depth atlas + params.
         // impostorEnabled == 0 for the flat-billboard path (fields ignored).
         RHI::ResourceHandle impostorNormalDepthTextureID{};
-        f32 impostorEnabled = 0.0f;
+        f32 impostorEnabled = 0.0f; // 1 = as an impostor, 2 = with its far level (#2093)
         f32 impostorFramesPerAxis = 8.0f;
         f32 impostorHemi = 1.0f;
         f32 impostorStartDistance = 40.0f;
@@ -1248,6 +1252,7 @@ namespace OloEngine
         f32 impostorRadius = 1.0f;
         glm::vec3 impostorCenter{ 0.0f, 0.5f, 0.0f };
         f32 impostorParallaxScale = 0.5f;
+        f32 impostorHalfWidth = 0.0f; // of the plant, as a share of impostorRadius (#2093); 0 = the whole card
 
         // ── LOD transitions + coverage-preserving density (issue #1237) ──
         // Exactly the two lanes FoliageUBO::LodTransition0/1 carry, packed once

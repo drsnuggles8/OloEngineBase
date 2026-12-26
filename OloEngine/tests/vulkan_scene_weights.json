@@ -3,7 +3,7 @@
     "secondsPerSuite: seconds each scene suite takes in the lavapipe scene step on a median hosted runner. scripts/vulkan_scene_shards.py splits the suites across the scene jobs by these, so the shards finish together.",
     "Measured 2026-12-25 from the 14 shard logs of seven runs (master nightlies 50972353220, 51247156159, 51509303780, 51724618363 and PR runs 51720939049, 51578973933, 51412141969). Runners differ 5x, so each log's seconds were divided by its runner's speed: the median, weighted by time, of its suites' seconds over their weights, solved for all logs together. The slowest runner took 2.5x these seconds, the fastest 0.5x.",
     "To add a suite, take the line the failing gate prints (it does the same division). Do not enter raw seconds from a log or a dev box.",
-    "Estimated, not yet measured on a hosted runner since their frames were cut that day: AllPaths/SnowSurfaceEvidence (2,280 before), AllPaths/GroundMarkEvidence (190), AllPaths/TerrainDataOverlayEvidence (184), TiltedWaterEvidenceTest (94), AllPaths/FoliageLeafReliefEvidence (about 4,500, never reached on CI).",
+    "Estimated, not yet measured on a hosted runner since their frames were cut that day: AllPaths/SnowSurfaceEvidence (2,280 before), AllPaths/GroundMarkEvidence (190), AllPaths/TerrainDataOverlayEvidence (184), TiltedWaterEvidenceTest (94), AllPaths/FoliageLeafReliefEvidence (about 4,500, never reached on CI). FoliageTreeTableShaderTest (#2092, two compute dispatches) is an estimate too.",
     "The first suite of a shard's process also pays the renderer's cold start and the first shader compiles, tens of seconds on a slow runner.",
     "`shardOverheadSeconds`: the non-scene test steps of a shard's job. Shard 1 runs the L7 Vulkan suites and the raster-fallback step: the median of the same seven runs.",
     "`together`: suites that must share a shard, as one unbroken run of the listing in this order. ShadowAtlasVisualEvidenceTest renders a Forward and a clustered (Forward+) case, and the groom suite measures the light after that and its own Deferred case (#1666)."
@@ -71,6 +71,7 @@
     "FarFieldLODScene": 60,
     "FoliageStableCompactionTest": 0,
     "FoliageStableOrder": 353,
+    "FoliageTreeTableShaderTest": 1,
     "GPUFluidFeedbackTest": 12,
     "GroomSceneShadowVisualEvidenceTest": 289,
     "GroundCoverViewTest": 25,

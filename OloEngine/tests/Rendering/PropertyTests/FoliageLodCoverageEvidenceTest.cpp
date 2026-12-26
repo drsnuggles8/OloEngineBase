@@ -410,7 +410,7 @@ namespace OloEngine::Tests
             {
                 ++out.Instances;
                 const glm::vec3 world = glm::vec3(model * glm::vec4(record.m_Position, 1.0f));
-                const f32 hash = FoliageLod::InstanceHash(record.m_Position);
+                const f32 hash = foliage.m_Renderer->GetPlantSeed(record);
                 if (!FoliageLod::EvaluateDensity(lod, hash, glm::distance(world, eye)).IsCulled())
                     ++out.Drawn;
             }
@@ -560,7 +560,7 @@ namespace OloEngine::Tests
             for (const auto& record : records)
             {
                 const glm::vec3 world = glm::vec3(model * glm::vec4(record.m_Position, 1.0f));
-                const f32 hash = FoliageLod::InstanceHash(record.m_Position);
+                const f32 hash = foliage.m_Renderer->GetPlantSeed(record);
                 const f32 distA = glm::distance(world, eyeA);
                 const f32 distB = glm::distance(world, eyeB);
                 const f32 before = FoliageLod::MeshCoverageLod(distA, distA - 1.0f, kMeshFadeStart,
