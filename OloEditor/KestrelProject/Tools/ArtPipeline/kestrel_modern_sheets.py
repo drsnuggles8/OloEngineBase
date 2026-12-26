@@ -114,6 +114,18 @@ def tyre(rng, h: int, w: int) -> Surface:
     return s
 
 
+def zinc(rng, h: int, w: int) -> Surface:
+    """Hot-dip zinc after some winters, seen from where a guest stands: an even dull grey, its crystals no larger than a thumbnail and hardly paler or darker
+    than each other. (`galvanised` of kestrel_scans has crystals as large as a hand, which on a thick tube look like a chessboard.)"""
+    s = scans.bare_metal(rng, h, w, (0.520, 0.535, 0.545), 0.50, 0.08, tarnish=0.10, dark=(0.60, 0.60, 0.58))
+    ident = scans.voronoi(w, 300, rng, rows=h)[2]
+    spangle = (ident * 0.6180339887 % 1.0).astype(np.float32)
+    s.color = np.clip(s.color * (0.975 + 0.05 * spangle)[..., None], 0, 1)
+    s.rough = np.clip(s.rough + 0.10 + 0.05 * (spangle - 0.5), 0.2, 1)
+    s.metal = np.clip(s.metal * 0.72, 0.3, 1)
+    return s
+
+
 def plate(rng, sheet: Sheet, band: str, ground, ink, lines, cap: float, edge: float = 7.0, draw=None) -> None:
     """A screen-printed aluminium plate: `lines` are (text, height of its middle, size)."""
     h, w = sheet.size(band)
@@ -149,7 +161,7 @@ def trim_modern(rng) -> Surface:
     sheet.put("plasticOrange", plastic(rng, *sheet.size("plasticOrange"), ORANGE))
     sheet.put("plasticBrown", plastic(rng, *sheet.size("plasticBrown"), BROWN))
     sheet.put("vinyl", vinyl(rng, *sheet.size("vinyl")))
-    sheet.put("galvanised", scans.galvanised(rng, *sheet.size("galvanised")))
+    sheet.put("galvanised", zinc(rng, *sheet.size("galvanised")))
     sheet.put("cast", scans.bare_metal(rng, *sheet.size("cast"), (0.430, 0.430, 0.420), 0.52, 0.12, along=False, tarnish=0.30, dark=(0.22, 0.21, 0.20)))
     sheet.put("tyre", tyre(rng, *sheet.size("tyre")))
     plate(rng, sheet, "sesselbahn", ORANGE, SIGN_WHITE, [("SESSELBAHN", 0.5, 1.0)], 0.46, edge=0.0)
