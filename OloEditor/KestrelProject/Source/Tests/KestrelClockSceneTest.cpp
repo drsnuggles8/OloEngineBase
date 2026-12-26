@@ -654,6 +654,49 @@ namespace Kestrel::Tests
         EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)], 180u);
     }
 
+    // A host that steps time itself (a film) gets the same progress from every step
+    // on any machine: the wall-clock budget, which cuts a slow step short, is off.
+    TEST_F(KestrelClockScene, AHostThatStepsTimeItselfIsNotCutShortByTheWallClock)
+    {
+        Ref<Scene> scene = NewScene();
+        KestrelClockComponent& clock = *Clock::Find(*scene);
+        clock.ElementaryTicks = true;
+        clock.StepBudgetMicroseconds = 1;
+        Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
+        // Speed 5 is 21 600 simulated s per real s: 6 ticks a step. The control's wall clock moves a
+        // millisecond at every read, so the budget cuts the step short however fast the machine is.
+        struct FastWallClock
+        {
+            FastWallClock()
+            {
+                Kestrel::SetWallClockForTesting([]
+                                                {
+                                                    static u64 now = 0;
+                                                    return now += 1000;
+                                                });
+            }
+            ~FastWallClock() { Kestrel::SetWallClockForTesting(nullptr); }
+        };
+        u64 before = clock.State.Now;
+        {
+            const FastWallClock fast;
+            scene->OnUpdateRuntime(Timestep{ k60Hz });
+        }
+        EXPECT_LT(clock.State.Now - before, 6u * clock.TickSeconds) << "the control: this budget does cut a step short";
+
+        clock.Pacing.OwedMicroseconds = 0;
+        const GameModuleHost::ScopedFixedHostTime fixed;
+        const FastWallClock fast; // the same clock that cut the control short
+        for (u32 step = 0; step < 10; ++step)
+        {
+            before = clock.State.Now;
+            scene->OnUpdateRuntime(Timestep{ 1.0f / 64.0f });
+            // 21 600 / 64 s a step, delivered in whole ticks.
+            EXPECT_GE(clock.State.Now - before, 5u * clock.TickSeconds) << "step " << step;
+        }
+        EXPECT_FALSE(clock.Rate.Saturated);
+    }
+
     // The clock is saved with the game and restored exactly; a restored game goes
     // on to the same state the saved one would have reached.
     TEST_F(KestrelClockScene, ASaveGameRestoresTheClockAndTheGameGoesOnIdentically)

@@ -1,6 +1,6 @@
 ---
 name: live-verifier
-description: Drive a live OloEditor through the MCP diagnostics server to capture and measure one verification-matrix cell or A/B (backend, render path, camera poses, toggle) and return numbers, PNG paths and log checks. Use for task-loop Phase 2b live cells; one at a time.
+description: Drive a live OloEditor through the MCP diagnostics server to capture and measure one verification-matrix cell or A/B (backend, render path, camera poses, toggle), or film a motion plan with scripts/film/film.py, and return numbers, PNG paths and log checks. Use for task-loop Phase 2b live cells; one at a time.
 tools: Bash, PowerShell, Read, Grep, Glob
 disallowedTools: Edit, Write, NotebookEdit, Agent
 skills:
@@ -18,7 +18,8 @@ commit or push. Write only capture output: PNGs under the git-ignored
 ## Input
 
 The cell: backend (`opengl` / `vulkan`), render path (Forward / Forward+ / Deferred), scene, camera
-poses, and the feature toggle or pass to A/B. If any is missing, ask for it in your report instead of
+poses, and the feature toggle or pass to A/B. For something judged in motion, a film plan
+(`scripts/film/plans/` or a path) takes the place of the poses. If any is missing, ask for it in your report instead of
 picking one.
 
 ## How
@@ -31,6 +32,12 @@ picking one.
   with `Authorization: Bearer <token>` and `Accept: application/json, text/event-stream`; strip a
   leading `data: `. `olo_screenshot` returns the PNG as a base64 image block in `result.content`,
   not a path: decode it to a file. Mutating tools need writes enabled at launch.
+- **Film motion with the tool, never with a loop of your own** over `olo_editor_step` and
+  `olo_screenshot`: `python scripts/film/film.py check <plan>` first (no GPU), then `run <plan>` for
+  the windowless film, or `live <plan> --port <n>` when the cell needs the editor itself (its C# HUD,
+  its present). Both make the pictures, the contact sheet and the data rows
+  ([play-and-film.md](../../docs/guides/play-and-film.md)). A plan the check refuses is a finding:
+  report its message.
 - **Prove the backend**: `[RHI] Backend: Vulkan (source: --rhi flag)` (or the OpenGL line) in
   `OloEditor/OloEngine.log`. `attach -Rhi vulkan` can time out on a cold shader cache and still
   succeed: check for a live `OloEditor` process and the discovery file before relaunching.
@@ -48,6 +55,7 @@ picking one.
 ## Report
 
 Per pose: `backend | path | pose | PNG path(s) | pixels differing | max delta | frame live? |
-errors / VUIDs`. Then the backend proof line verbatim, anything that went wrong, and which one or
+errors / VUIDs`. For a film: the output folder, the sheet, the tool's own lines verbatim, and which
+picture numbers the caller should open. Then the backend proof line verbatim, anything that went wrong, and which one or
 two PNGs the caller should open to judge the cell. Never state that a frame "looks right": say
 what you measured.

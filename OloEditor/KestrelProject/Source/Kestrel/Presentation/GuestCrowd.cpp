@@ -20,6 +20,7 @@
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/AnimatedModel.h"
 #include "OloEngine/Renderer/Crowd/CrowdAnimationComponent.h"
@@ -2115,6 +2116,19 @@ namespace Kestrel::GuestCrowd
     {
         // The module's one frame hook, so what the camera must not enter goes out from here too.
         CameraObstacles::Present(scene);
+        // A host that steps time itself (a film) has no Application and no real
+        // seconds to measure: everything the player sees, by the step it passes.
+        // Its dry run renders nothing, so it loads no lift or guest models. It has
+        // the buildings, which a camera can stand in.
+        if (GameModuleHost::IsHostTimeFixed())
+        {
+            // Here and not on the next step, which only draws them in a window:
+            // the film's first frame shows them.
+            Construction::DrawBuildings(scene);
+            WinterLook::Present(scene, frameSeconds);
+            Present(scene, frameSeconds, scene.IsRenderingEnabled());
+            return;
+        }
         const Application* app = Application::TryGet();
         if (!app || app->IsHeadless())
             return;
@@ -3140,7 +3154,10 @@ namespace Kestrel::GuestCrowd
         const auto* clock = Clock::Find(scene);
         // The clips play while the world runs: not while the game's clock or the
         // scene (the editor's pause) stands still.
-        const bool running = clock && (clock->Pacing.Advancing || clock->Pacing.Speed > 0) && !scene.IsPaused();
+        // A host that drives the clock (a trace, a film with a pace_level) runs it whatever the
+        // player's speed says.
+        const bool driven = clock && clock->Rate.DrivePace != kDriveOwnPace;
+        const bool running = clock && (driven || clock->Pacing.Advancing || clock->Pacing.Speed > 0) && !scene.IsPaused();
         if (running)
             state.Animation += realSeconds;
 
@@ -3164,7 +3181,7 @@ namespace Kestrel::GuestCrowd
             state.BaseOwed = baseOwed;
             state.Base = base;
         }
-        else if (running && !clock->Pacing.Advancing)
+        else if (running && !driven && !clock->Pacing.Advancing)
             state.Carried += static_cast<f64>(realSeconds) * static_cast<f64>(Clock::RateOf(*clock, clock->Pacing.Speed));
         f64 displayed = base;
         if (clock && state.Carried > 0.0)
