@@ -1044,7 +1044,11 @@ namespace Kestrel.UI
                 m_Advance.Go(m_View, m_Commands, target);
             else if (m_SeasonByItself && m_Season.IsOpen && !stands)
                 m_Season.Close();
-            bool asked = m_ResortPanel.TakeSeasonClick(), ended = stands && m_View.StoppedBy == ClockEvent.SkiSeasonClose && m_SeasonShownAt != m_View.Now;
+            bool atTheEnd = stands && m_View.StoppedBy == ClockEvent.SkiSeasonClose;
+            // Once the clock is anywhere else the page may open again, also at the same end of an earlier save.
+            if (!atTheEnd)
+                m_SeasonShownAt = ulong.MaxValue;
+            bool asked = m_ResortPanel.TakeSeasonClick(), ended = atTheEnd && m_SeasonShownAt != m_View.Now;
             if (!asked && !ended)
                 return false;
             if (!m_Season.Open(m_View))

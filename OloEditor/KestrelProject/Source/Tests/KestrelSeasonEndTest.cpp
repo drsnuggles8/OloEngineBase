@@ -32,6 +32,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <string>
@@ -180,6 +181,16 @@ namespace Kestrel::Tests
         EXPECT_EQ(SeasonEnd::LastSeason(104 * kSecondsPerDay, january), (SeasonEnd::Span{ .OpenedAt = 0, .ClosedAt = 104 * kSecondsPerDay, .PreviousClose = 0 }));
         EXPECT_EQ(SeasonEnd::NextMidnightOf(11, 1, kCloses, config), kAutumn);
         EXPECT_EQ(SeasonEnd::NextMidnightOf(11, 1, kAutumn, config), kAutumn + 366 * kSecondsPerDay) << "after now, not now";
+    }
+
+    // It runs after everything that writes what it reads, whatever is registered later.
+    TEST(KestrelSeasonEnd, ThePublisherDeclaresWhatItReads)
+    {
+        const auto systems = GameModuleHost::GetActive()->GetSystems();
+        const auto publisher = std::ranges::find(systems, SeasonEnd::kPublishSystem, &GameSystemInfo::Name);
+        ASSERT_NE(publisher, systems.end());
+        for (const std::string_view channel : { Clock::kClockChannel, Economy::kStateChannel, Ledger::kStateChannel, Reputation::kStateChannel, std::string_view("Kestrel.ConstructionState") })
+            EXPECT_TRUE(std::ranges::contains(publisher->Reads, channel)) << channel;
     }
 
     TEST(KestrelSeasonEnd, EverySpeedStopsOnceAtTheEndOfTheLastDay)
@@ -467,6 +478,16 @@ namespace Kestrel::Tests
             RecordProperty("frames_to_the_autumn", static_cast<int>(UntilItStands(*scene)));
             EXPECT_EQ(Clock::Now(*scene), kAutumn + morning) << "day " << Clock::Now(*scene) / kSecondsPerDay << " instead of 1 November";
             EXPECT_FALSE(IsShown(*scene, "Season Panel"));
+        }
+        // The same end again, as after an earlier save of this winter: the clock went back while the HUD lived on.
+        {
+            auto scene = Load(Winter().LastEvening);
+            const SceneSession session(*scene);
+            const ClockState evening = Clock::Find(*scene)->State;
+            ASSERT_NO_FATAL_FAILURE(PlayToTheEnd(*scene, 5));
+            Click(*scene, "Season Way 2");
+            Clock::Ensure(*scene).State = evening;
+            ASSERT_NO_FATAL_FAILURE(PlayToTheEnd(*scene, 5));
         }
         // Which morning is the first with snow, without the page.
         std::optional<u64> snow;

@@ -271,6 +271,7 @@ namespace Kestrel::SeasonEnd
             .Before("Scripts")
             .Reads(Clock::kClockChannel)
             .Reads(Economy::kStateChannel)
+            .Reads(Ledger::kStateChannel)
             .Reads(Reputation::kStateChannel)
             .Reads("Kestrel.ConstructionState")
             .Writes("Kestrel.SeasonSummaryView");
