@@ -1,6 +1,6 @@
 # KESTREL vehicles
 
-Cars and working vehicles of the 1950s for the car park and the valley road, all generated, all invented. Each folder has its own README
+Cars and working vehicles for the car park and the valley road, of the 1950s and one of the 1970s, all generated, all invented. Each folder has its own README
 that says what keeps the shape from being anybody's real vehicle.
 
 | Folder | Models | Length | Triangles, whole and bare |
@@ -9,6 +9,7 @@ that says what keeps the shape from being anybody's real vehicle.
 | [BubbleCar](BubbleCar/README.md) | `BubbleCar`: egg-shaped two-seater | 2.59 m | 30,600 |
 | [FamilyCar](FamilyCar/README.md) | `FamilySaloon`, `FamilyEstate`: one four-door car with two tails | 4.39 m | 35,000 and 35,200 |
 | [PostCoach](PostCoach/README.md) | `PostCoach`: bonneted mountain coach with a door of its own | 8.25 m | 57,500 |
+| [SkiBus](SkiBus/README.md) | `SkiBus`: town bus of about 1975 with a ski rack along its side | 10.1 m | 54,500 |
 | [DeliveryLorry](DeliveryLorry/README.md) | `DeliveryLorry`: bonneted lorry with a timber platform | 6.10 m | 39,000 |
 | [FarmTractor](FarmTractor/README.md) | `FarmTractor`: small tractor in snow chains | 2.72 m | 39,800 |
 
@@ -16,7 +17,7 @@ These are the closest level's figures.
 
 ## Names
 
-`<Shape><State><Paint>`, for example `RoundSaloonSnowWine`. Coach, lorry and tractor have one livery each, so their names end with the state.
+`<Shape><State><Paint>`, for example `RoundSaloonSnowWine`. Coach, ski bus, lorry and tractor have one livery each, so their names end with the state.
 
 - **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs), `Body` (without its wheels; the coach also without its door).
 - **Load:** `PostCoachLoad` and `DeliveryLorryLoad` are what the vehicle carries, by itself. The place on the vehicle is in its README.
@@ -34,6 +35,7 @@ A parked vehicle is one model with its wheels on. One that drives is `Body` plus
 | BubbleCar | 0.795, -0.785 | 0.580, 0.560 | 0.210 m | 0.238 m |
 | FamilySaloon, FamilyEstate | 1.330, -1.240 | 0.700 | 0.294 m | 0.322 m |
 | PostCoach | 3.110, -1.620 | 0.985, 1.030 | 0.442 m | 0.470 m |
+| SkiBus | 2.550, -2.450 | 1.030, 1.010 | 0.472 m | 0.500 m |
 | DeliveryLorry | 2.230, -1.280 | 0.790, 0.845 | 0.377 m | 0.405 m |
 | FarmTractor | 1.030, -0.690 | 0.610, 0.665 | 0.302, 0.587 m | 0.330, 0.615 m |
 

@@ -80,6 +80,8 @@ WORK = {
         (("R 14.902", BLACK, WHITE), ("TALFRACHT", (0.155, 0.255, 0.290), WHITE), ("HOLZ", (0.155, 0.255, 0.290), WHITE), ("3,5 T", (0.155, 0.255, 0.290), WHITE))),
     "Farm": (((0.470, 0.085, 0.045), (0.560, 0.500, 0.340), (0.300, 0.200, 0.130)),
         (("R 877", BLACK, WHITE), ("R 877", BLACK, WHITE), ("16 PS", (0.470, 0.085, 0.045), WHITE), ("R 877", BLACK, WHITE))),
+    "Skibus": (((0.865, 0.850, 0.795), (0.075, 0.270, 0.540), (0.560, 0.250, 0.085)),  # white, with stripes in the second colour and in orange enamel
+        (("R 31.204", BLACK, WHITE), ("SKIBUS", (0.865, 0.850, 0.795), (0.075, 0.270, 0.540)), ("TALSTATION", BLACK, (0.950, 0.760, 0.230)), ("SKIBUS", BLACK, (0.950, 0.760, 0.230)))),
     "Piste": (((0.880, 0.285, 0.030), (0.850, 0.845, 0.810), (0.075, 0.072, 0.070)),  # the piste machines' orange with a white roof
         (("PISTENDIENST", (0.880, 0.285, 0.030), WHITE), ("3", (0.880, 0.285, 0.030), WHITE), ("SM 77  380 V", BLACK, WHITE), ("", BLACK, WHITE))),
 }

@@ -256,7 +256,7 @@ ArtPipeline:
     # What a vehicle carries, by itself, so that it can be put on and taken off. Its pivot is the place it stands on; the coach's is a
     # heap of eighteen pairs of skis.
     - Kind: VehicleLoad
-      MaxTriangles: 8000
+      MaxTriangles: 10500  # 21 pairs of skis with their poles in the ski bus's rack
       MaxTextureSize: 1024
       MaxTextureMiB: 8
       MinLodLevels: 2

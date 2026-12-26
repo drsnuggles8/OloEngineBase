@@ -96,6 +96,8 @@ def named(token: str, paint: str) -> str:
         return "SnowSettled"
     if token == "aluminium":
         return "Aluminium"
+    if token == "orange":  # a stripe
+        return "EnamelOrange"
     if token == "paint":
         return f"CarPaint{paint}:body"
     if token == "night":  # wings and bumpers of a working vehicle: the darkest of the cars' paints, whatever the body wears
