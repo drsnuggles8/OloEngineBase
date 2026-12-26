@@ -186,6 +186,11 @@ namespace Kestrel
             var waits = new BuildToolCatalog(() => 1, () => (new[] { buildings[0], new BuildingDefinition("building.waits", "Waits", new Vector3(1), 1, 99, offered: false) }, null), locks);
             waits.Load();
             Require(waits.Buildings.Length == 1 && !waits.Select("building.waits") && waits.Defined.Length == 2, "one without an effect is not offered, but keeps its name");
+            locks.Locked = "building.0";
+            waits = new BuildToolCatalog(() => 1, () => (new[] { new BuildingDefinition("building.waits", "Waits", new Vector3(1), 1, 99, offered: false), buildings[0] }, null), locks);
+            waits.Load();
+            Require(waits.AllLocked && waits.Problem.Contains("Needs research"), "and it is not the one that says why nothing is unlocked");
+            locks.Locked = null;
 
             BuildMenuRow[] rows = BuildMenuModel.Buildings(catalog, 100);
             Require(rows.Length == 12 && Array.TrueForAll(rows, r => !r.Enabled && r.Reason == "Needs 2, funds 1" && r.Detail == "2" && r.Glyph == "$"),

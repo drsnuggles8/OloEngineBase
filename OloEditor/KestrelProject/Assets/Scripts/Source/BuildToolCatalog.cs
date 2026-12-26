@@ -60,11 +60,11 @@ namespace Kestrel
             (BuildingDefinition[] buildings, string problem) = m_Load();
             ++Generation;
             Defined = buildings ?? Array.Empty<BuildingDefinition>();
-            Buildings = Array.FindAll(buildings ?? Array.Empty<BuildingDefinition>(),
-                                      building => building.Offered && m_Availability.LockedReason(building.Id) == null);
-            AllLocked = problem == null && buildings != null && buildings.Length > 0 && Buildings.Length == 0;
-            Problem = problem ?? (buildings == null || buildings.Length == 0 ? "the content defines no buildings"
-                                  : AllLocked ? $"no building is unlocked yet ({m_Availability.LockedReason(buildings[0].Id)})" : null);
+            BuildingDefinition[] offered = Array.FindAll(Defined, building => building.Offered);
+            Buildings = Array.FindAll(offered, building => m_Availability.LockedReason(building.Id) == null);
+            AllLocked = problem == null && offered.Length > 0 && Buildings.Length == 0;
+            Problem = problem ?? (offered.Length == 0 ? "the content defines no buildings"
+                                  : AllLocked ? $"no building is unlocked yet ({m_Availability.LockedReason(offered[0].Id)})" : null);
             if (Problem != null)
             {
                 Buildings = Array.Empty<BuildingDefinition>();
