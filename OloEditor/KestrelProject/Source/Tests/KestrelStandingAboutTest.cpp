@@ -143,8 +143,10 @@ namespace Kestrel::Tests
 
         // At the watch speed the picture is ahead of the simulation, and the words go with the picture.
         clock.Pacing.Speed = Clock::kWatchSpeed;
-        u32 ahead = 0;
-        for (u32 i = 0; i < 1'800 && ahead < 20; ++i)
+        const auto& start = PisteNetwork::Find(*scene)->GetNodes().at(built->Bottom).Position;
+        const glm::vec2 foot{ static_cast<f32>(start.X) / 100.0f, static_cast<f32>(start.Z) / 100.0f };
+        u32 ahead = 0, towed = 0;
+        for (u32 i = 0; i < 1'800 && (ahead < 20 || towed < 20); ++i)
         {
             scene->OnUpdateRuntime(Timestep{ 0.1f });
             GuestCrowd::Present(*scene, 0.1f, false);
@@ -155,9 +157,25 @@ namespace Kestrel::Tests
                     const u64 id = Lifts::kGuestRiderBit | member.StableID;
                     const auto* live = member.StableID < GuestCrowd::kAttendantIds ? Guests::FindGuest(*Guests::Find(*scene), id) : nullptr;
                     const auto* shown = live ? GuestCrowd::GuestShown(*scene, id) : nullptr;
-                    if (!shown || shown->Act == live->Act || shown->Day.Injured == Guests::kDown)
+                    if (!shown || shown->Day.Injured == Guests::kDown)
                         continue;
                     const std::string words = PeopleAt::Describe(*scene, member.StableID);
+                    if (shown->Act == Guests::Activity::WithLift)
+                    {
+                        // The queue stretches down the slope from the lift: whoever is up the line is being towed.
+                        const glm::vec3 at = scene->RebasedToAbsolute(glm::vec3(member.Transform[3]));
+                        const auto& line = Lifts::FindLift(*Lifts::Find(*scene), shown->Where)->Line;
+                        const bool boarded = std::ranges::any_of(line, [&](const auto& rider)
+                                                                 { return rider.Id == id && rider.Since > shown->Since; });
+                        const f32 up = glm::dot(glm::vec2(at.x, at.z) - foot, glm::normalize(top - foot));
+                        if (up > 20.0f)
+                        {
+                            EXPECT_TRUE(words.ends_with("Rides the lift")) << words << ", " << up << " m up the line";
+                            towed += boarded ? 0 : 1;
+                        }
+                    }
+                    if (shown->Act == live->Act)
+                        continue;
                     const bool byLift = words.ends_with("s the lift") || words.ends_with("for the lift");
                     EXPECT_EQ(byLift, shown->Act == Guests::Activity::WithLift) << words;
                     ++ahead;
@@ -165,6 +183,7 @@ namespace Kestrel::Tests
             }
         }
         EXPECT_GE(ahead, 20u) << "control: somebody was drawn ahead of the simulation";
+        EXPECT_GE(towed, 20u) << "control: somebody was towed before the simulation had boarded them";
 
         u32 guests = 0, guards = 0;
         for (const auto& [id, person] : seen)

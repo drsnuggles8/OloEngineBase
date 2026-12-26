@@ -36,12 +36,13 @@ namespace Kestrel::PeopleAt
 
         [[nodiscard]] bool Rides(const Scene& scene, const Guests::Guest& guest)
         {
-            // Whoever is drawn on a carrier rides, also before the simulation has boarded them.
+            // As GuestCrowd draws them: a ride that ended before they queued here again is over, and one the
+            // simulation has not boarded yet counts until its end, letting go included.
             if (const auto* drawn = GuestCrowd::LiftFrame(scene))
             {
                 const auto rider = drawn->Riders.find(guest.Id);
-                if (rider != drawn->Riders.end() && rider->second.Grip >= 0)
-                    return true;
+                if (rider != drawn->Riders.end())
+                    return rider->second.Lift == guest.Where && rider->second.Delivery > static_cast<f64>(guest.Since);
             }
             const auto* lifts = Lifts::Find(scene);
             const auto* lift = lifts ? Lifts::FindLift(*lifts, guest.Where) : nullptr;
@@ -49,7 +50,7 @@ namespace Kestrel::PeopleAt
                 return false;
             for (i32 i = static_cast<i32>(lift->LineHead); i < lift->Line.Num(); ++i)
             {
-                if (lift->Line[i].Id == guest.Id)
+                if (lift->Line[i].Id == guest.Id && lift->Line[i].Since > guest.Since)
                     return true;
             }
             return false;
