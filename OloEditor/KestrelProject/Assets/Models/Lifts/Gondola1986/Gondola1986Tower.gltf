@@ -101,7 +101,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 10948,
+   "count": 11524,
    "max": [
     2.819999933242798,
     15.239999771118164,
@@ -117,33 +117,33 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 10948,
+   "count": 11524,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 10948,
+   "count": 11524,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 20352,
+   "count": 22080,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 4128,
+   "count": 3616,
    "max": [
     2.6459999084472656,
-    14.022000312805176,
+    14.018399238586426,
     2.2320001125335693
    ],
    "min": [
     -2.6459999084472656,
-    13.547999382019043,
+    13.551600456237793,
     -2.2320001125335693
    ],
    "type": "VEC3"
@@ -151,75 +151,75 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 4128,
+   "count": 3616,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 4128,
+   "count": 3616,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 10368,
+   "count": 8640,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 131376,
+   "byteLength": 138288,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 131376,
-   "byteOffset": 131376,
+   "byteLength": 138288,
+   "byteOffset": 138288,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 87584,
-   "byteOffset": 262752,
+   "byteLength": 92192,
+   "byteOffset": 276576,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 40704,
-   "byteOffset": 350336,
+   "byteLength": 44160,
+   "byteOffset": 368768,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 49536,
-   "byteOffset": 391040,
+   "byteLength": 43392,
+   "byteOffset": 412928,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 49536,
-   "byteOffset": 440576,
+   "byteLength": 43392,
+   "byteOffset": 456320,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 33024,
-   "byteOffset": 490112,
+   "byteLength": 28928,
+   "byteOffset": 499712,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 20736,
-   "byteOffset": 523136,
+   "byteLength": 17280,
+   "byteOffset": 528640,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 543872,
+   "byteLength": 545920,
    "uri": "Gondola1986Tower.bin"
   }
  ],

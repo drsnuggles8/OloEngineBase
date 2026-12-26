@@ -21,11 +21,19 @@ import kestrel_ropeway_sheets  # noqa: F401  (adds TrimRopeway)
 import kestrel_slope_kit as slope
 import kestrel_station_kit as st
 from kestrel_art import SHEET_METRES, Builder, to_blender
+from kestrel_materials import LIBRARY, _m
 from kestrel_snow import smooth01, wild
 
 RED, BLUE, ALU, FLOORING = (f"TrimRopeway:{n}" for n in ("cabRed", "cabBlue", "aluminium", "linoleum"))
 RIB_WHITE, RIB_BROWN, PANEL, BROWN, VINYL, GALV, CAST, TYRE = fast.RIB_WHITE, fast.RIB_BROWN, fast.PANEL, fast.BROWN, fast.VINYL, fast.GALV, fast.CAST, fast.TYRE
 GLASS, ZINC = "HoodGlass", lift.ZINC
+# A cabin is washed and polished: gloss enamel without the streaks and chips of a trim sheet. Plain colours have no maps, so they cost no texture memory.
+# `metallic` has to be named: a Material without it is all metal.
+LIBRARY["CabinRed"] = _m("CabinRed", "Gloss enamel of a cabin, red", color=(0.520, 0.018, 0.016), metallic=0.0, roughness=0.20)
+LIBRARY["CabinWhite"] = _m("CabinWhite", "Satin enamel of a cabin's roof and insides, white", color=(0.640, 0.640, 0.620), metallic=0.0, roughness=0.34)
+LIBRARY["SeatCloth"] = _m("SeatCloth", "Grey needle felt on benches", color=(0.150, 0.154, 0.164), metallic=0.0, roughness=0.95)
+LIBRARY["ColumnGrey"] = _m("ColumnGrey", "Satin paint on the round columns of a hall", color=(0.300, 0.325, 0.350), metallic=0.0, roughness=0.42)
+ENAMEL, WHITE, CLOTH = "CabinRed", "CabinWhite", "SeatCloth"
 FOOT, ROPE = q.FOOT, q.ROPE
 
 # --- the cabin's body ------------------------------------------------------------------------------
@@ -103,17 +111,19 @@ def slab(b: Builder, cols, rows, outside: str, inside: str | None = None, out: f
 
     def skin(grid, name, flip):
         made = []
-        _, v0, _, v1 = b._band_rect(name)
+        _, v0, _, v1 = b._band_rect(name) if ":" in name else (0, 0, 0, 1)
         for j in range(len(rows) - 1):
             for k in range(n if closed else n - 1):
                 m = (k + 1) % n
                 ring = [grid[j][k], grid[j][m], grid[j + 1][m], grid[j + 1][k]]
                 f = b.bm.faces.new(ring[::-1] if flip else ring)
                 b._paint([f], name, True)
+                made.append(f)
+                if ":" not in name:
+                    continue
                 um = along[m] if m else along[-1] + math.dist(Body.at(cols[-1], 0.86), Body.at(cols[0], 0.86))
                 v = [v0 + (v1 - v0) * min(0.98, max(0.02, (rows[i] - low) / (high - low))) for i in (j, j + 1)]
                 b._set_uv(f, dict(zip(ring, ((along[k] / SHEET_METRES, v[0]), (um / SHEET_METRES, v[0]), (um / SHEET_METRES, v[1]), (along[k] / SHEET_METRES, v[1])))))
-                made.append(f)
         return made
 
     skin(outer, outside, False)
@@ -147,7 +157,7 @@ def pane(b: Builder, a: float, c: float, side: int, y0: float, y1: float, out: f
                 ring = [(d, y), (d + way * 0.034, y), (d, y + up * 0.034)]
                 for off, turn in ((out + 0.006, 1), (out - 0.006, -1)):
                     face = [Body.at((side, m), h, off) for m, h in ring]
-                    b.poly([(x + move[0], h, z + move[1]) for x, h, z in (face if way * up * turn > 0 else face[::-1])], RED)
+                    b.poly([(x + move[0], h, z + move[1]) for x, h, z in (face if way * up * turn > 0 else face[::-1])], ENAMEL)
         ring = [Body.at((side, d), y, out + 0.008) for d, y in ((((a + c) / 2, y0 + g), (a + g, y0 + g), *((a + g, y) for y in ys[1:-1]), (a + g, y1 - g), (c - g, y1 - g), *((c - g, y) for y in reversed(ys[1:-1])), (c - g, y0 + g), ((a + c) / 2, y0 + g)))]
         b.pipe([(x + move[0], y, z + move[1]) for x, y, z in ring], 0.0125, VINYL, sides=5, bend=0.045, steps=2, caps=False)
 
@@ -161,12 +171,12 @@ GAP = q.LEAF + 0.012  # half the doorway
 
 def shell(b: Builder):
     """The fixed body: lower wall, posts between the windows, header, roof and floor."""
-    slab(b, columns((DOOR, GAP), (DOOR, -GAP)), LOW_ROWS, RED, PANEL, span=(0.0, 0.9))
+    slab(b, columns((DOOR, GAP), (DOOR, -GAP)), LOW_ROWS, ENAMEL, WHITE, span=(0.0, 0.9))
     ends = (-END_PANE, END_PANE)
     for a, c in (((DOOR, GAP), (DOOR, GAP + 0.035)), ((DOOR, SIDE_PANE), (BACK, ends[0])), ((BACK, ends[1]), (FAR, -FAR_PANE)), ((FAR, FAR_PANE), (FRONT, ends[0])), ((FRONT, ends[1]), (DOOR, -SIDE_PANE)), ((DOOR, -GAP - 0.035), (DOOR, -GAP))):
-        slab(b, columns(a, c), HIGH_ROWS, RED, PANEL, span=(0.5, 2.2))
+        slab(b, columns(a, c), HIGH_ROWS, ENAMEL, WHITE, span=(0.5, 2.2))
     everything = columns((DOOR, 0.001), (DOOR, 0.0))[:-1]
-    slab(b, everything, (q.HEAD, 1.88, q.EAVE), RED, PANEL, closed=True, span=(0.5, 2.2))
+    slab(b, everything, (q.HEAD, 1.88, q.EAVE), ENAMEL, WHITE, closed=True, span=(0.5, 2.2))
     pane(b, GAP + 0.035, SIDE_PANE, DOOR, q.SILL, q.HEAD, across=1)
     pane(b, -SIDE_PANE, -GAP - 0.035, DOOR, q.SILL, q.HEAD, across=1)
     pane(b, -FAR_PANE, FAR_PANE, FAR, q.SILL, q.HEAD, rows=3)
@@ -179,22 +189,22 @@ def shell(b: Builder):
         pane(b, 0.010 - END_PANE, END_PANE - 0.010, side, FLAP, q.HEAD - 0.012, rows=1, seal=False)
     # The white band under the windows, and the rubber fender that meets the next cabin in the shed.
     a, c = (DOOR, GAP + 0.03), (DOOR, -GAP - 0.03)
-    slab(b, columns(a, c), (0.700, 0.752), PANEL, None, out=0.0035)
+    slab(b, columns(a, c), (0.700, 0.752), WHITE, None, out=0.0035)
     # It stops short of the doors' side, where the leaves slide past.
     for cols in (columns((BACK, -0.86), (FAR, -0.62)), columns((FAR, 0.62), (FRONT, 0.86))):
         lift._loft(b, [[Body.at(k, 0.575 + up, out) for up, out in ((-0.075, -0.004), (-0.062, 0.050), (-0.030, 0.072), (0.030, 0.072), (0.062, 0.050), (0.075, -0.004))] for k in cols], VINYL)
-    # The roof: a gutter's lip, then a flat dome.
-    rings = [(1.915, -0.004), (1.930, -0.024), (1.958, -0.022), (1.985, 0.030), (2.015, 0.140), (2.042, 0.400)]
+    # The roof: the walls run up into it and round over; a flat dome.
+    rings = [(1.918, 0.001), (1.936, 0.004), (1.954, 0.016), (1.974, 0.050), (1.996, 0.140), (2.020, 0.400)]
     loops = [[b.bm.verts.new(to_blender(b.world(_drawn_in(k, y, by)))) for k in everything] for y, by in rings]
     for one, two in zip(loops, loops[1:]):
         for k, m in _steps(len(everything), True):
             f = b.bm.faces.new([one[k], one[m], two[m], two[k]])
-            b._paint([f], PANEL, True)
-    b._paint([b.bm.faces.new(loops[-1])], PANEL)
+            b._paint([f], WHITE, True)
+    b._paint([b.bm.faces.new(loops[-1])], WHITE)
     ceiling = [Body.at(k, 1.90, -0.034) for k in everything]
-    b.poly([(x, FOOT + 1.90, z) for x, _, z in reversed(ceiling)], PANEL)
+    b.poly([(x, FOOT + 1.90, z) for x, _, z in reversed(ceiling)], WHITE)
     # The floor's tray and the ribbed covering on it.
-    b.poly([(x, FOOT + q.FLOOR, z) for x, _, z in (Body.at(k, 0.12, -0.020) for k in everything)], FLOORING)
+    b.poly([(x, FOOT + q.FLOOR, z) for x, _, z in (Body.at(k, 0.12, -0.020) for k in everything)], ALU)
     b.poly([(x, FOOT + 0.022, z) for x, _, z in (Body.at(k, 0.022, -0.002) for k in reversed(everything))], ALU)
     for z in (-0.40, 0.40):  # two skids under it, and the roller that runs along the rail in the station's floor
         b.box((0, FOOT + 0.006, z), (1.18, 0.036, 0.060), ALU)
@@ -210,7 +220,7 @@ def _drawn_in(column, y: float, by: float):
     """A point of the roof: the eaves' outline drawn in by `by` metres, at height y over the foot."""
     (x, z), (nx, nz) = Body.flat(column, 1.94)
     hx, hz = Body.half(DOOR, 1.94), Body.half(BACK, 1.94)
-    if by <= 0.03:
+    if by <= 0.02:
         return x - nx * by, FOOT + y, z - nz * by
     return x * (hx - by) / hx, FOOT + y, z * (hz - by) / hz
 
@@ -219,16 +229,19 @@ def leaf(b: Builder, way: int, opened: float):
     """One door leaf with its ski box. `way` +1 slides towards +Z. It comes out by PUSHED in the first fifth of its way and then slides over the wall beside the doorway."""
     move = (-q.PUSHED * min(1.0, opened / 0.2), way * q.OPENED * max(0.0, opened - 0.2) / 0.8)
     a, c = sorted((way * 0.004, way * q.LEAF))
-    post = 0.052
+    post = 0.060
     low = (0.105, 0.27, 0.45, 0.62, q.SILL)
-    slab(b, [(DOOR, a), (DOOR, c)], low, RED, PANEL, out=0.004, thick=0.030, move=move, span=(0.0, 0.9))
-    slab(b, [(DOOR, a), (DOOR, c)], (0.700, 0.752), PANEL, None, out=0.0075, move=move)
+    slab(b, [(DOOR, a), (DOOR, c)], low, ENAMEL, WHITE, out=0.004, thick=0.030, move=move, span=(0.0, 0.9))
+    slab(b, [(DOOR, a), (DOOR, c)], (0.700, 0.752), WHITE, None, out=0.0075, move=move)
     for d0, d1 in ((a, a + post), (c - post, c)):
-        slab(b, [(DOOR, d0), (DOOR, d1)], (*HIGH_ROWS, LEAF_TOP), RED, PANEL, out=0.004, thick=0.030, move=move, span=(0.5, 2.2))
-    slab(b, [(DOOR, a + post), (DOOR, c - post)], (q.HEAD, LEAF_TOP), RED, PANEL, out=0.004, thick=0.030, move=move, span=(0.5, 2.2))
+        slab(b, [(DOOR, d0), (DOOR, d1)], (*HIGH_ROWS, LEAF_TOP), ENAMEL, WHITE, out=0.004, thick=0.030, move=move, span=(0.5, 2.2))
+    slab(b, [(DOOR, a + post), (DOOR, c - post)], (q.HEAD, LEAF_TOP), ENAMEL, WHITE, out=0.004, thick=0.030, move=move, span=(0.5, 2.2))
     pane(b, a + post, c - post, DOOR, q.SILL, q.HEAD, out=-0.006, move=move, across=1)
-    for d in (a, c):  # the rubber lips a hand can be caught in without harm
-        b.pipe([(x + move[0], y, z + move[1]) for x, y, z in (Body.at((DOOR, d), y, -0.010) for y in (0.105, 0.27, 0.45, 0.62, 0.80, 1.13, 1.48, LEAF_TOP))], 0.014, VINYL, sides=5)
+    lips = (0.105, 0.27, 0.45, 0.62, 0.80, 1.13, 1.48, LEAF_TOP)
+    for d, way_in, broad in ((a, 1, 0.026 if way > 0 else 0.036), (c, -1, 0.036 if way > 0 else 0.026)):  # broad rubber down both edges: a hand can be caught in it without harm
+        for out, inset in ((0.012, 0.0), (0.018, 0.006)):
+            e0, e1 = sorted((d - way_in * (0.004 - inset), d + way_in * (broad - inset)))
+            slab(b, [(DOOR, e0), (DOOR, e1)], lips, VINYL, None, out=out, thick=0.034, move=move)
     for d in (a + 0.12, c - 0.12):  # its two hangers on the rail under the roof's lip
         x, y, z = Body.at((DOOR, d), LEAF_TOP + 0.008, 0.000)
         b.box((x + move[0], y, z + move[1]), (0.012, 0.050, 0.050), GALV)
@@ -247,11 +260,11 @@ def ski_box(b: Builder, z: float, dx: float):
     x1 = SKI_BACK + dx  # the inner wall
     x0 = x1 - deep
     y0, y1 = FOOT + 0.030, FOOT + q.SKI_TOP
-    r = 0.115
+    r = 0.110
     line = [((x1, z - long / 2), (0.0, -1.0))]
     for cx, cz, a0 in ((x0 + r, z - long / 2 + r, -90), (x0 + r, z + long / 2 - r, 180)):
-        for k in range(5):
-            a = math.radians(a0 - 90 * k / 4)
+        for k in range(7):
+            a = math.radians(a0 - 90 * k / 6)
             line.append(((cx + r * math.cos(a), cz + r * math.sin(a)), (math.cos(a), math.sin(a))))
     line.append(((x1, z + long / 2), (0.0, 1.0)))
     wall = line + [line[0]]
@@ -265,10 +278,18 @@ def ski_box(b: Builder, z: float, dx: float):
     # The grid: a rim, and bars between the pairs.
     fast.sweep(b, line, [(0.006, y1 - 0.024), (0.006, y1), (-0.022, y1), (-0.022, y1 - 0.024)], VINYL)
     b.box((x1 - 0.012, y1 - 0.012, z), (0.026, 0.024, long), VINYL)
-    for x in (x0 + 0.052, x1 - 0.062):  # a long slot in front and behind for a wide board, four wells between
-        b.box((x, y1 - 0.012, z), (0.022, 0.024, long - (0.10 if x < x1 - 0.1 else 0.02)), VINYL)
-    for k in (-0.148, 0.0, 0.148):
-        b.box(((x0 + x1) / 2 - 0.005, y1 - 0.012, z + k), (deep - 0.114, 0.024, 0.024), VINYL)
+    xs = (x0 + 0.048, x1 - 0.058)  # a slot in front and behind for a wide board, four wells between, all in one thick plate with round corners
+    for x in xs:
+        b.box((x, y1 - 0.012, z), (0.030, 0.024, long - (0.09 if x < x1 - 0.1 else 0.02)), VINYL)
+    lines = [z + k for k in (-0.292, -0.148, 0.0, 0.148, 0.292)]
+    for zz in lines:
+        b.box(((xs[0] + xs[1]) / 2, y1 - 0.012, zz), (xs[1] - xs[0], 0.024, 0.030), VINYL)
+    for za, zc in zip(lines, lines[1:]):
+        for x, dx_ in ((xs[0] + 0.015, 1), (xs[1] - 0.015, -1)):
+            for zz, dz in ((za + 0.015, 1), (zc - 0.015, -1)):
+                bend = (x + dx_ * 0.010, y1 - 0.001, zz + dz * 0.010)
+                for m, n in (((x + dx_ * 0.030, y1 - 0.001, zz), bend), (bend, (x, y1 - 0.001, zz + dz * 0.030))):
+                    turn_to(b, b.poly([(x, y1 - 0.001, zz), m, n], VINYL), (0, 1, 0))
     for zz in (-0.20, 0.12) if z > 0 else (-0.12, 0.20):  # brackets to the leaf, which curves in behind the box
         for y in (0.12, 0.27):
             back = -(q.HX - q.inset(y)) + dx
@@ -281,19 +302,20 @@ def inside(b: Builder):
     """Two benches across, four guests on each, looking at one another; a grab rail over each door post."""
     seat, wide = FOOT + q.SEAT, 0.905
     for s in (-1, 1):
+        b.tube((-0.89, seat - 0.030, s * (q.SEAT_FRONT - 0.010)), (0.89, seat - 0.030, s * (q.SEAT_FRONT - 0.010)), 0.0150, ALU, sides=8)  # the tube along its front edge
         run = [(q.SEAT_FRONT - 0.012, -0.045), (q.SEAT_FRONT, -0.008), (q.SEAT_FRONT + 0.03, 0.004), (0.70, -0.004), (q.SEAT_BACK - 0.03, 0.002), (q.SEAT_BACK - 0.002, 0.030)]
         for (z0, y0), (z1, y1) in zip(run, run[1:]):
             w0, w1 = (wide - 0.125 * smooth01((z - 0.70) / 0.20) for z in (z0, z1))  # cut to the body's round corners
             ring = [(-w0, seat + y0, s * z0), (w0, seat + y0, s * z0), (w1, seat + y1, s * z1), (-w1, seat + y1, s * z1)]
-            b.poly(ring if s < 0 else ring[::-1], BROWN)
+            b.poly(ring if s < 0 else ring[::-1], CLOTH)
         under = [(-wide, seat - 0.045, s * (q.SEAT_FRONT - 0.012)), (wide, seat - 0.045, s * (q.SEAT_FRONT - 0.012)), (wide - 0.125, seat - 0.022, s * q.SEAT_BACK), (0.125 - wide, seat - 0.022, s * q.SEAT_BACK)]
         b.poly(under[::-1] if s < 0 else under, ALU)
         for x in (-1, 1):  # the bench's ends, cut to the same line
             edge = [(x * (wide - 0.125 * smooth01((z - 0.70) / 0.20)), seat + y, s * z) for z, y in (*run, (q.SEAT_BACK, -0.022))]
             for k in range(1, len(edge) - 1):
-                turn_to(b, b.poly([edge[0], edge[k], edge[k + 1]], BROWN), (x, 0, 0))
+                turn_to(b, b.poly([edge[0], edge[k], edge[k + 1]], CLOTH), (x, 0, 0))
         # The backrest, padded, up to the window's sill.
-        b.box((0, seat + 0.150, s * (q.SEAT_BACK + 0.008)), (1.560, 0.24, 0.036), BROWN, bevel=0.010)
+        b.box((0, seat + 0.150, s * (q.SEAT_BACK + 0.008)), (1.560, 0.24, 0.036), CLOTH, bevel=0.010)
         for x in (-0.62, 0.62):  # struts to the wall's foot: the floor below stays free for boots
             b.beam((x, seat - 0.040, s * (q.SEAT_FRONT + 0.05)), (x, FOOT + 0.20, s * 0.75), 0.036, 0.020, ALU)
         x, _, z = Body.at((DOOR, s * (GAP + 0.022)), 1.35, -0.075)
@@ -313,15 +335,20 @@ def hanger(b: Builder):
     roof = FOOT + 2.03
     for sx in (-1, 1):
         x = sx * 0.545
-        run = [(-0.68, 0.075, 0.030), (-0.50, 0.090, 0.040), (-0.20, 0.118, 0.052), (0.20, 0.118, 0.052), (0.50, 0.090, 0.040), (0.68, 0.075, 0.030)]
-        lift._loft(b, [[(x - 0.030, roof + y - h, z), (x + 0.030, roof + y - h, z), (x + 0.030, roof + y + h * 0.7, z), (x - 0.030, roof + y + h * 0.7, z)] for z, y, h in run], ALU)
+        run = [(-0.68, 0.082, 0.030), (-0.62, 0.084, 0.034), (-0.42, 0.098, 0.048), (-0.16, 0.116, 0.072), (0.16, 0.116, 0.072), (0.42, 0.098, 0.048), (0.62, 0.084, 0.034), (0.68, 0.082, 0.030)]
+        section = ((-1, -0.75), (-0.70, -1), (0.70, -1), (1, -0.75), (1, 0.75), (0.70, 1), (-0.70, 1), (-1, 0.75))  # cast: deep in the middle, its edges rounded
+        lift._loft(b, [[(x + 0.029 * i, roof + y + h * j, z) for i, j in section] for z, y, h in run], ALU)
         for z in (-0.62, 0.62):
             b.lathe((x, roof, z), (0, 1, 0), [(0.0, -0.075), (0.056, -0.075), (0.056, -0.012), (0.044, 0.0), (0.050, 0.022), (0.044, 0.045), (0.0, 0.046)], [CAST, CAST, VINYL, VINYL, VINYL, CAST], segments=10)
-            b.lathe((x, roof + 0.098, z), (0, 1, 0), [(0.0, 0.0), (0.036, 0.0), (0.036, 0.030), (0.017, 0.032), (0.017, 0.056), (0.0, 0.058)], [VINYL, VINYL, CAST, GALV, GALV], segments=8)
+            b.lathe((x, roof + 0.084, z), (0, 1, 0), [(0.0, -0.036), (0.052, -0.036), (0.052, 0.034), (0.0, 0.034)], ALU, segments=12)
+            b.lathe((x, roof + 0.114, z), (0, 1, 0), [(0.0, 0.0), (0.036, 0.0), (0.036, 0.030), (0.017, 0.032), (0.017, 0.056), (0.0, 0.058)], [VINYL, VINYL, CAST, GALV, GALV], segments=8)
     top = roof + 0.33  # the pin about which the cabin may swing along the line
-    for z in (-0.060, 0.060):
-        b.plate([(-0.560, roof + 0.085, z - 0.009), (0.560, roof + 0.085, z - 0.009), (0.560, roof + 0.140, z - 0.009), (0.090, top + 0.050, z - 0.009), (-0.090, top + 0.050, z - 0.009), (-0.560, roof + 0.140, z - 0.009)], (0, 0, 1), 0.018, ALU, bevel=0.004)
-    b.box((0, roof + 0.115, 0), (1.10, 0.060, 0.105), ALU, bevel=0.006)
+    flank = [(0.560, 0.086), (0.560, 0.142), (0.400, 0.158), (0.270, 0.196), (0.175, 0.258), (0.112, 0.340), (0.076, 0.378)]  # hollow curves up to the pin
+    ring = [(x, roof + y) for x, y in flank] + [(-x, roof + y) for x, y in reversed(flank)]
+    b.plate([(x, y, -0.062) for x, y in ring], (0, 0, 1), 0.124, ALU, bevel=0.013)
+    for z in (-1, 1):
+        for x in (-0.235, -0.105, 0.105, 0.235):  # its ribs
+            b.beam((x, roof + 0.100, z * 0.064), (x * 0.42, roof + (0.205 if abs(x) > 0.2 else 0.290), z * 0.064), 0.022, 0.024, ALU, up=(1, 0, 0))
     b.lathe((0, top, 0), (0, 0, 1), [(0.0, -0.105), (0.024, -0.105), (0.030, -0.085), (0.052, -0.080), (0.052, 0.080), (0.030, 0.085), (0.024, 0.105), (0.0, 0.105)], GALV, segments=14)
     # The arm: out past the wheels of the towers and back in under the rope; thick below, slender above.
     path = [(0.0, top - 0.02), *_curve((-0.05, top + 0.02), (HANG - 0.16, top + 0.12), (HANG - 0.21, top + 0.42), (HANG - 0.175, top + 0.82), 9), *_curve((HANG - 0.150, top + 0.96), (HANG - 0.09, -0.70), (HANG - 0.03, -0.45), (HANG, -0.115), 5)]
@@ -401,7 +428,7 @@ def cap_snow(b: Builder, depth: float):
         k = (abs(c) ** 5 + abs(s) ** 5) ** (-1 / 5)  # a square with soft corners
         return c * k * hx * v, height(c * k * hx * v, s * k * hz * v), s * k * hz * v
 
-    b.sheet(point, 32, 7, kit.SNOW, facing=(0, 1, 0))
+    b.sheet(point, 28, 6, kit.SNOW, facing=(0, 1, 0))
     for sx in (-1, 1):
         slope.snow_line(b, (sx * 0.545, FOOT + 2.03 + 0.150, -0.50), (sx * 0.545, FOOT + 2.03 + 0.150, 0.50), 0.055, depth * 0.45, 5.0 + sx, n=4, step=0.13)
 
@@ -533,11 +560,29 @@ BEAM = ROPE + 1.02  # the middle of the two main beams
 CARRIER = 0.44  # the box girder that carries the rail: this far outside the rope
 
 
+def column(b: Builder, z: float, top: float, radius: float):
+    """A round column of painted steel: a bolted foot with gussets on its block, a head that carries both main beams."""
+    paint = "ColumnGrey"
+    st.block(b, 0, z, 0.16, 1.50, 1.50)
+    b.lathe((0, 0.16, z), (0, 1, 0), [(radius, 0.0), (radius + 0.17, 0.0), (radius + 0.17, 0.035), (radius, 0.040)], paint, segments=28)
+    for k in range(10):
+        a = math.tau * (k + 0.5) / 10
+        c, s = math.cos(a), math.sin(a)
+        b.tube((c * (radius + 0.10), 0.19, z + s * (radius + 0.10)), (c * (radius + 0.10), 0.26, z + s * (radius + 0.10)), 0.024, ZINC, sides=6)
+        a += math.tau / 20
+        c, s = math.cos(a), math.sin(a)
+        b.plate([(c * d + s * 0.006, y, z + s * d - c * 0.006) for d, y in ((radius - 0.01, 0.195), (radius + 0.15, 0.195), (radius + 0.15, 0.22), (radius - 0.01, 0.42))], (-s, 0, c), 0.012, paint)
+    b.tube((0, 0.18, z), (0, top - 0.16, z), radius, paint, sides=28)
+    b.box((0, top - 0.09, z), (1.52, 0.18, 0.46), paint, bevel=0.010)
+    for sx in (-1, 1):
+        b.plate([(sx * (radius - 0.01), top - 0.18, z - 0.010), (sx * 0.70, top - 0.18, z - 0.010), (sx * (radius - 0.01), top - 0.62, z - 0.010)][:: sx], (0, 0, 1), 0.020, paint)
+
+
 def frame(b: Builder):
     """The main beams over the wheel from the back of the bend to the line, on two columns in the hall and two under the hood."""
     top = BEAM - 0.19
     for z in (q.TURN, q.SLOW_TO - 0.6, *q.COLUMNS):
-        fast.column(b, z, top, 0.36)
+        column(b, z, top, 0.36)
     for sx in (-1, 1):
         b.section((sx * 0.55, BEAM, q.TURN - 1.6), (sx * 0.55, BEAM, q.GUIDE + 0.35), lift.i_beam(0.36, 0.18, 0.012, 0.018), BLUE)
     arm = ROPE + 0.735
@@ -605,7 +650,7 @@ def plated_wheel(b: Builder):
     """The rope's wheel: a disc of plate between hub and rim with ribs above and below, holes to lift it by, the groove lined with rubber."""
     r, y = q.WHEEL, ROPE
     b.lathe((0, y, 0), (0, 1, 0), [(0.20, -0.012), (r - 0.13, -0.012), (r - 0.13, -0.085), (r + 0.030, -0.085), (r + 0.050, -0.055), (r + 0.008, -0.018), (r - 0.018, 0.0), (r + 0.008, 0.018), (r + 0.050, 0.055), (r + 0.030, 0.085), (r - 0.13, 0.085), (r - 0.13, 0.012), (0.20, 0.012)],
-            [BLUE, GALV, GALV, GALV, GALV, TYRE, TYRE, GALV, GALV, GALV, GALV, BLUE], segments=64)
+            [BLUE, CAST, CAST, CAST, TYRE, TYRE, TYRE, TYRE, CAST, CAST, CAST, BLUE], segments=64)
     b.lathe((0, y, 0), (0, 1, 0), [(0.0, -0.200), (0.150, -0.200), (0.165, -0.180), (0.210, -0.160), (0.210, 0.160), (0.165, 0.170), (0.0, 0.170)], CAST, segments=24)
     for k in range(10):
         a = math.tau * k / 10

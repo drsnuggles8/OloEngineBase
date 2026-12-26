@@ -2,7 +2,7 @@ AssetSpec:
   Version: 1
   Parts:
     - Mesh: Gondola1986Cabin.gltf
-      Kind: LargeCarrier
+      Kind: Cabin
       Size: [2.26, 4.44, 2.05]
       CloseUps:
         - [-3.4, -2.6, -3.4, 0, -2.6, 0, 50]
@@ -14,7 +14,7 @@ AssetSpec:
         Not there yet: >-
           The doors are no part of their own yet, so the game cannot move them; no photograph beside it has a free licence.
     - Mesh: Gondola1986CabinOpen.gltf
-      Kind: LargeCarrier
+      Kind: Cabin
       Size: [2.34, 4.44, 2.06]
       CloseUps:
         - [-3.4, -2.6, -3.4, 0, -2.6, 0, 50]
@@ -26,7 +26,7 @@ AssetSpec:
         Not there yet: >-
           As the shut one.
     - Mesh: Gondola1986CabinSnow.gltf
-      Kind: LargeCarrier
+      Kind: Cabin
       Size: [2.26, 4.44, 2.05]
       CloseUps:
         - [-3.4, -2.6, -3.4, 0, -2.6, 0, 50]
