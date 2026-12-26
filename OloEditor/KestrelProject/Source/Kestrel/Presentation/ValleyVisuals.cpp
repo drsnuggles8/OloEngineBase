@@ -584,7 +584,8 @@ namespace Kestrel::ValleyVisuals
             glm::vec3 Tint{ 1.0f };
             f32 Roughness = 0.85f;
             f32 Metal = 0.0f;
-            f32 Light = 1.0f; // how much of the sky's light gets there
+            f32 Light = 1.0f;    // how much of the sky's light gets there
+            bool Ragged = false; // ends where its colour map has no alpha
         };
         // By their registry handles. The road's are painted by Tools/Valley/build_road_snow.py.
         constexpr Finish kRoadSheet{ { "Materials/ValleyRoad/RoadColor.png", 12643215589445646001ull }, { "Materials/ValleyRoad/RoadNormal.png", 1970279229355123039ull } };
@@ -594,12 +595,12 @@ namespace Kestrel::ValleyVisuals
         constexpr Finish kStone{ { "Materials/Library/RubbleStoneColor.png", 14017051971456282864ull }, { "Materials/Library/RubbleStoneNormal.png", 13803855583457579341ull }, { "Materials/Library/RubbleStoneORM.png", 8508783978690545701ull } };
         constexpr Finish kBoards{ { "Materials/Library/LarchBoardsColor.png", 1300182001205523318ull }, { "Materials/Library/LarchBoardsNormal.png", 9455147327390857789ull }, { "Materials/Library/LarchBoardsORM.png", 10862824776669539313ull }, { 0.62f, 0.52f, 0.44f } };
         // The same without snow: gravel, and grass where no wheel goes.
-        constexpr Finish kRoadBare{ { "Materials/ValleyRoad/RoadBareColor.png", 8762057438243492780ull }, { "Materials/ValleyRoad/RoadBareNormal.png", 3212883126365649827ull }, {}, glm::vec3(1.0f), 0.95f };
-        constexpr Finish kLaneBare{ { "Materials/ValleyRoad/LaneBareColor.png", 16242809464234639159ull }, { "Materials/ValleyRoad/LaneBareNormal.png", 5940049653408106915ull }, {}, glm::vec3(1.0f), 0.95f };
-        constexpr Finish kCircleBare{ { "Materials/ValleyRoad/CircleBareColor.png", 17136081280835915349ull }, { "Materials/ValleyRoad/CircleBareNormal.png", 1440180897042449501ull }, {}, glm::vec3(1.0f), 0.95f };
-        constexpr Finish kYardBare{ { "Materials/ValleyRoad/YardBareColor.png", 5784752315029882752ull }, { "Materials/ValleyRoad/YardBareNormal.png", 6149152210482787608ull }, {}, glm::vec3(1.0f), 0.95f };
+        constexpr Finish kRoadBare{ { "Materials/ValleyRoad/RoadBareColor.png", 8762057438243492780ull }, { "Materials/ValleyRoad/RoadBareNormal.png", 3212883126365649827ull }, {}, glm::vec3(1.0f), 0.95f, 0.0f, 1.0f, true };
+        constexpr Finish kLaneBare{ { "Materials/ValleyRoad/LaneBareColor.png", 16242809464234639159ull }, { "Materials/ValleyRoad/LaneBareNormal.png", 5940049653408106915ull }, {}, glm::vec3(1.0f), 0.95f, 0.0f, 1.0f, true };
+        constexpr Finish kCircleBare{ { "Materials/ValleyRoad/CircleBareColor.png", 17136081280835915349ull }, { "Materials/ValleyRoad/CircleBareNormal.png", 1440180897042449501ull }, {}, glm::vec3(1.0f), 0.95f, 0.0f, 1.0f, true };
+        constexpr Finish kYardBare{ { "Materials/ValleyRoad/YardBareColor.png", 5784752315029882752ull }, { "Materials/ValleyRoad/YardBareNormal.png", 6149152210482787608ull }, {}, glm::vec3(1.0f), 0.95f, 0.0f, 1.0f, true };
         // Tinted as the terrain shows its snow, or its outline would be seen on the ground.
-        constexpr Finish kLooseSnow{ { "Materials/Library/SnowSettledColor.png", 15201045599499341542ull }, { "Materials/Library/SnowSettledNormal.png", 4683668278741521565ull }, { "Materials/Library/SnowSettledORM.png", 3840870716329760751ull }, { 0.72f, 0.82f, 0.88f } };
+        constexpr Finish kLooseSnow{ { "Materials/Library/SnowSettledColor.png", 15201045599499341542ull }, { "Materials/Library/SnowSettledNormal.png", 4683668278741521565ull }, { "Materials/Library/SnowSettledORM.png", 3840870716329760751ull }, { 0.87f, 0.90f, 0.925f } };
         // Reflects nothing, not even the sky: a metal without a colour.
         constexpr Finish kNight{ {}, {}, {}, { 0.0f, 0.0f, 0.0f }, 1.0f, 1.0f };
         constexpr f32 kTile = 2.0f; // the library's sheets repeat after this many metres
@@ -650,6 +651,11 @@ namespace Kestrel::ValleyVisuals
                 return map;
             };
             material.SetBaseColorFactor(glm::vec4(finish.Tint, 1.0f));
+            if (finish.Ragged)
+            {
+                material.SetAlphaMode(AlphaMode::Mask);
+                material.SetAlphaCutoff(0.5f);
+            }
             if (const auto map = picture(finish.Color))
                 material.SetAlbedoMap(map);
             if (const auto map = picture(finish.Relief))
@@ -834,8 +840,11 @@ namespace Kestrel::ValleyVisuals
                 };
 
                 MeshDraft surface, banks;
+                const bool snow = SnowAt(world, flat(road.At(middle).Position));
                 const f32 wide = half + kSheetMargin;
-                const std::array<Shape, 5> across{ { { -wide, -0.06f, 0.0f }, { -half, kRoadRise, 1.0f }, { 0.0f, kRoadRise, 1.0f }, { half, kRoadRise, 1.0f }, { wide, -0.06f, 0.0f } } };
+                // Without snow it is down on the ground before its sheet ends.
+                const f32 foot = half + (snow ? kSheetMargin : 0.6f * kSheetMargin);
+                const std::array<Shape, 5> across{ { { -foot, -0.06f, 0.0f }, { -half, kRoadRise, 1.0f }, { 0.0f, kRoadRise, 1.0f }, { half, kRoadRise, 1.0f }, { foot, -0.06f, 0.0f } } };
                 lay(
                     surface, 2.0f, static_cast<u32>(across.size()),
                     [&](f32 along, u32 column)
@@ -886,7 +895,6 @@ namespace Kestrel::ValleyVisuals
                     if (light >= 1.0f && middle < until)
                         light = left;
                 }
-                const bool snow = SnowAt(world, flat(road.At(middle).Position));
                 AddMesh(scene, world, "Valley road", std::move(surface), origin, Darkened(snow ? (lower ? kRoadSheet : kLaneSheet) : lower ? kRoadBare
                                                                                                                                            : kLaneBare,
                                                                                           light));
@@ -1144,8 +1152,8 @@ namespace Kestrel::ValleyVisuals
             { "Models/Buildings/Gasthof/Gasthof.gltf", 444437097273687047ull },
             { "Models/Buildings/Church/Church.gltf", 6055086461681254555ull },
         } };
-        constexpr Model kBench{ "Models/Props/Bench/BenchSnow.gltf", 11584009455541933346ull };
-        constexpr Model kBareBench{ "Models/Props/Bench/Bench.gltf", 5935081774323533705ull };
+        constexpr Model kBench{ "Models/Props/Bench/LogBenchSnow.gltf", 18270910195991208740ull };
+        constexpr Model kBareBench{ "Models/Props/Bench/LogBench.gltf", 8548954698406520643ull };
         constexpr sizet kGasthof = 3;
         constexpr sizet kChurch = 4;
 

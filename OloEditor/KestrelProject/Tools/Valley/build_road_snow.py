@@ -33,14 +33,14 @@ YARD, YARD_REACH = 6.5, 10.0  # the small yard at the road's end
 LANE, WHEELS, TURN, GROUND = 1.5, 1.0, 11.0, 15.0  # as in ValleyVisuals.cpp
 
 # Reflectance, linear.
-SNOW = np.array([.56, .66, .77])  # as the terrain shows its snow, measured in a picture of both
+SNOW = np.array([.70, .755, .815])  # as the terrain shows its snow, measured in pictures of both under cloud and in the sun
 PACKED = np.array([.58, .61, .65])
 DRIVEN = np.array([.43, .415, .40])
 TYRES = np.array([.235, .225, .215])
-GRASS = np.array([.057, .074, .027])  # as the terrain shows its meadow in November, against the snow in the same picture
-STRAW = np.array([.115, .105, .050])
-GRAVEL = np.array([.185, .163, .128])  # a little darker than Library/GravelYard, which is a dry yard
-WORN = np.array([.270, .243, .200])  # fine and light where the wheels go
+GRASS = np.array([.055, .070, .018])  # as the terrain shows its meadow in November, against the snow in the same picture
+STRAW = np.array([.092, .088, .034])
+GRAVEL = np.array([.190, .152, .103])  # browner and darker than Library/GravelYard, which is a dry yard
+WORN = np.array([.270, .222, .160])  # fine and light where the wheels go
 
 
 def smooth(a, b, x):
@@ -87,8 +87,10 @@ class Sheet:
         ridge = np.exp(-((np.abs(ragged) - width * 1.25) / .05) ** 2)
         self.height += strength * worn * (-.022 * inside + .007 * inside * tread + .010 * ridge)
 
-    def bare(self, name, cover, green):
-        """The same place without snow. `green`: 1 where grass grows because nobody drives there."""
+    def bare(self, name, edge, cover, green):
+        """The same place without snow. `green`: 1 where grass grows because nobody drives there. `edge`: metres to the
+        gravel's edge, negative beside it. There the sheet has tufts and ends raggedly, or its rim would be seen; on a bank
+        it has to reach the ground first."""
         stones = noise(self.shape, self.metres, .09, self.seed + 80)
         worn = np.clip((1 - self.free) * 1.25, 0, 1)
         tufts = .5 * noise(self.shape, self.metres, .5, self.seed + 81) + .45 * noise(self.shape, self.metres, .16, self.seed + 82)
@@ -102,10 +104,10 @@ class Sheet:
         middle = grown(np.clip(green * (1 - worn), 0, 1))[..., None]
         color = color + (blades - color) * middle
         verge = 1 - grown(cover)
-        meadow = GRASS * (1 + .10 * self.rough * grown(cover))[..., None]
-        color = color + (meadow - color) * verge[..., None]
+        color = color + (blades - color) * verge[..., None]
         height = (-.012 * worn + .007 * stones + .006 * self.rough) * (1 - .5 * middle[..., 0]) * grown(cover)
-        return self.maps(f"{name}Bare", np.clip(color, 0, 1), height)
+        ragged = edge + .30 * tufts + .12 * noise(self.shape, self.metres, .07, self.seed + 83)
+        return self.maps(f"{name}Bare", np.clip(color, 0, 1), height, smooth(-1.0, -.85, ragged))
 
     def save(self, name, cover):
         """`cover`: 1 on the driven part, 0 in the snow beside it."""
@@ -118,13 +120,15 @@ class Sheet:
         height = self.height * cover + .010 * self.rough * (1 - cover)
         return self.maps(name, np.clip(color, 0, 1), height)
 
-    def maps(self, name, color, height):
+    def maps(self, name, color, height, there=None):
         encoded = np.where(color <= .0031308, 12.92 * color, 1.055 * np.maximum(color, 1e-6) ** (1 / 2.4) - .055)
         step = [m / n for m, n in zip(self.metres, self.shape)]
         down = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) / (2 * step[0])
         right = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) / (2 * step[1])
         normal = np.stack([-right, down, np.ones_like(height)], -1)
         normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+        if there is not None:
+            encoded = np.concatenate([encoded, there[..., None]], -1)
         return {f"{name}Color.png": encoded, f"{name}Normal.png": .5 + .5 * normal}
 
 
@@ -148,7 +152,7 @@ def road(name, half, lanes, tracks, seed):
     cover = smooth(-.40, .40, edge) * np.ones(shape)
     # Grass between the wheels of the one lane, and between the two of the road.
     green = 1 - smooth(.26 if len(lanes) == 1 else .20, .62 if len(lanes) == 1 else .52, np.abs(y)) * np.ones(shape)
-    return {**sheet.save(name, cover), **sheet.bare(name, cover, green)}
+    return {**sheet.save(name, cover), **sheet.bare(name, edge, cover, green)}
 
 
 def rounded(points, passes=4):
@@ -225,7 +229,7 @@ def circle():
         edge = np.maximum(edge, half - .30 - np.abs(away) + .6 * wobble)
     edge = np.maximum(edge, 2.1 - driven + .6 * wobble)
     cover = smooth(-.45, .45, edge)
-    return {**sheet.save("Circle", cover), **sheet.bare("Circle", cover, .80 * (1 - smooth(5.6, 8.6, r)))}
+    return {**sheet.save("Circle", cover), **sheet.bare("Circle", edge, cover, .80 * (1 - smooth(5.6, 8.6, r)))}
 
 
 def yard():
@@ -246,7 +250,7 @@ def yard():
     wobble = .55 * noise((n, n), sheet.metres, 2.4, seed + 70) + .16 * noise((n, n), sheet.metres, .4, seed + 71)
     edge = np.maximum(YARD - np.hypot(x / 1.05, z * 1.1) + wobble, np.where(z < 0, 2.1 - .30 - np.abs(x), -9) + .6 * wobble)
     cover = smooth(-.6, .6, edge)
-    return {**sheet.save("Yard", cover), **sheet.bare("Yard", cover, .62 * smooth(3.2, 5.2, np.hypot(x, z)) * smooth(0, 1.5, z))}
+    return {**sheet.save("Yard", cover), **sheet.bare("Yard", edge, cover, .62 * smooth(3.2, 5.2, np.hypot(x, z)) * smooth(0, 1.5, z))}
 
 
 def main():
@@ -260,10 +264,10 @@ def main():
         pixels = np.clip(np.rint(data * 255), 0, 255).astype(np.uint8)
         if args.check:
             path = OUT / name
-            if not path.exists() or not np.array_equal(np.asarray(Image.open(path).convert("RGB")), pixels):
+            if not path.exists() or not np.array_equal(np.asarray(Image.open(path)), pixels):
                 wrong.append(name)
             continue
-        Image.fromarray(pixels, "RGB").save(OUT / name, optimize=True)
+        Image.fromarray(pixels).save(OUT / name, optimize=True)
         print(name, pixels.shape)
     if wrong:
         sys.exit("Out of date: " + ", ".join(wrong))
