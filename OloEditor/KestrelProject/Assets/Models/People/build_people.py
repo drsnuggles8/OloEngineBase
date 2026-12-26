@@ -1,8 +1,8 @@
 """Builds KESTREL's people of the 1950s and later: bodies on the skier's rig, three levels of detail, shared maps (#1748, #2353).
 
-    blender -b --factory-startup --offline-mode --python-exit-code 1 --python build_people.py -- [Loden ...] [--gear] [--stage DIR]
+    blender -b --factory-startup --offline-mode --python-exit-code 1 --python build_people.py -- [Loden ...] [--gear] [--boards] [--stage DIR]
 
-Without names it builds every outfit. --gear also repaints the sheets of boots, gloves, goggles, skis
+Without names it builds every outfit. --boards writes only the snowboards (../Props/Snowboard). --gear also repaints the sheets of boots, gloves, goggles, skis
 and poles, which several outfits share. The first run downloads the CC0 base body once (NOTICE.txt); draped clothes are kept in the same cache.
 The clips come from ../Skier. After a change to them run ../Skier/build_skier.py: it puts them into these files
 without Blender.
@@ -57,6 +57,16 @@ def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     staged = Path(argv[argv.index("--stage") + 1]).resolve() if "--stage" in argv else None
     wanted = [a for a in argv if a in RECIPES] or ([] if "--gear" in argv else list(RECIPES))
+    if "--boards" in argv:
+        with tempfile.TemporaryDirectory(prefix="kestrel-boards-") as scratch:
+            stage = staged or Path(scratch)
+            stage.mkdir(parents=True, exist_ok=True)
+            made = {Path(name).name: content for name, content in boards.models().items()}
+            for name, content in made.items():
+                (stage / name).write_bytes(content.encode("utf-8") if isinstance(content, str) else content)
+            if staged is None:
+                print(f"published {len(publish(stage, (HERE / boards.WHERE).resolve(), list(made)))} changed file(s)")
+        return
     with tempfile.TemporaryDirectory(prefix="kestrel-people-") as scratch:
         stage = staged or Path(scratch)
         stage.mkdir(parents=True, exist_ok=True)

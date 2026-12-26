@@ -82,6 +82,33 @@ def board(bits: Bits, year: int, detail: int = 0) -> None:
         binding(bits, year, at, turn, float(np.interp(at, z, y)) + thick, detail)
 
 
+MODELS = {"SnowboardNineties": (1990, "BoardNineties"), "SnowboardTeens": (2015, "BoardTeens")}
+WHERE = "../Props/Snowboard/"  # from the people's folder
+
+
+def models() -> dict:
+    """The boards as models of their own, three levels each, on their riders' gear sheets: {file name: content}. They lie on the snow, nose along +z."""
+    import build_on_foot as foot
+
+    out = {}
+    for name, (year, sheet_) in MODELS.items():
+        for k in range(3):
+            bits = Bits()
+            board(bits, year, k)
+            light = bits.light(SIZE)
+            corners = light["t"].ravel()
+            normal, uv = light["n"].reshape(-1, 3), light["uv"].reshape(-1, 2) * [1, -1] + [0, 1]
+            points = np.concatenate(bits.points)[corners]  # not posed: a board has no joints
+            _, first, again = np.unique(np.round(np.concatenate([points * 1e5, normal * 200, uv * 65536], 1)).astype(np.int64), axis=0, return_index=True, return_inverse=True)
+            low = points[:, 1].min()
+            made = foot.alone([(points[first] - [0, low, 0], normal[first], uv[first], again.reshape(-1, 3))], f"{name}LOD{k}")
+            for file, content in made.items():
+                if isinstance(content, str):  # `alone` names the skiers' first sheet
+                    content = content.replace("People/SkierGear", "People/SkierGear" + sheet_).replace("People/build_on_foot.py", "People/build_people.py")
+                out[file.replace(foot.WHERE, WHERE)] = content
+    return out
+
+
 def binding(bits: Bits, year: int, at: float, turn: float, up: float, detail: int) -> None:
     """One strap binding: a base plate, a high back behind the shin, and straps over instep and toe (in 1990 a third round the shin)."""
     c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
