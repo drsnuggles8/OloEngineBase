@@ -33,7 +33,7 @@ GLASS, ZINC = "HoodGlass", lift.ZINC
 LIBRARY["CabinRed"] = _m("CabinRed", "Gloss enamel of a cabin, red", color=(0.430, 0.012, 0.011), metallic=0.0, roughness=0.20)
 LIBRARY["CabinWhite"] = _m("CabinWhite", "Satin enamel of a cabin's roof and insides, white", color=(0.640, 0.640, 0.620), metallic=0.0, roughness=0.34)
 LIBRARY["SeatCloth"] = _m("SeatCloth", "Grey needle felt on benches", color=(0.150, 0.154, 0.164), metallic=0.0, roughness=0.95)
-LIBRARY["ColumnGrey"] = _m("ColumnGrey", "Satin paint on the round columns of a hall", color=(0.300, 0.325, 0.350), metallic=0.0, roughness=0.42)
+LIBRARY["ColumnGrey"] = _m("ColumnGrey", "Satin grey: the round columns of a hall, the floor of a cabin", color=(0.300, 0.325, 0.350), metallic=0.0, roughness=0.42)
 LIBRARY["CabinGlass"] = _m("CabinGlass", "Smoked acrylic of a cabin", color=(0.022, 0.025, 0.028), metallic=0.0, roughness=0.03)
 machine.ALPHA["CabinGlass"] = 0.56
 SMOKED = "CabinGlass"
@@ -163,7 +163,7 @@ def pane(b: Builder, a: float, c: float, side: int, y0: float, y1: float, out: f
                     face = [Body.at((side, m), h, off) for m, h in ring]
                     b.poly([(x + move[0], h, z + move[1]) for x, h, z in (face if way * up * turn > 0 else face[::-1])], ENAMEL if turn > 0 else VINYL)
         ring = [Body.at((side, d), y, out + 0.008) for d, y in ((((a + c) / 2, y0 + g), (a + g, y0 + g), *((a + g, y) for y in ys[1:-1]), (a + g, y1 - g), (c - g, y1 - g), *((c - g, y) for y in reversed(ys[1:-1])), (c - g, y0 + g), ((a + c) / 2, y0 + g)))]
-        b.pipe([(x + move[0], y, z + move[1]) for x, y, z in ring], 0.0125, VINYL, sides=5, bend=0.045, steps=2, caps=False)
+        b.pipe([(x + move[0], y, z + move[1]) for x, y, z in ring], 0.0125, VINYL, sides=4, bend=0.048, steps=3, caps=False)
 
 
 LOW_ROWS = (0.02, 0.09, 0.27, 0.45, 0.62, q.SILL)
@@ -193,19 +193,23 @@ def shell(b: Builder):
     pane(b, GAP + 0.035, SIDE_PANE, DOOR, q.SILL, q.HEAD, across=1)
     pane(b, -SIDE_PANE, -GAP - 0.035, DOOR, q.SILL, q.HEAD, across=1)
     pane(b, -FAR_PANE, FAR_PANE, FAR, q.SILL, q.HEAD)
-    for side in (BACK, FRONT):  # one large pane, and a flap for air above it in an aluminium frame
+    for side in (BACK, FRONT):  # one large pane, and a flap for air above it in an pale frame
         pane(b, -END_PANE, END_PANE, side, END_SILL, FLAP - 0.012)
         for y in (FLAP, END_HEAD - 0.012):
-            b.pipe([Body.at((side, d), y, 0.002) for d in (-END_PANE, END_PANE)], 0.013, ALU, sides=4)
+            b.pipe([Body.at((side, d), y, 0.002) for d in (-END_PANE, END_PANE)], 0.017, WHITE, sides=4)
         for d in (0.012 - END_PANE, 0.0, END_PANE - 0.012):
-            b.pipe([Body.at((side, d), y, 0.002) for y in (FLAP, END_HEAD - 0.012)], 0.012, ALU, sides=4)
+            b.pipe([Body.at((side, d), y, 0.002) for y in (FLAP, END_HEAD - 0.012)], 0.017, WHITE, sides=4)
         pane(b, 0.010 - END_PANE, END_PANE - 0.010, side, FLAP, END_HEAD - 0.012, rows=1, seal=False)
     # The white band under the windows, and the rubber fender that meets the next cabin in the shed.
     a, c = (DOOR, GAP + 0.03), (DOOR, -GAP - 0.03)
     slab(b, columns(a, c), (0.700, 0.752), WHITE, None, out=0.0035)
     # It stops short of the doors' side, where the leaves slide past.
-    for cols in (columns((BACK, -0.86), (FAR, -0.62)), columns((FAR, 0.62), (FRONT, 0.86))):
-        lift._loft(b, [[Body.at(k, 0.575 + up, out) for up, out in ((-0.075, -0.004), (-0.062, 0.050), (-0.030, 0.072), (0.030, 0.072), (0.062, 0.050), (0.075, -0.004))] for k in cols], VINYL)
+    bar = ((-0.075, -0.004), (-0.062, 0.050), (-0.030, 0.072), (0.030, 0.072), (0.062, 0.050), (0.075, -0.004))
+    for side, turn in ((BACK, 1), (FRONT, -1)):  # its ends are rounded off
+        cols = columns((BACK, -0.80), (FAR, -0.66)) if turn > 0 else columns((FAR, 0.66), (FRONT, 0.80))[::-1]
+        ends = [((side, -turn * d), full) for d, full in ((0.860, 0.25), (0.852, 0.62), (0.832, 0.90))]
+        tail = [((FAR, -turn * d), full) for d, full in ((0.640, 0.90), (0.622, 0.62), (0.614, 0.25))]
+        lift._loft(b, [[Body.at(k, 0.575 + up * (0.55 + 0.45 * full), out * full if out > 0 else out) for up, out in bar] for k, full in (*ends, *((k, 1.0) for k in cols), *tail)], VINYL)
     # The roof: the walls run up into it and round over; a flat dome.
     loops = [[b.bm.verts.new(to_blender(b.world(_drawn_in(k, y, by)))) for k in everything] for y, by in ROOF]
     for one, two in zip(loops, loops[1:]):
@@ -216,7 +220,7 @@ def shell(b: Builder):
     ceiling = [Body.at(k, 1.90, -0.034) for k in everything]
     b.poly([(x, FOOT + 1.90, z) for x, _, z in reversed(ceiling)], WHITE)
     # The floor's tray and the ribbed covering on it.
-    b.poly([(x, FOOT + q.FLOOR, z) for x, _, z in (Body.at(k, 0.12, -0.020) for k in everything)], ALU)
+    b.poly([(x, FOOT + q.FLOOR, z) for x, _, z in (Body.at(k, 0.12, -0.020) for k in everything)], "ColumnGrey")
     b.poly([(x, FOOT + 0.022, z) for x, _, z in (Body.at(k, 0.022, -0.002) for k in reversed(everything))], ALU)
     for z in (-0.40, 0.40):  # two skids under it, and the roller that runs along the rail in the station's floor
         b.box((0, FOOT + 0.006, z), (1.18, 0.036, 0.060), ALU)
@@ -243,11 +247,11 @@ def leaf(b: Builder, way: int, opened: float):
     a, c = sorted((way * 0.004, way * q.LEAF))
     post = 0.060
     low = (0.105, 0.27, 0.45, 0.62, q.SILL)
-    slab(b, [(DOOR, a), (DOOR, c)], low, ENAMEL, WHITE, out=0.004, thick=0.030, move=move, span=(0.0, 0.9))
+    slab(b, [(DOOR, a), (DOOR, c)], low, ENAMEL, WHITE, out=0.004, thick=0.030, move=move, edge=VINYL, span=(0.0, 0.9))
     slab(b, [(DOOR, a), (DOOR, c)], (0.700, 0.752), WHITE, None, out=0.0075, move=move)
     for d0, d1 in ((a, a + post), (c - post, c)):
-        slab(b, [(DOOR, d0), (DOOR, d1)], (*HIGH_ROWS, LEAF_TOP), ENAMEL, WHITE, out=0.004, thick=0.030, move=move, span=(0.5, 2.2))
-    slab(b, [(DOOR, a + post), (DOOR, c - post)], (q.HEAD, LEAF_TOP), ENAMEL, WHITE, out=0.004, thick=0.030, move=move, span=(0.5, 2.2))
+        slab(b, [(DOOR, d0), (DOOR, d1)], (*HIGH_ROWS, LEAF_TOP), ENAMEL, WHITE, out=0.004, thick=0.030, move=move, edge=VINYL, span=(0.5, 2.2))
+    slab(b, [(DOOR, a + post), (DOOR, c - post)], (q.HEAD, LEAF_TOP), ENAMEL, WHITE, out=0.004, thick=0.030, move=move, edge=VINYL, span=(0.5, 2.2))
     pane(b, a + post, c - post, DOOR, q.SILL, q.HEAD, out=-0.006, move=move, across=1)
     lips = (0.105, 0.27, 0.45, 0.62, *HIGH_ROWS, LEAF_TOP)
     for d, way_in, broad in ((a, 1, 0.026 if way > 0 else 0.036), (c, -1, 0.036 if way > 0 else 0.026)):  # broad rubber down both edges: a hand can be caught in it without harm
@@ -401,7 +405,7 @@ def grip(b: Builder):
     for z in (-0.205, 0.205):
         b.box((-0.008, -0.012, z), (0.060, 0.074, 0.190), CAST, bevel=0.014)
         b.box((-0.092, 0.012, z), (0.078, 0.120, 0.190), CAST, bevel=0.014)
-        b.lathe((-0.100, 0.026, z * 1.02), (0, 0, 1), [(0.0, -0.125), (0.034, -0.125), (0.050, -0.110), (0.050, 0.110), (0.034, 0.125), (0.0, 0.125)], [CAST, CAST, BLUE, CAST, CAST], segments=12)  # the springs in their housing
+        b.lathe((-0.100, 0.026, z * 1.02), (0, 0, 1), [(0.0, -0.125), (0.046, -0.120), *((0.052 if k % 2 else 0.039, -0.105 + 0.030 * k) for k in range(8)), (0.046, 0.120), (0.0, 0.125)], [CAST, CAST, *[BLUE] * 7, CAST, CAST], segments=8)  # coiled springs between two plates
         b.beam((0, 0.0, z * 1.30), (0, 0.004, z * 1.98), 0.056, 0.044, CAST)
         b.box((-0.075, 0.070, z), (0.026, 0.040, 0.034), CAST)
         y = q.RAIL_TOP + 0.055
@@ -804,9 +808,8 @@ def flat(b: Builder, corners, material: str, us, vs, facing):
 
 
 def roof(b: Builder):
-    """Two slopes of brown ribbed sheet, boards under them, a fascia all round, and the ridge's cap."""
+    """Two slopes of brown ribbed sheet, white sheet under them, a fascia all round, and the ridge's cap."""
     z0, z1, half = q.HALL_BACK - OVER, q.HALL_FRONT + OVER + 0.25, q.HALL_SIDE + OVER
-    run = half / math.cos(math.radians(q.PITCH))
     pieces = 5
     for sx in (-1, 1):
         for k in range(pieces):  # sheets lapped down the slope: a strip of the texture each, so its ribs keep their size
@@ -817,11 +820,9 @@ def roof(b: Builder):
             z = z0 + (z1 - z0) * (k + 0.5) / 16
             b.beam((sx * half, roof_y(half) + 0.022, z), (sx * 0.05, roof_y(0.05) + 0.030, z), 0.044, 0.050, BROWN)
         y = lambda x: roof_y(x) - SHEET  # noqa: E731
-        w = 0.36
-        n = round(run / w)
-        for k in range(n):
-            a, c = half * k / n, half * (k + 1) / n
-            turn_to(b, b.poly([(sx * a, y(a), z0), (sx * c, y(c), z0), (sx * c, y(c), z1), (sx * a, y(a), z1)], "TrimTimber:grey0"), (0, -1, 0))
+        for k in range(pieces):  # what one sees from the platform: white ribbed sheet, as on the hood
+            a, c = half * k / pieces, half * (k + 1) / pieces
+            flat(b, [(sx * a, y(a), z0), (sx * c, y(c), z0), (sx * c, y(c), z1), (sx * a, y(a), z1)], RIB_WHITE, (z0, z0, z1, z1), (0.96, 0.04, 0.04, 0.96), (0, -1, 0))
         b.box((sx * (half + 0.012), roof_y(half) - 0.085, (z0 + z1) / 2), (0.034, 0.23, z1 - z0), kit.HEWN, bevel=0.006)
         b.section((sx * (half + 0.095), roof_y(half) - 0.075, z0), (sx * (half + 0.095), roof_y(half) - 0.075, z1), [(-0.065, 0.05), (-0.060, -0.02), (-0.030, -0.055), (0.030, -0.055), (0.060, -0.02), (0.065, 0.05), (0.055, 0.05), (0.050, -0.015), (0.025, -0.045), (-0.025, -0.045), (-0.050, -0.015), (-0.055, 0.05)], BROWN)
         for z in (z0, z1):
