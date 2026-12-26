@@ -35,13 +35,22 @@ namespace OloEngine::FoliagePlacement
     {
         std::array<TArray<u8>, 2> Planes;
         u32 Resolution = 0;
+        // What a running game built on, kept apart from the painted planes so a
+        // tree it removed can still be told from a place no tree grows
+        // (GenerateLayer's keepCleared). Empty = nothing built.
+        TArray<u8> Construction;
+        u32 ConstructionChannel = 0;
         std::optional<ForestMask> Forest;
+        // TerrainData::GetForestGround, for a mask that follows the terrain.
+        TArray<f32> Ground;
+        u32 GroundResolution = 0;
         TArray<ForestCorridor> Clearings;
     };
 
     [[nodiscard]] MaskSnapshot SnapshotMasks(const TerrainMaterial* material, const TerrainData* terrain = nullptr);
-    // Max-compose a runtime exclusion field onto the worker's private copy of
-    // a splat channel. The terrain material can be shared with another scene.
+    // Add a runtime exclusion field to the snapshot. A layer that reads `channel` as its
+    // exclusion channel sees the larger of the painted and the runtime weight. The
+    // terrain material can be shared with another scene, so it is never written.
     void ApplyExclusion(MaskSnapshot& masks, u32 channel, const TArray<u8>& weights);
     struct Placement
     {
@@ -51,6 +60,9 @@ namespace OloEngine::FoliagePlacement
         u32 m_CellX = 0;
         u32 m_CellZ = 0;
         FoliageInstanceData m_Row;
+        // The tree would grow here but for a construction clearing or the runtime
+        // exclusion. Only GenerateLayer(keepCleared) emits these; nothing draws them.
+        bool m_Cleared = false;
     };
 
     // The placement hash: an integer avalanche of (cell x, cell z, seed).
@@ -148,7 +160,7 @@ namespace OloEngine::FoliagePlacement
                        const TArray<f32>& heights, u32 resolution,
                        const MaskSnapshot& masks,
                        f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
-                       TArray<Placement>& out);
+                       TArray<Placement>& out, bool keepCleared = false);
 
     // Cells [Begin, End) of the layer's own grid, which starts at the terrain's corner.
     struct CellWindow
@@ -156,6 +168,14 @@ namespace OloEngine::FoliagePlacement
         glm::uvec2 Begin{ 0u };
         glm::uvec2 End{ 0u };
     };
+
+    // Appends the plants of some cells, each exactly as GenerateLayer places it.
+    void GenerateCells(const FoliageLayer& layer, u32 layerIndex,
+                       const TArray<f32>& heights, u32 resolution,
+                       const MaskSnapshot& masks,
+                       f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
+                       const TArray<CellWindow>& cells,
+                       TArray<Placement>& out, bool keepCleared = false);
 
     // The plants of one window of a ground-cover layer (FoliageLayer::CoverRadius),
     // exactly those the whole layer would have there. Reads the terrain's own
@@ -165,4 +185,40 @@ namespace OloEngine::FoliagePlacement
                        u32 exclusionChannel, const TArray<u8>& exclusion,
                        f32 worldSizeX, f32 worldSizeZ, f32 heightScale, const CellWindow& window,
                        TArray<Placement>& out);
+
+    // Where a construction edit can have removed a plant or given one back: a map of
+    // kSize x kSize squares over the terrain.
+    class ClearingChange
+    {
+      public:
+        static constexpr i32 kSize = 256;
+
+        explicit ClearingChange(glm::vec2 extent);
+        [[nodiscard]] bool IsEmpty() const
+        {
+            return !m_Any;
+        }
+        // The size of one square in metres.
+        [[nodiscard]] glm::vec2 GetSquare() const
+        {
+            return m_Square;
+        }
+        // Whether a rectangle, in terrain metres and grown by `squares` squares, touches a mark.
+        [[nodiscard]] bool Touches(glm::vec2 low, glm::vec2 high, i32 squares = 0) const;
+        void Mark(glm::vec2 low, glm::vec2 high);
+        void MarkAll();
+        // The marks, each grown by `squares` squares, as rectangles that do not overlap:
+        // first square, then one past the last.
+        [[nodiscard]] TArray<glm::ivec4> Rectangles(i32 squares) const;
+
+      private:
+        [[nodiscard]] glm::ivec2 SquareOf(glm::vec2 point) const;
+
+        glm::vec2 m_Square{ 1.0f };
+        TArray<u8> m_Marks;
+        bool m_Any = false;
+    };
+    // What differs between two snapshots of one terrain in what is built on it. The painted
+    // planes and the forest have to be the same in both.
+    [[nodiscard]] ClearingChange CompareClearings(const MaskSnapshot& before, const MaskSnapshot& after, glm::vec2 extent);
 } // namespace OloEngine::FoliagePlacement

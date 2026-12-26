@@ -171,6 +171,46 @@ float foliageMeshCoverageLod(float dist, float prevDist, float bandStart, float 
     return foliageMeshCoverage(dist, start, end);
 }
 
+// THREE LEVELS (issue #2093). A layer can have a middle mesh between its near mesh and
+// its picture (the card or the impostor), and the three draws split a plant's pixels
+// exactly. x = the share of the near mesh, y = the share of either mesh; the picture
+// has the rest. Inside the near-to-middle band y is 1 whatever the far band says, so a
+// plant is never in two hand-overs and the shares always add up to one.
+//
+// `middleBand` is (u_MeshViewPos.w, u_PrevMeshViewPos.w), end 0 = no middle mesh. Every
+// stage asks this one function, for the reason foliageMeshCoverageLod gives.
+// C++ twin: FoliageLod::SharesAt.
+vec2 foliageMeshShares(float dist, float prevDist, vec2 middleBand, vec2 meshBand, float offset01, float spread,
+                       float hysteresis)
+{
+    float mesh = foliageMeshCoverageLod(dist, prevDist, meshBand.x, meshBand.y, offset01, spread, hysteresis);
+    // A zero mesh band is a draw without meshes, whatever the layer has: a cards-only shadow
+    // view (#1580) gives every plant to the picture.
+    if (middleBand.y <= 0.0 || meshBand.y <= 0.0)
+        return vec2(mesh);
+    float nearShare = foliageMeshCoverageLod(dist, prevDist, middleBand.x, middleBand.y, offset01, spread, hysteresis);
+    return vec2(nearShare, nearShare > 0.0 ? 1.0 : mesh);
+}
+
+// What a draw of `level` (u_MeshParams.x) hands its fragments as v_MeshCoverage: the near
+// mesh its share, the picture the share the meshes keep, and the middle mesh 1 + the near
+// mesh's share while there is one, which foliageLodKeep reads as "keep what the near mesh
+// drops". One float, so no stage interface changes. C++ twin: FoliageLod::LevelShare.
+float foliageLevelShare(float level, vec2 shares)
+{
+    if (level < 0.5)
+        return shares.y;
+    if (level < 1.5)
+        return shares.x;
+    return shares.x > 0.0 ? 1.0 + shares.x : shares.y;
+}
+
+// This draw keeps no pixel of the plant at all, so the vertex stage can collapse it.
+bool foliageLevelIsEmpty(bool isMesh, float share)
+{
+    return isMesh ? (share <= 0.0 || share >= 2.0) : share >= 1.0;
+}
+
 // Per-pixel dither threshold.
 //
 // TWO IMPLEMENTATIONS, and the switch between them is the whole reason there
@@ -190,7 +230,7 @@ float foliageMeshCoverageLod(float dist, float prevDist, float bandStart, float 
 // DENSITY as well as shape. Interleaved gradient noise is uniform over a 3x3
 // neighbourhood by construction, which is the property the partition needs.
 //
-// `instanceSeed` is this plant's own draw (foliageLodInstanceHash). Without it
+// `instanceSeed` is this plant's own draw (PlantMotion.seed). Without it
 // two overlapping plants mid-hand-over at the same pixel make the SAME
 // keep/discard decision, so their bands correlate and the thinning shows up as
 // a moire between them rather than as noise. It must be a per-INSTANCE
@@ -225,8 +265,12 @@ float foliageLodDither(vec2 fragCoord, float instanceSeed, bool decorrelate)
 
 // Does THIS draw own the pixel? The mesh takes the fraction `coverage` of
 // pixels and the card takes the rest, so the two calls partition them exactly.
+// Above 1 it is a middle mesh inside the near-to-middle band (foliageLevelShare): it takes
+// the pixels the near mesh, comparing the same dither value, does not.
 bool foliageLodKeep(bool isAuthoredMesh, float coverage, vec2 fragCoord, float instanceSeed, bool decorrelate)
 {
+    if (coverage > 1.0)
+        return foliageLodDither(fragCoord, instanceSeed, decorrelate) >= coverage - 1.0;
     if (coverage <= 0.0)
         return !isAuthoredMesh; // past the band (or no mesh at all): card only
     if (coverage >= 1.0)
@@ -282,10 +326,27 @@ float foliageSweepMargin(float meshShare, float coordinate)
     return 0.5 + mix(-OLO_FOLIAGE_SWEEP_REACH, OLO_FOLIAGE_SWEEP_REACH, meshShare) - coordinate;
 }
 
-// Does THIS draw own the pixel? `handover` is v_MeshCoverage: the plant's mesh
-// share, or the sweep's margin under a solid fade.
+// What a vertex stage writes to v_MeshCoverage: the share foliageLevelShare gave its draw,
+// or under a solid fade the sweep's margin at this vertex. A middle mesh inside the
+// near-to-middle band (a share above 1) is on the FAR side of that band's line, and says so
+// by this offset, which no margin comes near. The share is the plant's, so all vertices
+// of a plant have the offset or none has. C++ twin: FoliageLod::Handover.
+#define OLO_FOLIAGE_SWEEP_FAR_SIDE 1000.0
+float foliageHandover(vec4 lodTransition0, float levelShare, vec3 worldPos, vec3 base, vec3 eye, float size)
+{
+    if (!foliageSolidFade(lodTransition0))
+        return levelShare;
+    float coordinate = foliageSweepCoordinate(worldPos, base, eye, size);
+    if (levelShare > 1.0)
+        return OLO_FOLIAGE_SWEEP_FAR_SIDE + clamp(foliageSweepMargin(levelShare - 1.0, coordinate), -100.0, 100.0);
+    return clamp(foliageSweepMargin(levelShare, coordinate), -100.0, 100.0);
+}
+
+// Does THIS draw own the pixel? `handover` is v_MeshCoverage (foliageHandover).
 bool foliageHandoverKeep(vec4 lodTransition0, bool isAuthoredMesh, float handover, vec2 fragCoord, float instanceSeed)
 {
+    if (foliageSolidFade(lodTransition0) && handover > 0.5 * OLO_FOLIAGE_SWEEP_FAR_SIDE)
+        return handover - OLO_FOLIAGE_SWEEP_FAR_SIDE <= 0.5 + OLO_FOLIAGE_SWEEP_OVERLAP;
     if (foliageSolidFade(lodTransition0))
         return isAuthoredMesh ? handover >= 0.5 - OLO_FOLIAGE_SWEEP_OVERLAP : handover <= 0.5 + OLO_FOLIAGE_SWEEP_OVERLAP;
     return foliageLodKeep(isAuthoredMesh, handover, fragCoord, instanceSeed, foliageStochasticCoverage(lodTransition0));
@@ -315,23 +376,13 @@ bool foliageDensityKeep(float densityAlpha, vec2 fragCoord, float instanceSeed)
     return foliageLodDither(fragCoord, fract(instanceSeed + 0.5), true) < densityAlpha;
 }
 
-// The fade lane of an instance row. Ground cover (FoliageRenderer::UpdateGroundCover)
-// packs the ground's normal into it from 2 up, and is never faded there itself.
-float foliageInstanceFade(float lane)
-{
-    return lane >= 2.0 ? 1.0 : lane;
-}
-
 // A short plant is lit like the ground it stands on: with its own upright normal a
-// tuft glows on a slope that lies in its own shade.
-vec3 foliageGroundLitNormal(float lane, vec3 normal)
+// tuft glows on a slope that lies in its own shade. `ground` is zero for every plant that is
+// not ground cover (oloTreeGroundNormal).
+vec3 foliageGroundLitNormal(vec3 ground, vec3 normal)
 {
-    if (lane < 2.0)
+    if (dot(ground, ground) < 0.5)
         return normal;
-    float code = lane - 2.0;
-    float z = floor(code / 256.0);
-    vec2 side = vec2(code - 256.0 * z, z) / 127.5 - 1.0;
-    vec3 ground = vec3(side.x, sqrt(max(1.0 - dot(side, side), 0.0)), side.y);
     return normalize(mix(normal, ground, 0.8));
 }
 

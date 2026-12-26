@@ -462,7 +462,7 @@ vec3 ComputeDeferredLitSplit(
     float snowRoughness = roughness; // what decides the glints, before the rain
 #endif
     atmosphereApplyWetness(albedo, roughness, N);
-    float cloudShadow = atmosphereCloudShadow(worldPos);
+    float sunVisibility = atmosphereSunVisibility(worldPos);
 
     bool enableIBL     = u_DeferredControls.x > 0.5;
     bool enableProbes  = u_DeferredControls.y > 0.5;
@@ -605,7 +605,7 @@ vec3 ComputeDeferredLitSplit(
 
         if (lightType == DIRECTIONAL_LIGHT)
         {
-            lightVisibility *= cloudShadow;
+            lightVisibility *= sunVisibility;
             // The contact shadow belongs to Lights[0] — the primary directional
             // light its march was aimed at (Scene packs directional lights first,
             // and the direction RenderPipeline uploads is that slot's).

@@ -70,6 +70,14 @@ layout(std140, binding = 10) uniform TerrainParams {
     // w > 0: the grid morph of a recipe terrain. w < 0: the finer mesh of rock ledges
     // (oloTerrainLedgeSegments), xyz = eye in the tile. 0 = neither.
     vec4 u_TerrainPatchMorph;
+    // The terrain's form (issue #2173): x = relief map bound (0/1), y = distance
+    // it is absent within, z = distance it is whole beyond, w = open-sky map
+    // bound (0/1). Packed by TerrainSurfaceShading::PackReliefParams.
+    vec4 u_TerrainReliefParams;
+    // Open ground past the material layers (issue #2173): x = drawn (0/1),
+    // y = distance it is absent within, z = distance it is alone beyond, w = the turf's layer.
+    // Packed by TerrainOpenGround::PackParams.
+    vec4 u_TerrainOpenGround;
 };
 
 #endif // TERRAIN_PARAMS_BLOCK_GLSL

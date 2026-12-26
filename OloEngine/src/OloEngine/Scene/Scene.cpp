@@ -41,6 +41,7 @@
 #include "OloEngine/Tilemap/Tileset.h"
 #include "OloEngine/Asset/VolumeAsset.h"
 #include "OloEngine/Core/Application.h"
+#include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Core/InputActionManager.h"
@@ -154,6 +155,8 @@
 #include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Terrain/TerrainSurfaceShading.h"
 #include "OloEngine/Terrain/TerrainTile.h"
+#include "OloEngine/Renderer/MountainShadeMap.h"
+#include "OloEngine/Terrain/TerrainOpenGround.h"
 #include "OloEngine/Terrain/TerrainStreamer.h"
 #include "OloEngine/Terrain/TerrainLodMetric.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
@@ -15668,6 +15671,7 @@ namespace OloEngine
         {
             OLO_PERF_SCOPE_AUTO("Submit3D::TerrainAndWater");
             ++m_TerrainFrameCounter;
+            MountainGround mountains; // whose ridges take each other's sun away (issue #2173)
 
             auto terrainView = m_Registry.view<TransformComponent, TerrainComponent>();
             for (auto entity : terrainView)
@@ -15780,6 +15784,12 @@ namespace OloEngine
                             terrain.m_Streamer->InitializeHorizon(terrain.m_TerrainData, extent, terrain.m_HeightScale);
                         }
 
+                        // What the mountain looks like beyond the ground it is played
+                        // on (issue #2173). Loaded here, by a view: a server has no
+                        // use for it, and nothing in it is a height.
+                        if (auto form = terrain.m_TerrainData->LoadForm(terrain.m_HeightScale); form && !form->UploadToGPU())
+                            terrain.m_TerrainData->SetForm(nullptr);
+
                         // Build chunks + quadtree
                         const bool firstBuild = !terrain.m_ChunkManager;
                         if (firstBuild)
@@ -15847,18 +15857,24 @@ namespace OloEngine
                         }
                     }
 
+                    // Which layers the form's rock and scree go to.
+                    const TerrainFormLayers formLayers = terrain.m_TerrainData ? terrain.m_TerrainData->ResolveFormLayers(terrain.m_Material.get())
+                                                                               : TerrainFormLayers{};
+
                     // A committed grade updates only chunks and weights in
                     // the footprint. Its collision body was updated in place.
                     if (terrain.m_ChunkManager && terrain.m_TerrainData)
                     {
                         const glm::vec2 extent{ terrain.m_WorldSizeX, terrain.m_WorldSizeZ };
-                        const auto edited = UniteHeightRegions(terrain.m_ChunkManager->RefreshEditedChunks(*terrain.m_TerrainData, extent, terrain.m_HeightScale),
-                                                               terrain.m_AutoSplatRefreshRegion);
+                        const auto heights = terrain.m_ChunkManager->RefreshEditedChunks(*terrain.m_TerrainData, extent, terrain.m_HeightScale);
+                        if (heights)
+                            terrain.m_TerrainData->FollowFormEdit(*heights, terrain.m_HeightScale);
+                        const auto edited = UniteHeightRegions(heights, terrain.m_AutoSplatRefreshRegion);
                         if (edited && terrain.m_AutoMaterial && !terrain.m_AutoSplatNeedsRebuild && terrain.m_Material &&
                             terrain.m_Material->IsBuilt() && !terrain.m_LayerRules.IsEmpty())
                         {
                             TerrainGenerator::RefreshSplatmapRegion(*terrain.m_Material, *terrain.m_TerrainData, terrain.m_LayerRules,
-                                                                    glm::vec3(extent, terrain.m_HeightScale), *edited);
+                                                                    glm::vec3(extent, terrain.m_HeightScale), *edited, formLayers);
                             terrain.m_AutoSplatRefreshRegion.reset();
                         }
                     }
@@ -15875,7 +15891,7 @@ namespace OloEngine
                         TerrainGenerator::GenerateSplatmap(
                             *terrain.m_Material, *terrain.m_TerrainData, terrain.m_LayerRules,
                             terrain.m_SplatmapGenResolution,
-                            terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale);
+                            terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale, formLayers);
                         terrain.m_AutoSplatNeedsRebuild = false;
                         terrain.m_AutoSplatRefreshRegion.reset();
                         if (terrain.m_Streamer && terrain.m_TerrainData->GetRecipe())
@@ -15899,7 +15915,8 @@ namespace OloEngine
                     {
                         terrain.m_Streamer->Update(glm::vec3(0.0f), m_TerrainFrameCounter);
                         if (terrain.m_AutoMaterial && terrain.m_Material && terrain.m_Material->IsBuilt() && !terrain.m_LayerRules.IsEmpty())
-                            terrain.m_Streamer->PrepareHorizonWeights(terrain.m_LayerRules);
+                            terrain.m_Streamer->PrepareHorizonWeights(terrain.m_LayerRules, formLayers);
+                        mountains = terrain.m_Streamer->GetMountainGround(GetWorldTransform(entity));
                     }
 
                     // ── Adaptive virtual texturing (issue #715) ──
@@ -16089,6 +16106,8 @@ namespace OloEngine
                     }
                 }
             }
+            if (Renderer3D::IsPrimaryViewFrame())
+                MountainShadeMap::SetGround(mountains);
 
             // ── Foliage instancing ──
             {
@@ -16138,6 +16157,8 @@ namespace OloEngine
                     foliage.m_Renderer->SetTerrainTransform(
                         GetWorldTransform(entity));
 
+                    // Asked for by someone, as opposed to found out below: then it is done in full.
+                    const bool rebuildAsked = foliage.m_NeedsRebuild;
                     if (terrain.m_TerrainData && foliage.m_Renderer->HasTerrainSourceChanges(
                                                      *terrain.m_TerrainData, terrain.m_Material.get(),
                                                      terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale))
@@ -16159,12 +16180,16 @@ namespace OloEngine
                         Renderer3D::CountSceneAdvance(Renderer3D::SceneAdvanceStep::FoliageWorld);
                         if (foliage.m_NeedsRebuild && terrain.m_TerrainData)
                         {
-                            foliage.m_NeedsRebuild = !foliage.m_Renderer->RequestRebuild(
-                                foliage.m_Layers,
-                                *terrain.m_TerrainData,
-                                terrain.m_Material.get(),
-                                terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
-                                terrain.m_StreamingEnabled ? nullptr : terrain.m_Streamer.get());
+                            // A trail that was cut, or taken back, changes a few chunks of the forest.
+                            const bool edited = !rebuildAsked && foliage.m_Renderer->TryEditClearings(
+                                                                     foliage.m_Layers, *terrain.m_TerrainData, terrain.m_Material.get(),
+                                                                     terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale);
+                            foliage.m_NeedsRebuild = !edited && !foliage.m_Renderer->RequestRebuild(
+                                                                    foliage.m_Layers,
+                                                                    *terrain.m_TerrainData,
+                                                                    terrain.m_Material.get(),
+                                                                    terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
+                                                                    terrain.m_StreamingEnabled ? nullptr : terrain.m_Streamer.get());
                         }
 
                         foliage.m_Renderer->AdvanceRebuild();
@@ -16543,7 +16568,35 @@ namespace OloEngine
                             if (const auto crowns = canopy ? canopy->Find(terrainData) : nullptr)
                             {
                                 macroMapID = crowns->GetRHIHandle();
-                                terrainUBOData.MacroParams = canopy->Parameters(horizon);
+                                terrainUBOData.MacroParams = canopy->Parameters(horizon, Levers::FoliageNoFarLevels() ? 0.0f : Renderer3D::GetCullPixelScale());
+                            }
+
+                            // The terrain's form (issue #2173). A horizon tile has its own
+                            // maps; the recipe and the ground's tile are the terrain's.
+                            TerrainFormBindings formBindings;
+                            if (const auto form = terrainData ? terrainData->GetForm() : nullptr)
+                            {
+                                if (const auto relief = form->GetReliefMap())
+                                    formBindings.Relief = relief->GetRHIHandle();
+                                if (const auto shares = form->GetSharesMap())
+                                    formBindings.Shares = shares->GetRHIHandle();
+                                const auto& recipe = terrain.m_TerrainData ? terrain.m_TerrainData->GetRecipe() : terrainData->GetRecipe();
+                                const TerrainFormSource source = recipe && recipe->Form ? *recipe->Form : TerrainFormSource{};
+                                terrainUBOData.ReliefParams = TerrainSurfaceShading::PackReliefParams(
+                                    formBindings.Relief.IsValid(), source.NearMetres, source.FarMetres, formBindings.Shares.IsValid());
+
+                                const auto cover = form->GetCoverMap();
+                                if (source.Ground && cover && formBindings.Shares.IsValid() && terrain.m_TerrainData &&
+                                    terrain.m_TerrainData->GetFormLayers().Turf >= 0)
+                                {
+                                    if (const auto& detail = terrain.m_TerrainData->LoadGroundDetail())
+                                    {
+                                        formBindings.Cover = cover->GetRHIHandle();
+                                        formBindings.GroundDetail = detail->GetRHIHandle();
+                                        terrainUBOData.OpenGround =
+                                            TerrainOpenGround::PackParams(terrain.m_TerrainData->GetFormLayers().Turf, source.Ground->NearMetres, source.Ground->FarMetres);
+                                    }
+                                }
                             }
 
                             // Virtual texturing (issue #715). PER TERRAIN, not per
@@ -16628,7 +16681,7 @@ namespace OloEngine
                                     tileModel, gpuUBO, entityID,
                                     gpuQuadtree->GetDrawArgsHandle(),
                                     gpuQuadtree->GetVisibleNodesHandle(),
-                                    vtBindings, macroMapID);
+                                    vtBindings, macroMapID, formBindings);
                                 if (packet)
                                     Renderer3D::SubmitPacket(packet);
 
@@ -16662,7 +16715,7 @@ namespace OloEngine
                                         terrainShader,
                                         heightmapID, tileSplatmapID, tileSplatmap1ID,
                                         tileAlbedoArrayID, tileNormalArrayID, tileArmArrayID,
-                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID);
+                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID, formBindings);
                                     if (packet)
                                         Renderer3D::SubmitPacket(packet);
                                 }
@@ -16688,7 +16741,7 @@ namespace OloEngine
                                         terrainShader,
                                         heightmapID, tileSplatmapID, tileSplatmap1ID,
                                         tileAlbedoArrayID, tileNormalArrayID, tileArmArrayID,
-                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID);
+                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID, formBindings);
                                     if (packet)
                                         Renderer3D::SubmitPacket(packet);
                                 }
@@ -17009,7 +17062,7 @@ namespace OloEngine
                     // quietly followed the observer would produce a plausible
                     // set that is not the frozen one.
                     foliage.m_Renderer->DispatchMainViewCulling(Renderer3D::GetCullViewProjectionMatrix(),
-                                                                Renderer3D::GetCullViewPosition());
+                                                                Renderer3D::GetCullViewPosition(), Renderer3D::GetCullPixelScale());
 
                     auto layerInfos = foliage.m_Renderer->GetActiveLayerDrawInfo(&Renderer3D::GetCullViewProjectionMatrix());
                     for (const auto& layer : layerInfos)
@@ -17025,6 +17078,8 @@ namespace OloEngine
                             impostor.StartDistance = layer.ImpostorStartDistance;
                             impostor.TransitionBand = layer.ImpostorTransitionBand;
                             impostor.Radius = layer.ImpostorRadius;
+                            impostor.HalfWidth = layer.ImpostorHalfWidth;
+                            impostor.FarLevel = layer.ImpostorFarLevel;
                             impostor.Center = layer.ImpostorCenter;
                         }
 
@@ -17050,6 +17105,15 @@ namespace OloEngine
                         leaf.TransmissionAmbient = layer.LeafTransmissionAmbient;
                         leaf.SnowBySlope = layer.SnowBySlope;
 
+                        Renderer3D::FoliageLadder ladder;
+                        ladder.Level = layer.Level;
+                        ladder.MiddleStart = layer.MiddleHandoverStartDistance;
+                        ladder.MiddleEnd = layer.MiddleHandoverEndDistance;
+                        ladder.MeshStart = layer.MeshHandoverStartDistance;
+                        ladder.MeshEnd = layer.MeshHandoverEndDistance;
+                        ladder.CardNormalLane = layer.CardNormalLane;
+                        ladder.ScreenReach = layer.ScreenReach;
+
                         Renderer3D::DrawFoliageLayer(
                             layer.VertexArrayID, layer.BaseIndex, layer.IndexCount, layer.InstanceCount,
                             layer.AlbedoTextureID,
@@ -17063,15 +17127,14 @@ namespace OloEngine
                             entityID,
                             impostor,
                             leaf,
-                            layer.IsAuthoredMesh,
-                            layer.MeshHandoverStartDistance, layer.MeshHandoverEndDistance, layer.WindWeights,
+                            ladder,
+                            layer.WindWeights,
                             layer.InteractionResponse,
                             layer.IndirectBufferID, layer.IndirectOffsetBytes,
                             // LOD transitions + coverage-preserving density
                             // (issue #1237), packed by FoliageRenderer.
                             layer.LodTransition0, layer.LodTransition1,
-                            // The far card's normal lane (#1533).
-                            layer.CardNormalLane, layer.PlantParent, layer.PlantTable, layer.FirstInstance);
+                            layer.PlantParent, layer.PlantTable, layer.FirstInstance);
                     }
                 }
             }

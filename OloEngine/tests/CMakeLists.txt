@@ -392,6 +392,9 @@ add_executable(OloEngine-Tests
 		Asset/TextureSourcePathResolutionTest.cpp
 		Rendering/FoliageImpostorPlacementTest.cpp
 		Rendering/FoliageLodTransitionContractTest.cpp
+		Rendering/FoliageClearingEditTest.cpp
+		Rendering/FoliageTileResidencyTest.cpp
+		Rendering/FoliageTreeTableTest.cpp
 		Rendering/FoliageCullStreamSizingContractTest.cpp
 		Rendering/FoliageShadowInvalidationContractTest.cpp
 		Rendering/FoliageAuthoredMeshContractTest.cpp
@@ -1025,6 +1028,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/FoliageVsmCardCutoverEvidenceTest.cpp
         Rendering/PropertyTests/FoliageGPUCullEvidenceTest.cpp
         Rendering/PropertyTests/FoliageStableCompactionTest.cpp
+        Rendering/PropertyTests/FoliageTreeTableShaderTest.cpp
         Rendering/PropertyTests/ShadowAtlasFoliageCullEvidenceTest.cpp
         Rendering/PropertyTests/FoliageVsmCacheVisualEvidenceTest.cpp
         Rendering/PropertyTests/FoliageWindEvidenceTest.cpp
@@ -1374,7 +1378,10 @@ add_executable(OloEngine-Tests
 		Terrain/ElevationImportTest.cpp
 		Terrain/GeoTiffInventoryTest.cpp
 		Terrain/ForestTest.cpp
+		Terrain/FoliageKindsTest.cpp
 		Terrain/KestrelSliceTerrainTest.cpp
+		Terrain/TerrainFormTest.cpp
+		Terrain/TerrainSunVisibilityTest.cpp
 		Asset/KestrelArtPipelineTest.cpp
 		# Morph Target Tests
 		MorphTargetTest.cpp

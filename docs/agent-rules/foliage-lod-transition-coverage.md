@@ -109,8 +109,8 @@ filter averages them.
 
 - `OloEngine/src/OloEngine/Terrain/Foliage/FoliageLodTransition.h` — the math, and its GLSL twin
   `OloEditor/assets/shaders/include/FoliageLodTransition.glsl`. Every consumer compiles the same
-  functions: four vertex stages, three fragment stages and `FoliageInstanceCull.comp`, which drops a
-  row exactly where the vertex stages would have drawn it at alpha zero.
+  functions: four vertex stages, three fragment stages and `FoliagePlantMark.comp`, which drops a
+  plant exactly where the vertex stages would have drawn it at alpha zero.
 - `OloEngine/tests/Rendering/FoliageLodTransitionContractTest.cpp` — the contracts above.
 - `KestrelClearPictureVisualEvidence` (`OLO_KESTREL_CLEAR_PICTURE_PART=trees`) — the solid fade against the
   dither, as a film and as a count of single-pixel holes.

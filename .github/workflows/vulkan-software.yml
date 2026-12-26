@@ -59,7 +59,7 @@ on:
         # Diagnostic only (#1556), the scene step's twin of gtest_filter. Empty
         # keeps OloEngine/tests/vulkan_scene_filter.txt. The scene gate lists the cases from the
         # SAME filter, so a narrower one is a smaller required set, not a red.
-        # An override runs whole in scene shard 1; shard 2 builds and stops.
+        # An override runs whole in scene shard 1; the others build and stop.
         description: 'scene-suite gtest filter override (empty = the nightly filter)'
         type: string
         default: ''
@@ -169,22 +169,26 @@ jobs:
       contents: read
       # List cache usage and retract an over-budget vcpkg save.
       actions: write
-    name: Windows / Mesa lavapipe (software Vulkan) ${{ matrix.shard }}/2
+    name: Windows / Mesa lavapipe (software Vulkan) ${{ matrix.shard }}/${{ strategy.job-total }}
     runs-on: windows-2025
-    # TWO JOBS SPLIT THE SCENE SUITE (#1905). One job ran past its 150-minute
-    # scene step on slow hosted runners, which vary ~3x from night to night.
+    # SEVERAL JOBS SPLIT THE SCENE SUITE (#1905).
     # scripts/vulkan_scene_shards.py gives each job whole suites, balanced by
     # the measured seconds in OloEngine/tests/vulkan_scene_weights.json, and
     # each job's gate proves it listed exactly its own share of the filter.
     # Shard 1 also runs the L7 Vulkan suites and banks the vcpkg cache.
-    # A third shard is a matrix entry plus OLO_SCENE_SHARDS.
+    #
+    # THE MATRIX LIST IS THE ONLY PLACE THE SHARD COUNT IS WRITTEN: add the next
+    # number to it. Five keep a shard's tests at ~19 minutes on a median hosted
+    # runner and ~48 on the slowest one seen (2.5x), beside ~30 minutes of
+    # checkout and build. When a shard's printed estimate passes ~24 minutes, it
+    # reaches an hour on that runner: add a shard.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4, 5]
     env:
       OLO_SCENE_SHARD: ${{ matrix.shard }}
-      OLO_SCENE_SHARDS: '2'
+      OLO_SCENE_SHARDS: ${{ strategy.job-total }}
     # Under GitHub's 360-minute hosted limit on purpose (#1705): runs that
     # reached it lost their test XML, because nothing after the cancel got to
     # run. A cancel at 345 runs the `always()` upload steps with 15 minutes in
@@ -593,17 +597,13 @@ jobs:
       # Keep the groom suite in this process. Its Forward case after the other
       # raster paths exercises scene and pipeline state across scene changes (#1666).
       #
-      # 150 MINUTES A SHARD, measured on this step's own runs (#1905). The 310
-      # cases took 76.6 min (nightly 2026-12-09) and 128.0 min (2026-12-10) in
-      # one job; on 2026-12-12 the runner was ~3x slower than on 12-10 and the
-      # limit stopped the step after 84 of them. #1905 cut the frames lavapipe
-      # spent on work no assertion reads, which brought the whole suite to ~86
-      # min at 12-10's speed, and PR #2023's 2.41x runner still stopped it
-      # after 252 of 334. Split in two by measured time, a shard is ~43 min at
-      # 12-10's speed: ~104 min on a 2.41x runner, ~132 min on a 3.06x one.
-      # Before adding a scene suite to the filter, time it on lavapipe and give
-      # it a weight in OloEngine/tests/vulkan_scene_weights.json
-      # (docs/agent-rules/lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md).
+      # 150 MINUTES IS A HANG GUARD, NOT THE BUDGET: a shard's tests stay under
+      # about an hour on the slowest runner seen (the matrix comment above has the
+      # figures). When the suite outgrows that, add a shard; never raise this.
+      # A suite added to the filter needs a weight in
+      # OloEngine/tests/vulkan_scene_weights.json; the gate below names a missing
+      # one with the seconds this step measured. Before adding a slow one, read
+      # docs/agent-rules/lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md.
       - name: Run the scene suite on the windowless Vulkan context (lavapipe)
         # A dispatched filter override runs whole in shard 1.
         if: ${{ !cancelled() && (matrix.shard == 1 || !inputs.scene_gtest_filter) }}
@@ -667,8 +667,8 @@ jobs:
           # one, and every shard checks that against the same partition: each
           # case of the filter is required in exactly one job.
           if (-not $env:OLO_SCENE_FILTER_OVERRIDE) {
-            python ..\scripts\vulkan_scene_shards.py --listing ..\test_results\vulkan_scene_all_cases.txt @shardArgs --check ..\test_results\vulkan_scene_cases.txt
-            if ($LASTEXITCODE -ne 0) { Write-Error "shard $env:OLO_SCENE_SHARD did not list exactly its share of the scene filter"; exit 1 }
+            python ..\scripts\vulkan_scene_shards.py --listing ..\test_results\vulkan_scene_all_cases.txt @shardArgs --check ..\test_results\vulkan_scene_cases.txt --report ..\test_results\vulkan_scene.xml
+            if ($LASTEXITCODE -ne 0) { Write-Error "shard $env:OLO_SCENE_SHARD did not list exactly its share of the scene filter, or a suite has no weight"; exit 1 }
           }
           $suites = Get-Content ..\test_results\vulkan_scene_cases.txt | Where-Object { $_ -match '^([A-Za-z_][A-Za-z0-9_/]*)\.(\s+#.*)?$' } | ForEach-Object { $Matches[1] } | Select-Object -Unique
           if (-not $suites) { Write-Error "the scene filter selected no suite"; exit 1 }
@@ -750,12 +750,8 @@ jobs:
         uses: ./.github/actions/red-streak-alert
         with:
           workflow: vulkan-software.yml
-          jobs: |
-            Windows / Mesa lavapipe (software Vulkan) 1/2
-            Windows / Mesa lavapipe (software Vulkan) 2/2
-          # The one job before the scene shards (#1905): the nights before
-          # the split still count toward, and end, a streak.
-          legacy-jobs: Windows / Mesa lavapipe (software Vulkan)
+          # Every shard of the run, however many it had.
+          job-prefix: Windows / Mesa lavapipe (software Vulkan)
           result: ${{ needs.lavapipe.result }}
           timeout-minutes: 345
           threshold: 2
