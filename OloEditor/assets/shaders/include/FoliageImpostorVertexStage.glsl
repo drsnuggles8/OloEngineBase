@@ -18,7 +18,7 @@
 //   location 0  vec3  v_CardWorld       location 5  float v_Rotation
 //   location 1  vec3  v_PivotWorld      location 6  vec3  v_PrevCardWorld
 //   location 2  float v_MeshCoverage    location 7  float v_Radius
-//   location 4  float v_AlphaCutoff
+//   location 4  float v_AlphaCutoff     location 10 vec3  v_CardSway
 // (location 3 was an unread tint; retired — the atlas albedo has the tint
 // baked in, and re-applying it was the double-tint bug the sampling include's
 // comment warns about. Location 2 was an unread uv and now carries the
@@ -77,6 +77,9 @@ layout(location = 8) out float v_WindDisplacement;
 layout(location = 9) out vec3 v_InstanceTint;
 #endif
 layout(location = 7) out float v_Radius;    // WORLD-space card radius (object radius * scale)
+// How far wind and interaction moved this point of the card. v_CardWorld has it, v_PivotWorld
+// does not: the baked pictures are looked up where the card stood at rest.
+layout(location = 10) out vec3 v_CardSway;
 // This plant's authored-mesh share (issue #1233). The impostor is the FAR side
 // of the hand-over, so it keeps the pixels the near mesh does not.
 layout(location = 2) out float v_MeshCoverage;
@@ -92,6 +95,16 @@ layout(location = 3) out vec2 v_LodSeedFade;
 // writes this stage's depth and Foliage_Impostor.glsl re-tests it at GL_LEQUAL.
 // See FoliageInstanceVertexStage.glsl for why that needs `invariant`.
 invariant gl_Position;
+
+// How high a point of the card lies on the stem: 0 at the foot, 1 at the tip. `anchor` is the
+// card centre's own height, `size` the plant's. Seen from high above the stem has no length on
+// the card; the card then moves as one piece.
+float foliageCardStemHeight(vec3 point, vec3 centre, vec3 eye, float anchor, float size)
+{
+    vec3 view = normalize(eye - centre);
+    vec3 stem = vec3(0.0, 1.0, 0.0) - view * view.y;
+    return anchor + dot(point - centre, stem) / (max(dot(stem, stem), 0.25) * max(size, 1.0e-4));
+}
 
 void main()
 {
@@ -191,25 +204,23 @@ void main()
     // as a placement bug rather than an anchoring one.
     vec3 cardCenter = instWorld + foliageInstanceRotation(rotation) * u_ImpostorAnchor.xyz * (height * scale);
 
-    // Far field retains coherent whole-card trunk/branch motion. Fine leaf
-    // flutter is baked away; the near mesh remains its detailed consumer.
-    float influence = dot(u_WindWeights.xyz, vec3(1.0)) > 0.0 ? 0.5 : 0.15;
-    FoliageDeformation sway = foliageDeform(vec3(0.0), vec3(0.0, influence, 0.0), plant.positionScale.xyz, plant.windPhase,
-                                            plantParent.current, plant.previousModel, plant.previousPositionScale.xyz);
-    vec3 cardCenterCur = cardCenter + mat3(plantParent.current) * sway.Current;
+    // The card leans as the mesh it takes over from: its foot stands, its tip moves as far as
+    // the mesh's tip, and in between it is a straight line where the mesh bends (issue #2094).
+    // Fine leaf flutter is baked away; the near mesh remains its detailed consumer.
+    FoliageDeformation tipSway = foliageDeform(vec3(0.0), vec3(0.0, 1.0, 0.0), plant.positionScale.xyz, plant.windPhase,
+                                               plantParent.current, plant.previousModel, plant.previousPositionScale.xyz);
     vec3 prevInstWorld = (plant.previousModel * vec4(plant.previousPositionScale.xyz, 1.0)).xyz;
     float previousSize = plant.previousRotationHeight.y * plant.previousPositionScale.w * lodScalePrev;
     vec3 cardCenterPrev = prevInstWorld +
-                          foliageInstanceRotation(plant.previousRotationHeight.x) * u_ImpostorAnchor.xyz * previousSize +
-                          mat3(plant.previousModel) * sway.Previous;
+                          foliageInstanceRotation(plant.previousRotationHeight.x) * u_ImpostorAnchor.xyz * previousSize;
 
     // Camera-facing basis. u_CameraPosition is treated in the same space as the
     // render-relative pivot (renderOrigin ~ 0 for authored scenes) — matches the
     // existing foliage distance/fade convention.
     #ifdef OLO_FOLIAGE_SHADOW
-    vec3 toCam = u_MeshViewPos.xyz - cardCenterCur;
+    vec3 toCam = u_MeshViewPos.xyz - cardCenter;
 #else
-    vec3 toCam = u_CameraPosition - cardCenterCur;
+    vec3 toCam = u_CameraPosition - cardCenter;
 #endif
     // The card is a square around the plant's bounding sphere, and a conifer fills a third of it. Cut it
     // down to the upright cylinder around the plant, as it looks from here (#2093): the fragments
@@ -229,7 +240,10 @@ void main()
     }
 #endif
     vec2 offset = (a_TexCoord - 0.5) * (2.0 * radius) * cardCrop;
-    vec3 cardWorld = foliageImpostorPoint(cardCenterCur, cardCenterCur + toCam, offset);
+    vec3 cardWorld = foliageImpostorPoint(cardCenter, cardCenter + toCam, offset);
+    v_CardSway = mat3(plantParent.current) * tipSway.Current *
+                 foliageCardStemHeight(cardWorld, cardCenter, cardCenter + toCam, u_ImpostorAnchor.y, height * scale);
+    cardWorld += v_CardSway;
     // Carry the previous main eye explicitly. VP alone cannot recover an
     // orthographic eye; a current-eye fallback loses camera-facing history.
     // The plant can change height or scale even when its LOD stays fixed.
@@ -237,10 +251,12 @@ void main()
     // The crop is this frame's on both, or a card cropped further would look like it moved.
     vec2 previousOffset = (a_TexCoord - 0.5) * (2.0 * u_ImpostorParams1.y * previousSize) * cardCrop;
     vec3 cardWorldPrev = foliageImpostorPoint(cardCenterPrev, u_PrevMeshViewPos.xyz, previousOffset);
+    cardWorldPrev += mat3(plant.previousModel) * tipSway.Previous *
+                     foliageCardStemHeight(cardWorldPrev, cardCenterPrev, u_PrevMeshViewPos.xyz, u_ImpostorAnchor.y, previousSize);
 
     // The card's side of the solid hand-over's line: the same height, on the same
     // plane, the mesh stages find through the view ray (foliageSweepCoordinate).
-    v_MeshCoverage = foliageHandover(u_LodTransition0, levelShare, cardWorld, instWorldPivot, cardCenterCur + toCam, height * scale);
+    v_MeshCoverage = foliageHandover(u_LodTransition0, levelShare, cardWorld, instWorldPivot, cardCenter + toCam, height * scale);
 
 #ifndef OLO_FOLIAGE_SHADOW
     // A rock face is half in the ground, and the flat card through its middle would lose what
@@ -253,11 +269,11 @@ void main()
     v_CardWorld = cardWorld;
     #ifndef OLO_FOLIAGE_SHADOW
     v_PrevCardWorld = cardWorldPrev;
-    v_WindDisplacement = clamp(length(sway.Current) / max(abs(u_WindStrength) * 2.5, 1e-5), 0.0, 1.0);
+    v_WindDisplacement = clamp(length(v_CardSway) / max(abs(u_WindStrength) * 2.5, 1e-5), 0.0, 1.0);
     vec3 baseSafe = max(u_FoliageBaseColor, vec3(1e-4));
     v_InstanceTint = clamp(plant.tint / baseSafe, vec3(0.5), vec3(1.5));
 #endif
-    v_PivotWorld = cardCenterCur;
+    v_PivotWorld = cardCenter;
     v_AlphaCutoff = u_AlphaCutoff;
     v_Rotation = rotation;
     v_Radius = radius; // world-space half-size, needed by the fragment's virtual-plane UV

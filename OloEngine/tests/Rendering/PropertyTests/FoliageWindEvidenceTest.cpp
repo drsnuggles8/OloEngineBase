@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <iostream>
 #include <string>
 #include <vector>
 
@@ -448,6 +449,71 @@ namespace OloEngine::Tests
         }
         EXPECT_GT(covered, 20u) << "positive control rendered no foliage shadow";
         EXPECT_LE(maximumDifference, 1e-6f) << "null-albedo shadow depends on the previous atlas alpha";
+    }
+
+    // A tree keeps its sway where a card takes over from its mesh: the card's tip moves as far as
+    // the mesh's, and its foot stands. A card that slid as one piece moved half as far.
+    TEST_F(FoliageWindEvidenceTest, ACardLeansLikeTheMeshItReplaces)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        struct MockClock
+        {
+            ~MockClock()
+            {
+                Time::ClearMockTime();
+            }
+        } clock;
+        auto& settings = Renderer3D::GetRendererSettings();
+        settings.Path = RenderingPath::Deferred;
+        settings.Deferred.MSAASampleCount = 1;
+        Renderer3D::ApplyRendererSettings();
+        auto& foliage = m_TerrainEntity.GetComponent<FoliageComponent>();
+        auto& pines = foliage.m_Layers[0];
+        pines.WindBranchWeight = 0.0f;
+        pines.WindLeafWeight = 0.0f;
+        pines.UseImpostor = true;
+        pines.ImpostorFramesPerAxis = 4;
+        pines.ImpostorAtlasResolution = 1024;
+        EditorCamera camera(60.0f, static_cast<f32>(kWidth) / kHeight, 0.5f, 2000.0f);
+        camera.SetViewportSize(kWidth, kHeight);
+        camera.SetPose({ 128.0f, 16.0f, 190.0f }, 0.0f, 0.06f);
+        // How far the slowest and the fastest twentieth of the moving pixels go in a step.
+        struct Reach
+        {
+            f32 Foot = 0.0f;
+            f32 Tip = 0.0f;
+        };
+        const auto measure = [&](bool mesh)
+        {
+            pines.UseAuthoredMesh = true;
+            pines.MeshFadeStartDistance = mesh ? 380.0f : 1.0f;
+            pines.MeshViewDistance = mesh ? 390.0f : 2.0f;
+            foliage.m_NeedsRebuild = true;
+            f32 time = 4.0f;
+            Time::SetMockTime(time);
+            RunEditorFrames(camera, 6);
+            time += 1.0f / 15.0f;
+            Time::SetMockTime(time);
+            RunEditorFrames(camera, 1);
+            const auto velocity = Velocity();
+            std::vector<f32> moved;
+            for (sizet i = 0; i + 3 < velocity.size(); i += 4)
+            {
+                if (const f32 length = std::hypot(velocity[i], velocity[i + 1]); length > 1e-5f)
+                    moved.push_back(length);
+            }
+            EXPECT_GT(moved.size(), 2000u);
+            if (moved.empty())
+                return Reach{};
+            std::ranges::sort(moved);
+            return Reach{ moved[moved.size() / 20], moved[moved.size() * 19 / 20] };
+        };
+        const Reach mesh = measure(true);
+        const Reach card = measure(false);
+        std::cout << "[CardLean] mesh foot " << mesh.Foot << " tip " << mesh.Tip << ", card foot " << card.Foot << " tip " << card.Tip << '\n';
+        ASSERT_GT(mesh.Tip, 0.0f);
+        EXPECT_NEAR(card.Tip / mesh.Tip, 1.0f, 0.25f);
+        EXPECT_LT(card.Foot, 0.4f * card.Tip) << "the card's foot slides over the ground";
     }
 
     TEST_F(FoliageWindEvidenceTest, ShadowImpostorAndLodResetFollowTheDeformation)
