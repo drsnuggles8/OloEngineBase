@@ -85,6 +85,8 @@ Rules for a change here:
   reads what the window's view has measured and fixes it for every tile. A view of its own would keep what
   its first frame measured, because time stands still, and each tile another value. The two effects are
   measured from the middle of a frame, which a tile does not have.
+- **A picture is composed for SDR, whatever the window shows** (`PostProcessSettings::ComposeForSdr`). Read
+  back from an HDR window's composition, every highlight over UI white would be the same white.
 - **A film goes by real seconds, the keys by a tenth of a second a frame at most** (`Mode::kLongestMove`): a
   slow computer films a flight of 20 seconds in 20 seconds.
 - **Borrow the clock's speed** (`SetSimulationSpeedCommand::Borrowed`): the speed a pause resumes at is the

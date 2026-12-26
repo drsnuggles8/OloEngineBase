@@ -22,6 +22,7 @@
 #include "RendererAttachedTest.h"
 #include "TestRenderBackend.h"
 
+#include "OloEngine/Renderer/DisplayOutput.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/PngWriter.h"
@@ -261,6 +262,8 @@ namespace OloEngine::Tests
                 Renderer3D::SetMemoryBudgetOverride(std::nullopt);
                 Renderer3D::ResetMemoryAdmission();
             }
+            if (m_DisplaySet)
+                DisplayOutput::Reset();
             RendererAttachedTest::TearDown();
         }
 
@@ -274,6 +277,7 @@ namespace OloEngine::Tests
         bool m_Reduced = false;
         bool m_DeviceHasSamples = false;
         bool m_BudgetSet = false;
+        bool m_DisplaySet = false;
     };
 
     TEST_P(ScenePictureCaptureTest, APictureIsTheViewAtAnySizeInOnePieceOrInTiles)
@@ -364,6 +368,49 @@ namespace OloEngine::Tests
         ASSERT_EQ(darker.size(), one.size());
         EXPECT_GT(levels(one), 30.0) << "the control: it is not black";
         EXPECT_LT(levels(darker), 0.8 * levels(one));
+    }
+
+    // While the window is composed for an HDR display the picture is the one an SDR window gives.
+    // No display changes: the mode is what the windowless context selects (DisplayOutputEvidenceTest).
+    TEST_P(ScenePictureCaptureTest, APictureTakenBesideAnHdrWindowIsTheSdrPicture)
+    {
+        if (!m_DeviceHasSamples)
+            GTEST_SKIP() << "the device has no " << GetParam().Msaa << " samples";
+        Renderer3D::GetPostProcessSettings().Exposure = 4.0f; // bright enough for highlights
+        RunFrames(3);
+        const auto sdr = Take(1, 1, "sdr_window");
+        ASSERT_FALSE(sdr.empty());
+
+        m_DisplaySet = true;
+        DisplayOutputSettings settings;
+        settings.Preference = DisplayOutputPreference::HDR10;
+        settings.PeakNitsOverride = 1000.0f;
+        DisplayOutput::SetSettings(settings);
+        if (!TestRenderBackend::IsVulkanProcess())
+        {
+            DisplayCapabilities caps;
+            caps.BackendHasHdrRoute = caps.OffersHDR10 = true;
+            DisplayOutputSelection selection;
+            selection.Mode = DisplayOutputMode::HDR10;
+            DisplayOutput::PublishActive(selection, caps);
+        }
+        RunFrames(3);
+        ASSERT_TRUE(DisplayOutput::GetActiveMapping().IsHdr());
+        const auto brightest = [this]
+        {
+            const auto window = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite);
+            std::vector<f32> values;
+            if (window)
+                ReadbackRgbaFloat(window->GetColorAttachmentHandle(0), kWidth, kHeight, values);
+            return values.empty() ? 0.0f : *std::ranges::max_element(values);
+        };
+        EXPECT_GT(brightest(), 1.1f) << "the control: the window's frame holds what eight bits cannot";
+        const auto beside = Take(1, 1, "hdr_window");
+        ASSERT_EQ(beside.size(), sdr.size());
+        EXPECT_LT(Compare(sdr, beside).Mean, 0.5);
+        EXPECT_LT(Compare(sdr, beside).Share, 0.001);
+        RunFrames(1);
+        EXPECT_GT(brightest(), 1.1f) << "and the window stays as it was";
     }
 
     TEST_P(ScenePictureCaptureTest, SaysWhyItCannotTakeAPictureAndTidiesUpWhenItIsStopped)

@@ -250,6 +250,9 @@ namespace OloEngine
         // The mapping for the active mode and the current settings: what the
         // renderer uploads this frame.
         [[nodiscard]] static DisplayMapping GetActiveMapping() noexcept;
+        // The mapping one view composes with: the active one, or SDR's for a view whose frame is
+        // not presented (PostProcessSettings::ComposeForSdr).
+        [[nodiscard]] static DisplayMapping GetViewMapping(bool composeForSdr) noexcept;
 
         // The gamma of the composition space: PostProcessSettings::Gamma, the
         // value the tone map encoded with. The renderer publishes it every

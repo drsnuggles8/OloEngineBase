@@ -2614,9 +2614,11 @@ namespace OloEngine
             // backend selected and the user's current luminances.
             {
                 // The composition space's gamma is the one this tone map encodes
-                // with; the display encode decodes with the same value.
-                DisplayOutput::SetCompositionGamma(pp.Gamma);
-                const DisplayMapping display = DisplayOutput::GetActiveMapping();
+                // with; the display encode decodes with the same value. A view
+                // that is not presented has no say in it.
+                if (!pp.ComposeForSdr)
+                    DisplayOutput::SetCompositionGamma(pp.Gamma);
+                const DisplayMapping display = DisplayOutput::GetViewMapping(pp.ComposeForSdr);
                 gpu.DisplayMode = std::to_underlying(display.Mode);
                 gpu.DisplayPaperWhiteNits = display.PaperWhiteNits;
                 gpu.DisplayUIWhiteNits = display.UIWhiteNits;
@@ -3240,7 +3242,7 @@ namespace OloEngine
         config.ColorBlind = Accessibility::Get().ColorBlind;
         // What the presenting backend selected (VulkanContext publishes it after
         // every swapchain (re)creation; GL never leaves SDR).
-        config.HdrPostChain = DisplayOutput::GetActiveMapping().IsHdr();
+        config.HdrPostChain = DisplayOutput::GetViewMapping(post.ComposeForSdr).IsHdr();
 
         RGDeclarationKey passStates;
         if (passKeys)
