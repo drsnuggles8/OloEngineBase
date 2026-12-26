@@ -355,6 +355,13 @@ namespace
             for (const PartSpec& part : LoadAssetSpec(project / "Assets" / spec).Parts)
             {
                 SCOPED_TRACE(part.Mesh.ToStdString());
+                // Importing takes nearly all the time, and most models name no material with a picture on it (no person does).
+                std::ifstream file(fs::path(part.Mesh.ToStdString()), std::ios::binary);
+                const std::string text{ std::istreambuf_iterator<char>(file), {} };
+                ASSERT_FALSE(text.empty());
+                if (std::ranges::none_of(kPictures, [&text](const Picture& picture)
+                                         { return text.contains(picture.Material); }))
+                    continue;
                 const MeshImportResult result = MeshImporterRegistry::Get().Import(fs::path(part.Mesh.ToStdString()));
                 ASSERT_TRUE(result.Succeeded()) << result.Error;
                 const auto& vertices = result.Source->GetVertices();

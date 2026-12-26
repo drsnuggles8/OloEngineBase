@@ -5,7 +5,7 @@
 
 **Reasoned, not from a photograph of the time:** everything here, from the custom of the time (cane poles with flags in two or three colours); no licensed photograph of a gate was found.
 
-Not in the game yet: no definition names it, and `AssetRegistry.oar` does not list it (#2292).
+Not in the game yet: it is in `AssetRegistry.oar`, but no building definition or rule of play names it (#2292).
 
 Built to the [quality standard](../../../../docs/content/asset-quality-standard.md) from the kits in `Tools/ArtPipeline/`. What each
 part shows well and what it lacks is in the spec's `Notes`.

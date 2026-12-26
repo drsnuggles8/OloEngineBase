@@ -9,7 +9,7 @@ Pressed bales, 0.90 x 0.46 x 0.36 m, tied twice with wire, to soften a fall.
 
 **Reasoned, not from a photograph of the time:** everything here. Straw at towers and at the edge of race courses is known practice of those years; no licensed photograph of it was found.
 
-Not in the game yet: no definition names it, and `AssetRegistry.oar` does not list it (#2292).
+Not in the game yet: it is in `AssetRegistry.oar`, but no building definition or rule of play names it (#2292).
 
 Built to the [quality standard](../../../../docs/content/asset-quality-standard.md) from the kits in `Tools/ArtPipeline/`. What each
 part shows well and what it lacks is in the spec's `Notes`.

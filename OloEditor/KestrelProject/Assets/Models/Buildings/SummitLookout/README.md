@@ -9,7 +9,7 @@ References: [boarded front and roof timbers](../../../../docs/content/reference/
 [a summit in winter, 1963](../../../../docs/content/reference/lift-top-station-axamer-lizum-1963.jpg)
 ([authors and licences](../../../../docs/content/reference/NOTICE.md)). **Reasoned, not from a photograph of the time:** the cabin as a whole, and the sign's word GIPFELWACHT.
 
-Not in the game yet: no definition names it, and `AssetRegistry.oar` does not list it (#2292).
+Not in the game yet: it is in `AssetRegistry.oar`, but no building definition or rule of play names it (#2292).
 
 Built to the [quality standard](../../../../docs/content/asset-quality-standard.md) from the kits in `Tools/ArtPipeline/`. What each
 part shows well and what it lacks is in the spec's `Notes`.

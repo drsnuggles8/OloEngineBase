@@ -70,7 +70,7 @@ even rings (`Part.drawn`), because a reduced one shows corners against the snow.
 under the arm, and `PutOnSkis` steps into them. Owner, 25 December 2026: mostly on the shoulder, the other two mixed in.
 `TakeSkis` takes them down from a coach, `OnFoot` and `StandOnFoot` hide them. `<Body>OnFootLOD0` to `LOD2` are for whoever never has any with them,
 indoors for example: the same body without skis and poles. [../Props/SkiPair](../Props/SkiPair/README.md) has the skis and poles by
-themselves. `build_on_foot.py` makes both from the finished bodies in two seconds, without Blender; run it after `build_people.py`.
+themselves. The game does not use either yet: its people on foot are the usual bodies in clips that carry or hide the skis. `build_on_foot.py` makes both from the finished bodies in two seconds, without Blender; run it after `build_people.py`.
 
 `test_people.py` checks the exported files. Beyond what it checks, nine things go wrong easily, so look at them after a change:
 

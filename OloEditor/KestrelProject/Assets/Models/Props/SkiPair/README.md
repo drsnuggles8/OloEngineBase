@@ -8,7 +8,7 @@ What a guest carries, as models of their own (#2292): for a coach's rack, a wall
 They are the very skis and poles of the bodies in [../../People](../../People/README.md), so a guest can hang one up without a
 visible change. `build_on_foot.py` there takes them out of the finished bodies; it needs no Blender. Do not edit the files here.
 
-Not in the game yet: `AssetRegistry.oar` does not list them.
+Not in the game yet: they are in `AssetRegistry.oar`, but nothing places them.
 
 ## Provenance
 

@@ -697,7 +697,8 @@ namespace Kestrel::Tests
 
         // The lifts with their station models under snow, and the slopes' machines, signs and furniture, seen with the
         // cameras of their Blender pictures (D:/Presentations/Kestrel-assets/slopes), so that the two can lie side by side.
-        // One scene per process: OLO_KESTREL_INGAME_SCENE is rope_tow, t_bar, single_chair, double_chair or, without it, scenery.
+        // One scene per process: OLO_KESTREL_INGAME_SCENE is rope_tow, t_bar, single_chair, double_chair, buildings or,
+        // without it, scenery. buildings has the models nothing in the game places yet (#2292): rental, workshop, lookout and the small things.
         // The game draws the whole lift, its stations too (#2175); it has no snow variant of them yet.
         struct LiftScene
         {
@@ -775,7 +776,7 @@ namespace Kestrel::Tests
             const bool vulkan = *mode == "vulkan";
             const std::string wanted = Env::Get("OLO_KESTREL_INGAME_SCENE").value_or("scenery");
             const auto kind = std::ranges::find(kLiftScenes, std::string_view(wanted), &LiftScene::Key);
-            ASSERT_TRUE(kind != kLiftScenes.end() || wanted == "scenery") << wanted;
+            ASSERT_TRUE(kind != kLiftScenes.end() || wanted == "scenery" || wanted == "buildings") << wanted;
 
             VisualCaptureDevice device;
             ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL slopes in the start valley"));
@@ -804,7 +805,7 @@ namespace Kestrel::Tests
                     f32 X, Z, Yaw;
                     bool Tilted = false;
                 };
-                const Thing things[] = {
+                std::vector<Thing> things{
                     { terrace, "Buildings/SkiSchool/SkiSchoolSnow", 0.0f, -8.5f, 0.0f },
                     { terrace, "Props/TerraceTable/TerraceTableLaid", -2.6f, 1.0f, 12.0f, true },
                     { terrace, "Props/TerraceTable/TerraceTable", 1.2f, 0.2f, -6.0f, true },
@@ -841,24 +842,51 @@ namespace Kestrel::Tests
                     { guns, "Machines/Hydrant/HoseRunSnow", 0.0f, 2.35f, 0.0f, true },
                     { guns, "Machines/SnowGun/SnowGunIced", 2.6f, 3.4f, 150.0f, true },
                 };
+                if (wanted == "buildings")
+                {
+                    things = {
+                        { terrace, "Buildings/SkiRental/SkiRentalSnow", 0.0f, -4.0f, 0.0f },
+                        { terrace, "Props/SkiPair/SkiPairHickory", 5.7f, 1.6f, 20.0f },
+                        { terrace, "Piste/MapBoard/MapBoardSnow", -8.4f, 1.4f, 24.0f },
+                        { yard, "Buildings/Workshop/WorkshopSnow", 0.0f, -4.0f, 0.0f },
+                        { groomer, "Buildings/SummitLookout/SummitLookoutSnow", 0.0f, 0.0f, 0.0f },
+                        { piste, "Piste/RaceGate/RaceGateRed", -3.0f, 8.0f, 90.0f },
+                        { piste, "Piste/RaceGate/RaceGateBlue", 0.0f, 13.0f, 90.0f },
+                        { piste, "Piste/RaceGate/FinishBannerSnow", -4.0f, 19.0f, 90.0f },
+                        { piste, "Piste/StrawBales/StrawWallSnow", 3.6f, 15.0f, 90.0f },
+                    };
+                }
                 for (const Thing& thing : things)
                     ASSERT_NO_FATAL_FAILURE(PlaceAt(*scene, *device.Assets, thing.On, thing.Model, thing.X, thing.Z, thing.Yaw, thing.Tilted));
 
-                views = {
-                    terrace.Seen("Terrace_All", { 3.6f, 2.5f, 11.2f }, { -0.6f, 1.1f, 0.4f }, 46.0f),
-                    terrace.Seen("Terrace_DeckChairs", { -6.3f, 1.65f, 7.6f }, { -1.2f, 0.6f, 1.6f }, 48.0f),
-                    yard.Seen("Yard_All", { 2.2f, 2.2f, 12.4f }, { 0.6f, 1.9f, -4.0f }, 48.0f),
-                    yard.Seen("Yard", { 1.8f, 1.7f, 5.6f }, { -3.2f, 0.5f, -1.0f }, 50.0f),
-                    piste.Seen("Signs", { 8.2f, 1.75f, 10.4f }, { -3.0f, 1.0f, 12.2f }, 44.0f),
-                    groomer.Seen("Groomer", { 4.55f, 1.55f, 3.45f }, { 0.0f, 0.98f, -0.25f }, 40.0f),
-                    groomer.Seen("Groomer_Front", { 2.1f, 1.15f, 3.3f }, { 0.72f, 0.52f, 1.35f }, 40.0f),
-                    groomer.Seen("Groomer_Cab", { 1.75f, 1.75f, 1.95f }, { 0.15f, 1.45f, -0.2f }, 52.0f),
-                    groomer.Seen("Groomer_Back", { -3.7f, 1.95f, -7.6f }, { 0.1f, 0.55f, -2.2f }, 42.0f),
-                    guns.Seen("Hydrant", { 1.15f, 1.62f, 2.15f }, { 0.0f, 0.92f, 0.0f }, 46.0f),
-                    guns.Seen("SnowGun", { 0.9f, 1.55f, 5.3f }, { 2.55f, 0.75f, 3.5f }, 44.0f),
-                    { "Terrace_StrategyCamera", strategy(terrace.Point(0, 0), 70.0f), terrace.Point(0, 0) },
-                    { "Groomer_StrategyCamera", strategy(groomer.Point(0, 0), 50.0f), groomer.Point(0, 0) },
-                };
+                if (wanted == "buildings")
+                    views = {
+                        terrace.Seen("SkiRental_Near", { 6.5f, 2.2f, 7.0f }, { 0.3f, 2.0f, -3.5f }, 44.0f),
+                        terrace.Seen("SkiRental_Far", { 14.0f, 6.0f, 32.0f }, { 0.0f, 2.0f, -4.0f }, 44.0f),
+                        terrace.Seen("MapBoard", { -6.0f, 1.7f, 5.6f }, { -8.4f, 1.4f, 1.4f }, 44.0f),
+                        yard.Seen("Workshop_Near", { 7.5f, 2.6f, 8.0f }, { 0.0f, 2.0f, -4.0f }, 44.0f),
+                        yard.Seen("Workshop_Far", { 14.0f, 6.0f, 32.0f }, { 0.0f, 2.0f, -4.0f }, 44.0f),
+                        groomer.Seen("SummitLookout_Near", { 5.2f, 3.0f, 7.0f }, { 0.0f, 2.0f, -0.46f }, 44.0f),
+                        groomer.Seen("SummitLookout_Far", { 12.0f, 5.0f, 30.0f }, { 0.0f, 2.0f, 0.0f }, 44.0f),
+                        piste.Seen("RaceCourse", { 9.0f, 2.4f, 5.0f }, { -3.0f, 1.2f, 15.0f }, 48.0f),
+                        { "SkiRental_StrategyCamera", strategy(terrace.Point(0, 0), 70.0f), terrace.Point(0, 0) },
+                    };
+                else
+                    views = {
+                        terrace.Seen("Terrace_All", { 3.6f, 2.5f, 11.2f }, { -0.6f, 1.1f, 0.4f }, 46.0f),
+                        terrace.Seen("Terrace_DeckChairs", { -6.3f, 1.65f, 7.6f }, { -1.2f, 0.6f, 1.6f }, 48.0f),
+                        yard.Seen("Yard_All", { 2.2f, 2.2f, 12.4f }, { 0.6f, 1.9f, -4.0f }, 48.0f),
+                        yard.Seen("Yard", { 1.8f, 1.7f, 5.6f }, { -3.2f, 0.5f, -1.0f }, 50.0f),
+                        piste.Seen("Signs", { 8.2f, 1.75f, 10.4f }, { -3.0f, 1.0f, 12.2f }, 44.0f),
+                        groomer.Seen("Groomer", { 4.55f, 1.55f, 3.45f }, { 0.0f, 0.98f, -0.25f }, 40.0f),
+                        groomer.Seen("Groomer_Front", { 2.1f, 1.15f, 3.3f }, { 0.72f, 0.52f, 1.35f }, 40.0f),
+                        groomer.Seen("Groomer_Cab", { 1.75f, 1.75f, 1.95f }, { 0.15f, 1.45f, -0.2f }, 52.0f),
+                        groomer.Seen("Groomer_Back", { -3.7f, 1.95f, -7.6f }, { 0.1f, 0.55f, -2.2f }, 42.0f),
+                        guns.Seen("Hydrant", { 1.15f, 1.62f, 2.15f }, { 0.0f, 0.92f, 0.0f }, 46.0f),
+                        guns.Seen("SnowGun", { 0.9f, 1.55f, 5.3f }, { 2.55f, 0.75f, 3.5f }, 44.0f),
+                        { "Terrace_StrategyCamera", strategy(terrace.Point(0, 0), 70.0f), terrace.Point(0, 0) },
+                        { "Groomer_StrategyCamera", strategy(groomer.Point(0, 0), 50.0f), groomer.Point(0, 0) },
+                    };
                 ASSERT_NO_FATAL_FAILURE(TakePictures(*scene, device, vulkan, views, [&]()
                                                      { ClearForest(*scene, std::array{ ForestCorridor{ { 382.0f, -1770.0f }, { 382.0f, -1720.0f }, 50.0f },
                                                                                        ForestCorridor{ { 416.0f, -1722.0f }, { 416.0f, -1692.0f }, 36.0f },
