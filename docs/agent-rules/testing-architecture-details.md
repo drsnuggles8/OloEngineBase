@@ -157,6 +157,11 @@ With the Visual Studio generator, keep the three `gtest_discover_tests` calls on
 with MSB3077 even though the command returned zero (#2046). Ninja still discovers
 these cases at build time for the CI jobs that package the generated test lists.
 
+A suite whose cases each take minutes under a sanitizer goes into `OLO_LONG_SUITES` instead of the heavy set: it is
+sharded past 13 cases, scheduled first, and each entry keeps its own 1,800 s. A case of the heavy set has only the
+job's `ctest --timeout`, 600 s in the sanitizer jobs. `KestrelArtPipeline` is there (#2196): it imports every committed
+model, so it grows with the art, and took 1,508 s in one entry.
+
 `OloSuiteDiscovery.cmake` captures the listing run's stderr and re-prints each line as
 `-- OloSuiteDiscovery: test binary stderr: <line>`. Under the Visual Studio generator the
 script is a POST_BUILD step, and MSBuild fails a custom build step on any output line shaped

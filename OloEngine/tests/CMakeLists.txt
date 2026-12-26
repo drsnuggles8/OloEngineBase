@@ -2566,6 +2566,11 @@ gtest_discover_tests(OloEngine-Tests
 	${OLO_TESTS_DISCOVERY_ARGS}
 	PROPERTIES PROCESSORS 2 COST 100
 )
+# Suites that import every committed KESTREL model and build its levels, so they grow with
+# the art. They stay per suite, split finer: per case, a test has only the job's
+# `ctest --timeout` (600 s in the sanitizer jobs), and the longest single case
+# took 444 s there; an entry of this pass brings its own 1800 s.
+set(OLO_LONG_SUITES "KestrelArtPipeline:KestrelArtPipeline/KestrelArtSpec")
 # The light majority, one ctest entry per SUITE. Wired the way gtest_discover_tests
 # wires POST_BUILD discovery: a -P script runs after every link of the target and
 # rewrites a per-config tests file, which a small include file pulls into ctest
@@ -2590,6 +2595,8 @@ add_custom_command(
 		"-DCTEST_FILE=${_olo_suite_tests_file}"
 		-DTEST_DISCOVERY_TIMEOUT=120
 		-DCHUNK_SIZE=40
+		"-DLONG_SUITES=${OLO_LONG_SUITES}"
+		-DLONG_CHUNK_SIZE=13
 		-DDEFAULT_TIMEOUT=1800
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/OloSuiteDiscovery.cmake"
 	VERBATIM
