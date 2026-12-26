@@ -209,7 +209,12 @@ namespace Kestrel::Picture
         m_Camera = PictureCamera([&scene](const f32 x, const f32 z) -> std::optional<f32>
                                  {
             const auto* land = Construction::Find(scene);
-            return land ? Construction::ReadGroundHeight(scene, *land, { x, z }) : std::nullopt; });
+            return land ? Construction::ReadGroundHeight(scene, *land, { x, z }) : std::nullopt; },
+                                 [&scene](const glm::dvec2 from, const glm::dvec2 to, TArray<f64>& metres)
+                                 {
+            if (const auto* land = Construction::Find(scene))
+                (void)Construction::WithGroundHeights(scene, *land, Construction::TerrainRead::Preview, [&](const auto&, const auto& cells, const auto&)
+                                                      { cells(from, to, metres); }); });
         const auto& lens = eye.GetComponent<CameraComponent>().Camera;
         const glm::mat4 world = scene.ComputeWorldTransform(eye);
         const glm::vec3 from = scene.RebasedToAbsolute(glm::vec3(world[3]));
@@ -540,8 +545,19 @@ namespace Kestrel::Picture
         if (!m_Scene || IsTakingPicture() || m_Flight.Num() < 2)
             return false;
         StopShot();
-        m_Path = CameraPath::Flight({ m_Flight.GetData(), static_cast<sizet>(m_Flight.Num()) }, [this](const f32 x, const f32 z)
-                                    { return m_Camera.Ground(x, z); }, PictureCamera::kClearanceMetres);
+        const auto* land = Construction::Find(*m_Scene);
+        if (!land)
+            return false;
+        // Under one read of the mountain: a long flight asks for many heights.
+        const auto read = Construction::WithGroundHeights(*m_Scene, *land, Construction::TerrainRead::Preview, [this](const auto& heights, const auto& cells, const auto&)
+                                                          { m_Path = CameraPath::Flight({ m_Flight.GetData(), static_cast<sizet>(m_Flight.Num()) }, [&heights](const f32 x, const f32 z)
+                                                                                        { return heights({ x, z }); }, PictureCamera::kClearanceMetres, cells); });
+        if (!read.Accepted)
+        {
+            OLO_CORE_ERROR("[Picture] No flight: the mountain cannot be read: {}", read.Reason);
+            Say("The flight cannot start: the mountain's ground could not be read. OloEngine.log says more.", true);
+            return false;
+        }
         if (m_Path.IsEmpty())
             return false;
         m_BeforeShot = m_Camera.Get();

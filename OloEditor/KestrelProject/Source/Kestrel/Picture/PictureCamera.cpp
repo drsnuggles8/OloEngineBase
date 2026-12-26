@@ -30,8 +30,8 @@ namespace Kestrel::Picture
         constexpr f32 kFarthestLook = 30'000.0f;
     } // namespace
 
-    PictureCamera::PictureCamera(CameraPath::GroundHeight ground)
-        : m_Ground(std::move(ground))
+    PictureCamera::PictureCamera(CameraPath::GroundHeight ground, CameraPath::GroundLines lines)
+        : m_Ground(std::move(ground)), m_Lines(std::move(lines))
     {
     }
 
@@ -237,32 +237,8 @@ namespace Kestrel::Picture
 
     std::optional<f32> PictureCamera::DistanceToGround(const glm::vec3& forward) const
     {
-        // Steps as long as half the height over the ground: short where the ray skims a slope.
-        // Then halved between the last point above and the first below.
         const glm::vec3 from = m_Now.At.Position;
-        f32 above = 0.0f;
-        for (f32 along = 0.0f; along < kFarthestLook;)
-        {
-            const glm::vec3 at = from + forward * along;
-            const auto ground = Ground(at.x, at.z);
-            if (!ground)
-                return std::nullopt;
-            const f32 height = at.y - *ground;
-            if (height <= 0.0f)
-            {
-                f32 low = above;
-                f32 high = along;
-                for (u32 i = 0; i < 24; ++i)
-                {
-                    const f32 middle = 0.5f * (low + high);
-                    const glm::vec3 p = from + forward * middle;
-                    (p.y > Ground(p.x, p.z).value_or(p.y) ? low : high) = middle;
-                }
-                return high;
-            }
-            above = along;
-            along += std::max(0.5f, 0.5f * height);
-        }
-        return std::nullopt;
+        const auto share = CameraPath::FirstGroundOn(from, from + forward * kFarthestLook, m_Ground, m_Lines);
+        return share ? std::optional(*share * kFarthestLook) : std::nullopt;
     }
 } // namespace Kestrel::Picture

@@ -140,6 +140,115 @@ namespace OloEngine::Tests
         EXPECT_NEAR(CP::Flight(points).At(0.5f).At.Position.y, 10.0f, 1.0e-3f);
     }
 
+    TEST(CameraPath, AFlightKeepsItsSpeedWhileItClimbsOverARidge)
+    {
+        const auto ridge = [](const f32 x, f32) -> std::optional<f32>
+        { return std::max(0.0f, 80.0f - 4.0f * std::abs(x - 150.0f)); };
+        const CP::Flight flight(std::array{ At({ 0, 10, 0 }), At({ 300, 10, 0 }) }, ridge, 2.0f);
+        constexpr i32 kSteps = 2'000;
+        const f32 cruise = flight.Length() / (1.0f - CP::Flight::kEase) / kSteps;
+        f32 steepest = 0.0f;
+        glm::vec3 last = flight.At(CP::Flight::kEase).At.Position;
+        for (i32 i = static_cast<i32>(CP::Flight::kEase * kSteps) + 1; i < static_cast<i32>((1.0f - CP::Flight::kEase) * kSteps); ++i)
+        {
+            const glm::vec3 at = flight.At(static_cast<f32>(i) / kSteps).At.Position;
+            EXPECT_NEAR(glm::distance(last, at), cruise, 0.03f * cruise) << "x " << at.x;
+            steepest = std::max(steepest, std::abs(at.y - last.y) / std::max(at.x - last.x, 1.0e-3f));
+            last = at;
+        }
+        EXPECT_GT(steepest, 0.8f) << "the control: it climbs steeply enough to be faster by a quarter";
+        EXPECT_GT(flight.Length(), 330.0f) << "the climb is part of the way";
+    }
+
+    TEST(CameraPath, AFlightMissesNoRidgeBetweenItsMeasurements)
+    {
+        // Two metres wide, and between two of the path's own samples.
+        constexpr f32 kRidge = 501.953125f;
+        const auto ridge = [](const f32 x, f32) -> std::optional<f32>
+        { return std::max(0.0f, 3.0f - 3.0f * std::abs(x - kRidge)); };
+        const auto lines = [](const glm::dvec2 from, const glm::dvec2 to, TArray<f64>& metres)
+        {
+            for (const f64 x : { kRidge - 1.0, static_cast<f64>(kRidge), kRidge + 1.0 })
+            {
+                if (x > from.x && x < to.x)
+                    metres.Add(x - from.x);
+            }
+        };
+        const auto lowest = [&ridge](const CP::Flight& flight)
+        {
+            f32 over = std::numeric_limits<f32>::max();
+            for (i32 i = 0; i <= 100'000; ++i)
+            {
+                const glm::vec3 at = flight.At(static_cast<f32>(i) / 100'000.0f).At.Position;
+                over = std::min(over, at.y - *ridge(at.x, at.z));
+            }
+            return over;
+        };
+        const std::array points{ At({ 0, 2, 0 }), At({ 1000, 2, 0 }) };
+        EXPECT_LT(lowest(CP::Flight(points)), -0.9f) << "the control: the plain flight goes through it";
+        EXPECT_GE(lowest(CP::Flight(points, ridge, 2.0f, lines)), 1.99f);
+        EXPECT_GE(lowest(CP::Flight(points, ridge, 2.0f)), 1.0f) << "ground without known cells: within what half a metre hides";
+    }
+
+    TEST(CameraPath, ALookFindsTheFirstGroundOnItsWay)
+    {
+        // A ridge nearer than half the height over the ground before it.
+        const auto ridge = [](const f32 x, f32) -> std::optional<f32>
+        { return x > 500.0f ? std::nullopt : std::optional(std::max(0.0f, 120.0f - 12.0f * std::abs(x - 25.0f))); };
+        const auto lines = [](const glm::dvec2, const glm::dvec2, TArray<f64>& metres)
+        {
+            // In no order, as a grid's two directions come.
+            for (const f64 x : { 500.0, 35.0, 15.0, 25.0 })
+                metres.Add(x);
+        };
+        const auto look = [&](const glm::vec3& from, const glm::vec3& to, const CP::GroundLines& cells)
+        { return CP::FirstGroundOn(from, to, ridge, cells); };
+        for (const CP::GroundLines& cells : { CP::GroundLines(lines), CP::GroundLines() })
+        {
+            const auto share = look({ 0, 100, 0 }, { 1000, 100, 0 }, cells);
+            ASSERT_TRUE(share);
+            EXPECT_NEAR(*share * 1000.0f, 15.0f + 10.0f * 100.0f / 120.0f, 0.05f);
+            EXPECT_FALSE(look({ 0, 130, 0 }, { 1000, 130, 0 }, cells)) << "over the ridge and off the ground";
+            const auto down = look({ 25, 200, 0 }, { 25, 0, 0 }, cells);
+            ASSERT_TRUE(down);
+            EXPECT_NEAR(*down, 0.4f, 1.0e-4f) << "straight down";
+        }
+
+        // Inside one cell the ground bends: height 8 u v along its diagonal.
+        const auto saddle = [](const f32 x, const f32 z) -> std::optional<f32>
+        { return 0.08f * x * z; };
+        const auto one = [](const glm::dvec2, const glm::dvec2, TArray<f64>&) {};
+        const auto bend = CP::FirstGroundOn({ 0, 2, 0 }, { 10, 2, 10 }, saddle, one);
+        ASSERT_TRUE(bend);
+        EXPECT_NEAR(*bend, 0.5f, 1.0e-4f);
+        const auto hump = CP::HighestOver({ 0, 0, 10 }, { 10, 0, 0 }, saddle, one);
+        ASSERT_TRUE(hump);
+        EXPECT_NEAR(*hump, 2.0f, 1.0e-4f) << "the top lies between the ends, which are at 0";
+    }
+
+    TEST(CameraPath, AnglesTurnAsFastAfterAPointAsBeforeIt)
+    {
+        // A long span, a short one and a long one, each with the same turn.
+        const CP::Flight flight(std::array{ At({ 0, 0, 0 }, 0.0f), At({ 100, 0, 0 }, 30.0f), At({ 110, 0, 0 }, 60.0f), At({ 210, 0, 0 }, 90.0f) });
+        std::vector<glm::vec2> passed; // x and yaw
+        for (i32 i = 0; i <= 40'000; ++i)
+        {
+            const auto now = flight.At(static_cast<f32>(i) / 40'000.0f).At;
+            passed.emplace_back(now.Position.x, now.YawDegrees);
+        }
+        for (const f32 point : { 100.0f, 110.0f })
+        {
+            const auto at = std::ranges::lower_bound(passed, point, {}, [](const glm::vec2& p)
+                                                     { return p.x; });
+            const auto perMetre = [](const glm::vec2& from, const glm::vec2& to)
+            { return (to.y - from.y) / (to.x - from.x); };
+            const f32 before = perMetre(*(at - 10), *at);
+            const f32 after = perMetre(*at, *(at + 10));
+            EXPECT_GT(before, 0.1f);
+            EXPECT_NEAR(after / before, 1.0f, 0.25f) << "at " << point << ": ten times as fast when it goes by the points' numbers";
+        }
+    }
+
     TEST(CameraPath, AFlightDoesNotSwingOutOverTheEdgeOfTheGround)
     {
         const auto map = [](const f32 x, f32) -> std::optional<f32>

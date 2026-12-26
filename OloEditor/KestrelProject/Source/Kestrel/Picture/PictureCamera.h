@@ -38,7 +38,7 @@ namespace Kestrel::Picture
         static constexpr f32 kMinDistance = 1.5f; // from what it turns round
         static constexpr f32 kMaxDistance = 20'000.0f;
 
-        explicit PictureCamera(OloEngine::CameraPath::GroundHeight ground = {});
+        explicit PictureCamera(OloEngine::CameraPath::GroundHeight ground = {}, OloEngine::CameraPath::GroundLines lines = {});
 
         // Starts at `pose`. From outside the map or under the ground it comes in along the
         // direction it looks, so what was in the middle of the view still is. From outside and
@@ -92,6 +92,7 @@ namespace Kestrel::Picture
         [[nodiscard]] glm::vec3 NearestOnMap(const glm::vec3& from) const;
 
         OloEngine::CameraPath::GroundHeight m_Ground;
+        OloEngine::CameraPath::GroundLines m_Lines;
         OloEngine::CameraPath::Point m_Now;
         glm::vec3 m_Velocity{ 0.0f }; // metres a second, eased so a recording has no jerks
 

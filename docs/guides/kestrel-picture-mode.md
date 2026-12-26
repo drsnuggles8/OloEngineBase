@@ -60,7 +60,9 @@ The engine's half is generic and knows no game:
   left an effect out of the picture, the player is told, also when memory was short before it began. A
   scene that stops drawing for 60 frames in a row ends the capture with a reason.
 - **`CameraPath`** (`Renderer/Camera/CameraPath.h`) is the flight: a curve through its points, travelled
-  at one speed, lifted over the ground and drawn in where it would swing out over the map's edge. The
+  at one speed, climbs included, lifted over the ground and drawn in where it would swing out over the map's
+  edge. The ground is looked at cell by cell (`GroundLines`), not at fixed distances, so no narrow ridge is
+  missed; the look for the ground in the middle of the view does the same. The
   play-and-film check has the same flight as its [`flight` move](play-and-film.md#a-plan), so one can be
   filmed again without a window.
 
