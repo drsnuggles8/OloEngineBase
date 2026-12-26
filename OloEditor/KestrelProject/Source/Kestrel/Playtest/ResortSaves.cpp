@@ -137,8 +137,11 @@ namespace Kestrel::ResortSaves
             for (const auto kind : kIdKinds)
             {
                 const std::string id = std::format("{}{}", kind, number);
-                if (MayExist("quicksave_" + id + "_0") || MayExist("quicksave_" + id + "_1") || MayExist("quicksave_" + id + "_2") ||
-                    MayExist(std::string(kNamed) + id + "_1"))
+                for (const char* rotating : { "quicksave_", "autosave_" })
+                    for (const char* slot : { "_0", "_1", "_2" })
+                        if (MayExist(rotating + id + slot))
+                            return true;
+                if (MayExist(std::string(kNamed) + id + "_1"))
                     return true;
             }
             return false;
@@ -438,6 +441,8 @@ namespace Kestrel::ResortSaves
         m_PlayedSeconds = 0.0;
         m_Id.clear();
         m_Held = std::make_shared<bool>(false);
+        // A new one: what an earlier game saved, or a save of it that ends later, is not this one's.
+        m_Saved = std::make_shared<std::optional<WorldMark>>();
         m_IdMarker.clear();
         m_SlotMarker.clear();
     }

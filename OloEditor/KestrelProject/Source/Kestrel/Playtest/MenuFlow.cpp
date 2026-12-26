@@ -184,6 +184,13 @@ namespace Kestrel
                 settings.Open();
                 break;
             case PauseAction::MainMenu:
+                // A save still being written ends first, so that what changed after it is
+                // autosaved too: the choice stands, and is taken again on the next frame.
+                if (m_AutosaveOnLeave && !IsScripted() && m_Notice && m_Notice->Saving())
+                {
+                    m_Requested = PauseAction::MainMenu;
+                    break;
+                }
                 settings.Close();
                 // The world is captured now, on this frame; the file is written after the game is gone.
                 AutosaveBeforeLeaving(running);
@@ -228,6 +235,8 @@ namespace Kestrel
         m_Paused = false;
         m_PausedScene = nullptr;
         m_ReturnError.clear();
+        // Back in the game: the next leave autosaves what is played from here.
+        m_LeaveAutosaveTried = false;
         // A choice clicked on the menu but not yet acted on (Quit, then Esc before the next
         // frame) belongs to this pause only: it never acts on the next one.
         m_Requested = PauseAction::None;
@@ -440,7 +449,11 @@ namespace Kestrel
 
     void MenuFlow::AutosaveBeforeLeaving(Scene& running)
     {
-        if (!m_AutosaveOnLeave || IsScripted() || !m_Resort || !m_Notice || m_Notice->Saving() || m_LeaveAutosaveTried)
+        if (!m_AutosaveOnLeave || IsScripted() || !m_Resort || !m_Notice || m_Notice->Saving())
+            return;
+        // A leave whose autosave failed goes the next time, once the player has seen why. A save
+        // that worked since, or going back to the game, makes the next leave try again.
+        if (m_LeaveAutosaveTried && m_Notice->Failed())
             return;
         if (!m_Resort->ChangedSinceSave(running))
             return;

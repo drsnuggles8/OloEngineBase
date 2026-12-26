@@ -56,6 +56,8 @@ namespace Kestrel::Tests
         const std::vector<std::string> slots{ "quicksave_0", "quicksave_2", "quicksave_resort-3_1", "quicksave_lab-7_0", "quicksave_sandbox-6_0",
                                               "save_resort-5_12", "quicksave_resort-x_0", "quicksave_resort-_0", "manual_9_1" };
         EXPECT_EQ(ResortSaves::NextNumber(slots), 8u) << "one count for every kind of resort and of save";
+        const std::vector<std::string> autosaved{ "quicksave_resort-2_0", "autosave_resort-9_1" };
+        EXPECT_EQ(ResortSaves::NextNumber(autosaved), 10u) << "a resort with autosaves only has its number too";
     }
 
     // #2164: due after the chosen minutes of play, counted again from each save; never when off.
@@ -119,6 +121,26 @@ namespace Kestrel::Tests
         // Two games continued from the same save share the resort, but not a named slot while one is written.
         second.Continue("quicksave_resort-1_0");
         EXPECT_NE(first.NewNamedSlot(), second.NewNamedSlot());
+    }
+
+    // #2164: what was saved belongs to one game. A new or continued game starts with nothing
+    // saved, and a save of the game before that ends later is not this one's.
+    TEST_F(KestrelResortIds, WhatAnEarlierGameSavedIsNotTheNextOnes)
+    {
+        ResortSaves::CurrentResort resort;
+        resort.StartNew();
+        EXPECT_TRUE(resort.ChangedSinceSave(*m_Scene)) << "nothing is saved before the first save";
+        resort.WhenEnded(*m_Scene, {})(SaveLoadResult::Success, "autosave_resort-1_0");
+        EXPECT_FALSE(resort.ChangedSinceSave(*m_Scene));
+        auto lateEnd = resort.WhenEnded(*m_Scene, {});
+        resort.StartNew();
+        EXPECT_TRUE(resort.ChangedSinceSave(*m_Scene)) << "the new game took the old one's save for its own";
+        lateEnd(SaveLoadResult::Success, "autosave_resort-1_1");
+        EXPECT_TRUE(resort.ChangedSinceSave(*m_Scene)) << "the old game's save, ending late, counted for the new one";
+        resort.Loaded(*m_Scene);
+        EXPECT_FALSE(resort.ChangedSinceSave(*m_Scene)) << "a loaded game holds nothing unsaved";
+        resort.Continue("autosave_resort-1_0");
+        EXPECT_TRUE(resort.ChangedSinceSave(*m_Scene));
     }
 
     TEST_F(KestrelResortIds, NeitherACancelledNorAFailedSaveTakesANumber)

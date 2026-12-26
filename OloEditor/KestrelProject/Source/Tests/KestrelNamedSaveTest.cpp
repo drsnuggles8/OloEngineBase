@@ -827,6 +827,68 @@ namespace Kestrel::Tests
         EXPECT_EQ(Ask(now), Answer::Close) << "once seen, the player may leave without another try";
     }
 
+    // A failed leave lets the player go the next time; back in the game, the next leave tries again.
+    TEST_F(KestrelLeaveAutosave, AfterAFailedAutosaveGoingBackToTheGameMakesTheNextLeaveTryAgain)
+    {
+        BreakTheFolder();
+        EXPECT_NE(Ask(), Answer::Close);
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        ASSERT_TRUE(m_Notice.Failed());
+        // The player makes room, pauses and goes back to the game.
+        std::filesystem::remove(SaveGameManager::GetSaveDirectory());
+        std::filesystem::create_directories(SaveGameManager::GetSaveDirectory());
+        Input::OnKeyAction(Key::Escape, true);
+        m_Scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+        Input::OnKeyAction(Key::Escape, false);
+        Frame();
+        ASSERT_TRUE(m_Menu.IsPaused());
+        Frame();
+        Press(Key::Down); // Resume
+        Press(Key::Enter);
+        ASSERT_FALSE(m_Menu.IsPaused());
+        m_Closed = false;
+        EXPECT_EQ(Ask(), Answer::Wait) << "the leave did not autosave again";
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        EXPECT_TRUE(m_Closed);
+        EXPECT_EQ(Autosaves(), std::vector<std::string>{ "autosave_resort-1_0" });
+    }
+
+    // Return to main menu while another save is written: the game waits for it and autosaves
+    // after it, rather than leaving with nothing of what came after that save.
+    TEST_F(KestrelLeaveAutosave, ReturningToTheMainMenuDuringASaveWaitsForItAndAutosavesAfter)
+    {
+        Input::OnKeyAction(Key::Escape, true);
+        m_Scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+        Input::OnKeyAction(Key::Escape, false);
+        Frame();
+        ASSERT_TRUE(m_Menu.IsPaused());
+        Frame();
+        for (int i = 0; i < 5; ++i)
+            Press(Key::Down);
+        // A save that cannot end yet: until the game thread's queue runs, which the menu's own
+        // frame does not do. Its end is refused, as in a broken folder.
+        BreakTheFolder();
+        QuickSave();
+        ASSERT_TRUE(m_Notice.Saving());
+        ASSERT_TRUE(m_Ui.OnKey(Key::Enter));
+        Draw([&]
+             { (void)m_Menu.Draw(m_Ui, /*onGame=*/true, m_Settings); });
+        for (int frame = 0; frame < 3; ++frame)
+        {
+            const auto step = m_Menu.Frame(*m_Scene, /*onShell=*/false, /*onGame=*/true, m_Settings);
+            EXPECT_FALSE(step.Request && step.Request->Action == GameAppShellRequest::Kind::OpenScene) << "left while a save was still being written";
+        }
+        // The save ends (it failed: the folder is broken), and the next frame leaves.
+        Tasks::FNamedThreadManager::Get().GetQueue(Tasks::ENamedThread::GameThread).ProcessAll(true);
+        ASSERT_FALSE(m_Notice.Saving());
+        std::filesystem::remove(SaveGameManager::GetSaveDirectory());
+        std::filesystem::create_directories(SaveGameManager::GetSaveDirectory());
+        const auto step = m_Menu.Frame(*m_Scene, /*onShell=*/false, /*onGame=*/true, m_Settings);
+        EXPECT_TRUE(step.Request && step.Request->Action == GameAppShellRequest::Kind::OpenScene) << "the choice was lost while it waited";
+        WaitForTheSave();
+        EXPECT_EQ(Autosaves(), std::vector<std::string>{ "autosave_resort-1_0" }) << "left without the autosave";
+    }
+
     TEST_F(KestrelLeaveAutosave, ReturningToTheMainMenuAutosavesTheGameItLeaves)
     {
         SetMarker(9.0f);
