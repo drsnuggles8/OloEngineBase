@@ -96,6 +96,11 @@ namespace Kestrel::Tests
         const View kNamedViews[] = {
             { "10_Forest600m", { 0.0f, 504.9f, 324.2f }, { 341.0f, 0.0f, -1791.0f }, true },
             { "11_Forest2600m", { 0.0f, 2187.8f, 1404.8f }, { 341.0f, 0.0f, -1791.0f }, true },
+            // Along and across the east border of the play area, x = 5000 (#2265): up from the valley, down from a ridge on
+            // it, and from 2.5 km over it.
+            { "12_EdgeFromTheValley", { 4300.0f, 260.0f, -600.0f }, { 5200.0f, 450.0f, 300.0f } },
+            { "13_EdgeFromTheRidge", { 4700.0f, 1230.0f, 2700.0f }, { 5000.0f, 500.0f, 900.0f } },
+            { "14_EdgeFrom2500m", { 4500.0f, 3300.0f, 637.0f }, { 4500.0f, 743.0f, -1153.0f } },
         };
 
         // On the valley floor, out of every other view, on the day of rain.
@@ -287,7 +292,8 @@ namespace Kestrel::Tests
                         Renderer3D::GetRendererSettings().MountainShade = stage == "NoShade" ? MountainShadeQuality::Off : shade;
                         std::vector<View> views(std::begin(kViews), std::end(kViews));
                         views.insert(views.end(), std::begin(kNamedViews), std::end(kNamedViews));
-                        if (stage != "NoShade" && stage != "Bare" && stage != "NoForm")
+                        // Asked for by name, a game view comes in the other stages too.
+                        if (!shots.empty() || (stage != "NoShade" && stage != "Bare" && stage != "NoForm"))
                             views.insert(views.end(), std::begin(kGameViews), std::end(kGameViews));
                         if (rain)
                             views.insert(views.end(), std::begin(kSealedViews), std::end(kSealedViews));
