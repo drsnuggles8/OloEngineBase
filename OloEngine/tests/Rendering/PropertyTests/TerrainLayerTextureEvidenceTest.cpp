@@ -84,10 +84,12 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -663,9 +665,18 @@ namespace OloEngine::Tests
         LookDown(target.x, target.z, target.y + 30, 55.0f);
         const auto waitForTile = [&](i32 x)
         {
-            constexpr u32 maxFrames = 120;
-            for (u32 frame = 0; frame < maxFrames && (!terrain.m_Streamer || !terrain.m_Streamer->GetTile(x, -1)); ++frame)
+            // A worker thread reads the tile from disk, so this waits for time, not for frames: the AMD nightly drew
+            // 120 frames before a busy disk had delivered it. Frames after the first 120 are for polling only.
+            constexpr std::chrono::seconds timeout{ 60 };
+            const auto start = std::chrono::steady_clock::now();
+            for (u32 frame = 0; !terrain.m_Streamer || !terrain.m_Streamer->GetTile(x, -1); ++frame)
+            {
+                if (std::chrono::steady_clock::now() - start > timeout)
+                    break;
+                if (frame >= 120)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
                 RunFrames(1, 0.0f);
+            }
         };
 
         // Two representations of exactly the same terrain, including a nonzero
