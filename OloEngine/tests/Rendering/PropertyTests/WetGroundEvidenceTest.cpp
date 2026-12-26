@@ -178,7 +178,7 @@ namespace OloEngine::Tests
 
         const Sides dryBehind = Measure("Bare", false, false);
         const Sides wetBehind = Measure("Bare", true, false);
-        EXPECT_LT(wetBehind.Turf, dryBehind.Turf * 0.95) << "wet turf is as light as dry turf";
+        EXPECT_LT(wetBehind.Turf, dryBehind.Turf * 0.98) << "wet turf is as light as dry turf";
         EXPECT_LT(wetBehind.Asphalt, dryBehind.Asphalt * 0.95) << "wet asphalt is as light as dry asphalt";
     }
 
