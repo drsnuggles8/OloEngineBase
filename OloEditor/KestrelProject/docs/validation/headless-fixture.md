@@ -190,9 +190,10 @@ starts on 1 November and
 An eligible lift without coverage under the resort limit stops with `NoOperators`.
 Continue restores the saved policy. Both use the native economy's morning visitors.
 
-At this site a valley station inside the base area also serves as its own access
-node. The 45 m radius around (3545, −2805) metres is a map layout choice for this
-experiment. A lift outside can still be a transfer. The lab builds the unlocked
+At this site guests [come by coach or from the village](../gameplay/guests.md#the-way-in-and-out)
+and walk to any valley station within 15 minutes of the coach stop (#2209). The first
+of them decide to come at 07:50, so a lift opened later in the morning misses their
+coach and gets the next ones. The lab builds the unlocked
 rope tow from the centre to (3545, −3059), then Larch Meadow from the top via
 (3495, −3060) and (3483, −2804) to the bottom. The two end joins share the lift's
 stations. The commands pay for both builds and two concurrent tests. Opening

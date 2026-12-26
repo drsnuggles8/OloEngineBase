@@ -137,11 +137,13 @@ namespace Kestrel.UI
         /// <param name="opens">When the patrol has checked it, or null when that is not known.</param>
         public static PisteStatus Of(IBuildingView row, IReadOnlyList<ResortProblem> about, uint guests, string opens)
         {
-            ResortProblem? first = null;
+            // They come in the order the module looks at them, not the worst first (Problems::About).
+            ResortProblem? first = null, worst = null;
             foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
             {
-                first = problem;
-                break;
+                first ??= problem;
+                if (worst == null || problem.Level > worst.Value.Level)
+                    worst = problem;
             }
             if (row.Lifecycle != BuildingLifecycle.Open)
             {
@@ -152,16 +154,17 @@ namespace Kestrel.UI
                 return new PisteStatus(PisteSign.Waits, InfoPanel.ClosedForNow, Without(first?.Why ?? "", InfoPanel.ClosedForNow + ": "), first?.Helps ?? "");
             if (ProblemList.Find(about, ProblemList.NoSnow) is ResortProblem snow)
             {
-                // The worst stands first in the list: something serious beside the snow keeps its red sign and is said.
                 string when = snow.Outlook.Length > 0 ? Without(snow.Outlook, "It ") : snow.Why;
-                bool serious = first is ResortProblem worst && worst.Level == ProblemLevel.Serious && worst.Cause != ProblemList.NoSnow;
-                return new PisteStatus(PisteSign.Waits, "Waits for snow", serious ? $"{first.Value.Why} {when}" : when, snow.Helps, MessageTopic.Snow, serious ? ProblemLevel.Serious : ProblemLevel.Warning);
+                // Something serious beside the snow keeps its red sign, and it and what helps are said.
+                if (worst is ResortProblem beside && beside.Level == ProblemLevel.Serious && beside.Cause != ProblemList.NoSnow)
+                    return new PisteStatus(PisteSign.Waits, "Waits for snow", $"{beside.Why} {when}", beside.Helps.Length > 0 ? beside.Helps : snow.Helps, MessageTopic.Snow, ProblemLevel.Serious);
+                return new PisteStatus(PisteSign.Waits, "Waits for snow", when, snow.Helps, MessageTopic.Snow);
             }
             if (ProblemList.Find(about, ProblemList.SweepPending) is ResortProblem held)
                 return new PisteStatus(PisteSign.Waits, "Waits for the patrol", opens == null ? held.Why : $"It is being checked and opens at {opens}", opens == null ? held.Helps : "", MessageTopic.Patrol);
             if (first is ResortProblem way && way.Cause == ProblemList.WayHeld)
                 return new PisteStatus(PisteSign.Waits, "Waits for the patrol", way.Why, way.Helps, MessageTopic.Patrol);
-            if (first is ResortProblem trouble)
+            if ((worst?.Level >= ProblemLevel.Warning ? worst : first) is ResortProblem trouble)
                 return trouble.Level >= ProblemLevel.Warning
                     ? new PisteStatus(PisteSign.Trouble, "Open", trouble.Why, trouble.Helps, level: trouble.Level)
                     : new PisteStatus(PisteSign.Open, "Open", trouble.Why, trouble.Level == ProblemLevel.Note ? trouble.Helps : "");

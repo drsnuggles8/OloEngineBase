@@ -24,6 +24,7 @@
 
 #include "OloEngine/Atmosphere/Ephemeris.h"
 #include "OloEngine/Atmosphere/TimeOfDaySystem.h"
+#include "OloEngine/Atmosphere/WeatherSystem.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
@@ -242,6 +243,108 @@ namespace OloEngine::Functional
         EXPECT_LT(tod.m_SunElevationDegrees, 0.0f);
     }
 
+    // The directional light is what the air leaves of one sun, and the sky is made of
+    // the rest (issue #2190): haze takes from it, height gives, clouds take their share.
+    TEST_F(WeatherTimeOfDayDirectorTest, TheSunIsWhatTheAirLeavesOfIt)
+    {
+        auto& tod = m_Director.GetComponent<TimeOfDayComponent>();
+        auto& weather = m_Director.GetComponent<WeatherStateComponent>();
+        auto& light = m_Sun.GetComponent<DirectionalLightComponent>();
+        auto& sky = m_Director.AddComponent<ProceduralSkyComponent>();
+        weather.m_Enabled = false;
+        tod.m_TimeOfDayHours = 12.0f;
+        tod.m_SunIntensityMax = 6.5f;
+        sky.m_Turbidity = 2.2f;
+
+        TimeOfDaySystem::Apply(GetScene());
+        const f32 elevation = glm::radians(tod.m_SunElevationDegrees);
+        ASSERT_GT(tod.m_SunElevationDegrees, 25.0f) << "no evening adaptation in this check";
+        const glm::vec3 expected = ClearAir::Sunlight({ .Haze = ClearAir::HazeFromTurbidity(2.2f), .HeightKm = 0.0f }, elevation) * 6.5f;
+        for (int i = 0; i < 3; ++i)
+            EXPECT_NEAR(light.m_Color[i] * light.m_Intensity, expected[i], 1.0e-3f) << "channel " << i;
+        const f32 clear = light.m_Intensity;
+
+        sky.m_Turbidity = 6.0f;
+        TimeOfDaySystem::Apply(GetScene());
+        EXPECT_LT(light.m_Intensity, 0.8f * clear) << "haze keeps the sun from the ground";
+
+        sky.m_Turbidity = 2.2f;
+        sky.m_AltitudeMetres = 800.0f;
+        TimeOfDaySystem::Apply(GetScene(), 1700.0f);
+        EXPECT_GT(light.m_Intensity, clear) << "less air above a viewer at 2500 m";
+
+        sky.m_AltitudeMetres = 0.0f;
+        weather.m_Enabled = true;
+        weather.m_CurrentState = weather.m_TargetState = WeatherStateId::Storm;
+        weather.m_BlendedValid = false;
+        TickFor(0.1f);
+        tod.m_TimeOfDayHours = 12.0f;
+        TimeOfDaySystem::Apply(GetScene());
+        EXPECT_LT(light.m_Intensity, (1.0f - weather.m_Blended.SunDimming) * clear) << "the storm's clouds and its haze";
+        EXPECT_NEAR(TimeOfDaySystem::GatherCloudCover(GetScene()), weather.m_Blended.SunDimming, 1.0e-6f);
+        EXPECT_NEAR(TimeOfDaySystem::GatherAir(GetScene(), 0.0f).Haze, ClearAir::HazeFromTurbidity(2.2f) * weather.m_Blended.Haze, 1.0e-3f);
+    }
+
+    TEST_F(WeatherTimeOfDayDirectorTest, AllReadTheWeatherThatIsDriven)
+    {
+        // A second director that is switched off. A view yields the newest first, and
+        // the haze and the clouds used to read that one and find no weather, while the
+        // sun was dimmed by the one that runs.
+        auto& weather = m_Director.GetComponent<WeatherStateComponent>();
+        weather.m_CurrentState = weather.m_TargetState = WeatherStateId::Storm;
+        weather.m_PresetStorm.Haze = 3.0f;
+        Entity idle = GetScene().CreateEntity("Idle director");
+        idle.AddComponent<WeatherStateComponent>().m_Enabled = false;
+
+        EXPECT_EQ(WeatherSystem::FindActive(GetScene()), nullptr) << "nothing is blended before the first update";
+        RunFrames(2);
+        auto& driven = m_Director.GetComponent<WeatherStateComponent>();
+        EXPECT_EQ(WeatherSystem::FindActive(GetScene()), &driven);
+        EXPECT_NEAR(TimeOfDaySystem::GatherAir(GetScene(), 0.0f).Haze, 3.0f * ClearAir::HazeFromTurbidity(2.5f), 1.0e-3f);
+        EXPECT_NEAR(TimeOfDaySystem::GatherCloudCover(GetScene()), driven.m_Blended.SunDimming, 1.0e-6f);
+        EXPECT_GT(driven.m_Blended.SunDimming, 0.1f);
+        driven.m_Enabled = false;
+        EXPECT_EQ(WeatherSystem::FindActive(GetScene()), nullptr);
+    }
+
+    TEST_F(WeatherTimeOfDayDirectorTest, TheClockDrivesTheLightThatOwnsTheShadows)
+    {
+        // A fill light made after the sun. A view yields the newest entity first, so
+        // the clock used to drive the fill light, while the shadows, the clouds and
+        // the fog followed the sun.
+        m_Sun.GetComponent<DirectionalLightComponent>().m_CastShadows = true;
+        Entity fill = GetScene().CreateEntity("Fill");
+        auto& fillLight = fill.AddComponent<DirectionalLightComponent>();
+        fillLight.m_CastShadows = false;
+        fillLight.m_Intensity = 0.25f;
+
+        auto& tod = m_Director.GetComponent<TimeOfDayComponent>();
+        for (const f32 hour : { 12.0f, 19.5f, 0.0f })
+        {
+            tod.m_TimeOfDayHours = hour;
+            TimeOfDaySystem::Apply(GetScene());
+            EXPECT_TRUE(TimeOfDaySystem::FindClockLight(GetScene()) == static_cast<entt::entity>(m_Sun)) << hour << " h, whatever the sun's brightness is";
+            EXPECT_FLOAT_EQ(fillLight.m_Intensity, 0.25f) << hour;
+        }
+
+        // Two that cast: the choice is the same in a copy, which is what Play mode runs.
+        fillLight.m_CastShadows = true;
+        const auto idOf = [](Scene& scene)
+        {
+            const entt::entity found = TimeOfDaySystem::FindClockLight(scene);
+            return found == entt::null ? UUID(0) : scene.GetAllEntitiesWith<IDComponent>().get<IDComponent>(found).ID;
+        };
+        Ref<Scene> source = GetSceneRef();
+        Ref<Scene> copy = Scene::Copy(source);
+        ASSERT_TRUE(copy);
+        EXPECT_NE(static_cast<u64>(idOf(GetScene())), 0u);
+        EXPECT_EQ(static_cast<u64>(idOf(*copy)), static_cast<u64>(idOf(GetScene())));
+
+        // Without a clock there is none, and the renderer picks by itself.
+        tod.m_Enabled = false;
+        EXPECT_TRUE(TimeOfDaySystem::FindClockLight(GetScene()) == entt::null);
+    }
+
     TEST_F(WeatherTimeOfDayDirectorTest, AtmosphereComponentsSurviveSaveGameRoundTrip)
     {
         // Author distinctly non-default values on all three components (a
@@ -259,7 +362,8 @@ namespace OloEngine::Functional
         weather.m_TargetState = WeatherStateId::Storm;
         weather.m_TransitionDuration = 42.0f;
         weather.m_PresetStorm.WindSpeed = 21.5f;
-        RunFrames(10); // mid-transition: progress + wetness are live values
+        weather.m_PresetStorm.Haze = 3.25f;
+        TickFor(20.0f); // halfway: progress, blend and wetness are live values
 
         auto& clouds = m_Director.AddComponent<CloudscapeComponent>();
         clouds.m_Coverage = 0.91f;
@@ -269,6 +373,7 @@ namespace OloEngine::Functional
 
         const f32 savedProgress = weather.m_TransitionProgress;
         const f32 savedWetness = weather.m_Wetness;
+        const WeatherPreset savedBlend = weather.m_Blended;
 
         auto payload = SaveGameSerializer::CaptureSceneState(GetScene());
         ASSERT_GT(payload.size(), 0u);
@@ -293,11 +398,13 @@ namespace OloEngine::Functional
             EXPECT_EQ(rWeather.m_TargetState, WeatherStateId::Storm);
             EXPECT_FLOAT_EQ(rWeather.m_TransitionDuration, 42.0f);
             EXPECT_FLOAT_EQ(rWeather.m_PresetStorm.WindSpeed, 21.5f);
+            EXPECT_FLOAT_EQ(rWeather.m_PresetStorm.Haze, 3.25f);
             // Save-games persist the LIVE transition + wetness (unlike scene
             // YAML, where the Skip fields reset) — a mid-storm save resumes
             // mid-storm.
             EXPECT_NEAR(rWeather.m_TransitionProgress, savedProgress, 1.0e-5f);
             EXPECT_NEAR(rWeather.m_Wetness, savedWetness, 1.0e-5f);
+            EXPECT_TRUE(rWeather.m_Blended == savedBlend) << "a frame drawn before the first update shows the saved weather";
 
             const auto& rClouds = view.get<CloudscapeComponent>(entity);
             EXPECT_FLOAT_EQ(rClouds.m_Coverage, 0.91f);
@@ -306,5 +413,23 @@ namespace OloEngine::Functional
             EXPECT_FALSE(rClouds.m_CastCloudShadows);
         }
         EXPECT_TRUE(found) << "restored scene lost the atmosphere director entity";
+
+        // The restored weather goes ON from there: the same step taken in both
+        // scenes gives the same weather. Checked after an update, because the
+        // director used to start the transition again on its first one.
+        ASSERT_GT(savedProgress, 0.0f);
+        ASSERT_LT(savedProgress, 1.0f) << "the save must fall inside the transition, or this proves nothing";
+        const Timestep step{ 0.5f };
+        WeatherSystem::Tick(GetScene(), step);
+        WeatherSystem::Tick(*restored, step);
+        auto weatherView = restored->GetAllEntitiesWith<WeatherStateComponent>();
+        ASSERT_NE(weatherView.begin(), weatherView.end());
+        const auto& resumed = weatherView.get<WeatherStateComponent>(*weatherView.begin());
+        EXPECT_GT(resumed.m_TransitionProgress, savedProgress);
+        EXPECT_FLOAT_EQ(resumed.m_TransitionProgress, weather.m_TransitionProgress);
+        EXPECT_FLOAT_EQ(resumed.m_Blended.CloudCoverage, weather.m_Blended.CloudCoverage);
+        EXPECT_FLOAT_EQ(resumed.m_Blended.SunDimming, weather.m_Blended.SunDimming);
+        EXPECT_FLOAT_EQ(resumed.m_Blended.Haze, weather.m_Blended.Haze);
+        EXPECT_GT(resumed.m_Blended.CloudCoverage, resumed.m_PresetClear.CloudCoverage + 0.01f) << "not back at the clear sky";
     }
 } // namespace OloEngine::Functional

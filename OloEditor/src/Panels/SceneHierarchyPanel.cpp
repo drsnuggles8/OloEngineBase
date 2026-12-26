@@ -2115,7 +2115,7 @@ namespace OloEngine
             DisplayAddComponentEntry<SpotLightComponent>("Spot Light");
             DisplayAddComponentEntry<SphereAreaLightComponent>("Sphere Area Light");
             DisplayAddComponentEntry<EnvironmentMapComponent>("Environment Map (Skybox/IBL)");
-            DisplayAddComponentEntry<ProceduralSkyComponent>("Procedural Sky (Preetham)");
+            DisplayAddComponentEntry<ProceduralSkyComponent>("Procedural Sky");
             DisplayAddComponentEntry<StarNestSkyComponent>("Star Nest Sky (Nebula)");
             DisplayAddComponentEntry<TimeOfDayComponent>("Time Of Day");
             DisplayAddComponentEntry<WeatherStateComponent>("Weather Director");
@@ -4367,7 +4367,7 @@ namespace OloEngine
                 component.m_SunDirection = dir;
             }
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Toward-sun unit vector (world space). Re-normalised inside ComputeCoefficients; below-horizon directions are clamped to a small positive elevation.");
+                ImGui::SetTooltip("Toward-sun unit vector (world space), re-normalised before use. Not used while a Time Of Day component runs the sky.");
 
             // Quick presets — useful for previewing time-of-day without manual
             // direction tweaking. (Scenes with a TimeOfDayComponent get their sun
@@ -4387,19 +4387,25 @@ namespace OloEngine
                 component.m_SunDirection = glm::normalize(glm::vec3(0.95f, 0.15f, 0.25f));
             }
 
-            ImGui::DragFloat("Turbidity##ProcSky", &component.m_Turbidity, 0.05f, 1.7f, 10.0f);
+            ImGui::DragFloat("Turbidity##ProcSky", &component.m_Turbidity, 0.05f, 1.0f, 10.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Atmospheric haze. 2 = very clear / mountain, 3 = clear sky, 6 = hazy, 10 = thick haze. Outside [1.7, 10] the Preetham model degrades.");
+                ImGui::SetTooltip("Haze in the air. 1 = none at all, 2.2 = a clear winter day in the Alps, 2.5 = a clear day, 6 = hazy, 10 = thick haze.\nThe weather adds to it.");
 
-            ImGui::DragFloat("Exposure##ProcSky", &component.m_Exposure, 0.005f, 0.0f, 2.0f, "%.3f");
+            ImGui::DragFloat("Sun Strength##ProcSky", &component.m_SunStrength, 0.05f, 0.0f, 1000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Rate in the sky luminance tonemap 1-exp(-Exposure*Y). Higher = brighter, whiter sky; lower = darker, more saturated blue.");
+                ImGui::SetTooltip("The sun's light above the air; the sky's brightness goes with it. About 1.25 times the intensity of the\ndirectional light that stands for this sun. With a Time Of Day component, its Sun Strength is used instead.");
+            ImGui::SliderFloat("Ground Brightness##ProcSky", &component.m_GroundBrightness, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("The share of its light the land around throws back into the sky: 0.2 meadow and forest, 0.6 and more under snow.");
+            ImGui::DragFloat("Altitude##ProcSky", &component.m_AltitudeMetres, 10.0f, -500.0f, 12000.0f, "%.0f m", ImGuiSliderFlags_AlwaysClamp);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("The height above the sea of the world's y = 0. The sky is darker and bluer high up.");
 
             ImGui::Checkbox("Show Sun Disk##ProcSky", &component.m_ShowSunDisk);
             if (component.m_ShowSunDisk)
             {
                 ImGui::Indent();
-                ImGui::DragFloat("Sun Intensity##ProcSky", &component.m_SunIntensity, 0.01f, 0.0f, 10.0f);
+                ImGui::DragFloat("Sun Disk Brightness##ProcSky", &component.m_SunIntensity, 0.01f, 0.0f, 10.0f);
                 ImGui::DragFloat("Sun Disk Size##ProcSky", &component.m_SunDiskSize, 0.05f, 0.1f, 10.0f);
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("Multiplier on the nominal solar angular radius (~0.27 deg).");
@@ -4551,9 +4557,9 @@ namespace OloEngine
                 ImGui::SetTooltip("Rotates the ephemeris frame around +Y. 0 = north along +Z (sun rises toward +X).");
 
             ImGui::SeparatorText("Lighting");
-            ImGui::DragFloat("Sun Intensity Max##TimeOfDay", &component.m_SunIntensityMax, 0.05f, 0.0f, 100.0f, "%.2f");
+            ImGui::DragFloat("Sun Strength##TimeOfDay", &component.m_SunIntensityMax, 0.05f, 0.0f, 100.0f, "%.2f");
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Directional-light intensity at high noon.");
+                ImGui::SetTooltip("The sun's light above the air. About four fifths of it reach the ground at noon and less in the evening;\nthe sky, the fog and the clouds are lit by the rest, so they always fit.");
             ImGui::DragFloat("Moon Intensity Max##TimeOfDay", &component.m_MoonIntensityMax, 0.005f, 0.0f, 10.0f, "%.3f");
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Directional-light intensity under a full moon.");
@@ -4561,18 +4567,17 @@ namespace OloEngine
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Synodic fraction: 0 = new, 0.5 = full, 1 = new again.");
 
-            ImGui::SeparatorText("Sky");
-            ImGui::DragFloat("Sky Exposure Day##TimeOfDay", &component.m_SkyExposureDay, 0.005f, 0.0f, 10.0f, "%.3f");
-            ImGui::DragFloat("Sky Exposure Night##TimeOfDay", &component.m_SkyExposureNight, 0.005f, 0.0f, 10.0f, "%.3f");
+            ImGui::SeparatorText("Night Sky");
+            ImGui::DragFloat("Night Brightness##TimeOfDay", &component.m_SkyExposureNight, 0.005f, 0.0f, 10.0f, "%.3f");
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Night sky is tone-mapped brighter so stars read.");
+                ImGui::SetTooltip("Brightness of the whole night sky. Far above a real one's, so that stars read.");
             ImGui::DragFloat("Star Intensity##TimeOfDay", &component.m_StarIntensity, 0.01f, 0.0f, 8.0f, "%.2f");
             ImGui::DragFloat("Moon Disk Size##TimeOfDay", &component.m_MoonDiskSize, 0.05f, 0.1f, 10.0f, "%.2f");
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Multiplier on the nominal lunar angular radius.");
             ImGui::DragFloat("Rebake Quantum##TimeOfDay", &component.m_RebakeQuantumGameMinutes, 0.25f, 0.25f, 240.0f, "%.2f game min");
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("The sky cubemap re-bakes on these game-minute steps instead of every frame.");
+                ImGui::SetTooltip("The least game time between two bakes of the ambient light; the frame blends between them.\nThe sky's picture is painted again whenever it has changed visibly.");
 
             ImGui::Separator();
             ImGui::Text("Sun elevation: %.1f deg  (%s)", component.m_SunElevationDegrees, component.m_IsNight ? "night" : "day"); });
@@ -4638,7 +4643,10 @@ namespace OloEngine
 
                 ImGui::SliderFloat("Sun Dimming", &p.SunDimming, 0.0f, 1.0f, "%.2f");
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("Extra global sun-intensity dim beyond the per-pixel cloud shadow.");
+                    ImGui::SetTooltip("The share of the sun the clouds keep from the ground, beyond the per-pixel cloud shadow.\nThe same share of the blue sky goes behind them, and the light they let through comes from everywhere.");
+                ImGui::SliderFloat("Haze", &p.Haze, 0.0f, 10.0f, "%.2f");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("How much haze the air holds, over the sky's own (Procedural Sky, Turbidity).");
                 ImGui::SliderFloat("Wetness Target", &p.WetnessTarget, 0.0f, 1.0f, "%.2f");
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("Surface wetness this state drives toward.");

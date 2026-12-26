@@ -133,7 +133,11 @@ namespace Kestrel::Tests
         // with operators from the test fixture.
         void StartWorld(Scene& scene, u64 parcel = kTerrainId)
         {
-            auto& ground = scene.CreateEntityWithUUID(UUID(parcel), "Ground").AddComponent<TerrainComponent>();
+            Entity terrain = scene.CreateEntityWithUUID(UUID(parcel), "Ground");
+            // The valley's coach stop is on it too: guests walk from there (#2209).
+            if (parcel == FirstDescent::kParcel)
+                terrain.GetComponent<TransformComponent>().Translation = glm::vec3(-4'096.0f, 0.0f, -4'096.0f);
+            auto& ground = terrain.AddComponent<TerrainComponent>();
             ground.m_WorldSizeX = ground.m_WorldSizeZ = 8192.0f;
             auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Site").AddComponent<KestrelConstructionComponent>();
             site.Parcel = parcel;
@@ -610,12 +614,12 @@ namespace Kestrel::Tests
         const auto up = [&](i32 metres)
         { return N::Point{ base.X, base.Z - metres * 100 }; };
         ApplyNow(scene, N::kEditNode, N::Node{ 10, base, N::NodeKind::LiftStation, tow });
-        ApplyNow(scene, N::kEditNode, N::Node{ 11, up(600), N::NodeKind::LiftStation, tow });
-        ApplyNow(scene, N::kEditNode, N::Node{ 20, up(550), N::NodeKind::LiftStation, upper });
-        ApplyNow(scene, N::kEditNode, N::Node{ 21, up(1'200), N::NodeKind::LiftStation, upper });
+        ApplyNow(scene, N::kEditNode, N::Node{ 11, up(1'250), N::NodeKind::LiftStation, tow });
+        ApplyNow(scene, N::kEditNode, N::Node{ 20, up(1'200), N::NodeKind::LiftStation, upper });
+        ApplyNow(scene, N::kEditNode, N::Node{ 21, up(1'290), N::NodeKind::LiftStation, upper });
         ApplyNow(scene, N::kEditLift, N::Link{ 101, 10, 11, 300, 200, tow });
         ApplyNow(scene, N::kEditLift, N::Link{ 102, 20, 21, 300, 200, upper });
-        EXPECT_NE(FindCause(Problems::About(scene, upper), Cause::NoAccess), nullptr) << "nobody gets to it";
+        EXPECT_NE(FindCause(Problems::About(scene, upper), Cause::NoAccess), nullptr) << "nobody gets to it: more than 15 minutes on foot";
         AddPiste(scene, 201, 11, 20, across);
         const auto stranded = Problems::About(scene, upper);
         EXPECT_EQ(FindCause(stranded, Cause::NoAccess), nullptr) << "the tow and a piste lead there";
@@ -684,8 +688,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(FindCause(Problems::About(scene, tow), Cause::ReturnClosed), nullptr);
     }
 
-    // Two lifts where guests arrive: they go home to the station they came in by, and cannot ski to a closed one.
-    TEST_F(KestrelProblems, HomeIsTheStationGuestsCameInBy)
+    // Two lifts near the coach stop: guests go home from any station they walk to (#2209), and cannot ski to a closed one.
+    TEST_F(KestrelProblems, HomeIsAnyStationGuestsWalkTo)
     {
         Scene& scene = *m_Scene;
         ASSERT_NO_FATAL_FAILURE(StartWorld(scene, FirstDescent::kParcel));
@@ -704,8 +708,9 @@ namespace Kestrel::Tests
         RunUntil(scene, At(9));
         for (const u64 thing : { first, second, run })
             ApplyNow(scene, C::kOpen, C::ObjectCommand{ thing });
-        for (const u64 thing : { first, second, run })
-            EXPECT_NE(FindCause(Problems::About(scene, thing), Cause::NoReturn), nullptr) << thing << ": it ends at another lift's station";
+        for (const u64 thing : { first, run })
+            EXPECT_EQ(FindCause(Problems::About(scene, thing), Cause::NoReturn), nullptr) << thing << ": the other lift's station is as near to the coach";
+        EXPECT_NE(FindCause(Problems::About(scene, second), Cause::NoReturn), nullptr) << "nothing leads down from its top";
 
         // On by that lift and down again to the first station: a round.
         const u64 back = Place(scene, C::Kind::Trail, "kestrel.work.trail", 125.0f);
@@ -722,7 +727,8 @@ namespace Kestrel::Tests
         ApplyNow(scene, C::kSetClosures, C::ClosuresCommand{ second, C::Weather });
         for (const u64 thing : { first, run })
             EXPECT_NE(FindCause(Problems::About(scene, thing), Cause::ReturnClosed), nullptr) << thing;
-        EXPECT_NE(FindCause(Problems::About(scene, back), Cause::NoAccess), nullptr);
+        EXPECT_TRUE(FindCause(Problems::About(scene, second), Cause::ClosedForNow)) << "the lift says it for the piste beside it";
+        EXPECT_EQ(FindCause(Problems::About(scene, back), Cause::NoReturn), nullptr) << "the piste itself leads home";
         // Closed for the night as the player set it: nothing is missing.
         ApplyNow(scene, C::kSetClosures, C::ClosuresCommand{ second, C::Daily });
         for (const u64 thing : { first, run, back })
@@ -779,8 +785,8 @@ namespace Kestrel::Tests
         // The first lift runs, the second one has nobody and nothing to run it.
         operate(101, first);
         ASSERT_EQ(L::StatusOf(scene, *L::FindLift(*L::Find(scene), 101)).Cause, L::StopCause::None);
-        for (const u64 thing : { run, back })
-            expect(thing, Cause::LiftStopped, "A lift on the way does not run.");
+        expect(run, Cause::LiftStopped, ""); // down to the next lift's station, from where guests walk home (#2209)
+        expect(back, Cause::LiftStopped, "Its lift does not run.");
         EXPECT_EQ(FindCause(Problems::Collect(scene), Cause::LiftStopped), nullptr) << "the lift itself is in the list";
 
         // The second lift's own piste, and a round by the first lift alone that takes in the same piste.
@@ -835,8 +841,8 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(StartWorld(scene, FirstDescent::kParcel));
         const u64 lift = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 50.0f), run = Place(scene, C::Kind::Trail, "kestrel.work.trail", 75.0f);
         const auto base = FirstDescent::kBase;
-        ApplyNow(scene, N::kEditNode, N::Node{ 20, { base.X, base.Z - 55'000 }, N::NodeKind::LiftStation, lift });
-        ApplyNow(scene, N::kEditNode, N::Node{ 21, { base.X, base.Z - 120'000 }, N::NodeKind::LiftStation, lift });
+        ApplyNow(scene, N::kEditNode, N::Node{ 20, { base.X, base.Z - 120'000 }, N::NodeKind::LiftStation, lift });
+        ApplyNow(scene, N::kEditNode, N::Node{ 21, { base.X, base.Z - 129'000 }, N::NodeKind::LiftStation, lift });
         ApplyNow(scene, N::kEditLift, N::Link{ 101, 20, 21, 300, 200, lift });
         AddPiste(scene, 201, 21, 20, run);
         ApplyNow(scene, C::kOpen, C::ObjectCommand{ run });

@@ -147,7 +147,7 @@ namespace Kestrel.UI
             Expect(gutterHover.X >= 0 && gutterHover.X + 250 + KestrelStyle.PanelGap <= 1280 - 432, "run name clears the legend from the right gutter");
             var resort = new NativeResort();
             resort.Refresh();
-            Expect(InternalCalls.Construction_GetBase(out Vector2 center, out float radius) && radius > 0, "playable base");
+            Expect(InternalCalls.Construction_GetBase(out Vector2 center, out Vector2 stop) && ValleyWalk.NoGuests(center.X, center.Y).Length == 0, "guests walk from the coach to the playable base");
             var tow = resort.FindBuilding(1);
             var piste = resort.FindBuilding(2);
             ExpectEqual("Larch Meadow", piste?.Name, "selected named return");
@@ -258,8 +258,8 @@ namespace Kestrel.UI
             PisteStatus trouble = PisteStatus.Of(row, new[] { stuck }, 12, null);
             Expect(trouble.Sign == PisteSign.Trouble && trouble.Level == ProblemLevel.Serious && trouble.Head == "Open" && trouble.Why == stuck.Why, "open, and something is wrong with it");
 
-            PisteStatus both = PisteStatus.Of(row, new[] { stuck, bare }, 0, null);
-            Expect(both.WaitsForSnow && both.Level == ProblemLevel.Serious && both.Why == "Somebody is hurt. Usually opens around New Year", $"something serious beside the snow keeps the red sign and is said: '{both.Why}'");
+            PisteStatus both = PisteStatus.Of(row, new[] { bare, stuck }, 0, null); // as Problems::About gives them
+            Expect(both.WaitsForSnow && both.Level == ProblemLevel.Serious && both.Why == "Somebody is hurt. Usually opens around New Year" && both.Helps == "Hire a patroller.", $"something serious beside the snow keeps the red sign and is said: '{both.Why}'");
             Expect(waits.Level == ProblemLevel.Warning, "for want of snow alone it is a warning");
             var way = new ResortProblem(ProblemLevel.Expected, "Larch Meadow cannot be reached before the patrol's sweep", "A piste on the way waits for the patrol's sweep.", "", -1, 7, 0, ProblemList.WayHeld, new[] { 7UL });
             PisteStatus behind = PisteStatus.Of(row, new[] { way }, 0, null);
@@ -994,6 +994,13 @@ namespace Kestrel.UI
             view.PisteIds.Remove(8);
             view.Says.Remove(run);
             ExpectEqual("Lift #3 is out of guests' reach.", Nobody(Row(ProblemLevel.Note, ProblemList.NoAccess, lift, "Lift #3 is out of guests' reach", "Start a lift where guests arrive."))?.Why, "too far away");
+            // Finance says so too (#2209), only while no open lift is within reach.
+            IReadOnlyList<ResortProblem> listed = view.Wrong;
+            view.Wrong = Array.Empty<ResortProblem>();
+            Expect(!ProblemList.NobodyReachesALift(view), "guests get to the lift");
+            view.Wrong = new[] { new ResortProblem(ProblemLevel.Note, "Lift #3 is out of guests' reach", "Why.", "", -1, lift, -1, ProblemList.NoAccess, new[] { lift }) };
+            Expect(ProblemList.NobodyReachesALift(view), "no guest gets to the only open lift");
+            view.Wrong = listed;
             Expect(Nobody() == null, "in the first hours they may be on their way");
             view.NowSeconds = 51 * day + 13 * hour;
             Expect(Nobody()?.Why.Contains("this morning") == true, "after them the day is lost");
@@ -1235,9 +1242,14 @@ namespace Kestrel.UI
             ExpectEqual(BadgeTone.Alert, InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Tone, "closed is red");
             ExpectEqual("On its test run, 1 min left", InfoPanel.TestStatus(60), "the clock owns the countdown");
             ExpectEqual("The test is done: open it", InfoPanel.TestStatus(0), "open only when ready");
-            ExpectEqual("No guests here: they arrive 230 m away and walk at most 45 m. Start the first lift there.", LiftTool.ArrivalLine(228, 45, false), "the first lift, too far away");
-            ExpectEqual("Guests arrive 230 m away. From the lift there, a piste has to bring them here.", LiftTool.ArrivalLine(228, 45, true), "a later lift can stand anywhere");
-            ExpectEqual("no guests: they arrive 50 m from the bottom station", LiftTool.ArrivalNote(46), "never a distance they would walk");
+            ExpectEqual("", ValleyWalk.Text(ValleyWalk.Way.NoCoach, 0), "no coach, no minutes");
+            ExpectEqual("1 min on foot from the coach", ValleyWalk.Text(ValleyWalk.Way.OnFoot, 12), "a short walk is a minute");
+            ExpectEqual("5 min on foot from the coach", ValleyWalk.Text(ValleyWalk.Way.OnFoot, 241), "minutes round up");
+            ExpectEqual("16 min on foot from the coach: too far. Guests come here only by a run.", ValleyWalk.Text(ValleyWalk.Way.TooFar, 901), "too far to walk");
+            ExpectEqual("Nobody walks up here. Guests come only by a run.", ValleyWalk.Text(ValleyWalk.Way.None, 0), "no way on foot");
+            ExpectEqual("", ValleyWalk.NoGuests(ValleyWalk.Way.OnFoot, 900), "guests walk there");
+            ExpectEqual("No guests: 16 min on foot from the coach, too far to walk", ValleyWalk.NoGuests(ValleyWalk.Way.TooFar, 901), "the first lift, too far away");
+            ExpectEqual("No guests: nobody walks up here from the coach", ValleyWalk.NoGuests(ValleyWalk.Way.None, 0), "the first lift, on a slope");
             // A camera that looks along +Z, half a metre to each side and up at one metre: 90 degrees wide.
             var ahead = new Vector3(0, 0, 1);
             var edge = new Vector3(0.70710678f, 0, 0.70710678f);
@@ -1479,6 +1491,28 @@ namespace Kestrel.UI
                    AdvanceDialog.FirstRunNews(FirstRun.Snow).EndsWith("enough snow"),
                    "the feed calls no run open that the patrol still keeps shut");
             ExpectEqual("a run has enough snow", ClockEvents.Cause((uint)ClockEvent.Alert, ClockEvents.FirstRunOpen), "and says why");
+
+            // The box as it stood when the search began decides, not one changed since without a new Go.
+            view.StopCode = 1751;
+            foreach (bool stopForAlerts in new[] { true, false })
+            {
+                dialog.Open(view);
+                if (dialog.IsStopTicked(ClockEvent.Alert) != stopForAlerts)
+                    dialog.Toggle(ClockEvent.Alert);
+                commands.Advances.Clear();
+                Expect(dialog.Submit(view, commands), "the search begins");
+                dialog.Open(view);
+                dialog.Toggle(ClockEvent.Alert);
+                dialog.Toggle(ClockEvent.Month);
+                dialog.Close();
+                Stop(view.NowSeconds + 3600, ClockEvent.Alert);
+                ExpectEqual(null, dialog.Follow(view, commands, false), "an alert that opens no run");
+                ExpectEqual(!stopForAlerts, dialog.IsUnderWay, "it ends the search only if the player had asked for that");
+                ExpectEqual(stopForAlerts ? 1 : 2, commands.Advances.Count, "and else goes on");
+                if (!stopForAlerts)
+                    ExpectEqual(commands.Advances[0].StopMask, commands.Advances[1].StopMask, "with the same stop conditions");
+                dialog.Toggle(ClockEvent.Month);
+            }
             ExpectEqual("resort alert", ClockEvents.Cause((uint)ClockEvent.Alert, 1751), "another alert keeps its name");
         }
 
@@ -1769,8 +1803,10 @@ namespace Kestrel.UI
             ExpectEqual(null, Evening(evening), "not there yet");
             ExpectEqual(day + evening, commands.Advances[1].Target, "so on to the next one, whatever was wrong before");
             view.Money = 1_210_000;
+            dialog.SetGoal(5_000_000); // for the next time: the one under way keeps its own
             ExpectEqual(AdvanceTarget.Money, Evening(day + evening), "there");
             ExpectEqual("you have 12,000", dialog.EndedAt(view.Now), "and it says why it stopped");
+            dialog.SetGoal(1_200_000);
             Expect(!dialog.IsUnderWay && commands.Advances.Count == 2, "nothing follows");
             Expect(dialog.EndedAt(view.Now + 60) == null, "until the clock moves on");
 

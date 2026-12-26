@@ -84,7 +84,7 @@ namespace OloEngine::Tests
         overcast.PrecipitationIntensity = 0.0f;
         overcast.SnowAccumulationEnabled = false;
         overcast.SnowAccumulationRate = 0.0f;
-        overcast.SunDimming = 0.4f;
+        overcast.SunDimming = 0.8f;
         overcast.WetnessTarget = 0.15f;
 
         auto& storm = w.m_PresetStorm;
@@ -110,7 +110,7 @@ namespace OloEngine::Tests
         storm.PrecipitationIntensity = 1.0f;
         storm.SnowAccumulationEnabled = false;
         storm.SnowAccumulationRate = 0.0f;
-        storm.SunDimming = 0.75f;
+        storm.SunDimming = 0.97f;
         storm.WetnessTarget = 1.0f;
     }
 

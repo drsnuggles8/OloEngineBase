@@ -36,7 +36,7 @@ longer than a line of the panel (56 characters), or without a remedy or an outlo
 ("It usually opens around New Year."), without the word *Helps*. A time of the year and never a number of days: a message keeps its words.
 
 **The same order everywhere.** The panel gives the state, the reason, what comes by itself and what helps. Keys stand in the tooltips of the buttons. A piste's panel words its state in `PisteStatus` (`Waits for snow`), from the same rows. The text under
-the pointer starts with the name and the state (`Larch Meadow   Closed for now`), then the reason. An open piste that lacks snow, or that the patrol has not swept yet, is `Closed for now` in both. An open lift that stands still is `Stopped` under the pointer and `Open, but stopped` in its
+the pointer starts with the name and the state (`Larch Meadow   Closed for now`), then the reason. An open piste that lacks snow, or that the patrol has not swept yet, is `Closed for now` there, and `Waits for snow` or `Waits for the patrol` in its panel. An open lift that stands still is `Stopped` under the pointer and `Open, but stopped` in its
 panel.
 
 ## How bad
@@ -63,7 +63,7 @@ except what costs today's rating.
 - **Lifts**: closed, testing, closed for now, no operator, no line, unknown type, out of hours; in the slice valley also
   no way back down, a closed way back, and a bottom station guests can neither walk to nor reach by other lifts; a queue
   the module has a remedy for. A lift or piste that is part of a longer round needs no way back of its own: guests have
-  to get to it and from it to the station they came in by, over any lifts and pistes. No way home, a closed
+  to get to it and from it to a station they walk to from the coach stop, over any lifts and pistes. No way home, a closed
   one, or a closed way there is said at each of them. A piste is also asked whether that round works now: when it needs a lift
   that stands still, or crosses a piste that waits for its sweep, the piste says so, unless another round serves it.
 - **Pistes**: closed, closed for now, no lift, a closed way on, waiting for the opening sweep, never checked, a hurt

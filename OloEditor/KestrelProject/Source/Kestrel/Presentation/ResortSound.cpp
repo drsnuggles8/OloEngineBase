@@ -30,9 +30,11 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -46,6 +48,7 @@ namespace Kestrel::ResortSound
         Memory Past;
         OloEngine::Audio::AmbientBeds Player;
         std::array<i32, kBedCount> Index{};
+        std::optional<std::chrono::steady_clock::time_point> LastFrame;
     };
 } // namespace Kestrel::ResortSound
 
@@ -527,8 +530,17 @@ namespace Kestrel::ResortSound
     void PresentFrame(Scene& scene, const f32 frameSeconds)
     {
         OLO_PERF_SCOPE_AUTO("Kestrel.ResortSound");
-        if (const auto listener = CameraListener(scene))
-            Present(scene, *listener, frameSeconds);
+        const auto listener = CameraListener(scene);
+        if (!listener || !AudioEngine::GetEngine())
+            return;
+        auto* state = EnsureState(scene);
+        if (!state)
+            return;
+        // The render throttle skips this call, and `frameSeconds` is only the last frame's time.
+        const auto now = std::chrono::steady_clock::now();
+        const f32 elapsed = state->LastFrame ? std::chrono::duration<f32>(now - *state->LastFrame).count() : frameSeconds;
+        state->LastFrame = now;
+        Present(scene, *listener, elapsed);
     }
 
     const Audio::AmbientBeds* Beds(const Scene& scene)
@@ -539,9 +551,8 @@ namespace Kestrel::ResortSound
 
     void Register(GameModuleRegistry& registry)
     {
-        // No scene names the sounds: the module opens them, so Build Game ships them.
+        // No scene names the sounds: the module opens them. Build Game follows this file and
+        // ships the clips it names.
         registry.AddPackagedContent(std::string(kDefinition));
-        for (const std::string_view name : kNames)
-            registry.AddPackagedContent("Audio/Beds/" + std::string(name) + ".wav");
     }
 } // namespace Kestrel::ResortSound

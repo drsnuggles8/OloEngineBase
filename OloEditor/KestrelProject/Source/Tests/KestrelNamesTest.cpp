@@ -213,8 +213,8 @@ namespace Kestrel::Tests
         refused(m_Lift, "");
         refused(m_Lift, "   ");
         refused(m_Lift, "two\nlines");
-        refused(m_Lift, "\xC3"); // half of an umlaut
-        refused(m_Lift, "\xED\xA0\x80"); // half of a surrogate pair
+        refused(m_Lift, "\xC3");                                // half of an umlaut
+        refused(m_Lift, "\xED\xA0\x80");                        // half of a surrogate pair
         refused(m_Lift, std::string(Names::kNameStorage, 'x')); // no room for its end
         refused(m_Lift, std::format("Lift #{}", m_Lift));
         refused(0, "Nothing");

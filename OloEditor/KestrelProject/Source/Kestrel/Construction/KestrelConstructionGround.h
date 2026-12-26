@@ -219,6 +219,11 @@ namespace Kestrel::Construction
                                                                   TerrainRead read,
                                                                   const GroundVisitor& body, const GroundChange& change = {});
 
+    // The same query over the authored heights alone: what the valley was before anybody
+    // graded it, so an answer built from it holds for the whole game (Arrival, #2209).
+    [[nodiscard]] OloEngine::GameCommandVerdict WithAuthoredHeights(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                                    const std::function<void(const GroundHeightQuery&)>& body);
+
     // Many drawn heights (ReadDrawnHeight) under one read, by the same rules.
     using DrawnGroundVisitor = std::function<void(const GroundHeightQuery&)>;
     [[nodiscard]] OloEngine::GameCommandVerdict WithDrawnHeights(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,

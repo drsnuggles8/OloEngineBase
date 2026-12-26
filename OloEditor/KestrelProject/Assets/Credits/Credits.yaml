@@ -381,6 +381,23 @@ Assets:
   - {Path: Materials/Library/TrimVehicleNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimVehicleORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimVehicleORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  # Painted by Tools/Valley/build_road_snow.py from seeded noise.
+  - {Path: Materials/ValleyRoad/CircleColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/CircleColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/CircleNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/CircleNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/LaneColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/LaneColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/LaneNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/LaneNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/RoadColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/RoadColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/RoadNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/RoadNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/YardColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/YardColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/YardNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/YardNormal.png.oloimport, Licence: KESTREL-Proprietary}
   - Path: Models/Buildings/Church/
     Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Farmhouse/

@@ -77,7 +77,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $Sound) { $env:OLO_AUDIO_SILENT = '1' }
 Add-Type -AssemblyName System.Drawing
 
 # --- Win32 plumbing -------------------------------------------------------
@@ -295,7 +294,14 @@ function Start-Editor {
     # ourselves before exiting. The editor has no console window either way
     # (Windows-subsystem link, #2007); its log is OloEngine.log, snapshotted per run.
     $psi.UseShellExecute = $detached
-    return [System.Diagnostics.Process]::Start($psi)
+    # The app inherits this session's environment (ShellExecute takes no other). The session gets its own value back.
+    $before = $env:OLO_AUDIO_SILENT
+    try {
+        $env:OLO_AUDIO_SILENT = if ($Sound) { $null } else { '1' }
+        return [System.Diagnostics.Process]::Start($psi)
+    } finally {
+        $env:OLO_AUDIO_SILENT = $before
+    }
 }
 
 function Wait-Window {

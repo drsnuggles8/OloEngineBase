@@ -232,7 +232,7 @@ namespace Kestrel::Patrol
             if (IsRescue(task))
             {
                 if (task.Subject != 0)
-                    (void)Guests::EvacuateInjured(watch.World, task.Subject, task.ReachedAt - task.ReportedAt);
+                    (void)Guests::EvacuateInjured(watch.World, task.Subject, task.ReachedAt - task.ReportedAt, task.DoneAt);
                 return;
             }
             const auto at = std::lower_bound(patrol.Controls.begin(), patrol.Controls.end(), task.Subject, [](const ControlRecord& record, u64 key)

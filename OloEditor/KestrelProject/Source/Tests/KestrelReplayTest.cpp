@@ -2283,15 +2283,15 @@ namespace Kestrel::Tests
         // school 1 and guests in a lesson (#1859); guests stay 2.
         // v16 gives construction 9 its level pads (#2157).
         // v17 adds each run's snow to snowpack 4 (#2169).
-        // v19 adds goals 1 (#2285); v18 is #2209's.
-        // v25 adds names 1 (#2286); 20 to 24 are other branches'.
+        // v19 adds goals 1 (#2285); v20 the guests' way in and out to guests 3 (#2209).
+        // v25 adds names 1 (#2286); 21 to 24 are other branches'.
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 9 },
             { "KestrelEconomyComponent", 2 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGoalsComponent", 1 },
-            { "KestrelGuestsComponent", 2 },
+            { "KestrelGuestsComponent", 3 },
             { "KestrelLedgerComponent", 4 },
             { "KestrelLiftsComponent", 3 },
             { "KestrelNamesComponent", 1 },

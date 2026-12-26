@@ -1,5 +1,5 @@
 Scene: KestrelStart
-Version: 2
+Version: 3
 GameModule: Kestrel
 # Haze that lies in the valleys, so one ridge stands behind another (#2173,
 # OloEditor/KestrelProject/docs/content/mountain-quality-standard.md). The weather below sets how much.
@@ -13,8 +13,9 @@ FogSettings:
   # Clean air makes a mountain ten kilometres away blue, not grey. Morning and evening air is thicker than
   # noon's. HeightOffset is where the weather's density holds: 1500 m above the sea. On the valley floor it is
   # three times that (FogHeightFalloff below).
-  # The share of clean air is a clear day's; what bad weather adds is grey.
-  AirShare: 0.55
+  # The share of clean air is a clear day's; what bad weather adds is grey. It is the haze's blue: 0.55 made the
+  # mountains behind the first view too blue under the computed sky, 0.35 is halfway back (owner, 2026-12-26).
+  AirShare: 0.35
   LowSunDensity: 2.2
   HeightOffset: 700
 # Sunlit snow has to reach white and the forest's shade has to stay dark (#2166).
@@ -46,8 +47,9 @@ SnowSettings:
     Packed: { Albedo: [0.87, 0.89, 0.91], Roughness: 0.78, Relief: 1 }
     Groomed: { Albedo: [0.90, 0.91, 0.92], Roughness: 0.70, Relief: 1 }
     Tracked: { Albedo: [0.83, 0.85, 0.88], Roughness: 0.80, Relief: 1 }
-    # Smoother than this, a low sun on ice and wet snow burns out in white blobs, in the first view too. From 0.50 snow glitters.
-    Ice: { Albedo: [0.66, 0.73, 0.79], Roughness: 0.42, Relief: 1 }
+    # Smoother than this, a low sun on ice and wet snow burns out in white blobs, in the first view too. Ice was 0.42
+    # until the sky got its true sun (#2190). From 0.50 snow begins to glitter, at 0.54 with 4 % of loose snow's glints.
+    Ice: { Albedo: [0.66, 0.73, 0.79], Roughness: 0.54, Relief: 1 }
     Wet: { Albedo: [0.74, 0.76, 0.78], Roughness: 0.54, Relief: 1 }
     SlopeStart: 0.66
     SlopeFull: 0.50
@@ -735,14 +737,16 @@ Entities:
       ShadowNormalBias: 0
       ShadowNormalBiasTexels: 2.5
     ProceduralSkyComponent:
+      GroundBrightness: 0.6
       EnableSkybox: true
       EnableIBL: true
-      IBLIntensity: 0.7
-      Turbidity: 2
+      # The shade has the sky's own light, and the air half the haze of an ordinary clear day: a low sun's glare
+      # stays small and the evening golden (owner's choice from pictures, 2026-12-25, #2190).
+      IBLIntensity: 1.0
+      Turbidity: 1.5
       CubemapResolution: 128
     TimeOfDayComponent:
       SunIntensityMax: 6.5
-      SkyExposureDay: 0.07
       RebakeQuantumGameMinutes: 10
       LatitudeDegrees: 47.36
       NorthOffsetDegrees: 180.0
@@ -759,25 +763,22 @@ Entities:
       # metres at 1500 m: 220 km clear, 110 km under cloud, 52 km in rain, 35 km in snowfall (all but the clear day
       # halved by the owner, 2026-12-25). A low MaxOpacity would give every ridge past the first few kilometres the
       # same veil; what keeps the valley readable from high above is FogSettings, Mode 0.
+      # The haze's colour is the computed sky's (#2190); a FogColor here would do nothing.
       PresetClear:
         FogEnabled: true
         FogDensity: 0.0000175
         FogHeightFalloff: 0.0018
-        FogColor: [0.50, 0.62, 0.80]
         FogMaxOpacity: 0.9
       PresetOvercast:
         FogDensity: 0.000035
-        FogColor: [0.60, 0.62, 0.65]
         FogHeightFalloff: 0.0018
         FogMaxOpacity: 0.93
       PresetRain:
         FogDensity: 0.000075
-        FogColor: [0.52, 0.54, 0.57]
         FogHeightFalloff: 0.0018
         FogMaxOpacity: 0.96
       PresetSnow:
         FogDensity: 0.00011
-        FogColor: [0.70, 0.715, 0.735]
         FogHeightFalloff: 0.0018
         FogMaxOpacity: 0.97
       # The game asks for neither, but the engine's own are made for a scene of a few hundred
