@@ -51,6 +51,9 @@ A cell can be far larger than what is drawn: KESTREL's are 62.5 m. The shader ad
   squares. Read it with `oloSnowReliefScattered`, and fade a tile out before it is a few pixels wide.
 - **A far crown needs its own snow pattern.** Boughs smaller than a pixel average to one grey, so the distance
   impostor puts more snow on the open top, less low down, in lumps, and varies it by tree (`oloImpostorCrownSnow`).
+- **Count a far crown's shade from the tree's foot.** `v_PivotWorld` is the middle of the impostor. Counted from there,
+  `oloImpostorCrownShade` gave nearly the whole crown its darkest, bluest value and sunlit trees turned grey (#2345). The
+  snow share does count from the middle: from the foot up, far trees were whiter than the near ones.
 - **Check the trees from the side as well as from above.** A far texel holds many boughs and one level normal,
   which holds no snow, so a forest across the valley turned green. Where a pixel holds many boughs the impostor
   shows at least `oloSnowMeanTreeCover`, in patches. The load also cuts the light that shines through a crown from behind.
