@@ -214,6 +214,8 @@ namespace Kestrel::PeopleAt
             return guest ? words(SkillOf(guest->Skill), Doing(scene, *guest)) : std::string();
         }
         const auto* patrol = Patrol::Find(scene);
+        if ((member & GuestCrowd::kHelperMember) == GuestCrowd::kHelperMember)
+            return words("Rescuer", "Leads the sled to the coach");
         if ((member & GuestCrowd::kRescuerMember) == GuestCrowd::kRescuerMember)
         {
             const auto* task = patrol ? Patrol::FindTask(*patrol, member & ~GuestCrowd::kRescuerMember) : nullptr;

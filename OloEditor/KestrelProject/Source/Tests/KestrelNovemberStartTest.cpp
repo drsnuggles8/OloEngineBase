@@ -452,7 +452,8 @@ namespace Kestrel::Tests
             const u64 number = WinterNumber::Offer([&]() -> u32
                                                    { return dice(); },
                                                    [&](u64 offered)
-                                                   { return Snow::IsGoodFirstWinter(*normals, offered, FirstDescent::kBaseAltitudeMetres, need); });
+                                                   { return Snow::IsGoodFirstWinter(*normals, offered, FirstDescent::kBaseAltitudeMetres, need); })
+                                   .Number;
             SCOPED_TRACE(std::format("winter {}", number));
             auto scene = NewGame(Json::object(), number);
             World::OpenResort(*scene);

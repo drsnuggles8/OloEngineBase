@@ -202,7 +202,7 @@ tower where the cursor meets the line (up to four), and a plain click builds. **
 and lower every tower by a metre (Page Up and Page Down zoom the camera); **Backspace** takes back the latest pin, then the fixed top station, then
 the bottom station; **Escape** puts the tool away. The preview keeps the simple boxes.
 
-In the start valley guests come by coach and walk to any station within
+In the start valley guests come by coach and walk to the bottom station of any lift within
 [15 minutes](guests.md#the-way-in-and-out) of the coach stop. A lift may start anywhere, and the tool says what that
 means (`ValleyWalk.cs`): the minutes on foot while the bottom station is placed; then, as long as no lift brings guests up,
 that nobody will come, behind the price and in the message once the lift is built. Until then a bus floats over the

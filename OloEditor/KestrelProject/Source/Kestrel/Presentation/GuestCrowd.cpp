@@ -1924,14 +1924,12 @@ namespace Kestrel::GuestCrowd
         // The sled's floor is this far above the snow.
         constexpr f32 kSledHeight = 0.08f;
 
-        // Steps on foot: the Shuffle clip until there is a walking one. At the watch speed a
-        // step is as long as the way it covers.
+        // Steps on skis to a shelter and back. At the watch speed a step is as long as the way it covers.
         void Step(f32 walked, bool watching, f32 animation, u64 id, Proxy& out)
         {
-            constexpr f32 kStride = 0.55f;
             out.Pose = Clip::Shuffle;
             if (watching)
-                out.Hold = std::min(walked / kStride - std::floor(walked / kStride), kLastPhase);
+                out.Hold = std::min(walked / kStepMetres - std::floor(walked / kStepMetres), kLastPhase);
             else
                 out.Seconds = animation + 10.0f * Unit(id, 3);
         }

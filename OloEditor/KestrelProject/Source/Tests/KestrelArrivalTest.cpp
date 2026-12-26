@@ -21,6 +21,7 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/PeopleAt.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -35,6 +36,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <iostream>
 #include <map>
 #include <string>
 #include <vector>
@@ -247,6 +249,54 @@ namespace Kestrel::Tests
 
     // The first picture of a new game, before anything is built: road, coaches and village are
     // there, and no tree stands on them.
+    // A hut's corner is as much in the way as its middle.
+    TEST(KestrelArrival, NothingIsBuiltIntoTheCoachStopNotEvenWithACorner)
+    {
+        EXPECT_TRUE(A::Blocks({ 3'625.0f, -2'853.0f }, { 7.0f, 7.0f })) << "its corner is 24.8 m from the stop";
+        EXPECT_FALSE(A::Blocks({ 3'545.0f, -3'050.0f }, { 7.0f, 7.0f })) << "control: up on the slope";
+    }
+
+    // The ways on foot come from the mountain as it was before anybody built: the same before and after a load.
+    // And a read that is refused once is asked for again.
+    TEST(KestrelArrival, TheWalkingGroundIsTheUntouchedMountainAndIsAskedForAgain)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        auto& site = *const_cast<KestrelConstructionComponent*>(Construction::Find(std::as_const(scene)));
+        const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
+        const auto around = [&](const Construction::GroundHeightQuery& height)
+        {
+            std::vector<f32> heights;
+            for (f32 x = -14.0f; x <= 14.0f; x += 1.0f)
+                for (f32 z = -14.0f; z <= 14.0f; z += 1.0f)
+                    heights.push_back(height({ static_cast<f32>(station.X) * 0.01f + x, static_cast<f32>(station.Z) * 0.01f + z }).value_or(0.0f));
+            return heights;
+        };
+        std::vector<f32> authored, built;
+        ASSERT_TRUE(Construction::WithGroundHeights(scene, site, Construction::TerrainRead::VerifySource, [&](const Construction::GroundHeightQuery& height, const auto&, const auto&)
+                                                    { built = around(height); })
+                        .Accepted);
+        ASSERT_TRUE(Construction::WithAuthoredHeights(scene, site, [&](const Construction::GroundHeightQuery& height)
+                                                      { authored = around(height); })
+                        .Accepted);
+        f32 moved = 0.0f;
+        for (sizet i = 0; i < authored.size(); ++i)
+            moved = std::max(moved, std::abs(authored[i] - built[i]));
+        EXPECT_GT(moved, 0.02f) << "the station stands on ground that was levelled for it";
+
+        ASSERT_TRUE(A::Of(std::as_const(scene)));
+        const auto known = site.TerrainFingerprint;
+        ASSERT_TRUE(known);
+        site.Walks.reset();
+        site.TerrainFingerprint = *known ^ 1;
+        A::Prepare(scene);
+        EXPECT_FALSE(A::Of(std::as_const(scene))) << "control: another terrain is refused";
+        site.TerrainFingerprint = known;
+        A::Prepare(scene);
+        EXPECT_TRUE(A::Of(std::as_const(scene))) << "and read when it can be";
+    }
+
     TEST(KestrelArrival, TheRoadIsThereBeforeAnythingIsBuilt)
     {
         ResetWaterSystems();
@@ -553,6 +603,18 @@ namespace Kestrel::Tests
         for (u64 when = At(10); run() == 0 && when < At(12); when += 60)
             ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, when + 60));
         ASSERT_NE(run(), 0u);
+        // Under the pointer everybody on the way says what they are about, and so does who leads the sled.
+        u32 onTheWay = 0;
+        for (const auto& guest : guests.Present)
+        {
+            if (guest.About == G::Errand::None || guest.Act == G::Activity::Departed)
+                continue;
+            const std::string words = PeopleAt::Describe(scene, guest.Id & ~Lifts::kGuestRiderBit);
+            EXPECT_FALSE(words.empty() || words.ends_with("\nOn the way")) << words;
+            ++onTheWay;
+        }
+        EXPECT_GT(onTheWay, 0u) << "control: somebody is on the way";
+        EXPECT_EQ(PeopleAt::Describe(scene, GC::kHelperMember | 1), "Rescuer\nLeads the sled to the coach");
         guests.RecordActs = true;
         guests.Acts.Reset();
         ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, G::kInjureSkierCommand, G::InjureSkierCommand{ run() }));

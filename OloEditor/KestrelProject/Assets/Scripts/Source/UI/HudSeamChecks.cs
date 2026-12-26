@@ -235,6 +235,10 @@ namespace Kestrel.UI
             ExpectEqual("Closed for now: not enough snow", thin.Badge.Label, "the badge names the reason");
             ExpectEqual("Closed for now: not enough snow\nIt has 12 of 20 cm of packed snow where it is thinnest.\nHelps: It usually opens in about 20 days, or sooner with snow guns.\nCtrl+L close",
                         thin.Summary, "what it needs, when, and the controls");
+            ExpectEqual(BadgeTone.Caution, thin.Badge.Tone, "for want of snow alone it is a warning");
+            var stranding = new InfoPanelContent(shut.Title, shut.Subtitle, new StatusBadge("!", "Open", BadgeTone.Alert), shut.Summary, shut.Detail);
+            StatusBadge serious = SnowServiceView.WithSnow(stranding, BuildingLifecycle.Open, BuildingClosures.None, 2, 125, 200).Badge;
+            Expect(serious.Tone == BadgeTone.Alert && serious.Glyph == "!" && serious.Label == thin.Badge.Label, "something serious beside the snow keeps its red badge");
             var deep = SnowServiceView.WithSnow(open, BuildingLifecycle.Open, BuildingClosures.None, 1, 450, 200);
             ExpectEqual(BadgeTone.Good, deep.Badge.Tone, "enough snow leaves the run open");
             ExpectEqual("Open\nConnected\n45 cm of packed snow at the thinnest place\nCtrl+L close", deep.Summary, "an open run shows its snow, and the keys last");
@@ -287,7 +291,7 @@ namespace Kestrel.UI
         {
             const string rows = "3\t5\t301\t12 14\t2\tLift #12 and Lift #14 do not run\tIt has no operator.\tRaise the operator limit in its details, or set it to auto.\t\t\n" +
                                 "2\t15\t0\t7\t0\tA\\tB \\\\ C lacks snow\tIt has 0 of 30 cm of packed snow where it is thinnest.\t\tIt usually opens in about 20 days.\t\n" +
-                                "2\t24\t0\t\t120\t330 guests went home hungry\tThey had nowhere to eat.\tBuild a hut or restaurant where they pass.\t\tGuests go home hungry.";
+                                "2\t24\t0\t\t120\t330 guests go home hungry\tThey had nowhere to eat.\tBuild a hut or restaurant where they pass.\t\tGuests go home hungry.";
             List<ResortProblem> problems = ProblemList.Parse(rows, line => line == 301 ? 4 : -1);
             ExpectEqual(3, problems.Count, "one problem a row");
             ExpectEqual("Lift #12 and Lift #14 do not run", problems[0].What, "what does not work");
@@ -396,6 +400,20 @@ namespace Kestrel.UI
             ExpectEqual(1, After(600, Of(ProblemLevel.Serious, 5, 3)), "the first of a row is repaired: nothing began");
             ExpectEqual(1, After(600, both), "and it comes back within the hour");
             ExpectEqual(2, After(600, both, Of(ProblemLevel.Serious, 9, 1)), "another cause at the same lift is news");
+            events.All[1].Visit(out bool last);
+            Expect(last, "one place, one click");
+            ExpectEqual(3, After(600, both, Of(ProblemLevel.Serious, 9, 1, 7, 8)), "two lifts at once are one row");
+            var visits = new List<(int, ulong)>();
+            do
+                visits.Add(events.All[2].Visit(out last));
+            while (!last);
+            Expect(visits.Count == 2 && visits[0] == (-1, 7UL) && visits[1] == (-1, 8UL), "and the row goes once to each of them, not to the one already told");
+
+            // The list is read about once a second, but never carries a day's guests over midnight.
+            const ulong day = ResortCalendar.SecondsPerDay;
+            Expect(NativeResort.MayWait(day - 60, day - 1, 0.1f) && !NativeResort.MayWait(day - 60, day - 1, 1.5f), "about once a second");
+            Expect(!NativeResort.MayWait(day - 1, day, 0.1f), "at once at midnight: yesterday's hungry guests are not today's");
+            Expect(!NativeResort.MayWait(day, day - 1, 0.1f), "and at once for an earlier save");
         }
 
         public static void ChangeGrooming()
@@ -680,7 +698,7 @@ namespace Kestrel.UI
             const string hungryEvent = "Guests go home hungry. Build a hut or restaurant where they pass.", coldEvent = "Guests go home cold. A hut or restaurant on the way warms them up.";
             var queue = new ResortProblem(ProblemLevel.Warning, "Lift #1: 317 waiting, 38 min", "At its limit.", "A second lift here.", 1, 5, 633, 7, new[] { 5UL });
             ResortProblem Home(uint cause, ulong count, string how, string daily) =>
-                new ResortProblem(ProblemLevel.Warning, $"{count} guests went home {how}", "They had nowhere to go.", "Build a hut.", cause: cause, dailyEvent: daily);
+                new ResortProblem(ProblemLevel.Warning, $"{count} guests go home {how}", "They had nowhere to go.", "Build a hut.", cause: cause, dailyEvent: daily);
             var view = new ClockOnly { NowSeconds = 9 * hour };
             var events = new ResortEvents();
             int Told(string text)
@@ -901,6 +919,16 @@ namespace Kestrel.UI
             view.Placed.Add(new PlacedThing { Id = 6, Name = "Lift #6" });
             view.LiftIds.Add(6);
             Expect(Nobody(noOperator)?.Why.Contains("this morning") == true, "and does not speak for one that runs");
+            // A round over both lifts: the one that runs serves nobody, for the reason the other one gives.
+            view.PisteIds.Add(run);
+            view.Says[run] = new[] { Row(ProblemLevel.Expected, ProblemList.LiftStopped, run, "Larch Meadow has no running lift", "") };
+            Expect(Nobody(noOperator) == null, "unless its round needs the other one");
+            // Swept itself, behind a piste that is not: the one that waits is the reason.
+            view.Says[run] = new[] { Row(ProblemLevel.Expected, ProblemList.WayHeld, run, "Larch Meadow cannot be reached before the patrol's sweep", "") };
+            view.Placed.Add(new PlacedThing { Id = 10, Name = "Upper Run" });
+            view.PisteIds.Add(10);
+            view.Says[10] = new[] { Row(ProblemLevel.Note, ProblemList.SweepPending, 10, "Upper Run waits for the patrol", "Sweep it first, or hire another patroller.") };
+            ExpectEqual("Upper Run waits for the patrol.", Nobody()?.Why, "a piste behind one that is held is not free");
         }
 
         private static void TheResortsPanelSaysWhatIsCounted()

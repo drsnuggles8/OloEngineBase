@@ -1375,17 +1375,23 @@ namespace Kestrel.UI
             }
         }
 
+        // A row about several things stays until each of them was shown.
         private void OpenNotification(int id)
         {
+            bool last = true;
             foreach (ResortNotification notification in m_Events.All)
             {
                 if (notification.Id != id)
                     continue;
                 if (notification.HasPlace)
-                    ShowPlace(notification.SubjectLiftId, notification.SubjectBuilding);
+                {
+                    (int lift, ulong building) = notification.Visit(out last);
+                    ShowPlace(lift, building);
+                }
                 break;
             }
-            m_Feed.Dismiss(id);
+            if (last)
+                m_Feed.Dismiss(id);
         }
 
         // A tool cancelled by Escape still owns input for the rest of the tick,

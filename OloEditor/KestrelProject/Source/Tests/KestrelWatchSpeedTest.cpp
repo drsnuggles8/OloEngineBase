@@ -577,7 +577,7 @@ namespace Kestrel::Tests
     }
 
     // A standing clock looks ahead once and never again, however many frames pass: the ticks
-    // ahead are run on a copy of the whole world (#2281). Nor does it at a numbered speed, or
+    // ahead are run on a copy of the whole world (#2281). Nor does it at a faster speed, or
     // in a pause of one.
     TEST(KestrelWatchSpeed, AStandingClockLooksAheadOnce)
     {
@@ -601,8 +601,8 @@ namespace Kestrel::Tests
         GC::Present(scene, kFrame, false);
         ASSERT_GE(GC::LookAheadRuns(scene), 1u) << "control: the watch speed looks ahead";
         EXPECT_EQ(looksIn(0, 600), 0u) << "paused out of the watch speed";
-        EXPECT_EQ(looksIn(1, 600), 0u) << "at speed 1";
-        EXPECT_EQ(looksIn(0, 600), 0u) << "paused out of speed 1";
+        EXPECT_EQ(looksIn(2, 600), 0u) << "at speed 2";
+        EXPECT_EQ(looksIn(0, 600), 0u) << "paused out of speed 2";
     }
 
     // A game saved while it is watched, in the middle of a tick, comes back at the watch

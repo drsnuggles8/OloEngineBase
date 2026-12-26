@@ -614,7 +614,7 @@ namespace Kestrel
         start |= ui.TextField("Winter", m_WinterText, m_WinterSelected, WinterNumber::kMaxDigits);
         if (m_WinterInvalid)
             ui.Warning("Type a number, for example 1950.");
-        ui.Note("The offered number starts with a snowy winter, any other is left to chance. The same number always brings the same weather.");
+        ui.Note(WinterNumber::Describe(m_WinterGood));
         ui.Spacing(20.0f);
         ui.Note("You start on 1 November 1950, in an empty valley. The lifts open on 15 December, and a run opens when it has enough snow. "
                 "In the game, F5 makes a quick save and Esc opens the menu.");
@@ -713,10 +713,12 @@ namespace Kestrel
         if (!normals)
             OLO_CORE_ERROR("[Playtest] The climate content is not loaded: the offered winter is any winter, not a good one");
         const auto need = Snow::NeedOf(database, "kestrel.piste_rule.eu_blue");
-        m_WinterText = std::to_string(WinterNumber::Offer([&device]() -> u32
-                                                          { return device(); },
-                                                          [&](u64 number)
-                                                          { return !normals || Snow::IsGoodFirstWinter(*normals, number, FirstDescent::kBaseAltitudeMetres, need); }));
+        const auto offered = WinterNumber::Offer([&device]() -> u32
+                                                 { return device(); },
+                                                 [&](u64 number)
+                                                 { return normals && Snow::IsGoodFirstWinter(*normals, number, FirstDescent::kBaseAltitudeMetres, need); });
+        m_WinterText = std::to_string(offered.Number);
+        m_WinterGood = offered.Good;
         m_WinterSelected = true;
         m_WinterInvalid = false;
         m_ShowNewGame = true;
