@@ -43,7 +43,7 @@ KITS = {
     "Teens": dict(year=2015, shell=srgb("#d9dadb"), front=srgb("#2a2c30"), sole=srgb("#1d1e21"), dot=srgb("#6b6f75"), glove=srgb("#1e1f23"), palm=srgb("#2b2c31"), patch=srgb("#8f9399"), cuff=srgb("#1e1f23"),
                   skis=(("#e8e9ea", "#1c1d20", "#1f8fd0"), ("#1c1d20", "#8fd02c", "#e8e9ea"), ("#e8e9ea", "#d0287e", "#1c1d20"), ("#26282d", "#e0641e", "#b8bcc2")),
                   shaft=("#2a2c30", "#d9dadb"), binding="#1c1d20", frame="#e6e7e8", lens=("#d98a2a", "#3f6fb8"), elastic="#1e1f23"),
-    "Nineties": dict(year=1990, shell=srgb("#dcdcd6"), front=srgb("#2c2e33"), sole=srgb("#25262a"), dot=srgb("#d43a6e"), glove=srgb("#c9d22c"), palm=srgb("#24252b"), patch=srgb("#e6e6e0"), cuff=srgb("#5b2f8f"),
+    "Nineties": dict(year=1990, shell=srgb("#dcdcd6"), front=srgb("#3b3e45"), sole=srgb("#25262a"), dot=srgb("#d43a6e"), glove=srgb("#c9d22c"), palm=srgb("#24252b"), patch=srgb("#e6e6e0"), cuff=srgb("#5b2f8f"),
                      skis=(("#e9e9e6", "#d9402c", "#2b9aa8"), ("#22242c", "#e24a86", "#d8d23a"), ("#e9e9e6", "#5b2f8f", "#e07a2a"), ("#e2c62e", "#22242c", "#2b9aa8")),
                      shaft=("#c9ccd0", "#d23a2c"), binding="#2a3f9e", frame="#ecece8", lens=("#e0762a", "#7a2f86"), elastic="#e24a86"),
 }
@@ -206,7 +206,7 @@ def cuff_paint(tx, look):
     color = color * (1 - lever)[:, None] + look["front"] * lever[:, None]
     h = h + 0.0022 * lever
     ribs = front * step(0.022, 0.018, np.abs(x - 0.1)) * step(0.165, 0.175, y)
-    h = h + 0.0010 * ribs * np.sin(2 * np.pi * y / 0.012)
+    h = h + 0.0012 * ribs  # a raised tongue down the shin
     return Coat(color, rough + 0.10 * front, h, 0.8 * disc)
 
 
@@ -384,7 +384,7 @@ def gear_set(kit: str) -> Figurine:
         if year == 1975:  # leather, as before
             f.add(Part("glove", "Gear", wear.mitten(f.model), (380, 140, 62), front_back, paint.leather_glove, mirror=True, reach=0.010, fields=crest))
         elif year == 1990:
-            f.add(Part("glove", "Gear", padded_mitten(f.model), (276, 120, 54), front_back, nylon_mitten, mirror=True, reach=0.010))
+            f.add(Part("glove", "Gear", padded_mitten(f.model), (250, 118, 54), front_back, nylon_mitten, mirror=True, reach=0.010))
         else:
             f.add(Part("glove", "Gear", padded_glove(f.model), (430, 150, 64), front_back, nylon_mitten, mirror=True, reach=0.008))
         f.lay("Gear")
@@ -541,12 +541,12 @@ def wide_goggles(model: wear.Model, bits: Bits, over: list, detail: int = 0, til
     if detail < 2:
         bits.grid(np.array([line(0.0090, 0.0065), line(0.0060, -0.0020)]), CELLS["foam"], "Head", centre=front - s.ahead * 0.05)
     # The band round the head, from one end of the frame to the other.
-    n = (22, 12, 8)[detail]
+    n = (17, 11, 7)[detail]
     angle = np.linspace(math.pi / 2 + reach * 0.96, math.pi / 2 + 2 * math.pi - reach * 0.96, n)
     close = np.interp(np.minimum(angle - angle[0], angle[-1] - angle), [0.0, 0.30], [0.0085, 0.0052])  # it leaves the frame's end and comes down to the head
     sag = -0.012 * np.sin(np.pi * (angle - angle[0]) / (angle[-1] - angle[0]))
-    grid = [s.at(angle, height + sag + k * 0.0170, ring(angle, height + sag + k * 0.0170) + close + o) for k, o in ((-1.0, -0.0020), (-0.94, 0.0010), (0.94, 0.0010), (1.0, -0.0020))]
-    bits.grid(np.array(grid if detail == 0 else [grid[0], grid[3]]), CELLS["elastic"], "Head", around=False, centre=s.centre)
+    grid = [s.at(angle, height + sag + k * 0.0170, ring(angle, height + sag + k * 0.0170) + close + o) for k, o in ((-1.0, -0.0030), (-0.90, 0.0014), (0.0, 0.0026), (0.90, 0.0014), (1.0, -0.0030))]
+    bits.grid(np.array(grid if detail == 0 else [grid[0], grid[2], grid[4]]), CELLS["elastic"], "Head", around=False, centre=s.centre)
 
 
 def chin_strap(model: wear.Model, bits: Bits, detail: int = 0) -> None:

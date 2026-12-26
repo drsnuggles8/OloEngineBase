@@ -134,9 +134,22 @@ def hangs_free(g: Garment, low: float, high: float, share: float = 1.0) -> Garme
     return Garment(wear.skin(bind, g.weights, wear.FIT), g.faces, g.weights, bind, g.fields)
 
 
+def soft_joints(g: Garment, rounds: int = 45) -> Garment:
+    """Padded clothes bend in a wide bow at elbow and knee. With the body's own weights, thick cloth on the inner side folds through itself.
+
+    Adds the field `sleeve`: 1 on a sleeve, 0 on the trunk, without the stray points under the arm that took the other one's weights."""
+    e = wear.edges_of(g.tris)
+    arm = g.weights[:, [INDEX[j] for j in wear.ARMS]].sum(1)
+    y = g.bind[:, 1]
+    k = np.maximum(arm * np.exp(-(((y - 1.121) / 0.080) ** 4)), (1 - arm) * np.exp(-(((y - 0.553) / 0.085) ** 4)))[:, None]
+    w = g.weights * (1 - k) + wear.smooth_field(g.weights, e, rounds) * k
+    w /= w.sum(1, keepdims=True)
+    return Garment(g.points, g.faces, w, wear.to_bind(g.points, w), {**g.fields, "sleeve": wear.smooth_field(arm, e, 14)})
+
+
 def turned_in(g: Garment, near: float, deep: float = 0.016, down: float = 0.006) -> Garment:
     """Trousers whose hems at the height `near` are turned in, so that one never looks up a trouser leg: over the edge, in to the boot, and up inside."""
-    bind, faces, weights = [g.bind], list(g.faces), [g.weights]
+    bind, faces, weights = [g.bind], list(g.faces), [g.weights]  # the fields end here: no painter of trousers reads one
     count = len(g.bind)
     for loop in _rims(g):
         loop = np.array(loop)
@@ -317,7 +330,7 @@ def colour_block_jacket(tx, look, hem=0.945, waist=1.020, cuff=0.885):
     """The padded jacket of 1990: yoke and sleeves in a second colour, a piping of a third between them, gathered at waist and cuffs, slanting zipped pockets."""
     c, b, f = tx.cloth, tx.bind, tx.fields
     x, y, z = b.T
-    arm = f["arm"]
+    arm = f.get("sleeve", f["arm"])
     front = (1 - step(0.3, 0.6, arm)) * step(-0.01, 0.015, f["bind_normal"][:, 2])
     trunk = 1 - step(0.35, 0.6, arm)
     h, tone, rough = nylon(c, b, 401)
@@ -326,7 +339,7 @@ def colour_block_jacket(tx, look, hem=0.945, waist=1.020, cuff=0.885):
     yoke = np.where(front > 0.5, 1.392 - 0.42 * np.clip(side - 0.045, 0, 1), 1.352 - 0.10 * side)
     line = np.where(arm < 0.5, y - yoke, np.minimum(0.05, y - 0.945))
     second = step(-0.0008, 0.0008, line)
-    piped = step(0.0040, 0.0026, np.abs(y - yoke)) * step(0.52, 0.48, arm)
+    piped = step(0.0040, 0.0026, np.abs(y - yoke)) * step(0.36, 0.30, arm)
     color = look["jacket"] * (1 - second)[:, None] + look["second"] * second[:, None]
     color = color * (1 - piped)[:, None] + look["third"] * piped[:, None]
     h = h + 0.0010 * piped
@@ -372,7 +385,7 @@ def collar_nylon(tx, look):
     h, tone, rough = nylon(tx.cloth, b, 421)
     neck = b * [1, 0, 1] - [0, 0, 0.004]
     away = (f["bind_normal"] * neck).sum(1) / np.maximum(np.linalg.norm(neck, axis=1), 1e-6)
-    inside = (step(0.4, 0.6, f["inside"]) * step(0.15, -0.15, away) * step(0.42, 0.50, np.abs(np.arctan2(b[:, 2] - 0.004, b[:, 0]) - math.pi / 2)))[:, None]  # not round the corner of its front edge
+    inside = (step(0.4, 0.6, f["inside"]) * step(0.15, -0.15, away) * step(0.64, 0.74, np.abs(np.arctan2(b[:, 2] - 0.004, b[:, 0]) - math.pi / 2)))[:, None]  # not round the corner of its front edge
     row = ridge(f["level"] - 0.80, 0.022)
     color = look["jacket"] * (1 - inside) + look["second"] * inside
     return Coat(color * (tone * (1 - 0.22 * row))[:, None], rough + 0.12 * inside[:, 0], h - 0.0009 * row)
@@ -426,6 +439,18 @@ def loose_hair(tx, look):
     strand, lock = 0.6 * paint.noise(lie, 0.0024, 543) + 0.4 * paint.noise(lie, 0.0050, 544), paint.noise(lie, 0.012, 545)
     tone = (0.84 + 0.30 * strand + 0.22 * lock) * (1 + 0.20 * step(1.50, 1.38, y))
     return Coat(np.maximum(look["hair"] * np.maximum(tone, 0.12)[:, None], 0.003), 0.78 + 0.05 * strand, 0.0006 * strand + 0.0008 * lock)
+
+
+def permed_hair(tx, look):
+    """Small curls all over: ropes of hair that turn over each other, bright on their backs and dark between."""
+    b = tx.bind
+    warp = np.stack([paint.noise(b, 0.016, 551 + k) for k in range(3)], 1) * 0.0075
+    curl = 1 - np.abs(paint.noise(b + warp, 0.0105, 555))
+    small = 1 - np.abs(paint.noise(b - warp, 0.0060, 557))
+    strand = paint.noise(np.stack([b[:, 0] + warp[:, 1] * 2, b[:, 1] * 0.35 + warp[:, 0] * 2, b[:, 2] + warp[:, 2] * 2], 1), 0.0021, 559)
+    rope = 0.65 * curl**2 + 0.35 * small**2
+    tone = 0.42 + 0.72 * rope + 0.16 * strand + 0.10 * paint.noise(b, 0.030, 561)
+    return Coat(np.maximum(look["hair"] * np.maximum(tone, 0.12)[:, None], 0.003), 0.86 - 0.06 * rope, 0.0020 * rope + 0.0003 * strand)
 
 
 def fleece_band(tx, look):
@@ -595,17 +620,22 @@ def permed(m):
     away = hair.bind - np.array([0, 1.655, -0.006 + wear._ahead(m)])
     far = np.linalg.norm(away, axis=1, keepdims=True)
     tilt = math.radians(BAND[0])
-    off = np.abs(away @ np.array([0, math.cos(tilt), -math.sin(tilt)]) - BAND[1]) / (BAND[2] / 2)
+    up = (away @ np.array([0, math.cos(tilt), -math.sin(tilt)]) - BAND[1]) / (BAND[2] / 2)
+    off, below = np.abs(up), soft_step(-1.0, -1.7, up) * soft_step(-3.9, -2.9, up)  # fullest at the ears' height, in again at its ends
     behind = soft_step(0.045, -0.025, away[:, 2])
     loose = soft_step(0.95, 1.55, off) * (0.25 + 0.75 * behind)  # not below the band, not at the temples
-    lumps = 0.0085 * wear.ripple(hair.bind, 31, 0.026) + 0.0055 * wear.ripple(hair.bind, 32, 0.013) + 0.0200 * behind * soft_step(1.0, 1.5, off)
+    lumps = 0.0085 * wear.ripple(hair.bind, 31, 0.026) + 0.0055 * wear.ripple(hair.bind, 32, 0.013) + 0.0310 * behind * below - 0.0060 * soft_step(1.2, 2.0, up)
     p = hair.bind + away / far * (loose * lumps)[:, None]
     hair = wear.rigid(p, hair.faces, "Head", hair.fields)
     s = strands.Strips(wear.Dome(m, [hair], tuck=True), 6, hair)
-    strands.swept_back(s, BAND)
+    s.ceiling = edge = lambda turn: s.below(BAND, turn)  # noqa: E731
+    for turn in np.arange(4, 60, 7.0):  # brushed to the side from under the band; a soft line over the brow
+        s.both([(turn, edge(turn) - 0.4, 0.0008), (turn + 7, edge(turn + 7) - 3.5, 0.0024), (turn + 16, edge(turn + 16) - 6.5, 0.0016)], 0.024, "lock", 3, 0.8)
+    for turn in (56, 66, 76):  # loose curls before the ear
+        s.both([(turn, edge(turn) - 1, 0.002), (turn + 5, edge(turn) - 12, 0.008), (turn - 1, edge(turn) - 22, 0.007), (turn + 5, edge(turn) - 31, 0.010)], 0.016, "wisp", 5, 0.8)
     for turn in np.arange(100, 181, 11.0):  # curls that get away, below the band and above it
         low = s.bottom(turn)
-        s.both([(turn - 4, low + 16, 0.004), (turn + 3, low + 7, 0.009), (turn - 2, low - 1, 0.011)], 0.022, "wisp", 3, 0.9, hang=0.018)
+        s.both([(turn - 6, low + 20, 0.006), (turn + 4, low + 11, 0.013), (turn - 4, low + 3, 0.012), (turn + 3, low - 3, 0.012)], 0.030, "wave", 4, 0.8, hang=0.016)
     band = wear.head_band(m, hair, wide=BAND[2], tilt=BAND[0], height=BAND[1])
     out = band.bind - np.array([0, 1.655, -0.006 + wear._ahead(m)])
     band = wear.rigid(band.bind + out / np.linalg.norm(out, axis=1, keepdims=True) * 0.0085, band.faces, "Head", band.fields)  # a light mesh of thick hair would come through
@@ -618,7 +648,7 @@ def nineties_cut(f: Figurine) -> tuple[Garment, Garment]:
     tr = draped(wear.trousers, m, [(0.16, 0.022), (0.228, 0.026), (0.27, 0.042), (0.34, 0.050), (0.55, 0.045), (0.75, 0.042), (0.92, 0.036), (1.02, 0.020), (1.10, 0.012)],
                 [(0.228, 1), (0.34, 1), (0.45, 0.8), (0.55, 0.9), (0.70, 0.55), (0.85, 0.45), (1.0, 0.1)], foot=foot, bend=1.1)
     tr = stuffed(tr, m, [(0.228, 0.016), (0.262, 0.046), (0.34, 0.060), (0.45, 0.060), (0.58, 0.056), (0.75, 0.048), (0.86, 0.034), (0.94, 0.014), (1.00, 0.008)], rolls=0.17, hang=((False, 0.232, 0.11, 0.018),))
-    tr = turned_in(over_boots(tr, 1990, 0.011), foot)
+    tr = turned_in(soft_joints(over_boots(tr, 1990, 0.011)), foot)
     f.say("trousers draped")
     room = [(0.84, 0.036), (0.90, 0.036), (0.96, 0.038), (1.00, 0.028), (1.03, 0.022), (1.065, 0.040), (1.13, 0.056), (1.28, 0.054), (1.38, 0.044), (1.44, 0.028), (1.48, 0.016)]
     if m.person.sex < 0.5:  # wide and boxy: hardly narrower at the belt than above and below it
@@ -626,10 +656,10 @@ def nineties_cut(f: Figurine) -> tuple[Garment, Garment]:
     ja = draped(wear.jacket, m, room,
                 [(0.87, 0.009), (0.918, 0.010), (0.946, 0.036), (1.00, 0.046), (1.12, 0.048), (1.32, 0.052), (1.40, 0.046), (1.44, 0.036)],
                 [(0.88, 0.05), (0.97, 0.07), (1.03, 0.05), (1.08, 0.22), (1.18, 0.20), (1.30, 0.12), (1.42, 0.06)], 0.22, hem=0.945, waist=1.02, hem_hold=0.8, bend=0.8, under=[(tr.points, tr.tris)])
-    ja = stuffed(ja, m, [(h, k * (0.55 if h < 1.04 else 0.90)) for h, k in room], [(0.885, 0.004), (0.922, 0.008), (0.948, 0.044), (1.00, 0.056), (1.12, 0.058), (1.30, 0.056), (1.40, 0.044), (1.45, 0.026)], rolls=0.17,
+    ja = stuffed(ja, m, [(h, k * float(np.interp(h, [1.03, 1.05, 1.16, 1.22, 1.32, 1.40], [0.55, 0.90, 0.90, 0.45, 0.45, 0.90]))) for h, k in room], [(0.885, 0.004), (0.922, 0.008), (0.948, 0.044), (1.00, 0.056), (1.12, 0.058), (1.30, 0.056), (1.40, 0.044), (1.45, 0.026)], rolls=0.17,
                  hang=((False, 1.022, 0.13, 0.034), (True, 0.935, 0.09, 0.010)))
     ja = hangs_free(ja, 1.045, 1.360)
-    ja = wear.easy(ja)
+    ja = soft_joints(wear.easy(ja))
     f.say("jacket draped")
     return tr, ja
 
@@ -656,7 +686,7 @@ def calypso() -> Figurine:
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.990, lambda p: 0.020 * step(0.920, 0.958, p[:, 1])), (860, 440, 220), legs, padded_trousers, both_sides=(0, 1), keep=crotch, **folds))
     hair, band, f.strips = permed(m)
     f.add(Part("hairband", "Outfit", band, (320, 110, 44), quarters((0, 1.66, 0), (0, 0.95, -0.31)), fleece_band, fields=around_head(BAND[0])))
-    f.add(Part("hair", "Head", hair, (800, 350, 150), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.014, fold=0.35))
+    f.add(Part("hair", "Head", hair, (820, 350, 150), quarters((0, 1.655, -0.006)), permed_hair, share={"all": 0.66}, reach=0.014, fold=0.35))
     f.lips = 0.80
     dress_head(f, hair=0.0, counts=(1390, 630, 306), tuck=0.15, under=[hair, band], collar=above(1.504))
     kit.dress(f, "Nineties", "first", goggles=[band, hair], tilt=BAND[0], height=BAND[1] - 0.007)
