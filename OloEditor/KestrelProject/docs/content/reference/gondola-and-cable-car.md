@@ -27,7 +27,10 @@ the mast below the head, and a square cabin on a hanger that is off to one side.
 - Two ropes instead of one, so another machine: the [Rhine lift at Cologne](https://commons.wikimedia.org/wiki/Category:K%C3%B6lner_Seilbahn), 1957, 41 cabins for four, track
   rope 45 mm, haul rope 22 mm. Good for a cabin's round lower edge and its doors; the cabins in the photographs may be later ones. Two photographs of 1957 show them from afar
   ([1](https://commons.wikimedia.org/wiki/File:K%C3%B6ln-_Schwebebahn_%C3%BCber_den_Rhein_-_LABW_-_Staatsarchiv_Freiburg_W_134_Nr._027992a.jpg), CC BY 4.0).
-- **Not found:** a station of a gondola lift of the 1950s, inside or outside. The inventory describes chain conveyors for the cabins and a weight for the rope.
+- **Not found:** a station of a gondola lift of the 1950s, inside or outside. Searched on 26 December for Verbier to Médran (December 1950, open cabins for two, the grip closed by weight),
+  Alagna to Belvedere (1949, egg-shaped cabins for two) and Bormio (1955, four seats): dates and cabins, no station; the two pages most likely to show one
+  ([Médran](https://www.remontees-mecaniques.net/bdd/reportage-tcd2-de-medran-giovanola-6438.html)) refuse a program, a person can open them. **So the station is built from our double
+  chair's hall, made longer, and its README has to say that no source shows it.**
 
 ## Small cable car: two cabins, up and down in turn
 
@@ -51,7 +54,10 @@ hanger. **For a larger one:** [Engelberg, 1961](cable-car-engelberg-1961.jpg), r
 | Drive | direct-current motor, V-belts, no gearbox | Seebodenalp, 1957; Karren, 1956 |
 | Stations | concrete and masonry; one with timber and a slate roof | inventory |
 
-- **Proposal:** a cabin for 10, 2.40 x 1.30 x 2.30 m, track ropes 4.5 m apart, one lattice tower of 12 to 18 m after Düns, both stations in masonry and timber.
+- **To build** (Planning, 26 December): a cabin for **20 to 25** people, because in the game it carries guests over cliffs; the style after Düns. Stations and towers leave room
+  for a larger cabin for 40 from 1960: the Schattberg cable car at Saalbach opened on 20 December 1960 with
+  [40 places and one attendant](https://www.saalbach.com/en/service/stories/10-milestones-in-the-history-of-skiing-in-saalbach_m_377816). So the tracks lie at least 6 m apart, on a
+  tower of 15 m or more. The cabin's size, about 3.2 x 1.8 x 2.3 m, is reckoned at 4 people to the square metre; no source gives one.
 
 ## For later on the list
 
