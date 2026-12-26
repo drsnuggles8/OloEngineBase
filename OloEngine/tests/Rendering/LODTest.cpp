@@ -582,6 +582,17 @@ TEST(LODGroup, ShadowCasterLevelKeepsItsErrorUnderHalfATexel)
     // A group that holds detail longer on screen holds it in the shadow too.
     group.Bias = 4.0f;
     EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 0.21f), 0);
+
+    // One that gives up detail on screen does not loosen the limit: 0.1 m is 0.8 texels of 0.125 m.
+    group.Bias = 0.5f;
+    EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 0.125f), 0);
+    EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 0.21f), 1);
+    for (f32 const bias : { std::numeric_limits<f32>::min(), 0.99f, 1.0f })
+    {
+        group.Bias = bias;
+        EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 0.125f), 0) << "bias " << bias;
+        EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 1.05f), 2) << "bias " << bias;
+    }
 }
 
 // Whatever is not known to be safe casts with the closest level.

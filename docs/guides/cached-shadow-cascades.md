@@ -71,7 +71,8 @@ a zoom, a new shadow distance, or a height step of an authored first cascade (#2
 changes its level in that frame stays static, and the cached cascades it meets are redrawn once, in that frame.
 
 A moved mesh caster is a new identity, so it draws with the moving casters until it has rested
-`StaticAfterFrames` frames. Changing `StaticAfterFrames` forgets every caster's age and redraws
+`StaticAfterFrames` frames. The one exception is a frame in which a cached cascade changes size: a caster new in exactly
+the bounds of a static one counts as its other level and is static at once, even if it is another mesh. Changing `StaticAfterFrames` forgets every caster's age and redraws
 every static layer: the old ages counted towards the old threshold.
 
 ## What redraws a static layer

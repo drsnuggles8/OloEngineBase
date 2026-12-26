@@ -170,6 +170,8 @@ namespace OloEngine
         // takes over the static state of what filled exactly its bounds the
         // frame before, instead of drawing with the moving casters for
         // `staticAfterFrames` frames and redrawing the layers again after them.
+        // Another mesh that arrives in those bounds in that frame is static at
+        // once too; if it moves on, the layers are redrawn as for any other.
         class StaticCasterTracker
         {
           public:

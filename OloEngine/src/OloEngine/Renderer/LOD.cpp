@@ -30,6 +30,38 @@ namespace OloEngine
         {
             return (std::isfinite(bias) && bias > 0.0f) ? bias : 1.0f;
         }
+
+        // The coarsest measured level whose error stays under `threshold` for a mesh of `size`, both in
+        // the same unit: pixels for the screen, texels for a shadow.
+        [[nodiscard]] i32 CoarsestLevelWithin(const TArray<LODLevel>& levels, f32 size, f32 threshold)
+        {
+            // Levels are ordered fine → coarse and Error is monotonically increasing, so
+            // the first level that exceeds the budget ends the scan; everything past it
+            // is coarser still.
+            i32 selected = 0;
+            for (i32 i = 1; i < static_cast<i32>(levels.Num()); ++i)
+            {
+                f32 const error = levels[i].Error;
+
+                // A level at or below zero error past index 0 is UNMEASURED, not free.
+                // It is what the inspector's "Add LOD Level" button produces, and what a
+                // partially-authored group carries. Treating it as free would make it
+                // satisfy any budget and win at every distance — the coarsest blank
+                // level would be selected point-blank. There is nothing to judge it on,
+                // so the scan stops here and keeps the last measured level.
+                if (!std::isfinite(error) || error <= 0.0f)
+                {
+                    break;
+                }
+                if (size * error >= threshold)
+                {
+                    break;
+                }
+                selected = i;
+            }
+
+            return selected;
+        }
     } // namespace
 
     i32 LODGroup::SelectLOD(f32 distance) const
@@ -83,32 +115,7 @@ namespace OloEngine
         // apparent size, which is the same statement about the same object.
         f32 const effectivePixelSize = projectedPixelSize * SanitizeBias(Bias);
 
-        // Levels are ordered fine → coarse and Error is monotonically increasing, so
-        // the first level that exceeds the budget ends the scan; everything past it
-        // is coarser still.
-        i32 selected = 0;
-        for (i32 i = 1; i < static_cast<i32>(Levels.Num()); ++i)
-        {
-            f32 const error = Levels[i].Error;
-
-            // A level at or below zero error past index 0 is UNMEASURED, not free.
-            // It is what the inspector's "Add LOD Level" button produces, and what a
-            // partially-authored group carries. Treating it as free would make it
-            // satisfy any budget and win at every distance — the coarsest blank
-            // level would be selected point-blank. There is nothing to judge it on,
-            // so the scan stops here and keeps the last measured level.
-            if (!std::isfinite(error) || error <= 0.0f)
-            {
-                break;
-            }
-            if (effectivePixelSize * error >= safeThreshold)
-            {
-                break;
-            }
-            selected = i;
-        }
-
-        return selected;
+        return CoarsestLevelWithin(Levels, effectivePixelSize, safeThreshold);
     }
 
     f32 EstimateProjectedPixelSize(const BoundingBox& localBounds,
@@ -440,8 +447,10 @@ namespace OloEngine
         {
             return 0;
         }
-        // The same scan as for the screen, with the caster's size in texels for its size in pixels.
-        return std::max(group.SelectLODByPixelError(worldExtent / texelWorldSize, kShadowCasterErrorTexels), 0);
+        // The same scan as for the screen, with the caster's size in texels for its size in pixels. A bias
+        // over 1 holds detail here too; one under 1 gives it up on screen only, not the half texel.
+        f32 const sizeInTexels = worldExtent / texelWorldSize * std::max(SanitizeBias(group.Bias), 1.0f);
+        return std::isfinite(sizeInTexels) ? CoarsestLevelWithin(group.Levels, sizeInTexels, kShadowCasterErrorTexels) : 0;
     }
 
     ShadowCasterLevels SelectShadowCasterLevels(const Ref<MeshSource>& meshSource, const glm::mat4& modelMatrix,
