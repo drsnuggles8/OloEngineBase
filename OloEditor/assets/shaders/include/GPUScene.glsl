@@ -83,11 +83,13 @@ struct GPUSceneGeometry
 #define OLO_GPU_SCENE_MATERIAL_DEPTH_TEST (1u << 4)
 #define OLO_GPU_SCENE_MATERIAL_DISABLE_SHADOW_CASTING (1u << 5)
 #define OLO_GPU_SCENE_MATERIAL_IBL (1u << 6)
+#define OLO_GPU_SCENE_MATERIAL_STONY_IN_RAIN (1u << 7)
 #define OLO_GPU_SCENE_MATERIAL_ALBEDO_MAP (1u << 8)
 #define OLO_GPU_SCENE_MATERIAL_METALLIC_ROUGHNESS_MAP (1u << 9)
 #define OLO_GPU_SCENE_MATERIAL_NORMAL_MAP (1u << 10)
 #define OLO_GPU_SCENE_MATERIAL_OCCLUSION_MAP (1u << 11)
 #define OLO_GPU_SCENE_MATERIAL_EMISSIVE_MAP (1u << 12)
+#define OLO_GPU_SCENE_MATERIAL_SOAKS_RAIN (1u << 13)
 #define OLO_GPU_SCENE_MATERIAL_TRANSMISSION (1u << 14)
 // Bits 15 to 19: the albedo, metallic-roughness, normal, occlusion and emissive map
 // has a single mip level (GPUSceneMaterialFlag*SingleLevel, issue #2168).

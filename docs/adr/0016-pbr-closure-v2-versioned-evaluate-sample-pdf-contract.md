@@ -13,7 +13,7 @@ removes the model byte from materials and rejects format 53 at the file header.
 
 The per-draw UBO keeps padding at byte 92 and the GPU scene record keeps padding at
 byte 56 to preserve the offsets of later fields. In the deferred flags lane, bit 0
-marks unlit, bits 1–2 identify the material kind and bits 3–6 carry the profile slot.
+marks unlit, bits 1–2 identify the material kind and bits 3–6 carry the profile slot (bits 7–10: the wet shine, #2266).
 The fixed-function average resolve applies to emissive RGB. Flags resolve from one lit
 sample when available. The kind and profile keep their own meanings under MSAA.
 

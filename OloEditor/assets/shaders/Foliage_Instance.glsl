@@ -286,6 +286,9 @@ void main()
                                           oloFoliageFaceNormal(leaf.GeometricNormal, V), V, v_WorldPos - v_PlantPivot, leaf.SnowCatch, leaf.Normal);
     oloFoliageSnowApply(snowCover, snowLoad, leaf.Albedo, leaf.Normal, leaf.Roughness, leaf.Thickness);
 
+    // Weather response (issue #633), as the deferred path gives it to foliage too.
+    atmosphereApplyWetness(leaf.Albedo, leaf.Roughness, leaf.Normal, oloFoliageWetShine(snowCover));
+
     // Foliage is never metallic and carries no baked AO map. Matching the
     // G-Buffer writer, which writes exactly these two constants.
     const float metallic = 0.0;
