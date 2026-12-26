@@ -17,8 +17,10 @@ from kestrel_shell import Faces, Leg, rounded, unit
 LIBRARY["CarPlastic"] = _m("CarPlastic", "Grained black plastic of bumpers and sills, a little bleached", color=(0.040, 0.041, 0.043), roughness=0.56)
 LIBRARY["LampRed"] = _m("LampRed", "Tail lamp, red", color=(0.330, 0.010, 0.012), roughness=0.09)
 LIBRARY["LampAmber"] = _m("LampAmber", "Indicator, amber", color=(0.780, 0.230, 0.015), roughness=0.09)
-LIBRARY["CarAlloy"] = _m("CarAlloy", "Painted light alloy and wheel trims", color=(0.560, 0.570, 0.580), metallic=0.55, roughness=0.34)
-kit.PLAIN.update(plastic="CarPlastic", lampred="LampRed", lampamber="LampAmber", alloy="CarAlloy")
+LIBRARY["CarAlloy"] = _m("CarAlloy", "Painted light alloy and wheel trims", color=(0.360, 0.368, 0.378), metallic=0.55, roughness=0.34)
+LIBRARY["CarGlassDark"] = _m("CarGlassDark", "Darkened window glass behind the front doors, from about 2005 on", color=(0.020, 0.023, 0.024), roughness=0.03)
+kit.PLAIN.update(plastic="CarPlastic", lampred="LampRed", lampamber="LampAmber", alloy="CarAlloy", darkglass="CarGlassDark")
+kit.ALPHA["CarGlassDark"] = 0.80
 
 # A pane set flush into the body: a dark joint of 4 mm round it, the pane 2 mm in. For lamps from 1980 on and for windows glued in.
 JOINT = [Leg((-0.0050, 0), (-0.0020, -0.0030), "paint", (0, 1), (0.7, 0.7)), Leg((-0.0020, -0.0030), (0.0020, -0.0075), "gap", (0, 1), (0, 1)), Leg((0.0020, -0.0075), (0.0040, -0.0020), "gap", (-1, 0.2), (-0.7, 0.7))]
@@ -26,6 +28,23 @@ JOINT_AT, PANE_IN = (-0.0050, 0.0040), -0.0020
 # A window with a plain black rubber: the bright frame is gone from about 1980 on.
 RUBBER = [Leg((-0.0160, 0), (-0.0130, 0.0035), "rubber", (-1, 0.3), (-0.2, 1)), Leg((-0.0130, 0.0035), (-0.0030, 0.0040), "rubber", (-0.2, 1), (0.3, 1)), Leg((-0.0030, 0.0040), (0.0110, -0.0070), "rubber", (0.3, 1), (0.8, 0.6))]
 RUBBER_AT, RUBBER_GLASS = (-0.0160, 0.0110), -0.0070
+
+
+# A hollow in a bumper, 30 mm deep, for a fog lamp. Its floor: seed it with "plastic" at POCKET_IN.
+POCKET = [Leg((-0.0050, 0), (-0.0005, -0.0025), "paint", (0, 1), (0.8, 0.6)), Leg((-0.0005, -0.0025), (0.0050, -0.0300), "plastic", (1, 0.1), (1, 0.1))]
+POCKET_AT, POCKET_IN = (-0.0050, 0.0050), -0.0300
+# The body's lower edge where the skin above it is plastic, not paint.
+PLASTIC_EDGE = [Leg(g.a, g.b, "plastic" if g.material == "paint" else g.material, g.lean_a, g.lean_b) for g in kit.EDGE]
+
+
+def raised(legs, high: float, token: str = "plastic") -> list[Leg]:
+    """A strip's cross-section for a curve in a piece that stands `high` metres out of the paint: `step`, `cap`."""
+    return [Leg((g.a[0], g.a[1] + high), (g.b[0], g.b[1] + high), token if g.material == "paint" else g.material, g.lean_a, g.lean_b) for g in legs]
+
+
+def dark(faces: Faces) -> Faces:
+    """The small parts of kestrel_vehicle_kit, bright or ivory in the 1950s, in the black plastic of later years: wipers, steering wheel, mirror."""
+    return faces.repainted({"chrome": "plastic", "steel": "plastic", "bakelite": "plastic"})
 
 
 def step(high: float, token: str = "plastic") -> tuple[list[Leg], tuple[float, float]]:
@@ -59,6 +78,13 @@ def moved_in(body, lines: dict, depth: float) -> dict:
 def outline(corners, centre=(0.0, 0.0)) -> np.ndarray:
     """A closed ring of (a, b[, radius]) corners, moved by `centre`."""
     return rounded([(c[0] + centre[0], c[1] + centre[1], *c[2:]) for c in corners], closed=True)
+
+
+def run_lines(shell, heights, z0: float, z1: float, chord: float = 0.0006) -> None:
+    """Triangle edges along the flank at each of `heights`, numbers or functions of z: a horizon mirrored in the shoulder then runs level instead of in steps."""
+    z = np.linspace(z0, z1, 500)
+    for y in heights:
+        shell.guide(shell.lift("side", np.stack([z, y(z) if callable(y) else np.full_like(z, y)], -1)), clear=0.012, chord=chord, longest=0.12)
 
 
 def lamp_box(shell, ring: np.ndarray, view: str, deep: float, bulbs, token: str = "silver") -> Faces:
@@ -119,6 +145,37 @@ def well(shell, axle: float, height: float, radius: float, x_in: float, foot: fl
     return out.extend(kit.sheet(inner if np.cross(inner[1] - inner[0], inner[2] - inner[0])[0] > 0 else inner[::-1], "black", (1, 0, 0)))
 
 
+def fluted(shell, ring: np.ndarray, deep: float = 0.010, pitch: float = 0.011, rows: int = 5) -> Faces:
+    """The pressed glass of a lamp before about 1992: upright flutes, too coarse to look through. A bright pleated sheet `deep` metres behind the pane; `ring` is the
+    pane's outline seen from the front (x, y)."""
+    out = Faces()
+    x = np.arange(ring[:, 0].min() + 0.004, ring[:, 0].max() - 0.004, pitch / 2)
+    closed = np.concatenate([ring, ring[:1]])
+    columns = []
+    for at in x:
+        cut = [a[1] + (b[1] - a[1]) * (at - a[0]) / (b[0] - a[0]) for a, b in zip(closed, closed[1:]) if (a[0] - at) * (b[0] - at) < 0]
+        columns.append(np.stack([np.full(rows, at), np.linspace(min(cut), max(cut), rows)], -1))
+    front = shell.lift("front", np.concatenate(columns)).reshape(len(x), rows, 3)
+    front[:, :, 2] -= deep + np.where(np.arange(len(x)) % 2, 0.0035, 0.0)[:, None]
+    for a, b in zip(front, front[1:]):
+        n = unit(np.cross(b[0] - a[0], a[-1] - a[0]))
+        n = n if n[2] > 0 else -n
+        for k in range(rows - 1):
+            out.extend(kit.sheet([a[k], b[k], b[k + 1], a[k + 1]], "silver", n))
+    return out
+
+
+def sail(shell, corners, token: str = "plastic", off: float = 0.0055) -> Faces:
+    """The black triangle in the front corner of a door's window that carries the mirror: three places (z, y) on the side."""
+    p = shell.lift("side", corners)
+    n = shell.field.normal(p)
+    out = kit.sheet(p + n * off, token, unit(n.sum(0)))
+    for k in range(3):
+        j, m = (k + 1) % 3, p.mean(0)
+        out.extend(kit.sheet([p[k] - n[k] * 0.004, p[j] - n[j] * 0.004, p[j] + n[j] * off, p[k] + n[k] * off], token, unit((p[k] + p[j]) / 2 - m)))
+    return out
+
+
 def handle(p, n, along, length: float = 0.150, token: str = "plastic") -> Faces:
     """A flap handle in its shallow dish, flush with the door: 1975 to 2000."""
     p, n, a = np.asarray(p, float), unit(n), unit(along)
@@ -170,7 +227,7 @@ def door_mirror(shell, z: float, y: float, size=(0.190, 0.120), reach: float = 0
             out.add(q, qn, qt, token)
     glass = [c + np.array([a * w * 0.44, b * h * 0.42, -0.018 - 0.02 * a * w * 0.9]) for a, b in ((-0.9, -1), (0.9, -1), (1, -0.8), (1, 0.8), (0.9, 1), (-0.9, 1), (-1, 0.8), (-1, -0.8))]
     out.extend(kit.sheet(glass, "silver", (0.1, 0, -1)))
-    out.extend(kit.sheet([c + np.array([a * w * 0.49, b * h * 0.49, -0.020]) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], "black", (0, 0, -1)))
+    out.extend(kit.sheet((rows[0] - c) * (0.985, 0.985, 1) + c + (0, 0, 0.012), "black", (0, 0, -1)))
     line = [p - n * 0.004, p + np.array([reach * 0.55, 0.012, 0.0]), c + np.array([-w * 0.42, -0.020, 0.012])]
     return out.extend(kit.swept(line, (0, 1, 0), (0, 0, 1), [(0.022, -foot * 0.32), (0.022, foot * 0.32), (-0.018, foot * 0.32), (-0.018, -foot * 0.32)], token))
 
@@ -182,7 +239,7 @@ def seat(x: float, z: float, y: float = 0.50, wide: float = 0.50, lean: float = 
     c = np.array([x, y + 0.05 + tall / 2, z - 0.255 - math.tan(a) * tall / 2])
     out.extend(kit.cushion(c, (wide * 0.95, 0.12, tall), "seat", 0.030, kit.pitched(lean)))
     if rest:
-        h = np.array([x, c[1] + tall / 2 + 0.115, c[2] - math.tan(a) * (tall / 2 + 0.115)])
+        h = np.array([x, c[1] + tall / 2 + 0.085, c[2] - math.tan(a) * (tall / 2 + 0.085)])
         out.extend(kit.cushion(h, (0.26, 0.085, 0.165), "seat", 0.020, kit.pitched(lean)))
         for s in (-0.055, 0.055):
             out.extend(kit.rod([h + (s, -0.13, 0.03), h + (s, -0.03, 0.005)], 0.006, "steel", 5, caps=False))
