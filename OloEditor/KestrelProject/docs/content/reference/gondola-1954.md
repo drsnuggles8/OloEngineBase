@@ -1,5 +1,7 @@
 # Small gondola of 1954: photographs and measures
 
+The next one: [gondola-1972.md](gondola-1972.md).
+
 For the gondola with cabins for four on one rope (#2353). Collected on 26 December 2026. None of the photographs has a free licence: they are linked and not stored. Sizes of cabins of
 the 1970s, ropes and speeds were collected for #2147 and are repeated here where the model uses them.
 
