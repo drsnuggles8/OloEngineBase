@@ -683,6 +683,14 @@ namespace Kestrel.UI
             events.Update(view, new List<ResortProblem>());
             ExpectEqual(MessageLevel.Good, MessageText.LevelOf(events.All[1].Kind), "something built is good news");
             ExpectEqual(MessageTopic.Lift, events.All[1].Topic, "about a lift");
+            // Another name for the thing: its messages follow (#2286), and "Lift #5" is no part of "Lift #51".
+            ((PlacedThing)view.Placed[view.Placed.Count - 1]).Name = "St. Anton";
+            events.Update(view, new List<ResortProblem>());
+            ExpectEqual("St. Anton built", events.All[1].Head, "the message says the new name, all of it");
+            ExpectEqual("Something 5 is wrong with 5", events.All[0].Text, "and nothing else changes");
+            ExpectEqual("Bär and Lift #51, Bär", MessageText.Renamed("Lift #5 and Lift #51, Lift #5", "Lift #5", "Bär"), "whole names only");
+            ExpectEqual("The test of St. Anton stopped", MessageText.Head("The test of St. Anton stopped. Start a new one."), "a short word's full stop ends no sentence");
+            ExpectEqual("Start a new one.", MessageText.Rest("The test of St. Anton stopped. Start a new one."), "the rest starts after the sentence");
             var daily = new ResortNotification(1, NotificationKind.Warning, "Guests go home cold. A hut on the way warms them up.", today, -1);
             Expect(daily.Head == "Guests go home cold" && daily.More == "A hut on the way warms them up.", "the first sentence is the line, the rest is under it");
 
@@ -1757,6 +1765,15 @@ namespace Kestrel.UI
             ExpectEqual("This morning", AdvanceDialog.TargetLabel(AdvanceTarget.NextMorning, view), "before the lifts open it is today's");
             view.NowSeconds = 44 * day + 6 * 3600; // 15 December, before the lifts open: the season has begun at midnight
             ExpectEqual("Sat 15 Dec 1951, in 365 days", Note(AdvanceTarget.SeasonOpening), "the next season is a year away, not this morning");
+
+            bool untouched = true;
+            ExpectEqual("Bär", NameField.Apply("", "Lift #1", "Bär", ref untouched, out char end), "what is typed takes the old name's place");
+            ExpectEqual("Bä", NameField.Apply("Bär", "Lift #1", "\b", ref untouched, out end), "and backspace works on it");
+            untouched = true;
+            ExpectEqual("Lift #", NameField.Apply("", "Lift #1", "\b", ref untouched, out end), "backspace first takes the old name up");
+            ExpectEqual(32, NameField.Apply("Lift #", "Lift #1", new string('x', 50), ref untouched, out end).Length, "no more than signs and lists hold");
+            Expect(NameField.Accepted("  ", "Lift #1") == null && NameField.Accepted("Lift #1", "Lift #1") == null, "no name keeps the old one");
+            ExpectEqual("Bär 2", NameField.Accepted(" Bär 2 ", "Lift #1"), "without the spaces around it");
 
             ExpectEqual("25", AmountField.Apply("2", "5x-", out char finish), "only digits are taken");
             ExpectEqual('\0', finish, "and it goes on");

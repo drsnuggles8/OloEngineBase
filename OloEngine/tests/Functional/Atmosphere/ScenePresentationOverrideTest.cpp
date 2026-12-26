@@ -262,6 +262,40 @@ namespace OloEngine::Functional
         }
     }
 
+    // The game as it is, without its interface: for a player who records it (#2347).
+    TEST_F(ScenePresentationOverrideTest, WithoutAViewOfItsOwnOnlyTheInterfaceAndTheNamedEntitiesGo)
+    {
+        auto& scene = GetScene();
+        TickFor(0.5f);
+        Renderer3D::GetPostProcessSettings().Exposure = 0.8f;
+        Renderer3D::GetPostProcessSettings().VignetteEnabled = true;
+        Renderer3D::GetPostProcessSettings().DOFEnabled = true;
+        Entity button = scene.CreateEntity("Button");
+        button.AddComponent<UIButtonComponent>().m_State = UIButtonState::Pressed;
+        const glm::mat4 before = scene.GetCameraViewProjection();
+
+        auto look = Everything();
+        look.OwnView = false;
+        look.Position.y = std::numeric_limits<f32>::quiet_NaN(); // not read
+        ASSERT_TRUE(scene.SetPresentationOverride(look));
+        EXPECT_EQ(button.GetComponent<UIButtonComponent>().m_State, UIButtonState::Normal) << "its click would complete when it is back";
+        {
+            const ScopedScenePresentation shown(scene, look, 1080);
+            const auto& post = Renderer3D::GetPostProcessSettings();
+            EXPECT_FALSE(scene.GetUIData().Enabled);
+            EXPECT_NEAR(post.Exposure, 0.8f, 1.0e-6f);
+            EXPECT_TRUE(post.VignetteEnabled);
+            EXPECT_TRUE(post.DOFEnabled);
+            EXPECT_NEAR(m_Director.GetComponent<TimeOfDayComponent>().m_TimeOfDayHours, 12.0f, 1.0e-6f);
+            EXPECT_FALSE(Renderer3D::GetPrecipitationSettings().Enabled);
+        }
+        EXPECT_TRUE(scene.GetUIData().Enabled);
+        scene.OnUpdateRuntimeFixed(Timestep{ 1.0f / 60.0f }, 1.0f / 60.0f);
+        for (int column = 0; column < 4; ++column)
+            EXPECT_LT(glm::distance(scene.GetCameraViewProjection()[column], before[column]), 1.0e-4f) << "the game's own camera";
+        EXPECT_LT(glm::distance(m_Marker.GetComponent<TransformComponent>().Translation, glm::vec3(5.0f, 6.0f, 7.0f)), 1.0e-6f);
+    }
+
     TEST_F(ScenePresentationOverrideTest, RefusesWhatCannotBeDrawnAndKeepsTheLastOne)
     {
         auto& scene = GetScene();
