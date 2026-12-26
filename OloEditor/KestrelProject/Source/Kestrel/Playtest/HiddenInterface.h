@@ -8,7 +8,7 @@
 //   Esc   back, and nothing else
 //
 // Presentation only: the scene draws through ScenePresentationOverride, which no save and no digest
-// sees. The HUD's scripts run on, so nothing they show is lost; they ask Interface_IsHidden and then
+// sees. The HUD's scripts run on, so nothing they show is lost; they ask Interface_GetHidden and then
 // take only what moves the camera and the clock (InterfaceState.cs). Game thread only.
 
 #include "OloEngine/Core/Base.h"

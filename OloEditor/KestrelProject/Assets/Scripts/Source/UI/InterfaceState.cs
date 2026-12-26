@@ -5,7 +5,7 @@ namespace Kestrel
     internal static partial class InternalCalls
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern bool Interface_IsHidden();
+        internal static extern bool Interface_GetHidden();
     }
 }
 
@@ -16,6 +16,6 @@ namespace Kestrel.UI
     /// the clock's keys mean anything then: whatever else would act on something nobody sees.</summary>
     internal static class InterfaceState
     {
-        internal static bool Hidden => InternalCalls.Interface_IsHidden();
+        internal static bool Hidden => InternalCalls.Interface_GetHidden();
     }
 }

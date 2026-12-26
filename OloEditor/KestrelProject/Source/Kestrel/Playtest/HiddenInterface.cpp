@@ -39,7 +39,7 @@ namespace Kestrel
     void HiddenInterface::Register([[maybe_unused]] GameModuleRegistry& registry)
     {
 #if OLO_ENABLE_CSHARP_SCRIPTING
-        registry.AddScriptBinding("Kestrel.InternalCalls::Interface_IsHidden", reinterpret_cast<const void*>(&ScriptIsHidden));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Interface_GetHidden", reinterpret_cast<const void*>(&ScriptIsHidden));
 #endif
     }
 
