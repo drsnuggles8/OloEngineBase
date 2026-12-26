@@ -25,9 +25,22 @@ are open below.
 - **Getting on:** four abreast from the side ("[entrance 90 degrees](https://www.seilbahntechnik.net/fr/lifts/854/datas.htm)"), behind a chair that has just gone by, to a line under the rope just after the bend. The next
   chair comes from behind at walking pace, everybody sits down, the bar with the footrests comes down **from above**, over the heads to the laps.
 - **Getting off:** before the bend. The bar goes up, skis on the snow, everybody stands up and slides straight on, away from the chair, which turns off to the side.
-- **The hood** (from 1985 in the game) turns about a joint at the side of the frame, at the height of the guests' heads: open it lies behind and above the backrest, shut it stands before faces and knees. A
-  lever on the hanger with a roller moves it; a slanting rail in the station shuts the hoods of empty chairs on their way out ([Austrian patent on such a chair](https://patents.google.com/patent/AT396095B/de)). Guests shut and open
-  it themselves. A [patent of 1983](https://patents.google.com/patent/EP0147310A2/en) shows an earlier way: shields that fold out from the bar.
+- **The hood** (from 1985 in the game): see [below](#the-weather-hood).
+
+## The weather hood
+
+| What | How it is | Source |
+|---|---|---|
+| Shape | **one deep shell with closed sides**, evenly curved, open only below; it stands inside the frame and stays under its upper tube. No ribs | photographs 3; [AT 396 095](https://patents.google.com/patent/AT396095B/de), figures 1 and 2 |
+| Rim | a thick black rubber profile all the way round, nearly in one plane, which runs through the hinges | photographs 3 |
+| Hinge | one on each side, low, at the guests' elbows, on the frame's side tube | the same patent, joint 6; photographs 3 |
+| Shut | from below the knees over the heads to behind them; the footrests stay outside | the same; [US 4,784,065](https://patents.google.com/patent/US4784065A/en), figures 2 and 3 |
+| **Open** | **turned up and over to the back by a good 100 degrees: it lies round the backrest, its front edge above the heads** | photographs 3; AT 396 095, arrow 7 |
+| What moves it | the guests' hands; for empty chairs a rod at the side with a roller on top, which a slanting rail in the station pushes | AT 396 095; photographs 3 show rod and roller |
+| Order | hood up before the bar goes up; bar down before the hood comes down | US 4,784,065, figures 4 to 7; ours crosses the bar's rods otherwise |
+
+Other ways, not followed: a half shell hinged at the top of the backrest (US 4,784,065), a shell on a ring with a fixed one behind it ([US 5,213,048](https://patents.google.com/patent/US5213048A/en), 1991), shields that fold out from
+the bar ([US 4,630,545](https://patents.google.com/patent/US4630545A/en), 1985). The rail for the rods is not in our stations yet.
 
 ## Measures
 
@@ -59,4 +72,8 @@ None is stored: no licence allows it.
    bend, grip from below, chair from behind, tower heads. No free licence. **To follow for how it is built.**
 2. [A detachable grip](https://commons.wikimedia.org/wiki/File:Co_Vail_chairclamp.jpg), Vail 2006, public domain; small.
 
-Searched on 26 December without result: a photograph of the station of 1981 with a licence, a drawing with the chair's own measures, a hood of the 1980s from close by.
+3. [Stätzertäli at Lenzerheide](https://www.remontees-mecaniques.net/bdd/reportage-4285.html), built 1995, photographs of 2011: chairs for four with hoods, shut on the line and open in the
+   station, from close by. No free licence. **To follow for the hood.**
+
+Searched on 26 December without result: a photograph of the station of 1981 with a licence, a drawing with the chair's own measures, a hood of the 1980s from close by (the nearest is of 1995; the
+patents are of 1986 to 1991).

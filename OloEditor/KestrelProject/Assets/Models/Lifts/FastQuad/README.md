@@ -7,7 +7,7 @@ How the real thing works, with sources and measures: [fast-chairlift-1981.md](..
 | Part | What it is |
 |---|---|
 | `FastQuadChair`, `…Open`, `…Snow` | four moulded seats in a bent tube frame; bar and footrests down; up over the heads; up, with snow on seats and frame |
-| `FastQuadHoodChair`, `…Open` | from 1985: with a tinted weather hood, shut; and open, behind the backrest |
+| `FastQuadHoodChair`, `…Open` | from 1985: with a tinted weather hood, shut; and open, turned up and back round the backrest. Its frame has no stays behind the guests, so that the hood can pass; the bar hangs on uprights inside it |
 | `FastQuadTower`, `…Snow` | a round galvanised mast, a box beam, six wheels a side, gratings, the frame the rope is lifted from |
 | `FastQuadValleyStation`, `…Snow` | the drive: wheel, gearbox and motor in a cage, the rail with 20 tyres a side, the chain round the bend, four columns, the hood, the attendant's cabin |
 | `FastQuadTopStation`, `…Snow` | the return: the same, turned round, with a hydraulic ram in place of the drive |
@@ -30,11 +30,11 @@ A chair's way through a station, in the station's own frame (at the top z has th
 | Gauge, rope on a tower | 4.8 m; 12.0 m (the lift tool's stretch: only the mast between 0.9 and 10.3 m gets longer) |
 | Rope and wheel in the station | 3.42 m, level as far as z = 17; wheel radius 2.4 m |
 | Chair at rest | hangs plumb under the grip all the way, turns with the rail in the bend, its hanger always on the outer side |
-| Seats | y = -2.95 under the rope, 0.47 m over the ground in the station; x = -0.75, -0.25, 0.25, 0.75; the hips about 0.20 m behind the rope |
+| Seats | y = -2.95 under the rope, 0.47 m over the ground in the station; x = -0.735, -0.245, 0.245, 0.735; the hips about 0.20 m behind the rope |
 | Bar | turns about (y -2.16, z 0.36), 99 degrees; down it lies 0.40 m over the seat; it always comes **from above** |
-| Number | the plate under the frame is **blank on purpose**: no two chairs may carry the same number. Its two faces are 0.17 m square, flat, middle at (0, -1.285), at z = 0.038 and 0.062, with an even map of the sheet's cell `chairNumber`; the game cuts the field out and writes on it, as on the [blank piste signs](../../Piste/ArrowBoard/README.md) |
-| Hood | turns about (y -2.02, z 0.14), 142 degrees; heads and knees in front of it when open, behind it when shut |
-| Get on | valley, (2.4, 0, 2.1), four abreast 0.5 m apart, looking up the line; the next chair comes from behind. The guests come in from the side, behind the chair that has just gone by |
+| Number | the plate under the frame is **blank on purpose**: no two chairs may carry the same number. Its two faces are 0.17 m square, flat, at z = 0.038 and 0.062, middle at (0, -1.285); on the hooded chair, where the plate stands on the frame, at (0.42, -0.97), with an even map of the sheet's cell `chairNumber`; the game cuts the field out and writes on it, as on the [blank piste signs](../../Piste/ArrowBoard/README.md) |
+| Hood | one deep shell that turns about (y -2.28, z 0.26), 108 degrees up and over to the back; open, it lies round the backrest. **Order: hood up, then bar up; bar down, then hood down.** Tested every 6 degrees with `dry/touching.py`: it touches nothing, but with the bar up the footrests' rods are in its way |
+| Get on | valley, (2.4, 0, 2.1), four abreast 0.49 m apart, looking up the line; the next chair comes from behind. The guests come in from the side, behind the chair that has just gone by |
 | Get off | top, stand up at (2.4, 0, -3.4), slide **straight on** under the hood and out on +x; the chair turns off to -x |
 | Ways and queue | `FastQuadValley` and `FastQuadTop` in [station_ways.json](../../../../Tools/ArtPipeline/station_ways.json) |
 
@@ -45,7 +45,7 @@ their own steady speed, `v / 0.215` radians a second, with v between 1 and 5 m/s
 
 No maker's form, badge or name (D-009). Ours: the hood's outline and its white, orange and brown; four separate plastic seats; the chair's frame; the cabin; all lettering.
 **Reasoned**, no source shows it for 1981: the station open below (the very first ones were closed all round, those of 1985 are open), the length of the tyres' part (from the two speeds and
-1.2 m/s²), the wheel as wide as the gauge, the ram's place, the hood's radius and joints, all sizes of chair and columns (measured off photographs of a lift of 1985 against the people in them).
+1.2 m/s²), the wheel as wide as the gauge, the ram's place, the hood's radius, its exact outline and the place of its hinge in centimetres (its shape, rim, rod and movement have sources), all sizes of chair and columns (measured off photographs of a lift of 1985 against the people in them).
 
 ## Rebuild
 

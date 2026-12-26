@@ -19,19 +19,23 @@ TYRES_TO = 15.0  # the tyres' part: from SLOW_TO to here
 COUPLE_TO = 16.4  # here the grip opens or closes
 GUIDE = 17.0  # the rope's guide wheels before the station
 BACK = -4.70  # the hood's end behind the wheel
-COLUMNS = (-3.95, 3.3, 9.1, 14.9)
+COLUMNS = (-4.12, 3.3, 9.1, 14.9)
 SIDE = 3.42  # the hood's walls
 SKIRT, SHOULDER, RIDGE = ROPE + 0.02, ROPE + 1.12, ROPE + 1.86
 PITCH = 0.50  # tyre to tyre
 
 # The chair, in its own frame: the rope in the grip is the origin, it travels towards -Z and hangs on -X.
 SEAT = -2.95  # what the guests sit on; 0.47 m over the ground in the station
-PLACES = (-0.75, -0.25, 0.25, 0.75)
+PLACES = (-0.735, -0.245, 0.245, 0.735)  # 0.49 m apart: the outer guests' hands stay 1 cm inside a hood in every frame of the sitting clip
 FRAME = 1.08  # the side tubes
 TOP = -1.12  # the frame's upper tube
 BAR_PIVOT = (-2.16, 0.36)  # (y, z)
-HOOD_PIVOT = (-2.02, 0.14)
-HOOD_RADIUS = 0.93
+# The weather hood: one deep shell with closed sides, inside the frame, on a hinge at each side at elbow height. An angle is measured at the hinge from straight
+# ahead (0) over the top (90) to the back (180). Shut, the shell reaches from HOOD_FROM to HOOD_TO; open, both are HOOD_TURN further back.
+HOOD_PIVOT = (-2.28, 0.26)
+HOOD_RADIUS = 1.03  # it has to pass under the frame's upper tube, 1.12 m from the hinge
+HOOD_HALF = 1.015  # half its width at the hinge; the frame's tubes begin at 1.058
+HOOD_FROM, HOOD_TO, HOOD_TURN = -37.5, 135.0, 108.0
 RAIL_OUT = 0.165  # the grip's rollers: outside the rope
 RAIL_TOP = -0.022
 PLATE = 0.095  # the friction plate the tyres press on: over the rope. The validator lets nothing of a hanging part stand more than 0.1 m over its pivot

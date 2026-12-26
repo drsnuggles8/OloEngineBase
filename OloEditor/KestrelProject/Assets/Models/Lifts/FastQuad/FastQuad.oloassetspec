@@ -37,25 +37,25 @@ AssetSpec:
           Only with the bar up.
     - Mesh: FastQuadHoodChair.gltf
       Kind: LargeCarrier
-      Size: [2.29, 3.5, 1.26]
+      Size: [2.28, 3.5, 1.72]
       CloseUps:
         - [-2.4, -1.6, -3.4, 0, -1.9, 0, 46]
         - [2.6, -1.2, 3.0, 0, -1.7, 0.1, 44]
         - [-1.1, 0.5, -1.0, -0.2, -0.05, 0, 40]
       Notes:
         Good: >-
-          The tinted hood shut before faces and knees, its edge in rubber, the lever on the hanger that a rail in the station moves.
+          One deep tinted shell with closed sides from below the knees to behind the heads, a rubber rim all round, a hinge at each elbow, the rod with its roller that a rail in the station pushes.
         Not there yet: >-
-          No source shows a hood of the 1980s from close by; its radius and joints are reasoned.
+          The photographs it follows are of 1995, the drawings of 1986 to 1991; none may be stored.
     - Mesh: FastQuadHoodChairOpen.gltf
       Kind: LargeCarrier
-      Size: [2.29, 3.13, 1.82]
+      Size: [2.28, 3.24, 2.04]
       CloseUps:
         - [-2.4, -1.6, -3.4, 0, -1.9, 0, 46]
         - [2.6, -1.2, 3.0, 0, -1.7, 0.1, 44]
       Notes:
         Good: >-
-          The hood behind the backrest, clear of the hanger, the bar up.
+          The hood turned up and back round the backrest, the bar up; it passes frame, bar and backrest without touching them.
         Not there yet: >-
           As the shut one; hood and bar are no parts of their own yet.
     - Mesh: FastQuadTower.gltf
@@ -84,8 +84,8 @@ AssetSpec:
           As the bare one.
     - Mesh: FastQuadValleyStation.gltf
       Kind: LiftStation
-      Size: [10.73, 5.32, 22.2]
-      Footprint: [-0.85, -4.7, 7.1, 15.65]
+      Size: [10.73, 5.32, 22.31]
+      Footprint: [-0.85, -4.9, 7.1, 15.65]
       CloseUps:
         - [9.6, 2.0, 1.2, 1.8, 2.3, 4.5, 52]
         - [3.4, 1.7, -7.5, 0, 2.9, 0, 56]
@@ -98,8 +98,8 @@ AssetSpec:
           No photograph beside it has a free licence, so the pictures of the lift of 1985 it follows are only linked; no engine capture yet.
     - Mesh: FastQuadValleyStationSnow.gltf
       Kind: LiftStation
-      Size: [12.84, 5.71, 22.67]
-      Footprint: [-5.6, -5.25, 7.1, 16.2]
+      Size: [12.84, 5.71, 22.84]
+      Footprint: [-5.6, -5.4, 7.1, 16.2]
       CloseUps:
         - [9.6, 2.0, 1.2, 1.8, 2.3, 4.5, 52]
         - [3.4, 1.7, -7.5, 0, 2.9, 0, 56]
@@ -112,8 +112,8 @@ AssetSpec:
           The game cannot switch to a snow variant yet.
     - Mesh: FastQuadTopStation.gltf
       Kind: LiftStation
-      Size: [10.46, 5.32, 22.2]
-      Footprint: [-0.75, -15.65, 6.9, 4.7]
+      Size: [10.46, 5.32, 22.31]
+      Footprint: [-0.75, -15.65, 6.9, 4.9]
       CloseUps:
         - [-9.6, 2.0, 3.2, -1.8, 2.3, -4.5, 52]
         - [9.0, 5.6, -20.5, 0, 3.4, -9.0, 46]
@@ -125,8 +125,8 @@ AssetSpec:
           No photograph beside it has a free licence, so the pictures of the lift of 1985 it follows are only linked; no engine capture yet.
     - Mesh: FastQuadTopStationSnow.gltf
       Kind: LiftStation
-      Size: [12.92, 5.71, 22.67]
-      Footprint: [-5.95, -16.2, 6.9, 5.25]
+      Size: [12.92, 5.71, 22.84]
+      Footprint: [-5.95, -16.2, 6.9, 5.4]
       CloseUps:
         - [-9.6, 2.0, 3.2, -1.8, 2.3, -4.5, 52]
         - [9.0, 5.6, -20.5, 0, 3.4, -9.0, 46]

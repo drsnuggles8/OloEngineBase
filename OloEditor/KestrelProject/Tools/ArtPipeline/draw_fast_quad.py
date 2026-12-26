@@ -114,12 +114,13 @@ def chair_side(v):
     v.line([(0.42, seat + 0.47), (0.36, seat + 0.02), (-0.10, seat + 0.03)], "#c2571a", 4)
     by, bz = q.BAR_PIVOT
     v.line([(bz, by), (-0.26, seat + 0.40), (-0.42, seat - 0.45)], "#444", 2.0)
-    arc = lambda a0, a1: [(pz - q.HOOD_RADIUS * math.cos(math.radians(a)), py + q.HOOD_RADIUS * math.sin(math.radians(a))) for a in range(a0, a1 + 1, 5)]  # noqa: E731
-    v.line(arc(-38, 78), "#2b6f9a", 2.4)
-    v.line(arc(104, 220), "#2b6f9a", 1.4, dash="5 4")
+    a0, a1, turn = q.HOOD_FROM, q.HOOD_TO, q.HOOD_TURN
+    arc = lambda by: [(pz, py), *[(pz - q.HOOD_RADIUS * math.cos(math.radians(a0 + (a1 - a0) * k / 24 + by)), py + q.HOOD_RADIUS * math.sin(math.radians(a0 + (a1 - a0) * k / 24 + by))) for k in range(25)], (pz, py)]  # noqa: E731
+    v.line(arc(0), "#2b6f9a", 2.4)
+    v.line(arc(turn), "#2b6f9a", 1.4, dash="5 4")
     v.ring(pz, py, 0.05, "#2b6f9a", 2)
-    v.text(-0.95, py - 0.75, "hood shut", 11, colour="#2b6f9a", anchor="end")
-    v.text(1.15, py + 0.45, "open", 11, colour="#2b6f9a", anchor="start")
+    v.text(-0.85, py - 0.45, "hood shut", 11, colour="#2b6f9a", anchor="end")
+    v.text(1.32, py + 0.45, "open", 11, colour="#2b6f9a", anchor="start")
     v.line([(-0.9, 0), (0.9, 0)], "#335", 1.4)
     v.text(-0.75, 0.12, "travel", 11)
     v.line([(-0.55, 0.06), (-1.0, 0.06), (-0.9, 0.12)], "#335", 1.2)

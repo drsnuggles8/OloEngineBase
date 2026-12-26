@@ -90,125 +90,125 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 5334,
+   "count": 6658,
    "max": [
-    1.1449999809265137,
+    1.1139999628067017,
     0.0949999988079071,
-    0.4727588891983032
+    0.9501647353172302
    ],
    "min": [
-    -1.1449999809265137,
+    -1.1639999151229858,
     -3.4090001583099365,
-    -0.6271122694015503
+    -0.5716458559036255
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 5334,
+   "count": 6658,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 5334,
+   "count": 6658,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 14820,
+   "count": 18132,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 452,
+   "count": 900,
    "max": [
-    1.125,
-    -1.1103227138519287,
-    -0.01780497282743454
+    1.0169999599456787,
+    -1.250551462173462,
+    0.9352869987487793
    ],
    "min": [
-    -1.125,
-    -2.5925650596618652,
-    -0.7899370193481445
+    -1.0169999599456787,
+    -2.907024383544922,
+    -0.7685884237289429
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 452,
+   "count": 900,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 452,
+   "count": 900,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 2016,
+   "count": 4320,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 64008,
+   "byteLength": 79896,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 64008,
-   "byteOffset": 64008,
+   "byteLength": 79896,
+   "byteOffset": 79896,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 42672,
-   "byteOffset": 128016,
+   "byteLength": 53264,
+   "byteOffset": 159792,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 29640,
-   "byteOffset": 170688,
+   "byteLength": 36264,
+   "byteOffset": 213056,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 5424,
-   "byteOffset": 200328,
+   "byteLength": 10800,
+   "byteOffset": 249320,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5424,
-   "byteOffset": 205752,
+   "byteLength": 10800,
+   "byteOffset": 260120,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 3616,
-   "byteOffset": 211176,
+   "byteLength": 7200,
+   "byteOffset": 270920,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4032,
-   "byteOffset": 214792,
+   "byteLength": 8640,
+   "byteOffset": 278120,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 218824,
+   "byteLength": 286760,
    "uri": "FastQuadHoodChair.bin"
   }
  ],

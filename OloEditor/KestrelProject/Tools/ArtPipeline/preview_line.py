@@ -5,7 +5,7 @@
 job: {"lift": "Platter" | "FastQuad", "hood": false, "snow": false, "out": folder, "samples": 48, "size": [1600, 1000], "sun": [elevation, azimuth], "trees": 60,
       "shots": [{"name": ..., "eye": [x, y, z], "target": [x, y, z], "fov": 30, "from": "valley" | "tower2" | "rider0" | "chair0" | "top", "sun": [e, a]}]}
 
-A shot's `from` names the part whose own frame its numbers are in (metres, +Y up, +Z up the line). Which parts a lift has, where its ropes run and how
+"line" in a job replaces entries of the lift's own (another "carrier"), "full": true puts guests on every seat, "close": true leaves out stations, trees and all chairs but one ("chair0"), for close pictures with a quarter of the memory. A shot's `from` names the part whose own frame its numbers are in (metres, +Y up, +Z up the line). Which parts a lift has, where its ropes run and how
 its carriers hang stands in LINES below; a new lift adds its entry.
 """
 
@@ -42,11 +42,14 @@ LINES = {
         "folder": "Lifts/FastQuad", "towers": [25.0, 50.0, 88.0, 122.0], "heights": [5.6, 9.5, 12.0, 8.0], "top": 160.0, "gauge": 4.8, "up": 12.0, "back": 12.0, "level": 17.0,
         "valley": 3.42, "tilt": 0.0, "pulleys": {"up": (17.0, 1.5), "back": (17.0, 1.5)}, "summit": 3.42, "rope": 0.020,
         "carrier": "FastQuadHoodChair.gltf" if job.get("hood") else "FastQuadChair.gltf", "open": "FastQuadHoodChairOpen.gltf" if job.get("hood") else f"FastQuadChair{SNOW or 'Open'}.gltf",
-        "seat": (-2.95, 0.20), "places": [-0.75, -0.25, 0.25, 0.75], "riders": [21.0, 44.0, 74.0, 104.0, 134.0], "empty": [30.0, 60.0, 90.0, 120.0], "slow": 5.0, "slowed": 15.0,
+        "seat": (-2.95, 0.20), "places": [-0.735, -0.245, 0.245, 0.735], "riders": [21.0, 44.0, 74.0, 104.0, 134.0], "empty": [30.0, 60.0, 90.0, 120.0], "slow": 5.0, "slowed": 15.0,
     },
 }
-line = LINES[job["lift"]]
+line = LINES[job["lift"]] | job.get("line", {})
 SHOTS = job["shots"]
+CLOSE = job.get("close", False)
+if CLOSE:
+    line |= {"riders": [74.0], "empty": []}
 
 
 def smooth(t):
@@ -156,8 +159,8 @@ def snow_material():
 
 
 white = snow_material()
-xs = np.concatenate([np.arange(-70, -9, 0.6), np.arange(-9, 9, 0.07), np.arange(9, 70.1, 0.6)])
-mesh_grid("near", xs, np.concatenate([np.arange(-60, -12, 0.6), np.arange(-12, line["top"] + 14, 0.09), np.arange(line["top"] + 14, line["top"] + 90, 0.8)]), lambda x, z: level(x, z) + relief(x, z), white)
+xs = np.concatenate([np.arange(-70, -9, 0.6), np.arange(-9, 9, 0.35 if CLOSE else 0.07), np.arange(9, 70.1, 0.6)])
+mesh_grid("near", xs, np.concatenate([np.arange(-60, -12, 0.6), np.arange(-12, line["top"] + 14, 0.35 if CLOSE else 0.09), np.arange(line["top"] + 14, line["top"] + 90, 0.8)]), lambda x, z: level(x, z) + relief(x, z), white)
 
 
 def mountains(x, z):
@@ -222,8 +225,9 @@ def at(x, y, z, yaw=0.0):
 
 folder, name = MODELS / line["folder"], job["lift"]
 base = {"valley": (0.0, float(profile(0)), 0.0), "top": (0.0, float(profile(line["top"])), line["top"])}
-put(folder / f"{name}ValleyStation{SNOW}.gltf", at(*base["valley"]))
-put(folder / f"{name}TopStation{SNOW}.gltf", at(*base["top"]))
+if not CLOSE:
+    put(folder / f"{name}ValleyStation{SNOW}.gltf", at(*base["valley"]))
+    put(folder / f"{name}TopStation{SNOW}.gltf", at(*base["top"]))
 for k, z in enumerate(line["towers"]):
     base[f"tower{k}"] = (0.0, float(profile(z)), z)
     made = folder / f"{name}Tower{SNOW}.gltf"
@@ -427,7 +431,7 @@ if "seat" in line:
     turn = 0
     places = [(half, z, math.pi) for z in line["riders"]]
     # In the stations: chairs on the chain 6 m apart, and one on each row of tyres. Those past the boarding place carry guests.
-    for end, sign in (("valley", 1), ("top", -1)):
+    for end, sign in () if CLOSE else (("valley", 1), ("top", -1)):
         origin, high = base[end], line["valley"] if end == "valley" else line["summit"]
         yaw = 0.0 if sign > 0 else math.pi
         for x, z, turned, full in ((-half, 9.5, 0.0, False), (-half, 2.6, 0.0, False), (-half * math.sin(0.35), -half * math.cos(0.35), math.pi / 2 - 0.35, False), (half, 1.0, math.pi, sign < 0), (half, 7.0, math.pi, sign > 0), (half, 13.5, math.pi, sign > 0)):
@@ -441,7 +445,7 @@ if "seat" in line:
         base[f"chair{k}"] = (x, rope_at("up", z), z)
         place = at(x, rope_at("up", z), z, yaw)
         put(folder / line["carrier"], place)
-        for seat in line["places"][: 4 if turn % 3 else 2] if job.get("people", True) else []:
+        for seat in line["places"][: 4 if turn % 3 or job.get("full") else 2] if job.get("people", True) else []:
             sitting(crowd[turn * 5 % len(crowd)], place, seat)
             turn += 1
 

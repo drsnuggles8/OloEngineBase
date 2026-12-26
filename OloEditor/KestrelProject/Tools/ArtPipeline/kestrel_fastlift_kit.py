@@ -81,16 +81,28 @@ def seat(b: Builder, x: float):
         b._paint(made, ORANGE)
 
 
-def frame(b: Builder):
-    """One bent tube down one side, under the seats and up the other, two stays behind the guests, and the joint that lets the chair hang plumb."""
+def frame(b: Builder, hooded: bool = False):
+    """One bent tube down one side, under the seats and up the other, two stays behind the guests, and the joint that lets the chair hang plumb.
+    `hooded`: nothing may cross the way of the shell, which turns between the side tubes and under the upper one. So there are no stays, and what carries backrest and
+    bar comes from below and stays inside the shell."""
     f, s, top = q.FRAME, q.SEAT, q.TOP
     side = lambda x: [(x, s - 0.062, -0.10), (x, s - 0.062, 0.440), (x, -1.72, 0.440), (x, top, 0.050)]  # noqa: E731
     b.pipe([*side(-f), *reversed(side(f))], 0.0220, GALV, sides=10, bend=0.16, steps=3)
     for x in (-0.50, 0.50):
-        b.pipe([(x, top, 0.050), (x, -1.72, 0.452), (x, s - 0.062, 0.452)], 0.0150, GALV, sides=8, bend=0.16, steps=3)
+        if hooded:
+            b.tube((x, s - 0.062, 0.452), (x, s + 0.345, 0.452), 0.0150, GALV, sides=8)
+        else:
+            b.pipe([(x, top, 0.050), (x, -1.72, 0.452), (x, s - 0.062, 0.452)], 0.0150, GALV, sides=8, bend=0.16, steps=3)
         b.tube((x, s - 0.062, 0.452), (x, s - 0.062, -0.095), 0.0150, GALV, sides=8)
     for y, z in ((s - 0.040, -0.075), (s - 0.052, 0.300), (s + 0.330, 0.438)):
-        b.tube((-f, y, z), (f, y, z), 0.0165, GALV, sides=8, caps=False)
+        half = INSIDE if hooded and y > s else f
+        b.tube((-half, y, z), (half, y, z), 0.0165, GALV, sides=8, caps=hooded)
+    if hooded:
+        py, pz = q.HOOD_PIVOT
+        for sx in (-1, 1):
+            x = sx * INSIDE  # an upright beside the backrest carries the bar's joint
+            b.pipe([(x, s - 0.052, 0.300), (x, s - 0.052, 0.445), (x, q.BAR_PIVOT[0] - 0.03, 0.445)], 0.0165, GALV, sides=8, bend=0.06, steps=3)
+            b.beam((sx * f, py, 0.44), (sx * f, py, pz - 0.035), 0.085, 0.024, CAST, up=(0, 1, 0), bevel=0.005)  # the hinge's lug on the frame
     for x in (-f, f):  # what one holds on to
         b.pipe([(x, s + 0.34, 0.440), (x, s + 0.26, 0.05), (x, s - 0.05, -0.06)], 0.0140, GALV, sides=8, bend=0.10, steps=2)
         b.tube((x, s + 0.318, 0.33), (x, s + 0.272, 0.11), 0.0210, VINYL, sides=8)
@@ -100,15 +112,21 @@ def frame(b: Builder):
     b.box((0, top + 0.005, 0.050), (0.300, 0.110, 0.130), CAST, bevel=0.014)
     for x in (-0.105, 0.105):
         b.tube((x, top + 0.005, -0.022), (x, top + 0.005, 0.122), 0.020, GALV, sides=6)
+    # The number: under the frame, or standing on it where a hood turns below.
+    y = top + 0.150 if hooded else top - 0.165
+    x = 0.42 if hooded else 0.0
     for yaw in (0, 180):
-        with b.push((0, top - 0.165, 0.050), yaw):
+        with b.push((x, y, 0.050), yaw):
             b.picture(-0.085, -0.085, 0.170, 0.170, 0.012, 0.010, "TrimModern:chairNumber", GALV, margin=0.005, chamfer=0.002)
-    b.box((0, top - 0.058, 0.050), (0.05, 0.032, 0.012), GALV)
+    b.box((x, top + 0.042 if hooded else top - 0.058, 0.050), (0.05, 0.040 if hooded else 0.032, 0.012), GALV)
 
 
-def bar(b: Builder, up: float = 0.0):
-    """The safety bar and its two footrests, turned `up` degrees about its joints at the frame."""
-    f, s = q.FRAME - 0.034, q.SEAT
+INSIDE = 0.955  # what stands inside a hood stays this near to the middle
+
+
+def bar(b: Builder, up: float = 0.0, hooded: bool = False):
+    """The safety bar and its two footrests, turned `up` degrees about its joints: at the frame, or under a hood at the uprights inside it."""
+    f, s = INSIDE - 0.034 if hooded else q.FRAME - 0.034, q.SEAT
     at = lambda y, z: turned((y, z), q.BAR_PIVOT, up)  # noqa: E731
     p = lambda x, y, z: (x, *at(y, z))  # noqa: E731
     b.pipe([p(-f, *q.BAR_PIVOT), p(-f + 0.02, s + 0.400, -0.260), p(f - 0.02, s + 0.400, -0.260), p(f, *q.BAR_PIVOT)], 0.0170, GALV, sides=8, bend=0.12, steps=3)
@@ -116,42 +134,64 @@ def bar(b: Builder, up: float = 0.0):
     for x in (-0.50, 0.50):
         b.tube(p(x, s + 0.400, -0.260), p(x, s - 0.440, -0.400), 0.0145, GALV, sides=8)
         b.tube(p(x - 0.42, s - 0.440, -0.400), p(x + 0.42, s - 0.440, -0.400), 0.0190, VINYL, sides=8)
-    for x in (-q.FRAME, q.FRAME):
-        b.tube((x * 0.962, *q.BAR_PIVOT), (x * 1.030, *q.BAR_PIVOT), 0.030, CAST, sides=12)
+    side = INSIDE if hooded else q.FRAME
+    for x in (-side, side):
+        b.tube((x * 0.962, *q.BAR_PIVOT), (x * (1.012 if hooded else 1.030), *q.BAR_PIVOT), 0.030, CAST, sides=12)
         b.beam((x, q.BAR_PIVOT[0], q.BAR_PIVOT[1]), (x, q.BAR_PIVOT[0] - 0.01, 0.44), 0.050, 0.030, CAST, up=(1, 0, 0), bevel=0.004)
 
 
+def hood_path(angle: float, inner: float = 0.0):
+    """The shell cut at one angle about the hinges, from one hinge to the other: (x, distance from the hinge line). Up the closed side, round the corner,
+    across with a slight bulge, and down again: the same curve on both sides."""
+    ease = max(0.0, (angle - 95.0) / (q.HOOD_TO - 95.0))
+    r = q.HOOD_RADIUS - 0.075 * ease * ease * (3 - 2 * ease)  # drawn in a little at the back
+    w, c = q.HOOD_HALF, 0.300
+    side = [(w, 0.060), (w + 0.002, 0.30), (w - 0.006, 0.55), (w - 0.028, r - c)]
+    corner = [(w - 0.030 - c * (1 - math.cos(a)), r - c + (c - 0.016) * math.sin(a)) for a in (math.radians(d) for d in (22, 45, 68, 90))]
+    flat = [(x, r - 0.016 * (x / 0.70) ** 2) for x in (0.42, 0.0)]
+    half = side + corner + flat
+    if inner:
+        half = [(x - inner if k < 5 else x, d - (inner if k > 5 else inner * 0.5 if k > 3 else 0.0)) for k, (x, d) in enumerate(half)]
+    return half + [(-x, d) for x, d in reversed(half[:-1])]
+
+
 def hood(b: Builder, back: float = 0.0):
-    """The weather hood: a bent pane in front of heads and knees with rounded ends. Turned `back`, it lies behind and above the backrest."""
+    """The weather hood, turned `back` degrees from shut: after the Austrian patent AT 396 095 and photographs of such lifts, in a form of our own. One shell of acrylic glass,
+    a rubber profile round its whole rim, a flat steel arm along the rim on each side from the hinge, and the rod that a rail in the station pushes."""
     py, pz = q.HOOD_PIVOT
-    half, radius, low, high = q.FRAME + 0.045, q.HOOD_RADIUS, -38.0, 78.0
+    steps = 20
 
-    def shell(u: float, v: float, r: float):
-        a = math.radians(low + (high - low) * v)
-        c = 2 * u - 1
-        inward = 0.30 * max(0.0, abs(c) - 0.76) ** 2 / 0.24**2 * 0.55  # the ends curve in towards the guests' shoulders
-        d = r - inward
-        return (half * c * (1 - 0.0 * v), *turned((py + d * math.sin(a), pz - d * math.cos(a)), q.HOOD_PIVOT, back))
+    def place(x: float, d: float, angle: float):
+        a = math.radians(angle + back)
+        return x, py + d * math.sin(a), pz - d * math.cos(a)
 
-    b.sheet(lambda u, v: shell(u, v, radius), 14, 12, HOOD, facing=(0, *turned((py, pz - 1), (0, 0), back)) if back == 0 else None)
-    out = list(b.bm.faces)[-14 * 12:]
-    away(b, out, (0.0, py, pz), 1)
-    b.sheet(lambda u, v: shell(u, v, radius - 0.006), 14, 12, HOOD)
-    away(b, list(b.bm.faces)[-14 * 12:], (0.0, py, pz), -1)
-    for v in (0.0, 1.0):  # a rubber edge below, a bent flat above
-        b.pipe([shell(k / 14, v, radius - 0.003) for k in range(15)], 0.0100, VINYL if v == 0 else GALV, sides=6)
-    for u in (0.0, 1.0):
-        b.pipe([shell(u, k / 8, radius - 0.003) for k in range(9)], 0.0100, GALV, sides=6)
-        x = half * (2 * u - 1)
-        for v in (0.22, 0.62):
-            b.beam((x, py, pz), shell(u, v, radius - 0.003), 0.034, 0.010, GALV, up=(1, 0, 0))
-        b.tube((x - 0.020, py, pz), (x + 0.020, py, pz), 0.036, CAST, sides=12)
-    # The lever on the hanger with the roller that a slanting rail in the station moves, and the rod to the hood.
-    knee = (-0.30, q.TOP + 0.16, 0.050)
-    tip = (-0.30, *turned((q.TOP + 0.34, 0.050), (knee[1], knee[2]), back * 0.55 - 30))
-    b.beam(knee, tip, 0.030, 0.012, GALV, up=(1, 0, 0))
-    b.lathe(tip, (1, 0, 0), [(0.0, -0.014), (0.030, -0.014), (0.034, 0.0), (0.030, 0.014), (0.0, 0.014)], TYRE, segments=10)
-    b.tube((-0.30, q.TOP + 0.02, 0.050), knee, 0.012, GALV, sides=6)
+    turn = [q.HOOD_FROM + (q.HOOD_TO - q.HOOD_FROM) * k / steps for k in range(steps + 1)]
+    for inner, sign in ((0.0, 1), (0.006, -1)):
+        grid = [[b.bm.verts.new(to_blender(b.world(place(x, d, a)))) for x, d in hood_path(a, inner)] for a in turn]
+        faces = [b.bm.faces.new([one[k], one[k + 1], two[k + 1], two[k]]) for one, two in zip(grid, grid[1:]) for k in range(len(one) - 1)]
+        b._paint(faces, HOOD, True)
+        away(b, faces, (0.0, py, pz), sign)
+    for a in (q.HOOD_FROM, q.HOOD_TO):  # the rim: a round rubber profile over the edge, from hinge to hinge
+        b.pipe([place(x, d, a) for x, d in hood_path(a, 0.003)], 0.0170, VINYL, sides=8)
+    for sx in (-1, 1):
+        x = sx * (q.HOOD_HALF - 0.016)
+        for a, far in ((q.HOOD_FROM + 2.2, 0.62), (q.HOOD_TO - 3.0, 0.50)):  # the arms carry the shell: they are bolted to it all along
+            b.beam(place(x, 0.02, a), place(x - sx * 0.006, far, a), 0.008, 0.052, GALV, up=(1, 0, 0))
+            for d in (0.16, 0.34, far - 0.05):
+                at = place(sx * (q.HOOD_HALF + 0.001), d, a)
+                b.tube(at, (at[0] + sx * 0.007, at[1], at[2]), 0.011, GALV, sides=6)
+        b.lathe((sx * (q.HOOD_HALF - 0.028), py, pz), (sx, 0, 0), [(0.0, 0.0), (0.072, 0.0), (0.072, 0.014), (0.0, 0.014)], CAST, segments=20)
+        b.lathe((sx * (q.HOOD_HALF + 0.003), py, pz), (sx, 0, 0), [(0.0, 0.0), (0.066, 0.0), (0.060, 0.010), (0.026, 0.012), (0.026, 0.080), (0.036, 0.082), (0.036, 0.094), (0.0, 0.096)], CAST, segments=20)
+    # The rod on the outer side: a crank on the hinge pin, the rod through an eye on the frame's shoulder, a roller on top.
+    x = -(q.FRAME + 0.052)
+    a = math.radians(150.0 + back)  # it points to the back and goes from up to down
+    pin = (x, py + 0.115 * math.sin(a), pz - 0.115 * math.cos(a))
+    b.beam((x, py, pz), pin, 0.036, 0.010, GALV, up=(1, 0, 0))
+    head = (x, pin[1] + 1.36, 0.130)
+    b.tube(pin, head, 0.0085, GALV, sides=8)
+    b.tube((pin[0] - 0.014, pin[1], pin[2]), (pin[0] + 0.014, pin[1], pin[2]), 0.014, CAST, sides=8)
+    b.lathe(head, (0, 1, 0), [(0.0, -0.030), (0.022, -0.024), (0.032, 0.0), (0.022, 0.024), (0.0, 0.030)], PANEL, segments=12)
+    b.beam((-(q.FRAME - 0.010), -1.440, 0.262), (x, -1.440, 0.155), 0.022, 0.022, CAST, bevel=0.003)
 
 
 def away(b: Builder, faces, middle, sign: int):
@@ -159,23 +199,21 @@ def away(b: Builder, faces, middle, sign: int):
     centre = to_blender(b.world(middle))
     for f in faces:
         f.normal_update()
-        d = f.calc_center_median() - centre
-        d.x = 0.0 if abs(d.x) > 0.6 * d.length else d.x
-        if f.normal.dot(d) * sign < 0:
+        if f.normal.dot(f.calc_center_median() - centre) * sign < 0:
             f.normal_flip()
 
 
-BAR_UP, HOOD_BACK = 99.0, 142.0
+BAR_UP, HOOD_BACK = 99.0, q.HOOD_TURN
 
 
-def chair(b: Builder, bar_up: bool = False, hooded: bool = False, open_hood: bool = False, snow: float = 0.0):
+def chair(b: Builder, bar_up: bool = False, hooded: bool = False, open_hood: bool = False, snow: float = 0.0, half_open: float | None = None):
     grip(b)
-    frame(b)
+    frame(b, hooded)
     for x in q.PLACES:
         seat(b, x)
-    bar(b, BAR_UP if bar_up else 0.0)
+    bar(b, BAR_UP if bar_up else 0.0, hooded)
     if hooded:
-        hood(b, HOOD_BACK if open_hood else 0.0)
+        hood(b, half_open if half_open is not None else HOOD_BACK if open_hood else 0.0)
     if snow:
         for k, x in enumerate(q.PLACES):
             slope.snow_pad(b, x - 0.205, x + 0.205, -0.10, 0.31, q.SEAT - 0.004, snow * (0.8 + 0.3 * (k % 2)), 3.0 + k)

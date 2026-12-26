@@ -7,5 +7,7 @@
 python dry_run.py <build_script.py> "<call that returns a Builder>" out.png "ex,ey,ez,tx,ty,tz,fov" ["..." more views]
 ```
 
+`touching.py` turns a moving part through all its positions and reports where it goes through something: a hood, a bar, a door. Use it for everything that moves; pictures do not show it.
+
 Magenta is a face seen from behind: a hole in the game. What the drawing cannot show, and an example, is at the top of the script. The pipeline:
 [kestrel-art-pipeline.md](../../../../../docs/guides/kestrel-art-pipeline.md).

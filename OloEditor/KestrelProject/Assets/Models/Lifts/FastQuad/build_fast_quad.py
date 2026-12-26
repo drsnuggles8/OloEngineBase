@@ -20,6 +20,17 @@ def made(part, *args, **kw) -> art.Builder:
     return b
 
 
+def without_hood(bar: float) -> art.Builder:
+    """The hooded chair but for its hood, the bar turned `bar` degrees: for Tools/ArtPipeline/dry/touching.py, which proves that the hood can turn."""
+    b = art.Builder(finish=True)
+    fast.grip(b)
+    fast.frame(b, hooded=True)
+    for x in fast.q.PLACES:
+        fast.seat(b, x)
+    fast.bar(b, bar, hooded=True)
+    return b
+
+
 if __name__ == "__main__":
     art.run(__file__, {
         "FastQuadChair": made(fast.chair),
