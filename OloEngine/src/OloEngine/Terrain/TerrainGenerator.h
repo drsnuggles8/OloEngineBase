@@ -2,6 +2,7 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Terrain/Foliage/FoliageLayer.h"
+#include "OloEngine/Terrain/TerrainForm.h"
 #include "OloEngine/Terrain/TerrainLayer.h"
 
 #include <array>
@@ -175,14 +176,18 @@ namespace OloEngine
         // Evaluate the rules across the terrain and write the two RGBA8 splatmaps
         // (layers 0-3 → splatmap 0, layers 4-7 → splatmap 1), then upload.
         // Without a graphics device the weights exist on the CPU only.
-        // Height comes from data.GetHeightAt; slope from data.GetNormalAt.
+        // Height comes from data.GetHeightAt; slope from data.GetNormalAt. Where the
+        // data has a form (TerrainForm, issue #2173) the rules see the surveyed slope,
+        // and `formLayers` take exactly the share the form gives them.
         static void GenerateSplatmap(TerrainMaterial& material, const TerrainData& data,
                                      const TArray<TerrainLayerRule>& rules, u32 splatmapResolution,
-                                     f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
+                                     f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
+                                     const TerrainFormLayers& formLayers = {});
 
         // Refresh existing maps after a half-open height-sample edit.
         static void RefreshSplatmapRegion(TerrainMaterial& material, const TerrainData& data,
-                                          const TArray<TerrainLayerRule>& rules, glm::vec3 extent, glm::uvec4 bounds);
+                                          const TArray<TerrainLayerRule>& rules, glm::vec3 extent, glm::uvec4 bounds,
+                                          const TerrainFormLayers& formLayers = {});
 
         // ── Pure helpers (unit-tested) ──────────────────────────────────────
 

@@ -12,6 +12,7 @@
 //   [x] Shadow bounds: out-of-frustum short-circuits to "lit"
 //   [x] Shadow bounds: past max shadow distance short-circuits to "lit"
 //   [x] Shadow cascade: correct index selected for sweep of view-space depths
+//   [x] Shadow compare: from the raw depths it is what the comparison sampler answers
 //   [x] Terrain: flat heightmap yields exact (0, 1, 0) normals
 // =============================================================================
 
@@ -28,8 +29,10 @@
 #include "OloEngine/Renderer/Framebuffer.h"
 #include "OloEngine/Renderer/Shader.h"
 
+#include <algorithm>
 #include <cmath>
 #include <array>
+#include <utility>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -433,6 +436,66 @@ namespace OloEngine::Tests
             << (kShadowDepth + kBias) << " by more than one texel";
 
         // shadowTex + ubo destructors delete their GL objects.
+    }
+
+    // =========================================================================
+    // Terrain_PBR on OpenGL's default route has no unit left for the comparison
+    // samplers and compares the raw depths itself (oloShadowCompareRaw in
+    // PBRCommon, issue #2173). Both answers for the same places, over depths that
+    // change from texel to texel, on the texels' middles and past the border.
+    // Catches: two of the gather's four corners swapped, a flipped comparison, a
+    // place half a texel off.
+    // =========================================================================
+    TEST(ShadowCompareTest, FromTheRawArrayIsWhatTheHardwareAnswers)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        constexpr u32 kRes = 8;
+        constexpr u32 kSide = 180; // the probe shows 1.5 x the map: 15 pixels to a texel, one on its middle
+        constexpr std::array<f32, 4> kFar{ 1.0f, 1.0f, 1.0f, 1.0f };
+
+        // As ShadowMap makes them: one storage, a comparing name and a raw view of it.
+        ScopedTexture compared;
+        ::glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, compared.AddressOf());
+        ::glTextureStorage3D(compared, 1, GL_DEPTH_COMPONENT32F, kRes, kRes, 2);
+        ScopedTexture raw;
+        ::glGenTextures(1, raw.AddressOf());
+        ::glTextureView(raw, GL_TEXTURE_2D_ARRAY, compared, GL_DEPTH_COMPONENT32F, 0, 1, 0, 2);
+        for (const auto& [texture, filter] : { std::pair{ static_cast<GLuint>(compared), GL_LINEAR }, std::pair{ static_cast<GLuint>(raw), GL_NEAREST } })
+        {
+            ::glTextureParameteri(texture, GL_TEXTURE_MIN_FILTER, filter);
+            ::glTextureParameteri(texture, GL_TEXTURE_MAG_FILTER, filter);
+            ::glTextureParameteri(texture, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+            ::glTextureParameteri(texture, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+            ::glTextureParameterfv(texture, GL_TEXTURE_BORDER_COLOR, kFar.data());
+        }
+        ::glTextureParameteri(compared, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+        ::glTextureParameteri(compared, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+
+        // Layer 1 is read. Layer 0 is all in shade: an answer from it is black.
+        std::array<f32, sizet{ kRes } * kRes * 2> depths{};
+        for (u32 i = 0; i < kRes * kRes; ++i)
+            depths[sizet{ kRes } * kRes + i] = static_cast<f32>((i * 37u + 11u) % 64u) / 63.0f;
+        ::glTextureSubImage3D(compared, 0, 0, 0, 0, kRes, kRes, 2, GL_DEPTH_COMPONENT, GL_FLOAT, depths.data());
+        ::glBindTextureUnit(8, compared);
+        ::glBindTextureUnit(33, raw);
+
+        ShaderProbeHarness harness(kSide, kSide, "assets/shaders/tests/ShaderUnit_ShadowCompareRaw.glsl");
+        harness.Draw();
+        std::vector<f32> pixels;
+        harness.ReadRgbaFloat(pixels);
+        ASSERT_EQ(pixels.size(), sizet{ kSide } * kSide * 4);
+
+        f32 worst = 0.0f;
+        u32 between = 0;
+        for (sizet i = 0; i < pixels.size(); i += 4)
+        {
+            worst = std::max(worst, std::abs(pixels[i] - pixels[i + 1]));
+            between += pixels[i] > 0.05f && pixels[i] < 0.95f ? 1u : 0u;
+        }
+        EXPECT_GT(between, kSide * kSide / 8) << "the comparison sampler blended nothing: there is nothing to compare with";
+        // The hardware keeps eight bits of a place between two texels.
+        EXPECT_LT(worst, 0.02f);
     }
 
     // =========================================================================

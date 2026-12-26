@@ -1380,6 +1380,8 @@ add_executable(OloEngine-Tests
 		Terrain/ForestTest.cpp
 		Terrain/FoliageKindsTest.cpp
 		Terrain/KestrelSliceTerrainTest.cpp
+		Terrain/TerrainFormTest.cpp
+		Terrain/TerrainSunVisibilityTest.cpp
 		Asset/KestrelArtPipelineTest.cpp
 		# Morph Target Tests
 		MorphTargetTest.cpp

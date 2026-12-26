@@ -5,6 +5,8 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/Texture.h"
+#include "OloEngine/Renderer/Texture2DArray.h"
+#include "OloEngine/Terrain/TerrainForm.h"
 
 #include <glm/glm.hpp>
 #include <algorithm>
@@ -14,6 +16,7 @@
 #include <string>
 #include <optional>
 #include "OloEngine/Containers/Array.h"
+#include "OloEngine/Containers/String.h"
 
 namespace OloEngine
 {
@@ -27,10 +30,15 @@ namespace OloEngine
         i32 Radius = 0;
         u32 TileResolution = 65;
         std::optional<ForestMask> Forest{};
+        std::optional<TerrainFormSource> Form{};
+        // Each horizon tile has a form_X_Z.png of shares beside its heights.
+        bool HorizonForm = false;
 
         [[nodiscard]] static std::optional<TerrainRecipe> Read(const std::filesystem::path& file);
         [[nodiscard]] static std::optional<TerrainRecipe> Parse(std::istream& input, const std::filesystem::path& directory);
         [[nodiscard]] static std::string TileName(i32 x, i32 z);
+        [[nodiscard]] static std::string FormName(i32 x, i32 z);
+        [[nodiscard]] static std::string CoverName(i32 x, i32 z);
     };
 
     // The smallest region that holds both. A region of height samples is
@@ -64,6 +72,33 @@ namespace OloEngine
         {
             return m_Recipe;
         }
+        // The drawn form of a recipe's field (issue #2173). Loaded by the first view
+        // that asks, never by a server. A failed load is logged once and not
+        // repeated. Every call brings the form up to date with the heights.
+        [[nodiscard]] Ref<TerrainForm> LoadForm(f32 heightScale);
+        // A horizon tile's shares, decoded on its worker.
+        void SetForm(Ref<TerrainForm> form)
+        {
+            m_Form = std::move(form);
+        }
+        [[nodiscard]] const Ref<TerrainForm>& GetForm() const
+        {
+            return m_Form;
+        }
+        // The tile of open ground (TerrainOpenGround::LoadDetail), for this terrain and the
+        // horizon around it. Render thread. Null without one; a failed load is logged once.
+        [[nodiscard]] const Ref<Texture2DArray>& LoadGroundDetail();
+        // The material layers the form's shares go to. Cheap enough for every frame: the
+        // names are looked up again only when `material` has other ones, so a missing layer
+        // is logged once. Not tied to the weights being generated, because a loaded game or
+        // Play can keep them (TerrainComponent::TakeMaterialOf) on a new height field.
+        [[nodiscard]] const TerrainFormLayers& ResolveFormLayers(const TerrainMaterial* material);
+        [[nodiscard]] const TerrainFormLayers& GetFormLayers() const
+        {
+            return m_FormLayers;
+        }
+        // `bounds` is a changed post rectangle, half open.
+        void FollowFormEdit(glm::uvec4 bounds, f32 heightScale);
         [[nodiscard]] bool SetForestMask(std::optional<ForestMask> mask);
 
         // The ground a forest mask reads: the recipe's own heights at 40 m or so,
@@ -276,6 +311,7 @@ namespace OloEngine
       private:
         [[nodiscard]] static u64 NextRuntimeId() noexcept;
         void SurveyForestGround();
+        void ForgetForm();
 
         void RecordEditedRegion(const glm::uvec4& region);
 
@@ -283,6 +319,13 @@ namespace OloEngine
         std::optional<TerrainRecipe> m_Recipe;
         TArray<f32> m_ForestGround;
         u32 m_ForestGroundResolution = 0;
+        Ref<TerrainForm> m_Form;
+        TArray<f32> m_SurveyedHeights; // the recipe's own heights, once a form is loaded
+        TerrainFormLayers m_FormLayers;
+        TArray<FString> m_FormLayerNames; // of the material they were looked up in
+        bool m_FormTried = false;
+        Ref<Texture2DArray> m_GroundDetail;
+        bool m_GroundDetailTried = false;
         TArray<ForestCorridor> m_Clearings;
         u64 m_ClearingRevision = 0;
         u32 m_Resolution = 0; // Heightmap is m_Resolution × m_Resolution

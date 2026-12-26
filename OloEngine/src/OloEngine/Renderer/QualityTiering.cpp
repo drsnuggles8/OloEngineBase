@@ -60,6 +60,7 @@ namespace OloEngine
                 s.GroomDetailBias = 0.5f;
                 s.SnowDetail = 0;
                 s.MaterialAnisotropy = 2;
+                s.MountainShade = MountainShadeQuality::Low;
                 break;
 
             case QualityPreset::Medium:
@@ -87,6 +88,7 @@ namespace OloEngine
                 s.GroomDetailBias = 0.75f;
                 s.SnowDetail = 1;
                 s.MaterialAnisotropy = 4;
+                s.MountainShade = MountainShadeQuality::Low;
                 break;
 
             case QualityPreset::High:
@@ -214,6 +216,7 @@ namespace OloEngine
         renderer.GroomDetailBias = tiering.GroomDetailBias;
         renderer.SnowDetail = static_cast<u32>(std::clamp(tiering.SnowDetail, 0, 2));
         renderer.MaterialAnisotropy = tiering.MaterialAnisotropy;
+        renderer.MountainShade = tiering.MountainShade;
     }
 
     namespace

@@ -111,6 +111,26 @@ namespace OloEngine::Functional
         }
     }
 
+    TEST_F(WeatherTimeOfDayDirectorTest, BadWeatherThinsTheCleanAirAndASceneWithoutWeatherGetsItBack)
+    {
+        auto& weather = m_Director.GetComponent<WeatherStateComponent>();
+        weather.m_TransitionDuration = 0.1f;
+        weather.m_PresetClear.FogEnabled = true;
+        weather.m_PresetClear.FogDensity = 0.25f * weather.m_PresetStorm.FogDensity;
+        GetScene().GetFogSettings().AirShare = 0.6f;
+        RunFrames(2);
+        EXPECT_NEAR(Renderer3D::GetFogAirLeft(), 1.0f, 1e-6f);
+
+        weather.m_TargetState = WeatherStateId::Storm;
+        RunFrames(30);
+        EXPECT_NEAR(Renderer3D::GetFogAirLeft(), 0.25f, 1e-4f);
+        EXPECT_NEAR(GetScene().GetFogSettings().AirShare, 0.6f, 1e-6f) << "a save would keep the storm's share";
+
+        weather.m_Enabled = false;
+        RunFrames(1);
+        EXPECT_NEAR(Renderer3D::GetFogAirLeft(), 1.0f, 1e-6f) << "the last storm's share is still in force";
+    }
+
     TEST_F(WeatherTimeOfDayDirectorTest, AChangeOfWeatherDoesNotPutALensOnACameraWithoutOne)
     {
         // A scene that turned the lens effects off kept them off only until the

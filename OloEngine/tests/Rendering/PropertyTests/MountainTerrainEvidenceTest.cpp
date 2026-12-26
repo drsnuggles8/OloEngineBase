@@ -257,7 +257,7 @@ namespace OloEngine::Tests
                    {
             TerrainMaterial full;
             TerrainGenerator::GenerateSplatmap(full, *data, surface.m_LayerRules, surface.m_SplatmapGenResolution,
-                                               surface.m_WorldSizeX, surface.m_WorldSizeZ, surface.m_HeightScale);
+                                               surface.m_WorldSizeX, surface.m_WorldSizeZ, surface.m_HeightScale, data->GetFormLayers());
             for (u32 layer = 0; layer < 2; ++layer)
                 EXPECT_TRUE(full.GetSplatmapData(layer) == surface.m_Material->GetSplatmapData(layer)); });
 

@@ -308,6 +308,7 @@ TEST_F(SceneRenderSettingsActivationTest, ManifestTierBlockRoundTrips)
     written.AnimalSchedulingEnabled = false;
     written.AnimalFrameBudgetUnits = 1234.0f;
     written.GroomDetailBias = 1.75f;
+    written.MountainShade = MountainShadeQuality::Off;
     written.MaterialAnisotropy = 3;
 
     YAML::Emitter out;
@@ -326,6 +327,7 @@ TEST_F(SceneRenderSettingsActivationTest, ManifestTierBlockRoundTrips)
     EXPECT_FALSE(read.AnimalSchedulingEnabled);
     EXPECT_FLOAT_EQ(read.AnimalFrameBudgetUnits, 1234.0f);
     EXPECT_FLOAT_EQ(read.GroomDetailBias, 1.75f) << "the groom detail bias (#1616) did not round-trip";
+    EXPECT_EQ(read.MountainShade, MountainShadeQuality::Off) << "the mountain shade (#2173) did not round-trip";
     EXPECT_EQ(read.MaterialAnisotropy, 3u) << "the material anisotropy (#2168) did not round-trip";
 
     // A file from before #2168 loads as its preset's degree; one out of range is clamped.

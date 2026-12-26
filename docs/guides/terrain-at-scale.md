@@ -59,8 +59,9 @@ frame's up vector lowers the distant elevations by about 70 m at 30 km. Gameplay
 heights retain their geoid datum.
 
 `RadiusTiles` ranges from 1 to 4. Each tile covers the same square extent as the
-centre. The recipe selects 65, 129, 257 or 513 samples per side, independent of
-the 64-quad mesh. Slice Valley uses 257 posts per side (39.0625 m spacing)
+centre. The recipe selects 65, 129, 257 or 513 samples per side. The mesh takes
+its vertices from them, most of them on crests ([terrain form](terrain-form.md)).
+Slice Valley uses 257 posts per side (39.0625 m spacing)
 to retain the ridges in the normal and weight maps, with radius 3 giving a 70 km square with
 48 tiles around a missing centre. The PNGs are named `tile_X_Z.png`, east positive
 X, south positive Z. Adjacent tiles share one row or column. Decode each grey value
@@ -91,7 +92,7 @@ every rim post without forcing the neighbouring patches to the finest level.
 The four adjacent tiles split just their border triangles
 to match, so even an edit halfway between coarse posts stays visible. Height filtering
 follows projected spacing continuously and uses the exact border posts at the rim.
-Each distant tile draws one fixed mesh.
+Each distant tile draws one fixed mesh (`TerrainHorizonMesh`).
 Fixed-mesh draws add the snow clipmap offset to their explicit heights so the
 shared posts still coincide under snow, in both colour and shadow draws.
 The visual clipmap uses uniform density-scaled snowfall and melt. It does not
@@ -112,6 +113,9 @@ from the same elevation and slope rules and shares the central layer arrays.
 It cannot repeat the central splatmap or consume its cache pages. Terrain
 overlays stay on the playable
 [height span](terrain-data-overlay.md).
+
+What the mountain looks like beyond these heights (relief, rock, open sky) is
+the [terrain form](terrain-form.md). It moves no height.
 
 Run `ElevationImport.*`, `KestrelSliceTerrain.*`, `TerrainLodMetric.*`,
 `TerrainGPUQuadtree.*` and `TerrainSculptCollisionTest.*` for the CPU contracts.

@@ -250,6 +250,20 @@ TEST(QualityTiering, TheGroomDetailBiasReachesRendererSettings)
     EXPECT_FLOAT_EQ(renderer.GroomDetailBias, GetPresetSettings(QualityPreset::Ultra).GroomDetailBias);
 }
 
+// Shade between mountains (issue #2173): one texture read at either level, so the low
+// tiers keep it at half the resolution instead of losing it.
+TEST(QualityTiering, MountainShadeIsKeptOnEveryTierAndReachesRendererSettings)
+{
+    EXPECT_EQ(QualityTieringSettings{}.MountainShade, MountainShadeQuality::High);
+    RendererSettings renderer;
+    for (const auto& [tier, expected] : { std::pair{ QualityPreset::Low, MountainShadeQuality::Low }, std::pair{ QualityPreset::Medium, MountainShadeQuality::Low },
+                                          std::pair{ QualityPreset::High, MountainShadeQuality::High }, std::pair{ QualityPreset::Ultra, MountainShadeQuality::High } })
+    {
+        ApplyTieringToRendererSettings(GetPresetSettings(tier), renderer);
+        EXPECT_EQ(renderer.MountainShade, expected) << QualityPresetToString(tier);
+    }
+}
+
 TEST(QualityTiering, TheGroomDetailBiasConsoleVariableIsAViewOfTheRendererSetting)
 {
     RegisterGroomCVars();
