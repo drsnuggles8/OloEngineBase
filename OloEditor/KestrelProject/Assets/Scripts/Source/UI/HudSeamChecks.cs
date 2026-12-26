@@ -258,8 +258,8 @@ namespace Kestrel.UI
             PisteStatus trouble = PisteStatus.Of(row, new[] { stuck }, 12, null);
             Expect(trouble.Sign == PisteSign.Trouble && trouble.Level == ProblemLevel.Serious && trouble.Head == "Open" && trouble.Why == stuck.Why, "open, and something is wrong with it");
 
-            PisteStatus both = PisteStatus.Of(row, new[] { stuck, bare }, 0, null);
-            Expect(both.WaitsForSnow && both.Level == ProblemLevel.Serious && both.Why == "Somebody is hurt. Usually opens around New Year", $"something serious beside the snow keeps the red sign and is said: '{both.Why}'");
+            PisteStatus both = PisteStatus.Of(row, new[] { bare, stuck }, 0, null); // as Problems::About gives them
+            Expect(both.WaitsForSnow && both.Level == ProblemLevel.Serious && both.Why == "Somebody is hurt. Usually opens around New Year" && both.Helps == "Hire a patroller.", $"something serious beside the snow keeps the red sign and is said: '{both.Why}'");
             Expect(waits.Level == ProblemLevel.Warning, "for want of snow alone it is a warning");
             var way = new ResortProblem(ProblemLevel.Expected, "Larch Meadow cannot be reached before the patrol's sweep", "A piste on the way waits for the patrol's sweep.", "", -1, 7, 0, ProblemList.WayHeld, new[] { 7UL });
             PisteStatus behind = PisteStatus.Of(row, new[] { way }, 0, null);
