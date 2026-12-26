@@ -18,6 +18,8 @@
 #include "OloEngine/Scene/ScenePresentationOverride.h"
 #include "OloEngine/Scene/Streaming/SceneStreamer.h"
 #include "OloEngine/Scene/Streaming/StreamingVolumeComponent.h"
+#include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Terrain/TerrainDataOverlay.h"
 #include "OloEngine/UI/UIDataLayer.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -192,6 +194,49 @@ namespace OloEngine::Functional
         EXPECT_GT(glm::length(scene.GetWorldOrigin()), 1'000.0f);
         EXPECT_GT(streamed(), 0u);
         scene.ShutdownEditorStreamer();
+    }
+
+    // The scene leaves an entity out by moving it far below the world for the drawing, and a map
+    // overlay's box is fitted over its terrain in the middle of that drawing (#2183, #2347).
+    TEST_F(ScenePresentationOverrideTest, AMapOverlayLeftOutIsNotFittedOverItsTerrainAgain)
+    {
+        auto& scene = GetScene();
+        Entity ground = scene.CreateEntity("Ground");
+        auto& surface = ground.AddComponent<TerrainComponent>();
+        surface.m_HeightScale = 100.0f;
+        surface.m_TerrainData = Ref<TerrainData>::Create();
+        surface.m_TerrainData->CreateFlat(5, 0.5f);
+        ASSERT_TRUE(surface.m_TerrainData->GetHeightRange());
+        Entity overlay = scene.CreateEntity(std::string(kTerrainOverlayEntityName));
+        scene.MarkRuntimeOwned(overlay);
+        overlay.SetParent(ground);
+        overlay.AddComponent<DecalComponent>().m_Size = { 100.0f, 20.0f, 100.0f };
+        const auto box = [&overlay]
+        { return overlay.GetComponent<DecalComponent>().m_Size.y; };
+        // As the scene does it round the drawing of a frame.
+        const auto draw = [&](const f32 height)
+        {
+            auto& at = overlay.GetComponent<TransformComponent>().Translation.y;
+            at = height;
+            RefreshTerrainOverlays(scene);
+            at = 50.0f;
+        };
+        draw(50.0f);
+        ASSERT_NEAR(box(), 20.0f, 1.0e-4f) << "it covers the ground as it is";
+
+        auto look = Everything();
+        look.HiddenEntities.Add(FString(kTerrainOverlayEntityName));
+        ASSERT_TRUE(scene.SetPresentationOverride(look));
+        draw(-1.0e6f);
+        EXPECT_NEAR(box(), 20.0f, 1.0e-4f) << "it reaches the ground from down there: it is in the picture";
+        ASSERT_TRUE(scene.SetPresentationOverride(std::nullopt));
+        draw(50.0f);
+        EXPECT_NEAR(box(), 20.0f, 1.0e-4f) << "afterwards it is what it was before";
+
+        // The control: an overlay that is shown follows its ground.
+        surface.m_TerrainData->CreateFlat(5, 1.0f);
+        draw(50.0f);
+        EXPECT_GT(box(), 100.0f);
     }
 
     TEST_F(ScenePresentationOverrideTest, BrightnessWorksOnAMeasuredExposureAtItsLimitsToo)

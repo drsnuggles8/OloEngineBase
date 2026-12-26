@@ -234,6 +234,7 @@ namespace OloEngine
     // made before the terrain had data, SetHeights, an erosion pass once mirrored), the box
     // grows about its centre to cover it plus the default margin. It never shrinks, and an
     // unknown range (heights only on the GPU) leaves it as it is.
+    // Overlays a picture leaves out (ScenePresentationOverride::HiddenEntities) stay as they are.
     // The scene calls it before submitting decals, on every update path.
     void RefreshTerrainOverlays(Scene& scene);
 } // namespace OloEngine
