@@ -17,6 +17,7 @@
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
+#include "Kestrel/Presentation/PeopleAt.h"
 #include "Kestrel/Presentation/PisteReport.h"
 #include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Presentation/ResortSound.h"
@@ -76,6 +77,7 @@ namespace OloEngine
         Kestrel::Problems::Register(registry);
         Kestrel::PisteReport::Register(registry);
         Kestrel::GuestCrowd::Register(registry);
+        Kestrel::PeopleAt::Register(registry);
         Kestrel::LiftVisuals::Register(registry);
         Kestrel::Signs::Register(registry);
         Kestrel::ResortSound::Register(registry);

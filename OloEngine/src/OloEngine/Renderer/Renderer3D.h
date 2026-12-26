@@ -61,6 +61,7 @@
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Renderer/RenderView.h"
 #include "OloEngine/Renderer/RendererMemoryBudget.h"
+#include "OloEngine/Renderer/TerrainFormBindings.h"
 #include "OloEngine/Renderer/TerrainVTBindings.h"
 #include "OloEngine/Renderer/Texture2DArray.h"
 #include "OloEngine/Renderer/Texture3D.h"
@@ -736,7 +737,7 @@ namespace OloEngine
         // the frame clock alone.
         static void ResetSceneState();
         // Whether any pass on any view still holds a world cache
-        // (RenderGraphNode::HoldsWorldCache). False right after ResetSceneState.
+        // (RenderGraphNode::HoldsWorldCache), or MountainShadeMap does. False right after ResetSceneState.
         [[nodiscard]] static bool HoldsWorldCache();
         static void ResetGPUScene();
         [[nodiscard]] static const GPUSceneFrameStats& GetGPUSceneStats();
@@ -932,7 +933,9 @@ namespace OloEngine
             const TerrainVTBindings& virtualTexture = {},
             // The terrain's macro map (issue #1721); null for a terrain
             // without one. The caller sets TerrainUBO::MacroParams to match.
-            RHI::ResourceHandle macroMapID = {});
+            RHI::ResourceHandle macroMapID = {},
+            // The terrain's form (issue #2173), with TerrainUBO::ReliefParams and OpenGround.
+            const TerrainFormBindings& form = {});
 
         static CommandPacket* DrawVoxelMesh(
             RHI::ResourceHandle vaoID, u32 indexCount,
@@ -2050,6 +2053,20 @@ namespace OloEngine
         {
             s_Data.Scene.FogLightLevel = std::isfinite(level) ? std::clamp(level, 0.0f, 1.0f) : 1.0f;
         }
+        // How low the sun stands, for the haze; see RendererSceneState::FogLowSun.
+        static void SetFogLowSun(f32 share)
+        {
+            s_Data.Scene.FogLowSun = std::isfinite(share) ? std::clamp(share, 0.0f, 1.0f) : 0.0f;
+        }
+        // How much of FogSettings::AirShare the weather leaves; see RendererSceneState::FogAirLeft.
+        static void SetFogAirLeft(f32 share)
+        {
+            s_Data.Scene.FogAirLeft = std::isfinite(share) ? std::clamp(share, 0.0f, 1.0f) : 1.0f;
+        }
+        [[nodiscard]] static f32 GetFogAirLeft()
+        {
+            return s_Data.Scene.FogAirLeft;
+        }
         [[nodiscard]] static f32 GetFogLightLevel()
         {
             return s_Data.Scene.FogLightLevel;
@@ -2111,6 +2128,9 @@ namespace OloEngine
         // The one entity a transparent decal covers. For a decal that belongs to its ground: the
         // projection box reaches up through everybody who stands there.
         static void SetDecalReceiver(CommandPacket* packet, i32 receiverEntityID);
+        // Leaves out the plants of this terrain, whose crowns stand in the box (#2282). Everything
+        // else stays covered unless the decal has a receiver.
+        static void SetDecalLeavesOutPlants(CommandPacket* packet, i32 terrainEntityID);
 
         // Extended decal rendering — mode picks the G-Buffer channel (0=Albedo,
         // 1=Normal, 2=RMA) and the corresponding shader variant. Pass the matching
@@ -3176,6 +3196,13 @@ namespace OloEngine
             // colour is authored for daylight; TimeOfDaySystem::Apply darkens
             // it at night through Ephemeris::FogLightFactor. 1 without a clock.
             f32 FogLightLevel = 1.0f;
+            // Share of FogSettings::LowSunDensity in force, 0 while the sun is high and 1
+            // while it is low or down (Ephemeris::LowSunShare). 0 without a clock.
+            f32 FogLowSun = 0.0f;
+            // Part of FogSettings::AirShare in force. The share is a clear day's: weather adds
+            // drops and flakes, not air, so in thicker haze the same air is a smaller part
+            // (WeatherSystem::CleanAirLeft). 1 without a weather director.
+            f32 FogAirLeft = 1.0f;
             // The scene rewrote the environment's textures in place this frame
             // (a time-of-day sky's live sky and IBL blend, issue #1993): same
             // handles, new content, so the environment record does not change
@@ -3282,6 +3309,7 @@ namespace OloEngine
             // Renderer3DLifecycle's Init/Shutdown reset them and a renderer
             // re-init in one process cannot leak a stale sample.
             f32 FogPrevTimeSeconds = 0.0f;
+            f32 MountainShadePrevTimeSeconds = 0.0f;
             f32 WindPrevTimeSeconds = 0.0f;
             f32 FogTime = 0.0f;
             // Previous Time::GetTime() sample for the wake field's dt — the same

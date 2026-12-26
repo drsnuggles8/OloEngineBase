@@ -111,6 +111,9 @@ its work: the runs still to be swept, else the day's average. A piste's panel sa
 reaches its middle (`PatrolView.Details`). Its switch **Patrol checks it first** lets it wait or not, the box under it puts it before the other
 pistes, and **-**, **+** and **As many as needed** set the crew of the whole resort. For the player a sweep is a *check*.
 
+Patrollers stand by all day, six metres from the lift's top. The owner took one for a stuck guest (#2284), so the
+pointer over a patroller says who it is and what they do there (`PeopleAt`).
+
 On the mountain (`GuestCrowd::MapPatroller`, `MapRescuer`) every patroller is the Garnet skier until the
 [patroller model](../content/asset-catalogue.md) exists. They stand at their posts, ski the run they sweep, come
 down to a casualty, stand beside it and lead it to the foot of the run. A patroller on its way over lifts and

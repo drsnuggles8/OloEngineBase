@@ -1046,6 +1046,7 @@ namespace OloEngine::MCP::GenericFieldWrite
             .Prop("field", Schema::String().Desc("Field name to set, e.g. 'Translation' or 'Intensity' — the m_-stripped name shown in olo_scene_get_entity's YAML. For a map-typed field (e.g. MorphTargetComponent's 'Weights'), address one entry with a dotted key, e.g. 'Weights.Smile' — discover current keys with olo_entity_list_fields."))
             .Prop("value", Schema::Raw(Json{ { "type", Json::array({ "boolean", "number", "string", "array" }) } })
                                .Desc("New value, typed to match the field: a boolean, a number, a string, or an array of numbers for a vector (e.g. [x, y, z] for a vec3)."))
+            .Prop("expectSceneInstance", Schema::String().Desc("Optional: olo_scene_summary's sceneInstance. The write is refused, changing nothing, when another scene object is active (Play started or stopped, another scene opened)."))
             .Required({ "entity", "component", "field", "value" })
             .NoAdditional();
     }

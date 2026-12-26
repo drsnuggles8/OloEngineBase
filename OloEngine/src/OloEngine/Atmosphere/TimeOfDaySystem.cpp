@@ -86,6 +86,7 @@ namespace OloEngine
         // runs on the render path in Edit and Play alike, so this also clears
         // the level a clock left behind when it is disabled or removed.
         Renderer3D::SetFogLightLevel(1.0f);
+        Renderer3D::SetFogLowSun(0.0f);
 
         auto view = scene.GetAllEntitiesWith<TimeOfDayComponent>();
         for (auto entity : view)
@@ -110,6 +111,7 @@ namespace OloEngine
             tod.m_IsNight = Ephemeris::NightBlend(state.SunElevationRadians) > 0.5f;
             Renderer3D::SetFogLightLevel(Ephemeris::FogLightFactor(state.SunElevationRadians, state.MoonElevationRadians,
                                                                    state.MoonIlluminatedFraction));
+            Renderer3D::SetFogLowSun(Ephemeris::LowSunShare(state.SunElevationRadians));
 
             // Weather director's global sun dimming (cloud cover), if present.
             f32 dimming = 0.0f;

@@ -18,6 +18,7 @@
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -212,7 +213,9 @@ namespace Kestrel
 
             AdvanceRequest request;
             request.MaxInstants = clock.MaxInstantsPerStep;
-            request.WallBudgetMicroseconds = clock.StepBudgetMicroseconds;
+            // The instant limit above still bounds a step; the wall-clock one would
+            // make a filmed step's progress depend on how busy the machine is.
+            request.WallBudgetMicroseconds = GameModuleHost::IsHostTimeFixed() ? 0 : clock.StepBudgetMicroseconds;
             request.ElementaryTicks = clock.ElementaryTicks;
             if (!asFastAsPossible)
             {

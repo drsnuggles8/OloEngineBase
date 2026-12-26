@@ -1105,7 +1105,7 @@ namespace OloEngine::Tests
         ASSERT_TRUE(terrainEntity);
         const auto& terrainComp = terrainEntity.GetComponent<TerrainComponent>();
         ASSERT_TRUE(terrainComp.m_Material && terrainComp.m_Material->GetLayerCount() >= 3u);
-        // Confirm the ground is KestrelStart.olo's own (Benchmarks/Forest.olo has three plain layers).
+        // Confirm the ground is KestrelStart.olo's own (Benchmarks/Forest.olo has four plain layers).
         // Its snow comes from the simulation (#2165), which this extract leaves out.
         const auto& meadow = terrainComp.m_Material->GetLayer(0);
         EXPECT_EQ(meadow.Name, "Meadow");

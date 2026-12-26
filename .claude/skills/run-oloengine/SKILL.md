@@ -288,6 +288,13 @@ Notes:
   [mcp-smoke-test.ps1](mcp-smoke-test.ps1) (set
   `$env:OLO_MCP_DISCOVERY_FILE` to the per-worktree path first, or pass `-DiscoveryPath`).
 
+## Film something in motion
+
+`python scripts/film/film.py run <plan> --backend both` plays an input at fixed steps, films it along
+a camera path with no window, and makes a contact sheet and a data row per picture. `check <plan>`
+finds a wrong file, name or camera without a GPU, and `live <plan> --port <n>` takes the same poses
+in an attached editor. See [play-and-film.md](../../../docs/guides/play-and-film.md).
+
 ## Run the server (headless)
 
 No window — it binds a UDP port and reads stdin console commands. Run from the

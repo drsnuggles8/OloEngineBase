@@ -7,6 +7,7 @@
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Wind/WindSystem.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
+#include "OloEngine/Renderer/PlantEntityID.h"
 #include "OloEngine/Renderer/Commands/CommandDispatchRecordingState.h"
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/MaterialFiltering.h"
@@ -94,6 +95,8 @@ namespace OloEngine
 
         // Cloud shadow transmittance map (set per-frame, issue #633)
         RHI::ResourceHandle CloudShadowTexture{};
+        // Shade between mountains (set per-frame, issue #2173)
+        RHI::ResourceHandle MountainShadeTexture{};
 
         // Screen-space AO for the forward ambient term (issue #1452): the
         // camera-UBO lane and the two textures BindSceneResources publishes.
@@ -1407,6 +1410,13 @@ namespace OloEngine
                                                      s_FrameData.CloudShadowTexture,
                                                      RHI::HeapSlotLifetime::Persistent);
         }
+        // The shade between mountains (issue #2173), for the same readers and the same reasons.
+        if (s_FrameData.MountainShadeTexture.IsValid())
+        {
+            HeapBinding::PublishTextureOffsetAndBind(ShaderBindingLayout::TEX_MOUNTAIN_SHADE,
+                                                     s_FrameData.MountainShadeTexture,
+                                                     RHI::HeapSlotLifetime::Persistent);
+        }
     }
 
     // Helper: resolve the program to bind for a mesh draw during the depth
@@ -2008,6 +2018,7 @@ namespace OloEngine
         s_FrameData.SnowRunTexture = {};
         s_FrameData.SnowReliefTexture = {};
         s_FrameData.CloudShadowTexture = {};
+        s_FrameData.MountainShadeTexture = {};
         s_FrameData.ForwardScreenSpaceAOParams = glm::vec4(0.0f);
         s_FrameData.ForwardScreenSpaceAOTexture = {};
         s_FrameData.ForwardScreenSpaceAODepth = {};
@@ -2320,6 +2331,12 @@ namespace OloEngine
     {
         OLO_CORE_ASSERT(!s_RecordingData, "Frame state is frozen during recording");
         s_FrameData.CloudShadowTexture = texture;
+    }
+
+    void CommandDispatch::SetMountainShadeTexture(RHI::ResourceHandle texture)
+    {
+        OLO_CORE_ASSERT(!s_RecordingData, "Frame state is frozen during recording");
+        s_FrameData.MountainShadeTexture = texture;
     }
 
     CommandDispatch::Statistics& CommandDispatch::GetStatistics()
@@ -3467,6 +3484,14 @@ namespace OloEngine
         BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_AMBIENT, s_FrameData.SnowRunTexture);
         BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_EMISSIVE, s_FrameData.SnowReliefTexture, {},
                                RHI::NullSamplerKind::Texture2DArray);
+        // The form's maps (issue #2173) ride four more material slots, tracked for the
+        // same reason. TEX_HEIGHT to TEX_EMISSIVE are the snow surface's (#2165).
+        BindTrackedTexture(api, cmd->form.Shares, ShaderBindingLayout::TEX_SPECULAR);
+        BindTrackedTexture(api, cmd->form.Relief, ShaderBindingLayout::TEX_NORMAL);
+        BindTrackedTexture(api, cmd->form.Cover, ShaderBindingLayout::TEX_ROUGHNESS);
+        // An array, like the snow's relief above.
+        BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_METALLIC, cmd->form.GroundDetail, {},
+                               RHI::NullSamplerKind::Texture2DArray);
 
         // Terrain virtual texturing (issue #715). Persistent lifetime, like the
         // splat/layer textures above: both resources are owned by the terrain's
@@ -3704,6 +3729,7 @@ namespace OloEngine
             decalData.DecalColor = cmd->decalColor;
             decalData.DecalParams = params;
             decalData.DecalReceiver.x = cmd->receiverEntityID;
+            decalData.DecalReceiver.y = PlantEntityID(cmd->plantFreeTerrainID);
             decalUBO->SetData(&decalData, ShaderBindingLayout::DecalUBO::GetSize());
             api.BindUniformBuffer(ShaderBindingLayout::UBO_DECAL, decalUBO->GetRHIHandle());
         };
@@ -3827,7 +3853,7 @@ namespace OloEngine
             ShaderBindingLayout::ModelUBO modelData{};
             modelData.Model = cmd->modelTransform;
             modelData.Normal = cmd->normalMatrix;
-            modelData.EntityID = cmd->entityID;
+            modelData.EntityID = PlantEntityID(cmd->entityID);
             modelData.PrevModel = cmd->modelTransform; // foliage: no per-instance prev history — alias current for zero motion
             UploadModelInstance(modelData, Data().Uploads.ModelInstanceBuffer);
         }

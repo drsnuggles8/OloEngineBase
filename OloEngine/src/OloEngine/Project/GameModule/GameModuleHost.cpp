@@ -39,6 +39,8 @@ namespace OloEngine
             // is atomic. Written on the game thread only, between ticks.
             std::atomic<const GameModuleRegistry*> Active{ nullptr };
             std::atomic<u64> Generation{ 1 };
+            // Live ScopedFixedHostTime objects. Atomic for the same reason as Active.
+            std::atomic<u32> FixedHostTimeScopes{ 0 };
             bool GlobalScheduleBuilt = false;
             // The linked module was installed by ScopedModuleForTesting, not at start-up.
             bool LinkedIsScopedForTesting = false;
@@ -598,6 +600,21 @@ namespace OloEngine
     u64 GameModuleHost::GetGeneration()
     {
         return State().Generation.load();
+    }
+
+    bool GameModuleHost::IsHostTimeFixed()
+    {
+        return State().FixedHostTimeScopes.load() != 0;
+    }
+
+    GameModuleHost::ScopedFixedHostTime::ScopedFixedHostTime()
+    {
+        ++State().FixedHostTimeScopes;
+    }
+
+    GameModuleHost::ScopedFixedHostTime::~ScopedFixedHostTime()
+    {
+        --State().FixedHostTimeScopes;
     }
 
     void GameModuleHost::AppendSystems(SystemScheduler& scheduler)

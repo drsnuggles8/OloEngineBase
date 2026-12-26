@@ -14,7 +14,7 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | **Goals**, top right under the speeds and the problems sign | What a new game is after next, one or two lines with a count (`Build a lift 0/1`), until its guests find something to eat ([which and when](../../OloEditor/KestrelProject/docs/experience/advisors-and-onboarding.md#the-goals-of-a-new-game)). A panel that opens at the right edge, or an overlay's legend that leaves too little room, leaves them their title, which cannot be clicked meanwhile | Click its title to fold it up, which leaves the title and how many are reached, and again to show it |
 | **Undo** and **Redo**, lower left | Two small buttons, dimmed while there is nothing to undo or redo | Click, or Ctrl+Z and Ctrl+Y |
 | A tool's line, lower left | While a tool is active, one line with what to do next, or why it cannot be done here. Without a tool there is nothing | Rest the pointer on it for the numbers and the tool's keys |
-| Tooltips | What a control does and the keys that do it too. A lift under the pointer: its name, its state and its queue | Rest the pointer on it |
+| Tooltips | What a control does and the keys that do it too. A lift under the pointer: its name, its state and its queue. A person under the pointer, up to 250 m away: who it is and what they are doing or waiting for (`Ski patroller`, `Stands by here until somebody is hurt`) | Rest the pointer on it |
 | Frame rate, lower left corner | Off, `144 FPS`, or `144 FPS   6.9 ms`: the average of half a second, drawn by the app shell ([below](#main-menu-settings-and-pause-menu)) | **F3** goes round the three; also **Settings > Interface** |
 | `RATING` readout in the HUD bar, and its panel | With reputation switched on ([how](../../OloEditor/KestrelProject/docs/gameplay/reputation.md#switching-it-on)) the readout is a button. The panel has the stars, their trend, six categories with today's figure beside each, and the four causes that cost the most stars with their share (none for an average, such as the queues), their cost and what helps | Click the readout to open or close. A cause with a place on the mountain shows it: click for its map, click again to take it off. **Close** or Esc closes |
 | Rails, left edge | A **Tools** rail with **Build** and an **Overlays** rail with **Steepness**, **Pistes**, **Snow depth**, **Snow quality** and **Guests** (**Depth** and **Quality** with large text), each an icon over its name. The active tool or map is filled and outlined in the accent | Click **Build** to toggle the menu. Click a map to show it and click again to hide it. One overlay shows at a time |
@@ -36,6 +36,10 @@ overlap, the more pressing one stays, then the nearer.
 before the ground; then a rope, which one sees through; then a levelled place or a clearing; then the piste under the
 pointer. A lift is picked by its parts (`LiftLine::HitBy`), never by its record's published extents: those go round the
 whole line and cover the houses beside it.
+
+**Whoever stands about says why** (#2284). `PeopleAt` finds the person drawn under the pointer, in front of the ground and
+the houses, before any lift, and describes them from the simulation's records. A new activity or a new kind of staff needs
+its words there; staff it does not know read `Staff`, `At work here`. A click on a person opens nothing yet (#1943).
 
 The feed announces a building only when it appears alone and its own building time is minutes ago: several at once are a
 loaded game's.
@@ -271,7 +275,8 @@ greyed-out rows and their reasons, the overlay control, and the engine's `BuildR
 classes, notes and revision. `KestrelGuestFlow.*` does the same for the Guests overlay against the
 simulation's own counts, `KestrelGuestFlowVisualEvidence.*` (with `OLO_KESTREL_GUEST_FLOW_VISUAL=gl` or `vulkan`,
 alone in its process) captures it with the lift panel on the real valley, and `KestrelGuestFlowCost.*`
-(`OLO_KESTREL_GUEST_FLOW_COST=gl` or `vulkan`) times it up to 20,000 guests. `KestrelSkiSchoolVisualEvidence.*` (with `OLO_KESTREL_SKI_SCHOOL_VISUAL=gl` or `vulkan`, alone in its
+(`OLO_KESTREL_GUEST_FLOW_COST=gl` or `vulkan`) times it up to 20,000 guests. `KestrelOverlayTreesVisualEvidence.*`
+(`OLO_KESTREL_OVERLAY_TREES_VISUAL=gl` or `vulkan`, alone in its process) checks that no overlay paints the trees. `KestrelSkiSchoolVisualEvidence.*` (with `OLO_KESTREL_SKI_SCHOOL_VISUAL=gl` or `vulkan`, alone in its
 process) captures a ski school's classes and panel there. `KestrelPatrolVisualEvidence.*`
 (`OLO_KESTREL_PATROL_VISUAL=gl` or `vulkan`, alone too) captures the patrol at its posts and a rescue. `KestrelConstructionScript.*` submits an actual placement
 through Mono and compares the HUD's funds, building lifecycle and build date with the native result.

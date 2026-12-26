@@ -108,7 +108,7 @@ speed. A problem counts when it is serious and was not there at the start, funds
 
 ## Achieved rate and saturation
 
-Each engine step is bounded by `MaxInstantsPerStep` (default 4 096) and `StepBudgetMicroseconds` of wall-clock time (default 8 000; 0 = none). The clock reports the simulated seconds it achieved per real second, over windows of one real second of fed time, beside the rate asked (`TargetRate`, `AchievedRate`, `Saturated` in the state view).
+Each engine step is bounded by `MaxInstantsPerStep` (default 4 096) and `StepBudgetMicroseconds` of wall-clock time (default 8 000; 0 = none; none either in a host that steps time itself, a [film](../../../../docs/guides/play-and-film.md)). The clock reports the simulated seconds it achieved per real second, over windows of one real second of fed time, beside the rate asked (`TargetRate`, `AchievedRate`, `Saturated` in the state view).
 
 **When a budget stops a step short at a speed, the clock is saturated:** it reports the achieved rate, logs `The simulation is saturated at speed N: R simulated seconds per real second achieved of the T asked` when saturation starts (and every ten seconds while it lasts), and lets go of the real time it could not keep up with. It never skips an instant or an event: everything is delivered, later in real time. An advance at `Speed` 0 always spends its budget; that is its speed, and it is reported but not logged as saturation.
 
