@@ -129,7 +129,8 @@ namespace Kestrel::Tests
         }
 
         // The share of the frame, in 32 x 32 tiles, that direct light reaches: brighter than the same
-        // frame under a sun and moon of no strength.
+        // frame without the light of sun and moon. Every pixel counts: a few of them say more about where
+        // a twig was in each frame than about the light.
         f64 DirectlyLit(const std::vector<u8>& frame, const std::vector<u8>& unlit)
         {
             constexpr u32 kTile = 32;
@@ -141,12 +142,12 @@ namespace Kestrel::Tests
                 for (u32 tx = 0; tx + kTile <= kWidth; tx += kTile, ++count)
                 {
                     f64 gain = 0.0;
-                    for (u32 y = ty; y < ty + kTile; y += 4)
+                    for (u32 y = ty; y < ty + kTile; ++y)
                     {
-                        for (u32 x = tx; x < tx + kTile; x += 4)
+                        for (u32 x = tx; x < tx + kTile; ++x)
                             gain += Luminance(frame, x, y) - Luminance(unlit, x, y);
                     }
-                    lit += gain / 64.0 > kStep ? 1u : 0u;
+                    lit += gain / static_cast<f64>(kTile * kTile) > kStep ? 1u : 0u;
                 }
             }
             return static_cast<f64>(lit) / static_cast<f64>(count);
@@ -278,10 +279,10 @@ namespace Kestrel::Tests
         // Between pictures the clock stands still so that the hour holds. A standing clock holds the weather too
         // (#2281), and the pictures are of a game that runs: the snow falls and lands on the lens as it does there.
         // At the slowest speed a minute of the day goes by in a second of pictures.
-        const auto render = [&](u32 frames)
+        const auto render = [&](u32 frames, u32 speed = 1)
         {
             scene->SetRenderingEnabled(true);
-            clock->Pacing.Speed = 1;
+            clock->Pacing.Speed = speed;
             for (u32 i = 0; i < frames; ++i)
                 device.Frame([&]
                              {
@@ -564,19 +565,23 @@ namespace Kestrel::Tests
         const auto light = [&sun]() -> DirectionalLightComponent&
         { return sun.GetComponent<DirectionalLightComponent>(); };
         const auto& sky = sun.GetComponent<TimeOfDayComponent>();
+        // Frames that are compared are of one moment: in a pause trees, clouds and their shadows stand still
+        // (#2281). In running weather the trees move between the two, and that was counted as light (#2324).
+        constexpr u32 kPause = 0;
         const auto shoot = [&](const std::string& name)
         {
             render(24);
+            render(24, kPause);
             return save(name + suffix);
         };
         // The same view without the directional light that stands for sun and moon: only the light of the
         // sky. A sun of no strength would not do, it leaves no sky either (#2190).
-        const auto shootUnlit = [&]
+        const auto shootUnlit = [&](const std::string& name)
         {
             const DirectionalLightComponent kept = light();
             sun.RemoveComponent<DirectionalLightComponent>();
-            render(24);
-            auto pixels = read();
+            render(24, kPause);
+            auto pixels = save(name + "_Unlit" + suffix);
             sun.AddComponent<DirectionalLightComponent>(kept);
             return pixels;
         };
@@ -632,16 +637,30 @@ namespace Kestrel::Tests
             const f32 litStrength = light().m_Intensity;
             // The time of day points the light away from the sun or the moon, whichever gives more.
             const bool moonLit = glm::length(litDirection + sky.m_SunDirection) > 1.0e-3f;
-            const auto unlit = shootUnlit();
-            ASSERT_FALSE(frame.empty() || unlit.empty());
+            // The same frame again: what the measure finds here is not light.
+            render(24, kPause);
+            const auto again = read();
+            const auto unlit = shootUnlit(name);
+            ASSERT_FALSE(frame.empty() || again.empty() || unlit.empty());
+            const f64 control = std::max(DirectlyLit(again, frame), DirectlyLit(frame, again));
             const f64 lit = DirectlyLit(frame, unlit);
             const f32 shaded = trulyShaded(litDirection);
             std::cout << std::format("[ClearPicture] {} {:05.2f} h: sun {:.1f} degrees high, {} light strength {:.3f}; the mountains shade {:.0f} % of the ground, "
                                      "direct light reaches {:.0f} % of the picture\n",
                                      backend, hour, sky.m_SunElevationDegrees, moonLit ? "moon" : "sun", litStrength, 100.0f * shaded, 100.0 * lit);
+            if (!baseline)
+                EXPECT_LT(control, 0.002) << hour << " h: something moves between two frames of a pause, so no difference means light";
             if (shaded > 0.99f)
             {
                 ++evenlyShaded;
+                // Treetops leave the shade earlier than the ground they stand on, so say what the ground alone gets.
+                foliage.m_Enabled = false;
+                const auto bare = shoot(name + "_Bare");
+                const auto bareUnlit = shootUnlit(name + "_Bare");
+                foliage.m_Enabled = true;
+                ASSERT_FALSE(bare.empty() || bareUnlit.empty());
+                std::cout << std::format("[ClearPicture] {} {:05.2f} h, all of it in the shade: control {:.2f} %, direct light reaches {:.2f} %, without trees {:.2f} %\n",
+                                         backend, hour, 100.0 * control, 100.0 * lit, 100.0 * DirectlyLit(bare, bareUnlit));
                 if (!baseline)
                     EXPECT_LT(lit, 0.02) << hour << " h: light on ground that lies behind a mountain";
             }
@@ -653,7 +672,7 @@ namespace Kestrel::Tests
             {
                 off();
                 const auto pixels = shoot(name + "_Without" + suspect);
-                const auto dark = shootUnlit();
+                const auto dark = shootUnlit(name + "_Without" + suspect);
                 on();
                 ASSERT_FALSE(pixels.empty() || dark.empty());
                 std::cout << std::format("[ClearPicture] {} {:05.2f} h without {}: {:.1f} % of the pixels change, direct light reaches {:.0f} %\n", backend, hour,
