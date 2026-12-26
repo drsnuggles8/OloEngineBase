@@ -562,10 +562,11 @@ namespace Kestrel::Tests
         // what is built on it and who is on it. The piste signs and poles are the player's, put up
         // on the mountain as a resort puts them up. Then what draws nothing: the game's state, the
         // camera, the sun, scripts and resources.
-        constexpr std::array<std::string_view, 18> kTheMountains{
+        constexpr std::array<std::string_view, 21> kTheMountains{
             "Prototype Massif", "Lift carriers", "Lift rope", "Lift station", "Lift tower", "Rope bindings",
             "Kestrel Guest Crowd", "Piste markers", "Signposts", "Signpost boards", "Sign texts",
-            "KESTREL Simulation", "Resort Economy", "Construction Site", "Strategy Camera", "Sun", "Startup Smoke", "UI Materials"
+            "KESTREL Simulation", "Resort Economy", "Construction Site", "Strategy Camera", "Sun", "Startup Smoke", "UI Materials",
+            "Coach stop", "Valley ", "Village yard"
         };
         const auto mountains = [&kTheMountains](const std::string_view name)
         { return std::ranges::any_of(kTheMountains, [name](const std::string_view kind)
