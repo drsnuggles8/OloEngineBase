@@ -3,6 +3,7 @@
 #include "OloEngine/SaveGame/SaveGameTypes.h"
 
 #include <filesystem>
+#include <functional>
 #include <vector>
 
 namespace OloEngine
@@ -13,11 +14,14 @@ namespace OloEngine
     {
       public:
         // Write a complete .olosave file
+        // `beforeReplace` is AtomicWriteOptions::BeforeReplace: false abandons the finished
+        // file before it replaces `path`, which stays as it was.
         static bool Write(const std::filesystem::path& path,
                           const SaveGameHeader& header,
                           const SaveGameMetadata& metadata,
                           const std::vector<u8>& thumbnailPNG,
-                          const std::vector<u8>& payload);
+                          const std::vector<u8>& payload,
+                          std::function<bool(const std::filesystem::path&)> beforeReplace = {});
 
         // Outcome of reading the fixed header. UnsupportedVersion means the magic matched but
         // FormatVersion is not kSaveGameFormatVersion (the error names the fix).

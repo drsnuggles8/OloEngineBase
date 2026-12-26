@@ -40,6 +40,7 @@ namespace OloEngine::Tests
             s.Controls.InvertCameraTilt = true;
             s.Interface.Theme = "glacier-instrument";
             s.Interface.FrameRate = FrameRateDisplay::FpsAndTime;
+            s.Interface.AutosaveMinutes = 20;
             return s;
         }
 
@@ -99,6 +100,23 @@ namespace OloEngine::Tests
         EXPECT_TRUE(loaded.Settings.Controls.InvertCameraTilt);
         EXPECT_EQ(loaded.Settings.Interface.Theme, "glacier-instrument");
         EXPECT_EQ(loaded.Settings.Interface.FrameRate, FrameRateDisplay::FpsAndTime);
+        EXPECT_EQ(loaded.Settings.Interface.AutosaveMinutes, 20u);
+    }
+
+    // #2164: every ten minutes unless the player chose another of the offered intervals. An older
+    // file has no such value; one the game does not offer is reported and the default kept.
+    TEST(UserSettingsTest, TheAutosaveIntervalIsOneTheGameOffers)
+    {
+        EXPECT_EQ(UserSettingsData{}.Interface.AutosaveMinutes, 10u);
+        const auto older = UserSettings::Parse("UserSettings:\n  SchemaVersion: 1\n  Interface:\n    Theme: alpine-enamel\n");
+        EXPECT_TRUE(older.Problems.IsEmpty());
+        EXPECT_EQ(older.Settings.Interface.AutosaveMinutes, 10u);
+        const auto off = UserSettings::Parse("UserSettings:\n  SchemaVersion: 1\n  Interface:\n    AutosaveMinutes: 0\n");
+        EXPECT_TRUE(off.Problems.IsEmpty());
+        EXPECT_EQ(off.Settings.Interface.AutosaveMinutes, 0u);
+        const auto wrong = UserSettings::Parse("UserSettings:\n  SchemaVersion: 1\n  Interface:\n    AutosaveMinutes: 7\n");
+        EXPECT_EQ(wrong.Problems.Num(), 1);
+        EXPECT_EQ(wrong.Settings.Interface.AutosaveMinutes, 10u);
     }
 
     // #2207: no choice is told apart from "off", so a game can show it in a playtest build and not
