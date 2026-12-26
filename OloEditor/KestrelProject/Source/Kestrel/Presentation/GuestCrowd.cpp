@@ -193,7 +193,8 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kJoinPeak = LiftBoarding::kSteadyPeak;
         // A rescuer stands this far beside the casualty, and skis this far ahead of the sled, where it
         // gets to in the sled's first metres. Patrollers stand by this far from their node.
-        constexpr f32 kBesideMetres = 1.4f;
+        // Beside is clear of the poles of whoever lies there: Lie reaches 1.9 m to that side (test_skier.py holds it to 2.0).
+        constexpr f32 kBesideMetres = 2.6f;
         constexpr f32 kAheadMetres = 2.0f; // its grips, 1.78 m ahead, and HANDLES in people_motion.py behind who holds them
         constexpr f32 kSledStarts = 8.0f;
         constexpr f32 kPatrolRing = 6.0f;

@@ -938,13 +938,14 @@ namespace Kestrel::Tests
         ASSERT_TRUE(GuestCrowd::MapRescuer(task, guest, world, 1'450.0, 0.0f, helper));
         EXPECT_NEAR(helper.Position.z, lies.z / 2.0f, 8.0f) << "half-way down to it";
         ASSERT_TRUE(GuestCrowd::MapRescuer(task, guest, world, 1'499.99, 0.0f, helper));
-        EXPECT_LT(glm::distance(helper.Position, lies), 2.0f) << "to where it lies, not to where the simulation has it";
+        EXPECT_LT(glm::distance(helper.Position, lies), 3.0f) << "to where it lies, not to where the simulation has it";
 
         task.State = P::TaskState::Working;
         task.DoneAt = 1'500 + P::Tuning::kTreatSeconds + 200;
         ASSERT_TRUE(GuestCrowd::MapRescuer(task, guest, world, 1'600.0, 0.0f, helper));
         ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, 1'600.0, 0.0f, casualty, &task));
-        EXPECT_LT(glm::distance(helper.Position, casualty.Position), 2.0f) << "beside it";
+        EXPECT_LT(glm::distance(helper.Position, casualty.Position), 3.0f) << "beside it";
+        EXPECT_GT(glm::distance(helper.Position, casualty.Position), 2.4f) << "and not on its poles, 1.9 m to the side";
         EXPECT_LT(glm::distance(casualty.Position, lies), 1e-3f) << "which has not moved";
         EXPECT_EQ(helper.Body, GuestMotion::Active().Patroller);
         ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, static_cast<f64>(task.DoneAt), 0.0f, casualty, &task));
