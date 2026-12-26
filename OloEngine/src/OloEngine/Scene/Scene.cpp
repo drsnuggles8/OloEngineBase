@@ -375,11 +375,16 @@ namespace OloEngine
     // A singular (zero-scale) or non-finite transform has no usable axis, and normalizing a
     // zero/NaN vector yields NaN — which would poison the 3D spatializer's lookAt/length math
     // (issue #424). Fall back to the canonical axis (what an identity transform yields).
+    // Any other scale, however small, only shortens the axis and keeps its direction.
     static glm::vec3 SafeAudioBasis(const glm::vec3& basis, const glm::vec3& fallback)
     {
-        if (std::isfinite(basis.x) && std::isfinite(basis.y) && std::isfinite(basis.z) && glm::length(basis) > 1e-4f)
-            return glm::normalize(basis);
-        return fallback;
+        if (!std::isfinite(basis.x) || !std::isfinite(basis.y) || !std::isfinite(basis.z))
+            return fallback;
+        // By the largest component first: squaring a very small or large one would leave the float range.
+        const f32 largest = std::max({ std::abs(basis.x), std::abs(basis.y), std::abs(basis.z) });
+        if (!(largest > 0.0f))
+            return fallback;
+        return glm::normalize(basis / largest);
     }
 
     static void DrawTextWithShadow(const TextComponent& text, const glm::mat4& worldTransform, int entityID)
@@ -7719,7 +7724,7 @@ namespace OloEngine
         auto pose = GetAudioSourceWorldPose(ears);
         pose.Orientation = -pose.Orientation; // an entity looks along -Z
         listener->SetPosition(pose.Position);
-        listener->SetDirection(pose.Orientation);
+        listener->SetOrientation(pose.Orientation, pose.Up);
         Audio::VoiceManager::Get().SetListenerPosition(pose.Position);
         // The 3D spatializer's listener too, so SoundGraph voices pan and attenuate
         // relative to the live pose (issue #424).

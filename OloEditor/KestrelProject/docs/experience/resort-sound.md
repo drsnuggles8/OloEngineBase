@@ -53,7 +53,8 @@ recording is used, nothing was downloaded and nothing was bought.
 
 Synthesis serves wind, rain, snow and motors well. It is weakest for the crowd, skis and chair
 clatter, where recordings would help most. To replace a clip, change its `Clip:` line and register the
-new file.
+new file. Build Game ships the clips that the file names and no others, and the playtest check looks for
+exactly those.
 
 Candidates, read on 2026-12-22. **None is approved, bought or downloaded.** Before using one, read its
 licence itself; the notes give what its public page said.
