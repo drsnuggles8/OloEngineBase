@@ -397,8 +397,12 @@ namespace Kestrel::Tests
                 std::vector<u8> world;
                 for (const ThemeCase& themeCase : kThemes)
                 {
-                    for (const StageCase& stage : { StageCase{ 0, "BuildAndLift" }, StageCase{ 16, "EventsAndTool" }, StageCase{ 17, "SnowDepth" }, StageCase{ 13, "Problems" } })
+                    for (const StageCase& stage : { StageCase{ 0, "BuildAndLift" }, StageCase{ 16, "EventsAndTool" }, StageCase{ 17, "SnowDepth" }, StageCase{ 13, "Problems" },
+                                                    StageCase{ 1, "ResearchAndLegend" }, StageCase{ 2, "Resort" }, StageCase{ 3, "AdvanceDialog" }, StageCase{ 36, "GoalsAndBuildMenu" } })
                     {
+                        // Each look with the four that show most, the first look with every panel.
+                        if (themeCase.Id != 0 && (stage.Id < 4 ? stage.Id != 0 : stage.Id == 36))
+                            continue;
                         (void)capture(themeCase, stage, liftId);
                         const std::string name = std::string(themeCase.Name) + "_" + stage.Name;
                         const auto before = shoot(name + "_Before");
