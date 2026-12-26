@@ -1,5 +1,5 @@
 Scene: SkierPreview.olo
-Version: 2
+Version: 3
 RenderingPath: Deferred
 # Play for 25 seconds. Three lanes show the same descent with different
 # ability, equipment and lift inputs. Stop and Play restarts the fixture.

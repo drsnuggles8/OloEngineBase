@@ -86,6 +86,8 @@ namespace OloEngine::Tests
         EXPECT_NEAR(mid.CloudCoverage, 0.5f * (clear.CloudCoverage + storm.CloudCoverage), 1e-5f);
         EXPECT_NEAR(mid.WindSpeed, 0.5f * (clear.WindSpeed + storm.WindSpeed), 1e-5f);
         EXPECT_NEAR(mid.SunDimming, 0.5f * (clear.SunDimming + storm.SunDimming), 1e-5f);
+        EXPECT_NEAR(mid.Haze, 0.5f * (clear.Haze + storm.Haze), 1e-5f);
+        EXPECT_GT(storm.Haze, clear.Haze);
         // Storm-only precipitation ramps from zero contribution.
         EXPECT_NEAR(mid.PrecipitationIntensity, 0.5f * storm.PrecipitationIntensity, 1e-5f);
         EXPECT_TRUE(mid.PrecipitationEnabled);

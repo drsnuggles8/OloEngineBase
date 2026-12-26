@@ -2325,10 +2325,22 @@ namespace OloEngine
 			set => InternalCalls.ProceduralSkyComponent_SetTurbidity(Entity.ID, value);
 		}
 
-		public float Exposure
+		public float SunStrength
 		{
-			get => InternalCalls.ProceduralSkyComponent_GetExposure(Entity.ID);
-			set => InternalCalls.ProceduralSkyComponent_SetExposure(Entity.ID, value);
+			get => InternalCalls.ProceduralSkyComponent_GetSunStrength(Entity.ID);
+			set => InternalCalls.ProceduralSkyComponent_SetSunStrength(Entity.ID, value);
+		}
+
+		public float GroundBrightness
+		{
+			get => InternalCalls.ProceduralSkyComponent_GetGroundBrightness(Entity.ID);
+			set => InternalCalls.ProceduralSkyComponent_SetGroundBrightness(Entity.ID, value);
+		}
+
+		public float AltitudeMetres
+		{
+			get => InternalCalls.ProceduralSkyComponent_GetAltitudeMetres(Entity.ID);
+			set => InternalCalls.ProceduralSkyComponent_SetAltitudeMetres(Entity.ID, value);
 		}
 
 		public float SunIntensity

@@ -101,7 +101,6 @@ namespace
         "assets/shaders/PBR_GBuffer.glsl",
         "assets/shaders/PBR_GBuffer_Skinned.glsl",
         "assets/shaders/EquirectangularToCubemap.glsl",
-        "assets/shaders/ProceduralSky.glsl",
         "assets/shaders/StarNestSky.glsl",
         "assets/shaders/AtmosphereSky.glsl",
         "assets/shaders/IrradianceConvolutionAdvanced.glsl",

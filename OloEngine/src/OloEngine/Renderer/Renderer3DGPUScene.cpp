@@ -1351,6 +1351,10 @@ namespace OloEngine
         s_Data.Scene = RendererSceneState();
         s_Data.SkinProfiles.Reset();
         s_Data.FoliageLeafProfiles.Reset();
+        // The previous world's light clusters: a pass that captures them before the next
+        // culling would otherwise walk that world's lists, or buffers bound on no device.
+        if (s_Data.ForwardPlus)
+            s_Data.ForwardPlus->DropWorldLights();
         // The caches passes built from the previous world's content (#1665):
         // the DDGI probe field, the VSM pages and the caster sets they diff
         // against. Each converges over many frames, so a kept one shows the
