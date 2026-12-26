@@ -170,8 +170,11 @@ namespace Kestrel::Goals
             return false;
         for (const auto& record : site->Records)
         {
-            if (record.Present && record.Kind == Construction::Kind::Building && record.Status == Construction::Lifecycle::Green &&
-                Guests::ServesFood(record.Definition.ToView()) &&
+            if (!record.Present || record.Kind != Construction::Kind::Building || !Guests::ServesFood(record.Definition.ToView()))
+                continue;
+            // Open and not closed for now, as the guests' routing asks before it sends one there.
+            if (const auto gate = Construction::QueryAvailability(scene, record.Id);
+                gate && gate->AcceptsOrdinaryGuests() &&
                 Guests::FindFoodStop(scene, record.Center.x, record.Center.z, record.Id).State == Guests::FoodStopState::Open)
                 return true;
         }

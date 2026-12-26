@@ -175,8 +175,14 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ kitchen }));
         ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (Clock::Now(*scene) + site->TestDurationSeconds + 59) / 60 * 60));
         EXPECT_EQ(StepOf(*scene), Step::FeedGuests) << "tested and not open";
+        // Closed for the weather before it opens, so that no guest gets a meal in between.
+        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kSetClosures, C::ClosuresCommand{ kitchen, C::Weather }));
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ kitchen }));
         ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (Clock::Now(*scene) / 3'600 + 2) * 3'600));
+        EXPECT_FALSE(Goals::HasFoodInReach(*scene)) << "open, and closed for the weather: nobody eats there";
+        EXPECT_EQ(StepOf(*scene), Step::FeedGuests);
+        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kSetClosures, C::ClosuresCommand{ kitchen, 0 }));
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
         EXPECT_TRUE(Goals::HasFoodInReach(*scene));
         EXPECT_EQ(StepOf(*scene), Step::Done);
         EXPECT_FALSE(Submit(*scene, Goals::kFoldCommand, Goals::FoldCommand{ 0, 0 }).Accepted) << "there is nothing left to show";
