@@ -282,6 +282,14 @@ namespace Kestrel
             }
         }
 
+        /// <summary>The same between two absolute places, seen from above.</summary>
+        internal void PlanLiftBetween(string type, Vector2 bottom, Vector2 top)
+        {
+            PlanLift(type, new Vector2(bottom.X - m_Base.X, bottom.Y - m_Base.Y), new Vector2(top.X - m_Base.X, top.Y - m_Base.Y));
+            if (m_PointAt is Vector3 end)
+                LookAt(end, 1500);
+        }
+
         /// <summary>Looks at the opening view's place from <paramref name="distance"/> metres.</summary>
         internal void ViewFrom(float distance) => ViewFrom(distance, m_Focus, m_Valley ? OpeningYaw : 0, m_Valley ? OpeningPitch : 1.0f);
 
@@ -758,8 +766,7 @@ namespace Kestrel
             m_Pad.Show(worldOrigin, refusal == null ? KestrelStyle.Preview : KestrelStyle.Invalid);
             string build = $"Click to build the {definition.Name.ToLowerInvariant()} for {KestrelMoney.FormatMoney(quote.Cost)}" +
                            (quote.Earthworks > 0 ? $", {KestrelMoney.FormatMoney(quote.Earthworks)} of it for levelling the ground" : "");
-            string site = BuildingService.ServesFood(definition.Id) ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) :
-                          definition.Id == SkiSchoolView.Building ? SkiSchoolView.SiteHint(FoodStop.At(absoluteHit)) : null;
+            string site = BuildingService.ServesFood(definition.Id) || definition.Id == SkiSchoolView.Building ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
             return refusal != null ? $"{definition.Name}\n{refusal}" : string.IsNullOrEmpty(site) ? build : $"{build}   ·   {site}";
         }
 

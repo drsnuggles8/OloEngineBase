@@ -48,5 +48,7 @@ namespace Kestrel
     //     a number no build on master ever wrote.
     // 21: guests 4 (why a guest stands about, and its breaks because of a queue) and economy 3
     //     (word of mouth, #2293).
-    inline constexpr u32 kSaveVersion = 21;
+    // 22: guests 5 (seats in restaurants and huts, #2318).
+    // 23: lifts 4 (a lift's speed in wind, and when each rider on its line got on, #1864).
+    inline constexpr u32 kSaveVersion = 23;
 } // namespace Kestrel

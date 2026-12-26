@@ -834,6 +834,9 @@ namespace Kestrel.UI
             m_PresentedRevision = -1;
         }
 
+        /// <summary>A lift being planned between two absolute places, for a visual evidence test.</summary>
+        internal void PlanLift(string type, Vector2 bottom, Vector2 top) => m_BuildMode?.PlanLiftBetween(type, bottom, top);
+
         /// <summary>Points the camera at a place, for a visual evidence test.</summary>
         internal void LookAt(Vector3 place, float distance) => m_BuildMode?.LookAt(place, distance);
 
@@ -1705,9 +1708,11 @@ namespace Kestrel.UI
         // record selected for commands while the expanded panel shows the line.
         internal static InfoPanelContent RoutePanel(IResortStateView view, IBuildingView row, bool isLift, bool expanded)
         {
-            ILiftView line = expanded && isLift ? LineFor(view, row.Id) : null;
+            ILiftView lift = isLift ? LineFor(view, row.Id) : null;
+            ILiftView line = expanded ? lift : null;
+            string slower = lift?.Status == LiftStatus.Running && !string.IsNullOrEmpty(lift.StatusCause) ? lift.StatusCause : null;
             InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out _, out _, out long testCost);
-            return InfoPanel.ForRoute(row, isLift, (view as IResortProblems)?.About(row.Id), remaining, testCost, line);
+            return InfoPanel.ForRoute(row, isLift, (view as IResortProblems)?.About(row.Id), remaining, testCost, line, slower);
         }
 
         internal static string PanelEyebrow(bool route, bool isLift, bool line) =>

@@ -45,14 +45,15 @@ panel.
 |---|---|---|
 | Expected | as the player left it, or as the hour or the season wants it | at the thing only |
 | Note | it will not fix itself: built and never opened, tested and never opened, not groomed to the end; or a piste that waits for its sweep while the lifts run | in the list |
-| Warning | it costs guests' patience or money now: a long queue, a piste shut for want of snow or without a patrol, a building nobody gets to | in the list |
+| Warning | it costs guests' patience or money now: a long queue, a piste shut for want of snow or without a patrol, a building nobody gets to, a lift the wind stopped | in the list |
 | Serious | it does not work at all: a lift that does not run or has no way back, debt; and a hurt skier | in the list |
 
 Red means Serious and nothing else. The number on the problems sign has the colour of the worst row: red, amber for a
 warning, plain when there are only notes.
 
 The list has the worst first. Problems with the same cause, sentence and remedy are one row: `Lift #1, Lift #4 and 3
-more do not run`. Pistes without snow share a row too, though each has its own depth and date. A queue and a hurt skier keep their own row, because their sentences hold their own numbers. **Show**
+more do not run`. Pistes without snow share a row too, though each has its own depth and date, and so do lifts
+that stand still in the wind. A queue and a hurt skier keep their own row, because their sentences hold their own numbers. **Show**
 goes to the first thing of a row.
 
 A warning or something serious that begins is also a [message](../../../../docs/guides/kestrel-game-ui.md#messages),
@@ -69,7 +70,8 @@ except what costs today's rating.
 - **Pistes**: closed, closed for now, no lift, a closed way on, waiting for the opening sweep, never checked, a hurt
   skier, too little snow to open ([#2169](snowpack.md)), and what the last night shift left undone. Before the season thin
   snow is said at the piste only. A piste without snow that nobody can reach says both. A lift whose way down lacks snow says so at the lift; the piste has the row.
-- **Buildings**: closed, testing, closed for now; a kitchen or ski school no guest gets to; a school without
+- **Buildings**: closed, testing, closed for now; a kitchen or ski school no guest gets to; a restaurant or hut
+  that was full when 10 or more guests looked for a seat today ([seats](guests.md#seats)); a school without
   instructors, snow or places; a gun without a piste, water, money or research.
 - **The resort**: a day in the season on which 20 people or more thought of coming and nobody did (`NobodyComes` in the scripts): it
   cites the row of the lift closest to serving them, or of its piste, or else says that a day pass is dear or that nothing was

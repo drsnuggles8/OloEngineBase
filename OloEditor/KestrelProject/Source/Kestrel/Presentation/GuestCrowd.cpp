@@ -1763,7 +1763,7 @@ namespace Kestrel::GuestCrowd
                 place = FindRider(world, guest.Id);
             if (place && place->OnLine)
             {
-                const f64 ride = std::max<f64>(line.RideSeconds, 1.0);
+                const f64 ride = std::max<f64>(line.RideSeconds * place->Slower, 1.0);
                 const f32 f = static_cast<f32>(std::clamp(1.0 - (static_cast<f64>(place->Arrival) - now) / ride, 0.0, 1.0));
                 if (f >= 1.0f)
                 {
@@ -2513,7 +2513,11 @@ namespace Kestrel::GuestCrowd
                         const auto& rider = lift.Line[static_cast<i32>(k)];
                         const f32 across = kSeatSpacing * (static_cast<f32>(k - i) - 0.5f * (seats - 1.0f));
                         if (rider.Id & Lifts::kGuestRiderBit)
-                            world.Riders.Add({ rider.Id, lift.Id, k - lift.LineHead, rider.Since, across, true });
+                        {
+                            RiderPlace place{ rider.Id, lift.Id, k - lift.LineHead, rider.Since, across, true };
+                            place.Slower = 100.0f / static_cast<f32>(std::max(lift.SpeedPercent, 1u));
+                            world.Riders.Add(place);
+                        }
                     }
                     i = end;
                 }

@@ -31,7 +31,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 
 ## The KESTREL save version
 
-`Kestrel::kSaveVersion` (`KestrelModule.h`, now 20) is the version of all those blocks together. A PR changing, adding or removing blocks normally bumps it once. The owner requested a second bump in [the #1737 history review](https://github.com/drsnuggles8/OloEngineBase/pull/2029#discussion_r4903585161) so the earlier snowpack prototype is refused. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
+`Kestrel::kSaveVersion` (`KestrelModule.h`, now 23) is the version of all those blocks together. A PR changing, adding or removing blocks normally bumps it once. The owner requested a second bump in [the #1737 history review](https://github.com/drsnuggles8/OloEngineBase/pull/2029#discussion_r4903585161) so the earlier snowpack prototype is refused. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
 
 | KESTREL save version | Change |
 |---|---|
@@ -55,6 +55,8 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 | 19 | Goals block 1 stores how far a new game's goals are and whether the list is folded up (#2285). Saves from before the slower speeds, which hold the old rates, are refused with it (#2283). No build wrote 18 |
 | 20 | Guest block 3 adds each guest's way in and out and the runs of the coaches (#2209) |
 | 21 | Guest block 4 adds why a guest stands about and its breaks because of a queue. Economy block 3 adds word of mouth (#2293). |
+| 22 | Guest block 5 adds who sits on a terrace, who found every place full, and which restaurants and huts were full today (#2318) |
+| 23 | Lift block 4 adds a lift's speed in the wind and when each rider on its line got on (#1864) |
 
 The save records the module's name and save version twice:
 - **in the file header,** with a hash of the content the world is pinned to: so the load list marks an incompatible save, with the reason, without reading its payload, and a save about to overwrite such a file keeps a copy;

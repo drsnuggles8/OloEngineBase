@@ -270,6 +270,9 @@ namespace Kestrel::Tests
         }
         // A closing lift stops for the night too, and says it serves its queue first.
         EXPECT_EQ(L::Describe({ L::LiftState::Closing, L::StopCause::AfterHours }, 0), "Closing: it serves this queue, then stops.");
+        // The wind says how strong it is (#1864), and the player only waits.
+        EXPECT_EQ(L::Describe({ L::LiftState::Stopped, L::StopCause::Wind, 72 }, 0), "Gusts of 72 km/h across the line.");
+        EXPECT_EQ(Problems::Of(L::StopCause::Wind)->Outlook.ToView(), "It starts again by itself when the wind drops.");
     }
 
     TEST(KestrelProblemStates, EveryLifecycleAndClosureIsNamed)
@@ -392,6 +395,17 @@ namespace Kestrel::Tests
         EXPECT_EQ(cold->DailyEvent.ToView(), "Guests go home cold. A hut or restaurant on the way warms them up.");
         EXPECT_TRUE(Problems::OfGoingHome(Hunger, 40, 350, true)->Why.ToView().ends_with("in time.")) << "there is a kitchen, too far or too late";
         ExpectNamed(Problems::OfGoingHome(Cold, 40, 350, true), "cold beside a kitchen");
+    }
+
+    TEST(KestrelProblemStates, AFullHutIsAProblemWhenManyFoundNoSeat)
+    {
+        EXPECT_FALSE(Problems::OfSeats(9, 9));
+        const auto full = Problems::OfSeats(23, 12);
+        ExpectNamed(full, "full");
+        EXPECT_EQ(full->What.ToView(), "is full at noon");
+        EXPECT_EQ(Problems::OfSeats(23, 11)->What.ToView(), "was full today") << "most came at another time";
+        EXPECT_EQ(full->Why.ToView(), "23 guests found no free seat today.");
+        EXPECT_TRUE(full->Helps.ToView().contains("another hut") && full->Helps.ToView().contains("restaurant"));
     }
 
     TEST(KestrelProblemStates, EveryIdleBuildingIsNamed)

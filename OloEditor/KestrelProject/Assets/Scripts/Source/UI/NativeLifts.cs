@@ -27,17 +27,22 @@ namespace Kestrel.UI
         OutOfSeason,
         AfterHours,
         UnknownType,
-        LineRebound
+        LineRebound,
+        Wind
     }
 
     public static class LiftCauses
     {
         /// <summary>Why, in the module's words (Lifts::Describe), or null for a lift that runs.</summary>
-        public static string Describe(LiftCause cause) => cause == LiftCause.None ? null : ProblemList.Describe(ProblemText.Lift, (uint)cause);
+        public static string Describe(LiftCause cause) => Describe(cause, 0);
 
-        /// <summary>The same for a lift at work: one that closes says so.</summary>
-        internal static string Describe(LiftOperation operation, LiftCause cause) =>
-            operation == LiftOperation.Closing ? ProblemList.Describe(ProblemText.LiftClosing, (uint)cause) : Describe(cause);
+        // The wind in km/h while it slows or stops the lift (#1864), else 0.
+        private static string Describe(LiftCause cause, uint wind) =>
+            cause == LiftCause.None && wind == 0 ? null : ProblemList.Describe(ProblemText.Lift, (uint)cause, wind);
+
+        /// <summary>The same for a lift at work: one that closes says so, and so does one the wind slows.</summary>
+        internal static string Describe(LiftOperation operation, LiftCause cause, uint wind = 0) =>
+            operation == LiftOperation.Closing ? ProblemList.Describe(ProblemText.LiftClosing, (uint)cause) : Describe(cause, wind);
 
         /// <summary>The HUD's four statuses: running, stopped (a gate the operator or
         /// the game will reopen) or closed (not built, or not its hours).</summary>
@@ -45,7 +50,7 @@ namespace Kestrel.UI
         {
             if (operation == LiftOperation.Running || operation == LiftOperation.Closing)
                 return LiftStatus.Running;
-            return cause == LiftCause.TestRun || cause == LiftCause.TemporaryClosure || cause == LiftCause.NoOperators
+            return cause == LiftCause.TestRun || cause == LiftCause.TemporaryClosure || cause == LiftCause.NoOperators || cause == LiftCause.Wind
                 ? LiftStatus.Stopped
                 : LiftStatus.Closed;
         }
@@ -129,7 +134,7 @@ namespace Kestrel.UI
         private uint[] m_Built = new uint[0];
         private uint[] m_Kinds = new uint[0], m_States = new uint[0], m_Causes = new uint[0], m_Rated = new uint[0], m_Actual = new uint[0],
                        m_Queue = new uint[0], m_Wait = new uint[0], m_Length = new uint[0], m_Rise = new uint[0], m_Power = new uint[0],
-                       m_Beginners = new uint[0], m_Intermediates = new uint[0];
+                       m_Beginners = new uint[0], m_Intermediates = new uint[0], m_Wind = new uint[0];
         private long[] m_Cost = new long[0];
         private readonly Dictionary<ulong, string> m_TypeNames = new Dictionary<ulong, string>();
         // The HUD selects lifts by int; native lift IDs are u64 segment IDs. Each
@@ -189,6 +194,7 @@ namespace Kestrel.UI
             count = Math.Min(count, GameState.ReadColumn(View, "QueueIntermediates", ref m_Intermediates));
             count = Math.Min(count, GameState.ReadColumn(View, "CostToday", ref m_Cost));
             count = Math.Min(count, GameState.ReadColumn(View, "PowerWatts", ref m_Power));
+            count = Math.Min(count, GameState.ReadColumn(View, "WindKmh", ref m_Wind));
             for (int i = 0; i < count; ++i)
             {
                 if (!m_HudIds.TryGetValue(m_Ids[i], out int hudId))
@@ -219,7 +225,7 @@ namespace Kestrel.UI
                     VerticalM = (int)m_Rise[i],
                     BuiltYear = m_Built[i] != 0 && calendar is ResortCalendar known ? known.DateOf(m_BuiltAt[i]).Year : (int?)null,
                     Status = LiftCauses.Status(operation, cause),
-                    StatusCause = LiftCauses.Describe(operation, cause),
+                    StatusCause = LiftCauses.Describe(operation, cause, m_Wind[i]),
                     RidersPerHour = (int)m_Actual[i],
                     QueueLength = (int)m_Queue[i],
                     WaitMinutes = (int)(((ulong)m_Wait[i] + 30) / 60), // to the nearest minute

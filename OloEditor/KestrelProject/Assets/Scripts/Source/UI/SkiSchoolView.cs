@@ -181,7 +181,7 @@ namespace Kestrel.UI
                     _ => ProblemList.Describe(ProblemText.School, (uint)school.State)
                 }
             };
-            bool reached = Reached(stop);
+            bool reached = stop.State == FoodStop.Reach.Open;
             string trade = reached ? $"Lessons today {HudFormat.Number(school.Lessons)}, income {KestrelMoney.FormatMoney(school.Income)}"
                                    : BuildingService.Reach(stop);
             // The one thing worth knowing next: a class that is too small, else what the lessons did.
@@ -207,13 +207,6 @@ namespace Kestrel.UI
                 line += $", skill +{averageGain}";
             return promoted > 0 ? $"{line}, {HudFormat.Number((long)promoted)} ready for harder runs" : line;
         }
-
-        /// <summary>Whether pupils can come. A stop another kitchen serves is no hindrance to a school.</summary>
-        internal static bool Reached(FoodStop stop) => stop.State == FoodStop.Reach.Open || stop.State == FoodStop.Reach.Served;
-
-        /// <summary>The build tool's verdict on a valid site for a school, before the player pays.</summary>
-        internal static string SiteHint(FoodStop stop) =>
-            BuildingService.SiteHint(Reached(stop) ? new FoodStop(FoodStop.Reach.Open, stop.Metres, stop.Walk) : stop);
 
         private static string Count(uint count, string what) => $"{HudFormat.Number((long)count)} {what}{(count == 1 ? "" : "s")}";
     }

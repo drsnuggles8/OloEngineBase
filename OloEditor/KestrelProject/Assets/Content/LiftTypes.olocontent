@@ -1,4 +1,4 @@
-# KESTREL lift type definitions (issues #1843, #1743, #1741). Schema: LiftType version 5,
+# KESTREL lift type definitions (issues #1843, #1743, #1741). Schema: LiftType version 6,
 # OloEditor/KestrelProject/docs/validation/content-definitions.md#lifttype.
 #
 # The machine (#1743, OloEditor/KestrelProject/docs/gameplay/lifts.md): a carrier passes the loading point
@@ -9,6 +9,9 @@
 # loading shares are G-07's skill disruption: the percentage of offered seats a
 # rider of that skill takes. UnloadSeconds is added to the ride; PowerKilowatts is
 # the drive's power, shown with the lift (the energy cost is its own figure).
+# Gusts across the line of WindSlowKmh or more slow the lift to WindSlowPercent of its
+# speed, and WindStopKmh stop it (#1864). A chairlift hangs in the wind; a rope tow's
+# and a T-bar's riders stand on the ground, so those hold out longer.
 #
 # The line (#1741, OloEditor/KestrelProject/docs/gameplay/lift-tool.md): the build
 # tool places towers so the loaded rope (a catenary of CatenaryMetres) keeps
@@ -41,7 +44,7 @@
 Definitions:
   - Type: LiftType
     Id: kestrel.lift.rope_tow
-    SchemaVersion: 5
+    SchemaVersion: 6
     Name: Rope tow
     Kind: Surface
     CarrierCapacity: 1
@@ -55,6 +58,9 @@ Definitions:
     PowerKilowatts: 30
     EnergyCostPerHour: 3
     MaintenanceCostPerHour: 2
+    WindSlowKmh: 75
+    WindStopKmh: 95
+    WindSlowPercent: 50
     BaseCost: 5500
     CostPerMetre: 5
     MaxGradientPercent: 40
@@ -88,7 +94,7 @@ Definitions:
 
   - Type: LiftType
     Id: kestrel.lift.t_bar
-    SchemaVersion: 5
+    SchemaVersion: 6
     Name: T-bar
     Kind: Surface
     CarrierCapacity: 2
@@ -102,6 +108,9 @@ Definitions:
     PowerKilowatts: 75
     EnergyCostPerHour: 7
     MaintenanceCostPerHour: 5
+    WindSlowKmh: 65
+    WindStopKmh: 80
+    WindSlowPercent: 50
     BaseCost: 8000
     CostPerMetre: 20
     MaxGradientPercent: 60
@@ -134,7 +143,7 @@ Definitions:
 
   - Type: LiftType
     Id: kestrel.lift.single_chair
-    SchemaVersion: 5
+    SchemaVersion: 6
     Name: Single chairlift
     Kind: Aerial
     CarrierCapacity: 1
@@ -148,6 +157,9 @@ Definitions:
     PowerKilowatts: 90
     EnergyCostPerHour: 9
     MaintenanceCostPerHour: 8
+    WindSlowKmh: 50
+    WindStopKmh: 65
+    WindSlowPercent: 50
     BaseCost: 20000
     CostPerMetre: 60
     MaxGradientPercent: 90
@@ -180,7 +192,7 @@ Definitions:
 
   - Type: LiftType
     Id: kestrel.lift.double_chair
-    SchemaVersion: 5
+    SchemaVersion: 6
     Name: Double chairlift
     Kind: Aerial
     CarrierCapacity: 2
@@ -194,6 +206,9 @@ Definitions:
     PowerKilowatts: 130
     EnergyCostPerHour: 14
     MaintenanceCostPerHour: 10
+    WindSlowKmh: 50
+    WindStopKmh: 65
+    WindSlowPercent: 50
     BaseCost: 32000
     CostPerMetre: 85
     MaxGradientPercent: 90

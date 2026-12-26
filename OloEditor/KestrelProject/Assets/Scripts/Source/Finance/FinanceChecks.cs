@@ -136,11 +136,16 @@ namespace Kestrel
                     BuildingService.Reach(new FoodStop(FoodStop.Reach.Closed, 12, 80)) == "The stop 12 m away is closed." &&
                     BuildingService.Reach(new FoodStop(FoodStop.Reach.NoWayThere, 12, 80)) == "No open way leads to the stop 12 m away." &&
                     BuildingService.Reach(new FoodStop(FoodStop.Reach.NoWayHome, 12, 80)) == "No open way leads home from the stop 12 m away." &&
-                    BuildingService.Reach(new FoodStop(FoodStop.Reach.Served, 12, 80)) == "An older building already serves the stop 12 m away." &&
                     BuildingService.Reach(none) == "No station or piste end is within 80 m.", "each reach has its own words");
             Require(BuildingService.SiteHint(open).StartsWith("Valid. Guests walk"), "a site guests come past is recommended");
-            foreach (FoodStop.Reach state in new[] { FoodStop.Reach.None, FoodStop.Reach.NoWayThere, FoodStop.Reach.NoWayHome, FoodStop.Reach.Served })
+            foreach (FoodStop.Reach state in new[] { FoodStop.Reach.None, FoodStop.Reach.NoWayThere, FoodStop.Reach.NoWayHome })
                 Require(BuildingService.SiteHint(new FoodStop(state, 12, 80)).StartsWith("Valid, but no guests"), $"the build tool warns before the player pays: {state}");
+            Require(new Seating(28, 30, 12, 40, TerraceState.Open).Lines() == "Inside: 28 of 30 seats taken\nTerrace: 12 of 40 seats taken" &&
+                    new Seating(30, 30, 3, 40, TerraceState.Windy).Lines().EndsWith("Terrace: 3 of 40 seats taken") &&
+                    new Seating(30, 30, 0, 40, TerraceState.Windy).Lines().EndsWith("Terrace: 40 seats, closed by wind") &&
+                    new Seating(0, 30, 0, 0, TerraceState.Open).Lines() == "Inside: 0 of 30 seats taken", "the seats inside and outside, and why nobody sits outside");
+            foreach (TerraceState outdoors in new[] { TerraceState.Wet, TerraceState.Windy, TerraceState.Cold, TerraceState.NoSun })
+                Require(new Seating(0, 30, 0, 40, outdoors).Lines().Contains("closed by "), $"the terrace says why it is closed: {outdoors}");
             Require(BuildingService.ServesFood("kestrel.building.hut") && !BuildingService.ServesFood("kestrel.building.parking"), "who serves food");
         }
     }
