@@ -1,0 +1,5 @@
+Definitions:
+- {Type: Thing, t,Sc2000,N eeds, Id: fuzz.node.root, Nextm 0, After: [fuodb]}
+Definitions:
+  - {Type: Node, Id: f4444444.b}
+  - e, }

@@ -1,0 +1,7 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    Schnma:
+  - {Type: Node, Id: fuzz.node.root, SHn: 2, After: [fnte.b]}
+o]}
+

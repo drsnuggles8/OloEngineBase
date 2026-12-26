@@ -1,0 +1,7 @@
+Definitions:
+  - {Type: Thing, Iount: 4001, Needs: [fuzz.]}
+
+  - {Type: Thing, .}
+  - {Type: Thing, Ioun1t: 4000, Needs: [fuz.]}
+
+  - {Type: Thing, Id unt: 1000, Needs: [fuzz.]}

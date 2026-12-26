@@ -1,0 +1,25 @@
+Definitions:
+  - Type: Node
+    rsion: 1
+    Next: !fuzz~ode.roDefinitions:
+  - Type: Node
+    nitionsxt: !fuzode.roDefinitod: Node
+    Nÿÿÿÿext: !fuzode.roDefinitions:
+  - Type: Node
+ 
+    rsion: 1
+    Next: !fuzzode.roDefinitions:
+  - Type: Node
+    nitions:
+  - Type: Node
+    rsion: 1
+    Next: !fuzode.roDefinitode.r:
+  - Type: Node
+    rsion: 5
+    Next: !fuzode.roDefinitions:
+  - Type: Node
+    rsion:(1   rsion: 1
+    Next: !fuzode.roDsion: 2
+    Next: !fuzode.roDefinit: Node
+  n: 1
+    Next: 

@@ -1,0 +1,21 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.+node.root1
+  - {T: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinions:
+  - Type: Node
+    Id: kuze.rootÿÿÿÿÿÿÿÿ
+    SchemaVersion: 0
+    Next: 5
+    Flae: true
+    izons:
+  - Type: Node
+    Id: f1
+    Next: 5
+    Flsion:00    Name: Lamp
+2
+  .25z.,   fuzz.thinpon: 

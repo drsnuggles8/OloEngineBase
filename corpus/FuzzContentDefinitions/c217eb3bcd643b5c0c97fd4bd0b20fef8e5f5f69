@@ -1,0 +1,11 @@
+Definitions:
+  - Type: Thing
+    Son: 1
+    Weight: -nan
+    Flag: yes
+    Siinitions:
+  - Type: Thing
+    TypSche2222222n: 5
+    Weight: -nan
+    Flag: yes
+    Sze: [1, 2]
