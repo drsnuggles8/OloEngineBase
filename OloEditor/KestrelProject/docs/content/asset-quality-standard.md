@@ -156,7 +156,7 @@ LOD 0 triangles, memory of a part's own maps and LOD levels per kind, in
 | Prop | 16,000 | 13,336 | 8 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 5,000 |
 | SmallProp | 2,500 | 2,484 (firewood stack) | 8 MiB | 24 MiB | 2 (have 2) | new (#2147 part 2): closed boards, discs and logs the simplifier halves once and not twice |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
-| AnchoredProp, Mast | 15,000; 9,000 | 14,300 (SnowGunIced); 8,418 (FloodlightMastSnow) | 8 MiB | 36 MiB | 2 | new (#2147 part 2): stands on its pivot, not round it |
+| AnchoredProp, Mast | 17,000; 9,000 | 16,040 (SnowFanHeadIced); 8,418 (FloodlightMastSnow) | 8 MiB | 36 MiB | 2 | new (#2147 part 2): stands on its pivot, not round it |
 | Stake | 80 | 42 (edge pole) | 8 MiB | 12 MiB | 1 | new: hundreds in one view, too few triangles for a chain |
 | WallProp, WireSpan, SignBoard | 2,500; 1,000; 600 | 2,044; 864; 478 | 8 MiB | 36; 12; 24 MiB | 1 | new: hangs on a wall, between two poles, or goes through a post |
 | Vehicle, Drag, Hose | 95,000; 14,000; 5,400 | groomer of 1962 48,200, snow 59,200; piste machine of 1979 87,200, snow 91,100; 13,900; 5,200 | 8 MiB | 24; 36; 24 MiB | 3; 3; 2 | new: groomer (twenty tyres and ninety track bars seen up close), what it pulls, what lies on the snow |

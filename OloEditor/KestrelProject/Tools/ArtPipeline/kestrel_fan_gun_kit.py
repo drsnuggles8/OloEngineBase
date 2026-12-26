@@ -109,8 +109,8 @@ def duct(b: Builder):
     r = BORE
     # The barrel in sections: an inlet that opens to the back, two straight ones, and a collar that narrows to the mouth and speeds up the air. One closed skin: inside, dark,
     # from front to rear, round the inlet's lip, back outside.
-    b.lathe((0, 0, 0), (0, 1, 0), [(COLLAR, FRONT), (r, 0.30), (r, -0.34), (r + 0.030, -0.44), (r + 0.075, REAR), (r + 0.092, REAR + 0.006), (r + 0.094, REAR + 0.026), (r + 0.050, -0.42), (r + 0.016, -0.33), (r + 0.014, 0.30), (COLLAR + 0.014, FRONT - 0.004), (COLLAR + 0.006, FRONT + 0.004), (COLLAR, FRONT)],
-            [DARK, DARK, DARK, DARK, CAST, CAST, ORANGE, ORANGE, ORANGE, ORANGE, CAST, CAST], segments=38)
+    b.lathe((0, 0, 0), (0, 1, 0), [(COLLAR, FRONT), (r, 0.30), (r, 0.125), (r - 0.007, 0.118), (r - 0.007, -0.160), (r, -0.167), (r, -0.34), (r + 0.030, -0.44), (r + 0.075, REAR), (r + 0.092, REAR + 0.006), (r + 0.094, REAR + 0.026), (r + 0.050, -0.42), (r + 0.016, -0.33), (r + 0.014, 0.30), (COLLAR + 0.014, FRONT - 0.004), (COLLAR + 0.006, FRONT + 0.004), (COLLAR, FRONT)],
+            [DARK, DARK, ALLOY, WHITE, ALLOY, DARK, DARK, DARK, CAST, CAST, ORANGE, ORANGE, ORANGE, ORANGE, CAST, CAST], segments=48)  # white: the ring the vanes are welded into
     for h in (-0.315, -0.02, 0.300):  # two flanges bolted together at every joint
         b.lathe((0, 0, 0), (0, 1, 0), [(r + 0.010, h - 0.013), (r + 0.044, h - 0.013), (r + 0.044, h - 0.001), (r + 0.044, h + 0.001), (r + 0.044, h + 0.013), (r + 0.010, h + 0.013)], ORANGE, segments=40)
         for k in range(12):
@@ -131,7 +131,7 @@ def duct(b: Builder):
 
         def vane(u, v):  # once round its section, from the rear edge to the front one and back on the other side
             along, off = 1 - abs(2 * u - 1), 0.0035 * math.sin(math.tau * u)
-            rr = 0.126 + (r - 0.127) * v
+            rr = 0.126 + (r - 0.131) * v
             x, h, z = spot(rr, a0 + 0.085 * (1 - along) ** 2 / rr, -0.150 + 0.250 * along)  # bent back by 8.5 cm at the rear edge
             return (x + off * math.cos(a0), h, z + off * math.sin(a0))  # noqa: B023
 
@@ -145,10 +145,10 @@ def duct(b: Builder):
     for k in range(12):
         b.pipe([spot(rr, math.tau * k / 12, h) for rr, h in dome], 0.0035, ALLOY, sides=4)
     # The water ring all round the mouth, and over it the second ring, fed with water and air, that makes the first small ice grains.
-    b.torus((0, WATER_RING[1], 0), (0, 1, 0), WATER_RING[0], 0.026, ALLOY, segments=40, sides=8)
+    b.torus((0, WATER_RING[1], 0), (0, 1, 0), WATER_RING[0], 0.026, ALLOY, segments=52, sides=8)
     for k in range(24):
         nozzle(b, WATER_RING[0], math.tau * (k + 0.5) / 24, WATER_RING[1] + 0.012, 24, 1.45, BRASS)
-    arc(b, AIR_RING[0], AIR_RING[1], -118, 118, 0.017, ALLOY, 30)
+    arc(b, AIR_RING[0], AIR_RING[1], -118, 118, 0.017, ALLOY, 40)
     for deg in (-118, 118):  # one end takes the air hose, the other is closed with a cap
         p, q = spot(AIR_RING[0], math.radians(deg - math.copysign(3.5, deg)), AIR_RING[1]), spot(AIR_RING[0], math.radians(deg + math.copysign(1.5, deg)), AIR_RING[1])
         b.tube(p, q, 0.024, CAST, sides=10)
@@ -205,10 +205,11 @@ def head(b: Builder, ice: float = 0.0):
     b.pipe([(0, 0.05, 0.035), (0, 0.150, 0.035), (0, 0.170, 0.13)], 0.030, ALLOY, sides=12, bend=0.05)
     mk.hose_coupling(b, (0, 0.170, 0.155), (0, 0, 1), 0.030)
     inlet = out(0, WATER_RING[1], WATER_RING[0] + 0.018)
-    b.pipe(mk.limp([(0, 0.170, 0.17), (0.0, 0.172, 0.30), (0.0, 0.250, 0.50), (inlet[0], inlet[1] - 0.13, inlet[2] + 0.075), (inlet[0], inlet[1] - 0.015, inlet[2] + 0.009)], 0.034), 0.030, RUBBER, sides=12)
+    b.pipe(mk.limp([(0, 0.170, 0.17), (0.0, 0.180, 0.34), (0.0, 0.265, 0.55), (0.0, 0.420, 0.700), (inlet[0], inlet[1] - 0.12, inlet[2] + 0.070), (inlet[0], inlet[1] - 0.015, inlet[2] + 0.009)], 0.034), 0.030, RUBBER, sides=12)
     mk.hose_coupling(b, (inlet[0], inlet[1] - 0.020, inlet[2] + 0.012), (0, C, -S), 0.030)
     air = out(*spot(AIR_RING[0], math.radians(-118), AIR_RING[1]))
-    b.pipe(mk.limp([(-0.10, 0.115, 0.08), (-0.17, 0.150, 0.24), (-0.36, 0.330, 0.36), (air[0] - 0.02, air[1] - 0.10, air[2] - 0.02), air], 0.05), 0.013, RUBBER, sides=7)
+    b.pipe(mk.limp([(-0.17, 0.155, 0.045), (-0.175, 0.215, 0.075), (-0.235, 0.265, 0.210), (-0.37, 0.380, 0.360), (air[0] - 0.02, air[1] - 0.10, air[2] - 0.02), air], 0.05), 0.013, RUBBER, sides=7)
+    b.lathe((-0.17, 0.120, 0.045), (0, 1, 0), [(0.0, 0.0), (0.030, 0.0), (0.030, 0.014), (0.021, 0.018), (0.021, 0.044), (0.016, 0.050), (0.0, 0.050)], mk.BRASS, segments=10)  # its union on the yoke
     b.box((-arm - 0.085, 0.440, 0.0), (0.110, 0.260, 0.190), WHITE, bevel=0.010)
     b.box((-arm - 0.143, 0.440, 0.0), (0.008, 0.220, 0.150), CAST, bevel=0.002)
     b.pipe(mk.limp([(-arm - 0.085, 0.575, 0.0), (-arm - 0.085, 0.70, -0.05), out(-arm - 0.02, -0.20, 0.03), out(-BORE - 0.012, -0.12, 0.02)], 0.05), 0.011, RUBBER, sides=7)
@@ -233,8 +234,8 @@ def head(b: Builder, ice: float = 0.0):
         for k in range(32):
             a = math.radians(98 + 164 * (k + rng.uniform(-0.3, 0.3)) / 31)
             p = out(*spot(WATER_RING[0] + rng.uniform(-0.012, 0.022), a, WATER_RING[1] - rng.uniform(0.0, 0.05)))
-            long = rng.uniform(0.05, 0.13) + 0.13 * max(0.0, wild(k * 0.35, 1.0, 5.0)) + 0.05 * abs(math.cos(a))
-            b.tube((p[0], p[1] + 0.012, p[2]), (p[0] + rng.uniform(-0.006, 0.006), p[1] - long, p[2] + rng.uniform(-0.004, 0.010)), rng.uniform(0.010, 0.017), ICE, sides=6, radius_b=0.0015, caps=False)
+            long = rng.uniform(0.02, 0.15) * rng.uniform(0.6, 1.3) + 0.16 * max(0.0, wild(k * 0.35, 1.0, 5.0)) + 0.05 * abs(math.cos(a))
+            b.tube((p[0], p[1] + 0.012, p[2]), (p[0] + rng.uniform(-0.006, 0.006), p[1] - long, p[2] + rng.uniform(-0.004, 0.010)), rng.uniform(0.006, 0.018), ICE, sides=6, radius_b=0.0015, caps=False)
         with tilted(b):
             for k in range(15):
                 a = math.radians(96 + 168 * k / 14)

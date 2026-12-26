@@ -103,8 +103,9 @@ ArtPipeline:
       MaxBelowGround: 0.05
       Pivot: BaseCentre
     # A prop whose pivot is where it stands, not its middle: finger boards, notices, flags, a fence with its drift, a snow gun.
+    # A fan snow gun shows its mouth at arm's length: rings, nozzles and vanes in circles without corners, iced up 16,000 (#2353).
     - Kind: AnchoredProp
-      MaxTriangles: 15000
+      MaxTriangles: 17000
       MaxTextureSize: 1024
       MaxTextureMiB: 8
       MinLodLevels: 2

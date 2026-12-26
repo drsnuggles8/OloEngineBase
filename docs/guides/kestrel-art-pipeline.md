@@ -166,7 +166,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | Wheel | 8,500 | 1024 | 8 MiB | 2 | 0.2–0.8 m | BaseAnchor |
 | TrackLink | 320 | 1024 | 8 MiB | 1 | 0.05–0.15 m | BaseAnchor |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
-| AnchoredProp | 15,000 | 1024 | 8 MiB | 2 | 0.8–6 m | BaseAnchor |
+| AnchoredProp | 17,000 | 1024 | 8 MiB | 2 | 0.8–6 m | BaseAnchor |
 | Stake | 80 | 1024 | 8 MiB | 1 | 0.8–3 m | BaseAnchor |
 | Mast | 9,000 | 1024 | 8 MiB | 2 | 2.5–14 m | BaseAnchor |
 | WallProp | 2,500 | 1024 | 8 MiB | 1 | 0.2–1.5 m | BaseAnchor, on the wall's face |
