@@ -18,7 +18,7 @@ proportions follow the German-speaking countries' standard buses of the 1970s; p
 | Model | What it is |
 |---|---|
 | `SkiBus`, `SkiBusSnow` | the parked bus, whole, its doors shut and its rack empty; after a night's snow |
-| `SkiBusLoad` | what stands in the rack when it is full: 21 pairs of skis of the 1970s with their poles, leaning as they were put in, two places left. Its place on `SkiBus` and on `SkiBusBody`: x 0, y 0.429, z 0 |
+| `SkiBusLoad` | what stands in the rack when it is full: 21 pairs of skis of the 1970s with their poles, leaning as they were put in, two places left. Its place on `SkiBus` and on `SkiBusBody`: x -1.370, y 0.429, z 0.100 |
 | `SkiBusBody` | without wheels and without doors, for a bus that drives and stops: it always needs its four leaves |
 | `SkiBusDoorFrontA`, `…FrontB`, `…RearA`, `…RearB` | the leaves, both faces, with pane and grip; A is the front one of each pair and carries the rubber between them |
 | `SkiBusWheelFront` | axle z 2.550, half track 1.030, height 0.472 |
