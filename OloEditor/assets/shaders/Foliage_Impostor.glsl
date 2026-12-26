@@ -193,6 +193,8 @@ void main()
         oloFoliageSnowApply(snowCover, snowLoad, card.Albedo, N, roughness, leafThickness);
         if (!oloFoliageSnowOnStone())
             card.Albedo *= oloImpostorCrownShade(snowLoad);
+        // Weather response (issue #633), as the deferred path gives it to foliage too.
+        atmosphereApplyWetness(card.Albedo, roughness, N, oloFoliageWetShine(snowCover));
     }
 
     float viewDepth = (u_View * vec4(v_CardWorld, 1.0)).z;
