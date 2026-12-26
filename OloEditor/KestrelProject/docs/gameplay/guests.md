@@ -335,6 +335,8 @@ post until its model is in the game. The road, the circle and the yard at the ro
 People get out of the coach on foot, take their skis from its back (`TakeSkis`), carry them to the ticket office and on to the
 lift, seven of ten on the shoulder (`Walk`), the others under the arm or in the hand, and put them on there (`PutOnSkis`)
 before they join the queue. In the evening it is the same backwards; whoever lives in the village carries them home.
+At the stop everybody has a place of their own, about 2.8 m from the next, so that skis on the shoulder do not cross; in a
+crowd of more than about 150 they stand closer.
 This is the picture only: the simulation knows the ways and their times.
 
 A sled runs straight down to the station. The road is level across: on a hillside it lies on a bank of snow as high as

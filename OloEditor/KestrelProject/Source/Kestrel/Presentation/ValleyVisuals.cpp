@@ -77,8 +77,14 @@ namespace Kestrel::ValleyVisuals
         constexpr f32 kDoorForward = 2.1f;
         constexpr f32 kDoorOutside = 1.75f;
         constexpr f32 kDoorInside = 0.5f;
-        // People waiting stand within this of the platform's middle, and by the office's door.
+        // From the circle to the middle of the people waiting. They stand so far apart that skis on the shoulder do
+        // not cross, up to kCrowd from it; the sign and the bench are among them (metres to the left and back).
         constexpr f32 kPlatform = 7.5f;
+        constexpr f32 kApart = 2.8f;
+        constexpr f32 kCrowd = 20.0f;
+        constexpr glm::vec2 kSignAt{ 9.1f, -3.0f };
+        constexpr glm::vec2 kBenchAt{ 9.3f, -0.6f };
+        // Their places by the office's door.
         constexpr f32 kByTheOffice = 2.2f;
         constexpr f32 kStroll = 1.5f; // metres a second over a few steps
         // As long as the clips TakeSkis and PutOnSkis.
@@ -258,6 +264,51 @@ namespace Kestrel::ValleyVisuals
             road = std::move(level);
         }
 
+        // Beside the middle of the people waiting.
+        [[nodiscard]] glm::vec2 ByPlatform(const World& world, glm::vec2 leftAndBack)
+        {
+            const glm::vec3 ahead = Heading(world.Platform.Yaw);
+            const glm::vec3 at = world.Platform.Position + LeftOf(ahead) * leftAndBack.x - ahead * leftAndBack.y;
+            return { at.x, at.z };
+        }
+
+        // Where people can stand at the stop: rows kApart apart, each shifted by half; then, for a very large crowd,
+        // the gaps between three of them. Each set from the middle outwards.
+        void LaySpots(World& world, const GroundAt& ground)
+        {
+            world.Spots.Reset();
+            const glm::vec2 middle(world.Platform.Position.x, world.Platform.Position.z), circle(world.Circle.x, world.Circle.z);
+            const std::array things{ ByPlatform(world, kSignAt), ByPlatform(world, kBenchAt) };
+            constexpr f32 kRow = 0.8660254f * kApart;
+            constexpr i32 kRows = static_cast<i32>(kCrowd / kRow) + 1;
+            for (const f32 gap : { 0.0f, 1.0f, 2.0f })
+            {
+                std::vector<glm::vec2> places;
+                for (i32 row = -kRows; row <= kRows; ++row)
+                {
+                    for (i32 i = -2 * kRows; i <= 2 * kRows; ++i)
+                    {
+                        const glm::vec2 offset((static_cast<f32>(i) + 0.5f * static_cast<f32>(row & 1) + 0.5f * gap) * kApart, (static_cast<f32>(row) + gap / 3.0f) * kRow);
+                        const glm::vec2 point = middle + offset;
+                        // Not where coaches drive or their doors open, and not in the sign.
+                        if (glm::length(offset) > kCrowd || glm::distance(point, circle) < kTurn + 3.6f ||
+                            std::ranges::any_of(things, [&](glm::vec2 thing)
+                                                { return glm::distance(point, thing) < 1.6f; }) ||
+                            std::ranges::any_of(world.Road.Points, [&](const glm::vec3& road)
+                                                { return glm::distance(point, glm::vec2(road.x, road.z)) < kHalfRoad + 2.0f; }))
+                            continue;
+                        places.push_back(point);
+                    }
+                }
+                std::ranges::sort(places, {}, [&](glm::vec2 point)
+                                  { return std::tuple(glm::distance(point, middle), point.x, point.y); });
+                for (const glm::vec2 point : places)
+                    world.Spots.Add({ point.x, ground(point) + kRoadRise * (1.0f - Ease((glm::distance(point, circle) - kCircleLevel) / 0.6f)), point.y });
+                if (gap <= 0.0f)
+                    world.WideSpots = world.Spots.Num();
+            }
+        }
+
         void LayRoad(World& world, const GroundAt& ground)
         {
             TArray<glm::vec2> middle;
@@ -320,6 +371,7 @@ namespace Kestrel::ValleyVisuals
             world.Platform = { { platform.x, ground(platform), platform.y }, YawOf(-up3) };
             world.PlatformGrade = { (ground(platform + glm::vec2(4.0f, 0.0f)) - ground(platform - glm::vec2(4.0f, 0.0f))) / 8.0f,
                                     (ground(platform + glm::vec2(0.0f, 4.0f)) - ground(platform - glm::vec2(0.0f, 4.0f))) / 8.0f };
+            LaySpots(world, ground);
         }
 
         // ── The things that stand there ─────────────────────────────────────
@@ -1101,13 +1153,12 @@ namespace Kestrel::ValleyVisuals
             { batch.Instances.Add(BoxAt(static_cast<u64>(batch.Instances.Num() + 1), frame, box)); };
 
             // Beside the platform, out of the way of the coach.
-            const glm::vec3 side = LeftOf(Heading(world.Platform.Yaw));
-            const auto stands = [&](f32 across, f32 back)
+            const auto stands = [&](glm::vec2 leftAndBack)
             {
-                const glm::vec3 at = world.Platform.Position + side * across - Heading(world.Platform.Yaw) * back;
-                return FrameOf(glm::vec3(at.x, ground({ at.x, at.z }), at.z) - origin, world.Platform.Yaw, 0.0f);
+                const glm::vec2 at = ByPlatform(world, leftAndBack);
+                return FrameOf(glm::vec3(at.x, ground(at), at.y) - origin, world.Platform.Yaw, 0.0f);
             };
-            const auto sign = stands(9.1f, -3.0f);
+            const auto sign = stands(kSignAt);
             add(sign, { { 0.0f, 1.3f, 0.0f }, { 0.09f, 2.6f, 0.09f }, kBlack });
             add(sign, { { 0.0f, 2.5f, 0.0f }, { 0.62f, 0.62f, 0.05f }, kYellow });
             // It looks at the coach, like the people beside it.
@@ -1115,7 +1166,7 @@ namespace Kestrel::ValleyVisuals
             {
                 Entity bench = Owner(scene, world, "Valley stop bench");
                 auto& transform = bench.GetComponent<TransformComponent>();
-                transform.Translation = glm::vec3(stands(9.3f, -0.6f)[3]);
+                transform.Translation = glm::vec3(stands(kBenchAt)[3]);
                 transform.SetRotationEuler({ 0.0f, world.Platform.Yaw, 0.0f });
                 bench.AddComponent<MeshComponent>(source);
                 Construction::ShareLods(scene, bench, source);
@@ -1152,19 +1203,14 @@ namespace Kestrel::ValleyVisuals
 
         [[nodiscard]] Spot PlatformSpot(const World& world, u64 guest)
         {
-            // Places set like the seeds of a sunflower, 0.8 m apart and more: those who come together do not stand
-            // inside one another. A small step off it, so that nobody sees the pattern.
-            // Taken all over it and not from the middle outwards. Both numbers are primes.
-            constexpr u64 kPlaces = 251, kApart = 97;
-            const auto place = static_cast<f32>((guest & ~Lifts::kGuestRiderBit) % kPlaces * kApart % kPlaces);
-            const f32 radius = kPlatform * std::sqrt((place + 0.5f) / static_cast<f32>(kPlaces)) + 0.2f * (Unit(guest, 41) - 0.5f);
-            const f32 angle = 2.399963f * place;
-            const glm::vec2 offset(std::sin(angle) * radius, std::cos(angle) * radius);
-            const glm::vec3& middle = world.Platform.Position;
-            const f32 out = glm::length(glm::vec2(middle.x + offset.x - world.Circle.x, middle.z + offset.y - world.Circle.z));
-            const f32 rise = kRoadRise * (1.0f - Ease((out - kCircleLevel) / 0.6f));
-            return { { middle.x + offset.x, middle.y + glm::dot(offset, world.PlatformGrade) + rise, middle.z + offset.y },
-                     world.Platform.Yaw + 1.6f * (Unit(guest, 43) - 0.5f) };
+            const f32 yaw = world.Platform.Yaw + 2.2f * (Unit(guest, 43) - 0.5f);
+            if (world.Spots.IsEmpty())
+                return { world.Platform.Position, yaw };
+            const auto given = world.StandsOn.find(guest & ~Lifts::kGuestRiderBit);
+            const glm::vec3& at = world.Spots[given != world.StandsOn.end() ? given->second : static_cast<i32>(Unit(guest, 40) * static_cast<f32>(world.WideSpots - 1))];
+            // A small step off it, so that nobody sees the rows.
+            const glm::vec2 off = 0.6f * (glm::vec2(Unit(guest, 41), Unit(guest, 42)) - 0.5f);
+            return { { at.x + off.x, at.y + glm::dot(off, world.PlatformGrade), at.z + off.y }, yaw };
         }
 
         [[nodiscard]] Spot OfficeSpot(const World& world, u64 place, u64 guest)
@@ -1802,6 +1848,61 @@ namespace Kestrel::ValleyVisuals
             world.Points.clear();
         }
         LayGuestWay(scene, *site, world, guest);
+    }
+
+    void GiveSpots(World& world, const KestrelGuestsComponent* guests, std::span<const LookAhead::Act> ahead)
+    {
+        std::vector<u64> here;
+        const auto note = [&](const Guests::Guest& guest)
+        {
+            using Guests::Errand;
+            // From the coach to the end of the way from the stop, and from the beginning of the way there into the coach.
+            const bool walks = guest.Act == Guests::Activity::Walking || guest.Act == Guests::Activity::Brought;
+            if (guest.About == Errand::Skis || guest.About == Errand::Coach || guest.Act == Guests::Activity::Brought ||
+                (walks && (guest.Where == kStopPlace || guest.Destination == kStopPlace)))
+                here.push_back(guest.Id & ~Lifts::kGuestRiderBit);
+        };
+        if (guests && world.Valley && !world.Spots.IsEmpty())
+        {
+            for (const auto& guest : guests->Present)
+                note(guest);
+            for (const auto& act : ahead)
+                note(act.After);
+        }
+        std::ranges::sort(here);
+        here.erase(std::ranges::unique(here).begin(), here.end());
+        std::erase_if(world.StandsOn, [&](const auto& stands)
+                      { return !std::ranges::binary_search(here, stands.first) || stands.second >= world.Spots.Num(); });
+        if (world.StandsOn.size() == here.size())
+            return;
+        std::vector<bool> taken(static_cast<sizet>(world.Spots.Num()));
+        for (const auto& [guest, spot] : world.StandsOn)
+            taken[static_cast<sizet>(spot)] = true;
+        // Together, with some places left free, rather in the middle than outside. In the gaps only when all others are taken.
+        const i32 close = std::clamp(static_cast<i32>(here.size()) * 3 / 2, 20, std::max(world.WideSpots, 20));
+        for (const u64 guest : here)
+        {
+            if (world.StandsOn.contains(guest))
+                continue;
+            const i32 among = std::min(close, world.Spots.Num());
+            i32 spot = -1;
+            f32 least = std::numeric_limits<f32>::max();
+            for (i32 i = 0; i < among; ++i)
+            {
+                const f32 lot = Unit(guest, 100 + static_cast<u32>(i)) * (0.5f + static_cast<f32>(i) / static_cast<f32>(among));
+                if (!taken[static_cast<sizet>(i)] && lot < least)
+                {
+                    least = lot;
+                    spot = i;
+                }
+            }
+            for (i32 i = among; i < world.Spots.Num() && spot < 0; ++i)
+                spot = taken[static_cast<sizet>(i)] ? -1 : i;
+            // More people than places: this one shares.
+            spot = std::max(spot, spot < 0 ? static_cast<i32>(guest % static_cast<u64>(world.Spots.Num())) : 0);
+            taken[static_cast<sizet>(spot)] = true;
+            world.StandsOn.emplace(guest, spot);
+        }
     }
 
     void LayWays(const Scene& scene, World& world, const KestrelGuestsComponent& guests)

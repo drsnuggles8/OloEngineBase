@@ -666,6 +666,82 @@ namespace Kestrel::Tests
 
     // ── The picture ─────────────────────────────────────────────────────────
 
+    // Two coaches full of people stand so far apart that the skis on their shoulders do not cross, nobody in the
+    // sign or the coaches' way, and nobody moves when others come and go. Twelve full coaches still find room.
+    TEST(KestrelArrival, EverybodyAtTheStopHasRoomForTheSkis)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        GC::ProxyWorld world;
+        GC::Refresh(*resort.World, world);
+        const CalendarConfig config = Clock::ConfigOf(*Clock::Find(*resort.World));
+        KestrelGuestsComponent guests;
+        const auto come = [&](u64 first, u32 count, u64 step)
+        {
+            for (u32 i = 0; i < count; ++i)
+            {
+                G::Guest guest;
+                guest.Id = Lifts::kGuestRiderBit | (first + i * step);
+                guest.Act = G::Activity::Waiting;
+                guest.About = G::Errand::Coach;
+                guest.Where = A::Pack(A::Places::kStop);
+                guest.Destination = At(16, 40);
+                guest.Since = At(16, 0);
+                guest.WakeAt = At(16, 40);
+                guests.Present.Add(guest);
+            }
+        };
+        const auto stand = [&]
+        {
+            ValleyVisuals::GiveSpots(world.Valley, &guests);
+            std::map<u64, glm::vec3> places;
+            for (const auto& guest : guests.Present)
+            {
+                const auto figure = ValleyVisuals::Person(world.Valley, guest, static_cast<f64>(At(16, 10)), { .From = static_cast<f64>(guest.Since), .AtOnce = true, .Calendar = config });
+                if (figure)
+                    places.emplace(guest.Id, figure->At.Position);
+            }
+            return places;
+        };
+        const auto closest = [&](const std::map<u64, glm::vec3>& places)
+        {
+            f32 least = std::numeric_limits<f32>::max();
+            for (auto a = places.begin(); a != places.end(); ++a)
+            {
+                EXPECT_GT(glm::distance(glm::vec2(a->second.x, a->second.z), glm::vec2(world.Valley.Circle.x, world.Valley.Circle.z)), 14.0f);
+                for (auto b = std::next(a); b != places.end(); ++b)
+                    least = std::min(least, glm::distance(a->second, b->second));
+            }
+            return least;
+        };
+        come(1'000, 29, 1);
+        come(5'003, 29, 251);
+        const auto first = stand();
+        ASSERT_EQ(first.size(), 58u);
+        EXPECT_GT(closest(first), 1.95f);
+
+        while (guests.Present.Num() > 40)
+            guests.Present.RemoveAt(0);
+        come(90'000, 30, 7);
+        const auto then = stand();
+        ASSERT_EQ(then.size(), 70u);
+        EXPECT_GT(closest(then), 1.95f);
+        for (const auto& [id, place] : then)
+        {
+            if (const auto before = first.find(id); before != first.end())
+                EXPECT_LT(glm::distance(before->second, place), 0.001f);
+        }
+
+        come(200'000, 278, 3);
+        const auto many = stand();
+        ASSERT_EQ(many.size(), 348u);
+        EXPECT_GT(closest(many), 0.8f);
+
+        guests.Present.Reset();
+        stand();
+        EXPECT_TRUE(world.Valley.StandsOn.empty());
+    }
+
     // Whoever comes to the stop in the last seconds and has a seat in the last of ten coaches gets into the front
     // one instead, from its place on the stop. It is not suddenly beside the coach. And how skis are carried.
     TEST(KestrelArrival, WhoeverIsLateTakesTheFrontCoachAndSkisAreCarriedToTheLift)

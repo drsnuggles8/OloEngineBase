@@ -16,6 +16,7 @@
 
 #include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
+#include "Kestrel/Presentation/LookAhead.h"
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/Base.h"
@@ -104,6 +105,9 @@ namespace Kestrel::ValleyVisuals
         glm::vec3 Circle{ 0.0f };
         Spot Platform;                   // the middle of the people waiting, looking at the coach
         glm::vec2 PlatformGrade{ 0.0f }; // its ground's rise per metre along world X and Z
+        OloEngine::TArray<glm::vec3> Spots;   // where people can stand there; the first WideSpots with room for skis
+        i32 WideSpots = 0;
+        std::map<u64, i32> StandsOn; // who has which of them (GiveSpots)
         bool Built = false;              // what stands there, on the ground as it is now
 
         // The ways guests are on, by the places they join (Arrival::Pack).
@@ -162,6 +166,8 @@ namespace Kestrel::ValleyVisuals
     void LayWays(const OloEngine::Scene& scene, World& world, const KestrelGuestsComponent& guests);
     // Lays the way for a single guest record (e.g. from LookAhead). Before Person.
     void LayWay(const OloEngine::Scene& scene, World& world, const Guests::Guest& guest);
+    // Gives everybody at the coach stop, or on the way to it, a place of their own. They keep it until they have left.
+    void GiveSpots(World& world, const KestrelGuestsComponent* guests, std::span<const LookAhead::Act> ahead = {});
     // Puts road, gallery, stop and village into the scene when they are not there.
     void Build(OloEngine::Scene& scene, World& world);
     // Writes the coaches and sleds of this frame.

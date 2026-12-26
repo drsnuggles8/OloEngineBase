@@ -2449,6 +2449,7 @@ namespace Kestrel::GuestCrowd
             for (const LookAhead::Act& act : world.Ahead.Known())
                 ValleyVisuals::LayWay(scene, world.Valley, act.After);
         }
+        ValleyVisuals::GiveSpots(world.Valley, Guests::Find(scene), world.Watching ? world.Ahead.Known() : std::span<const LookAhead::Act>{});
         // Once a tick: that is when guests come off a lift's line.
         if (const auto* guests = Guests::Find(scene); guests && clock && world.SeatsAt != clock->State.Now)
         {
