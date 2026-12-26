@@ -294,7 +294,7 @@ void main()
 
     vec3 V = normalize(u_CameraPosition - v_WorldPos);
 
-    atmosphereApplyWetness(albedo, roughness, N);
+    atmosphereApplyWetness(albedo, roughness, N, OLO_WET_SHINE_ROCK);
     float sunVisibility = atmosphereSunVisibility(v_WorldPos);
 
     vec3 Lo = vec3(0.0);

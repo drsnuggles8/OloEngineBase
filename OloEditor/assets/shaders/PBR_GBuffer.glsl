@@ -164,7 +164,7 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
     int u_EnableLightProbes;
     float u_IBLIntensity;
     int u_AlphaMode;        // 0=Opaque, 1=Mask, 2=Blend
-    int _pbrClosurePad;
+    int u_WetSurface; // OLO_WET_SURFACE_* (include/WetShine.glsl)
     // Physical transmission / IOR / volume (issue #970). MUST mirror the
     // matching scalars in PBRMaterialUBO, which sit BEFORE the heap-offset
     // lanes so those stay last. Declared unconditionally -- unlike the heap
@@ -351,6 +351,7 @@ layout(location = 5) out vec4 o_GBufferBakedGI;  // RGBA16F     baked lightmap i
 
 // The G-Buffer normal encoder, shared by every writer (issue #1874).
 #include "include/GBufferNormalEncode.glsl"
+#include "include/WetShine.glsl"
 
 void main()
 {
@@ -372,6 +373,7 @@ void main()
     float matAlphaCutoff       = u_AlphaCutoff;
     int   matAlphaMode         = u_AlphaMode;
 
+    int   matWetSurface        = u_WetSurface;
     int   matMaterialKind      = u_MaterialKind;
     int   matSkinProfileSlot   = u_SkinProfileSlot;
     bool  matUseAlbedoMap      = bool(u_UseAlbedoMap);
@@ -406,6 +408,10 @@ void main()
         matOcclusionStrength = gpuSceneMaterial.OcclusionStrength;
         matAlphaCutoff       = gpuSceneMaterial.AlphaCutoff;
         matAlphaMode         = int(gpuSceneMaterial.AlphaMode);
+
+        matWetSurface        = (gpuSceneMaterial.Flags & OLO_GPU_SCENE_MATERIAL_SOAKS_RAIN) != 0u      ? OLO_WET_SURFACE_SOAKING
+                               : (gpuSceneMaterial.Flags & OLO_GPU_SCENE_MATERIAL_STONY_IN_RAIN) != 0u ? OLO_WET_SURFACE_STONY
+                                                                                                       : OLO_WET_SURFACE_SEALED;
 
         // Issue #1231 — taken from the record for the same reason the closure
         // version is: one instanced draw can cover several materials, and the
@@ -564,7 +570,8 @@ void main()
     // Alpha carries the PBR closure model selector (issue #975): 0=Legacy,
     // 1=ClosureV2. RGBA16F represents small integers exactly, and the
     // deferred lighting pass reads it back with a round().
-    o_GBufferEmissive = vec4(emissive, oloEncodeGBufferPbrFlagsEx(matMaterialKind, matSkinProfileSlot)); // flag-lane layout: see oloEncodeGBufferPbrFlagsEx (#975, #1231)
+    o_GBufferEmissive = vec4(emissive, oloEncodeGBufferPbrFlagsEx(matMaterialKind, matSkinProfileSlot) +
+                                       oloEncodeGBufferWetShine(oloMeshWetShine(matWetSurface, snowWeight))); // flag-lane layout: see oloEncodeGBufferPbrFlagsEx (#975, #1231)
     // .a: the material profile (#1256) is the snow weight (issue #1451).
     o_GBufferVelocity = vec4(velocity, 1.0, snowWeight);
     o_GBufferEntityID = instances[v_InstanceIndex].EntityID;

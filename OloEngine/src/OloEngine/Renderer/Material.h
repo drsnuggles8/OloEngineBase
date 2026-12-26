@@ -27,7 +27,19 @@ namespace OloEngine
         DepthTest = 1u << 0,
         Blend = 1u << 1,
         TwoSided = 1u << 2,
-        DisableShadowCasting = 1u << 3
+        DisableShadowCasting = 1u << 3,
+        // What rain does to it (issue #2266, include/WetShine.glsl); neither is a sealed surface,
+        // which takes the whole gloss. A model names them: MeshImportSettings.h.
+        SoaksRain = 1u << 4,  // hardly any gloss: snow
+        StonyInRain = 1u << 5 // a little, like bare rock: gravel
+    };
+
+    // MaterialFlag's answer for the shaders: OLO_WET_SURFACE_* in include/WetShine.glsl.
+    enum class WetSurface : i32
+    {
+        Sealed = 0,
+        Stony = 1,
+        Soaking = 2
     };
 
     // Matches glTF 2.0 spec alphaMode. Encoded as i32 in shader UBOs.
@@ -238,6 +250,12 @@ namespace OloEngine
             m_MaterialFlags = flags;
         }
 
+        [[nodiscard]] WetSurface GetWetSurface() const
+        {
+            if (GetFlag(MaterialFlag::SoaksRain))
+                return WetSurface::Soaking;
+            return GetFlag(MaterialFlag::StonyInRain) ? WetSurface::Stony : WetSurface::Sealed;
+        }
         virtual bool GetFlag(MaterialFlag flag) const
         {
             return (std::to_underlying(flag) & m_MaterialFlags) != 0;

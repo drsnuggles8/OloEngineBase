@@ -586,12 +586,18 @@ namespace Kestrel::ValleyVisuals
             f32 Metal = 0.0f;
             f32 Light = 1.0f;    // how much of the sky's light gets there
             bool Ragged = false; // ends where its colour map has no alpha
+            bool Snow = false;   // stays matte in rain, like the snow beside it (#2266)
         };
+        [[nodiscard]] constexpr Finish OfSnow(Finish finish)
+        {
+            finish.Snow = true;
+            return finish;
+        }
         // By their registry handles. The road's are painted by Tools/Valley/build_road_snow.py.
-        constexpr Finish kRoadSheet{ { "Materials/ValleyRoad/RoadColor.png", 12643215589445646001ull }, { "Materials/ValleyRoad/RoadNormal.png", 1970279229355123039ull } };
-        constexpr Finish kLaneSheet{ { "Materials/ValleyRoad/LaneColor.png", 7026088184843535109ull }, { "Materials/ValleyRoad/LaneNormal.png", 15353693694516989632ull } };
-        constexpr Finish kCircleSheet{ { "Materials/ValleyRoad/CircleColor.png", 3573888511789468549ull }, { "Materials/ValleyRoad/CircleNormal.png", 5587986661362504578ull } };
-        constexpr Finish kYardSheet{ { "Materials/ValleyRoad/YardColor.png", 10689681262480129597ull }, { "Materials/ValleyRoad/YardNormal.png", 3221861254283623017ull } };
+        constexpr Finish kRoadSheet = OfSnow({ { "Materials/ValleyRoad/RoadColor.png", 12643215589445646001ull }, { "Materials/ValleyRoad/RoadNormal.png", 1970279229355123039ull } });
+        constexpr Finish kLaneSheet = OfSnow({ { "Materials/ValleyRoad/LaneColor.png", 7026088184843535109ull }, { "Materials/ValleyRoad/LaneNormal.png", 15353693694516989632ull } });
+        constexpr Finish kCircleSheet = OfSnow({ { "Materials/ValleyRoad/CircleColor.png", 3573888511789468549ull }, { "Materials/ValleyRoad/CircleNormal.png", 5587986661362504578ull } });
+        constexpr Finish kYardSheet = OfSnow({ { "Materials/ValleyRoad/YardColor.png", 10689681262480129597ull }, { "Materials/ValleyRoad/YardNormal.png", 3221861254283623017ull } });
         constexpr Finish kStone{ { "Materials/Library/RubbleStoneColor.png", 14017051971456282864ull }, { "Materials/Library/RubbleStoneNormal.png", 13803855583457579341ull }, { "Materials/Library/RubbleStoneORM.png", 8508783978690545701ull } };
         constexpr Finish kBoards{ { "Materials/Library/LarchBoardsColor.png", 1300182001205523318ull }, { "Materials/Library/LarchBoardsNormal.png", 9455147327390857789ull }, { "Materials/Library/LarchBoardsORM.png", 10862824776669539313ull }, { 0.62f, 0.52f, 0.44f } };
         // The same without snow: gravel, and grass where no wheel goes.
@@ -600,7 +606,7 @@ namespace Kestrel::ValleyVisuals
         constexpr Finish kCircleBare{ { "Materials/ValleyRoad/CircleBareColor.png", 17136081280835915349ull }, { "Materials/ValleyRoad/CircleBareNormal.png", 1440180897042449501ull }, {}, glm::vec3(1.0f), 0.95f, 0.0f, 1.0f, true };
         constexpr Finish kYardBare{ { "Materials/ValleyRoad/YardBareColor.png", 5784752315029882752ull }, { "Materials/ValleyRoad/YardBareNormal.png", 6149152210482787608ull }, {}, glm::vec3(1.0f), 0.95f, 0.0f, 1.0f, true };
         // Tinted as the terrain shows its snow, or its outline would be seen on the ground.
-        constexpr Finish kLooseSnow{ { "Materials/Library/SnowSettledColor.png", 15201045599499341542ull }, { "Materials/Library/SnowSettledNormal.png", 4683668278741521565ull }, { "Materials/Library/SnowSettledORM.png", 3840870716329760751ull }, { 0.87f, 0.90f, 0.925f } };
+        constexpr Finish kLooseSnow = OfSnow({ { "Materials/Library/SnowSettledColor.png", 15201045599499341542ull }, { "Materials/Library/SnowSettledNormal.png", 4683668278741521565ull }, { "Materials/Library/SnowSettledORM.png", 3840870716329760751ull }, { 0.87f, 0.90f, 0.925f } });
         // Reflects nothing, not even the sky: a metal without a colour.
         constexpr Finish kNight{ {}, {}, {}, { 0.0f, 0.0f, 0.0f }, 1.0f, 1.0f };
         constexpr f32 kTile = 2.0f; // the library's sheets repeat after this many metres
@@ -680,6 +686,7 @@ namespace Kestrel::ValleyVisuals
             }
             material.SetMetallicFactor(orm ? 1.0f : finish.Metal);
             material.SetRoughnessFactor(orm ? 1.0f : finish.Roughness);
+            material.SetFlag(MaterialFlag::SoaksRain, finish.Snow);
         }
 
         [[nodiscard]] glm::mat4 FrameOf(const glm::vec3& at, f32 yaw, f32 pitch)
