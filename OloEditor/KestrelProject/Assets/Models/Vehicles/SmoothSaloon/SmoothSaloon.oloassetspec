@@ -2,7 +2,7 @@
 # Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
 # CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
 # Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py). There is no Reference: the photographs are linked in
-# docs/content/reference/cars-1975-1990-2015.md, not stored.
+# OloEditor/KestrelProject/docs/content/reference/cars-1975-1990-2015.md, not stored.
 # The other two paints of each state are descriptors on the same buffer, written with it.
 AssetSpec:
   Version: 1
