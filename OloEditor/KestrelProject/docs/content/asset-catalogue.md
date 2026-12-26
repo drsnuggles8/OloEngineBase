@@ -133,6 +133,7 @@ It is what makes a slope read as a piste rather than a white field. The game pla
 | Terrace table and benches | restaurant terrace, approved 2026-12-22 | 1950 | P1 | CP2 | 20–80 | close | snow, laid | none | kit | 1,200; snow 3,100; laid 4,100 | S | **made** |
 | Deck chair | approved 2026-12-22, the period's sun terrace | 1950 | P1 | CP2 | 20–100 | close | 3 canvases, folded | none | kit | 1,900 | S | **made** |
 | Bench | approved 2026-12-22 | 1950 | P1 | CP1 | 20–60 | close | snow | none | kit | 1,000; snow 1,900 | S | **made**: slatted and of a halved log |
+| Viewpoint: a small level place with rail and bench | #2353, agreed with the owner 2026-12-26 | 1950 | P2 | — | 2–10 | close | snow | none | kit | 24,000 | S | **made**, bare and with snow; not in the game yet |
 | Lamp post, floodlight mast | [W-13](../gameplay/snow-and-weather.md#w-13) night skiing | 1950 | P1 | CP5 | 10–60 | station | lit | none | kit | 6,500 | S | **made**: wooden post with a swan neck, cast-iron post with a crook, mast, with snow; none lights yet |
 | Telephone and power poles with wire | approved 2026-12-22; beside every lift in the photographs | 1950 | P1 | CP5 | 50–150 | slope | snow | wire sags | kit | 2,000; snow 3,100 | S | **made**: pole, pole with strut, 40 m of wire |
 | Rescue sled | #1857 | 1950 | P1 | CP4 | 2–10 | close | with patient | follows patrol | kit | 4,000 | S | **made**, empty and packed; not with a patient |

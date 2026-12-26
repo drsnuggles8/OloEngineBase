@@ -83,6 +83,16 @@ ArtPipeline:
       MaxBelowGround: 0.45
       Pivot: BaseCentre
       RequireFootprint: true
+    # A small level place built into a slope, with what stands on it: its crib of logs reaches as deep as the slope falls away under it.
+    - Kind: Terrace
+      MaxTriangles: 24000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 3
+      Height: [0.8, 3]
+      MaxBelowGround: 1.2
+      Pivot: BaseCentre
+      RequireFootprint: true
     # A prop of so few closed boards, discs or logs that the simplifier gets one level out of it and not two: a queue rail has 328
     # triangles, a piste marker 444, a terrace table 1,144, a stack of firewood 2,484. Heavier props have to give three levels.
     - Kind: SmallProp

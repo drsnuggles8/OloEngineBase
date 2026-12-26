@@ -168,6 +168,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 | AnchoredProp | 15,000 | 1024 | 8 MiB | 2 | 0.8–6 m | BaseAnchor |
 | Stake | 80 | 1024 | 8 MiB | 1 | 0.8–3 m | BaseAnchor |
+| Terrace | 24,000 | 1024 | 8 MiB | 3 | 0.8–3 m | BaseCentre |
 | Mast | 9,000 | 1024 | 8 MiB | 2 | 2.5–14 m | BaseAnchor |
 | WallProp | 2,500 | 1024 | 8 MiB | 1 | 0.2–1.5 m | BaseAnchor, on the wall's face |
 | SignBoard | 600 | 1024 | 8 MiB | 1 | 0.05–0.5 m | BaseAnchor, in the post's middle |

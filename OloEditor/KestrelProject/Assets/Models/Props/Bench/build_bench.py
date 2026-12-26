@@ -21,9 +21,9 @@ IRON = "TrimJoinery:iron"
 WHITE = "TrimJoinery:white"
 
 
-def slatted(snow: float = 0.0) -> art.Builder:
-    """After the pair at Igls: two sawn frames, whitewashed slats in seat and back, bolted through."""
-    b = art.Builder(finish=True)
+def slatted(snow: float = 0.0, b: art.Builder | None = None) -> art.Builder:
+    """After the pair at Igls: two sawn frames, whitewashed slats in seat and back, bolted through. Given a builder it is drawn into that one's frame (the viewpoint)."""
+    b = b or art.Builder(finish=True)
     rng = random.Random(1960)
     length, half = 1.80, 0.90
     for x in (-half + 0.20, half - 0.20):

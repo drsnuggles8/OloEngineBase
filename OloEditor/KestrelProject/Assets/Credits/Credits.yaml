@@ -501,6 +501,8 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Props/Barrels/
     Licence: KESTREL-Proprietary
+  - Path: Models/Props/Viewpoint/
+    Licence: KESTREL-Proprietary
   - Path: Models/Props/Bench/
     Licence: KESTREL-Proprietary
   - Path: Models/Props/DeckChair/

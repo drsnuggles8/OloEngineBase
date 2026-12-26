@@ -158,6 +158,7 @@ LOD 0 triangles, memory of a part's own maps and LOD levels per kind, in
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |
 | AnchoredProp, Mast | 15,000; 9,000 | 14,300 (SnowGunIced); 8,418 (FloodlightMastSnow) | 8 MiB | 36 MiB | 2 | new (#2147 part 2): stands on its pivot, not round it |
 | Stake | 80 | 42 (edge pole) | 8 MiB | 12 MiB | 1 | new: hundreds in one view, too few triangles for a chain |
+| Terrace | 24,000 | see the spec | 8 MiB | see the spec | 3 | new (#2353): a viewpoint with rail and bench, one or two in a view |
 | WallProp, WireSpan, SignBoard | 2,500; 1,000; 600 | 2,044; 864; 478 | 8 MiB | 36; 12; 24 MiB | 1 | new: hangs on a wall, between two poles, or goes through a post |
 | Vehicle, Drag, Hose | 95,000; 14,000; 5,400 | groomer of 1962 48,200, snow 59,200; piste machine of 1979 87,200, snow 91,100; 13,900; 5,200 | 8 MiB | 24; 36; 24 MiB | 3; 3; 2 | new: groomer (twenty tyres and ninety track bars seen up close), what it pulls, what lies on the snow |
 | Car, HeavyVehicle | 36,000; 60,000 | 35,006, snow 35,410; coach 57,474, snow 59,946 | 8 MiB | 15; with snow 27 MiB | 3 | new (#2147 part 2): 200 parked cars, one to four coaches, lorries and tractors |
