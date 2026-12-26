@@ -347,6 +347,12 @@ Assets:
   - {Path: Materials/Library/TrimPropsNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimPropsORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimPropsORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimRopewayColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimRopewayColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimRopewayNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimRopewayNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimRopewayORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimRopewayORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimSignsColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimSignsColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimSignsNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
@@ -471,6 +477,8 @@ Assets:
   - Path: Models/Lifts/DoubleChair/
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/FastQuad/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Lifts/Gondola1986/
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/Platter/
     Licence: KESTREL-Proprietary

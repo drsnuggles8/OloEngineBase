@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build_scans  # noqa: E402
 import kestrel_modern_sheets  # noqa: E402,F401  (adds TrimModern)
+import kestrel_ropeway_sheets  # noqa: E402,F401  (adds TrimRopeway)
 import kestrel_slope_sheets as sheets  # noqa: E402
 
 if __name__ == "__main__":

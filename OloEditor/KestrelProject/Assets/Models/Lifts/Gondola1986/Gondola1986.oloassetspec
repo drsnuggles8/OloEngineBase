@@ -1,0 +1,117 @@
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: Gondola1986Cabin.gltf
+      Kind: LargeCarrier
+      Size: [2.24, 4.44, 2.05]
+      CloseUps:
+        - [-3.4, -2.6, -3.4, 0, -2.6, 0, 50]
+        - [-2.1, -2.7, -1.3, -0.9, -3.7, -0.3, 50]
+        - [3.2, -2.4, 3.4, 0, -2.6, 0, 50]
+      Notes:
+        Good: >-
+          Curved walls with tinted panes on every side, two door leaves with their ski boxes, two benches, an arm that swings past the towers' wheels, a grip with two pairs of jaws.
+        Not there yet: >-
+          The doors are no part of their own yet, so the game cannot move them; no photograph beside it has a free licence.
+    - Mesh: Gondola1986CabinOpen.gltf
+      Kind: LargeCarrier
+      Size: [2.33, 4.44, 2.05]
+      CloseUps:
+        - [-3.4, -2.6, -3.4, 0, -2.6, 0, 50]
+        - [-2.1, -2.7, -1.3, -0.9, -3.7, -0.3, 50]
+        - [3.2, -2.4, 3.4, 0, -2.6, 0, 50]
+      Notes:
+        Good: >-
+          The leaves slid apart over the wall, the skis' boxes beside the doorway.
+        Not there yet: >-
+          As the shut one.
+    - Mesh: Gondola1986CabinSnow.gltf
+      Kind: LargeCarrier
+      Size: [2.24, 4.44, 2.05]
+      CloseUps:
+        - [-3.4, -2.6, -3.4, 0, -2.6, 0, 50]
+        - [-2.1, -2.7, -1.3, -0.9, -3.7, -0.3, 50]
+        - [3.2, -2.4, 3.4, 0, -2.6, 0, 50]
+      Notes:
+        Good: >-
+          A night's snow on the roof and the carriers.
+        Not there yet: >-
+          Only with the doors shut.
+    - Mesh: Gondola1986Tower.gltf
+      Kind: LiftTower
+      Size: [5.64, 15.24, 3.93]
+      Footprint: [-0.95, -0.95, 0.95, 0.95]
+      CloseUps:
+        - [7, 8.5, 8, 0, 13, 0, 46]
+        - [3.4, 14.9, -3.6, 1.6, 13.8, 0, 46]
+      Notes:
+        Good: >-
+          A tapered mast, eight wheels a side in pairs on rockers, gratings and rails one reaches from the ladder, the lifting portal.
+        Not there yet: >-
+          Wheels do not turn; every tower carries the same number.
+    - Mesh: Gondola1986TowerSnow.gltf
+      Kind: LiftTower
+      Size: [5.64, 15.24, 4.37]
+      Footprint: [-2.35, -2.2, 2.35, 2.2]
+      CloseUps:
+        - [7, 8.5, 8, 0, 13, 0, 46]
+        - [3.4, 14.9, -3.6, 1.6, 13.8, 0, 46]
+      Notes:
+        Good: >-
+          Snow on beam and gratings, a drift round the block.
+        Not there yet: >-
+          As the bare one.
+    - Mesh: Gondola1986ValleyStation.gltf
+      Kind: LiftStation
+      Size: [16, 8.42, 29.38]
+      Footprint: [-8, -11.25, 8, 17.4]
+      CloseUps:
+        - [3, 1.8, -10.4, -0.6, 2.5, -3, 74]
+        - [4.4, 1.75, -0.6, 1.2, 2.4, -6, 70]
+        - [17, 6, 22, 0, 3.2, 3, 44]
+        - [-16, 4, -20, 0, 3.4, -4, 44]
+      Notes:
+        Good: >-
+          The whole way of a cabin in view: girder, ledge, chain, tyres, wheel, floor rail; a boarded hall with a platform up to the cabins' sills; the deck and hood towards the line.
+        Not there yet: >-
+          No engine capture yet; the attendant's cabin is the fast chairlift's.
+    - Mesh: Gondola1986ValleyStationSnow.gltf
+      Kind: LiftStation
+      Size: [17.27, 8.77, 29.4]
+      Footprint: [-8.65, -11.25, 8.65, 17.4]
+      CloseUps:
+        - [3, 1.8, -10.4, -0.6, 2.5, -3, 74]
+        - [4.4, 1.75, -0.6, 1.2, 2.4, -6, 70]
+        - [17, 6, 22, 0, 3.2, 3, 44]
+        - [-16, 4, -20, 0, 3.4, -4, 44]
+      Notes:
+        Good: >-
+          A winter's snow on hall and hood, heaps where it slid off, the ways kept clear.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+    - Mesh: Gondola1986TopStation.gltf
+      Kind: LiftStation
+      Size: [16, 8.42, 29.38]
+      Footprint: [-8, -17.4, 8, 11.25]
+      CloseUps:
+        - [-3, 1.8, 10.4, 0.6, 2.5, 3, 74]
+        - [-17, 6, -22, 0, 3.2, -3, 44]
+        - [16, 4, 20, 0, 3.4, 4, 44]
+      Notes:
+        Good: >-
+          The return on its ram, more windows behind.
+        Not there yet: >-
+          As the valley station.
+    - Mesh: Gondola1986TopStationSnow.gltf
+      Kind: LiftStation
+      Size: [17.27, 8.77, 29.4]
+      Footprint: [-8.65, -17.4, 8.65, 11.25]
+      CloseUps:
+        - [-3, 1.8, 10.4, 0.6, 2.5, 3, 74]
+        - [-17, 6, -22, 0, 3.2, -3, 44]
+        - [16, 4, 20, 0, 3.4, 4, 44]
+      Notes:
+        Good: >-
+          As the bare one, under snow.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
