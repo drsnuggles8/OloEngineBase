@@ -101,14 +101,14 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 13744,
+   "count": 13752,
    "max": [
     2.555000066757202,
     13.050000190734863,
     1.600000023841858
    ],
    "min": [
-    -2.5549709796905518,
+    -2.554588556289673,
     -1.2999999523162842,
     -1.600000023841858
    ],
@@ -117,13 +117,13 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 13744,
+   "count": 13752,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 13744,
+   "count": 13752,
    "type": "VEC2"
   },
   {
@@ -170,56 +170,56 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 164928,
+   "byteLength": 165024,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 164928,
-   "byteOffset": 164928,
+   "byteLength": 165024,
+   "byteOffset": 165024,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 109952,
-   "byteOffset": 329856,
+   "byteLength": 110016,
+   "byteOffset": 330048,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 57264,
-   "byteOffset": 439808,
+   "byteOffset": 440064,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 21648,
-   "byteOffset": 497072,
+   "byteOffset": 497328,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 21648,
-   "byteOffset": 518720,
+   "byteOffset": 518976,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 14432,
-   "byteOffset": 540368,
+   "byteOffset": 540624,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 14220,
-   "byteOffset": 554800,
+   "byteOffset": 555056,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 569020,
+   "byteLength": 569276,
    "uri": "FastQuadTowerSnow.bin"
   }
  ],
