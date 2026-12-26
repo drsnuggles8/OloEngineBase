@@ -576,6 +576,10 @@ namespace OloEngine
         spec.GenerateMips = true;
 
         m_GPUHeightmap = Texture2D::Create(spec);
+        // No graphics device: the heights stay CPU data, and the first rendered
+        // frame uploads them (Scene's single-tile rebuild).
+        if (!m_GPUHeightmap)
+            return;
         m_GPUHeightmap->SetData(m_Heights.GetData(), static_cast<u32>(m_Heights.Num() * sizeof(f32)));
         // A height map covers its tile once. Under the default repeat wrap the
         // filter at u or v = 0 takes half its weight from the OPPOSITE edge, so

@@ -21,6 +21,11 @@ the screen shows, do all three:
    a GL 4.6 context; never `DISABLED_`. Read back by RHI handle and name evidence with
    `TestRenderBackend::EvidenceName`, and the same test gives the Vulkan cells in
    `OloEngine-Tests --olo-rhi=vulkan` (testing-architecture.md rule 13).
+   **For anything judged in motion** (a ride, a zoom, a walk, a pop between levels), write a plan and
+   run `python scripts/film/film.py run <plan>` instead of a capture script of your own: fixed steps,
+   a camera path, numbered pictures, a contact sheet and a data row each, windowless on both
+   backends. `film.py check` finds a missing file, a wrong name or a camera inside a hill or a tree
+   before you claim the GPU ([play-and-film.md](../../docs/guides/play-and-film.md)).
 3. **Run it in the editor** and check `OloEngine.log` for shader errors. The `run-oloengine` skill's
    `attach` action starts the editor with the MCP diagnostics server; `olo_screenshot`,
    `olo_camera_*`, `olo_shader_errors` and `olo_render_capture_target` inspect the live frame

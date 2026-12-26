@@ -856,6 +856,12 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/WaterSingleDisplacementEvidenceTest.cpp
 		Rendering/PropertyTests/TilemapVisualEvidenceTest.cpp
 		Rendering/PropertyTests/BenchmarkCaptureTest.cpp
+		# The play-and-film check (issue #2161): the plan, camera and clearance reads
+		# with their tests, and the two tool runs --olo-film starts.
+		Rendering/Film/Film.cpp
+		Rendering/Film/Film.h
+		Rendering/Film/FilmPlanTest.cpp
+		Rendering/Film/FilmTest.cpp
 		Rendering/PropertyTests/ReferenceFixtureManifestTest.cpp
 		Rendering/PropertyTests/MaterialLabSceneEvidenceTest.cpp
 		Rendering/PropertyTests/ParallelRecordingSceneEvidenceTest.cpp
@@ -2215,11 +2221,17 @@ olo_copy_aftermath_runtime(OloEngine-Tests)
 # that test it (#1386, see OloEngine/CMakeLists.txt), so it skips the precompiled header for the
 # same reason those do. UsdStage::Open needs USD's plugInfo tree next to the binary, staged the way
 # OloEditor/src/CMakeLists.txt stages it for the editor.
-if(OLO_WITH_USD AND OLO_USD_PLUGIN_TREE)
+#
+# The tree's path is read at generate time from the OloEngine target, not from OLO_USD_PLUGIN_TREE:
+# OloEngine/CMakeLists.txt adds this directory near its top and resolves USD hundreds of lines
+# later, so on a fresh configure that variable was still empty here and the test was silently
+# compiled out (issue #828's ordering fault, a third time). A second configure read it from the cache.
+# GENEX_EVAL because the path holds its own $<CONFIG> choice, which a custom property does not evaluate.
+if(OLO_WITH_USD)
 	set_property(SOURCE UsdStageImportTest.cpp APPEND PROPERTY COMPILE_DEFINITIONS OLO_WITH_USD=1)
 	set_property(SOURCE UsdStageImportTest.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 	add_custom_command(TARGET OloEngine-Tests POST_BUILD
-		COMMAND ${CMAKE_COMMAND} -E copy_directory "${OLO_USD_PLUGIN_TREE}" "$<TARGET_FILE_DIR:OloEngine-Tests>/usd"
+		COMMAND ${CMAKE_COMMAND} -E copy_directory "$<GENEX_EVAL:$<TARGET_PROPERTY:OloEngine,OLO_USD_PLUGIN_TREE>>" "$<TARGET_FILE_DIR:OloEngine-Tests>/usd"
 		COMMENT "Staging USD plugInfo tree next to OloEngine-Tests")
 endif()
 
