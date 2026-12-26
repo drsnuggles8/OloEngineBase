@@ -4,7 +4,7 @@ using Kestrel.UI;
 namespace Kestrel
 {
     /// <summary>The finance panel's sentences and figures, run by Kestrel-Tests through Mono (#1866).
-    /// Pure: no game module and no scene. Throws on the first broken expectation.</summary>
+    /// No scene; where guests come from is said in the module's words. Throws on the first broken expectation.</summary>
     public static class FinanceChecks
     {
         private static void Require(bool good, string description)
@@ -77,6 +77,8 @@ namespace Kestrel
             Require(FinanceText.PriceAsked(Demand(0, 0), Pass(800, 500), earlier) == 800, "before anyone decides, the price in force is the one that waits for them");
             Require(FinanceText.PriceAsked(Demand(1, 1, asked: 2), Pass(800, 500), earlier) == 500, "a new price is no reason for those who decided before it");
             Require(FinanceText.PriceAsked(Demand(1, 1), Pass(800, 500), earlier) == null, "season-pass holders were asked nothing");
+            string stranded = FinanceText.Demand(Demand(0, 40, weekday: 16_500), 800, 500, nobodyReaches: true);
+            Require(stranded.Contains("coach stop") && !stranded.Contains("Against"), "a lift nobody gets to is the reason, not the weekday or the price");
             Require(FinanceText.Demand(null, null, null).Contains("unavailable"), "a world without an economy is said");
             Require(FinanceText.WordOfMouth(4_520, -80, 200, GuestComplaint.Queue, 90) ==
                     "Word of mouth is falling: 45 % of the region think of coming. The last guests complained most about queues.", "where word of mouth goes, and why");
@@ -121,12 +123,12 @@ namespace Kestrel
         {
             var open = new FoodStop(FoodStop.Reach.Open, 34.6f, 80);
             var none = new FoodStop(FoodStop.Reach.None, 0, 80);
-            Require(BuildingService.Reach(open) == "Guests walk 35 m from an open stop" &&
-                    BuildingService.Reach(new FoodStop(FoodStop.Reach.Closed, 12, 80)) == "The stop 12 m away is closed" &&
-                    BuildingService.Reach(new FoodStop(FoodStop.Reach.NoWayThere, 12, 80)) == "No open way to the stop 12 m away" &&
-                    BuildingService.Reach(new FoodStop(FoodStop.Reach.NoWayHome, 12, 80)) == "No way home from the stop 12 m away" &&
-                    BuildingService.Reach(new FoodStop(FoodStop.Reach.Served, 12, 80)) == "The stop 12 m away is already served" &&
-                    BuildingService.Reach(none) == "No station or piste end within 80 m", "each reach has its own words");
+            Require(BuildingService.Reach(open) == "Guests walk 35 m from an open stop." &&
+                    BuildingService.Reach(new FoodStop(FoodStop.Reach.Closed, 12, 80)) == "The stop 12 m away is closed." &&
+                    BuildingService.Reach(new FoodStop(FoodStop.Reach.NoWayThere, 12, 80)) == "No open way leads to the stop 12 m away." &&
+                    BuildingService.Reach(new FoodStop(FoodStop.Reach.NoWayHome, 12, 80)) == "No open way leads home from the stop 12 m away." &&
+                    BuildingService.Reach(new FoodStop(FoodStop.Reach.Served, 12, 80)) == "An older building already serves the stop 12 m away." &&
+                    BuildingService.Reach(none) == "No station or piste end is within 80 m.", "each reach has its own words");
             Require(BuildingService.SiteHint(open).StartsWith("Valid. Guests walk"), "a site guests come past is recommended");
             foreach (FoodStop.Reach state in new[] { FoodStop.Reach.None, FoodStop.Reach.NoWayThere, FoodStop.Reach.NoWayHome, FoodStop.Reach.Served })
                 Require(BuildingService.SiteHint(new FoodStop(state, 12, 80)).StartsWith("Valid, but no guests"), $"the build tool warns before the player pays: {state}");

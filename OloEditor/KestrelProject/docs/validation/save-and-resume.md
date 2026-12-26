@@ -20,7 +20,7 @@ Each system saves its component in its own block, and each block also refuses a 
 | Reputation and star rating, when switched on | `KestrelReputationComponent` | 1 | [reputation](../gameplay/reputation.md) |
 | Piste network | `KestrelPisteNetworkComponent` | 2 | [piste network](../gameplay/piste-network.md) |
 | Lifts | `KestrelLiftsComponent` | 2 | [lifts](../gameplay/lifts.md) |
-| Guests | `KestrelGuestsComponent` | 2 | [guests](../gameplay/guests.md) |
+| Guests | `KestrelGuestsComponent` | 3 | [guests](../gameplay/guests.md) |
 | Ski patrol: crew, open calls, sweeps and response times, when switched on | `KestrelPatrolComponent` | 1 | [ski patrol](../gameplay/patrol.md#save-and-digest) |
 | Ski school: lesson price, instructors, today's pupils | `KestrelSkiSchoolComponent` | 1 | [ski school](../gameplay/ski-school.md#save-and-digest) |
 | Snow, refinement, fluxes, grooming orders and stored water | `KestrelSnowpackComponent` | 4 | [snowpack](../gameplay/snowpack.md) |
@@ -52,7 +52,9 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 | 15 | Reputation block 1 (#1860); ski patrol block 1 and a guest's injury states (#1857); ski school block 1 and a saved guest in a lesson (#1859) |
 | 16 | Construction block 9 stores the level ground under buildings and lift stations: a list of terrain deltas and the ground sources of each record, the ground cleared of trees at lift stations, and the resolution of the pinned terrain (#2157) |
 | 17 | Snowpack block 4 adds each run's snow at its thinnest place, whether that keeps it closed and the estimate of its opening (#2169) |
-| 20 | Guest block 4 adds why a guest stands about and its breaks because of a queue. Economy block 3 adds word of mouth (#2293). 18 and 19 belong to branches of the same days |
+| 19 | Goals block 1 stores how far a new game's goals are and whether the list is folded up (#2285). Saves from before the slower speeds, which hold the old rates, are refused with it (#2283). No build wrote 18 |
+| 20 | Guest block 3 adds each guest's way in and out and the runs of the coaches (#2209) |
+| 21 | Guest block 4 adds why a guest stands about and its breaks because of a queue. Economy block 3 adds word of mouth (#2293). |
 
 The save records the module's name and save version twice:
 - **in the file header,** with a hash of the content the world is pinned to: so the load list marks an incompatible save, with the reason, without reading its payload, and a save about to overwrite such a file keeps a copy;

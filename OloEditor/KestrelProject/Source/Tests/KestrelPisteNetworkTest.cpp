@@ -555,7 +555,7 @@ namespace Kestrel::Tests
         {
             const auto receipt = scene.GetGameState().Commands.Submit(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ target, 0, speed });
             ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
-            for (int frame = 0; frame < 1000 && Clock::Find(scene)->State.Now < target; ++frame)
+            for (int frame = 0; frame < 3000 && Clock::Find(scene)->State.Now < target; ++frame)
                 scene.OnUpdateRuntime(Timestep{ kStep });
             ASSERT_EQ(Clock::Find(scene)->State.Now, target);
         };

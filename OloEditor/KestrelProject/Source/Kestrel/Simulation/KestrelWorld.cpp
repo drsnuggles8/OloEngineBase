@@ -2,6 +2,7 @@
 
 #include "Kestrel/Simulation/KestrelWorld.h"
 
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
@@ -151,13 +152,22 @@ namespace Kestrel::World
             };
         }
 
-#if OLO_ENABLE_CSHARP_SCRIPTING
+        bool IsReturnHome(const PisteNetwork::Network& network, const Arrival::Valley* valley, PisteNetwork::Id base, PisteNetwork::Id node)
+        {
+            if (node == base)
+                return true;
+            // Another lift's station that guests walk to. A run's end in a meadow leads home, not back to a lift.
+            const auto& place = network.GetNodes().at(node);
+            return valley && FirstDescent::IsValleyStation(network, place) && Arrival::OnFoot(*valley, network, place);
+        }
+
         // A junction can be reached both via the selected piste and via a
         // bypass. Keep those visits distinct, even when the bypass is shorter.
-        bool HasReturn(const PisteNetwork::Graph& graph, const PisteNetwork::Segment& line, u64 requiredTrail,
+        bool HasReturn(const PisteNetwork::Network& network, const Arrival::Valley* valley, const PisteNetwork::Segment& line, u64 requiredTrail,
                        const PisteNetwork::AvailabilityProvider& availability = {})
         {
             using namespace PisteNetwork;
+            const auto& graph = network.GetGraph();
             const auto open = [&](ElementKind kind, Id id)
             { return !availability || availability(kind, id).State == Availability::Open; };
             // The selected lift closes its stations during testing. The panel
@@ -176,7 +186,7 @@ namespace Kestrel::World
                 const auto [node, included] = pending[i];
                 if (!seen.emplace(node, included).second)
                     continue;
-                if (node == line.From)
+                if (IsReturnHome(network, valley, line.From, node))
                 {
                     if (included)
                         return true;
@@ -192,73 +202,7 @@ namespace Kestrel::World
             return false;
         }
 
-        enum class Link : u32
-        {
-            Connected,
-            Missing,
-            NoAccess,
-            Closed
-        };
-
-        struct ReturnStatus
-        {
-            Link State = Link::Missing;
-            Lifts::StopCause Cause = Lifts::StopCause::None;
-
-            // For equal routes prefer a running lift. Otherwise its stopped
-            // neighbour's cause can hide the closure of their shared piste.
-            constexpr bool BetterThan(ReturnStatus other) const
-            {
-                if (State == other.State)
-                    return Cause == Lifts::StopCause::None && other.Cause != Lifts::StopCause::None;
-                if (State == Link::Connected || other.State == Link::Missing)
-                    return true;
-                return State == Link::Closed && other.State == Link::NoAccess;
-            }
-        };
-
-        static_assert(ReturnStatus{ Link::Closed }.BetterThan({ Link::Closed, Lifts::StopCause::UnderConstruction }));
-        static_assert(!ReturnStatus{ Link::Closed, Lifts::StopCause::UnderConstruction }.BetterThan({ Link::Closed }));
-
-        ReturnStatus ValleyLink(const Scene& scene, const Construction::Record& selected, u64 at)
-        {
-            const auto* network = PisteNetwork::Find(scene);
-            if (!network)
-                return {};
-            const auto& graph = network->GetGraph();
-            const auto availability = PisteNetwork::MakeAvailabilitySnapshot(scene, *network);
-            const auto* lifts = Lifts::Find(scene);
-            const u64 requiredTrail = selected.Trail.Piste ? selected.Id : 0;
-            ReturnStatus best;
-            for (const auto& [id, line] : graph.Segments)
-            {
-                if (line.Kind != PisteNetwork::SegmentKind::Lift || !line.ConstructionObject ||
-                    (!requiredTrail && line.ConstructionObject != selected.Id))
-                    continue;
-                const auto& bottom = network->GetNodes().at(line.From);
-                if (bottom.ConstructionObject != line.ConstructionObject || network->GetNodes().at(line.To).ConstructionObject != line.ConstructionObject)
-                    continue;
-                const bool access = FirstDescent::HasAccess(*network, bottom);
-                if (!access && !requiredTrail)
-                    return { Link::NoAccess };
-                const bool connected = access && HasReturn(graph, line, requiredTrail, availability);
-                if (!connected && !HasReturn(graph, line, requiredTrail))
-                    continue;
-
-                const auto* lift = lifts ? Lifts::FindLift(*lifts, id) : nullptr;
-                ReturnStatus candidate;
-                candidate.State = access ? Link::Closed : Link::NoAccess;
-                if (connected)
-                    candidate.State = Link::Connected;
-                candidate.Cause = lift ? Lifts::StatusAt(scene, *lift, at).Cause : Lifts::StopCause::NotInNetwork;
-                if (connected && candidate.Cause == Lifts::StopCause::None)
-                    return candidate;
-                if (candidate.BetterThan(best))
-                    best = candidate;
-            }
-            return best;
-        }
-
+#if OLO_ENABLE_CSHARP_SCRIPTING
         // Follow only downhill edges on a complete return path. On a
         // multi-piste descent the next click opens the next closed section.
         u64 ClosedReturn(u64 object)
@@ -269,12 +213,13 @@ namespace Kestrel::World
             if (!network)
                 return 0;
             const auto& graph = network->GetGraph();
+            const auto* valley = Arrival::Of(*scene);
             const auto available = MakeAvailabilitySnapshot(*scene, *network);
             for (const auto& [key, line] : graph.Segments)
             {
                 if (line.Kind != SegmentKind::Lift || line.ConstructionObject != object)
                     continue;
-                if (HasReturn(graph, line, 0, available))
+                if (HasReturn(*network, valley, line, 0, available))
                     return 0;
                 // A junction can belong to a third piste. Opening that owner
                 // makes the node usable even if neither branch runs along it.
@@ -297,7 +242,7 @@ namespace Kestrel::World
                     const auto [node, first] = pending[i];
                     if (!visited.insert(node).second)
                         continue;
-                    if (node == line.From)
+                    if (IsReturnHome(*network, valley, line.From, node))
                         return first;
                     for (const Id id : graph.Nodes.at(node).Outgoing)
                     {
@@ -350,11 +295,10 @@ namespace Kestrel::World
             const bool trail = found->Trail.Piste != 0;
             if (!trail && found->Kind != Construction::Kind::Lift)
                 return 0;
-            if (site->Parcel == FirstDescent::kParcel)
+            if (const auto result = ReturnOf(*scene, *found, at))
             {
-                const auto result = ValleyLink(*scene, *found, at);
-                *cause = static_cast<u32>(result.Cause);
-                return static_cast<u32>(result.State);
+                *cause = static_cast<u32>(result->Cause);
+                return static_cast<u32>(result->State);
             }
             const auto built = LiftTool::FindBuilt(*scene, trail ? found->Trail.FromOwner : id);
             if (!built)
@@ -402,10 +346,29 @@ namespace Kestrel::World
             return static_cast<u32>(stop.State);
         }
 
-        bool ReadBase(glm::vec2* center, f32* radius)
+        // How guests come to a station at an absolute X/Z point: 0 where they have no coach to
+        // come by, 1 on foot, 2 too far on foot, 3 nobody walks there. The build tool says the
+        // minutes; a lift may stand anywhere.
+        u32 ReadWalk(f32 x, f32 z, u32* seconds)
+        {
+            *seconds = 0;
+            const auto* scene = ScriptEngine::GetSceneContext();
+            const auto* valley = scene ? Arrival::Of(*scene) : nullptr;
+            constexpr f32 kFar = 1.0e6f;
+            if (!valley || !std::isfinite(x) || !std::isfinite(z) || std::abs(x) > kFar || std::abs(z) > kFar)
+                return 0;
+            const auto walk = Arrival::WalkSeconds(*valley, Arrival::Places::kStop,
+                                                   { static_cast<i32>(std::lround(x * 100.0f)), static_cast<i32>(std::lround(z * 100.0f)) });
+            *seconds = walk.value_or(0);
+            return !walk ? 3u : *walk <= Arrival::Tuning::kWalkLimitSeconds ? 1u
+                                                                            : 2u;
+        }
+
+        // Where the first lift is best started, and where the coaches stop.
+        bool ReadBase(glm::vec2* center, glm::vec2* stop)
         {
             *center = FirstDescent::Metres(FirstDescent::kBase);
-            *radius = FirstDescent::kRadius / 100.0f;
+            *stop = FirstDescent::Metres(Arrival::Places::kStop);
             const auto* scene = ScriptEngine::GetSceneContext();
             const auto* site = scene ? Construction::Find(*scene) : nullptr;
             return site && site->Parcel == FirstDescent::kParcel;
@@ -427,6 +390,65 @@ namespace Kestrel::World
             return { { "world_seed", std::to_string(simulation.WorldSeed) }, { "rng_seeded", simulation.RngSeeded }, { "domains", domains } };
         }
     } // namespace
+
+    static_assert(ReturnStatus{ Link::Closed }.BetterThan({ Link::Closed, Lifts::StopCause::UnderConstruction }));
+    static_assert(!ReturnStatus{ Link::Closed, Lifts::StopCause::UnderConstruction }.BetterThan({ Link::Closed }));
+
+    std::optional<ReturnStatus> ReturnOf(const Scene& scene, const Construction::Record& selected, u64 at)
+    {
+        const auto* site = Construction::Find(scene);
+        if (!site || site->Parcel != FirstDescent::kParcel || (!selected.Trail.Piste && selected.Kind != Construction::Kind::Lift))
+            return std::nullopt;
+        const auto* network = PisteNetwork::Find(scene);
+        if (!network)
+            return ReturnStatus{};
+        const auto& graph = network->GetGraph();
+        const auto* valley = Arrival::Of(scene);
+        const auto availability = PisteNetwork::MakeAvailabilitySnapshot(scene, *network);
+        // What the player has opened, whether or not it has snow.
+        const PisteNetwork::AvailabilityProvider opened = [&](PisteNetwork::ElementKind kind, PisteNetwork::Id id)
+        {
+            const u64 owner = kind == PisteNetwork::ElementKind::Node ? network->GetNodes().at(id).ConstructionObject : graph.Segments.at(id).ConstructionObject;
+            PisteNetwork::OperatingWindow window;
+            if (owner != 0)
+            {
+                const auto status = Construction::QueryAvailability(scene, owner);
+                window.State = status && status->AcceptsOrdinaryGuests() ? PisteNetwork::Availability::Open : PisteNetwork::Availability::Closed;
+            }
+            return window;
+        };
+        const auto* lifts = Lifts::Find(scene);
+        const u64 requiredTrail = selected.Trail.Piste ? selected.Id : 0;
+        ReturnStatus best;
+        for (const auto& [id, line] : graph.Segments)
+        {
+            if (line.Kind != PisteNetwork::SegmentKind::Lift || !line.ConstructionObject ||
+                (!requiredTrail && line.ConstructionObject != selected.Id))
+                continue;
+            const auto& bottom = network->GetNodes().at(line.From);
+            if (bottom.ConstructionObject != line.ConstructionObject || network->GetNodes().at(line.To).ConstructionObject != line.ConstructionObject)
+                continue;
+            const bool access = valley && Arrival::OnFoot(*valley, *network, bottom);
+            if (!access && !requiredTrail)
+                return ReturnStatus{ Link::NoAccess };
+            const bool connected = access && HasReturn(*network, valley, line, requiredTrail, availability);
+            if (!connected && !HasReturn(*network, valley, line, requiredTrail))
+                continue;
+
+            const auto* lift = lifts ? Lifts::FindLift(*lifts, id) : nullptr;
+            ReturnStatus candidate;
+            candidate.State = access ? Link::Closed : Link::NoAccess;
+            if (connected)
+                candidate.State = Link::Connected;
+            candidate.LacksSnow = candidate.State == Link::Closed && HasReturn(*network, valley, line, requiredTrail, opened);
+            candidate.Cause = lift ? Lifts::StatusAt(scene, *lift, at).Cause : Lifts::StopCause::NotInNetwork;
+            if (connected && candidate.Cause == Lifts::StopCause::None)
+                return candidate;
+            if (candidate.BetterThan(best))
+                best = candidate;
+        }
+        return best;
+    }
 
     Json MidwinterStart()
     {
@@ -514,6 +536,7 @@ namespace Kestrel::World
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetOperation", reinterpret_cast<const void*>(&ReadOperation));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetBase", reinterpret_cast<const void*>(&ReadBase));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetFoodStop", reinterpret_cast<const void*>(&ReadFoodStop));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetWalk", reinterpret_cast<const void*>(&ReadWalk));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetToleratedWaitMinutes", reinterpret_cast<const void*>(&ReadToleratedWaitMinutes));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetTestDuration", reinterpret_cast<const void*>(&ReadTestDuration));
         registry.AddScriptBinding("Kestrel.InternalCalls::Ui_GetRenderedFontSize", reinterpret_cast<const void*>(&ResolveUiFontSize));

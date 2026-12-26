@@ -1,6 +1,22 @@
 Scene: KestrelStart
 Version: 2
 GameModule: Kestrel
+# Haze that lies in the valleys, so one ridge stands behind another (#2173,
+# OloEditor/KestrelProject/docs/content/mountain-quality-standard.md). The weather below sets how much.
+FogSettings:
+  # Mode 0 with a start no sight line reaches: the haze by distance alone is off and only the one by height is
+  # left. By distance a valley seen from high above goes white (owner, 2026-12-24); by height the eye looks down
+  # through thin air there, and along a valley through thick.
+  Mode: 0
+  Start: 100000
+  End: 200000
+  # Clean air makes a mountain ten kilometres away blue, not grey. Morning and evening air is thicker than
+  # noon's. HeightOffset is where the weather's density holds: 1500 m above the sea. On the valley floor it is
+  # three times that (FogHeightFalloff below).
+  # The share of clean air is a clear day's; what bad weather adds is grey.
+  AirShare: 0.55
+  LowSunDensity: 2.2
+  HeightOffset: 700
 # Sunlit snow has to reach white and the forest's shade has to stay dark (#2166).
 PostProcessSettings:
   # The curve the models are judged under in Blender (AgX), and its exposure: twice that of ACES for the same white (#2215).
@@ -42,7 +58,8 @@ SnowSettings:
     TreeSnow: 1
     TreeAlbedo: [0.90, 0.92, 0.94]
 # The strategy camera has no lens that gets wet: no flakes or streaks across the picture (#2204).
-PrecipitationSettings: { ScreenStreaksEnabled: false, LensImpactsEnabled: false }
+# Nor does the wind carry flakes up the screen (#2281): at 1.5 m/s none climbs it, however hard it blows, up to a tilt of 55 degrees.
+PrecipitationSettings: { ScreenStreaksEnabled: false, LensImpactsEnabled: false, WindDriftLimit: 1.5 }
 Entities:
   - Entity: 173000000000001
     TagComponent:
@@ -739,22 +756,41 @@ Entities:
       Enabled: true
       TransitionDuration: 2.5
       # Kilometre-scale sight lines need a thinner veil than the engine presets. A clear day has one too (owner,
-      # 2026-12-24): without it the mountains behind the valley are black. It grows with the square of the distance,
-      # and stops early: it is far brighter than the ground, and more of it hides a valley seen from high above.
+      # 2026-12-24): without it the mountains behind the valley are black. A density is 3.9 over the visual range in
+      # metres at 1500 m: 220 km clear, 110 km under cloud, 52 km in rain, 35 km in snowfall (all but the clear day
+      # halved by the owner, 2026-12-25). A low MaxOpacity would give every ridge past the first few kilometres the
+      # same veil; what keeps the valley readable from high above is FogSettings, Mode 0.
       PresetClear:
         FogEnabled: true
-        FogDensity: 0.00006
+        FogDensity: 0.0000175
+        FogHeightFalloff: 0.0018
         FogColor: [0.50, 0.62, 0.80]
-        FogMaxOpacity: 0.08
+        FogMaxOpacity: 0.9
       PresetOvercast:
-        FogDensity: 0.00015
-        FogMaxOpacity: 0.35
+        FogDensity: 0.000035
+        FogColor: [0.60, 0.62, 0.65]
+        FogHeightFalloff: 0.0018
+        FogMaxOpacity: 0.93
       PresetRain:
-        FogDensity: 0.00035
-        FogMaxOpacity: 0.55
+        FogDensity: 0.000075
+        FogColor: [0.52, 0.54, 0.57]
+        FogHeightFalloff: 0.0018
+        FogMaxOpacity: 0.96
       PresetSnow:
-        FogDensity: 0.00040
-        FogMaxOpacity: 0.58
+        FogDensity: 0.00011
+        FogColor: [0.70, 0.715, 0.735]
+        FogHeightFalloff: 0.0018
+        FogMaxOpacity: 0.97
+      # The game asks for neither, but the engine's own are made for a scene of a few hundred
+      # metres and would fill a valley solid from the reference height above.
+      PresetStorm:
+        FogDensity: 0.0004
+        FogHeightFalloff: 0.0018
+        FogMaxOpacity: 0.97
+      PresetFogBank:
+        FogDensity: 0.0012
+        FogHeightFalloff: 0.004
+        FogMaxOpacity: 0.98
     KestrelWeatherComponent:
       CloudBaseAltitudeMetres: 2600
       CloudTopAltitudeMetres: 3700
@@ -906,6 +942,7 @@ Entities:
         - 173000000001002
         - 173000000001004
         - 173000000001020
+        - 228500000000001
         - 173000000001200
         - 186600000001000
         - 173000000001300
@@ -2325,6 +2362,225 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
+  - Entity: 228500000000001
+    TagComponent:
+      Tag: HUD Goals
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 228500000000002
+        - 228500000000003
+        - 228500000000004
+        - 228500000000005
+        - 228500000000011
+        - 228500000000013
+        - 228500000000014
+        - 228500000000021
+        - 228500000000023
+        - 228500000000024
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [220, 60]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 228500000000002
+    TagComponent:
+      Tag: Goals Button
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [220, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0.18, 0.22, 0.25, 0.5]
+      PressedColor: [0.26, 0.32, 0.36, 0.7]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 228500000000003
+    TagComponent:
+      Tag: Goals Title
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [80, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228500000000004
+    TagComponent:
+      Tag: Goals Share
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [30, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 228500000000005
+    TagComponent:
+      Tag: Goals Fold
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228500000000011
+    TagComponent:
+      Tag: Goal Mark 0
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children:
+        - 228500000000012
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [14, 14]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 228500000000012
+    TagComponent:
+      Tag: Goal Check 0
+    RelationshipComponent:
+      ParentHandle: 228500000000011
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [9, 9]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228500000000013
+    TagComponent:
+      Tag: Goal Text 0
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [160, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228500000000014
+    TagComponent:
+      Tag: Goal Count 0
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [30, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 228500000000021
+    TagComponent:
+      Tag: Goal Mark 1
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children:
+        - 228500000000022
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [14, 14]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 228500000000022
+    TagComponent:
+      Tag: Goal Check 1
+    RelationshipComponent:
+      ParentHandle: 228500000000021
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [9, 9]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228500000000023
+    TagComponent:
+      Tag: Goal Text 1
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [160, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228500000000024
+    TagComponent:
+      Tag: Goal Count 1
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [30, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 5
   - Entity: 173000000001020
     TagComponent:
       Tag: HUD Feed

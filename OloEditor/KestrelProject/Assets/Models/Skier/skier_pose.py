@@ -264,12 +264,19 @@ class Style(Blendable):
     # Skis that are not on the boots (boots = 1). Each of these takes them over from the one before it.
     carry: float = 0       # over the right shoulder
     under: float = 0       # under the right arm
+    low: float = 0         # in the right hand beside the hip, the tips ahead and up, the tails trailing
+    racked: float = 0      # on end against the back of a coach, half of them above its roof's edge
+    raised: float = 0      # and this far off it, metres up
+    tied: float = 0        # the poles lie along the skis, wherever those are
+    buried: float = 0      # skis and poles far below the ground: this person has none with them
     upright: float = 0     # on end before the right hip, the tails just off the snow
     apart: float = 0       # on end, one before either hand
     laid: float = 0        # flat on the snow, one beside either boot
     both: float = 0        # both poles in the left hand
     stuck: float = 0       # both poles in the snow by the left hand
     planted: float = 0     # skis and poles stuck in the snow beside
+    stowed: float = 0      # skis and poles lie on a rescue sled, one of each along either side of whoever is on it
+    towed: float = 0       # the poles lie on the sled this person pulls, behind them
     turn: float = 0        # the whole person against the way they travel: skis across the hill
     over: float = 0        # the whole person head over heels, forwards, about a point `middle` above the snow
     middle: float = .45
@@ -423,6 +430,10 @@ def solve_arm(joints, style, side, sign, chest, chest_rot):
 
 SOFT_SNOW = .08  # how far a tip digs in
 LAID = .340  # a ski on the snow beside its boot, from the middle
+TOWED = .340, .335, -2.42  # where: outside those of whoever is on it, from the feet of who pulls to the grips
+STOWED = .300  # skis and poles strapped to the sides of a rescue sled, from its middle
+RACKED = (-.060, 2.060, .500)  # the bindings of a pair that stands against a coach's back, .62 m ahead of who takes it down
+BURIED = 6.0  # metres
 UPRIGHT = (-.300, .975, .330)  # skis on end: where the bindings are, for the hand that holds them
 
 
@@ -435,21 +446,32 @@ def stuck_turn(sign):
     return frame_turn(POLE_SHAFT, (1, 0, 0), unit((-.04 * sign, 1, .05)), (1, 0, 0))
 
 
+TRAIL = .80  # radians the skis slant in a hanging hand, tips up
+HELD_AT = .17  # metres ahead of their middle where that hand has them: at the toe irons
+
+
 def carry_skis(joints, style, chest, chest_rot):
     """Skis in the hands, base to base, or laid down for the boots."""
-    over = add(chest, rotate(chest_rot, (-.190, .232, -.02)))
-    over_rot = qmul(slerp(IDENTITY, chest_rot, .6), angles(.30, -.10, 1.50))
+    # On the shoulder's outer half: straight ahead beside the face, and no nearer to the neck behind it.
+    over = add(chest, rotate(chest_rot, (-.212, .246, -.02)))
+    on_edge = axis_angle((0, 0, 1), 1.50)  # first, or their dip would become a turn towards the face
+    over_rot = qmul(slerp(IDENTITY, chest_rot, .6), qmul(angles(.16, -.035), on_edge))
+    # They hang in the fist, wherever the arm has it.
+    low_rot = qmul(slerp(IDENTITY, chest_rot, .5), angles(-TRAIL, .03))
+    low = add(joints["RightPole"][0], rotate(low_rot, (0, 0, -HELD_AT)))
     beside = add(chest, rotate(chest_rot, (-.232, -.175, .060)))
-    beside_rot = qmul(slerp(IDENTITY, chest_rot, .5), angles(.10, .06, 1.50))
+    beside_rot = qmul(slerp(IDENTITY, chest_rot, .5), qmul(angles(.04, -.03), on_edge))
     sway = (style.x, 0, 0)
     for side, sign in SIDES:
         turned = IDENTITY if sign > 0 else axis_angle((0, 0, 1), tau / 2)
         end_up = qmul(angles(-tau / 4), axis_angle((0, 0, 1), sign * tau / 4))
         places = ((style.carry, add(over, rotate(over_rot, (.012 * sign, 0, -.30))), qmul(over_rot, turned)),
                   (style.under, add(beside, rotate(beside_rot, (0, .012 * sign, -.06))), qmul(beside_rot, turned)),
+                  (style.low, low, qmul(low_rot, turned)),
                   (style.upright, add(add(UPRIGHT, sway), (.014 * sign, 0, 0)), end_up),
                   (style.apart, (LAID * sign, .905, .560), angles(-tau / 4)),
-                  (style.laid, (LAID * sign, 0, 0), IDENTITY))
+                  (style.laid, (LAID * sign, 0, 0), IDENTITY),
+                  (style.racked, add(RACKED, (.014 * sign, style.raised, 0)), end_up))
         position, rotation = joints[side + "Ski"]
         for weight, at, turn in places:
             position, rotation = mix3(position, at, weight), slerp(rotation, turn, weight)
@@ -457,6 +479,14 @@ def carry_skis(joints, style, chest, chest_rot):
         ends = [add(position, rotate(rotation, (0, 0, z)))[1] for z in (SKI_PROFILE[0][0], SKI_PROFILE[-1][0])]
         lift = max(0, -min(ends)) * max(style.apart, style.laid)
         joints[side + "Ski"] = add(position, (0, lift, 0)), rotation
+    if style.tied:
+        middle = mul(add(joints["LeftSki"][0], joints["RightSki"][0]), .5)
+        along = rotate(joints["LeftSki"][1], (0, 0, 1))
+        beside = rotate(joints["LeftSki"][1], (1, 0, 0))
+        for side, sign in SIDES:
+            position, rotation = joints[side + "Pole"]
+            grip = add(middle, add(mul(along, .36 + .03 * sign), mul(beside, .062)))
+            joints[side + "Pole"] = mix3(position, grip, style.tied), slerp(rotation, frame_turn(POLE_SHAFT, (1, 0, 0), along, (1, 0, 0)), style.tied)
 
 
 def skier_pose(style, root=(0, 0, 0), heading=IDENTITY):
@@ -503,8 +533,20 @@ def skier_pose(style, root=(0, 0, 0), heading=IDENTITY):
     if style.lost:
         position, rotation = joints["RightSki"]
         joints["RightSki"] = (mix3(position, (style.lost_x, style.lost_y, style.lost_z), style.lost), slerp(rotation, angles(-style.lost_tip, style.lost_yaw), style.lost))
-    if style.carry or style.under or style.upright or style.apart or style.laid:
+    if style.carry or style.under or style.low or style.upright or style.apart or style.laid or style.racked:
         carry_skis(joints, style, chest, chest_rot)
+    if style.stowed:
+        for side, sign in SIDES:
+            # The ski on its edge, its base against the sled; the pole above it, its point at the feet.
+            for joint, at, turned in (("Ski", (STOWED * sign, .130, 0), axis_angle((0, 0, 1), -sign * tau / 4)),
+                                      ("Pole", ((STOWED + .012) * sign, .205, -.52), frame_turn(POLE_SHAFT, (1, 0, 0), (0, 0, -1), (1, 0, 0)))):
+                position, rotation = joints[side + joint]
+                joints[side + joint] = mix3(position, at, style.stowed), slerp(rotation, turned, style.stowed)
+    if style.towed:
+        for side, sign in SIDES:
+            position, rotation = joints[side + "Pole"]
+            joints[side + "Pole"] = (mix3(position, (TOWED[0] * sign, *TOWED[1:]), style.towed),
+                                     slerp(rotation, frame_turn(POLE_SHAFT, (1, 0, 0), (0, 0, -1), (1, 0, 0)), style.towed))
     if style.both or style.stuck:
         held, held_rot = joints["LeftPole"]
         position, rotation = joints["RightPole"]
@@ -513,6 +555,10 @@ def skier_pose(style, root=(0, 0, 0), heading=IDENTITY):
         for side, sign in SIDES if style.stuck else ():
             position, rotation = joints[side + "Pole"]
             joints[side + "Pole"] = (mix3(position, stuck_grip(sign), style.stuck), slerp(rotation, stuck_turn(sign), style.stuck))
+    if style.buried:
+        for side, _ in SIDES:
+            for joint in (side + "Ski", side + "Pole"):
+                joints[joint] = add(joints[joint][0], (0, -BURIED * style.buried, 0)), joints[joint][1]
     heading = qmul(heading, axis_angle((0, 1, 0), style.turn)) if style.turn else heading
     for name in JOINTS:
         if name != "Root":

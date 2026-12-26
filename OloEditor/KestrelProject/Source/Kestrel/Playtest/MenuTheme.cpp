@@ -262,6 +262,12 @@ namespace Kestrel::Menu
         return s_Front;
     }
 
+    namespace
+    {
+        // Alpine Enamel (owner decision of 2026-12-25, #2283), as KestrelThemePresets.Default.
+        constexpr sizet kDefaultTheme = 1;
+    } // namespace
+
     std::span<const Theme> Themes()
     {
         return kThemes;
@@ -339,7 +345,7 @@ namespace Kestrel::Menu
     const Theme& ThemeFor(const std::string_view key)
     {
         const Theme* theme = Find(key);
-        return theme ? *theme : kThemes[0];
+        return theme ? *theme : kThemes[kDefaultTheme];
     }
 
 } // namespace Kestrel::Menu

@@ -57,6 +57,8 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/foliage-leaf-material.md](guides/foliage-leaf-material.md) — the vegetation material: which fields a foliage layer's leaf material has, why its transmission is split into a shadowed direct half and an environment half, what the distant impostor keeps and what it loses, and how to look at the transmission term on its own.
 - [guides/foliage-hierarchical-wind.md](guides/foliage-hierarchical-wind.md) — authoring grass and woody plants with stiffness, branch and leaf-flutter wind weights, and what zero weights keep from the legacy sway.
 - [guides/cached-shadow-cascades.md](guides/cached-shadow-cascades.md) — the directional cascades' static cache: which casters are static, what redraws a static layer, the stable matrices it needs, its memory, and the levers that A/B it.
+- [guides/foliage-tree-kinds-and-levels.md](guides/foliage-tree-kinds-and-levels.md) — several kinds of tree in one foliage layer, chosen by the distance to the forest's edge, and the middle mesh between the near mesh and the far picture.
+- [guides/foliage-tree-table-and-cull.md](guides/foliage-tree-table-and-cull.md) — how every plant is stored on the GPU in 16 bytes, what a chunk and a plant ref are, and how one cull a view picks what is drawn at which level.
 - [guides/foliage-interaction-bending.md](guides/foliage-interaction-bending.md) — `FoliageInteractionComponent`: how a character, animal or boulder presses foliage aside.
 - [guides/skin-transmission.md](guides/skin-transmission.md) — the thin-region transmission term: the unit chain from an authored thickness in metres to an optical depth, the three-premise argument for why it cannot double-count the diffusion beside it, and the four ways it silently does nothing.
 - [guides/skin-diffusion.md](guides/skin-diffusion.md) — how the screen-space skin scattering works, which diffusion profile it uses and the reference comparison that chose it, what its radius is in world units, and exactly where it stops.
@@ -77,6 +79,7 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/oloctl.md](guides/oloctl.md) — `oloctl`, the CLI frontend generated from the automation registry (spelling rules, arguments, exit codes, the closed write path).
 - [guides/perf-stress-scenes.md](guides/perf-stress-scenes.md) — perf stress-scene generator + measurement runbook.
 - [guides/renderer-memory-budget.md](guides/renderer-memory-budget.md) — renderer memory admission (#1343): the budget sources, the quality-reduction ladder, the minimum complete image, recovery, and the measured budgets.
+- [guides/play-and-film.md](guides/play-and-film.md) — the one check for motion (#2161): plays a scene, fixture, save or trace at fixed steps, moves the camera along a plan and saves numbered pictures, a contact sheet and a data row each, with a dry run that needs no GPU.
 - [guides/renderer-benchmarks.md](guides/renderer-benchmarks.md) — renderer benchmark scenes, capture manifests and hero frames (#974): the manifest schema, the AOVs a capture can take, and the ones it declares unavailable.
 - [guides/benchmark-reference-fixtures.md](guides/benchmark-reference-fixtures.md) — the five head, groomed-animal and vegetation reference fixtures (#1239) and the provenance every benchmark asset carries; the measured baseline is in [guides/benchmark-reference-fixtures-baseline.md](guides/benchmark-reference-fixtures-baseline.md) (append, never overwrite).
 - [guides/integrated-renderer-benchmark.md](guides/integrated-renderer-benchmark.md) — the integrated renderer workload (#1338): how `IntegratedRenderer.olo` is generated and captured; the measurements are in [analysis/integrated-renderer-budgets-1338.md](analysis/integrated-renderer-budgets-1338.md).
@@ -94,6 +97,7 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/kestrel-game-ui.md](guides/kestrel-game-ui.md) — KESTREL HUD, lift info panel, notification feed, build menu and map overlays: the read-only state seam they read and where the style lives.
 - [guides/procedural-terrain.md](guides/procedural-terrain.md) — procedural terrain generation.
 - [guides/terrain-at-scale.md](guides/terrain-at-scale.md) — resident gameplay heights, grading, strategy-camera LOD and streamed horizons.
+- [guides/terrain-form.md](guides/terrain-form.md) — a finer survey's slope, rock and open sky drawn on unchanged ground, and the adaptive mesh of the horizon.
 - [guides/corridor-mask.md](guides/corridor-mask.md) — variable-width spline masks for terrain samples and foliage.
 - [guides/snow-surface-map.md](guides/snow-surface-map.md) — draw the snow a game simulates on terrain and trees: depth, powder, tracks, groomed runs, ice.
 - [guides/ground-marks.md](guides/ground-marks.md) — draw a band along a line or a round spot on the ground (a piste, a handle), as a tool's paint or as a dye with the ground's own light.
@@ -113,6 +117,7 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [design/soundgraph-metasounds.md](design/soundgraph-metasounds.md) — SoundGraph / MetaSounds-style audio graph refactor.
 - [design/restir-gi-reconnection-shift.md](design/restir-gi-reconnection-shift.md) — ReSTIR GI (#1169): the measure convention, the reconnection shift and its Jacobian, the DDGI hand-off, and why the DI chain is not renameable. **Cited from source as `restir-gi-reconnection-shift.md §X`** — keep the section numbering stable.
 - [design/restir-pt-shift-mappings.md](design/restir-pt-shift-mappings.md) — ReSTIR PT (#1211): suffix measures, reversible shifts and resampling, written before the code. The prototype it describes is experimental and off by default.
+- [design/clear-air-sky.md](design/clear-air-sky.md) — a day sky computed from the air (#2190): model, constants, what reads it, and what the previews measured. Written before the code.
 - [design/vulkan-rt-vegetation.md](design/vulkan-rt-vegetation.md) — Vulkan ray-query vegetation: ray geometry comes from canonical plants and the shared raster wind producer, never a rest-pose canopy or a camera-facing card.
 
 > Roadmap docs describe intended/future work — verify "doneness" against the **code**, not these files.

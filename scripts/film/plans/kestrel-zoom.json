@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "id": "kestrel-zoom",
+  "note": "From the First Descent tow out to the whole valley: 500 m to 6 km, by the same factor in every picture.",
+  "project": "KestrelProject/Kestrel.oloproj",
+  "input": {
+    "fixture": "KestrelProject/Fixtures/cp1-first-descent.json",
+    "configuration": "KestrelProject/Fixtures/cp1-first-descent-speeds.json",
+    "configuration_id": "first-descent-speed1",
+    "seed": 42
+  },
+  "pictures": 24,
+  "steps_per_picture": 5,
+  "warmup_frames": 180,
+  "camera": {
+    "fov": 45,
+    "near": 0.5,
+    "far": 60000,
+    "zoom": {
+      "target_above_ground": [
+        3545,
+        0,
+        -2805
+      ],
+      "from": 500,
+      "to": 6000,
+      "yaw": 0,
+      "pitch": [
+        30,
+        55
+      ]
+    }
+  },
+  "hide": [
+    "Kestrel HUD",
+    "Build HUD"
+  ]
+}

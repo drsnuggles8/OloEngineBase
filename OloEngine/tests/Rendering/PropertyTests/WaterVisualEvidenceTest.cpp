@@ -70,6 +70,8 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Task/NamedThreads.h"
 #include "OloEngine/Task/Scheduler.h"
+#include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Utils/PlatformUtils.h"
 #include "TestPaths.h"
 
@@ -1515,6 +1517,11 @@ namespace OloEngine::Tests
         terrain.m_WorldSizeX = terrain.m_WorldSizeZ = 64.0f;
         terrain.m_ProceduralEnabled = false;
         terrain.m_CollisionEnabled = false;
+        // A plane needs no more: without a heightmap the scene builds one of 256 x 256
+        // samples, which a software rasteriser shades on the CPU in every pass (#1905).
+        terrain.m_TerrainData = Ref<TerrainData>::Create();
+        terrain.m_TerrainData->CreateFlat(33, 0.0f);
+        terrain.m_Material = Ref<TerrainMaterial>::Create();
 
         EditorCamera camera(60.0f, 1.0f, 0.05f, 100.0f);
         camera.SetViewportSize(kSize, kSize);

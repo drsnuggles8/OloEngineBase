@@ -885,7 +885,7 @@ namespace Kestrel
                 SetInteractable(m_PassMore[i], row != null);
             }
             BusinessDay? today = m_Days.Count > 0 && !m_Days.Row(m_Days.Count - 1).Closed ? m_Days.Row(m_Days.Count - 1) : (BusinessDay?)null;
-            string demand = FinanceText.Demand(m_Demand.Current, FinanceText.PriceAsked(m_Demand.Current, Pass(0), today), Pass(0)?.ReferencePrice);
+            string demand = FinanceText.Demand(m_Demand.Current, FinanceText.PriceAsked(m_Demand.Current, Pass(0), today), Pass(0)?.ReferencePrice, ProblemList.NobodyReachesALift(view));
             string word = FinanceText.WordOfMouth(m_Outlook.KnownBasisPoints, m_Outlook.KnownChange, m_Outlook.GuestsWhoTold, m_Outlook.TopComplaint, m_Outlook.TopComplaintGuests);
             SetText(m_Headline, m_Demand.Current?.Present == true ? $"{demand}\n{word}" : demand);
 

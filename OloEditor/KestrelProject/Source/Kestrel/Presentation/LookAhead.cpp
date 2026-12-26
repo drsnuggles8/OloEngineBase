@@ -2,6 +2,7 @@
 
 #include "Kestrel/Presentation/LookAhead.h"
 
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -77,6 +78,11 @@ namespace Kestrel::LookAhead
                 case Activity::Deciding: // handed back at a tick's own second
                     return after.Rides > before->Rides || before->Act == Activity::Deciding ? Came::Lift : Came::Other;
                 case Activity::Resting:
+                case Activity::Learning:
+                case Activity::Travelling:
+                case Activity::Walking:
+                case Activity::Waiting:
+                case Activity::Brought:
                 case Activity::Departed:
                     break;
             }
@@ -88,6 +94,7 @@ namespace Kestrel::LookAhead
     {
         From = Until = 0;
         Acts.Reset();
+        Coaches.Reset();
         Joining.clear();
         Arrivals.clear();
         Seen = {};
@@ -105,7 +112,7 @@ namespace Kestrel::LookAhead
         const auto* lifts = Lifts::Find(scene);
         const auto& commands = scene.GetGameState().Commands;
         const State::Key key{ clock->State.Now, clock->State.DeliveredAtNow, commands.GetAppliedCount(), commands.GetWorldEpoch(), guests->Revision,
-                              lifts ? lifts->Revision : 0 };
+                              lifts ? lifts->Revision : 0, Arrival::Of(std::as_const(scene)) != nullptr };
         if (key == state.Seen)
             return;
         OLO_PERF_SCOPE_AUTO("Kestrel.LookAhead");
@@ -126,6 +133,7 @@ namespace Kestrel::LookAhead
         state.Seen = key;
         state.From = state.Until = now;
         state.Acts.Reset();
+        state.Coaches.Reset();
         state.Joining.clear();
         const CalendarConfig config = Clock::ConfigOf(*clock);
         if (!IsCalendarConfigUsable(config) || now % config.TickSeconds != 0)
@@ -150,6 +158,7 @@ namespace Kestrel::LookAhead
         request.ElementaryTicks = true;
         (void)Clock::Advance(its->State, config, request, &listeners);
         state.Until = its->State.Now;
+        state.Coaches = theirs.Coaches;
         ++state.Runs;
 
         // In the order they happened: who joins a queue first stands in front.

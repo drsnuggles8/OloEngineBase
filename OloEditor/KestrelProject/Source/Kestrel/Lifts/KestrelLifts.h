@@ -146,9 +146,10 @@ namespace Kestrel::Lifts
         AfterHours,        // outside the operating day
         UnknownType,       // its LiftType is not in this world's content
         LineRebound,       // its line names another construction object since registration
+        Count,
     };
 
-    // Why, in words for the player and the log.
+    // Why, one short sentence for the player and the log. What helps is Problems::OfLift's.
     [[nodiscard]] std::string_view Describe(StopCause cause);
 
     // ── Commands ────────────────────────────────────────────────────────────
@@ -216,6 +217,9 @@ namespace Kestrel::Lifts
         LiftState State = LiftState::Stopped;
         StopCause Cause = StopCause::NotBuilt;
     };
+    // The cause as above for a lift in `status`: a closing one says so, and one closed for now says
+    // for what (`closures` are its construction record's).
+    [[nodiscard]] std::string Describe(const Status& status, u32 closures);
 
     [[nodiscard]] const KestrelLiftsComponent* Find(const OloEngine::Scene& scene);
     KestrelLiftsComponent& Ensure(OloEngine::Scene& scene);

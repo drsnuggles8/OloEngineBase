@@ -1,10 +1,31 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+
+namespace Kestrel
+{
+    internal static partial class InternalCalls
+    {
+        // The list, one row a line (ProblemList.Parse); null before there is a world.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern string Problems_GetList();
+        // What one construction record does not do, in the same rows.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern string Problems_GetAbout(ulong record);
+        // A published state value in the module's words (ProblemText).
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern string Problems_GetWords(uint text, uint value, float metres);
+    }
+}
 
 namespace Kestrel.UI
 {
+    /// <summary>How bad a problem is, value for value Kestrel::Problems::Level.</summary>
     public enum ProblemLevel
     {
+        /// <summary>As the player left it or as the hour wants it: said at the thing, never listed.</summary>
+        Expected = 0,
         /// <summary>Worth knowing: it will not fix itself.</summary>
         Note = 1,
         /// <summary>Costs guests' patience or money now.</summary>
@@ -13,164 +34,295 @@ namespace Kestrel.UI
         Serious = 3
     }
 
-    /// <summary>Something in the resort that does not work: what, why, and what helps when the game
-    /// knows it (#2177). The words are the ones the thing's own panel shows.</summary>
+    /// <summary>The states the module words, value for value the Text of Problems.cpp.</summary>
+    internal enum ProblemText : uint
+    {
+        Lift,
+        LiftClosing,
+        Snow,
+        School,
+        FoodStop,
+        Reputation,
+        DailyEvent
+    }
+
+    /// <summary>Something in the resort that does not work: what, why, and what helps (#2177). The words
+    /// are the module's (Kestrel::Problems), the same in the list, in the thing's own panel and under the
+    /// pointer.</summary>
     public readonly struct ResortProblem
     {
         public readonly ProblemLevel Level;
         public readonly string What;
         public readonly string Why;
-        /// <summary>Empty when the game names no remedy yet.</summary>
+        /// <summary>Empty where the player has nothing to do.</summary>
         public readonly string Helps;
+        /// <summary>What happens without the player, where nothing they can do helps.</summary>
+        public readonly string Outlook;
         /// <summary>The lift or the placed thing to show: -1 and 0 for a problem of the whole resort.</summary>
         public readonly int Lift;
         public readonly ulong Building;
-        /// <summary>How bad it is within its level: the longest wait first.</summary>
+        /// <summary>How bad it is within its level.</summary>
         internal readonly long Weight;
-        /// <summary>What the feed says of it, once a day, or null: then it says <see cref="What"/> whenever it comes back.</summary>
+        /// <summary>Which problem it is, and every construction record it is about: what tells a new
+        /// problem from a known one whose words or number changed.</summary>
+        internal readonly uint Cause;
+        internal readonly ulong[] Things;
+        /// <summary>What the feed says of it, once a day, or empty: then it says <see cref="What"/> whenever it comes back.</summary>
         internal readonly string DailyEvent;
-        /// <summary>What the feed says of it when it begins, for a minute, instead of <see cref="What"/>; a note is told only with one.</summary>
-        internal readonly string Told;
-        /// <summary>One subject for the feed, though the row's place and words change with the days.</summary>
-        internal readonly string Topic;
 
-        public ResortProblem(ProblemLevel level, string what, string why, string helps, int lift = -1, ulong building = 0, long weight = 0, string dailyEvent = null,
-                             string told = null, string topic = null)
+        public ResortProblem(ProblemLevel level, string what, string why, string helps, int lift = -1, ulong building = 0, long weight = 0,
+                             uint cause = 0, ulong[] things = null, string dailyEvent = "", string outlook = "")
         {
-            Told = told;
-            Topic = topic;
             Level = level;
             What = what;
             Why = why;
             Helps = helps ?? "";
+            Outlook = outlook ?? "";
             Lift = lift;
             Building = building;
             Weight = weight;
-            DailyEvent = dailyEvent;
+            Cause = cause;
+            Things = things ?? Array.Empty<ulong>();
+            DailyEvent = dailyEvent ?? "";
         }
 
-        /// <summary>The same row with another text for the feed, or none.</summary>
-        internal ResortProblem ToldAs(string text) => new ResortProblem(Level, What, Why, Helps, Lift, Building, Weight, DailyEvent, text, Topic);
-        internal ResortProblem Quietly() => ToldAs(null);
+        /// <summary>The line under the reason: what helps, or else the outlook. Empty when there is neither.</summary>
+        public string Advice => Helps.Length > 0 ? "Helps: " + Helps : Outlook;
 
         public bool HasPlace => Lift >= 0 || Building != 0;
     }
 
-    internal interface IRescueView
+    /// <summary>A state view that knows what does not work.</summary>
+    public interface IResortProblems
     {
-        /// <summary>Somebody hurt with nobody there yet, or null.</summary>
-        ResortProblem? Casualty { get; }
+        /// <summary>The worst first, or null until the module has a world to read.</summary>
+        IReadOnlyList<ResortProblem> Problems { get; }
+        /// <summary>Everything one placed thing does not do now, why it does not work first: also what is
+        /// as the player left it. Empty when it works.</summary>
+        IReadOnlyList<ResortProblem> About(ulong construction);
     }
 
-    internal interface IGuestDayView
-    {
-        /// <summary>How today is going for its guests, or null before the first one came.</summary>
-        GuestDay Today { get; }
-    }
-
-    /// <summary>Collects the resort's problems from what the state views publish today, the worst first
-    /// (#2095 gives the list its place; #2177 completes it). Read only: opening the list changes nothing.
-    ///
-    /// Covered: lifts that do not run and why, queues past the wait guests accept, buildings and pistes
-    /// that are closed for now, money below zero, a hurt skier nobody has reached (#1857), guests
-    /// who find nowhere to eat or warm up, and what is built but serves nobody (<see cref="ResortNeeds"/>): runs
-    /// without snow, a day nobody comes and why, things never opened. Not covered, because no view publishes it
-    /// yet: idle crews, what else makes guests unhappy (the rating's panel names what costs stars, #1860), a loan that was declined,
-    /// and why a building cannot stand where it was placed.</summary>
+    /// <summary>The resort's problems for the HUD. Read only: nothing here changes any state (G-17).</summary>
     public static class ProblemList
     {
-        internal const string HungryEvent = "Guests go home hungry. Build a hut or restaurant where they pass.";
-        internal const string ColdEvent = "Guests go home cold. A hut or restaurant on the way warms them up.";
-
+        /// <summary>The list as the view holds it, with a day nobody comes to the resort, or an empty one.</summary>
         public static List<ResortProblem> Collect(IResortStateView view)
         {
-            var problems = new List<ResortProblem>();
-            if (view == null)
-                return problems;
-            if (view.Money is long cash && cash < 0)
-                problems.Add(new ResortProblem(ProblemLevel.Serious, "The resort owes money",
-                                               $"Cash is {KestrelMoney.FormatMoney(cash)}.", "Finance shows what costs most and which loans are open."));
-            if (view is IRescueView rescue && rescue.Casualty is ResortProblem hurt)
-                problems.Add(hurt);
-            // Two problems, though a hut or restaurant helps with both (Guests' Serve): frost sends guests home sooner.
-            if (view is IGuestDayView guests && guests.Today is GuestDay day)
+            if (!(view is IResortProblems source) || source.Problems == null)
+                return new List<ResortProblem>();
+            var problems = new List<ResortProblem>(source.Problems);
+            if ((view as IDemandView)?.Nobody is ResortProblem nobody)
             {
-                bool served = day.Meals > 0;
-                if (day.IsMany(day.Hungry))
-                    problems.Add(new ResortProblem(ProblemLevel.Warning, $"{HudFormat.Number((long)day.Hungry)} guests went home hungry",
-                                                   served ? "They found no place to eat in time." : "They had nowhere to eat.",
-                                                   "Build a hut or restaurant where they pass.", dailyEvent: HungryEvent));
-                if (day.IsMany(day.Cold))
-                    problems.Add(new ResortProblem(ProblemLevel.Warning, $"{HudFormat.Number((long)day.Cold)} guests went home cold",
-                                                   served ? "They found no place to warm up in time." : "They had nowhere to warm up.",
-                                                   "A hut or restaurant on the way warms them up.", dailyEvent: ColdEvent));
+                // For want of snow it stands for the snow's row, too.
+                problems.RemoveAll(problem => problem.Cause == NoSnow && Array.Exists(problem.Things, thing => Array.IndexOf(nobody.Things, thing) >= 0));
+                int first = problems.FindIndex(problem => problem.Level != ProblemLevel.Serious);
+                problems.Insert(first < 0 ? problems.Count : first, nobody);
             }
-            var shown = new HashSet<ulong>();
-            foreach (ILiftView lift in view.Lifts ?? Array.Empty<ILiftView>())
-            {
-                ulong place = lift is IOperatorCoverage line ? line.ConstructionObject : 0;
-                if (OfLift(view, lift, place) is ResortProblem problem)
-                {
-                    problems.Add(problem);
-                    if (place != 0)
-                        shown.Add(place);
-                }
-            }
-            foreach (IBuildingView building in view.Buildings ?? Array.Empty<IBuildingView>())
-            {
-                // A daily closing time is no problem; a lift's own row says more than its record's.
-                BuildingClosures closures = building.Closures & ~BuildingClosures.Daily;
-                if (building.Lifecycle != BuildingLifecycle.Open || closures == BuildingClosures.None || shown.Contains(building.Id))
-                    continue;
-                StatusBadge badge = InfoPanel.BuildingBadge(building.Lifecycle, closures);
-                problems.Add(new ResortProblem(ProblemLevel.Warning, building.Name, badge.Label + ".", "", building: building.Id));
-            }
-            if (view is IReadinessView ready)
-                ResortNeeds.Add(problems, view, ready);
-            // Stable: equal problems keep the resort's own order.
-            var order = new List<(ResortProblem Problem, int Index)>();
-            for (int i = 0; i < problems.Count; ++i)
-                order.Add((problems[i], i));
-            order.Sort((a, b) => a.Problem.Level != b.Problem.Level ? b.Problem.Level.CompareTo(a.Problem.Level)
-                                 : a.Problem.Weight != b.Problem.Weight ? b.Problem.Weight.CompareTo(a.Problem.Weight)
-                                                                        : a.Index.CompareTo(b.Index));
-            for (int i = 0; i < order.Count; ++i)
-                problems[i] = order[i].Problem;
             return problems;
         }
 
-        // A lift the player closed, or one still being tested, is as they left it.
-        private static ResortProblem? OfLift(IResortStateView view, ILiftView lift, ulong place)
+        /// <summary>There are open lifts, and no guest gets to any of them (#2209).</summary>
+        internal static bool NobodyReachesALift(IResortStateView view)
         {
-            BuildingLifecycle? lifecycle = place != 0 ? view.FindBuilding(place)?.Lifecycle : BuildingLifecycle.Open;
-            string cause = lift.StatusCause ?? "";
-            switch (lift.Status)
+            if (!(view is IResortProblems source) || source.Problems == null || !(view is IDemandView game))
+                return false;
+            bool any = false;
+            foreach (IBuildingView thing in view.Buildings ?? Array.Empty<IBuildingView>())
             {
-                case LiftStatus.BrokenDown:
-                    return new ResortProblem(ProblemLevel.Serious, $"{lift.Name} is broken down", Sentence(cause, "It does not run."), "", lift.Id, place, lift.QueueLength);
-                case LiftStatus.Stopped when lifecycle == BuildingLifecycle.Open:
-                    return new ResortProblem(ProblemLevel.Serious, $"{lift.Name} has stopped", Sentence(cause, "It does not run."), "", lift.Id, place, lift.QueueLength);
-                // Out of its hours or its season it is closed as it should be; for any other reason it is not.
-                case LiftStatus.Closed when lifecycle == BuildingLifecycle.Open && cause.Length > 0 &&
-                                            cause != LiftCauses.Describe(LiftCause.AfterHours) && cause != LiftCauses.Describe(LiftCause.OutOfSeason):
-                    return new ResortProblem(ProblemLevel.Serious, $"{lift.Name} does not run", Sentence(cause, ""), "", lift.Id, place, lift.QueueLength);
-                case LiftStatus.Running when lift is ILiftQueueView queue && !string.IsNullOrEmpty(queue.QueueRemedy):
-                    return new ResortProblem(ProblemLevel.Warning, $"{lift.Name}: {HudFormat.Number(lift.QueueLength)} waiting, {HudFormat.Number(lift.WaitMinutes)} min",
-                                             queue.QueueCause, queue.QueueRemedy, lift.Id, place, lift.WaitMinutes);
-                default:
-                    return null;
+                if (thing.Lifecycle != BuildingLifecycle.Open || !game.IsLift(thing.Id))
+                    continue;
+                any = true;
+                bool cut = false;
+                foreach (ResortProblem problem in source.Problems)
+                    cut |= problem.Cause == NoAccess && Array.IndexOf(problem.Things, thing.Id) >= 0;
+                if (!cut)
+                    return false;
             }
+            return any;
         }
-
-        private static string Sentence(string cause, string fallback) =>
-            string.IsNullOrEmpty(cause) ? fallback : cause.EndsWith(".", StringComparison.Ordinal) ? cause : cause + ".";
 
         /// <summary>What a level is called beside its sign.</summary>
         public static string LevelName(ProblemLevel level) => level switch
         {
             ProblemLevel.Serious => "Serious",
             ProblemLevel.Warning => "Warning",
-            _ => "Note"
+            ProblemLevel.Note => "Note",
+            _ => ""
         };
+
+        internal static string Describe(ProblemText text, uint value, float metres = 0) =>
+            InternalCalls.Problems_GetWords((uint)text, value, metres) ?? "";
+
+        /// <summary>The module's rows: "level, cause, lift, things, weight, what, why, helps, outlook, daily event", separated by
+        /// tabs. <paramref name="hudLift"/> turns a lift's native ID into the HUD's, or -1.</summary>
+        internal static List<ResortProblem> Parse(string rows, Func<ulong, int> hudLift)
+        {
+            var problems = new List<ResortProblem>();
+            if (string.IsNullOrEmpty(rows))
+                return problems;
+            foreach (string row in rows.Split('\n'))
+            {
+                string[] parts = row.Split('\t');
+                if (parts.Length != 10)
+                    throw new FormatException($"A problem has 10 fields, not {parts.Length}: '{row}'");
+                string[] ids = parts[3].Length == 0 ? Array.Empty<string>() : parts[3].Split(' ');
+                var things = new ulong[ids.Length];
+                for (int i = 0; i < ids.Length; ++i)
+                    things[i] = ulong.Parse(ids[i], CultureInfo.InvariantCulture);
+                ulong lift = ulong.Parse(parts[2], CultureInfo.InvariantCulture);
+                problems.Add(new ResortProblem((ProblemLevel)int.Parse(parts[0], CultureInfo.InvariantCulture), OverlayDescription.Unescape(parts[5]),
+                                               OverlayDescription.Unescape(parts[6]), OverlayDescription.Unescape(parts[7]), lift == 0 ? -1 : hudLift(lift),
+                                               things.Length > 0 ? things[0] : 0, long.Parse(parts[4], CultureInfo.InvariantCulture),
+                                               uint.Parse(parts[1], CultureInfo.InvariantCulture), things, OverlayDescription.Unescape(parts[9]), OverlayDescription.Unescape(parts[8])));
+            }
+            return problems;
+        }
+
+        // Kestrel::Problems::Cause: the three the panel words in another place, the first and the last of those
+        // that keep a lift standing and of those that cut a piste off, a piste the patrol still keeps shut, one without snow, and what the rating shows.
+        internal const uint NotOpen = 0, TestRun = 1, NoLine = 3, OutOfHours = 6, LongQueue = 7, NoAccess = 8, NoReturn = 9, ReturnClosed = 10, LiftStopped = 11, SweepPending = 12, NoSnow = 15, GuestTrouble = 21;
+        // A panel is about its thing, not a list of everything.
+        private const int PanelProblems = 2;
+
+        /// <summary>Whether its beginning is an event for the feed (#2207): not a note, which can wait in the
+        /// list, nor what the rating's panel adds up over the day.</summary>
+        internal static bool IsNews(ResortProblem problem) => problem.Level >= ProblemLevel.Warning && problem.Cause != GuestTrouble;
+
+        /// <summary>Why a lift or piste does not work, for its panel's second line, or null: a queue has a
+        /// card of its own.</summary>
+        internal static string PanelCause(IReadOnlyList<ResortProblem> about)
+        {
+            foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
+                if (problem.Cause != LongQueue)
+                    return problem.Why;
+            return null;
+        }
+
+        /// <summary>A panel's badge: a thing that is open and does not work is not shown as well.</summary>
+        internal static StatusBadge PanelBadge(StatusBadge badge, IReadOnlyList<ResortProblem> about)
+        {
+            if (badge.Tone != BadgeTone.Good)
+                return badge;
+            var worst = ProblemLevel.Expected;
+            foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
+                if (problem.Cause != LongQueue && problem.Level > worst)
+                    worst = problem.Level;
+            return worst switch
+            {
+                ProblemLevel.Serious => new StatusBadge("!", badge.Label, BadgeTone.Alert),
+                ProblemLevel.Warning => new StatusBadge("=", badge.Label, BadgeTone.Caution),
+                _ => badge
+            };
+        }
+
+        /// <summary>A panel's summary with why the thing does not work, unless it says so already, and
+        /// what helps, then <paramref name="keys"/>. What a closed or tested one needs is on its buttons.</summary>
+        internal static string PanelSummary(string summary, IReadOnlyList<ResortProblem> about, string keys = null)
+        {
+            int told = 0;
+            foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
+            {
+                if (problem.Cause == LongQueue)
+                    continue;
+                if (told++ == PanelProblems)
+                    break;
+                if (!summary.Contains(problem.Why))
+                    summary += "\n" + problem.Why;
+                if (problem.Advice.Length > 0 && problem.Cause != NotOpen && problem.Cause != TestRun)
+                    summary += "\n" + problem.Advice;
+            }
+            return string.IsNullOrEmpty(keys) ? summary : summary + "\n" + keys;
+        }
+
+        /// <summary>What the pointer says about a thing: its name and state, then why it does not work. Null when it
+        /// works.</summary>
+        internal static string Hover(string head, IReadOnlyList<ResortProblem> about) =>
+            about == null || about.Count == 0 ? null : head + "\n" + about[0].Why;
+
+        internal static ResortProblem? Find(IReadOnlyList<ResortProblem> about, uint cause)
+        {
+            foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
+                if (problem.Cause == cause)
+                    return problem;
+            return null;
+        }
+
+        /// <summary>Why an open lift stands still, or null: not out of hours, when it stands as it should.</summary>
+        internal static ResortProblem? Stopped(IReadOnlyList<ResortProblem> about)
+        {
+            foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
+                if (problem.Cause >= NoLine && problem.Cause < OutOfHours)
+                    return problem;
+            return null;
+        }
+
+        internal static bool StandsStill(IReadOnlyList<ResortProblem> about) => Stopped(about) != null;
+
+        /// <summary>Whether guests do not get to it, or not back: its lift is closed or stands still, for one.</summary>
+        internal static bool IsCutOff(IReadOnlyList<ResortProblem> about)
+        {
+            foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
+                if (problem.Cause >= NoAccess && problem.Cause <= LiftStopped)
+                    return true;
+            return false;
+        }
+
+        /// <summary>Whether guests are kept off an open piste until the patrol has swept it.</summary>
+        internal static bool IsHeld(IReadOnlyList<ResortProblem> about) => Find(about, SweepPending) != null;
+
+        /// <summary>How bad the worst of a list is.</summary>
+        internal static ProblemLevel WorstOf(IReadOnlyList<ResortProblem> problems)
+        {
+            var worst = ProblemLevel.Expected;
+            foreach (ResortProblem problem in problems ?? Array.Empty<ResortProblem>())
+                if (problem.Level > worst)
+                    worst = problem.Level;
+            return worst;
+        }
+
+        /// <summary>A level's colour: red is for what does not work at all, and for nothing else.</summary>
+        internal static BadgeTone ToneOf(ProblemLevel level) => level switch
+        {
+            ProblemLevel.Serious => BadgeTone.Alert,
+            ProblemLevel.Warning => BadgeTone.Caution,
+            _ => BadgeTone.Neutral
+        };
+
+        /// <summary>The same on a part of a form.</summary>
+        internal static UiPaint PaintOf(ProblemLevel level) => level switch
+        {
+            ProblemLevel.Serious => UiPaint.Stop,
+            ProblemLevel.Warning => UiPaint.Trial,
+            _ => UiPaint.Plain
+        };
+
+        /// <summary>Why the listed thing does not work, or null when the list does not name it.</summary>
+        internal static string WhyOf(IReadOnlyList<ResortProblem> problems, ulong construction)
+        {
+            foreach (ResortProblem problem in problems ?? Array.Empty<ResortProblem>())
+                if (Array.IndexOf(problem.Things, construction) >= 0)
+                    return problem.Why;
+            return null;
+        }
+    }
+
+    /// <summary>The module's list as it was last read (NativeResort.RefreshProblems).</summary>
+    internal sealed class NativeProblems
+    {
+        private string m_Rows;
+
+        /// <summary>Null until there is a world.</summary>
+        public List<ResortProblem> List { get; private set; }
+
+        /// <returns>True when the list changed.</returns>
+        public bool Refresh(Func<ulong, int> hudLift)
+        {
+            string rows = InternalCalls.Problems_GetList();
+            if (rows == m_Rows)
+                return false;
+            m_Rows = rows;
+            List = rows == null ? null : ProblemList.Parse(rows, hudLift);
+            return true;
+        }
     }
 }

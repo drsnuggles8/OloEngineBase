@@ -30,6 +30,10 @@ namespace OloEngine
                                                    const TArray<FoliageLayer>& layers,
                                                    const ForestPlacements& trees,
                                                    std::span<const ForestCorridor> clearings);
+        // Brings a FromTrees image up to date after `change` (ForestCanopy::Repaint, without a GPU).
+        [[nodiscard]] bool Repaint(glm::vec2 extent, const TArray<FoliageLayer>& layers, const ForestPlacements& trees,
+                                   std::span<const ForestCorridor> clearings, const FoliagePlacement::ClearingChange& change,
+                                   i32 squares);
         [[nodiscard]] static ForestImage FromHabitat(u32 size, const TerrainData& tile,
                                                      glm::vec2 origin, glm::vec3 dimensions,
                                                      const TArray<FoliageLayer>& layers,
@@ -77,14 +81,32 @@ namespace OloEngine
                                    const TArray<FoliageLayer>& layers, const ForestPlacements& trees,
                                    const TArray<Ref<TerrainTile>>& tiles, bool refuseUpload,
                                    std::span<const CanopyLayerTextureSource> layerTextureSources = {});
+        // The published map after a construction edit (#2092): every texel the edit can have changed,
+        // painted again exactly as Prepare paints it, in the texture the terrain already has.
+        //
+        // CanRepaint says whether that covers the edit: not when it changes a clearing on the horizon,
+        // which is painted from the habitat, or when anything but the clearings changed.
+        [[nodiscard]] bool CanRepaint(const TerrainData& terrain, glm::vec3 dimensions) const;
+        // The farthest a crown of these layers paints from its tree, in metres.
+        [[nodiscard]] static f32 CrownReach(const TArray<FoliageLayer>& layers);
+        // `squares` is CrownReach in squares of `change`, rounded up. `trees` holds, in the
+        // generator's order, every tree within twice that of a mark.
+        void Repaint(const TerrainData& terrain, const ForestPlacements& trees, const FoliagePlacement::ClearingChange& change,
+                     i32 squares);
         // Computes the linear mean opaque albedo (rgb) and visibility flag (a = 1 or 0)
         // from a resident GPU Texture2D's mip 0 at `alphaCutoff`, converting native
         // readback formats (RGB8, RG8, R8, RGBA8, float, decoded compressed) cleanly.
         // A failed or unusable readback logs a warning and yields opaque white.
-        [[nodiscard]] static glm::vec4 ComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff);
+        //
+        // `surface` weighs the texels by how much of the plant they are on (#2093): UVs spread evenly
+        // over its surface (FoliageAlphaCoverage::SampleSurfaceUVs). Without it every texel counts
+        // alike, and in an atlas the bark of one stem is as much of the forest as all its needles.
+        [[nodiscard]] static glm::vec4 ComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff,
+                                                                      std::span<const glm::vec2> surface = {});
         // As ComputeTextureMeanFromResident, but std::nullopt when the readback fails,
         // so a caller that records the mean never records a failure as white.
-        [[nodiscard]] static std::optional<glm::vec4> TryComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff);
+        [[nodiscard]] static std::optional<glm::vec4> TryComputeTextureMeanFromResident(const Texture2D& texture, f32 alphaCutoff,
+                                                                                        std::span<const glm::vec2> surface = {});
         // Test hook: the next `count` resident readbacks of a texture whose file name
         // is `textureFileName` fail as a GPU readback can. Count 0 disarms it.
         static void FailResidentReadbacksForTesting(std::string_view textureFileName, u32 count);
@@ -92,11 +114,11 @@ namespace OloEngine
         // Computes the linear mean opaque albedo (rgb) and visibility flag (a = 1 or 0)
         // directly from tightly packed RGBA8 sRGB texels at `alphaCutoff`.
         [[nodiscard]] static glm::vec4 ComputeTextureMeanFromRgba(const u8* rgbaPixels, u64 pixelCount, f32 alphaCutoff);
+        // The same over the texels `surface` names, see ComputeTextureMeanFromResident.
+        [[nodiscard]] static glm::vec4 ComputeSurfaceMeanFromRgba(const u8* rgbaPixels, u32 width, u32 height, f32 alphaCutoff,
+                                                                  std::span<const glm::vec2> surface);
         // Shared bark/trunk material classifier used across disk, eager, and streaming paths.
         [[nodiscard]] static bool IsBarkMaterial(std::string_view materialName, std::string_view texturePath);
-        // Where the trees seen farthest shrink away and the forest's colour takes over, in metres.
-        // Rock drawn farther still has no say: the forest would be bald in between.
-        [[nodiscard]] static glm::vec2 FadeRange(const TArray<FoliageLayer>& layers);
         // Resolves only the layer's card AlbedoPath (or untextured white), without opening
         // or decoding an authored mesh's textures from disk.
         [[nodiscard]] static glm::vec4 ResolveCardAlbedoMean(const FoliageLayer& layer);
@@ -132,10 +154,22 @@ namespace OloEngine
             return m_ResolvedTextureMeans[layerIndex];
         }
         [[nodiscard]] bool HasSameVisibleSurface(const ForestCanopy& other) const;
-        [[nodiscard]] glm::vec4 Parameters(bool horizon) const
-        {
-            return { -1.0f, m_Start, m_End, horizon ? 1.0f : 0.0f };
-        }
+        // What the terrain blends the map in by, TerrainUBO::MacroParams: y and z are the distances of
+        // TreesLeft, and the map covers what the trees leave open (oloTerrainApplyMacroMap), or all
+        // of it everywhere on the horizon.
+        //
+        // The distances are fitted to the ground cover the layers still draw (#2093), so a layer that thins earlier, or stops
+        // at a height on the screen, needs nothing set here. `pixelScale` is
+        // Renderer3D::GetCullPixelScale of the view.
+        [[nodiscard]] glm::vec4 Parameters(bool horizon, f32 pixelScale) const;
+        // The share of the ground the trees of all layers cover at `dist`, of what they cover up close.
+        [[nodiscard]] static f32 DrawnCover(const TArray<FoliageLayer>& layers, f32 pixelScale, f32 dist);
+        // The share of the trees' cover the terrain takes to be left at `dist`, from a view's two distances.
+        // Twin of `trees` in oloTerrainApplyMacroMap (TerrainLayerSampling.glsl).
+        [[nodiscard]] static f32 TreesLeft(glm::vec2 handover, f32 dist);
+        // The two distances for which TreesLeft comes closest to DrawnCover. Rock drawn farther has no say, or the
+        // forest would be bald in between.
+        [[nodiscard]] static glm::vec2 FitHandover(const TArray<FoliageLayer>& layers, f32 pixelScale);
 
       private:
         std::unordered_map<u64, Ref<Texture2D>> m_Maps;
@@ -149,7 +183,10 @@ namespace OloEngine
         u64 m_HeightRevision = 0;
         u64 m_ClearingRevision = 0;
         bool m_ClearsHorizon = false;
-        f32 m_Start = 0.0f;
+        f32 m_Start = 0.0f; // the hand-over of a view without a pixel scale
         f32 m_End = 0.0f;
+        // The last view's, because a frame asks once for every terrain tile.
+        mutable f32 m_HandoverPixelScale = -1.0f;
+        mutable glm::vec2 m_Handover{ 0.0f };
     };
 } // namespace OloEngine

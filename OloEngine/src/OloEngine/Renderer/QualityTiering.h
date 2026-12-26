@@ -2,6 +2,7 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Renderer/MaterialFiltering.h"
+#include "OloEngine/Renderer/MountainShadeQuality.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
 
@@ -82,6 +83,10 @@ namespace OloEngine
         // Material texture anisotropy (issue #2168), see
         // RendererSettings::MaterialAnisotropy.
         u32 MaterialAnisotropy = kMaterialAnisotropyDefault;
+        // Shade between mountains (issue #2173), applied to RendererSettings like the
+        // bias above. The Low tier keeps it: one texture read, and it is the only
+        // shadow that tier has.
+        MountainShadeQuality MountainShade = MountainShadeQuality::High;
 
         // Realtime DDGI (issue #632). Applied to RendererSettings via
         // ApplyTieringToRendererSettings — one-directional (not part of the

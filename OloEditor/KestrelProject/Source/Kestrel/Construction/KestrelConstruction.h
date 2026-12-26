@@ -6,17 +6,21 @@
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 
 #include "OloEngine/Content/ContentDatabase.h"
+#include "OloEngine/Core/Ref.h"
 #include "OloEngine/Project/GameModule/GameCommands.h"
 
 #include <array>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace OloEngine
 {
     class CanonicalHasher;
+    class Entity;
     class GameModuleRegistry;
+    class MeshSource;
     class Scene;
 } // namespace OloEngine
 
@@ -129,6 +133,11 @@ namespace Kestrel::Construction
         }
     };
 
+    // Why something that is not green takes no guests, one sentence; empty for green.
+    [[nodiscard]] std::string_view Describe(Lifecycle status);
+    // The same for the temporary closures of a green one: "Closed for now: weather."; empty without any.
+    [[nodiscard]] std::string DescribeClosures(u32 closures);
+
     // What a placement would cost and rely on, or why it is refused.
     struct PlacementQuote
     {
@@ -188,6 +197,8 @@ namespace Kestrel::Construction
     // process, as there is one build tool.
     [[nodiscard]] OloEngine::TArray<GroundPad>& PreviewPads();
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
+    // Gives a drawn building the one LOD chain all buildings of its model share.
+    void ShareLods(OloEngine::Scene& scene, OloEngine::Entity building, const OloEngine::Ref<OloEngine::MeshSource>& model);
     void RegisterSiteSetup(OloEngine::GameModuleRegistry& registry);
     void StartWorld(OloEngine::Scene& scene);
     void RebaseWorld(OloEngine::Scene& scene, const glm::vec3& shift);

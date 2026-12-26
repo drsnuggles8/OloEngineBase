@@ -19,6 +19,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -1339,6 +1340,12 @@ namespace Kestrel::Tests
         EXPECT_EQ(asks(hut), G::FoodStopState::Open);
         EXPECT_EQ(asks(restaurant), G::FoodStopState::Served);
         EXPECT_EQ(served(), hut);
+        // Its panel and the list of problems say so (#2177); the hut has nothing to say.
+        const auto told = Problems::About(*m_Scene, restaurant);
+        ASSERT_EQ(told.Num(), 1);
+        EXPECT_EQ(told[0].Cause, Problems::Cause::NoGuests);
+        EXPECT_EQ(told[0].Why.ToView(), G::Describe(G::FoodStopState::Served, G::FindFoodStop(*m_Scene, 200.0f, 60.0f, restaurant).Metres));
+        EXPECT_TRUE(Problems::About(*m_Scene, hut).IsEmpty());
 
         Apply(*m_Scene, C::kClose, C::ObjectCommand{ hut });
         EXPECT_EQ(asks(restaurant), G::FoodStopState::Open);

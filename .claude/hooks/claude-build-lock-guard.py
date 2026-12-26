@@ -90,6 +90,19 @@ BUILD_PATTERNS = (
     ),
     ("ninja", re.compile(_STATEMENT + _PATH + r"ninja(?:\.exe)?(?![\w.\-])", re.IGNORECASE)),
     ("msbuild", re.compile(_STATEMENT + _PATH + r"msbuild(?:\.exe)?(?![\w.\-])", re.IGNORECASE)),
+    # The C# scripts. `run` and `test` build first unless told not to. `restore`,
+    # `--version` and `dotnet some.dll` build nothing.
+    (
+        "dotnet build",
+        re.compile(
+            # The installed path has a space in it, so it is always quoted.
+            r"(?:" + _STATEMENT + _PATH + r"|&\s*[\"'][^\"'\r\n]*[\\/])"
+            + r"dotnet(?:\.exe)?[\"']?\s+"
+            + r"(?:(?:build|publish|pack|msbuild)(?![\w.\-])"
+            + r"|(?:run|test)(?![\w.\-])(?![^\r\n;|&]*--no-build(?![\w.\-])))",
+            re.IGNORECASE,
+        ),
+    ),
 )
 
 # Splits a command into shell statements. Used so the exemption below is decided
@@ -278,6 +291,20 @@ SELF_TEST_CASES = (
     ("msbuild OloEngine.sln /p:Configuration=Debug", True),
     ("& 'D:\\tools\\ninja.exe' -j6", True),
     ("CMAKE --BUILD build", True),
+    # Script builds: a session ran these beside the queue for two days (2026-12-25).
+    ("dotnet build Scripts.csproj -c Release -o C:/tmp/out", True),
+    ("cd OloEditor/KestrelProject && dotnet build --nologo", True),
+    ("& 'C:\\Program Files\\dotnet\\dotnet.exe' build a.csproj", True),
+    ("dotnet publish a.csproj", True),
+    ("dotnet test a.csproj", True),
+    ("dotnet test a.csproj --no-build", False),
+    ("dotnet test a.csproj; echo --no-build", True),
+    ("dotnet --version", False),
+    ("dotnet restore a.csproj", False),
+    ("dotnet tools/report.dll build", False),
+    ("Get-Process -Name dotnet", False),
+    ('rg -n "dotnet build" docs/', False),
+    ("pwsh -NoProfile -File " + LOCK_SCRIPT + " -Command 'dotnet build a.csproj'", False),
     # A non-building leader must not exempt the statements after it.
     ('rg -n "cmake --build" docs/; cmake --build build --parallel 6', True),
     ("git log --oneline -5 && ninja -j6", True),

@@ -232,7 +232,7 @@ namespace Kestrel::Patrol
             if (IsRescue(task))
             {
                 if (task.Subject != 0)
-                    (void)Guests::EvacuateInjured(watch.World, task.Subject, task.ReachedAt - task.ReportedAt);
+                    (void)Guests::EvacuateInjured(watch.World, task.Subject, task.ReachedAt - task.ReportedAt, task.DoneAt);
                 return;
             }
             const auto at = std::lower_bound(patrol.Controls.begin(), patrol.Controls.end(), task.Subject, [](const ControlRecord& record, u64 key)
@@ -742,6 +742,23 @@ namespace Kestrel::Patrol
             return false;
         const RunSweep* run = FindRun(patrol, segment);
         return !run || run->State != SweepState::Swept;
+    }
+
+    std::string_view Describe(SweepState state, bool held)
+    {
+        switch (state)
+        {
+            case SweepState::Closed:
+            case SweepState::Swept:
+                break;
+            case SweepState::Pending:
+                return held ? "It waits for the patrol's opening sweep." : "Nobody has checked it today, so more guests get hurt.";
+            case SweepState::Sweeping:
+                return held ? "The patrol sweeps it now, then it opens." : "The patrol sweeps it now.";
+            case SweepState::Count:
+                break;
+        }
+        return {};
     }
 
     Help HelpOf(const Task& task)

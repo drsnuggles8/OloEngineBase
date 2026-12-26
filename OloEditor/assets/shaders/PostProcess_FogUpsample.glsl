@@ -100,6 +100,7 @@ float linearizeDepth(float d)
 // Prevents fog bleeding across depth discontinuities (object silhouettes).
 // ---------------------------------------------------------------------------
 #include "include/FogSurfaceDepth.glsl"
+#include "include/FogCommon.glsl"
 
 vec4 bilateralUpsampleFog(vec2 uv)
 {
@@ -169,7 +170,7 @@ void main()
     float transmittance = fog.a;
 
     // Composite: scene * transmittance + inscattered light
-    vec3 result = sceneColor * transmittance + inscatter;
+    vec3 result = sceneColor * fogColourTransmittance(transmittance) + inscatter;
 
     o_Color = vec4(result, 1.0);
 }

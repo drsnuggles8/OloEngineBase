@@ -341,7 +341,7 @@ namespace Kestrel
         Guests::RoutingCache AheadRouting;
 
         OLO_SERIALIZE(Skip)
-        std::array<u64, 6> AheadKey{ ~0ull, ~0ull, ~0ull, ~0ull, ~0ull, ~0ull };
+        std::array<u64, 7> AheadKey{ ~0ull, ~0ull, ~0ull, ~0ull, ~0ull, ~0ull, ~0ull };
 
         OLO_SERIALIZE(Skip)
         u64 Revision = 0;

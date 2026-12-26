@@ -55,6 +55,9 @@ namespace Kestrel::Snow
 
     bool IsGoodFirstWinter(const Climate::RegionalNormals& normals, u64 seed, f32 altitudeMetres, const RunNeed& need)
     {
+        const auto opening = PreviewFirstWinter(normals, seed, altitudeMetres, { need.OpenMm * kOpeningDayReservePercent / 100, need.CloseMm * kOpeningDayReservePercent / 100 });
+        if (opening.OpensAfter != 0)
+            return false;
         const auto winter = PreviewFirstWinter(normals, seed, altitudeMetres, { need.OpenMm * kGoodWinterReserve, need.CloseMm * kGoodWinterReserve });
         return winter.OpensAfter && *winter.OpensAfter <= kGoodWinterOpensAfter && winter.OpenDays >= kGoodWinterOpenDays;
     }

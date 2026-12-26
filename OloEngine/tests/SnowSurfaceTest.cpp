@@ -373,6 +373,30 @@ TEST(SnowSurfaceShader, RepeatsTheTileSizesAndTheCoverCurve)
     EXPECT_NE(ShaderSource("SnowSurfaceMap.glsl").find("min(cover.x, 1.6 * oloSnowStateTap(cell, cells, 0.0).x)"), std::string::npos);
 }
 
+// The drift spreads the simulated depth (issue #2173): 0.5 changes nothing, a groomed run
+// keeps what the simulation says, and nothing makes snow where there is none.
+TEST(SnowSurfaceShader, TheDriftSpreadsTheSimulatedSnowAndAddsNone)
+{
+    const auto surface = ShaderSource("SnowSurface.glsl");
+    const std::string drifted = "ground.Depth *= exp2(OLO_SNOW_DRIFT_DOUBLINGS * (place.Drift - 0.5) * (1.0 - smoothstep(0.23, 0.46, ground.Groomed)));";
+    const auto spread = surface.find(drifted);
+    ASSERT_NE(spread, std::string::npos);
+    // Bare ground has returned before it, and the cover is worked out after it.
+    const auto bare = surface.find("if (ground.Depth <= 0.0)");
+    ASSERT_NE(bare, std::string::npos);
+    EXPECT_LT(bare, spread);
+    EXPECT_GT(surface.find("oloSnowCoverage(ground.Depth, halfCover, roughGround) * shed"), spread);
+    EXPECT_NE(surface.find("oloSnowCoverage(ground.Depth, halfCover, roughGround) * shed"), std::string::npos);
+    // It slides off by the finest slope there is, not by the 30 m ground's.
+    EXPECT_NE(surface.find("smoothstep(holds - outline, holds + outline, place.Footing.y)"), std::string::npos);
+
+    const f32 doublings = ShaderConstant(surface, "OLO_SNOW_DRIFT_DOUBLINGS");
+    EXPECT_NEAR(std::exp2(doublings * 0.5f), 4.9f, 0.1f) << "a full gully holds five times what fell";
+    EXPECT_NEAR(ShaderConstant(surface, "OLO_SNOW_STAND_SHARE"), 0.8f, 1e-6f);
+    // A terrain without a form.
+    EXPECT_NE(ShaderSource("TerrainRelief.glsl").find("textureGrad(u_TerrainSharesMap, uv, uvDx, uvDy).a : 0.5;"), std::string::npos);
+}
+
 // Beyond the last tree the forest is a colour on the ground. Its share of snow is a
 // curve fitted to the trees' own rule, integrated here over a crown.
 TEST(SnowSurfaceShader, TheFarForestMatchesTheMeanTree)

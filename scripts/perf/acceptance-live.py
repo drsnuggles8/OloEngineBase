@@ -170,7 +170,9 @@ def main() -> int:
     while True:
         try:
             summary = client.tool("olo_scene_summary")
-            if scene_name in json.dumps(summary):
+            # The active scene by its own name (a loaded scene is named after its file), not the
+            # name anywhere in the reply: a path or another field can hold it while another scene is open.
+            if summary.get("hasActiveScene") and summary.get("name") == scene_name:
                 break
         except RuntimeError:
             pass

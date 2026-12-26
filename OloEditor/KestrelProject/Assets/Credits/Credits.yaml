@@ -23,13 +23,13 @@ Attributions:
     SourceUrl: "https://doi.org/10.48677/5f1a1cd9-1690-4b48-87ba-81016ce006fd"
     Licence: "Creative Commons Attribution 4.0 International"
     LicenceUrl: "https://creativecommons.org/licenses/by/4.0/"
-    Data: Assets/Menu/NOTICE.txt
+    Data: Assets/Terrain/SliceValley/NOTICE.txt
   - Subject: Alpine turf (the grain of open ground)
     Notice: "Data source: Bundesamt für Eich- und Vermessungswesen (BEV), Digitales Orthophoto Farbe und Infrarot (DOP RGBI), Operat 2024260, flown 30 July 2024, CC BY 4.0. KESTREL took the brightness of eight patches of turf from it, evened it out and joined the pieces into a repeating tile."
     SourceUrl: "https://doi.org/10.48677/01499a91-34b3-4a14-a728-89a0bd397529"
     Licence: "Creative Commons Attribution 4.0 International"
     LicenceUrl: "https://creativecommons.org/licenses/by/4.0/"
-    Data: Assets/Menu/NOTICE.txt
+    Data: Assets/Terrain/SliceValley/NOTICE.txt
   - Subject: Monthly climate inputs (Zell am See and Schmittenhöhe)
     Notice: "Data source: GeoSphere Austria, CC BY 4.0. KESTREL aggregated the 1961–1990 monthly observations and converted humidity to a fraction."
     SourceUrl: "https://doi.org/10.60669/923n-p390"
@@ -381,6 +381,23 @@ Assets:
   - {Path: Materials/Library/TrimVehicleNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimVehicleORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimVehicleORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  # Painted by Tools/Valley/build_road_snow.py from seeded noise.
+  - {Path: Materials/ValleyRoad/CircleColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/CircleColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/CircleNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/CircleNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/LaneColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/LaneColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/LaneNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/LaneNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/RoadColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/RoadColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/RoadNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/RoadNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/YardColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/YardColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/YardNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/YardNormal.png.oloimport, Licence: KESTREL-Proprietary}
   - Path: Models/Buildings/Church/
     Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Farmhouse/
@@ -554,6 +571,30 @@ Assets:
     Licence: Copernicus-DEM-GLO-30
     Notice: Terrain/SliceValley/NOTICE.txt
     Credit: ["Terrain elevation (the vertical-slice valley)"]
+  # Made from both elevation sources: tools/kestrel-terrain/build_form.py.
+  - Path: Terrain/SliceValley/Horizon/
+    Licence: CC-BY-4.0
+    Notice: Terrain/SliceValley/NOTICE.txt
+    Credit: ["Mountain form (ridges, rock faces and the mountains around the valley)", "Terrain elevation (the vertical-slice valley)"]
+  - Path: Terrain/SliceValley/SliceValley_Relief.png
+    Licence: CC-BY-4.0
+    Notice: Terrain/SliceValley/NOTICE.txt
+    Credit: ["Mountain form (ridges, rock faces and the mountains around the valley)", "Terrain elevation (the vertical-slice valley)"]
+  - Path: Terrain/SliceValley/SliceValley_Form.png
+    Licence: CC-BY-4.0
+    Notice: Terrain/SliceValley/NOTICE.txt
+    Credit: ["Mountain form (ridges, rock faces and the mountains around the valley)"]
+  - Path: Terrain/SliceValley/SliceValley_Cover.png
+    Licence: CC-BY-4.0
+    Notice: Terrain/SliceValley/NOTICE.txt
+    Credit: ["Mountain form (ridges, rock faces and the mountains around the valley)"]
+  # The turf in it is a photograph: tools/kestrel-terrain/build_ground_detail.py.
+  - Path: Terrain/SliceValley/Ground_Fields.png
+    Licence: CC-BY-4.0
+    Notice: Terrain/SliceValley/NOTICE.txt
+    Credit: ["Alpine turf (the grain of open ground)"]
+  - Path: Terrain/SliceValley/Ground_Slopes.png
+    Licence: KESTREL-Proprietary
   - Path: Terrain/SliceValley/README.md
     Licence: KESTREL-Proprietary
   - Path: Terrain/SliceValley/SliceValley.terrain.json

@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -109,6 +110,156 @@ namespace OloEngine::Tests
             for (u32 x = 0; x < 65; ++x)
                 slope.Add(static_cast<f32>(x) * 0.01f);
         check(*TerrainData::FromCPUHeights(65, std::move(slope)), false);
+    }
+
+    // #2093: round patches read as spots from the strategy camera. This mask runs its edges down the
+    // slope, keeps the ribs wooded and breaks into groups at the tree line.
+    TEST(Forest, AMaskThatFollowsTheTerrainShapesItsEdgesByTheGround)
+    {
+        struct Tile
+        {
+            TArray<f32> Heights;
+            ForestGround Ground;
+        };
+        constexpr u32 posts = 257u;
+        const auto tile = [](f32 extent, glm::vec2 origin, auto&& metres)
+        {
+            constexpr f32 scale = 4000.0f;
+            Tile result;
+            for (u32 z = 0; z < posts; ++z)
+                for (u32 x = 0; x < posts; ++x)
+                    result.Heights.Add(metres(origin.x + extent * static_cast<f32>(x) / (posts - 1u),
+                                              origin.y + extent * static_cast<f32>(z) / (posts - 1u)) /
+                                       scale);
+            result.Ground = { .Heights = { result.Heights.GetData(), static_cast<sizet>(result.Heights.Num()) },
+                              .Resolution = posts,
+                              .Origin = origin,
+                              .Size = { extent, extent, scale } };
+            return result;
+        };
+        ForestMask mask{ .Seed = 1734, .PatchMetres = 340.0f, .FollowsTerrain = true };
+        ASSERT_TRUE(mask.IsValid());
+        ForestMask round = mask;
+        round.FollowsTerrain = false;
+
+        // On a slope the forest changes slower downhill (+X) than across; on flat ground there is no such way.
+        const auto change = [&](const ForestGround& ground, glm::vec2 step)
+        {
+            f64 sum = 0.0;
+            for (f32 z = 400.0f; z < 3600.0f; z += 23.0f)
+                for (f32 x = 400.0f; x < 3600.0f; x += 23.0f)
+                    sum += std::abs(mask.At(glm::vec2(x, z) + step, ground).Field - mask.At({ x, z }, ground).Field);
+            return sum;
+        };
+        const auto slope = tile(4000.0f, {}, [](f32 x, f32)
+                                { return 0.6f * x; });
+        EXPECT_LT(change(slope.Ground, { 150.0f, 0.0f }), 0.8 * change(slope.Ground, { 0.0f, 150.0f }));
+        EXPECT_GT(change({}, { 150.0f, 0.0f }), 0.9 * change({}, { 0.0f, 150.0f }));
+
+        // Halfway to the tree line about as many trees stand as in the round patches, but in groups:
+        // most places are full or empty instead of all being half.
+        f64 grouped = 0.0;
+        f64 even = 0.0;
+        u32 partial = 0;
+        u32 evenPartial = 0;
+        u32 places = 0;
+        const auto between = [](f32 share)
+        { return share > 0.05f && share < 0.95f ? 1u : 0u; };
+        for (f32 z = 5.0f; z < 4000.0f; z += 17.0f)
+            for (f32 x = 5.0f; x < 4000.0f; x += 17.0f)
+            {
+                const f32 share = mask.At({ x, z }, slope.Ground).Share(0.5f);
+                const f32 evenShare = round.At({ x, z }).Share(0.5f);
+                grouped += share;
+                even += evenShare;
+                partial += between(share);
+                evenPartial += between(evenShare);
+                ++places;
+            }
+        EXPECT_NEAR(grouped / places, even / places, 0.08);
+        EXPECT_LT(partial * 2u, evenPartial);
+        EXPECT_FLOAT_EQ(mask.At({ 700.0f, 900.0f }, slope.Ground).Share(0.0f), 0.0f);
+
+        // The ribs of a fluted slope carry more trees than its gullies.
+        const auto fluted = tile(4000.0f, {}, [](f32 x, f32 z)
+                                 { return 400.0f + 0.6f * x + 15.0f * std::cos(z * glm::two_pi<f32>() / 200.0f); });
+        f64 ribs = 0.0;
+        f64 gullies = 0.0;
+        for (f32 z = 400.0f; z < 3600.0f; z += 200.0f)
+            for (f32 x = 400.0f; x < 3600.0f; x += 11.0f)
+            {
+                ribs += mask.Weight({ x, z }, fluted.Ground);
+                gullies += mask.Weight({ x, z + 100.0f }, fluted.Ground);
+            }
+        EXPECT_GT(ribs, 1.2 * gullies);
+
+        // Two tiles agree along the edge they share, each with its own half of the ground.
+        const auto hills = [](f32 x, f32 z)
+        { return 700.0f + 200.0f * std::sin(x / 310.0f) * std::cos(z / 270.0f) + 0.2f * x; };
+        const auto west = tile(2000.0f, {}, hills);
+        const auto east = tile(2000.0f, { 2000.0f, 0.0f }, hills);
+        for (f32 z = 0.0f; z <= 2000.0f; z += 7.0f)
+            ASSERT_NEAR(mask.At({ 2000.0f, z }, west.Ground).Field, mask.At({ 2000.0f, z }, east.Ground).Field, 0.04f) << z;
+
+        // An opening is clear in the whole painted circle and uneven only outside it.
+        mask.Openings.Add(glm::vec3(2000.0f, 2000.0f, 150.0f));
+        u32 uneven = 0;
+        for (f32 angle = 0.0f; angle < glm::two_pi<f32>(); angle += 0.05f)
+            for (f32 distance = 0.0f; distance < 300.0f; distance += 3.0f)
+            {
+                const f32 open = mask.At(glm::vec2(2000.0f) + distance * glm::vec2(std::cos(angle), std::sin(angle))).Open;
+                if (distance <= 120.0f)
+                    ASSERT_FLOAT_EQ(open, 0.0f) << angle << ' ' << distance;
+                if (distance > 225.0f)
+                    ASSERT_FLOAT_EQ(open, 1.0f) << angle << ' ' << distance;
+                uneven += distance > 150.0f && open < 1.0f;
+            }
+        EXPECT_GT(uneven, 0u);
+
+        // Without patches there is no edge to shape.
+        mask.PatchMetres = 0.0f;
+        EXPECT_FALSE(mask.IsValid());
+        // The round mask is what it was.
+        EXPECT_FLOAT_EQ(round.Weight({ 1234.0f, 567.0f }),
+                        glm::smoothstep(0.26f, 0.54f, FoliagePlacement::ClumpField(1234.0f, 567.0f, 340.0f, 1734u)));
+    }
+
+    // A graded piste must not move the trees around it, so the mask reads the ground of the recipe.
+    TEST(Forest, AMaskThatFollowsTheTerrainReadsTheAuthoredGround)
+    {
+        const auto dir = TempDir("recipe-follows");
+        TArray<u8> pixels;
+        for (u32 z = 0; z < 257u; ++z)
+            for (u32 x = 0; x < 257u; ++x)
+                pixels.Add(static_cast<u8>(x / 2u + 32u));
+        ASSERT_NE(stbi_write_png((dir / "centre.png").string().c_str(), 257, 257, 1, pixels.GetData(), 257), 0);
+        const auto path = dir / "local.terrain.json";
+        const auto write = [&](std::string_view follows)
+        {
+            std::ofstream(path) << R"({"Terrain":{"Heightmap":"centre.png","Forest":{"PatchMetres":20,"Seed":7,"CasterDistance":68,)"
+                                << follows << R"("Openings":[]}}})";
+        };
+        write("");
+        auto plain = TerrainRecipe::Read(path);
+        ASSERT_TRUE(plain && plain->Forest);
+        EXPECT_FALSE(plain->Forest->FollowsTerrain);
+        write(R"("FollowsTerrain":"yes",)");
+        EXPECT_FALSE(TerrainRecipe::Read(path));
+        write(R"("FollowsTerrain":true,)");
+        auto field = TerrainData::LoadResident(path);
+        ASSERT_TRUE(field && field->GetRecipe() && field->GetRecipe()->Forest);
+        EXPECT_TRUE(field->GetRecipe()->Forest->FollowsTerrain);
+        EXPECT_FALSE(*field->GetRecipe()->Forest == *plain->Forest);
+        ASSERT_EQ(field->GetForestGroundResolution(), 257u);
+
+        const auto before = FoliagePlacement::SnapshotMasks(nullptr, field.get());
+        ASSERT_EQ(before.Ground.Num(), 257 * 257);
+        TArray<f32> flat;
+        flat.Init(0.5f, 40 * 40);
+        ASSERT_TRUE(field->ReplaceRegion(100, 100, 40, 40, { flat.GetData(), static_cast<sizet>(flat.Num()) }));
+        const auto after = FoliagePlacement::SnapshotMasks(nullptr, field.get());
+        ASSERT_EQ(after.Ground.Num(), before.Ground.Num());
+        EXPECT_EQ(std::memcmp(after.Ground.GetData(), before.Ground.GetData(), static_cast<sizet>(before.Ground.Num()) * sizeof(f32)), 0);
     }
 
     TEST(Forest, TransactionReplacementCutsThirtyMetresAndUndoRestoresEveryCrown)
@@ -647,7 +798,7 @@ namespace OloEngine::Tests
             for (f32 distance = kFadeStart; distance <= kViewDistance; distance += 50.0f)
             {
                 const f32 drawn = trees(distance) / before;
-                const f32 assumed = std::pow(1.0f - glm::smoothstep(kFadeStart, kViewDistance, distance), 1.8f);
+                const f32 assumed = ForestCanopy::TreesLeft({ kFadeStart, kViewDistance }, distance);
                 const f32 colour = (1.0f - assumed) / std::max(1.0f - assumed * forest, 1e-4f);
                 const f32 cover = 1.0f - (1.0f - drawn * forest) * (1.0f - colour * forest);
                 EXPECT_NEAR(cover / forest, 1.0f, 0.06f) << "at " << distance << " m in a forest that covers " << forest;
@@ -667,9 +818,22 @@ namespace OloEngine::Tests
         rock.FadeStartDistance = 3010.0f;
         rock.ViewDistance = 3500.0f;
         layers.Add(rock);
-        EXPECT_EQ(ForestCanopy::FadeRange(layers), glm::vec2(2200.0f, 3000.0f));
+        const TArray<FoliageLayer> alone{ layers[0] };
+        const glm::vec2 trees = ForestCanopy::FitHandover(alone, 0.0f);
+        EXPECT_GT(trees.x, 1000.0f);
+        EXPECT_LT(trees.y, 3400.0f);
+        EXPECT_EQ(ForestCanopy::FitHandover(layers, 0.0f), trees);
+        // Nor has the grass around the camera, however dense.
+        FoliageLayer grass = Species();
+        grass.CoverRadius = 80.0f;
+        grass.Density = 16.0f;
+        grass.FadeStartDistance = 55.0f;
+        grass.ViewDistance = 80.0f;
+        layers.Add(grass);
+        EXPECT_EQ(ForestCanopy::FitHandover(layers, 0.0f), trees);
+        // The control: a layer of the forest does count.
         layers[1].FollowsForest = true;
-        EXPECT_EQ(ForestCanopy::FadeRange(layers), glm::vec2(3010.0f, 3500.0f));
+        EXPECT_GT(ForestCanopy::FitHandover(layers, 0.0f).y, trees.y + 100.0f);
     }
 
     TEST(Forest, CanopyReliefRampsSmoothlyAndTransformsByNormalMatrix)
@@ -1030,5 +1194,117 @@ namespace OloEngine::Tests
         EXPECT_NEAR(rg8.g, 64.0f / 255.0f, kTolerance) << "RG8 samples its second channel as green, not alpha";
         EXPECT_NEAR(rg8.b, 0.0f, kTolerance);
         EXPECT_NEAR(rg8.a, 1.0f, kTolerance) << "RG8 samples alpha 1, so the cutoff discards nothing";
+    }
+
+    TEST(Forest, TheCanopyTakesOverWhatTheTreesLeave)
+    {
+        // The three species of the start mountain as they are authored, and with an earlier curve and a
+        // least height on the screen.
+        const auto species = [](f32 density, f32 low, f32 high)
+        {
+            FoliageLayer layer;
+            layer.Density = density;
+            layer.MinHeight = low;
+            layer.MaxHeight = high;
+            layer.MinScale = layer.MaxScale = 1.0f;
+            layer.ViewDistance = 1400.0f;
+            layer.FadeStartDistance = 900.0f;
+            layer.UseDensityLod = true;
+            layer.DensityLodStartDistance = 550.0f;
+            layer.DensityLodEndDistance = 1350.0f;
+            layer.DensityLodMinFraction = 0.35f;
+            layer.DensityLodMaxScale = 1.25f;
+            return layer;
+        };
+        const TArray<FoliageLayer> authored{ species(0.009f, 11.0f, 24.0f), species(0.003f, 10.0f, 22.0f), species(0.003f, 8.0f, 18.0f) };
+        auto earlier = authored;
+        for (auto& layer : earlier)
+        {
+            layer.DensityLodStartDistance = 300.0f;
+            layer.DensityLodEndDistance = 1000.0f;
+            layer.DensityLodMinFraction = 0.3f;
+            layer.DensityLodMaxScale = 1.35f;
+            layer.FadeStartDistance = 800.0f;
+            layer.ViewDistance = 1300.0f;
+            layer.MinScreenHeight = 14.0f;
+        }
+        auto plain = authored;
+        for (auto& layer : plain)
+            layer.UseDensityLod = false;
+        // The start valley's spruces: they shrink away instead of dissolving.
+        auto solid = authored;
+        for (auto& layer : solid)
+        {
+            layer.LodSolidFade = true;
+            layer.DensityLodEndDistance = 2600.0f;
+            layer.DensityLodMinFraction = 0.30f;
+            layer.FadeStartDistance = 2200.0f;
+            layer.ViewDistance = 3000.0f;
+        }
+
+        constexpr f32 kPixelScale = 1303.7f;
+        for (const TArray<FoliageLayer>* layers : std::array<const TArray<FoliageLayer>*, 4>{ &authored, &earlier, &plain, &solid })
+        {
+            const glm::vec2 ends = ForestCanopy::FitHandover(*layers, kPixelScale);
+            ASSERT_LT(ends.x, ends.y);
+            EXPECT_FLOAT_EQ(ForestCanopy::DrawnCover(*layers, kPixelScale, 50.0f), 1.0f);
+            const f32 gone = (*layers)[0].ViewDistance + 100.0f;
+            EXPECT_FLOAT_EQ(ForestCanopy::DrawnCover(*layers, kPixelScale, gone), 0.0f);
+            for (f32 dist = 0.0f; dist < gone; dist += 7.0f)
+            {
+                // As oloTerrainApplyMacroMap adds the colour to the trees it assumes, in a forest that covers half the ground.
+                constexpr f32 kForest = 0.5f;
+                const f32 assumed = ForestCanopy::TreesLeft(ends, dist);
+                const f32 colour = (1.0f - assumed) / (1.0f - assumed * kForest);
+                const f32 drawn = ForestCanopy::DrawnCover(*layers, kPixelScale, dist);
+                const f32 cover = 1.0f - (1.0f - drawn * kForest) * (1.0f - colour * kForest);
+                EXPECT_NEAR(cover / kForest, 1.0f, 0.09f) << "the forest is thinner or thicker at " << dist << " m";
+            }
+        }
+        const glm::vec2 today = ForestCanopy::FitHandover(authored, kPixelScale);
+        EXPECT_LT(ForestCanopy::FitHandover(earlier, kPixelScale).x, today.x);
+        // Half the lines on the screen: trees stop sooner, and the canopy is there sooner.
+        EXPECT_LT(ForestCanopy::FitHandover(earlier, 0.5f * kPixelScale).y, ForestCanopy::FitHandover(earlier, kPixelScale).y);
+        // Nothing to hand over from.
+        EXPECT_GT(ForestCanopy::FitHandover({}, kPixelScale).y, 0.0f);
+    }
+
+    TEST(Forest, TheCanopyIsTheColourOfThePlantsSurfaceAndNotOfItsAtlas)
+    {
+        // An atlas with bark on its left half and needles on its right, cut out of the lower part.
+        constexpr u32 kAtlas = 64;
+        TArray<u8> pixels;
+        for (u32 y = 0; y < kAtlas; ++y)
+            for (u32 x = 0; x < kAtlas; ++x)
+            {
+                const bool bark = x < kAtlas / 2u;
+                pixels.Add(bark ? 180 : 20);
+                pixels.Add(bark ? 60 : 160);
+                pixels.Add(20);
+                pixels.Add(y < kAtlas / 4u && !bark ? 0 : 255);
+            }
+        // Nineteen twentieths of the tree is needles.
+        TArray<glm::vec2> surface;
+        for (u32 i = 0; i < 2000; ++i)
+        {
+            const f32 along = static_cast<f32>(i % 97) / 97.0f;
+            const f32 up = static_cast<f32>(i % 89) / 89.0f;
+            surface.Add(i % 20u == 0u ? glm::vec2(0.5f * along, up) : glm::vec2(0.5f + 0.5f * along, up));
+        }
+        const std::span<const glm::vec2> samples(surface.GetData(), static_cast<sizet>(surface.Num()));
+        const auto atlas = ForestCanopy::ComputeTextureMeanFromRgba(pixels.GetData(), kAtlas * kAtlas, 0.5f);
+        const auto plant = ForestCanopy::ComputeSurfaceMeanFromRgba(pixels.GetData(), kAtlas, kAtlas, 0.5f, samples);
+        TArray<glm::vec2> needles{ { 0.75f, 0.9f } };
+        const auto green = ForestCanopy::ComputeSurfaceMeanFromRgba(pixels.GetData(), kAtlas, kAtlas, 0.5f, { needles.GetData(), 1 });
+        EXPECT_GT(atlas.r, atlas.g) << "the atlas alone makes a brown forest";
+        EXPECT_GT(plant.g, 4.0f * plant.r);
+        EXPECT_NEAR(plant.g, green.g, 0.1f * green.g);
+        // Tiled UVs repeat, and a surface that is all cut away falls back to the texture.
+        TArray<glm::vec2> tiled{ { 7.75f, -3.1f } };
+        const auto repeated = ForestCanopy::ComputeSurfaceMeanFromRgba(pixels.GetData(), kAtlas, kAtlas, 0.5f, { tiled.GetData(), 1 });
+        EXPECT_TRUE(Math::BitwiseEqual(repeated, green));
+        TArray<glm::vec2> cutAway{ { 0.75f, 0.1f } };
+        const auto fallback = ForestCanopy::ComputeSurfaceMeanFromRgba(pixels.GetData(), kAtlas, kAtlas, 0.5f, { cutAway.GetData(), 1 });
+        EXPECT_TRUE(Math::BitwiseEqual(fallback, atlas));
     }
 } // namespace OloEngine::Tests
