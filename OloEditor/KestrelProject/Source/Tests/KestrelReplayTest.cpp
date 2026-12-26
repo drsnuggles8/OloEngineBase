@@ -39,7 +39,9 @@
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Playtest/MenuFlow.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
+#ifdef OLO_PLATFORM_WINDOWS // the shell and its saves are built only there
 #include "Kestrel/Playtest/ResortSaves.h"
+#endif
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
@@ -2075,6 +2077,7 @@ namespace Kestrel::Tests
         resumed->OnRuntimeStop();
     }
 
+#ifdef OLO_PLATFORM_WINDOWS // ResortSaves is built only there, like the shell
     // The autosave's minutes run in a pause (#2164), and a paused world is saved only once something
     // was built, changed or paid since its last save.
     class KestrelPausedAutosave : public ::testing::Test
@@ -2207,6 +2210,7 @@ namespace Kestrel::Tests
         for (auto& world : worlds)
             world->OnRuntimeStop();
     }
+#endif
 
     // Continue in the game (#2163): the start valley, played, saved and loaded over a fresh copy of its
     // scene. The simulated snow is in the digest; what the ground is drawn with is not, and it was lost:
