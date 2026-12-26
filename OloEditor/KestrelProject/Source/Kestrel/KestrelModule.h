@@ -46,5 +46,7 @@ namespace Kestrel
     //     block (#2283).
     // 20: guests 3 (their way in and out and the coaches' runs, #2209). It was planned as 18,
     //     a number no build on master ever wrote.
-    inline constexpr u32 kSaveVersion = 20;
+    // 21: guests 4 (why a guest stands about, and its breaks because of a queue) and economy 3
+    //     (word of mouth, #2293).
+    inline constexpr u32 kSaveVersion = 21;
 } // namespace Kestrel

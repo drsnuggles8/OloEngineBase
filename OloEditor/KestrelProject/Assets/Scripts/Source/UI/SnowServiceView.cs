@@ -30,7 +30,7 @@ namespace Kestrel.UI
         private int[] m_Units, m_Wet;
         private long[] m_Cost;
         private uint[] m_Cover;
-        private int[] m_Snow, m_OpensAt;
+        private int[] m_Snow, m_OpensAt, m_OpensIn;
         private int m_Count;
         public ulong Version { get; private set; }
 
@@ -51,6 +51,7 @@ namespace Kestrel.UI
             m_Count = Math.Min(m_Count, GameState.ReadColumn(View, "Cover", ref m_Cover));
             m_Count = Math.Min(m_Count, GameState.ReadColumn(View, "SnowMm", ref m_Snow));
             m_Count = Math.Min(m_Count, GameState.ReadColumn(View, "OpensAtMm", ref m_OpensAt));
+            m_Count = Math.Min(m_Count, GameState.ReadColumn(View, "OpensInDays", ref m_OpensIn));
             return true;
         }
 
@@ -96,41 +97,21 @@ namespace Kestrel.UI
         }
         public bool HasOrder(ulong id) => Kind(id) == Service.Piste;
 
-        public string OrderLabel(ulong id) => m_Order[Row(id)] switch
+        /// <summary>The piste's row, or null for anything else.</summary>
+        public PisteService? PisteOf(ulong id)
         {
-            0 => "Leave natural   /   Set normal",
-            1 => "Normal   /   Groom first",
-            _ => "First   /   Leave natural"
-        };
-
-        public CommandReceipt Cycle(ulong id) => GameCommands.Submit("Kestrel.SetGrooming",
-            new GroomingCommand { Id = id, Priority = (m_Order[Row(id)] + 1) % 3, Reserved = 0 });
-
-        // A run's panel says how deep the snow is at the thinnest place. A run the player opened but
-        // the snow closed says so first; what it needs and when the usual weather brings that is in the
-        // summary already, in the module's words (Snow::DescribeCover, DescribeOpening).
-        internal static InfoPanelContent WithSnow(InfoPanelContent panel, BuildingLifecycle? lifecycle, BuildingClosures closures,
-                                                  uint cover, int millimetres, int opensAt)
-        {
-            var state = (Cover)cover;
-            bool open = lifecycle == BuildingLifecycle.Open && closures == BuildingClosures.None;
-            if (open && state == Cover.Unmeasured)
-                return panel;
-            if (IsClosedForSnow(lifecycle, closures, cover))
+            int i = Row(id);
+            if (i < 0 || (Service)m_Kind[i] != Service.Piste)
+                return null;
+            return new PisteService
             {
-                // Something serious beside it (ProblemList.PanelBadge) stays red, as in the list.
-                bool serious = panel.Badge.Tone == BadgeTone.Alert;
-                var badge = new StatusBadge(serious ? panel.Badge.Glyph : "=", InfoPanel.ClosedForNow + ": not enough snow", serious ? BadgeTone.Alert : BadgeTone.Caution);
-                int first = panel.Summary.IndexOf('\n');
-                string summary = first < 0 ? badge.Label : badge.Label + panel.Summary.Substring(first);
-                return new InfoPanelContent(panel.Title, panel.Subtitle, badge, summary, panel.Detail);
-            }
-            string depth = state == Cover.Unmeasured ? "Snow not measured yet" :
-                state == Cover.Thin ? $"{millimetres / 10} of {opensAt / 10} cm of packed snow at the thinnest place" :
-                $"{millimetres / 10} cm of packed snow at the thinnest place";
-            // Before the last line, the shortcuts.
-            return new InfoPanelContent(panel.Title, panel.Subtitle, panel.Badge, panel.Summary.Insert(panel.Summary.LastIndexOf('\n') + 1, depth + "\n"), panel.Detail);
+                Grooming = (PisteService.Order)m_Order[i], Result = m_Result[i], Cost = m_Cost[i], IsMeasured = (Cover)m_Cover[i] != Cover.Unmeasured,
+                Millimetres = m_Snow[i], OpensAt = m_OpensAt[i], OpensInDays = m_OpensIn[i]
+            };
         }
+
+        public CommandReceipt SetGrooming(ulong id, PisteService.Order order) => GameCommands.Submit("Kestrel.SetGrooming",
+            new GroomingCommand { Id = id, Priority = (uint)order, Reserved = 0 });
 
         public InfoPanelContent Describe(IBuildingView row, InfoPanelContent original)
         {
@@ -141,12 +122,6 @@ namespace Kestrel.UI
             var outcome = (Outcome)m_Result[i];
             string result = ProblemList.Describe(ProblemText.Snow, (uint)outcome);
             string cost = KestrelMoney.FormatMoney(m_Cost[i]);
-            if (kind == Service.Piste)
-            {
-                string last = $"Last night   {result}\n{m_Units[i]} cells   {cost}";
-                var panel = new InfoPanelContent(row.Name, original.Subtitle, original.Badge, original.Summary, $"{last}\n{original.Detail}");
-                return WithSnow(panel, row.Lifecycle, row.Closures, m_Cover[i], m_Snow[i], m_OpensAt[i]);
-            }
 
             InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out _, out _, out long testCost);
             string state = row.Lifecycle == BuildingLifecycle.TestRun ? InfoPanel.TestStatus(remaining) :

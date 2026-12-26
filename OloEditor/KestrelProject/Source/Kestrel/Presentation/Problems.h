@@ -117,7 +117,7 @@ namespace Kestrel::Problems
         // One short sentence each. Helps is empty where the player has nothing to do.
         OloEngine::FString Why;
         OloEngine::FString Helps;
-        // What happens without the player, where nothing they can do helps: "It usually opens in about 20 days."
+        // What happens without the player, "It usually opens around New Year."
         OloEngine::FString Outlook;
         // What the event feed says of it, once a day; empty for one it names by What, whenever it comes back.
         OloEngine::FString DailyEvent;
@@ -145,7 +145,7 @@ namespace Kestrel::Problems
     [[nodiscard]] std::optional<Problem> OfWayHome(World::Link link, bool lacksSnow, bool guns);
     // Whether a run the player opened has the snow it needs (#2169): Operation's Cover, SnowMm and
     // OpensInDays, and RunNeed::OpenMm.
-    [[nodiscard]] std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays, bool guns);
+    [[nodiscard]] std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays, bool guns, const CalendarDate& today);
     // `piste`: it is a piste's night shift, not a building of the snow service.
     [[nodiscard]] std::optional<Problem> Of(Snow::Outcome outcome, bool piste);
     [[nodiscard]] std::optional<Problem> Of(SkiSchool::Status status, bool guns);

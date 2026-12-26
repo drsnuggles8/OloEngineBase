@@ -150,6 +150,8 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/WinterLook.h
         Kestrel/Presentation/OverlayPlacement.cpp
         Kestrel/Presentation/OverlayPlacement.h
+        Kestrel/Presentation/PisteReport.cpp
+        Kestrel/Presentation/PisteReport.h
         Kestrel/Presentation/Problems.cpp
         Kestrel/Presentation/Problems.h
         Kestrel/Presentation/ScriptText.h
@@ -311,6 +313,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelReputationTest.cpp
         Tests/KestrelResearchTest.cpp
         Tests/KestrelResortServicesTest.cpp
+        Tests/KestrelGuestNumbersTest.cpp
         Tests/KestrelGuestsTest.cpp
         Tests/KestrelGuestsScaleTest.cpp
         Tests/KestrelPatrolTest.cpp

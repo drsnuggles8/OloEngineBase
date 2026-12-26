@@ -52,9 +52,21 @@ namespace Kestrel::Guests
         NoTerrain, // nothing it can and wants to ride is open
         Recovered, // stranded with no ordinary way home: staff brought it back (G-14)
         Injured,   // taken away after an injury: by the ski patrol (#1857), or abstractly without one
+        Queue,     // the queue was longer than it waits, and still was after its breaks (#2293)
         Count,
     };
     inline constexpr u32 kDepartureCount = static_cast<u32>(Departure::Count);
+
+    // Why a guest stands about where it is (Deciding, until WakeAt), or sits inside (Resting):
+    // what its panel says (#2293). Experience::QueueLift names the lift of a queue.
+    enum class Halt : u8
+    {
+        None,
+        OffLift, // has just come off a lift, and may stop there before it goes on
+        Looking, // stops at the top: gets its breath back, looks round, waits for friends
+        Queue,   // takes a break until the queue is shorter
+        Count
+    };
 
     // A bit per complaint. The resort counts distinct visitors per cause,
     // including guests who have already left.
@@ -91,6 +103,8 @@ namespace Kestrel::Guests
         u16 Complaints = 0;
         u8 Ate = 0;
         u8 Injured = 0; // 0, or one of the three above while on the run
+        Halt Standing = Halt::None;
+        u8 QueueBreaks = 0; // breaks taken today because of a queue
     };
 
     struct DayReport
@@ -321,6 +335,8 @@ namespace Kestrel
         u64 ReroutedToday = 0; // its target or the way to it closed
         OLO_SERIALIZE(Skip)
         u64 TurnedAwayToday = 0; // a lift turned its queue away
+        OLO_SERIALIZE(Skip)
+        u64 QueueBreaksToday = 0; // breaks taken because a queue was too long (#2293)
         OLO_SERIALIZE(Skip)
         i64 RevenueToday = 0;
         OLO_SERIALIZE(Skip)
