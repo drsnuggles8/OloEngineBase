@@ -37,7 +37,7 @@ AssetSpec:
           Only with the bar up.
     - Mesh: FastQuadHoodChair.gltf
       Kind: LargeCarrier
-      Size: [2.28, 3.5, 1.72]
+      Size: [2.28, 3.5, 0.98]
       CloseUps:
         - [-2.4, -1.6, -3.4, 0, -1.9, 0, 46]
         - [2.6, -1.2, 3.0, 0, -1.7, 0.1, 44]
@@ -49,7 +49,7 @@ AssetSpec:
           The photographs it follows are of 1995, the drawings of 1986 to 1991; none may be stored.
     - Mesh: FastQuadHoodChairOpen.gltf
       Kind: LargeCarrier
-      Size: [2.28, 3.24, 2.04]
+      Size: [2.28, 3.13, 1.6]
       CloseUps:
         - [-2.4, -1.6, -3.4, 0, -1.9, 0, 46]
         - [2.6, -1.2, 3.0, 0, -1.7, 0.1, 44]
