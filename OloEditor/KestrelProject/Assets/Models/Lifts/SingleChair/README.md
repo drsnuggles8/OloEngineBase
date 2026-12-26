@@ -28,7 +28,7 @@ The two station photographs show the houses and their place beside the line, not
 
 | part | source |
 |---|---|
-| level wheel on raking legs, a T-post with guide wheels before it, plank deck with rails and steps | a single chairlift of 1959 in original condition, [Swiss ropeway inventory X008](https://www.seilbahninventar.ch/objekt.php?objid=43232&lang=de), with photographs; linked, not stored |
+| level wheel on raking legs, a T-post with guide wheels before it, plank deck with rails; the ramp of packed snow in place of the source's steps is ours (#2332) | a single chairlift of 1959 in original condition, [Swiss ropeway inventory X008](https://www.seilbahninventar.ch/objekt.php?objid=43232&lang=de), with photographs; linked, not stored |
 | wheel on a carriage, rope over small wheels to a weight in a tower | the first chairlift's patent, [US 2,152,235](https://patents.google.com/patent/US2152235), figure 3; there it stands in the valley |
 | **reasoned**, no source shows it: motor in a machine house beside the wheel, shaft and bevel gear | in the inventory's lift the motor stands under the wheel |
 

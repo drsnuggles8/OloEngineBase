@@ -257,6 +257,32 @@
   },
   {
    "doubleSided": true,
+   "name": "SnowPacked",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.8,
+     0.8,
+     0.8,
+     1.0
+    ],
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "baseColorTexture": {
+     "index": 15
+    },
+    "metallicRoughnessTexture": {
+     "index": 16
+    }
+   },
+   "normalTexture": {
+    "index": 17
+   },
+   "occlusionTexture": {
+    "index": 16
+   }
+  },
+  {
+   "doubleSided": true,
    "name": "TrimSigns",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
@@ -384,6 +410,15 @@
      },
      "indices": 43,
      "material": 10
+    },
+    {
+     "attributes": {
+      "POSITION": 44,
+      "NORMAL": 45,
+      "TEXCOORD_0": 46
+     },
+     "indices": 47,
+     "material": 11
     }
    ]
   }
@@ -732,6 +767,40 @@
   {
    "bufferView": 40,
    "componentType": 5126,
+   "count": 952,
+   "max": [
+    6.349999904632568,
+    1.0666017532348633,
+    -1.0700000524520874
+   ],
+   "min": [
+    1.0399999618530273,
+    -0.0760989561676979,
+    -3.5
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 41,
+   "componentType": 5126,
+   "count": 952,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 42,
+   "componentType": 5126,
+   "count": 952,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 43,
+   "componentType": 5123,
+   "count": 5196,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 44,
+   "componentType": 5126,
    "count": 4,
    "max": [
     0.8500001430511475,
@@ -746,19 +815,19 @@
    "type": "VEC3"
   },
   {
-   "bufferView": 41,
+   "bufferView": 45,
    "componentType": 5126,
    "count": 4,
    "type": "VEC3"
   },
   {
-   "bufferView": 42,
+   "bufferView": 46,
    "componentType": 5126,
    "count": 4,
    "type": "VEC2"
   },
   {
-   "bufferView": 43,
+   "bufferView": 47,
    "componentType": 5123,
    "count": 6,
    "type": "SCALAR"
@@ -1007,32 +1076,56 @@
   },
   {
    "buffer": 0,
-   "byteLength": 48,
+   "byteLength": 11424,
    "byteOffset": 2067956,
    "target": 34962
   },
   {
    "buffer": 0,
+   "byteLength": 11424,
+   "byteOffset": 2079380,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 7616,
+   "byteOffset": 2090804,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 10392,
+   "byteOffset": 2098420,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
    "byteLength": 48,
-   "byteOffset": 2068004,
+   "byteOffset": 2108812,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 48,
+   "byteOffset": 2108860,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 32,
-   "byteOffset": 2068052,
+   "byteOffset": 2108908,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 12,
-   "byteOffset": 2068084,
+   "byteOffset": 2108940,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 2068096,
+   "byteLength": 2108952,
    "uri": "DoubleChairTopStationSnow.bin"
   }
  ],

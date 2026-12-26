@@ -63,8 +63,13 @@ with snow higher than 6 cm in one of them is not exported. A change of a way has
 | station | way in, and where the guest waits | where the guest gets off, and the way out |
 |---|---|---|
 | T-bar | from behind on the +x side, past the hut's door and between wheel and leg; waits at (1.5, 2.2). Clear: x 0.9 to 2.3 at z = 0 | lets go before the notice at z = -3.1, leaves to +x under the brace by (2.6, 0.85) to (4.7, 1.1). Clear: 1.0 m to each side and 1.3 m round the end, up to 2.2 m |
-| Double chair | the side door, the steps, the deck; waits at (2.1, 2.3) | on the deck at the front, then down the ramp on +x |
-| Single chair | up the front steps; waits at (1.2, 2.6) | the deck behind the wheel |
+| Double chair | a snow ramp from (5.05, -0.55) in at the side door and up to the deck, about 1 in 4; waits at (2.1, 2.3) | on the deck at the front, then down the ramp on +x |
+| Single chair | a snow ramp round to the deck's front edge, about 1 in 4; waits at (1.2, 2.6) | the deck behind the wheel |
 | Rope tow | between the wheel and the plank fence at x = 1.3; waits at (1.19, 2.0) | lets go at z = -5.1, turns out in front of the notice by (1.19, -3.7), (3.0, -3.0), (3.9, -0.8). Clear: 1.0 m to each side |
+
+**Nobody climbs a step or stands on wood with skis on** (#2332). Ramps, decks and what leads off them carry packed snow, 5 cm over the planks, in the plain
+models as well, because the game shows those in winter too. `snow_ramp` and `trodden_floor` in `kestrel_station_kit.py` take their heights from the way
+in `station_ways.json`, so people's skis and the snow's surface cannot part. T-bar, rope tow and platter lift were looked at: their ways lie on the ground,
+with no step and no planks. Gondola and cable car are another matter: there guests take their skis off first.
 
 Every part has a `.oloassetspec`; see [the pipeline guide](../../../../../docs/guides/kestrel-art-pipeline.md).

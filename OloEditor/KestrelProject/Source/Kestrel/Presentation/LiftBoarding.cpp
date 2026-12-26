@@ -244,18 +244,20 @@ namespace Kestrel::LiftBoarding
                 plan.TakeSeconds = 0.8f;
                 if (plan.Seats > 1)
                 {
-                    // In at the side door, up the steps to the deck, out through the open front.
+                    // In at the side door, up a ramp of packed snow to the deck (#2332: guests keep their skis on, so there
+                    // are no steps), out through the open front.
                     plan.Mark = { g, 1.06f, 2.3f };
                     plan.MarkFloor = 1.0f;
-                    plan.Queue.Add(Snow(4.9f, 0.4f));
+                    plan.Queue.Add(Snow(5.05f, -0.55f));
                     plan.Queue.Add(Snow(5.3f, -1.6f));
                     plan.Queue.Add(Snow(6.4f, -5.0f));
                     plan.Queue.Add(Snow(6.4f, -400.0f));
-                    plan.Path.Add(Snow(4.9f, 0.4f));
-                    plan.Path.Add(Snow(4.2f, 0.73f));
-                    plan.Path.Add(Built(3.4f, 0.46f, 0.73f));
-                    plan.Path.Add(Built(2.6f, 0.46f, 0.80f));
-                    plan.Path.Add(Built(2.6f, 1.06f, 1.50f));
+                    plan.Path.Add(Snow(5.05f, -0.55f));
+                    plan.Path.Add(Built(4.85f, 0.20f, 0.5f));
+                    plan.Path.Add(Built(4.2f, 0.38f, 0.73f));
+                    plan.Path.Add(Built(3.4f, 0.59f, 0.73f));
+                    plan.Path.Add(Built(2.6f, 0.80f, 0.80f));
+                    plan.Path.Add(Built(2.6f, 0.99f, 1.50f));
                     plan.Path.Add(Built(2.75f, 1.06f, 2.10f));
                     plan.Attendant = { 1.25f, 1.06f, 3.0f };
                     plan.AttendantFloor = 1.0f;
@@ -264,7 +266,7 @@ namespace Kestrel::LiftBoarding
                 }
                 else
                 {
-                    // Round to the front edge and up its two steps.
+                    // Round to the front edge, up a ramp of packed snow.
                     plan.Mark = { g, 0.62f, 2.5f };
                     plan.MarkFloor = 1.0f;
                     plan.Queue.Add(Snow(3.3f, 5.0f));
@@ -272,8 +274,8 @@ namespace Kestrel::LiftBoarding
                     plan.Queue.Add(Snow(4.4f, -3.0f));
                     plan.Queue.Add(Snow(4.4f, -400.0f));
                     plan.Path.Add(Snow(3.3f, 5.0f));
-                    plan.Path.Add(Snow(1.9f, 5.2f));
-                    plan.Path.Add(Built(1.75f, 0.62f, 4.1f));
+                    plan.Path.Add(Built(1.9f, 0.33f, 5.2f));
+                    plan.Path.Add(Built(1.75f, 0.60f, 4.1f));
                     plan.Path.Add(Built(1.85f, 0.62f, 2.7f));
                     plan.Attendant = { 0.45f, 0.62f, 3.3f };
                     plan.AttendantFloor = 1.0f;
