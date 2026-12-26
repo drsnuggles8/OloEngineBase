@@ -183,6 +183,9 @@ unchanged 22-joint rig, so every clip still plays. `Assets/Models/People/build_p
 `Assets/Models/Skier` stays the source of the clips. Buying characters has the same problem as buying anything else here:
 [they could not be committed](#sources-and-what-they-cost).
 
+**Later years.** What guests of 1975, 1990 and 2015 and snowboarders wear, with sources, photographs and the plan (#2353):
+[ski clothes and gear](reference/ski-clothes-1975-1990-2015.md).
+
 ## Not models
 
 | Need | Owner | Note |
