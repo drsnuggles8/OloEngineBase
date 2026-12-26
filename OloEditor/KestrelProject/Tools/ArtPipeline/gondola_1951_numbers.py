@@ -1,0 +1,33 @@
+"""Measures of the small gondola of 1951, cabins for four on one rope. Metres; what is measured and what is reasoned:
+OloEditor/KestrelProject/docs/content/reference/gondola-1951.md.
+"""
+
+from __future__ import annotations
+
+GAUGE = 3.80  # rope to rope
+HALF = GAUGE / 2
+ROPE_SPEED = 3.0
+
+# --- the cabin, in its own frame: the rope in the grip is the origin, it travels towards -Z, hangs on -X and opens on -X
+FOOT, TALL = -2.95, 1.70  # its lowest edge under the rope; foot to crown
+HX, HZ, CORNER = 0.60, 0.80, 0.13  # half its width and length at the waist, the radius of its upright edges
+BOW_SIDE, BOW_END = 0.030, 0.040  # how far a face bulges between its corners
+# How far the wall stands back from the waist by height over the foot: drawn in below, shoulders that lean in to a narrow roof.
+PROFILE = ((0.00, 0.190), (0.04, 0.150), (0.12, 0.112), (0.35, 0.058), (0.62, 0.012), (0.85, 0.0), (1.08, 0.008), (1.28, 0.046), (1.44, 0.106), (1.56, 0.172), (1.62, 0.215), (1.70, 0.28))
+ENDS = 0.85  # the ends stand back less than the sides
+FACE = 0.52  # about half the length of a face, for the angle at which it runs into its corner
+STRAIGHT = (0.34, 0.0)  # on the sides and at the ends: this far from the middle a place keeps its distance at every height
+FLOOR, SEAT = 0.09, 0.50
+SILL, HEAD, EAVE = 0.84, 1.42, 1.55
+DOOR_HALF = 0.310  # half the doorway
+SEATS_X = (-0.26, 0.26)
+OUT = -0.245  # where the hanger passes the towers' wheels
+
+TOWER_ROPE = 10.0
+
+
+def inset(y: float) -> float:
+    """How far the wall stands back at `y` over the foot: a smooth curve through PROFILE."""
+    from gondola_1986_numbers import smooth_through
+
+    return smooth_through(PROFILE, y)
