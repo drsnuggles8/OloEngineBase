@@ -381,27 +381,28 @@ namespace OloEngine::Tests
         // 57 degrees down from 350 m: past 320 m the darkening is whole.
         m_Camera.SetPose({ 0.0f, 294.0f, 190.0f }, 0.0f, 0.995f);
 
+        const auto capture = [&](const char* arm, const char* shape)
+        { return Capture(TestRenderBackend::EvidenceName(std::string("SunnyTrees") + arm) + PathName(path) + "_" + shape); };
+        light.m_CastShadows = false;
+        foliage.m_Enabled = false;
+        const auto ground = capture("Ground", "None");
+        foliage.m_Enabled = true;
+
         std::array<glm::dvec3, 2> colour{};
         for (const bool mesh : { true, false })
         {
             const char* shape = mesh ? "Mesh" : "Impostor";
             SCOPED_TRACE(shape);
-            const auto show = [&](const char* arm, bool trees, bool shadows)
-            {
-                light.m_CastShadows = shadows;
-                foliage.m_Enabled = trees;
-                foliage.m_Layers.Reset();
-                foliage.m_Layers.Add(SpruceLayer(mesh));
-                foliage.m_Layers[0].CastShadows = shadows;
-                foliage.m_NeedsRebuild = true;
-                if (trees)
-                    WaitForPlants(m_Terrain, [this]()
-                                  { RunEditorFrames(m_Camera, 1u, 0.0f); });
-                return Capture(TestRenderBackend::EvidenceName(std::string("SunnyTrees") + arm) + PathName(path) + "_" + shape);
-            };
-            const auto ground = show("Ground", false, false);
-            const auto unshaded = show("Unshaded", true, false); // says which pixels are trees: the ground has no shade here
-            const auto sunny = show("", true, true);
+            foliage.m_Layers.Reset();
+            foliage.m_Layers.Add(SpruceLayer(mesh));
+            foliage.m_Layers[0].CastShadows = true;
+            foliage.m_NeedsRebuild = true;
+            light.m_CastShadows = false;
+            ASSERT_NO_FATAL_FAILURE(WaitForPlants(m_Terrain, [this]()
+                                                  { RunEditorFrames(m_Camera, 1u, 0.0f); }));
+            const auto unshaded = capture("Unshaded", shape); // says which pixels are trees: the ground has no shade here
+            light.m_CastShadows = true;
+            const auto sunny = capture("", shape);
 
             u64 count = 0;
             for (sizet pixel = 0; pixel < sunny.size(); pixel += 4)
@@ -419,7 +420,10 @@ namespace OloEngine::Tests
         }
         const glm::dvec3 share = colour[1] / colour[0];
         GTEST_LOG_(INFO) << PathName(path) << ": impostor over mesh " << share.r << " / " << share.g << " / " << share.b;
-        EXPECT_NEAR(share.g, 1.0, 0.25) << "a tree changes its brightness with its level of detail";
+        // 0.75 on every path; 0.65 with the darkening counted from the middle of the tree.
+        EXPECT_GT(share.g, 0.70) << "a tree turns dark with its level of detail";
+        EXPECT_LT(share.g, 1.15) << "a tree turns bright with its level of detail";
+        EXPECT_GT(share.g / share.b, 0.68) << "a green tree turns blue with its level of detail";
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, SnowSurfaceEvidence,
