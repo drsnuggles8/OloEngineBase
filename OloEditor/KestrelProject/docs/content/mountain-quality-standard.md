@@ -246,7 +246,6 @@ just below the crests, which shape alone does not give away.
   size has 7 %.
 - **The forest in the previews is a stand-in**: cones placed by a rule of their own. The real one belongs to #2092 and #2093.
 - **Snow edges in the game**: written, [not seen yet](#snow).
-- **Sun and sky in the game**: [see above](#sun-and-sky).
 - **The forest still follows the old slope.** Trees are planted by the slope of the satellite model, so false steep edges leave
   bald spots in a wood. Planting by the surveyed slope is a change to the forest and belongs to #2166.
 - **Far mountains** are surveyed every 39 m. Their ledges and snow edges below that size are a pattern, not the place.

@@ -295,7 +295,7 @@ TEST(FogMathTest, CleanAirTurnsADistantMountainBlueAndLeavesANearOneItsColour)
     FogSettings fog;
     fog.AirShare = 0.55f;
     const glm::vec4 air = fog.PackAirParams();
-    const glm::vec3 veil(0.50f, 0.62f, 0.80f); // a clear day in KestrelStart.olo
+    const glm::vec3 veil(0.50f, 0.62f, 0.80f); // a pale blue
     const auto forest = [&](const glm::vec4& params, f32 metres)
     {
         const glm::vec3 kept = ColourTransmittance(params, std::exp(-0.0000175f * metres), 0.9f);
