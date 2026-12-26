@@ -192,7 +192,7 @@ def sheave_train(b: Builder, x: float, rope_y: float, pin_y: float, pitch: float
         rocker(b, x, axle, mid - pitch / 2, mid + pitch / 2, (mid, bogie_y), 0.060, material)
         b.tube((x - 0.085, bogie_y, mid), (x + 0.085, bogie_y, mid), 0.024, ZINC, sides=8)
         # The rope catcher: a bent bar outside each bogie, which holds a rope that jumps the flange.
-        px = x + out * 0.13
+        px = x + out * 0.10  # inside the single chair's hanger, which goes straight down 0.155 m outside the rope
         b.pipe([(x + out * 0.065, axle - 0.02, mid - 0.06), (px, axle - 0.02, mid - 0.06), (px, rope_y - 0.075, mid - 0.2), (px, rope_y - 0.075, mid + 0.2), (px, axle - 0.02, mid + 0.06), (x + out * 0.065, axle - 0.02, mid + 0.06)], 0.010, ZINC, sides=5, bend=0.04, steps=1)
     rocker(b, x, bogie_y, -pitch, pitch, (0.0, pin_y), 0.082, material)
 
