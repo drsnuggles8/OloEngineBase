@@ -2656,12 +2656,15 @@ namespace Kestrel::GuestCrowd
         else if (task.State == Patrol::TaskState::Working)
         {
             // Beside the patient, then in front of the sled, braking it.
-            const f32 leads = Ease(HurtBy(casualty, &task, now).Taken * run->second.Length / kSledStarts);
-            Standing(from(kBesideMetres * (1.0f - leads), kAheadMetres * leads), patient.Yaw, animation, id, out);
+            // First ahead and only then across, or they would ski over the sled's front.
+            const f32 leads = std::clamp(HurtBy(casualty, &task, now).Taken * run->second.Length / kSledStarts, 0.0f, 1.0f);
+            const f32 ahead = Ease(leads / 0.5f), across = Ease((leads - 0.5f) / 0.5f);
+            Standing(from(kBesideMetres * (1.0f - across), kAheadMetres * ahead), patient.Yaw, animation, id, out);
             OnSnow(patient.Ground, out);
             if (leads > 0.0f)
             {
-                out.Pose = Clip::Sled;
+                // The handles are in the clip: they come with who has got there.
+                out.Pose = across < 1.0f ? Clip::Snowplough : Clip::Sled;
                 out.Upright = 0.0f;
             }
             drawn = true;

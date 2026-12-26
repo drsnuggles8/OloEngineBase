@@ -303,7 +303,9 @@ namespace Kestrel::Tests
                                                  { frame(views[1], 1.0f / 60.0f); }));
             for (const auto& guest : guests.Present)
             {
-                if (!carries && guest.Act == Guests::Activity::Walking && guest.About == Guests::Errand::Station)
+                // On the way for a while, and not at its end, where they put the skis on.
+                const u64 now = Clock::Now(*scene);
+                if (!carries && guest.Act == Guests::Activity::Walking && guest.About == Guests::Errand::Station && guest.Since + 5 < now && guest.WakeAt > now + 15)
                     carries = drawn(guest.Id);
             }
         }
