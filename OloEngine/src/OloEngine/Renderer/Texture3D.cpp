@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/Texture3D.h"
 
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer.h"
 #include "Platform/OpenGL/OpenGLTexture3D.h"
 
@@ -36,6 +37,9 @@ namespace OloEngine
                 return nullptr;
             }
             case RendererAPI::API::OpenGL:
+                // No device: see Texture2D::Create.
+                if (!RenderCommand::IsDeviceAvailable())
+                    return nullptr;
                 return Ref<OpenGLTexture3D>::Create(spec);
         }
 
