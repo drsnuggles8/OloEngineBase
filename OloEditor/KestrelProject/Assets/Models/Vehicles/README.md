@@ -1,6 +1,6 @@
 # KESTREL vehicles
 
-Cars and working vehicles for the car park and the valley road, all generated, all invented: those of the 1950s, and one car each for 1975, 1990 and 2015. Each folder has its own README
+Cars and working vehicles for the car park and the valley road, all generated, all invented: those of the 1950s, and six cars from 1975 to 2015. Each folder has its own README
 that says what keeps the shape from being anybody's real vehicle.
 
 | Folder | Models | Length | Triangles, whole and bare |
@@ -12,8 +12,11 @@ that says what keeps the shape from being anybody's real vehicle.
 | [DeliveryLorry](DeliveryLorry/README.md) | `DeliveryLorry`: bonneted lorry with a timber platform | 6.10 m | 39,000 |
 | [FarmTractor](FarmTractor/README.md) | `FarmTractor`: small tractor in snow chains | 2.72 m | 39,800 |
 | [AngularSaloon](AngularSaloon/README.md) | `AngularSaloon`: two-door saloon of about 1975 | 4.25 m | 31,800 |
+| [SlantFastback](SlantFastback/README.md) | `SlantFastback`: two-door fastback of about 1975 | 4.26 m | 31,200 |
+| [SquareHatchback](SquareHatchback/README.md) | `SquareHatchback`: small three-door car of the early 1980s | 3.77 m | 28,700 |
 | [WedgeEstate](WedgeEstate/README.md) | `WedgeEstate`: five-door estate of about 1990 | 4.49 m | 32,400 |
-| [TallTourer](TallTourer/README.md) | `TallTourer`: tall five-door car of about 2015 | 4.43 m | 30,700 |
+| [SmoothSaloon](SmoothSaloon/README.md) | `SmoothSaloon`: four-door saloon of about 1990 | 4.45 m | 28,300 |
+| [TallTourer](TallTourer/README.md) | `TallTourer`: tall five-door car of about 2015 | 4.47 m | 31,500 |
 
 These are the closest level's figures.
 
@@ -21,9 +24,9 @@ These are the closest level's figures.
 
 `<Shape><State><Paint>`, for example `RoundSaloonSnowWine`. Coach, lorry and tractor have one livery each, so their names end with the state.
 
-- **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs, three on the cars of 1975, 1990 and 2015), `Body` (without its wheels; the coach also without its door).
+- **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs, three on the cars after 1965), `Body` (without its wheels; the coach also without its door).
 - **Load:** `PostCoachLoad` and `DeliveryLorryLoad` are what the vehicle carries, by itself. The place on the vehicle is in its README.
-- **Paint:** `Dove`, `Ivory`, `Wine`, `Reed`, `Fawn`, `Night`. Dove, Reed and Fawn have a roof in a second colour. The three cars after 1965 have
+- **Paint:** `Dove`, `Ivory`, `Wine`, `Reed`, `Fawn`, `Night`. Dove, Reed and Fawn have a roof in a second colour. The six cars after 1965 have
   paints of their own: `Mandarin`, `Marine`, `Silver`.
 - `<Shape>Wheel` is one wheel. Its pivot is the middle of its axle and its outer side faces +X; turn it by 180 degrees about +Y for the right side.
 
@@ -38,8 +41,11 @@ A parked vehicle is one model with its wheels on. One that drives is `Body` plus
 | BubbleCar | 0.795, -0.785 | 0.580, 0.560 | 0.210 m | 0.238 m |
 | FamilySaloon, FamilyEstate | 1.330, -1.240 | 0.700 | 0.294 m | 0.322 m |
 | AngularSaloon | 1.235, -1.185 | 0.668 | 0.264 m | 0.292 m |
+| SlantFastback | 1.262, -1.208 | 0.672 | 0.268 m | 0.296 m |
+| SquareHatchback | 1.155, -1.225 | 0.668 | 0.254 m | 0.282 m |
 | WedgeEstate | 1.335, -1.285 | 0.722 | 0.277 m | 0.305 m |
-| TallTourer | 1.330, -1.315 | 0.768 | 0.324 m | 0.352 m |
+| SmoothSaloon | 1.325, -1.275 | 0.722 | 0.274 m | 0.302 m |
+| TallTourer | 1.365, -1.335 | 0.768 | 0.349 m | 0.377 m |
 | PostCoach | 3.110, -1.620 | 0.985, 1.030 | 0.442 m | 0.470 m |
 | DeliveryLorry | 2.230, -1.280 | 0.790, 0.845 | 0.377 m | 0.405 m |
 | FarmTractor | 1.030, -0.690 | 0.610, 0.665 | 0.302, 0.587 m | 0.330, 0.615 m |
@@ -48,7 +54,7 @@ A parked vehicle is one model with its wheels on. One that drives is `Body` plus
 - **Ground:** the tyres are pressed flat at the foot and stand 1.5 cm deep, as in trodden snow. A vehicle has to stand on level ground: nothing
   reaches further down. Tracks and crumbs of snow belong to the ground, not to the model.
 - **Number plates** are invented: white on black as in Austria until 1989, with the letter R, which no province had; black on white with "TAL" on the cars of 1990 and 2015. Each paint
-  of each shape has its own number.
+  of each shape has its own number, but SquareHatchback shares those of AngularSaloon and SmoothSaloon those of TallTourer.
 - `Body` models are not in the specs: they float by design, and the validator has no pivot rule for that yet.
 
 ## Materials
@@ -59,9 +65,9 @@ Few, so that 200 cars need few draw calls:
 - `TrimVehicle`: chrome, rubber, tyres, black, cloth, wood, lamps, instruments. One sheet for the vehicles of all decades.
 - `CarGlass`: windows, see-through, no maps. The cabin behind them is modelled.
 - `CarLens`: the ribbed glass of the headlamps, see-through, on TrimVehicle's maps. Behind it are a bowl and a bulb.
-- `CarPlastic`, `LampRed`, `LampAmber`, `CarAlloy`, `CarGlassDark`: plain colours without maps, on the three cars after 1965 only (`kestrel_modern_car_kit.py`). `CarGlassDark` is
+- `CarPlastic`, `LampRed`, `LampAmber`, `CarAlloy`, `CarGlassDark`: plain colours without maps, on the six cars after 1965 only (`kestrel_modern_car_kit.py`). `CarGlassDark` is
   the tinted glass behind the front doors of the car of 2015.
-- `SnowSettled` or `TrimSki` for the two states (the skis of the cars of 1975, 1990 and 2015 are plain colours and need no `TrimSki`). The coach's and the lorry's wings and bumpers wear `CarPaintNight`.
+- `SnowSettled` or `TrimSki` for the two states (the skis of the cars after 1965 are plain colours and need no `TrimSki`). The coach's and the lorry's wings and bumpers wear `CarPaintNight`.
 
 They are painted by `Tools/ArtPipeline/kestrel_vehicle_sheets.py`; rebuild them with `build_vehicle_sheets.py` (`--check` compares).
 

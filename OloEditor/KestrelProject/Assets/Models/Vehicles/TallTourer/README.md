@@ -1,14 +1,14 @@
 # KESTREL tall five-door car of about 2015
 
-`TallTourer`: a tall car with five doors, 4.43 m long, 1.82 m wide, 1.67 m high.
+`TallTourer`: a tall car with five doors, 4.47 m long, 1.82 m wide, 1.67 m high.
 
-What makes it its own shape: a grille of five bars, the middle one bright, wider above than below, and a mouth in the black bumper below it that is wider **below**; slanting lamps with two small projectors over a bright line; a crease along the flank that fades before the tail; darkened glass behind the front doors, the last side window cut off on a slant; one belt of black plastic from the front round both wheels to the rear, where it rises in the middle.
+What makes it its own shape: a grille of five bars, the middle one bright, wider above than below, and a mouth in the black bumper below it that is wider **below**; slanting lamps with two small projectors over a bright line; a window line that climbs to the rear under a falling roof, the last side window drawn to a wedge; one strong crease from the front wing over the door handles to the tail lamp, and a hollow above the sill; one tail lamp across wing and tailgate, with only the shut line on it; darkened glass behind the front doors; one belt of black plastic from the front round both wheels to the rear, where it rises in the middle.
 
 Sources, measures and the photographs looked at: [cars-1975-1990-2015.md](../../../../docs/content/reference/cars-1975-1990-2015.md).
 
 - **States:** bare, `Snow`, `Skis`, `Body` without wheels, and `TallTourerWheel`, as for [all vehicles](../README.md#names).
 - **Paints:** `Mandarin`, `Marine`, `Silver`. Each shape has a number plate of its own in each paint.
-- **Axles:** z = 1.330, -1.315; half track 0.768 m; axle height 0.324 m; wheel radius 0.352 m.
+- **Axles:** z = 1.365, -1.335; half track 0.768 m; axle height 0.349 m; wheel radius 0.377 m.
 - **Own materials:** none with maps. Plastic, tail lamps, darkened glass and light alloy are plain colours (`kestrel_modern_car_kit.py`), so the car costs no texture memory beside its paint.
 
 Rebuild from this directory (Blender 5.3), then validate:

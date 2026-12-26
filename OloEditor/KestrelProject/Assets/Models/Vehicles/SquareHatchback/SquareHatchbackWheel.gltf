@@ -1,0 +1,247 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SquareHatchbackWheel"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "TrimVehicle",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "baseColorFactor": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "occlusionTexture": {
+    "index": 1
+   }
+  },
+  {
+   "doubleSided": true,
+   "name": "CarAlloy",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.36,
+     0.368,
+     0.378,
+     1.0
+    ],
+    "metallicFactor": 0.55,
+    "roughnessFactor": 0.34
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SquareHatchbackWheel.001",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 713,
+   "max": [
+    0.07500000298023224,
+    0.28200000524520874,
+    0.28200000524520874
+   ],
+   "min": [
+    -0.07500000298023224,
+    -0.28200000524520874,
+    -0.28200000524520874
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 713,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 713,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 2988,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 801,
+   "max": [
+    0.07199999690055847,
+    0.17800000309944153,
+    0.17800000309944153
+   ],
+   "min": [
+    0.04650000110268593,
+    -0.17800000309944153,
+    -0.17800000309944153
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 801,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 801,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5123,
+   "count": 2436,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 8556,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 8556,
+   "byteOffset": 8556,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 5704,
+   "byteOffset": 17112,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 5976,
+   "byteOffset": 22816,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 9612,
+   "byteOffset": 28792,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 9612,
+   "byteOffset": 38404,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 6408,
+   "byteOffset": 48016,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 4872,
+   "byteOffset": 54424,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 59296,
+   "uri": "SquareHatchbackWheel.bin"
+  }
+ ],
+ "images": [
+  {
+   "uri": "../../../Materials/Library/TrimVehicleColor.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimVehicleORM.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimVehicleNormal.png"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ]
+}

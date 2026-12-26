@@ -586,6 +586,12 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Vehicles/RoundSaloon/
     Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/SlantFastback/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/SmoothSaloon/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/SquareHatchback/
+    Licence: KESTREL-Proprietary
   - Path: Models/Vehicles/TallTourer/
     Licence: KESTREL-Proprietary
   - Path: Models/Vehicles/WedgeEstate/

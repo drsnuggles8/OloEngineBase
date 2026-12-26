@@ -63,14 +63,14 @@ def skin() -> tuple[kit.BodyShell, Faces]:
     s = kit.BodyShell(body(), chord=CHORD, sizes=(0.018, 0.180), turn=TURN, **CHART)
     s.wheels = (FRONT, REAR)
     hub = AXLE + 0.010
-    line = [(FRONT + ARCH + 0.028, 0.255), *arc((FRONT, hub), ARCH, -4, 184), (FRONT - ARCH - 0.004, 0.228, 0.045), (REAR + ARCH + 0.004, 0.228, 0.045), *arc((REAR, hub), ARCH, -4, 178), (REAR - ARCH - 0.030, 0.300)]
+    line = [(FRONT + ARCH + 0.028, 0.232), *arc((FRONT, hub), ARCH, -4, 184), (FRONT - ARCH - 0.004, 0.212, 0.045), (REAR + ARCH + 0.004, 0.212, 0.045), *arc((REAR, hub), ARCH, -4, 178), (REAR - ARCH - 0.030, 0.300)]
     low = s.side(line, closed=False)
     rear, front = s.ends
-    nose = s.lift("around", [(x, 0.250) for x in np.linspace(front, s.around(low[0]), 200)[:-1]])
+    nose = s.lift("around", [(x, 0.228) for x in np.linspace(front, s.around(low[0]), 200)[:-1]])
     stern = s.lift("around", [(x, 0.300) for x in np.linspace(s.around(low[-1]), rear, 200)[1:]])
     s.curve("lower edge", np.concatenate([nose, low, stern]), modern.PLASTIC_EDGE, kit.EDGE_AT, closed=False, inside=(0.5, 0.05, 0), chord=0.0015)
-    for name, y, ahead, stop in (("front bumper", BUMPER, True, FRONT + ARCH + 0.032), ("rear bumper", SKIRT, False, REAR - ARCH - 0.032)):
-        modern.cap(s, name, y, 0.273 if ahead else 0.327, stop, ahead, PROUD)
+    for name, y, ahead, stop in (("front bumper", BUMPER, True, FRONT + ARCH + 0.050), ("rear bumper", SKIRT, False, REAR - ARCH - 0.050)):
+        modern.cap(s, name, y, 0.262 if ahead else 0.330, stop, ahead, PROUD)
     s.curve("door", s.side([(0.792, 0.288, 0.045), (-0.446, 0.288, 0.030), (-0.446, 1.346, 0.035), (0.130, 1.346, 0.080), (0.690, 0.932, 0.060), (0.788, 0.835, 0.080)]), kit.GAP, *kit.GAP_AT)
     glass = {name: s.curve(name, line, modern.RUBBER, *modern.RUBBER_AT, closed=closed, inside=inside, chord=0.0010) for name, (line, closed, inside) in windows(s).items()}
     s.curve("bonnet", s.path(("near", 0, 0.800, 1.760), ("near", 0.480, 0.798, 1.752), ("near", 0.668, 0.800, 1.690, 0.035), ("near", 0.697, 0.834, 1.42), ("near", 0.690, 0.872, 0.930, 0.050), ("near", 0.38, 0.886, 0.990), ("near", 0, 0.888, 1.002)), kit.GAP, *kit.GAP_AT, closed=False, inside=(0, 0.9, 1.4), chord=0.0010)

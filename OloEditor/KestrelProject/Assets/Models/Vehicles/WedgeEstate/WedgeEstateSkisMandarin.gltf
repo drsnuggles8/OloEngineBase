@@ -70,8 +70,8 @@
      0.043,
      1.0
     ],
-    "roughnessFactor": 0.56,
-    "metallicFactor": 1.0
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.56
    }
   },
   {
@@ -84,8 +84,8 @@
      0.015,
      1.0
     ],
-    "roughnessFactor": 0.09,
-    "metallicFactor": 1.0
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.09
    }
   },
   {
@@ -98,8 +98,8 @@
      0.012,
      1.0
     ],
-    "roughnessFactor": 0.09,
-    "metallicFactor": 1.0
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.09
    }
   },
   {

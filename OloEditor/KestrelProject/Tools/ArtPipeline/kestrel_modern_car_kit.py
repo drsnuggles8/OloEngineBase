@@ -14,11 +14,12 @@ import kestrel_vehicle_kit as kit
 from kestrel_materials import LIBRARY, _m
 from kestrel_shell import Faces, Leg, rounded, unit
 
-LIBRARY["CarPlastic"] = _m("CarPlastic", "Grained black plastic of bumpers and sills, a little bleached", color=(0.040, 0.041, 0.043), roughness=0.56)
-LIBRARY["LampRed"] = _m("LampRed", "Tail lamp, red", color=(0.330, 0.010, 0.012), roughness=0.09)
-LIBRARY["LampAmber"] = _m("LampAmber", "Indicator, amber", color=(0.780, 0.230, 0.015), roughness=0.09)
+# `metallic` has to be named: without it a material is metal.
+LIBRARY["CarPlastic"] = _m("CarPlastic", "Grained black plastic of bumpers and sills, a little bleached", color=(0.040, 0.041, 0.043), metallic=0.0, roughness=0.56)
+LIBRARY["LampRed"] = _m("LampRed", "Tail lamp, red", color=(0.330, 0.010, 0.012), metallic=0.0, roughness=0.09)
+LIBRARY["LampAmber"] = _m("LampAmber", "Indicator, amber", color=(0.780, 0.230, 0.015), metallic=0.0, roughness=0.09)
 LIBRARY["CarAlloy"] = _m("CarAlloy", "Painted light alloy and wheel trims", color=(0.360, 0.368, 0.378), metallic=0.55, roughness=0.34)
-LIBRARY["CarGlassDark"] = _m("CarGlassDark", "Darkened window glass behind the front doors, from about 2005 on", color=(0.020, 0.023, 0.024), roughness=0.03)
+LIBRARY["CarGlassDark"] = _m("CarGlassDark", "Darkened window glass behind the front doors, from about 2005 on", color=(0.020, 0.023, 0.024), metallic=0.0, roughness=0.03)
 kit.PLAIN.update(plastic="CarPlastic", lampred="LampRed", lampamber="LampAmber", alloy="CarAlloy", darkglass="CarGlassDark")
 kit.ALPHA["CarGlassDark"] = 0.80
 

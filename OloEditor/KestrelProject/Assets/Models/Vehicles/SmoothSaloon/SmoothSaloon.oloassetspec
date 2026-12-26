@@ -1,0 +1,64 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2353).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py). There is no Reference: the photographs are linked in
+# docs/content/reference/cars-1975-1990-2015.md, not stored.
+# The other two paints of each state are descriptors on the same buffer, written with it.
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: SmoothSaloonMandarin.gltf
+      Kind: Car
+      Size: [1.96, 1.71, 4.45]
+      Footprint: [-0.88, -1.6, 0.88, 1.65]
+      CloseUps:
+        - [3.4, 1.55, 4.4, 0, 0.68, 0.1, 32]
+        - [1.6, 1.05, 3.3, 0.45, 0.6, 1.7, 36]
+        - [1.5, 1.15, -3.4, 0.4, 0.72, -1.8, 38]
+        - [1.6, 1.4, 0.8, 0, 0.9, -0.25, 42]
+      Notes:
+        Good: >-
+          A rounded wedge with a high boot; six side windows, the last a small triangle; bumpers in the body's colour with one black strip; low lamps, broad tail lamps to both sides of the plate; trims with a ring of small holes.
+        Not there yet: >-
+          Lamps do not light; the doors do not open; no tyre chains.
+        Made in: >-
+          one day of agent session for the six cars from 1975 to 2015 together, with their kit and several comparisons with photographs.
+    - Mesh: SmoothSaloonSnowMarine.gltf
+      Kind: Car
+      Size: [1.96, 1.71, 4.45]
+      Footprint: [-0.88, -1.6, 0.88, 1.65]
+      CloseUps:
+        - [3.4, 1.9, 4.4, 0, 0.78, 0.1, 33]
+      Notes:
+        Good: >-
+          A night's snow on roof, bonnet, boot and bumpers.
+        Not there yet: >-
+          The snow has one shape; the windows are clear, not frosted.
+        Made in: >-
+          part of its car.
+    - Mesh: SmoothSaloonSkisSilver.gltf
+      Kind: Car
+      Size: [1.96, 1.71, 4.45]
+      Footprint: [-0.88, -1.6, 0.88, 1.65]
+      CloseUps:
+        - [3.2, 2.2, -4.2, 0, 0.98, -0.2, 34]
+      Notes:
+        Good: >-
+          Two light alloy bars on the roof with three pairs of skis, tips up.
+        Not there yet: >-
+          All skis have one shape per car.
+        Made in: >-
+          part of its car.
+    - Mesh: SmoothSaloonWheel.gltf
+      Kind: Wheel
+      Size: [0.18, 0.31, 0.61]
+      Footprint: [-0.12, -0.33, 0.12, 0.33]
+      CloseUps:
+        - [0.75, 0.35, 0.55, 0, 0, 0, 40]
+      Notes:
+        Good: >-
+          The car's wheel by itself, its pivot in the axle's middle, its outer side to +X.
+        Not there yet: >-
+          No game code turns it yet.
+        Made in: >-
+          part of its car.
