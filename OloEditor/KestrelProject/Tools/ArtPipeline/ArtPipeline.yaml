@@ -137,7 +137,7 @@ ArtPipeline:
     # the first are as cheap as before (owner's quality pass, 2026-12-22).
     # Up close one sees ninety track bars, twenty tyres, a cab from inside, and in the snow version what is packed between the bars. A resort has two
     # to eight of them, rarely more than one within the closest level's reach. 60,000 until the machine of 1979 (#2353): its 130 bars each have a blade,
-    # clips and bolts one sees in rows from the side, and its cab is a pressed body with exact reflections like the cars': 90,568 with snow.
+    # clips and bolts one sees in rows from the side, and its cab is a pressed body with exact reflections like the cars': 90,614 with snow.
     - Kind: Vehicle
       MaxTriangles: 95000
       MaxTextureSize: 1024

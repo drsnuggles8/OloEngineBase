@@ -204,35 +204,35 @@
   {
    "bufferView": 8,
    "componentType": 5126,
-   "count": 2205,
+   "count": 2901,
    "max": [
-    1.909999966621399,
-    0.5936203598976135,
-    0.03991059213876724
+    1.940000057220459,
+    0.5748421549797058,
+    0.27802029252052307
    ],
    "min": [
     -1.9600000381469727,
-    -0.008834426291286945,
-    -2.761517286300659
+    -0.00647857878357172,
+    -3.3911356925964355
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 9,
    "componentType": 5126,
-   "count": 2205,
+   "count": 2901,
    "type": "VEC3"
   },
   {
    "bufferView": 10,
    "componentType": 5126,
-   "count": 2205,
+   "count": 2901,
    "type": "VEC2"
   },
   {
    "bufferView": 11,
    "componentType": 5123,
-   "count": 7080,
+   "count": 9984,
    "type": "SCALAR"
   }
  ],
@@ -287,32 +287,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 26460,
+   "byteLength": 34812,
    "byteOffset": 410136,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 26460,
-   "byteOffset": 436596,
+   "byteLength": 34812,
+   "byteOffset": 444948,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 17640,
-   "byteOffset": 463056,
+   "byteLength": 23208,
+   "byteOffset": 479760,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 14160,
-   "byteOffset": 480696,
+   "byteLength": 19968,
+   "byteOffset": 502968,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 494856,
+   "byteLength": 522936,
    "uri": "PisteMachineTillerSnow.bin"
   }
  ],

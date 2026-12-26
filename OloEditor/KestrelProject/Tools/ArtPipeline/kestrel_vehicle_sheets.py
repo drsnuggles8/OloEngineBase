@@ -100,6 +100,10 @@ LIBRARY["Aluminium"] = _m("Aluminium", "Rolled aluminium, bright and matt", colo
 # Clean gloss enamel for machines, the piste machines' two colours: for turned and bent parts, whose surface would run through a paint map's road dirt.
 LIBRARY["EnamelOrange"] = _m("EnamelOrange", "Gloss enamel, orange", color=(0.750, 0.066, 0.0025), metallic=0.0, roughness=0.16)
 LIBRARY["EnamelWhite"] = _m("EnamelWhite", "Gloss enamel, warm white", color=(0.690, 0.680, 0.620), metallic=0.0, roughness=0.20)
+# Hot-dip zinc from a few steps away, for tubes and frames whose curves would stretch a sheet's crystals into blotches.
+LIBRARY["ZincPlain"] = _m("ZincPlain", "Galvanised steel, plain", color=(0.330, 0.345, 0.355), metallic=0.80, roughness=0.44)
+# A beacon's cap one sees the lamp through; its alpha is in kestrel_vehicle_kit.
+LIBRARY["AmberPlastic"] = _m("AmberPlastic", "Amber plastic, seen through", color=(0.900, 0.230, 0.010), metallic=0.0, roughness=0.10)
 # The ribbed glass before a headlamp's reflector: TrimVehicle's own maps, so no memory of its own, but blended.
 scans.TRIMS["CarLens"] = TRIMS["TrimVehicle"]
 LIBRARY["CarLens"] = _m("CarLens", "Ribbed lamp glass, seen through", repeat=SHEET_METRES, size=SHEET * MAP_SCALE, maps="TrimVehicle", scanned=True, sheet=True)

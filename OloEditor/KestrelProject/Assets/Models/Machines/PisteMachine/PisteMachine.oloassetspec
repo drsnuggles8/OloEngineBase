@@ -1,6 +1,6 @@
 # Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2353).
 # Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
-# What the parts follow: docs/content/reference/piste-machine-1979.md.
+# What the parts follow: OloEditor/KestrelProject/docs/content/reference/piste-machine-1979.md.
 # CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
 AssetSpec:
   Version: 1
@@ -81,8 +81,8 @@ AssetSpec:
           about three hours of agent session for all parts, 2026-12-26, with one complete rebuild.
     - Mesh: PisteMachineTillerSnow.gltf
       Kind: Drag
-      Size: [4.54, 0.92, 2.8]
-      Footprint: [-2.3, -2.8, 2.3, 0.05]
+      Size: [4.54, 0.92, 3.67]
+      Footprint: [-2.3, -3.4, 2.3, 0.3]
       CloseUps:
         - [3.2, 1.6, -3.7, 0.4, 0.3, -1.1, 46]
         - [2.6, 0.9, 1.6, 0.6, 0.35, -0.9, 48]

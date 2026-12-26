@@ -1,6 +1,6 @@
 """The piste machine of about 1979 with a blade in front and a tiller behind (#2353).
 
-How the parts work, their measures and where they are shown: docs/content/reference/piste-machine-1979.md. Proportions and way of building follow photographs of machines of
+How the parts work, their measures and where they are shown: OloEditor/KestrelProject/docs/content/reference/piste-machine-1979.md. Proportions and way of building follow photographs of machines of
 the 1970s, measured with the camera solved from the picture; the tiller follows the drawings of a patent filed in 1980. The design is our own (D-009): face, colours, lamps,
 deck and lettering follow no maker.
 
@@ -31,7 +31,6 @@ from kestrel_snow import wild
 PAINT = "Piste"  # kestrel_vehicle_sheets.WORK
 ORANGE, CAST = "TrimModern:plasticOrange", "TrimModern:cast"
 FRAME = "TrimModern:vinyl"  # satin black
-WORN = "TrimVehicle:black"  # the same after a winter: dust, and rust where the paint is gone
 ALLOY, STEEL, RUBBER = "Aluminium", "TrimVehicle:steel", "TrimVehicle:rubber"
 BELT, BRIGHT = "TrimVehicle:rubber", "TrimVehicle:chrome"
 
@@ -525,6 +524,11 @@ def deck() -> tuple[Faces, Faces]:
     once.extend(kit.turned((-0.86, SILL + 0.70, 0.30), (0, 1, 0), [("black", [(0.045, 0.0), (0.085, 0.03), (0.085, 0.42), (0.045, 0.46)])], 20))
     spare = kit.heavy_wheel(WHEEL, 0.180, 0.185, disc="black", nuts=5)
     once.extend(spare.moved((0.72, SILL + 0.115 + WHEEL, -0.060), kit.frame((0.0, 0.18, -1.0))))
+    hub = (0.72, SILL + 0.115 + WHEEL)  # its bracket: an arm from the engine cover, a clamp over the hub, chocks at its foot
+    once.extend(bar((hub[0], hub[1] + 0.02, 0.110), (hub[0], hub[1] + 0.005, -0.120), (0, 1, 0), 0.070, 0.050, "black", 0.006))
+    once.extend(kit.turned((hub[0], hub[1], -0.150), (0.0, 0.18, -1.0), [("black", [(0.095, -0.010), (0.095, 0.004), (0.040, 0.012)]), ("steel", [(0.028, 0.012), (0.028, 0.034), (0.0, 0.034)])], 18))
+    for x in (-0.150, 0.150):
+        once.extend(bar((hub[0] + x, SILL + 0.112, 0.060), (hub[0] + x, SILL + 0.112, -0.190), (0, 1, 0), 0.090, 0.040, "black", 0.006))
     # Lamps and a plate behind.
     left.extend(kit.small_lamp((0.980, SILL + 0.052, z1 - 0.036), (0, 0, -1), 0.040, "tail", stretch=(1.5, 0.8), stand=0.026, segments=20))
     left.extend(kit.small_lamp((0.820, SILL + 0.052, z1 - 0.036), (0, 0, -1), 0.034, "amber", stretch=(1.2, 0.9), stand=0.026, segments=20))
@@ -559,8 +563,10 @@ def body(b: kit.VehicleBuilder, snow: float = 0.0):
     b.put(half.mirrored(), PAINT)
     for f in (once, donce, cabin()):
         b.put(f, PAINT)
-    # The beacon's cap: plain orange plastic.
-    b.lathe((0, 2.505, 1.180), (0, 1, 0), [(0.062, 0.0), (0.066, 0.010), (0.063, 0.110), (0.054, 0.134), (0.030, 0.147), (0.0, 0.150)], ORANGE, segments=24)
+    # The beacon: a lamp before a bright mirror, under a cap of amber plastic.
+    b.lathe((0, 2.505, 1.180), (0, 1, 0), [(0.0, 0.004), (0.046, 0.006), (0.046, 0.022), (0.020, 0.030), (0.018, 0.075), (0.012, 0.088), (0.0, 0.090)], BRIGHT, segments=16)
+    b.plate([(-0.038, 2.530, 1.155), (0.038, 2.530, 1.155), (0.038, 2.612, 1.155), (-0.038, 2.612, 1.155)], (0, 0, 1), 0.004, BRIGHT)
+    b.lathe((0, 2.505, 1.180), (0, 1, 0), [(0.062, 0.0), (0.066, 0.010), (0.063, 0.110), (0.054, 0.134), (0.030, 0.147), (0.0, 0.150)], "AmberPlastic", segments=24)
 
 
 # --- the machine --------------------------------------------------------------------------------------
@@ -602,13 +608,14 @@ def blade(b: Builder, snow: float = 0.0):
         faces = [b.bm.faces.new([verts[0][k], verts[0][(k + 1) % n], verts[1][(k + 1) % n], verts[1][k]]) for k in range(n)]
         for ring in verts:
             faces += [b.bm.faces.new([ring[k], ring[k + 1], ring[n - 2 - k], ring[n - 1 - k]]) for k in range(m - 1)]
-        b._paint(faces, WORN)
+        b._paint(faces, FRAME)
         bmesh.ops.recalc_face_normals(b.bm, faces=faces)
         # the box below it, with the edge that wears
         low = [(0.105, 0.070), (0.115, 0.250), (0.060, 0.305), (-0.075, 0.305), (-0.075, 0.110), (0.020, 0.040)]
         ends = [[b.bm.verts.new(to_blender(b.world(place(x, y, z)))) for z, y in low] for x in (x0, x1)]
         faces = [b.bm.faces.new([ends[0][k], ends[0][(k + 1) % 6], ends[1][(k + 1) % 6], ends[1][k]]) for k in range(6)] + [b.bm.faces.new(e) for e in ends]
-        b._paint(faces, WORN)
+        b._paint(faces[1:], FRAME)
+        b._paint(faces[:1], STEEL)  # where the snow slides under pressure the paint is gone
         bmesh.ops.recalc_face_normals(b.bm, faces=faces)
         b.beam(place(x0 + 0.004, 0.066, 0.115), place(x1 - 0.004, 0.066, 0.115), 0.130, 0.018, STEEL, up=(0, 1, 0.12), bevel=0.003)
         count = max(2, round((x1 - x0) / 0.30))
@@ -671,6 +678,8 @@ def blade(b: Builder, snow: float = 0.0):
         up = 0.74 + rng.uniform(-0.03, 0.10)
         way = [(x, 0.690, -0.145), (x * 1.3, up, 0.02), (x * 1.8 + end[0] * 0.2, up - 0.06, 0.24), (end[0] * 0.75 + x * 0.3, 0.46 + 0.05 * (k % 3), max(0.14, end[2] * 0.62)), (end[0], end[1] + 0.05, end[2]), end]
         b.pipe(limp(way, 0.055), 0.0125, RUBBER, sides=8)
+        b.tube((end[0], end[1] - 0.030, end[2]), (end[0], end[1] + 0.045, end[2]), 0.0175, STEEL, sides=6)  # the pressed fitting on the ram's port
+        b.tube((x, 0.690, -0.150), (x, 0.692, -0.095), 0.0175, STEEL, sides=6)
     if snow:
         # A roll of snow as wide as blade and wings, highest in the middle, lying against the steel.
         end = BLADE_HALF + 0.66
@@ -794,8 +803,8 @@ def tiller(b: Builder, snow: float = 0.0, still: bool = True):
     if snow:
         for k in range(4):
             x0 = -half + 0.10 + k * (2 * half - 0.2) / 4
-            slope.snow_pad(b, x0, x0 + (2 * half - 0.2) / 4 - 0.05, axis[1] - 0.10, axis[1] + 0.12, axis[0] + 0.300, snow, 4.0 + k)
-        slope.snow_clods(b, random.Random(9), 0.0, back - 0.30, 1.9, 14, 0.030)
+            slope.snow_on(b, x0, x0 + (2 * half - 0.2) / 4 - 0.02, axis[1] - 0.150, axis[1] + 0.165, axis[0] + 0.296, snow * 0.75, 4.0 + k, bare=0.42, cell=0.036)
+        slope.snow_clods(b, random.Random(9), 0.0, back - 0.30, 1.9, 22, 0.022)
 
 
 # --- what it leaves, for pictures ------------------------------------------------------------------

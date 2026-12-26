@@ -30,7 +30,7 @@ from kestrel_publish import publish
 from kestrel_scans import SHEET, TRIMS
 from kestrel_shell import Faces, Field, Leg, Shell, Spline, rounded, unit
 
-ALPHA = {"CarGlass": 0.38, "CarLens": 0.30}
+ALPHA = {"CarGlass": 0.38, "CarLens": 0.30, "AmberPlastic": 0.62}
 SUNK = 0.028  # how deep a tyre stands in trodden snow
 
 # --- strips along the curves of a body ----------------------------------------------------------
