@@ -1291,13 +1291,14 @@ namespace OloEngine
             constexpr i32 kRows = 32;
             const auto side = static_cast<i32>(size);
             std::atomic<bool> painted{ true };
-            ParallelFor("ForestTileStrips", side / kRows, 1, [&](i32 strip)
+            ParallelFor("ForestTileStrips", (side + kRows - 1) / kRows, 1, [&](i32 strip)
                         {
                 const i32 top = strip * kRows;
+                const i32 bottom = std::min(top + kRows, side);
                 const f32 low = extent.y * static_cast<f32>(top) / static_cast<f32>(side) - m_Reach;
-                const f32 high = extent.y * static_cast<f32>(top + kRows) / static_cast<f32>(side) + m_Reach;
+                const f32 high = extent.y * static_cast<f32>(bottom) / static_cast<f32>(side) + m_Reach;
                 const ForestPlacements trees = Place(*ground, masks, { 0.0f, low }, { extent.x, high });
-                if (!PaintTrees(image.Pixels.GetData() + static_cast<sizet>(top) * size * 4u, { 0, top, side, top + kRows }, size, extent, m_Layers,
+                if (!PaintTrees(image.Pixels.GetData() + static_cast<sizet>(top) * size * 4u, { 0, top, side, bottom }, size, extent, m_Layers,
                                 colors, trees, { clearings.GetData(), static_cast<sizet>(clearings.Num()) }, &beyond, /*outlined*/ false))
                     painted = false; });
             return painted ? std::move(image) : ForestImage{};

@@ -480,7 +480,7 @@ namespace OloEngine::FoliagePlacement
                              .Resolution = masks.GroundResolution,
                              .Origin = masks.Origin,
                              .Size = { worldSizeX, worldSizeZ, heightScale } };
-        sources.m_Broad = masks.Broad.IsEmpty() ? nullptr : &masks.Broad;
+        sources.m_Broad = sources.m_Forest && sources.m_Forest->FollowsTerrain && !masks.Broad.IsEmpty() ? &masks.Broad : nullptr;
         sources.m_Clearings = { masks.Clearings.GetData(), static_cast<sizet>(masks.Clearings.Num()) };
         sources.m_KeepCleared = keepCleared;
 

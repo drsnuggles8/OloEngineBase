@@ -137,7 +137,7 @@ namespace OloEngine
 
     ForestStand ForestMask::At(glm::vec2 point, const ForestBroadField& broad) const
     {
-        if (broad.IsEmpty())
+        if (!FollowsTerrain || broad.IsEmpty())
             return At(point);
         ForestStand stand{ .Field = broad.At(point), .FollowsTerrain = true };
         if (stand.Field > kOpenField - 0.5f * kRagged && stand.Field < kClosedField + kHabitatShift + 0.5f * kRagged)
