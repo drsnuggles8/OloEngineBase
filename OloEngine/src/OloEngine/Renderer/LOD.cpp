@@ -4,6 +4,8 @@
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Core/DebugLevers.h"
+#include "OloEngine/Project/Project.h"
 #include "OloEngine/Task/NamedThreads.h"
 
 #include <glm/geometric.hpp>
@@ -27,6 +29,38 @@ namespace OloEngine
         [[nodiscard]] f32 SanitizeBias(f32 bias)
         {
             return (std::isfinite(bias) && bias > 0.0f) ? bias : 1.0f;
+        }
+
+        // The coarsest measured level whose error stays under `threshold` for a mesh of `size`, both in
+        // the same unit: pixels for the screen, texels for a shadow.
+        [[nodiscard]] i32 CoarsestLevelWithin(const TArray<LODLevel>& levels, f32 size, f32 threshold)
+        {
+            // Levels are ordered fine → coarse and Error is monotonically increasing, so
+            // the first level that exceeds the budget ends the scan; everything past it
+            // is coarser still.
+            i32 selected = 0;
+            for (i32 i = 1; i < static_cast<i32>(levels.Num()); ++i)
+            {
+                f32 const error = levels[i].Error;
+
+                // A level at or below zero error past index 0 is UNMEASURED, not free.
+                // It is what the inspector's "Add LOD Level" button produces, and what a
+                // partially-authored group carries. Treating it as free would make it
+                // satisfy any budget and win at every distance — the coarsest blank
+                // level would be selected point-blank. There is nothing to judge it on,
+                // so the scan stops here and keeps the last measured level.
+                if (!std::isfinite(error) || error <= 0.0f)
+                {
+                    break;
+                }
+                if (size * error >= threshold)
+                {
+                    break;
+                }
+                selected = i;
+            }
+
+            return selected;
         }
     } // namespace
 
@@ -81,32 +115,7 @@ namespace OloEngine
         // apparent size, which is the same statement about the same object.
         f32 const effectivePixelSize = projectedPixelSize * SanitizeBias(Bias);
 
-        // Levels are ordered fine → coarse and Error is monotonically increasing, so
-        // the first level that exceeds the budget ends the scan; everything past it
-        // is coarser still.
-        i32 selected = 0;
-        for (i32 i = 1; i < static_cast<i32>(Levels.Num()); ++i)
-        {
-            f32 const error = Levels[i].Error;
-
-            // A level at or below zero error past index 0 is UNMEASURED, not free.
-            // It is what the inspector's "Add LOD Level" button produces, and what a
-            // partially-authored group carries. Treating it as free would make it
-            // satisfy any budget and win at every distance — the coarsest blank
-            // level would be selected point-blank. There is nothing to judge it on,
-            // so the scan stops here and keeps the last measured level.
-            if (!std::isfinite(error) || error <= 0.0f)
-            {
-                break;
-            }
-            if (effectivePixelSize * error >= safeThreshold)
-            {
-                break;
-            }
-            selected = i;
-        }
-
-        return selected;
+        return CoarsestLevelWithin(Levels, effectivePixelSize, safeThreshold);
     }
 
     f32 EstimateProjectedPixelSize(const BoundingBox& localBounds,
@@ -421,6 +430,87 @@ namespace OloEngine
             }
         }
 
+        return result;
+    }
+
+    ShadowCasterLevels::Entry::Entry() = default;
+    ShadowCasterLevels::Entry::~Entry() = default;
+    ShadowCasterLevels::Entry::Entry(const Entry&) = default;
+    ShadowCasterLevels::Entry::Entry(Entry&&) noexcept = default;
+    ShadowCasterLevels::Entry& ShadowCasterLevels::Entry::operator=(const Entry&) = default;
+    ShadowCasterLevels::Entry& ShadowCasterLevels::Entry::operator=(Entry&&) noexcept = default;
+
+    i32 SelectShadowCasterLevel(const LODGroup& group, f32 worldExtent, f32 texelWorldSize)
+    {
+        if (!group.HasErrorData() || !std::isfinite(texelWorldSize) || texelWorldSize <= 0.0f ||
+            !std::isfinite(worldExtent) || worldExtent <= 0.0f)
+        {
+            return 0;
+        }
+        // The same scan as for the screen, with the caster's size in texels for its size in pixels. A bias
+        // over 1 holds detail here too; one under 1 gives it up on screen only, not the half texel.
+        f32 const sizeInTexels = worldExtent / texelWorldSize * std::max(SanitizeBias(group.Bias), 1.0f);
+        return std::isfinite(sizeInTexels) ? CoarsestLevelWithin(group.Levels, sizeInTexels, kShadowCasterErrorTexels) : 0;
+    }
+
+    ShadowCasterLevels SelectShadowCasterLevels(const Ref<MeshSource>& meshSource, const glm::mat4& modelMatrix,
+                                                const LODGroup* lodGroup, std::span<const f32> texelWorldSizes,
+                                                u32 cachedCascadeMask)
+    {
+        OLO_PROFILE_FUNCTION();
+        ShadowCasterLevels result;
+        if (!meshSource || meshSource->GetSubmeshes().IsEmpty() || !lodGroup || !lodGroup->HasErrorData() ||
+            Levers::ShadowCasterFullDetail() || !Project::HasAssetManager())
+        {
+            return result;
+        }
+
+        // The stretch of the whole matrix, not each axis with its own side: an error can point along
+        // a direction that is stretched although the mesh is short along it, and under a scaled
+        // parent that direction need not be an axis of the mesh.
+        glm::vec3 const size = meshSource->GetBoundingBox().GetSize();
+        f32 const worldExtent = std::max({ size.x, size.y, size.z }) * MaxStretch(modelMatrix);
+
+        i32 const submeshCount = meshSource->GetSubmeshes().Num();
+        std::array<i32, ShadowCasterLevels::kMaxCascades + 1> levelOfEntry{};
+        std::array<bool, ShadowCasterLevels::kMaxCascades + 1> cachedEntry{};
+        auto const cascades = static_cast<u32>(std::min<sizet>(texelWorldSizes.size(), ShadowCasterLevels::kMaxCascades));
+        for (u32 cascade = 0; cascade < cascades; ++cascade)
+        {
+            i32 const level = SelectShadowCasterLevel(*lodGroup, worldExtent, texelWorldSizes[cascade]);
+            if (level == 0)
+            {
+                continue; // entry 0 keeps this cascade
+            }
+            auto const bit = static_cast<u8>(1u << cascade);
+            bool const cached = (cachedCascadeMask & bit) != 0u;
+            u32 entry = 1;
+            while (entry < result.Count && (levelOfEntry[entry] != level || cachedEntry[entry] != cached))
+            {
+                ++entry;
+            }
+            if (entry == result.Count)
+            {
+                AssetHandle const handle = lodGroup->Levels[level].MeshHandle;
+                if (handle == 0 || !AssetManager::IsMemoryAsset(handle))
+                {
+                    continue;
+                }
+                Ref<Mesh> const mesh = AssetManager::GetAsset<Mesh>(handle);
+                Ref<MeshSource> const levelSource = mesh ? mesh->GetMeshSource() : Ref<MeshSource>();
+                if (!levelSource || levelSource == meshSource || levelSource->GetSubmeshes().Num() != submeshCount)
+                {
+                    continue;
+                }
+                result.Entries[entry].Level = mesh;
+                result.Entries[entry].CascadeMask = 0;
+                levelOfEntry[entry] = level;
+                cachedEntry[entry] = cached;
+                ++result.Count;
+            }
+            result.Entries[entry].CascadeMask |= bit;
+            result.Entries[0].CascadeMask &= static_cast<u8>(~bit);
+        }
         return result;
     }
 

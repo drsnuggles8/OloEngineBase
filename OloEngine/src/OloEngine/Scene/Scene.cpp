@@ -11622,6 +11622,27 @@ namespace OloEngine
                                                materialKey, linkRequest, animatedSurface);
     }
 
+    // The geometries a rigid mesh casts its directional shadow with, one per cascade at most
+    // (#2196). The mesh itself, for every view, while no directional light casts or the virtual
+    // shadow map owns it: its page cache keys a caster by its place in the list and does not see
+    // a level change, and its finest pages need the closest level anyway.
+    [[nodiscard]] static ShadowCasterLevels SelectCasterLevels(const Ref<MeshSource>& meshSource, const glm::mat4& worldTransform,
+                                                               const LODGroup* lodGroup)
+    {
+        const ShadowMap& shadowMap = Renderer3D::GetShadowMap();
+        if (lodGroup == nullptr || !shadowMap.IsDirectionalShadowRequested() || shadowMap.IsVirtualShadowMapActive())
+        {
+            return {};
+        }
+        static_assert(ShadowCasterLevels::kMaxCascades == ShadowMap::MAX_CSM_CASCADES);
+        std::array<f32, ShadowMap::MAX_CSM_CASCADES> texels{};
+        for (u32 cascade = 0; cascade < ShadowMap::MAX_CSM_CASCADES; ++cascade)
+        {
+            texels[cascade] = shadowMap.GetCascadeTexelWorldSize(cascade);
+        }
+        return SelectShadowCasterLevels(meshSource, worldTransform, lodGroup, texels, shadowMap.GetCachedCascadeMask());
+    }
+
     // Called from TWO places, and deliberately shared rather than copied: the MeshComponent
     // loop, and the VirtualMeshComponent loop's fallback when virtual geometry is globally
     // disabled (RendererSettings::VirtualGeometryEnabled). The entire point of that toggle is
@@ -11693,6 +11714,12 @@ namespace OloEngine
         // inside it. Without the latch this path reported canonical INSTANCES
         // with zero ENTITIES, which breaks the census's own stated invariant.
         bool countedCanonicalEntity = false;
+
+        // A mesh whose vertices a morph rewrites casts what the morph wrote, and no level has that.
+        const ShadowCasterLevels casterLevels =
+            (meshHasActiveShadows && boneMatrices.empty() && !MorphDeforms(meshSource.Raw(), morph))
+                ? SelectCasterLevels(meshSource, worldTransform, lodGroup)
+                : ShadowCasterLevels{};
 
         for (i32 i = 0; i < meshSource->GetSubmeshes().Num(); ++i)
         {
@@ -11838,12 +11865,32 @@ namespace OloEngine
                     // vertex buffer: padded bounds, and never a static caster
                     // (#2091).
                     const bool morphed = MorphDeforms(meshSource.Raw(), morph);
-                    Renderer3D::AddMeshShadowCaster(
-                        va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(), worldTransform,
-                        GetShadowVaoID(submesh),
+                    const BoundingBox casterBounds =
                         MorphPaddedBounds(submesh->GetShadowBoundingBox(), MorphDisplacementOf(meshSource.Raw(), morph))
-                            .Transform(worldTransform),
-                        material.GetFlag(MaterialFlag::TwoSided), 0xFFu, morphed, gpuSceneDrawLink);
+                            .Transform(worldTransform);
+                    const bool twoSided = material.GetFlag(MaterialFlag::TwoSided);
+                    u8 baseCascades = casterLevels.Entries[0].CascadeMask;
+                    // The coarser cascades first (#2196). A level's vertices are the submesh's own,
+                    // so the submesh's box holds them.
+                    for (u32 entry = 1; entry < casterLevels.Count; ++entry)
+                    {
+                        const ShadowCasterLevels::Entry& caster = casterLevels.Entries[entry];
+                        const Ref<Mesh> level = caster.Level->GetSubmeshIndex() == static_cast<u32>(i)
+                                                    ? caster.Level
+                                                    : caster.Level->GetSubmeshView(static_cast<u32>(i));
+                        Ref<VertexArray> levelVa = level ? level->GetVertexArray() : Ref<VertexArray>();
+                        if (!levelVa || level->GetIndexCount() == 0)
+                        {
+                            baseCascades |= caster.CascadeMask; // nothing to cast with: the submesh does
+                            continue;
+                        }
+                        Renderer3D::AddMeshShadowCaster(levelVa->GetRHIHandle(), level->GetIndexCount(), level->GetBaseIndex(),
+                                                        worldTransform, GetShadowVaoID(level), casterBounds, twoSided,
+                                                        caster.CascadeMask, false, gpuSceneDrawLink, /*cascadesOnly*/ true);
+                    }
+                    Renderer3D::AddMeshShadowCaster(va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(),
+                                                    worldTransform, GetShadowVaoID(submesh), casterBounds, twoSided, baseCascades,
+                                                    morphed, gpuSceneDrawLink);
                 }
             }
 
