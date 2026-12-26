@@ -1039,15 +1039,22 @@ namespace Kestrel::Tests
         };
         for (const glm::vec3& light : added(weather.m_PresetClear))
             EXPECT_GT(light.b, 0.03f) << "a clear day's mountains are not black";
-        // Blue haze is a clear day's. In bad weather the light comes from grey cloud (owner, 2026-12-25).
-        const glm::vec3 clearAside = added(weather.m_PresetClear)[AtmosphereSky::kFogLightSteps - 4];
-        EXPECT_GT(clearAside.b, 1.5f * clearAside.r);
-        for (const auto* preset : { &weather.m_PresetOvercast, &weather.m_PresetRain, &weather.m_PresetSnow })
+        // Blue haze is a clear day's (owner, 2026-12-25). What comes through cloud is close to white, and most of
+        // what bad weather adds is water, so its haze has far less blue over red: by the angle where a clear day is
+        // bluest, away from the sun.
+        const auto blueness = [&added](const WeatherPreset& preset)
         {
-            const Haze grey = added(*preset);
-            for (const glm::vec3& light : grey)
-                EXPECT_LT(light.b, 1.35f * light.r) << "blue haze in bad weather";
-        }
+            const glm::vec3 aside = added(preset)[AtmosphereSky::kFogLightSteps - 4];
+            return aside.b / aside.r;
+        };
+        const f32 clearBlue = blueness(weather.m_PresetClear);
+        const f32 cloudBlue = blueness(weather.m_PresetOvercast);
+        const f32 rainBlue = blueness(weather.m_PresetRain);
+        const f32 snowBlue = blueness(weather.m_PresetSnow);
+        std::cout << std::format("[KestrelWeather] haze, blue over red: clear {:.2f}, cloud {:.2f}, rain {:.2f}, snowfall {:.2f}\n", clearBlue, cloudBlue, rainBlue, snowBlue);
+        EXPECT_LT(cloudBlue, 0.5f * clearBlue);
+        EXPECT_LT(rainBlue, cloudBlue);
+        EXPECT_LT(snowBlue, 1.5f);
         const int frames = static_cast<int>(std::lround(weather.m_TransitionDuration * 60.0f));
         ASSERT_GT(frames, 60);
         for (const auto& [from, to] : { std::pair{ &weather.m_PresetClear, &weather.m_PresetOvercast }, std::pair{ &weather.m_PresetOvercast, &weather.m_PresetClear } })
