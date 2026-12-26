@@ -253,7 +253,8 @@ namespace Kestrel::Tests
             EXPECT_LT(widest, GC::kWatchMetresPerSecond * kFrame) << "slower than anybody is ever held back to";
             EXPECT_GT(onward, 5u);
             EXPECT_EQ(stopped, 0u) << "of " << onward << " who ski on";
-            EXPECT_GT(boarded, 5u);
+            // Fewer come by in the quiet minutes since guests stop at the top (#2293).
+            EXPECT_GT(boarded, when == kQuiet ? 2u : 5u);
         }
     }
 
@@ -504,7 +505,8 @@ namespace Kestrel::Tests
     TEST(KestrelWatchSpeed, WhoHasJustArrivedIsStillOnItsWayToTheQueueAfterALoad)
     {
         Resort resort;
-        ASSERT_NO_FATAL_FAILURE(resort.Open(kBusy));
+        // While newcomers still join the queue: later it is longer than most of them wait (#2293).
+        ASSERT_NO_FATAL_FAILURE(resort.Open(kQuiet + 10 * 60));
         auto& scene = *resort.World;
         ASSERT_NO_FATAL_FAILURE(resort.Watch());
         u32 arrivals = 0, onTheirWay = 0;

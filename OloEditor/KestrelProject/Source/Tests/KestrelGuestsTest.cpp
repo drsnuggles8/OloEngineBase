@@ -830,6 +830,21 @@ namespace Kestrel::Tests
         Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 101, 60'000, 0, 0 });
         Arrivals(*m_Scene, 300);
         (void)Reputation::Ensure(*m_Scene);
+        // Nobody joins such a queue of its own accord (#2293), so those at the station are put into it.
+        RunUntil(*m_Scene, At(10));
+        auto& waiting = G::Ensure(*m_Scene);
+        for (G::Guest& guest : waiting.Present)
+        {
+            if (guest.Act != G::Activity::Deciding || guest.Where != 10 || !L::Join(*m_Scene, 101, guest.Id, G::LiftSkillOf(guest.Skill)))
+                continue;
+            guest.Act = G::Activity::WithLift;
+            guest.Where = 101;
+            guest.Target = 101;
+            guest.Since = Clock::Now(*m_Scene);
+            guest.WakeAt = 0;
+            guest.Day.Standing = G::Halt::None;
+        }
+        G::Recount(waiting);
         RunUntil(*m_Scene, At(23, 59));
         ASSERT_GT(G::CensusOf(GuestsOf(*m_Scene)).WithLifts, 0u) << "guests are still in the queue before midnight";
         // Their queues count with the day's, as long as they were (#1860): hours, the worst there is,
@@ -1677,8 +1692,8 @@ namespace Kestrel::Tests
         }
         u32 savedVersion = 0;
         std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
-        ASSERT_EQ(savedVersion, 2u) << "the format version leads the block";
-        for (const u32 other : { 0u, 1u, 3u })
+        ASSERT_EQ(savedVersion, 4u) << "the format version leads the block";
+        for (const u32 other : { 0u, 2u, 3u, 5u })
         {
             auto foreign = bytes;
             std::memcpy(foreign.data(), &other, sizeof(other));
@@ -1701,6 +1716,10 @@ namespace Kestrel::Tests
         };
         refused([](KestrelGuestsComponent& broken)
                 { broken.Day.DepartedMood = 1; }, "departed score without a departure");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].Day.Standing = G::Halt::Count; }, "a reason to stand about that does not exist");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].Day.QueueBreaks = G::Tuning::kQueueBreaks + 1; }, "more breaks than a guest takes");
         refused([](KestrelGuestsComponent& broken)
                 { broken.Day.Complaints[0] = 1; }, "queue complaint without a complainant");
         refused([](KestrelGuestsComponent& broken)
