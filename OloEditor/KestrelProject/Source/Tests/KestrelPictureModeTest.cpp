@@ -13,6 +13,7 @@
 #include "Kestrel/Picture/PictureCamera.h"
 #include "Kestrel/Picture/PictureFiles.h"
 #include "Kestrel/Picture/PictureMode.h"
+#include "Kestrel/Playtest/HiddenInterface.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/PisteMarks.h"
 #include "Kestrel/Presentation/ShownView.h"
@@ -589,6 +590,16 @@ namespace Kestrel::Tests
         for (const auto& name : unknown)
             ADD_FAILURE() << "'" << name << "' is in no list: is it the mountain's, or a sign of the game to leave out of a picture?";
         EXPECT_GE(signs, 1u) << "the control: the lifts' signs over their stations were found at all";
+
+        // A recording of the running game (F10, #2347) shows nothing that a picture leaves out, and no piste lines.
+        const auto recorded = HiddenInterface::Look();
+        const auto unrecorded = [&recorded](const std::string_view name)
+        { return recorded.HiddenEntities.ContainsByPredicate([name](const FString& entry)
+                                                             { return entry.ToView() == name; }); };
+        EXPECT_TRUE(recorded.HideUI);
+        for (const auto& name : look.HiddenEntities)
+            EXPECT_TRUE(unrecorded(name.ToView())) << name.ToView();
+        EXPECT_TRUE(unrecorded(Kestrel::PisteMarks::kMarkName));
 
         // And the interface is off for every picture the mode draws.
         {
