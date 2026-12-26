@@ -657,10 +657,15 @@ cache and run half of the suite, side by side when both `olo-ci` slots are free.
 `scripts/vulkan_scene_shards.py` gives each shard whole suites by the seconds in
 `OloEngine/tests/amd_suite_weights.json`, and each shard fails unless it lists exactly its own
 half. When one shard runs much longer than the other, measure the weights again from the
-`gpu_amd_results_1` and `_2` artifacts. A dispatch with a `gtest_filter` or a benchmark, and
+`gpu_amd_results_1` and `_2` artifacts. Take them from a run whose disk kept up: when small tests
+that write a file (`AutomationPrefabCommandsTest`, `QuickSaveSlot`) take seconds instead of
+milliseconds, another test is writing gigabytes, and every time in that run is too long. A test
+that needs KESTREL's models or material library stages them with `StageFiles`
+(`OloEngine/tests/TestStagedFiles.h`), which links them, and does not copy the 0.4 GB per case. A dispatch with a `gtest_filter` or a benchmark, and
 the weekly showcase, are still one job.
 
-Every job of this workflow stops at its start when less than 25 GB are free, and at its end
+Every job of this workflow stops at its start when less than 25 GB are free (enough for both
+shards together), and at its end
 removes what git does not track in its own checkout. Nothing cleans the rest of the machine.
 
 ## Rebaking the AMD twins from a branch
@@ -680,7 +685,9 @@ fails the PR's pre-commit job until the twin changes too (#1516; #1667 left 28 s
 
    It runs the full nightly, two to three hours.
 2. Download both artifacts, `gpu_amd_rebaked_baselines_1` and `_2`: one per shard,
-   each with the images that shard's suites changed. A dispatch with a filter is one
+   each with the images that shard's suites changed and a `rebake_record_<shard>.txt`. The
+   rebake is complete when both records are there and both say `suite step: success`; an
+   image count of 0 is then a real result. Do not commit the records. A dispatch with a filter is one
    job and one artifact, without a number. Commit only the twins of the
    goldens your branch changed. Treat any other image that moved beyond its
    test's threshold as drift, and decide about it separately.

@@ -362,7 +362,9 @@ jobs:
 
       # On 2026-12-25 the box's /home had under 4 GB free. A full disk fails a build an hour in,
       # with an error that reads like a compiler fault. After the wipe, so this runner's own old
-      # tree does not count.
+      # tree does not count. 25 is for the whole run, not for each shard: both shards read the same
+      # free space at about the same time, and together they took about 18 GB of it in run
+      # 51903028205. They hold both slots, so no other job of this pool builds beside them.
       - &disk
         name: Require 25 GB of free disk
         run: |
@@ -370,7 +372,7 @@ jobs:
           free=$(df --output=avail -B1G "$GITHUB_WORKSPACE" | tail -n 1 | tr -d ' ')
           echo "$free GB free on the disk of $GITHUB_WORKSPACE"
           if [ "$free" -lt 25 ]; then
-            echo "::error title=Disk almost full::only $free GB are free for $GITHUB_WORKSPACE on $RUNNER_NAME, and a run needs 25. Free some space on the machine, then run this again."
+            echo "::error title=Disk almost full::only $free GB are free for $GITHUB_WORKSPACE on $RUNNER_NAME, and a run, both shards together, needs 25. Free some space on the machine, then run this again."
             exit 1
           fi
 
@@ -750,6 +752,7 @@ jobs:
       # yields missing-shader failures that look like rendering regressions.
       # ---------------------------------------------------------------------
       - name: Run full suite on AMD hardware
+        id: suite
         working-directory: OloEditor
         # 80, not 60 (#1473). The suite took 38 min with a quiet neighbour
         # (run 36188061625) and ran out of 55-60 min twice with the other olo-ci
@@ -1084,15 +1087,26 @@ jobs:
       # --olo-golden-rebase and commit the resulting PNGs" had no way to hand
       # the PNGs back. Upload them whenever a rebase was explicitly requested.
       # Only the images this job changed: each shard's checkout still has the other shard's
-      # old ones, and unpacking both artifacts must not put those back.
+      # old ones, and unpacking both artifacts must not put those back. The record says that the
+      # shard got here and how its suite ended: a shard that changed no image and one that died
+      # look the same without it.
       - name: Collect the baselines this job rewrote
         if: always() && (inputs.golden_rebase || inputs.perf_rebase)
+        env:
+          SUITE_OUTCOME: ${{ steps.suite.outcome }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
         run: |
           set -euo pipefail
-          mkdir -p test_results/rebaked
+          mkdir -p test_results/rebaked/OloEditor/assets/tests
           git ls-files -z --modified --others -- 'OloEditor/assets/tests/golden/amd/*.png' 'OloEditor/assets/tests/visual/amd/*.png' \
             | xargs -0 -r cp --parents -t test_results/rebaked
           find test_results/rebaked -name '*.png' | sort
+          {
+            echo "run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT, commit $GITHUB_SHA"
+            echo "shard $SHARD of $SHARDS, suite step: $SUITE_OUTCOME"
+            echo "images changed: $(find test_results/rebaked -name '*.png' | wc -l)"
+          } | tee "test_results/rebaked/OloEditor/assets/tests/rebake_record_$SHARD.txt"
 
       - name: Upload rebaked baselines (rebase dispatch only)
         if: always() && (inputs.golden_rebase || inputs.perf_rebase)
@@ -1216,11 +1230,11 @@ jobs:
         uses: ./.github/actions/red-streak-alert
         with:
           workflow: ${{ inputs.red_streak_workflow || 'gpu-conformance-amd.yml' }}
-          jobs: |
-            ${{ inputs.red_streak_job || (needs.fill-ccache.result == 'skipped' && 'Linux / AMD Navi 10 (radeonsi, hardware)') || 'Linux / AMD Navi 10 (radeonsi, hardware) 1/2' }}
-            ${{ !inputs.red_streak_job && needs.fill-ccache.result != 'skipped' && 'Linux / AMD Navi 10 (radeonsi, hardware) 2/2' || '' }}
-          # The one job of the nights before the split.
-          legacy-jobs: ${{ !inputs.red_streak_job && 'Linux / AMD Navi 10 (radeonsi, hardware)' || '' }}
+          # The fill job too: the shards can pass without it, but then the run is red, and
+          # an alert that called the night green would contradict it.
+          jobs: ${{ inputs.red_streak_job || (needs.fill-ccache.result != 'skipped' && 'Fill the compiler cache for both shards') || '' }}
+          # Every shard, or the one job of the nights before the split.
+          job-prefix: ${{ !inputs.red_streak_job && 'Linux / AMD Navi 10 (radeonsi, hardware)' || '' }}
           result: ${{ needs.amd-hardware.result }}
           timeout-minutes: ${{ inputs.job_timeout_minutes || 190 }}
           threshold: ${{ inputs.red_streak_threshold || 2 }}
