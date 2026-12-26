@@ -112,7 +112,7 @@ AssetSpec:
       Size: [0.96, 0.3, 0.59]
       Footprint: [-0.7, -0.3, 0.3, 0.3]
       CloseUps:
-        - [1.3, 0.5, 1.1, 0, 0, 0, 45]
+        - [1.04, 0.4, 0.88, 0, 0, 0, 45]
       Notes:
         Good: >-
           Three toothed discs on a shaft, in the middle of the track.
@@ -125,7 +125,7 @@ AssetSpec:
       Size: [0.75, 0.3, 0.6]
       Footprint: [-0.7, -0.35, 0.1, 0.35]
       CloseUps:
-        - [1.3, 0.5, 1.1, 0, 0, 0, 45]
+        - [1.04, 0.4, 0.88, 0, 0, 0, 45]
       Notes:
         Good: >-
           The two front wheels of one track on their shaft.
