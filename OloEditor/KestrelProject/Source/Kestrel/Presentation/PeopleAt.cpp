@@ -69,6 +69,8 @@ namespace Kestrel::PeopleAt
                     return "On the way home: the lifts are closing";
                 case Guests::Departure::NoTerrain:
                     return "On the way home: no open piste to ski";
+                case Guests::Departure::Queue:
+                    return "On the way home: the queue was too long";
                 default:
                     return "On the way home";
             }
@@ -131,7 +133,7 @@ namespace Kestrel::PeopleAt
                 case Guests::Activity::Learning:
                     return "In a ski lesson";
                 case Guests::Activity::Resting:
-                    return "Takes a break";
+                    return guest.Day.Standing == Guests::Halt::Queue ? "Takes a break until the queue is shorter" : "Takes a break";
                 case Guests::Activity::Departed:
                     return "Goes home";
                 case Guests::Activity::Travelling:
@@ -145,7 +147,18 @@ namespace Kestrel::PeopleAt
             }
             if (guest.Leaving != Guests::Departure::None)
                 return GoesHome(guest.Leaving);
-            return guest.Act == Guests::Activity::Skiing ? "Skis down" : "Decides where to go next";
+            if (guest.Act == Guests::Activity::Skiing)
+                return "Skis down";
+            // Why it stands there (#2293).
+            switch (guest.Day.Standing)
+            {
+                case Guests::Halt::Looking:
+                    return "Catches their breath and looks around";
+                case Guests::Halt::Queue:
+                    return "Waits for the queue to get shorter";
+                default:
+                    return "Decides where to go next";
+            }
         }
 
         [[nodiscard]] std::string_view SkillOf(u32 skill)

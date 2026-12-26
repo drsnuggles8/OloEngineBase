@@ -73,6 +73,7 @@ Definitions:
     Mesh: "1725647175778676182" # Assets/Models/Buildings/FirstAidHut/FirstAidHut.gltf
     SnowMesh: "6906719489966274507" # Assets/Models/Buildings/FirstAidHut/FirstAidHutSnow.gltf
     RequiresTech: [kestrel.tech.first_aid]
+    Offered: false # nothing in the simulation uses it yet
 
   # CP4 provisional prices. The reservoir is underground at the pump house.
   - Type: Building

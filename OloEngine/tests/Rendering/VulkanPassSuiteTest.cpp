@@ -2644,6 +2644,10 @@ TEST_F(VulkanPassSuite, VolumetricFogIntegratesAUniformMediumMonotonically)
     auto shadowUbo = UniformBuffer::Create(UBOStructures::ShadowUBO::GetSize(), ShaderBindingLayout::UBO_SHADOW);
     shadowUbo->SetData(shadowData.get(), UBOStructures::ShadowUBO::GetSize());
 
+    // The pass captures the renderer's own light clusters. An earlier Forward+ scene's would
+    // send the shader through lists this device never got, and lose it.
+    ASSERT_FALSE(Renderer3D::GetForwardPlus().IsActive())
+        << "ResetSceneState left the last scene's light clusters active";
     UBOStructures::ForwardPlusUBO forwardPlusData{}; // Enabled 0 => cluster loop self-gates
     auto forwardPlusUbo =
         UniformBuffer::Create(UBOStructures::ForwardPlusUBO::GetSize(), ShaderBindingLayout::UBO_FORWARD_PLUS);

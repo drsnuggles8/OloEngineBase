@@ -279,11 +279,12 @@ jobs:
           #
           # So the newest entry of one superseded fingerprint stays while it is still being
           # read, but only inside the working ceiling: held_back is decided after the sweep,
-          # when the size of everything that must stay is known.
+          # when the size of everything that must stay is known. The KESTREL objects have an
+          # entry of their own under the same fingerprint, so held_back has one per group.
           grace_hours=48
           grace_after=$(date -u -d "${grace_hours} hours ago" +%s)
-          grace_key="^sccache-windows-2025-release-vk[0-9.]+-[0-9a-f]{64}-[0-9]+(-[0-9]+)?$"
-          held_back=''
+          grace_key="^(kestrel-)?sccache-windows-2025-release-vk[0-9.]+-[0-9a-f]{64}-[0-9]+(-[0-9]+)?$"
+          declare -A held_back=()
 
           delete_entry() { # id size
             # Never let one failed delete abort the sweep: a cache can be evicted by
@@ -340,10 +341,10 @@ jobs:
             elif [ "$unread" -eq 1 ]; then
               stale=$((stale + 1))
               printf 'DELETE  %6s MiB  %-28s %s  (not read since %s)\n' "$((size / 1048576))" "$ref" "$key" "$accessed"
-            elif [ -z "$held_back" ] && [ "$ref" = "refs/heads/${default_branch}" ] \
+            elif [ -z "${held_back[$group]:-}" ] && [ "$ref" = "refs/heads/${default_branch}" ] \
                  && [[ "$key" =~ $grace_key ]] && [ "$accessed_at" -ge "$grace_after" ] \
                  && [ "$(lineage "$key")" != "$(lineage "${newest_of[$group]}")" ]; then
-              held_back="${id}"$'\t'"${size}"$'\t'"${key}"
+              held_back[$group]="${id}"$'\t'"${size}"$'\t'"${key}"
               continue
             else
               printf 'DELETE  %6s MiB  %-28s %s\n' "$((size / 1048576))" "$ref" "$key"
@@ -354,8 +355,9 @@ jobs:
           # The working ceiling; the check at the end of this script has its derivation.
           headroom_floor_mib=20000
 
-          if [ -n "$held_back" ]; then
-            IFS=$'\t' read -r id size key <<< "$held_back"
+          # Largest first: the main snapshot serves far more objects than the KESTREL one.
+          while IFS=$'\t' read -r id size key; do
+            [ -n "${id:-}" ] || continue
             if [ $(((kept_bytes + size) / 1048576)) -le "$headroom_floor_mib" ]; then
               kept=$((kept + 1))
               kept_bytes=$((kept_bytes + size))
@@ -367,7 +369,7 @@ jobs:
               echo "::warning::A superseded Windows toolchain cache was still being read, but keeping it would pass the ${headroom_floor_mib} MiB working ceiling. Runs on the old runner image build cold until the roll ends (#2063)."
               delete_entry "$id" "$size"
             fi
-          fi
+          done < <(printf '%s\n' "${held_back[@]}" | sort -t $'\t' -k2,2nr)
 
           echo "kept $kept (newest per ref+prefix), deleted $deleted ($stale of them unread for ${age_out_days}+ days), freed $((freed / 1048576)) MiB"
 

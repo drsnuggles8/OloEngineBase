@@ -130,6 +130,15 @@ class SweepResults(unittest.TestCase):
                 self.assertEqual(self.finish(sweep, outcomes, [["S.A"], ["S.B"]]), expected, name)
                 self.assertFalse(outcomes, name)
 
+    def test_a_sweep_with_nothing_to_repeat_does_not_show_that_vulkan_works(self) -> None:
+        for extra, expected in ([], 0), (["--olo-rhi=vulkan", "--olo-require-vulkan"], 1):
+            with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
+                before = Path(folder) / "before.json"
+                before.write_text(json.dumps({"cases": {"S.A": {"status": "OK"}}}), encoding="utf-8")
+                options = argparse.Namespace(program="t", out=folder, failed=str(before), repeat=1, workers=1)
+                self.assertEqual(gtest_sweep.Sweep(options, extra).run(), expected)
+                self.assertEqual("asks for it" in said.getvalue(), bool(expected))
+
     def test_the_failures_of_a_repeated_run_can_be_repeated_again(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             before = Path(folder) / "before.json"

@@ -76,9 +76,9 @@ the hiring limit, in ascending segment ID order. A closure or removal frees the 
 A reopened line competes in the same order. No individual roster work is required.
 
 Select a lift and choose **Show details** to see its assignment, the resort's hiring limit,
-the number hired and on duty, and the hourly wage. **Page Down** lowers the limit by one,
-starting from the number hired when automatic. **Page Up** raises it by one. **Home** returns
-to automatic hiring. These keys apply to the whole resort while lift details have focus.
+the number hired and on duty, and the hourly wage. **-** or Page Down lowers the limit by one,
+starting from the number hired when automatic. **+** or Page Up raises it by one. **As many as needed** or Home returns
+to automatic hiring. They apply to the whole resort while lift details have focus.
 
 The limit applies resort-wide. Zero suspends service and the maximum (4,096) restores automatic
 hiring. When coverage is lost, the lift refuses new riders immediately. At the next simulated
@@ -153,7 +153,7 @@ queue: the next carrier, then the seats the queue ahead needs at its loading sha
 counted), `OnLine`,
 `LengthMetres`, `RiseMetres`, `RideSeconds`, and today's `BoardedToday`, `TurnedAwayToday`,
 `SeatsOfferedToday`, `SeatsMissedToday`, `AverageWaitSecondsToday` and `CostToday`, with `CostPerHour` and
-`PowerWatts` and `Staff` (0 or 1 assigned).
+`PowerWatts`, `Staff` (0 or 1 assigned) and `GuestsADay` ([about how many guests](guests.md#lifts) it keeps moving in a day without a long queue, #2293).
 `Kestrel.LiftPolicy` publishes `Staffing`, `OperatorLimit`, `Hired`, `OnDuty` (currently paid),
 `HourlyWage`, `UnpostedWages`, `LoadingDisruption` and `UnpostedCost` (machine costs only). The day's figures
 reset at midnight. The [Guests overlay and the panel's queue section](guests.md#flow-overlay) (#1861) show the same figures.

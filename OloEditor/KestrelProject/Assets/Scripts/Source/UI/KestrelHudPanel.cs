@@ -24,8 +24,15 @@ namespace Kestrel.UI
                 Select(-1, 0); // the selected thing is gone (an undone building): do not reopen on redo
             ShowActions(building);
             m_Visibility.SetShown(m_LiftPanel, lift != null || building != null);
+            if (building == null || !IsPiste(building.Id))
+                m_Piste.Hide();
             if (lift == null && building == null)
                 return;
+            if (building != null && IsPiste(building.Id))
+            {
+                PresentPiste(building);
+                return;
+            }
 
             bool route = building != null && m_BuildMode?.Construction.IsRouteAsset(building.Id) == true;
             bool isLift = route && m_BuildMode.Construction.IsLift(building.Id);
@@ -41,12 +48,8 @@ namespace Kestrel.UI
             bool operable = building != null && m_BuildMode?.Construction.IsBuilding(building.Id) == true;
             bool food = operable && BuildingService.ServesFood(m_BuildMode.Construction.DefinitionOf(building.Id));
             bool school = operable && m_BuildMode.Construction.SkiSchool.Has(building.Id);
-            if (plant || (building != null && route && m_BuildMode != null))
-            {
+            if (plant)
                 content = m_BuildMode.Construction.Snow.Describe(building, content);
-                if (!isLift && !plant && m_Resort.Patrol.Describe(building.Id, m_View.Calendar) is string patrol)
-                    content = new InfoPanelContent(content.Title, content.Subtitle, content.Badge, content.Summary, $"{patrol}\n{content.Detail}");
-            }
             else if (operable)
             {
                 InternalCalls.Construction_GetOperation(building.Id, out ulong left, out _, out _, out long testCost);
@@ -71,6 +74,8 @@ namespace Kestrel.UI
                 m_LiftTone = content.Badge.Tone;
                 StyleLiftCard();
             }
+            m_Visibility.SetShown(m_LiftCard, true);
+            m_Visibility.SetShown(m_LiftDetailsButton, true);
             SetText(m_LiftDetailsLabel, m_ShowDetail ? "Hide details" : "Show details");
             m_Visibility.SetShown(m_LiftDetail, m_ShowDetail);
             if (m_ShowDetail)
@@ -138,6 +143,15 @@ namespace Kestrel.UI
             y += m_QueueCard.Present(line, pad, y, width);
             if (line != null && form)
                 y += LayFacts(pad, y, width);
+            bool staffed = m_ShowDetail && line is IOperatorCoverage coverage && !coverage.FixtureStaffing;
+            m_LiftCrew.Show(staffed);
+            if (staffed)
+            {
+                var staff = (IOperatorCoverage)line;
+                bool automatic = staff.OperatorLimit == NativeLifts.Automatic;
+                y += m_LiftCrew.Place("Operators, for all lifts", $"{HudFormat.Number(staff.Hired)} hired, {HudFormat.Number(staff.OnDuty)} on duty{(automatic ? ", as many as needed" : $", at most {HudFormat.Number(staff.OperatorLimit)}")}",
+                                      automatic, automatic ? staff.Hired > 0 : staff.OperatorLimit > 0, KestrelHud.NextOperators(staff, CrewStep.More) != staff.OperatorLimit, pad, y, width) + KestrelChrome.Px(10);
+            }
             if (m_ShowDetail)
             {
                 float detail = UiText.Wrap(m_LiftDetailText, width);
@@ -163,6 +177,47 @@ namespace Kestrel.UI
                 m_Visibility.Place(remove.Entity, new Vector2(stacked ? pad : pad + width - demolish, at + top + (stacked ? buttonHeight + 5 : 0)), new Vector2(demolish, buttonHeight));
                 SetRect(remove.Label?.Entity, 0, 0, demolish, buttonHeight);
             }
+        }
+
+        private PisteShape m_PisteShape;
+        private (ulong Piste, long Construction) m_PisteShapeOf;
+
+        // The selected piste: the frame is the selection's, everything in it is PistePanel's.
+        private void PresentPiste(IBuildingView row)
+        {
+            foreach (Entity part in new[] { m_LiftStateHeading?.Entity, m_LiftBodyRule, m_LiftCard, m_LiftProgressEntity, m_LiftDetail, m_LiftDetailsButton, m_LiftFooterRule, m_LiftStat[0], m_LiftStat[1], m_LiftStat[2] })
+                m_Visibility.SetShown(part, false);
+            m_QueueCard.Present(null, 0, 0, 0);
+            m_LiftCrew.Show(false);
+            if (m_PisteShapeOf != (row.Id, m_Resort.ConstructionVersion))
+            {
+                m_PisteShapeOf = (row.Id, m_Resort.ConstructionVersion);
+                m_PisteShape = PisteShape.Read(row.Id);
+            }
+            var view = new PisteView
+            {
+                Row = row, About = m_Resort.About(row.Id), Surface = PisteSurface.Read(row.Id), Shape = m_PisteShape, Service = m_BuildMode.Construction.Snow.PisteOf(row.Id),
+                Patrol = m_Resort.Patrol, Demolish = GivesMoneyBack(row.Id) ? "Undo build" : "Demolish"
+            };
+            SetText(m_LiftEyebrow, PanelEyebrow(true, false, false));
+            SetText(m_LiftTitle, row.Name);
+            SetText(m_LiftSubtitle, row.Built is ResortDate built && built.Year != 0 ? $"Piste, built {built.Year}" : "Piste");
+            if (m_FramedSubject != (m_SelectedLift, m_SelectedBuilding))
+            {
+                m_FramedSubject = (m_SelectedLift, m_SelectedBuilding);
+                m_LiftFrame.Rewind();
+            }
+            bool form = KestrelChrome.HasForm;
+            float pad = PanelFrame.Pad, panel = HudLayout.Grow(form ? 318 : KestrelStyle.LiftPanelWidth + 40, 0.46f), width = panel - 2 * pad;
+            float head = m_LiftFrame.Head(panel, m_LiftEyebrow, m_LiftTitle, m_LiftSubtitle, m_LiftCloseEntity, KestrelChrome.CloseSize, "flag");
+            KestrelChrome.FitIcon(m_LiftCloseIcon, KestrelChrome.CloseSize, UiText.Growth);
+            m_Visibility.SetShown(m_LiftRule, !form);
+            m_Visibility.Place(m_LiftRule, new Vector2(0, head), new Vector2(panel, 1));
+            float content = m_Piste.Present(view, m_View.Calendar, pad, form ? 0 : 7, width);
+            float top = form ? KestrelChrome.Px(8) : 7, foot = top + m_Piste.FootHeight(view, width) + (form ? KestrelChrome.Px(20) : 10);
+            float upper = HudLayout.TopAtRight(panel), at = m_LiftFrame.FitAtRight(head, content, foot, upper);
+            m_LiftFrame.MoveTo(-HudLayout.Margin - (form ? KestrelChrome.Px(14) : 0), upper);
+            m_Piste.PlaceFoot(pad, at + top, width);
         }
 
         private int ShownStates()
@@ -437,6 +492,8 @@ namespace Kestrel.UI
                 }
             }
             m_QueueCard?.ApplyStyle();
+            m_Piste?.ApplyStyle();
+            m_LiftCrew?.ApplyStyle();
             KestrelChrome.IconButton(m_LiftCloseEntity?.GetComponent<UIButtonComponent>());
             KestrelChrome.Icon(m_LiftCloseIcon, "close", KestrelChrome.KnobInk);
             KestrelChrome.Control(m_LiftDetailsButton?.GetComponent<UIButtonComponent>());

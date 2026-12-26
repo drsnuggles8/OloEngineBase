@@ -4,8 +4,8 @@ using OloEngine;
 
 namespace Kestrel.UI
 {
-    /// <summary>The ski patrol in words (#1857): one line for the resort's panel, the lines of a
-    /// piste's details, and the keys that change its two policies. Codes follow
+    /// <summary>The ski patrol in words (#1857): one line for the resort's panel, the lines in a
+    /// piste's panel, and the commands that change its two policies. Codes follow
     /// KestrelPatrolComponent.h. A resort without a patrol publishes no view and shows none.</summary>
     internal sealed class PatrolView
     {
@@ -104,7 +104,7 @@ namespace Kestrel.UI
         {
             string crew = watch.Hired == 0 ? "No ski patrol hired" : $"Patrol {HudFormat.Number(watch.OnDuty)} on duty";
             if (watch.RunsHeld > 0 && watch.OnDuty > 0)
-                return $"{crew}   |   {HudFormat.Number(watch.RunsHeld)} {(watch.RunsHeld == 1 ? "piste waits" : "pistes wait")} for the opening sweep";
+                return $"{crew}   |   {HudFormat.Number(watch.RunsHeld)} {(watch.RunsHeld == 1 ? "piste waits" : "pistes wait")} to be checked";
             return watch.Reached > 0 ? $"{crew}   |   Help took {Minutes(watch.AverageSeconds)} on average today" : crew;
         }
 
@@ -131,40 +131,51 @@ namespace Kestrel.UI
             return found;
         }
 
-        /// <summary>The patrol's lines in a piste's details, or null when it has none.</summary>
-        public string Describe(ulong construction, ResortCalendar? calendar) =>
-            Available && construction != 0 && Find(construction) is RunState run ? Details(m_Watch, run, calendar) : null;
+        /// <summary>When the patrol checks a piste, or null when it has none to do with it.</summary>
+        public Order? OrderOf(ulong construction) => Available && construction != 0 && Find(construction) is RunState run ? run.Order : (Order?)null;
 
-        internal static string Details(Watch watch, RunState run, ResortCalendar? calendar)
+        /// <summary>When a piste that waits for the patrol opens: "08:12", or null while nobody is on it.</summary>
+        public string OpensAt(ulong construction, ResortCalendar? calendar) =>
+            Available && Find(construction) is RunState run && run.State == Sweep.Sweeping && run.Held && run.At != 0 && calendar is ResortCalendar known ? HudFormat.Time(known.DateOf(run.At)) : null;
+
+        /// <summary>The line under a piste's switch: whether it was checked, and how fast help is there.</summary>
+        public string Note(ulong construction, ResortCalendar? calendar) => Find(construction) is RunState run ? Details(run, calendar) : "";
+
+        internal static string Details(RunState run, ResortCalendar? calendar)
         {
             string time = calendar is ResortCalendar known && run.At != 0 ? HudFormat.Time(known.DateOf(run.At)) : null;
-            string sweep = run.State switch
+            string check = run.State switch
             {
-                Sweep.Sweeping => time == null ? "Being swept" : run.Held ? $"Being swept, opens {time}" : $"Being swept until {time}",
-                Sweep.Swept => time == null ? "Swept today" : $"Swept at {time}",
-                _ => "Not swept yet" // why that matters is the panel's summary (#2177)
+                Sweep.Sweeping => time == null ? "Being checked now" : run.Held ? $"Being checked, opens at {time}" : $"Being checked until {time}",
+                Sweep.Swept => time == null ? "Checked today" : $"Checked at {time}",
+                _ => run.Order == Order.Waived ? "It opens without a check" : "Not checked yet"
             };
-            string cover = run.CoverSeconds == NoCover ? "No patroller on duty" : $"Help in {Minutes(run.CoverSeconds)}";
-            string order = run.Order == Order.First ? "first" : run.Order == Order.Waived ? "do not wait" : "in turn";
-            string crew = watch.Automatic ? $"auto ({HudFormat.Number(watch.Hired)})" : HudFormat.Number(watch.Patrollers);
-            return $"Patrol   {sweep}   {cover}\nO  Sweep {order}   Page Up/Down  Patrol {crew}   Home auto";
+            return run.CoverSeconds == NoCover ? $"{check}, nobody on duty" : $"{check}, help in {Minutes(run.CoverSeconds)}";
         }
 
-        /// <summary>Page Up, Page Down and Home set the resort's crew; O steps the piste's sweep order.</summary>
-        public bool ApplyKey(ulong construction, KeyCode key)
+        public bool IsAutomatic => m_Watch.Automatic;
+        /// <summary>Patrollers the resort has, or wants.</summary>
+        public uint Crew => m_Watch.Automatic ? m_Watch.Hired : m_Watch.Patrollers;
+        /// <summary>Whether one more can be hired: a step at the most changes nothing.</summary>
+        public bool CanHire => HasRoom(m_Watch);
+        internal static bool HasRoom(Watch watch) => (watch.Automatic ? watch.Hired : watch.Patrollers) < MaxPatrollers;
+        public string CrewNote => CrewWords(m_Watch);
+
+        internal static string CrewWords(Watch watch) =>
+            $"{HudFormat.Number(watch.Automatic ? watch.Hired : watch.Patrollers)} hired, {HudFormat.Number(watch.OnDuty)} on duty{(watch.Automatic ? ", as many as needed" : "")}";
+
+        public bool SetOrder(ulong construction, Order order)
         {
-            if (!Available || !(Find(construction) is RunState run))
-                return false;
-            if (key == KeyCode.O)
-            {
-                bool accepted = false;
-                uint next = ((uint)run.Order + 1) % 3;
-                for (int i = 0; i < m_RunCount; ++i)
-                    if (m_RunObject[i] == construction)
-                        accepted |= GameCommands.Submit("Kestrel.SetRunSweep", new SetRunSweepPayload { Segment = m_RunSegment[i], Order = next }).Accepted;
-                return accepted;
-            }
-            if (!NextCrew(m_Watch, key, out bool automatic, out uint patrollers))
+            bool accepted = false;
+            for (int i = 0; Available && i < m_RunCount; ++i)
+                if (m_RunObject[i] == construction)
+                    accepted |= GameCommands.Submit("Kestrel.SetRunSweep", new SetRunSweepPayload { Segment = m_RunSegment[i], Order = (uint)order }).Accepted;
+            return accepted;
+        }
+
+        public bool SetCrew(CrewStep step)
+        {
+            if (!Available || !NextCrew(m_Watch, step, out bool automatic, out uint patrollers))
                 return false;
             return GameCommands.Submit("Kestrel.SetPatrol", new SetPatrolPayload
             {
@@ -175,11 +186,11 @@ namespace Kestrel.UI
         }
 
         /// <summary>From automatic, a step starts at the crew the resort hires now.</summary>
-        internal static bool NextCrew(Watch watch, KeyCode key, out bool automatic, out uint patrollers)
+        internal static bool NextCrew(Watch watch, CrewStep step, out bool automatic, out uint patrollers)
         {
             uint current = watch.Automatic ? watch.Hired : watch.Patrollers;
-            automatic = key == KeyCode.Home;
-            patrollers = key == KeyCode.PageUp ? Math.Min(current + 1, MaxPatrollers) : key == KeyCode.PageDown ? Math.Max(current, 1) - 1 : 0;
+            automatic = step == CrewStep.Automatic;
+            patrollers = step == CrewStep.More ? Math.Min(current + 1, MaxPatrollers) : step == CrewStep.Fewer ? Math.Max(current, 1) - 1 : 0;
             return automatic ? !watch.Automatic : watch.Automatic || patrollers != current;
         }
     }

@@ -35,7 +35,9 @@ namespace OloEngine
         // is rejected on every deserialize entry point. Bumping it means
         // migrating every scene in the repo in the same PR
         // (docs/agent-rules/binary-format-versioning.md).
-        static constexpr u32 CurrentVersion = 2;
+        // 3 (#2190): ProceduralSkyComponent's Exposure and TimeOfDayComponent's
+        // SkyExposureDay are gone; SunStrength says how bright a sky is.
+        static constexpr u32 CurrentVersion = 3;
 
         // Optional residency across a read-only batch of scenes in ONE project
         // and content root. The caller owns this cache, outlives its serializers,

@@ -1,5 +1,5 @@
 Scene: FontRenderingTest.olo
-Version: 2
+Version: 3
 Entities:
   - Entity: 920000000000001
     TagComponent:

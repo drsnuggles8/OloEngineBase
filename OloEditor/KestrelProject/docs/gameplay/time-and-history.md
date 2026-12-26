@@ -168,6 +168,22 @@ A new game starts on 1 November 1950, not in January. The mountain opens green a
 
 Delivered by #2169 ([the start of a world](../validation/simulation-clock.md#the-start-of-a-world), [the October](snowpack.md#before-the-first-day)). The values that make a late winter survivable stay tunables. Provenance: [owner decision of 2026-12-22 on #2169](https://github.com/drsnuggles8/OloEngineBase/issues/2169#issuecomment-7949361285).
 
+<a id="d-37"></a>
+
+### D-37
+
+**Disposition:** Accepted (owner decision, 2026-12-26). Not built yet: [#2340](https://github.com/drsnuggles8/OloEngineBase/issues/2340).
+
+**The version for mid-2027 covers the whole time from 1950 to 2027.** "I want the full 1950-2027 in for mid-2027" ([#1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727)). This replaces the limit of about 1965. The answers that go with it:
+
+1. A winter takes 1 to 2 hours to play.
+2. A new game can start in any year from 1950 to 2027.
+3. There are no named eras and no change of everything on one day: each lift, machine, jacket and car has its own year.
+4. Guests expect more over the years. Old lifts keep working, and nobody is forced to replace them.
+5. The climate changes as it really did, by region, from historical data.
+
+Whether prices rise is open.
+
 ## Validation and acceptance (proposed test focus)
 
 Compare normal-day durations, fast-forward throughput, season pacing and visual motion; verify seed/action equivalence and absence of skipped expenses or RNG changes.

@@ -1248,7 +1248,6 @@ if (entity.HasComponent<TimeOfDayComponent>())
     out << YAML::Key << "SunIntensityMax" << YAML::Value << comp.m_SunIntensityMax;
     out << YAML::Key << "MoonIntensityMax" << YAML::Value << comp.m_MoonIntensityMax;
     out << YAML::Key << "MoonPhase" << YAML::Value << comp.m_MoonPhase;
-    out << YAML::Key << "SkyExposureDay" << YAML::Value << comp.m_SkyExposureDay;
     out << YAML::Key << "SkyExposureNight" << YAML::Value << comp.m_SkyExposureNight;
     out << YAML::Key << "StarIntensity" << YAML::Value << comp.m_StarIntensity;
     out << YAML::Key << "MoonDiskSize" << YAML::Value << comp.m_MoonDiskSize;
@@ -1625,6 +1624,7 @@ if (entity.HasComponent<WeatherStateComponent>())
     out << YAML::Key << "PrecipitationIntensity" << YAML::Value << comp.m_PresetClear.PrecipitationIntensity;
     out << YAML::Key << "SnowAccumulationRate" << YAML::Value << comp.m_PresetClear.SnowAccumulationRate;
     out << YAML::Key << "SunDimming" << YAML::Value << comp.m_PresetClear.SunDimming;
+    out << YAML::Key << "Haze" << YAML::Value << comp.m_PresetClear.Haze;
     out << YAML::Key << "WetnessTarget" << YAML::Value << comp.m_PresetClear.WetnessTarget;
     out << YAML::Key << "FogEnabled" << YAML::Value << comp.m_PresetClear.FogEnabled;
     out << YAML::Key << "PrecipitationEnabled" << YAML::Value << comp.m_PresetClear.PrecipitationEnabled;
@@ -1646,6 +1646,7 @@ if (entity.HasComponent<WeatherStateComponent>())
     out << YAML::Key << "PrecipitationIntensity" << YAML::Value << comp.m_PresetOvercast.PrecipitationIntensity;
     out << YAML::Key << "SnowAccumulationRate" << YAML::Value << comp.m_PresetOvercast.SnowAccumulationRate;
     out << YAML::Key << "SunDimming" << YAML::Value << comp.m_PresetOvercast.SunDimming;
+    out << YAML::Key << "Haze" << YAML::Value << comp.m_PresetOvercast.Haze;
     out << YAML::Key << "WetnessTarget" << YAML::Value << comp.m_PresetOvercast.WetnessTarget;
     out << YAML::Key << "FogEnabled" << YAML::Value << comp.m_PresetOvercast.FogEnabled;
     out << YAML::Key << "PrecipitationEnabled" << YAML::Value << comp.m_PresetOvercast.PrecipitationEnabled;
@@ -1667,6 +1668,7 @@ if (entity.HasComponent<WeatherStateComponent>())
     out << YAML::Key << "PrecipitationIntensity" << YAML::Value << comp.m_PresetRain.PrecipitationIntensity;
     out << YAML::Key << "SnowAccumulationRate" << YAML::Value << comp.m_PresetRain.SnowAccumulationRate;
     out << YAML::Key << "SunDimming" << YAML::Value << comp.m_PresetRain.SunDimming;
+    out << YAML::Key << "Haze" << YAML::Value << comp.m_PresetRain.Haze;
     out << YAML::Key << "WetnessTarget" << YAML::Value << comp.m_PresetRain.WetnessTarget;
     out << YAML::Key << "FogEnabled" << YAML::Value << comp.m_PresetRain.FogEnabled;
     out << YAML::Key << "PrecipitationEnabled" << YAML::Value << comp.m_PresetRain.PrecipitationEnabled;
@@ -1688,6 +1690,7 @@ if (entity.HasComponent<WeatherStateComponent>())
     out << YAML::Key << "PrecipitationIntensity" << YAML::Value << comp.m_PresetStorm.PrecipitationIntensity;
     out << YAML::Key << "SnowAccumulationRate" << YAML::Value << comp.m_PresetStorm.SnowAccumulationRate;
     out << YAML::Key << "SunDimming" << YAML::Value << comp.m_PresetStorm.SunDimming;
+    out << YAML::Key << "Haze" << YAML::Value << comp.m_PresetStorm.Haze;
     out << YAML::Key << "WetnessTarget" << YAML::Value << comp.m_PresetStorm.WetnessTarget;
     out << YAML::Key << "FogEnabled" << YAML::Value << comp.m_PresetStorm.FogEnabled;
     out << YAML::Key << "PrecipitationEnabled" << YAML::Value << comp.m_PresetStorm.PrecipitationEnabled;
@@ -1709,6 +1712,7 @@ if (entity.HasComponent<WeatherStateComponent>())
     out << YAML::Key << "PrecipitationIntensity" << YAML::Value << comp.m_PresetSnow.PrecipitationIntensity;
     out << YAML::Key << "SnowAccumulationRate" << YAML::Value << comp.m_PresetSnow.SnowAccumulationRate;
     out << YAML::Key << "SunDimming" << YAML::Value << comp.m_PresetSnow.SunDimming;
+    out << YAML::Key << "Haze" << YAML::Value << comp.m_PresetSnow.Haze;
     out << YAML::Key << "WetnessTarget" << YAML::Value << comp.m_PresetSnow.WetnessTarget;
     out << YAML::Key << "FogEnabled" << YAML::Value << comp.m_PresetSnow.FogEnabled;
     out << YAML::Key << "PrecipitationEnabled" << YAML::Value << comp.m_PresetSnow.PrecipitationEnabled;
@@ -1730,6 +1734,7 @@ if (entity.HasComponent<WeatherStateComponent>())
     out << YAML::Key << "PrecipitationIntensity" << YAML::Value << comp.m_PresetFogBank.PrecipitationIntensity;
     out << YAML::Key << "SnowAccumulationRate" << YAML::Value << comp.m_PresetFogBank.SnowAccumulationRate;
     out << YAML::Key << "SunDimming" << YAML::Value << comp.m_PresetFogBank.SunDimming;
+    out << YAML::Key << "Haze" << YAML::Value << comp.m_PresetFogBank.Haze;
     out << YAML::Key << "WetnessTarget" << YAML::Value << comp.m_PresetFogBank.WetnessTarget;
     out << YAML::Key << "FogEnabled" << YAML::Value << comp.m_PresetFogBank.FogEnabled;
     out << YAML::Key << "PrecipitationEnabled" << YAML::Value << comp.m_PresetFogBank.PrecipitationEnabled;

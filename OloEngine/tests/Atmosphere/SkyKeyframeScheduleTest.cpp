@@ -239,3 +239,62 @@ TEST(SkyKeyframeSchedule, AnEditToAStillClockRestartsAtTheNewTimeInsteadOfWideni
     EXPECT_DOUBLE_EQ(schedule.RateHoursPerSecond(), 0.0);
     EXPECT_FLOAT_EQ(schedule.BlendFactor(), 0.0f) << "the edited time shows its own bake";
 }
+
+// The weather has no clock (issue #2190): a Retarget blends to its keyframe over
+// real time, whether the clock stands or runs, and hands back to the clock.
+TEST(SkyKeyframeSchedule, ARetargetFadesOverRealTimeWithTheClockStanding)
+{
+    SkyKeyframeSchedule schedule;
+    (void)schedule.Update(50.0, 0.0, kTenGameMinutes, 3);
+    EXPECT_EQ(schedule.Update(50.0, 1.0, kTenGameMinutes, 3).What, Action::Keep);
+    schedule.Retarget(50.0, 1.0);
+    EXPECT_TRUE(schedule.IsRetargeting());
+    EXPECT_FLOAT_EQ(schedule.BlendFactor(), 0.0f);
+
+    f32 before = 0.0f;
+    f64 seconds = 1.0;
+    while (seconds < 1.0 + SkyKeyframeSchedule::kDriftSeconds - 0.02)
+    {
+        seconds += 1.0 / 60.0;
+        EXPECT_EQ(schedule.Update(50.0, seconds, kTenGameMinutes, 3).What, Action::Keep);
+        EXPECT_GT(schedule.BlendFactor(), before);
+        EXPECT_LT(schedule.BlendFactor() - before, 0.08f) << "no jump";
+        before = schedule.BlendFactor();
+    }
+    const auto settle = schedule.Update(50.0, 1.0 + SkyKeyframeSchedule::kDriftSeconds, kTenGameMinutes, 3);
+    EXPECT_EQ(settle.What, Action::Settle);
+    EXPECT_FALSE(schedule.IsRetargeting());
+    EXPECT_EQ(schedule.Update(50.0, 2.0, kTenGameMinutes, 3).What, Action::Keep) << "one keyframe, at the clock";
+}
+
+TEST(SkyKeyframeSchedule, ARetargetUnderARunningClockGoesOnFromWhereTheClockIs)
+{
+    SkyKeyframeSchedule schedule;
+    const f64 rate = 60.0 / 3600.0; // game hours per real second at 60 times
+    f64 seconds = 0.0;
+    const auto step = [&]()
+    {
+        seconds += 1.0 / 60.0;
+        return schedule.Update(50.0 + rate * seconds, seconds, kTenGameMinutes, 3);
+    };
+    (void)schedule.Update(50.0, 0.0, kTenGameMinutes, 3);
+    for (u32 i = 0; i < 30; ++i)
+        (void)step();
+    // Expected a little further on than the clock gets: the keyframe settles where the
+    // clock is, and none is asked for back in time.
+    schedule.Retarget(50.0 + rate * (seconds + SkyKeyframeSchedule::kDriftSeconds + 0.05), seconds);
+    SkyKeyframeSchedule::Step last;
+    do
+    {
+        last = step();
+        ASSERT_TRUE(last.What == Action::Keep || last.What == Action::Settle);
+    } while (last.What != Action::Settle);
+    EXPECT_DOUBLE_EQ(schedule.LaterHours(), 50.0 + rate * seconds);
+    EXPECT_EQ(step().What, Action::ExtendForward);
+
+    // A wall clock that is set back does not leave the blend hanging.
+    schedule.Retarget(50.0 + rate * seconds, seconds);
+    const f64 clock = 50.0 + rate * seconds;
+    (void)schedule.Update(clock, 0.1, kTenGameMinutes, 3);
+    EXPECT_EQ(schedule.Update(clock, 0.1 + SkyKeyframeSchedule::kDriftSeconds, kTenGameMinutes, 3).What, Action::Settle);
+}

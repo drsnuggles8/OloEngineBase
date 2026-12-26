@@ -14,14 +14,17 @@ namespace Kestrel
         public Vector3 Size { get; }
         public long Cost { get; }
         public ulong Reference { get; }
+        /// <summary>False for one that has no effect in the game yet: the tools and the menu leave it out.</summary>
+        public bool Offered { get; }
 
-        public BuildingDefinition(string id, string name, Vector3 size, long cost, ulong reference)
+        public BuildingDefinition(string id, string name, Vector3 size, long cost, ulong reference, bool offered = true)
         {
             Id = id;
             Name = name;
             Size = size;
             Cost = cost;
             Reference = reference;
+            Offered = offered;
         }
     }
 
@@ -66,7 +69,7 @@ namespace Kestrel
             {
                 string id = ordered[i].Id;
                 buildings[i] = new BuildingDefinition(id, GameContent.GetString(id, "Name"), GameContent.GetVector3(id, "Size"),
-                                                      GameContent.GetInteger(id, "Cost"), GameContent.GetReference(id));
+                                                      GameContent.GetInteger(id, "Cost"), GameContent.GetReference(id), GameContent.GetBool(id, "Offered"));
             }
             if (buildings.Length == 0)
                 problem = "the content defines no buildings";

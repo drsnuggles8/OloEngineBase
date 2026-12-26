@@ -61,8 +61,8 @@ endif()
 # Suites split into chunks of SLOW_CHUNK_SIZE cases. KestrelArtPipeline has fewer than
 # CHUNK_SIZE cases, but most stage and validate a copy of the art project, about 65 s each
 # under TSan: as one entry it took 1116 s on master and reached the 1800 s limit on a
-# slower runner.
-set(SLOW_SUITES "KestrelArtPipeline")
+# slower runner. KestrelArtSpec validates each committed model, so it grows with the art.
+set(SLOW_SUITES "KestrelArtPipeline" "KestrelArtPipeline/KestrelArtSpec")
 set(SLOW_CHUNK_SIZE 10)
 
 if(NOT EXISTS "${TEST_EXECUTABLE}")

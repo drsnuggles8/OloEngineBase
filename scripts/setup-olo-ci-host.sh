@@ -66,6 +66,9 @@
 #      inhibit-block-shutdown. The hooks never fail a job: a lock that cannot
 #      be taken is logged and the job runs without it.
 #
+#      The same hooks run scripts/ci-host/sweep-test-temp.sh, which deletes the
+#      scratch folders killed test runs left in /tmp.
+#
 #   6. RUNNER MEMORY CEILINGS (step 3c). On 2026-09-07 09:01 UTC systemd-oomd
 #      killed both CI runner cgroups 16 s apart under memory pressure -- two
 #      sanitizer jobs and the GPU nightly's arm on 31 GiB -- and the jobs
@@ -188,7 +191,7 @@ hookdir=/usr/local/lib/olo-ci
 script_dir=$(cd "$(dirname "$0")" && pwd)
 install -d -m 0755 "$hookdir"
 hooks_changed=0
-for h in job-started.sh job-completed.sh; do
+for h in sweep-test-temp.sh job-started.sh job-completed.sh; do
   src="${script_dir}/ci-host/${h}"
   [ -f "$src" ] || { echo "missing ${src} -- run this script from a repository checkout" >&2; exit 1; }
   if ! cmp -s "$src" "${hookdir}/${h}"; then
