@@ -54,4 +54,8 @@ All by Asurnipal, CC BY-SA 4.0, on Wikimedia Commons; linked, not stored.
 3. [A later one without its tracks](https://commons.wikimedia.org/wiki/File:Alpe_Rauz-Pistenbully-K%C3%A4ssbohrer-PB_240_D.jpg): five tyres to a side, the drive wheel behind.
 4. [A tiller of 2019](https://commons.wikimedia.org/wiki/File:Innsbruck-K%C3%A4ssbohrer-snow_tiller_for_PB_100-04ASD.jpg): hood, apron, comb, hoses.
 
-Searched on 26 December without result: a tiller of the 1970s from close by, a data sheet of that time.
+5. [Fifty years of one maker's machines](https://www.vtk-uct.ch/media/82814/64-67-50-jahre-pisten-bully-nr-170.pdf), a magazine article of 2019 with the maker's own pictures, no free
+   licence, **only to look at**: the first machine of 1969 and one of about 1980 from the side, one of 1971 from the front. They confirm the proportions: a short upright cab at the very front, a
+   long deck, a track loop longer than the body. It also says that **the first machine with a tiller was delivered in 1977**.
+
+Searched on 26 December without result: a free photograph of a machine of 1973 to 1985 from the side or from behind, a tiller of the 1970s from close by, a data sheet of that time.
