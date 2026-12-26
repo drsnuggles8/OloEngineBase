@@ -44,6 +44,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/UI/UIDataLayer.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/TerrainGround.h"
 #include "OloEngine/Scripting/Lua/LuaScriptEngine.h"
@@ -356,6 +357,8 @@ namespace OloEngine::Tests
             void Settle()
             {
                 auto& scene = *m_Scene;
+                if (!m_Plan.Interface)
+                    scene.GetUIData().Enabled = false;
                 for (const auto& name : m_Plan.Hide)
                 {
                     Entity entity = scene.FindEntityByName(name);

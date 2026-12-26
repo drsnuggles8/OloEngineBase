@@ -45,7 +45,10 @@ The engine's half is generic and knows no game:
 - **`Scene::SetPresentationOverride`** (`Scene/ScenePresentationOverride.h`) draws a running scene from
   another camera, with its own time of day, weather, brightness and blur, without its interface and
   without the entities named in `HiddenEntities`. The scene applies it round the drawing of each frame
-  and puts everything back before that call returns. A simulation step, a script or a save never sees
+  and puts everything back before that call returns. "Without its interface" is every UI canvas, the
+  signs the game puts over a lift or a building included. Only the piste lines are the player's choice.
+  `KestrelPictureMode.NoSignOfTheGameIsInAPicture` lists every kind of entity in a presented valley as
+  the mountain's or left out; a new kind fails there until it is put in one list. A simulation step, a script or a save never sees
   it, so there is nothing to undo. **Put a new option for pictures there or in the camera, never in a
   component, a scene setting or a renderer global.**
 - **`ScenePictureCapture`** draws the picture into a view of its own
@@ -95,11 +98,15 @@ $env:OLO_KESTREL_PICTURE_VISUAL = 'gl'      # or 'vulkan'
 Kestrel-Tests.exe --gtest_filter=KestrelPictureVisualEvidence.*
 ```
 
-It opens no window and writes the pictures at all three sizes, the panel in every theme and twelve frames
-of a flight to `OloEditor/assets/tests/visual/KestrelPicture_<Backend>/`. Look at them. How a flight
+It opens no window and writes the pictures at all three sizes, the panel in every theme, twelve frames
+of a flight, and the game against a picture at a lift with guests waiting (`FullLift/`: the game's sign
+over the station is not in the picture) to `OloEditor/assets/tests/visual/KestrelPicture_<Backend>/`. Look at them. How a flight
 moves is judged in a film of it, on both backends
 ([play-and-film.md](play-and-film.md)):
 
 ```powershell
 python scripts/film/film.py run kestrel-picture-flight
 ```
+
+The film draws its own camera rather than picture mode, so its plan says `"interface": false` to leave
+out the same interface.

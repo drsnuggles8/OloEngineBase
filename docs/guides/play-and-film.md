@@ -76,6 +76,7 @@ is refused, so a misspelt one cannot film something else.
 | `may_be_inside` | Objects whose box the camera may be in, such as a sky dome. |
 | `entities` | Must exist. Each row records where they are. |
 | `hide` | Root entities whose UI is taken off the picture. The game's C# does not run here, so a HUD it fills would stand empty. |
+| `interface` | `false`: none of the scene's own interface is drawn, signs over the world included, as in KESTREL's picture mode. Then `hide` names nothing. Default `true`. |
 | `views` | State-view cells for each row: `{ "view": "Kestrel.Clock", "column": "SecondOfDay", "row": 0 }`. |
 
 Yaw 0 looks along -Z and grows to the right. Pitch is positive looking down, as in

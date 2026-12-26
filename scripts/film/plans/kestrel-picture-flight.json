@@ -56,8 +56,5 @@
       }
     ]
   },
-  "hide": [
-    "Kestrel HUD",
-    "Build HUD"
-  ]
+  "interface": false
 }

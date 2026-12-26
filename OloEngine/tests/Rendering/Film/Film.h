@@ -172,6 +172,9 @@ namespace OloEngine::Tests::Film
         std::vector<std::string> Entities;
         // Root entities whose UI is taken off the picture.
         std::vector<std::string> Hide;
+        // False: none of the scene's own interface is drawn, world-anchored signs included, as in
+        // a game's picture mode. The plan then names no `hide`.
+        bool Interface = true;
         std::vector<ViewColumn> Views;
 
         [[nodiscard]] u32 TotalSteps() const
