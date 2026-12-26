@@ -265,7 +265,12 @@ class FirstConfigure(unittest.TestCase):
             downloaded_commit=downloaded_commit or commit))
 
     def configure(self, tree, env=None, extra_args=()):
-        environment = {**ENV, **(env or {})}
+        # VCPKG_BINARY_SOURCES switches the package seeding off, so the private archives are
+        # chosen the other way.
+        archives = self.root / 'archives'
+        archives.mkdir(exist_ok=True)
+        environment = {k: v for k, v in ENV.items() if k != 'VCPKG_BINARY_SOURCES'}
+        environment |= {'VCPKG_DEFAULT_BINARY_CACHE': str(archives), **(env or {})}
         return subprocess.run(
             ['cmake', '-S', str(tree), '-B', str(tree / 'build-cached'), '-G', 'Ninja',
              f'-DCMAKE_TOOLCHAIN_FILE={(VCPKG_ROOT / "scripts/buildsystems/vcpkg.cmake").as_posix()}',
@@ -383,6 +388,27 @@ class FirstConfigure(unittest.TestCase):
         self.assertEqual(retried.returncode, 0, output)
         self.assertIn(f'declared={custom.as_posix()}', output)
 
+    def test_a_local_cpm_checkout_wins_over_the_seeded_source(self):
+        commit = self.upstream_commit('first')
+        for name in ('declared', 'downloaded'):
+            self.seeded_source(name, commit)
+        self.install(self.donor)
+        tree = self.worktree('local-cpm')
+        self.cmake_tree(tree, commit)
+        pins = (tree / 'pins.cmake').read_text()
+        # Mixed case: CPM's variable keeps it, FetchContent's directory does not.
+        write(tree / 'pins.cmake', pins.replace('NAME downloaded', 'NAME DownLoaded'))
+        write(tree / 'CMakeLists.txt', (tree / 'CMakeLists.txt').read_text().replace(
+            '${downloaded_SOURCE_DIR}', '${DownLoaded_SOURCE_DIR}'))
+        custom = self.root / 'custom-downloaded'
+        write(custom / 'source.txt', 'custom')
+        result = self.configure(tree, extra_args=(f'-DCPM_DownLoaded_SOURCE={custom.as_posix()}',))
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertTrue((tree / 'OloEngine/vendor/clang/downloaded-src/.git/olo-pin').is_file(), output)
+        self.assertIn(f'downloaded={custom.as_posix()}', output)
+        self.assertEqual((custom / 'source.txt').read_text(), 'custom')
+
     def test_seed_opt_out_disables_marker_reuse(self):
         commit = self.upstream_commit('first')
         for name in ('declared', 'downloaded'):
@@ -494,6 +520,16 @@ CPMAddPackage(NAME downloaded
         result = self.configure(tree, extra_args=(f'-D_VCPKG_INSTALLED_DIR={custom_dir}',))
         self.assertIn('reached project()', result.stderr)
         self.assertIn("does not use a preset's triplet and directories", result.stdout)
+        self.assertFalse(self.installed(tree).exists())
+
+    def test_chosen_binary_sources_are_not_bypassed(self):
+        commit = self.upstream_commit('first')
+        self.install(self.donor)
+        tree = self.worktree('cold')
+        self.cmake_tree(tree, commit, 'message(FATAL_ERROR "reached project()")')
+        result = self.configure(tree, {'VCPKG_BINARY_SOURCES': 'clear'})
+        self.assertIn('reached project()', result.stderr)
+        self.assertIn('the environment sets VCPKG_BINARY_SOURCES', result.stdout)
         self.assertFalse(self.installed(tree).exists())
 
     def test_ci_takes_nothing(self):
