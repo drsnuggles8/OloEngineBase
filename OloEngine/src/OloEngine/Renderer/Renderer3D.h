@@ -2131,6 +2131,9 @@ namespace OloEngine
         // The one entity a transparent decal covers. For a decal that belongs to its ground: the
         // projection box reaches up through everybody who stands there.
         static void SetDecalReceiver(CommandPacket* packet, i32 receiverEntityID);
+        // Leaves out the plants of this terrain, whose crowns stand in the box (#2282). Everything
+        // else stays covered unless the decal has a receiver.
+        static void SetDecalLeavesOutPlants(CommandPacket* packet, i32 terrainEntityID);
 
         // Extended decal rendering — mode picks the G-Buffer channel (0=Albedo,
         // 1=Normal, 2=RMA) and the corresponding shader variant. Pass the matching
