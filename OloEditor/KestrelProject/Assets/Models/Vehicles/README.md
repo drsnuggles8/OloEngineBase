@@ -78,22 +78,22 @@ distance from which a level is drawn on 1080 lines at 60 degrees, worked out fro
 
 | Model | Second level | Third level | Fourth level |
 |---|---|---|---|
-| RoundSaloon | 17,500 from 15 m | 10,300 from 58 m | 7,200 from 253 m |
-| BubbleCar | 17,300 from 6 m | 9,200 from 39 m | |
-| FamilySaloon | 17,500 from 25 m | 10,400 from 63 m | 7,400 from 229 m |
-| FamilyEstate | 17,700 from 35 m | 10,500 from 63 m | 6,400 from 229 m |
-| AngularSaloon | 15,900 from 103 m | 9,100 from 602 m | 6,500 from 602 m |
-| SlantFastback | 15,600 from 20 m | 9,100 from 64 m | |
-| SquareHatchback | 15,300 from 8 m | 9,100 from 89 m | |
-| WedgeEstate | 17,400 from 10 m | 10,400 from 125 m | |
-| SmoothSaloon | 15,600 from 10 m | 10,300 from 152 m | |
-| TallTourer | 16,400 from 35 m | 9,900 from 276 m | |
-| PostCoach | 28,700 from 30 m | 16,200 from 134 m | 11,200 from 331 m |
-| DeliveryLorry | 19,500 from 29 m | 11,100 from 81 m | 6,100 from 190 m |
+| RoundSaloon | 17,500 from 15 m | 10,500 from 58 m | 7,300 from 253 m |
+| BubbleCar | 17,400 from 6 m | 9,400 from 39 m | |
+| FamilySaloon | 17,500 from 25 m | 10,800 from 63 m | 6,500 from 229 m |
+| FamilyEstate | 17,700 from 35 m | 10,400 from 63 m | 7,000 from 229 m |
+| AngularSaloon | 15,900 from 103 m | 9,300 from 602 m | 6,600 from 602 m |
+| SlantFastback | 15,600 from 20 m | 9,200 from 64 m | |
+| SquareHatchback | 15,400 from 8 m | 9,300 from 87 m | |
+| WedgeEstate | 17,500 from 10 m | 10,400 from 89 m | |
+| SmoothSaloon | 15,700 from 18 m | 10,100 from 188 m | |
+| TallTourer | 16,500 from 38 m | 9,800 from 196 m | |
+| PostCoach | 28,700 from 30 m | 16,500 from 134 m | 11,400 from 292 m |
+| DeliveryLorry | 19,500 from 29 m | 11,300 from 81 m | 6,200 from 190 m |
 | FarmTractor | 22,300 from 45 m | 11,900 from 105 m | 6,400 from 184 m |
 
 - The figures are for the bare model in its first paint. Snow and skis differ a little; AngularSaloon with skis changes far sooner than bare.
-- Nobody has looked at these levels in the game at the distances where they change.
+- `KestrelArtCaptureEvidence` draws every model close up, at 50 m and at 250 m. Nobody has compared two levels at the distance where they change.
 - A shadow is drawn from the level that fits the shadow map's texels, not the camera's distance (#2196).
 - A panel and its own rolled edges share one patch of the sheet (`BodyShell.strip_uv`). As separate patches they count as a change of
   colour when they melt together, and a level begins later.

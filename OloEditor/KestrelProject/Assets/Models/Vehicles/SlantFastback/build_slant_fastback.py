@@ -153,7 +153,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     once.extend(kit.wipers(s, (-0.060, 0.918), (-0.280, 0.976), (-0.520, 0.969)))
     once.extend(modern.door_mirror(s, 0.600, 0.898, (0.140, 0.095), 0.055, "plastic", 0.05))
     once.extend(kit.tail_pipe((-0.42, 0.212, -1.55), (-0.42, 0.205, -2.065), 0.018))
-    once.extend(modern.flap(s, (-1.600, 0.830), 0.052, side=-1))
+    once.extend(modern.flap(s, (-1.625, 0.706), 0.050, side=-1))
     once.extend(modern.floor(s, 0.262, ARCH, 0.60))
     for z in (FRONT, REAR):
         left.extend(modern.well(s, z, AXLE + 0.012, ARCH + 0.013, 0.40, 0.270))

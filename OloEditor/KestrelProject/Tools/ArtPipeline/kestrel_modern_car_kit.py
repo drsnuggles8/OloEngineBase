@@ -29,6 +29,7 @@ JOINT_AT, PANE_IN = (-0.0050, 0.0040), -0.0020
 # A window with a plain black rubber: the bright frame is gone from about 1980 on.
 RUBBER = [Leg((-0.0160, 0), (-0.0130, 0.0035), "rubber", (-1, 0.3), (-0.2, 1)), Leg((-0.0130, 0.0035), (-0.0030, 0.0040), "rubber", (-0.2, 1), (0.3, 1)), Leg((-0.0030, 0.0040), (0.0110, -0.0070), "rubber", (0.3, 1), (0.8, 0.6))]
 RUBBER_AT, RUBBER_GLASS = (-0.0160, 0.0110), -0.0070
+kit.SILLS.append(RUBBER)
 
 
 # A hollow in a bumper, 30 mm deep, for a fog lamp. Its floor: seed it with "plastic" at POCKET_IN.
@@ -291,7 +292,8 @@ def trim_wheel(radius: float, width: float, rim: float, holes: int = 14, token: 
 
 
 def alloy_wheel(radius: float, width: float, rim: float, spokes: int = 5, segments: int = 40) -> Faces:
-    """A cast wheel: pairs of spokes from the hub to a deep rim, the brake disc behind them."""
+    """A cast wheel: pairs of spokes from the hub to a deep rim, the brake disc behind them. The disc is dark, for it stands in the wheel's
+    shadow: the game does not darken it, and bright it runs together with the spokes."""
     out = _tyre(radius, width, rim, segments)
     w, x = width / 2, (1, 0, 0)
     out.extend(kit.turned((0, 0, 0), x, [("alloy", [(rim + 0.004, w * 0.60), (rim + 0.009, w * 0.76), (rim + 0.001, w * 0.82), (rim - 0.012, w * 0.72)]), ("alloy", [(rim - 0.012, w * 0.72), (rim - 0.020, w * 0.30), (rim - 0.022, -w * 0.30)])], segments))
@@ -307,7 +309,7 @@ def alloy_wheel(radius: float, width: float, rim: float, spokes: int = 5, segmen
             side = unit(np.cross(along, (1.0, 0, 0)))
             out.extend(kit.swept(line, side * half, np.broadcast_to(np.array([1.0, 0, 0]), line.shape), [(1.0, -0.026), (0.92, 0.002), (0.60, 0.010), (-0.60, 0.010), (-0.92, 0.002), (-1.0, -0.026)], "alloy", caps=False))
     out.extend(kit.turned((0, 0, 0), x, [("alloy", [(0.072, w * 0.34), (0.070, w * 0.62), (0.060, w * 0.70), (0.034, w * 0.70)]), ("plastic", [(0.034, w * 0.70), (0.030, w * 0.73), (0.0, w * 0.735)])], 20))
-    return out.extend(kit.turned((0, 0, 0), x, [("steel", [(rim * 0.76, w * 0.02), (rim * 0.40, w * 0.02)]), ("black", [(rim - 0.022, -w * 0.10), (rim * 0.70, -w * 0.10)]), ("black", [(rim * 0.42, w * 0.04), (0.0, w * 0.10)])], 24)).extend(kit.turned((0, 0, 0), (-1, 0, 0), [("black", [(rim + 0.004, w * 0.60), (0.0, w * 0.45)])], 12))
+    return out.extend(kit.turned((0, 0, 0), x, [("plastic", [(rim * 0.76, w * 0.02), (rim * 0.40, w * 0.02)]), ("black", [(rim - 0.022, -w * 0.10), (rim * 0.70, -w * 0.10)]), ("black", [(rim * 0.42, w * 0.04), (0.0, w * 0.10)])], 24)).extend(kit.turned((0, 0, 0), (-1, 0, 0), [("black", [(rim + 0.004, w * 0.60), (0.0, w * 0.45)])], 12))
 
 
 def _tyre(radius: float, width: float, rim: float, segments: int) -> Faces:

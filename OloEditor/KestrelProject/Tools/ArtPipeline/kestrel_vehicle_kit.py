@@ -38,9 +38,9 @@ SUNK = 0.028  # how deep a tyre stands in trodden snow
 
 # Two sheets of steel meet: each edge is rolled over 7 mm, and it is dark between them.
 GAP = [
-    Leg((-0.0088, 0), (-0.0044, -0.0014), "paint", (0, 1), (0.58, 0.81)), Leg((-0.0044, -0.0014), (-0.0019, -0.0072), "paint", (0.58, 0.81), (1, 0.05)),
+    Leg((-0.0088, 0), (-0.0044, -0.0014), "paint", (0, 1), (0.58, 0.81)), Leg((-0.0044, -0.0014), (-0.0019, -0.0072), "gap", (0.58, 0.81), (1, 0.05)),
     Leg((-0.0019, -0.0072), (0.0019, -0.0072), "gap", (0, 1), (0, 1)),
-    Leg((0.0019, -0.0072), (0.0044, -0.0014), "paint", (-1, 0.05), (-0.58, 0.81)), Leg((0.0044, -0.0014), (0.0088, 0), "paint", (-0.58, 0.81), (0, 1)),
+    Leg((0.0019, -0.0072), (0.0044, -0.0014), "gap", (-1, 0.05), (-0.58, 0.81)), Leg((0.0044, -0.0014), (0.0088, 0), "paint", (-0.58, 0.81), (0, 1)),
 ]
 GAP_AT = (-0.0088, 0.0088)
 # A window: a lip of rubber on the paint, a bright half-round frame, rubber down to the glass, which sits 9 mm in.
@@ -50,6 +50,7 @@ SEAL = [
     Leg((-0.0035, 0.0045), (0.0120, -0.0090), "rubber", (0.1, 1), (0.8, 0.6)),
 ]
 SEAL_AT = (-0.0170, 0.0120)
+SILLS = [SEAL]  # the window sections on whose lower edge snow stays; whoever draws another adds it (kestrel_modern_car_kit)
 GLASS_IN = -0.009
 # A body's lower edge and its wheel arches: the panel turns outwards to a pressed rim, then in.
 LIP = [Leg((-0.018, 0), (0, 0.006), "paint", (-0.05, 1), (0.75, 0.75)), Leg((0, 0.006), (0.003, -0.05), "black")]
@@ -864,7 +865,7 @@ def night_of_snow(body: Field, chart: dict, shell: "BodyShell", *caps) -> Snow:
     """What lies on a parked car in the morning: `caps` on its upper panels, a little on every window's lower edge and on the bumpers."""
     out = snow_caps(body, chart, *caps)
     for curve in shell.curves:
-        if curve.legs is SEAL:
+        if any(curve.legs is section for section in SILLS):
             out.extend(window_ledge(shell, curve))
     for path, front, height in shell.bumpers:
         out.extend(bumper_ledge(path, front, height))

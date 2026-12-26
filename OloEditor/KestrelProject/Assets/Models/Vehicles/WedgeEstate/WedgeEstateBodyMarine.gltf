@@ -194,7 +194,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 7021,
+   "count": 6332,
    "max": [
     0.8453122973442078,
     1.4482046365737915,
@@ -210,19 +210,19 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 7021,
+   "count": 6332,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 7021,
+   "count": 6332,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 24384,
+   "count": 20856,
    "type": "SCALAR"
   },
   {
@@ -364,7 +364,7 @@
   {
    "bufferView": 20,
    "componentType": 5126,
-   "count": 7144,
+   "count": 8336,
    "max": [
     0.9754502177238464,
     1.7430565357208252,
@@ -380,171 +380,171 @@
   {
    "bufferView": 21,
    "componentType": 5126,
-   "count": 7144,
+   "count": 8336,
    "type": "VEC3"
   },
   {
    "bufferView": 22,
    "componentType": 5126,
-   "count": 7144,
+   "count": 8336,
    "type": "VEC2"
   },
   {
    "bufferView": 23,
    "componentType": 5123,
-   "count": 19458,
+   "count": 22986,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 84252,
+   "byteLength": 75984,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 84252,
-   "byteOffset": 84252,
+   "byteLength": 75984,
+   "byteOffset": 75984,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 56168,
-   "byteOffset": 168504,
+   "byteLength": 50656,
+   "byteOffset": 151968,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 48768,
-   "byteOffset": 224672,
+   "byteLength": 41712,
+   "byteOffset": 202624,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 5844,
-   "byteOffset": 273440,
+   "byteOffset": 244336,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 5844,
-   "byteOffset": 279284,
+   "byteOffset": 250180,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3896,
-   "byteOffset": 285128,
+   "byteOffset": 256024,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3780,
-   "byteOffset": 289024,
+   "byteOffset": 259920,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 82260,
-   "byteOffset": 292804,
+   "byteOffset": 263700,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 82260,
-   "byteOffset": 375064,
+   "byteOffset": 345960,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 54840,
-   "byteOffset": 457324,
+   "byteOffset": 428220,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 56292,
-   "byteOffset": 512164,
+   "byteOffset": 483060,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 960,
-   "byteOffset": 568456,
+   "byteOffset": 539352,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 960,
-   "byteOffset": 569416,
+   "byteOffset": 540312,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 640,
-   "byteOffset": 570376,
+   "byteOffset": 541272,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 480,
-   "byteOffset": 571016,
+   "byteOffset": 541912,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 1296,
-   "byteOffset": 571496,
+   "byteOffset": 542392,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1296,
-   "byteOffset": 572792,
+   "byteOffset": 543688,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 864,
-   "byteOffset": 574088,
+   "byteOffset": 544984,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 756,
-   "byteOffset": 574952,
+   "byteOffset": 545848,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 85728,
-   "byteOffset": 575708,
+   "byteLength": 100032,
+   "byteOffset": 546604,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 85728,
-   "byteOffset": 661436,
+   "byteLength": 100032,
+   "byteOffset": 646636,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 57152,
-   "byteOffset": 747164,
+   "byteLength": 66688,
+   "byteOffset": 746668,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 38916,
-   "byteOffset": 804316,
+   "byteLength": 45972,
+   "byteOffset": 813356,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 843232,
+   "byteLength": 859328,
    "uri": "WedgeEstateBodyMarine.bin"
   }
  ],

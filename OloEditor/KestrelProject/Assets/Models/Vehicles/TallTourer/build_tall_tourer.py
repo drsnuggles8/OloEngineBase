@@ -131,7 +131,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     left.extend(modern.lamp_box(s, modern.outline(HEAD), "front", 0.085, ((0.570, 0.860, 0.030), (0.660, 0.873, 0.030)), "plastic"))
     line = s.lift("front", kit.rounded([(0.496, 0.886), (0.460, 0.810, 0.020), (0.768, 0.826, 0.020), (0.784, 0.920)], closed=False)[::3])
     left.extend(kit.swept(line - (0, 0, 0.014), unit(np.cross(unit(np.gradient(line, axis=0)), (0, 0, 1.0))), (0, 0, 1), [(-0.0085, -0.004), (-0.0065, 0.002), (0.0065, 0.002), (0.0085, -0.004)], "silver"))  # the bright line that lights by day
-    # Grille: five bars, the middle one bright; the lower intake with two.
+    # Grille: five bars, the top one bright; the lower intake with two.
     for half, y0, y1, bars, drop in (((0.332, 0.434), 0.659, 0.907, (0.700, 0.742, 0.784, 0.826, 0.868), 0.034), ((0.542, 0.499), 0.426, 0.520, (0.458, 0.490), 0.024)):
         back = float(s.lift("front", [(max(half), (y0 + y1) / 2)])[0][2]) - 0.090
         sides, box = modern.tray(s, half, y0, y1, back)
@@ -145,7 +145,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
             x = reach * np.sin(np.linspace(-1, 1, 13) * np.pi / 2)
             bar = s.lift("front", np.stack([np.abs(x), np.full_like(x, y)], -1))
             bar[:, 0], bar[:, 2] = x, bar[:, 2] - drop
-            once.extend(kit.swept(bar, (0, 0, 1), (0, 1, 0), [(-0.024, -0.0100), (0.002, -0.0090), (0.0085, -0.0040), (0.0085, 0.0040), (0.002, 0.0090), (-0.024, 0.0100)], "alloy" if y0 > 0.6 and y == bars[4] else "plastic", caps=False))
+            once.extend(kit.swept(bar, (0, 0, 1), (0, 1, 0), [(-0.024, -0.0100), (0.002, -0.0090), (0.0085, -0.0040), (0.0085, 0.0040), (0.002, 0.0090), (-0.024, 0.0100)], "alloy" if y0 > 0.6 and y == bars[-1] else "plastic", caps=False))
     p, n = s.place("front", 0.0, 0.722)
     once.extend(kit.lens_plate(p + n * 0.012, unit(n * (1, 0.4, 1)), (0, 1, 0), "plate2"))
     p, n = s.place("rear", 0.0, 0.770)
