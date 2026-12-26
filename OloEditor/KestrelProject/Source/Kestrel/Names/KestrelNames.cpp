@@ -510,7 +510,7 @@ namespace Kestrel::Names
 #if OLO_ENABLE_CSHARP_SCRIPTING
         registry.AddScriptBinding("Kestrel.InternalCalls::Names_GetRevision", reinterpret_cast<const void*>(&ScriptRevision));
         registry.AddScriptBinding("Kestrel.InternalCalls::Names_GetGiven", reinterpret_cast<const void*>(&ScriptGiven));
-        registry.AddScriptBinding("Kestrel.InternalCalls::Names_CanUndo", reinterpret_cast<const void*>(&ScriptCanUndo));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Names_GetCanUndo", reinterpret_cast<const void*>(&ScriptCanUndo));
         registry.AddScriptBinding("Kestrel.InternalCalls::Names_GetUndo", reinterpret_cast<const void*>(&ScriptNextUndo));
         registry.AddScriptBinding("Kestrel.InternalCalls::Names_GetRedo", reinterpret_cast<const void*>(&ScriptNextRedo));
 #endif

@@ -14,7 +14,7 @@ namespace Kestrel
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern string Names_GetGiven(ulong record);
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern bool Names_CanUndo();
+        internal static extern bool Names_GetCanUndo();
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern ulong Names_GetUndo(ulong selected);
         [MethodImpl(MethodImplOptions.InternalCall)]

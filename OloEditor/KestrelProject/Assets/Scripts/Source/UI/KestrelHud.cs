@@ -1115,7 +1115,7 @@ namespace Kestrel.UI
         {
             int undo = (int)(m_BuildMode?.Construction.Undoable ?? 0), redo = (int)(m_BuildMode?.Construction.Redo ?? 0);
             // Names have steps of their own (#2286).
-            if (InternalCalls.Names_CanUndo())
+            if (InternalCalls.Names_GetCanUndo())
                 ++undo;
             if (InternalCalls.Names_GetRedo() != 0)
                 ++redo;
