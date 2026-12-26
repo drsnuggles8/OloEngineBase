@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import math
 import random
+import re
 
+import kestrel_art as art
 import kestrel_lift_kit as lift
 import kestrel_machine_kit as mk
 import kestrel_modern_sheets  # noqa: F401  (adds TrimModern)
@@ -20,7 +22,25 @@ import kestrel_vehicle_sheets  # noqa: F401  (adds the enamels)
 from kestrel_art import Builder, to_blender
 from kestrel_snow import wild
 
+
+def _shared_maps(bind):
+    """All paints share one relief and one ORM map (kestrel_vehicle_sheets); the plain exporter would look for the type plate's under its paint's name."""
+    def bound(descriptor, destination):
+        bind(descriptor, destination)
+        text = descriptor.read_text(encoding="utf-8")
+        fixed = re.sub(r"CarPaint[A-Z][a-z]+(Normal|ORM)\.", r"CarPaint\1.", text)
+        if fixed != text:
+            descriptor.write_text(fixed, encoding="utf-8", newline="\n")
+
+    bound.shared = True
+    return bound
+
+
+if not getattr(art.bind_library, "shared", False):
+    art.bind_library = _shared_maps(art.bind_library)
+
 WHITE, ORANGE = "EnamelWhite", "EnamelOrange"
+DARK = "TrimModern:vinyl"
 ALLOY, CAST, RUBBER = "ZincPlain", "TrimModern:cast", "TrimModern:tyre"
 BRASS, ICE = mk.BRASS, "Ice"
 
@@ -28,6 +48,7 @@ CARRIAGE_RING, TOWER_RING = 0.95, 3.40
 AXIS = 0.80  # the duct's trunnions over the ring
 RAISE = 30.0  # degrees above level
 BORE = 0.350  # the duct's inner radius
+COLLAR = 0.312  # and at the mouth, where it narrows
 FRONT, REAR = 0.52, -0.50  # its ends along its axis
 WATER_RING, AIR_RING = (0.395, 0.505), (0.462, 0.440)  # (radius, place along the axis)
 FAN = -0.270  # the fan's place along the axis
@@ -44,11 +65,21 @@ def nozzle(b: Builder, r: float, a: float, h: float, inward: float, size: float,
     t = math.radians(inward)
     d = (-math.sin(t) * math.sin(a), math.cos(t), math.sin(t) * math.cos(a))
     k = size
-    b.lathe(spot(r, a, h), d, [(0.0, 0.008 * k), (0.010 * k, 0.010 * k), (0.010 * k, 0.036 * k), (0.0155 * k, 0.038 * k), (0.0155 * k, 0.054 * k), (0.009 * k, 0.057 * k), (0.006 * k, 0.074 * k), (0.0, 0.072 * k)], material, segments=8)
+    b.lathe(spot(r, a, h), d, [(0.0, 0.008 * k), (0.010 * k, 0.010 * k), (0.010 * k, 0.036 * k), (0.0155 * k, 0.038 * k), (0.0155 * k, 0.054 * k), (0.009 * k, 0.057 * k), (0.006 * k, 0.074 * k), (0.0, 0.072 * k)], material, segments=7)
 
 
 def arc(b: Builder, r: float, h: float, a0: float, a1: float, radius: float, material: str, n: int):
     b.pipe([spot(r, math.radians(a0 + (a1 - a0) * k / n), h) for k in range(n + 1)], radius, material, sides=8)
+
+
+def closed(b: Builder, faces, around: int, ahead):
+    """Turn a sheet that runs once round a section (`around` cells) outwards: its first half looks along `ahead`."""
+    for f in faces:
+        f.normal_update()
+    d = to_blender(b.direction(ahead))
+    if sum(f.normal.dot(d) * f.calc_area() for k, f in enumerate(faces) if k % around < around // 2) < 0:
+        for f in faces:
+            f.normal_flip()
 
 
 def blades(b: Builder):
@@ -68,14 +99,7 @@ def blades(b: Builder):
             along, up = s * math.cos(t), s * math.sin(t)
             return (px + along * math.cos(a) - off * math.sin(t) * math.cos(a), ph + up + off * math.cos(t), pz + along * math.sin(a) - off * math.sin(t) * math.sin(a))
 
-        faces = b.sheet(blade, 6, 4, ALLOY)
-        for f in faces:
-            f.normal_update()
-        ahead = to_blender(b.direction((0, 1, 0)))
-        front = [f for k, f in enumerate(faces) if k % 6 < 3]  # the half of the section that looks along the air
-        if sum(f.normal.dot(ahead) * f.calc_area() for f in front) < 0:
-            for f in faces:
-                f.normal_flip()
+        closed(b, b.sheet(blade, 6, 4, ALLOY), 6, (0, 1, 0))
     b.pop()
     b.pop()
 
@@ -83,31 +107,45 @@ def blades(b: Builder):
 def duct(b: Builder):
     """The housing with what stands still in it: the guard behind, the motor in the middle on its guide vanes, rings of nozzles in front. Drawn along +Y."""
     r = BORE
-    # one closed skin: inside from front to rear, round the inlet's lip, back outside
-    b.lathe((0, 0, 0), (0, 1, 0), [(r, FRONT), (r, -0.34), (r + 0.030, -0.44), (r + 0.075, REAR), (r + 0.092, REAR + 0.006), (r + 0.094, REAR + 0.026), (r + 0.050, -0.42), (r + 0.016, -0.33), (r + 0.014, FRONT), (r, FRONT)],
-            [WHITE, WHITE, WHITE, CAST, CAST, ORANGE, ORANGE, ORANGE, CAST], segments=48)
-    for h in (-0.26, 0.0, 0.36):  # pressed ribs keep the sheet round
-        b.lathe((0, 0, 0), (0, 1, 0), [(r + 0.013, h - 0.024), (r + 0.026, h - 0.016), (r + 0.026, h + 0.016), (r + 0.013, h + 0.024)], ORANGE, segments=48)
-    # The motor: a finned barrel on nine guide vanes that take the twist out of the air.
-    b.lathe((0, 0, 0), (0, 1, 0), [(0.0, -0.20), (0.125, -0.20), (0.130, -0.19), (0.130, 0.17), (0.112, 0.19), (0.095, 0.24), (0.050, 0.275), (0.0, 0.285)], CAST, segments=28)
-    for k in range(18):
-        a = math.tau * k / 18
-        b.beam(spot(0.134, a, -0.15), spot(0.134, a, 0.15), 0.006, 0.016, CAST, up=(math.sin(a), 0, -math.cos(a)))
-    for k in range(9):
-        a = math.tau * (k + 0.5) / 9
-        q = (math.cos(a), 0.0, math.sin(a))
-        at = lambda rr, h, off: tuple(p + off * w for p, w in zip(spot(rr, a, h), q))  # noqa: E731, B023
-        b.plate([at(0.128, -0.13, 0.045), at(r - 0.002, -0.13, 0.045), at(r - 0.002, 0.10, -0.003), at(0.128, 0.10, -0.003)], q, 0.006, WHITE)
+    # The barrel in sections: an inlet that opens to the back, two straight ones, and a collar that narrows to the mouth and speeds up the air. One closed skin: inside, dark,
+    # from front to rear, round the inlet's lip, back outside.
+    b.lathe((0, 0, 0), (0, 1, 0), [(COLLAR, FRONT), (r, 0.30), (r, -0.34), (r + 0.030, -0.44), (r + 0.075, REAR), (r + 0.092, REAR + 0.006), (r + 0.094, REAR + 0.026), (r + 0.050, -0.42), (r + 0.016, -0.33), (r + 0.014, 0.30), (COLLAR + 0.014, FRONT - 0.004), (COLLAR + 0.006, FRONT + 0.004), (COLLAR, FRONT)],
+            [DARK, DARK, DARK, DARK, CAST, CAST, ORANGE, ORANGE, ORANGE, ORANGE, CAST, CAST], segments=38)
+    for h in (-0.315, -0.02, 0.300):  # two flanges bolted together at every joint
+        b.lathe((0, 0, 0), (0, 1, 0), [(r + 0.010, h - 0.013), (r + 0.044, h - 0.013), (r + 0.044, h - 0.001), (r + 0.044, h + 0.001), (r + 0.044, h + 0.013), (r + 0.010, h + 0.013)], ORANGE, segments=40)
+        for k in range(12):
+            a = math.tau * (k + 0.5) / 12
+            b.tube(spot(r + 0.030, a, h - 0.021), spot(r + 0.030, a, h + 0.021), 0.0090, ALLOY, sides=5)
+    b.beam(spot(r + 0.016, math.radians(152), -0.300), spot(r + 0.016, math.radians(152), -0.035), 0.030, 0.006, ORANGE, up=(math.cos(math.radians(152)), 0, math.sin(math.radians(152))))  # the lap where the sheet is joined
+    b.beam(spot(r + 0.016, math.radians(-152), -0.005), spot(r + 0.016, math.radians(-152), 0.285), 0.030, 0.006, ORANGE, up=(math.cos(math.radians(-152)), 0, math.sin(math.radians(-152))))
+    b.torus(spot(r + 0.074, 0.0, -0.02), (1, 0, 0), 0.030, 0.008, ALLOY, segments=18, sides=6)  # the lifting eye, over the point where it balances
+    # The motor in the middle: a long barrel with a domed end one looks at from the front, held by the vanes.
+    b.lathe((0, 0, 0), (0, 1, 0), [(0.0, -0.20), (0.122, -0.20), (0.128, -0.19), (0.128, 0.120), (0.120, 0.135), (0.105, 0.140), (0.103, 0.150), (0.080, 0.176), (0.042, 0.190), (0.0, 0.193)], [CAST, CAST, CAST, CAST, CAST, ALLOY, ALLOY, ALLOY, ALLOY], segments=28)
+    for k in range(6):
+        a = math.tau * k / 6
+        b.tube(spot(0.113, a, 0.132), spot(0.113, a, 0.147), 0.008, ALLOY, sides=6)
+    # The guide vanes, a dense wreath of bent plates: at their rear edge they take up the turning air, at the front they let it go straight.
+    count = 17
+    for k in range(count):
+        a0 = math.tau * (k + 0.5) / count
+
+        def vane(u, v):  # once round its section, from the rear edge to the front one and back on the other side
+            along, off = 1 - abs(2 * u - 1), 0.0035 * math.sin(math.tau * u)
+            rr = 0.126 + (r - 0.127) * v
+            x, h, z = spot(rr, a0 + 0.085 * (1 - along) ** 2 / rr, -0.150 + 0.250 * along)  # bent back by 8.5 cm at the rear edge
+            return (x + off * math.cos(a0), h, z + off * math.sin(a0))  # noqa: B023
+
+        closed(b, b.sheet(vane, 6, 1, WHITE), 6, (math.cos(a0), 0, math.sin(a0)))
     # The guard over the inlet: wire hoops on wire ribs.
     dome = [(0.436, -0.505), (0.395, -0.545), (0.300, -0.580), (0.180, -0.600), (0.070, -0.606)]
     for rr, h in dome[1:]:
-        b.torus((0, h, 0), (0, 1, 0), rr, 0.0035, ALLOY, segments=36, sides=4)
+        b.torus((0, h, 0), (0, 1, 0), rr, 0.0035, ALLOY, segments=30, sides=3)
     for rr, h in ((0.350, -0.565), (0.240, -0.592), (0.125, -0.604)):
-        b.torus((0, h, 0), (0, 1, 0), rr, 0.0025, ALLOY, segments=30, sides=4)
+        b.torus((0, h, 0), (0, 1, 0), rr, 0.0025, ALLOY, segments=26, sides=3)
     for k in range(12):
         b.pipe([spot(rr, math.tau * k / 12, h) for rr, h in dome], 0.0035, ALLOY, sides=4)
     # The water ring all round the mouth, and over it the second ring, fed with water and air, that makes the first small ice grains.
-    b.torus((0, WATER_RING[1], 0), (0, 1, 0), WATER_RING[0], 0.026, ALLOY, segments=44, sides=8)
+    b.torus((0, WATER_RING[1], 0), (0, 1, 0), WATER_RING[0], 0.026, ALLOY, segments=40, sides=8)
     for k in range(24):
         nozzle(b, WATER_RING[0], math.tau * (k + 0.5) / 24, WATER_RING[1] + 0.012, 24, 1.45, BRASS)
     arc(b, AIR_RING[0], AIR_RING[1], -118, 118, 0.017, ALLOY, 30)
@@ -120,7 +158,7 @@ def duct(b: Builder):
         a = math.radians(deg)
         q = (math.cos(a), 0.0, math.sin(a))
         reach = AIR_RING[0] if deg != 180 else WATER_RING[0]
-        b.beam(spot(r + 0.012, a, 0.440), spot(reach - 0.010, a, 0.440), 0.034, 0.010, ALLOY, up=q)
+        b.beam(spot(r - 0.012, a, 0.440), spot(reach - 0.010, a, 0.440), 0.034, 0.010, ALLOY, up=q)
         b.beam(spot(WATER_RING[0], a, 0.440), spot(WATER_RING[0], a, WATER_RING[1] - 0.012), 0.034, 0.010, ALLOY, up=q)
 
 
@@ -177,6 +215,10 @@ def head(b: Builder, ice: float = 0.0):
     b.tube((-arm - 0.02, 0.440, 0.0), (-arm + 0.01, 0.440, 0.0), 0.030, CAST, sides=8)
     with tilted(b):
         duct(b)
+        a = math.radians(-74)  # a sign and the type plate on the left flank
+        for h0, h1, high, cell in ((0.045, 0.255, 0.048, "CarPaintPiste:plate2"),):
+            top, low = a + high / 2 / (BORE + 0.017), a - high / 2 / (BORE + 0.017)
+            b.card([spot(BORE + 0.0175, low, h0), spot(BORE + 0.0175, low, h1), spot(BORE + 0.0175, top, h1), spot(BORE + 0.0175, top, h0)], cell)
         for sx in (-1, 1):  # two handles behind to turn it by
             b.pipe([(sx * (BORE + 0.02), -0.20, -0.13), (sx * (BORE + 0.13), -0.26, -0.13), (sx * (BORE + 0.13), -0.40, -0.13), (sx * (BORE + 0.050), -0.43, -0.13)], 0.012, ALLOY, sides=8, bend=0.04)
     # A work lamp over the mouth, so that one sees at night what comes out.
@@ -184,7 +226,7 @@ def head(b: Builder, ice: float = 0.0):
     lamp = (0.0, foot[1] + 0.150, foot[2] + 0.050)
     b.pipe([foot, (0.0, foot[1] + 0.09, foot[2] + 0.010), lamp], 0.011, ALLOY, sides=8)
     b.lathe(lamp, (0, 0.10, 1), [(0.0, -0.060), (0.045, -0.052), (0.068, -0.022), (0.072, 0.012), (0.076, 0.018), (0.070, 0.026)], CAST, segments=20)
-    b.lathe(lamp, (0, 0.10, 1), [(0.070, 0.020), (0.036, 0.030), (0.0, 0.033)], "Reflector", segments=20)
+    b.lathe(lamp, (0, 0.10, 1), [(0.072, 0.024), (0.036, 0.034), (0.0, 0.037)], "Reflector", segments=20)
     if ice:
         rng = random.Random(77)
         # Spray freezes on the lower half of the mouth and hangs down from it; snow lies on top.
@@ -200,7 +242,7 @@ def head(b: Builder, ice: float = 0.0):
 
         def top(u, v):
             a, h = math.radians(-62 + 124 * u), -0.40 + 0.80 * v
-            grow = BORE + 0.016 + 0.034 * max(0.0, (-0.33 - h) / 0.10)
+            grow = BORE + 0.018 + 0.034 * max(0.0, (-0.33 - h) / 0.10)
             n = (math.sin(a), 0.0, -math.cos(a))
             x, y, z = out(*spot(grow, a, h))
             return (x, y, z), (n[0], -n[2] * C, n[2] * S)
@@ -306,7 +348,7 @@ def carriage(b: Builder, snow: float = 0.0):
 def tower(b: Builder, snow: float = 0.0):
     """A steel tube on a concrete foot that lifts the head over the piste's edge, so that the drops have longer to freeze: ladder, a place to stand, cabinet, riser and valve."""
     top = TOWER_RING
-    lift.footing(b, 0, 0, 1.05, 0.10, 0.44)
+    b.box((0, (0.10 - 0.44) / 2, 0), (1.05, 0.54, 1.05), lift.CONCRETE, bevel=0.018)  # cast in a frame of boards: straight, its edges broken
     b.lathe((0, 0.10, 0), (0, 1, 0), [(0.0, 0.0), (0.330, 0.0), (0.330, 0.026), (0.175, 0.028), (0.170, 0.06), (0.150, top - 0.17), (0.0, top - 0.17)], ALLOY, segments=32)
     for k in range(8):
         a = math.tau * (k + 0.5) / 8

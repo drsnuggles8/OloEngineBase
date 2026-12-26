@@ -170,7 +170,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 3630,
+   "count": 3582,
    "max": [
     0.5249999761581421,
     0.6178547143936157,
@@ -186,19 +186,19 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 3630,
+   "count": 3582,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 3630,
+   "count": 3582,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 6780,
+   "count": 6702,
    "type": "SCALAR"
   },
   {
@@ -341,128 +341,128 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 43560,
+   "byteLength": 42984,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 43560,
-   "byteOffset": 43560,
+   "byteLength": 42984,
+   "byteOffset": 42984,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 29040,
-   "byteOffset": 87120,
+   "byteLength": 28656,
+   "byteOffset": 85968,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 13560,
-   "byteOffset": 116160,
+   "byteLength": 13404,
+   "byteOffset": 114624,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 45480,
-   "byteOffset": 129720,
+   "byteOffset": 128028,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 45480,
-   "byteOffset": 175200,
+   "byteOffset": 173508,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 30320,
-   "byteOffset": 220680,
+   "byteOffset": 218988,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 18216,
-   "byteOffset": 251000,
+   "byteOffset": 249308,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 20568,
-   "byteOffset": 269216,
+   "byteOffset": 267524,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 20568,
-   "byteOffset": 289784,
+   "byteOffset": 288092,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 13712,
-   "byteOffset": 310352,
+   "byteOffset": 308660,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 7404,
-   "byteOffset": 324064,
+   "byteOffset": 322372,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 576,
-   "byteOffset": 331468,
+   "byteOffset": 329776,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 576,
-   "byteOffset": 332044,
+   "byteOffset": 330352,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 384,
-   "byteOffset": 332620,
+   "byteOffset": 330928,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 264,
-   "byteOffset": 333004,
+   "byteOffset": 331312,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 576,
-   "byteOffset": 333268,
+   "byteOffset": 331576,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 576,
-   "byteOffset": 333844,
+   "byteOffset": 332152,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 384,
-   "byteOffset": 334420,
+   "byteOffset": 332728,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 264,
-   "byteOffset": 334804,
+   "byteOffset": 333112,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 335068,
+   "byteLength": 333376,
    "uri": "SnowFanTower.bin"
   }
  ],
