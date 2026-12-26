@@ -195,6 +195,9 @@ namespace Kestrel::Guests
         // again. A cold or exhausted one goes home when it has looked in vain so many times.
         inline constexpr u32 kFullPause = 20 * 60;
         inline constexpr u32 kFullLooks = 3;
+        // What counts as noon, seconds of the day.
+        inline constexpr u32 kNoonFrom = 11 * 3'600;
+        inline constexpr u32 kNoonTo = 14 * 3'600;
         // A terrace is used in the sun (no more cloud than this), in no more wind and no more cold.
         inline constexpr f32 kTerraceCloud = 0.6f;
         inline constexpr f32 kTerraceWind = 5.0f;
@@ -316,6 +319,7 @@ namespace Kestrel::Guests
         u32 Terrace = 0;
         TerraceState Outdoors = TerraceState::Open;
         u32 Missed = 0; // FoodPlace::Missed
+        u32 AtNoon = 0; // FoodPlace::AtNoon
     };
     [[nodiscard]] std::optional<Seating> SeatingOf(const OloEngine::Scene& scene, u64 building);
 

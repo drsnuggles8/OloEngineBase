@@ -222,7 +222,7 @@ full it skis on and looks again after 20 minutes, or sits down earlier where it 
 five hungry hours as before. A cold or exhausted one goes home when it has found everything full three times.
 
 `FoodPlaces` counts for each building the guests who looked in vain today, each once, at the nearest full one. From 10
-on the building [is full at noon](problems.md#what-is-checked). The panel shows the seats (`Guests::SeatingOf`).
+on the building [is full at noon](problems.md#what-is-checked), or was full today when most of them came before 11:00 or after 14:00. The panel shows the seats (`Guests::SeatingOf`).
 
 ## Lessons
 

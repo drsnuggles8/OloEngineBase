@@ -1395,7 +1395,7 @@ namespace Kestrel::Tests
         // The panel and the list say so (#2177).
         const auto told = Problems::About(*m_Scene, hut);
         ASSERT_EQ(told.Num(), 1);
-        EXPECT_EQ(told[0].What.ToView(), "Hut is full at noon");
+        EXPECT_EQ(told[0].What.ToView(), "Hut was full today") << "it is nine in the morning";
         while (Clock::Now(*m_Scene) < At(10, 45))
         {
             RunUntil(*m_Scene, Clock::Now(*m_Scene) + 60);
@@ -1478,7 +1478,7 @@ namespace Kestrel::Tests
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
         auto& guest = OneVisitor(*m_Scene);
         guest.Day.Cold = G::Tuning::kChilled;
-        G::Ensure(*m_Scene).FoodPlaces.Add({ hut, 0, 30, 40 }); // nobody gets up
+        G::Ensure(*m_Scene).FoodPlaces.Add({ hut, 0, 0, 30, 40 }); // nobody gets up
         RunUntil(*m_Scene, At(9, 1));
         EXPECT_EQ(guest.Day.FullLooks, 1u);
         EXPECT_EQ(guest.Leaving, G::Departure::None);
@@ -1502,7 +1502,7 @@ namespace Kestrel::Tests
         auto& guest = OneVisitor(*m_Scene);
         guest.Where = 11;
         guest.Day.Cold = G::Tuning::kChilled;
-        G::Ensure(*m_Scene).FoodPlaces.Add({ hut, 0, 30, 40 });
+        G::Ensure(*m_Scene).FoodPlaces.Add({ hut, 0, 0, 30, 40 });
         RunUntil(*m_Scene, At(9, 1));
         ASSERT_EQ(guest.Day.FullLooks, 1u);
         RunUntil(*m_Scene, At(9, 19));

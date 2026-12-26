@@ -107,7 +107,8 @@ namespace Kestrel::Problems
         GuestsHungry,
         GuestsCold,
         WayHeld, // a piste behind another one the patrol has not swept
-        NoSeats, // a restaurant or hut with more hungry guests than seats
+        FullAtNoon, // a restaurant or hut with more guests than seats
+        FullToday,  // the same, mostly at another time of the day
         Count
     };
 
@@ -153,8 +154,8 @@ namespace Kestrel::Problems
     [[nodiscard]] std::optional<Problem> Of(Snow::Outcome outcome, bool piste);
     [[nodiscard]] std::optional<Problem> Of(SkiSchool::Status status, bool guns);
     [[nodiscard]] std::optional<Problem> Of(Guests::FoodStopState state, f32 metres);
-    // `missed`: how many guests looked for a seat today when this restaurant or hut was full.
-    [[nodiscard]] std::optional<Problem> OfSeats(u32 missed);
+    // `missed`: how many guests looked for a seat today when this restaurant or hut was full, `atNoon` of them at noon.
+    [[nodiscard]] std::optional<Problem> OfSeats(u32 missed, u32 atNoon);
     // `held`: guests are kept off until it is swept; `crewless`: the player hires nobody.
     [[nodiscard]] std::optional<Problem> Of(Patrol::SweepState state, bool held, bool crewless, bool liftsOpen);
     // Cause::Hunger or Cause::Cold: `count` of the day's `arrived` guests gave up for it. Some are still on

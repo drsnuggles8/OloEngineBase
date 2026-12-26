@@ -396,10 +396,11 @@ namespace Kestrel::Tests
 
     TEST(KestrelProblemStates, AFullHutIsAProblemWhenManyFoundNoSeat)
     {
-        EXPECT_FALSE(Problems::OfSeats(9));
-        const auto full = Problems::OfSeats(23);
+        EXPECT_FALSE(Problems::OfSeats(9, 9));
+        const auto full = Problems::OfSeats(23, 12);
         ExpectNamed(full, "full");
         EXPECT_EQ(full->What.ToView(), "is full at noon");
+        EXPECT_EQ(Problems::OfSeats(23, 11)->What.ToView(), "was full today") << "most came at another time";
         EXPECT_EQ(full->Why.ToView(), "23 guests found no free seat today.");
         EXPECT_TRUE(full->Helps.ToView().contains("another hut") && full->Helps.ToView().contains("restaurant"));
     }

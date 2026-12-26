@@ -106,8 +106,10 @@ namespace Kestrel::Problems
                     return { "guests go home cold", "guests go home cold" };
                 case Cause::WayHeld:
                     return { "cannot be reached before the patrol's sweep", "cannot be reached before the patrol's sweep" };
-                case Cause::NoSeats:
+                case Cause::FullAtNoon:
                     return { "is full at noon", "are full at noon" };
+                case Cause::FullToday:
+                    return { "was full today", "were full today" };
                 case Cause::Count:
                     break;
             }
@@ -590,7 +592,7 @@ namespace Kestrel::Problems
                 auto idle = Of(stop.State, stop.Metres);
                 Add(out, reading.Phase == OperatingPhase::OffSeason ? Quietly(std::move(idle)) : std::move(idle));
                 if (const auto seating = Guests::SeatingOf(reading.World, building.Id))
-                    Add(out, OfSeats(seating->Missed));
+                    Add(out, OfSeats(seating->Missed, seating->AtNoon));
             }
             if (school)
                 OfSchool(reading, building, out);
@@ -989,11 +991,11 @@ namespace Kestrel::Problems
         return Unnamed();
     }
 
-    std::optional<Problem> OfSeats(u32 missed)
+    std::optional<Problem> OfSeats(u32 missed, u32 atNoon)
     {
         if (missed < Tuning::kManyWithoutSeat)
             return std::nullopt;
-        Problem full = Make(Cause::NoSeats, Level::Warning, std::format("{} guests found no free seat today.", Grouped(missed)),
+        Problem full = Make(2 * atNoon >= missed ? Cause::FullAtNoon : Cause::FullToday, Level::Warning, std::format("{} guests found no free seat today.", Grouped(missed)),
                             "Build another hut where they pass, or a restaurant.");
         full.Weight = std::min<u64>(missed, 1'000);
         return full;

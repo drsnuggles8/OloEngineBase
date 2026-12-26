@@ -89,14 +89,14 @@ namespace Kestrel.UI
             string why = Outdoors switch
             {
                 TerraceState.Wet => "snow or rain",
-                TerraceState.Windy => "too windy",
-                TerraceState.Cold => "too cold",
-                TerraceState.NoSun => "no sun",
+                TerraceState.Windy => "wind",
+                TerraceState.Cold => "cold",
+                TerraceState.NoSun => "clouds or shade",
                 _ => null
             };
             // Whoever sat down before the weather turned finishes the meal.
-            string outside = why == null || TerraceTaken > 0 ? $"{TerraceTaken} of {Terrace} seats taken" : $"{Terrace} seats, empty";
-            return $"{inside}\nTerrace: {outside}{(why == null ? "" : ", " + why)}";
+            string outside = why == null || TerraceTaken > 0 ? $"{TerraceTaken} of {Terrace} seats taken" : $"{Terrace} seats, closed by {why}";
+            return $"{inside}\nTerrace: {outside}";
         }
     }
 

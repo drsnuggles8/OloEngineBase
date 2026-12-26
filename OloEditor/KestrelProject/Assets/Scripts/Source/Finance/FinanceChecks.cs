@@ -141,11 +141,11 @@ namespace Kestrel
             foreach (FoodStop.Reach state in new[] { FoodStop.Reach.None, FoodStop.Reach.NoWayThere, FoodStop.Reach.NoWayHome })
                 Require(BuildingService.SiteHint(new FoodStop(state, 12, 80)).StartsWith("Valid, but no guests"), $"the build tool warns before the player pays: {state}");
             Require(new Seating(28, 30, 12, 40, TerraceState.Open).Lines() == "Inside: 28 of 30 seats taken\nTerrace: 12 of 40 seats taken" &&
-                    new Seating(30, 30, 3, 40, TerraceState.Windy).Lines().EndsWith("Terrace: 3 of 40 seats taken, too windy") &&
-                    new Seating(30, 30, 0, 40, TerraceState.NoSun).Lines().EndsWith("Terrace: 40 seats, empty, no sun") &&
+                    new Seating(30, 30, 3, 40, TerraceState.Windy).Lines().EndsWith("Terrace: 3 of 40 seats taken") &&
+                    new Seating(30, 30, 0, 40, TerraceState.Windy).Lines().EndsWith("Terrace: 40 seats, closed by wind") &&
                     new Seating(0, 30, 0, 0, TerraceState.Open).Lines() == "Inside: 0 of 30 seats taken", "the seats inside and outside, and why nobody sits outside");
             foreach (TerraceState outdoors in new[] { TerraceState.Wet, TerraceState.Windy, TerraceState.Cold, TerraceState.NoSun })
-                Require(new Seating(0, 30, 0, 40, outdoors).Lines().Contains("empty, "), $"the terrace says why it is empty: {outdoors}");
+                Require(new Seating(0, 30, 0, 40, outdoors).Lines().Contains("closed by "), $"the terrace says why it is closed: {outdoors}");
             Require(BuildingService.ServesFood("kestrel.building.hut") && !BuildingService.ServesFood("kestrel.building.parking"), "who serves food");
         }
     }

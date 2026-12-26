@@ -118,6 +118,7 @@ namespace Kestrel::Guests
     {
         u64 Building = 0;
         u32 Missed = 0;  // state: today's guests who looked for a seat when this, the nearest, was full
+        u32 AtNoon = 0;  // state: how many of them between 11:00 and 14:00
         u32 Inside = 0;  // derived: who sits there now
         u32 Terrace = 0; // derived
     };
@@ -339,7 +340,7 @@ namespace Kestrel
         i64 UnpostedFood = 0;
         OLO_SERIALIZE(Skip)
         Guests::DayReport Day;
-        // Sorted by Building. Only Missed is state.
+        // Sorted by Building. Only Missed and AtNoon are state.
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<Guests::FoodPlace> FoodPlaces;
 

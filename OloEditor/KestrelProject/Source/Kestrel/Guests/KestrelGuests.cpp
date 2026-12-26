@@ -90,7 +90,7 @@ namespace Kestrel::Guests
         // 5: who sits on a terrace or found every place full, and which place was (#2318).
         constexpr u32 kSaveVersion = 5;
         constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 + 8 + 3 * 8 + 3 * 4 + 2 + 2 + 2 + 8 + 4;
-        constexpr u32 kFoodPlaceBytes = 8 + 4;
+        constexpr u32 kFoodPlaceBytes = 8 + 2 * 4;
         constexpr u32 kMaxFoodPlaces = 1u << 16;
         constexpr u32 kSourceBytes = 8 + 3 * 4 + 8;
         constexpr u32 kCoachRunBytes = 8 + 3 * 4;
@@ -1198,8 +1198,12 @@ namespace Kestrel::Guests
                 return;
             for (const SeatStop& place : context.Guests.Routing.SeatStops)
             {
-                if (place.Node == stop)
-                    ++PlaceIn(context.Guests, place.Building).Missed;
+                if (place.Node != stop)
+                    continue;
+                FoodPlace& full = PlaceIn(context.Guests, place.Building);
+                ++full.Missed;
+                const u64 second = at % kSecondsPerDay;
+                full.AtNoon += second >= Tuning::kNoonFrom && second < Tuning::kNoonTo ? 1u : 0u;
             }
         }
 
@@ -2118,7 +2122,7 @@ namespace Kestrel::Guests
             for (FoodPlace& place : guests.FoodPlaces)
             {
                 if (ar.IsLoading() || place.Missed > 0)
-                    ar << place.Building << place.Missed;
+                    ar << place.Building << place.Missed << place.AtNoon;
             }
             // Departed records are not state: only the guests still out are written.
             u32 count = static_cast<u32>(guests.Present.Num()) - (ar.IsLoading() ? 0 : guests.Departed);
@@ -2183,7 +2187,8 @@ namespace Kestrel::Guests
             for (i32 i = 0; problem.empty() && i < guests.FoodPlaces.Num(); ++i)
             {
                 const FoodPlace& place = guests.FoodPlaces[i];
-                if (place.Building == 0 || (i > 0 && guests.FoodPlaces[i - 1].Building >= place.Building) || place.Missed == 0 || place.Missed > guests.ArrivedToday)
+                if (place.Building == 0 || (i > 0 && guests.FoodPlaces[i - 1].Building >= place.Building) || place.Missed == 0 || place.Missed > guests.ArrivedToday ||
+                    place.AtNoon > place.Missed)
                     problem = std::format("full place {} is out of range", i);
             }
             for (i32 i = 0; problem.empty() && i < guests.Present.Num(); ++i)
@@ -2527,6 +2532,7 @@ namespace Kestrel::Guests
             seating.InsideTaken = place->Inside;
             seating.TerraceTaken = place->Terrace;
             seating.Missed = place->Missed;
+            seating.AtNoon = place->AtNoon;
         }
         return seating;
     }
@@ -3006,6 +3012,7 @@ namespace Kestrel::Guests
                 continue;
             hasher.WriteU64(place.Building);
             hasher.WriteU32(place.Missed);
+            hasher.WriteU32(place.AtNoon);
         }
         hasher.WriteU64(static_cast<u64>(guests.Present.Num()) - guests.Departed);
         for (const Guest& guest : guests.Present)
