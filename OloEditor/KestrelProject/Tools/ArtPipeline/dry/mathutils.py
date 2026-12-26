@@ -47,6 +47,9 @@ class Vector:
     def __lt__(s, o):
         return s.v < list(o)
 
+    def lerp(s, o, t):
+        return s + (Vector(o) - s) * t
+
     def dot(s, o):
         return sum((a * b for a, b in zip(s.v, o)))
 

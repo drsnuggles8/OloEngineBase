@@ -81,7 +81,7 @@ def school(snow: bool) -> art.Builder:
 def facade(b, rng, snow):
     village.balcony(b, 0.75, W - 0.75, FLOOR + 0.12, 1.28, rng, brackets=2.14, post_top=lambda x: ROOF.y(x - W / 2) - 0.30 if abs(x - W / 2) > 4.0 else None)
     b.picture(W / 2 - 1.50, FLOOR + 0.36, 3.00, 0.5625, 1.332, 0.036, "TrimVillage:signSkiSchool", "TrimJoinery:stain", margin=0.045)
-    kit.plank_door(b, DOOR[0], DOOR[1], DOOR[2] - DOOR[0], DOOR[3] - DOOR[1], rng)
+    kit.plank_door(b, DOOR[0], DOOR[1], DOOR[2] - DOOR[0], DOOR[3] - DOOR[1], rng, opens="SkiSchoolDoor")
     village.steps(b, (DOOR[0] + DOOR[2]) / 2, 1.42, PLINTH - 0.01, 0.06, 3, rng, going=0.30, rail=-1, film=0.45 if snow else 0.0)
     village.gate(b, GATE[0], GATE[1], GATE[2] - GATE[0], GATE[3] - GATE[1], rng, tones=("TrimJoinery:green0", "TrimJoinery:green1"))
     b.box(((GATE[0] + GATE[2]) / 2, (PLINTH - 0.05 - kit.FOUNDATION) / 2, 0.40), (1.95, PLINTH - 0.05 + kit.FOUNDATION, 0.72), "RubbleStone", bevel=0.03)
@@ -159,4 +159,4 @@ def under_snow(b, walls):
 
 
 if __name__ == "__main__":
-    art.run(__file__, {"SkiSchool": school(False), "SkiSchoolSnow": school(True)})
+    art.run(__file__, kit.door_parts(school(False), "SkiSchool", "SkiSchoolDoor") | kit.door_parts(school(True), "SkiSchool", "SkiSchoolDoor", snow="Snow"))

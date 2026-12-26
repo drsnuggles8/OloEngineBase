@@ -1024,14 +1024,15 @@ def stone_arch(b: Builder, x0: float, y0: float, x1: float, y1: float, wide: flo
     b.pipe(path, 0.015, "TrimJoinery:rock", sides=8, caps=False)
 
 
-def nailed_door(b: Builder, x: float, y: float, width: float, height: float, rng: random.Random, reveal: float = 0.20, tone: str = "TrimTimber:brown0", dark: str = "TrimTimber:hewn"):
+def nailed_door(b: Builder, x: float, y: float, width: float, height: float, rng: random.Random, reveal: float = 0.20, tone: str = "TrimTimber:brown0", dark: str = "TrimTimber:hewn", opens: str | None = None):
     """An inn's front door: two leaves, each a frame round two fields of boards laid as nested diamonds, studded with hand-made nails, with
-    a wrought handle on a long plate and a ring to knock with."""
+    a wrought handle on a long plate and a ring to knock with. `opens`: the name of the leaf with the handle, which people go through; the other one stays bolted."""
     from kestrel_scans import SHEET, SHEET_METRES, TRIMS
 
     b.approach("door", (x + 0.15, y + 0.25, 0.45), (x + width - 0.15, y + 1.90, 2.20))
     d = -reveal
-    b.poly([(x, y, d - 0.03), (x + width, y, d - 0.03), (x + width, y + height, d - 0.03), (x, y + height, d - 0.03)], kit.DARK[2])
+    with b.part(kit.BACKING if opens else kit.HOUSE):
+        b.poly([(x, y, d - 0.03), (x + width, y, d - 0.03), (x + width, y + height, d - 0.03), (x, y + height, d - 0.03)], kit.DARK[2])
 
     def board(points, along, band, z):
         """One flat board with a worn edge, its grain running `along` (x, y)."""
@@ -1053,34 +1054,44 @@ def nailed_door(b: Builder, x: float, y: float, width: float, height: float, rng
 
     leaf = width / 2
     for side in (0, 1):
-        x0, x1 = x + leaf * side + 0.004, x + leaf * (side + 1) - 0.004
-        f, mid = 0.105, y + height * 0.50
-        for a, c, e, g, z in ((x0, y + 0.01, x0 + f, y + height, d + 0.030), (x1 - f, y + 0.01, x1, y + height, d + 0.030), (x0 + f, y + height - f, x1 - f, y + height, d + 0.028), (x0 + f, y + 0.01, x1 - f, y + 0.19, d + 0.028), (x0 + f, mid - f / 2, x1 - f, mid + f / 2, d + 0.028)):
-            kit.member(b, a, c, e, g, d - 0.02, z, dark, 0.007)
-        for low, high in ((y + 0.19, mid - f / 2), (mid + f / 2, y + height - f)):
-            cx, cy, ha, hc = (x0 + x1) / 2, (low + high) / 2, (x1 - x0) / 2 - f, (high - low) / 2
-            for sx in (-1, 1):
-                for sy in (-1, 1):
-                    long = math.hypot(ha, hc)
-                    along = (ha / long, -hc / long * sx * sy)
-                    for k in range(6):
-                        a, c = k / 3 + 0.006, (k + 1) / 3 - 0.006
-                        corners = [(a, 0), (c, 0), (0, c), (0, a)] if k < 3 else [(1, a - 1), (1, c - 1), (c - 1, 1), (a - 1, 1)]
-                        points = [(cx + sx * ha * u, cy + sy * hc * v) for u, v in corners]
-                        points = [p for i, p in enumerate(points) if math.dist(p, points[i - 1]) > 0.006]
-                        if len(points) < 3:
-                            continue
-                        board(points if sx * sy > 0 else points[::-1], along, tone, d + 0.012 + rng.uniform(-0.0015, 0.0015))
-            for u, v in ((0, 0), *((sx * k / 3, 0) for k in (1, 2) for sx in (-1, 1)), *((0, sy * k / 3) for k in (1, 2) for sy in (-1, 1)), *((sx * 0.94, sy * 0.94) for sx in (-1, 1) for sy in (-1, 1))):
-                b.lathe((cx + ha * u, cy + hc * v, d + 0.009), (0, 0, 1), [(0.0135, 0.0), (0.0, 0.0095)], "TrimJoinery:iron", segments=6)
+        with b.part(kit.LEAF if opens and side else kit.HOUSE):
+            x0, x1 = x + leaf * side + 0.004, x + leaf * (side + 1) - 0.004
+            f, mid = 0.105, y + height * 0.50
+            for a, c, e, g, z in ((x0, y + 0.01, x0 + f, y + height, d + 0.030), (x1 - f, y + 0.01, x1, y + height, d + 0.030), (x0 + f, y + height - f, x1 - f, y + height, d + 0.028), (x0 + f, y + 0.01, x1 - f, y + 0.19, d + 0.028), (x0 + f, mid - f / 2, x1 - f, mid + f / 2, d + 0.028)):
+                kit.member(b, a, c, e, g, d - 0.02, z, dark, 0.007)
+            for low, high in ((y + 0.19, mid - f / 2), (mid + f / 2, y + height - f)):
+                cx, cy, ha, hc = (x0 + x1) / 2, (low + high) / 2, (x1 - x0) / 2 - f, (high - low) / 2
+                for sx in (-1, 1):
+                    for sy in (-1, 1):
+                        long = math.hypot(ha, hc)
+                        along = (ha / long, -hc / long * sx * sy)
+                        for k in range(6):
+                            a, c = k / 3 + 0.006, (k + 1) / 3 - 0.006
+                            corners = [(a, 0), (c, 0), (0, c), (0, a)] if k < 3 else [(1, a - 1), (1, c - 1), (c - 1, 1), (a - 1, 1)]
+                            points = [(cx + sx * ha * u, cy + sy * hc * v) for u, v in corners]
+                            points = [p for i, p in enumerate(points) if math.dist(p, points[i - 1]) > 0.006]
+                            if len(points) < 3:
+                                continue
+                            board(points if sx * sy > 0 else points[::-1], along, tone, d + 0.012 + rng.uniform(-0.0015, 0.0015))
+                for u, v in ((0, 0), *((sx * k / 3, 0) for k in (1, 2) for sx in (-1, 1)), *((0, sy * k / 3) for k in (1, 2) for sy in (-1, 1)), *((sx * 0.94, sy * 0.94) for sx in (-1, 1) for sy in (-1, 1))):
+                    b.lathe((cx + ha * u, cy + hc * v, d + 0.009), (0, 0, 1), [(0.0135, 0.0), (0.0, 0.0095)], "TrimJoinery:iron", segments=6)
     m = x + leaf
     b.box((m, y + height / 2, d + 0.036), (0.055, height - 0.02, 0.022), dark, bevel=0.007)  # the strip that covers where they meet
     hx, hy = m + 0.085, y + 0.98
-    b.plate([(hx - 0.022, hy - 0.16, d + 0.030), (hx, hy - 0.19, d + 0.030), (hx + 0.022, hy - 0.16, d + 0.030), (hx + 0.022, hy + 0.12, d + 0.030), (hx, hy + 0.155, d + 0.030), (hx - 0.022, hy + 0.12, d + 0.030)], (0, 0, 1), 0.005, "TrimJoinery:iron", bevel=0.0015)
-    b.pipe([(hx, hy + 0.04, d + 0.03), (hx, hy + 0.04, d + 0.085), (hx + 0.05, hy + 0.045, d + 0.092), (hx + 0.115, hy + 0.025, d + 0.088)], 0.0085, "TrimJoinery:brass", sides=8, bend=0.018, steps=3)
+    with b.part(kit.LEAF if opens else kit.HOUSE):
+        b.plate([(hx - 0.022, hy - 0.16, d + 0.030), (hx, hy - 0.19, d + 0.030), (hx + 0.022, hy - 0.16, d + 0.030), (hx + 0.022, hy + 0.12, d + 0.030), (hx, hy + 0.155, d + 0.030), (hx - 0.022, hy + 0.12, d + 0.030)], (0, 0, 1), 0.005, "TrimJoinery:iron", bevel=0.0015)
+        b.pipe([(hx, hy + 0.04, d + 0.03), (hx, hy + 0.04, d + 0.085), (hx + 0.05, hy + 0.045, d + 0.092), (hx + 0.115, hy + 0.025, d + 0.088)], 0.0085, "TrimJoinery:brass", sides=8, bend=0.018, steps=3)
     kx, ky = m - 0.30, y + height * 0.62
     b.lathe((kx, ky, d + 0.02), (0, 0, 1), [(0.030, 0.0), (0.026, 0.010), (0.010, 0.014), (0.010, 0.030), (0.0, 0.032)], "TrimJoinery:iron", segments=10)
     b.torus((kx, ky - 0.055, d + 0.036), (0, 0.25, 1), 0.055, 0.0075, "TrimJoinery:iron", segments=18, sides=6)
+    if opens:
+        x0, x1, back = m + 0.004, x + width - 0.004, d - 0.021
+        kit.leaf_back(b, x0, x1, y + 0.01, y + height, back, d - 0.019, (dark, tone), hinge=1)
+        with b.part(kit.HALL):  # the bolted leaf: behind its joints, and its inner side
+            b.poly([(x, y, d - 0.015), (m, y, d - 0.015), (m, y + height, d - 0.015), (x, y + height, d - 0.015)], kit.DARK[2])
+            b.poly([(m, y, d - 0.021), (x, y, d - 0.021), (x, y + height, d - 0.021), (m, y + height, d - 0.021)], dark)
+        b.mark(opens, (x + width, y, back))
+        kit.hall(b, x, x + width, y, y + height, d - 0.02)
 
 
 def _shrink(points, by: float):

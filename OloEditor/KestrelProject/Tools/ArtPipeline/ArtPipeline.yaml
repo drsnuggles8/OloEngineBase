@@ -243,6 +243,16 @@ ArtPipeline:
       MaxBelowGround: 0.05
       Pivot: BaseAnchor
       RequireFootprint: true
+    # The same for a house, which people walk through upright. The Gasthof's nailed leaf is the heaviest.
+    - Kind: HouseDoor
+      MaxTriangles: 3000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 24
+      MinLodLevels: 1
+      Height: [1.8, 2.6]
+      MaxBelowGround: 0.05
+      Pivot: BaseAnchor
+      RequireFootprint: true
     # What a vehicle carries, by itself, so that it can be put on and taken off. Its pivot is the place it stands on; the coach's is a
     # heap of eighteen pairs of skis.
     - Kind: VehicleLoad

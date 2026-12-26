@@ -69,7 +69,7 @@ def hut(snow: bool, stone: bool = False) -> art.Builder:
                     kit.dressed(b, ((x0 + x1) / 2, y0 - 0.045, -0.03), (x1 - x0 + 0.24, 0.10, 0.24), rng.randrange(8))
                     b.box(((x0 + x1) / 2, y1 + 0.075, -0.09), (x1 - x0 + 0.36, 0.15, 0.22), kit.HEWN, bevel=0.012)
             if name == "front":
-                kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, reveal=depth, paint="TrimTimber:grey")
+                kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, reveal=depth, paint="TrimTimber:grey", opens="HutStoneDoor" if stone else "HutDoor")
                 if stone:
                     b.box(((door[0] + door[2]) / 2, door[3] + 0.085, -0.09), (door[2] - door[0] + 0.44, 0.17, 0.22), kit.HEWN, bevel=0.012)
                 village.steps(b, (door[0] + door[2]) / 2, 1.16, PLINTH - 0.01, 0.05, 2, rng, going=0.33, film=0.50 if snow else 0.0)
@@ -163,4 +163,4 @@ def under_snow(b, walls, windows, stone):
 
 
 if __name__ == "__main__":
-    art.run(__file__, {"Hut": hut(False), "HutSnow": hut(True), "HutStone": hut(False, stone=True), "HutStoneSnow": hut(True, stone=True)})
+    art.run(__file__, {n: p for stone in (False, True) for snow in (False, True) for n, p in kit.door_parts(hut(snow, stone=stone), f"Hut{'Stone' * stone}", f"Hut{'Stone' * stone}Door", snow="Snow" * snow).items()})

@@ -497,8 +497,9 @@ def shutter_leaf(b: Builder, side: int, y: float, width: float, height: float, p
     b.poly([(hx + px * s, hy + py * s, 0.0142) for px, py in outline], "BlackRubber")
 
 
-def plank_door(b: Builder, x: float, y: float, width: float, height: float, rng: random.Random, reveal: float = 0.13, paint: str = "TrimJoinery:green", glazed: bool = True, way: float = 1.5):
-    """A ledged plank door with a small four-pane light, strap hinges and a wrought handle, in its frame. `way` metres in front of it stay clear."""
+def plank_door(b: Builder, x: float, y: float, width: float, height: float, rng: random.Random, reveal: float = 0.13, paint: str = "TrimJoinery:green", glazed: bool = True, way: float = 1.5, opens: str | None = None):
+    """A ledged plank door with a small four-pane light, strap hinges and a wrought handle, in its frame. `way` metres in front of it stay clear.
+    `opens`: the leaf's name, for a door people go through (`door_parts`)."""
     b.approach("door", (x + 0.06, y + 0.25, 0.30), (x + width - 0.06, y + 1.90, way))
     d = -reveal
     f = 0.075
@@ -509,30 +510,126 @@ def plank_door(b: Builder, x: float, y: float, width: float, height: float, rng:
         member(b, x - 0.07, y + height - 0.02, x + width + 0.07, y + height + 0.09, 0.0, 0.062, "TrimJoinery:stain", 0.006)
     inner, n = width - 2 * f, 5
     w = inner / n
-    b.poly([(x + f, y, d - 0.008), (x + width - f, y, d - 0.008), (x + width - f, y + height - f, d - 0.008), (x + f, y + height - f, d - 0.008)], DARK[2])  # behind the joints
     light = (y + height * 0.60, y + height * 0.60 + 0.42)
-    for k in range(n):
-        cx = x + f + w * (k + 0.5)
-        band = f"{paint}{rng.randrange(2)}"
-        z = d + 0.03 + rng.uniform(-0.002, 0.002)
-        if glazed and 0 < k < n - 1:
-            member(b, cx - w / 2 + 0.002, y, cx + w / 2 - 0.002, light[0], z, z + 0.0225, band, 0.005, edges="lr", sides="")
-            member(b, cx - w / 2 + 0.002, light[1], cx + w / 2 - 0.002, y + height - f, z, z + 0.0225, band, 0.005, edges="lr", sides="")
-        else:
-            member(b, cx - w / 2 + 0.002, y, cx + w / 2 - 0.002, y + height - f, z, z + 0.0225, band, 0.005, edges="lr", sides="")
-    if glazed:
-        lx0, lx1 = x + f + w, x + width - f - w
-        b.card([(lx0, light[0], d + 0.02), (lx1, light[0], d + 0.02), (lx1, light[1], d + 0.02), (lx0, light[1], d + 0.02)], "TrimJoinery:glassLace")
-        mx, my = (lx0 + lx1) / 2, sum(light) / 2
-        # No two bars share a plane where they cross, or the crossing flickers between them.
-        for cx, cy, sx, sy, sz in ((mx, light[0], lx1 - lx0 + 0.06, 0.035, 0.022), (mx, light[1], lx1 - lx0 + 0.06, 0.035, 0.022), (lx0, my, 0.035, 0.386, 0.020), (lx1, my, 0.035, 0.386, 0.020), (mx, my, 0.02, 0.386, 0.018), (mx, my, lx1 - lx0 - 0.034, 0.02, 0.014)):
-            b.box((cx, cy, d + 0.05 + sz / 2), (sx, sy, sz), f"{paint}0", bevel=0.003 if min(sx, sy) > 0.03 else 0.0)
-    for up in (0.14, 0.52, 0.90):
-        yh = y + height * up
-        b.plate([(x + f, yh - 0.02, d + 0.053), (x + f + inner * 0.72, yh - 0.010, d + 0.053), (x + f + inner * 0.77, yh, d + 0.053), (x + f + inner * 0.72, yh + 0.010, d + 0.053), (x + f, yh + 0.02, d + 0.053)], (0, 0, 1), 0.007, "TrimJoinery:iron")
-    hx, hy = x + width - f - w * 0.5, y + height * 0.47
-    b.box((hx, hy, d + 0.056), (0.045, 0.20, 0.008), "TrimJoinery:iron", bevel=0.002)
-    b.pipe([(hx, hy + 0.05, d + 0.06), (hx, hy + 0.05, d + 0.11), (hx - 0.11, hy + 0.045, d + 0.11)], 0.009, "TrimJoinery:brass", sides=6, bend=0.02, steps=2)
+    with b.part(BACKING if opens else HOUSE):
+        b.poly([(x + f, y, d - 0.008), (x + width - f, y, d - 0.008), (x + width - f, y + height - f, d - 0.008), (x + f, y + height - f, d - 0.008)], DARK[2])  # behind the joints
+    with b.part(LEAF if opens else HOUSE):
+        for k in range(n):
+            cx = x + f + w * (k + 0.5)
+            band = f"{paint}{rng.randrange(2)}"
+            z = d + 0.03 + rng.uniform(-0.002, 0.002)
+            if glazed and 0 < k < n - 1:
+                member(b, cx - w / 2 + 0.002, y, cx + w / 2 - 0.002, light[0], z, z + 0.0225, band, 0.005, edges="lr", sides="")
+                member(b, cx - w / 2 + 0.002, light[1], cx + w / 2 - 0.002, y + height - f, z, z + 0.0225, band, 0.005, edges="lr", sides="")
+            else:
+                member(b, cx - w / 2 + 0.002, y, cx + w / 2 - 0.002, y + height - f, z, z + 0.0225, band, 0.005, edges="lr", sides="")
+        if glazed:
+            lx0, lx1 = x + f + w, x + width - f - w
+            b.card([(lx0, light[0], d + 0.02), (lx1, light[0], d + 0.02), (lx1, light[1], d + 0.02), (lx0, light[1], d + 0.02)], "TrimJoinery:glassLace")
+            mx, my = (lx0 + lx1) / 2, sum(light) / 2
+            # No two bars share a plane where they cross, or the crossing flickers between them.
+            for cx, cy, sx, sy, sz in ((mx, light[0], lx1 - lx0 + 0.06, 0.035, 0.022), (mx, light[1], lx1 - lx0 + 0.06, 0.035, 0.022), (lx0, my, 0.035, 0.386, 0.020), (lx1, my, 0.035, 0.386, 0.020), (mx, my, 0.02, 0.386, 0.018), (mx, my, lx1 - lx0 - 0.034, 0.02, 0.014)):
+                b.box((cx, cy, d + 0.05 + sz / 2), (sx, sy, sz), f"{paint}0", bevel=0.003 if min(sx, sy) > 0.03 else 0.0)
+        for up in (0.14, 0.52, 0.90):
+            yh = y + height * up
+            b.plate([(x + f, yh - 0.02, d + 0.053), (x + f + inner * 0.72, yh - 0.010, d + 0.053), (x + f + inner * 0.77, yh, d + 0.053), (x + f + inner * 0.72, yh + 0.010, d + 0.053), (x + f, yh + 0.02, d + 0.053)], (0, 0, 1), 0.007, "TrimJoinery:iron")
+        hx, hy = x + width - f - w * 0.5, y + height * 0.47
+        b.box((hx, hy, d + 0.056), (0.045, 0.20, 0.008), "TrimJoinery:iron", bevel=0.002)
+        b.pipe([(hx, hy + 0.05, d + 0.06), (hx, hy + 0.05, d + 0.11), (hx - 0.11, hy + 0.045, d + 0.11)], 0.009, "TrimJoinery:brass", sides=6, bend=0.02, steps=2)
+    if opens:
+        x0, x1, zb = x + f + 0.002, x + width - f - 0.002, d + 0.012
+        leaf_back(b, x0, x1, y + 0.004, y + height - f - 0.002, zb, d + 0.050, (f"{paint}0", f"{paint}1"), (x + f + w, light[0], x + width - f - w, light[1]) if glazed else None)
+        b.mark(opens, (x + f, y, zb))
+        hall(b, x + f, x + width - f, y, y + height, d, sill=reveal + 0.03)
+
+
+# What `Builder.part` marks at a door that opens. The house as it stands shut has no hall; its open twin has no leaf.
+HOUSE, LEAF, LEAF_BACK, HALL, BACKING = range(5)
+
+
+def door_parts(b: Builder, house: str, leaf: str, clear: float | None = None, snow: str = "") -> dict[str, Builder]:
+    """The house with its door shut, the same without the leaf and with a hall behind the opening, and the leaf by itself, hung at its hinge."""
+    parts = {house + snow: b.only((HOUSE, LEAF, BACKING)), house + "Open" + snow: b.only((HOUSE, HALL))}
+    if not snow:  # the leaf is the same under snow
+        parts[leaf] = b.only((LEAF, LEAF_BACK), leaf, clear)
+        print(f"{leaf}: hinge at", ", ".join(f"{v:.3f}" for v in b.marks[leaf]))
+    return parts
+
+
+def _facing(b: Builder, points, towards, material: str):
+    """One flat face that looks towards a direction, whatever way its corners run."""
+    p, q, r = (Vector(v) for v in points[:3])
+    b.poly(points if (q - p).cross(r - p).dot(Vector(towards)) > 0 else points[::-1], material)
+
+
+def leaf_back(b: Builder, x0: float, x1: float, y0: float, y1: float, back: float, front: float, tones, light=None, hinge: int = 0):
+    """The inner side and the edges of a door's leaf: boards, three ledges with a brace between them, a pull. Nobody sees it while the door is shut. `hinge`: 0 at x0, 1 at x1."""
+    inwards, n, (zero, one) = (0, 0, -1), 5, tones
+    near, far = ((x0, x1), (x1, x0))[hinge]
+    way = 1 if far > near else -1
+    with b.part(LEAF_BACK):
+        for toward, points in (((-1, 0, 0), [(x0, y0), (x0, y1)]), ((1, 0, 0), [(x1, y0), (x1, y1)]), ((0, -1, 0), [(x0, y0), (x1, y0)]), ((0, 1, 0), [(x0, y1), (x1, y1)])):
+            (xa, ya), (xb, yb) = points
+            _facing(b, [(xa, ya, back), (xb, yb, back), (xb, yb, front), (xa, ya, front)], toward, zero)
+        w = (x1 - x0) / n
+        for k in range(n):
+            a, c = x0 + w * k + (0.002 if k else 0), x0 + w * (k + 1) - (0.002 if k < n - 1 else 0)
+            for low, high in ((y0, light[1]), (light[3], y1)) if light and 0 < k < n - 1 else ((y0, y1),):
+                _facing(b, [(a, low, back), (c, low, back), (c, high, back), (a, high, back)], inwards, (zero, one)[k % 2])
+        _facing(b, [(x0, y0, back + 0.004), (x1, y0, back + 0.004), (x1, light[1] if light else y1, back + 0.004), (x0, light[1] if light else y1, back + 0.004)], inwards, DARK[2])  # behind the joints
+        for a, low, c, high in ((x0, y0, x1, light[1]), (x0, light[3], x1, y1), (x0, light[1], light[0], light[3]), (light[2], light[1], x1, light[3])) if light else ((x0, y0, x1, y1),):
+            _facing(b, [(a, low, back + 0.008), (c, low, back + 0.008), (c, high, back + 0.008), (a, high, back + 0.008)], (0, 0, 1), DARK[2])  # and from outside
+        if light:
+            lx0, ly0, lx1, ly1 = light
+            for toward, (xa, ya), (xb, yb) in (((1, 0, 0), (lx0, ly0), (lx0, ly1)), ((-1, 0, 0), (lx1, ly0), (lx1, ly1)), ((0, 1, 0), (lx0, ly0), (lx1, ly0)), ((0, -1, 0), (lx0, ly1), (lx1, ly1))):
+                _facing(b, [(xa, ya, back), (xb, yb, back), (xb, yb, front - 0.004), (xa, ya, front - 0.004)], toward, zero)
+            b.card([(lx1, ly0, back + 0.007), (lx0, ly0, back + 0.007), (lx0, ly1, back + 0.007), (lx1, ly1, back + 0.007)], "TrimJoinery:glassLace")
+            b.box(((lx0 + lx1) / 2, (ly0 + ly1) / 2, back + 0.001), (0.022, ly1 - ly0, 0.010), zero)
+        rails = (y0 + 0.20, y0 + (y1 - y0) * 0.50, y1 - 0.16)
+        for y in rails:
+            b.box(((x0 + x1) / 2, y, back - 0.010), (x1 - x0 - 0.09, 0.11, 0.020), one, bevel=0.004)
+        b.beam((near + way * 0.10, rails[0] + 0.06, back - 0.008), (far - way * 0.10, rails[1] - 0.06, back - 0.008), 0.09, 0.016, one, up=(0, 0, 1))
+        hx, hy = far - way * 0.07, y0 + 0.98
+        b.tube((hx, hy, back), (hx, hy, back - 0.045), 0.009, "TrimJoinery:iron", sides=6)
+        b.tube((hx + way * 0.02, hy, back - 0.045), (hx - way * 0.10, hy, back - 0.045), 0.009, "TrimJoinery:iron", sides=6)
+
+
+def hall(b: Builder, x0: float, x1: float, y0: float, y1: float, z: float, side: float = 0.30, deep: float = 2.0, sill: float = 0.13):
+    """What one sees behind an open door: a short dark hall with a boarded floor, panelled walls and the closed door of a room at its end. `x0`, `x1`:
+    the opening; `z`: the back of its frame. It stands inside the house, `side` metres wider than the opening so that the leaf finds room. `sill`: how far
+    the threshold reaches out from there."""
+    a, c, low, high, end = x0 - side, x1 + side, y0 - 0.012, y1 + 0.06, z - deep
+    with b.part(HALL):
+        b.box(((x0 + x1) / 2, y0 - 0.025, z + sill / 2 - 0.01), (x1 - x0 + 0.10, 0.056, sill + 0.02), HEWN, bevel=0.004)  # the threshold
+        for k in range(8):  # the walls: upright boards, the light falling off towards the end
+            za, zb = z - deep * k / 8, z - deep * (k + 1) / 8
+            tone = DARK[(k * 2 + 1) % 3]
+            _facing(b, [(a, low, za), (a, low, zb), (a, high, zb), (a, high, za)], (1, 0, 0), tone)
+            _facing(b, [(c, low, za), (c, low, zb), (c, high, zb), (c, high, za)], (-1, 0, 0), DARK[(k * 2 + 2) % 3])
+        n = max(5, round((c - a) / 0.22))
+        for k in range(n):
+            p, q = a + (c - a) * k / n, a + (c - a) * (k + 1) / n
+            _facing(b, [(p, low, z), (q, low, z), (q, low, end), (p, low, end)], (0, 1, 0), HEWN)
+            _facing(b, [(p, low, end), (q, low, end), (q, high, end), (p, high, end)], (0, 0, 1), DARK[(k * 2) % 3])
+        _facing(b, [(a, high, z), (c, high, z), (c, high, end), (a, high, end)], (0, -1, 0), DARK[2])
+        for p in (a, c):  # the skirting
+            b.box((p + (0.010 if p == a else -0.010), low + 0.06, z - deep / 2), (0.020, 0.12, deep - 0.01), DARK[2])
+        m, half, top = (x0 + x1) / 2, 0.41, min(low + 1.98, high - 0.12)
+        with b.push((0, 0, end)):  # the room's door
+            for p in (m - half - 0.045, m + half + 0.045):
+                member(b, p - 0.045, low, p + 0.045, top + 0.09, 0.0, 0.045, HEWN, 0.006)
+            member(b, m - half, top, m + half, top + 0.09, 0.0, 0.045, HEWN, 0.006)
+            for k in range(4):
+                p = m - half + 2 * half * k / 4
+                member(b, p + 0.002, low + 0.01, p + half / 2 - 0.002, top - 0.004, 0.0, 0.022, "TrimTimber:brown0", 0.004, sides="lr")
+            for y in (low + 0.22, low + 1.0, top - 0.20):
+                member(b, m - half + 0.02, y - 0.055, m + half - 0.02, y + 0.055, 0.020, 0.042, HEWN, 0.004)
+            b.tube((m + half - 0.09, low + 1.02, 0.03), (m + half - 0.09, low + 1.02, 0.085), 0.010, "TrimJoinery:iron", sides=6)
+        rail = low + 1.62  # a coat rail
+        b.box((c - 0.012, rail, z - deep * 0.60), (0.024, 0.09, deep * 0.55), HEWN, bevel=0.004)
+        for k in range(4):
+            q = z - deep * (0.40 + 0.13 * k)
+            b.tube((c - 0.02, rail, q), (c - 0.085, rail + 0.03, q), 0.008, "TrimJoinery:iron", sides=5)
 
 
 class Roof:

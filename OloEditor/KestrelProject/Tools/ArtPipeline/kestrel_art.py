@@ -28,6 +28,7 @@ edges (area-weighted normals), so build with `bevel` where an edge should catch 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -81,11 +82,13 @@ class Builder:
         self._mode = self.bm.faces.layers.int.new("uv_projection")
         self._band = self.bm.faces.layers.int.new("trim_band")  # 0: not on a trim sheet, else index + 1 in _bands
         self._explicit = self.bm.faces.layers.int.new("uv_explicit")  # 1: the loops' own UVs below are final
+        self._part = self.bm.faces.layers.int.new("part")  # what `part` marked: HOUSE, or a piece of a door that opens
         self._uv = self.bm.loops.layers.uv.new("Explicit")
         self._bands: list[tuple[str, str]] = []
         self._band_of: dict[str, int] = {}
         self._stack: list[tuple[Matrix, Vector]] = [(Matrix.Identity(3), Vector((0, 0, 0)))]
         self._approaches: list[tuple[str, Matrix, Vector, Vector, Vector]] = []  # what `approach` keeps clear
+        self.marks: dict[str, Vector] = {}  # named places, the hinge of a door; they settle with the house
 
     # --- transforms ----------------------------------------------------------------------
     def push(self, offset=(0, 0, 0), yaw: float = 0.0):
@@ -116,6 +119,51 @@ class Builder:
         that has anything in it; the ski school once had its sign in front of the steps (#2147)."""
         rot, origin = self._stack[-1]
         self._approaches.append((what, rot.copy(), origin.copy(), Vector(low), Vector(high)))
+
+    @contextlib.contextmanager
+    def part(self, number: int):
+        """Mark every face made inside as `number`, for `only`."""
+        before = set(self.bm.faces)
+        yield self
+        for face in self.bm.faces:
+            if face not in before:
+                face[self._part] = number
+
+    def mark(self, name: str, at) -> None:
+        self.marks[name] = self.world(at)
+
+    def only(self, keep, pivot: str | None = None, clear: float | None = None) -> "Builder":
+        """A copy with only the faces whose `part` is in `keep`. With `pivot`, a mark's name, it hangs at that place: its textures stay as they
+        lie in the whole model, so that nothing jumps when the game shows the pieces instead of it. `clear`: nothing of it reaches lower than this
+        (metres above the ground)."""
+        new = Builder(self.finish)
+        new.bm.free()
+        new.bm = self.bm.copy()
+        new.projections, new._bands, new._band_of = list(self.projections), list(self._bands), dict(self._band_of)
+        new.marks = dict(self.marks)
+        faces = new.bm.faces.layers.int
+        new._mode, new._band, new._explicit, new._part = (faces[name] for name in ("uv_projection", "trim_band", "uv_explicit", "part"))
+        new._uv = new.bm.loops.layers.uv["Explicit"]
+        bmesh.ops.delete(new.bm, geom=[f for f in new.bm.faces if f[new._part] not in keep], context="FACES")
+        used = sorted({f.material_index for f in new.bm.faces})
+        new.materials = [self.materials[k] for k in used]
+        for f in new.bm.faces:
+            f.material_index = used.index(f.material_index)
+        if pivot is None:
+            new._approaches = list(self._approaches)
+            return new
+        new.bm.normal_update()
+        for f in new.bm.faces:
+            if not f[new._explicit]:
+                if not f[new._band]:
+                    raise ValueError(f"{pivot}: a moving part is made of trim sheets only; {new.materials[f.material_index]} would slide on it")
+                new._trim_uv(f)
+        away = to_blender(self.marks[pivot])
+        for v in new.bm.verts:
+            if clear is not None:
+                v.co.z = max(v.co.z, clear)
+            v.co = v.co - away
+        return new
 
     def _refuse_backs(self, name: str) -> None:
         """Look at the part from sixteen sides, level and from above, and refuse it if too much of what shows is a face's back.
@@ -188,18 +236,23 @@ class Builder:
         would come through them."""
         from mathutils import noise
 
-        for v in self.bm.verts:
-            p = from_blender(v.co)
+        def settled(p):
             up = min(1.0, max(0.0, p.y) / 1.6)
             for low, high in still:
                 away = math.sqrt(sum(max(low[k] - p[k], 0.0, p[k] - high[k]) ** 2 for k in range(3)))
                 t = min(1.0, away / 0.8)
                 up *= t * t * (3 - 2 * t)
             if up <= 0.0:
-                continue
+                return None
             q = Vector((p.x / 4.3, p.y / 3.1, p.z / 4.3))
             a, c, e = (noise.noise(q + Vector((seed * 5.1 + k * 17.3, k * 3.7, seed))) for k in range(3))
-            v.co = to_blender(p + Vector((a * amount, c * amount * 0.75, e * amount)) * (2.0 * up))
+            return p + Vector((a * amount, c * amount * 0.75, e * amount)) * (2.0 * up)
+
+        for v in self.bm.verts:
+            p = settled(from_blender(v.co))
+            if p is not None:
+                v.co = to_blender(p)
+        self.marks = {name: settled(p) or p for name, p in self.marks.items()}
 
     def world(self, p) -> Vector:
         rot, origin = self._stack[-1]

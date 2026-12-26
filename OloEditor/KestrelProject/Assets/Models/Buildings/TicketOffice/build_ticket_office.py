@@ -45,7 +45,7 @@ def office(snow: bool) -> art.Builder:
     with walls["front"] as w:
         village.plaster_wall(b, w, PLINTH, FLOOR + 0.05, [door, *hatches], reveal=0.13, uneven=0.008, cell=0.8, foot=PLINTH)
         kit.board_wall(b, w, FLOOR, lambda x: ROOF.y(x - W / 2) - 0.015, rng, openings=[attic])
-        kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng)
+        kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, opens="TicketOfficeDoor")
         kit.casement(b, attic[0], attic[1], attic[2] - attic[0], attic[3] - attic[1], "glassCheck", rng, bars=1, reveal=0.05, casing=True)
         for x0, y0, x1, y1 in hatches:
             ticket_window(b, x0, y0, x1 - x0, y1 - y0)
@@ -206,4 +206,4 @@ def under_snow(b, walls, rng):
 
 
 if __name__ == "__main__":
-    art.run(__file__, {"TicketOffice": office(snow=False), "TicketOfficeSnow": office(snow=True)})
+    art.run(__file__, kit.door_parts(office(snow=False), "TicketOffice", "TicketOfficeDoor") | kit.door_parts(office(snow=True), "TicketOffice", "TicketOfficeDoor", snow="Snow"))

@@ -88,7 +88,7 @@ def of_logs(snow: bool) -> art.Builder:
                 low = box[1] < 3
                 h.window(box, reveal=0.11, shutter="TrimVillage:red" if low and name in ("front", "right") else None, casing="TrimJoinery:stain", near=low and name in ("front", "right"))
             if name == "right":
-                kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, reveal=0.11, paint="TrimVillage:red")
+                kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, reveal=0.11, paint="TrimVillage:red", opens="FarmhouseLogDoor")
                 village.steps(b, (door[0] + door[2]) / 2, 1.30, base - 0.01, 0.05, 4, rng, going=0.29, rail=1, film=0.50 if snow else 0.0)
                 kit.lean_to(b, 0.45, 3.05, 3.72, 1.10, 0.42, rng, snow=0.20 if snow else 0.0, seed=4.0)
                 kit.bench(b, 4.35, 0.0, 0.12, 2.0, rng)
@@ -142,7 +142,7 @@ def rendered(snow: bool) -> art.Builder:
             for box in high[name]:
                 h.window(box, shutter="TrimJoinery:green" if name == "front" else None, near=name == "front")
             if name == "front":
-                kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, paint="TrimJoinery:green")
+                kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, paint="TrimJoinery:green", opens="FarmhouseRenderedDoor")
                 village.steps(b, (door[0] + door[2]) / 2, 1.5, 0.31, 0.06, 2, rng, going=0.32, film=0.50 if snow else 0.0)
                 kit.plank_door(b, up[0], up[1], up[2] - up[0], up[3] - up[1], rng, way=0.8)
                 village.balcony(b, 4.70, 8.55, floor + 0.12, 1.05, rng, brackets=1.75)
@@ -195,7 +195,7 @@ def with_barn(snow: bool) -> art.Builder:
         with wall as frame:
             if name == "front":
                 living(h, frame, low[name], [door], h.gable, high, floor, rng)
-                kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, paint="TrimVillage:red")
+                kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, paint="TrimVillage:red", opens="FarmhouseBarnDoor")
                 village.steps(b, (door[0] + door[2]) / 2, 1.45, 0.29, 0.06, 2, rng, going=0.32, film=0.50 if snow else 0.0)
                 kit.lamp(b, 3.72, 2.35, reach=0.34)
                 kit.bench(b, 4.0, 0.0, 0.12, 2.0, rng)
@@ -291,5 +291,6 @@ def leafs(b, x0, y0, x1, y1, rng, gap=0.13):
 if __name__ == "__main__":
     parts = {}
     for name, make in (("FarmhouseLog", of_logs), ("FarmhouseRendered", rendered), ("FarmhouseBarn", with_barn)):
-        parts[name], parts[name + "Snow"] = make(False), make(True)
+        for snow in (False, True):
+            parts |= kit.door_parts(make(snow), name, name + "Door", snow="Snow" if snow else "")
     art.run(__file__, parts)

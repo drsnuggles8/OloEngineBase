@@ -44,7 +44,7 @@ def hut(snow: bool) -> art.Builder:
                 small = x1 - x0 < 0.65
                 kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassDark" if small else "glassLace", rng, shutters=not small, bars=1, shutter=RED)
             if name == "front":
-                kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, paint=RED)
+                kit.plank_door(b, door[0], door[1], door[2] - door[0], door[3] - door[1], rng, paint=RED, opens="FirstAidHutDoor")
                 village.steps(b, (door[0] + door[2]) / 2, 1.24, PLINTH - 0.01, 0.05, 2, rng, going=0.32, film=0.50 if snow else 0.0)
                 b.picture(1.30, 2.70, 1.84, 0.368, 0.080, 0.032, "TrimVillage:signFirstAid", "TrimJoinery:stain", margin=0.036)
                 kit.lamp(b, 2.22, 3.20, reach=0.46)
@@ -108,4 +108,4 @@ def under_snow(b, walls, windows):
 
 
 if __name__ == "__main__":
-    art.run(__file__, {"FirstAidHut": hut(False), "FirstAidHutSnow": hut(True)})
+    art.run(__file__, kit.door_parts(hut(False), "FirstAidHut", "FirstAidHutDoor") | kit.door_parts(hut(True), "FirstAidHut", "FirstAidHutDoor", snow="Snow"))

@@ -76,7 +76,7 @@ def house(b, rng, snow):
                 else:
                     kit.casement(b, x0, y0, x1 - x0, y1 - y0, "glassLace", rng, bars=1, reveal=0.05, far=True)
             for x0, y0, x1, y1 in door:
-                kit.plank_door(b, x0, y0, x1 - x0, y1 - y0, rng)
+                kit.plank_door(b, x0, y0, x1 - x0, y1 - y0, rng, opens="RestaurantDoor" if name == "front" else None)
             if name == "front":
                 village.balcony(b, 0.55, width - 0.55, FLOOR + 0.14, 1.22, rng, brackets=1.92, post_top=lambda x: ROOF.y(x - HALF) - 0.30 if abs(x - HALF) > 4.0 else None)
                 b.picture(width / 2 - 1.55, FLOOR + 0.38, 3.10, 0.58125, 1.272, 0.036, "TrimVillage:signRestaurant", "TrimJoinery:stain", margin=0.045)
@@ -206,4 +206,4 @@ def under_snow(b, walls, wing):
 
 
 if __name__ == "__main__":
-    art.run(__file__, {"Restaurant": restaurant(False), "RestaurantSnow": restaurant(True)})
+    art.run(__file__, kit.door_parts(restaurant(False), "Restaurant", "RestaurantDoor") | kit.door_parts(restaurant(True), "Restaurant", "RestaurantDoor", snow="Snow"))

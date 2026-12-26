@@ -253,7 +253,7 @@ def entrance(b, rng):
         for way in (-1, 1):
             village.scroll(b, (m + 0.42 * c, spring + 0.02 + 0.42 * s, z), math.degrees(a) + way * 24, 0.155, way, 0.0065, iron, coils=1.25, plane="xy", fine=10)
     b.box((m, spring - 0.05, d + 0.045), (x1 - x0, 0.12, 0.12), "TrimTimber:hewn", bevel=0.012)
-    village.nailed_door(b, x0 + 0.02, y0, x1 - x0 - 0.04, spring - 0.11 - y0, rng, reveal=0.20)
+    village.nailed_door(b, x0 + 0.02, y0, x1 - x0 - 0.04, spring - 0.11 - y0, rng, reveal=0.20, opens="GasthofDoor")
     village.tread(b, x0 - 0.05, x1 + 0.05, -0.26, 0.10, BASE + 0.030, 0.26, 1.0, worn=0.020)  # the threshold
     for top, near, far, cuts in ((BASE - 0.010, 0.02, 0.52, (-1.45, 0.38, 1.45)), (BASE - 0.158, 0.02, 0.98, (-1.66, -0.55, 0.72, 1.66))):
         for k, (a, c) in enumerate(zip(cuts, cuts[1:])):
@@ -261,7 +261,8 @@ def entrance(b, rng):
         b.box((m, (top - 0.13 - kit.FOUNDATION) / 2, (near + far) / 2 - 0.03), (cuts[-1] - cuts[0] - 0.05, top - 0.13 + kit.FOUNDATION, far - near - 0.10), "RubbleStone")
     for side, at in ((1, x0 + 0.035), (-1, x1 - 0.035)):
         for y in (y0 + 0.135, spring - 0.225):
-            village.strap(b, at, y, -0.168, 0.60, side)
+            with b.part(kit.LEAF if side < 0 else kit.HOUSE):  # the right-hand leaf is the one that opens
+                village.strap(b, at, y, -0.168, 0.60, side)
     b.approach("steps", (m - 1.3, BASE + 0.15, 0.40), (m + 1.3, BASE + 1.55, 1.95))
 
 
@@ -423,4 +424,4 @@ def under_snow(b, walls):
 
 
 if __name__ == "__main__":
-    art.run(__file__, {"Gasthof": gasthof(False), "GasthofSnow": gasthof(True)})
+    art.run(__file__, kit.door_parts(gasthof(False), "Gasthof", "GasthofDoor", clear=BASE + 0.034) | kit.door_parts(gasthof(True), "Gasthof", "GasthofDoor", clear=BASE + 0.034, snow="Snow"))
