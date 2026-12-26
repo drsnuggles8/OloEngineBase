@@ -62,7 +62,7 @@ def _slice(y: float, back: float, front: float, half: float, m: int, square: flo
     return np.stack([0.1 + x, np.full(m, y), (back + front) / 2 + z * (front - back) / 2], 1)
 
 
-SHAFT_TOP = {1975: 0.205, 1990: 0.248, 2015: 0.190}  # where the boot's cuff ends: a little inside the trousers. Going on, it would come through them when a knee bends
+SHAFT_TOP = {1975: 0.180, 1990: 0.244, 2015: 0.174}  # where the boot's cuff ends: a little inside the trousers. Going on, it would come through them when a knee bends
 
 
 def plastic_boot(year: int = 1990) -> dict[str, Garment]:
@@ -82,7 +82,7 @@ def plastic_boot(year: int = 1990) -> dict[str, Garment]:
     rows = []
     for k, off in ((0.0, 0.0010), (0.012, 0.0072), (0.12, 0.0078), (0.30, 0.0064), (0.50, 0.0058), (0.72, 0.0074), (0.90, 0.0092), (0.985, 0.0096), (1.0, 0.0072), (0.96, 0.0020)):
         low = 0.118 + 0.034 * soft_step(-0.2, 1.0, ahead) - 0.010 * soft_step(0.2, 1.0, -ahead)
-        y = low + (SHAFT_TOP[year] - 0.010 * ahead - low) * k
+        y = low + (SHAFT_TOP[year] - (0.022 if year == 1990 else 0.016) * ahead - low) * k
         half = np.interp(y, [0.10, 0.15, 0.20, 0.26, 0.31], [0.0480, 0.0500, 0.0550, 0.0590, 0.0610]) + off
         back = np.interp(y, [0.10, 0.15, 0.20, 0.26, 0.31], [-0.0920, -0.0860, -0.0860, -0.0900, -0.0930]) - off
         front = np.interp(y, [0.10, 0.15, 0.17, 0.20, 0.26, 0.31], [0.142, 0.0960, 0.0890, 0.0850, 0.0840, 0.0840]) + off
