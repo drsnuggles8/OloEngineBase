@@ -459,6 +459,35 @@ namespace Kestrel::Tests
         EXPECT_FALSE(Places(scene, GC::Members(scene)).contains(astray)) << "and turned the queue away";
     }
 
+    // A standing clock looks ahead once and never again, however many frames pass: the ticks
+    // ahead are run on a copy of the whole world (#2281). Nor does it at a faster speed, or
+    // in a pause of one.
+    TEST(KestrelWatchSpeed, AStandingClockLooksAheadOnce)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open(kBusy));
+        auto& scene = *resort.World;
+        const auto looksIn = [&](u32 speed, u32 frames)
+        {
+            EXPECT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, 0 }));
+            GC::Present(scene, kFrame, false);
+            const u32 looked = GC::LookAheadRuns(scene);
+            for (u32 i = 0; i < frames; ++i)
+            {
+                // A slow frame: four steps to catch up, then one picture.
+                scene.OnUpdateRuntimeFixed(Timestep{ 4.0f * kFrame + 1e-4f }, kFrame);
+                GC::Present(scene, 4.0f * kFrame, false);
+            }
+            return GC::LookAheadRuns(scene) - looked;
+        };
+        ASSERT_NO_FATAL_FAILURE(resort.Watch());
+        GC::Present(scene, kFrame, false);
+        ASSERT_GE(GC::LookAheadRuns(scene), 1u) << "control: the watch speed looks ahead";
+        EXPECT_EQ(looksIn(0, 600), 0u) << "paused out of the watch speed";
+        EXPECT_EQ(looksIn(2, 600), 0u) << "at speed 2";
+        EXPECT_EQ(looksIn(0, 600), 0u) << "paused out of speed 2";
+    }
+
     // A game saved while it is watched, in the middle of a tick, comes back at the watch
     // speed and with everybody where they were.
     TEST(KestrelWatchSpeed, ASaveInsideATickComesBackAsItWas)
