@@ -58,6 +58,9 @@ olo_add_game_module(Kestrel
         Kestrel/Economy/KestrelEconomy.cpp
         Kestrel/Economy/KestrelEconomy.h
         Kestrel/Economy/KestrelEconomyComponent.h
+        Kestrel/Goals/KestrelGoals.cpp
+        Kestrel/Goals/KestrelGoals.h
+        Kestrel/Goals/KestrelGoalsComponent.h
         Kestrel/Guests/KestrelGuestRouting.cpp
         Kestrel/Guests/KestrelGuests.cpp
         Kestrel/Guests/KestrelGuests.h
@@ -87,6 +90,8 @@ olo_add_game_module(Kestrel
         Kestrel/Network/KestrelTrailTool.cpp
         Kestrel/Playtest/FrameRateCounter.cpp
         Kestrel/Playtest/FrameRateCounter.h
+        Kestrel/Playtest/FrameTrace.cpp
+        Kestrel/Playtest/FrameTrace.h
         Kestrel/Patrol/KestrelPatrol.cpp
         Kestrel/Patrol/KestrelPatrol.h
         Kestrel/Patrol/KestrelPatrolComponent.h
@@ -117,8 +122,12 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/LookAhead.h
         Kestrel/Presentation/PointerShapes.cpp
         Kestrel/Presentation/PointerShapes.h
+        Kestrel/Presentation/PeopleAt.cpp
+        Kestrel/Presentation/PeopleAt.h
         Kestrel/Presentation/PisteMarks.cpp
         Kestrel/Presentation/PisteMarks.h
+        Kestrel/Presentation/ResortSound.cpp
+        Kestrel/Presentation/ResortSound.h
         Kestrel/Presentation/SkiClass.cpp
         Kestrel/Presentation/SkiClass.h
         Kestrel/Presentation/SkierAnimation.cpp
@@ -131,6 +140,9 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/WinterLook.h
         Kestrel/Presentation/OverlayPlacement.cpp
         Kestrel/Presentation/OverlayPlacement.h
+        Kestrel/Presentation/Problems.cpp
+        Kestrel/Presentation/Problems.h
+        Kestrel/Presentation/ScriptText.h
         Kestrel/Probe/KestrelProbeComponent.h
         Kestrel/Probe/KestrelProbeSystem.cpp
         Kestrel/Probe/KestrelProbeSystem.h
@@ -217,6 +229,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelArrivalVisualEvidenceTest.cpp
         Tests/KestrelGuestFlowTest.cpp
         Tests/KestrelGuestFlowTestSupport.h
+        Tests/KestrelGoalsTest.cpp
         Tests/KestrelGuestFlowCostTest.cpp
         Tests/KestrelGuestFlowVisualEvidenceTest.cpp
         Tests/LiftBoardingTest.cpp
@@ -237,6 +250,8 @@ olo_add_game_module(Kestrel
         Tests/PisteSignsTest.cpp
         Tests/PisteSignsVisualEvidenceTest.cpp
         Tests/KestrelOverlaysTest.cpp
+        Tests/KestrelProblemsTest.cpp
+        Tests/ResortSoundTest.cpp
         Tests/WinterLookTest.cpp
         Tests/WinterLookVisualEvidenceTest.cpp
         Tests/KestrelPointerTest.cpp
@@ -270,6 +285,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelClockTest.cpp
         Tests/KestrelClockSceneTest.cpp
         Tests/KestrelFrameRateCounterTest.cpp
+        Tests/KestrelFrameTraceTest.cpp
         Tests/KestrelMenuThemeTest.cpp
         Tests/KestrelStyledMenuTest.cpp
         Tests/KestrelClockCostTest.cpp
@@ -286,6 +302,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelGuestsTest.cpp
         Tests/KestrelGuestsScaleTest.cpp
         Tests/KestrelPatrolTest.cpp
+        Tests/KestrelStandingAboutTest.cpp
         Tests/KestrelPatrolVisualEvidenceTest.cpp
         Tests/KestrelLiftsTest.cpp
         Tests/KestrelSkiSchoolTest.cpp
@@ -298,10 +315,13 @@ olo_add_game_module(Kestrel
         Tests/KestrelRunFilmTest.cpp
         Tests/KestrelCrowdMemoryTest.cpp
         Tests/KestrelReferenceAssetsInGameTest.cpp
+        Tests/KestrelMountainInGameTest.cpp
         Tests/KestrelMenuVisualEvidenceTest.cpp
         Tests/KestrelCloudFadeVisualEvidenceTest.cpp
+        Tests/KestrelPauseVisualEvidenceTest.cpp
         Tests/KestrelEnvironmentInGameTest.cpp
         Tests/KestrelClearPictureVisualEvidenceTest.cpp
+        Tests/KestrelOverlayTreesVisualEvidenceTest.cpp
         Tests/KestrelVisualCapture.h
 )
 
@@ -315,9 +335,12 @@ set_source_files_properties(Kestrel/Playtest/FrameRateCounter.cpp PROPERTIES
 # tests never register a game module, even in a KESTREL build.
 if(TARGET OloEngine-Tests)
     target_sources(OloEngine-Tests PRIVATE
-        "${CMAKE_SOURCE_DIR}/OloEngine/tests/Rendering/PropertyTests/KestrelStressEvidenceTest.cpp")
+        "${CMAKE_SOURCE_DIR}/OloEngine/tests/Rendering/PropertyTests/KestrelStressEvidenceTest.cpp"
+        # Lets --olo-film open this project (issue #2161).
+        Tests/KestrelFilmModule.cpp)
     target_link_libraries(OloEngine-Tests "$<LINK_ONLY:Kestrel-GameModule>")
     set_source_files_properties(
         "${CMAKE_SOURCE_DIR}/OloEngine/tests/Rendering/PropertyTests/KestrelStressEvidenceTest.cpp"
+        Tests/KestrelFilmModule.cpp
         TARGET_DIRECTORY OloEngine-Tests PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()

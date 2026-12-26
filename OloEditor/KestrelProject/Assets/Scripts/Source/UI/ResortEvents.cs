@@ -13,22 +13,20 @@ namespace Kestrel.UI
         internal const int Kept = 40;
         /// <summary>A queue that hovers around its limit is one event, not one every few minutes.</summary>
         internal const ulong QuietSeconds = 3600;
-        /// <summary>Simulated minutes in which something just built is still new: a frame at the highest speed.</summary>
+        /// <summary>Simulated minutes in which something just built is still new: more than a frame at any speed.</summary>
         private const int NewMinutes = 10;
 
         private readonly List<ResortNotification> m_All = new List<ResortNotification>();
-        private readonly Dictionary<(ProblemLevel, int, ulong, string), ulong> m_Raised = new Dictionary<(ProblemLevel, int, ulong, string), ulong>();
+        private readonly Dictionary<(ProblemLevel, uint, ulong), ulong> m_Raised = new Dictionary<(ProblemLevel, uint, ulong), ulong>();
+        // The problems of the last look: one that is still there has been told, however far the clock jumped.
+        private HashSet<(ProblemLevel, uint, ulong)> m_Standing = new HashSet<(ProblemLevel, uint, ulong)>(), m_Looked = new HashSet<(ProblemLevel, uint, ulong)>();
+        private readonly Dictionary<uint, int> m_LastOf = new Dictionary<uint, int>(); // a daily entry's ID by its cause
         private readonly HashSet<ulong> m_Buildings = new HashSet<ulong>();
         private readonly HashSet<int> m_Seen = new HashSet<int>();
         private string m_SpeedRefusal, m_AdvanceRefusal;
         private ulong m_Now;
-        private bool m_Started, m_Welcome;
+        private bool m_Started;
         private bool m_AwaitsBuildings; // the first look at a world saw none: the next one may bring a loaded game's
-        /// <summary>A new game opens at eight in the morning; the hint is not dated in the night before.</summary>
-        private const ulong FirstMorning = 8 * 3600;
-        internal const string FirstSteps = "The ski season opens on 15 December. Build a lift and a piste and open both; operators come by " +
-                                           "themselves. Guests come by coach, to the stop beside this slope, and walk: start near it. Then press Advance: " +
-                                           "it takes you to the opening day.";
         private int m_NextId = 1;
 
         public void Clear() => m_All.Clear();
@@ -47,17 +45,16 @@ namespace Kestrel.UI
             {
                 m_All.Clear();
                 m_Raised.Clear();
+                m_Standing.Clear();
+                m_LastOf.Clear();
                 m_Buildings.Clear();
                 m_Seen.Clear();
-                // Once, in a new game that starts before its first season.
-                m_Welcome = !view.InSkiSeason && view.Now < ResortCalendar.SecondsPerDay &&
-                            (view.Buildings?.Count ?? 0) == 0 && (view.Lifts?.Count ?? 0) == 0;
             }
             m_Started = true;
             m_Now = view.Now;
 
-            // Every load starts the HUD anew, so this is all a loaded game can bring. The player builds one thing at a time. A loaded game brings all of its own at once, sometimes a
-            // frame after its clock.
+            // Every load starts the HUD anew, so this is all a loaded game can bring. The player builds one thing at a time;
+            // a loaded game brings all of its own at once, sometimes a frame after its clock.
             IBuildingView added = null;
             int appeared = 0;
             foreach (IBuildingView building in view.Buildings ?? Array.Empty<IBuildingView>())
@@ -67,36 +64,57 @@ namespace Kestrel.UI
                 added = building;
                 ++appeared;
             }
-            bool loading = learn || m_AwaitsBuildings;
+            bool loading = learn || (m_AwaitsBuildings && appeared > 0);
             m_AwaitsBuildings = learn && appeared == 0;
             if (appeared == 1 && !loading && IsNew(view, added))
                 Add(view.Date, NotificationKind.Info, $"{added.Name} built", building: added.Id);
-            // One look later than the first, when a loaded game would have shown what stands there.
-            if (m_Welcome && !learn && view.Now >= FirstMorning)
-            {
-                m_Welcome = false;
-                if (m_Buildings.Count == 0 && (view.Lifts?.Count ?? 0) == 0)
-                    Add(view.Date, NotificationKind.Hint, FirstSteps);
-            }
 
+            m_Looked.Clear();
             foreach (ResortProblem problem in problems ?? Array.Empty<ResortProblem>())
             {
-                var key = (problem.Level, problem.Lift, problem.Building, problem.DailyEvent ?? "");
-                bool daily = problem.DailyEvent != null;
-                bool quiet = m_Raised.TryGetValue(key, out ulong last) &&
-                             (daily ? view.Now / ResortCalendar.SecondsPerDay == last / ResortCalendar.SecondsPerDay : view.Now - last < QuietSeconds);
-                m_Raised[key] = view.Now;
-                if (quiet || learn)
+                if (!ProblemList.IsNews(problem))
+                    continue;
+                bool daily = problem.DailyEvent.Length > 0;
+                // By what is wrong and with which thing, not by the row: things with one cause share a row, and
+                // the first of them can change while nothing new happened.
+                bool isNew = false;
+                ulong which = 0; // the first new one of the row
+                if (problem.Things.Length == 0)
+                    isNew = Raise(problem.Level, problem.Cause, 0, daily, view.Now);
+                foreach (ulong thing in problem.Things)
+                {
+                    if (!Raise(problem.Level, problem.Cause, thing, daily, view.Now))
+                        continue;
+                    isNew = true;
+                    which = which != 0 ? which : thing;
+                }
+                // A day nobody comes for want of snow stands for the snow's own row: that is not news when it is back at midnight.
+                if (problem.Cause == NobodyComes.Cause)
+                    foreach (ulong thing in problem.Things)
+                        Raise(problem.Level, ProblemList.NoSnow, thing, false, view.Now);
+                if (!isNew || loading)
                     continue;
                 if (daily)
                 {
                     // Yesterday's goes: days that pass in seconds must not fill the feed with it.
-                    m_All.RemoveAll(old => old.Text == problem.DailyEvent);
+                    if (m_LastOf.TryGetValue(problem.Cause, out int yesterday))
+                        m_All.RemoveAll(old => old.Id == yesterday);
+                    m_LastOf[problem.Cause] = m_NextId;
                     Add(view.Date, NotificationKind.Warning, problem.DailyEvent, problem.Lift, problem.Building, passes: true);
                 }
                 else
-                    Add(view.Date, problem.Level == ProblemLevel.Serious ? NotificationKind.Problem : NotificationKind.Warning, problem.What, problem.Lift, problem.Building);
+                {
+                    // What comes by itself is said with it, and the entry goes after a minute. With snow guns the forecast is part of what helps.
+                    string forecast = problem.Outlook.Length > 0 ? problem.Outlook : problem.Cause == ProblemList.NoSnow ? problem.Helps : "";
+                    Add(view.Date, problem.Level == ProblemLevel.Serious ? NotificationKind.Problem : NotificationKind.Warning,
+                        forecast.Length > 0 ? $"{problem.What}. {forecast}" : problem.What,
+                        // A click goes to the one it is about, which need not be the first of its row.
+                        which == 0 || which == problem.Building ? problem.Lift : -1, which != 0 ? which : problem.Building, passes: forecast.Length > 0);
+                }
             }
+            if (ForgottenThings.InSeason(view, problems) is (string text, ulong forgotten) && Raise(ProblemLevel.Note, ForgottenThings.Cause, 0, false, view.Now) && !loading)
+                Add(view.Date, NotificationKind.Warning, text, building: forgotten, passes: true);
+            (m_Standing, m_Looked) = (m_Looked, m_Standing);
 
             // What the simulation itself reports, once it does (#1864).
             foreach (ResortNotification notification in view.Notifications ?? Array.Empty<ResortNotification>())
@@ -105,6 +123,17 @@ namespace Kestrel.UI
 
             Refused(view.Date, HudFormat.SpeedRefusal(view), ref m_SpeedRefusal, learn);
             Refused(view.Date, HudFormat.AdvanceRefusal(view), ref m_AdvanceRefusal, learn);
+        }
+
+        // True for one that was not there at the last look or within the last hour, or today for one told once a day.
+        private bool Raise(ProblemLevel level, uint cause, ulong thing, bool daily, ulong now)
+        {
+            var key = (level, cause, thing);
+            m_Looked.Add(key);
+            bool quiet = m_Raised.TryGetValue(key, out ulong last) &&
+                         (daily ? now / ResortCalendar.SecondsPerDay == last / ResortCalendar.SecondsPerDay : m_Standing.Contains(key) || now - last < QuietSeconds);
+            m_Raised[key] = now;
+            return !quiet;
         }
 
         // The only building of a loaded game was built at its own time.

@@ -64,13 +64,14 @@ namespace OloEngine
         VSMPagesAllocated,
         VSMPagesEvicted,
         VSMPagesAllocFailed,
-        // Foliage GPU patch + instance cull (FoliageGPUCuller / FoliageGroupCull.comp,
-        // FoliageInstanceCull.comp, FoliageCullArgs.comp). Adopter #3, issue #1235.
+        // Foliage GPU chunk + plant cull (FoliageGPUCuller and its five kernels).
+        // Adopter #3, issues #1235 and #2092.
         // The four the issue's third criterion names are Generated / Tested /
         // Visible / Submitted, and they are FOUR counters rather than one because
         // each pair can differ for a different reason: Generated vs Tested is what
-        // the PATCH cull removed, Tested vs Visible is what the per-instance test
-        // removed, and Visible vs Submitted is overflow -- a single "culled" number
+        // the CHUNK cull removed, Tested vs Visible is what the per-plant test
+        // removed, and Submitted + Dropped is what the visible plants asked for, once per
+        // mesh level: a plant inside a hand-over is drawn at two. A single "culled" number
         // cannot tell a working cull from a truncating one.
         //
         // The first six describe the MAIN VIEW ONLY. The stats block is one per
@@ -162,17 +163,17 @@ namespace OloEngine
         { std::to_underlying(GPUStatCounter::FoliageCullGenerated), "FoliageCullGenerated",
           "Foliage instances the generator placed, across every culled layer of the MAIN view" },
         { std::to_underlying(GPUStatCounter::FoliageCullGroupsTested), "FoliageCullGroupsTested",
-          "Foliage spatial groups (patches) the main view's group cull tested" },
+          "Foliage chunks of up to 64 plants the main view's chunk cull tested" },
         { std::to_underlying(GPUStatCounter::FoliageCullGroupsVisible), "FoliageCullGroupsVisible",
-          "Foliage spatial groups that survived the main view's patch test" },
+          "Foliage chunks that survived the main view's chunk test" },
         { std::to_underlying(GPUStatCounter::FoliageCullTested), "FoliageCullTested",
-          "Main-view foliage instances that reached the per-instance test (their patch survived)" },
+          "Main-view foliage instances that reached the per-plant test (their chunk survived)" },
         { std::to_underlying(GPUStatCounter::FoliageCullVisible), "FoliageCullVisible",
-          "Main-view foliage instances that passed the per-instance frustum + distance test" },
+          "Main-view foliage instances that passed the per-plant frustum, distance and thinning tests" },
         { std::to_underlying(GPUStatCounter::FoliageCullSubmitted), "FoliageCullSubmitted",
-          "Main-view foliage instances the compaction wrote, and the beauty pass's indirect draw draws" },
+          "Plant refs the main view's draws draw: a plant inside a hand-over counts once for each of its two levels" },
         { std::to_underlying(GPUStatCounter::FoliageCullDropped), "FoliageCullDropped",
-          "Visible foliage instances refused because a compacted buffer ran out of room, summed over EVERY view" },
+          "Plant refs refused because a view's stream ran out of room, summed over EVERY view" },
     } };
 
     inline constexpr std::array<GPUStatEntry, kGPUStatFlagCount> kGPUStatFlags{ {
@@ -183,7 +184,7 @@ namespace OloEngine
         { std::to_underlying(GPUStatFlag::VSMPhysicalPool), "VSMPhysicalPool",
           "The VSM physical page pool could not back every requested page" },
         { std::to_underlying(GPUStatFlag::FoliageCullOutput), "FoliageCullOutput",
-          "The foliage GPU cull's compacted instance buffer truncated" },
+          "A foliage GPU cull's plant ref stream truncated" },
     } };
 
     // THE DRIFT GUARD, and the whole reason `GPUStatEntry::Id` exists. A row

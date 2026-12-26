@@ -97,7 +97,15 @@ The brush can paint over generated weights. The strokes last until the rules run
 again: after a changed height field, rule or resolution. Play and a loaded save
 build the terrain in another world, with splatmaps of its own, and keep the
 strokes when the ground and the rules are the same
-(`TerrainComponent::TakeMaterialOf`).
+(`TerrainComponent::TakeMaterialOf`). If the strokes cannot be read back from the
+GPU, the log says so and the rules write the new world's weights; after Play the
+edited terrain still has its strokes. Where the ground of the other world was
+edited after it was built (`Scene::EditTerrainHeights`, the sculpt brush and its
+undo, erosion), the rules write the weights again for the ground from before, so
+strokes on the edited part are lost (`TerrainComponent::m_AutoSplatRefreshRegion`).
+The edited part is one rectangle around all edits (`TerrainData::GetReplacedRegion`);
+erosion counts as the whole terrain. A grade that comes before the new world has
+built its terrain costs only the strokes under it too.
 
 `MakeDefaultLayers()` + `MakeDefaultRules()` provide a ready sand/grass/rock/snow
 biome (solid colours — no texture files needed) so "enable procedural + auto
@@ -405,7 +413,8 @@ grass. The layer's splatmap channel, slope, moisture and exclusion rules apply u
 - Set `ViewDistance` to the same radius, and `FadeStartDistance` well inside it, or the edge shows.
 - Mapped snow presses the plants down and buries those it covers by more than 60 %.
 - A plant is lit mostly by the normal of the ground under it, so a meadow and its grass turn dark together. The
-  renderer packs that normal into the instance's fade lane (`foliageGroundLitNormal`).
+  layer's tree table holds that normal at the corners of each chunk
+  ([foliage-tree-table-and-cull.md](foliage-tree-table-and-cull.md#ground-cover-has-a-table-of-its-own)).
 - The plants are kept in squares of about 8 m, and a view draws only the squares inside it. Each draw starts at
   its first row through `firstInstance`. GL's `gl_InstanceIndex` does not include that, only its vertex streams do.
 - Cover plants have no identity in the instance registry: nothing can select, hide or fell one.

@@ -42,6 +42,14 @@ namespace OloEngine
             return s_ActiveProject->m_ProjectDirectory;
         }
 
+        // The .oloproj the active project was loaded from or last saved to; empty
+        // for one made in memory. Its folder may hold another.
+        static const std::filesystem::path& GetProjectFile()
+        {
+            OLO_CORE_ASSERT(s_ActiveProject);
+            return s_ActiveProject->m_ProjectFile;
+        }
+
         static std::filesystem::path GetAssetDirectory()
         {
             OLO_CORE_ASSERT(s_ActiveProject);
@@ -172,6 +180,7 @@ namespace OloEngine
       private:
         ProjectConfig m_Config;
         std::filesystem::path m_ProjectDirectory;
+        std::filesystem::path m_ProjectFile;
 
         inline static Ref<Project> s_ActiveProject;
         inline static Ref<AssetManagerBase> s_AssetManager;

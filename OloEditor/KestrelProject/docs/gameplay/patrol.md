@@ -112,6 +112,9 @@ its work: the runs still to be swept, else the day's average. A piste's details 
 reaches its middle. There, **O** steps the sweep order, **Page Up / Page Down** change the crew and **Home** returns
 it to automatic.
 
+Patrollers stand by all day, six metres from the lift's top. The owner took one for a stuck guest (#2284), so the
+pointer over a patroller says who it is and what they do there (`PeopleAt`).
+
 On the mountain (`GuestCrowd::MapPatroller`, `MapRescuer`) every patroller is the Garnet skier until the
 [patroller model](../content/asset-catalogue.md) exists. They stand at their posts, ski the run they sweep, come
 down to a casualty, stand beside it and lead it to the foot of the run. A patroller on its way over lifts and

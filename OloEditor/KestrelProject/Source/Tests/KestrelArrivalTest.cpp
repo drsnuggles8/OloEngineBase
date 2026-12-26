@@ -19,6 +19,7 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/PeopleAt.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -550,6 +551,18 @@ namespace Kestrel::Tests
         for (u64 when = At(10); run() == 0 && when < At(12); when += 60)
             ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, when + 60));
         ASSERT_NE(run(), 0u);
+        // Under the pointer everybody on the way says what they are about, and so does who leads the sled.
+        u32 onTheWay = 0;
+        for (const auto& guest : guests.Present)
+        {
+            if (guest.About == G::Errand::None || guest.Act == G::Activity::Departed)
+                continue;
+            const std::string words = PeopleAt::Describe(scene, guest.Id & ~Lifts::kGuestRiderBit);
+            EXPECT_FALSE(words.empty() || words.ends_with("\nOn the way")) << words;
+            ++onTheWay;
+        }
+        EXPECT_GT(onTheWay, 0u) << "control: somebody is on the way";
+        EXPECT_EQ(PeopleAt::Describe(scene, GC::kHelperMember | 1), "Rescuer\nLeads the sled to the coach");
         guests.RecordActs = true;
         guests.Acts.Reset();
         ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, G::kInjureSkierCommand, G::InjureSkierCommand{ run() }));

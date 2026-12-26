@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Kestrel/Playtest/FrameTrace.h"
 #include "Kestrel/Playtest/KestrelStress.h"
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -159,6 +160,11 @@ namespace Kestrel
 
         void Start(std::string buildId, std::string commit, const std::filesystem::path& creditsFile);
         void OnFrame(const OloEngine::Scene& scene);
+        // The same frame of a running game, not of the menu: are these seconds slow?
+        void WatchFrame(OloEngine::Scene& scene)
+        {
+            m_SlowFrames.Add(scene, m_FrameMs);
+        }
         // The wall-clock time from the frame before last to the last one; 0 before there were two.
         [[nodiscard]] f32 FrameMs() const
         {
@@ -320,6 +326,7 @@ namespace Kestrel
         u32 m_Width = 0;
         u32 m_CreditsFrames = 0;
         u32 m_Height = 0;
+        SlowFrames m_SlowFrames;
         // As the last frame was drawn; a session's report is written while the app shuts down.
         OloEngine::QualityPreset m_Preset = OloEngine::QualityPreset::High;
         bool m_VSync = false;

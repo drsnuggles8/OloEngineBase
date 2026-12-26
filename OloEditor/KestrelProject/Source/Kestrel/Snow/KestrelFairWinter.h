@@ -41,5 +41,9 @@ namespace Kestrel::Snow
     inline constexpr i32 kGoodWinterReserve = 2;
     inline constexpr i32 kGoodWinterOpensAfter = 17;
     inline constexpr i32 kGoodWinterOpenDays = 80;
+    // And the first run is open on the season's first morning (the owner, 2026-12-25), with a quarter more snow than
+    // it needs: without the quarter one of 39 accepted winters opened it a day late. About two seeds in ten pass
+    // both. It is a promise about a blue run at the start area's altitude, not about every run.
+    inline constexpr i32 kOpeningDayReservePercent = 125;
     [[nodiscard]] bool IsGoodFirstWinter(const OloEngine::Climate::RegionalNormals& normals, u64 seed, f32 altitudeMetres, const RunNeed& need);
 } // namespace Kestrel::Snow

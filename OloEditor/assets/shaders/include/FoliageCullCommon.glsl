@@ -1,157 +1,127 @@
-// FoliageCullCommon.glsl — the buffer contract and the geometry the foliage GPU
-// cull kernels share (issue #1235).
+// FoliageCullCommon.glsl — the buffers and the geometry the foliage cull kernels share
+// (issues #1235, #2092).
 //
-// C++ twin: OloEngine/src/OloEngine/Terrain/Foliage/FoliageGPUCuller.h
-//           (FoliageCullLayerHeader / FoliageCullStateHeader), pinned by
-//           OloEngine/tests/Rendering/CullingLOD/FoliageGPUCullParityTest.cpp,
-//           which runs the real dispatch and compares its survivor set against
-//           FoliageInstanceBounds() + Frustum::IsBoxVisible() on the CPU.
+// One cull per VIEW, over every layer of the foliage system: five dispatches whatever the
+// number of species, kinds and levels.
 //
-// The layer table and view state are shared here. Mark and scatter read the
-// canonical instance stream (16). Scatter alone writes the compacted stream
-// (15) and the indirect args (17).
+//   1. FoliageChunkCull.comp    each chunk against the view: a flag
+//   2. FoliageChunkList.comp    the visible chunks in table order, and the size of 3 and 5
+//   3. FoliagePlantMark.comp    each plant of a visible chunk: which levels draw it, as bit masks
+//   4. FoliageStreamScan.comp   where each chunk's plants go in the stream, and the draw commands
+//   5. FoliagePlantScatter.comp the plant refs
 //
-// ── Why the bindings are 15..19 ──────────────────────────────────────────────
-// The engine SSBO namespace is FULL (every number 0..79 is claimed;
-// ShaderBindingLayout.h). These five are the instance-cull family's numbers,
-// used here for the SAME roles GPUFrustumCuller uses them for — 15 compacted
-// output, 16 cull input, 17 indirect args — plus its two documented
-// dispatch-local slots 18/19. The foliage cull is a standalone compute
-// dispatch, and every consumer of those numbers rebinds before its own use, so
-// the reuse is conflict-free exactly as it is for InstanceFrustumCull.comp.
+// Every slot in the stream is a prefix sum over the input, never a race for an atomic, so
+// the same view draws the same plants in the same order in every frame.
 //
-// ── Why the bound is rebuilt here rather than uploaded per instance ──────────
-// The per-instance AABB is a pure function of the instance row (position,
-// scale, height) and the LAYER's bounds profile, and that profile already
-// carries the wind and interaction displacement padding the registry computed
-// (#1236 / #1238). Uploading a precomputed AABB per instance would triple the
-// cull's read bandwidth to restate something derivable in six multiplies, and —
-// worse — would be a SECOND copy of a bound that must agree with the CPU's, so
-// a sculpt that refreshed one and not the other would pop plants for a frame.
+// C++ twin: OloEngine/src/OloEngine/Terrain/Foliage/FoliageGPUCuller.h (FoliageCullStateHeader,
+// FoliageLayerView). FoliageGPUCullEvidenceTest runs the real dispatches and compares
+// their survivors with a CPU reference.
+//
+// ── Why the bindings are 15 and 17..19 ───────────────────────────────────────
+// The engine SSBO namespace is full (ShaderBindingLayout.h). These are the instance-cull
+// family's numbers in the roles GPUFrustumCuller gives them: 15 compacted output, 17
+// indirect args, and its two dispatch-local slots 18 and 19. The table keeps the number it has
+// in the drawing shaders (GPUSceneFoliage.glsl): one block name, one binding. The cull is a
+// standalone compute dispatch and every consumer of those numbers rebinds before its own use.
 
 #ifndef OLO_FOLIAGE_CULL_COMMON_GLSL
 #define OLO_FOLIAGE_CULL_COMMON_GLSL
 
-// ── binding 18: per-LAYER, rebuilt only when the registry generation moves.
-// Tail holds the group AABBs (8 uints per group: min.xyz, pad, max.xyz, pad —
-// float bits) followed by one group index per instance row. std430 permits only
-// ONE unsized array, which is why the two live in a shared tail behind an
-// explicit offset rather than as two members. ────────────────────────────────
-layout(std430, binding = 18) readonly buffer FoliageCullLayer
+// ── binding 19: the tree table, immutable between publications. ──────────────
+layout(std430, binding = 19) readonly buffer OloTreeTable
 {
-    uint l_GroupCount;
-    uint l_InstanceCount;
-    uint l_RowGroupOffset; // index into l_Tail where the row -> group table starts
-    uint l_Pad0;
-    // The layer's FoliageBoundsProfile — the shape ONE instance occupies, in
-    // units of its own scale. Identical fields, identical meaning, identical
-    // order as the C++ struct.
-    float l_HalfExtentXZ;
-    float l_HalfExtentXZHeightScaled;
-    float l_MinY;
-    float l_MaxY;
-    float l_WindDisplacement;
-    float l_InteractionDisplacement;
-    float l_Pad1;
-    float l_Pad2;
-    uint l_Tail[];
+    uvec4 t_Counts;  // layers, chunks, rows, moved poses
+    uvec4 t_Offsets; // where each of the four starts in t_Words
+    uvec4 t_Reserved[2]; // x of the first: plants
+    uint t_Words[];
 };
+#include "FoliageTreeTable.glsl"
 
-// ── binding 19: per (layer, view). CPU seeds the header every cull; the
-// kernels write the counters and the group-visibility bits. ──────────────────
-layout(std430, binding = 19) buffer FoliageCullState
+// ── binding 18: this view. The CPU seeds it up to s_StreamDemand for every cull. ─
+layout(std430, binding = 18) buffer FoliageCullState
 {
-    // Six frustum planes of the view being culled FOR, in TERRAIN-LOCAL space
-    // (MakeTerrainLocalCullInputs) — the same space the instance rows and the
-    // group bounds live in, so the test needs no per-instance transform.
+    // The view being culled FOR, in the terrain's local space, where the plants are.
     vec4 s_Planes[6];
-    // The MAIN view's position, terrain-local. NOT this view's camera: a shadow
-    // cull runs under the LIGHT's frustum, but the plants it must draw are the
-    // ones the beauty pass draws, and those are chosen by distance from the
-    // VIEWER (FoliageParams' u_MeshViewPos carries the same position into every
-    // foliage stage for exactly this reason). Culling a shadow caster by its
-    // distance to the light would delete the shadows of everything the light is
-    // far from.
-    vec4 s_DistanceOrigin; // xyz = position, w = max draw distance (+ padding)
-    uint s_InstanceCount;
-    uint s_GroupCount;
-    uint s_OutputCapacity;
-    uint s_PartCount;
-    uint s_VisibleCount;    // survivors of the per-instance test (pre-overflow)
-    uint s_ReserveCursor;   // card demand before truncation
-    uint s_GroupsVisible;   // survivors of the patch test
-    uint s_SourceRowOffset; // index into s_Tail where the survivor -> source row map starts
-    // 1 on the MAIN view's cull, 0 on every shadow view's.
-    //
-    // The GPUReadbackStats block is ONE per frame, so every dispatch that adds
-    // to it is summed. With CSM there are five culls a frame, and a Generated
-    // count summed over five views is five times the number of plants that
-    // exist -- a plausible number that answers no question, which for a
-    // diagnostic channel is worse than no number. So the four ratio counters
-    // the issue's third criterion names describe the MAIN view alone, and the
-    // overflow flag and its drop count stay unconditional because a truncation
-    // in ANY view is a condition the frame has.
+    // The MAIN view's eye, terrain-local. NOT this view's camera: a shadow view must
+    // draw the plants the beauty pass draws, and those are chosen by distance from the
+    // viewer. w = the least the terrain transform stretches any direction, which turns a
+    // local distance into a world distance that is never too long.
+    vec4 s_Eye;
+    // Rows of the terrain's 3 x 3, so a plant's distance is measured in the world, as the
+    // vertex stages do. A cut at a level's edge is only safe if both measure alike.
+    vec4 s_ToWorld[3];
+    uint s_ChunkCount;
+    uint s_LayerCount;
+    uint s_ArgCount;
+    uint s_StreamCapacity;
+    // 1 for the MAIN view: GPUReadbackStats is one block a frame, and a count summed over
+    // the shadow views answers no question. An overflow is reported from any view.
     uint s_EmitStats;
-    // The mesh region (#1533): its first slot in the compacted stream (0 = no
-    // region), and the pivot distance it admits up to.
-    uint s_MeshRegionBase;
-    float s_MeshReach;
-    uint s_ScratchOffset; // packed row ranks, then tile offsets
-    // Coverage-preserving density LOD (issue #1237). Same two lanes, same
-    // packing, as FoliageParams' u_LodTransition0/1 — the cull and the vertex
-    // stages evaluate the SAME function over the SAME numbers, which is what
-    // makes "the cull only drops what the draw would have drawn transparent" a
-    // property rather than a hope.
-    vec4 s_LodTransition0;
-    vec4 s_LodTransition1;
-    // The mesh region's own size (#1581); it starts at s_MeshRegionBase, the
-    // all-survivor list's capacity.
-    uint s_MeshCapacity;
-    // THE DEMAND PAIR (#1581): one more than the largest append index that
-    // found the list / the mesh region full, as a running maximum over every
-    // cull into this buffer. Written ONLY on overflow and never seeded by the
-    // CPU (it uploads the header up to here), so a later cull into the same
-    // slot cannot erase it before FoliageCullDemandReadback copies it out and
-    // the slot grows to it.
-    uint s_ListDemand;
-    uint s_MeshDemand;
-    uint s_Pad3;
-    // A VIRTUAL SHADOW MAP clip level being culled for (#1580): the level's
-    // math-flavour projection composed with the terrain transform
-    // (terrain-local -> clip), and .x = level + 1 (0 = not a clip level),
-    // .yz = the level's page offset. Only FoliageGroupCullVsm.comp reads them:
-    // a group whose footprint covers no page being redrawn this frame is
-    // rejected, so a level that keeps its cached pages draws nothing.
+    // Sections of s_Tail.
+    uint s_LayerViewOffset; // 16 words a layer, written by the CPU
+    uint s_FlagOffset;      // 1 word a chunk
+    uint s_ListOffset;      // 1 word a chunk
+    uint s_MarkOffset;      // 9 words a visible chunk
+    // Written by the kernels, zeroed by the CPU.
+    uint s_VisibleChunks;
+    uint s_VisiblePlants;
+    uint s_StreamWanted;   // entries before the cut at s_StreamCapacity
+    uvec4 s_PlantDispatch; // the size of passes 3 and 5
+    // The largest s_StreamWanted that did not fit, over every cull into this buffer. The CPU
+    // never writes it, so a later view in the same slot cannot erase an overflow before
+    // FoliageCullDemandReadback has copied it out and the stream has grown.
+    uint s_StreamDemand;
+    uint s_Pad0;
+    uint s_Pad1;
+    uint s_Pad2;
+    // A virtual-shadow-map clip level (#1580): terrain-local to its clip space, and
+    // x = level + 1 (0 = none), yz = its page offset. FoliageChunkCullVsm.comp only.
     mat4 s_VsmLocalToClip;
     ivec4 s_VsmLevel;
-    // Tail: group visibility, compacted slot -> canonical source row,
-    // one packed rank per input row, and two offsets per tile.
     uint s_Tail[];
 };
 
-// Group AABB, decoded from the layer tail.
-void oloFoliageGroupBounds(uint group, out vec3 lo, out vec3 hi)
+// Passes 3 and 5 run one work group per visible chunk, laid out in rows because a single
+// dimension stops at 65,535 groups.
+const uint kPlantDispatchWidth = 1024u;
+
+uint oloVisibleChunkIndex()
 {
-    uint base = group * 8u;
-    lo = vec3(uintBitsToFloat(l_Tail[base + 0u]),
-              uintBitsToFloat(l_Tail[base + 1u]),
-              uintBitsToFloat(l_Tail[base + 2u]));
-    hi = vec3(uintBitsToFloat(l_Tail[base + 4u]),
-              uintBitsToFloat(l_Tail[base + 5u]),
-              uintBitsToFloat(l_Tail[base + 6u]));
+    return gl_WorkGroupID.y * kPlantDispatchWidth + gl_WorkGroupID.x;
 }
 
-// GLSL twin of OloEngine::FoliageInstanceBounds (FoliageInstanceRegistry.h),
-// over the three lanes of an instance row it actually reads. Keep the two in
-// step: the parity test compares survivor sets, so a drift here shows up as
-// plants the CPU reference keeps and the GPU drops, not as a compile error.
-void oloFoliageInstanceBounds(vec3 position, float scale, float height, out vec3 lo, out vec3 hi)
+// One layer in this view. FoliageLayerView in FoliageGPUCuller.h.
+struct FoliageLayerView
 {
-    float heightScale = height * scale;
-    float halfXZ = max(l_HalfExtentXZ * scale, l_HalfExtentXZHeightScaled * heightScale);
-    float pad = l_WindDisplacement + l_InteractionDisplacement;
-    lo = position + vec3(-halfXZ, l_MinY * heightScale, -halfXZ) - vec3(pad);
-    hi = position + vec3(halfXZ, l_MaxY * heightScale, halfXZ) + vec3(pad);
+    float MaxDistance; // below 0: the layer is not drawn in this view
+    float NearTo;      // the near mesh owns pixels up to here
+    float MiddleFrom;  // the middle mesh between these two
+    float MiddleTo;
+    float PictureFrom; // the card or impostor from here on
+    float ScreenReach; // u_InteractionParams.w: metres a plant one metre tall is drawn to, 0 = no limit
+    vec4 Lod0;         // FoliageParams' u_LodTransition0 and 1, so both thin alike
+    vec4 Lod1;
+};
+
+float oloLayerViewFloat(uint layer, uint lane)
+{
+    return uintBitsToFloat(s_Tail[s_LayerViewOffset + 16u * layer + lane]);
+}
+
+FoliageLayerView oloLayerView(uint layer)
+{
+    FoliageLayerView view;
+    view.MaxDistance = oloLayerViewFloat(layer, 0u);
+    view.NearTo = oloLayerViewFloat(layer, 1u);
+    view.MiddleFrom = oloLayerViewFloat(layer, 2u);
+    view.MiddleTo = oloLayerViewFloat(layer, 3u);
+    view.PictureFrom = oloLayerViewFloat(layer, 4u);
+    view.ScreenReach = oloLayerViewFloat(layer, 5u);
+    view.Lod0 = vec4(oloLayerViewFloat(layer, 8u), oloLayerViewFloat(layer, 9u), oloLayerViewFloat(layer, 10u),
+                     oloLayerViewFloat(layer, 11u));
+    view.Lod1 = vec4(oloLayerViewFloat(layer, 12u), oloLayerViewFloat(layer, 13u), oloLayerViewFloat(layer, 14u),
+                     oloLayerViewFloat(layer, 15u));
+    return view;
 }
 
 // Conservative AABB-vs-frustum test, the positive-vertex form. Twin of
@@ -171,12 +141,18 @@ bool oloFoliageBoxVisible(vec3 lo, vec3 hi)
     return true;
 }
 
-// Distance from the MAIN view to the nearest point of the box. Zero inside.
+// World distance from the MAIN view to the nearest point of a local box, never too long. Zero
+// inside.
 float oloFoliageBoxDistance(vec3 lo, vec3 hi)
 {
-    vec3 origin = s_DistanceOrigin.xyz;
-    vec3 closest = clamp(origin, lo, hi);
-    return length(closest - origin);
+    return length(clamp(s_Eye.xyz, lo, hi) - s_Eye.xyz) * s_Eye.w;
+}
+
+// World distance from the MAIN view to a plant's root, as the vertex stages measure it.
+float oloFoliageRootDistance(vec3 root)
+{
+    vec3 delta = root - s_Eye.xyz;
+    return length(vec3(dot(s_ToWorld[0].xyz, delta), dot(s_ToWorld[1].xyz, delta), dot(s_ToWorld[2].xyz, delta)));
 }
 
 #endif // OLO_FOLIAGE_CULL_COMMON_GLSL

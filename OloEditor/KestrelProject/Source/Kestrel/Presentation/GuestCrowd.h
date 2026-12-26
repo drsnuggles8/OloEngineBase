@@ -169,7 +169,7 @@ namespace Kestrel::GuestCrowd
         // The clock's tick. What a guest decides inside one is known, and shown,
         // from its end. 0: shown from the second it happens (fixtures).
         f64 TickSeconds = 0.0;
-        // The watch speed (Clock::IsWatching): what a guest decides is known, and
+        // The watch speed or speed 1 (Clock::LooksAhead): what a guest decides is known, and
         // shown, at the second it happens (LookAhead).
         bool Watching = false;
         LookAhead::State Ahead;
@@ -226,8 +226,8 @@ namespace Kestrel::GuestCrowd
     [[nodiscard]] bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out, const Passage& passage = {},
                                 const Casualty* casualty = nullptr);
 
-    // At the watch speed nobody moves faster than this, metres a real second: 0.29 m
-    // in a frame of 1/60 s. Skiing and riding stay below it. It only holds back a
+    // Where the crowd looks ahead nobody moves faster than this, metres a second of the
+    // time shown: 0.29 m in a frame of 1/60 s at the watch speed. Skiing and riding stay below it. It only holds back a
     // guest whose place an order has just changed, who then goes there.
     inline constexpr f32 kWatchMetresPerSecond = 17.4f;
 
@@ -316,6 +316,13 @@ namespace Kestrel::GuestCrowd
 
     // The crowd members the owners hold now, per body (0 before the first Present).
     [[nodiscard]] std::array<std::span<const OloEngine::InstanceData>, kMaxBodies> Members(const OloEngine::Scene& scene);
+
+    // The record a guest is drawn from now, or null: the simulation's, or at the watch speed the one
+    // foreseen for the instant shown, which is ahead of it. Valid until the next Present or step.
+    [[nodiscard]] const Guests::Guest* GuestShown(const OloEngine::Scene& scene, u64 id);
+
+    // Once per displayed frame (GameModuleRegistry::SetFramePresentation).
+    void PresentFrame(OloEngine::Scene& scene, f32 frameSeconds);
 
     void Register(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::GuestCrowd

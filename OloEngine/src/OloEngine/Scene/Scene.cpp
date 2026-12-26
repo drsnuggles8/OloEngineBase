@@ -41,6 +41,7 @@
 #include "OloEngine/Tilemap/Tileset.h"
 #include "OloEngine/Asset/VolumeAsset.h"
 #include "OloEngine/Core/Application.h"
+#include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Core/InputActionManager.h"
@@ -154,6 +155,8 @@
 #include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Terrain/TerrainSurfaceShading.h"
 #include "OloEngine/Terrain/TerrainTile.h"
+#include "OloEngine/Renderer/MountainShadeMap.h"
+#include "OloEngine/Terrain/TerrainOpenGround.h"
 #include "OloEngine/Terrain/TerrainStreamer.h"
 #include "OloEngine/Terrain/TerrainLodMetric.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
@@ -368,11 +371,10 @@ namespace OloEngine
         }
     } // namespace
 
-    // Audio listener/source orientation comes from columns of an entity's inverse world
-    // transform. A singular (zero-scale) or non-finite transform makes glm::inverse emit
-    // NaN/Inf, and normalizing a zero/NaN vector yields NaN — which would poison the 3D
-    // spatializer's lookAt/length math (issue #424). Fall back to the canonical axis (what
-    // an identity transform yields) when the basis vector is degenerate.
+    // Audio listener/source orientation comes from the axes of an entity's world transform.
+    // A singular (zero-scale) or non-finite transform has no usable axis, and normalizing a
+    // zero/NaN vector yields NaN — which would poison the 3D spatializer's lookAt/length math
+    // (issue #424). Fall back to the canonical axis (what an identity transform yields).
     static glm::vec3 SafeAudioBasis(const glm::vec3& basis, const glm::vec3& fallback)
     {
         if (std::isfinite(basis.x) && std::isfinite(basis.y) && std::isfinite(basis.z) && glm::length(basis) > 1e-4f)
@@ -1661,31 +1663,13 @@ namespace OloEngine
             return false; });
         Audio::AudioPlayback::SetManager(m_AudioEventsManager.get());
 
-        for (auto listenerView = m_Registry.group<AudioListenerComponent>(entt::get<TransformComponent>); auto e : listenerView)
-        {
-            auto& ac = listenerView.get<AudioListenerComponent>(e);
-            ac.Listener = Ref<AudioListener>::Create();
-            if (ac.Active)
-            {
-                auto pose = GetAudioSourceWorldPose(e);
-                pose.Orientation = -pose.Orientation;
-                ac.Listener->SetConfig(ac.Config);
-                ac.Listener->SetPosition(pose.Position);
-                ac.Listener->SetDirection(pose.Orientation);
-                // Seed the voice budget's listener before the PlayOnAwake loop below, or
-                // the first frame's admission decisions would rank every spatialized
-                // source against the origin instead of the real listener (issue #730).
-                Audio::VoiceManager::Get().SetListenerPosition(pose.Position);
-                // Seed the 3D spatializer's listener pose so SoundGraph voices registered just
-                // below (InitializeAudioSoundGraph) compute their initial relative position
-                // against the real listener, not the default origin (issue #424).
-                if (auto* spatializer = AudioEngine::GetSpatializer())
-                {
-                    spatializer->UpdateListener(pose);
-                }
-                break;
-            }
-        }
+        // Before the PlayOnAwake loop below, or the first frame's admission decisions would
+        // rank every spatialized source against the origin instead of the real listener
+        // (issue #730), and SoundGraph voices would start from it too (issue #424).
+        for (auto view = m_Registry.view<AudioListenerComponent>(); auto&& [e, ac] : view.each())
+            ac.Listener = nullptr;
+        m_ListenerCone.reset(); // the engine may be another one: apply it again
+        SyncAudioListener();
 
         for (auto sourceView = m_Registry.group<AudioSourceComponent>(entt::get<TransformComponent>); auto e : sourceView)
         {
@@ -2038,6 +2022,7 @@ namespace OloEngine
         m_SimulationTick = 0;
         m_FixedTimeAccumulator = 0.0f;
         m_SimulationTime = 0.0f;
+        m_WeatherPaused = false;
         // A fresh session must not inherit spawn/destroy requests queued by the
         // previous one (issue #643) — their UUIDs refer to a scene that no
         // longer exists, and applying them would spawn phantom entities into
@@ -3268,15 +3253,31 @@ namespace OloEngine
         return { glm::vec3(world[3]), radiusScale };
     }
 
+    // `up` made perpendicular to the unit vector `forward`. A squashed parent can leave an
+    // entity's axes parallel, each valid by itself, and lookAt is NaN for such a pair.
+    static glm::vec3 AudioUpAxis(const glm::vec3& up, const glm::vec3& forward)
+    {
+        constexpr glm::vec3 kUp(0.0f, 1.0f, 0.0f);
+        for (const glm::vec3& candidate : { SafeAudioBasis(up, kUp), kUp })
+        {
+            const glm::vec3 across = candidate - forward * glm::dot(candidate, forward);
+            if (glm::length(across) > 1e-3f)
+                return glm::normalize(across);
+        }
+        // Looking straight up or down: +X stays the listener's right (it looks along -forward),
+        // which is what miniaudio's own spatializer falls back to.
+        return glm::normalize(glm::cross(forward, glm::vec3(1.0f, 0.0f, 0.0f)));
+    }
+
     Audio::Transform Scene::GetAudioSourceWorldPose(entt::entity entity) const
     {
         // Preserve the audio engine's source and listener axis conventions.
         // Audio startup and event posting also run between propagation passes.
+        // The axes are columns of the transform itself: a column of its inverse is the
+        // same axis turned the other way, which mirrored every sound around the listener.
         const glm::mat4 transform = ComputeWorldTransform(entity);
-        const glm::mat4 inverse = glm::inverse(transform);
-        return { glm::vec3(transform[3]),
-                 SafeAudioBasis(glm::vec3(inverse[2]), glm::vec3(0.0f, 0.0f, 1.0f)),
-                 SafeAudioBasis(glm::vec3(inverse[1]), glm::vec3(0.0f, 1.0f, 0.0f)) };
+        const glm::vec3 orientation = SafeAudioBasis(glm::vec3(transform[2]), glm::vec3(0.0f, 0.0f, 1.0f));
+        return { glm::vec3(transform[3]), orientation, AudioUpAxis(glm::vec3(transform[1]), orientation) };
     }
 
     Scene::LocalLightWorldPose Scene::GetLocalLightWorldPose(entt::entity entity) const
@@ -6158,6 +6159,8 @@ namespace OloEngine
 
     void Scene::SimulateRuntimeStep(Timestep const ts)
     {
+        // One sample a step: a slow frame runs several to catch up (#2281).
+        OLO_PERF_SCOPE_AUTO("Scene::SimulateRuntimeStep");
         s_TickedFieldOwner = GetGPUSceneOwnerToken();
 
         // A Lua command can regenerate between two fixed ticks in a frame.
@@ -7616,33 +7619,62 @@ namespace OloEngine
         CombatSystem::OnUpdate(this, GetPhysicsScene(), ts.GetSeconds());
     }
 
-    void Scene::UpdateAudio(Timestep ts)
+    void Scene::SyncAudioListener()
     {
+        Ref<AudioListener> listener;
+        AudioListenerConfig config;
+        entt::entity ears = entt::null;
         auto listenerView = m_Registry.group<AudioListenerComponent>(entt::get<TransformComponent>);
         for (auto e : listenerView)
         {
             auto& ac = listenerView.get<AudioListenerComponent>(e);
-            if (ac.Active)
-            {
-                if (!ac.Listener)
-                {
-                    ac.Listener = Ref<AudioListener>::Create();
-                    ac.Listener->SetConfig(ac.Config);
-                }
-                auto pose = GetAudioSourceWorldPose(e);
-                pose.Orientation = -pose.Orientation;
-                ac.Listener->SetPosition(pose.Position);
-                ac.Listener->SetDirection(pose.Orientation);
-                Audio::VoiceManager::Get().SetListenerPosition(pose.Position);
-                // Keep the 3D spatializer's listener in sync each frame so SoundGraph voices
-                // pan/attenuate relative to the live listener pose (issue #424).
-                if (auto* spatializer = AudioEngine::GetSpatializer())
-                {
-                    spatializer->UpdateListener(pose);
-                }
-                break;
-            }
+            if (!ac.Active)
+                continue;
+            if (!ac.Listener)
+                ac.Listener = Ref<AudioListener>::Create();
+            listener = ac.Listener;
+            config = ac.Config;
+            ears = e;
+            break;
         }
+        if (ears == entt::null)
+        {
+            // A scene without a listener is heard from where it is seen. Left alone, every
+            // sound would be placed and ranked against the world origin.
+            const Entity camera = std::as_const(*this).GetPrimaryCameraEntity();
+            if (!camera || !camera.HasComponent<TransformComponent>())
+                return;
+            if (!m_CameraListener)
+                m_CameraListener = Ref<AudioListener>::Create();
+            listener = m_CameraListener;
+            ears = static_cast<entt::entity>(camera);
+        }
+
+        // The audio engine has one listener and every AudioListener writes to it, so whoever
+        // takes over must replace the previous one's cone.
+        const glm::vec3 cone(config.ConeInnerAngle, config.ConeOuterAngle, config.ConeOuterGain);
+        if (!m_ListenerCone || !Math::BitwiseEqual(*m_ListenerCone, cone))
+        {
+            listener->SetConfig(config);
+            m_ListenerCone = cone;
+        }
+
+        auto pose = GetAudioSourceWorldPose(ears);
+        pose.Orientation = -pose.Orientation; // an entity looks along -Z
+        listener->SetPosition(pose.Position);
+        listener->SetDirection(pose.Orientation);
+        Audio::VoiceManager::Get().SetListenerPosition(pose.Position);
+        // The 3D spatializer's listener too, so SoundGraph voices pan and attenuate
+        // relative to the live pose (issue #424).
+        if (auto* spatializer = AudioEngine::GetSpatializer())
+        {
+            spatializer->UpdateListener(pose);
+        }
+    }
+
+    void Scene::UpdateAudio(Timestep ts)
+    {
+        SyncAudioListener();
 
         auto sourceView = m_Registry.group<AudioSourceComponent>(entt::get<TransformComponent>);
         for (auto e : sourceView)
@@ -10096,7 +10128,15 @@ namespace OloEngine
         if (terrain.m_ChunkManager && terrain.m_ChunkManager->IsBuilt() && !terrain.m_NeedsRebuild)
             terrain.m_ChunkManager->QueueHeightEdit({ x, z, x + width, z + depth });
         else
-            terrain.m_NeedsRebuild = terrain.m_AutoSplatNeedsRebuild = true;
+        {
+            terrain.m_NeedsRebuild = true;
+            // Before the first build a load or Play can already have brought
+            // painted weights: the rules then write only the edited part again.
+            if (terrain.m_ChunkManager)
+                terrain.m_AutoSplatNeedsRebuild = true;
+            else
+                terrain.m_AutoSplatRefreshRegion = UniteHeightRegions(terrain.m_AutoSplatRefreshRegion, glm::uvec4(x, z, x + width, z + depth));
+        }
         if (auto* foliage = m_Registry.try_get<FoliageComponent>(terrainEntity))
             foliage->m_NeedsRebuild = true;
         if (terrain.m_VirtualTexture)
@@ -15634,6 +15674,7 @@ namespace OloEngine
         {
             OLO_PERF_SCOPE_AUTO("Submit3D::TerrainAndWater");
             ++m_TerrainFrameCounter;
+            MountainGround mountains; // whose ridges take each other's sun away (issue #2173)
 
             auto terrainView = m_Registry.view<TransformComponent, TerrainComponent>();
             for (auto entity : terrainView)
@@ -15746,6 +15787,12 @@ namespace OloEngine
                             terrain.m_Streamer->InitializeHorizon(terrain.m_TerrainData, extent, terrain.m_HeightScale);
                         }
 
+                        // What the mountain looks like beyond the ground it is played
+                        // on (issue #2173). Loaded here, by a view: a server has no
+                        // use for it, and nothing in it is a height.
+                        if (auto form = terrain.m_TerrainData->LoadForm(terrain.m_HeightScale); form && !form->UploadToGPU())
+                            terrain.m_TerrainData->SetForm(nullptr);
+
                         // Build chunks + quadtree
                         const bool firstBuild = !terrain.m_ChunkManager;
                         if (firstBuild)
@@ -15813,17 +15860,25 @@ namespace OloEngine
                         }
                     }
 
+                    // Which layers the form's rock and scree go to.
+                    const TerrainFormLayers formLayers = terrain.m_TerrainData ? terrain.m_TerrainData->ResolveFormLayers(terrain.m_Material.get())
+                                                                               : TerrainFormLayers{};
+
                     // A committed grade updates only chunks and weights in
                     // the footprint. Its collision body was updated in place.
                     if (terrain.m_ChunkManager && terrain.m_TerrainData)
                     {
                         const glm::vec2 extent{ terrain.m_WorldSizeX, terrain.m_WorldSizeZ };
-                        const auto edited = terrain.m_ChunkManager->RefreshEditedChunks(*terrain.m_TerrainData, extent, terrain.m_HeightScale);
+                        const auto heights = terrain.m_ChunkManager->RefreshEditedChunks(*terrain.m_TerrainData, extent, terrain.m_HeightScale);
+                        if (heights)
+                            terrain.m_TerrainData->FollowFormEdit(*heights, terrain.m_HeightScale);
+                        const auto edited = UniteHeightRegions(heights, terrain.m_AutoSplatRefreshRegion);
                         if (edited && terrain.m_AutoMaterial && !terrain.m_AutoSplatNeedsRebuild && terrain.m_Material &&
                             terrain.m_Material->IsBuilt() && !terrain.m_LayerRules.IsEmpty())
                         {
                             TerrainGenerator::RefreshSplatmapRegion(*terrain.m_Material, *terrain.m_TerrainData, terrain.m_LayerRules,
-                                                                    glm::vec3(extent, terrain.m_HeightScale), *edited);
+                                                                    glm::vec3(extent, terrain.m_HeightScale), *edited, formLayers);
+                            terrain.m_AutoSplatRefreshRegion.reset();
                         }
                     }
 
@@ -15839,8 +15894,9 @@ namespace OloEngine
                         TerrainGenerator::GenerateSplatmap(
                             *terrain.m_Material, *terrain.m_TerrainData, terrain.m_LayerRules,
                             terrain.m_SplatmapGenResolution,
-                            terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale);
+                            terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale, formLayers);
                         terrain.m_AutoSplatNeedsRebuild = false;
+                        terrain.m_AutoSplatRefreshRegion.reset();
                         if (terrain.m_Streamer && terrain.m_TerrainData->GetRecipe())
                             terrain.m_Streamer->SetMaterial(nullptr);
                         // The splatmap is a density MASK for foliage placement
@@ -15862,7 +15918,8 @@ namespace OloEngine
                     {
                         terrain.m_Streamer->Update(glm::vec3(0.0f), m_TerrainFrameCounter);
                         if (terrain.m_AutoMaterial && terrain.m_Material && terrain.m_Material->IsBuilt() && !terrain.m_LayerRules.IsEmpty())
-                            terrain.m_Streamer->PrepareHorizonWeights(terrain.m_LayerRules);
+                            terrain.m_Streamer->PrepareHorizonWeights(terrain.m_LayerRules, formLayers);
+                        mountains = terrain.m_Streamer->GetMountainGround(GetWorldTransform(entity));
                     }
 
                     // ── Adaptive virtual texturing (issue #715) ──
@@ -16052,6 +16109,8 @@ namespace OloEngine
                     }
                 }
             }
+            if (Renderer3D::IsPrimaryViewFrame())
+                MountainShadeMap::SetGround(mountains);
 
             // ── Foliage instancing ──
             {
@@ -16101,6 +16160,8 @@ namespace OloEngine
                     foliage.m_Renderer->SetTerrainTransform(
                         GetWorldTransform(entity));
 
+                    // Asked for by someone, as opposed to found out below: then it is done in full.
+                    const bool rebuildAsked = foliage.m_NeedsRebuild;
                     if (terrain.m_TerrainData && foliage.m_Renderer->HasTerrainSourceChanges(
                                                      *terrain.m_TerrainData, terrain.m_Material.get(),
                                                      terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale))
@@ -16122,12 +16183,16 @@ namespace OloEngine
                         Renderer3D::CountSceneAdvance(Renderer3D::SceneAdvanceStep::FoliageWorld);
                         if (foliage.m_NeedsRebuild && terrain.m_TerrainData)
                         {
-                            foliage.m_NeedsRebuild = !foliage.m_Renderer->RequestRebuild(
-                                foliage.m_Layers,
-                                *terrain.m_TerrainData,
-                                terrain.m_Material.get(),
-                                terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
-                                terrain.m_StreamingEnabled ? nullptr : terrain.m_Streamer.get());
+                            // A trail that was cut, or taken back, changes a few chunks of the forest.
+                            const bool edited = !rebuildAsked && foliage.m_Renderer->TryEditClearings(
+                                                                     foliage.m_Layers, *terrain.m_TerrainData, terrain.m_Material.get(),
+                                                                     terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale);
+                            foliage.m_NeedsRebuild = !edited && !foliage.m_Renderer->RequestRebuild(
+                                                                    foliage.m_Layers,
+                                                                    *terrain.m_TerrainData,
+                                                                    terrain.m_Material.get(),
+                                                                    terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
+                                                                    terrain.m_StreamingEnabled ? nullptr : terrain.m_Streamer.get());
                         }
 
                         foliage.m_Renderer->AdvanceRebuild();
@@ -16213,7 +16278,7 @@ namespace OloEngine
                 {
                     m_AnimationClock = wallNow;
                 }
-                else if (!m_IsPaused)
+                else if (!m_IsPaused && !m_WeatherPaused)
                 {
                     m_AnimationClock += std::clamp(wallNow - m_AnimationClockWall, 0.0f, 0.1f);
                 }
@@ -16506,7 +16571,35 @@ namespace OloEngine
                             if (const auto crowns = canopy ? canopy->Find(terrainData) : nullptr)
                             {
                                 macroMapID = crowns->GetRHIHandle();
-                                terrainUBOData.MacroParams = canopy->Parameters(horizon);
+                                terrainUBOData.MacroParams = canopy->Parameters(horizon, Levers::FoliageNoFarLevels() ? 0.0f : Renderer3D::GetCullPixelScale());
+                            }
+
+                            // The terrain's form (issue #2173). A horizon tile has its own
+                            // maps; the recipe and the ground's tile are the terrain's.
+                            TerrainFormBindings formBindings;
+                            if (const auto form = terrainData ? terrainData->GetForm() : nullptr)
+                            {
+                                if (const auto relief = form->GetReliefMap())
+                                    formBindings.Relief = relief->GetRHIHandle();
+                                if (const auto shares = form->GetSharesMap())
+                                    formBindings.Shares = shares->GetRHIHandle();
+                                const auto& recipe = terrain.m_TerrainData ? terrain.m_TerrainData->GetRecipe() : terrainData->GetRecipe();
+                                const TerrainFormSource source = recipe && recipe->Form ? *recipe->Form : TerrainFormSource{};
+                                terrainUBOData.ReliefParams = TerrainSurfaceShading::PackReliefParams(
+                                    formBindings.Relief.IsValid(), source.NearMetres, source.FarMetres, formBindings.Shares.IsValid());
+
+                                const auto cover = form->GetCoverMap();
+                                if (source.Ground && cover && formBindings.Shares.IsValid() && terrain.m_TerrainData &&
+                                    terrain.m_TerrainData->GetFormLayers().Turf >= 0)
+                                {
+                                    if (const auto& detail = terrain.m_TerrainData->LoadGroundDetail())
+                                    {
+                                        formBindings.Cover = cover->GetRHIHandle();
+                                        formBindings.GroundDetail = detail->GetRHIHandle();
+                                        terrainUBOData.OpenGround =
+                                            TerrainOpenGround::PackParams(terrain.m_TerrainData->GetFormLayers().Turf, source.Ground->NearMetres, source.Ground->FarMetres);
+                                    }
+                                }
                             }
 
                             // Virtual texturing (issue #715). PER TERRAIN, not per
@@ -16591,7 +16684,7 @@ namespace OloEngine
                                     tileModel, gpuUBO, entityID,
                                     gpuQuadtree->GetDrawArgsHandle(),
                                     gpuQuadtree->GetVisibleNodesHandle(),
-                                    vtBindings, macroMapID);
+                                    vtBindings, macroMapID, formBindings);
                                 if (packet)
                                     Renderer3D::SubmitPacket(packet);
 
@@ -16625,7 +16718,7 @@ namespace OloEngine
                                         terrainShader,
                                         heightmapID, tileSplatmapID, tileSplatmap1ID,
                                         tileAlbedoArrayID, tileNormalArrayID, tileArmArrayID,
-                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID);
+                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID, formBindings);
                                     if (packet)
                                         Renderer3D::SubmitPacket(packet);
                                 }
@@ -16651,7 +16744,7 @@ namespace OloEngine
                                         terrainShader,
                                         heightmapID, tileSplatmapID, tileSplatmap1ID,
                                         tileAlbedoArrayID, tileNormalArrayID, tileArmArrayID,
-                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID);
+                                        tileModel, terrainUBOData, entityID, {}, {}, vtBindings, macroMapID, formBindings);
                                     if (packet)
                                         Renderer3D::SubmitPacket(packet);
                                 }
@@ -16972,7 +17065,7 @@ namespace OloEngine
                     // quietly followed the observer would produce a plausible
                     // set that is not the frozen one.
                     foliage.m_Renderer->DispatchMainViewCulling(Renderer3D::GetCullViewProjectionMatrix(),
-                                                                Renderer3D::GetCullViewPosition());
+                                                                Renderer3D::GetCullViewPosition(), Renderer3D::GetCullPixelScale());
 
                     auto layerInfos = foliage.m_Renderer->GetActiveLayerDrawInfo(&Renderer3D::GetCullViewProjectionMatrix());
                     for (const auto& layer : layerInfos)
@@ -16988,6 +17081,8 @@ namespace OloEngine
                             impostor.StartDistance = layer.ImpostorStartDistance;
                             impostor.TransitionBand = layer.ImpostorTransitionBand;
                             impostor.Radius = layer.ImpostorRadius;
+                            impostor.HalfWidth = layer.ImpostorHalfWidth;
+                            impostor.FarLevel = layer.ImpostorFarLevel;
                             impostor.Center = layer.ImpostorCenter;
                         }
 
@@ -17013,6 +17108,15 @@ namespace OloEngine
                         leaf.TransmissionAmbient = layer.LeafTransmissionAmbient;
                         leaf.SnowBySlope = layer.SnowBySlope;
 
+                        Renderer3D::FoliageLadder ladder;
+                        ladder.Level = layer.Level;
+                        ladder.MiddleStart = layer.MiddleHandoverStartDistance;
+                        ladder.MiddleEnd = layer.MiddleHandoverEndDistance;
+                        ladder.MeshStart = layer.MeshHandoverStartDistance;
+                        ladder.MeshEnd = layer.MeshHandoverEndDistance;
+                        ladder.CardNormalLane = layer.CardNormalLane;
+                        ladder.ScreenReach = layer.ScreenReach;
+
                         Renderer3D::DrawFoliageLayer(
                             layer.VertexArrayID, layer.BaseIndex, layer.IndexCount, layer.InstanceCount,
                             layer.AlbedoTextureID,
@@ -17026,15 +17130,14 @@ namespace OloEngine
                             entityID,
                             impostor,
                             leaf,
-                            layer.IsAuthoredMesh,
-                            layer.MeshHandoverStartDistance, layer.MeshHandoverEndDistance, layer.WindWeights,
+                            ladder,
+                            layer.WindWeights,
                             layer.InteractionResponse,
                             layer.IndirectBufferID, layer.IndirectOffsetBytes,
                             // LOD transitions + coverage-preserving density
                             // (issue #1237), packed by FoliageRenderer.
                             layer.LodTransition0, layer.LodTransition1,
-                            // The far card's normal lane (#1533).
-                            layer.CardNormalLane, layer.PlantParent, layer.PlantTable, layer.FirstInstance);
+                            layer.PlantParent, layer.PlantTable, layer.FirstInstance);
                     }
                 }
             }
@@ -18359,7 +18462,17 @@ namespace OloEngine
                     if (packet)
                     {
                         if (mark)
-                            Renderer3D::SetDecalReceiver(packet, groundUnder(decalTransform));
+                        {
+                            const i32 ground = groundUnder(decalTransform);
+                            Renderer3D::SetDecalReceiver(packet, ground);
+                            Renderer3D::SetDecalLeavesOutPlants(packet, ground);
+                        }
+                        else if (const auto mapped = TerrainOfOverlay(*this, Entity{ entity, this }))
+                        {
+                            // A map of the ground tints a roof but no tree: a crown's faces point
+                            // everywhere, so it came out in flickering patches (#2282).
+                            Renderer3D::SetDecalLeavesOutPlants(packet, static_cast<i32>(std::to_underlying(static_cast<entt::entity>(*mapped))));
+                        }
                         Renderer3D::SubmitDecalPacket(packet);
                     }
                 }
@@ -19695,7 +19808,8 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        Renderer3D::SetWindPaused(m_IsPaused);
+        Renderer3D::SetWindPaused(m_IsPaused || m_WeatherPaused);
+        Renderer3D::SetWeatherPaused(m_IsPaused || m_WeatherPaused);
         // Before BeginScene: that is where the frame's jitter is decided (#1429).
         Renderer3D::RequestSceneTemporalResolve(CountGroomsNeedingTemporalResolve());
         Renderer3D::BeginScene(camera);
@@ -20280,6 +20394,7 @@ namespace OloEngine
 
         Renderer3D::EndScene();
         Renderer3D::SetWindPaused(false);
+        Renderer3D::SetWeatherPaused(false);
     }
 
     void Scene::RenderScene3D(Camera const& camera, const glm::mat4& cameraTransform)
@@ -20314,7 +20429,8 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        Renderer3D::SetWindPaused(m_IsPaused);
+        Renderer3D::SetWindPaused(m_IsPaused || m_WeatherPaused);
+        Renderer3D::SetWeatherPaused(m_IsPaused || m_WeatherPaused);
         {
             OLO_PERF_SCOPE_AUTO("Renderer3D::BeginScene");
             // Before BeginScene: that is where the frame's jitter is decided (#1429).
@@ -20368,6 +20484,7 @@ namespace OloEngine
 
         Renderer3D::EndScene();
         Renderer3D::SetWindPaused(false);
+        Renderer3D::SetWeatherPaused(false);
     }
 
     void Scene::RequestAdditionalView(const SceneViewRequest& request)

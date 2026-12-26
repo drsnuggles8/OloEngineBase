@@ -100,6 +100,9 @@ namespace OloEngine
         // that never runs — every counter reads its freshly-initialised value.
         [[nodiscard]] static u64 GetTotalInitCount();
 
+        // EmitParticles takes at most this many; a caller with more calls it again.
+        static constexpr u32 MAX_EMIT_BATCH = 4096;
+
         [[nodiscard]] bool IsInitialized() const
         {
             return m_Initialized;
@@ -156,7 +159,6 @@ namespace OloEngine
         static constexpr u32 EMIT_WORKGROUP_SIZE = 64;
         static constexpr u32 SIM_WORKGROUP_SIZE = 256;
         static constexpr u32 COMPACT_WORKGROUP_SIZE = 256;
-        static constexpr u32 MAX_EMIT_BATCH = 4096;
     };
 
 } // namespace OloEngine

@@ -32,6 +32,7 @@
 
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
+#include "TestRenderBackend.h"
 
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
@@ -48,6 +49,7 @@
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -80,6 +82,11 @@ namespace OloEngine::Tests
     class TerrainGenerationEvidenceTest : public RendererAttachedTest
     {
       protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
         void BuildScene() override
         {
             Scene& scene = GetScene();
@@ -170,7 +177,7 @@ namespace OloEngine::Tests
                 const fs::path dir = fs::path("assets") / "tests" / "visual";
                 std::error_code ec;
                 fs::create_directories(dir, ec);
-                const std::string path = (dir / ("TerrainGen_" + poseName + ".png")).string();
+                const std::string path = (dir / (TestRenderBackend::EvidenceName("TerrainGen") + poseName + ".png")).string();
                 const int wrote = ::stbi_write_png(path.c_str(), static_cast<int>(kWidth), static_cast<int>(kHeight),
                                                    4, outPixels.data(), static_cast<int>(kWidth) * 4);
                 EXPECT_NE(wrote, 0) << "stbi_write_png failed to write '" << path << "'";
@@ -277,7 +284,7 @@ namespace OloEngine::Tests
                 const fs::path dir = fs::path("assets") / "tests" / "visual";
                 std::error_code ec;
                 fs::create_directories(dir, ec);
-                ::stbi_write_png((dir / "TerrainGen_splat0.png").string().c_str(), static_cast<int>(sres),
+                ::stbi_write_png((dir / (TestRenderBackend::EvidenceName("TerrainGen") + "splat0.png")).string().c_str(), static_cast<int>(sres),
                                  static_cast<int>(sres), 4, sp0.GetData(), static_cast<int>(sres) * 4);
             }
         }
@@ -327,9 +334,11 @@ namespace OloEngine::Tests
         brush.Falloff = 0.0f;
         brush.TargetLayer = 3;
         const auto dirty = TerrainPaintBrush::Apply(*edited, brush, glm::vec3(128.0f, 0.0f, 128.0f), 256.0f, 256.0f, 1.0f);
-        edited->UploadSplatmapRegion(0, dirty.X, dirty.Y, dirty.Width, dirty.Height);
+        RunInFrame([&]()
+                   { edited->UploadSplatmapRegion(0, dirty.X, dirty.Y, dirty.Width, dirty.Height); });
         const TArray<u8> painted = weightsOf(edited);
         ASSERT_FALSE(painted == generated) << "the brush did not paint";
+        edited->MarkSplatmapsGPUModified(); // as the GPU brush leaves it: Play reads the stroke back
         const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(GetScene());
 
         Ref<Scene> editScene = GetSceneRef();
@@ -341,6 +350,77 @@ namespace OloEngine::Tests
         ASSERT_TRUE(terrainOf(*play).m_ChunkManager) << "the copy was never built";
         EXPECT_TRUE(weightsOf(terrainOf(*play).m_Material) == painted) << "Play dropped the unsaved paint";
         EXPECT_TRUE(weightsOf(edited) == painted) << "Play painted over the edit scene's material";
+
+        // A grade in Play, under the paint, then the checkpoint from before it.
+        // The graded part gets the rules' weights for the ground as it was, and
+        // the paint around it stays.
+        constexpr u32 kGradedFrom = 92; // of 192 height samples
+        constexpr u32 kGradedSize = 8;
+        const std::vector<f32> plateau(kGradedSize * kGradedSize, 0.0f);
+        RunInFrame([&]()
+                   { ASSERT_TRUE(play->EditTerrainHeights(*play->TryGetEntityWithUUID(ground), kGradedFrom, kGradedFrom, kGradedSize, kGradedSize, plateau)); });
+        RunEditorFramesOn(*play, camera, 2);
+        const TArray<u8> graded = weightsOf(terrainOf(*play).m_Material);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*play, save));
+        RunEditorFramesOn(*play, camera, 2);
+        const TArray<u8> restored = weightsOf(terrainOf(*play).m_Material);
+        ASSERT_EQ(restored.Num(), painted.Num());
+        // The refreshed part reaches a few texels past the grade; those next to
+        // its edge are left out of both counts.
+        const u32 resolution = terrainOf(*play).m_Material->GetSplatmapResolution();
+        const auto texelOf = [resolution](u32 sample)
+        { return sample * (resolution - 1) / 191u; };
+        const auto isWithin = [&texelOf](u32 texel, u32 margin)
+        { return texel >= texelOf(kGradedFrom - margin) && texel <= texelOf(kGradedFrom + kGradedSize + margin); };
+        u32 regraded = 0;
+        u32 stale = 0;
+        u32 lostPaint = 0;
+        for (u32 z = 0; z < resolution; ++z)
+        {
+            for (u32 x = 0; x < resolution; ++x)
+            {
+                const auto same = [at = (z * resolution + x) * 4](const TArray<u8>& a, const TArray<u8>& b)
+                { return std::equal(a.GetData() + at, a.GetData() + at + 4, b.GetData() + at); };
+                if (isWithin(x, 0) && isWithin(z, 0))
+                {
+                    regraded += !same(graded, generated);
+                    stale += !same(restored, generated);
+                }
+                else if (!isWithin(x, 4) || !isWithin(z, 4))
+                {
+                    lostPaint += !same(restored, painted);
+                }
+            }
+        }
+        ASSERT_GT(regraded, 0u) << "the grade did not change the weights";
+        EXPECT_EQ(stale, 0u) << "the restored ground has the weights of the later grade";
+        EXPECT_EQ(lostPaint, 0u) << "the load dropped paint beside the grade";
+
+        // The same load, and the grade is made again before the first frame, as
+        // the simulation does for a restored site.
+        TArray<f32> source = std::as_const(*terrainOf(GetScene()).m_TerrainData).GetHeightData();
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*play, save));
+        terrainOf(*play).m_TerrainData = TerrainData::FromCPUHeights(192, std::move(source));
+        ASSERT_TRUE(play->EditTerrainHeights(*play->TryGetEntityWithUUID(ground), kGradedFrom, kGradedFrom, kGradedSize, kGradedSize, plateau));
+        RunEditorFramesOn(*play, camera, 2);
+        const TArray<u8> early = weightsOf(terrainOf(*play).m_Material);
+        ASSERT_EQ(early.Num(), painted.Num());
+        u32 earlyLost = 0;
+        u32 earlyStale = 0;
+        for (u32 z = 0; z < resolution; ++z)
+        {
+            for (u32 x = 0; x < resolution; ++x)
+            {
+                const auto same = [at = (z * resolution + x) * 4](const TArray<u8>& a, const TArray<u8>& b)
+                { return std::equal(a.GetData() + at, a.GetData() + at + 4, b.GetData() + at); };
+                if (isWithin(x, 0) && isWithin(z, 0))
+                    earlyStale += !same(early, graded);
+                else if (!isWithin(x, 4) || !isWithin(z, 4))
+                    earlyLost += !same(early, painted);
+            }
+        }
+        EXPECT_EQ(earlyLost, 0u) << "a grade before the first build dropped paint beside it";
+        EXPECT_EQ(earlyStale, 0u) << "the graded part has the weights of the ungraded ground";
 
         // A checkpoint of the same ground.
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(GetScene(), save));

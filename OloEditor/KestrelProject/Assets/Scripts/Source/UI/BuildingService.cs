@@ -59,27 +59,12 @@ namespace Kestrel.UI
         public static bool ServesFood(string definitionId) =>
             definitionId == "kestrel.building.restaurant" || definitionId == "kestrel.building.hut";
 
-        /// <summary>One line on where the guests would come from.</summary>
-        public static string Reach(FoodStop stop) => stop.State switch
-        {
-            FoodStop.Reach.Open => $"Guests walk {(int)Math.Round(stop.Metres)} m from an open stop",
-            FoodStop.Reach.Closed => $"The stop {(int)Math.Round(stop.Metres)} m away is closed",
-            FoodStop.Reach.NoWayThere => $"No open way to the stop {(int)Math.Round(stop.Metres)} m away",
-            FoodStop.Reach.NoWayHome => $"No way home from the stop {(int)Math.Round(stop.Metres)} m away",
-            FoodStop.Reach.Served => $"The stop {(int)Math.Round(stop.Metres)} m away is already served",
-            _ => $"No station or piste end within {stop.Walk} m"
-        };
+        /// <summary>One line on where the guests would come from, or why none come: the module's words.</summary>
+        public static string Reach(FoodStop stop) => ProblemList.Describe(ProblemText.FoodStop, (uint)stop.State, stop.Metres);
 
         /// <summary>The build tool's verdict on a valid site, before the player pays.</summary>
-        public static string SiteHint(FoodStop stop) => stop.State switch
-        {
-            FoodStop.Reach.Open => "Valid. " + Reach(stop),
-            FoodStop.Reach.Closed => "Valid. " + Reach(stop),
-            FoodStop.Reach.NoWayThere => $"Valid, but no guests: no open way to the stop {(int)Math.Round(stop.Metres)} m away",
-            FoodStop.Reach.NoWayHome => $"Valid, but no guests: no way home from the stop {(int)Math.Round(stop.Metres)} m away",
-            FoodStop.Reach.Served => $"Valid, but no guests: the stop {(int)Math.Round(stop.Metres)} m away is already served",
-            _ => $"Valid, but no guests: no station or piste end within {stop.Walk} m"
-        };
+        public static string SiteHint(FoodStop stop) =>
+            (stop.State == FoodStop.Reach.Open || stop.State == FoodStop.Reach.Closed ? "Valid. " : "Valid, but no guests. ") + Reach(stop);
 
         /// <summary>The panel of a building that is neither a lift, a piste nor snow plant.
         /// <paramref name="stop"/> is null for a building that serves no food.</summary>

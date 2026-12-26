@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <string>
 #include <string_view>
 
 namespace OloEngine
@@ -347,6 +348,7 @@ namespace Kestrel::Guests
         NoWayThere, // open, but no open run or operated lift leads to it from an access node
         NoWayHome,  // open, but nobody who comes gets back to the access node they came in by
         Served,     // open, but its guests go to an open restaurant or hut built there earlier
+        Count,
     };
     // The network node a facility at an absolute X/Z point serves: the nearest open
     // one within kWalkMetres (the first by ID on a tie), else the nearest closed one.
@@ -359,6 +361,8 @@ namespace Kestrel::Guests
         f32 Metres = 0.0f;
     };
     [[nodiscard]] FoodStop FindFoodStop(const OloEngine::Scene& scene, f32 x, f32 z, u64 building = 0);
+    // Where its guests come from, or why none come, one short sentence.
+    [[nodiscard]] std::string Describe(FoodStopState state, f32 metres);
     // The rows of the home tables, and the row of a guest whose home is `homeNode` (a dense
     // node index), or kUnreachable: its own node's, or the one row the start valley's
     // stations share (RoutingCache::SharedHome).

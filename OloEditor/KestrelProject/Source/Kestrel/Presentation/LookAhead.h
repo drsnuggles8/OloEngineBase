@@ -1,8 +1,8 @@
 #pragma once
 
 // What people do before the clock's next ticks (issue #2182). The simulation moves
-// in ticks of a minute. At the numbered speeds a minute passes in a second or less;
-// at the watch speed it takes a minute, and people who are done with a run or a ride
+// in ticks of a minute. From speed 2 on a minute passes in two seconds or less; at the
+// watch speed it takes a minute and at speed 1 six seconds (Clock::LooksAhead), and people who are done with a run or a ride
 // would stand about until its end. So the presentation runs the coming ticks ahead,
 // on a copy of the world's simulation state that it throws away, and notes each
 // guest's record at every second it acts. The simulation does exactly the same when
@@ -11,7 +11,7 @@
 // shows at once.
 //
 // Presentation only (G-17): the world is read and never written. #1928 decides how
-// the numbered speeds look ahead or behind; this is the watch speed's.
+// the faster speeds look ahead or behind.
 
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
 #include "Kestrel/Presentation/LiftBoarding.h"

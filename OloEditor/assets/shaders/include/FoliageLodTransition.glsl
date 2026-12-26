@@ -5,12 +5,13 @@
 // stage assumptions — the same contract FoliageInstanceGeometry.glsl beside it
 // keeps, and for the same reason. EVERY consumer calls these: the beauty and
 // G-Buffer vertex stage, the impostor vertex stage, the shadow depth stage and
-// FoliageInstanceCull.comp. A stage that decided its own thinning would drop a
+// FoliagePlantMark.comp. A stage that decided its own thinning would drop a
 // plant from the colour pass and keep its shadow, which reads downstream as a
 // shadow with nothing casting it.
 //
-// The C++ header carries the full rationale — why the hash is keyed on
-// position, why the spread is centred, why the compensation inverts the
+// The per-instance draw in [0, 1) that several of these take is oloTreeDecode's Seed.
+//
+// The C++ header carries the full rationale — why the spread is centred, why the compensation inverts the
 // EFFECTIVE keep fraction rather than the raw one, and what the anti-
 // oscillation guarantee is and is not. Keep the two in step; the contract test
 // (tests/Rendering/FoliageLodTransitionContractTest.cpp) evaluates the C++
@@ -23,24 +24,6 @@
 #define OLO_FOLIAGE_MIN_KEEP_FRACTION (1.0 / 256.0)
 // Twin of FoliageLod::kMinSolidFadeWidth.
 #define OLO_FOLIAGE_MIN_SOLID_FADE_WIDTH 0.02
-
-// Deterministic per-instance draw in [0, 1) from the plant's TERRAIN-LOCAL
-// position — the same lane (a_PositionScale.xyz) the cull kernel reads, so a
-// compacted row and its source row hash identically.
-float foliageLodInstanceHash(vec3 terrainLocalPos)
-{
-    uint qx = uint(int(floor(terrainLocalPos.x * 1000.0)));
-    uint qy = uint(int(floor(terrainLocalPos.y * 1000.0)));
-    uint qz = uint(int(floor(terrainLocalPos.z * 1000.0)));
-
-    uint h = qx * 0x8DA6B343u ^ qy * 0xD8163841u ^ qz * 0xCB1AB31Fu;
-    h ^= h >> 16;
-    h *= 0x7FEB352Du;
-    h ^= h >> 15;
-    h *= 0x846CA68Bu;
-    h ^= h >> 16;
-    return float(h >> 8) * (1.0 / 16777216.0);
-}
 
 // This instance's own threshold for a transition authored at `nominal`.
 // `spread` decorrelates the layer's ring into a band (mean is still
@@ -185,6 +168,17 @@ float foliageDensityScaleAt(vec4 p0, vec4 p1, float dist)
     return foliageCoverageCompensation(keep, p1.x, p1.y);
 }
 
+// How much of a plant is drawn as it shrinks on the screen (#2093): 1 until it is within a third
+// of the least height it is drawn at, 0 from there on. `reach` is how many metres away a plant
+// one metre tall gets there, 0 = no limit. Twin of FoliageLod::ScreenSizeAlpha.
+float foliageScreenSizeAlpha(float dist, float plantHeight, float reach)
+{
+    if (!(reach > 0.0))
+        return 1.0;
+    float gone = max(reach * plantHeight, 1e-3);
+    return 1.0 - smoothstep(0.7 * gone, gone, dist);
+}
+
 // ── The solid fade (issue #2204) ─────────────────────────────────────────────
 
 // The share of the layer that has not reached its far end: 1 up to `fadeStart`,
@@ -229,6 +223,17 @@ vec2 foliageLodFadeAt(vec4 p0, vec4 p1, float hash01, float dist, float fadeStar
 float foliageFragmentFarFade(vec4 p0, float dist, float fadeStart, float viewDistance)
 {
     return foliageSolidFade(p0) ? 1.0 : 1.0 - smoothstep(fadeStart, viewDistance, dist);
+}
+
+// foliageLodFadeAt with the least size on the screen (foliageScreenSizeAlpha) in it: a plant that
+// gets too small dissolves, and under a solid fade it shrinks away like one that is thinned out.
+vec2 foliagePlantFadeAt(vec4 p0, vec4 p1, float hash01, float dist, float fadeStart, float viewDistance, float plantHeight, float reach)
+{
+    vec2 fade = foliageLodFadeAt(p0, p1, hash01, dist, fadeStart, viewDistance);
+    float shown = foliageScreenSizeAlpha(dist, plantHeight, reach);
+    if (!foliageSolidFade(p0))
+        return vec2(fade.x * shown, fade.y);
+    return vec2(shown > 0.0 ? fade.x : 0.0, fade.y * shown);
 }
 
 float foliageLodSpread(vec4 p1)

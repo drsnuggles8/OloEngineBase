@@ -1,0 +1,62 @@
+#version 450 core
+
+// Reads plants the way every foliage vertex stage does and hands them back, for
+// FoliageTreeTableShaderTest to compare with FFoliageTreeTable::Decode (issue #2092).
+
+layout(local_size_x = 64) in;
+
+#define OLO_INSTANCE_NO_FORWARD 1
+#include "../include/GPUSceneFoliage.glsl"
+
+layout(std430, binding = 17) readonly buffer Refs
+{
+    uint r_Count;
+    uint r_Refs[];
+};
+
+struct Decoded
+{
+    vec4 PositionScale;
+    vec4 PreviousPositionScale;
+    vec4 RotationHeight; // current xy, previous zw
+    vec4 TintPhase;
+    vec4 SeedFlags; // seed, resolved, previous model's x translation
+    vec4 BoxMin;    // of the plant's chunk; w = the ground normal's x
+    vec4 BoxMax; // w = the ground normal's z
+};
+
+layout(std430, binding = 15) writeonly buffer Results
+{
+    Decoded b_Decoded[];
+};
+
+void main()
+{
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= r_Count)
+        return;
+    PlantMotion plant;
+    bool resolved = resolvePlantMotion(r_Refs[index], plant);
+    Decoded result;
+    result.PositionScale = vec4(0.0);
+    result.PreviousPositionScale = vec4(0.0);
+    result.RotationHeight = vec4(0.0);
+    result.TintPhase = vec4(0.0);
+    result.SeedFlags = vec4(0.0);
+    result.BoxMin = vec4(0.0);
+    result.BoxMax = vec4(0.0);
+    if (resolved)
+    {
+        vec3 lo;
+        vec3 hi;
+        oloTreeChunkBounds(oloTreeChunk(r_Refs[index] >> 6u), lo, hi);
+        result.PositionScale = plant.positionScale;
+        result.PreviousPositionScale = plant.previousPositionScale;
+        result.RotationHeight = vec4(plant.rotationHeight, plant.previousRotationHeight);
+        result.TintPhase = vec4(plant.tint, plant.windPhase);
+        result.SeedFlags = vec4(plant.seed, 1.0, plant.previousModel[3].x, 0.0);
+        result.BoxMin = vec4(lo, plant.groundNormal.x);
+        result.BoxMax = vec4(hi, plant.groundNormal.z);
+    }
+    b_Decoded[index] = result;
+}

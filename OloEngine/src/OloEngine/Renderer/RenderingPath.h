@@ -2,6 +2,7 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Renderer/MaterialFiltering.h"
+#include "OloEngine/Renderer/MountainShadeQuality.h"
 
 #include <array>
 #include <optional>
@@ -390,6 +391,10 @@ namespace OloEngine
         // OLO_MATERIAL_ANISOTROPY reads and writes this field; it is clamped where
         // it is applied (SanitizeMaterialAnisotropy).
         u32 MaterialAnisotropy = kMaterialAnisotropyDefault;
+        // --- Shade between mountains (issue #2173) ---
+        // Drawn only for a terrain with a recipe; nothing to pay without one. The
+        // quality tier writes it.
+        MountainShadeQuality MountainShade = MountainShadeQuality::High;
         // --- Groom LOD cross-fade (issues #1612, #1628) ---
         // Frames a hand-over is dithered across: both tiers are drawn through
         // complementary per-pixel masks while the incoming one's share ramps

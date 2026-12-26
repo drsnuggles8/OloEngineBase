@@ -71,7 +71,7 @@ layout(std140, binding = 21) uniform DecalParams {
     mat4 u_InverseViewProjection; // Precomputed on CPU to avoid per-fragment inverse()
     vec4 u_DecalColor;
     vec4 u_DecalParams; // x = fadeDistance, y = normalAngleThreshold, z = receiver query, w = class pattern spacing (DecalPattern.glsl)
-    ivec4 u_DecalReceiver; // x = the one entity a ground mark covers, -1 = everything
+    ivec4 u_DecalReceiver; // x = the one entity it covers, y = the plants it leaves out, -1 = no such rule (DecalReceiverEntity.glsl)
 };
 
 #include "include/BindlessHeap.glsl"
@@ -90,6 +90,7 @@ layout(binding = 12) uniform isampler2D u_DecalSceneEntity;
 
 #include "include/DecalReceiverFacing.glsl"
 #include "include/DecalPattern.glsl"
+#include "include/DecalReceiverEntity.glsl"
 
 void main()
 {
@@ -133,13 +134,26 @@ void main()
     if (u_DecalParams.z > 0.5)
         return;
 
+    // What belongs to the ground stays on the ground: the box reaches up through whoever stands
+    // on it. Nothing asks for the entity IDs, and the slot holds none, without such a rule.
+    bool besidePlants = false;
+    int pixelOwner = v_EntityID;
+    if (u_DecalReceiver.x != -1 || u_DecalReceiver.y != -1)
+    {
+        ivec2 entityPixel = ivec2(gl_FragCoord.xy);
+        int entity = texelFetch(u_DecalSceneEntity, entityPixel, 0).r;
+        if (!oloDecalPaintsEntity(entity))
+            discard;
+        besidePlants = oloDecalBesidePlants(entity, entityPixel);
+        pixelOwner = entity;
+    }
+
     // NormalAngleThreshold (u_DecalParams.y): receivers turned too far from the
     // projection axis, such as walls under a top-down decal, are not covered.
-    if (!oloDecalCoversReceiver(dpdx, dpdy, worldPos, u_InverseDecalTransform, u_DecalParams.y))
-        discard;
-
-    // A mark on the ground stays on the ground: the box reaches up through whoever stands on it.
-    if (u_DecalReceiver.x != -1 && texelFetch(u_DecalSceneEntity, ivec2(gl_FragCoord.xy), 0).r != u_DecalReceiver.x)
+    // Beside a plant the quad spans a gap, so neither its direction nor its mip level counts.
+    if (besidePlants)
+        decalColor = textureLod(u_DecalAlbedo, decalUV, 0.0) * u_DecalColor;
+    else if (!oloDecalCoversReceiver(dpdx, dpdy, worldPos, u_InverseDecalTransform, u_DecalParams.y))
         discard;
 
     // A terrain data overlay's class pattern, in the pixels of the frame (DecalPattern.glsl).
@@ -168,9 +182,9 @@ void main()
         discard;
 
     FragColor = decalColor;
-    // A ground mark is a picture on its ground, not an object in front of it: a click there
-    // selects the ground, and the ground's selection outline has no hole (#2244).
-    EntityID = (u_DecalReceiver.x != -1) ? u_DecalReceiver.x : v_EntityID;
+    // A ground mark and a map overlay are pictures on their ground, not objects in front of it: a
+    // click there selects what they lie on, and its selection outline has no hole (#2244).
+    EntityID = pixelOwner;
 
     // Camera-motion-only velocity using the reconstructed receiver worldPos.
     // u_PrevViewProjection lives in CameraCommon.glsl (shared include above).

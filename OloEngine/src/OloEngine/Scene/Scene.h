@@ -116,6 +116,7 @@ namespace OloEngine
         struct NoiseAnimationState;
     } // namespace Animation
 
+    class AudioListener;
     namespace Audio
     {
         class AudioEventsManager;
@@ -570,6 +571,19 @@ namespace OloEngine
         // and the UI input holds them there until a step has run and the mouse button is up:
         // a button held through the resume needs a fresh press to click (issue #1759).
         void SetPaused(bool paused);
+        // A game whose own clock stands while the scene runs (the player pauses time but still
+        // builds) holds the weather's picture too: clouds and their shadows, drifting fog,
+        // precipitation, the depth of the snow cover and its tracks, wakes, foam and spray, thrown-up
+        // snow, and what the wind moves (trees, grass, water). Presentation only, not saved; a
+        // paused scene holds it anyway (#2281).
+        void SetWeatherPaused(bool paused)
+        {
+            m_WeatherPaused = paused;
+        }
+        [[nodiscard]] bool IsWeatherPaused() const
+        {
+            return m_WeatherPaused;
+        }
         // True from a resume until a simulation step has run and the UI input has seen the
         // mouse button up since the resume, in either order (see SetPaused).
         [[nodiscard]] bool HoldsUIButtons() const
@@ -803,6 +817,8 @@ namespace OloEngine
         // session). Without this shared entry point, components added after
         // OnRuntimeStart stay silent until the next InitAudioRuntime.
         void InitializeAudioSoundGraph(entt::entity entity, AudioSoundGraphComponent& sgc) const;
+        // The entity's world position, +Z axis and up axis. A sound source faces its
+        // Orientation; a listener or camera looks along the opposite direction.
         [[nodiscard]] Audio::Transform GetAudioSourceWorldPose(entt::entity entity) const;
 
         // DialogueSystem instantiation. Production code reaches this via
@@ -831,6 +847,10 @@ namespace OloEngine
         void SetRenderingEnabled(bool enabled)
         {
             m_RenderingEnabled = enabled;
+        }
+        [[nodiscard]] bool IsRenderingEnabled() const
+        {
+            return m_RenderingEnabled;
         }
         /// The animation time the last rendered frame used; -1 before the
         /// first one. An unrendered (throttled) tick leaves it alone.
@@ -1809,6 +1829,9 @@ namespace OloEngine
         void UpdateAbilities(Timestep ts);     // gameplay ability system
         void UpdateCombat(Timestep ts);        // weapon input, traces, and projectiles (post-physics)
         void UpdateAudio(Timestep ts);         // listener/source pose sync + events
+        // Places the listener: the active AudioListenerComponent, or the primary camera
+        // in a scene that has none.
+        void SyncAudioListener();
         // Particle update is split by GPU usage (issue #576): the CPU partition
         // is worker-dispatchable (Parallelizable), the GPU partition stays on the
         // game thread because it issues GL compute. UpdateParticlesPartition does
@@ -1898,6 +1921,7 @@ namespace OloEngine
         void UpdateRuntimeTick(Timestep ts);
         void UpdateRuntimeFixedTick(Timestep frameTs, f32 fixedDt);
         bool m_IsPaused = false;
+        bool m_WeatherPaused = false;
         bool m_PendingReload = false;
         // Profiler section spanning the current Play or Simulate session (0 = none).
         u32 m_SessionProfileSection = 0;
@@ -2782,6 +2806,8 @@ namespace OloEngine
         // Audio Events
         std::unique_ptr<Audio::AudioCommandRegistry> m_AudioCommandRegistry;
         std::unique_ptr<Audio::AudioEventsManager> m_AudioEventsManager;
+        Ref<AudioListener> m_CameraListener;     // the primary camera's, when no entity is the listener
+        std::optional<glm::vec3> m_ListenerCone; // inner angle, outer angle, outer gain: what the audio engine has
 
         // Gameplay event dispatcher (runtime-only; never serialized/copied)
         std::unique_ptr<GameplayEventBus> m_GameplayEventBus;

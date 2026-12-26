@@ -381,6 +381,10 @@ namespace OloEngine
         m_Params.GroundY = params.GroundY;
         m_Params.CollisionBounce = params.CollisionBounce;
         m_Params.CollisionFriction = params.CollisionFriction;
+        m_Params.WindDriftLimit = params.WindDriftLimit;
+        m_Params.EnableWrap = params.EnableWrap;
+        m_Params.WrapMin = params.WrapMin;
+        m_Params.WrapSize = params.WrapSize;
         UploadParams();
 
         u32 groups = (m_MaxParticles + SIM_WORKGROUP_SIZE - 1) / SIM_WORKGROUP_SIZE;

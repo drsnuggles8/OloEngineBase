@@ -23,6 +23,7 @@
 // pulled in; everything else is the standard library.
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Renderer/PlantEntityID.h"
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -421,6 +422,9 @@ namespace OloEngine::MCP::ProbePixel
         if (in.EntityId.Available && in.EntityId.Channels >= 1)
         {
             channels["entityID"] = Detail::Present(in.EntityId, "r", in.EntityId.I[0]);
+            // A plant writes its terrain's ID in another form (PlantEntityID.h): name the terrain too.
+            if (in.EntityId.I[0] < -1)
+                channels["entityID"]["plantsOf"] = PlantEntityID(in.EntityId.I[0]);
         }
         else
         {

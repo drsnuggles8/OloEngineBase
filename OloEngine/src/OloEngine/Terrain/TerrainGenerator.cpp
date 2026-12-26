@@ -676,7 +676,7 @@ namespace OloEngine
 
     void TerrainGenerator::GenerateSplatmap(TerrainMaterial& material, const TerrainData& data,
                                             const TArray<TerrainLayerRule>& rules, u32 splatmapResolution,
-                                            f32 worldSizeX, f32 worldSizeZ, f32 heightScale)
+                                            f32 worldSizeX, f32 worldSizeZ, f32 heightScale, const TerrainFormLayers& formLayers)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -689,13 +689,14 @@ namespace OloEngine
         const u32 res = std::clamp(splatmapResolution, 2u, kMaxTerrainResolution);
         material.InitializeCPUSplatmaps(res);
         RefreshSplatmapRegion(material, data, rules, { worldSizeX, worldSizeZ, heightScale },
-                              { 0, 0, data.GetResolution(), data.GetResolution() });
+                              { 0, 0, data.GetResolution(), data.GetResolution() }, formLayers);
         material.SetHandPainted(false);
         OLO_CORE_INFO("TerrainGenerator: Auto-assigned splatmap ({}x{}, {} rules)", res, res, rules.Num());
     }
 
     void TerrainGenerator::RefreshSplatmapRegion(TerrainMaterial& material, const TerrainData& data,
-                                                 const TArray<TerrainLayerRule>& rules, glm::vec3 extent, glm::uvec4 bounds)
+                                                 const TArray<TerrainLayerRule>& rules, glm::vec3 extent, glm::uvec4 bounds,
+                                                 const TerrainFormLayers& formLayers)
     {
         const u32 res = material.GetSplatmapResolution();
         const u32 n = data.GetResolution();
@@ -726,6 +727,7 @@ namespace OloEngine
         const auto& heights = data.GetHeightData();
         const bool noisy = std::ranges::any_of(rules, [](const TerrainLayerRule& rule)
                                                { return rule.SlopeNoiseDeg > 0.0f; });
+        const TerrainForm* const form = data.GetForm().get();
         ParallelFor("TerrainSplatRows", static_cast<i32>(z1 - z0), 16, [&](i32 row)
                     {
             const u32 z = z0 + static_cast<u32>(row);
@@ -740,10 +742,22 @@ namespace OloEngine
                 // headless coverage tests — a rule band is expressed in these
                 // degrees, so a second spelling of the conversion here would be
                 // a mirror that can drift.
-                const f32 slopeDeg = TerrainData::SampleSlopeDegrees(
-                    heights, n, nx, nz, extent.x, extent.y, extent.z);
+                f32 slopeDeg = 0.0f;
+                if (!form)
+                {
+                    slopeDeg = TerrainData::SampleSlopeDegrees(heights, n, nx, nz, extent.x, extent.y, extent.z);
+                }
+                else
+                {
+                    // The same sum the light is computed from (TerrainRelief.glsl).
+                    const glm::vec3 normal = TerrainData::SampleNormal(heights, n, nx, nz, extent.x, extent.y, extent.z);
+                    const glm::vec2 slope = -glm::vec2(normal.x, normal.z) / std::max(normal.y, 1e-4f) + form->ReliefAt(nx, nz);
+                    slopeDeg = glm::degrees(std::atan(glm::length(slope)));
+                }
 
                 EvaluateLayerWeights(h01, slopeDeg, rules, weights, noisy ? SlopeNoise(nx * extent.x, nz * extent.y) : 0.0f);
+                if (form)
+                    TerrainForm::Apply(form->SharesAt(nx, nz), formLayers, weights);
 
                 const sizet idx = (static_cast<sizet>(z) * res + x) * 4;
                 PackLayerWeights(weights, &splat0[idx], &splat1[idx]);
