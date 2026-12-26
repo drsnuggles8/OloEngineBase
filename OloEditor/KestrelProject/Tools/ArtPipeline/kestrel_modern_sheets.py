@@ -154,7 +154,7 @@ def trim_modern(rng) -> Surface:
     sheet.put("tyre", tyre(rng, *sheet.size("tyre")))
     plate(rng, sheet, "sesselbahn", ORANGE, SIGN_WHITE, [("SESSELBAHN", 0.5, 1.0)], 0.46, edge=0.0)
     plate(rng, sheet, "seats", SIGN_WHITE, ORANGE, [("4", 0.5, 1.0)], 0.62, edge=0.0)
-    plate(rng, sheet, "chairNumber", SIGN_WHITE, INK, [("27", 0.5, 1.0)], 0.46)
+    plate(rng, sheet, "chairNumber", SIGN_WHITE, INK, [], 0.46)  # blank: the game writes each chair's own number, as on the piste signs
     h, w = sheet.size("console")
     s = coat(rng, h, w, (0.300, 0.310, 0.300), 0.15)
 

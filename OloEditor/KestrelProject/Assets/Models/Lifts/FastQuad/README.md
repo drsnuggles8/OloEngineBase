@@ -32,6 +32,7 @@ A chair's way through a station, in the station's own frame (at the top z has th
 | Chair at rest | hangs plumb under the grip all the way, turns with the rail in the bend, its hanger always on the outer side |
 | Seats | y = -2.95 under the rope, 0.47 m over the ground in the station; x = -0.75, -0.25, 0.25, 0.75; the hips about 0.20 m behind the rope |
 | Bar | turns about (y -2.16, z 0.36), 99 degrees; down it lies 0.40 m over the seat; it always comes **from above** |
+| Number | the plate under the frame is **blank on purpose**: no two chairs may carry the same number. Its two faces are 0.17 m square, flat, middle at (0, -1.285), at z = 0.038 and 0.062, with an even map of the sheet's cell `chairNumber`; the game cuts the field out and writes on it, as on the [blank piste signs](../../Piste/ArrowBoard/README.md) |
 | Hood | turns about (y -2.02, z 0.14), 142 degrees; heads and knees in front of it when open, behind it when shut |
 | Get on | valley, (2.4, 0, 2.1), four abreast 0.5 m apart, looking up the line; the next chair comes from behind. The guests come in from the side, behind the chair that has just gone by |
 | Get off | top, stand up at (2.4, 0, -3.4), slide **straight on** under the hood and out on +x; the chair turns off to -x |
@@ -47,6 +48,8 @@ No maker's form, badge or name (D-009). Ours: the hood's outline and its white, 
 1.2 m/s²), the wheel as wide as the gauge, the ram's place, the hood's radius and joints, all sizes of chair and columns (measured off photographs of a lift of 1985 against the people in them).
 
 ## Rebuild
+
+Without Blender, to look at a change: [`dry_run.py`](../../../../Tools/ArtPipeline/dry/README.md).
 
 ```powershell
 blender -b --factory-startup --offline-mode --python-exit-code 1 --python build_fast_quad.py

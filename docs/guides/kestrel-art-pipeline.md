@@ -33,6 +33,8 @@ to be, with three reference assets and the budgets' reasons, in the
    (`kestrel_materials.LIBRARY`); never invent a texture beside the model. New assets use
    `Builder(finish=True)` (rounded shading on chamfers), the part kits and the
    [trim sheets](#trim-sheets). Finish with `art.run(__file__, {"<Part>": builder, ...})`.
+   While you write it, [`dry/dry_run.py`](../../OloEditor/KestrelProject/Tools/ArtPipeline/dry/README.md) builds and draws a part in seconds without Blender. It
+   shows wrong proportions and, in magenta, walls that face the wrong way.
 2. Run it with Blender 5.3 (the Steam install on the dev box):
 
    ```powershell
