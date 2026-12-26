@@ -56,6 +56,9 @@ namespace OloEngine
         // Whether the map shows single crowns. Farther out it holds the mean of the same rule.
         [[nodiscard]] static bool ShowsCrowns(glm::ivec2 square);
         [[nodiscard]] glm::ivec2 SquareOf(const TerrainTile& tile) const;
+        // Changes when the ground a tile's map is painted from does: its own heights, or which tiles
+        // lie around it when their crowns reach in.
+        [[nodiscard]] u64 StampOf(const TerrainTile& tile) const;
         // The trees outside a square whose crowns can reach into it, in the square's own metres.
         // Without them the crowns end on the line, and it shows as a pale seam.
         [[nodiscard]] ForestPlacements TreesBeyond(glm::ivec2 square) const;
@@ -210,8 +213,8 @@ namespace OloEngine
 
       private:
         std::unordered_map<u64, Ref<Texture2D>> m_Maps;
-        std::unordered_map<u64, u64> m_TileRevisions; // the height revision each tile's map was made from
-        ForestPlacements m_Beyond;                    // ForestLand::TreesBeyond of the play area, for Repaint
+        std::unordered_map<u64, u64> m_TileStamps; // ForestLand::StampOf, for each tile's map
+        ForestPlacements m_Beyond;                 // ForestLand::TreesBeyond of the play area, for Repaint
         TArray<FoliageLayer> m_Layers;
         TArray<glm::vec4> m_ResolvedTextureMeans;
         TArray<u8> m_ResolvedTextureValid;

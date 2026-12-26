@@ -1107,6 +1107,32 @@ namespace OloEngine
         return glm::ivec2(glm::round(glm::vec2(tile.WorldOrigin.x, tile.WorldOrigin.z) / glm::max(glm::vec2(m_Dimensions), glm::vec2(1.0e-3f))));
     }
 
+    u64 ForestLand::StampOf(const TerrainTile& tile) const
+    {
+        const auto ground = tile.GetTerrainData();
+        if (!ground)
+            return 0;
+        // Added up, because the streamer hands the tiles out in no fixed order.
+        constexpr u64 kMix = 0x9E3779B97F4A7C15ull;
+        u64 stamp = (ground->GetHeightRevision() + 1u) * kMix;
+        const glm::ivec2 square = SquareOf(tile);
+        if (!ShowsCrowns(square))
+            return stamp;
+        for (const auto& other : m_Tiles)
+        {
+            const auto beside = other ? other->GetTerrainData() : nullptr;
+            if (!beside || beside == ground)
+                continue;
+            const glm::ivec2 step = glm::abs(SquareOf(*other) - square);
+            if (std::max(step.x, step.y) > 1)
+                continue;
+            u64 id = beside->GetRuntimeId() * kMix;
+            id = (id ^ (id >> 29u)) * 0xBF58476D1CE4E5B9ull;
+            stamp += id ^ (id >> 32u);
+        }
+        return stamp;
+    }
+
     FoliagePlacement::MaskSnapshot ForestLand::MasksOf(glm::ivec2 square, const TerrainData& ground) const
     {
         FoliagePlacement::MaskSnapshot masks;
@@ -1421,7 +1447,7 @@ namespace OloEngine
         if (!recipe || !recipe->Forest || layers.IsEmpty())
         {
             m_Maps.clear();
-            m_TileRevisions.clear();
+            m_TileStamps.clear();
             m_Beyond.Reset();
             m_ResolvedTextureMeans.Reset();
             m_ResolvedTextureValid.Reset();
@@ -1482,7 +1508,8 @@ namespace OloEngine
         // Interior construction changes only the central map. Keep all
         // horizon uploads unless either projection crosses the rim, the
         // habitat changes, or a resolved foliage crown texture changes. A
-        // grade that moved a post a tile shares changes that tile's revision.
+        // grade that moved a post a tile shares changes that tile's stamp.
+        const ForestLand land(terrain, dimensions, layers, trees, tiles);
         const bool exterior = ReachesHorizon(clearings, dimensions);
         if (!m_Maps.contains(centreId) || (clearingChanged && (exterior || m_ClearsHorizon)) ||
             !Math::BitwiseEqual(m_Dimensions, dimensions) || !(layers == m_Layers) || !SameCrownColors(resolvedColors, m_ResolvedCrownColors) ||
@@ -1497,16 +1524,16 @@ namespace OloEngine
             for (const auto& tile : tiles)
             {
                 if (const auto data = tile ? tile->GetTerrainData() : nullptr)
-                    active.emplace(data->GetRuntimeId(), data->GetHeightRevision());
+                    active.emplace(data->GetRuntimeId(), land.StampOf(*tile));
             }
             std::erase_if(m_Maps, [this, &active](const auto& entry)
                           {
                 const auto now = active.find(entry.first);
-                const auto made = m_TileRevisions.find(entry.first);
-                return now == active.end() || made == m_TileRevisions.end() || now->second != made->second; });
+                const auto made = m_TileStamps.find(entry.first);
+                return now == active.end() || made == m_TileStamps.end() || now->second != made->second; });
         }
         m_Maps.erase(centreId);
-        std::erase_if(m_TileRevisions, [this](const auto& entry)
+        std::erase_if(m_TileStamps, [this](const auto& entry)
                       { return !m_Maps.contains(entry.first); });
         m_CentreId = centreId;
         m_Layers = layers;
@@ -1524,7 +1551,6 @@ namespace OloEngine
         m_HandoverPixelScale = -1.0f;
         ForestImage image;
         const LaunchTimeline::ScopedActivity forest(LaunchTimeline::Activity::Forest);
-        const ForestLand land(terrain, dimensions, layers, trees, tiles);
         RunForestPreparation([&]()
                              {
             m_Beyond = land.TreesBeyond({ 0, 0 });
@@ -1543,14 +1569,13 @@ namespace OloEngine
             const auto data = tile ? tile->GetTerrainData() : nullptr;
             if (data && !m_Maps.contains(data->GetRuntimeId()))
             {
-                const u64 revision = data->GetHeightRevision();
                 RunForestPreparation([&]()
                                      { image = land.Bake(land.SquareOf(*tile), m_ResolvedCrownColors); });
                 auto map = Upload(std::move(image));
                 if (!map)
                     return false;
                 m_Maps.emplace(data->GetRuntimeId(), std::move(map));
-                m_TileRevisions.insert_or_assign(data->GetRuntimeId(), revision);
+                m_TileStamps.insert_or_assign(data->GetRuntimeId(), land.StampOf(*tile));
                 ++painted;
                 bytes += static_cast<u64>(ForestLand::MapSize(land.SquareOf(*tile))) * ForestLand::MapSize(land.SquareOf(*tile)) * 16u / 3u;
             }

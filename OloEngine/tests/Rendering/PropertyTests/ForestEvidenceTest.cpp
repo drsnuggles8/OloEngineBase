@@ -1985,7 +1985,17 @@ namespace OloEngine::Tests
                        ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, trees, tiles, false));
                        EXPECT_NE(canopy.Find(centre.get()), own);
                        EXPECT_EQ(canopy.Find(west.get()), westMap);
-                       EXPECT_NE(canopy.Find(east.get()), eastMap); });
+                       EXPECT_NE(canopy.Find(east.get()), eastMap);
+
+                       // A tile that arrives beside another has crowns that reach into it.
+                       auto corner = Ref<TerrainTile>::Create();
+                       corner->WorldOrigin = { -128.0f, 0.0f, 128.0f };
+                       corner->CreateFlat(65u, 0.5f);
+                       tiles.Add(corner);
+                       const auto eastAgain = canopy.Find(east.get());
+                       ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, trees, tiles, false));
+                       EXPECT_NE(canopy.Find(west.get()), westMap);
+                       EXPECT_EQ(canopy.Find(east.get()), eastAgain); });
     }
 
     TEST_F(ForestContract, ReusedTerrainDataAddressGetsDistinctCanopyAndSourceIdentity)
