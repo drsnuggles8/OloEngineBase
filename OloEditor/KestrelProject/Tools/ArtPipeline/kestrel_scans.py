@@ -1825,6 +1825,10 @@ def bake(name: str, stage: Path) -> list[str]:
     build, seed = SETS[name]
     _loaded.clear()  # a scan takes half a gigabyte in memory
     s = build(np.random.default_rng(seed))
+    from kestrel_materials import LIBRARY
+
+    if name in LIBRARY and LIBRARY[name].sheet and LIBRARY[name].size < s.shape[0]:  # a sheet for things nobody looks at from near
+        s = s.resized(LIBRARY[name].size, LIBRARY[name].size)
     n = np.stack([-s.slope[..., 0], -s.slope[..., 1], np.ones(s.shape, np.float32)], -1)
     n /= np.linalg.norm(n, axis=-1, keepdims=True)
     small = s.resized(s.shape[0] // ORM_DIVISOR, s.shape[1] // ORM_DIVISOR)

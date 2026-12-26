@@ -18,10 +18,11 @@ ArtPipeline:
   RequireMeshImportSettings: true
   Library:
     Root: Materials/Library/
-    # A sheet takes 12 MiB: 2048-pixel colour and relief, 1024-pixel ORM. Every map in the folder counts, used or not: 255 MiB, 229 of them
-    # for buildings and slopes, 26 for the vehicles (TrimVehicle 12, eleven paints with one relief and one ORM 15) (#2147, #2353). 270 is 4.4 % of a 6 GB card.
+    # A sheet takes 12 MiB: 2048-pixel colour and relief, 1024-pixel ORM; at half that size 3. Every map in the folder counts, used or not: 255 MiB, 229 of them
+    # for buildings and slopes, 26 for the vehicles (TrimVehicle 12, eleven paints with one relief and one ORM 15) (#2147, #2353); then TrimModern 12, the ski bus's
+    # paint and the skis and lifts of the 1970s to 1990s, at half size, 8 (#2380, #2353): 275 MiB. 280 is 4.6 % of a 6 GB card.
     MaxTextureSize: 2048
-    MaxTextureMiB: 270
+    MaxTextureMiB: 280
   Kinds:
     - Kind: LiftTower
       MaxTriangles: 12000

@@ -16,14 +16,14 @@ import kestrel_modern_sheets as modern
 import kestrel_scans as scans
 import kestrel_slope_sheets as slope
 from kestrel_materials import LIBRARY, _m
-from kestrel_scans import MAP_SCALE, SHEET, SHEET_METRES, Sheet, _stack, noise
+from kestrel_scans import SHEET, SHEET_METRES, Sheet, _stack, noise
 from kestrel_slope_sheets import letters, paint, shapes, weather
 
 RED, YELLOW, ORANGE, BLUE, SKY, WHITE, BLACK, GOLD, BROWN, SILVER, GREEN = (0.700, 0.050, 0.040), (0.880, 0.690, 0.060), (0.850, 0.300, 0.030), (0.040, 0.130, 0.420), (0.180, 0.450, 0.720), (0.850, 0.845, 0.820), (0.035, 0.035, 0.040), (0.700, 0.520, 0.200), (0.230, 0.110, 0.050), (0.560, 0.570, 0.580), (0.060, 0.330, 0.170)
 DESIGNS = ("schuss", "firn", "grat", "pulver", "wedel", "sturm", "slalom", "gipfel")
 TRIMS = {"TrimSkiSeventies": _stack(*((name, 88) for name in DESIGNS), ("sole", 72), ("edge", 40), ("alloy", 56), ("black", 48), ("red", 40), ("yellow", 40))}
 scans.TRIMS.update(TRIMS)
-LIBRARY["TrimSkiSeventies"] = _m("TrimSkiSeventies", "Printed skis of the 1970s, their bases, bindings and poles", repeat=SHEET_METRES, size=SHEET * MAP_SCALE, maps="TrimSkiSeventies", scanned=True, sheet=True)
+LIBRARY["TrimSkiSeventies"] = _m("TrimSkiSeventies", "Printed skis of the 1970s, their bases, bindings and poles", repeat=SHEET_METRES, size=SHEET, maps="TrimSkiSeventies", scanned=True, sheet=True)
 
 
 def bars(h: int, w: int, *spans, slant: float = 0.0):
