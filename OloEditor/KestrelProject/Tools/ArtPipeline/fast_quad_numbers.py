@@ -1,6 +1,6 @@
 """The measures of the fast chairlift for four (#2353), in one place and without Blender: the kit builds from them, `draw_fast_quad.py` draws the sheet of
 proportions from them, and Assets/Models/Lifts/FastQuad/README.md tells the game about them. Metres, seconds; sources in
-docs/content/reference/fast-chairlift-1981.md.
+OloEditor/KestrelProject/docs/content/reference/fast-chairlift-1981.md.
 """
 
 import math
