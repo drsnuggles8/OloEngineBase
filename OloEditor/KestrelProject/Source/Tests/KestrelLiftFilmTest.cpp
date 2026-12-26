@@ -7,7 +7,7 @@
 //     set OLO_LIFT_FILM=vulkan                (or gl)
 //     set OLO_LIFT_FILM_LIFT=t_bar            (or rope_tow, single_chair, double_chair)
 //     set OLO_LIFT_FILM_STATION=valley        (or top)
-//     set OLO_LIFT_FILM_OF=attendant          (or station, the default)
+//     set OLO_LIFT_FILM_OF=attendant          (or ramp, a chairlift's; or station, the default)
 //     set OLO_LIFT_FILM_CLIP=20               (only so many seconds, at 30 pictures a second instead of 10)
 //     build-cached\GameModule\KestrelProject\Release\Kestrel-Tests.exe --gtest_filter=KestrelLiftFilm.*
 //
@@ -22,7 +22,8 @@
 // A clip goes to <lift>_<backend>_clip and plays at -framerate 30.
 //
 // Of the attendant (#1748) it films 48 seconds instead: four views of whoever works at the valley station,
-// attendant_NNNN.jpg, and from each view two stills at full size, attendant_<view>_<n>.png.
+// attendant_NNNN.jpg, and from each view two stills at full size, attendant_<view>_<n>.png. Of a chairlift's
+// snow ramp (#2332) it films 32 seconds, close by and from above over the queue's way, with six stills from each.
 
 #include "OloEnginePCH.h"
 
@@ -76,6 +77,18 @@ namespace Kestrel::Tests
         constexpr u32 kViewFrames = 120;                     // two of the attendant's rounds
         constexpr std::array<u32, 2> kStillFrames{ 55, 95 }; // the picture has settled; bars handled, and looking round
 
+        // Of a chairlift's snow ramp: from where to where in the valley station's own frame, metres above its ground.
+        struct RampView
+        {
+            std::string_view Key;
+            glm::vec3 Eye;
+            glm::vec3 Target;
+        };
+        constexpr std::array<RampView, 2> kSingleRamp{ { { "close", { 5.2f, 1.6f, 9.0f }, { 1.9f, 0.9f, 4.8f } }, { "above", { 10.0f, 5.5f, 11.0f }, { 2.8f, 0.4f, 3.6f } } } };
+        constexpr std::array<RampView, 2> kDoubleRamp{ { { "close", { 8.6f, 1.6f, 3.4f }, { 4.2f, 1.0f, 0.5f } }, { "above", { 12.0f, 5.5f, 5.0f }, { 4.8f, 0.4f, -0.8f } } } };
+        constexpr u32 kRampFrames = 160;
+        constexpr std::array<u32, 6> kRampStills{ 30, 55, 80, 105, 130, 155 };
+
         struct Filmed
         {
             std::string_view Key;
@@ -102,13 +115,15 @@ namespace Kestrel::Tests
             ASSERT_TRUE(station == "valley" || station == "top") << station;
             const i32 end = station == "valley" ? 0 : 1;
             const std::string of = Env::Get("OLO_LIFT_FILM_OF").value_or("station");
-            ASSERT_TRUE(of == "station" || of == "attendant") << of;
-            const bool portrait = of == "attendant";
+            ASSERT_TRUE(of == "station" || of == "attendant" || of == "ramp") << of;
+            const bool portrait = of == "attendant", ramp = of == "ramp", posed = portrait || ramp;
+            ASSERT_TRUE(!ramp || wanted.ends_with("chair")) << "only the chairlifts have one";
+            const auto& rampViews = wanted == "single_chair" ? kSingleRamp : kDoubleRamp;
             const auto clip = Env::GetInt("OLO_LIFT_FILM_CLIP");
             ASSERT_EQ(clip.has_value(), Env::Get("OLO_LIFT_FILM_CLIP").has_value()) << "OLO_LIFT_FILM_CLIP is a number of seconds";
-            ASSERT_TRUE(!clip || (!portrait && *clip > 0 && *clip <= 60)) << *clip << " s, of the station only";
+            ASSERT_TRUE(!clip || (!posed && *clip > 0 && *clip <= 60)) << *clip << " s, of the station only";
             const f32 step = clip ? 1.0f / 30.0f : kStep;
-            ASSERT_TRUE(!portrait || end == 0) << "the attendant works at the valley station";
+            ASSERT_TRUE(!posed || end == 0) << "the attendant and the ramp are at the valley station";
 
             VisualCaptureDevice device;
             ASSERT_NO_FATAL_FAILURE(device.Start(*mode == "vulkan", "KESTREL lift film"));
@@ -156,7 +171,7 @@ namespace Kestrel::Tests
             const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/liftfilm" / std::format("{}_{}{}", kind->Key, *mode, clip ? "_clip" : "");
             std::filesystem::create_directories(directory);
             // An older, longer film would go on after this one.
-            for (u32 i = 0; std::filesystem::remove(directory / std::format("{}_{:04}.jpg", portrait ? of : station, i)); ++i)
+            for (u32 i = 0; std::filesystem::remove(directory / std::format("{}_{:04}.jpg", posed ? of : station, i)); ++i)
             {
             }
 
@@ -183,6 +198,13 @@ namespace Kestrel::Tests
                                                   : point(cable.Top.HalfGauge, -1.0f, 1.5f);
                 Aim(*scene, camera, eye, target);
             };
+            const auto overlook = [&](const RampView& view)
+            {
+                const auto& cable = GuestCrowd::LiftFrame(*scene)->Lines.at(record);
+                const auto point = [&](const glm::vec3& at)
+                { return cable.Stations[0].PointAt({ { at.x, 0.0f, at.z }, 0.0f, 0.0f }, cable.Yaw) + glm::vec3(0.0f, at.y, 0.0f); };
+                Aim(*scene, camera, point(view.Eye), point(view.Target));
+            };
             GuestCrowd::Present(*scene, 0.0f, true);
             look();
             for (int i = 0; i < kWarmupFrames; ++i)
@@ -202,7 +224,8 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(CheckLiftModels(*scene, *GuestCrowd::LiftFrame(*scene)));
             const f64 first = GuestCrowd::PresentationSeconds(*scene);
             std::set<u64> before, boarded, off;
-            const u32 frames = portrait ? kViewFrames * static_cast<u32>(kViews.size()) : clip ? static_cast<u32>(*clip) * 30u
+            const u32 frames = portrait ? kViewFrames * static_cast<u32>(kViews.size()) : ramp ? kRampFrames * static_cast<u32>(rampViews.size())
+                                                                                      : clip   ? static_cast<u32>(*clip) * 30u
                                                                                                : kFrames;
             for (u32 i = 0; i < frames; ++i)
             {
@@ -211,6 +234,8 @@ namespace Kestrel::Tests
                 {
                     ASSERT_NO_FATAL_FAILURE(portray(view));
                 }
+                if (ramp)
+                    overlook(rampViews[i / kRampFrames]);
                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                      {
                     Show(*scene, step);
@@ -224,17 +249,19 @@ namespace Kestrel::Tests
                     else if (!before.contains(id))
                         boarded.insert(id);
                 }
-                const auto still = std::ranges::find(kStillFrames, i % kViewFrames);
-                const auto pixels = portrait && still != kStillFrames.end()
-                                        ? CaptureUIComposite(directory / std::format("attendant_{}_{}.png", view.Key, still - kStillFrames.begin() + 1))
-                                        : ReadUIComposite();
+                std::string still;
+                if (const auto at = std::ranges::find(kStillFrames, i % kViewFrames); portrait && at != kStillFrames.end())
+                    still = std::format("attendant_{}_{}.png", view.Key, at - kStillFrames.begin() + 1);
+                if (const auto at = std::ranges::find(kRampStills, i % kRampFrames); ramp && at != kRampStills.end())
+                    still = std::format("ramp_{}_{}.png", rampViews[i / kRampFrames].Key, at - kRampStills.begin() + 1);
+                const auto pixels = still.empty() ? ReadUIComposite() : CaptureUIComposite(directory / still);
                 ASSERT_FALSE(pixels.empty());
-                ASSERT_NO_FATAL_FAILURE(SaveFrame(directory / std::format("{}_{:04}.jpg", portrait ? of : station, i), pixels));
+                ASSERT_NO_FATAL_FAILURE(SaveFrame(directory / std::format("{}_{:04}.jpg", posed ? of : station, i), pixels));
             }
-            std::cout << "[LiftFilm] " << (directory / (portrait ? of : station)).string() << " frames=" << frames << " got_on=" << boarded.size() << " got_off=" << off.size()
+            std::cout << "[LiftFilm] " << (directory / (posed ? of : station)).string() << " frames=" << frames << " got_on=" << boarded.size() << " got_off=" << off.size()
                       << " attendants=" << GuestCrowd::LiftFrame(*scene)->Attendants.Num() << " looks_ahead=" << GuestCrowd::LookAheadRuns(*scene) << '\n';
             EXPECT_NEAR(GuestCrowd::PresentationSeconds(*scene) - first, frames * static_cast<f64>(step), 0.2) << "a second is a second";
-            if (!portrait && !clip) // too short to look ahead three times
+            if (!posed && !clip) // too short to look ahead three times
             {
                 EXPECT_GE(GuestCrowd::LookAheadRuns(*scene), 3u) << "the film shows what the watch speed shows";
                 EXPECT_GE(boarded.size(), 20u);
