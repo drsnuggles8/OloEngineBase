@@ -497,6 +497,47 @@ namespace Kestrel::Tests
         EXPECT_EQ(pacing.LastRunningSpeed, 0u);
     }
 
+    // The clock can stop by itself while the mountain runs for the picture. Leaving must not hide
+    // that, nor run the game past it.
+    TEST(KestrelPictureMode, AStopDuringThePictureIsStillThereAfterwards)
+    {
+        auto scene = BusyResort();
+        P::Mode mode;
+        ClockStopReport stop;
+        stop.Reason = ClockStopReason::Event;
+        stop.EventClass = ClockEventClass::SkiSeasonClose;
+        for (const u32 before : { 0u, 3u })
+        {
+            SCOPED_TRACE(before);
+            auto& pacing = Clock::Find(*scene)->Pacing;
+            pacing.Speed = before;
+            pacing.LastRunningSpeed = 3;
+            pacing.LastStop = {};
+            ASSERT_TRUE(mode.Enter(*scene, TestFolders("PictureStop")));
+            mode.SetRunning(true);
+            Play(*scene, 1);
+            ASSERT_EQ(pacing.Speed, Clock::kWatchSpeed);
+            stop.At = Clock::Now(*scene);
+            pacing.Speed = 0;
+            pacing.LastStop = stop;
+            mode.Leave();
+            Play(*scene, 1);
+            EXPECT_EQ(pacing.Speed, 0u) << "the game stands where the clock stopped";
+            EXPECT_EQ(pacing.LastStop, stop) << "and still knows why";
+            EXPECT_EQ(pacing.LastRunningSpeed, 3u);
+        }
+
+        // An older stop does not keep the speed from coming back, also when the player leaves
+        // before the clock has made a step.
+        auto& pacing = Clock::Find(*scene)->Pacing;
+        ASSERT_EQ(pacing.LastStop, stop);
+        ASSERT_TRUE(mode.Enter(*scene, TestFolders("PictureOldStop")));
+        mode.SetRunning(true);
+        mode.Leave();
+        Play(*scene, 1);
+        EXPECT_EQ(pacing.Speed, 0u) << "not the watch speed";
+    }
+
     // At five frames a second a film takes as long as the player set, and the keys still move the
     // camera no further in one frame than a tenth of a second would.
     TEST(KestrelPictureMode, AFilmTakesItsTimeHoweverSlowTheFramesAre)
