@@ -70,14 +70,15 @@ vec3 oloImpostorRestPoint()
 // impostor is lit as one open surface and gets no shadow finer than a tree, so a stand
 // without this is one flat colour. The sun goes first and the sky last, so what is
 // left is blue; it shows on snow. Fades in where the real shadows blur out.
-// x: 0 at the foot of the crown to 1 near its top. y: how far the fade has come.
-vec2 oloImpostorCrownHeight()
+// x: 0 at height 0 on the stem to 1 near the top of the plant's sphere. y: how far the fade has come.
+// `middle`: the height in metres at v_PivotWorld, which is the MIDDLE of the plant at rest and not its foot.
+vec2 oloImpostorCrownHeight(float middle)
 {
     vec3 eye = u_CameraPosition - oloImpostorRestPoint();
     float dist = length(eye);
     vec3 V = eye / max(dist, 1e-3);
     vec3 up = vec3(0.0, 1.0, 0.0) - V * V.y; // the stem's direction on the card
-    float along = dot(oloImpostorRestPoint() - v_PivotWorld, up) / max(dot(up, up), 0.04); // height on the stem
+    float along = middle + dot(oloImpostorRestPoint() - v_PivotWorld, up) / max(dot(up, up), 0.04); // height on the stem
     return vec2(smoothstep(0.10, 0.80, along / max(2.0 * v_Radius, 1e-3)), smoothstep(100.0, 320.0, dist));
 }
 
@@ -85,17 +86,21 @@ vec2 oloImpostorCrownHeight()
 // dark as a green one, and tinted by a sky that is blue already, turns navy in the shade.
 vec3 oloImpostorCrownShade(float snowLoad)
 {
-    vec2 crown = oloImpostorCrownHeight();
+    // From the foot up: counted from the middle, nearly the whole crown was as dark as its foot, and
+    // a sunlit tree blue-grey (#2345). The anchor is in the bake's units, as Params1.y, the radius, is.
+    vec2 crown = oloImpostorCrownHeight(v_Radius * u_ImpostorAnchor.y / max(u_ImpostorParams1.y, 1e-4));
     vec3 foot = mix(vec3(0.34, 0.39, 0.46), vec3(0.80, 0.82, 0.82), clamp(1.4 * snowLoad, 0.0, 1.0));
     return mix(vec3(1.0), mix(foot, vec3(1.0), crown.x), crown.y);
 }
 
 // Where a far crown keeps its snow. Single boughs are smaller than a pixel there and
 // average to one grey, so what still shows takes over: more on the open top, dark needles
-// low down, lumps a few boughs wide, and no two trees alike. The mean stays about 1.
+// low down, lumps a few boughs wide, and no two trees alike. Counted from the middle up, so
+// about half of `cover` is left: from above that is what the near trees show, and from the foot
+// up it was too white (#2345).
 float oloImpostorCrownSnow(float cover, float lump, float tree)
 {
-    vec2 crown = oloImpostorCrownHeight();
+    vec2 crown = oloImpostorCrownHeight(0.0);
     float share = mix(0.45, 2.10, crown.x) * mix(0.55, 1.45, lump) * mix(0.70, 1.30, tree);
     return min(cover * mix(1.0, share, crown.y), 0.92);
 }
