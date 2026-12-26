@@ -160,9 +160,10 @@ namespace Kestrel::Tests
                 covers(0, { valley.Path.At(at).At.x, valley.Path.At(at).At.z }, 0.3f, "the way in");
             for (f32 at = 0.0f; at <= summit.Path.Length(); at += 0.2f)
             {
-                // Until they turn aside they are on the lift's own track, where they were towed (its corridor).
+                // The rope tow's riders let go below the cleared ground. As long as they are within the line's
+                // corridor (2 m to either side) they need no more room than the riders it tows there.
                 const auto place = summit.Path.At(at).At;
-                if (summit.Type != LB::Kind::RopeTow || place.x > 1.7f)
+                if (summit.Type != LB::Kind::RopeTow || place.z > -3.6f || place.x + 0.3f > 2.0f)
                     covers(1, { place.x, place.z }, 0.3f, "the way out");
             }
             covers(1, { summit.Clear.x, summit.Clear.z }, 1.0f, "where that ends");
@@ -896,8 +897,8 @@ namespace Kestrel::Tests
         const auto summit = LB::PlanSummit(tow, 0.9f);
         EXPECT_LT(summit.Release, *summit.Notice - 1.9f) << "1 m cannot be seen (#2284)";
         EXPECT_LT(LB::Leaving(summit, 1, 0, LB::kHandOpenSeconds).Place.Yaw, glm::radians(3.0f)) << "turns while the hand still holds on";
-        // The machine hands the rider over UnloadSeconds after the top (LiftTypes.olocontent). An uneven
-        // slope's longer rope brings them to the top a little after that is counted from.
+        // The machine hands the rider over UnloadSeconds after the top (LiftTypes.olocontent). The reserve is for a
+        // rope longer than the ride is counted from; on very uneven ground the last of the slide is after the handover.
         EXPECT_LT(summit.ExitSeconds(), 3.0f - summit.Release / summit.RopeSpeed - 0.75f) << "handed over while still sliding";
         constexpr f32 wheel = 0.99f, tips = 1.1f, tails = -0.85f;       // build_rope_tow.py; the skis from the boots
         constexpr glm::vec2 cord(1.72f, -0.80f), board(1.625f, 2.375f); // the cord's outer post; the notice from side to side

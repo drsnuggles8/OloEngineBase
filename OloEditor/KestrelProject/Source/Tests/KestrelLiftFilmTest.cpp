@@ -105,6 +105,7 @@ namespace Kestrel::Tests
             ASSERT_TRUE(of == "station" || of == "attendant") << of;
             const bool portrait = of == "attendant";
             const auto clip = Env::GetInt("OLO_LIFT_FILM_CLIP");
+            ASSERT_EQ(clip.has_value(), Env::Get("OLO_LIFT_FILM_CLIP").has_value()) << "OLO_LIFT_FILM_CLIP is a number of seconds";
             ASSERT_TRUE(!clip || (!portrait && *clip > 0 && *clip <= 60)) << *clip << " s, of the station only";
             const f32 step = clip ? 1.0f / 30.0f : kStep;
             ASSERT_TRUE(!portrait || end == 0) << "the attendant works at the valley station";
@@ -154,6 +155,10 @@ namespace Kestrel::Tests
 
             const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/liftfilm" / std::format("{}_{}{}", kind->Key, *mode, clip ? "_clip" : "");
             std::filesystem::create_directories(directory);
+            // An older, longer film would go on after this one.
+            for (u32 i = 0; std::filesystem::remove(directory / std::format("{}_{:04}.jpg", portrait ? of : station, i)); ++i)
+            {
+            }
 
             GuestCrowd::Present(*scene, 0.0f, true);
             ASSERT_NE(GuestCrowd::LiftFrame(*scene), nullptr);
