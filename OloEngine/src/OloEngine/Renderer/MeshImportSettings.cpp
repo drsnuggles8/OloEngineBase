@@ -28,7 +28,7 @@ namespace OloEngine
         for (const FString& name : SoakingMaterials)
         {
             bool found = false;
-            for (const Ref<Material>& material : materials)
+            for (Ref<Material> material : materials)
             {
                 if (material && material->GetName() == name)
                 {

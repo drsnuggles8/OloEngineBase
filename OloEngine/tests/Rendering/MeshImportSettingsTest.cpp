@@ -43,7 +43,7 @@ namespace
 
     TEST(MeshImportSettings, MarksTheMaterialsThatSoakAndMissesNoName)
     {
-        const std::array materials{ Ref<Material>::Create(), Ref<Material>::Create() };
+        std::array materials{ Ref<Material>::Create(), Ref<Material>::Create() };
         materials[0]->SetName("GravelYard");
         materials[1]->SetName("RubbleStone");
         MeshImportSettings settings;
