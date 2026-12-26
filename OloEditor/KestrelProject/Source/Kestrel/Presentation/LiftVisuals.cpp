@@ -6,6 +6,7 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
@@ -45,6 +46,8 @@ namespace Kestrel::LiftVisuals
         // How high above the snow a rider has the rope tow's handle, and the T-bar: between bar and hand.
         constexpr f32 kHandleMetres = 0.80f;
         constexpr f32 kBarMetres = 0.95f;
+        // The ends of the T-bar's bar hang this much below its middle, where a hand has them.
+        constexpr f32 kBarEndDroop = 0.016f;
         // The symbol over a station, in pixels of a 1080-line view at 100 % text.
         constexpr f32 kSymbolPx = 28.0f;
         constexpr glm::vec4 kSymbolPlate{ 0.07f, 0.09f, 0.13f, 0.90f };
@@ -934,7 +937,6 @@ namespace Kestrel::LiftVisuals
             pose.Lift = line.Lift;
             pose.Seat = seat;
             pose.Delivery = delivery;
-            line.LastBoarded = std::min(line.LastBoarded, std::max(age, 0.0));
             const f32 across = line.Tow ? 0.29f : (line.Machine.CarrierCapacity > 1 ? (seat == 0 ? -0.28f : 0.28f) : 0.0f);
             // Chair clip pelvis 0.595 above the root, slats 1.89 below the grip.
             const f32 forward = line.Bottom.CarrierForward;
@@ -944,6 +946,12 @@ namespace Kestrel::LiftVisuals
             const f64 distance = line.Travel + static_cast<f64>(cycles) * pitch;
             const f64 topDistance = line.Rope.Outgoing() / line.ArcScale;
             pose.Since = distance / speed;
+            // By the carrier itself: `age` can be off by part of a second after a tick.
+            if (pose.Since >= 0.0 && pose.Since < line.LastBoarded)
+            {
+                line.LastBoarded = pose.Since;
+                line.LastGrip = id;
+            }
             pose.FromTop = static_cast<f32>((distance - topDistance) * line.ArcScale) + forward;
             if (line.Bottom.Type == LiftBoarding::Kind::TBar)
             {
@@ -1179,6 +1187,16 @@ namespace Kestrel::LiftVisuals
                         // slides up behind the drum and the cable shrinks to nothing, not below.
                         const f32 full = frame[3].y - GroundAt(line, glm::vec3(frame[3])) - 0.83f - kBarDrop;
                         paid = glm::mix(std::min(full, 0.0f), full, held);
+                        if (line.Handed.Grip == i && line.Handed.Weight > 0.0f)
+                        {
+                            // Turned about the grip and paid out so that its end is in the hand.
+                            const glm::vec3 to = glm::transpose(glm::mat3(frame)) * (line.Handed.End - glm::vec3(frame[3]));
+                            constexpr f32 out = LiftBoarding::kBarEndAcross;
+                            const f32 down = std::sqrt(std::max(to.x * to.x + to.y * to.y - out * out, 0.0f));
+                            const f32 roll = std::remainder(std::atan2(to.y, to.x) - std::atan2(-down, -out), 2.0f * std::numbers::pi_v<f32>);
+                            frame = glm::rotate(frame, line.Handed.Weight * roll, glm::vec3(0, 0, 1));
+                            paid = glm::mix(paid, down - kBarDrop - kBarEndDroop, line.Handed.Weight);
+                        }
                     }
                     auto cable = glm::translate(frame, glm::vec3(0, -cableTop, 0));
                     cable = glm::scale(cable, glm::vec3(1, std::max(0.01f, 1.0f + paid / (cableEnd - cableTop)), 1));
@@ -1322,7 +1340,7 @@ namespace Kestrel::LiftVisuals
 
         // The operator, while the lift takes riders. A lift the test fixtures run
         // without staff has nobody to show.
-        void ShowAttendant(World& world, const Line& line, const Lifts::Lift& lift)
+        void ShowAttendant(World& world, Line& line, const Lifts::Lift& lift)
         {
             if (!line.Near || lift.OperatorSlot == 0 || !Lifts::ServesQueue(line.Status.State))
                 return;
@@ -1338,7 +1356,20 @@ namespace Kestrel::LiftVisuals
             attendant.Position = line.Stations[0].PointAt(stance, line.Yaw);
             attendant.Snow = line.Stations[0].NormalAt(stance, line.Yaw);
             attendant.Yaw = line.Yaw + line.Bottom.AttendantYaw;
-            attendant.Share = LiftBoarding::AttendantShare(line.Bottom, line.LastBoarded, until, line.RiderTime);
+            // The carriers come one place further round each time, and so does what is done after them.
+            attendant.Doing = LiftBoarding::AttendantDuty(line.Bottom, line.LastBoarded, until, line.RiderTime, static_cast<u64>(std::max(line.LastGrip, 0)));
+            if (attendant.Doing.What == LiftBoarding::Duty::Work::HandsBar && line.LastGrip >= 0)
+            {
+                // The clip's hand goes one way; what differs from station to station (the snow under the bar and
+                // under the attendant, the wind in the cable) is made up for by the bar.
+                const auto held = LiftBoarding::BarInHand(attendant.Doing.Share);
+                GuestCrowd::Proxy body;
+                body.Position = attendant.Position;
+                body.Yaw = attendant.Yaw;
+                body.Ground = attendant.Snow;
+                body.Upright = 1.0f;
+                line.Handed = { line.LastGrip, GuestCrowd::BodyPoint(body, held.End), held.Weight };
+            }
             world.Attendants.Add(attendant);
         }
     } // namespace
@@ -1545,6 +1576,8 @@ namespace Kestrel::LiftVisuals
                 line.HandAt.Init(0.0f, line.Grips.Num());
                 line.Loaded.Init(0.0f, line.Grips.Num());
                 line.LastBoarded = 1.0e9;
+                line.LastGrip = -1;
+                line.Handed = {};
                 line.Leaving.Reset();
                 line.Foreseen = false;
                 if (lift)
@@ -1616,6 +1649,7 @@ namespace Kestrel::LiftVisuals
             case Lifts::StopCause::NoOperators:
             case Lifts::StopCause::UnknownType:
             case Lifts::StopCause::LineRebound:
+            case Lifts::StopCause::Count:
                 break;
         }
         return Attention::Fault;

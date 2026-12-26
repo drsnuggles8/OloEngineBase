@@ -3,6 +3,7 @@
 // Headless 1920x1080 captures of the ski patrol at work (#1857) on the real start scene: First
 // Descent's tow and piste, a ski school beside them (#1859) and one winter morning's guests.
 //   Posts         the crew at the head of the lift, the piste's details with its sweep and crew
+//   Pointer       the pointer over one of them: who it is and why they stand there (#2284)
 //   ValleyRescue  nobody hired and somebody hurt: the casualty on the piste, the feed's countdown
 //   HelpIsThere   a patroller beside a casualty
 //   Resort        the same with the piste around it
@@ -34,6 +35,7 @@
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Core/SyntheticInput.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/SceneSerializer.h"
@@ -90,6 +92,7 @@ namespace Kestrel::Tests
             Ref<Scene>& Target;
             ~StopRuntimeOnExit()
             {
+                SyntheticInput::Reset();
                 Target->OnRuntimeStop();
             }
         } stopRuntime{ scene };
@@ -209,7 +212,7 @@ namespace Kestrel::Tests
             return std::nullopt;
         };
         // Selects the piste (stage 4: with its details; 8: its summary) and looks at `spot`.
-        const auto capture = [&](std::string_view view, i32 stage, glm::vec2 spot, f32 distance)
+        const auto capture = [&](std::string_view view, i32 stage, glm::vec2 spot, f32 distance, std::optional<glm::vec3> pointAt = std::nullopt)
         {
             SCOPED_TRACE(view);
             u64 selected = piste;
@@ -235,6 +238,8 @@ namespace Kestrel::Tests
             for (int i = 0; i < 90; ++i) // until the exposure has settled on the new view
             {
                 aim();
+                if (const auto pixel = pointAt ? PixelOf(*scene, *pointAt) : std::nullopt)
+                    SyntheticInput::SetMousePosition(*pixel);
                 device.Frame([&]
                              {
                     GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
@@ -259,6 +264,22 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(capture("Posts", 4, top, 45.0f));
         ASSERT_EQ(patrol.Crew.Num(), 3);
         EXPECT_EQ(patrollersNear(top, 25.0f, false), 3u) << "the crew stands by at the head of the lift";
+
+        std::optional<glm::vec3> guard;
+        for (const auto& body : GuestCrowd::Members(*scene))
+        {
+            for (const auto& member : body)
+            {
+                if (member.StableID == GuestCrowd::kPatrolMember)
+                    guard = scene->RebasedToAbsolute(glm::vec3(member.Transform[3])) + glm::vec3(0.0f, 1.0f, 0.0f);
+            }
+        }
+        ASSERT_TRUE(guard);
+        ASSERT_NO_FATAL_FAILURE(capture("Pointer", 8, { guard->x, guard->z }, 22.0f, guard));
+        Entity label = scene->FindEntityByName("Run Hover Text");
+        ASSERT_TRUE(label);
+        EXPECT_EQ(label.GetComponent<UITextComponent>().m_Text, "Ski patroller\nStands by here until somebody is hurt") << "the HUD's label at the pointer";
+        SyntheticInput::Reset();
 
         ASSERT_NO_FATAL_FAILURE(hire(0));
         ASSERT_NO_FATAL_FAILURE(runUntil(Clock::Now(*scene) + 60));

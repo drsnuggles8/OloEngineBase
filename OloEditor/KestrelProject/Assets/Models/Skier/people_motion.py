@@ -471,20 +471,31 @@ def stop_signal(phase, attendant):
     return held if phase <= .76 else poses(phase, (.76, held), (.86, halfway), (1, attendant))
 
 
-HANDLES = (.290, .850, -.230)  # the rescue sled's front handles, for its left one
+HANDLES = (.290, .800, -.230)  # the rescue sled's front handles, for its left one
 
 
 def sled(phase):
     """A patroller on skis in front of the rescue sled, a handle in each hand behind the hips: a wide braking plough that
-    takes up the load as it pushes, and a look back at whoever lies in it."""
+    takes up the load as it pushes, and a look back at whoever lies in it. The poles are on the sled."""
     push = ripple(phase, (1, 1.0, .0), (2, .5, .35), (3, .3, .7))
     late = ripple(phase - .06, (1, 1.0, .0), (2, .5, .35), (3, .3, .7))
     back = pulse(phase, .44, .54, .66, .78)
     x, y, z = HANDLES
     leg = Leg(x=.330 + .010 * push, yaw=-.275 - .020 * push, edge=-.24 - .05 * push, knee=-.22)
     arm = Arm(hx=x, hy=y + .010 * late, hz=z + .014 * late, hold=1, px=.30, py=-.62, pz=-.72, elbow=.05)
-    return Style(height=.778 - .026 * push, x=.014 * ripple(phase, (1, 1, .3)), z=-.120 - .012 * push, hip_pitch=.10, pitch=.20 + .06 * late, roll=.03 * ripple(phase, (1, 1, .4)), yaw=-.15 * back, nod=.10 - .06 * back, look=-1.05 * back, tilt=-.06 * back,
+    return Style(height=.778 - .026 * push, x=.014 * ripple(phase, (1, 1, .3)), z=-.120 - .012 * push, hip_pitch=.10, pitch=.20 + .06 * late, roll=.03 * ripple(phase, (1, 1, .4)), yaw=-.15 * back, nod=.10 - .06 * back, look=-1.05 * back, tilt=-.06 * back, towed=1,
                  left=leg.but(z=.010), right=leg.but(z=-.015).mirror(), left_arm=arm, right_arm=arm.mirror())
+
+
+def on_sled(phase):
+    """Whoever the patrol brings down, on the back on the sled's floor (y = 0): the gloves on the belly, the feet ahead,
+    skis and poles strapped to its sides. Breathes, and lifts the head once to look where it goes."""
+    breath = sin(tau * 2 * phase)
+    looks = pulse(phase, .30, .42, .56, .70)
+    arm = Arm(hx=.075, hy=.340 + .008 * breath, hz=-.190, hold=1, slack=1, close=.6, elbow=.12)
+    leg = Leg(x=.085, y=.015, z=.830, yaw=.16, tip=1.25)
+    return Style(height=.184, z=-.040, hip_pitch=-1.55, pitch=-1.52 + .008 * breath + .05 * looks, nod=-1.38 + .62 * looks, look=.10 - .16 * looks, boots=1, stowed=1,
+                 left=leg, right=leg.but(yaw=.10).mirror(), left_arm=arm, right_arm=arm.but(hz=-.150, hy=.350 + .008 * breath).mirror())
 
 
 def instruct(phase, still):

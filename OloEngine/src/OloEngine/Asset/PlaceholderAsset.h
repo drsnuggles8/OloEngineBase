@@ -160,6 +160,14 @@ namespace OloEngine
         static Ref<Asset> GetPlaceholderAsset(AssetType type);
 
         /**
+         * @brief Whether a placeholder of this type made now may be kept in a cache. A texture,
+         * material or mesh one made without a graphics device holds no GPU object; kept, it would
+         * stay empty after a device came up. The other types hold nothing for the GPU and are kept.
+         * Every cache of placeholders asks this (this manager's, and an asset manager's loaded assets).
+         */
+        static bool MayKeepPlaceholder(AssetType type);
+
+        /**
          * @brief Check if an asset is a placeholder
          * @param asset Asset to check
          * @return True if the asset is a placeholder

@@ -49,7 +49,9 @@ namespace
     // The parts of Assets/ a spec can reference: models, the material library and the register.
     fs::path StageProject(std::string_view label)
     {
-        const fs::path project = OloEngine::Tests::TempDir(label) / "KestrelProject";
+        const fs::path dir = OloEngine::Tests::TempDir(label);
+        OloEngine::Tests::RemoveAtTestEnd(dir); // about 0.4 GB a copy, and there are about a hundred cases
+        const fs::path project = dir / "KestrelProject";
         for (const char* sub : { "Models", "Materials", "Credits" })
         {
             fs::create_directories(project / "Assets" / sub);

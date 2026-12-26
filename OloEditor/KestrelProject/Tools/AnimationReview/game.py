@@ -295,24 +295,47 @@ class Way:
 def _lifts():
     g = .9
     tow = dict(kind="RopeTow", g=g, seats=1, speed=2.5, spacing=15.0, queue=[(g + .42, -1.4), (g + .60, -3.2), (g + 1.90, -6.5), (g + 1.90, -400)],
-               path=[(g + .42, 0, -1.4, 0), (g + .42, 0, 1.2, 0), (g + 1.05, 0, 2.6, 0)], mark=(g, 0, 2.2, 0), forward=-.26, take=1.0, helper=(g - .75, 0, 2.5, 0), release=-3.2,
-               out=[(g + .29, 0, -3.2, 0), (g + .29, 0, -2.2, 0), (g + 1.0, 0, -1.55, 0), (g + 3.0, 0, -1.3, 0)], hold=.80)
+               path=[(g + .42, 0, -1.4, 0), (g + .42, 0, 1.2, 0), (g + 1.05, 0, 2.6, 0)], mark=(g, 0, 2.2, 0), forward=-.26, take=1.0, helper=(g - .75, 0, 2.5, 0), release=-5.1, straight=1.35,
+               out=[(g + .29, 0, -5.1, 0), (g + .29, 0, -3.7, 0), (g + 2.1, 0, -3.0, 0), (g + 3.0, 0, -.8, 0)], hold=.80)
     g = 1.5
     bar = dict(kind="TBar", g=g, seats=2, speed=3.0, spacing=24.0, queue=[(g + .25, -1.2), (g + .60, -2.4), (g + 1.10, -3.6), (g + 2.10, -6.5), (g + 2.10, -400)],
-               path=[(g + .25, 0, -1.2, 0), (g + .20, 0, .6, 0), (g + .85, 0, g + .6, 0)], mark=(g, 0, g + .8, 0), forward=.12, take=1.2, helper=(g - .95, 0, g + .4, 0), release=-1.2,
-               out=[(g, 0, -1.2, 0), (g, 0, .2, 0), (g + 1.1, 0, .85, 0), (g + 3.2, 0, 1.1, 0)], hold=.95)
+               path=[(g + .25, 0, -1.2, 0), (g + .20, 0, .6, 0), (g + .85, 0, g + .6, 0)], mark=(g, 0, g + .8, 0), forward=.12, take=1.2, helper=(g - .95, 0, g + .4, 0), release=-3.1, straight=2.9,
+               out=[(g, 0, -3.1, 0), (g, 0, .2, 0), (g + 1.1, 0, .85, 0), (g + 3.2, 0, 1.1, 0)], hold=.95)
     g = 1.2
     one = dict(kind="SingleChair", g=g, seats=1, speed=2.0, spacing=15.0, queue=[(3.3, 5.0), (3.6, 2.0), (4.4, -3.0), (4.4, -400)],
-               path=[(3.3, 0, 5.0, 0), (1.9, 0, 5.2, 0), (1.75, .62, 4.1, 1), (1.85, .62, 2.7, 1)], mark=(g, .62, 2.5, 1), forward=-.42, take=.8, helper=(.45, .62, 3.3, 1), release=-3.5,
-               out=[(g, .62, -3.5, 1), (g + .2, .62, -3.2, 1), (2.55, .62, -3.12, 1), (4.7, 0, -3.12, 0), (6.2, 0, -3.1, 0)], rope=3.2, hold=0)
+               path=[(3.3, 0, 5.0, 0), (1.9, 0, 5.2, 0), (1.75, .62, 4.1, 1), (1.85, .62, 2.7, 1)], mark=(g, .62, 2.5, 1), forward=-.42, take=.8, helper=(.45, .62, 3.3, 1), release=-4.1, straight=1.1,
+               out=[(g, .62, -4.1, 1), (g, .62, -3.0, 1), (1.42, .62, -2.5, 1), (1.9, .62, -2.2, 1), (2.7, .62, -2.1, 1), (4.7, 0, -2.1, 0), (5.9, 0, -2.1, 0)], rope=3.2, hold=0)
     g = 2.1
-    two = dict(kind="DoubleChair", g=g, seats=2, speed=2.2, spacing=18.0, queue=[(4.9, .4), (5.3, -1.6), (6.4, -5.0), (6.4, -400)],
-               path=[(4.9, 0, .4, 0), (4.2, 0, .73, 0), (3.4, .46, .73, 1), (2.6, .46, .80, 1), (2.6, 1.06, 1.50, 1), (2.75, 1.06, 2.10, 1)], mark=(g, 1.06, 2.3, 1), forward=-.42, take=.8,
-               helper=(1.25, 1.06, 3.0, 1), release=-2.6, out=[(g, 1.06, -2.6, 1), (g + .2, 1.06, -2.2, 1), (3.4, 1.06, -2.08, 1), (5.95, 0, -2.08, 0), (7.4, 0, -2.0, 0)], rope=3.6, hold=0)
+    two = dict(kind="DoubleChair", g=g, seats=2, speed=2.2, spacing=18.0, queue=[(5.05, -.55), (5.3, -1.6), (6.4, -5.0), (6.4, -400)],
+               path=[(5.05, 0, -.55, 0), (4.85, 0, .5, 0), (4.2, 0, .73, 0), (3.4, .46, .73, 1), (2.6, .46, .80, 1), (2.6, 1.06, 1.50, 1), (2.75, 1.06, 2.10, 1)], mark=(g, 1.06, 2.3, 1), forward=-.42, take=.8,
+               helper=(1.25, 1.06, 3.0, 1), release=-3.4, straight=1.0,
+               out=[(g, 1.06, -3.4, 1), (g, 1.06, -2.4, 1), (2.32, 1.06, -1.95, 1), (2.8, 1.06, -1.7, 1), (3.5, 1.06, -1.65, 1), (5.95, 0, -1.65, 0), (7.4, 0, -1.65, 0)], rope=3.6, hold=0)
     return {row["kind"]: row for row in (tow, bar, one, two)}
 
 
 LIFTS = _lifts()
+
+
+def on_mark(lift, seat, share):
+    """AcrossOnMark: `share` of getting on, two stand a little further out until their inner arms are by the hip."""
+    across = seat_across(lift, seat)
+    return across + (.14 * (1 if across > 0 else -1) * (1 - ease(2 * share)) if lift["seats"] > 1 else 0)
+
+
+STRIDE = 1.8  # kStride
+
+
+def step_phase(ahead):
+    """StepPhase: one step a place in the row, with the left and the right ski in turn."""
+    return (-.5 * ahead) % 1
+
+
+def steadily(x):
+    """Steadily: at one pace, but for a fifth of the time at either end."""
+    x = clamp(x)
+    end = min(x, 1 - x)
+    gone = 1.25 * (.5 * end * end / .2 if end < .2 else end - .1)
+    return gone if x < .5 else 1 - gone
 
 
 def seat_across(lift, seat):
@@ -385,13 +408,13 @@ class Valley:
         self.queue, self.path = Way([(x, 0, z, 0) for x, z in lift["queue"]]), Way(lift["path"])
         self.interval = lift["spacing"] / lift["speed"]
         self.reach = .5 * lift["speed"] * lift["take"]
-        lead = 3.6 + (self.path.length + 1) / 1.1
+        lead = 4.6 + (self.path.length + 1) / 1.1
         self.passes = [first_pass + self.interval * (k // self.seats) for k in range(people)]
         self.leaves = [p - lead + (.7 if k % self.seats else 0) for k, p in enumerate(self.passes)]
 
     @staticmethod
     def wave(behind):
-        return min(2.6, .12 * behind)
+        return min(2.6, .2 * behind)
 
     def ahead(self, k, t):
         left = float(k)
@@ -415,13 +438,13 @@ class Valley:
         widened = ease((ahead - 2) / 8)
         look = unit(person, 21), unit(person, 22)
         untidy = clamp(.5 * ahead)
-        across = mix(-spread if k % 2 == 0 else spread, .95 * (-1.5, .5, -.5, 1.5)[k % 4], widened) + untidy * .24 * (look[0] - .5)
+        across = mix(-spread if k % 2 == 0 else spread, .95 * (-1.5, .5, -.5, 1.5)[k % 4] + (-.24 if k // 4 % 2 == 0 else .24), widened) + untidy * .14 * (look[0] - .5)
         head, tail, x = 1.6 / min(self.seats, 2), .4, clamp((ahead - 2) / 8)
         distance = head * ahead + (tail - head) * (8 * (x ** 3 - .5 * x ** 4) + max(ahead - 10, 0)) + untidy * .24 * (look[1] - .5)
         at, yaw = self.queue.at(distance)
         yaw += pi
         at = at + (across * cos(yaw), 0, -across * sin(yaw), 0)
-        return at, remainder(yaw + untidy * .35 * (.5 * (look[0] + look[1]) - .5), tau)
+        return at, remainder(yaw + untidy * .22 * (.5 * (look[0] + look[1]) - .5), tau)
 
     def talk(self, k, time):
         """TalkIn for a row of four whose two inner ones have stood long enough: (start, scene, 0) near this second."""
@@ -445,7 +468,7 @@ class Valley:
             at, yaw = self.place(k, ahead)
             step = ahead - floor(ahead)
             if 1e-4 < step < 1 - 1e-4:
-                return Moment(at[:3], yaw, "Shuffle", 1 - step)
+                return Moment(at[:3], yaw, "Shuffle", step_phase(ahead))
             scene, free = (*episode(person, t)[:2], 0), True
             for talk in self.talk(k, t):
                 if not talk[0] <= t < talk[0] + 3:
@@ -461,29 +484,33 @@ class Valley:
             return Moment(at[:3], yaw, *idle(person, t))
         side = 0 if self.seats == 1 else -1 if k % 2 == 0 else 1
         left = self.ahead(k, self.leaves[k])
-        arrive, step_in = self.passes[k] - 3.6 + (.7 if seat else 0), self.passes[k] - 2.6
+        arrive, step_in = self.passes[k] - 4.6 + (.7 if seat else 0), self.passes[k] - 3.8
         nose = np.array([0, 0, -side * .45, 0])
 
         def abreast(at, yaw, w):
-            return at + (side * .3 * w * cos(yaw), 0, -side * .3 * w * sin(yaw), 0)
+            return at + (side * .42 * w * cos(yaw), 0, -side * .42 * w * sin(yaw), 0)
 
         if t < arrive:
             start, facing = self.place(k, left)
             way = Way([start, *lift["path"]])
-            share = ease((t - self.leaves[k]) / (arrive - self.leaves[k]))
+            share = steadily((t - self.leaves[k]) / (arrive - self.leaves[k]))
             gone = share * way.length
             at, yaw = way.at(gone)
             at = abreast(at, yaw, ease(gone)) + nose * ease((gone - way.length + 1.2) / 1.2)
             yaw = mix_angle(mix_angle(facing, yaw, ease(gone / .6)), 0, ease((gone - way.length + .7) / .7))
-            begun = 1 - (left - floor(left))
-            return Moment(at[:3], yaw, "Shuffle", mix(begun, ceil(begun + way.length / .55), share) % 1, deck=at[3] > .5, built=at[3])
+            begun = step_phase(left)
+            strides = max(round(2 * (begun + way.length / STRIDE)), floor(2 * begun) + 1) * .5
+            return Moment(at[:3], yaw, "Shuffle", mix(begun, strides, share) % 1, deck=at[3] > .5, built=at[3])
         end, facing = self.path.at(self.path.length)
         beside = abreast(end, facing, 1) + nose
-        mark = np.array(lift["mark"], float) + (seat_across(lift, seat), 0, 0, 0)
-        step = (t - step_in) / 1.2
+        mark = np.array(lift["mark"], float) + (on_mark(lift, seat, 0), 0, 0, 0)
+        step = (t - step_in) / 2.4
         if step < 1:
-            at = mix(beside, mark, ease(step))
-            return Moment(at[:3], 0.0, *(("Shuffle", ease(step)) if step > 0 else idle(person, t)), deck=at[3] > .5)
+            share = steadily(step)
+            at, aside = mix(beside, mark, share), mark[0] - beside[0]
+            at[2] = mix(beside[2], mark[2], ease((share - .7) / .3))
+            steps = share * max(round(abs(aside) / .55), 1)
+            return Moment(at[:3], 0.0, *(("SideStep", (steps if aside > 0 else -steps) % 1) if step > 0 else idle(person, t)), deck=at[3] > .5)
         return self.taking(k, t)
 
     def taking(self, k, t):
@@ -491,14 +518,15 @@ class Valley:
         lift, seat = self.lift, k % self.seats
         since = t - self.passes[k]
         carried = lift["speed"] * since + lift["forward"]
-        mark = np.array(lift["mark"], float) + (seat_across(lift, seat), 0, 0, 0)
-        s = clamp((carried - (mark[2] - self.reach)) / (2 * self.reach))
+        s = clamp((carried - (lift["mark"][2] - self.reach)) / (2 * self.reach))
+        share = .5 + .5 * s if s > 0 else .5 * clamp((since + 1.4) / 1.2)
+        mark = np.array(lift["mark"], float) + (on_mark(lift, seat, share), 0, 0, 0)
         clip = on_this_side(lift, seat, "BoardChair" if self.chair else "BoardBar")
         own = mark + (0, 0, self.reach * s * s, 0)
         if s >= 1:
             return self.riding(k, t)
         height = lift["rope"] - 2.40 if self.chair else 0.0  # the rope is level at the station
-        return Moment(np.array([own[0], mix(own[1], height, s), own[2]]), 0.0, clip, .5 + .5 * s if s > 0 else .5 * clamp((since + 1.4) / 1.2), deck=self.chair)
+        return Moment(np.array([own[0], mix(own[1], height, s), own[2]]), 0.0, clip, share, deck=self.chair)
 
     def taken_at(self, k):
         return self.passes[k] + (self.lift["mark"][2] + self.reach - self.lift["forward"]) / self.lift["speed"]
@@ -526,23 +554,31 @@ class Valley:
         up = np.array([0, 1, -tilted])
         return up / np.linalg.norm(up)
 
-    def helps(self, t):
-        """AttendantShare while carriers with riders come."""
-        meet = (self.lift["mark"][2] - self.lift["forward"]) / self.lift["speed"]
+    def duty(self, t):
+        """AttendantDuty while carriers with riders come: clip, phase."""
+        bar = self.kind == "TBar"
+        begins = -.6867 if bar else (self.lift["mark"][2] - self.lift["forward"]) / self.lift["speed"] - 1.4
         since, until = min((t - p for p in self.passes if p <= t), default=inf), min((p - t for p in self.passes if p > t), default=inf)
         for passed in (since, -until):
-            share = (passed - meet + 1.4) / 3
+            share = (passed - begins) / 3
             if 0 < share < 1:
-                return .5 + .5 * share
-        rested, left = since - meet + 1.4 - 3, until + meet - 1.4
-        if rested < 3:
-            return .5 * rested / 3 if rested >= 0 and left + rested >= 3 else 0.0
-        begun = t % 7
-        return .5 * begun / 3 if rested - begun >= 3 and begun < 3 and left + begun >= 3 else 0.0
+                return "AttendantBar" if bar else "AttendantHelp", share
+        rested, left = since - begins - 3, until + begins
+        nobody, joins = rested + left >= 24, 4 * ceil((t - rested + 20) / 4) - (t - rested) if rested < inf else 0
+        clock = nobody and rested >= joins
+        if nobody and not clock and rested >= 16:
+            return "Attendant", ((4 + sum(p <= t for p in set(self.passes))) % 4 + (rested - 16) / (joins - 16)) / 4
+        cell = floor((t if clock else rested) / 4)
+        begun, which = (t if clock else rested) - 4 * cell, max(cell, 0) + (0 if clock else sum(p <= t for p in set(self.passes)))
+        if begun + left < 4 and cell > 0 and (not clock or rested - begun - 4 >= joins - .001):
+            begun, which = begun + 4, which - 1
+        whole = begun + left if begun + left < 8 else 4
+        return "Attendant", (which % 4 + begun / whole) / 4 if 0 <= begun < whole and whole >= 2.5 else 0.0
 
     def attendant(self, t):
         x, y, z, floor_ = self.lift["helper"]
-        return Moment(np.array([x, y, z]), pi / 2, "Attendant", min(self.helps(t), LAST_PHASE), deck=True)
+        clip, phase = self.duty(t)
+        return Moment(np.array([x, y, z]), pi / 2, clip, min(phase, LAST_PHASE), deck=True)
 
 
 class Summit:
@@ -552,13 +588,18 @@ class Summit:
         self.lift, self.seat, self.person, self.stand, self.hill = LIFTS[kind], seat, person, stand, hill
         self.kind, self.chair = kind, kind.endswith("Chair")
         self.out = Way(self.lift["out"])
-        self.stop = 2 * self.out.length / self.lift["speed"]
+        # Summit::ExitSeconds: at the rope's speed for `straight` metres, then slower and slower.
+        self.stop = (self.lift["straight"] + 2 * (self.out.length - self.lift["straight"])) / self.lift["speed"]
 
     def leaving(self, since):
         lift, u = self.lift, clamp(since, 0, self.stop)
-        gone = lift["speed"] * u - .5 * lift["speed"] * u * u / self.stop
+        straight = lift["straight"] / lift["speed"]
+        slowing = max(u - straight, 0.0)
+        gone = lift["speed"] * (u - .5 * slowing * slowing / max(self.stop - straight, .01))
         at, way = self.out.at(gone)
         apart = 0.0 if self.kind == "RopeTow" else seat_across(lift, self.seat)
+        gives = clamp(since / (.7 if self.chair else .55))  # kChairApartSeconds / kApartSeconds: off at once, gently into the end
+        apart += (.46 * np.sign(apart) - apart) * gives * gives * (6 - 8 * gives + 3 * gives * gives)  # they slide apart as their arms open
         way *= ease(gone / .6)
         return np.array([at[0] + apart * cos(way), at[1], at[2] - apart * sin(way)]), way, at[3] > .5
 

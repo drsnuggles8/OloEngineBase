@@ -33,7 +33,7 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kCornerRadius = 0.6f;
         // The row moves up over kShuffleSeconds, each place a moment after the one ahead.
         constexpr f32 kShuffleSeconds = 1.2f;
-        constexpr f32 kWavePerPlace = 0.12f;
+        constexpr f32 kWavePerPlace = 0.2f;
         constexpr f32 kWaveMost = 2.6f;  // no more: ForgottenAfterSeconds
         constexpr f32 kWalkSpeed = 1.1f; // metres a second, on skis among others
         // Before the carrier passes the wheel: at the place beside the mark, stepping
@@ -44,7 +44,7 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kReadyAt = 0.2f;
         // The second of two leaves a moment after the first.
         constexpr f32 kSecondLater = 0.7f;
-        constexpr f32 kAbreast = 0.3f;
+        constexpr f32 kAbreast = 0.42f; // arms and poles of two who step along need it
         constexpr f32 kBesideSpread = 0.45f;
         constexpr f32 kLastSteps = 1.2f;
         // Fidgets: half a waiting clip, which may linger, then nothing for a moment.
@@ -61,10 +61,33 @@ namespace Kestrel::LiftBoarding
         // Two talk once they have stood side by side for this long: the queue shows somebody
         // who joined up to a tick (60 s) late, and the first talk must not cut a scene short.
         constexpr f32 kTalkAfter = 80.0f;
-        // The attendant's hand is on the carrier for this long around the take.
+        // The attendant's help at a chair or a tow: from this long before rider and carrier meet.
         constexpr f32 kHelpBefore = 1.4f;
         constexpr f32 kHelpSeconds = 3.0f;
-        constexpr f32 kBarDownMetres = 1.6f;
+        // AttendantBar and the way of the bar in it, as in skier_motion.py: made for a rope of 3 m/s, held by
+        // the metres the bar has come, so the hand is on it at any speed.
+        constexpr f32 kBarClipSeconds = 3.0f;
+        constexpr f32 kBarClipSpeed = 3.0f;
+        constexpr f32 kBarPasses = 0.6867f; // seconds into the clip when the bar passes the wheel
+        constexpr f32 kBarTaken = 1.06f;
+        constexpr f32 kBarGiven = 1.41f;
+        constexpr f32 kBarFrom = 1.90f; // the wheel to the attendant's left, the bar's end ahead
+        constexpr f32 kBarAway = 0.43f;
+        constexpr f32 kBarHome = 2.014f; // the end's height, wound in and behind its riders
+        constexpr f32 kBarHips = 0.814f;
+        constexpr f32 kBarDownMetres = 2.3f;
+        // A scene of the attendant between two carriers, the shortest one is played in, and how long after
+        // the last carrier the scenes go by the clock instead: that carrier's rider is on the lift longer.
+        constexpr f64 kDutySeconds = 4.0;
+        constexpr f64 kShortDuty = 2.5;
+        constexpr f64 kNobodySeconds = 20.0;
+        // Two on the mark stand this much further out until their inner arms are off the poles and by the hip.
+        constexpr f32 kArmsRoom = 0.14f;
+        // At the top their arms open: they slide apart to this far from the middle, in so many seconds.
+        constexpr f32 kApartOut = 0.46f;
+        constexpr f32 kApartSeconds = 0.55f;
+        // Off a chair they get up as they go: slower, or the skis swing round at once.
+        constexpr f32 kChairApartSeconds = 0.7f;
         // People waiting by a station stand in this ring, or in the narrower one by a plain junction.
         constexpr f32 kRingInner = 5.0f;
         constexpr f32 kRingOuter = 13.0f;
@@ -247,11 +270,12 @@ namespace Kestrel::LiftBoarding
                     // In at the side door, up the steps to the deck, out through the open front.
                     plan.Mark = { g, 1.06f, 2.3f };
                     plan.MarkFloor = 1.0f;
-                    plan.Queue.Add(Snow(4.9f, 0.4f));
+                    plan.Queue.Add(Snow(5.05f, -0.55f)); // so far back that whoever leaves it to the left is past the next one's place
                     plan.Queue.Add(Snow(5.3f, -1.6f));
                     plan.Queue.Add(Snow(6.4f, -5.0f));
                     plan.Queue.Add(Snow(6.4f, -400.0f));
-                    plan.Path.Add(Snow(4.9f, 0.4f));
+                    plan.Path.Add(Snow(5.05f, -0.55f));
+                    plan.Path.Add(Snow(4.85f, 0.5f));
                     plan.Path.Add(Snow(4.2f, 0.73f));
                     plan.Path.Add(Built(3.4f, 0.46f, 0.73f));
                     plan.Path.Add(Built(2.6f, 0.46f, 0.80f));
@@ -330,6 +354,14 @@ namespace Kestrel::LiftBoarding
         if (kind == Kind::RopeTow)
             return 0.29f;
         return seats > 1 ? (seat == 0 ? -0.28f : 0.28f) : 0.0f;
+    }
+
+    // Where a rider stands on the mark, across the carrier's middle, `share` of BoardBar into it.
+    static f32 AcrossOnMark(const Valley& plan, u32 seat, f32 share)
+    {
+        const f32 across = SeatAcross(plan.Type, plan.Seats, seat);
+        const f32 room = plan.Seats > 1 ? kArmsRoom * (1.0f - Ease(2.0f * share)) : 0.0f;
+        return across + std::copysign(room, across);
     }
 
     f32 LeadSeconds(const Valley& plan, u32 slot)
@@ -653,7 +685,7 @@ namespace Kestrel::LiftBoarding
         // From its place to the one beside the mark.
         const f32 left = Ahead(departures, index, own->Leave);
         const Stance from = QueuePlace(plan, ordinal, left, look);
-        const f32 across = SeatAcross(plan.Type, plan.Seats, own->Seat);
+        const f32 across = AcrossOnMark(plan, own->Seat, 0.0f);
         // Two abreast all the way, each on the side its file in the queue has, and
         // one a little ahead of the other beside the mark. By its number, not its
         // seat: one who missed a seat is still there when the next in line comes,
@@ -697,6 +729,9 @@ namespace Kestrel::LiftBoarding
         const f32 step = static_cast<f32>((time - stepIn) / (kStepInFrom - kStepInTo));
         const f32 share = Steadily(step);
         out.Place.At = glm::mix(beside, plan.Mark + glm::vec3(across, 0.0f, 0.0f), share);
+        // Level with each other only at the end: after a missed seat the two change sides, one before the other.
+        // Not before the one who crosses behind the other is nearly across, or their arms meet.
+        out.Place.At.z = glm::mix(beside.z, plan.Mark.z, Ease((share - 0.7f) / 0.3f));
         out.Place.Floor = glm::mix(besideFloor, plan.MarkFloor, share);
         if (step > 0.0f && step < 1.0f)
         {
@@ -725,7 +760,6 @@ namespace Kestrel::LiftBoarding
         // one reach before it arrives and has its speed when they meet, one
         // reach past the mark: the gap closes without a step in place or speed.
         const f32 s = std::clamp((carried - (plan.Mark.z - reach)) / (2.0f * reach), 0.0f, 1.0f);
-        out.Place.At = plan.Mark + glm::vec3(SeatAcross(plan.Type, plan.Seats, seat), 0.0f, reach * s * s);
         out.Place.Floor = plan.MarkFloor;
         out.Carried = s;
         out.Look = plan.Type == Kind::Chair ? Pose::BoardChair : Pose::BoardBar;
@@ -734,34 +768,57 @@ namespace Kestrel::LiftBoarding
         const f64 ready = plan.Type == Kind::Chair ? (plan.Mark.z - reach - plan.CarrierForward) / plan.RopeSpeed - kReadyAt : -kReadyAt;
         const f64 takes = plan.Type == Kind::Chair ? 1.0 - kReadyAt : kStepInTo - kReadyAt;
         out.Share = s > 0.0f ? 0.5f + 0.5f * s : 0.5f * std::clamp(static_cast<f32>((since - ready + takes) / takes), 0.0f, 1.0f);
+        out.Place.At = plan.Mark + glm::vec3(AcrossOnMark(plan, seat, out.Share), 0.0f, reach * s * s);
         return out;
     }
 
-    f32 AttendantShare(const Valley& plan, f64 since, f64 until, f64 time)
+    Duty AttendantDuty(const Valley& plan, f64 since, f64 until, f64 time, u64 round)
     {
-        // The rider and the carrier meet this long after it passed the wheel; the
-        // hand goes up a little before.
-        const f64 meet = (plan.Mark.z - plan.CarrierForward) / plan.RopeSpeed;
-        const f64 up = meet - kHelpBefore;
+        // The help, in seconds from its carrier passing the wheel: around the moment rider and carrier meet.
+        const bool bar = plan.Type == Kind::TBar;
+        const f64 slower = static_cast<f64>(kBarClipSpeed) / plan.RopeSpeed;
+        const f64 begins = bar ? -kBarPasses * slower : (plan.Mark.z - plan.CarrierForward) / plan.RopeSpeed - kHelpBefore;
+        const f64 lasts = bar ? kBarClipSeconds * slower : kHelpSeconds;
         for (const f64 passed : { since, -until })
         {
-            const f64 help = (passed - up) / kHelpSeconds;
+            const f64 help = (passed - begins) / lasts;
             if (help > 0.0 && help < 1.0)
-                return 0.5f + 0.5f * static_cast<f32>(help);
+                return { bar ? Duty::Work::HandsBar : Duty::Work::Helps, static_cast<f32>(help) };
         }
-        // Otherwise a look round, begun only where it can be finished: right
-        // after helping, or by the clock while nobody comes.
-        const f64 rested = since - up - kHelpSeconds;
-        const f64 left = until + up;
-        const auto look = [&](f64 begun) -> f32
+        // Between two of them, `rested` seconds after the last and `left` before the next.
+        const f64 rested = since - begins - lasts;
+        const f64 left = until + begins;
+        const auto scene = [&](f64 begun, f64 whole, u64 which) -> Duty
         {
-            const bool fits = begun >= 0.0 && begun < kFidgetSeconds && left + begun >= kFidgetSeconds;
-            return fits ? 0.5f * static_cast<f32>(begun / kFidgetSeconds) : 0.0f;
+            if (begun < 0.0 || begun >= whole || whole < kShortDuty)
+                return {};
+            return { Duty::Work::Waits, (static_cast<f32>(which % kDutyScenes) + static_cast<f32>(begun / whole)) / static_cast<f32>(kDutyScenes) };
         };
-        if (rested < kFidgetSeconds)
-            return look(rested);
-        const f64 begun = std::fmod(time, static_cast<f64>(kFidgetEvery));
-        return rested - begun >= kFidgetSeconds ? look(begun) : 0.0f;
+        // Scenes from the last help on, and by the clock once nobody has come for a while.
+        // The last scene before that lasts until the clock's first one.
+        const bool nobody = rested + left >= kNobodySeconds + kDutySeconds;
+        const f64 joins = kDutySeconds * std::ceil((time - rested + kNobodySeconds) / kDutySeconds) - (time - rested);
+        const bool clock = nobody && rested >= joins;
+        if (constexpr f64 last = kNobodySeconds - kDutySeconds; nobody && !clock && rested >= last)
+            return scene(rested - last, joins - last, static_cast<u64>(last / kDutySeconds) + round);
+        const f64 cell = std::floor((clock ? time : rested) / kDutySeconds);
+        f64 begun = (clock ? time : rested) - cell * kDutySeconds;
+        auto which = static_cast<u64>(std::max(cell, 0.0)) + (clock ? 0 : round);
+        // What is left before the next help goes to the last scene that fits.
+        if (begun + left < kDutySeconds && cell > 0.0 && (!clock || rested - begun - kDutySeconds >= joins - 0.001))
+        {
+            begun += kDutySeconds;
+            --which;
+        }
+        return scene(begun, begun + left < 2.0 * kDutySeconds ? begun + left : kDutySeconds, which);
+    }
+
+    BarHold BarInHand(f32 share)
+    {
+        const f32 seconds = kBarClipSeconds * share;
+        const f32 along = kBarClipSpeed * (seconds - kBarPasses);
+        return { { kBarFrom - along, glm::mix(kBarHome, kBarHips, BarDrawn(along)), kBarAway },
+                 Ease((seconds - kBarTaken + 0.25f) / 0.25f) * (1.0f - Ease((seconds - kBarGiven) / 0.3f)) };
     }
 
     f32 BarDrawn(f32 along)
@@ -779,23 +836,26 @@ namespace Kestrel::LiftBoarding
         switch (plan.Type)
         {
             case Kind::TBar:
-                // Under the notice, then out between the portals.
-                plan.Release = -1.2f;
+                // Let go before the notice (#2284), under it, then out between the portals.
+                plan.Notice = -1.52f;
+                plan.Release = -3.1f;
                 plan.Path.Add(Snow(g, plan.Release));
                 plan.Path.Add(Snow(g, 0.2f));
                 plan.Path.Add(Snow(g + 1.1f, 0.85f));
                 plan.Path.Add(Snow(g + 3.2f, 1.1f));
-                plan.Straight = 1.0f;
+                plan.Straight = 2.9f;
                 plan.Footprint = { -3.2f, -3.4f, 3.2f, 4.5f };
                 break;
             case Kind::RopeTow:
-                // Past the notice, out before the cord that stops the engine.
-                plan.Release = -3.2f;
+                // Let go well before the notice, turn out in front of it once the hand is open and glide past it
+                // to the machine's side (#2284): between the notice and the wheel it looked too late.
+                plan.Notice = -2.53f;
+                plan.Release = -5.1f;
                 plan.Path.Add(Snow(g + 0.29f, plan.Release));
-                plan.Path.Add(Snow(g + 0.29f, -2.2f));
-                plan.Path.Add(Snow(g + 1.0f, -1.55f));
-                plan.Path.Add(Snow(g + 3.0f, -1.3f));
-                plan.Straight = 0.7f;
+                plan.Path.Add(Snow(g + 0.29f, -3.7f));
+                plan.Path.Add(Snow(g + 2.1f, -3.0f));
+                plan.Path.Add(Snow(g + 3.0f, -0.8f));
+                plan.Straight = 1.35f;
                 plan.Footprint = { -1.8f, -2.8f, 2.4f, 4.1f };
                 break;
             case Kind::Chair:
@@ -844,8 +904,16 @@ namespace Kestrel::LiftBoarding
         const f32 gone = plan.RopeSpeed * (t - 0.5f * slowing * slowing / std::max(stop - straight, 0.01f));
         out.Place = plan.Path.At(gone);
         // The way starts on the rope's own line, where the rope tow's rider already stands beside it.
-        const f32 apart = plan.Type == Kind::RopeTow ? 0.0f : SeatAcross(plan.Type, seats, seat);
+        const f32 seated = plan.Type == Kind::RopeTow ? 0.0f : SeatAcross(plan.Type, seats, seat);
+        const f32 further = seats > 1 ? std::copysign(kApartOut - std::abs(seated), seated) : 0.0f;
+        // Off at once, as the arms open, and gently into the end: the skis follow, and a sudden end to their
+        // turn, added to the way's first bend, whirled the rider round.
+        const f32 apartSeconds = plan.Type == Kind::Chair ? kChairApartSeconds : kApartSeconds;
+        const f32 gives = std::min(t / apartSeconds, 1.0f);
+        const f32 apart = seated + further * gives * gives * (6.0f - 8.0f * gives + 3.0f * gives * gives);
         const f32 heading = out.Place.Yaw;
+        // The skis go where the rider goes.
+        out.Place.Yaw += std::atan(further * 12.0f * gives * (1.0f - gives) * (1.0f - gives) / apartSeconds / plan.RopeSpeed);
         out.Place.At.x += apart * std::cos(heading);
         out.Place.At.z -= apart * std::sin(heading);
         if (t < kGetOffSeconds)
@@ -979,8 +1047,9 @@ namespace Kestrel::LiftBoarding
         const f32 g = plan.HalfGauge;
         areas.Add({ origin, forward, { plan.Footprint.x - room, plan.Footprint.y - room, plan.Footprint.z + room, plan.Footprint.w + room } });
         areas.Add({ origin, forward, { -g - 1.0f, -40.0f, g + 1.0f, 0.0f } });
-        // Where the next riders come out.
-        areas.Add({ origin, forward, { plan.Clear.x - 1.3f, plan.Clear.z - 1.3f, plan.Clear.x + 1.3f, plan.Clear.z + 1.3f } });
+        // Where the next riders come out: along the last piece of their way, and round its end.
+        const glm::vec3& turn = plan.Path.Points[plan.Path.Count - 2].At;
+        areas.Add({ origin, forward, { std::min(turn.x, plan.Clear.x - 1.3f), std::min(turn.z, plan.Clear.z - 1.3f), plan.Clear.x + 1.3f, std::max(turn.z, plan.Clear.z + 1.3f) } });
     }
 
     Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas)

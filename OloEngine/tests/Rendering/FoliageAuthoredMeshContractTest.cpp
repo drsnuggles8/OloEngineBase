@@ -34,6 +34,7 @@
 
 #include "OloEngine/Renderer/ShaderSourceScan.h"
 #include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
+#include "OloEngine/Terrain/Foliage/FoliageLodTransition.h"
 #include "ShaderHarness.h"
 
 #include <gtest/gtest.h>
@@ -67,7 +68,7 @@ namespace OloEngine::Tests
             return {};
         }
 
-        // The C++ mirror of foliageLodKeep() in FoliageInstanceGeometry.glsl,
+        // FoliageLod::LevelKeeps is the C++ mirror of foliageLodKeep() in FoliageInstanceGeometry.glsl,
         // over the `dither` value rather than the dither FUNCTION — issue
         // #1237 gave that two implementations (the legacy sine hash and the
         // decorrelated interleaved-gradient one) behind an authored switch,
@@ -80,11 +81,7 @@ namespace OloEngine::Tests
         // assertions below are what pin that both draws run this one rule.
         [[nodiscard]] bool LodKeep(bool isAuthoredMesh, f32 coverage, f32 dither)
         {
-            if (coverage <= 0.0f)
-                return !isAuthoredMesh;
-            if (coverage >= 1.0f)
-                return isAuthoredMesh;
-            return isAuthoredMesh ? (dither < coverage) : (dither >= coverage);
+            return FoliageLod::LevelKeeps(isAuthoredMesh, coverage, dither);
         }
     } // namespace
 
@@ -306,7 +303,7 @@ namespace OloEngine::Tests
         // draw the pine and a card of that pine on top of each other up close.
         for (const auto* src : { &m_SharedStage, &m_Depth, &m_Impostor })
         {
-            EXPECT_TRUE(MentionsOutsideComments(*src, "foliageMeshCoverageLod") ||
+            EXPECT_TRUE(MentionsOutsideComments(*src, "foliageMeshShares") ||
                         MentionsOutsideComments(*src, "FoliageImpostorVertexStage.glsl"))
                 << "a stage does not compute the hand-over share, and cannot agree with the others";
         }
@@ -341,7 +338,7 @@ namespace OloEngine::Tests
                    "camera-relative rendering is off. Got: "
                 << line;
             EXPECT_EQ(line.find("u_CameraPosition"), std::string::npos) << line;
-            EXPECT_NE(vs->find("foliageMeshCoverageLod(lodDist"), std::string::npos)
+            EXPECT_NE(vs->find("foliageMeshShares(lodDist"), std::string::npos)
                 << "the hand-over is not fed that distance";
         }
     }
@@ -358,7 +355,7 @@ namespace OloEngine::Tests
 
         const std::string impostorStage = ReadShader("include/FoliageImpostorVertexStage.glsl");
         ASSERT_FALSE(impostorStage.empty());
-        EXPECT_TRUE(MentionsOutsideComments(impostorStage, "foliageMeshCoverageLod"))
+        EXPECT_TRUE(MentionsOutsideComments(impostorStage, "foliageMeshShares"))
             << "the impostor card does not take part in the hand-over and will overlap the near mesh";
     }
 } // namespace OloEngine::Tests

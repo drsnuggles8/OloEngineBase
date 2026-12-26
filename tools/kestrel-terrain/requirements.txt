@@ -1,0 +1,6 @@
+# build_form.py and preview_form.py. build_terrain.py needs the standard library only.
+numba==0.68.1
+numpy==2.5.5
+pillow==13.0.0
+rasterio==1.5.2
+scipy==1.18.1

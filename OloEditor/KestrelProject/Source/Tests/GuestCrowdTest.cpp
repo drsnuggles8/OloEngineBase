@@ -21,6 +21,8 @@
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Project/GameModule/GameFixture.h"
+#include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 
 #include <nlohmann/json.hpp>
@@ -1904,7 +1906,7 @@ namespace Kestrel::Tests
                 world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 0, 1'000.0 };
                 const glm::vec3 right = start(4);
                 const glm::vec3 left = start(6);
-                EXPECT_NEAR(glm::distance(right, left), 0.56f, 0.03f);
+                EXPECT_NEAR(glm::distance(right, left), 0.92f, 0.03f);
                 const auto own = line.Stations[1].PointAt(LiftBoarding::ClearPlace(line.Top, 2, 1), line.Yaw);
                 EXPECT_LT(glm::distance(right, own), 0.05f) << "where the lift's way out left it";
 
@@ -1921,13 +1923,13 @@ namespace Kestrel::Tests
                 guests.Present[1].Recent = { 9, 0 };
                 world.Cableways.Seats.clear();
                 GC::RecallSeats(guests, 1'000, world);
-                EXPECT_NEAR(glm::distance(start(4), start(6)), 0.56f, 0.03f);
+                EXPECT_NEAR(glm::distance(start(4), start(6)), 0.92f, 0.03f);
                 EXPECT_FALSE(world.Cableways.Seats.contains(Lifts::kGuestRiderBit | 5)) << "it came off no lift just now";
                 // A seat from an earlier ride on the same lift says nothing about this one.
                 world.Cableways.Seats.clear();
                 world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 1, 800.0 };
                 GC::RecallSeats(guests, 1'000, world);
-                EXPECT_NEAR(glm::distance(start(4), start(6)), 0.56f, 0.03f);
+                EXPECT_NEAR(glm::distance(start(4), start(6)), 0.92f, 0.03f);
                 EXPECT_NEAR(world.Cableways.Seats.at(Lifts::kGuestRiderBit | 6).Delivery, 1'000.0, 1e-6) << "it got one of this ride";
                 // One seat is known: the other gets the one that is left.
                 world.Cableways.Seats.clear();
@@ -2068,6 +2070,32 @@ namespace Kestrel::Tests
         EXPECT_TRUE(Same(held.PrevTransform, held.Transform)) << "a new member has no motion";
     }
 
+    // A film (docs/guides/play-and-film.md) has no Application, no window and no
+    // real time: the module's frame hook then presents by the step it is given.
+    TEST(GuestCrowd, AHostThatStepsTimeItselfIsPresentedWithNoWindow)
+    {
+        const auto fixture = LoadDocument("cp1-guests.json");
+        const auto configuration = LoadDocument("cp1-guests-ladder.json").at("configurations").at(0);
+        auto scene = PrepareGameFixtureScene(fixture, configuration, 42);
+        scene->OnUpdateRuntime(Timestep{ kFixedStep });
+        const auto digest = StateDigest::Compute(*scene);
+        const auto* module = GameModuleHost::GetActive();
+        ASSERT_NE(module, nullptr);
+
+        ASSERT_FALSE(GameModuleHost::IsHostTimeFixed());
+        module->PresentFrame(*scene, kFixedStep);
+        EXPECT_FALSE(scene->FindEntityByName("Kestrel Guest Crowd")) << "a headless host presents nothing";
+        {
+            const GameModuleHost::ScopedFixedHostTime fixed;
+            EXPECT_TRUE(GameModuleHost::IsHostTimeFixed());
+            module->PresentFrame(*scene, kFixedStep);
+        }
+        EXPECT_FALSE(GameModuleHost::IsHostTimeFixed());
+        EXPECT_TRUE(scene->FindEntityByName("Kestrel Guest Crowd"));
+        EXPECT_TRUE(scene->FindEntityByName("Lift carriers"));
+        EXPECT_EQ(StateDigest::Compute(*scene), digest) << "presenting changes no simulation state";
+    }
+
     // The 1k rung of the guest fixture at 12:30, when guests ski, queue, ride and rest.
     TEST(GuestCrowd, EveryGuestOnTheSnowIsOneMemberAndPresentingChangesNoState)
     {
@@ -2126,7 +2154,14 @@ namespace Kestrel::Tests
                 EXPECT_LT(body[i].Custom, 1.0f);
             }
         }
-        EXPECT_EQ(drawn, census.Present - census.Resting);
+        // Whoever rests is seen walking over to the hut and back (#2209).
+        EXPECT_GE(drawn, census.Present - census.Resting);
+        EXPECT_LE(drawn, census.Present);
+        for (const auto& guest : guests->Present)
+        {
+            if (guest.Act != Guests::Activity::Departed && guest.Act != Guests::Activity::Resting)
+                EXPECT_TRUE(ids.contains(guest.Id & ~Lifts::kGuestRiderBit)) << guest.Id;
+        }
         for (const auto& [id, transform] : before)
         {
             for (const auto& body : members)
@@ -2234,6 +2269,46 @@ namespace Kestrel::Tests
             EXPECT_GT(reset, 0u) << "a base moved back is not held at the old instant";
             pacing = saved;
             GC::Present(*scene, 0.0f, false); // settle on the restored clock before the rebase check
+        }
+
+        // A host that drives the clock (a trace, a film with a pace_level) runs a world whose own
+        // speed is 0: its people move their legs, and between steps nobody runs ahead of the clock.
+        {
+            auto& clock = *Clock::Find(*scene);
+            const auto pacing = clock.Pacing;
+            const auto rate = clock.Rate;
+            const auto shown = [&scene]
+            {
+                std::vector<std::pair<f32, glm::vec3>> all;
+                for (const auto& body : GC::Members(*scene))
+                    for (const auto& member : body)
+                        all.emplace_back(member.Custom, member.Transform[3]);
+                return all;
+            };
+            const auto differ = [](const auto& a, const auto& b)
+            {
+                std::pair<u32, u32> count{ 0, a.size() == b.size() ? 0u : 1u };
+                for (sizet i = 0; i < std::min(a.size(), b.size()); ++i)
+                {
+                    count.first += std::abs(a[i].first - b[i].first) > 1e-4f ? 1u : 0u;
+                    count.second += glm::distance(a[i].second, b[i].second) > 1e-3f ? 1u : 0u;
+                }
+                return count;
+            };
+            clock.Pacing.Speed = 0;
+            GC::Present(*scene, 0.0f, false);
+            const auto held = shown();
+            GC::Present(*scene, 0.1f, false);
+            EXPECT_EQ(differ(held, shown()).first, 0u) << "the control: a paused world";
+            clock.Rate.DrivePace = kDriveLevelPace;
+            clock.Rate.DriveLevel = 1;
+            GC::Present(*scene, 0.1f, false);
+            const auto driven = differ(held, shown());
+            EXPECT_GT(driven.first, 0u) << "the clips play";
+            EXPECT_EQ(driven.second, 0u) << "no step, no way";
+            clock.Pacing = pacing;
+            clock.Rate = rate;
+            GC::Present(*scene, 0.0f, false);
         }
 
         // A world-origin rebase moves last frame's members with the world: the

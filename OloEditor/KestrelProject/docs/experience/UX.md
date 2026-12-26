@@ -136,7 +136,7 @@ The terrain data overlay keeps tinting flat roofs with the class of the ground u
 
 **Disposition:** Accepted (owner decision, 2026-12-17).
 
-All three directions from the [2026-12 UI mockups](mockups/2026-12-ui/README.md) are implemented as swappable in-game themes — **Glacier Instrument** (default), **Alpine Enamel**, and **Timber & Brass** — backed by one central token set and persisted in player preferences. Settles #2071. Provenance: [owner decision of 2026-12-17 on #2071](https://github.com/drsnuggles8/OloEngineBase/issues/2071#issuecomment-7801361627).
+All three directions from the [2026-12 UI mockups](mockups/2026-12-ui/README.md) are implemented as swappable in-game themes — **Glacier Instrument**, **Alpine Enamel** (a new player's, owner decision of 2026-12-25, [#2283](https://github.com/drsnuggles8/OloEngineBase/issues/2283)), and **Timber & Brass** — backed by one central token set and persisted in player preferences. Settles #2071. Provenance: [owner decision of 2026-12-17 on #2071](https://github.com/drsnuggles8/OloEngineBase/issues/2071#issuecomment-7801361627).
 
 ## Validation and acceptance (proposed test focus)
 

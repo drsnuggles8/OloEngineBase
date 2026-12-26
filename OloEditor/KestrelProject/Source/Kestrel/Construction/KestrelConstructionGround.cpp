@@ -2,6 +2,7 @@
 
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Construction/KestrelConstructionShape.h"
@@ -1660,7 +1661,7 @@ namespace Kestrel::Construction
         if (!entity)
             return;
         auto& field = entity->GetComponent<TerrainComponent>().m_TerrainData;
-        const ForestProjection projection{ field ? field->GetRuntimeId() : u64{ 0 }, site.EffectStamp };
+        const ForestProjection projection{ field ? field->GetRuntimeId() : u64{ 0 }, site.EffectStamp, Arrival::Of(&site) != nullptr };
         if (!field || site.ProjectedForest == projection)
             return;
         TArray<ForestCorridor> corridors;
@@ -1704,6 +1705,14 @@ namespace Kestrel::Construction
                 for (i32 i = 1; i < shape.Points.Num(); ++i)
                     AddStretch(local(shape.Points[i - 1]), local(shape.Points[i]), shape.HalfWidth, shape.HalfWidth, scale, corridors);
             };
+            // No trees on the start valley's road, at its coach stop and in its village (#2209).
+            if (projection.Valley)
+            {
+                Arrival::ForEachOpening([&](std::span<const glm::vec2> line, f32 halfWidth)
+                                        {
+                    for (sizet i = 1; i < line.size(); ++i)
+                        AddStretch(local(line[i - 1]), local(line[i]), halfWidth, halfWidth, scale, corridors); });
+            }
             for (const Record& record : site.Records)
             {
                 if (!record.Present || (record.Trail.Piste == 0 && record.Kind != Kind::Clear && record.Forest.Areas.IsEmpty()))
@@ -1854,6 +1863,22 @@ namespace Kestrel::Construction
             return Verdict::Accept(); });
     }
 
+    GameCommandVerdict WithAuthoredHeights(const Scene& scene, const KestrelConstructionComponent& site,
+                                           const std::function<void(const GroundHeightQuery&)>& body)
+    {
+        return WithParcel(scene, site, TerrainRead::VerifySource, [&](const Parcel& parcel, GroundCache&)
+                          {
+            const EffectSet untouched{};
+            const Overlay overlay{ &untouched };
+            body([&](glm::vec2 point) -> std::optional<f32>
+                 {
+                if (!parcel.Uv(point))
+                    return std::nullopt;
+                const f32 value = parcel.WorldHeight(overlay, point);
+                return std::isfinite(value) ? std::optional(value) : std::nullopt; });
+            return Verdict::Accept(); });
+    }
+
     void ProjectTrails(const Scene& scene, KestrelConstructionComponent& site)
     {
         auto entity = FindTerrain(scene, site);
@@ -1863,7 +1888,7 @@ namespace Kestrel::Construction
         auto& renderer = entity->GetComponent<FoliageComponent>().m_Renderer;
         if (!renderer || !material || !material->HasCPUSplatmaps())
             return;
-        const TrailProjection projection{ RefUtils::LiveGeneration(renderer.get()), material->GetSplatmapResolution() };
+        const TrailProjection projection{ RefUtils::LiveGeneration(renderer.get()), material->GetSplatmapResolution(), Arrival::Of(&site) != nullptr };
         if (site.ProjectedTrails == projection)
             return;
         TArray<u8> weights;
@@ -1891,6 +1916,21 @@ namespace Kestrel::Construction
             // the texel parallelogram. DistanceToEdge grows by at most
             // 1 + |taper| per metre along a tapered edge, hence the factor.
             const f64 corner = 0.5 * std::max(glm::length(glm::dvec2(stepX + stepZ)), glm::length(glm::dvec2(stepX - stepZ)));
+            // No trees on the start valley's road, at its coach stop and in its village.
+            if (Arrival::Of(&site))
+            {
+                field.Init(0.0f, count);
+                bool drawn = true;
+                Arrival::ForEachOpening([&](std::span<const glm::vec2> line, f32 halfWidth)
+                                        {
+                    TArray<CorridorMask::Knot> knots;
+                    for (const glm::vec2 point : line)
+                        knots.Add({ point, halfWidth + static_cast<f32>(corner) });
+                    drawn = drawn && CorridorMask::Rasterize(grid, { field.GetData(), static_cast<sizet>(count) },
+                                                             { knots.GetData(), static_cast<sizet>(knots.Num()) }); });
+                if (!drawn)
+                    return Verdict::Refuse("Invalid road projection.");
+            }
             for (const Record& row : site.Records)
             {
                 if (!row.Present || !row.Trail.Piste)
@@ -1932,6 +1972,16 @@ namespace Kestrel::Construction
             for (const Record* clear : overlay.Set->Clears)
             {
                 if (Clears(*clear, index))
+                    return true;
+            }
+            if (Arrival::Of(&site))
+            {
+                bool open = false;
+                Arrival::ForEachOpening([&](std::span<const glm::vec2> line, f32 halfWidth)
+                                        {
+                    for (sizet i = 1; !open && i < line.size(); ++i)
+                        open = CorridorMask::DistanceToEdge(point, { line[i - 1], halfWidth }, { line[i], halfWidth }) <= 0.0; });
+                if (open)
                     return true;
             }
             for (const Record& row : site.Records)

@@ -27,6 +27,11 @@ said it would be, and most of it bought nothing any assertion read:
    vertices a draw. A 33 x 33 heightmap of zeros is the same plane; foliage placement steps a
    world-space grid and reads heights only for slope and ground height.
 
+5. **Wait for a worker by its state, not by a frame count.** A lavapipe frame takes seconds, so
+   anything built in the background is done within frame 1 there and proves nothing about a fast GPU.
+   `SnowSurfaceEvidence` rendered 40 frames for its plants to be placed; it now runs frames until
+   `FoliageRenderer::IsRebuilding()` is false (`WaitForPlants`, `FoliageTestSupport.h`), then settles.
+
 Cut measured work (frames, cells, arms, rounds) only after these, and argue each cut against its
 assertion's tolerance. Splitting a case into more `TEST_F`s keeps the step as long as before.
 
@@ -43,3 +48,16 @@ the dev box:
 | `FoliageStableOrder.MainAndShadow…` | 27 s/frame, 73 % foliage casters | settle ticks 6 -> 2 |
 | `HullFoamEvidenceTest…/*_Tessellated` | 4.3 s/frame, 99 % water | tessellation factor 8 -> 2 |
 | `TerrainLayerTextureEvidence.*` | 6 frames a capture | 6 -> 2 |
+
+On 2026-12-25 the same steps applied to suites added since. Every capture of the
+first two rows was final after frame 1, on
+lavapipe and on an RTX 4090 through OpenGL and Vulkan, and the leaf pictures are byte-identical:
+
+| suite | before | cut |
+|---|---|---|
+| `SnowSurfaceEvidence` | 52 of a shard's 112 minutes on CI; 3-4 s/frame | 8, 40, 4 and 6 frames -> 2; tessellation target 8 -> 32 px on a flat ground |
+| `GroundMarkEvidence`, `TerrainDataOverlayEvidence` | 6 frames a capture | 6 -> 2 |
+| `FoliageLeafReliefEvidence` | 30 minutes a path; 28 captures of 12 frames, 5 s/frame | wait for the plants, then 2; tessellation target 8 -> 32 px on a planar ground |
+| `TiltedWaterEvidenceTest`'s fog case | flat 256 x 256 seabed, only its depth is read | 33 x 33 |
+
+`DriftKeeperEvidenceTest` stays at 8: its strand coat needs TAA, and every frame differs from the last.

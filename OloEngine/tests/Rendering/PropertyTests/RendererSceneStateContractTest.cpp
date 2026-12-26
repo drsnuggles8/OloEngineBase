@@ -26,6 +26,7 @@
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
 
+#include "OloEngine/Renderer/MountainShadeMap.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "TestPaths.h"
 
@@ -159,6 +160,25 @@ namespace OloEngine::Tests
         EXPECT_EQ(Renderer3D::GetSnowAccumulationSettings().Enabled, SnowAccumulationSettings{}.Enabled);
         EXPECT_EQ(Renderer3D::GetSnowEjectaSettings().Enabled, SnowEjectaSettings{}.Enabled);
         EXPECT_EQ(Renderer3D::GetPrecipitationSettings().Enabled, PrecipitationSettings{}.Enabled);
+    }
+
+    // The shade between mountains is process-wide and no pass owns it (#2173): kept, the last valley's
+    // ridges shade the next world's picture until a scene with a terrain is drawn.
+    TEST(RendererSceneStateContract, AResetDropsTheMountainsThatCastShade)
+    {
+        MountainGround ground;
+        ground.Near = Ref<MountainHeights>::Create();
+        ground.Near->Posts = 2;
+        ground.Near->ExtentMetres = 100.0f;
+        ground.Near->Metres.Init(0.0f, 4);
+        MountainShadeMap::SetGround(ground);
+        ASSERT_TRUE(Renderer3D::HoldsWorldCache());
+        ASSERT_EQ(ground.Near->GetRefCount(), 2);
+
+        Renderer3D::ResetSceneState();
+
+        EXPECT_FALSE(MountainShadeMap::HoldsWorldCache());
+        EXPECT_EQ(ground.Near->GetRefCount(), 1) << "the heights of the world before are still held";
     }
 
     TEST(RendererSceneStateContract, EveryPassWithAFrameSequenceDeclaresItsWorldCache)

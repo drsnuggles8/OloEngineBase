@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Construction/KestrelConstructionShape.h"
@@ -205,13 +206,26 @@ namespace Kestrel::Construction
             return ledger ? Ledger::FindBook(*ledger, kBook) : nullptr;
         }
 
+        // As the HUD shows money (KestrelMoney.FormatMoney), rounded up: what is missing is never shown as less.
+        std::string WholeMoney(Money amount)
+        {
+            std::string digits = std::to_string((amount + Ledger::kMinorUnitsPerWhole - 1) / Ledger::kMinorUnitsPerWhole);
+            for (sizet at = digits.size(); at > 3;)
+            {
+                at -= 3;
+                digits.insert(at, ",");
+            }
+            return digits;
+        }
+
         Verdict CheckCash(const Scene& scene, Money cost)
         {
             const auto* book = Book(scene);
             if (!book)
                 return Verdict::Refuse("The resort has no account to pay from. Start a new game.");
-            if (cost > 0 && Ledger::Balance(*book, Ledger::Account::Cash) < cost)
-                return Verdict::Refuse("There is not enough money for this. Build something smaller, or wait until more guests have paid.");
+            if (const Money cash = Ledger::Balance(*book, Ledger::Account::Cash); cost > 0 && cash < cost)
+                return Verdict::Refuse(std::format("There is not enough money for this: {} missing. Build something smaller, or wait until more guests have paid.",
+                                                   WholeMoney(cost - cash)));
             return Verdict::Accept();
         }
 
@@ -1235,6 +1249,10 @@ namespace Kestrel::Construction
             }
             if (const auto verdict = QuoteRecord(scene, *site, id, request, quote); !verdict.Accepted)
                 return verdict;
+            // The start valley's road, coach stop and village stay (#2209).
+            if (request.Kind == Kind::Building && Arrival::Of(site) &&
+                Arrival::Blocks({ quote.Center.x, quote.Center.z }, { quote.Size.x, quote.Size.z }))
+                return Verdict::Refuse("The road and the village stay free. Build a few metres farther away.");
             // A preview reports the current price; only a command can be stale.
             if (!quote.AdoptRequiredUses && quote.Cost != command.QuotedCost)
                 return Verdict::Refuse("The price has just changed. Look at the new one and confirm again.");
@@ -1519,6 +1537,8 @@ namespace Kestrel::Construction
             Site* site = FindWritable(scene);
             if (site && !site->GroundInitialized)
                 InitializeParcel(scene, *site);
+            if (site)
+                Arrival::Prepare(scene, *site);
             return site;
         }
 
@@ -1921,6 +1941,31 @@ namespace Kestrel::Construction
         return result;
     }
 
+    std::string_view Describe(Lifecycle status)
+    {
+        switch (status)
+        {
+            case Lifecycle::Red:
+                return "It is not open.";
+            case Lifecycle::Yellow:
+                return "It is on its test run, so it takes no guests yet.";
+            case Lifecycle::Green:
+                break;
+        }
+        return {};
+    }
+
+    std::string DescribeClosures(u32 closures)
+    {
+        std::string causes;
+        for (const auto& [closure, cause] : { std::pair{ Daily, "daily closure" }, std::pair{ Weather, "weather" }, std::pair{ Safety, "safety" } })
+        {
+            if ((closures & closure) != 0)
+                causes += std::string(causes.empty() ? "" : ", ") + cause;
+        }
+        return causes.empty() ? causes : "Closed for now: " + causes + ".";
+    }
+
     std::optional<Availability> QueryAvailability(const Scene& scene, u64 id)
     {
         if (const Site* site = Find(scene))
@@ -2184,6 +2229,11 @@ namespace Kestrel::Construction
     {
         Quote quote;
         return ValidatePlacement(scene, command, false, quote);
+    }
+
+    void ShareLods(Scene& scene, Entity building, const Ref<MeshSource>& model)
+    {
+        AttachSharedLods(scene, building, model);
     }
 
     void StartWorld(Scene& scene)

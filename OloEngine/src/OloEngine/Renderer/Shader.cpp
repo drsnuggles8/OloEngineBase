@@ -3,6 +3,7 @@
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/UniformBlockContract.h"
 
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer.h"
 #include "Platform/OpenGL/OpenGLShader.h"
 
@@ -191,6 +192,13 @@ namespace OloEngine
             }
             case RendererAPI::API::OpenGL:
             {
+                // No device: see Texture2D::Create. A material or shader graph a
+                // headless host loads asks for one.
+                if (!RenderCommand::IsDeviceAvailable())
+                {
+                    OLO_CORE_WARN("Shader: no graphics device, so '{}' is not compiled", filepath);
+                    return nullptr;
+                }
                 auto shader = Ref<OpenGLShader>::Create(filepath);
                 // Initialize the resource registry after construction — only if
                 // the shader is already fully linked (sync path or cache hit).
@@ -227,6 +235,11 @@ namespace OloEngine
             }
             case RendererAPI::API::OpenGL:
             {
+                if (!RenderCommand::IsDeviceAvailable())
+                {
+                    OLO_CORE_WARN("Shader: no graphics device, so '{}' is not compiled", name);
+                    return nullptr;
+                }
                 auto shader = Ref<OpenGLShader>::Create(name, vertexSrc, fragmentSrc);
                 // Initialize the resource registry after construction
                 if (shader->IsReady())

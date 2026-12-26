@@ -275,6 +275,8 @@ class Style(Blendable):
     both: float = 0        # both poles in the left hand
     stuck: float = 0       # both poles in the snow by the left hand
     planted: float = 0     # skis and poles stuck in the snow beside
+    stowed: float = 0      # skis and poles lie on a rescue sled, one of each along either side of whoever is on it
+    towed: float = 0       # the poles lie on the sled this person pulls, behind them
     turn: float = 0        # the whole person against the way they travel: skis across the hill
     over: float = 0        # the whole person head over heels, forwards, about a point `middle` above the snow
     middle: float = .45
@@ -428,6 +430,8 @@ def solve_arm(joints, style, side, sign, chest, chest_rot):
 
 SOFT_SNOW = .08  # how far a tip digs in
 LAID = .340  # a ski on the snow beside its boot, from the middle
+TOWED = .340, .335, -2.42  # where: outside those of whoever is on it, from the feet of who pulls to the grips
+STOWED = .300  # skis and poles strapped to the sides of a rescue sled, from its middle
 RACKED = (-.060, 2.060, .500)  # the bindings of a pair that stands against a coach's back, .62 m ahead of who takes it down
 BURIED = 6.0  # metres
 UPRIGHT = (-.300, .975, .330)  # skis on end: where the bindings are, for the hand that holds them
@@ -531,6 +535,18 @@ def skier_pose(style, root=(0, 0, 0), heading=IDENTITY):
         joints["RightSki"] = (mix3(position, (style.lost_x, style.lost_y, style.lost_z), style.lost), slerp(rotation, angles(-style.lost_tip, style.lost_yaw), style.lost))
     if style.carry or style.under or style.low or style.upright or style.apart or style.laid or style.racked:
         carry_skis(joints, style, chest, chest_rot)
+    if style.stowed:
+        for side, sign in SIDES:
+            # The ski on its edge, its base against the sled; the pole above it, its point at the feet.
+            for joint, at, turned in (("Ski", (STOWED * sign, .130, 0), axis_angle((0, 0, 1), -sign * tau / 4)),
+                                      ("Pole", ((STOWED + .012) * sign, .205, -.52), frame_turn(POLE_SHAFT, (1, 0, 0), (0, 0, -1), (1, 0, 0)))):
+                position, rotation = joints[side + joint]
+                joints[side + joint] = mix3(position, at, style.stowed), slerp(rotation, turned, style.stowed)
+    if style.towed:
+        for side, sign in SIDES:
+            position, rotation = joints[side + "Pole"]
+            joints[side + "Pole"] = (mix3(position, (TOWED[0] * sign, *TOWED[1:]), style.towed),
+                                     slerp(rotation, frame_turn(POLE_SHAFT, (1, 0, 0), (0, 0, -1), (1, 0, 0)), style.towed))
     if style.both or style.stuck:
         held, held_rot = joints["LeftPole"]
         position, rotation = joints["RightPole"]

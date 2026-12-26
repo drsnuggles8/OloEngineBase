@@ -8,6 +8,7 @@
 //     set OLO_LIFT_FILM_LIFT=t_bar            (or rope_tow, single_chair, double_chair)
 //     set OLO_LIFT_FILM_STATION=valley        (or top)
 //     set OLO_LIFT_FILM_OF=attendant          (or station, the default)
+//     set OLO_LIFT_FILM_CLIP=20               (only so many seconds, at 30 pictures a second instead of 10)
 //     build-cached\GameModule\KestrelProject\Release\Kestrel-Tests.exe --gtest_filter=KestrelLiftFilm.*
 //
 // Windowless, one station of one lift a process: both processes play the same minutes, so who is filmed
@@ -17,6 +18,8 @@
 // OloEditor/assets/tests/visual/liftfilm/<lift>_<backend>/{valley,top}_NNNN.jpg, ten a second:
 //
 //     ffmpeg -framerate 10 -i valley_%04d.jpg -pix_fmt yuv420p valley.mp4
+//
+// A clip goes to <lift>_<backend>_clip and plays at -framerate 30.
 //
 // Of the attendant (#1748) it films 48 seconds instead: four views of whoever works at the valley station,
 // attendant_NNNN.jpg, and from each view two stills at full size, attendant_<view>_<n>.png.
@@ -101,6 +104,10 @@ namespace Kestrel::Tests
             const std::string of = Env::Get("OLO_LIFT_FILM_OF").value_or("station");
             ASSERT_TRUE(of == "station" || of == "attendant") << of;
             const bool portrait = of == "attendant";
+            const auto clip = Env::GetInt("OLO_LIFT_FILM_CLIP");
+            ASSERT_EQ(clip.has_value(), Env::Get("OLO_LIFT_FILM_CLIP").has_value()) << "OLO_LIFT_FILM_CLIP is a number of seconds";
+            ASSERT_TRUE(!clip || (!portrait && *clip > 0 && *clip <= 60)) << *clip << " s, of the station only";
+            const f32 step = clip ? 1.0f / 30.0f : kStep;
             ASSERT_TRUE(!portrait || end == 0) << "the attendant works at the valley station";
 
             VisualCaptureDevice device;
@@ -146,8 +153,12 @@ namespace Kestrel::Tests
             Entity camera = scene->GetPrimaryCameraEntity();
             ASSERT_TRUE(camera);
 
-            const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/liftfilm" / std::format("{}_{}", kind->Key, *mode);
+            const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/liftfilm" / std::format("{}_{}{}", kind->Key, *mode, clip ? "_clip" : "");
             std::filesystem::create_directories(directory);
+            // An older, longer film would go on after this one.
+            for (u32 i = 0; std::filesystem::remove(directory / std::format("{}_{:04}.jpg", portrait ? of : station, i)); ++i)
+            {
+            }
 
             GuestCrowd::Present(*scene, 0.0f, true);
             ASSERT_NE(GuestCrowd::LiftFrame(*scene), nullptr);
@@ -174,17 +185,6 @@ namespace Kestrel::Tests
             };
             GuestCrowd::Present(*scene, 0.0f, true);
             look();
-            if (portrait)
-            {
-                // Nobody is shown at work until the camera is near the station, and where it is counts from the
-                // scene update after it was moved.
-                ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
-                                                     {
-                    Show(*scene, 0.0f);
-                    scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
-                GuestCrowd::Present(*scene, 0.0f, true);
-                ASSERT_NO_FATAL_FAILURE(portray(kViews[0]));
-            }
             for (int i = 0; i < kWarmupFrames; ++i)
             {
                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
@@ -192,13 +192,18 @@ namespace Kestrel::Tests
                     Show(*scene, 0.0f);
                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
             }
+            // Nobody is shown at work until the camera is near the station, and the crowd takes the eye from the
+            // last picture drawn: from the warm-up's, not from the opening view's.
+            if (portrait)
+                ASSERT_NO_FATAL_FAILURE(portray(kViews[0]));
             // Resumed without a command: applying one updates the scene, which now renders, outside a frame.
             clock.Pacing.Speed = Clock::kWatchSpeed;
             ASSERT_TRUE(Clock::IsWatching(clock));
             ASSERT_NO_FATAL_FAILURE(CheckLiftModels(*scene, *GuestCrowd::LiftFrame(*scene)));
             const f64 first = GuestCrowd::PresentationSeconds(*scene);
             std::set<u64> before, boarded, off;
-            const u32 frames = portrait ? kViewFrames * static_cast<u32>(kViews.size()) : kFrames;
+            const u32 frames = portrait ? kViewFrames * static_cast<u32>(kViews.size()) : clip ? static_cast<u32>(*clip) * 30u
+                                                                                               : kFrames;
             for (u32 i = 0; i < frames; ++i)
             {
                 const auto& view = kViews[std::min<sizet>(i / kViewFrames, kViews.size() - 1)];
@@ -208,8 +213,8 @@ namespace Kestrel::Tests
                 }
                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                      {
-                    Show(*scene, kStep);
-                    scene->OnUpdateRuntime(Timestep{ kStep }); }));
+                    Show(*scene, step);
+                    scene->OnUpdateRuntime(Timestep{ step }); }));
                 for (const auto& [id, pose] : GuestCrowd::LiftFrame(*scene)->Riders)
                 {
                     if (i == 0)
@@ -228,8 +233,8 @@ namespace Kestrel::Tests
             }
             std::cout << "[LiftFilm] " << (directory / (portrait ? of : station)).string() << " frames=" << frames << " got_on=" << boarded.size() << " got_off=" << off.size()
                       << " attendants=" << GuestCrowd::LiftFrame(*scene)->Attendants.Num() << " looks_ahead=" << GuestCrowd::LookAheadRuns(*scene) << '\n';
-            EXPECT_NEAR(GuestCrowd::PresentationSeconds(*scene) - first, frames * static_cast<f64>(kStep), 0.2) << "a second is a second";
-            if (!portrait) // too short to look ahead three times
+            EXPECT_NEAR(GuestCrowd::PresentationSeconds(*scene) - first, frames * static_cast<f64>(step), 0.2) << "a second is a second";
+            if (!portrait && !clip) // too short to look ahead three times
             {
                 EXPECT_GE(GuestCrowd::LookAheadRuns(*scene), 3u) << "the film shows what the watch speed shows";
                 EXPECT_GE(boarded.size(), 20u);

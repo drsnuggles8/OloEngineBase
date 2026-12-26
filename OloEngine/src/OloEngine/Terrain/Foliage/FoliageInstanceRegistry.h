@@ -17,14 +17,14 @@ namespace OloEngine
 {
     // Canonical identity for foliage instances (issue #1230).
     //
-    // Before this, a plant WAS its row index in the per-layer instance VBO:
+    // Before this, a plant WAS its row index in a per-layer instance buffer:
     // GenerateInstances rebuilt every layer wholesale, so every regeneration
     // renumbered every plant. Nothing downstream could say "this plant" across
     // two frames, which is what visibility and residency work (#1240, #1233)
     // needs to hang state off.
     //
     // The registry gives each plant a stable id that is INDEPENDENT of the
-    // instance-buffer row order. The GPU row stays a projection of the record;
+    // table's row order. The GPU row stays a projection of the record;
     // the record is the truth.
     //
     // ── What identity is keyed on ─────────────────────────────────────────
@@ -251,7 +251,7 @@ namespace OloEngine
         // Physical layer slot at generation time. Convenience for submission;
         // NOT identity — m_Key.m_LayerKey is.
         u32 m_LayerIndex = 0;
-        // Row in the layer's instance VBO. A PROJECTION of the record, not
+        // Row in the layer's part of the tree table. A PROJECTION of the record, not
         // identity: it changes freely between regenerations and the id does
         // not. Nothing may key state on it.
         u32 m_BufferIndex = 0;
@@ -273,11 +273,6 @@ namespace OloEngine
         [[nodiscard]] GPUScenePlantPose Pose() const
         {
             return { glm::vec4(m_Position, m_Scale), { m_Rotation, m_Height } };
-        }
-
-        [[nodiscard]] GPUScenePlant RasterRecord() const
-        {
-            return { Pose().PositionScale, m_PreviousPose.PositionScale, glm::vec4(m_Rotation, m_Height, m_PreviousPose.RotationHeight), { static_cast<u32>(m_Id), static_cast<u32>(m_Id >> 32u), m_Survived ? 1u : 0u, 0u } };
         }
 
         // Terrain-local AABB for this one plant.
@@ -416,7 +411,7 @@ namespace OloEngine
                         FoliageRepresentation representation, bool variantUnavailable,
                         const FoliageBoundsProfile& boundsProfile = {});
 
-        // bufferIndex is the row this instance occupies in the layer's VBO.
+        // bufferIndex is the row this instance occupies in the layer's part of the tree table.
         void AddInstance(u32 cellX, u32 cellZ, const FoliageInstanceData& row, u32 bufferIndex);
 
         void EndLayer();
@@ -424,6 +419,27 @@ namespace OloEngine
         // Reconciles against the previous generation, builds spatial groups and
         // publishes the census and delta.
         void EndGeneration();
+
+        // ── A construction edit, in place ─────────────────────────────────
+        //
+        // BeginEdit / (RemovePlant | AddPlant)* / SetBufferRow* / EndEdit. For the plants a trail
+        // removes or an undo gives back, a few hundred out of a million, where a
+        // regeneration would copy and match every one (#2092). The survivors keep their record, id
+        // and generation-independent state; a plant that comes back is a new
+        // plant with a new id, exactly as after a regeneration.
+        //
+        // The order of the records is not kept: the last one takes a removed one's place.
+        void BeginEdit();
+        void RemovePlant(FoliageInstanceId id);
+        // `sibling` is any live plant of the same layer: they share everything but their place.
+        // `layer` and `profile` are what that layer was generated with.
+        FoliageInstanceId AddPlant(FoliageInstanceId sibling, const FoliageLayer& layer, const FoliageBoundsProfile& profile,
+                                   u32 cellX, u32 cellZ, const FoliageInstanceData& row);
+        // Puts a plant, or nothing with an invalid id, at a row of its layer's part of the table.
+        void SetBufferRow(u32 layerIndex, u32 row, FoliageInstanceId id);
+        void EndEdit();
+        // Any live plant of a layer, or invalid.
+        [[nodiscard]] FoliageInstanceId FindAnyPlant(u32 layerIndex) const;
 
         // Every instance goes. Used when the owning component or renderer is
         // torn down, or a scene unloads. Ids are NOT reused afterwards.
@@ -463,7 +479,7 @@ namespace OloEngine
 
         [[nodiscard]] FoliageInstanceId FindByPlacement(const FoliagePlacementKey& key) const;
 
-        // The id occupying a row of a layer's instance VBO, or invalid. The
+        // The id occupying a row of a layer's part of the tree table, or invalid. The
         // reverse direction of m_BufferIndex — the only sanctioned way to get
         // from a buffer row back to identity.
         [[nodiscard]] FoliageInstanceId GetIdForBufferRow(u32 layerIndex, u32 row) const;
@@ -593,6 +609,20 @@ namespace OloEngine
         TArray<u32> m_PreviousByPlacement;
         TArray<bool> m_PreviousTaken; // by position in m_PreviousByPlacement
         i32 m_PreviousCursor = 0;     // the position after the one taken last
+
+        // ── Transient edit state (BeginEdit to EndEdit) ──────────────────
+        // Records keep their place until EndEdit: the removed ones are still there, named
+        // here, and those that came back follow m_EditFirstAdded. So the two indices stay
+        // sorted, and are brought up to date in one pass whatever the size of the edit.
+        TArray<u32> m_EditRemoved; // record indices, sorted
+        i32 m_EditFirstAdded = -1; // below 0: no edit is open
+        // Cell -> group, built by the first AddPlant of an edit.
+        std::unordered_map<GroupKey, u32, GroupKeyHash> m_EditGroups;
+        void CountRepresentation(FoliageRepresentation representation, i32 by);
+        [[nodiscard]] static GroupKey GroupOf(const FoliageInstanceRecord& record);
+        // The record index of a live plant, or below 0.
+        [[nodiscard]] i32 IndexOf(FoliageInstanceId id) const;
+        [[nodiscard]] bool IsRemovedByEdit(u32 index) const;
         bool m_Generating = false;
         bool m_InLayer = false;
         // Per layer index, its ordinal among layers sharing its name.

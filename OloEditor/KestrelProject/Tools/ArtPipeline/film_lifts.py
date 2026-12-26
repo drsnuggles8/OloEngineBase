@@ -33,22 +33,22 @@ def lifts():
     g = .9
     tow = dict(folder="RopeTow", names=("RopeTowDrive", "RopeTowPost", None, "RopeTowReturn"), g=g, seats=1, speed=2.5, spacing=15.0, rope=1.0, tower=1.12, level=1.35, first=14.0,
                queue=[(g + .42, -1.4), (g + .60, -3.2), (g + 1.90, -6.5), (g + 1.90, -400)], path=[(g + .42, 0, -1.4, 0), (g + .42, 0, 1.2, 0), (g + 1.05, 0, 2.6, 0)],
-               mark=(g, 0, 2.2, 0), forward=-.26, take=1.0, helper=(g - .75, 0, 2.5, 0), release=-3.2, out=[(g + .29, 0, -3.2, 0), (g + .29, 0, -2.2, 0), (g + 1.0, 0, -1.55, 0), (g + 3.0, 0, -1.3, 0)])
+               mark=(g, 0, 2.2, 0), forward=-.26, take=1.0, helper=(g - .75, 0, 2.5, 0), release=-5.1, straight=1.35, out=[(g + .29, 0, -5.1, 0), (g + .29, 0, -3.7, 0), (g + 2.1, 0, -3.0, 0), (g + 3.0, 0, -.8, 0)])
     g = 1.5
     bar = dict(folder="TBar", names=("TBarValleyStation", "TBarTower", "TBarCarrier", "TBarTopStation"), g=g, seats=2, speed=3.0, spacing=24.0, rope=5.0, tower=7.41, level=2.05, first=26.0,
                queue=[(g + .25, -1.2), (g + .60, -2.4), (g + 1.10, -3.6), (g + 2.10, -6.5), (g + 2.10, -400)], path=[(g + .25, 0, -1.2, 0), (g + .20, 0, .6, 0), (g + .85, 0, g + .6, 0)],
-               mark=(g, 0, g + .8, 0), forward=.12, take=1.2, helper=(g - .95, 0, g + .4, 0), release=-1.2, out=[(g, 0, -1.2, 0), (g, 0, .2, 0), (g + 1.1, 0, .85, 0), (g + 3.2, 0, 1.1, 0)])
+               mark=(g, 0, g + .8, 0), forward=.12, take=1.2, helper=(g - .95, 0, g + .4, 0), release=-3.1, straight=2.9, out=[(g, 0, -3.1, 0), (g, 0, .2, 0), (g + 1.1, 0, .85, 0), (g + 3.2, 0, 1.1, 0)])
     g = 1.2
     one = dict(folder="SingleChair", names=("SingleChairValleyStation", "SingleChairTower", "SingleChairCarrier", "SingleChairTopStation"), g=g, seats=1, speed=2.0, spacing=15.0, rope=3.2, tower=8.91,
                level=1.77, first=30.0, queue=[(3.3, 5.0), (3.6, 2.0), (4.4, -3.0), (4.4, -400)], path=[(3.3, 0, 5.0, 0), (1.9, 0, 5.2, 0), (1.75, .62, 4.1, 1), (1.85, .62, 2.7, 1)],
-               mark=(g, .62, 2.5, 1), forward=-.42, take=.8, helper=(.45, .62, 3.3, 1), release=-3.5,
-               out=[(g, .62, -3.5, 1), (g + .2, .62, -3.2, 1), (2.55, .62, -3.12, 1), (4.7, 0, -3.12, 0), (6.2, 0, -3.1, 0)])
+               mark=(g, .62, 2.5, 1), forward=-.42, take=.8, helper=(.45, .62, 3.3, 1), release=-4.1, straight=1.1,
+               out=[(g, .62, -4.1, 1), (g, .62, -3.0, 1), (1.42, .62, -2.5, 1), (1.9, .62, -2.2, 1), (2.7, .62, -2.1, 1), (4.7, 0, -2.1, 0), (5.9, 0, -2.1, 0)])
     g = 2.1
     two = dict(folder="DoubleChair", names=("DoubleChairValleyStation", "DoubleChairTower", "DoubleChairCarrier", "DoubleChairTopStation"), g=g, seats=2, speed=2.2, spacing=18.0, rope=3.6, tower=10.91,
-               level=2.70, first=32.0, queue=[(4.9, .4), (5.3, -1.6), (6.4, -5.0), (6.4, -400)],
-               path=[(4.9, 0, .4, 0), (4.2, 0, .73, 0), (3.4, .46, .73, 1), (2.6, .46, .80, 1), (2.6, 1.06, 1.50, 1), (2.75, 1.06, 2.10, 1)],
-               mark=(g, 1.06, 2.3, 1), forward=-.42, take=.8, helper=(1.25, 1.06, 3.0, 1), release=-2.6,
-               out=[(g, 1.06, -2.6, 1), (g + .2, 1.06, -2.2, 1), (3.4, 1.06, -2.08, 1), (5.95, 0, -2.08, 0), (7.4, 0, -2.0, 0)])
+               level=2.70, first=32.0, queue=[(5.05, -.55), (5.3, -1.6), (6.4, -5.0), (6.4, -400)],
+               path=[(5.05, 0, -.55, 0), (4.85, 0, .5, 0), (4.2, 0, .73, 0), (3.4, .46, .73, 1), (2.6, .46, .80, 1), (2.6, 1.06, 1.50, 1), (2.75, 1.06, 2.10, 1)],
+               mark=(g, 1.06, 2.3, 1), forward=-.42, take=.8, helper=(1.25, 1.06, 3.0, 1), release=-3.4, straight=1.0,
+               out=[(g, 1.06, -3.4, 1), (g, 1.06, -2.4, 1), (2.32, 1.06, -1.95, 1), (2.8, 1.06, -1.7, 1), (3.5, 1.06, -1.65, 1), (5.95, 0, -1.65, 0), (7.4, 0, -1.65, 0)])
     return {"rope-tow": tow, "t-bar": bar, "single-chair": one, "double-chair": two}
 
 
@@ -394,7 +394,8 @@ def film_lift(scene, camera, bodies, fps, kind, models):
         return (place, yaw, *ride(k, since - taken))
 
     out = Way(lift["out"])
-    stop = 2 * out.length / lift["speed"]
+    straight = lift["straight"] / lift["speed"]  # Summit::Straight: at the rope's speed, then slower and slower
+    stop = (lift["straight"] + 2 * (out.length - lift["straight"])) / lift["speed"]
 
     def top_person(rope, k, t):
         arc = lift["speed"] * (t - 3.4 - valley.interval * (k // lift["seats"]))
@@ -404,7 +405,8 @@ def film_lift(scene, camera, bodies, fps, kind, models):
             return (place, yaw, *ride(k, ahead / lift["speed"])) if arc > -44 else None
         since = ahead / lift["speed"]
         u = min(since, stop)
-        gone = lift["speed"] * u - .5 * lift["speed"] * u * u / stop
+        slowing = max(u - straight, 0.0)
+        gone = lift["speed"] * (u - .5 * slowing * slowing / max(stop - straight, .01))
         at, way = out.at(gone)
         apart = 0 if lift["folder"] == "RopeTow" else seat_across(lift, k % lift["seats"])
         way *= ease(gone / .6)

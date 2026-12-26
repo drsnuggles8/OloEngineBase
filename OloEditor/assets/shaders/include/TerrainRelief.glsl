@@ -1,0 +1,80 @@
+// =============================================================================
+// The terrain's form (issue #2173): what a mountain looks like beyond the ground
+// it is played on. Drawn only; no vertex moves.
+//
+//   RELIEF    the slope a finer survey has and the height map has not, added to
+//             the height map's own slope before the ground is lit. Both are
+//             averaged over the pixel, so their sum is the surveyed slope at
+//             every distance.
+//   OPEN SKY  the share of the sky's light that reaches a place past the ridges
+//             around it, for the ambient term.
+//   SNOW DRIFT  where on a slope the snow stays (include/SnowSurface.glsl).
+//
+// Near the eye the lit slope would visibly part from the ground, so the relief
+// fades in between two distances. And on a slope a few hundred metres away only its
+// broad shape is lit: a bump ten metres wide that the drawn ground has not looks like
+// a stain on it. The finer shape comes in towards two and a half kilometres. Ground the player graded has none: the C++ side
+// clears it there (TerrainForm::Follow).
+//
+// Shared by Terrain_PBR.glsl and Terrain_GBuffer.glsl. Include after, in the
+// fragment stage:
+//   - include/TerrainParamsBlock.glsl (binding 10),
+//   - include/TerrainPixelNormal.glsl,
+//   - the samplers u_TerrainReliefMap and u_TerrainSharesMap.
+// =============================================================================
+
+#ifndef OLO_TERRAIN_RELIEF_GLSL
+#define OLO_TERRAIN_RELIEF_GLSL
+
+// C++ twin: TerrainSurfaceShading::ReliefShare.
+float oloTerrainReliefShare(float viewDistance)
+{
+    return smoothstep(u_TerrainReliefParams.y, u_TerrainReliefParams.z, viewDistance);
+}
+
+// The run a slope is averaged over, in metres. C++ twin: TerrainSurfaceShading::ReliefCalmMetres.
+float oloTerrainReliefCalmMetres(float viewDistance)
+{
+    return 90.0 * (1.0 - smoothstep(log(300.0), log(2500.0), log(max(viewDistance, 1.0))));
+}
+
+// `heightNormal` is oloTerrainPixelNormalLocal's. `uvDx` / `uvDy` are the
+// screen-space gradients of the terrain UV, taken before any branch.
+// C++ twin: TerrainSurfaceShading::ReliefNormal.
+vec3 oloTerrainReliefNormalLocal(vec3 heightNormal, vec2 uv, vec2 uvDx, vec2 uvDy, float viewDistance)
+{
+    if (u_TerrainReliefParams.x < 0.5)
+        return heightNormal;
+    float share = oloTerrainReliefShare(viewDistance);
+    if (share <= 0.0)
+        return heightNormal;
+    // Both halves of the sum are averaged over the same run, or it would not be the
+    // surveyed slope.
+    float pixel = max(length(uvDx), length(uvDy)) * u_WorldSizeAndHeightScale.x;
+    float wider = oloTerrainReliefCalmMetres(viewDistance) / max(pixel, 0.00001);
+    if (wider > 1.0)
+    {
+        uvDx *= wider;
+        uvDy *= wider;
+        heightNormal = normalize(mix(heightNormal, oloTerrainPixelNormalLocal(uv, uvDx, uvDy), share));
+    }
+    // The map is a painted area, so it is read by the bare terrain UV, unlike the
+    // height map (TerrainHeightUV.glsl).
+    vec2 relief = textureGrad(u_TerrainReliefMap, uv, uvDx, uvDy).rg;
+    vec2 slope = -heightNormal.xz / max(heightNormal.y, 0.0001) + relief * share;
+    return normalize(vec3(-slope.x, 1.0, -slope.y));
+}
+
+float oloTerrainOpenSky(vec2 uv, vec2 uvDx, vec2 uvDy)
+{
+    return u_TerrainReliefParams.w > 0.5 ? textureGrad(u_TerrainSharesMap, uv, uvDx, uvDy).b : 1.0;
+}
+
+// Where wind and gravity leave snow: 0 blown bare, 0.5 as much as fell, 1 filled.
+// CPU twin: TerrainForm::DriftAt.
+float oloTerrainSnowDrift(vec2 uv, vec2 uvDx, vec2 uvDy)
+{
+    return u_TerrainReliefParams.w > 0.5 ? textureGrad(u_TerrainSharesMap, uv, uvDx, uvDy).a : 0.5;
+}
+
+#endif // OLO_TERRAIN_RELIEF_GLSL

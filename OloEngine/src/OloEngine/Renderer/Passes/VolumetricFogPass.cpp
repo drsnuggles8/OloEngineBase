@@ -7,6 +7,7 @@
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Renderer/LightCulling/ClusteredLighting.h"
 #include "OloEngine/Renderer/MemoryBarrierFlags.h"
+#include "OloEngine/Renderer/MountainShadeMap.h"
 #include "OloEngine/Renderer/RGBuilder.h"
 #include "OloEngine/Renderer/RGCommandContext.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
@@ -243,6 +244,9 @@ namespace OloEngine
             // because its output image is converted — read offsets nobody wrote
             // (issue #691).
             m_ScatterShader->Bind();
+            // The scatter takes the sun's shade from include/AtmosphereShading.glsl, and the
+            // fluid composite has used this slot number since (issue #2173).
+            MountainShadeMap::BindForShading();
             // Persistent: the shadow maps are renderer-owned (or fixed placeholders)
             // and the froxel volumes are pass-owned and double-buffered across frames,
             // so none comes from the graph's transient pool.

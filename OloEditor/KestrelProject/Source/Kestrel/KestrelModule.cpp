@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Goals/KestrelGoals.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
@@ -16,6 +17,9 @@
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
+#include "Kestrel/Presentation/PeopleAt.h"
+#include "Kestrel/Presentation/Problems.h"
+#include "Kestrel/Presentation/ResortSound.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -46,10 +50,11 @@ namespace OloEngine
         Kestrel::Construction::RegisterSiteSetup(registry);
         Kestrel::RegisterClock(registry);
         // Before the probe: the guest view publishes ahead of "Scripts" for the
-        // HUD, and the scheduler breaks ties by registration order, so a later
-        // registration would let every module system registered before it run
-        // ahead of the scripts too.
+        // HUD, as the goals are followed ahead of it, and the scheduler breaks ties by
+        // registration order, so a later registration would let every module system
+        // registered before it run ahead of the scripts too.
         Kestrel::Guests::Register(registry);
+        Kestrel::Goals::Register(registry);
         Kestrel::RegisterProbe(registry);
         Kestrel::Content::RegisterContent(registry);
         Kestrel::Ledger::RegisterLedger(registry);
@@ -67,9 +72,17 @@ namespace OloEngine
         Kestrel::Snow::Register(registry);
         // Map overlays: presentation that reads the state above (#1754).
         Kestrel::Overlays::Register(registry);
+        // What does not work, why and what helps (#2177): the same, for the HUD.
+        Kestrel::Problems::Register(registry);
         Kestrel::GuestCrowd::Register(registry);
+        Kestrel::PeopleAt::Register(registry);
         Kestrel::LiftVisuals::Register(registry);
         Kestrel::Signs::Register(registry);
+        Kestrel::ResortSound::Register(registry);
+        registry.SetFramePresentation([](Scene& scene, f32 frameSeconds)
+                                      {
+                                          Kestrel::GuestCrowd::PresentFrame(scene, frameSeconds);
+                                          Kestrel::ResortSound::PresentFrame(scene, frameSeconds); });
         Kestrel::Stress::RegisterAssets(registry);
         registry.SetWorldStart([](Scene& scene)
                                {

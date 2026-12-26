@@ -151,7 +151,7 @@ TEST(FoliageImpostorPlacementTest, BothFoliageStagesPlaceInstancesThroughTheTerr
         const std::string vertex = StripComments(VertexStageOf(source));
         ASSERT_FALSE(vertex.empty()) << shader << " has no #type vertex stage";
 
-        EXPECT_NE(vertex.find("resolvePlantMotion(sourceSlot,"), std::string::npos) << shader;
+        EXPECT_NE(vertex.find("resolvePlantMotion(uint(a_PlantRef), plant)"), std::string::npos) << shader;
         EXPECT_TRUE(vertex.find("plantParent.current * vec4(plant.positionScale.xyz") != std::string::npos ||
                     vertex.find("plantParent.current * vec4(instancePos") != std::string::npos)
             << shader << " must place the canonical terrain-local pivot through its owner (#953)";
@@ -161,21 +161,28 @@ TEST(FoliageImpostorPlacementTest, BothFoliageStagesPlaceInstancesThroughTheTerr
     }
 }
 
-TEST(FoliageImpostorPlacementTest, OnlyRefusedTablesUseUncompactedPoses)
+// A stream can name a plant the bound table does not have: the refs of an older publication, or a
+// chunk whose rows are not resident. It must draw nothing, never the words at that address.
+TEST(FoliageImpostorPlacementTest, ARefTheTableDoesNotHoldIsCollapsedBeforeItIsRead)
 {
     const auto motion = StripComments(ReadShader("include/GPUSceneFoliage.glsl"));
-    const auto refused = motion.find("if (plantTable.header.y == 0u)");
-    const auto stream = motion.find("PlantMotion(positionScale, positionScale, rotationHeight, rotationHeight");
-    const auto guard = motion.find("if (sourceSlot >= plantTable.header.y)");
-    const auto linked = motion.find("plant = plantMotion(sourceSlot)");
-    ASSERT_NE(linked, std::string::npos);
-    EXPECT_LT(refused, stream);
-    EXPECT_LT(stream, guard);
-    EXPECT_LT(guard, linked);
+    const auto chunkGuard = motion.find("if (chunkIndex >= t_Counts.y)");
+    const auto chunkRead = motion.find("oloTreeChunk(chunkIndex)");
+    const auto slotGuard = motion.find("if (slot >= oloTreeChunkCount(chunk)");
+    const auto decode = motion.find("oloTreeDecode(chunk, slot)");
+    ASSERT_NE(decode, std::string::npos);
+    EXPECT_LT(chunkGuard, chunkRead);
+    EXPECT_LT(chunkRead, slotGuard);
+    EXPECT_LT(slotGuard, decode);
     for (const char* shader : { "FoliageInstanceVertexStage", "FoliageImpostorVertexStage", "FoliageDepthVertexStage" })
     {
         const auto vertex = StripComments(ReadShader((std::string("include/") + shader + ".glsl").c_str()));
-        EXPECT_NE(vertex.find("resolvePlantMotion(sourceSlot, a_PositionScale, a_RotationHeight.xy, plant)"), std::string::npos) << shader;
+        const auto resolve = vertex.find("if (!resolvePlantMotion(uint(a_PlantRef), plant))");
+        ASSERT_NE(resolve, std::string::npos) << shader;
+        const auto collapse = vertex.find("gl_Position = vec4(0.0, 0.0, -2.0, 1.0);", resolve);
+        const auto firstUse = vertex.find("plant.", vertex.find('}', resolve));
+        EXPECT_LT(collapse, vertex.find("return;", resolve)) << shader;
+        EXPECT_LT(collapse, firstUse) << shader;
     }
 }
 
@@ -224,7 +231,7 @@ TEST(FoliageImpostorPlacementTest, PreviousCardExtentUsesThePreviousPlantSize)
         // A plant growing from 2 to 4 at unit scale and fixed LOD must still
         // reproject its edges at radius 1 for a bake radius of 0.5.
         EXPECT_NE(vertex.find("previousSize = plant.previousRotationHeight.y * plant.previousPositionScale.w * lodScalePrev;"), std::string::npos);
-        EXPECT_NE(vertex.find("previousOffset = (a_TexCoord - 0.5) * (2.0 * u_ImpostorParams1.y * previousSize);"), std::string::npos);
+        EXPECT_NE(vertex.find("previousOffset = (a_TexCoord - 0.5) * (2.0 * u_ImpostorParams1.y * previousSize) * cardCrop;"), std::string::npos);
         EXPECT_NE(vertex.find("cardWorldPrev = foliageImpostorPoint(cardCenterPrev, u_PrevMeshViewPos.xyz, previousOffset);"), std::string::npos);
         EXPECT_NE(vertex.find("v_PrevCardWorld = cardWorldPrev;"), std::string::npos);
     }
