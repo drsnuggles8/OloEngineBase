@@ -220,7 +220,7 @@ the seats free.
 **Where to.** A guest looks for the nearest place with a free seat that it reaches on runs it may ski and gets home from. The
 boards show where there is room. A seat can be gone on arrival: then the guest goes on to one more place, and not to a third. When all are
 full it skis on and looks again after 20 minutes, or sits down earlier where it happens to pass a free seat. A hungry one goes home after
-five hungry hours as before. A cold or exhausted one goes home when it has found everything full three times.
+five hungry hours as before. A cold or exhausted one goes home when it has found everything full three times, or when it has not come past such a place again within 40 minutes.
 
 `FoodPlaces` counts for each building the guests who looked in vain today, each once, at the nearest full one. From 10
 on the building [is full at noon](problems.md#what-is-checked), or was full today when most of them came before 11:00 or after 14:00. The panel shows the seats (`Guests::SeatingOf`).

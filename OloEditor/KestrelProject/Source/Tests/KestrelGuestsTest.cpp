@@ -1527,6 +1527,8 @@ namespace Kestrel::Tests
         RunUntil(*m_Scene, At(9, 19));
         EXPECT_GT(guest.Runs, 0u) << "it has come down";
         EXPECT_EQ(guest.Leaving, G::Departure::None);
+        RunUntil(*m_Scene, At(9, 38));
+        EXPECT_EQ(guest.Leaving, G::Departure::None) << "it has time to ride up and look again";
     }
 
     // The terrace counts in the sun, without much wind, cold or snow. When it does not, 30 seats are left.

@@ -1284,8 +1284,9 @@ namespace Kestrel::Guests
             bool tired = day.Fatigue >= 6ull * guest.StaminaSeconds;
             if ((buy || cold || tired) && !context.Guests.Routing.Service.IsEmpty() && SeekService(context, guest, at, node, home, buy))
                 return true;
-            // Every place was full a short while ago, and somebody gets up soon: it holds out, wherever it is by now.
-            if (at < day.SeekSeatAt && day.FullLooks < Tuning::kFullLooks)
+            // Every place was full a short while ago, and somebody gets up soon: it holds out, wherever it is by
+            // now, and once more as long for the way back up to a place no run leads to from here.
+            if (at < day.SeekSeatAt + (day.FullLooks > 0 ? Tuning::kFullPause : 0u) && day.FullLooks < Tuning::kFullLooks)
                 cold = tired = false;
             if (day.Hunger >= Tuning::kHungry)
             {
