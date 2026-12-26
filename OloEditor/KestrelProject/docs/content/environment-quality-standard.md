@@ -80,6 +80,8 @@ Each line is yes or no; one "no" sends the asset back.
 | edge tree | 12,662 / 3,634 | open-grown spruce |
 | young tree | 3,296 / 1,382 | the edges of the Schmittenhöhe slope |
 | dead tree | 544 / 114 | — |
+| [Larch](../../Assets/Models/Conifers/Larch/README.md): old, free-standing | 12,482 / 4,476 | a larch at Guarda in winter |
+| young, with room | 10,422 / 4,848 | young larches in autumn and summer |
 | [Crag](../../Assets/Models/Rock/Crag/README.md): wall, 28 m wide | 13,999 | St. Johann face |
 | buttress, outcrop, fallen blocks | 6,999; 2,999; 2,599 | same |
 | [Rock faces](../../Assets/Models/Rock/Faces/README.md): blocks and mirror, 20 m wide | 9,000 | the owner, on 2026-12-23 |
@@ -129,7 +131,8 @@ green channel of the thickness map marks the twigs that hold snow. Ground layers
 
 1. Find photographs of the tree near the valley: a stand, a free-standing tree, bark.
 2. Write its needles as a `NeedleStyle` and its form as a `TreeShape` (`kestrel_needles.py`, `kestrel_conifer.py`), in
-   forester's numbers. Larch and stone pine need new sprays: tufts, not combs.
+   forester's numbers. A larch's tufts and its four seasons are in
+   `kestrel_larch.py`; stone pine needs tufts too, longer and in fives.
 3. Compare with `preview_nature.py` beside the photograph until lines 1 to 9 hold, near and middle level side by side.
 4. Validate, then capture in the game at the four distances on both backends.
 

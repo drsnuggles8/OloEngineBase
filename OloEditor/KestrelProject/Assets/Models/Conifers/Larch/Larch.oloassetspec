@@ -1,0 +1,52 @@
+# Trees are at unit height: a foliage layer scales them by the instance's height (#2166).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: LarchOldGreen.gltf
+      Kind: Tree
+      Size: [0.967, 1.048, 0.983]
+    - Mesh: LarchOldGreenMid.gltf
+      Kind: Tree
+      Size: [0.973, 1.048, 0.983]
+    - Mesh: LarchOldGold.gltf
+      Kind: Tree
+      Size: [0.967, 1.048, 0.983]
+    - Mesh: LarchOldGoldMid.gltf
+      Kind: Tree
+      Size: [0.973, 1.048, 0.983]
+    - Mesh: LarchOldBare.gltf
+      Kind: Tree
+      Size: [0.967, 1.048, 0.983]
+    - Mesh: LarchOldBareMid.gltf
+      Kind: Tree
+      Size: [0.973, 1.048, 0.983]
+    - Mesh: LarchOldSnow.gltf
+      Kind: Tree
+      Size: [0.967, 1.048, 0.983]
+    - Mesh: LarchOldSnowMid.gltf
+      Kind: Tree
+      Size: [0.973, 1.048, 0.983]
+    - Mesh: LarchYoungGreen.gltf
+      Kind: Tree
+      Size: [0.608, 1.122, 0.626]
+    - Mesh: LarchYoungGreenMid.gltf
+      Kind: Tree
+      Size: [0.614, 1.122, 0.647]
+    - Mesh: LarchYoungGold.gltf
+      Kind: Tree
+      Size: [0.608, 1.122, 0.626]
+    - Mesh: LarchYoungGoldMid.gltf
+      Kind: Tree
+      Size: [0.614, 1.122, 0.647]
+    - Mesh: LarchYoungBare.gltf
+      Kind: Tree
+      Size: [0.608, 1.122, 0.626]
+    - Mesh: LarchYoungBareMid.gltf
+      Kind: Tree
+      Size: [0.614, 1.122, 0.647]
+    - Mesh: LarchYoungSnow.gltf
+      Kind: Tree
+      Size: [0.608, 1.122, 0.626]
+    - Mesh: LarchYoungSnowMid.gltf
+      Kind: Tree
+      Size: [0.614, 1.122, 0.647]

@@ -163,6 +163,14 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/namaqualand_cliff_02/namaqualand_cliff_02_nor_gl_4k.jpg",
   "sha256": "0daa71a79abc85c7b05e59127c964848cb984f4d5668d3bbfa58b6e472848a40"
  },
+ "pine_bark/Diffuse/2k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/pine_bark/pine_bark_diff_2k.jpg",
+  "sha256": "741f333ab9f8a0996d8a53905b5ac792fab77d7ccb8cac5fbaed8c99b9f6abd5"
+ },
+ "pine_bark/nor_gl/2k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/pine_bark/pine_bark_nor_gl_2k.png",
+  "sha256": "a2c1783e4190480d2b5eb4fd5da0ba828ba70c940d64614c60cfe4e997a0749e"
+ },
  "withered_grass/Diffuse/2k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/withered_grass/withered_grass_diff_2k.jpg",
   "sha256": "0cf0fca68cbf4277199a2b9b7b3a8013357e4087247b1367f86d4a53b4fafa7e"

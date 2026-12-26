@@ -454,6 +454,23 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/GuestMovement.json
     Licence: KESTREL-Proprietary
+  - Path: Models/Conifers/Larch/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Conifers/Larch/LarchAtlasGreen.png
+    Licence: CC0-1.0
+    Notice: Models/Conifers/Larch/NOTICE.txt
+  - Path: Models/Conifers/Larch/LarchAtlasGold.png
+    Licence: CC0-1.0
+    Notice: Models/Conifers/Larch/NOTICE.txt
+  - Path: Models/Conifers/Larch/LarchAtlasBare.png
+    Licence: CC0-1.0
+    Notice: Models/Conifers/Larch/NOTICE.txt
+  - Path: Models/Conifers/Larch/LarchAtlasSnow.png
+    Licence: CC0-1.0
+    Notice: Models/Conifers/Larch/NOTICE.txt
+  - Path: Models/Conifers/Larch/LarchAtlasNormal.png
+    Licence: CC0-1.0
+    Notice: Models/Conifers/Larch/NOTICE.txt
   - Path: Models/Conifers/Spruce/
     Licence: KESTREL-Proprietary
   - Path: Models/Conifers/Spruce/SpruceAtlasColor.png

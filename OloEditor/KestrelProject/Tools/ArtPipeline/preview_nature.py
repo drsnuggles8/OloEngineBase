@@ -3,7 +3,7 @@
     blender -b --factory-startup --offline-mode --python preview_nature.py -- <out.png> [options] <model.gltf>:<x>,<z>,<yaw>,<scale> ...
 
 Options: --eye=x,y,z --look=x,y,z (engine space, metres) --lens=35 --size=960x1280 --samples=16
---sun=elevation,azimuth --ground=snow|litter|none --threads=8 --hanging=0.25 (light through needles).
+--sun=elevation,azimuth --exposure=0 --sky=0.42,0.56,0.80 --ground=snow|litter|none --threads=8 --hanging=0.25 (light through needles).
 CPU rendering only, so it can run beside a build. `scale` turns a unit-height tree into metres.
 """
 
@@ -92,7 +92,7 @@ world = bpy.data.worlds.new("sky")
 scene.world = world
 world.use_nodes = True
 background = world.node_tree.nodes["Background"]
-background.inputs["Color"].default_value = (0.42, 0.56, 0.80, 1)
+background.inputs["Color"].default_value = (*triple("sky", "0.42,0.56,0.80"), 1)
 background.inputs["Strength"].default_value = 0.9
 bpy.ops.object.light_add(type="SUN", rotation=(math.radians(90 - elevation), 0, math.radians(azimuth)))
 bpy.context.object.data.energy, bpy.context.object.data.angle = 4.2, math.radians(0.6)
@@ -114,4 +114,5 @@ scene.render.threads_mode, scene.render.threads = "FIXED", int(options.get("thre
 scene.render.resolution_x, scene.render.resolution_y = (int(v) for v in options.get("size", "960x1280").split("x"))
 scene.render.filepath = str(out)
 scene.view_settings.view_transform = "AgX"
+scene.view_settings.exposure = float(options.get("exposure", "0"))
 bpy.ops.render.render(write_still=True)
