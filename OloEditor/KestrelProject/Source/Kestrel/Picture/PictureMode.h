@@ -13,6 +13,7 @@
 
 #include "Kestrel/Picture/PictureCamera.h"
 #include "Kestrel/Picture/PictureFiles.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Containers/String.h"
@@ -267,6 +268,7 @@ namespace Kestrel::Picture
         bool m_Running = false;
         bool m_SpeedChanged = false;
         u32 m_SpeedBefore = 0;
+        ClockStopReport m_StopBefore; // the clock's last stop when the speed was borrowed
 
         Shot m_Shot = Shot::None;
         f32 m_ShotSeconds = 0.0f;

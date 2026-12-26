@@ -795,7 +795,9 @@ namespace Kestrel::Picture
             return;
         if (run && !m_SpeedChanged)
         {
-            m_SpeedBefore = Clock::Find(*m_Scene)->Pacing.Speed;
+            const auto& pacing = Clock::Find(*m_Scene)->Pacing;
+            m_SpeedBefore = pacing.Speed;
+            m_StopBefore = pacing.LastStop;
             m_SpeedChanged = true;
             // The pace of life (#2182): people and lifts move as they would.
             if (!BorrowSpeed(Clock::kWatchSpeed))
@@ -809,6 +811,11 @@ namespace Kestrel::Picture
     {
         m_Running = false;
         if (!std::exchange(m_SpeedChanged, false))
+            return;
+        // The clock stopped by itself meanwhile (a month that could not be closed): it stands, and
+        // the game says why. The old speed would run past that. A stop from before the picture is
+        // no reason: the borrowed speed may not have reached the clock yet.
+        if (const auto* clock = Clock::Find(*m_Scene); clock && clock->Pacing.Speed == 0 && clock->Pacing.LastStop.Reason != ClockStopReason::None && !(clock->Pacing.LastStop == m_StopBefore))
             return;
         if (!BorrowSpeed(m_SpeedBefore))
             OLO_CORE_ERROR("[Picture] The player's speed {} was refused; the mountain stays at the watch speed", m_SpeedBefore);
