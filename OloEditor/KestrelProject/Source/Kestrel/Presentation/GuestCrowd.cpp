@@ -2685,12 +2685,9 @@ namespace Kestrel::GuestCrowd
         {
             case Guests::Activity::Deciding:
             {
-                auto stand = StandBeside(world, guest.Where, guest.Id);
+                const auto stand = StandBeside(world, guest.Where, guest.Id);
                 if (!stand)
                     return false;
-                // Watched, it stands where its run ended and where it sets off again.
-                if (world.Watching && (guest.Day.Standing == Guests::Halt::Looking || guest.Day.Standing == Guests::Halt::Queue))
-                    stand = WithinReach(world, guest.Where, *stand);
                 // Just off a lift, it goes over from where the way out ends (#2293).
                 if (const auto ridden = world.Cableways.Records.find(guest.Recent[0]);
                     ridden != world.Cableways.Records.end() && now - static_cast<f64>(guest.Since) < LiftBoarding::kSettleSeconds)
@@ -2698,6 +2695,26 @@ namespace Kestrel::GuestCrowd
                     if (const auto clear = ClearOf(world.Cableways, ridden->second, guest.Id, guest.Since))
                     {
                         Glide(SnowBy(world, guest.Where), *clear, *stand, static_cast<f32>((now - static_cast<f64>(guest.Since)) / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
+                        return true;
+                    }
+                }
+                // Watched, a run ends and begins within reach of the node (WithinReach). Whoever stops for longer
+                // goes on from there to its own place, and is back when it sets off: else they all stand in a ring.
+                if (world.Watching && (guest.Day.Standing == Guests::Halt::Looking || guest.Day.Standing == Guests::Halt::Queue))
+                {
+                    constexpr f64 kAsideSpeed = 1.5; // metres a second
+                    const Stand edge = WithinReach(world, guest.Where, *stand);
+                    const f64 since = static_cast<f64>(guest.Since), until = static_cast<f64>(guest.WakeAt);
+                    const f64 takes = std::min(static_cast<f64>(glm::distance(edge.Position, stand->Position)) / kAsideSpeed, 0.4 * (until - since));
+                    const bool byRun = passage.From != LookAhead::Came::Lift && passage.From != LookAhead::Came::Other && passage.From != LookAhead::Came::Walked;
+                    if (takes > 0.0 && until - now < takes)
+                    {
+                        Glide(SnowBy(world, guest.Where), *stand, edge, static_cast<f32>(std::clamp(1.0 - (until - now) / takes, 0.0, 1.0)), animation, guest.Id, out);
+                        return true;
+                    }
+                    if (takes > 0.0 && byRun && now - since < takes)
+                    {
+                        Glide(SnowBy(world, guest.Where), edge, *stand, static_cast<f32>(std::max(now - since, 0.0) / takes), animation, guest.Id, out);
                         return true;
                     }
                 }
