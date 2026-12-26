@@ -7,8 +7,8 @@ with the portal in the foot of the tower.
 - `Church`: without snow.
 - `ChurchSnow`: the same in winter.
 
-Scenery: it has no definition in `Buildings.olocontent`, the player cannot build it, and nothing in the game places it
-yet.
+Scenery: it has no definition in `Buildings.olocontent`, the player cannot build it, and it stands in the start valley's village
+(`Source/Kestrel/Presentation/ValleyVisuals.cpp`, #2209).
 
 Built to the [quality standard](../../../../docs/content/asset-quality-standard.md) from the kits
 `kestrel_alpine_kit.py` and `kestrel_village_kit.py` in `Tools/ArtPipeline/` (#2147). References: [church at Sistrans,

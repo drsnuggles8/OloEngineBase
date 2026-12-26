@@ -83,6 +83,19 @@ namespace Kestrel::GuestMotion
         StepBackIn,
         // Aside on skis, one ski after the other; backwards to the right.
         SideStep,
+        // On the back on the rescue sled, skis and poles beside.
+        OnSled,
+        // In front of that sled, a handle in either hand.
+        Sled,
+        // On foot (people_motion.py): the skis on the shoulder, under the arm or in the hand, standing with them,
+        // down from the coach, onto the boots; and with nothing in the hands.
+        Walk,
+        WalkUnderArm,
+        WalkInHand,
+        StandWithSkis,
+        TakeSkis,
+        PutOnSkis,
+        OnFoot,
         Count
     };
     inline constexpr u32 kClipCount = static_cast<u32>(Clip::Count);

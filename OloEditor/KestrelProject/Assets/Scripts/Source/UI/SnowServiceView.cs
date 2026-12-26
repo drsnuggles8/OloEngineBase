@@ -118,7 +118,9 @@ namespace Kestrel.UI
                 return panel;
             if (IsClosedForSnow(lifecycle, closures, cover))
             {
-                var badge = new StatusBadge("=", InfoPanel.ClosedForNow + ": not enough snow", BadgeTone.Caution);
+                // Something serious beside it (ProblemList.PanelBadge) stays red, as in the list.
+                bool serious = panel.Badge.Tone == BadgeTone.Alert;
+                var badge = new StatusBadge(serious ? panel.Badge.Glyph : "=", InfoPanel.ClosedForNow + ": not enough snow", serious ? BadgeTone.Alert : BadgeTone.Caution);
                 int first = panel.Summary.IndexOf('\n');
                 string summary = first < 0 ? badge.Label : badge.Label + panel.Summary.Substring(first);
                 return new InfoPanelContent(panel.Title, panel.Subtitle, badge, summary, panel.Detail);
