@@ -73,7 +73,7 @@
   },
   {
    "doubleSided": true,
-   "name": "SnowSettled",
+   "name": "TrimModern",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -95,6 +95,32 @@
    },
    "occlusionTexture": {
     "index": 7
+   }
+  },
+  {
+   "doubleSided": true,
+   "name": "SnowSettled",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "baseColorFactor": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "baseColorTexture": {
+     "index": 9
+    },
+    "metallicRoughnessTexture": {
+     "index": 10
+    }
+   },
+   "normalTexture": {
+    "index": 11
+   },
+   "occlusionTexture": {
+    "index": 10
    }
   }
  ],
@@ -128,6 +154,15 @@
      },
      "indices": 11,
      "material": 2
+    },
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 3
     }
    ]
   }
@@ -136,49 +171,49 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 11524,
+   "count": 15096,
    "max": [
     2.819999933242798,
     15.239999771118164,
-    2.2320001125335693
+    2.2150001525878906
    ],
    "min": [
     -2.819999933242798,
     -1.2999999523162842,
-    -2.2320001125335693
+    -2.2150001525878906
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 11524,
+   "count": 15096,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 11524,
+   "count": 15096,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 22080,
+   "count": 28062,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 3616,
+   "count": 5344,
    "max": [
-    2.6459999084472656,
-    14.018399238586426,
+    2.6519999504089355,
+    14.022000312805176,
     2.2320001125335693
    ],
    "min": [
-    -2.6459999084472656,
-    13.551600456237793,
+    -2.6519999504089355,
+    13.547999382019043,
     -2.2320001125335693
    ],
    "type": "VEC3"
@@ -186,28 +221,62 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 3616,
+   "count": 5344,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 3616,
+   "count": 5344,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 8640,
+   "count": 13440,
    "type": "SCALAR"
   },
   {
    "bufferView": 8,
    "componentType": 5126,
+   "count": 1344,
+   "max": [
+    2.611999988555908,
+    13.944000244140625,
+    2.1540000438690186
+   ],
+   "min": [
+    -2.611999988555908,
+    13.625999450683594,
+    -2.1540000438690186
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 1344,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 1344,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5123,
+   "count": 3840,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
    "count": 955,
    "max": [
     2.3262155055999756,
-    13.460686683654785,
+    13.70068645477295,
     2.187199592590332
    ],
    "min": [
@@ -218,19 +287,19 @@
    "type": "VEC3"
   },
   {
-   "bufferView": 9,
+   "bufferView": 13,
    "componentType": 5126,
    "count": 955,
    "type": "VEC3"
   },
   {
-   "bufferView": 10,
+   "bufferView": 14,
    "componentType": 5126,
    "count": 955,
    "type": "VEC2"
   },
   {
-   "bufferView": 11,
+   "bufferView": 15,
    "componentType": 5123,
    "count": 3402,
    "type": "SCALAR"
@@ -239,80 +308,104 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 138288,
+   "byteLength": 181152,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 138288,
-   "byteOffset": 138288,
+   "byteLength": 181152,
+   "byteOffset": 181152,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 92192,
-   "byteOffset": 276576,
+   "byteLength": 120768,
+   "byteOffset": 362304,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 44160,
-   "byteOffset": 368768,
+   "byteLength": 56124,
+   "byteOffset": 483072,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteLength": 43392,
-   "byteOffset": 412928,
+   "byteLength": 64128,
+   "byteOffset": 539196,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 43392,
-   "byteOffset": 456320,
+   "byteLength": 64128,
+   "byteOffset": 603324,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 28928,
-   "byteOffset": 499712,
+   "byteLength": 42752,
+   "byteOffset": 667452,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 17280,
-   "byteOffset": 528640,
+   "byteLength": 26880,
+   "byteOffset": 710204,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 16128,
+   "byteOffset": 737084,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 16128,
+   "byteOffset": 753212,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 10752,
+   "byteOffset": 769340,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 7680,
+   "byteOffset": 780092,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 11460,
-   "byteOffset": 545920,
+   "byteOffset": 787772,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 11460,
-   "byteOffset": 557380,
+   "byteOffset": 799232,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 7640,
-   "byteOffset": 568840,
+   "byteOffset": 810692,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 6804,
-   "byteOffset": 576480,
+   "byteOffset": 818332,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 583284,
+   "byteLength": 825136,
    "uri": "Gondola1986TowerSnow.bin"
   }
  ],
@@ -334,6 +427,15 @@
   },
   {
    "uri": "../../../Materials/Library/TrimRopewayNormal.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimModernColor.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimModernORM.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimModernNormal.png"
   },
   {
    "uri": "../../../Materials/Library/SnowSettledColor.png"
@@ -380,6 +482,18 @@
   },
   {
    "source": 8,
+   "sampler": 0
+  },
+  {
+   "source": 9,
+   "sampler": 0
+  },
+  {
+   "source": 10,
+   "sampler": 0
+  },
+  {
+   "source": 11,
    "sampler": 0
   }
  ],

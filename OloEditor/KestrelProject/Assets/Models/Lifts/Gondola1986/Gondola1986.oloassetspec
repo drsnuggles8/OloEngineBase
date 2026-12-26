@@ -38,7 +38,7 @@ AssetSpec:
         Not there yet: >-
           Only with the doors shut.
     - Mesh: Gondola1986Tower.gltf
-      Kind: LiftTower
+      Kind: LargeLiftTower
       Size: [5.64, 15.24, 4.46]
       Footprint: [-0.95, -0.95, 0.95, 0.95]
       CloseUps:
@@ -50,7 +50,7 @@ AssetSpec:
         Not there yet: >-
           Wheels do not turn; every tower carries the same number.
     - Mesh: Gondola1986TowerSnow.gltf
-      Kind: LiftTower
+      Kind: LargeLiftTower
       Size: [5.64, 15.24, 4.46]
       Footprint: [-2.35, -2.2, 2.35, 2.2]
       CloseUps:

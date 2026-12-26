@@ -32,6 +32,16 @@ ArtPipeline:
       MaxBelowGround: 1.35
       Pivot: BaseCentre
       RequireFootprint: true
+    # A tower with eight wheels a side for a gondola's heavy cabins (#2353): each of its sixteen wheels has a rim, a web and a hub of its own.
+    - Kind: LargeLiftTower
+      MaxTriangles: 17000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 12
+      MinLodLevels: 3
+      Height: [2.5, 30]
+      MaxBelowGround: 1.35
+      Pivot: BaseCentre
+      RequireFootprint: true
     - Kind: LiftCarrier
       MaxTriangles: 3000
       MaxTextureSize: 1024
@@ -52,7 +62,7 @@ ArtPipeline:
     # A closed cabin for eight (#2353): it is a room with doors, benches and glass on four sides, and guests stand at arm's length from it on the platform. A lift has
     # 40 to 100, seven of them in a station; the levels behind the closest are as cheap as a chair's.
     - Kind: Cabin
-      MaxTriangles: 10000
+      MaxTriangles: 11000
       MaxTextureSize: 1024
       MaxTextureMiB: 12
       MinLodLevels: 3

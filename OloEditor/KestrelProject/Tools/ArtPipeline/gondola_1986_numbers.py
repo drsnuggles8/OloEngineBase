@@ -14,7 +14,7 @@ SPACING = ROPE_SPEED * EVERY
 
 # --- the cabin, in its own frame: the rope in the grip is the origin, it travels towards -Z, hangs on -X and opens on -X -------------------------------
 FOOT, TALL = -4.25, 2.05  # its lowest edge under the rope; foot to crown
-HX, HZ, CORNER = 1.00, 0.975, 0.11  # half its width (guests side by side) and length at the waist; the radius of its upright edges
+HX, HZ, CORNER = 1.00, 0.975, 0.085  # half its width (guests side by side) and length at the waist; the radius of its upright edges
 # How far the wall stands back from the waist, by height over the foot: tucked in below, leaning in above.
 PROFILE = ((0.00, 0.285), (0.05, 0.250), (0.30, 0.130), (0.52, 0.045), (0.72, 0.004), (0.86, 0.0), (1.15, 0.012), (1.45, 0.046), (1.70, 0.092), (1.95, 0.155), (2.05, 0.19))
 ENDS = 0.80  # the ends stand back less than the sides
