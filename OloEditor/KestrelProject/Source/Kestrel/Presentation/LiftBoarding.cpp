@@ -86,6 +86,8 @@ namespace Kestrel::LiftBoarding
         // At the top their arms open: they slide apart to this far from the middle, in so many seconds.
         constexpr f32 kApartOut = 0.46f;
         constexpr f32 kApartSeconds = 0.55f;
+        // Off a chair they get up as they go: slower, or the skis swing round at once.
+        constexpr f32 kChairApartSeconds = 0.7f;
         // People waiting by a station stand in this ring, or in the narrower one by a plain junction.
         constexpr f32 kRingInner = 5.0f;
         constexpr f32 kRingOuter = 13.0f;
@@ -728,7 +730,8 @@ namespace Kestrel::LiftBoarding
         const f32 share = Steadily(step);
         out.Place.At = glm::mix(beside, plan.Mark + glm::vec3(across, 0.0f, 0.0f), share);
         // Level with each other only at the end: after a missed seat the two change sides, one before the other.
-        out.Place.At.z = glm::mix(beside.z, plan.Mark.z, Ease((share - 0.35f) / 0.65f));
+        // Not before the one who crosses behind the other is nearly across, or their arms meet.
+        out.Place.At.z = glm::mix(beside.z, plan.Mark.z, Ease((share - 0.7f) / 0.3f));
         out.Place.Floor = glm::mix(besideFloor, plan.MarkFloor, share);
         if (step > 0.0f && step < 1.0f)
         {
@@ -903,11 +906,14 @@ namespace Kestrel::LiftBoarding
         // The way starts on the rope's own line, where the rope tow's rider already stands beside it.
         const f32 seated = plan.Type == Kind::RopeTow ? 0.0f : SeatAcross(plan.Type, seats, seat);
         const f32 further = seats > 1 ? std::copysign(kApartOut - std::abs(seated), seated) : 0.0f;
-        const f32 gives = std::min(t / kApartSeconds, 1.0f);
-        const f32 apart = seated + further * Ease(gives);
+        // Off at once, as the arms open, and gently into the end: the skis follow, and a sudden end to their
+        // turn, added to the way's first bend, whirled the rider round.
+        const f32 apartSeconds = plan.Type == Kind::Chair ? kChairApartSeconds : kApartSeconds;
+        const f32 gives = std::min(t / apartSeconds, 1.0f);
+        const f32 apart = seated + further * gives * gives * (6.0f - 8.0f * gives + 3.0f * gives * gives);
         const f32 heading = out.Place.Yaw;
         // The skis go where the rider goes.
-        out.Place.Yaw += std::atan(further * 6.0f * gives * (1.0f - gives) / kApartSeconds / plan.RopeSpeed);
+        out.Place.Yaw += std::atan(further * 12.0f * gives * (1.0f - gives) * (1.0f - gives) / apartSeconds / plan.RopeSpeed);
         out.Place.At.x += apart * std::cos(heading);
         out.Place.At.z -= apart * std::sin(heading);
         if (t < kGetOffSeconds)
