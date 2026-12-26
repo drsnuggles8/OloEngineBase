@@ -4,6 +4,8 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Economy/KestrelEconomyComponent.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/OverlayPlacement.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -248,6 +250,9 @@ namespace Kestrel::GuestFlow
             row.RatedPerHour = Lifts::RatedPerHour(scene, lift);
             row.ActualPerHour = Lifts::ActualPerHour(lift, Clock::Now(scene));
             row.MissedPercent = Lifts::QueueMissedPercent(scene, lift);
+            const auto* economy = Economy::Find(scene);
+            if (economy && economy->Ahead.BottleneckLift == lift.Id && (status.State != Lifts::LiftState::Stopped || status.Cause == Lifts::StopCause::AfterHours))
+                row.BottleneckSeconds = economy->Ahead.BottleneckWaitSeconds;
             return row;
         }
 
@@ -495,8 +500,20 @@ namespace Kestrel::GuestFlow
         return lift.MissedPercent >= kSlowLoadingPercent ? QueueReason::Loading : QueueReason::Full;
     }
 
+    bool QueueStaysLong(const LiftFlow& lift)
+    {
+        const QueueReason reason = ReasonOf(lift);
+        return reason == QueueReason::Full || reason == QueueReason::Loading;
+    }
+
     std::string DescribeQueue(const LiftFlow& lift)
     {
+        if (lift.BottleneckSeconds != 0)
+        {
+            LiftFlow now = lift;
+            now.BottleneckSeconds = 0;
+            return std::format("{} It holds everything up today: guests waited {} min on average.", DescribeQueue(now), (lift.BottleneckSeconds + 30) / 60);
+        }
         // Those who joined and have boarded since are not counted, so a queue that joined whole
         // had at least this many.
         const auto trend = [&lift]
@@ -525,19 +542,10 @@ namespace Kestrel::GuestFlow
 
     std::string DescribeRemedy(const LiftFlow& lift)
     {
-        switch (ReasonOf(lift))
-        {
-            case QueueReason::Full:
-                return "A second lift here, a type that carries more, or a run to another lift.";
-            case QueueReason::Loading:
-                return "A second lift here, or a type less skilled riders load more easily.";
-            case QueueReason::None:
-            case QueueReason::Accepted:
-            case QueueReason::Clearing:
-            case QueueReason::NotServing:
-                break;
-        }
-        return {};
+        if (!QueueStaysLong(lift) && lift.BottleneckSeconds == 0)
+            return {};
+        return lift.MissedPercent >= kSlowLoadingPercent ? "A second lift here, or a type less skilled riders load more easily."
+                                                         : "A second lift here, a type that carries more, or a run to another lift.";
     }
 
     std::string QueueLine(u32 waiting, u32 waitSeconds, bool serving)

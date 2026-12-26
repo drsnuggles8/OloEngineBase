@@ -261,10 +261,12 @@ namespace Kestrel.UI
         int Experts { get; }
         /// <summary>Guests who chose this lift and have not joined its queue yet.</summary>
         int OnTheirWay { get; }
-        /// <summary>Why the queue is what it is, in the module's words.</summary>
+        /// <summary>Why the queue is what it is, and whether the lift holds everything up today, in the module's words.</summary>
         string QueueCause { get; }
-        /// <summary>What shortens the queue, or empty when nothing needs to.</summary>
+        /// <summary>What helps against either, or empty when nothing needs to.</summary>
         string QueueRemedy { get; }
+        /// <summary>Whether the queue is longer now than guests accept, and not getting shorter.</summary>
+        bool QueueTooLong { get; }
     }
 
     /// <summary>A building's operating lifecycle, value for value Construction::Lifecycle:

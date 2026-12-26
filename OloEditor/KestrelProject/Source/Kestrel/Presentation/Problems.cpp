@@ -419,15 +419,17 @@ namespace Kestrel::Problems
             }
             if (place.Shut)
                 Add(out, std::move(place.Lacks));
-            if (!lift || status.State != Lifts::LiftState::Running)
+            if (!lift)
                 return;
-            // A queue is a problem while something shortens it: the queue's own sentence and remedy.
+            // A queue is a problem while something shortens it: the queue's own sentence and remedy. The lift that holds
+            // everything up today is one all day and in the evening, when the player plans; with a queue it is the same row.
             const GuestFlow::LiftFlow queue = GuestFlow::ReadQueue(reading.World, *lift);
             if (const std::string remedy = GuestFlow::DescribeRemedy(queue); !remedy.empty())
             {
-                Problem wait = Make(Cause::LongQueue, Level::Warning, GuestFlow::DescribeQueue(queue), remedy);
-                wait.What = FString(GuestFlow::QueueLine(queue.Waiting, queue.WaitSeconds, true));
-                wait.Weight = 1'000ull * queue.WaitSeconds / 3'600;
+                const bool now = GuestFlow::QueueStaysLong(queue);
+                Problem wait = Make(Cause::LongQueue, now ? Level::Warning : Level::Note, GuestFlow::DescribeQueue(queue), remedy);
+                wait.What = FString(now ? GuestFlow::QueueLine(queue.Waiting, queue.WaitSeconds, true) : "holds everything up today");
+                wait.Weight = 1'000ull * (now ? queue.WaitSeconds : queue.BottleneckSeconds) / 3'600;
                 out.Add(std::move(wait));
             }
         }

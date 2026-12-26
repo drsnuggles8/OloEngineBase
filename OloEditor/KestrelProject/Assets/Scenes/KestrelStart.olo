@@ -10581,6 +10581,9 @@ Entities:
         - 209500000000903
         - 209500000000904
         - 209500000000905
+        - 209500000000906
+        - 209500000000907
+        - 209500000000908
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -14680,6 +14683,54 @@ Entities:
   - Entity: 209500000000905
     TagComponent:
       Tag: Resort Text 5
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 209500000000906
+    TagComponent:
+      Tag: Resort Rule 6
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 209500000000907
+    TagComponent:
+      Tag: Resort Name 6
+    RelationshipComponent:
+      ParentHandle: 209500000000080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 209500000000908
+    TagComponent:
+      Tag: Resort Text 6
     RelationshipComponent:
       ParentHandle: 209500000000080
       Children: []

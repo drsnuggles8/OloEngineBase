@@ -16,7 +16,7 @@ of problems, the panel of the thing itself and the text under the pointer.
 |---|---|
 | closed, on its test run, closed for now | `Construction::Describe`, `Construction::DescribeClosures` |
 | why a lift does not run | `Lifts::Describe` |
-| why a queue is long, and what shortens it | `GuestFlow::DescribeQueue`, `GuestFlow::DescribeRemedy` |
+| why a queue is long, which lift holds everything up today, and what helps | `GuestFlow::DescribeQueue`, `GuestFlow::DescribeRemedy` |
 | why the snow keeps a piste shut, and when it usually opens | `Snow::DescribeCover`, `Snow::DescribeOpening` |
 | grooming, snow guns and reservoirs | `Snow::Describe` |
 | a piste's opening sweep | `Patrol::Describe` |
@@ -44,7 +44,7 @@ panel.
 | level | meaning | shown |
 |---|---|---|
 | Expected | as the player left it, or as the hour or the season wants it | at the thing only |
-| Note | it will not fix itself: built and never opened, tested and never opened, not groomed to the end; or a piste that waits for its sweep while the lifts run | in the list |
+| Note | it will not fix itself: built and never opened, tested and never opened, not groomed to the end; the lift that holds everything up today while its queue is short; or a piste that waits for its sweep while the lifts run | in the list |
 | Warning | it costs guests' patience or money now: a long queue, a piste shut for want of snow or without a patrol, a building nobody gets to | in the list |
 | Serious | it does not work at all: a lift that does not run or has no way back, debt; and a hurt skier | in the list |
 
@@ -54,6 +54,13 @@ warning, plain when there are only notes.
 The list has the worst first. Problems with the same cause, sentence and remedy are one row: `Lift #1, Lift #4 and 3
 more do not run`. Pistes without snow share a row too, though each has its own depth and date. A queue and a hurt skier keep their own row, because their sentences hold their own numbers. **Show**
 goes to the first thing of a row.
+
+<a id="the-lift-that-holds-everything-up"></a>
+**The lift that holds everything up (#2293)** is the one with the longest average wait today, once that passes 10 minutes
+([`Kestrel.GuestOutlook`](economy.md#word-of-mouth)). It has one row, the same as a long queue: `Lift #4: 120 waiting, 14 min`
+while people wait too long, and `Lift #4: holds everything up today`, as a note, while they do not and in the evening. The reason
+gives the average wait either way. It is read again once an hour, so it does not come and go with the queue; at midnight it ends. A
+lift that stands still for another reason than the hour says only that reason.
 
 A warning or something serious that begins is also a [message](../../../../docs/guides/kestrel-game-ui.md#messages),
 except what costs today's rating.

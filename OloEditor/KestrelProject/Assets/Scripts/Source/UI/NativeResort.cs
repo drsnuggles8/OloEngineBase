@@ -149,6 +149,15 @@ namespace Kestrel.UI
 
         /// <summary>Meals sold today and what they brought in, at every kitchen; null without guests.</summary>
         internal ulong? MealsToday { get; private set; }
+
+        private readonly KestrelOutlook m_Outlook = new KestrelOutlook();
+        // What the HUD shows of it.
+        private (bool, ulong, ulong, ulong, ulong, ulong, uint) Outlooked() =>
+            (m_Outlook.Version != 0, m_Outlook.TomorrowLow, m_Outlook.TomorrowHigh, m_Outlook.SaturdayLow, m_Outlook.SaturdayHigh, m_Outlook.BottleneckLift, m_Outlook.BottleneckWaitSeconds);
+        /// <summary>How many guests to expect tomorrow and on the next Saturday (#2293); null without the resort's demand or a calendar.</summary>
+        internal string GuestsToExpect => m_DemandToday.HasValue && m_Outlook.Version != 0 && ClockAvailable
+            ? HudFormat.GuestsToExpect(Date, (m_Outlook.TomorrowLow, m_Outlook.TomorrowHigh), (m_Outlook.SaturdayLow, m_Outlook.SaturdayHigh))
+            : null;
         internal long? FoodIncomeToday { get; private set; }
         public float? Rating { get; private set; }
         private uint? m_RatingScore; // what Rating was read from
@@ -380,6 +389,14 @@ namespace Kestrel.UI
             }
 
             RefreshDemand();
+            var outlook = Outlooked();
+            m_Outlook.RefreshIfStale();
+            if (outlook != Outlooked())
+            {
+                // A paused clock publishes no lifts, and their panel names the one that holds everything up.
+                m_Lifts.ForgetQueues();
+                ++Revision;
+            }
             m_Names.RefreshIfStale();
             m_Construction.Refresh(m_Names);
             if (m_Construction.Version != m_ConstructionVersion)

@@ -12,6 +12,8 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Economy/KestrelEconomyComponent.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -1274,6 +1276,81 @@ namespace Kestrel::Tests
         // Named as the construction panel and the map name it.
         EXPECT_NE(line.find(std::format("at Lift #{} (", LiftOf(*m_Scene, 120).ConstructionObject)), std::string::npos) << line;
         EXPECT_NE(line.find("min)"), std::string::npos) << line;
+    }
+
+    // #2293: the published forecast, in the panel's words, and again when it changes while the panel is open.
+    TEST_F(KestrelLiftsHud, TheResortsPanelShowsHowManyGuestsToExpect)
+    {
+        StartWorld(*m_Scene);
+        Economy::Ensure(*m_Scene);
+        RunFrames(1, 0.0f);
+
+        m_Scene->CreateEntity("Strategy Camera").AddComponent<CameraComponent>();
+        Entity guests = m_Scene->CreateEntity("Resort Text 4");
+        guests.AddComponent<UITextComponent>();
+        Entity hud = m_Scene->CreateEntity("Kestrel HUD");
+        hud.AddComponent<ScriptComponent>().ClassName = "Kestrel.UI.KestrelHud";
+        ScriptEngine::OnCreateEntity(hud);
+        ASSERT_TRUE(ScriptEngine::GetEntityScriptInstance(hud.GetUUID()));
+        RunFrames(2, 0.0f);
+        ScriptClass checks("Kestrel.UI", "ThemeChecks");
+        MonoMethod* open = checks.GetMethod("SetResortPanelOpen", 1);
+        ASSERT_NE(open, nullptr);
+        bool shown = true;
+        void* args[] = { &shown };
+        bool threw = false;
+        (void)checks.InvokeMethod(nullptr, open, args, &threw);
+        ASSERT_FALSE(threw);
+        RunFrames(1, 0.0f);
+        const auto& text = guests.GetComponent<UITextComponent>().m_Text;
+        EXPECT_EQ(text, "Tomorrow: nobody can come\nSaturday 11 Jan: nobody can come") << "no lift is open";
+
+        auto& economy = *Economy::Find(*m_Scene);
+        economy.Ahead.Tomorrow = { 100, 300 };
+        economy.Ahead.Saturday = { 14'000, 20'000 };
+        ++economy.Revision;
+        RunFrames(2, 0.0f);
+        EXPECT_EQ(text, "Tomorrow: about 100 to 300 guests\nSaturday 11 Jan: about 14,000 to 20,000 guests");
+    }
+
+    // #2293: also while the clock stands still and the lifts are not published again.
+    TEST_F(KestrelLiftsHud, TheLiftsPanelNamesTheLiftThatHoldsEverythingUp)
+    {
+        StartWorld(*m_Scene);
+        Economy::Ensure(*m_Scene).MarketPercent = 0; // only the riders below
+        const u64 record = AddLift(*m_Scene, 120, "kestrel.lift.t_bar", 0);
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 120, 60, 0, 0 });
+        RunUntil(*m_Scene, At(9, 30));
+
+        m_Scene->CreateEntity("Strategy Camera").AddComponent<CameraComponent>();
+        m_Scene->CreateEntity("Lift Queue").AddComponent<UIPanelComponent>();
+        Entity why = m_Scene->CreateEntity("Lift Queue Why");
+        why.AddComponent<UITextComponent>();
+        Entity hud = m_Scene->CreateEntity("Kestrel HUD");
+        hud.AddComponent<ScriptComponent>().ClassName = "Kestrel.UI.KestrelHud";
+        ScriptEngine::OnCreateEntity(hud);
+        ASSERT_TRUE(ScriptEngine::GetEntityScriptInstance(hud.GetUUID()));
+        RunFrames(2, 0.0f);
+        ScriptClass checks("Kestrel.UI", "ThemeChecks");
+        MonoMethod* prepare = checks.GetMethod("PrepareVisualStage", 3);
+        ASSERT_NE(prepare, nullptr);
+        u64 lift = record;
+        i32 theme = 0, stage = 8; // the lift's panel alone
+        void* args[] = { &lift, &theme, &stage };
+        bool threw = false;
+        (void)checks.InvokeMethod(nullptr, prepare, args, &threw);
+        ASSERT_FALSE(threw);
+        RunFrames(2, 0.0f);
+        const auto& text = why.GetComponent<UITextComponent>().m_Text;
+        ASSERT_FALSE(text.empty()) << "control: the panel explains the queue";
+        EXPECT_EQ(text.find("holds everything up"), std::string::npos) << text;
+
+        auto& economy = *Economy::Find(*m_Scene);
+        economy.Ahead.BottleneckLift = 120;
+        economy.Ahead.BottleneckWaitSeconds = 18 * 60;
+        ++economy.Revision;
+        RunFrames(2, 0.0f);
+        EXPECT_NE(text.find("It holds everything up today: guests waited 18 min on average.\nHelps: "), std::string::npos) << text;
     }
 #endif
 } // namespace Kestrel::Tests
