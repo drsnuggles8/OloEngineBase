@@ -10,15 +10,17 @@ ROPE_SPEED = 3.0
 
 # --- the cabin, in its own frame: the rope in the grip is the origin, it travels towards -Z, hangs on -X and opens on -X
 FOOT, TALL = -2.95, 1.70  # its lowest edge under the rope; foot to crown
-HX, HZ, CORNER = 0.60, 0.80, 0.13  # half its width and length at the waist, the radius of its upright edges
-BOW_SIDE, BOW_END = 0.030, 0.040  # how far a face bulges between its corners
-# How far the wall stands back from the waist by height over the foot: drawn in below, shoulders that lean in to a narrow roof.
-PROFILE = ((0.00, 0.190), (0.04, 0.150), (0.12, 0.112), (0.35, 0.058), (0.62, 0.012), (0.85, 0.0), (1.08, 0.008), (1.28, 0.046), (1.44, 0.106), (1.56, 0.172), (1.62, 0.215), (1.70, 0.28))
+HX, HZ, CORNER = 0.60, 0.80, 0.11  # half its width and length at the waist, the radius of its upright edges
+BOW_SIDE, BOW_END = 0.014, 0.020  # how far a face bulges between its corners
+# How far the wall stands back from the waist by height over the foot. Bent sheet metal, no egg: a straight slope below, an upright wall, a straight slope up to a narrow
+# roof, each bend a hand's breadth round.
+PROFILE = ((0.00, 0.205), (0.04, 0.165), (0.12, 0.132), (0.30, 0.086), (0.46, 0.042), (0.57, 0.012), (0.68, 0.0), (1.05, 0.0), (1.22, 0.004), (1.31, 0.024), (1.40, 0.072), (1.55, 0.172), (1.62, 0.218), (1.70, 0.28))
 ENDS = 0.85  # the ends stand back less than the sides
 FACE = 0.52  # about half the length of a face, for the angle at which it runs into its corner
 STRAIGHT = (0.34, 0.0)  # on the sides and at the ends: this far from the middle a place keeps its distance at every height
 FLOOR, SEAT = 0.09, 0.50
-SILL, HEAD, EAVE = 0.84, 1.42, 1.55
+SILL, HEAD, EAVE = 0.84, 1.36, 1.55
+SIDE_HEAD = 1.500  # the door and the windows beside it reach up into the slope
 DOOR_HALF = 0.310  # half the doorway
 SEATS_X = (-0.26, 0.26)
 OUT = -0.280  # where the hanger passes the towers' wheels

@@ -163,10 +163,11 @@ def _steps(n: int, closed: bool):
     return [(k, (k + 1) % n) for k in range(n if closed else n - 1)]
 
 
-def pane(b: Builder, a: float, c: float, side: int, y0: float, y1: float, out: float = -0.010, move=(0.0, 0.0), rows: int = 4, seal: bool = True, across: int = 2, body=None, glass: str = "", enamel: str = ""):
+def pane(b: Builder, a: float, c: float, side: int, y0: float, y1: float, out: float = -0.010, move=(0.0, 0.0), rows: int = 4, seal: bool = True, across: int = 2, body=None, glass: str = "", enamel: str = "", round_: float = 0.048, levels=()):
     """A window: tinted acrylic bent like the wall, and the rubber profile that holds it."""
     body = body or Body
-    ys = [y0 + (y1 - y0) * k / rows for k in range(rows + 1)]
+    ys = list(levels) or [y0 + (y1 - y0) * k / rows for k in range(rows + 1)]
+    rows = len(ys) - 1
     cs = [(side, a + (c - a) * k / across) for k in range(across + 1)]
     put = lambda p: b.bm.verts.new(to_blender(b.world((p[0] + move[0], p[1], p[2] + move[1]))))  # noqa: E731
     for off, flip in ((out, False), (out - 0.004, True)):
@@ -176,16 +177,17 @@ def pane(b: Builder, a: float, c: float, side: int, y0: float, y1: float, out: f
                 ring = [grid[j][k], grid[j][k + 1], grid[j + 1][k + 1], grid[j + 1][k]]
                 b._paint([b.bm.faces.new(ring[::-1] if flip else ring)], glass or SMOKED, True)
     if seal:
-        g = 0.004
+        g, leg = 0.004, 0.034 / 0.048 * round_
+        off_ = 0.006 if round_ < 0.055 else 0.009  # a larger corner reaches over a bend
         for d, way in ((a, 1), (c, -1)):  # the wall's rounded corners behind the profile
             for y, up in ((y0, 1), (y1, -1)):
-                ring = [(d, y), (d + way * 0.034, y), (d, y + up * 0.034)]
-                for off, turn in ((out + 0.006, 1), (out - 0.006, -1)):
+                ring = [(d, y), (d + way * leg, y), (d, y + up * leg)]
+                for off, turn in ((out + off_, 1), (out - off_, -1)):
                     face = [body.at((side, m), h, off) for m, h in ring]
                     b.poly([(x + move[0], h, z + move[1]) for x, h, z in (face if way * up * turn > 0 else face[::-1])], (enamel or ENAMEL) if turn > 0 else VINYL)
         between = [m for _, m in cs[1:-1]] if across > 2 else []
         ring = [body.at((side, d), y, out + 0.008) for d, y in (((a + c) / 2, y0 + g), *((m, y0 + g) for m in reversed(between) if m < (a + c) / 2 - 0.01), (a + g, y0 + g), *((a + g, y) for y in ys[1:-1]), (a + g, y1 - g), *((m, y1 - g) for m in between), (c - g, y1 - g), *((c - g, y) for y in reversed(ys[1:-1])), (c - g, y0 + g), *((m, y0 + g) for m in reversed(between) if m > (a + c) / 2 + 0.01), ((a + c) / 2, y0 + g))]
-        b.pipe([(x + move[0], y, z + move[1]) for x, y, z in ring], 0.0125, VINYL, sides=4, bend=0.048, steps=3, caps=False)
+        b.pipe([(x + move[0], y, z + move[1]) for x, y, z in ring], 0.0125, VINYL, sides=4, bend=round_, steps=3 if round_ < 0.06 else 5, caps=False)
 
 
 LOW_ROWS = (0.02, 0.055, 0.11, 0.22, 0.34, 0.48, 0.63, q.SILL)

@@ -24,7 +24,7 @@ A cabin's way through a station, in the station's own frame (at the top z and x 
 | Way of a cabin | in through the opening at x = -1.9, down to z = -3, round the bend about (0, -3) with radius 1.9 m, up x = +1.9 and out. The grip rolls on the rail from z = 4.5 |
 | Speed | 3 m/s on the rope; walking pace on the rail |
 | Cabin at rest | hangs plumb under the grip, turns with the rail in the bend, door side (-X) always outside. Its lowest edge passes 0.20 m over the ground |
-| Door | one leaf, `door(opened)` in degrees, hinged at its rear edge at z = +0.31; `…Open` shows 95 degrees |
+| Door | one leaf, `door(opened)` in degrees, hinged at its rear edge about the upright line x = -0.62, z = +0.31; `…Open` shows 95 degrees |
 | Skis | a canvas pocket and a rack outside, beside the door at z = -0.485: floor of the pocket y = -2.79, rack y = -1.75, x = -0.65 |
 | Seats | y = -2.45; hips at z = ±0.55, looking at one another; x = -0.26 and 0.26 |
 | Cabin's floor | y = -2.86; in the station 0.29 m over the ground and 0.17 m over the platform |
@@ -39,7 +39,7 @@ With `dry/touching.py` a cabin was sent through the valley station every 0.6 m: 
 
 ## Own design and what is reasoned
 
-No maker's form, badge or name (D-009). From photographs: shoulders and tucked-in foot of the cabin, the rods, the ski pocket, the lattice tower and its head, the low white hall with two
+No maker's form, badge or name (D-009). From photographs: the cabin's upright walls between two slopes of bent sheet metal, the windows beside the door that reach into the upper one, the rods, the ski pocket, the lattice tower and its head, the low white hall with two
 openings that widen to the ground. **Reasoned**, no photograph shows it: everything inside the station, the platform, the doorways and windows of the long walls, how the top is tensioned
 (nothing of it is modelled), all colours.
 

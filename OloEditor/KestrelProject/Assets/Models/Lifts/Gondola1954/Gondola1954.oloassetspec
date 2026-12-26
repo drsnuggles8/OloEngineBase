@@ -3,7 +3,7 @@ AssetSpec:
   Parts:
     - Mesh: Gondola1954Cabin.gltf
       Kind: Cabin
-      Size: [1.31, 3.19, 1.63]
+      Size: [1.35, 3.19, 1.64]
       CloseUps:
         - [-2.6, -1.6, -2.3, 0, -1.9, 0, 48]
         - [-1.7, -2, 0.2, 0.2, -2.4, -0.1, 58]
@@ -15,7 +15,7 @@ AssetSpec:
           The door is no part of its own yet, so the game cannot move it; no photograph beside it has a free licence.
     - Mesh: Gondola1954CabinOpen.gltf
       Kind: Cabin
-      Size: [1.31, 3.19, 1.63]
+      Size: [1.35, 3.19, 1.64]
       CloseUps:
         - [-2.6, -1.6, -2.3, 0, -1.9, 0, 48]
         - [-1.7, -2, 0.2, 0.2, -2.4, -0.1, 58]
@@ -27,7 +27,7 @@ AssetSpec:
           As the shut one.
     - Mesh: Gondola1954CabinSnow.gltf
       Kind: Cabin
-      Size: [1.31, 3.19, 1.63]
+      Size: [1.35, 3.19, 1.64]
       CloseUps:
         - [-2.6, -1.6, -2.3, 0, -1.9, 0, 48]
         - [-1.7, -2, 0.2, 0.2, -2.4, -0.1, 58]
@@ -63,8 +63,8 @@ AssetSpec:
           No snow on the head.
     - Mesh: Gondola1954ValleyStation.gltf
       Kind: LiftStation
-      Size: [11.2, 5.75, 14.58]
-      Footprint: [-5.6, -6.75, 5.6, 7.15]
+      Size: [11.2, 5.75, 15.55]
+      Footprint: [-5.6, -8.4, 5.6, 7.15]
       CloseUps:
         - [2.9, 1.8, 3.6, -0.8, 1.9, -3, 74]
         - [-3.3, 1.75, -5.4, 0.5, 1.9, 0, 74]
@@ -77,8 +77,8 @@ AssetSpec:
           No photograph shows such a station inside: rail, platform and desk are reasoned.
     - Mesh: Gondola1954ValleyStationSnow.gltf
       Kind: LiftStation
-      Size: [11.2, 6.02, 14.63]
-      Footprint: [-5.6, -6.75, 5.6, 7.15]
+      Size: [11.2, 6.02, 15.55]
+      Footprint: [-5.6, -8.4, 5.6, 7.15]
       CloseUps:
         - [2.9, 1.8, 3.6, -0.8, 1.9, -3, 74]
         - [-3.3, 1.75, -5.4, 0.5, 1.9, 0, 74]
