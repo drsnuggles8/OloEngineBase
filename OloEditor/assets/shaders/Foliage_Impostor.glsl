@@ -77,6 +77,7 @@ layout(location = 3) in vec2 v_LodSeedFade; // (instance draw, thinning fade) â€
 #define OLO_AMBIENT_LADDER_EXPLICIT_CONTROLS
 #include "include/AmbientLadder.glsl"
 #include "include/VirtualShadowSampling.glsl"
+#include "include/AtmosphereShading.glsl"
 // Screen-space AO for the ambient term (issues #1452, #1474). Foliage is in the
 // forward depth-normal prepass (FoliagePrepassPass), so the AO buffer at a
 // leaf's pixel is the leaf's own occlusion.
@@ -199,6 +200,7 @@ void main()
     OloSurfaceLighting Lo = oloSurfaceLightingZero();
     vec3 transmitted = vec3(0.0);
 
+    float sunVisibility = atmosphereSunVisibility(v_CardWorld);
     int lightCount = min(u_LightCount, MAX_LIGHTS);
     // The closure's per-pixel terms, once, before the loop (issue #997).
     ClosureV2Surface closureSurface = closureV2PrepareSurface(N, V, card.Albedo, metallic, roughness);
@@ -213,7 +215,9 @@ void main()
         // ONE visibility factor, biased along the LIT-SIDE normal, serving both
         // lobes â€” see oloFoliageShadowNormal.
         vec3 Ns = hasDirection ? oloFoliageShadowNormal(N, L) : N;
-        float shadow = 1.0;
+        // Clouds and mountains first (issue #2173): the deferred path takes both from
+        // the lighting pass, so a tree must not stay lit where its slope lies in the shade.
+        float shadow = lightType == DIRECTIONAL_LIGHT ? sunVisibility : 1.0;
 
         // The cascades (and VSM's clip map) are the FIRST directional light's:
         // Scene.cpp builds them for UBO index 0 only. A second directional light
@@ -222,11 +226,11 @@ void main()
         {
             if (VSM_ENABLED != 0)
             {
-                shadow = vsmShadowFactor(v_CardWorld, Ns);
+                shadow *= vsmShadowFactor(v_CardWorld, Ns);
             }
             else
             {
-                shadow = calculateCascadedShadowFactorCSM(
+                shadow *= calculateCascadedShadowFactorCSM(
                     u_ShadowMapCSM, u_ShadowMapCSMRaw, v_CardWorld, Ns, viewDepth,
                     u_DirectionalLightSpaceMatrices, u_CascadePlaneDistances,
                     u_ShadowParams, u_ShadowNormalBiasTexels, u_ShadowMapResolution, u_SoftShadowMode);

@@ -72,7 +72,8 @@ namespace OloEngine
         i32 EnableNoise = 0; // Noise-based turbulence
 
         // Wind influence
-        f32 WindInfluence = 1.0f; // 0–1 multiplier on sampled wind velocity
+        f32 WindInfluence = 1.0f;  // 0–1 multiplier on sampled wind velocity
+        f32 WindDriftLimit = 0.0f; // m/s the wind carries a particle at most; 0: no limit
 
         // Noise turbulence (per-particle procedural variation)
         f32 NoiseStrength = 0.0f;  // Amplitude of noise force
@@ -84,6 +85,11 @@ namespace OloEngine
         f32 GroundY = 0.0f;            // Ground plane height
         f32 CollisionBounce = 0.3f;    // Coefficient of restitution (0–1)
         f32 CollisionFriction = 0.8f;  // Tangential velocity damping (0–1)
+
+        // A volume whose opposite sides meet: a particle that leaves it comes in again.
+        i32 EnableWrap = 0;
+        glm::vec3 WrapMin{ 0.0f };
+        glm::vec3 WrapSize{ 1.0f }; // every axis above zero
     };
 
 } // namespace OloEngine

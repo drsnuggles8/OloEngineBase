@@ -60,7 +60,11 @@ namespace OloEngine::Tests
         namespace fs = std::filesystem;
 
         constexpr u32 kSize = 256;
-        constexpr u32 kFramesPerCapture = 6;
+        // The scene is still, with no TAA and no auto exposure: every capture here read back
+        // the same bytes after its first frame as after its sixth on lavapipe, in every
+        // path. Two leaves a frame of margin; six cost the software Vulkan job three times
+        // as much (lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md).
+        constexpr u32 kFramesPerCapture = 2;
         constexpr f32 kWorldSize = 64.0f;
         constexpr f32 kHeightScale = 12.0f;
         constexpr u32 kHeightmapSize = 65;

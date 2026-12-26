@@ -1,0 +1,35 @@
+#version 450 core
+
+// Pass 5 of the foliage cull: one work group per visible chunk writes the refs of its plants,
+// each at the place its rank in the chunk and the chunk's offset give it.
+
+layout(local_size_x = 64) in;
+#include "../include/FoliageCullCommon.glsl"
+
+layout(std430, binding = 15) writeonly buffer FoliagePlantStream
+{
+    uint b_Refs[];
+};
+
+void main()
+{
+    uint index = oloVisibleChunkIndex();
+    if (index >= s_VisibleChunks)
+        return;
+    uint lane = gl_LocalInvocationIndex;
+    uint mark = s_MarkOffset + 9u * index;
+    uint ref = (s_Tail[s_ListOffset + index] << 6u) | lane;
+    uint below = (1u << (lane & 31u)) - 1u;
+    for (uint level = 0u; level < 3u; ++level)
+    {
+        uint low = s_Tail[mark + 2u * level];
+        uint high = s_Tail[mark + 2u * level + 1u];
+        bool upper = lane >= 32u;
+        if (((upper ? high : low) & (1u << (lane & 31u))) == 0u)
+            continue;
+        uint rank = upper ? uint(bitCount(low) + bitCount(high & below)) : uint(bitCount(low & below));
+        uint slot = s_Tail[mark + 6u + level] + rank;
+        if (slot < s_StreamCapacity)
+            b_Refs[slot] = ref;
+    }
+}

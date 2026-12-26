@@ -70,6 +70,17 @@ namespace Kestrel
         private KestrelHud m_Hud;
 
         /// <summary>True when a map click places a building, lift or trail point.</summary>
+        private bool m_PointerOnGround;
+
+        // What a playtest's report says was open while the game was slow (#2281). Called by the module
+        // (Playtest/FrameTrace.cpp), by this name.
+        public string WhatIsOpen()
+        {
+            string tool = m_Trail.Active ? "piste" : m_Lifts.IsActive ? "lift" : m_Signs.Active ? "signs" :
+                          m_Catalog.SelectedBuilding?.Name ?? (m_Catalog.Selected >= 0 ? "other" : "none");
+            return $"tool={tool} pointer-on-ground={m_PointerOnGround} {m_Hud?.OpenPanels()}";
+        }
+
         public bool IsToolActive => m_Catalog.Selected >= 0 || m_Trail.Active || m_Lifts.IsActive || m_Signs.Active;
         private bool m_NameInputAtStart;
         // The HUD may poll either side of our update. Keep ownership on
@@ -532,6 +543,7 @@ namespace Kestrel
                 HideGhost();
 
             ShowLine(IsToolActive ? detail : "");
+            m_PointerOnGround = overWorld;
             ShowArrival();
 
             // The engine moves the camera once per displayed frame; here it learns what belongs to it.

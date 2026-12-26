@@ -1,10 +1,6 @@
 #include "OloEnginePCH.h"
 #include "FoliageGeneration.h"
-#include "OloEngine/Renderer/StorageBuffer.h"
-#include "OloEngine/Renderer/VertexBuffer.h"
-#include "OloEngine/Task/ParallelFor.h"
-#include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
-#include "OloEngine/Terrain/Foliage/FoliageWind.h"
+#include "OloEngine/Terrain/Foliage/FoliageKinds.h"
 
 #include <algorithm>
 #include <chrono>
@@ -14,9 +10,7 @@ namespace OloEngine
 {
     u64 FFoliageGenerationPayload::GetCpuBytes() const
     {
-        u64 bytes = sizeof(*this) + Layers.GetAllocatedSize();
-        for (const auto& layer : Layers)
-            bytes += layer.Instances.GetAllocatedSize() + layer.CullTable.Words.GetAllocatedSize();
+        u64 bytes = sizeof(*this) + Layers.GetAllocatedSize() + (Table ? Table->GetCpuBytes() : 0u);
         if (Canonical)
             bytes += Canonical->Registry.GetCanonicalArrayBytes();
         return bytes;
@@ -52,66 +46,85 @@ namespace OloEngine
         registry.BeginGeneration(input->Layers);
         finish(result->RegistryMs);
         result->Layers.SetNum(input->Layers.Num());
-        TArray<FoliagePlacement::Placement> placements;
+        TArray<TArray<FoliagePlacement::Placement>> placements;
+        if (input->ForestRows.IsEmpty() &&
+            !FoliageKinds::GenerateLayers(input->Layers, input->Heights, input->Resolution, input->Masks, input->WorldSizeX,
+                                          input->WorldSizeZ, input->HeightScale, placements, &input->Cancelled, &result->Edge))
+            return {};
+        if (!input->ForestRows.IsEmpty())
+            result->Edge = input->ForestRowsEdge;
+        finish(result->PlacementMs);
+        // Rows are in chunk order and records in the generator's, so a plant keeps the id it always
+        // got; m_BufferIndex joins the two.
+        TArray<TArray<FoliageTreeTable::FChunkSpan>> chunks;
+        TArray<i32> firstRecord;
+        chunks.SetNum(input->Layers.Num());
+        firstRecord.Init(0, input->Layers.Num());
+        TArray<u32> rowOf;
+        const auto plantsOf = [&](i32 index) -> const TArray<FoliagePlacement::Placement>&
+        { return input->ForestRows.IsEmpty() ? placements[index] : input->ForestRows[index]; };
+        const auto isDrawn = [&input](i32 index)
+        { return input->Layers[index].Enabled && input->Layers[index].Density > 0.0f; };
         for (i32 index = 0; index < input->Layers.Num(); ++index)
         {
             if (input->Cancelled.load(std::memory_order_relaxed))
                 return {};
-            const auto& layer = input->Layers[index];
-            if (!layer.Enabled || layer.Density <= 0.0f)
+            if (!isDrawn(index))
                 continue;
+            const auto& layer = input->Layers[index];
             const auto& spec = input->Specs[index];
             auto& output = result->Layers[index];
-            if (input->ForestRows.IsEmpty())
-                FoliagePlacement::GenerateLayer(layer, static_cast<u32>(index), input->Heights, input->Resolution,
-                                                input->Masks, input->WorldSizeX, input->WorldSizeZ, input->HeightScale, placements);
-            const auto& rows = input->ForestRows.IsEmpty() ? placements : input->ForestRows[index];
-            finish(result->PlacementMs);
-            if (input->Cancelled.load(std::memory_order_relaxed))
-                return {};
-            registry.BeginLayer(static_cast<u32>(index), layer, FoliagePlacement::SeedForLayer(static_cast<u32>(index)),
+            const auto& plants = plantsOf(index);
+            FoliageTreeTable::OrderIntoChunks(plants, rowOf, chunks[index]);
+            firstRecord[index] = registry.GetRecords().Num();
+            registry.BeginLayer(static_cast<u32>(index), layer, FoliageKinds::PlacementSeed(input->Layers, index),
                                 FoliagePlacement::SpacingForDensity(layer.Density), input->WorldSizeX, input->WorldSizeZ,
                                 spec.Representation, spec.VariantUnavailable, spec.BoundsProfile);
-            output.Instances.Reserve(rows.Num());
-            for (i32 rowIndex = 0; rowIndex < rows.Num(); ++rowIndex)
+            for (i32 plant = 0; plant < plants.Num(); ++plant)
             {
-                if ((rowIndex & 4095) == 0 && input->Cancelled.load(std::memory_order_relaxed))
+                if ((plant & 4095) == 0 && input->Cancelled.load(std::memory_order_relaxed))
                     return {};
-                const auto& placement = rows[rowIndex];
-                registry.AddInstance(placement.m_CellX, placement.m_CellZ, placement.m_Row, static_cast<u32>(rowIndex));
-                auto row = placement.m_Row;
-                row.RotationHeight.w = FoliageWindPhase(registry.GetRecords().Last().m_Id);
-                // Alpha cutoff is layer-uniform. The stream carries its
-                // source slot through compaction instead (#2118).
-                row.ColorAlpha.w = static_cast<f32>(rowIndex);
-                output.Instances.Add(row);
+                registry.AddInstance(plants[plant].m_CellX, plants[plant].m_CellZ, plants[plant].m_Row, rowOf[plant]);
             }
             registry.EndLayer();
+            output.InstanceCount = static_cast<u32>(plants.Num());
             finish(result->RegistryMs);
             glm::vec3 lo(std::numeric_limits<f32>::max()), hi(std::numeric_limits<f32>::lowest());
-            for (const auto& row : output.Instances)
+            for (const auto& plant : plants)
             {
-                const glm::vec3 root(row.PositionScale);
-                const auto box = FoliageInstanceBounds(root, row.PositionScale.w, row.RotationHeight.y, spec.BoundsProfile);
+                const glm::vec3 root(plant.m_Row.PositionScale);
+                const auto box = FoliageInstanceBounds(root, plant.m_Row.PositionScale.w, plant.m_Row.RotationHeight.y, spec.BoundsProfile);
                 lo = glm::min(lo, box.Min);
                 hi = glm::max(hi, box.Max);
                 const auto reach = glm::max(box.Max - root, root - box.Min);
                 output.PlantReach = std::max({ output.PlantReach, reach.x, reach.y, reach.z });
             }
-            output.Bounds = output.Instances.IsEmpty() ? BoundingBox(glm::vec3(0), glm::vec3(0)) : BoundingBox(lo, hi);
+            output.Bounds = plants.IsEmpty() ? BoundingBox(glm::vec3(0), glm::vec3(0)) : BoundingBox(lo, hi);
             finish(result->BoundsMs);
         }
         if (input->Cancelled.load(std::memory_order_relaxed))
             return {};
         registry.EndGeneration();
         finish(result->RegistryMs);
-        ParallelFor("FoliageCullTables", result->Layers.Num(), [&](i32 index)
-                    {
+
+        auto table = Ref<FFoliageTreeTable>::Create();
+        for (i32 index = 0; index < input->Layers.Num(); ++index)
+        {
             if (input->Cancelled.load(std::memory_order_relaxed))
-                return;
-            auto& layer = result->Layers[index];
-            layer.CullTable = FoliageGPUCuller::PrepareLayer(registry, static_cast<u32>(index),
-                                                             static_cast<u32>(layer.Instances.Num()), input->Specs[index].BoundsProfile); });
+                return {};
+            if (!isDrawn(index))
+            {
+                table->AddEmptyLayer();
+                continue;
+            }
+            const auto& plants = plantsOf(index);
+            table->AddLayer({ registry.GetRecords().GetData() + firstRecord[index], static_cast<sizet>(plants.Num()) }, plants,
+                            chunks[index], FoliagePlacement::SpacingForDensity(input->Layers[index].Density),
+                            FoliageKinds::PlacementSeed(input->Layers, index), input->Specs[index].BoundsProfile);
+        }
+        // A table that cannot be addressed was reported; without one the layers draw nothing.
+        if (table->Finish())
+            result->Table = std::move(table);
         finish(result->CullPreparationMs);
         return input->Cancelled.load(std::memory_order_relaxed) ? Ref<FFoliageGenerationPayload>{} : result;
     }

@@ -429,8 +429,9 @@ namespace OloEngine
         const bool sameVariant = layerIndex < static_cast<u32>(m_UnsupportedVariantByLayer.Num()) &&
                                  m_UnsupportedVariantByLayer[layerIndex] == variantUnavailable;
         // Every record of a layer has the same representation/profile/material
-        // inputs. Test one row before scanning a large, unaffected sibling.
-        const auto* firstRecord = Find(GetIdForBufferRow(layerIndex, 0));
+        // inputs. Test one before scanning a large, unaffected sibling. Any of them, not the one
+        // at row 0: a trail may have cleared the first chunk.
+        const auto* firstRecord = Find(FindAnyPlant(layerIndex));
         if (sameVariant)
         {
             if (!firstRecord)
@@ -509,6 +510,261 @@ namespace OloEngine
         return changed;
     }
 
+    namespace
+    {
+        [[nodiscard]] glm::vec2 CellOf(const glm::vec3& position)
+        {
+            // A plant without a place gets the last cell that an i32 holds: far from
+            // every real one, so it spoils no other group's bounds.
+            const glm::vec2 cell = glm::floor(glm::vec2(position.x, position.z) / FoliageInstanceRegistry::kGroupSize);
+            constexpr f32 kNowhere = -2147483648.0f;
+            return std::abs(cell.x) < -kNowhere && std::abs(cell.y) < -kNowhere ? cell : glm::vec2(kNowhere);
+        }
+
+        // Where a plant is in its group's lists, which are sorted by id.
+        [[nodiscard]] i32 PlaceInGroup(const FoliageSpatialGroup& group, FoliageInstanceId plant)
+        {
+            const FoliageInstanceId* first = group.m_Instances.GetData();
+            return static_cast<i32>(std::lower_bound(first, first + group.m_Instances.Num(), plant) - first);
+        }
+    } // namespace
+
+    FoliageInstanceRegistry::GroupKey FoliageInstanceRegistry::GroupOf(const FoliageInstanceRecord& record)
+    {
+        const glm::vec2 cell = CellOf(record.m_Position);
+        return { .m_LayerIndex = record.m_LayerIndex, .m_CellX = static_cast<i32>(cell.x), .m_CellZ = static_cast<i32>(cell.y) };
+    }
+
+    void FoliageInstanceRegistry::CountRepresentation(FoliageRepresentation representation, i32 by)
+    {
+        u32* count = nullptr;
+        switch (representation)
+        {
+            case FoliageRepresentation::MeshCard:
+                count = &m_Census.m_MeshCardInstances;
+                break;
+            case FoliageRepresentation::Impostor:
+                count = &m_Census.m_ImpostorInstances;
+                break;
+            case FoliageRepresentation::AuthoredMesh:
+                count = &m_Census.m_AuthoredMeshInstances;
+                break;
+            case FoliageRepresentation::Unsupported:
+                count = &m_Census.m_UnsupportedInstances;
+                break;
+            case FoliageRepresentation::Count:
+                return;
+        }
+        *count = static_cast<u32>(static_cast<i64>(*count) + by);
+        m_Census.m_CanonicalInstances = static_cast<u32>(static_cast<i64>(m_Census.m_CanonicalInstances) + by);
+    }
+
+    void FoliageInstanceRegistry::BeginEdit()
+    {
+        OLO_CORE_ASSERT(!m_Generating && m_EditFirstAdded < 0, "FoliageInstanceRegistry: an edit cannot overlap a generation or an edit");
+        m_EditFirstAdded = m_Records.Num();
+        m_EditRemoved.Reset();
+        m_EditGroups.clear();
+        m_LastDelta.m_Added.Reset();
+        m_LastDelta.m_Retired.Reset();
+        m_LastDelta.m_Updated = 0;
+    }
+
+    void FoliageInstanceRegistry::RemovePlant(FoliageInstanceId id)
+    {
+        const i32 found = IndexOf(id);
+        if (found < 0)
+            return;
+        const auto index = static_cast<u32>(found);
+        const FoliageInstanceRecord record = m_Records[found];
+        const u32* const removed = m_EditRemoved.GetData();
+        m_EditRemoved.Insert(index, static_cast<i32>(std::lower_bound(removed, removed + m_EditRemoved.Num(), index) - removed));
+        CountRepresentation(record.m_Representation, -1);
+        m_LastDelta.m_Retired.Add(id);
+
+        FoliageSpatialGroup& group = m_Groups[static_cast<i32>(record.m_GroupIndex)];
+        const i32 member = PlaceInGroup(group, id);
+        group.m_Instances.RemoveAt(member);
+        group.m_RecordIndices.RemoveAt(member);
+        --(record.m_Representation == FoliageRepresentation::Unsupported ? group.m_UnsupportedCount : group.m_RepresentedCount);
+
+        if (!group.m_Instances.IsEmpty())
+        {
+            BoundingBox bounds = m_Records[static_cast<i32>(group.m_RecordIndices[0])].m_LocalBounds;
+            for (const u32 left : group.m_RecordIndices)
+                bounds = bounds.Union(m_Records[static_cast<i32>(left)].m_LocalBounds);
+            group.m_LocalBounds = bounds;
+            group.m_WorldBounds = bounds.Transform(m_TerrainTransform);
+            return;
+        }
+        // An empty group goes the same way.
+        const u32 emptied = record.m_GroupIndex;
+        const auto lastGroup = static_cast<u32>(m_Groups.Num()) - 1u;
+        m_EditGroups.erase(GroupOf(record));
+        if (emptied != lastGroup)
+        {
+            m_Groups[static_cast<i32>(emptied)] = std::move(m_Groups[static_cast<i32>(lastGroup)]);
+            const FoliageSpatialGroup& moved = m_Groups[static_cast<i32>(emptied)];
+            for (const u32 plant : moved.m_RecordIndices)
+                m_Records[static_cast<i32>(plant)].m_GroupIndex = emptied;
+            if (!m_EditGroups.empty())
+                m_EditGroups[GroupKey{ moved.m_LayerIndex, moved.m_Cell.x, moved.m_Cell.y }] = emptied;
+        }
+        m_Groups.RemoveAt(static_cast<i32>(lastGroup));
+    }
+
+    FoliageInstanceId FoliageInstanceRegistry::AddPlant(FoliageInstanceId sibling, const FoliageLayer& layer,
+                                                        const FoliageBoundsProfile& profile, u32 cellX, u32 cellZ,
+                                                        const FoliageInstanceData& row)
+    {
+        const FoliageInstanceRecord* like = Find(sibling);
+        if (!like)
+            return kInvalidFoliageInstanceId;
+        FoliageInstanceRecord record = *like;
+        record.m_Key.m_CellX = cellX;
+        record.m_Key.m_CellZ = cellZ;
+        // Of the plants that stood before the edit. Two that come back never share a cell; EndEdit asserts it.
+        if (const FoliageInstanceId taken = FindByPlacement(record.m_Key); taken != kInvalidFoliageInstanceId)
+            return taken;
+        record.m_Id = m_NextId++;
+        record.m_BufferIndex = 0;
+        record.m_Position = glm::vec3(row.PositionScale);
+        record.m_Scale = row.PositionScale.w;
+        record.m_Rotation = row.RotationHeight.x;
+        record.m_Height = row.RotationHeight.y;
+        record.m_PreviousPose = record.Pose();
+        record.m_Survived = false;
+        record.m_LocalBounds = FoliageInstanceBounds(record.m_Position, record.m_Scale, record.m_Height, profile);
+        record.m_StateHash = StateHash(record, LayerStateHash(layer, profile));
+
+        if (m_EditGroups.empty())
+            for (u32 i = 0; i < static_cast<u32>(m_Groups.Num()); ++i)
+                m_EditGroups.emplace(GroupKey{ m_Groups[static_cast<i32>(i)].m_LayerIndex, m_Groups[static_cast<i32>(i)].m_Cell.x, m_Groups[static_cast<i32>(i)].m_Cell.y }, i);
+        const GroupKey key = GroupOf(record);
+        const auto [at, isNew] = m_EditGroups.try_emplace(key, static_cast<u32>(m_Groups.Num()));
+        if (isNew)
+        {
+            FoliageSpatialGroup group;
+            group.m_LayerIndex = key.m_LayerIndex;
+            group.m_Cell = { key.m_CellX, key.m_CellZ };
+            group.m_LocalBounds = record.m_LocalBounds;
+            m_Groups.Add(std::move(group));
+        }
+        record.m_GroupIndex = at->second;
+        FoliageSpatialGroup& group = m_Groups[static_cast<i32>(at->second)];
+        const auto index = static_cast<u32>(m_Records.Num());
+        // The newest id is the largest, so the group stays sorted.
+        group.m_Instances.Add(record.m_Id);
+        group.m_RecordIndices.Add(index);
+        ++(record.m_Representation == FoliageRepresentation::Unsupported ? group.m_UnsupportedCount : group.m_RepresentedCount);
+        group.m_LocalBounds = group.m_LocalBounds.Union(record.m_LocalBounds);
+        group.m_WorldBounds = group.m_LocalBounds.Transform(m_TerrainTransform);
+
+        m_ById.Add(index); // the largest id so far, so the index stays sorted
+        CountRepresentation(record.m_Representation, 1);
+        m_LastDelta.m_Added.Add(record.m_Id);
+        m_Records.Add(record);
+        return record.m_Id;
+    }
+
+    void FoliageInstanceRegistry::SetBufferRow(u32 layerIndex, u32 row, FoliageInstanceId id)
+    {
+        if (layerIndex >= static_cast<u32>(m_BufferRows.Num()))
+            return;
+        auto& rows = m_BufferRows[static_cast<i32>(layerIndex)];
+        while (id != kInvalidFoliageInstanceId && rows.Num() <= static_cast<i32>(row))
+            rows.Add(kInvalidFoliageInstanceId);
+        if (row < static_cast<u32>(rows.Num()))
+            rows[static_cast<i32>(row)] = id;
+        if (const i32 found = IndexOf(id); found >= 0)
+            m_Records[found].m_BufferIndex = row;
+    }
+
+    void FoliageInstanceRegistry::EndEdit()
+    {
+        OLO_CORE_ASSERT(m_EditFirstAdded >= 0, "FoliageInstanceRegistry: EndEdit without BeginEdit");
+        m_EditGroups.clear();
+        // The last record takes each free place, the highest place first, so the last one is always live.
+        constexpr u32 kGone = ~0u;
+        TArray<u32> place; // where the record that was at an index is now
+        place.SetNumUninitialized(m_Records.Num());
+        for (i32 i = 0; i < place.Num(); ++i)
+            place[i] = static_cast<u32>(i);
+        std::unordered_map<u32, u32> cameFrom;
+        for (i32 i = m_EditRemoved.Num() - 1; i >= 0; --i)
+        {
+            const u32 index = m_EditRemoved[i];
+            const auto last = static_cast<u32>(m_Records.Num()) - 1u;
+            place[static_cast<i32>(index)] = kGone;
+            if (index != last)
+            {
+                const FoliageInstanceRecord moved = m_Records[static_cast<i32>(last)];
+                m_Records[static_cast<i32>(index)] = moved;
+                const auto earlier = cameFrom.find(last);
+                const u32 origin = earlier == cameFrom.end() ? last : earlier->second;
+                place[static_cast<i32>(origin)] = index;
+                cameFrom[index] = origin;
+                FoliageSpatialGroup& owner = m_Groups[static_cast<i32>(moved.m_GroupIndex)];
+                owner.m_RecordIndices[PlaceInGroup(owner, moved.m_Id)] = index;
+            }
+            m_Records.RemoveAt(static_cast<i32>(last));
+        }
+        // Dropping and renaming entries keeps both indices in order; the plants that came back join
+        // the placement index by a merge.
+        const auto update = [&place](TArray<u32>& order)
+        {
+            i32 kept = 0;
+            for (i32 i = 0; i < order.Num(); ++i)
+                if (const u32 now = place[static_cast<i32>(order[i])]; now != kGone)
+                    order[kept++] = now;
+            order.SetNum(kept, EAllowShrinking::No);
+        };
+        update(m_ById);
+        update(m_ByPlacement);
+        if (place.Num() > m_EditFirstAdded)
+        {
+            const auto precedes = [this](u32 a, u32 b)
+            { return FoliagePlacementPrecedes(m_Records[static_cast<i32>(a)].m_Key, m_Records[static_cast<i32>(b)].m_Key); };
+            TArray<u32> added;
+            for (i32 i = m_EditFirstAdded; i < place.Num(); ++i)
+                if (place[i] != kGone)
+                    added.Add(place[i]);
+            std::sort(added.GetData(), added.GetData() + added.Num(), precedes);
+            TArray<u32> merged;
+            merged.SetNumUninitialized(m_ByPlacement.Num() + added.Num());
+            std::merge(m_ByPlacement.GetData(), m_ByPlacement.GetData() + m_ByPlacement.Num(), added.GetData(),
+                       added.GetData() + added.Num(), merged.GetData(), precedes);
+            m_ByPlacement = std::move(merged);
+            OLO_CORE_ASSERT(std::adjacent_find(m_ByPlacement.GetData(), m_ByPlacement.GetData() + m_ByPlacement.Num(), [&precedes](u32 a, u32 b)
+                                               { return !precedes(a, b); }) == m_ByPlacement.GetData() + m_ByPlacement.Num(),
+                            "FoliageInstanceRegistry: an edit put two plants in one cell");
+        }
+        m_EditRemoved.Reset();
+        m_EditFirstAdded = -1;
+
+        m_GroupMemberBytes = 0;
+        for (const auto& group : m_Groups)
+            m_GroupMemberBytes += group.m_Instances.GetAllocatedSize() + group.m_RecordIndices.GetAllocatedSize();
+        m_Census.m_SpatialGroups = static_cast<u32>(m_Groups.Num());
+        std::ranges::sort(std::span(m_LastDelta.m_Retired.GetData(), static_cast<sizet>(m_LastDelta.m_Retired.Num())));
+        m_LastDelta.m_Survived = static_cast<u32>(m_Records.Num() - m_LastDelta.m_Added.Num());
+        if (!m_LastDelta.m_Added.IsEmpty() || !m_LastDelta.m_Retired.IsEmpty())
+        {
+            ++m_Generation;
+            ++m_RecordsEpoch;
+        }
+    }
+
+    FoliageInstanceId FoliageInstanceRegistry::FindAnyPlant(u32 layerIndex) const
+    {
+        if (layerIndex >= static_cast<u32>(m_BufferRows.Num()))
+            return kInvalidFoliageInstanceId;
+        for (const FoliageInstanceId id : m_BufferRows[static_cast<i32>(layerIndex)])
+            if (id != kInvalidFoliageInstanceId)
+                return id;
+        return kInvalidFoliageInstanceId;
+    }
+
     void FoliageInstanceRegistry::RebuildGroups()
     {
         OLO_PROFILE_FUNCTION();
@@ -520,20 +776,12 @@ namespace OloEngine
         // group each plant is in, then the groups' members in one array, then the
         // groups fill their lists side by side. A row of cells stays in one group
         // for several plants, so most of them need no lookup.
-        const auto cellOf = [](const glm::vec3& position)
-        {
-            // A plant without a place gets the last cell that an i32 holds: far from
-            // every real one, so it spoils no other group's bounds.
-            const glm::vec2 cell = glm::floor(glm::vec2(position.x, position.z) / kGroupSize);
-            constexpr f32 kNowhere = -2147483648.0f;
-            return std::abs(cell.x) < -kNowhere && std::abs(cell.y) < -kNowhere ? cell : glm::vec2(kNowhere);
-        };
         glm::vec2 lo(std::numeric_limits<f32>::max());
         glm::vec2 hi(std::numeric_limits<f32>::lowest());
         u32 layerCount = 0;
         for (const auto& record : m_Records)
         {
-            const glm::vec2 cell = cellOf(record.m_Position);
+            const glm::vec2 cell = CellOf(record.m_Position);
             lo = glm::min(lo, cell);
             hi = glm::max(hi, cell);
             layerCount = std::max(layerCount, record.m_LayerIndex + 1u);
@@ -554,12 +802,11 @@ namespace OloEngine
         u32 currentGroup = 0;
         for (auto& record : m_Records)
         {
-            const glm::vec2 cell = cellOf(record.m_Position);
-            const GroupKey key{ .m_LayerIndex = record.m_LayerIndex, .m_CellX = static_cast<i32>(cell.x), .m_CellZ = static_cast<i32>(cell.y) };
+            const GroupKey key = GroupOf(record);
             if (sizes.IsEmpty() || !(key == current))
             {
                 current = key;
-                u32& group = useGrid ? grid[static_cast<i32>((key.m_LayerIndex * rows + static_cast<u32>(cell.y - lo.y)) * columns + static_cast<u32>(cell.x - lo.x))]
+                u32& group = useGrid ? grid[static_cast<i32>((key.m_LayerIndex * rows + static_cast<u32>(static_cast<f32>(key.m_CellZ) - lo.y)) * columns + static_cast<u32>(static_cast<f32>(key.m_CellX) - lo.x))]
                                      : scattered[key];
                 if (group == 0u)
                 {
@@ -687,12 +934,24 @@ namespace OloEngine
         RecomputeWorldBounds();
     }
 
-    const FoliageInstanceRecord* FoliageInstanceRegistry::Find(FoliageInstanceId id) const
+    bool FoliageInstanceRegistry::IsRemovedByEdit(u32 index) const
+    {
+        const u32* const end = m_EditRemoved.GetData() + m_EditRemoved.Num();
+        return !m_EditRemoved.IsEmpty() && std::binary_search(static_cast<const u32*>(m_EditRemoved.GetData()), end, index);
+    }
+
+    i32 FoliageInstanceRegistry::IndexOf(FoliageInstanceId id) const
     {
         const u32* const end = m_ById.GetData() + m_ById.Num();
         const u32* const it = std::lower_bound(static_cast<const u32*>(m_ById.GetData()), end, id, [this](u32 index, FoliageInstanceId wanted)
                                                { return m_Records[static_cast<i32>(index)].m_Id < wanted; });
-        return it != end && m_Records[static_cast<i32>(*it)].m_Id == id ? &m_Records[static_cast<i32>(*it)] : nullptr;
+        return it != end && m_Records[static_cast<i32>(*it)].m_Id == id && !IsRemovedByEdit(*it) ? static_cast<i32>(*it) : -1;
+    }
+
+    const FoliageInstanceRecord* FoliageInstanceRegistry::Find(FoliageInstanceId id) const
+    {
+        const i32 index = IndexOf(id);
+        return index < 0 ? nullptr : &m_Records[index];
     }
 
     FoliageInstanceId FoliageInstanceRegistry::FindByPlacement(const FoliagePlacementKey& key) const
@@ -700,7 +959,8 @@ namespace OloEngine
         const u32* const end = m_ByPlacement.GetData() + m_ByPlacement.Num();
         const u32* const it = std::lower_bound(static_cast<const u32*>(m_ByPlacement.GetData()), end, key, [this](u32 index, const FoliagePlacementKey& wanted)
                                                { return FoliagePlacementPrecedes(m_Records[static_cast<i32>(index)].m_Key, wanted); });
-        return it != end && m_Records[static_cast<i32>(*it)].m_Key == key ? m_Records[static_cast<i32>(*it)].m_Id : kInvalidFoliageInstanceId;
+        return it != end && m_Records[static_cast<i32>(*it)].m_Key == key && !IsRemovedByEdit(*it) ? m_Records[static_cast<i32>(*it)].m_Id
+                                                                                                   : kInvalidFoliageInstanceId;
     }
 
     FoliageInstanceId FoliageInstanceRegistry::GetIdForBufferRow(u32 layerIndex, u32 row) const

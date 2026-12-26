@@ -5,7 +5,7 @@ GameModule: Kestrel
 # See Assets/Terrain/SliceValley/NOTICE.txt and Assets/Credits/Credits.yaml.
 SnowSettings: { Enabled: true }
 SnowAccumulationSettings: { Enabled: true, ClipmapResolution: 2048, ClipmapExtent: 128, NumClipmapRings: 3 }
-PrecipitationSettings: { Enabled: true, Type: 0, Intensity: 0.6, ScreenStreaksEnabled: false, LensImpactsEnabled: false }
+PrecipitationSettings: { Enabled: true, Type: 0, Intensity: 0.6, ScreenStreaksEnabled: false, LensImpactsEnabled: false, WindDriftLimit: 1.5 }
 Entities:
   - Entity: 173300000000001
     TagComponent:
@@ -75,8 +75,9 @@ Entities:
         - { LayerIndex: 2, MinHeight: 0.60, MaxHeight: 1, HeightBlend: 0.1, MinSlopeDeg: 0, MaxSlopeDeg: 48, SlopeBlend: 8, Strength: 5 }
       Layers:
         - { Name: Meadow, BaseColor: [0.20, 0.31, 0.11], Roughness: 0.94, TilingScale: 1200 }
-        - { Name: Rock, BaseColor: [0.31, 0.28, 0.26], Roughness: 0.87, TilingScale: 800 }
+        - { Name: Cliff, BaseColor: [0.31, 0.28, 0.26], Roughness: 0.87, TilingScale: 800 }
         - { Name: Snow, BaseColor: [0.88, 0.91, 0.96], Roughness: 0.71, TilingScale: 1600 }
+        - { Name: Scree, BaseColor: [0.12, 0.12, 0.09], Roughness: 0.94, TilingScale: 1600 }
     FoliageComponent:
       Enabled: true
       Layers:
