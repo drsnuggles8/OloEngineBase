@@ -412,7 +412,7 @@ namespace Kestrel::ValleyVisuals
             glm::vec3 Tint{ 1.0f };
             f32 Roughness = 0.85f;
             f32 Metal = 0.0f;
-            f32 Light = 1.0f; // how much of the sky's light gets there
+            f32 Light = 1.0f;  // how much of the sky's light gets there
             bool Snow = false; // stays matte in rain, like the snow beside it (#2266)
         };
         [[nodiscard]] constexpr Finish OfSnow(Finish finish)
