@@ -58,6 +58,7 @@ namespace Kestrel.UI
             ResortProblem? lacks = null, stands = null, dry = null, held = null;
             int best = int.MaxValue;
             bool free = false; // a piste guests get to and can ski on
+            bool parted = false, idle = false; // a piste without a round of running lifts, and a lift that stands still
             foreach (IBuildingView thing in view.Buildings ?? Array.Empty<IBuildingView>())
             {
                 // One that is closed for now has a row of its own.
@@ -68,19 +69,23 @@ namespace Kestrel.UI
                     IReadOnlyList<ResortProblem> run = source.About(thing.Id);
                     // One nobody gets to, or whose lift stands still, keeps no guest away and lets none in.
                     if (ProblemList.IsCutOff(run))
+                    {
+                        parted |= ProblemList.Find(run, ProblemList.LiftStopped) != null;
                         continue;
+                    }
                     ResortProblem? snow = ProblemList.Find(run, ProblemList.NoSnow), sweep = ProblemList.Find(run, ProblemList.SweepPending);
                     // Expected: not measured yet. The one with the most of its snow speaks for them.
                     if (snow is ResortProblem bare && bare.Level > ProblemLevel.Expected && (dry == null || bare.Weight < dry.Value.Weight))
                         dry = snow;
                     held = held ?? sweep;
-                    free |= snow == null && sweep == null;
+                    free |= snow == null && sweep == null && !ProblemList.IsWayHeld(run);
                 }
                 else if (game.IsLift(thing.Id))
                 {
                     IReadOnlyList<ResortProblem> about = source.About(thing.Id);
                     ResortProblem? way = ProblemList.Find(about, ProblemList.ReturnClosed) ?? ProblemList.Find(about, ProblemList.NoReturn) ?? ProblemList.Find(about, ProblemList.NoAccess);
                     ResortProblem? still = ProblemList.Stopped(about);
+                    idle |= still != null;
                     // Of two that serve them equally well, the one that runs.
                     int rank = 2 * (way is ResortProblem gap ? gap.Cause == ProblemList.ReturnClosed ? 1 : gap.Cause == ProblemList.NoReturn ? 2 : 3 : 0) + (still != null ? 1 : 0);
                     if (rank < best)
@@ -103,10 +108,12 @@ namespace Kestrel.UI
             // The way of this lift is open: what another piste lacks comes last.
             if (!free && held != null)
                 return since < RoundSeconds ? (ResortProblem?)null : Because(held.Value);
+            // This lift can run while the round it is part of waits for another one.
+            bool stopped = stands != null || (!free && parted && idle);
             if (!free && dry != null)
-                return stands == null ? ForSnow(source, dry.Value) : (ResortProblem?)null;
+                return !stopped ? ForSnow(source, dry.Value) : (ResortProblem?)null;
             // A lift that stands still has its own row.
-            if (stands != null)
+            if (stopped)
                 return null;
             if (demand.Price > demand.UsualPrice)
                 return Row($"A day pass costs {KestrelMoney.FormatMoney(demand.Price)}, people here are used to {KestrelMoney.FormatMoney(demand.UsualPrice)}.",

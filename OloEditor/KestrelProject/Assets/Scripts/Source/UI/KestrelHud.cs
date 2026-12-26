@@ -811,7 +811,7 @@ namespace Kestrel.UI
                 case 22:
                 case 23:
                     m_BuildMode?.ViewFrom(StrategyBuildMode.OpeningDistance);
-                    m_BuildMode?.PlanLift("kestrel.lift.rope_tow", new Vector2(-170, -120), stage == 22 ? new Vector2(-170, -300) : (Vector2?)null);
+                    m_BuildMode?.PlanLift("kestrel.lift.rope_tow", new Vector2(0, -560), stage == 22 ? new Vector2(0, -740) : (Vector2?)null);
                     m_StagedGoals = new GoalsState(GoalStep.BuildLift);
                     if (stage == 23)
                         m_BuildMode?.LookBeside(900);
@@ -1375,17 +1375,23 @@ namespace Kestrel.UI
             }
         }
 
+        // A row about several things stays until each of them was shown.
         private void OpenNotification(int id)
         {
+            bool last = true;
             foreach (ResortNotification notification in m_Events.All)
             {
                 if (notification.Id != id)
                     continue;
                 if (notification.HasPlace)
-                    ShowPlace(notification.SubjectLiftId, notification.SubjectBuilding);
+                {
+                    (int lift, ulong building) = notification.Visit(out last);
+                    ShowPlace(lift, building);
+                }
                 break;
             }
-            m_Feed.Dismiss(id);
+            if (last)
+                m_Feed.Dismiss(id);
         }
 
         // A tool cancelled by Escape still owns input for the rest of the tick,

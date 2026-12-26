@@ -121,6 +121,26 @@ namespace Kestrel.UI
             return problems;
         }
 
+        /// <summary>There are open lifts, and no guest gets to any of them (#2209).</summary>
+        internal static bool NobodyReachesALift(IResortStateView view)
+        {
+            if (!(view is IResortProblems source) || source.Problems == null || !(view is IDemandView game))
+                return false;
+            bool any = false;
+            foreach (IBuildingView thing in view.Buildings ?? Array.Empty<IBuildingView>())
+            {
+                if (thing.Lifecycle != BuildingLifecycle.Open || !game.IsLift(thing.Id))
+                    continue;
+                any = true;
+                bool cut = false;
+                foreach (ResortProblem problem in source.Problems)
+                    cut |= problem.Cause == NoAccess && Array.IndexOf(problem.Things, thing.Id) >= 0;
+                if (!cut)
+                    return false;
+            }
+            return any;
+        }
+
         /// <summary>What a level is called beside its sign.</summary>
         public static string LevelName(ProblemLevel level) => level switch
         {
@@ -159,8 +179,8 @@ namespace Kestrel.UI
         }
 
         // Kestrel::Problems::Cause: the three the panel words in another place, the first and the last of those
-        // that keep a lift standing and of those that cut a piste off, a piste the patrol still keeps shut, one without snow, and what the rating shows.
-        internal const uint NotOpen = 0, TestRun = 1, NoLine = 3, OutOfHours = 6, LongQueue = 7, NoAccess = 8, NoReturn = 9, ReturnClosed = 10, LiftStopped = 11, SweepPending = 12, NoSnow = 15, GuestTrouble = 21;
+        // that keep a lift standing and of those that cut a piste off, a piste the patrol still keeps shut, one without snow, what the rating shows, and a piste behind one the patrol keeps shut.
+        internal const uint NotOpen = 0, TestRun = 1, NoLine = 3, OutOfHours = 6, LongQueue = 7, NoAccess = 8, NoReturn = 9, ReturnClosed = 10, LiftStopped = 11, SweepPending = 12, NoSnow = 15, GuestTrouble = 21, WayHeld = 26;
         // A panel is about its thing, not a list of everything.
         private const int PanelProblems = 2;
 
@@ -249,6 +269,9 @@ namespace Kestrel.UI
 
         /// <summary>Whether guests are kept off an open piste until the patrol has swept it.</summary>
         internal static bool IsHeld(IReadOnlyList<ResortProblem> about) => Find(about, SweepPending) != null;
+
+        /// <summary>The same for a piste that is swept itself, behind one that is not. It is open, and nobody gets to it.</summary>
+        internal static bool IsWayHeld(IReadOnlyList<ResortProblem> about) => Find(about, WayHeld) != null;
 
         /// <summary>How bad the worst of a list is.</summary>
         internal static ProblemLevel WorstOf(IReadOnlyList<ResortProblem> problems)
