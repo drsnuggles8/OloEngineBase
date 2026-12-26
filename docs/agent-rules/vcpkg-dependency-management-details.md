@@ -712,6 +712,10 @@ $env:VCPKG_BINARY_SOURCES = "clear;files,$env:VCPKG_DEFAULT_BINARY_CACHE,read"
 #   "Building <port>…"               <- cold build
 ```
 
+Use a build tree without `vcpkg_installed`: vcpkg does nothing for packages that are installed. A new
+worktree does not link its packages from another one while `VCPKG_BINARY_SOURCES` is set, whatever
+its value, and the configure log says so. Unset it afterwards.
+
 `vcpkg install --dry-run` prints the full resolved plan (versions, features,
 which overlay served each port) in seconds and is the right first check after
 editing the manifest — it validates the baseline, the port names, the feature
