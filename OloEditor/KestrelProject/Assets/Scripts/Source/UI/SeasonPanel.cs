@@ -243,7 +243,7 @@ namespace Kestrel.UI
                 m_Visibility.SetShown(m_Way[i], can[i]);
                 buttons += can[i] ? act + between : 0;
             }
-            foot += buttons + (form ? KestrelChrome.Px(14) : 4);
+            foot += buttons + (form ? KestrelChrome.Px(24) : 4);
 
             // In the middle: the clock stands still and this is what there is to see.
             float from = Math.Max(HudLayout.RailRight + KestrelChrome.Px(24), (HudLayout.Canvas.X - width) * 0.5f);
