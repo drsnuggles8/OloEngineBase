@@ -628,8 +628,9 @@ namespace Kestrel::Tests
         KestrelClockComponent& clock = *Clock::Find(*scene);
         clock.ElementaryTicks = true;
         clock.StepBudgetMicroseconds = 1;
+        clock.Speed5Rate = 21'600; // more than one tick a step, whatever the game's own speed 5 is
         Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
-        // Speed 5 is 21 600 simulated s per real s: 6 ticks a step. The control's wall clock moves a
+        // 21 600 simulated s per real s is 6 ticks a step. The control's wall clock moves a
         // millisecond at every read, so the budget cuts the step short however fast the machine is.
         struct FastWallClock
         {
