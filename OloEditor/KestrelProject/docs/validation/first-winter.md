@@ -32,15 +32,17 @@ The lowest cash of all 131 winters has not been measured again since.
 
 ## The first weeks
 
-Measured by `KestrelGuestNumbers` over five of the offered winters, the middle one of each (#2293). One tow and one run, nothing built after that:
+Measured by `KestrelGuestNumbers` over five of the offered winters, the middle one of each (#2293), with the coaches and the walk to the lift (#2209). One tow and one run, nothing built after that:
 
 | | One tow | Two tows |
 |---|---|---|
-| First open weekday: guests | 168 | 196 |
-| the wait at noon | 10 min | 8 min |
-| First Saturday: guests | 222 | 254 |
-| the wait at noon | 16 min | 14 min |
+| First open weekday: guests | 172 | 191 |
+| the wait at noon | 9 min | 4 min |
+| First Saturday: guests | 223 | 255 |
+| the wait at noon | 16 min | 8 min |
 | The next tow is paid for | after 6 open days | |
+
+A second tow halves the queue: guests choose their valley station, so they spread over both.
 
 Before #2293 the first open Friday brought 347 guests and a wait of 38 minutes at noon. What changed is not a limit by what the tow carries:
 

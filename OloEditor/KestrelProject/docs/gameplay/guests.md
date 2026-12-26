@@ -143,7 +143,7 @@ these, in this order:
 A break costs 30 points of mood and going home 200, both as a `Queue` complaint with the lift's ID. Whoever goes home also counts
 in the [reputation](reputation.md#how-long-the-queues-were) with the wait it saw. A guest already in a queue stays in it.
 `Guest::Day.Standing` and `QueueLift` say why somebody stands where they do, and the words beside the pointer over a guest
-(`PeopleAt`) tell the player: *Gets its breath back and looks round*, *Waits until the queue is shorter*, *On the way home: the queue
+(`PeopleAt`) tell the player: *Catches their breath and looks around*, *Waits for the queue to get shorter*, *On the way home: the queue
 was too long*. The panel of a single guest is G-12's (not built).
 
 **Leaving.** A guest leaves when exhausted (`Tired`), hungry, cold or below 250 mood (`Unhappy`), or

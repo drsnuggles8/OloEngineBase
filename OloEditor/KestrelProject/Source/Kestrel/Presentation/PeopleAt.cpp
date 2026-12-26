@@ -153,9 +153,9 @@ namespace Kestrel::PeopleAt
             switch (guest.Day.Standing)
             {
                 case Guests::Halt::Looking:
-                    return "Gets its breath back and looks round";
+                    return "Catches their breath and looks around";
                 case Guests::Halt::Queue:
-                    return "Waits until the queue is shorter";
+                    return "Waits for the queue to get shorter";
                 default:
                     return "Decides where to go next";
             }

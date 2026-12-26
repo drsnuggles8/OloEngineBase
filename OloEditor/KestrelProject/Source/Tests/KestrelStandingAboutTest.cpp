@@ -122,7 +122,7 @@ namespace Kestrel::Tests
                     // Whoever stops at the top or waits for a queue to get shorter says so (#2293): that is no
                     // standing about without a reason, and the guests' own tests bound how long it takes.
                     if (const auto says = PeopleAt::Describe(*scene, member.StableID);
-                        says.ends_with("\nGets its breath back and looks round") || says.ends_with("\nWaits until the queue is shorter"))
+                        says.ends_with("\nCatches their breath and looks around") || says.ends_with("\nWaits for the queue to get shorter"))
                     {
                         person.Since = now;
                         ++explained;
