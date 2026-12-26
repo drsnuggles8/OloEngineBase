@@ -769,6 +769,17 @@ def mound(centre, half, height: float, power: float = 3.0, wobble=(), slope: flo
     return thickness, lambda p: eased(inside(p) / 0.16), outline
 
 
+def evened(body: Field, centre):
+    """Metres of snow at `centre` (x, z) -> what the body's distance reads that far up. Above a very square top the distance flattens out, and snow
+    drawn by it alone stands twice as thick as asked. Up to a squareness of 6 the two are the same to a few millimetres and nothing is changed."""
+    p = body.trace(np.array([[centre[0], 0.3, centre[1]]]), np.array([[0, 1.0, 0]]))
+    lies_on = min(body.solids, key=lambda s: abs(float(s.distance(p)[0])))
+    if lies_on.up <= 6:
+        return lambda t: t
+    n, high = 0.4 * lies_on.up, float((lies_on.top.near(p[:, 2]) - lies_on.waist.near(p[:, 2]))[0])
+    return lambda t: high * ((1 + t / high) ** n - 1) / (n * (1 + t / high) ** (n - 1))
+
+
 def snow_caps(body: Field, chart: dict, *caps) -> Snow:
     """Snow lying on a body, both sides. A cap: (centre (x, z), half sizes, thickness, power, wobble), over the middle plane or, with
     x > 0, one on each side. It fills the valleys between the panels: its top is a much softer body than the one below."""
@@ -776,7 +787,8 @@ def snow_caps(body: Field, chart: dict, *caps) -> Snow:
     filled = Field(*[replace(s, blend=s.blend + 0.14) for s in bare.solids], features=bare.features)
     for centre, half, height, power, wobble in caps:
         thickness, well_in, outline = mound(centre, half, height, power, wobble, min(0.20, 0.75 * min(half)))
-        top = bare.grown(lambda p, t=thickness, w=well_in: t(p) + w(p) * np.clip(bare(p) - filled(p), 0, 0.09))
+        even = evened(bare, centre)
+        top = bare.grown(lambda p, t=thickness, w=well_in, even=even: even(t(p)) + w(p) * np.clip(bare(p) - filled(p), 0, 0.09))
         s = BodyShell(top, **{**chart, "chord": 0.0021, "sizes": (0.024, 0.090), "turn": 0.30})
         middle = centre[0] == 0
         ring = outline(np.linspace(math.pi / 2, -math.pi / 2, 480) if middle else np.linspace(0, math.tau, 481)[:-1])

@@ -104,6 +104,7 @@ def skin() -> tuple[kit.BodyShell, Faces]:
         s.seed(view, at_, token, out)
     modern.run_lines(s, [lambda z, d=d: SHOULDER(z) + d for d in (0.0, -CREASE, CREASE)], -1.75, 1.60)
     modern.run_lines(s, [lambda z, d=d: SHOULDER(z) + d for d in (-0.040, 0.038)], -1.60, 1.40)
+    modern.run_ridges(s, [lambda z, d=d: np.interp(z, [1.0, 2.1], [0.600, 0.400]) + d for d in (-0.040, 0.0, 0.040)], 1.15, 2.00)
     return s, s.build()
 
 
@@ -123,7 +124,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     line = s.lift("front", kit.rounded([(0.492, 0.892), (0.452, 0.818, 0.020), (0.764, 0.836, 0.020), (0.781, 0.930)], closed=False)[::3])
     left.extend(kit.swept(line - (0, 0, 0.014), unit(np.cross(unit(np.gradient(line, axis=0)), (0, 0, 1.0))), (0, 0, 1), [(-0.0085, -0.004), (-0.0065, 0.002), (0.0065, 0.002), (0.0085, -0.004)], "silver"))  # the bright line that lights by day
     # Grille: a frame of three broad bars; the lower intake with two.
-    for half, y0, y1, bars, drop in (((0.340, 0.424), 0.692, 0.904, (0.728, 0.763, 0.798, 0.833, 0.868), 0.034), ((0.536, 0.494), 0.430, 0.516, (0.458, 0.490), 0.024)):
+    for half, y0, y1, bars, drop in (((0.342, 0.430), 0.685, 0.911, (0.728, 0.763, 0.798, 0.833, 0.868), 0.034), ((0.542, 0.499), 0.426, 0.520, (0.458, 0.490), 0.024)):
         back = float(s.lift("front", [(max(half), (y0 + y1) / 2)])[0][2]) - 0.090
         sides, box = modern.tray(s, half, y0, y1, back)
         left.extend(sides)
@@ -142,7 +143,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     p, n = s.place("rear", 0.0, 0.770)
     once.extend(kit.lens_plate(p + n * 0.010, n, (0, 1, 0), "plate2"))
     p, n = s.place("rear", 0.0, 0.868)
-    once.extend(modern.handle(p, n, (1, 0, 0), 0.420))
+    once.extend(modern.handle(p, n, (1, 0, 0), 0.420, "alloy"))
     p, n = s.place("front", 0.690, 0.476)  # a fog lamp in its hollow, a reflector behind
     left.extend(kit.turned(p - n * 0.026, n, [("plastic", [(0.044, -0.006), (0.043, 0.012), (0.036, 0.010)]), ("chrome", [(0.036, 0.010), (0.033, 0.004)]), ("silver", [(0.033, 0.006), (0.020, 0.011), (0.0, 0.013)])], 20))
     p, n = s.place("rear", 0.640, 0.395)
@@ -193,11 +194,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     once.extend(kit.swept(blade + n * modern.RUBBER_GLASS, (0, 1, 0), n, [(0.0035, 0.001), (0.0035, 0.014), (-0.0035, 0.014), (-0.0035, 0.001)], "rubber"))
     once.extend(kit.tail_pipe((-0.50, 0.290, -1.75), (-0.50, 0.288, -2.130), 0.026))
     once.extend(modern.flap(s, (-1.560, 0.890), 0.078, side=-1))
-    pan = [(-0.74, -1.66), (-0.58, -2.06), (0.58, -2.06), (0.74, -1.66), (0.76, 1.68), (0.58, 2.04), (-0.58, 2.04), (-0.76, 1.68)]
-    for y, way in ((0.304, -1), (0.307, 1)):
-        once.extend(kit.sheet([(x_, y, z) for x_, z in pan], "black", (0, way, 0)))
-    for up, way in ((0.300, -1), (0.303, 1)):  # out to the sills between the wheels
-        once.extend(kit.sheet([(-0.850, up, REAR + ARCH + 0.03), (-0.850, up, FRONT - ARCH - 0.03), (0.850, up, FRONT - ARCH - 0.03), (0.850, up, REAR + ARCH + 0.03)], "black", (0, way, 0)))
+    once.extend(modern.floor(s, 0.310, ARCH, 0.66))
     for z in (FRONT, REAR):
         left.extend(modern.well(s, z, AXLE + 0.008, ARCH + 0.013, 0.46, 0.315))
     return left, once

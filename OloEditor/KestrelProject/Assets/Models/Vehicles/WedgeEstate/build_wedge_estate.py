@@ -69,7 +69,7 @@ def skin() -> tuple[kit.BodyShell, Faces]:
     rear, front = s.ends
     nose = s.lift("around", [(x, 0.250) for x in np.linspace(front, s.around(low[0]), 200)[:-1]])
     stern = s.lift("around", [(x, 0.300) for x in np.linspace(s.around(low[-1]), rear, 200)[1:]])
-    s.curve("lower edge", np.concatenate([nose, low, stern]), kit.EDGE, kit.EDGE_AT, closed=False, inside=(0.5, 0.05, 0), chord=0.0015)
+    s.curve("lower edge", np.concatenate([nose, low, stern]), modern.PLASTIC_EDGE, kit.EDGE_AT, closed=False, inside=(0.5, 0.05, 0), chord=0.0015)
     for name, y, ahead, stop in (("front bumper", BUMPER, True, FRONT + ARCH + 0.032), ("rear bumper", SKIRT, False, REAR - ARCH - 0.032)):
         modern.cap(s, name, y, 0.273 if ahead else 0.327, stop, ahead, PROUD)
     s.curve("front door", s.side([(0.846, 0.292, 0.045), (-0.277, 0.292, 0.030), (-0.277, 1.388, 0.035), (0.112, 1.388, 0.080), (0.742, 0.920, 0.060), (0.842, 0.830, 0.080)]), kit.GAP, *kit.GAP_AT)
@@ -87,7 +87,7 @@ def skin() -> tuple[kit.BodyShell, Faces]:
             ("front", (0.10, 0.42), "plastic", PROUD), ("rear", (0.10, 0.42), "plastic", PROUD), ("front", (0.55, 0.645), "glass", modern.PANE_IN), ("front", (0.735, 0.650), "lampamber", modern.PANE_IN),
             ("rear", (0.66, 0.70), "lampred", modern.PANE_IN), ("rear", (0.66, 0.765), "lampamber", modern.PANE_IN)):
         s.seed(view, at, token, out)
-    modern.run_lines(s, [lambda z, d=d: SHOULDER(z) - d for d in (0.215, 0.170, 0.130, 0.095, 0.065, 0.040)], -1.98, 1.72)
+    modern.run_lines(s, [lambda z, d=d: SHOULDER(z) - d for d in (0.215, 0.170, 0.130, 0.095, 0.065, 0.040, 0.014)], -1.98, 1.72)
     return s, s.build()
 
 
@@ -127,8 +127,8 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
         reach = FRONT + ARCH + 0.055 if ahead else REAR - ARCH - 0.055
         rib, _ = kit.bumper(s, ahead, y, PROUD - 0.006, reach, height=0.050, token="plastic", stiff=11)
         once.extend(rib)
-        for down in (0.052, 0.076, 0.100):  # and three thin ones under it
-            rib, _ = kit.bumper(s, ahead, y - down, PROUD - 0.017, reach, height=0.013, token="plastic", stiff=11)
+        for down in (0.054, 0.082):  # and two thin ones under it
+            rib, _ = kit.bumper(s, ahead, y - down, PROUD - 0.017, reach, height=0.013, token="plastic", stiff=11, count=16)
             s.bumpers.pop()
             once.extend(rib)
     p, n = s.place("rear", 0.0, 0.760)
@@ -163,11 +163,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     once.extend(kit.swept(blade + n * modern.RUBBER_GLASS, (0, 1, 0), n, [(0.0035, 0.001), (0.0035, 0.014), (-0.0035, 0.014), (-0.0035, 0.001)], "rubber"))
     once.extend(kit.tail_pipe((-0.46, 0.225, -1.70), (-0.46, 0.218, -2.170), 0.020))
     once.extend(modern.flap(s, (-1.520, 0.800), 0.066, side=-1))
-    pan = [(-0.70, -1.62), (-0.54, -2.06), (0.54, -2.06), (0.70, -1.62), (0.72, 1.64), (0.54, 2.02), (-0.54, 2.02), (-0.72, 1.64)]
-    for y, way in ((0.262, -1), (0.265, 1)):
-        once.extend(kit.sheet([(x_, y, z) for x_, z in pan], "black", (0, way, 0)))
-    for up, way in ((0.258, -1), (0.261, 1)):  # out to the sills between the wheels
-        once.extend(kit.sheet([(-0.800, up, REAR + ARCH + 0.03), (-0.800, up, FRONT - ARCH - 0.03), (0.800, up, FRONT - ARCH - 0.03), (0.800, up, REAR + ARCH + 0.03)], "black", (0, way, 0)))
+    once.extend(modern.floor(s, 0.306, ARCH, 0.63))
     for z in (FRONT, REAR):
         left.extend(modern.well(s, z, AXLE + 0.010, ARCH + 0.013, 0.43, 0.275))
     return left, once

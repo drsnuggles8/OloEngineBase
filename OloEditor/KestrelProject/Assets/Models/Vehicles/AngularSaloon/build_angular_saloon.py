@@ -89,6 +89,7 @@ def skin() -> tuple[kit.BodyShell, Faces]:
     for axle in (FRONT, REAR):
         for r in (ARCH + 0.040, ARCH + 0.050):
             s.guide(s.lift("side", np.array(arc((axle, hub), r, -2, 182))), clear=0.004, chord=0.0009)
+    modern.run_ridges(s, (0.055, 0.110, 0.430, 0.470, 0.510), 1.10, 1.90)
     return s, s.build()
 
 
@@ -152,11 +153,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     once.extend(kit.tail_pipe((-0.42, 0.212, -1.55), (-0.42, 0.205, -2.060), 0.018))
     p, n = s.place("side", -1.560, 0.742)
     once.extend(kit.filler_cap(p, n))
-    pan = [(-0.66, -1.50), (-0.50, -1.88), (0.50, -1.88), (0.66, -1.50), (0.67, 1.52), (0.50, 1.88), (-0.50, 1.88), (-0.67, 1.52)]
-    for y, way in ((0.262, -1), (0.265, 1)):
-        once.extend(kit.sheet([(x, y, z) for x, z in pan], "black", (0, way, 0)))
-    for up, way in ((0.258, -1), (0.261, 1)):  # out to the sills between the wheels
-        once.extend(kit.sheet([(-0.750, up, REAR + ARCH + 0.03), (-0.750, up, FRONT - ARCH - 0.03), (0.750, up, FRONT - ARCH - 0.03), (0.750, up, REAR + ARCH + 0.03)], "black", (0, way, 0)))
+    once.extend(modern.floor(s, 0.262, ARCH, 0.60))
     for z in (FRONT, REAR):
         left.extend(modern.well(s, z, AXLE + 0.012, ARCH + 0.013, 0.40, 0.270))
     return left, once
@@ -206,7 +203,7 @@ def with_skis(paint: str) -> kit.VehicleBuilder:
 
 def build() -> None:
     shell, whole, wheel = parts()
-    lids = [((0.0, 1.460), (0.700, 0.430), 0.046, 4.2, ((2, 0.020, 0.7), (5, 0.026, 1.3), (7, 0.018, 0.2), (11, 0.010, 1.1))), ((0.0, -0.330), (0.560, 0.640), 0.075, 4.0, ((3, 0.016, 1.9), (5, 0.012, 1.0), (9, 0.010, 0.4))),
+    lids = [((0.0, 1.500), (0.700, 0.400), 0.046, 4.2, ((2, 0.020, 0.7), (5, 0.026, 1.3), (7, 0.018, 0.2), (11, 0.010, 1.1))), ((0.0, -0.330), (0.560, 0.640), 0.075, 4.0, ((3, 0.016, 1.9), (5, 0.012, 1.0), (9, 0.010, 0.4))),
         ((0.0, -1.800), (0.660, 0.150), 0.036, 3.6, ((2, 0.03, 0.2), (5, 0.03, 1.4), (8, 0.02, 0.6)))]
     kit.states(__file__, "AngularSaloon", whole, kit.set_of_wheels((FRONT, REAR), (TRACK, TRACK), AXLE, wheel), wheel, kit.night_of_snow(body(), CHART, shell, *lids),
         lambda b, paint: modern.ski_rack(b, shell, paint, (0.05, -0.70), 0.53, 1.02, SKIS, 0.0, "steel"), first=("Mandarin", "Marine", "Silver"), paints=("Mandarin", "Marine", "Silver"))

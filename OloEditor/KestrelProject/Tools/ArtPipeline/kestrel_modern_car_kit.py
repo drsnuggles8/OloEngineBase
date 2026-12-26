@@ -87,6 +87,13 @@ def run_lines(shell, heights, z0: float, z1: float, chord: float = 0.0006) -> No
         shell.guide(shell.lift("side", np.stack([z, y(z) if callable(y) else np.full_like(z, y)], -1)), clear=0.012, chord=chord, longest=0.12)
 
 
+def run_ridges(shell, across, z0: float, z1: float, chord: float = 0.0008) -> None:
+    """The same along the bonnet, at each of `across`: x, or a function of z."""
+    z = np.linspace(z0, z1, 300)
+    for x in across:
+        shell.guide(shell.lift("top", np.stack([x(z) if callable(x) else np.full_like(z, x), z], -1)), clear=0.012, chord=chord, longest=0.12)
+
+
 def lamp_box(shell, ring: np.ndarray, view: str, deep: float, bulbs, token: str = "silver") -> Faces:
     """What one sees through a lamp's clear pane: a bright tray `deep` metres behind it, and a round reflector with its bulb for each of `bulbs` (a, b, radius).
     `ring` is the pane's outline, in the view or already on the surface."""
@@ -131,6 +138,26 @@ def tray(shell, half, y0: float, y1: float, back: float, token: str = "black") -
     return left, once
 
 
+def floor(shell, y: float, arch: float, between: float) -> Faces:
+    """The dark floor at height `y`, seen from above and below: out to 25 mm behind the skin, and `between` metres to each side where the wheels are (`arch`: their openings' radius)."""
+    rear, front = shell.ends
+    edge = shell.lift("around", [(s, y) for s in np.linspace(rear, front, 181)])
+    n = shell.field.normal(edge)
+    n[:, 1] = 0
+    edge = edge - unit(n) * 0.025
+    z = edge[:, 2]
+    stops = np.unique(np.concatenate([np.linspace(z.min(), z.min() + 0.16, 7), np.linspace(z.max() - 0.16, z.max(), 7), np.linspace(z.min() + 0.16, z.max() - 0.16, 9), *[(w - arch - 0.012, w - arch - 0.010, w + arch + 0.010, w + arch + 0.012) for w in shell.wheels]]))
+    order = np.argsort(z)
+    half = np.interp(stops, z[order], edge[order, 0])
+    for w in shell.wheels:
+        half = np.where(np.abs(stops - w) < arch + 0.011, np.minimum(half, between), half)
+    out = Faces()
+    for z0, z1, a, b in zip(stops, stops[1:], half, half[1:]):
+        for up, way in ((y - 0.0015, -1), (y + 0.0015, 1)):
+            out.extend(kit.sheet([(-a, up, z0), (a, up, z0), (b, up, z1), (-b, up, z1)], "black", (0, way, 0)))
+    return out
+
+
 def well(shell, axle: float, height: float, radius: float, x_in: float, foot: float, segments: int = 20) -> Faces:
     """The dark well over a wheel. `kit.wheel_well` is as wide everywhere; here its outer edge stays 14 mm behind the skin, which draws in towards the nose and the tail."""
     a = np.radians(np.linspace(-2, 182, segments + 1))
@@ -145,7 +172,7 @@ def well(shell, axle: float, height: float, radius: float, x_in: float, foot: fl
     return out.extend(kit.sheet(inner if np.cross(inner[1] - inner[0], inner[2] - inner[0])[0] > 0 else inner[::-1], "black", (1, 0, 0)))
 
 
-def fluted(shell, ring: np.ndarray, deep: float = 0.010, pitch: float = 0.011, rows: int = 5) -> Faces:
+def fluted(shell, ring: np.ndarray, deep: float = 0.010, pitch: float = 0.013, rows: int = 3) -> Faces:
     """The pressed glass of a lamp before about 1992: upright flutes, too coarse to look through. A bright pleated sheet `deep` metres behind the pane; `ring` is the
     pane's outline seen from the front (x, y)."""
     out = Faces()
@@ -204,25 +231,25 @@ def door_mirror(shell, z: float, y: float, size=(0.190, 0.120), reach: float = 0
     w, h = size
     c = p + np.array([reach + w / 2, 0.045, -0.010])
     out = Faces()
-    rows = []
-    for k, (grow, back) in enumerate(((1.0, -0.028), (1.0, 0.010), (0.90, 0.040), (0.62, 0.060), (0.0, 0.068))):
+    rows, around = [], 28
+    for grow, back in ((1.0, -0.028), (1.0, 0.008), (0.94, 0.032), (0.76, 0.052), (0.44, 0.064), (0.0, 0.068)):
         ring = []
-        for t in np.linspace(0, math.tau, 21)[:-1]:
+        for t in np.linspace(0, math.tau, around + 1)[:-1]:
             a, b = math.cos(t), math.sin(t)
-            s = (abs(a) ** 4 + abs(b) ** 4) ** -0.25
+            s = (abs(a) ** 3.2 + abs(b) ** 3.2) ** (-1 / 3.2)
             ring.append(c + np.array([a * s * w / 2 * grow, b * s * h / 2 * grow, back - 0.02 * a * s * grow]))
         rows.append(np.array(ring))
     points = np.stack(rows)
-    m = points.mean((0, 1))
-    normals = unit(points - m)
-    uv = np.stack([np.tile(np.linspace(0, 0.3, 20), (5, 1)), np.tile(np.linspace(0, 0.1, 5)[:, None], (1, 20))], -1)
-    for j in range(4):
-        for k in range(20):
-            i = (k + 1) % 20
+    normals = unit((points - points.mean((0, 1))) / (w / 2, h / 2, 0.055))  # as on an ellipsoid
+    u0, v0, _, v1 = kit.rect(token)
+    uv = np.stack([np.tile(u0 + np.linspace(0, 0.2, around), (len(rows), 1)), np.tile(v0 + (v1 - v0) * np.linspace(0.2, 0.8, len(rows))[:, None], (1, around))], -1)
+    for j in range(len(rows) - 1):
+        for k in range(around):
+            i = (k + 1) % around
             q, qn, qt = points[[j, j, j + 1, j + 1], [k, i, i, k]], normals[[j, j, j + 1, j + 1], [k, i, i, k]], uv[[j, j, j + 1, j + 1], [k, i, i, k]]
             if token == "paint":
                 qt = kit.body_uv("paint", q, qn, np.stack([q[:, 2], q[:, 1]], -1))
-            if np.cross(q[1] - q[0], q[3] - q[0]) @ qn.sum(0) < 0:
+            if np.cross(q[1] - q[0], q[2] - q[0]) @ qn.sum(0) + np.cross(q[2] - q[0], q[3] - q[0]) @ qn.sum(0) < 0:
                 q, qn, qt = q[::-1], qn[::-1], qt[::-1]
             out.add(q, qn, qt, token)
     glass = [c + np.array([a * w * 0.44, b * h * 0.42, -0.018 - 0.02 * a * w * 0.9]) for a, b in ((-0.9, -1), (0.9, -1), (1, -0.8), (1, 0.8), (0.9, 1), (-0.9, 1), (-1, 0.8), (-1, -0.8))]
