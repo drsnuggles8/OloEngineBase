@@ -195,10 +195,14 @@ namespace Kestrel::Guests
         // again. A cold or exhausted one goes home when it has looked in vain so many times.
         inline constexpr u32 kFullPause = 20 * 60;
         inline constexpr u32 kFullLooks = 3;
+        // Whoever only waits for a queue to get shorter leaves at least a third of the seats to those who are hungry or cold.
+        inline constexpr u32 kSeatsKept = 3;
         // What counts as noon, seconds of the day.
         inline constexpr u32 kNoonFrom = 11 * 3'600;
         inline constexpr u32 kNoonTo = 14 * 3'600;
-        // A terrace is used in the sun (no more cloud than this), in no more wind and no more cold.
+        // A terrace is used in the sun (no more cloud than this), in no more wind and no more cold,
+        // and with no more than a trace of snow or rain an hour, as for ExposureRate.
+        inline constexpr f32 kTerraceWet = 0.1f;
         inline constexpr f32 kTerraceCloud = 0.6f;
         inline constexpr f32 kTerraceWind = 5.0f;
         inline constexpr f32 kTerraceCold = -5.0f;
@@ -424,8 +428,9 @@ namespace Kestrel::Guests
         NoWayHome,  // open, but nobody who comes gets back to the access node they came in by
         Count,
     };
-    // The network node a facility at an absolute X/Z point serves: the nearest open
-    // one within kWalkMetres (the first by ID on a tie), else the nearest closed one.
+    // A network node a facility at an absolute X/Z point serves: of the open ones within
+    // kWalkMetres the nearest that guests come to and get home from, else the nearest open one,
+    // else the nearest closed one (the first by ID on a tie). It serves all the open ones.
     // The ways there and home are judged for opening hours, whatever the hour is now.
     struct FoodStop
     {

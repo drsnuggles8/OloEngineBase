@@ -1433,6 +1433,25 @@ namespace Kestrel::Tests
         EXPECT_TRUE(Problems::About(*m_Scene, restaurant).IsEmpty());
     }
 
+    // Two lifts side by side share the hut between them, though no run leads from one bottom station to the other.
+    TEST_F(KestrelGuests, AHutServesEveryStopWithinItsWalk)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 4'000, 0, N::NodeKind::Access);
+        mountain.Node(12, 12'000, 0, N::NodeKind::Access);
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut", 15.0f, 10.0f);
+        RunUntil(*m_Scene, At(9));
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
+        for (const u64 node : { u64{ kHome }, u64{ 10 }, u64{ 12 } })
+        {
+            HungryVisitors(*m_Scene, 1, node);
+            G::Ensure(*m_Scene).Present.Last().Home = node;
+        }
+        RunUntil(*m_Scene, At(9, 1));
+        EXPECT_EQ(Seated(*m_Scene, hut), (std::pair{ 0u, 2u })) << "the third stop is 105 m away";
+    }
+
     // The last seat of the other hut draws five: one gets it, and the others do not go to a third place or back.
     TEST_F(KestrelGuests, NobodyGoesToAndFroBetweenFullHuts)
     {
@@ -1516,6 +1535,7 @@ namespace Kestrel::Tests
         using enum G::TerraceState;
         EXPECT_EQ(G::TerraceIn(2, 2, 0, 0.2f, 0.3f), Open);
         EXPECT_EQ(G::TerraceIn(2, 2, 0.5f, 0.2f, 0.3f), Wet);
+        EXPECT_EQ(G::TerraceIn(2, 2, 0.05f, 0.2f, 0.3f), Open) << "a trace from the summit";
         EXPECT_EQ(G::TerraceIn(2, 9, 0, 0.2f, 0.3f), Windy);
         EXPECT_EQ(G::TerraceIn(-12, 2, 0, 0.2f, 0.3f), Cold);
         EXPECT_EQ(G::TerraceIn(2, 2, 0, 0.9f, 0.1f), NoSun);
@@ -1532,10 +1552,13 @@ namespace Kestrel::Tests
             station.AddComponent<KestrelGeoReferenceComponent>().BaseElevationMetres = Weather::kValleyFloorMetres;
             auto& weather = station.AddComponent<KestrelWeatherComponent>();
             Weather::OpenDay(scene, weather, Clock::ConfigOf(*Clock::Find(scene)), 0);
-            weather.Today.Station.TemperatureC = temperature;
-            weather.Today.Station.PrecipitationMm = 0.0f;
-            weather.Today.Station.WindMetresPerSecond = 1.0f;
-            weather.Today.Station.CloudFraction = 0.0f;
+            for (auto* day : { &weather.Today.Station, &weather.Today.Summit })
+            {
+                day->TemperatureC = temperature;
+                day->PrecipitationMm = 0.0f;
+                day->WindMetresPerSecond = 1.0f;
+                day->CloudFraction = 0.0f;
+            }
             HungryVisitors(scene, kHutSeats);
             RunUntil(scene, At(11, 1));
             EXPECT_EQ(G::SeatingOf(scene, hut)->Outdoors, temperature > 0 ? Open : Cold);

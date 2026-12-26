@@ -69,7 +69,7 @@ namespace Kestrel::Guests
 
     TerraceState TerraceIn(f32 temperature, f32 wind, f32 precipitation, f32 cloud, f32 radiation)
     {
-        if (precipitation > 0.0f)
+        if (precipitation > Tuning::kTerraceWet)
             return TerraceState::Wet;
         if (wind > Tuning::kTerraceWind)
             return TerraceState::Windy;
@@ -318,7 +318,8 @@ namespace Kestrel::Guests
 
         // A free seat in a place guests at `node` walk to, the first built first. In good weather
         // people sit outside, but for the cold ones; when that is full, wherever there is room.
-        std::optional<Seat> FreeSeat(Context& context, u32 node, u64 at, bool cold)
+        // `idle`: it needs nothing, and takes no seat others may need.
+        std::optional<Seat> FreeSeat(Context& context, u32 node, u64 at, bool cold, bool idle = false)
         {
             for (const bool outside : { !cold, cold })
             {
@@ -329,7 +330,7 @@ namespace Kestrel::Guests
                     const FoodPlace* place = FindPlace(context.Guests, stop.Building);
                     const u32 seats = outside ? stop.Terrace : stop.Inside, taken = !place ? 0 : outside ? place->Terrace
                                                                                                          : place->Inside;
-                    if (taken < seats && (!outside || TerraceOf(context, stop.Building, at) == TerraceState::Open))
+                    if (taken < (idle ? seats - seats / Tuning::kSeatsKept : seats) && (!outside || TerraceOf(context, stop.Building, at) == TerraceState::Open))
                         return Seat{ stop.Building, outside };
                 }
             }
@@ -909,7 +910,7 @@ namespace Kestrel::Guests
                 const u64 close = CloseOf(context.Config, at);
                 const u64 inside = at + Tuning::kBreak;
                 const bool inTime = inside < close && GetsHome(cache, tier, home, node, inside, close, Tuning::kReturnMarginSeconds);
-                const auto seat = inTime ? FreeSeat(context, node, at, false) : std::nullopt;
+                const auto seat = inTime ? FreeSeat(context, node, at, false, true) : std::nullopt;
                 bool rests = false;
                 if (seat)
                 {

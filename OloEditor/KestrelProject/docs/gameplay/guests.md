@@ -176,7 +176,7 @@ absolute origin. Temperature below −8 °C, wind above 8 m/s and precipitation 
 one exposure unit per second to the base rate of one. A world without weather has the base rate.
 
 After three outdoor hours a visitor seeks lunch. Someone cold or tired can seek shelter independently.
-An open restaurant or hut serves the nearest open node within 80 m (`Guests::FindFoodStop`, which the build tool and the building's panel ask too, so the player knows before paying; it also says when no open run or operated lift leads guests to that node, or back from it to the access node they came in by). One reverse search from all such
+An open restaurant or hut serves every open node within 80 m, so two lifts side by side share the hut between them (`Guests::FindFoodStop`, which the build tool and the building's panel ask too, so the player knows before paying; it also says when no open run or operated lift leads guests to one of them, or back from it to the access node they came in by). One reverse search from all such
 nodes per tier gives each skier the shortest safe downhill route to service. They check closing time
 and the way home, and reconsider at each node. A guest unable to return from the nearest stop searches
 the other branches for a reachable alternative. A closed, testing or demolished building cannot sell.
@@ -212,9 +212,10 @@ Each restaurant and hut has a number of seats inside and on its terrace (`SeatsI
 of them for the 20 minutes. Buildings at the same node share its guests: the first built with a free seat takes them.
 
 **The terrace counts in good weather only** (`Guests::TerraceIn`), read for each building where it stands and for each hour:
-no snow or rain, at most 5 m/s of wind, at least −5 °C, at most 60 % cloud, and the sun above the slope. The shadow a mountain or
+no more than 0.1 mm of snow or rain an hour, at most 5 m/s of wind, at least −5 °C, at most 60 % cloud, and the sun above the slope. The shadow a mountain or
 the forest casts is not known here. In good weather guests sit outside, except the cold ones, and take the other kind when theirs is
-full. Whoever sits outside when the weather turns finishes the meal.
+full. Whoever sits outside when the weather turns finishes the meal. Whoever only waits for a queue to get shorter leaves a third of
+the seats free.
 
 **Where to.** A guest looks for the nearest place with a free seat that it reaches on runs it may ski and gets home from. The
 boards show where there is room. A seat can be gone on arrival: then the guest goes on to one more place, and not to a third. When all are
