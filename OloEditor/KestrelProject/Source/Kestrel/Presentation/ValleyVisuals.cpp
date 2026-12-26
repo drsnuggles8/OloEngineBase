@@ -100,9 +100,30 @@ namespace Kestrel::ValleyVisuals
         constexpr f32 kAbreast = 1.6f; // and nobody straight: 0.45 m more
         // Walkers keep this far from the middle of the coaches' road.
         constexpr f32 kRoadside = 5.2f;
-        // Inside a house nobody is drawn.
-        constexpr f32 kIndoors = 4.0f;
-        constexpr f32 kDoorstep = 8.0f;
+        // A way to a house ends this far behind its door, and nobody is drawn over the last of it.
+        constexpr f32 kBehindDoor = 0.7f;
+        constexpr f32 kIndoors = 0.5f;
+        // Nobody walks nearer to a wall that has no door: they stray up to 2.05 m from their way.
+        constexpr f32 kBesideHouse = 2.45f;
+        // The village's houses, by model: log house, rendered house, house with barn, inn. Metres in the model's
+        // frame, X to its left and Z ahead, from build_farmhouse.py and build_gasthof.py.
+        struct HousePlan
+        {
+            glm::vec2 Half{ 0.0f };   // of its walls
+            f32 Back = 0.0f;          // their middle along Z
+            glm::vec2 Door{ 0.0f };   // the middle of the door, in the wall
+            glm::vec2 Out{ 0.0f };    // away from it
+            f32 Sill = 0.0f;          // above the model's ground
+            f32 Steps = 0.0f;         // from the wall to the foot of the steps
+            f32 Yard = 0.0f;          // the bench, the fence and the steps are within this of the door's wall
+            glm::vec2 Corner{ 0.0f }; // half of what stands on the ground
+        };
+        constexpr std::array<HousePlan, 4> kHousePlans = { {
+            { { 4.10f, 3.80f }, -0.10f, { 4.10f, 2.19f }, { 1.0f, 0.0f }, 0.80f, 1.30f, 3.3f, { 4.5f, 5.5f } },
+            { { 4.50f, 5.10f }, -0.70f, { -2.84f, 4.40f }, { 0.0f, 1.0f }, 0.32f, 0.70f, 4.0f, { 4.5f, 5.5f } },
+            { { 4.30f, 6.80f }, -0.35f, { -1.46f, 6.45f }, { 0.0f, 1.0f }, 0.30f, 0.70f, 3.0f, { 4.5f, 5.5f } },
+            { { 7.20f, 5.50f }, -0.55f, { 0.0f, 4.95f }, { 0.0f, 1.0f }, 0.38f, 1.00f, 3.4f, { 7.5f, 6.5f } },
+        } };
 
         [[nodiscard]] glm::vec2 Metres(Arrival::Point point)
         {
@@ -264,6 +285,155 @@ namespace Kestrel::ValleyVisuals
             road = std::move(level);
         }
 
+        // Which model stands there. The inn is the house nearest to where the road comes through.
+        [[nodiscard]] sizet PlanOf(sizet house)
+        {
+            const auto away = [](const Arrival::Places::House& each)
+            { return glm::distance(Metres(each.At), Metres(Arrival::Places::kGate)); };
+            const auto inn = std::ranges::min_element(Arrival::Places::kHouses, {}, away) - Arrival::Places::kHouses.begin();
+            return static_cast<std::ptrdiff_t>(house) == inn ? 3 : house % 3;
+        }
+
+        // A house stands on its lowest corner: in the hill, not on stilts.
+        [[nodiscard]] f32 FloorOf(const Arrival::Places::House& house, glm::vec2 half, const GroundAt& ground)
+        {
+            const glm::vec3 forward = Heading(static_cast<f32>(house.Yaw) * 0.001f), left = LeftOf(forward);
+            const glm::vec2 at = Metres(house.At);
+            f32 height = ground(at);
+            for (const glm::vec2 corner : { glm::vec2(-1, -1), glm::vec2(1, -1), glm::vec2(1, 1), glm::vec2(-1, 1) })
+                height = std::min(height, ground(at + glm::vec2(left.x, left.z) * (corner.x * half.x) + glm::vec2(forward.x, forward.z) * (corner.y * half.y)));
+            return height + 0.05f;
+        }
+
+        void LayDoors(World& world, const GroundAt& ground)
+        {
+            world.Doors.Reset();
+            for (sizet i = 0; i < Arrival::Places::kHouses.size(); ++i)
+            {
+                const auto& house = Arrival::Places::kHouses[i];
+                const HousePlan& plan = kHousePlans[PlanOf(i)];
+                const glm::vec3 forward = Heading(static_cast<f32>(house.Yaw) * 0.001f), left = LeftOf(forward);
+                const glm::vec2 at = Metres(house.At);
+                const glm::vec3 door = glm::vec3(at.x, 0.0f, at.y) + left * plan.Door.x + forward * plan.Door.y;
+                World::Entrance entrance;
+                entrance.Out = left * plan.Out.x + forward * plan.Out.y;
+                entrance.Threshold = { door.x, std::max(FloorOf(house, plan.Corner, ground) + plan.Sill, ground({ door.x, door.z })), door.z };
+                entrance.Steps = plan.Steps;
+                world.Doors.Add(entrance);
+            }
+        }
+
+        // The ground nobody walks on round a building, in its own frame: X to its left, Z ahead.
+        struct Yard
+        {
+            glm::vec2 At{ 0.0f }, Left{ 0.0f }, Ahead{ 0.0f }; // absolute metres
+            glm::vec2 Low{ 0.0f }, High{ 0.0f };               // own frame
+
+            [[nodiscard]] glm::vec2 In(glm::vec2 point) const
+            {
+                return { glm::dot(point - At, Left), glm::dot(point - At, Ahead) };
+            }
+            [[nodiscard]] glm::vec2 Out(glm::vec2 own) const
+            {
+                return At + Left * own.x + Ahead * own.y;
+            }
+            [[nodiscard]] bool Has(glm::vec2 own, f32 margin = 0.0f) const
+            {
+                return own.x > Low.x - margin && own.x < High.x + margin && own.y > Low.y - margin && own.y < High.y + margin;
+            }
+            // The nearest point beside it; one that is beside it stays.
+            [[nodiscard]] glm::vec2 Beside(glm::vec2 own) const
+            {
+                if (!Has(own))
+                    return own;
+                const std::array<f32, 4> ways{ own.x - Low.x, High.x - own.x, own.y - Low.y, High.y - own.y };
+                switch (std::ranges::min_element(ways) - ways.begin())
+                {
+                    case 0:
+                        return { Low.x, own.y };
+                    case 1:
+                        return { High.x, own.y };
+                    case 2:
+                        return { own.x, Low.y };
+                    default:
+                        return { own.x, High.y };
+                }
+            }
+            // Whether the straight way between two points of its frame crosses it.
+            [[nodiscard]] bool Between(glm::vec2 a, glm::vec2 b) const
+            {
+                f32 enters = 0.0f, leaves = 1.0f;
+                for (i32 axis = 0; axis < 2; ++axis)
+                {
+                    const f32 way = b[axis] - a[axis], low = Low[axis] + 0.01f - a[axis], high = High[axis] - 0.01f - a[axis];
+                    if (std::abs(way) < 1e-5f)
+                    {
+                        if (low > 0.0f || high < 0.0f)
+                            return false;
+                        continue;
+                    }
+                    enters = std::max(enters, std::min(low / way, high / way));
+                    leaves = std::min(leaves, std::max(low / way, high / way));
+                }
+                return enters < leaves;
+            }
+        };
+
+        [[nodiscard]] Yard YardOf(const Arrival::Places::House& house, glm::vec2 half, f32 back, glm::vec2 out, f32 before)
+        {
+            const glm::vec3 forward = Heading(static_cast<f32>(house.Yaw) * 0.001f), left = LeftOf(forward);
+            Yard yard{ Metres(house.At), { left.x, left.z }, { forward.x, forward.z } };
+            yard.Low = glm::vec2(-half.x, back - half.y) - kBesideHouse;
+            yard.High = glm::vec2(half.x, back + half.y) + kBesideHouse + out * (before - kBesideHouse);
+            return yard;
+        }
+        [[nodiscard]] Yard YardOf(sizet house)
+        {
+            const HousePlan& plan = kHousePlans[PlanOf(house)];
+            return YardOf(Arrival::Places::kHouses[house], plan.Half, plan.Back, plan.Out, plan.Yard);
+        }
+
+        // The corners to pass from `from` to `to` without crossing the yard, the shorter way round.
+        void RoundTheYard(const Yard& yard, glm::vec2 from, glm::vec2 to, TArray<glm::vec2>& line)
+        {
+            // An end within it (the door of a building right beside the house) goes out of it first.
+            const glm::vec2 a = yard.Beside(yard.In(from)), b = yard.Beside(yard.In(to));
+            if (yard.Has(yard.In(from)))
+                line.Add(yard.Out(a));
+            const std::array<glm::vec2, 4> corners{ yard.Low, glm::vec2(yard.High.x, yard.Low.y), yard.High, glm::vec2(yard.Low.x, yard.High.y) };
+            f32 shortest = std::numeric_limits<f32>::max();
+            std::array<glm::vec2, 3> best{};
+            sizet count = 0;
+            for (sizet first = 0; first < 4 && yard.Between(a, b); ++first)
+            {
+                for (const sizet turn : { sizet{ 1 }, sizet{ 3 } })
+                {
+                    std::array<glm::vec2, 3> way{};
+                    f32 length = 0.0f;
+                    glm::vec2 last = a;
+                    for (sizet i = 0; i < 3; ++i)
+                    {
+                        const glm::vec2 corner = corners[(first + i * turn) % 4];
+                        if (yard.Between(last, corner))
+                            break;
+                        way[i] = corner;
+                        length += glm::distance(last, corner);
+                        last = corner;
+                        if (const f32 whole = length + glm::distance(last, b); whole < shortest && !yard.Between(last, b))
+                        {
+                            shortest = whole;
+                            best = way;
+                            count = i + 1;
+                        }
+                    }
+                }
+            }
+            for (sizet i = 0; i < count; ++i)
+                line.Add(yard.Out(best[i]));
+            if (yard.Has(yard.In(to)))
+                line.Add(yard.Out(b));
+        }
+
         // Beside the middle of the people waiting.
         [[nodiscard]] glm::vec2 ByPlatform(const World& world, glm::vec2 leftAndBack)
         {
@@ -372,6 +542,7 @@ namespace Kestrel::ValleyVisuals
             world.PlatformGrade = { (ground(platform + glm::vec2(4.0f, 0.0f)) - ground(platform - glm::vec2(4.0f, 0.0f))) / 8.0f,
                                     (ground(platform + glm::vec2(0.0f, 4.0f)) - ground(platform - glm::vec2(0.0f, 4.0f))) / 8.0f };
             LaySpots(world, ground);
+            LayDoors(world, ground);
         }
 
         // ── The things that stand there ─────────────────────────────────────
@@ -923,7 +1094,7 @@ namespace Kestrel::ValleyVisuals
         {
             if (!Project::HasAssetManager())
                 return;
-            const auto place = [&](const Arrival::Places::House& house, sizet model, glm::vec2 half)
+            const auto place = [&](const Arrival::Places::House& house, sizet model, glm::vec2 corner)
             {
                 const auto source = AssetManager::GetAsset<MeshSource>(AssetHandle(kModels[model].Asset));
                 if (!source)
@@ -933,31 +1104,16 @@ namespace Kestrel::ValleyVisuals
                 }
                 const f32 yaw = static_cast<f32>(house.Yaw) * 0.001f;
                 const glm::vec2 at = Metres(house.At);
-                const glm::vec3 forward = Heading(yaw), left = LeftOf(forward);
-                // On its lowest corner: a house stands in the hill, not on stilts.
-                f32 height = ground(at);
-                for (const glm::vec2 corner : { glm::vec2(-1, -1), glm::vec2(1, -1), glm::vec2(1, 1), glm::vec2(-1, 1) })
-                    height = std::min(height, ground(at + glm::vec2(left.x, left.z) * (corner.x * half.x) + glm::vec2(forward.x, forward.z) * (corner.y * half.y)));
                 Entity entity = Owner(scene, world, "Village house");
                 auto& transform = entity.GetComponent<TransformComponent>();
-                transform.Translation = scene.AbsoluteToRebased({ at.x, height + 0.05f, at.y });
+                transform.Translation = scene.AbsoluteToRebased({ at.x, FloorOf(house, corner, ground), at.y });
                 transform.SetRotationEuler({ 0.0f, yaw, 0.0f });
                 entity.AddComponent<MeshComponent>(source);
                 Construction::ShareLods(scene, entity, source);
             };
-            // The inn is the house nearest to where the road comes through.
-            sizet inn = 0;
-            f32 least = std::numeric_limits<f32>::max();
+            static_assert(kHousePlans.size() == kGasthof + 1, "the houses are the first models, in the order of their plans");
             for (sizet i = 0; i < Arrival::Places::kHouses.size(); ++i)
-            {
-                if (const f32 away = glm::distance(Metres(Arrival::Places::kHouses[i].At), Metres(Arrival::Places::kGate)); away < least)
-                {
-                    least = away;
-                    inn = i;
-                }
-            }
-            for (sizet i = 0; i < Arrival::Places::kHouses.size(); ++i)
-                place(Arrival::Places::kHouses[i], i == inn ? kGasthof : i % 3, i == inn ? glm::vec2(7.5f, 6.5f) : glm::vec2(4.5f, 5.5f));
+                place(Arrival::Places::kHouses[i], PlanOf(i), kHousePlans[PlanOf(i)].Corner);
             place(Arrival::Places::kChurch, kChurch, { 5.3f, 11.0f });
         }
 
@@ -1440,7 +1596,11 @@ namespace Kestrel::ValleyVisuals
             // The skis come off the roof one after the other once people are out, and go up as they board.
             using namespace Arrival::Tuning;
             const f32 left = incoming > 0 ? 1.0f - static_cast<f32>(std::clamp((now - stops - 25.0) / (kAlightSeconds + 0.6 * kSkisSeconds - 25.0), 0.0, 1.0)) : 0.0f;
-            const f32 loaded = outgoing > 0 ? static_cast<f32>(std::clamp((now - (leaves - 140.0)) / 115.0, 0.0, 1.0)) : 0.0f;
+            // Most of them come when boarding begins, the others until it leaves: five minutes later, or forty in the evening.
+            const f64 most = stops + kBoardFrom + kBoardSpread + 30.0;
+            const f32 loaded = outgoing > 0 ? static_cast<f32>(0.7 * std::clamp((now - stops - kBoardFrom - 8.0) / (kBoardSpread + 22.0), 0.0, 1.0) +
+                                                               0.3 * std::clamp((now - most) / std::max(leaves - 25.0 - most, 1.0), 0.0, 1.0))
+                                            : 0.0f;
             u32 coaches = known ? known->Coaches : 0u;
             if (coaches == 0 && forecast)
                 coaches = forecast->Coaches;
@@ -1479,6 +1639,9 @@ namespace Kestrel::ValleyVisuals
         const auto from = [&](const glm::vec3& place)
         { return glm::distance(point, glm::vec2(place.x, place.z)); };
         f32 off = std::min(Ease((from(world.Circle) - kCircleLevel) / 0.8f), Ease((from(world.Road.Points.Last()) - 9.0f) / 0.8f));
+        // On the steps of a house the model says how high one stands.
+        for (const auto& door : world.Doors)
+            off = std::min(off, Ease((from(door.Threshold) - door.Steps - 0.5f) / 0.8f));
         if (off <= 0.0f)
             return 0.0f;
         // Its points are kRoadStep apart: far from the road most of them need no look.
@@ -1611,7 +1774,14 @@ namespace Kestrel::ValleyVisuals
             const auto at = track.At(along);
             // Nobody walks a straight line, and no two the same one.
             const f32 strays = 0.45f * std::sin(along / (5.0f + 4.0f * Unit(guest.Id, 48)) + 6.28f * Unit(guest.Id, 49));
-            glm::vec3 point = at.Position + LeftOf(at.Forward) * (aside + strays);
+            // But through a door everybody goes in the middle.
+            const f32 door = std::min(fromHouse ? Ease((along - kBehindDoor - 3.0f) / 6.0f) : 1.0f, toHouse ? Ease((length - along - kBehindDoor - 3.0f) / 6.0f) : 1.0f);
+            // Beside the way as it runs over a few metres: its pieces each have their own direction, and whoever walks
+            // two metres beside it would hop from one to the next.
+            const glm::vec3 runs = track.At(std::min(along + 2.5f, length)).Position - track.At(std::max(along - 2.5f, 0.0f)).Position;
+            const glm::vec3 level(runs.x, 0.0f, runs.z);
+            const glm::vec3 left = LeftOf(glm::length(level) > 1e-3f ? glm::normalize(level) : at.Forward);
+            glm::vec3 point = at.Position + left * ((aside + strays) * door);
             if (from)
                 point = glm::mix(from->Position, point, Ease(along / join));
             if (to)
@@ -1629,7 +1799,11 @@ namespace Kestrel::ValleyVisuals
         figure.Pose = now > sets && now < arrives ? Look::Walk : Look::Carry;
         figure.Walked = distance;
         if (figure.Pose == Look::Walk)
-            figure.Up = UpOf(track.At(distance).Forward);
+        {
+            // Upright on the steps of a house.
+            const f32 slope = std::min(fromHouse ? Ease((distance - kBehindDoor - 1.6f) / 1.5f) : 1.0f, toHouse ? Ease((length - distance - kBehindDoor - 1.6f) / 1.5f) : 1.0f);
+            figure.Up = glm::normalize(glm::mix(glm::vec3(0.0f, 1.0f, 0.0f), UpOf(track.At(distance).Forward), slope));
+        }
         return figure;
     }
 
@@ -1712,7 +1886,11 @@ namespace Kestrel::ValleyVisuals
             }
             if (!goes || world.Ways.contains(key))
                 return;
-            const auto clear = [&](glm::vec2 point, glm::vec2 from, glm::vec2 to)
+            std::array<Yard, Arrival::Places::kHouses.size() + 1> yards;
+            for (sizet i = 0; i < Arrival::Places::kHouses.size(); ++i)
+                yards[i] = YardOf(i);
+            yards.back() = YardOf(Arrival::Places::kChurch, { 5.3f, 11.0f }, 0.0f, { 0.0f, 0.0f }, 0.0f);
+            const auto besideBuildings = [&](glm::vec2 point, glm::vec2 from, glm::vec2 to)
             {
                 for (const auto& record : site.Records)
                 {
@@ -1729,6 +1907,15 @@ namespace Kestrel::ValleyVisuals
                     else
                         point.y += std::copysign(inside.y, offset.y);
                 }
+                return point;
+            };
+            const auto clear = [&](glm::vec2 point, glm::vec2 from, glm::vec2 to)
+            {
+                // Not through the village's houses and its church, and not through what the player built: that comes last,
+                // it may stand in the yard of a house but never in the house.
+                for (const Yard& yard : yards)
+                    point = yard.Out(yard.Beside(yard.In(point)));
+                point = besideBuildings(point, from, to);
                 // Beside the coaches' road, not on it.
                 f32 least = kRoadside;
                 glm::vec2 away(0.0f);
@@ -1766,24 +1953,39 @@ namespace Kestrel::ValleyVisuals
             {
                 const auto* here = HouseAt(guest.Where);
                 const auto* there = HouseAt(guest.Destination);
-                const auto doorstep = [](const Arrival::Places::House& house)
+                // Straight out of the door, then round the house and not through its walls.
+                const auto before = [&](const Arrival::Places::House* house)
                 {
-                    const glm::vec3 out = Heading(static_cast<f32>(house.Yaw) * 0.001f);
-                    return Metres(house.At) + glm::vec2(out.x, out.z) * kDoorstep;
+                    const auto index = static_cast<sizet>(house - Arrival::Places::kHouses.data());
+                    const auto& door = world.Doors[static_cast<i32>(index)];
+                    return glm::vec2(door.Threshold.x, door.Threshold.z) + glm::vec2(door.Out.x, door.Out.z) * (kHousePlans[PlanOf(index)].Yard + 0.4f);
                 };
-                if (here)
-                    line.Add(doorstep(*here));
-                const i32 first = line.Num();
+                line.Reset();
                 append(from, to);
-                // Through the door and not through a wall.
-                for (i32 i = line.Num() - 1; i >= first; --i)
+                for (i32 i = line.Num() - 1; i >= 0; --i)
                 {
-                    if ((here && glm::distance(line[i], begins) < kDoorstep + 3.0f) || (there && glm::distance(line[i], ends) < kDoorstep + 3.0f))
+                    const auto within = [&](const Arrival::Places::House* house)
+                    {
+                        const Yard yard = house ? YardOf(static_cast<sizet>(house - Arrival::Places::kHouses.data())) : Yard{};
+                        return house && yard.Has(yard.In(line[i]), 1.0f);
+                    };
+                    if (within(here) || within(there))
                         line.RemoveAt(i);
                 }
+                if (here)
+                    begins = before(here);
                 if (there)
-                    line.Add(doorstep(*there));
-                line.Add(ends);
+                    ends = before(there);
+                TArray<glm::vec2> way;
+                way.Add(begins);
+                if (here)
+                    RoundTheYard(YardOf(static_cast<sizet>(here - Arrival::Places::kHouses.data())), begins, line.IsEmpty() ? ends : line[0], way);
+                for (const glm::vec2 point : line)
+                    way.Add(point);
+                if (there)
+                    RoundTheYard(YardOf(static_cast<sizet>(there - Arrival::Places::kHouses.data())), way.Last(), ends, way);
+                way.Add(ends);
+                line = std::move(way);
             }
             // A way that begins or ends at the stop does so where people stand, and goes round the circle.
             const glm::vec2 circle(world.Circle.x, world.Circle.z), stand(world.Platform.Position.x, world.Platform.Position.z);
@@ -1831,15 +2033,55 @@ namespace Kestrel::ValleyVisuals
             auto rounded = Rounded(std::move(kept), 2, kWayStep);
             for (i32 i = 1; i + 1 < rounded.Num(); ++i)
                 rounded[i] = clear(rounded[i], begins, ends);
-            world.Ways.emplace(key, Laid(rounded, [&](glm::vec2 point)
-                                         { return ground(point) + RoadRise(world, ground, point, 2.5f); }));
+            // Its points are beside every house now; between two of them it still could cut a corner.
+            TArray<glm::vec2> round;
+            for (const glm::vec2 point : rounded)
+            {
+                for (const Yard& yard : yards)
+                {
+                    if (round.IsEmpty())
+                        continue;
+                    const i32 known = round.Num();
+                    RoundTheYard(yard, glm::vec2(round.Last()), point, round);
+                    for (i32 i = known; i < round.Num(); ++i)
+                        round[i] = besideBuildings(round[i], begins, ends);
+                }
+                round.Add(point);
+            }
+            rounded = std::move(round);
+            Track track = Laid(rounded, [&](glm::vec2 point)
+                               { return ground(point) + RoadRise(world, ground, point, 2.5f); });
+            // Up the steps and in at the door, or out and down.
+            const auto door = [&](u64 place, bool out)
+            {
+                const auto* house = guest.Act == Guests::Activity::Brought ? nullptr : HouseAt(place);
+                TArray<glm::vec3> leg;
+                if (!house)
+                    return leg;
+                const auto& entrance = world.Doors[static_cast<i32>(house - Arrival::Places::kHouses.data())];
+                const glm::vec3 foot = entrance.Threshold + entrance.Out * (entrance.Steps + 0.2f);
+                leg.Add({ foot.x, ground({ foot.x, foot.z }), foot.z });
+                leg.Add(entrance.Threshold);
+                leg.Add(entrance.Threshold - entrance.Out * kBehindDoor);
+                if (out)
+                    std::ranges::reverse(leg);
+                return leg;
+            };
+            Track whole;
+            for (const glm::vec3& point : door(guest.Where, true))
+                whole.Add(point);
+            for (const glm::vec3& point : track.Points)
+                whole.Add(point);
+            for (const glm::vec3& point : door(guest.Destination, false))
+                whole.Add(point);
+            world.Ways.emplace(key, std::move(whole));
         }
     } // namespace
 
     void LayWay(const Scene& scene, World& world, const Guests::Guest& guest)
     {
         const auto* site = Construction::Find(scene);
-        if (!world.Valley || !site)
+        if (!world.Valley || !site || world.Doors.IsEmpty())
             return;
         if (world.WaysKey != site->Revision)
         {
@@ -1912,7 +2154,7 @@ namespace Kestrel::ValleyVisuals
     void LayWays(const Scene& scene, World& world, const KestrelGuestsComponent& guests)
     {
         const auto* site = Construction::Find(scene);
-        if (!world.Valley || !site)
+        if (!world.Valley || !site || world.Doors.IsEmpty())
             return;
         // A new building stands in somebody's way: everybody goes round it.
         if (world.WaysKey != site->Revision)

@@ -104,8 +104,16 @@ namespace Kestrel::ValleyVisuals
         Track Drive;       // a coach's way: in on the right, round the circle, out on the right
         f32 StandsAt = 0;  // along Drive, at the stop
         glm::vec3 Circle{ 0.0f };
-        Spot Platform;                      // the middle of the people waiting, looking at the coach
-        glm::vec2 PlatformGrade{ 0.0f };    // its ground's rise per metre along world X and Z
+        Spot Platform;                   // the middle of the people waiting, looking at the coach
+        glm::vec2 PlatformGrade{ 0.0f }; // its ground's rise per metre along world X and Z
+        // The door of each house of the village (Arrival::Places::kHouses), by its model.
+        struct Entrance
+        {
+            glm::vec3 Threshold{ 0.0f }; // on its sill, in the wall
+            glm::vec3 Out{ 0.0f };       // away from the house, level
+            f32 Steps = 0.0f;            // metres from the wall to the foot of its steps
+        };
+        OloEngine::TArray<Entrance> Doors;
         OloEngine::TArray<glm::vec3> Spots; // where people can stand there; the first WideSpots with room for skis
         i32 WideSpots = 0;
         std::map<u64, i32> StandsOn; // who has which of them (GiveSpots)
