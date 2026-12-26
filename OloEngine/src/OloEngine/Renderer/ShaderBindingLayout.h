@@ -614,7 +614,7 @@ namespace OloEngine
 
             // Two-scale layer sampling (issue #1721): x = far tiling ratio
             // (0 = each layer at its own tiling only), y = near distance,
-            // z = far distance, w = unused. Packing owner:
+            // z = far distance, w = the ledges. Packing owner:
             // TerrainSurfaceShading::PackLayerScale (Terrain/TerrainSurfaceShading.h),
             // which is also where the constants live. Zero-initialised, so a
             // draw that fills nothing (the voxel shaders, the shadow casters)
@@ -701,19 +701,22 @@ namespace OloEngine
             // Octahedral impostor params (issue #433). Consumed only by the
             // Foliage_Impostor shader; zero/ignored on the flat-billboard path.
             glm::vec4 ImpostorParams0{ 0.0f }; // x=framesPerAxis, y=hemi(0/1), z=startDistance, w=transitionBand
-            glm::vec4 ImpostorParams1{ 0.0f }; // x=enabled(0/1), y=meshRadius(object space), z=parallaxScale, w=instanced self-prepass draw: 1 depth+normal, 2 depth only (#1840)
+            glm::vec4 ImpostorParams1{ 0.0f }; // x=enabled (0/1, 2 with the far level, #2093), y=meshRadius(object space), z=parallaxScale, w=instanced self-prepass draw: 1 depth+normal, 2 depth only (#1840)
 
             // Authored plant mesh near field (issue #1233).
-            //   x = this draw is the authored mesh (1) or the flat card (0) —
-            //       the two are scaled differently (mesh uniformly by
-            //       height * scale, card anisotropically), and one vertex stage
-            //       serves both so the passes cannot drift apart.
+            //   x = the level this draw is (#2093): 0 the flat card or impostor, 1 the
+            //       near mesh, 2 the middle mesh. A mesh and a card are scaled
+            //       differently (mesh uniformly by height * scale, card
+            //       anisotropically), and one vertex stage serves all three so
+            //       the passes cannot drift apart.
             //   y, z = near fade-in band [start, end]. Below `end` the draw is
             //       cut; the mesh's far band and the card's near band are the
             //       same interval, so exactly one of them covers a plant.
             //   w = the far card's normal lane (#1533, FoliageLod::CardNormalLane):
             //       0 for a legacy card; in [1, 2] the card is the layer mesh's bake,
-            //       faced to the eye, its normal rising by 2 (w - 1) - 1.
+            //       faced to the eye, its normal rising by 2 (w - 1) - 1. On an impostor,
+            //       which has its normals in the atlas: half the plant's width as a share of
+            //       the card's (#2093), 0 for the whole card.
             glm::vec4 MeshParams{ 0.0f };
 
             // xyz = the view position the hand-over is measured from, in the
@@ -823,6 +826,9 @@ namespace OloEngine
             //       FoliageBoundsProfile::m_InteractionDisplacement pads the
             //       instance AABB by. The shader clamps to it, so no number of
             //       overlapping actors can push a plant out of its own bound.
+            //   w - how far away a plant one metre tall is still drawn (#2093,
+            //       FoliageLod::ScreenReach); 0 = no limit. Not interaction: it has
+            //       the one lane of this block that was free on every draw.
             glm::vec4 InteractionParams{ 0.0f };
             FoliageInteractionSlot Interactions[kFoliageInteractionSlots]{};
 
@@ -837,6 +843,10 @@ namespace OloEngine
             // unit-height space (ImpostorAtlas::Center); w = 1 for a layer of stone, where
             // snow settles by slope. Written on every draw, snow or not.
             glm::vec4 ImpostorAnchor{ 0.0f, 0.5f, 0.0f, 0.0f };
+
+            // The near-to-middle hand-over of a layer with a middle mesh (#2093): x = start,
+            // y = end, 0 = no middle mesh. The same on every draw of a layer.
+            glm::vec4 MiddleBand{ 0.0f };
 
             static constexpr u32 GetSize()
             {
@@ -2058,6 +2068,10 @@ namespace OloEngine
             f32 CollisionBounce;       // 64
             f32 CollisionFriction;     // 68
             glm::vec2 Pad0;            // 72
+            glm::vec3 WrapMin;         // 80 — corner of the volume particles wrap round in
+            i32 EnableWrap;            // 92
+            glm::vec3 WrapSize;        // 96
+            f32 WindDriftLimit;        // 108 — m/s the wind carries a particle at most; 0: no limit
 
             static constexpr u32 GetSize()
             {
@@ -2067,8 +2081,8 @@ namespace OloEngine
 
         static_assert(sizeof(GPUParticleParamsUBO) % 16 == 0,
                       "GPUParticleParamsUBO must be 16-byte aligned for std140");
-        static_assert(sizeof(GPUParticleParamsUBO) == 80,
-                      "GPUParticleParamsUBO std140 size drifted from GLSL expectation (80 B)");
+        static_assert(sizeof(GPUParticleParamsUBO) == 112,
+                      "GPUParticleParamsUBO std140 size drifted from GLSL expectation (112 B)");
 
         // @brief Wind volume generation parameters, uploaded at
         // UBO_WIND_GENERATE (62). GLSL twin: the WindGenerateParams block in
@@ -3080,7 +3094,7 @@ namespace OloEngine
     // include/FoliageParams.glsl and the CPU field cannot disagree about how
     // many influences one frame carries. #2165 appended the three snow lanes.
     static_assert(sizeof(FoliageInteractionSlot) == 64, "FoliageInteractionSlot must stay four std140 vec4");
-    static_assert(sizeof(UBOStructures::FoliageUBO) == 1392, "FoliageUBO unexpected size — update GLSL layout");
+    static_assert(sizeof(UBOStructures::FoliageUBO) == 1408, "FoliageUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::DecalUBO) % 16 == 0, "DecalUBO size must be 16-byte aligned for std140");
     static_assert(sizeof(UBOStructures::DecalUBO) == 176, "DecalUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::LightProbeVolumeUBO) % 16 == 0, "LightProbeVolumeUBO size must be 16-byte aligned for std140");

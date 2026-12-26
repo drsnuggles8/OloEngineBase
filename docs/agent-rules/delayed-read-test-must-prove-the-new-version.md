@@ -23,7 +23,7 @@ Five tests were written for the foliage cull layer input, fluid emit staging, fl
 the RT skeletal palette and the groom BLAS input. Under the negative-control build:
 
 - **Foliage passed.** Both regenerations used the same height field, and the registry advances
-  its generation only when a placement changes, so the second `BuildLayer` returned early. No new
+  its generation only when a placement changes, so the second build of the cull's input returned early. No new
   version, no overwrite, a green test.
 - **Groom passed.** The probe compared the first 256 bytes, which belong to strands rooted on the
   unbent half of the hinged grid; their bytes are the same in both bends.

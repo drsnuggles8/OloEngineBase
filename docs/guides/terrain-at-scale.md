@@ -141,6 +141,8 @@ Add a `FoliageComponent` to the terrain and a `Forest` object to the recipe's
 uses a continuous noise mask with painted openings. `Seed` selects the field,
 `PatchMetres` sets its scale and each opening gives centre X, centre Z and
 radius in local metres. The outer fifth of a brush feathers the density.
+`FollowsTerrain` shapes the edges by the ground instead of leaving round
+patches: [how the forest meets the open ground](foliage-tree-kinds-and-levels.md#where-the-forest-ends).
 `CasterDistance` caps the range of GPU-culled shadow instances from the main
 camera. It leaves receiving surfaces and the terrain's own shadow range alone.
 
@@ -165,8 +167,10 @@ has two terrain-local XZ endpoints and a full width in metres. The union
 includes its rounded ends. A 30 m strip therefore rejects roots out to and
 including 15 m on either side. An invalid segment rejects the replacement.
 The next primary view publishes the new roots, shadow casters and canopy
-together. Submitting an unchanged set is cheap. Batch a drag into one
-transaction because a changed set requires rebuilding the forest. A failed
+together. Submitting an unchanged set is cheap. A changed set replaces the
+trees around the changed segments only
+([local clearings](foliage-tree-table-and-cull.md)); one that covers too much
+ground rebuilds the forest, so batch a drag into one transaction. A failed
 upload keeps the previous generation. A different clearing, layer, mask, scale
 or height field bypasses the failed projection's retry delay.
 

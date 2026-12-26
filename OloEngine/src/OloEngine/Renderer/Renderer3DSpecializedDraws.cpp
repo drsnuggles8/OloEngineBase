@@ -237,16 +237,14 @@ namespace OloEngine
         i32 entityID,
         const FoliageImpostorParams& impostor,
         const FoliageLeafMaterial& leaf,
-        bool isAuthoredMesh,
-        f32 meshHandoverStart,
-        f32 meshHandoverEnd,
+        const FoliageLadder& ladder,
         const glm::vec4& windWeights,
         f32 interactionResponse,
         RHI::ResourceHandle indirectBufferID,
         u32 indirectOffsetBytes,
         const glm::vec4& lodTransition0,
         const glm::vec4& lodTransition1,
-        f32 cardNormalLane, RHI::ResourceHandle plantParent, RHI::ResourceHandle plantTable, u32 firstInstance)
+        RHI::ResourceHandle plantParent, RHI::ResourceHandle plantTable, u32 firstInstance)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -278,7 +276,7 @@ namespace OloEngine
         // would replace exactly the geometry this draw exists to render
         // (issue #1233). FoliageRenderer already only tags the card draw, so
         // this is a second lock rather than the decision.
-        bool useImpostor = !isAuthoredMesh && impostor.Enabled && impostor.AlbedoAtlasID.IsValid();
+        bool useImpostor = !ladder.IsMesh() && impostor.Enabled && impostor.AlbedoAtlasID.IsValid();
         const bool impostorAsked = useImpostor;
 
         // Deferred routes through ScenePass (the G-Buffer FB) so foliage takes
@@ -359,10 +357,13 @@ namespace OloEngine
         cmd->baseColor = baseColor;
         cmd->albedoTextureID = useImpostor ? impostor.AlbedoAtlasID : albedoTextureID;
         cmd->entityID = entityID;
-        cmd->isAuthoredMesh = isAuthoredMesh ? 1.0f : 0.0f;
-        cmd->meshHandoverStart = meshHandoverStart;
-        cmd->meshHandoverEnd = meshHandoverEnd;
-        cmd->cardNormalLane = cardNormalLane;
+        cmd->meshLevel = ladder.Level;
+        cmd->middleHandoverStart = ladder.MiddleStart;
+        cmd->middleHandoverEnd = ladder.MiddleEnd;
+        cmd->meshHandoverStart = ladder.MeshStart;
+        cmd->meshHandoverEnd = ladder.MeshEnd;
+        cmd->cardNormalLane = ladder.CardNormalLane;
+        cmd->screenReach = ladder.ScreenReach;
         cmd->firstInstance = firstInstance;
 
         // Leaf material (issue #1234). Copied for EVERY draw of the layer —
@@ -397,7 +398,8 @@ namespace OloEngine
         if (useImpostor)
         {
             cmd->impostorNormalDepthTextureID = impostor.NormalDepthAtlasID;
-            cmd->impostorEnabled = 1.0f;
+            cmd->impostorEnabled = impostor.FarLevel ? 2.0f : 1.0f;
+            cmd->impostorHalfWidth = impostor.HalfWidth;
             cmd->impostorFramesPerAxis = static_cast<f32>(impostor.FramesPerAxis);
             cmd->impostorHemi = impostor.Hemi ? 1.0f : 0.0f;
             cmd->impostorStartDistance = impostor.StartDistance;
@@ -427,7 +429,7 @@ namespace OloEngine
             // The authored plant mesh is two-sided too: foliage meshes are
             // built from single-sided leaf cards, and back-face culling shows
             // half of every leaf as a hole from the wrong side.
-            foliageState.cullingEnabled = !useImpostor && !isAuthoredMesh;
+            foliageState.cullingEnabled = !useImpostor && !ladder.IsMesh();
             foliageState.cullFace = RHI::CullMode::Back;
             cmd->renderStateIndex = FrameDataBufferManager::Get().AllocateRenderState(foliageState);
         }

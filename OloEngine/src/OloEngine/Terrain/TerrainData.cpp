@@ -31,8 +31,31 @@ namespace OloEngine
         if (!m_Recipe || (mask && !mask->IsValid()))
             return false;
         m_Recipe->Forest = std::move(mask);
+        if (m_Recipe->Forest && m_ForestGround.IsEmpty())
+        {
+            SyncFromGPU();
+            SurveyForestGround();
+        }
         return true;
     }
+
+    void TerrainData::SurveyForestGround()
+    {
+        m_ForestGround.Reset();
+        m_ForestGroundResolution = 0;
+        if (!m_Recipe || !m_Recipe->Forest || m_Resolution < 2u || m_Heights.IsEmpty())
+            return;
+        // As fine as the finest common horizon tile, so the two sides of a tile's
+        // edge read the same ground.
+        const u32 resolution = std::min(m_Resolution, 257u);
+        m_ForestGround.Reserve(static_cast<i32>(resolution * resolution));
+        const f32 step = 1.0f / static_cast<f32>(resolution - 1u);
+        for (u32 z = 0; z < resolution; ++z)
+            for (u32 x = 0; x < resolution; ++x)
+                m_ForestGround.Add(SampleHeight(m_Heights, m_Resolution, static_cast<f32>(x) * step, static_cast<f32>(z) * step));
+        m_ForestGroundResolution = resolution;
+    }
+
     bool TerrainData::SetForestClearings(std::span<const ForestCorridor> corridors)
     {
         if (corridors.size() > static_cast<sizet>(std::numeric_limits<i32>::max()) ||
@@ -178,6 +201,8 @@ namespace OloEngine
                 mask.Seed = seed.get<u32>();
                 mask.PatchMetres = forest.at("PatchMetres").get<f32>();
                 mask.CasterDistance = forest.at("CasterDistance").get<f32>();
+                if (forest.contains("FollowsTerrain"))
+                    mask.FollowsTerrain = forest.at("FollowsTerrain").get<bool>();
                 if (!std::isfinite(mask.PatchMetres) || mask.PatchMetres < 1.0f ||
                     !std::isfinite(mask.CasterDistance) || mask.CasterDistance <= 0.0f)
                     return std::nullopt;
@@ -298,7 +323,10 @@ namespace OloEngine
             return nullptr;
         auto data = FromCPUHeights(resolution, std::move(heights));
         if (data)
+        {
             data->m_Recipe = std::move(recipe);
+            data->SurveyForestGround();
+        }
         return data;
     }
 
@@ -425,6 +453,8 @@ namespace OloEngine
         m_Resolution = data->m_Resolution;
         m_Heights = std::move(data->m_Heights);
         m_Recipe = std::move(data->m_Recipe);
+        m_ForestGround = std::move(data->m_ForestGround);
+        m_ForestGroundResolution = data->m_ForestGroundResolution;
         ForgetForm();
         (void)SetForestClearings({});
         UploadToGPU();
@@ -437,6 +467,8 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         m_Recipe.reset();
+        m_ForestGround.Reset();
+        m_ForestGroundResolution = 0;
         ForgetForm();
         (void)SetForestClearings({});
         m_ReplacedRegion.reset();
@@ -452,6 +484,8 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         m_Recipe.reset();
+        m_ForestGround.Reset();
+        m_ForestGroundResolution = 0;
         ForgetForm();
         (void)SetForestClearings({});
         m_ReplacedRegion.reset();

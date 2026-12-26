@@ -73,12 +73,16 @@ namespace OloEngine
          * @param windDir    Current wind direction (normalized).
          * @param windSpeed  Current wind speed (m/s).
          * @param dt         Frame delta time.
+         * @param standing   The weather is paused: nothing falls, ages or comes in, and what is
+         *                   in the air stays round the camera wherever it goes. Weather that
+         *                   begins, ends or changes its kind meanwhile does so at once.
          */
         static void Update(const PrecipitationSettings& settings,
                            const glm::vec3& cameraPos,
                            const glm::vec3& windDir,
                            f32 windSpeed,
-                           Timestep dt);
+                           Timestep dt,
+                           bool standing = false);
 
         /**
          * @brief Render all live precipitation particles.
@@ -123,6 +127,8 @@ namespace OloEngine
         [[nodiscard]] static Ref<UniformBuffer> GetPrecipitationUBO();
 
       private:
+        static void Stand(const PrecipitationSettings& settings, const glm::vec3& cameraPos, const glm::vec3& windDir, f32 windSpeed);
+
         struct PrecipitationData
         {
             Scope<GPUParticleSystem> m_NearFieldSystem;
@@ -136,6 +142,8 @@ namespace OloEngine
 
             f32 m_CurrentIntensity = 0.0f;
             f32 m_TargetIntensity = 0.0f;
+            // The kind that is in the air.
+            PrecipitationType m_FallingType = PrecipitationType::Snow;
             u32 m_LastBaseEmissionRate = 4000;
             glm::vec3 m_LastCameraPos = glm::vec3(0.0f);
             f32 m_AccumulatedTime = 0.0f;
