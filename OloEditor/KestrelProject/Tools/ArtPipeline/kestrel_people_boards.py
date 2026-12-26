@@ -324,7 +324,7 @@ def drift() -> Figurine:
 
 def kicker() -> Figurine:
     """A snowboarder of 2015: a long wide jacket in bands of orange, blue and navy with a hood, lime trousers over soft boots, a slouching cap with goggles."""
-    man = people.Person("Kicker", 1.0, muscle=0.48, weight=0.44, stature=1.730,
+    man = people.Person("Kicker", 1.0, muscle=0.50, weight=0.44, stature=1.730,
                         head_scale=1.0, face=(("head/head-oval", 0.45), ("nose/nose-point-up", 0.20), ("mouth/mouth-scale-horiz-incr", 0.30), ("mouth/mouth-lowerlip-volume-incr", 0.30), *both("eyes/#-eye-scale-incr", 0.15), *JAW, *EASE), skin=later.MAN, eye="brown")
     base = dict(eyes=srgb("#54452f"), hair=srgb("#33231a"), stubble=0.50, skin_tint=np.array([0.72, 0.57, 0.45]), cold=0.90, tan_line=0.45, brow_lift=-0.0012, brow_arch=0.0030, brow_width=0.0056)
     f = dressed("Kicker", man, base, KICKER, ("jacket", "lower", "third", "zip", "trousers", "cap", "band"))
