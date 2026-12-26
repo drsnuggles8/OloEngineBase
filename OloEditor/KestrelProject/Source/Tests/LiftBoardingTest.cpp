@@ -163,7 +163,7 @@ namespace Kestrel::Tests
                 // The rope tow's riders let go below the cleared ground. As long as they are within the line's
                 // corridor (2 m to either side) they need no more room than the riders it tows there.
                 const auto place = summit.Path.At(at).At;
-                if (summit.Type != LB::Kind::RopeTow || place.z > -3.6f || place.x + 0.3f > 2.0f)
+                if (summit.Type != LB::Kind::RopeTow || place.z > -3.6f || std::abs(place.x) + 0.3f > 2.0f)
                     covers(1, { place.x, place.z }, 0.3f, "the way out");
             }
             covers(1, { summit.Clear.x, summit.Clear.z }, 1.0f, "where that ends");
@@ -896,7 +896,7 @@ namespace Kestrel::Tests
         tow.RopeSpeedMm = 2'500;
         const auto summit = LB::PlanSummit(tow, 0.9f);
         EXPECT_LT(summit.Release, *summit.Notice - 1.9f) << "1 m cannot be seen (#2284)";
-        EXPECT_LT(LB::Leaving(summit, 1, 0, LB::kHandOpenSeconds).Place.Yaw, glm::radians(3.0f)) << "turns while the hand still holds on";
+        EXPECT_LT(std::abs(LB::Leaving(summit, 1, 0, LB::kHandOpenSeconds).Place.Yaw), glm::radians(3.0f)) << "turns while the hand still holds on";
         // The machine hands the rider over UnloadSeconds after the top (LiftTypes.olocontent). The reserve is for a
         // rope longer than the ride is counted from; on very uneven ground the last of the slide is after the handover.
         EXPECT_LT(summit.ExitSeconds(), 3.0f - summit.Release / summit.RopeSpeed - 0.75f) << "handed over while still sliding";
