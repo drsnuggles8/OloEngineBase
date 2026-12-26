@@ -108,5 +108,14 @@ def gun(iced: bool = False) -> art.Builder:
     return b
 
 
+def points() -> dict:
+    """What the game fixes to the gun, in its own frame, metres: where the plume starts and which way it goes. It has no lamp and no fan."""
+    r = lambda v: [round(float(q), 4) for q in v]  # noqa: E731
+    return {"Mouth": {"Point": r(on_gun(0.300)), "Direction": r(DIRECTION), "Radius": 0.016}}
+
+
 if __name__ == "__main__":
+    import json
+
+    (Path(__file__).parent / "snow_gun_points.json").write_text(json.dumps(points(), indent=1) + "\n", encoding="utf-8", newline="\n")
     art.run(__file__, {"SnowGun": gun(), "SnowGunIced": gun(True)})

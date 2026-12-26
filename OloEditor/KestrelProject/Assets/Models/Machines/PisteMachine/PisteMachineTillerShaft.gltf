@@ -44,32 +44,6 @@
    "occlusionTexture": {
     "index": 1
    }
-  },
-  {
-   "doubleSided": true,
-   "name": "TrimModern",
-   "pbrMetallicRoughness": {
-    "metallicFactor": 1.0,
-    "roughnessFactor": 1.0,
-    "baseColorFactor": [
-     1.0,
-     1.0,
-     1.0,
-     1.0
-    ],
-    "baseColorTexture": {
-     "index": 3
-    },
-    "metallicRoughnessTexture": {
-     "index": 4
-    }
-   },
-   "normalTexture": {
-    "index": 5
-   },
-   "occlusionTexture": {
-    "index": 4
-   }
   }
  ],
  "meshes": [
@@ -84,15 +58,6 @@
      },
      "indices": 3,
      "material": 0
-    },
-    {
-     "attributes": {
-      "POSITION": 4,
-      "NORMAL": 5,
-      "TEXCOORD_0": 6
-     },
-     "indices": 7,
-     "material": 1
     }
    ]
   }
@@ -101,119 +66,61 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 228,
+   "count": 4452,
    "max": [
     1.9850000143051147,
-    0.0949999988079071,
-    0.0949999988079071
+    0.20685449242591858,
+    0.20700089633464813
    ],
    "min": [
     -1.9850000143051147,
-    -0.0949999988079071,
-    -0.0949999988079071
+    -0.20685449242591858,
+    -0.20654505491256714
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 228,
+   "count": 4452,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 228,
+   "count": 4452,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 552,
-   "type": "SCALAR"
-  },
-  {
-   "bufferView": 4,
-   "componentType": 5126,
-   "count": 4224,
-   "max": [
-    1.9628546237945557,
-    0.20685449242591858,
-    0.20700089633464813
-   ],
-   "min": [
-    -1.9628546237945557,
-    -0.20685449242591858,
-    -0.20700089633464813
-   ],
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 5,
-   "componentType": 5126,
-   "count": 4224,
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 6,
-   "componentType": 5126,
-   "count": 4224,
-   "type": "VEC2"
-  },
-  {
-   "bufferView": 7,
-   "componentType": 5123,
-   "count": 6336,
+   "count": 6888,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 2736,
+   "byteLength": 53424,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2736,
-   "byteOffset": 2736,
+   "byteLength": 53424,
+   "byteOffset": 53424,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1824,
-   "byteOffset": 5472,
+   "byteLength": 35616,
+   "byteOffset": 106848,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 1104,
-   "byteOffset": 7296,
-   "target": 34963
-  },
-  {
-   "buffer": 0,
-   "byteLength": 50688,
-   "byteOffset": 8400,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 50688,
-   "byteOffset": 59088,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 33792,
-   "byteOffset": 109776,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 12672,
-   "byteOffset": 143568,
+   "byteLength": 13776,
+   "byteOffset": 142464,
    "target": 34963
   }
  ],
@@ -232,15 +139,6 @@
   },
   {
    "uri": "../../../Materials/Library/TrimVehicleNormal.png"
-  },
-  {
-   "uri": "../../../Materials/Library/TrimModernColor.png"
-  },
-  {
-   "uri": "../../../Materials/Library/TrimModernORM.png"
-  },
-  {
-   "uri": "../../../Materials/Library/TrimModernNormal.png"
   }
  ],
  "textures": [
@@ -254,18 +152,6 @@
   },
   {
    "source": 2,
-   "sampler": 0
-  },
-  {
-   "source": 3,
-   "sampler": 0
-  },
-  {
-   "source": 4,
-   "sampler": 0
-  },
-  {
-   "source": 5,
    "sampler": 0
   }
  ],

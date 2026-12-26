@@ -6,6 +6,8 @@
 - **On a slope:** it is a loose thing on three legs, so tilt it with the ground, as the groomer. Set down level on 5 degrees its downhill foot already
   stands 6 cm above the snow, on 18 degrees 21 cm.
 - **Nozzle mouth:** (0, 1.19, 0.24); the plume leaves along (0, 0.62, 0.79), 38 degrees above level, towards +Z.
+  As data, `Mouth` with point, direction and radius: [`snow_gun_points.json`](snow_gun_points.json), written by the build script (#2364).
+  This gun has no lamp and no fan.
 - **Pivot:** the ground under the swivel.
 - **Hoses:** they lie on the snow and end behind the gun, water at x 0.36 and air at x 0.06, z -2.44, pointing to -Z,
   where a [hose run](../Hydrant/README.md) or a hydrant can take over.
