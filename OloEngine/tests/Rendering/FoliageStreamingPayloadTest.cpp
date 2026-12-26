@@ -75,6 +75,42 @@ namespace OloEngine::Tests
                   std::filesystem::file_size(file) + std::filesystem::file_size(m_Directory / "plant.mtl"));
     }
 
+    TEST_F(FoliageStreamingPayloadTest, AMiddleMeshFollowsTheNearOneAndSharesItsTexture)
+    {
+        Write("leaf.ppm", "P6\n2 1\n255\nabcdef");
+        Write("plant.mtl", "newmtl leaf\nmap_Kd leaf.ppm\n");
+        const auto nearFile = Write("near.obj", "mtllib plant.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nvt 0 0\n"
+                                                "usemtl leaf\nf 1/1 2/1 3/1\nf 2/1 4/1 3/1\n");
+        const auto middleFile = Write("middle.obj", "mtllib plant.mtl\nv 0 0 0\nv 2 0 0\nv 0 1 0\nvt 0 0\n"
+                                                    "usemtl leaf\nf 1/1 2/1 3/1\n");
+        const auto alone = LoadFoliageStreamingPayload(nearFile);
+        const auto payload = LoadFoliageStreamingPayload(nearFile, middleFile);
+        ASSERT_TRUE(alone);
+        ASSERT_TRUE(payload);
+        // The near mesh is byte for byte what it is without a middle one.
+        ASSERT_EQ(payload->NearVertexCount, static_cast<u32>(alone->Vertices.Num()));
+        ASSERT_EQ(payload->NearIndexCount, 6u);
+        EXPECT_FLOAT_EQ(payload->Bounds.Max.x, 1.0f);
+        ASSERT_EQ(payload->Parts.Num(), 1);
+        ASSERT_EQ(payload->MiddleParts.Num(), 1);
+        const auto& part = payload->MiddleParts[0];
+        EXPECT_EQ(part.BaseIndex, 6u);
+        EXPECT_EQ(part.IndexCount, 3u);
+        for (u32 i = part.BaseIndex; i < part.BaseIndex + part.IndexCount; ++i)
+            EXPECT_GE(payload->Indices[static_cast<i32>(i)], payload->NearVertexCount);
+        EXPECT_FLOAT_EQ(payload->MiddleBounds.Max.x, 2.0f);
+        EXPECT_TRUE(part.SharesNearAlbedo);
+        const u64 geometry = (static_cast<u64>(payload->Vertices.Num()) - alone->Vertices.Num()) * sizeof(Vertex) + 3u * sizeof(u32);
+        EXPECT_EQ(payload->GetGpuBytes(), alone->GetGpuBytes() + geometry) << "the shared texture was charged twice";
+
+        // A middle mesh that will not load costs the level, not the plant.
+        const auto broken = LoadFoliageStreamingPayload(nearFile, m_Directory / "absent.obj");
+        ASSERT_TRUE(broken);
+        EXPECT_TRUE(broken->MiddleParts.IsEmpty());
+        EXPECT_EQ(broken->Vertices.Num(), alone->Vertices.Num());
+        EXPECT_EQ(broken->Indices.Num(), 6);
+    }
+
     TEST_F(FoliageStreamingPayloadTest, MissingOrNonTriangleInputsKeepTheFallback)
     {
         EXPECT_FALSE(LoadFoliageStreamingPayload(m_Directory / "absent.obj"));

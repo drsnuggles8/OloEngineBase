@@ -1002,23 +1002,34 @@ namespace Kestrel::Lifts
             case StopCause::NotBuilt:
                 return "It has not been built.";
             case StopCause::UnderConstruction:
-                return "Closed: test it, then open it.";
+                return "Test it, then open it."; // the lift's badge says closed
             case StopCause::TestRun:
-                return "Test run: no public riders until it opens.";
+                return Construction::Describe(Construction::Lifecycle::Yellow);
             case StopCause::TemporaryClosure:
                 return "Closed for now.";
             case StopCause::NoOperators:
-                return "No lift operator. Raise the resort operator limit or restore automatic hiring.";
+                return "It has no operator.";
             case StopCause::OutOfSeason:
-                return "Out of season.";
+                return "The ski season is closed.";
             case StopCause::AfterHours:
                 return "Outside operating hours.";
             case StopCause::UnknownType:
                 return "Its lift type is not in this world's content.";
             case StopCause::LineRebound:
-                return "Its line was rebound to another construction object: restore the line's binding, or remove the lift and register it with the new object.";
+                return "Its line belongs to another construction now.";
+            case StopCause::Count:
+                break;
         }
-        return "Unknown.";
+        return {};
+    }
+
+    std::string Describe(const Status& status, u32 closures)
+    {
+        if (status.State == LiftState::Closing)
+            return "Closing: it serves this queue, then stops.";
+        if (status.Cause == StopCause::TemporaryClosure && closures != 0)
+            return Construction::DescribeClosures(closures);
+        return std::string(Describe(status.Cause));
     }
 
     std::optional<Machine> MachineOf(const ContentDefinition& type)

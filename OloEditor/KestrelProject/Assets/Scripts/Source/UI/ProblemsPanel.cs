@@ -6,7 +6,7 @@ namespace Kestrel.UI
 {
     /// <summary>The list of problems (#2095, #2177): the problems sign opens it on the right. Each row says
     /// what does not work, why, and what helps where the game knows it; Show selects the thing. It lists
-    /// what ProblemList finds in the state views and never writes any state.</summary>
+    /// what the module finds (Kestrel::Problems) and never writes any state.</summary>
     internal sealed class ProblemsPanel
     {
         public const int Rows = 8;
@@ -61,7 +61,7 @@ namespace Kestrel.UI
             }
             SetText(Text("Problems Button Label"), "Problems");
             SetText(m_Title, "Problems");
-            SetText(m_Empty, "Nothing is wrong that the game can name yet.");
+            SetText(m_Empty, "Nothing is wrong.");
             ApplyStyle();
             m_Visibility.SetShown(m_Frame.Panel, false);
         }
@@ -152,8 +152,19 @@ namespace Kestrel.UI
             if (a.Count != b.Count)
                 return false;
             for (int i = 0; i < a.Count; ++i)
-                if (a[i].Level != b[i].Level || a[i].What != b[i].What || a[i].Why != b[i].Why || a[i].Helps != b[i].Helps ||
-                    a[i].Lift != b[i].Lift || a[i].Building != b[i].Building)
+                if (a[i].Level != b[i].Level || a[i].What != b[i].What || a[i].Why != b[i].Why || a[i].Helps != b[i].Helps || a[i].Outlook != b[i].Outlook ||
+                    a[i].Lift != b[i].Lift || a[i].Building != b[i].Building || !SameThings(a[i].Things, b[i].Things))
+                    return false;
+            return true;
+        }
+
+        // The feed goes by the things of a row, and a row names only two of them.
+        private static bool SameThings(ulong[] a, ulong[] b)
+        {
+            if (a.Length != b.Length)
+                return false;
+            for (int i = 0; i < a.Length; ++i)
+                if (a[i] != b[i])
                     return false;
             return true;
         }
@@ -208,13 +219,13 @@ namespace Kestrel.UI
                 }
                 SetText(m_Numbers[i], (i + 1).ToString());
                 SetText(m_Whats[i], problem.What);
-                SetText(m_Whys[i], problem.Helps.Length > 0 ? $"{problem.Why}\nHelps: {problem.Helps}" : problem.Why);
+                SetText(m_Whys[i], problem.Advice.Length > 0 ? $"{problem.Why}\n{problem.Advice}" : problem.Why);
                 PaintSign(i, problem.Level);
                 float what = UiText.Wrap(m_Whats[i], textWidth), why = UiText.Wrap(m_Whys[i], textWidth);
                 float levelLine = UiText.Line(m_Levels[i]);
                 float height = Math.Max(what + why + (under && problem.HasPlace ? showHeight + gap : 0), sign + levelLine);
                 m_Visibility.Place(m_Signs[i], new Vector2(pad + (level - sign) * 0.5f, y), new Vector2(sign, sign));
-                bool triangle = problem.Level == ProblemLevel.Serious && KestrelForms.Shape(KestrelStyle.Form, UiPart.Alarm).Outline == UIOutline.Triangle;
+                bool triangle = HasTriangle(KestrelStyle.Form, problem.Level);
                 m_Visibility.Place(m_Numbers[i]?.Entity, Vector2.Zero, new Vector2(sign, triangle ? sign * 0.94f : sign));
                 if (m_Numbers[i] != null)
                     m_Numbers[i].Alignment = triangle ? 7 : 4;
@@ -231,17 +242,21 @@ namespace Kestrel.UI
             m_Frame.MoveTo(-HudLayout.Margin - (KestrelChrome.HasForm ? KestrelChrome.Px(14) : 0), upper);
         }
 
+        // Whether the row's number stands on a triangle: only a theme with a form cuts its parts.
+        internal static bool HasTriangle(KestrelForm form, ProblemLevel level) =>
+            form != KestrelForm.Instrument && level == ProblemLevel.Serious && KestrelForms.Shape(form, UiPart.Alarm).Outline == UIOutline.Triangle;
+
         // Three levels, three shapes: a triangle, a diamond and a disc, each with its word below.
         private void PaintSign(int row, ProblemLevel level)
         {
             var panel = m_Signs[row]?.GetComponent<UIPanelComponent>();
-            BadgeTone tone = level == ProblemLevel.Serious ? BadgeTone.Alert : level == ProblemLevel.Warning ? BadgeTone.Caution : BadgeTone.Neutral;
+            BadgeTone tone = ProblemList.ToneOf(level);
             if (KestrelChrome.HasForm)
             {
                 UiPart part = level == ProblemLevel.Serious ? UiPart.Alarm : level == ProblemLevel.Warning ? UiPart.Trial : UiPart.Disc;
                 if (KestrelChrome.IsNotebook)
-                    part = UiPart.Alarm; // a pencil ring for each, red and thicker the worse it is
-                PartPaint paint = KestrelChrome.Paint(part, level == ProblemLevel.Serious ? UiPaint.Stop : level == ProblemLevel.Warning ? UiPaint.Trial : UiPaint.Plain);
+                    part = UiPart.Alarm; // a pencil ring for each, thickest and red for the serious ones
+                PartPaint paint = KestrelChrome.Paint(part, ProblemList.PaintOf(level));
                 KestrelChrome.Dress(panel, part, paint);
                 if (panel != null && level == ProblemLevel.Serious)
                     panel.BorderWidth = KestrelChrome.Px(KestrelChrome.IsNotebook ? 4.5f : 3);

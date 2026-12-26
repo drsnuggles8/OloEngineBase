@@ -1492,7 +1492,7 @@ namespace OloEngine::Tests
                             continue;
 
                         const glm::vec3 world = glm::vec3(model * glm::vec4(record.m_Position, 1.0f));
-                        const f32 hash = FoliageLod::InstanceHash(record.m_Position);
+                        const f32 hash = foliage.m_Renderer->GetPlantSeed(record);
                         const f32 distPrev = glm::distance(world, eyePrev);
                         const f32 distA = glm::distance(world, eyeA);
                         const f32 distB = glm::distance(world, eyeB);

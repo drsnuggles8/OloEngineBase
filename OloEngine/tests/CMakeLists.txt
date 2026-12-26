@@ -246,6 +246,8 @@ add_executable(OloEngine-Tests
 		Audio/AudioEventsSceneIntegrationTest.cpp
 		Audio/VoiceManagerTest.cpp
 		Audio/AudioSourceLifetimeTest.cpp
+		Audio/AmbientSoundTest.cpp
+		Audio/ReverbSpeakerLayoutTest.cpp
 		SphericalHarmonicsTest.cpp
 
 		Async/ParkingLotTest.cpp
@@ -391,6 +393,9 @@ add_executable(OloEngine-Tests
 		Asset/TextureSourcePathResolutionTest.cpp
 		Rendering/FoliageImpostorPlacementTest.cpp
 		Rendering/FoliageLodTransitionContractTest.cpp
+		Rendering/FoliageClearingEditTest.cpp
+		Rendering/FoliageTileResidencyTest.cpp
+		Rendering/FoliageTreeTableTest.cpp
 		Rendering/FoliageCullStreamSizingContractTest.cpp
 		Rendering/FoliageShadowInvalidationContractTest.cpp
 		Rendering/FoliageAuthoredMeshContractTest.cpp
@@ -452,6 +457,7 @@ add_executable(OloEngine-Tests
 		Rendering/OpenGLPipelineReadinessTest.cpp
 		Rendering/SkeletalDeformationContractTest.cpp
 		Rendering/GPUParticleCompactionTest.cpp
+		Rendering/GPUParticleWrapTest.cpp
 		Rendering/ShaderDebugDrawContractTest.cpp
 		Rendering/ShaderDebugDrawExpansionTest.cpp
 		Rendering/GPUOcclusionCullParityTest.cpp
@@ -468,6 +474,7 @@ add_executable(OloEngine-Tests
 		Atmosphere/AtmosphereSkyMathTest.cpp
 		Rendering/PropertyTests/AtmosphereVisualEvidenceTest.cpp
 		Rendering/PropertyTests/CloudGroundFadeEvidenceTest.cpp
+		Rendering/PropertyTests/WeatherPauseTest.cpp
 		Rendering/PropertyTests/SmallShadowEvidenceTest.cpp
 		Rendering/PropertyTests/TimeOfDaySkyEvidenceTest.cpp
 		Rendering/PropertyTests/DriftWeatherVisualEvidenceTest.cpp
@@ -855,6 +862,12 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/WaterSingleDisplacementEvidenceTest.cpp
 		Rendering/PropertyTests/TilemapVisualEvidenceTest.cpp
 		Rendering/PropertyTests/BenchmarkCaptureTest.cpp
+		# The play-and-film check (issue #2161): the plan, camera and clearance reads
+		# with their tests, and the two tool runs --olo-film starts.
+		Rendering/Film/Film.cpp
+		Rendering/Film/Film.h
+		Rendering/Film/FilmPlanTest.cpp
+		Rendering/Film/FilmTest.cpp
 		Rendering/PropertyTests/ReferenceFixtureManifestTest.cpp
 		Rendering/PropertyTests/MaterialLabSceneEvidenceTest.cpp
 		Rendering/PropertyTests/ParallelRecordingSceneEvidenceTest.cpp
@@ -1024,6 +1037,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/FoliageVsmCardCutoverEvidenceTest.cpp
         Rendering/PropertyTests/FoliageGPUCullEvidenceTest.cpp
         Rendering/PropertyTests/FoliageStableCompactionTest.cpp
+        Rendering/PropertyTests/FoliageTreeTableShaderTest.cpp
         Rendering/PropertyTests/ShadowAtlasFoliageCullEvidenceTest.cpp
         Rendering/PropertyTests/FoliageVsmCacheVisualEvidenceTest.cpp
         Rendering/PropertyTests/FoliageWindEvidenceTest.cpp
@@ -1322,7 +1336,9 @@ add_executable(OloEngine-Tests
 		# #1533: FoliageLayer::CastShadows round-trips, and an older file casts.
 		SaveGame/FoliageShadowCasterSaveLoadTest.cpp
 		SaveGame/FoliageLodTransitionSaveLoadTest.cpp
+		SaveGame/StubTexture2D.h
 		SaveGame/TerrainMaterialSaveLoadTest.cpp
+		SaveGame/AuthoredFieldsSaveLoadTest.cpp
 		SaveGame/DestructibleComponentSaveLoadSanitizeTest.cpp
 		SaveGame/SaveFileWorldDatabaseTest.cpp
 		# Navigation Tests
@@ -1371,7 +1387,10 @@ add_executable(OloEngine-Tests
 		Terrain/ElevationImportTest.cpp
 		Terrain/GeoTiffInventoryTest.cpp
 		Terrain/ForestTest.cpp
+		Terrain/FoliageKindsTest.cpp
 		Terrain/KestrelSliceTerrainTest.cpp
+		Terrain/TerrainFormTest.cpp
+		Terrain/TerrainSunVisibilityTest.cpp
 		Asset/KestrelArtPipelineTest.cpp
 		# Morph Target Tests
 		MorphTargetTest.cpp
@@ -2212,11 +2231,17 @@ olo_copy_aftermath_runtime(OloEngine-Tests)
 # that test it (#1386, see OloEngine/CMakeLists.txt), so it skips the precompiled header for the
 # same reason those do. UsdStage::Open needs USD's plugInfo tree next to the binary, staged the way
 # OloEditor/src/CMakeLists.txt stages it for the editor.
-if(OLO_WITH_USD AND OLO_USD_PLUGIN_TREE)
+#
+# The tree's path is read at generate time from the OloEngine target, not from OLO_USD_PLUGIN_TREE:
+# OloEngine/CMakeLists.txt adds this directory near its top and resolves USD hundreds of lines
+# later, so on a fresh configure that variable was still empty here and the test was silently
+# compiled out (issue #828's ordering fault, a third time). A second configure read it from the cache.
+# GENEX_EVAL because the path holds its own $<CONFIG> choice, which a custom property does not evaluate.
+if(OLO_WITH_USD)
 	set_property(SOURCE UsdStageImportTest.cpp APPEND PROPERTY COMPILE_DEFINITIONS OLO_WITH_USD=1)
 	set_property(SOURCE UsdStageImportTest.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 	add_custom_command(TARGET OloEngine-Tests POST_BUILD
-		COMMAND ${CMAKE_COMMAND} -E copy_directory "${OLO_USD_PLUGIN_TREE}" "$<TARGET_FILE_DIR:OloEngine-Tests>/usd"
+		COMMAND ${CMAKE_COMMAND} -E copy_directory "$<GENEX_EVAL:$<TARGET_PROPERTY:OloEngine,OLO_USD_PLUGIN_TREE>>" "$<TARGET_FILE_DIR:OloEngine-Tests>/usd"
 		COMMENT "Staging USD plugInfo tree next to OloEngine-Tests")
 endif()
 
@@ -2566,11 +2591,6 @@ gtest_discover_tests(OloEngine-Tests
 	${OLO_TESTS_DISCOVERY_ARGS}
 	PROPERTIES PROCESSORS 2 COST 100
 )
-# Suites that import every committed KESTREL model and build its levels, so they grow with
-# the art. They stay per suite, split finer: per case, a test has only the job's
-# `ctest --timeout` (600 s in the Linux sanitizer jobs, 120 s in the Windows one), and the
-# longest single case took 444 s under TSan; an entry of this pass brings its own 1800 s.
-set(OLO_LONG_SUITES "KestrelArtPipeline:KestrelArtPipeline/KestrelArtSpec")
 # The light majority, one ctest entry per SUITE. Wired the way gtest_discover_tests
 # wires POST_BUILD discovery: a -P script runs after every link of the target and
 # rewrites a per-config tests file, which a small include file pulls into ctest
@@ -2595,8 +2615,6 @@ add_custom_command(
 		"-DCTEST_FILE=${_olo_suite_tests_file}"
 		-DTEST_DISCOVERY_TIMEOUT=120
 		-DCHUNK_SIZE=40
-		"-DLONG_SUITES=${OLO_LONG_SUITES}"
-		-DLONG_CHUNK_SIZE=13
 		-DDEFAULT_TIMEOUT=1800
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/OloSuiteDiscovery.cmake"
 	VERBATIM

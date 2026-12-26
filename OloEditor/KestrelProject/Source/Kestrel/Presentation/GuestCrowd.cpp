@@ -20,6 +20,7 @@
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/AnimatedModel.h"
 #include "OloEngine/Renderer/Crowd/CrowdAnimationComponent.h"
@@ -1986,21 +1987,34 @@ namespace Kestrel::GuestCrowd
             }
         }
 
-        // Once per displayed frame (GameModuleRegistry::SetFramePresentation, which
-        // takes one callback per module: this is the whole module's).
-        void PresentFrame(Scene& scene, f32 frameSeconds)
-        {
-            // The module's one frame hook, so what the camera must not enter goes out from here too.
-            CameraObstacles::Present(scene);
-            const Application* app = Application::TryGet();
-            if (!app || app->IsHeadless())
-                return;
-            WinterLook::Present(scene, frameSeconds);
-            OLO_PERF_SCOPE_AUTO("Kestrel.GuestCrowd");
-            if (!Stress::Preview(scene, frameSeconds))
-                Present(scene, -1.0f, true);
-        }
     } // namespace
+
+    // Once per displayed frame (called from KestrelModule's GameModuleRegistry::SetFramePresentation).
+    void PresentFrame(Scene& scene, f32 frameSeconds)
+    {
+        // The module's one frame hook, so what the camera must not enter goes out from here too.
+        CameraObstacles::Present(scene);
+        // A host that steps time itself (a film) has no Application and no real
+        // seconds to measure: everything the player sees, by the step it passes.
+        // Its dry run renders nothing, so it loads no lift or guest models. It has
+        // the buildings, which a camera can stand in.
+        if (GameModuleHost::IsHostTimeFixed())
+        {
+            // Here and not on the next step, which only draws them in a window:
+            // the film's first frame shows them.
+            Construction::DrawBuildings(scene);
+            WinterLook::Present(scene, frameSeconds);
+            Present(scene, frameSeconds, scene.IsRenderingEnabled());
+            return;
+        }
+        const Application* app = Application::TryGet();
+        if (!app || app->IsHeadless())
+            return;
+        WinterLook::Present(scene, frameSeconds);
+        OLO_PERF_SCOPE_AUTO("Kestrel.GuestCrowd");
+        if (!Stress::Preview(scene, frameSeconds))
+            Present(scene, -1.0f, true);
+    }
 
     u32 BodyCount()
     {
@@ -2929,7 +2943,10 @@ namespace Kestrel::GuestCrowd
         const auto* clock = Clock::Find(scene);
         // The clips play while the world runs: not while the game's clock or the
         // scene (the editor's pause) stands still.
-        const bool running = clock && (clock->Pacing.Advancing || clock->Pacing.Speed > 0) && !scene.IsPaused();
+        // A host that drives the clock (a trace, a film with a pace_level) runs it whatever the
+        // player's speed says.
+        const bool driven = clock && clock->Rate.DrivePace != kDriveOwnPace;
+        const bool running = clock && (driven || clock->Pacing.Advancing || clock->Pacing.Speed > 0) && !scene.IsPaused();
         if (running)
             state.Animation += realSeconds;
 
@@ -2953,7 +2970,7 @@ namespace Kestrel::GuestCrowd
             state.BaseOwed = baseOwed;
             state.Base = base;
         }
-        else if (running && !clock->Pacing.Advancing)
+        else if (running && !driven && !clock->Pacing.Advancing)
             state.Carried += static_cast<f64>(realSeconds) * static_cast<f64>(Clock::RateOf(*clock, clock->Pacing.Speed));
         f64 displayed = base;
         if (clock && state.Carried > 0.0)
@@ -2964,8 +2981,8 @@ namespace Kestrel::GuestCrowd
         const f64 passed = state.Displayed < 0.0 ? 0.0 : displayed - state.Displayed;
         state.Displayed = displayed;
 
-        // At the watch speed nobody waits for the end of a tick (#2182).
-        state.World.Watching = clock && Clock::IsWatching(*clock);
+        // Where a tick takes seconds nobody waits for its end (#2182, #2283).
+        state.World.Watching = clock && Clock::LooksAhead(*clock);
         if (state.World.Watching)
             LookAhead::Refresh(scene, state.World.Ahead);
         else
@@ -3027,6 +3044,25 @@ namespace Kestrel::GuestCrowd
         return &roots.get<CrowdState>(*roots.begin()).World.Cableways;
     }
 
+    const Guests::Guest* GuestShown(const Scene& scene, u64 id)
+    {
+        const auto* guests = Guests::Find(scene);
+        const auto* shown = guests ? Guests::FindGuest(*guests, id) : nullptr;
+        const auto roots = scene.GetAllEntitiesWith<CrowdState>();
+        if (roots.begin() == roots.end())
+            return shown;
+        const auto& state = roots.get<CrowdState>(*roots.begin());
+        if (!state.World.Watching)
+            return shown;
+        // As BuildMembers chooses it: the last act that has happened by the instant shown.
+        const auto known = state.World.Ahead.Known();
+        for (auto act = std::ranges::lower_bound(known, id, {}, [](const LookAhead::Act& each)
+                                                 { return each.After.Id; });
+             act != known.end() && act->After.Id == id && static_cast<f64>(act->At) <= state.Displayed; ++act)
+            shown = &act->After;
+        return shown;
+    }
+
     const Signs::World* SignFrame(const Scene& scene)
     {
         const auto roots = scene.GetAllEntitiesWith<CrowdState>();
@@ -3060,7 +3096,6 @@ namespace Kestrel::GuestCrowd
 
     void Register(GameModuleRegistry& registry)
     {
-        registry.SetFramePresentation(&PresentFrame);
         // No scene names the bodies: the module opens them, so Build Game ships them.
         // It follows the list to its sets and from there to the bodies.
         registry.AddPackagedContent(std::string(GuestMotion::kListPath));

@@ -883,6 +883,11 @@ namespace OloEngine::CrashReporterPlatform
         // No dialog binary available — silent.
     }
 
+    bool KeepStackForCrashHandler()
+    {
+        return true; // a Windows setting
+    }
+
     void EmitToDebugOutput(const std::string& message)
     {
         // No OutputDebugStringA equivalent on Linux. Write to stderr so the line

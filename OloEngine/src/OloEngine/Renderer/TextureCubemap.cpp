@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/TextureCubemap.h"
 
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer.h"
 #include "Platform/OpenGL/OpenGLTextureCubemap.h"
 #if OLO_WITH_VULKAN
@@ -110,6 +111,9 @@ namespace OloEngine
             }
             case RendererAPI::API::OpenGL:
             {
+                // No device: see Texture2D::Create.
+                if (!RenderCommand::IsDeviceAvailable())
+                    return nullptr;
                 return Ref<OpenGLTextureCubemap>::Create(facePaths);
             }
         }
@@ -142,6 +146,9 @@ namespace OloEngine
             }
             case RendererAPI::API::OpenGL:
             {
+                // No device: see Texture2D::Create.
+                if (!RenderCommand::IsDeviceAvailable())
+                    return nullptr;
                 return Ref<OpenGLTextureCubemap>::Create(specification);
             }
         }

@@ -1866,7 +1866,7 @@ namespace Kestrel::Tests
 
     // Acceptance, through the game's own clock and presentation: the same time at speed 1, 3 and
     // 5 ends in one picture, inside a tick and across ticks; a pause holds it, and it goes on
-    // from there. At the game's own speed 5 a frame is six ticks: most people get on and off
+    // from there. At the game's own speed 5 a frame is a tick: many get on and off
     // between two pictures.
     TEST_F(KestrelLiftTool, SpeedOneSpeedFiveAndAPauseShowTheSamePeopleThroughTheClock)
     {
@@ -2286,7 +2286,18 @@ namespace Kestrel::Tests
         poor->SetRenderingEnabled(false);
         poor->PinGameContent();
         StartSite(*poor, false, 80'000);
-        ExpectRefusal(*poor, Line(*poor, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 230 } }), LL::Refusal::Cost, "not enough money");
+        const auto dear = Line(*poor, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 230 } });
+        ExpectRefusal(*poor, dear, LL::Refusal::Cost, "not enough money");
+        // It says how much is missing, in whole money.
+        const auto quote = C::QuotePlacement(*poor, dear);
+        const auto* book = Ledger::FindBook(*Ledger::Find(*poor), C::kBook);
+        ASSERT_NE(book, nullptr);
+        const Ledger::Money missing = quote.Cost - Ledger::Balance(*book, Ledger::Account::Cash);
+        ASSERT_GT(missing, 0);
+        std::string text = quote.Verdict.Reason;
+        std::erase(text, ',');
+        EXPECT_NE(text.find(std::format(": {} missing", (missing + Ledger::kMinorUnitsPerWhole - 1) / Ledger::kMinorUnitsPerWhole)), std::string::npos)
+            << quote.Verdict.Reason;
     }
 
     // Acceptance (AUD-23): a crossing is allowed when the 3D clearance check

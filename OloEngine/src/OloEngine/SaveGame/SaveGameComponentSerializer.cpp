@@ -18,6 +18,7 @@
 #include "OloEngine/Core/Hash.h"
 #include "OloEngine/Core/UUID.h"
 #include "OloEngine/Particle/EmissionShape.h"
+#include "OloEngine/Particle/EmissionShapeUtils.h"
 #include "OloEngine/Particle/ParticleCollision.h"
 #include "OloEngine/Particle/ParticleCurve.h"
 #include "OloEngine/Particle/ParticleEmitter.h"
@@ -311,9 +312,12 @@ namespace OloEngine
                 }
                 case EmissionShapeType::Mesh:
                 {
+                    // The triangles it emits from are built from the primitive,
+                    // as the scene reader does. An unknown type becomes the cube.
                     EmitMesh s;
                     ar << s.PrimitiveType;
-                    shape = s;
+                    BuildEmitMeshFromPrimitive(s, s.PrimitiveType);
+                    shape = std::move(s);
                     break;
                 }
                 default:
@@ -719,6 +723,45 @@ namespace OloEngine
         }
         // The shadow-caster switch (#1533).
         ar << l.CastShadows;
+        // Middle mesh, tree kinds and the forest's edge (#2092, #2093).
+        ar << l.MiddleMeshPath << l.MiddleMeshDistance << l.MiddleMeshFadeStartDistance;
+        ar << l.ForestEdgeWidth << l.MinScreenHeight;
+        u32 kindCount = static_cast<u32>(l.Kinds.Num());
+        ar << kindCount;
+        if (ar.IsLoading())
+        {
+            // The same bounds DeserializeFoliageComponent applies. No writer stores
+            // more kinds than the cap, so a larger count is a corrupt stream.
+            const auto bounded = [](f32 v, f32 lo, f32 hi, f32 fallback)
+            { return std::isfinite(v) ? std::clamp(v, lo, hi) : fallback; };
+            constexpr f32 kUnbounded = std::numeric_limits<f32>::max();
+            l.MiddleMeshDistance = bounded(l.MiddleMeshDistance, 0.0f, kUnbounded, 15.0f);
+            l.MiddleMeshFadeStartDistance = bounded(l.MiddleMeshFadeStartDistance, 0.0f, l.MiddleMeshDistance, 0.7f * l.MiddleMeshDistance);
+            l.ForestEdgeWidth = bounded(l.ForestEdgeWidth, 0.0f, kUnbounded, 0.0f);
+            l.MinScreenHeight = bounded(l.MinScreenHeight, 0.0f, 256.0f, 0.0f);
+            if (kindCount > static_cast<u32>(kMaxFoliageTreeKinds))
+            {
+                OLO_CORE_ERROR("SaveGame: foliage layer '{}' stores {} tree kinds, more than the {} a layer can have; "
+                               "the save is corrupt.",
+                               l.Name.ToView(), kindCount, kMaxFoliageTreeKinds);
+                ar.SetError();
+                return;
+            }
+            l.Kinds.Reset();
+            l.Kinds.SetNum(static_cast<i32>(kindCount));
+            for (auto& kind : l.Kinds)
+            {
+                ar << kind.Name << kind.MeshPath << kind.MiddleMeshPath << kind.Share << kind.EdgeShare << kind.HeightScale;
+                kind.Share = bounded(kind.Share, 0.0f, 1.0f, 0.0f);
+                kind.EdgeShare = bounded(kind.EdgeShare, 0.0f, 1.0f, 0.0f);
+                kind.HeightScale = bounded(kind.HeightScale, 0.01f, 10.0f, 1.0f);
+            }
+        }
+        else
+        {
+            for (auto& kind : l.Kinds)
+                ar << kind.Name << kind.MeshPath << kind.MiddleMeshPath << kind.Share << kind.EdgeShare << kind.HeightScale;
+        }
         // AlbedoTexture and the leaf maps beside it (Ref<Texture2D>) are
         // runtime — the PATHS above are what round-trips.
     }
@@ -1426,6 +1469,11 @@ namespace OloEngine
         ar << c.Kerning << c.LineSpacing;
     }
 
+    void SaveGameComponentSerializer::Serialize(FArchive& ar, LocalizedTextComponent& c)
+    {
+        ar << c.LocalizationKey;
+    }
+
     void SaveGameComponentSerializer::Serialize(FArchive& ar, ScriptComponent& c)
     {
         ar << c.ClassName;
@@ -1441,7 +1489,19 @@ namespace OloEngine
         AssetHandle soundConfigHandle = c.GetSoundConfigHandle();
         ar << soundConfigHandle;
         c.SetSoundConfigHandle(soundConfigHandle);
-        // Ref<AudioSource> is runtime — not serialized
+        // The clip and the start event come from the scene the save is loaded over
+        // (RestoreAuthoredState in SaveGameSerializer.cpp).
+    }
+
+    // The live Sound is rebuilt from the graph asset at runtime start.
+    void SaveGameComponentSerializer::Serialize(FArchive& ar, AudioSoundGraphComponent& c)
+    {
+        ar << c.SoundGraphHandle << c.VolumeMultiplier << c.PitchMultiplier << c.Looping << c.PlayOnAwake;
+        if (ar.IsLoading())
+        {
+            c.VolumeMultiplier = std::isfinite(c.VolumeMultiplier) ? std::clamp(c.VolumeMultiplier, 0.0f, 10.0f) : 1.0f;
+            c.PitchMultiplier = std::isfinite(c.PitchMultiplier) ? std::clamp(c.PitchMultiplier, 0.0f, 10.0f) : 1.0f;
+        }
     }
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, AudioListenerComponent& c)
@@ -2011,7 +2071,8 @@ namespace OloEngine
         ar << c.m_Rotation << c.m_Exposure << c.m_BlurAmount;
         ar << c.m_EnableIBL << c.m_IBLIntensity << c.m_Tint;
         ar << c.m_UseSphericalHarmonics;
-        // Ref<EnvironmentMap> is runtime — not serialized
+        // Ref<EnvironmentMap> comes from the scene the save is loaded over
+        // (RestoreAuthoredState in SaveGameSerializer.cpp).
     }
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, LightProbeComponent& c)
@@ -3514,8 +3575,9 @@ namespace OloEngine
         // A GENERATED chain is derived data and never goes in a save (issue #711):
         // its levels name memory-only Mesh assets, so the handles are dead in the
         // process that loads them, and restoring them would clobber the chain the
-        // scene load just regenerated with the live one. Writing zero levels is the
-        // whole mechanism — the loader then keeps whatever the scene produced.
+        // scene load just regenerated with the live one. So zero levels are written,
+        // and the restore takes the scene's chain for the same mesh
+        // (RestoreAuthoredState in SaveGameSerializer.cpp).
         const bool derived = c.m_AutoGenerated;
         u32 levelCount = derived ? 0u : static_cast<u32>(c.m_LODGroup.Levels.Num());
         ar << levelCount;
@@ -3664,7 +3726,8 @@ namespace OloEngine
 
     void SaveGameComponentSerializer::Serialize(FArchive& ar, TileRendererComponent& c)
     {
-        // TileMesh is a runtime Ref — rebuilt from MaterialIDs/Materials on load.
+        // TileMesh comes from the scene the save is loaded over
+        // (RestoreAuthoredState in SaveGameSerializer.cpp).
         ar << c.Width << c.Height << c.TileSize;
         SerializeOwnedArray(ar, c.MaterialIDs);
 
@@ -5157,6 +5220,13 @@ namespace OloEngine
             ar << level;
             auto reputations = j.GetReputations();
             ar << reputations;
+            auto items = j.GetItems();
+            ar << items;
+            auto stats = j.GetStats();
+            ar << stats;
+            std::string playerClass = j.GetPlayerClass();
+            std::string playerFaction = j.GetPlayerFaction();
+            ar << playerClass << playerFaction;
         }
         else
         {
@@ -5212,6 +5282,23 @@ namespace OloEngine
             {
                 j.SetReputation(faction, value);
             }
+            std::unordered_map<std::string, i32> items;
+            ar << items;
+            for (const auto& [item, count] : items)
+            {
+                j.SetItemCount(item, std::max(count, 0));
+            }
+            std::unordered_map<std::string, i32> stats;
+            ar << stats;
+            for (const auto& [stat, value] : stats)
+            {
+                j.SetStat(stat, value);
+            }
+            std::string playerClass;
+            std::string playerFaction;
+            ar << playerClass << playerFaction;
+            j.SetPlayerClass(playerClass);
+            j.SetPlayerFaction(playerFaction);
         }
     }
 
@@ -5475,8 +5562,10 @@ namespace OloEngine
         REGISTER_SAVE_COMPONENT(RagdollComponent);
         REGISTER_SAVE_COMPONENT(ClothComponent);
         REGISTER_SAVE_COMPONENT(TextComponent);
+        REGISTER_SAVE_COMPONENT(LocalizedTextComponent);
         REGISTER_SAVE_COMPONENT(ScriptComponent);
         REGISTER_SAVE_COMPONENT(AudioSourceComponent);
+        REGISTER_SAVE_COMPONENT(AudioSoundGraphComponent);
         REGISTER_SAVE_COMPONENT(AudioListenerComponent);
         REGISTER_SAVE_COMPONENT(VideoOverlayComponent);
         REGISTER_SAVE_COMPONENT(VideoSurfaceComponent);

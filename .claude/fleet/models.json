@@ -26,16 +26,14 @@
   "review": {
     "order": {
       "claude": [
-        "agy",
-        "codex"
+        "agy"
       ],
       "codex": [
         "claude",
         "agy"
       ],
       "agy": [
-        "claude",
-        "codex"
+        "claude"
       ]
     },
     "claude_weekly_max": 100

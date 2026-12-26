@@ -34,7 +34,8 @@ width (5.5 m) are the usual dimensions of a machine's comb and blade, and are se
 | 500 m | Runs as clean ribbons. A snow edge with an outline, following height and hollows. Rock faces bare |
 | 2.5 km | The mountain keeps its relief: snow never flattens a slope. The forest as white as its trees are. The horizon wears the snow of its height |
 
-A cell the simulation calls bare shows no snow at all.
+Snow ends along the mountain, never in a straight line. Bare ground shows no snow, except near a tile
+that has some: there [the snow passes over](#between-the-tiles).
 
 ## From the snowpack to the picture
 
@@ -57,15 +58,38 @@ The simulation steps once an hour. The picture moves to each new state over a se
 only when more than twelve hours pass at once, or a save loads. Mountains outside the parcel take the average
 depth of ground at their height. Ground materials carry no snow colour of their own.
 
+### Between the tiles
+
+The snowpack is one column for each 250 m tile until people ski, groom or make snow there. Then the tile splits into
+16 cells of 62.5 m. Painted as they are, two tiles meet in a straight line
+([#2240](https://github.com/drsnuggles8/OloEngineBase/issues/2240)). `SpreadTiles` therefore gives each cell of the picture:
+
+- the snow of the nine tiles around it, weighted smoothly by distance;
+- more or less of it by its own height and slope, as far as those explain the difference between the nine tiles, and
+  never by more than the nine differ;
+- half of what its tile lost to the tiles around, so that a lone patch of snow does not fade out;
+- in a split tile, its own difference from that tile on top. What its cells have grown by height and slope themselves is
+  not added twice.
+
+Grooming and tracks are not spread: they belong to single cells, so a run keeps its edge. A run that people have skied or
+groomed shows no grass that the simulation does not have: up to 15 cm, its own depth is the least it shows.
+
 **A new game in January starts on bare ground**, because the snowpack
 [invents no autumn history](../gameplay/snowpack.md#clock-and-water). Before #2165 the painted material hid that.
 
 ## Haze
 
 Every weather of `KestrelStart.olo` has a haze (`WeatherStateComponent`, the four `Preset…` blocks), a clear day a thin blue one:
-about 3 % at 3 km, 8 % from 5 km on. Without it the mountains behind the valley are black in the morning (owner,
-2026-12-24). It stops that early because it is far brighter than the ground: at 35 % it hid the valley from high above. It grows with the square of the distance and does not follow the sun, so a clear night has it too. A save keeps the
-haze it was made with.
+from the first view about 4 % at 5 km and 8 % at 10 km, along the valley floor 14 % at 3 km. Without it the mountains behind the valley
+are black in the morning (owner, 2026-12-24). It is far brighter than the ground, and at 35 % it hid the valley from high above. So it
+lies low: by height, not by distance (`FogSettings`, Mode 0 with a far `Start`), which leaves about 5 % for an eye 5 km up at noon. With the
+sun low it is 2.2 times as thick. The sums behind it: [mountain quality standard](../content/mountain-quality-standard.md#the-haze-in-numbers).
+Under cloud, in rain and in snowfall it was halved on 2026-12-25 (owner): a slope 6 km away and 300 m below the eye is covered to 15 % under cloud,
+29 % in rain and 40 % in snowfall, where the first version had 28 %, 50 % and 64 %. It is grey there: only a clear day's haze is blue.
+A save keeps the haze it was made with.
+
+`KestrelShell.olo` must carry the same `FogSettings`: the runtime keeps the menu on screen while the game loads only if both scenes' render
+settings are equal (`KestrelCloudFade.TheGameSceneAsksForTheFadeAndTheShellMatchesIt`).
 
 ## Buildings
 
@@ -86,7 +110,9 @@ stations. The map already holds a depth and a canopy load at any place.
 
 ## Evidence
 
-`KestrelWinterLook*` checks the mapping, five spot depths, the digest and the run after its night shift.
+`KestrelWinterLook*` checks the mapping, five spot depths, the steps between cells where tiles differ, the snow line against
+one simulated for every cell, the digest, the save and the run after its night shift.
+`KestrelEnvironmentInGame.*` with `OLO_KESTREL_ENVIRONMENT_TILES=1` measures the tile borders in a picture.
 `KestrelWinterLookVisualEvidence.*` with `OLO_KESTREL_WINTER_VISUAL=gl` or `vulkan` plays a winter from
 November and writes `OloEditor/assets/tests/visual/KestrelWinter_*` at 1920 × 1080, offscreen: six distances, before,
 during and after a snowfall and in a thaw.

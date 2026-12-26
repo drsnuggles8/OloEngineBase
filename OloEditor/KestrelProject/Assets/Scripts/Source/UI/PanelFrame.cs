@@ -96,6 +96,11 @@ namespace Kestrel.UI
         public static float LeftTop { get; private set; } = AuthoredTop;
         /// <summary>The first free line under the speeds, and the problems sign where it stands there.</summary>
         public static float RightTop { get; private set; } = AuthoredTop;
+        /// <summary>What the goals' title takes under the speeds, with its gap; 0 without goals. A panel at the
+        /// right edge starts below it.</summary>
+        public static float GoalsLine { get; private set; }
+        /// <summary>Where the goals end, or 0 while they are away.</summary>
+        public static float GoalsBottom { get; private set; }
         /// <summary>Where the readouts at the upper edge end.</summary>
         public static float BarRight { get; private set; }
         public static float BarBottom { get; private set; } = AuthoredTop - KestrelStyle.PanelGap;
@@ -131,13 +136,14 @@ namespace Kestrel.UI
 
         public static void Set(Vector2? canvas = null, float? leftTop = null, float? rightTop = null, float? railRight = null, float? feedTop = null, float? feedLeft = null,
                                float? feedRight = null, float? readoutTop = null, float? readoutRight = null, float? stripTop = null, float? stripRight = null, float? freeRight = null,
-                               float? legendLeast = null, float? legendLeft = null, float? text = null, float? barRight = null, float? barBottom = null)
+                               float? legendLeast = null, float? legendLeft = null, float? text = null, float? barRight = null, float? barBottom = null,
+                               float? goalsLine = null, float? goalsBottom = null)
         {
             Vector2 size = canvas ?? Canvas;
             bool moved = Moves(size.X, Canvas.X) || Moves(size.Y, Canvas.Y) || Moves(leftTop, LeftTop) || Moves(rightTop, RightTop) || Moves(railRight, RailRight) ||
                          Moves(feedTop, FeedTop) || Moves(feedLeft, FeedLeft) || Moves(feedRight, FeedRight) || Moves(readoutTop, ReadoutTop) ||
                          Moves(readoutRight, ReadoutRight) || Moves(stripTop, StripTop) || Moves(stripRight, StripRight) || Moves(freeRight, FreeRight) ||
-                         Moves(legendLeast, LegendLeast) || Moves(legendLeft, LegendLeft) || Moves(barRight, BarRight) || Moves(barBottom, BarBottom) || (text is float drawn && Math.Abs(drawn - Text) > 0.01f);
+                         Moves(legendLeast, LegendLeast) || Moves(legendLeft, LegendLeft) || Moves(barRight, BarRight) || Moves(barBottom, BarBottom) || Moves(goalsLine, GoalsLine) || Moves(goalsBottom, GoalsBottom) || (text is float drawn && Math.Abs(drawn - Text) > 0.01f);
             if (!moved)
                 return;
             Canvas = size;
@@ -157,6 +163,8 @@ namespace Kestrel.UI
             Text = text ?? Text;
             BarRight = barRight ?? BarRight;
             BarBottom = barBottom ?? BarBottom;
+            GoalsLine = goalsLine ?? GoalsLine;
+            GoalsBottom = goalsBottom ?? GoalsBottom;
             ++Revision;
         }
 
@@ -178,9 +186,12 @@ namespace Kestrel.UI
             return true;
         }
 
-        /// <summary>Where a panel at the right edge starts: under the speeds, and under the readouts where it is
+        /// <summary>Where a panel at the right edge starts: under the goals' title.</summary>
+        public static float TopAtRight(float width) => UnderSpeeds(width) + GoalsLine;
+
+        /// <summary>The first free line at the right edge: under the speeds, and under the readouts for what is
         /// wide enough to reach them.</summary>
-        public static float TopAtRight(float width) =>
+        public static float UnderSpeeds(float width) =>
             Canvas.X - Margin - width < BarRight + KestrelStyle.PanelGap ? Math.Max(RightTop, BarBottom + KestrelStyle.PanelGap) : RightTop;
 
         /// <summary>How tall a panel in the middle can be before it covers a tool's line or the feed.</summary>

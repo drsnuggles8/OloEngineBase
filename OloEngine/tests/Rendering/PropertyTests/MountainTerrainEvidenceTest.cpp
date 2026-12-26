@@ -4,7 +4,6 @@
 #include "RenderPropertyTest.h"
 #include "TestRenderBackend.h"
 #include "MountainEvidence.h"
-#include "../../TestOptions.h"
 #include "OloEngine/Math/Math.h"
 
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
@@ -27,7 +26,6 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
-#include <format>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -210,8 +208,8 @@ namespace OloEngine::Tests
             }
         }
 
-        const bool zoom = GetParam() == RenderingPath::Forward && Options().MountainZoom;
-        const u32 steps = zoom ? 240u : 2u;
+        // Every frame of this zoom, to look at: scripts/film/plans/mountain-zoom.json.
+        constexpr u32 steps = 2;
         for (u32 i = 0; i <= steps; ++i)
         {
             const f32 t = static_cast<f32>(i) / static_cast<f32>(steps);
@@ -220,10 +218,10 @@ namespace OloEngine::Tests
             m_Camera.SetPose({ 0, 601.0f + distance * std::sin(pitch), distance * std::cos(pitch) }, 0, pitch);
             RunEditorFrames(m_Camera, i == 0 ? 16 : 1);
             verifyGameplay();
-            if (zoom || i == 0)
+            if (i == 0)
             {
                 std::vector<u8> frame;
-                ASSERT_NO_FATAL_FAILURE(Save(std::format("Zoom{:03}", i), frame));
+                ASSERT_NO_FATAL_FAILURE(Save("Zoom000", frame));
             }
         }
 
@@ -257,7 +255,7 @@ namespace OloEngine::Tests
                    {
             TerrainMaterial full;
             TerrainGenerator::GenerateSplatmap(full, *data, surface.m_LayerRules, surface.m_SplatmapGenResolution,
-                                               surface.m_WorldSizeX, surface.m_WorldSizeZ, surface.m_HeightScale);
+                                               surface.m_WorldSizeX, surface.m_WorldSizeZ, surface.m_HeightScale, data->GetFormLayers());
             for (u32 layer = 0; layer < 2; ++layer)
                 EXPECT_TRUE(full.GetSplatmapData(layer) == surface.m_Material->GetSplatmapData(layer)); });
 

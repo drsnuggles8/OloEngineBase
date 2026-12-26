@@ -1592,8 +1592,31 @@ vec3 calculateLightContribution(LightData light, vec3 N, vec3 V, vec3 albedo,
 // SHADOW FUNCTIONS
 // =============================================================================
 
+// What a comparison sampler answers for `at` (uv, layer, reference), from an array WITHOUT
+// one: four depths, each compared (lit where reference <= depth), then blended by the
+// place between them. Outside the array the border reads as far, so lit, as there.
+float oloShadowCompareRaw(sampler2DArray depths, vec4 at)
+{
+    vec4 lit = step(vec4(at.w), textureGather(depths, at.xyz, 0)); // (0,1) (1,1) (1,0) (0,0)
+    // Half of the 1/256 the hardware rounds a place to: without it a place right at a texel's
+    // middle takes its four depths from one side of it and its weights from the other.
+    vec2 between = fract(at.xy * vec2(textureSize(depths, 0).xy) - 0.5 + 1.0 / 512.0);
+    return mix(mix(lit.w, lit.z, between.x), mix(lit.x, lit.y, between.x), between.y);
+}
+
+// OpenGL links 32 textures into a stage. A program that needs more defines
+// OLO_SHADOW_COMPARE_FROM_RAW before this include and passes the raw arrays of the PCSS
+// blocker search in both places: they hold the same depths, and two units are free.
+#ifdef OLO_SHADOW_COMPARE_FROM_RAW
+#define OLO_SHADOW_ARRAY sampler2DArray
+#define oloShadowCompare(depths, at) oloShadowCompareRaw(depths, at)
+#else
+#define OLO_SHADOW_ARRAY sampler2DArrayShadow
+#define oloShadowCompare(depths, at) texture(depths, at)
+#endif
+
 // PCF (Percentage Closer Filtering) for soft shadow edges
-float sampleShadowPCF(sampler2DArrayShadow shadowMap, vec3 projCoords, float layer, float bias, int resolution)
+float sampleShadowPCF(OLO_SHADOW_ARRAY shadowMap, vec3 projCoords, float layer, float bias, int resolution)
 {
     float shadow = 0.0;
     float texelSize = 1.0 / float(resolution);
@@ -1605,7 +1628,7 @@ float sampleShadowPCF(sampler2DArrayShadow shadowMap, vec3 projCoords, float lay
         {
             vec2 offset = vec2(float(x), float(y)) * texelSize;
             // sampler2DArrayShadow: texture(sampler, vec4(uv.x, uv.y, layer, compareRef))
-            shadow += texture(shadowMap, vec4(projCoords.xy + offset, layer, projCoords.z - bias));
+            shadow += oloShadowCompare(shadowMap, vec4(projCoords.xy + offset, layer, projCoords.z - bias));
         }
     }
     return shadow / 9.0;
@@ -1665,21 +1688,21 @@ float pcssBlockerSearch(sampler2DArray rawMap, vec2 uv, float layer, float zRece
 
 // Variable-radius PCF using the hardware comparison sampler (free 2x2 bilinear
 // PCF per tap). filterRadiusUV in shadow-map UV units.
-float pcssVariablePCF(sampler2DArrayShadow shadowMap, vec2 uv, float layer, float zReceiver,
+float pcssVariablePCF(OLO_SHADOW_ARRAY shadowMap, vec2 uv, float layer, float zReceiver,
                       float bias, float filterRadiusUV, mat2 rot)
 {
     float sum = 0.0;
     for (int i = 0; i < 16; ++i)
     {
         vec2 offs = (rot * POISSON_DISK_16[i]) * filterRadiusUV;
-        sum += texture(shadowMap, vec4(uv + offs, layer, zReceiver - bias));
+        sum += oloShadowCompare(shadowMap, vec4(uv + offs, layer, zReceiver - bias));
     }
     return sum / 16.0;
 }
 
 // Full PCSS visibility for one shadow-map layer. `softness` is the light's
 // apparent size knob (ShadowParams.z); larger -> softer. Returns [0,1] (1 lit).
-float pcssShadowFactor(sampler2DArrayShadow shadowMap, sampler2DArray rawMap,
+float pcssShadowFactor(OLO_SHADOW_ARRAY shadowMap, sampler2DArray rawMap,
                        vec2 uv, float layer, float zReceiver, float bias,
                        float softness, int resolution, mat2 rot)
 {
@@ -1710,7 +1733,7 @@ float pcssShadowFactor(sampler2DArrayShadow shadowMap, sampler2DArray rawMap,
     // to a single hardware-PCF tap — its 2x2 bilinear footprint already covers
     // a 1-texel radius, so the 16-tap Poisson disk adds cost but no quality.
     if (filterRadiusTexels <= 1.0)
-        return texture(shadowMap, vec4(uv, layer, zReceiver - bias));
+        return oloShadowCompare(shadowMap, vec4(uv, layer, zReceiver - bias));
 
     float filterRadiusUV = filterRadiusTexels * texelSizeUV;
 
@@ -1718,7 +1741,7 @@ float pcssShadowFactor(sampler2DArrayShadow shadowMap, sampler2DArray rawMap,
 }
 
 // Dispatch one layer's shadow test to PCSS (softMode==1) or the legacy 3x3 PCF.
-float sampleShadowLayer(sampler2DArrayShadow shadowMap, sampler2DArray rawMap,
+float sampleShadowLayer(OLO_SHADOW_ARRAY shadowMap, sampler2DArray rawMap,
                         vec3 projCoords, float layer, float bias, int resolution,
                         int softMode, float softness, mat2 rot)
 {
@@ -1762,7 +1785,7 @@ vec3 oloCascadeReceiver(vec3 worldPos, vec3 unitNormal, mat4 lightSpaceMatrix, f
 // normalBiasTexels: normal offset in texels of the cascade sampled (oloCascadeReceiver)
 // shadowMapResolution: shadow map size in pixels
 float calculateCascadedShadowFactorCSMLayer(
-    sampler2DArrayShadow shadowMap,
+    OLO_SHADOW_ARRAY shadowMap,
     sampler2DArray rawShadowMap,
     vec3 worldPos,
     vec3 surfaceNormal,
@@ -1915,7 +1938,7 @@ float calculateCascadedShadowFactorCSMLayer(
 }
 
 float calculateCascadedShadowFactorCSM(
-    sampler2DArrayShadow shadowMap,
+    OLO_SHADOW_ARRAY shadowMap,
     sampler2DArray rawShadowMap,
     vec3 worldPos,
     vec3 surfaceNormal,
@@ -1961,7 +1984,7 @@ int atlasCubeFace(vec3 dir)
 // cascade and atlas arrays (ShadowMap::OPAQUE_CSM_LAYER_BASE /
 // OPAQUE_ATLAS_LAYER) and the full map from the lower ones. The plain names are
 // these at layer 0, so every other receiver is unchanged.
-float sampleShadowAtlasPCFLayer(sampler2DArrayShadow atlas, vec3 projCoords, vec4 scaleOffset,
+float sampleShadowAtlasPCFLayer(OLO_SHADOW_ARRAY atlas, vec3 projCoords, vec4 scaleOffset,
                            float bias, int atlasResolution, float layer)
 {
     float texel = 1.0 / float(atlasResolution);
@@ -1975,13 +1998,13 @@ float sampleShadowAtlasPCFLayer(sampler2DArrayShadow atlas, vec3 projCoords, vec
         for (int y = -1; y <= 1; ++y)
         {
             vec2 uv = clamp(baseUV + vec2(float(x), float(y)) * texel, tileMin, tileMax);
-            shadow += texture(atlas, vec4(uv, layer, projCoords.z - bias));
+            shadow += oloShadowCompare(atlas, vec4(uv, layer, projCoords.z - bias));
         }
     }
     return shadow / 9.0;
 }
 
-float sampleShadowAtlasPCF(sampler2DArrayShadow atlas, vec3 projCoords, vec4 scaleOffset,
+float sampleShadowAtlasPCF(OLO_SHADOW_ARRAY atlas, vec3 projCoords, vec4 scaleOffset,
                            float bias, int atlasResolution)
 {
     return sampleShadowAtlasPCFLayer(atlas, projCoords, scaleOffset, bias, atlasResolution, 0.0);
@@ -1990,7 +2013,7 @@ float sampleShadowAtlasPCF(sampler2DArrayShadow atlas, vec3 projCoords, vec4 sca
 // PCSS over an atlas tile (spot entries): the same two-stage blocker-search +
 // variable-radius Poisson PCF as the CSM path, with every tap clamped to the
 // entry's tile.
-float pcssShadowAtlasFactorLayer(sampler2DArrayShadow atlas, sampler2DArray rawAtlas,
+float pcssShadowAtlasFactorLayer(OLO_SHADOW_ARRAY atlas, sampler2DArray rawAtlas,
                             vec3 projCoords, vec4 scaleOffset, float bias,
                             float softness, int atlasResolution, mat2 rot, float layer)
 {
@@ -2026,19 +2049,19 @@ float pcssShadowAtlasFactorLayer(sampler2DArrayShadow atlas, sampler2DArray rawA
     float filterRadiusTexels = clamp(depthGap * lightSizeTexels * PCSS_PENUMBRA_GAIN,
                                      1.0, lightSizeTexels * 4.0);
     if (filterRadiusTexels <= 1.0)
-        return texture(atlas, vec4(clamp(baseUV, tileMin, tileMax), layer, zReceiver - bias));
+        return oloShadowCompare(atlas, vec4(clamp(baseUV, tileMin, tileMax), layer, zReceiver - bias));
 
     float filterRadiusUV = filterRadiusTexels * texel;
     float sum = 0.0;
     for (int i = 0; i < 16; ++i)
     {
         vec2 uv = clamp(baseUV + (rot * POISSON_DISK_16[i]) * filterRadiusUV, tileMin, tileMax);
-        sum += texture(atlas, vec4(uv, layer, zReceiver - bias));
+        sum += oloShadowCompare(atlas, vec4(uv, layer, zReceiver - bias));
     }
     return sum / 16.0;
 }
 
-float pcssShadowAtlasFactor(sampler2DArrayShadow atlas, sampler2DArray rawAtlas,
+float pcssShadowAtlasFactor(OLO_SHADOW_ARRAY atlas, sampler2DArray rawAtlas,
                             vec3 projCoords, vec4 scaleOffset, float bias,
                             float softness, int atlasResolution, mat2 rot)
 {
@@ -2072,7 +2095,7 @@ const float ATLAS_NORMAL_OFFSET_TEXELS = 1.5;
 // vec3(0.0) where there is no surface (a volume tap) or the caller offsets its
 // own receiver.
 float calculateAtlasEntryShadowLayer(vec3 worldPos, vec3 normal, mat4 entryMatrix, vec4 scaleOffset,
-                                sampler2DArrayShadow atlas, sampler2DArray rawAtlas,
+                                OLO_SHADOW_ARRAY atlas, sampler2DArray rawAtlas,
                                 float biasTexels, int atlasResolution, int softMode, float softness, float layer)
 {
     vec4 receiverClip = entryMatrix * vec4(worldPos, 1.0);
@@ -2112,7 +2135,7 @@ float calculateAtlasEntryShadowLayer(vec3 worldPos, vec3 normal, mat4 entryMatri
 }
 
 float calculateAtlasEntryShadow(vec3 worldPos, vec3 normal, mat4 entryMatrix, vec4 scaleOffset,
-                                sampler2DArrayShadow atlas, sampler2DArray rawAtlas,
+                                OLO_SHADOW_ARRAY atlas, sampler2DArray rawAtlas,
                                 float biasTexels, int atlasResolution, int softMode, float softness)
 {
     return calculateAtlasEntryShadowLayer(worldPos, normal, entryMatrix, scaleOffset, atlas, rawAtlas, biasTexels, atlasResolution, softMode, softness, 0.0);

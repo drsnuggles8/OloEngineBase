@@ -18,7 +18,11 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Patrol/KestrelPatrolComponent.h"
 #include "Kestrel/Playtest/NewGameMorning.h"
+#include "Kestrel/Playtest/WinterNumber.h"
+#include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Signs/SignLayout.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -55,6 +59,7 @@
 #include <fstream>
 #include <iostream>
 #include <optional>
+#include <random>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -330,7 +335,7 @@ namespace Kestrel::Tests
         u64 number = 1;
         while (number < 100 && !Snow::IsGoodFirstWinter(*normals, number, FirstDescent::kBaseAltitudeMetres, need))
             ++number;
-        ASSERT_LT(number, 100u) << "three numbers in ten should pass";
+        ASSERT_LT(number, 100u) << "two numbers in ten should pass";
 
         ResetWaterSystems();
         auto scene = PrepareGameFixtureScene(load("cp2-first-winter.json"), load("cp2-first-winter-season.json").at("configurations").at(0), number);
@@ -430,6 +435,43 @@ namespace Kestrel::Tests
 
     // The clock jumps from midnight to the first morning; the sun must not be seen running after it. The
     // player's own advance keeps its running sun.
+    // The New game page promises a snowy winter: in the full game the first run, a blue one at the start area, is open
+    // when the lifts open for the first time. Numbers as the page offers them, from dice that always fall alike.
+    TEST(KestrelNovemberStart, TheFirstRunOfAnOfferedWinterIsOpenOnTheFirstMorning)
+    {
+        const auto content = GameModuleHost::GetActiveContent();
+        const auto normals = Weather::ReadSliceNormals(*content->Database);
+        ASSERT_TRUE(normals);
+        const auto need = Snow::NeedOf(content->Database.get(), "kestrel.piste_rule.eu_blue");
+        std::mt19937 dice(20'261'225u);
+        for (u32 game = 0; game < 8; ++game)
+        {
+            const u64 number = WinterNumber::Offer([&]() -> u32
+                                                   { return dice(); },
+                                                   [&](u64 offered)
+                                                   { return Snow::IsGoodFirstWinter(*normals, offered, FirstDescent::kBaseAltitudeMetres, need); });
+            SCOPED_TRACE(std::format("winter {}", number));
+            auto scene = NewGame(Json::object(), number);
+            World::OpenResort(*scene);
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            const auto apply = [&](std::string_view command, const auto& payload)
+            {
+                const auto receipt = scene->GetGameState().Commands.Submit(*scene, command, payload);
+                ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
+                scene->OnUpdateRuntime(Timestep{ 0.0f });
+                ASSERT_EQ(scene->GetGameState().Commands.GetOutcome(receipt.Id).Status, GameCommandStatus::Applied) << command;
+            };
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kNewGameMorning));
+            const auto& records = Construction::Find(*scene)->Records;
+            ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+            ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *LiftTool::FindBuilt(*scene, records.Last().Id))));
+            const u64 run = records.Last().Id;
+            ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ run }));
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, 44 * kSecondsPerDay + Clock::ConfigOf(*Clock::Find(*scene)).LiftsOpenSecond));
+            EXPECT_FALSE(Snow::IsRunClosedForSnow(*scene, run)) << "closed on the morning of 15 December";
+        }
+    }
+
     TEST(KestrelNovemberStart, TheFirstMorningIsLightFromItsFirstFrame)
     {
         auto scene = NewGame();
@@ -580,6 +622,14 @@ namespace Kestrel::Tests
             EXPECT_EQ(Clock::Now(*scene), day ? opens : morning);
             EXPECT_EQ(clock.Pacing.LastStop.EventClass, day ? ClockEventClass::Alert : ClockEventClass::LiftsOpen);
             EXPECT_EQ(clock.Pacing.LastStop.Code, day ? Snow::kFirstRunOpenAlertCode : 0u);
+            // The patrol sweeps it first, and the piste says so at the stop already (#2177).
+            if (day)
+            {
+                const auto told = Problems::About(*scene, run);
+                EXPECT_TRUE(std::ranges::any_of(told, [](const auto& problem)
+                                                { return problem.Cause == Problems::Cause::SweepPending; }))
+                    << "guests are kept off it, and nobody says why";
+            }
 
             // Once, not every hour.
             const auto alerts = [&]
@@ -642,6 +692,34 @@ namespace Kestrel::Tests
         }
         EXPECT_EQ(Snow::AnyOpenRun(*scene), run);
         EXPECT_EQ(Clock::Now(*scene), 52 * kSecondsPerDay + opening) << "day " << Clock::Now(*scene) / kSecondsPerDay << " instead of 52, 23 December";
+        // What the feed says of it: swept, still held by the patrol, and with a lift that stands still or is closed (#2177).
+        ScriptClass seams("Kestrel.UI", "HudSeamChecks");
+        MonoMethod* runs = seams.GetMethod("CheckRuns", 3);
+        ASSERT_NE(runs, nullptr);
+        const auto expectBest = [&](u32 best)
+        {
+            u32 opened = 1, snow = 1;
+            void* expected[] = { &opened, &snow, &best };
+            bool failed = false;
+            (void)seams.InvokeMethod(nullptr, runs, expected, &failed);
+            EXPECT_FALSE(failed) << "best run " << best;
+        };
+        const auto sweeps = [&](Patrol::SweepState state)
+        {
+            for (auto& sweep : Patrol::Find(*scene)->Runs)
+                sweep.State = state;
+        };
+        ASSERT_NE(Patrol::Find(*scene), nullptr);
+        ASSERT_FALSE(Patrol::Find(*scene)->Runs.IsEmpty());
+        sweeps(Patrol::SweepState::Swept);
+        expectBest(2);
+        sweeps(Patrol::SweepState::Pending);
+        expectBest(1);
+        sweeps(Patrol::SweepState::Swept);
+        ASSERT_NO_FATAL_FAILURE(apply(Lifts::kSetOperatorLimitCommand, Lifts::SetOperatorLimitCommand{ 0 }));
+        expectBest(0);
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kClose, Construction::ObjectCommand{ lift }));
+        expectBest(0);
     }
 #endif
 

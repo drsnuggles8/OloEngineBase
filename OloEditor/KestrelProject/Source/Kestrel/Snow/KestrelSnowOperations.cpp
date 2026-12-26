@@ -24,7 +24,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -519,20 +521,11 @@ namespace Kestrel::Snow
             TArray<i32> needs;
             for (const auto& record : site->Records)
             {
-                const auto kind = KindOf(record);
-                if (kind == Service::None)
+                const auto op = OperationOf(*field, record);
+                if (!op)
                     continue;
-                auto op = Read(*field, record, kind);
-                // A piste reports the last shift. Construction shows its current status.
-                if (kind != Service::Piste)
-                {
-                    if (!Open(record))
-                        op.Result = Outcome::Closed;
-                    else if (op.Result == Outcome::Closed)
-                        op.Result = Outcome::Waiting;
-                }
-                report.Add(op);
-                needs.Add(kind == Service::Piste ? NeedOf(content.Raw(), record.Trail.Advertised.ToView()).OpenMm : 0);
+                report.Add(*op);
+                needs.Add(op->Kind == Service::Piste ? NeedOf(content.Raw(), record.Trail.Advertised.ToView()).OpenMm : 0);
             }
             auto rows = views.BeginPublish(kOperationsView, static_cast<u32>(report.Num()));
             if (!rows.IsValid())
@@ -570,11 +563,109 @@ namespace Kestrel::Snow
         }
     } // namespace
 
+    std::string_view Describe(Outcome outcome)
+    {
+        switch (outcome)
+        {
+            case Outcome::Waiting:
+                return "It waits for its next shift.";
+            case Outcome::Packed:
+                return "Groomed.";
+            case Outcome::Natural:
+                return "Left natural, as you ordered.";
+            case Outcome::Steep:
+                return "Parts of it were too steep to groom.";
+            case Outcome::NoShift:
+                return "The night shift ended before it was done.";
+            case Outcome::NoSnow:
+                return "There was no dry snow to groom.";
+            case Outcome::NoFunds:
+                return "There was no money to pay for it.";
+            case Outcome::Warm:
+                return "It is too warm to make snow.";
+            case Outcome::NoRun:
+                return "No open piste is within its reach.";
+            case Outcome::NoCoverage:
+                return "No open reservoir is within its reach.";
+            case Outcome::Dry:
+                return "The reservoir is empty.";
+            case Outcome::Producing:
+                return "Making snow.";
+            case Outcome::Stocked:
+                return "Collecting rain and melt water.";
+            case Outcome::Working:
+                return "Its crew works at night.";
+            case Outcome::Closed:
+                return Construction::Describe(Construction::Lifecycle::Red);
+            case Outcome::Locked:
+                return "It needs research first.";
+            case Outcome::Deep:
+                return "The snow is deep enough here.";
+            case Outcome::Count:
+                break;
+        }
+        return {};
+    }
+
+    std::string DescribeCover(RunCover cover, i32 snowMm, i32 openMm)
+    {
+        switch (cover)
+        {
+            case RunCover::Unmeasured:
+                return "Its snow is not measured yet.";
+            case RunCover::Open:
+                break;
+            case RunCover::Thin:
+                return std::format("It has {} of {} cm of packed snow where it is thinnest.", snowMm / 10, openMm / 10);
+            case RunCover::Count:
+                break;
+        }
+        return {};
+    }
+
+    std::string DescribeOpening(i32 days, bool guns)
+    {
+        if (days <= 0)
+            return guns ? "It rarely opens this season without snow guns." : "It rarely opens this season.";
+        const std::string_view sooner = guns ? ", or sooner with snow guns" : "";
+        if (days <= 3)
+            return std::format("It usually opens in a few days{}.", sooner);
+        // An estimate from average weather: beyond ten days to the nearest five.
+        return std::format("It usually opens in about {} days{}.", days <= 10 ? days : (days + 2) / 5 * 5, sooner);
+    }
+
+    bool HasGunResearch(const Scene& scene)
+    {
+        return Known(scene, "kestrel.tech.snow_guns");
+    }
+
+    std::optional<Operation> OperationOf(const Field& field, const Construction::Record& record)
+    {
+        const auto kind = KindOf(record);
+        if (kind == Service::None)
+            return std::nullopt;
+        auto op = Read(field, record, kind);
+        // A piste reports the last shift. Construction shows its current status.
+        if (kind != Service::Piste)
+        {
+            if (!Open(record))
+                op.Result = Outcome::Closed;
+            else if (op.Result == Outcome::Closed)
+                op.Result = Outcome::Waiting;
+        }
+        return op;
+    }
+
     i32 OutputPermille(f32 wetBulbC)
     {
         if (!std::isfinite(wetBulbC) || wetBulbC >= -2.0f)
             return 0;
         return static_cast<i32>(std::lround(1000.0f * std::min(1.0f, (-2.0f - wetBulbC) / 6.0f)));
+    }
+
+    bool WasGroomed(const Operation& operation)
+    {
+        return operation.Kind == Service::Piste && operation.Order != Priority::Natural && operation.Units > 0;
     }
 
     void Groom(Scene& scene, Field& field, const CalendarConfig& config, u64 close)
@@ -637,7 +728,7 @@ namespace Kestrel::Snow
         if (!unit)
             return;
         const auto records = Refresh(field, *site);
-        const bool unlocked = Known(scene, "kestrel.tech.snow_guns");
+        const bool unlocked = HasGunResearch(scene);
         if (unlocked)
             Supply(field, records, terrain, before, unit);
         for (i32 i = 0; i < records.Num(); ++i)

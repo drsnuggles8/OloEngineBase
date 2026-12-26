@@ -36,7 +36,7 @@ class FakeGitHub:
     def gh(self, *args, stdin=None):
         if args[0] == "api":
             path = args[1]
-            if path.endswith("/jobs"):
+            if path.endswith("/jobs?per_page=100"):
                 run_id = int(path.split("/")[-2])
                 return streak.json.dumps({"jobs": self.jobs_by_run.get(run_id, [])})
             if "/workflows/" in path:
@@ -49,10 +49,10 @@ class FakeGitHub:
         return ""
 
 
-def main(fake, *extra):
+def main(fake, *extra, judged=("--job", "windows", "--job", "linux")):
     out = io.StringIO()
     with patch.object(streak, "gh", fake.gh), redirect_stdout(out):
-        code = streak.main(["--repo", REPO, "--workflow", WORKFLOW, "--job", "windows", "--job", "linux",
+        code = streak.main(["--repo", REPO, "--workflow", WORKFLOW, *judged,
                             "--timeout-minutes", "360", "--threshold", "1", "--run-id", "9", *extra])
     return code, out.getvalue()
 
@@ -173,25 +173,27 @@ class MultiJobMainTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([w[:2] for w in fake.writes], [("label", "create"), ("issue", "create")])
 
-    def test_a_green_night_from_before_a_rename_ends_the_streak(self):
-        # Runs 2 and 1 predate the split into windows + linux: one job, "both".
-        fake = FakeGitHub({9: [job("windows", "failure", 200, "Run video tests"), job("linux", "success")],
-                           2: [job("both", "failure")],
-                           1: [job("both", "success")]},
-                          scheduled=[run(2), run(1, "success")])
-        code, out = main(fake, "--result", "failure", "--dry-run", "--legacy-job", "both")
+    def test_a_prefix_judges_every_shard_whatever_a_night_had(self):
+        # Three shards tonight, two on run 3, one job without a number on runs 2 and 1. The
+        # alert's own job never counts.
+        alert = job("Red-streak alert", "success")
+        fake = FakeGitHub({9: [job("lava 1/3", "success"), job("lava 2/3", "success"),
+                               job("lava 3/3", "failure", 200, "Run scenes"), alert],
+                           3: [job("lava 1/2", "failure"), job("lava 2/2", "success"), alert],
+                           2: [job("lava", "failure"), alert],
+                           1: [job("lava", "success"), alert]},
+                          scheduled=[run(3), run(2), run(1, "success")])
+        code, out = main(fake, "--result", "failure", "--dry-run", judged=("--job-prefix", "lava"))
         self.assertEqual(code, 0)
-        self.assertIn("2 red scheduled run(s) in a row", out)
+        self.assertIn("3 red scheduled run(s) in a row", out)
         self.assertIn("last green scheduled run: 2026-11-01", out)
+        self.assertIn("lava 3/3: Run scenes", out)
 
-    def test_without_the_legacy_name_the_old_green_night_does_not_count(self):
-        fake = FakeGitHub({9: [job("windows", "failure", 200, "Run video tests"), job("linux", "success")],
-                           2: [job("both", "failure")],
-                           1: [job("both", "success")]},
-                          scheduled=[run(2), run(1, "success")])
-        code, out = main(fake, "--result", "failure", "--dry-run")
-        self.assertEqual(code, 0)
-        self.assertIn("last green scheduled run: before the oldest", out)
+    def test_a_prefix_no_job_has_fails_the_step(self):
+        fake = FakeGitHub({9: [job("windows", "success")]}, scheduled=[])
+        code, out = main(fake, "--result", "success", judged=("--job-prefix", "lava"))
+        self.assertEqual(code, 1)
+        self.assertIn("no job named 'lava'", out)
 
     def test_a_job_name_that_no_longer_matches_fails_the_step(self):
         fake = FakeGitHub({9: [job("windows", "success"), job("linux (renamed)", "success")]}, scheduled=[])

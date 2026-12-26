@@ -88,7 +88,7 @@ to be, with three reference assets and the budgets' reasons, in the
    `Kestrel-Tests --gtest_filter=KestrelPisteSignsEvidence.*` with `OLO_KESTREL_SIGNS=vulkan` or `gl`, into
    `OloEditor/assets/tests/visual/signs/`. `OLO_KESTREL_SIGNS_COST=1` measures a
    thousand markers and 60 signposts instead, with and without all work for signs.
-5. Register the new models, the pictures they name and the library maps, or a packed game finds the pictures only on the PC that packed it. A new file's handle comes from its path, so two branches give it the same one.
+5. Register the new models, the pictures they name, the library maps and the maps of the start valley, or a packed game finds the pictures only on the PC that packed it. A new file's handle comes from its path, so two branches give it the same one.
    Git cannot merge the registry: take one side and join the other with `--merge`.
 
    ```powershell
@@ -243,7 +243,8 @@ the two cannot disagree:
 - `PerAssetRoots: [Models/]`: below it, no catch-all vouches for a file. Each asset folder (or
   file) has its own entry, so a downloaded model dropped into a new folder fails both checks
   until someone registers it under its real licence.
-- `PerFileRoots: [Materials/]`: the material library is one flat folder of shared maps, so a
+- `PerFileRoots: [Audio/, Materials/]`: a sound is registered file by file, so a downloaded
+  recording fails the check until it is. The material library is one flat folder of shared maps, so a
   folder entry would vouch for any texture dropped into it. Every file there has an entry naming
   it, so a new library map from `build_materials.py` needs its entry in the same commit (the hook
   fails the commit until it has one).

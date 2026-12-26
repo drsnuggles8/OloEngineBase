@@ -342,8 +342,14 @@ TEST_F(RuntimeAssetLoadCancelTest, UnhookedQueueCancelRaceNeverIntegrates)
         ASSERT_FALSE(m_Manager->IsAssetLoaded(kAudio)) << "iteration " << i << ": a cancelled load was integrated";
     }
 
-    ASSERT_TRUE(PumpUntil(*m_Manager, [this]
-                          { return Loads().AbandonedRunningCount == 0; }));
+    // Hundreds of loads can still be queued on a busy machine: the deadline is for the next one to
+    // finish, not for all of them.
+    for (auto left = Loads().AbandonedRunningCount; left > 0; left = Loads().AbandonedRunningCount)
+    {
+        ASSERT_TRUE(PumpUntil(*m_Manager, [this, left]
+                              { return Loads().AbandonedRunningCount < left; }))
+            << left << " cancelled loads never finished";
+    }
     m_Manager->SyncWithAssetThread();
     EXPECT_FALSE(m_Manager->IsAssetLoaded(kAudio));
 
