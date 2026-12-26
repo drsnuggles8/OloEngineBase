@@ -1491,6 +1491,25 @@ namespace Kestrel::Tests
         EXPECT_NE(guest.Day.Complaints & G::ReasonBit(G::Reason::Cold), 0);
     }
 
+    // From the base no run leads up to a full hut by a top station. Down there the guest still means to look again.
+    TEST_F(KestrelGuests, AColdGuestHoldsOutAwayFromTheFullHutToo)
+    {
+        StartWorld(*m_Scene);
+        (void)ThreeLifts(*m_Scene);
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut", 200.0f, 885.0f);
+        RunUntil(*m_Scene, At(9));
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
+        auto& guest = OneVisitor(*m_Scene);
+        guest.Where = 11;
+        guest.Day.Cold = G::Tuning::kChilled;
+        G::Ensure(*m_Scene).FoodPlaces.Add({ hut, 0, 30, 40 });
+        RunUntil(*m_Scene, At(9, 1));
+        ASSERT_EQ(guest.Day.FullLooks, 1u);
+        RunUntil(*m_Scene, At(9, 19));
+        EXPECT_GT(guest.Runs, 0u) << "it has come down";
+        EXPECT_EQ(guest.Leaving, G::Departure::None);
+    }
+
     // The terrace counts in the sun, without much wind, cold or snow. When it does not, 30 seats are left.
     TEST_F(KestrelGuests, TheTerraceIsOpenInGoodWeatherOnly)
     {

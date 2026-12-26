@@ -994,7 +994,7 @@ namespace Kestrel::Problems
         if (missed < Tuning::kManyWithoutSeat)
             return std::nullopt;
         Problem full = Make(Cause::NoSeats, Level::Warning, std::format("{} guests found no free seat today.", Grouped(missed)),
-                            "Build a second hut where they pass, or a restaurant.");
+                            "Build another hut where they pass, or a restaurant.");
         full.Weight = std::min<u64>(missed, 1'000);
         return full;
     }

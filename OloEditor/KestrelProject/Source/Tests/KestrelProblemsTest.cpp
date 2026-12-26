@@ -401,7 +401,7 @@ namespace Kestrel::Tests
         ExpectNamed(full, "full");
         EXPECT_EQ(full->What.ToView(), "is full at noon");
         EXPECT_EQ(full->Why.ToView(), "23 guests found no free seat today.");
-        EXPECT_TRUE(full->Helps.ToView().contains("second hut") && full->Helps.ToView().contains("restaurant"));
+        EXPECT_TRUE(full->Helps.ToView().contains("another hut") && full->Helps.ToView().contains("restaurant"));
     }
 
     TEST(KestrelProblemStates, EveryIdleBuildingIsNamed)

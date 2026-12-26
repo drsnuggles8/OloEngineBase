@@ -1187,13 +1187,6 @@ namespace Kestrel::Guests
             return nullptr;
         }
 
-        enum class Search : u8
-        {
-            Goes, // it has sat down, or skis there
-            Full, // there are places it could go to, and all of them are full
-            None  // there is none it can reach and get home from
-        };
-
         // Every place is full: it skis on and looks again later. Once a day it counts, at the nearest of them.
         void FindNoSeat(Context& context, Guest& guest, u64 at, u32 stop)
         {
@@ -1213,14 +1206,14 @@ namespace Kestrel::Guests
         // To the nearest place with a free seat that the guest reaches and gets home from (#2318). The
         // boards say where there is room, and it can be gone on arrival: then it goes on to one more
         // place, and not to a third. Nobody goes to and fro between full huts.
-        Search SeekService(Context& context, Guest& guest, u64 at, u32 node, u32 home, bool buy)
+        bool SeekService(Context& context, Guest& guest, u64 at, u32 node, u32 home, bool buy)
         {
             const auto& cache = context.Guests.Routing;
             const u32 tier = TierOf(guest.Skill);
             const auto& route = cache.Service[static_cast<i32>((tier - 1) * static_cast<u32>(cache.NodeIds.Num()) + node)];
             const u64 close = CloseOf(context.Config, at);
             if (!route.Building || at + Tuning::kBreak >= close)
-                return Search::None;
+                return false;
             const bool cold = guest.Day.Cold >= Tuning::kChilled;
             const bool here = route.Travel == 0 && GetsHome(cache, tier, home, node, at + Tuning::kBreak, close, Tuning::kReturnMarginSeconds);
             if (here)
@@ -1228,16 +1221,16 @@ namespace Kestrel::Guests
                 if (const auto seat = FreeSeat(context, node, at, cold))
                 {
                     Serve(context, guest, *seat, at, buy);
-                    return Search::Goes;
+                    return true;
                 }
             }
             // It looked a short while ago, and found this one full now.
             if (at < guest.Day.SeekSeatAt)
-                return Search::Full;
+                return false;
             if (here && guest.Day.SentOn)
             {
                 FindNoSeat(context, guest, at, node);
-                return Search::Full;
+                return false;
             }
             u32 full = here ? node : kUnreachable; // the nearest place without a seat
             const auto hasSeat = [&](u32 stop)
@@ -1271,12 +1264,11 @@ namespace Kestrel::Guests
                 if (here)
                     guest.Day.SentOn = 1;
                 StartSkiing(context, guest, *way, at);
-                return Search::Goes;
+                return true;
             }
-            if (full == kUnreachable)
-                return Search::None;
-            FindNoSeat(context, guest, at, full);
-            return Search::Full;
+            if (full != kUnreachable)
+                FindNoSeat(context, guest, at, full);
+            return false;
         }
 
         bool TakeBreak(Context& context, Guest& guest, u64 at, u32 node, u32 home)
@@ -1285,15 +1277,11 @@ namespace Kestrel::Guests
             const bool buy = !day.Ate && day.Hunger >= Tuning::kLunch && guest.Budget >= Tuning::kMealPrice;
             bool cold = day.Cold >= Tuning::kChilled;
             bool tired = day.Fatigue >= 6ull * guest.StaminaSeconds;
-            if ((buy || cold || tired) && !context.Guests.Routing.Service.IsEmpty())
-            {
-                const Search search = SeekService(context, guest, at, node, home, buy);
-                if (search == Search::Goes)
-                    return true;
-                // Somebody gets up soon: it holds out a while.
-                if (search == Search::Full && day.FullLooks < Tuning::kFullLooks)
-                    cold = tired = false;
-            }
+            if ((buy || cold || tired) && !context.Guests.Routing.Service.IsEmpty() && SeekService(context, guest, at, node, home, buy))
+                return true;
+            // Every place was full a short while ago, and somebody gets up soon: it holds out, wherever it is by now.
+            if (at < day.SeekSeatAt && day.FullLooks < Tuning::kFullLooks)
+                cold = tired = false;
             if (day.Hunger >= Tuning::kHungry)
             {
                 Complain(context.Guests, guest, Reason::Hunger, 240);
