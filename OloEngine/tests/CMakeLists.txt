@@ -456,6 +456,7 @@ add_executable(OloEngine-Tests
 		Rendering/OpenGLPipelineReadinessTest.cpp
 		Rendering/SkeletalDeformationContractTest.cpp
 		Rendering/GPUParticleCompactionTest.cpp
+		Rendering/GPUParticleWrapTest.cpp
 		Rendering/ShaderDebugDrawContractTest.cpp
 		Rendering/ShaderDebugDrawExpansionTest.cpp
 		Rendering/GPUOcclusionCullParityTest.cpp
@@ -472,6 +473,7 @@ add_executable(OloEngine-Tests
 		Atmosphere/AtmosphereSkyMathTest.cpp
 		Rendering/PropertyTests/AtmosphereVisualEvidenceTest.cpp
 		Rendering/PropertyTests/CloudGroundFadeEvidenceTest.cpp
+		Rendering/PropertyTests/WeatherPauseTest.cpp
 		Rendering/PropertyTests/SmallShadowEvidenceTest.cpp
 		Rendering/PropertyTests/TimeOfDaySkyEvidenceTest.cpp
 		Rendering/PropertyTests/DriftWeatherVisualEvidenceTest.cpp

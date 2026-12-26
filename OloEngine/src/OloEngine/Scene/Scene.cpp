@@ -2022,6 +2022,7 @@ namespace OloEngine
         m_SimulationTick = 0;
         m_FixedTimeAccumulator = 0.0f;
         m_SimulationTime = 0.0f;
+        m_WeatherPaused = false;
         // A fresh session must not inherit spawn/destroy requests queued by the
         // previous one (issue #643) — their UUIDs refer to a scene that no
         // longer exists, and applying them would spawn phantom entities into
@@ -6158,6 +6159,8 @@ namespace OloEngine
 
     void Scene::SimulateRuntimeStep(Timestep const ts)
     {
+        // One sample a step: a slow frame runs several to catch up (#2281).
+        OLO_PERF_SCOPE_AUTO("Scene::SimulateRuntimeStep");
         s_TickedFieldOwner = GetGPUSceneOwnerToken();
 
         // A Lua command can regenerate between two fixed ticks in a frame.
@@ -16275,7 +16278,7 @@ namespace OloEngine
                 {
                     m_AnimationClock = wallNow;
                 }
-                else if (!m_IsPaused)
+                else if (!m_IsPaused && !m_WeatherPaused)
                 {
                     m_AnimationClock += std::clamp(wallNow - m_AnimationClockWall, 0.0f, 0.1f);
                 }
@@ -19805,7 +19808,8 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        Renderer3D::SetWindPaused(m_IsPaused);
+        Renderer3D::SetWindPaused(m_IsPaused || m_WeatherPaused);
+        Renderer3D::SetWeatherPaused(m_IsPaused || m_WeatherPaused);
         // Before BeginScene: that is where the frame's jitter is decided (#1429).
         Renderer3D::RequestSceneTemporalResolve(CountGroomsNeedingTemporalResolve());
         Renderer3D::BeginScene(camera);
@@ -20390,6 +20394,7 @@ namespace OloEngine
 
         Renderer3D::EndScene();
         Renderer3D::SetWindPaused(false);
+        Renderer3D::SetWeatherPaused(false);
     }
 
     void Scene::RenderScene3D(Camera const& camera, const glm::mat4& cameraTransform)
@@ -20424,7 +20429,8 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        Renderer3D::SetWindPaused(m_IsPaused);
+        Renderer3D::SetWindPaused(m_IsPaused || m_WeatherPaused);
+        Renderer3D::SetWeatherPaused(m_IsPaused || m_WeatherPaused);
         {
             OLO_PERF_SCOPE_AUTO("Renderer3D::BeginScene");
             // Before BeginScene: that is where the frame's jitter is decided (#1429).
@@ -20478,6 +20484,7 @@ namespace OloEngine
 
         Renderer3D::EndScene();
         Renderer3D::SetWindPaused(false);
+        Renderer3D::SetWeatherPaused(false);
     }
 
     void Scene::RequestAdditionalView(const SceneViewRequest& request)

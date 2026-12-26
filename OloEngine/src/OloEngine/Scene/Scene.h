@@ -571,6 +571,19 @@ namespace OloEngine
         // and the UI input holds them there until a step has run and the mouse button is up:
         // a button held through the resume needs a fresh press to click (issue #1759).
         void SetPaused(bool paused);
+        // A game whose own clock stands while the scene runs (the player pauses time but still
+        // builds) holds the weather's picture too: clouds and their shadows, drifting fog,
+        // precipitation, the depth of the snow cover and its tracks, wakes, foam and spray, thrown-up
+        // snow, and what the wind moves (trees, grass, water). Presentation only, not saved; a
+        // paused scene holds it anyway (#2281).
+        void SetWeatherPaused(bool paused)
+        {
+            m_WeatherPaused = paused;
+        }
+        [[nodiscard]] bool IsWeatherPaused() const
+        {
+            return m_WeatherPaused;
+        }
         // True from a resume until a simulation step has run and the UI input has seen the
         // mouse button up since the resume, in either order (see SetPaused).
         [[nodiscard]] bool HoldsUIButtons() const
@@ -1908,6 +1921,7 @@ namespace OloEngine
         void UpdateRuntimeTick(Timestep ts);
         void UpdateRuntimeFixedTick(Timestep frameTs, f32 fixedDt);
         bool m_IsPaused = false;
+        bool m_WeatherPaused = false;
         bool m_PendingReload = false;
         // Profiler section spanning the current Play or Simulate session (0 = none).
         u32 m_SessionProfileSection = 0;

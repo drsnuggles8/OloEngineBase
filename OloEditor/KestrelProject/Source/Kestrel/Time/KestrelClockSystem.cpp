@@ -387,6 +387,8 @@ namespace Kestrel
         void PresentClockSystem(Scene& scene, Timestep ts)
         {
             KestrelClockComponent* clock = Clock::Find(scene);
+            // In a pause clouds, their shadows, snowfall and trees stand still (owner, 25 December 2026, #2281).
+            scene.SetWeatherPaused(clock && clock->Pacing.Speed == 0 && !clock->Pacing.Advancing && clock->Rate.DrivePace == kDriveOwnPace);
             if (!clock)
                 return;
             const CalendarConfig config = Clock::ConfigOf(*clock);

@@ -6,6 +6,7 @@
     "Estimated, not yet measured on a hosted runner since their frames were cut that day: AllPaths/SnowSurfaceEvidence (2,280 before), AllPaths/GroundMarkEvidence (190), AllPaths/TerrainDataOverlayEvidence (184), TiltedWaterEvidenceTest (94), AllPaths/FoliageLeafReliefEvidence (about 4,500, never reached on CI). FoliageTreeTableShaderTest (#2092, two compute dispatches) is an estimate too.",
     "The first suite of a shard's process also pays the renderer's cold start and the first shader compiles, tens of seconds on a slow runner.",
     "`shardOverheadSeconds`: the non-scene test steps of a shard's job. Shard 1 runs the L7 Vulkan suites and the raster-fallback step: the median of the same seven runs.",
+    "WeatherPauseTest (#2281) is an estimate until the gate measures it: 65.7 s for its four cases on local Windows lavapipe 26.2.0 beside AllPaths/TimeOfDaySkyEvidence at 83.4 s in the same run (weight 36).",
     "`together`: suites that must share a shard, as one unbroken run of the listing in this order. ShadowAtlasVisualEvidenceTest renders a Forward and a clustered (Forward+) case, and the groom suite measures the light after that and its own Deferred case (#1666)."
   ],
   "shardOverheadSeconds": {
@@ -115,6 +116,7 @@
     "VirtualShadowMapLocalSingleLightTest": 28,
     "VirtualShadowMapLocalVisualEvidenceTest": 9,
     "VirtualShadowMapVisualEvidenceTest": 21,
+    "WeatherPauseTest": 28,
     "WorldTextOrderTest": 2
   }
 }
