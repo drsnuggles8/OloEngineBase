@@ -231,6 +231,42 @@ namespace Kestrel::Tests
         }
     }
 
+    // Not through the people who stand before that place either, wherever somebody comes from (#2377).
+    TEST(LiftBoarding, TheWayToTheQueueGoesRoundThePeopleInIt)
+    {
+        for (const auto& [name, valley, summit] : Stations())
+        {
+            SCOPED_TRACE(name);
+            TArray<LB::Area> areas;
+            LB::AddAreas(valley, glm::vec2(0.0f), glm::vec2(0.0f, 1.0f), areas);
+            u32 round = 0;
+            for (const u32 ahead : { 6u, 20u, 60u })
+            {
+                const auto place = LB::QueuePlace(valley, ahead, static_cast<f32>(ahead), glm::vec2(0.5f)).At;
+                for (i32 angle = 0; angle < 360; angle += 10)
+                {
+                    const f32 radians = glm::radians(static_cast<f32>(angle));
+                    const glm::vec2 from = LB::StopBefore({ areas.GetData(), static_cast<sizet>(areas.Num()) }, glm::vec2(0.0f), { std::sin(radians), std::cos(radians) }, glm::vec2(0.5f));
+                    EXPECT_FALSE(std::ranges::any_of(areas, [&](const LB::Area& area)
+                                                     { return area.Contains(from); }))
+                        << "stops in the way, from " << angle;
+                    const auto way = LB::WayToQueue(valley, from, { place.x, place.z });
+                    round += way.Count > 2;
+                    for (f32 at = 0.0f; at < way.Length(); at += 0.1f)
+                    {
+                        const auto here = way.At(at).At;
+                        for (u32 other = 0; other < ahead; ++other)
+                        {
+                            const auto stands = LB::QueuePlace(valley, other, static_cast<f32>(other), glm::vec2(0.5f)).At;
+                            ASSERT_GT(Flat(here, stands), 0.4f) << "angle " << angle << ", place " << ahead << ", through " << other << ", " << at << " m along";
+                        }
+                    }
+                }
+            }
+            EXPECT_GT(round, 20u) << "control";
+        }
+    }
+
     // Whoever waits at the head stands on level snow, a ski's length of it before the ramp, or beside it
     // by more than the 0.15 m the skis are wide (#2332).
     TEST(LiftBoarding, NobodyInTheQueueHasTheirSkisInTheRamp)

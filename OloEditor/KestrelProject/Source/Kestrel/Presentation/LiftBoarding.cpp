@@ -953,108 +953,208 @@ namespace Kestrel::LiftBoarding
         return Leaving(plan, seats, seat, plan.ExitSeconds()).Place;
     }
 
+    namespace
+    {
+        // Something to go round, `Room` metres off and `Wide` metres round its corners.
+        struct Obstacle
+        {
+            Area Ground;
+            f32 Room = 0.0f;
+            f32 Wide = 0.0f;
+            f32 InFront = 0.0f; // metres of detour that are better than its two corners towards +z
+
+            [[nodiscard]] bool Holds(glm::vec2 at) const
+            {
+                Area wider = Ground;
+                wider.Bounds += glm::vec4(-Room, -Room, Room, Room);
+                return wider.Contains(at);
+            }
+        };
+
+        constexpr sizet kMostObstacles = 12;
+        constexpr f32 kNever = std::numeric_limits<f32>::max();
+
+        // The corners of the shortest way round `obstacles`, in order; empty when the straight line is free. Nothing
+        // when there is no way.
+        [[nodiscard]] bool ShortestRound(std::span<const Obstacle> obstacles, glm::vec2 from, glm::vec2 to, TArray<glm::vec2>& corners)
+        {
+            const auto blocked = [&](glm::vec2 a, glm::vec2 b)
+            { return std::ranges::any_of(obstacles, [&](const Obstacle& one)
+                                         { return one.Ground.Crosses(a, b, one.Room); }); };
+            if (!blocked(from, to))
+                return true;
+            struct Corner
+            {
+                glm::vec2 At{ 0.0f };
+                f32 Price = 0.0f;
+                f32 Best = kNever;
+                i32 Before = -1;
+                bool Done = false;
+            };
+            std::array<Corner, 4 * kMostObstacles> known{};
+            i32 count = 0;
+            for (const Obstacle& one : obstacles.first(std::min(obstacles.size(), kMostObstacles)))
+            {
+                const glm::vec4& box = one.Ground.Bounds;
+                const glm::vec2 right(one.Ground.Forward.y, -one.Ground.Forward.x);
+                for (u32 i = 0; i < 4; ++i)
+                {
+                    const f32 x = i % 2 ? box.z + one.Wide : box.x - one.Wide, z = i / 2 ? box.w + one.Wide : box.y - one.Wide;
+                    const glm::vec2 at = one.Ground.Origin + x * right + z * one.Ground.Forward;
+                    if (std::ranges::none_of(obstacles, [&](const Obstacle& other)
+                                             { return other.Holds(at); }))
+                        known[static_cast<sizet>(count++)] = { at, i / 2 ? one.InFront : 0.0f };
+                }
+            }
+            for (i32 i = 0; i < count; ++i)
+            {
+                if (!blocked(from, known[static_cast<sizet>(i)].At))
+                    known[static_cast<sizet>(i)].Best = glm::distance(from, known[static_cast<sizet>(i)].At) + known[static_cast<sizet>(i)].Price;
+            }
+            f32 best = kNever;
+            i32 last = -1;
+            for (;;)
+            {
+                i32 at = -1;
+                for (i32 i = 0; i < count; ++i)
+                {
+                    const Corner& corner = known[static_cast<sizet>(i)];
+                    if (!corner.Done && corner.Best < best && (at < 0 || corner.Best < known[static_cast<sizet>(at)].Best))
+                        at = i;
+                }
+                if (at < 0)
+                    break;
+                Corner& here = known[static_cast<sizet>(at)];
+                here.Done = true;
+                if (const f32 whole = here.Best + glm::distance(here.At, to); whole < best && !blocked(here.At, to))
+                {
+                    best = whole;
+                    last = at;
+                }
+                for (i32 i = 0; i < count; ++i)
+                {
+                    Corner& next = known[static_cast<sizet>(i)];
+                    if (const f32 length = here.Best + glm::distance(here.At, next.At) + next.Price; !next.Done && length < next.Best && length < best && !blocked(here.At, next.At))
+                    {
+                        next.Best = length;
+                        next.Before = at;
+                    }
+                }
+            }
+            if (last < 0)
+                return false;
+            for (i32 i = last; i >= 0; i = known[static_cast<sizet>(i)].Before)
+                corners.Add(known[static_cast<sizet>(i)].At);
+            std::ranges::reverse(corners);
+            return true;
+        }
+
+        constexpr f32 kBodyRoom = 0.3f; // half a person who stands or walks
+    } // namespace
+
     Way WayToQueue(const Valley& plan, glm::vec2 from, glm::vec2 to)
     {
-        const glm::vec4& built = plan.Footprint;
         const bool ramp = plan.Ramp.z > plan.Ramp.x;
         const glm::vec2 place = to;
-        constexpr f32 clear = 0.3f;     // nobody brushes the wall
-        constexpr f32 corner = 1.0f;    // and corners are taken this wide
-        constexpr f32 rampClear = 0.1f; // a ramp's bank is low at its edge, and the queue's head stands beside it
-        constexpr f32 rampCorner = 0.5f;
-        constexpr f32 inFront = 8.0f; // metres of detour that are better than crossing the line
-        const auto through = [](const glm::vec4& box, f32 room, glm::vec2 a, glm::vec2 b)
-        {
-            f32 enter = 0.0f, leave = 1.0f;
-            for (i32 axis = 0; axis < 2; ++axis)
-            {
-                const f32 low = box[axis] - room, high = box[axis + 2] + room;
-                const f32 way = b[axis] - a[axis];
-                if (std::abs(way) < 1e-6f)
-                {
-                    if (a[axis] <= low || a[axis] >= high)
-                        return false;
-                    continue;
-                }
-                const f32 one = (low - a[axis]) / way, other = (high - a[axis]) / way;
-                enter = std::max(enter, std::min(one, other));
-                leave = std::min(leave, std::max(one, other));
-            }
-            return enter < leave;
-        };
-        const auto blocked = [&](glm::vec2 a, glm::vec2 b)
-        { return through(built, clear, a, b) || (ramp && through(plan.Ramp, rampClear, a, b)); };
-        const auto holds = [](const glm::vec4& box, f32 room, glm::vec2 at)
-        { return at.x > box.x - room && at.y > box.y - room && at.x < box.z + room && at.y < box.w + room; };
+        const auto box = [](f32 x0, f32 z0, f32 x1, f32 z1)
+        { return Area{ glm::vec2(0.0f), glm::vec2(0.0f, 1.0f), { x0, z0, x1, z1 } }; };
+        std::array<Obstacle, kMostObstacles> all{};
+        sizet count = 0;
+        constexpr f32 inFront = 8.0f; // crossing the line below is worse than so much of a detour
+        // Nobody brushes the wall, and corners are taken wide. A ramp's bank is low at its edge, and the queue's
+        // head stands beside it.
+        all[count++] = { box(plan.Footprint.x, plan.Footprint.y, plan.Footprint.z, plan.Footprint.w), 0.3f, 1.0f, inFront };
+        if (ramp)
+            all[count++] = { box(plan.Ramp.x, plan.Ramp.y, plan.Ramp.z, plan.Ramp.w), 0.1f, 0.5f, inFront };
+        const sizet built = count;
         const auto within = [&](glm::vec2 at)
-        { return holds(built, clear, at) || (ramp && holds(plan.Ramp, rampClear, at)); };
+        { return std::ranges::any_of(std::span(all).first(built), [&](const Obstacle& one)
+                                     { return one.Holds(at); }); };
         for (f32 back = 0.0f; within(to) && back < 20.0f; back += 0.25f)
         {
             const auto gate = plan.Queue.At(back).At;
             if (!within({ gate.x, gate.z }))
                 to = { gate.x, gate.z };
         }
-        // Round each of them clockwise from behind on the left; the last two are in front.
-        std::array<glm::vec2, 8> corners{};
-        const auto round = [&corners](sizet first, const glm::vec4& box, f32 wide)
+        const auto add = [&](const Area& ground, f32 room, f32 wide)
         {
-            corners[first] = { box.x - wide, box.y - wide };
-            corners[first + 1] = { box.z + wide, box.y - wide };
-            corners[first + 2] = { box.z + wide, box.w + wide };
-            corners[first + 3] = { box.x - wide, box.w + wide };
+            const Obstacle one{ ground, room, wide, 0.0f };
+            // Whoever is among them already goes on from there.
+            if (count < all.size() && !one.Holds(from) && !one.Holds(to))
+                all[count++] = one;
         };
-        round(0, built, corner);
-        if (ramp)
-            round(4, plan.Ramp, rampCorner);
-        const sizet known = ramp ? 8 : 4;
-        // The shortest way over at most so many corners: by[n][at] is the shortest to corner `at` over n others.
-        constexpr sizet most = 4;
-        const sizet turns = ramp ? most : 2;
-        constexpr f32 never = std::numeric_limits<f32>::max();
-        std::array<std::array<f32, 8>, most> by{};
-        std::array<std::array<sizet, 8>, most> before{};
-        f32 best = never;
-        std::array<sizet, most> chosen{};
-        sizet used = 0;
-        for (sizet n = 0; n < turns && blocked(from, to); ++n)
+        // The people going up, and those who stand before that place. How far back it is follows from the place alone,
+        // so that the way stays the same while the queue moves on.
+        add(box(-plan.HalfGauge - 0.6f, plan.Footprint.w, plan.HalfGauge + 0.9f, plan.Footprint.w + 40.0f), kBodyRoom, 0.8f);
+        f32 behind = 0.0f, nearest = kNever;
+        for (u32 i = 0; i + 1 < plan.Queue.Count; ++i)
         {
-            for (sizet at = 0; at < known; ++at)
+            const glm::vec2 a(plan.Queue.Points[i].At.x, plan.Queue.Points[i].At.z), b(plan.Queue.Points[i + 1].At.x, plan.Queue.Points[i + 1].At.z);
+            const f32 f = std::clamp(glm::dot(place - a, b - a) / std::max(glm::dot(b - a, b - a), 1e-6f), 0.0f, 1.0f);
+            if (const f32 away = glm::distance(place, glm::mix(a, b, f)); away < nearest)
             {
-                const f32 price = at % 4 < 2 ? 0.0f : inFront;
-                by[n][at] = never;
-                if (n == 0 && !blocked(from, corners[at]))
-                    by[n][at] = glm::distance(from, corners[at]) + price;
-                for (sizet last = 0; n > 0 && last < known; ++last)
-                {
-                    if (last == at || by[n - 1][last] >= best)
-                        continue;
-                    const f32 length = by[n - 1][last] + glm::distance(corners[last], corners[at]) + price;
-                    if (length < by[n][at] && !blocked(corners[last], corners[at]))
-                    {
-                        by[n][at] = length;
-                        before[n][at] = last;
-                    }
-                }
-                if (by[n][at] >= best)
-                    continue;
-                if (const f32 length = by[n][at] + glm::distance(corners[at], to); length < best && !blocked(corners[at], to))
-                {
-                    best = length;
-                    used = n + 1;
-                    chosen[n] = at;
-                    for (sizet back = n; back > 0; --back)
-                        chosen[back - 1] = before[back][chosen[back]];
-                }
+                nearest = away;
+                behind = glm::mix(plan.Queue.Along[i], plan.Queue.Along[i + 1], f);
             }
         }
+        const f32 until = behind - 0.75f * kFileSpacing;
+        const f32 narrow = QueueDistance(plan, kWidenFrom), wide = std::max(QueueDistance(plan, kWidenTo), narrow + 0.1f);
+        for (u32 i = 0; i + 1 < plan.Queue.Count && plan.Queue.Along[i] < until; ++i)
+        {
+            const f32 ends = std::min(plan.Queue.Along[i + 1], until);
+            const glm::vec3 a = plan.Queue.Points[i].At;
+            const glm::vec3 b = glm::mix(a, plan.Queue.Points[i + 1].At, (ends - plan.Queue.Along[i]) / std::max(plan.Queue.Along[i + 1] - plan.Queue.Along[i], 1e-3f));
+            const f32 half = glm::mix(plan.HeadSpread, 1.5f * kFileWidth + kRowAside, Ease((ends - narrow) / (wide - narrow)));
+            add(box(std::min(a.x, b.x) - half, std::min(a.z, b.z), std::max(a.x, b.x) + half, std::max(a.z, b.z)), kBodyRoom, 0.7f);
+        }
+        TArray<glm::vec2> corners;
+        const auto round = std::span(all).first(count);
+        // Boxed in by the queue there is still the way round what is built.
+        if (!ShortestRound(round, from, to, corners))
+            (void)ShortestRound(round.first(built), from, to, corners);
         Way way;
         way.Add(Snow(from.x, from.y));
-        for (sizet i = 0; i < used; ++i)
-            way.Add(Snow(corners[chosen[i]].x, corners[chosen[i]].y));
+        for (i32 i = 0; i < std::min(corners.Num(), static_cast<i32>(way.Points.size()) - 3); ++i)
+            way.Add(Snow(corners[i].x, corners[i].y));
         way.Add(Snow(to.x, to.y));
         if (glm::distance(place, to) > 0.0f)
             way.Add(Snow(place.x, place.y));
         return way;
+    }
+
+    bool RoundAreas(std::span<const Area> areas, glm::vec2 from, glm::vec2 to, TArray<glm::vec2>& way)
+    {
+        std::array<Obstacle, kMostObstacles> all{};
+        sizet count = 0;
+        for (const Area& area : areas)
+        {
+            const Obstacle one{ area, kBodyRoom, 0.8f };
+            if (count < all.size() && !one.Holds(from) && !one.Holds(to))
+                all[count++] = one;
+        }
+        return ShortestRound(std::span(all).first(count), from, to, way);
+    }
+
+    glm::vec2 StopBefore(std::span<const Area> areas, glm::vec2 node, glm::vec2 towards, glm::vec2 look)
+    {
+        const f32 first = std::atan2(towards.x, towards.y) + 0.5f * (look.x - 0.5f);
+        const auto toward = [](f32 angle)
+        { return glm::vec2(std::sin(angle), std::cos(angle)); };
+        // From straight ahead to either side, nearer to the way they come first.
+        for (u32 turn = 0; turn < 24; ++turn)
+        {
+            const f32 angle = first + (turn % 2 ? -1.0f : 1.0f) * static_cast<f32>((turn + 1) / 2) * (kTwoPi / 24.0f);
+            const glm::vec2 way = toward(angle);
+            for (f32 radius = kRingInner + 1.5f * look.y; radius <= kRingOuter; radius += 0.5f)
+            {
+                const glm::vec2 at = node + radius * way;
+                const glm::vec2 comes = node + 24.0f * toward(first);
+                if (std::ranges::none_of(areas, [&](const Area& area)
+                                         { return area.Contains(at) || (!area.Contains(comes) && area.Crosses(comes, at)); }))
+                    return at;
+            }
+        }
+        return node + kRingOuter * toward(first);
     }
 
     bool Area::Contains(glm::vec2 world) const
@@ -1063,6 +1163,37 @@ namespace Kestrel::LiftBoarding
         const f32 z = glm::dot(offset, Forward);
         const f32 x = glm::dot(offset, glm::vec2(Forward.y, -Forward.x));
         return x > Bounds.x && z > Bounds.y && x < Bounds.z && z < Bounds.w;
+    }
+
+    bool Area::Crosses(glm::vec2 from, glm::vec2 to, f32 room) const
+    {
+        const glm::vec2 right(Forward.y, -Forward.x);
+        const glm::vec2 a(glm::dot(from - Origin, right), glm::dot(from - Origin, Forward)), b(glm::dot(to - Origin, right), glm::dot(to - Origin, Forward));
+        f32 enter = 0.0f, leave = 1.0f;
+        for (i32 axis = 0; axis < 2; ++axis)
+        {
+            const f32 low = Bounds[axis] - room, high = Bounds[axis + 2] + room;
+            const f32 way = b[axis] - a[axis];
+            if (std::abs(way) < 1e-6f)
+            {
+                if (a[axis] <= low || a[axis] >= high)
+                    return false;
+                continue;
+            }
+            const f32 one = (low - a[axis]) / way, other = (high - a[axis]) / way;
+            enter = std::max(enter, std::min(one, other));
+            leave = std::min(leave, std::max(one, other));
+        }
+        return enter < leave;
+    }
+
+    void AddSolids(const Valley& plan, glm::vec2 origin, glm::vec2 forward, TArray<Area>& areas)
+    {
+        const i32 first = areas.Num();
+        AddAreas(plan, origin, forward, areas);
+        // The queue is what reaches behind everything else there.
+        for (i32 i = first; i < areas.Num(); ++i)
+            areas[i].Bounds.y = std::max(areas[i].Bounds.y, plan.Queue.Points[0].At.z - kQueueSolid);
     }
 
     void AddAreas(const Valley& plan, glm::vec2 origin, glm::vec2 forward, TArray<Area>& areas)
@@ -1096,22 +1227,33 @@ namespace Kestrel::LiftBoarding
         areas.Add({ origin, forward, { std::min(turn.x, plan.Clear.x - 1.3f), std::min(turn.z, plan.Clear.z - 1.3f), plan.Clear.x + 1.3f, std::max(turn.z, plan.Clear.z + 1.3f) } });
     }
 
-    Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas)
+    Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas, std::optional<glm::vec2> from)
     {
         const f32 inner = areas.empty() ? kJunctionInner : kRingInner;
         const f32 outer = areas.empty() ? kJunctionOuter : kRingOuter;
-        Place out;
-        for (u32 attempt = 0; attempt < kPlaceTries; ++attempt)
+        const auto at = [&](u32 attempt)
         {
+            Place out;
             const f32 angle = kTwoPi * Unit(guest, 1 + 32ull * attempt);
             const f32 radius = glm::mix(inner, outer, Unit(guest, 2 + 32ull * attempt));
             out.Offset = { std::sin(angle) * radius, std::cos(angle) * radius };
             out.Yaw = std::remainder(angle + std::numbers::pi_v<f32> + 1.2f * (Unit(guest, 3) - 0.5f), kTwoPi);
-            const bool taken = std::ranges::any_of(areas, [&](const Area& area)
-                                                   { return area.Contains(node + out.Offset); });
-            if (!taken)
-                break;
+            return out;
+        };
+        std::optional<u32> clear; // the first of its places that at least is free
+        for (u32 attempt = 0; attempt < (from ? 6 * kPlaceTries : kPlaceTries); ++attempt)
+        {
+            const Place out = at(attempt);
+            const glm::vec2 stands = node + out.Offset;
+            if (std::ranges::any_of(areas, [&](const Area& area)
+                                    { return area.Contains(stands); }))
+                continue;
+            if (!from || std::ranges::none_of(areas, [&](const Area& area)
+                                              { return !area.Contains(*from) && area.Crosses(*from, stands); }))
+                return out;
+            if (!clear)
+                clear = attempt;
         }
-        return out;
+        return at(clear.value_or(kPlaceTries - 1));
     }
 } // namespace Kestrel::LiftBoarding

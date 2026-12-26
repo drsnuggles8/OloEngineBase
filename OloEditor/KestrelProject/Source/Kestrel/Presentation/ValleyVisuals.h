@@ -16,6 +16,7 @@
 
 #include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
+#include "Kestrel/Presentation/LiftBoarding.h"
 #include "Kestrel/Presentation/LookAhead.h"
 
 #include "OloEngine/Containers/Array.h"
@@ -128,6 +129,15 @@ namespace Kestrel::ValleyVisuals
         };
         std::vector<Cover> Covers;
         bool Built = false; // what stands there, on the ground as it is now
+
+        // A lift's valley station, for whoever walks there or away (GuestCrowd::Refresh).
+        struct Station
+        {
+            glm::vec2 At{ 0.0f };
+            glm::vec2 Stop{ 0.0f };                       // where their ways end, in sight of everybody's own place
+            OloEngine::TArray<LiftBoarding::Area> Solids; // what they go round
+        };
+        std::vector<Station> Stations;
 
         // The ways guests are on, by the places they join (Arrival::Pack).
         std::map<std::pair<u64, u64>, Track> Ways;

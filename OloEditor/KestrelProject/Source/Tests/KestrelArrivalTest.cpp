@@ -38,6 +38,7 @@
 #include <cmath>
 #include <format>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <set>
 #include <string>
@@ -1310,5 +1311,117 @@ namespace Kestrel::Tests
         EXPECT_GT(appeared, 10u);
         EXPECT_GT(vanished, 10u);
         EXPECT_GT(coaches, 0u);
+    }
+
+    // The owner, 26 December: people go through those who stand in the queue, and through the lift (#2377). Follows
+    // everybody drawn at First Descent's tow through a morning, noon and the evening.
+    TEST(KestrelArrival, NobodyGoesThroughTheLiftOrItsQueue)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        constexpr f32 kStep = 0.2f;
+        constexpr f32 kBodies = 0.4f; // two people nearer than that are in each other
+        struct Seen
+        {
+            glm::vec3 At{ 0.0f };
+            const G::Guest* Record = nullptr;
+        };
+        const auto does = [](const G::Guest* guest)
+        { return guest ? std::format("act {} errand {}", static_cast<u32>(guest->Act), static_cast<u32>(guest->About)) : std::string("unknown"); };
+        u64 inLift = 0, inEachOther = 0, looked = 0, most = 0;
+        std::map<std::string, u64> kinds;
+        for (const auto& [from, to] : { std::pair{ At(8, 45), At(9, 15) }, std::pair{ At(12, 0), At(12, 10) }, std::pair{ At(16, 0), At(16, 20) } })
+        {
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 }));
+            ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, from));
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
+            GC::ProxyWorld world;
+            world.Watching = true;
+            world.Cableways.Joining = &world.Ahead.Joining;
+            world.Cableways.ForecastSeconds = 65.0;
+            std::array<GC::BodyClips, GC::kMaxBodies> clips{};
+            for (auto& body : clips)
+                body.Duration.fill(1.0f);
+            GC::Frame previous, frame;
+            for (u32 i = 0; i < 20'000 && Clock::Now(scene) < to; ++i)
+            {
+                scene.OnUpdateRuntime(Timestep{ kStep });
+                const f64 now = GC::PresentationSeconds(scene);
+                LookAhead::Refresh(scene, world.Ahead);
+                LiftVisuals::Present(scene, world.Cableways, now, false);
+                GC::Refresh(scene, world);
+                (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
+                std::map<u64, const G::Guest*> records;
+                for (const auto& guest : G::Find(scene)->Present)
+                    records[guest.Id & ~Lifts::kGuestRiderBit] = &guest;
+                for (const auto& act : world.Ahead.Known())
+                {
+                    if (static_cast<f64>(act.At) <= now)
+                        records[act.After.Id & ~Lifts::kGuestRiderBit] = &act.After;
+                }
+                std::map<u64, Seen> seen;
+                for (const auto& body : frame.Members)
+                {
+                    for (const auto& member : body)
+                    {
+                        const auto record = records.find(member.StableID);
+                        if (member.StableID < GC::kAttendantIds)
+                            seen[member.StableID] = { scene.RebasedToAbsolute(glm::vec3(member.Transform[3])), record == records.end() ? nullptr : record->second };
+                    }
+                }
+                for (const auto& [record, line] : world.Cableways.Lines)
+                {
+                    const auto& valley = line.Bottom;
+                    const f32 cosine = std::cos(line.Yaw), sine = std::sin(line.Yaw);
+                    std::map<u64, Seen> close;
+                    for (const auto& [id, person] : seen)
+                    {
+                        const glm::vec3 offset = person.At - line.Stations[0].Origin;
+                        if (glm::length(glm::vec2(offset.x, offset.z)) > 60.0f)
+                            continue;
+                        close.emplace(id, person);
+                        const glm::vec2 here(offset.x * cosine - offset.z * sine, offset.x * sine + offset.z * cosine);
+                        const glm::vec4& box = valley.Footprint;
+                        if (here.x <= box.x || here.y <= box.y || here.x >= box.z || here.y >= box.w)
+                            continue;
+                        // Along the queue's head and the way to the carrier everybody goes there, and they ride away.
+                        f32 beside = std::numeric_limits<f32>::max();
+                        for (const auto* way : { &valley.Queue, &valley.Path })
+                        {
+                            for (f32 along = 0.0f; along < std::min(way->Length(), 12.0f); along += 0.1f)
+                                beside = std::min(beside, glm::distance(here, glm::vec2(way->At(along).At.x, way->At(along).At.z)));
+                        }
+                        if (beside < 0.7f || (here.y > valley.Mark.z - 0.5f && std::abs(here.x - valley.HalfGauge) < 1.0f))
+                            continue;
+                        ++kinds["in the lift: " + does(person.Record)];
+                        if (++inLift <= 12)
+                            ADD_FAILURE() << "guest " << id << " is in the station, at " << here.x << ", " << here.y << ", " << now << DoesWhat(scene, world, id);
+                    }
+                    looked += close.size();
+                    most = std::max<u64>(most, close.size());
+                    for (auto one = close.begin(); one != close.end(); ++one)
+                    {
+                        for (auto other = std::next(one); other != close.end(); ++other)
+                        {
+                            const glm::vec3 apart = one->second.At - other->second.At;
+                            if (std::abs(apart.y) > 1.2f || glm::length(glm::vec2(apart.x, apart.z)) >= kBodies)
+                                continue;
+                            const std::string a = does(one->second.Record), b = does(other->second.Record);
+                            ++kinds["in each other: " + std::min(a, b) + " and " + std::max(a, b)];
+                            if (++inEachOther <= 12)
+                                ADD_FAILURE() << "guests " << one->first << " and " << other->first << " are in each other at " << now << DoesWhat(scene, world, one->first) << DoesWhat(scene, world, other->first);
+                        }
+                    }
+                }
+                std::swap(previous, frame);
+            }
+        }
+        std::cout << "[Solid] looked at " << looked << " people, " << most << " at once: " << inLift << " in the lift, " << inEachOther << " in each other\n";
+        for (const auto& [kind, count] : kinds)
+            std::cout << "[Solid] " << count << " x " << kind << "\n";
+        EXPECT_EQ(inLift, 0u);
+        EXPECT_EQ(inEachOther, 0u);
+        EXPECT_GT(most, 20u) << "control: a queue to go round";
     }
 } // namespace Kestrel::Tests
