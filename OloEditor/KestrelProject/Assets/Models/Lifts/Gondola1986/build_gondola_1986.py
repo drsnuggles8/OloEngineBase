@@ -27,6 +27,18 @@ def doors(opened: float) -> art.Builder:
     return b
 
 
+def past_tower(z: float, swing: float = 0.0) -> art.Builder:
+    """A cabin on the rope `z` metres before a tower, swung `swing` degrees towards it: for touching.py against `made(gondola.tower)`."""
+    import math
+
+    b = art.Builder(finish=True)
+    a = math.radians(swing)
+    b.push_axes((-gondola.q.HALF, gondola.q.TOWER_ROPE, z), (math.cos(a), math.sin(a), 0), (-math.sin(a), math.cos(a), 0))
+    gondola.cabin(b)
+    b.pop()
+    return b
+
+
 def without_doors() -> art.Builder:
     """The cabin but for its two leaves: for Tools/ArtPipeline/dry/touching.py, which proves that they can slide."""
     b = art.Builder(finish=True)

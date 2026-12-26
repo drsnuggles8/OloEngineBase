@@ -29,7 +29,7 @@ A cabin's way through a station, in the station's own frame (at the top z and x 
 | Rope and wheel in the station | 4.40 m, level as far as z = 16.5; its axis at z = 0. **The wheel's radius is 2.42 m, less than half the gauge**: the rope runs out to x = ±2.6 as far as z = 16.5, so that a grip on the rail passes the rim. The bend is not round the wheel but 5 m behind it |
 | Cabin at rest | hangs plumb under the grip, turns with the rail in the bend, door side (-X) always outside |
 | Doors | two leaves, `leaf(way, opened)`: each comes out by 0.085 m in the first fifth of its way, then slides 0.390 m along z. Open from 0.5 to 2 m after the chain begins, shut again before it ends. Tested at eleven positions with `dry/touching.py`: they touch nothing |
-| Skis | four pairs stand upright in each box, 0.05 m over its floor: box floor y = -4.175, four wells at 0.128 m along z (`SKI_CELLS`) about z = ±0.282 shut and ±0.672 open, x = -1.07; 0.085 further out when open. A long slot before and one behind the wells take a wide board |
+| Skis | four pairs stand upright in each box, 0.05 m over its floor: box floor y = -4.175, four wells at 0.148 m along z (`SKI_CELLS`) about z = ±0.325 shut and ±0.715 open, x = -1.08; 0.085 further out when open. A long slot before and one behind the wells take a wide board |
 | Seats | y = -3.71; hips at z = ±0.72, looking at one another; x = -0.69, -0.23, 0.23, 0.69 |
 | Cabin's floor | y = -4.15; in the station 0.25 m over the ground and 0.13 m over the platform. The cabin's lowest edge passes **0.15 m over the ground**: the deck under the hood must stay free of snow |
 | Platform | 0.12 m over the ground from 3.44 m beside the middle, under the cabins' sills, to the walls; the ski boxes pass 0.05 m over it, ramps at both doorways |
@@ -39,13 +39,14 @@ A cabin's way through a station, in the station's own frame (at the top z and x 
 | Ways | `Gondola1986Valley` and `Gondola1986Top` in [station_ways.json](../../../../Tools/ArtPipeline/station_ways.json) |
 
 A cabin was sent through the station every 1.4 m with `touching.py` (`cabins(s)` in the stations' script): it touches nothing but the rail it rolls on.
+Past a tower it is free hanging plumb and swung 6 degrees inwards (`past_tower(z, swing)` in the cabin's script); at 11 degrees the arm meets the wheels' rockers, so the game must not swing it further than 6.
 
 **What moves and is still part of the model:** door leaves with their ski boxes, wheel, tyres, chain. The cabin has four materials (two sheets, glass, snow); the game draws carriers in batches of one, as the
 hooded chair of 1981 already asks it to change.
 
 ## Own design and what is reasoned
 
-No maker's form, badge or name (D-009). Ours: the body's curve, red with a cream band and roof, one fender all round, the hall, all lettering.
+No maker's form, badge or name (D-009). Ours: the body's curve, red with a white band and roof, one fender all round, the hall, all lettering.
 **Reasoned**, no source shows it: the cabin's exact size for 1986 (between the six-seater of 1984 and an eight-seater of 2005), 0.3 m/s and the 3.6 m between cabins (so that they pass each other in the bend), 5.2 m from rope
 to rope, the wheel's 2.42 m, all sizes of doorway, box, bench and columns (measured on photographs against the people in them), the ram's place, the attendant's cabin inside the hall (the fast chairlift's).
 
