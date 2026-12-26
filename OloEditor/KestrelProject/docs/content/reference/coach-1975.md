@@ -41,7 +41,8 @@ were compared for what they share; none is followed, and no maker's form, badge 
 
 - **Own face:** two halves of a windscreen under a visor that is part of the roof; four round lamps in pairs, each pair in an upright dark oblong; between them a plain panel with one bright bar. No grille with a badge in its middle.
 - **Side:** six wide panes and a short slanting one behind the door; ribbed bright metal sheet between the wheels, on the flaps of the hold.
-- **Paint:** cream, a broad brown band and a narrow orange one under the windows, straight from front to tail. `BERGLAND REISEN`, an invented firm.
+- **Paint:** cream, a broad brown band and a narrow orange one under the windows, straight from front to tail. `ANNA FAHRT REISEN`, an invented firm; the name is a pun on *Anfahrt*,
+  the journey there. Other languages get a pun of their own later, so the lettering is a cell of the coach's own paint map and nothing in the mesh: another language is another map.
 - **Parts to move:** the door, two flaps of the hold on the right, the wheels. States: bare, after a night's snow, and what lies in the hold (skis and cases) as a part of its own.
 
 **Not to be mixed up with the ski bus** of the same years, which is made on another branch: that is a town bus with a floor at 0.90 m, two wide doors, five panes a side, a rack for skis along its flank and stripes that climb
