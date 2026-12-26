@@ -315,7 +315,7 @@ namespace Kestrel
                 return "";
             if (days < 0.5f)
                 return "Sheltered: the wind hardly ever stops it";
-            int whole = (int)Math.Round(days);
+            int whole = (int)(days + 0.5f);
             // A winter's own number only where it is far from the usual one.
             string windy = most >= whole + 3 ? $", up to {most} in a windy one" : "";
             return $"The wind stops it on about {whole} {(whole == 1 ? "day" : "days")} a winter{windy}";
