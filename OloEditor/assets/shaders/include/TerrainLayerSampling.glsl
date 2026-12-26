@@ -365,9 +365,10 @@ float oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, vec3 
         // edge of a coarse map would lean over a strip as wide as its texels. A
         // coarser map also takes a longer step below. Give it the lean of the
         // step the terrain's own map would take, or its crowns look like scales.
+        // From the side they do even then, with no single trees before them: fade it out.
         float footprintUV = max(length(c.TopDx), length(c.TopDy));
         float lean = max(footprintUV, 1.0 / OLO_FOREST_MAP_SIZE) / max(footprintUV, 1.0 / max(mapSize, 1.0));
-        float resolved = mix(1.0, smoothstep(0.25, 0.8, cell) * lean, u_TerrainMacroParams.w);
+        float resolved = mix(1.0, smoothstep(0.25, 0.8, cell) * lean * smoothstep(0.1, 0.5, facing), u_TerrainMacroParams.w);
         if (blend > 0.01 && resolved > 0.0)
         {
             float stepUV = max(1.0 / max(mapSize, 1.0), max(length(c.TopDx), length(c.TopDy)));
