@@ -106,6 +106,7 @@
     "ShaderPackLiveLibrary": 1,
     "ShadowAtlasBiasEvidenceTest": 2,
     "ShadowAtlasVisualEvidenceTest": 2,
+    "ShadowCasterLODScene": 150,
     "SkierPreviewEvidence": 46,
     "SkinMemoryEvidence": 2,
     "SnowRecoveryEvidence": 64,

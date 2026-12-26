@@ -35,6 +35,10 @@
 // and LOD-selected frames of criterion 3, the pair a human has to compare.
 // MultiSubmeshLOD_<Backend>_<Path>_L<n>.png (#1927) — every level of a
 // two-material subject from one close camera, for cracks and material swaps.
+// ShadowCasterLOD_<Backend>_<Path>_{Full,Levels,NoShadow}.png (#2196) — the same
+// shadows cast by the closest level everywhere and by one level per cascade.
+// ShadowCasterLODCached_<Backend>_<Path>_{Levels,Rebuild,Full,NoShadow,Step,
+// StepRebuild}.png (#2196) — the same with the cascade cache on (the default).
 //
 // Classification: L8 / integration (full GL pipeline through the real Scene
 // render path, RGBA8 readback + PNG). SKIPs cleanly without a GL 4.6 context.
@@ -48,8 +52,10 @@
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Asset/Interchange/MeshImporter.h"
 #include "OloEngine/Asset/Interchange/MeshImporterRegistry.h"
+#include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Debug/RenderGraphDebugRuntime.h"
+#include "OloEngine/Renderer/Debug/RendererProfiler.h"
 #include "OloEngine/Renderer/LOD.h"
 #include "OloEngine/Task/NamedThreads.h"
 #include "OloEngine/Renderer/Material.h"
@@ -64,10 +70,13 @@
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
+#include "OloEngine/Renderer/Shadow/CascadeShadowCache.h"
+#include "OloEngine/Renderer/Shadow/ShadowMap.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Utils/PlatformUtils.h"
 #include "TestRenderBackend.h"
 #include "TestTempDir.h"
 #include "TestPaths.h"
@@ -808,6 +817,134 @@ namespace OloEngine::Tests
         Entity m_Subject;
     };
 
+    // ShadowCasterLODScene (#2196): four of the two-material subjects standing on the ground, from
+    // 8 to 110 m away, so their shadows lie in every cascade. The camera sees subject and shadow meet.
+    class ShadowCasterLODScene : public MultiSubmeshLODScene
+    {
+      protected:
+        void BuildScene() override
+        {
+            ASSERT_NO_FATAL_FAILURE(MultiSubmeshLODScene::BuildScene());
+            for (auto e : GetScene().GetAllEntitiesWith<CameraComponent>())
+            {
+                Entity camera{ e, &GetScene() };
+                auto& transform = camera.GetComponent<TransformComponent>();
+                transform.Translation = { 0.0f, 9.0f, 0.0f };
+                transform.SetRotationEuler(glm::vec3(-0.22f, 0.0f, 0.0f));
+                camera.GetComponent<CameraComponent>().Camera.SetPerspectiveFarClip(400.0f);
+            }
+            for (auto e : GetScene().GetAllEntitiesWith<DirectionalLightComponent>())
+            {
+                auto& light = Entity{ e, &GetScene() }.GetComponent<DirectionalLightComponent>();
+                light.m_Direction = glm::normalize(glm::vec3(0.8f, -0.6f, -0.1f)); // long shadows to the right
+                light.m_CastShadows = true;
+                light.m_MaxShadowDistance = 160.0f;
+            }
+            if (Entity ground = GetScene().FindEntityByName("Ground"))
+            {
+                auto& transform = ground.GetComponent<TransformComponent>();
+                transform.Translation = { 0.0f, -0.25f, -100.0f };
+                transform.Scale = { 400.0f, 0.5f, 400.0f };
+            }
+            m_Subject.GetComponent<TransformComponent>().Translation = { -2.0f, 1.0f, -14.0f };
+            for (const auto& [x, z, scale] : { std::array{ -5.0f, -32.0f, 2.0f }, std::array{ -11.0f, -65.0f, 4.0f },
+                                               std::array{ -18.0f, -110.0f, 6.0f } })
+            {
+                Entity subject = GetScene().CreateEntity("FarSubject");
+                subject.AddComponent<MeshComponent>(m_SubjectSource);
+                auto& transform = subject.GetComponent<TransformComponent>();
+                transform.Translation = { x, scale, z };
+                transform.Scale = glm::vec3(scale);
+                subject.AddComponent<LODGroupComponent>().m_LODGroup = m_Group;
+            }
+        }
+
+        void SetSunCastsShadows(bool casts)
+        {
+            for (auto e : GetScene().GetAllEntitiesWith<DirectionalLightComponent>())
+            {
+                Entity{ e, &GetScene() }.GetComponent<DirectionalLightComponent>().m_CastShadows = casts;
+            }
+        }
+
+        void SetFirstCascade(f32 metres)
+        {
+            for (auto e : GetScene().GetAllEntitiesWith<DirectionalLightComponent>())
+            {
+                Entity{ e, &GetScene() }.GetComponent<DirectionalLightComponent>().m_FirstCascadeDistance = metres;
+            }
+        }
+
+        // The triangle count of the level each subject casts with into each CACHED cascade of the last
+        // frame, subject by subject; 0 for the mesh itself.
+        std::vector<u32> CachedCascadeLevels()
+        {
+            const ShadowMap& shadowMap = Renderer3D::GetShadowMap();
+            std::array<f32, ShadowMap::MAX_CSM_CASCADES> texels{};
+            for (u32 cascade = 0; cascade < ShadowMap::MAX_CSM_CASCADES; ++cascade)
+            {
+                texels[cascade] = shadowMap.GetCascadeTexelWorldSize(cascade);
+            }
+            u32 const cachedMask = shadowMap.GetCachedCascadeMask();
+            std::vector<u32> result;
+            for (auto e : GetScene().GetAllEntitiesWith<LODGroupComponent>())
+            {
+                Entity subject{ e, &GetScene() };
+                const ShadowCasterLevels levels =
+                    SelectShadowCasterLevels(m_SubjectSource, subject.GetComponent<TransformComponent>().GetTransform(),
+                                             &subject.GetComponent<LODGroupComponent>().m_LODGroup, texels, cachedMask);
+                for (u32 cascade = 0; cascade < ShadowMap::MAX_CSM_CASCADES; ++cascade)
+                {
+                    u32 const bit = 1u << cascade;
+                    if ((cachedMask & bit) == 0u)
+                    {
+                        continue;
+                    }
+                    u32 triangles = 0;
+                    for (u32 entry = 1; entry < levels.Count; ++entry)
+                    {
+                        if ((levels.Entries[entry].CascadeMask & bit) != 0u)
+                        {
+                            triangles = static_cast<u32>(levels.Entries[entry].Level->GetMeshSource()->GetIndices().Num() / 3);
+                        }
+                    }
+                    result.push_back(triangles);
+                }
+            }
+            return result;
+        }
+
+        // The mesh casters the static layers hold when every one of them rests: the ground, and each
+        // subject's submeshes once per level its `cachedCascades` take (`levels`, of CachedCascadeLevels).
+        // The renderer submits more, which rest in no layer: the mesh itself, for the local lights, and
+        // the level of an uncached cascade.
+        u32 RestingCasters(const std::vector<u32>& levels, u32 cachedCascades) const
+        {
+            u32 distinct = 0;
+            for (sizet i = 0; i < levels.size(); ++i)
+            {
+                auto const subject = levels.begin() + static_cast<std::ptrdiff_t>(i - i % cachedCascades);
+                auto const here = levels.begin() + static_cast<std::ptrdiff_t>(i);
+                distinct += std::find(subject, here, levels[i]) == here ? 1u : 0u;
+            }
+            return 1u + distinct * static_cast<u32>(m_SubjectSource->GetSubmeshes().Num());
+        }
+
+        // Triangles of the mesh casters drawn into the directional cascades in the last frame.
+        static u64 CascadeTriangles()
+        {
+            u64 triangles = 0;
+            for (const auto& record : RendererProfiler::GetInstance().GetInstancedDrawRecords())
+            {
+                if (record.m_Source.ToView().starts_with("Shadow CSM"))
+                {
+                    triangles += static_cast<u64>(record.m_IndexCount / 3) * record.m_InstanceCount;
+                }
+            }
+            return triangles;
+        }
+    };
+
     // Distinct meshes prevent ordinary instancing. At the far cut their two
     // materials should need two draws, still with three distinct picking IDs.
     class FarFieldLODScene : public AutoMeshLODScene
@@ -1226,6 +1363,203 @@ namespace OloEngine::Tests
         }
     }
 
+    // #2196: a caster draws into each cascade with a level whose error is under half a texel of it.
+    // The picture must stay the one the closest level casts, on every path, with fewer triangles.
+    // The cached cascades are off: a cached layer would keep the shadows of the arm before.
+    TEST_F(ShadowCasterLODScene, OneLevelPerCascadeCastsTheClosestLevelsShadow)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& profiler = RendererProfiler::GetInstance();
+        struct Restore
+        {
+            RenderingPath Path = Renderer3D::GetRendererSettings().Path;
+            bool FullDetail = Levers::ShadowCasterFullDetail();
+            Levers::Tristate Cache = Levers::CsmStaticCache();
+            bool Recording = RendererProfiler::GetInstance().IsRecordingInstancedDraws();
+            Restore() = default;
+            Restore(const Restore&) = delete;
+            Restore& operator=(const Restore&) = delete;
+            ~Restore()
+            {
+                Levers::SetShadowCasterFullDetail(FullDetail);
+                Levers::SetCsmStaticCache(Cache);
+                RendererProfiler::GetInstance().SetRecordInstancedDraws(Recording);
+                Renderer3D::GetRendererSettings().Path = Path;
+                Renderer3D::ApplyRendererSettings();
+            }
+        } const restore;
+        Levers::SetCsmStaticCache(Levers::Tristate::Off);
+        profiler.SetRecordInstancedDraws(true);
+
+        for (const auto& [path, pathName] : { std::pair{ RenderingPath::Forward, "Forward" },
+                                              std::pair{ RenderingPath::ForwardPlus, "ForwardPlus" },
+                                              std::pair{ RenderingPath::Deferred, "Deferred" } })
+        {
+            SCOPED_TRACE(pathName);
+            Renderer3D::GetRendererSettings().Path = path;
+            Renderer3D::ApplyRendererSettings();
+
+            u32 w = 0;
+            u32 h = 0;
+            auto capture = [&](const char* arm, std::vector<u8>& frame)
+            {
+                RunFrames(4);
+                ASSERT_TRUE(ReadbackComposite(frame, w, h));
+                WriteEvidence(TestRenderBackend::EvidenceName("ShadowCasterLOD") + pathName + "_" + arm, frame, w, h);
+            };
+            std::vector<u8> full;
+            Levers::SetShadowCasterFullDetail(true);
+            ASSERT_NO_FATAL_FAILURE(capture("Full", full));
+            u64 const fullTriangles = CascadeTriangles();
+
+            std::vector<u8> levels;
+            Levers::SetShadowCasterFullDetail(false);
+            ASSERT_NO_FATAL_FAILURE(capture("Levels", levels));
+            u64 const levelTriangles = CascadeTriangles();
+
+            std::vector<u8> unshadowed;
+            SetSunCastsShadows(false);
+            ASSERT_NO_FATAL_FAILURE(capture("NoShadow", unshadowed));
+            SetSunCastsShadows(true);
+
+            f32 const shadowed = FractionChanged(full, unshadowed, 24);
+            f32 const changed = FractionChanged(full, levels, 24);
+            std::cout << "[ shadow LOD ] " << pathName << ": " << fullTriangles << " cascade triangles at the closest level, "
+                      << levelTriangles << " with a level per cascade; " << (shadowed * 100.0f) << "% of the frame in shadow, "
+                      << (changed * 100.0f) << "% changed\n";
+            ASSERT_GT(shadowed, 0.01f) << "no shadow in the frame, so the comparison is vacuous";
+            ASSERT_GT(fullTriangles, 0u) << "the shadow pass's draws were not recorded";
+            EXPECT_LT(levelTriangles * 2, fullTriangles) << "the coarse cascades still draw the closest level";
+            // A shadow edge may move by half a texel. A hole, a detached shadow or a missing caster moves
+            // whole parts of the shadow.
+            EXPECT_LT(changed, shadowed * 0.03f) << "the level's shadow is not the closest level's";
+        }
+    }
+
+    // #2196 with the cascade cache on, which is the default. The levels' casters rest in the static layers:
+    // a steady frame redraws none, and is the frame that redraws every layer, byte for byte. Then the
+    // first cascade grows, as it does with the camera's height over the terrain (#2215). Casters take other
+    // levels, in the frame that redraws the layers anyway, and the next frame redraws nothing again.
+    TEST_F(ShadowCasterLODScene, TheCachedCascadesHoldTheLevelsAndRedrawOnceWhenACascadeGrows)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        struct Restore
+        {
+            RenderingPath Path = Renderer3D::GetRendererSettings().Path;
+            bool FullDetail = Levers::ShadowCasterFullDetail();
+            Levers::Tristate Cache = Levers::CsmStaticCache();
+            bool Rebuild = Levers::CsmStaticCacheRebuildEveryFrame();
+            Restore() = default;
+            Restore(const Restore&) = delete;
+            Restore& operator=(const Restore&) = delete;
+            ~Restore()
+            {
+                Levers::SetShadowCasterFullDetail(FullDetail);
+                Levers::SetCsmStaticCache(Cache);
+                Levers::SetCsmStaticCacheRebuildEveryFrame(Rebuild);
+                Time::ClearMockTime();
+                Renderer3D::GetRendererSettings().Path = Path;
+                Renderer3D::ApplyRendererSettings();
+            }
+        } const restore;
+        Time::SetMockTime(5.0f);
+        constexpr u32 kStaticAfter = 3;
+        constexpr f32 kNearCascade = 5.0f;
+        constexpr f32 kGrownCascade = 40.0f;
+        ShadowSettings settings = Renderer3D::GetShadowMap().GetSettings(); // the fixture restores them
+        settings.CascadeCache = CascadeCacheSettings{};
+        settings.CascadeCache.StaticAfterFrames = kStaticAfter;
+        Renderer3D::GetShadowMap().SetSettings(settings);
+
+        for (const auto& [path, pathName] : { std::pair{ RenderingPath::Forward, "Forward" },
+                                              std::pair{ RenderingPath::ForwardPlus, "ForwardPlus" },
+                                              std::pair{ RenderingPath::Deferred, "Deferred" } })
+        {
+            SCOPED_TRACE(pathName);
+            Renderer3D::GetRendererSettings().Path = path;
+            Renderer3D::ApplyRendererSettings();
+
+            u32 w = 0;
+            u32 h = 0;
+            auto capture = [&](const char* name, std::vector<u8>& frame)
+            {
+                ASSERT_TRUE(ReadbackComposite(frame, w, h));
+                WriteEvidence(TestRenderBackend::EvidenceName("ShadowCasterLODCached") + pathName + "_" + name, frame, w, h);
+            };
+            // One uncached frame, so the static layers are drawn by this arm, then until all casters rest.
+            auto rest = [&](bool fullDetail, bool rebuildEveryFrame)
+            {
+                SetFirstCascade(kNearCascade);
+                Levers::SetShadowCasterFullDetail(fullDetail);
+                Levers::SetCsmStaticCacheRebuildEveryFrame(rebuildEveryFrame);
+                Levers::SetCsmStaticCache(Levers::Tristate::Off);
+                RunFrames(1);
+                Levers::SetCsmStaticCache(Levers::Tristate::On);
+                Renderer3D::ResetFrameSequences();
+                RunFrames(kStaticAfter + 4);
+            };
+
+            std::vector<u8> unshadowed;
+            SetSunCastsShadows(false);
+            rest(false, false);
+            ASSERT_NO_FATAL_FAILURE(capture("NoShadow", unshadowed));
+            SetSunCastsShadows(true);
+            std::vector<u8> full;
+            rest(true, false);
+            ASSERT_NO_FATAL_FAILURE(capture("Full", full));
+
+            // The reference: every layer redrawn every frame, through the same frames.
+            std::vector<u8> rebuilt;
+            std::vector<u8> grownRebuilt;
+            rest(false, true);
+            ASSERT_NO_FATAL_FAILURE(capture("Rebuild", rebuilt));
+            SetFirstCascade(kGrownCascade);
+            RunFrames(1);
+            ASSERT_NO_FATAL_FAILURE(capture("StepRebuild", grownRebuilt));
+
+            std::vector<u8> levels;
+            rest(false, false);
+            const CascadeShadowCache::Stats steady = Renderer3D::GetCascadeCacheStats();
+            std::vector<u32> const steadyLevels = CachedCascadeLevels();
+            ASSERT_NO_FATAL_FAILURE(capture("Levels", levels));
+            std::vector<u8> grown;
+            SetFirstCascade(kGrownCascade);
+            RunFrames(1);
+            const CascadeShadowCache::Stats change = Renderer3D::GetCascadeCacheStats();
+            std::vector<u32> const grownLevels = CachedCascadeLevels();
+            ASSERT_NO_FATAL_FAILURE(capture("Step", grown));
+            RunFrames(1);
+            const CascadeShadowCache::Stats after = Renderer3D::GetCascadeCacheStats();
+
+            f32 const shadowed = FractionChanged(full, unshadowed, 24);
+            f32 const changed = FractionChanged(full, levels, 24);
+            std::cout << "[ shadow LOD ] " << pathName << " cached: " << (shadowed * 100.0f) << "% of the frame in shadow, "
+                      << (changed * 100.0f) << "% changed by the levels; levels per cached cascade " << HistogramString(steadyLevels)
+                      << " -> " << HistogramString(grownLevels) << "; casters in the static layers " << steady.StaticMeshCasters << " -> "
+                      << change.StaticMeshCasters << ", others " << steady.DynamicMeshCasters << " -> " << change.DynamicMeshCasters
+                      << "; layers redrawn " << steady.Rebuilt << ", " << change.Rebuilt << ", " << after.Rebuilt << "\n";
+            ASSERT_GT(shadowed, 0.01f) << "no shadow in the frame, so the comparison is vacuous";
+            ASSERT_TRUE(std::ranges::any_of(steadyLevels, [](u32 triangles)
+                                            { return triangles != 0u; }))
+                << "no cached cascade holds a coarser level";
+            ASSERT_NE(steadyLevels, grownLevels) << "the grown cascade changed no level";
+
+            ASSERT_EQ(steady.CachedCascades, 3u);
+            ASSERT_EQ(change.CachedCascades, 3u);
+            EXPECT_EQ(steady.StaticMeshCasters, RestingCasters(steadyLevels, steady.CachedCascades));
+            EXPECT_EQ(steady.Rebuilt, 0u);
+            EXPECT_EQ(levels, rebuilt) << "the cached layers do not hold what the casters draw";
+            EXPECT_LT(changed, shadowed * 0.03f) << "the level's shadow is not the closest level's";
+
+            EXPECT_GE(change.Rebuilt, 1u);
+            EXPECT_EQ(change.StaticMeshCasters, RestingCasters(grownLevels, change.CachedCascades))
+                << "a caster that changed its level lost its place in the static layers";
+            EXPECT_EQ(grown, grownRebuilt);
+            EXPECT_EQ(after.StaticMeshCasters, change.StaticMeshCasters);
+            EXPECT_EQ(after.Rebuilt, 0u) << "the layers were redrawn a second time for one change";
+        }
+    }
+
     // #1933: an AUTHORED level whose mesh has another submesh count (here a plain
     // one-submesh sphere standing in for the two-material subject) is a proxy for
     // the whole entity. Submesh 0's draw draws it once, with submesh 0's material;
@@ -1482,9 +1816,8 @@ namespace OloEngine::Tests
     // islands of one texture on a flat body. Collapsing an island along its seam
     // costs almost no geometry, so a purely geometric error let Kenney's sedan lose
     // its windshield from LOD 3 at an error a few pixels hide (#1927 live check).
-    // A level's stored error must cover the colour it loses: the largest change in
-    // any UV island's share of the surface, as the linear size of that patch in
-    // extent units, is at most the error the selector reads.
+    // A level's stored error must cover the colour it loses: the mean width of every
+    // UV island that is gone, in extent units, is at most the error the selector reads.
     TEST_F(MultiSubmeshLODScene, AnAtlasModelsLevelErrorCoversTheColourItLoses)
     {
         OLO_ENSURE_GPU_OR_SKIP();
@@ -1593,6 +1926,16 @@ namespace OloEngine::Tests
         ASSERT_GT(srcTotal, 0.0);
         ASSERT_GT(extent, 0.0);
 
+        // An island's longest side: its area divided by that is its mean width.
+        std::map<i32, std::pair<glm::vec3, glm::vec3>> boxes;
+        for (i32 i = 0; i < srcIndices.Num(); ++i)
+        {
+            const Vertex& v = srcVertices[static_cast<i32>(srcIndices[i])];
+            auto& [boxLow, boxHigh] = boxes.try_emplace(find(idOf(v)), v.Position, v.Position).first->second;
+            boxLow = glm::min(boxLow, v.Position);
+            boxHigh = glm::max(boxHigh, v.Position);
+        }
+
         const auto chain = MeshOptimization::BuildAutoLODChain(source);
         ASSERT_GE(chain.Num(), 3) << "the sedan must get a chain";
         for (i32 level = 1; level < chain.Num(); ++level)
@@ -1604,15 +1947,22 @@ namespace OloEngine::Tests
             f64 worstPatch = 0.0;
             for (const auto& [island, area] : srcAreas)
             {
-                f64 const shareChange = std::abs(levelAreas[island] / levelTotal - area / srcTotal);
-                worstPatch = std::max(worstPatch, std::sqrt(shareChange * srcTotal) / extent);
+                if (levelAreas[island] < area * 0.1)
+                {
+                    glm::vec3 const side = boxes.at(island).second - boxes.at(island).first;
+                    worstPatch = std::max(worstPatch, area / static_cast<f64>(std::max({ side.x, side.y, side.z })) / extent);
+                }
             }
             std::cout << "[ atlas LOD ] level " << level << ": " << chain[level].TriangleCount << " tris, error "
-                      << chain[level].Error << ", largest lost colour patch " << worstPatch << '\n';
-            EXPECT_GE(static_cast<f64>(chain[level].Error), worstPatch * 0.99)
-                << "level " << level << " loses a colour patch " << worstPatch
-                << " of the extent across, larger than the error it stores";
+                      << chain[level].Error << ", widest lost colour patch " << worstPatch << '\n';
+            // 0.7: a mean width against the width the level is charged (LODVisibleError), measured apart.
+            EXPECT_GE(static_cast<f64>(chain[level].Error), worstPatch * 0.7)
+                << "level " << level << " has lost a colour patch " << worstPatch
+                << " of the extent wide, more than the error it stores";
         }
+        // Charged as the side of a square of the area that changed, the first level stored 0.156: a panel
+        // border that moved by a few millimetres counted as 40 cm (#2196).
+        EXPECT_LT(chain[1].Error, 0.08f) << "a border that moved a little is charged as if a patch were lost";
     }
 
     // A proxy with several submeshes but not one per base submesh has no mapping

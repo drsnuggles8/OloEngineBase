@@ -8,10 +8,16 @@
 
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
+
+#include <array>
+#include <span>
 #include "OloEngine/Containers/Array.h"
 
 namespace OloEngine
 {
+    class Mesh;
+    class MeshSource;
+
     // Single LOD level: a mesh plus the two independent selection metrics.
     //
     // `MaxDistance` is the legacy hand-authored threshold. `Error` is the
@@ -151,4 +157,55 @@ namespace OloEngine
         const LODViewParams& view,
         const LODGroup* lodGroup,
         Ref<class Mesh>& outMesh);
+
+    // ---- Shadow casters (#2196) ------------------------------------------------------------
+    //
+    // A rigid mesh casts into each directional cascade with the coarsest level whose error is
+    // below this many texels of that cascade. The level follows from the cascade's texel size
+    // and never from the camera's distance to the caster. So it changes only when the cascade
+    // changes size, which moves every shadow edge and redraws a cached cascade anyway: a zoom,
+    // a new shadow distance, or a step of an authored first cascade with the camera's height
+    // (CascadeLayout::NextStep). StaticCasterTracker keeps the caster static across that change.
+    //
+    // Half a texel, because the shadow filter already spreads an edge over more than one, and
+    // the depth bias (ShadowSettings::DepthBiasTexels, two texels) has to cover a caster's
+    // surface that lies this far in front of the surface the camera sees.
+    inline constexpr f32 kShadowCasterErrorTexels = 0.5f;
+
+    // The level of `group` for a cascade with texels of `texelWorldSize` metres. `worldExtent` is
+    // the mesh's longest side times the matrix's MaxStretch, the unit LODLevel::Error is a fraction of.
+    // 0, the closest level, for a group without measured errors or a texel of unknown size.
+    [[nodiscard]] i32 SelectShadowCasterLevel(const LODGroup& group, f32 worldExtent, f32 texelWorldSize);
+
+    // What a mesh casts with: up to one geometry per cascade. Entry 0 is always the mesh itself. It
+    // carries the cascades that need the closest level, and local lights and the virtual shadow
+    // map draw nothing else.
+    struct ShadowCasterLevels
+    {
+        static constexpr u32 kMaxCascades = 4;
+
+        struct Entry
+        {
+            Ref<Mesh> Level; // null: the mesh itself
+            u8 CascadeMask = 0xFFu;
+
+            Entry();
+            ~Entry();
+            Entry(const Entry&);
+            Entry(Entry&&) noexcept;
+            Entry& operator=(const Entry&);
+            Entry& operator=(Entry&&) noexcept;
+        };
+        std::array<Entry, kMaxCascades + 1> Entries{};
+        u32 Count = 1;
+    };
+
+    // Picks the levels for the cascades of `texelWorldSizes`. Two cascades share an entry when they
+    // take the same level and are both cached (`cachedCascadeMask`) or both not: an uncached
+    // cascade's texel follows the field of view, and its change of level must not redraw a cached
+    // one. Only generated levels are used, one submesh per base submesh and resident by
+    // construction; a cascade whose level is anything else keeps the mesh itself.
+    [[nodiscard]] ShadowCasterLevels SelectShadowCasterLevels(const Ref<MeshSource>& meshSource,
+                                                              const glm::mat4& modelMatrix, const LODGroup* lodGroup,
+                                                              std::span<const f32> texelWorldSizes, u32 cachedCascadeMask);
 } // namespace OloEngine
