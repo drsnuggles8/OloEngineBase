@@ -1,0 +1,112 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2353).
+# Size is the bounding box in metres (x, y above ground or, for a carrier, its whole height, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: FixedTripleChair.gltf
+      Kind: LiftCarrier
+      Size: [1.8, 2.45, 0.9]
+      CloseUps:
+        - [1.6, -0.9, -3.6, 0, -1.25, 0.2, 42]
+        - [-2.4, -1.0, 3.2, 0, -1.25, 0.2, 42]
+      Notes:
+        Good: >-
+          Three places on one covered bench under a single bent tube; the bar with three narrow footrests comes down from above.
+        Not there yet: >-
+          The number plate is blank for the game to fill; the bar is no part of its own yet.
+    - Mesh: FixedTripleChairOpen.gltf
+      Kind: LiftCarrier
+      Size: [1.8, 2.04, 0.73]
+      CloseUps:
+        - [1.6, -0.9, -3.6, 0, -1.25, 0.2, 42]
+        - [-2.4, -1.0, 3.2, 0, -1.25, 0.2, 42]
+      Notes:
+        Good: >-
+          The bar turned up over the heads, its footrests in the air, as in the stations and when nobody rides.
+        Not there yet: >-
+          As the shut one.
+    - Mesh: FixedTripleChairSnow.gltf
+      Kind: LiftCarrier
+      Size: [1.8, 2.04, 0.73]
+      CloseUps:
+        - [1.6, -0.9, -3.6, 0, -1.25, 0.2, 42]
+        - [-2.4, -1.0, 3.2, 0, -1.25, 0.2, 42]
+      Notes:
+        Good: >-
+          Snow on the bench of a chair that stood out overnight.
+        Not there yet: >-
+          Only with the bar open.
+    - Mesh: FixedTripleTower.gltf
+      Kind: LiftTower
+      Size: [5.14, 12.45, 3.95]
+      Footprint: [-0.7, -0.7, 0.7, 0.7]
+      CloseUps:
+        - [7, 2.2, -9, 0, 6.2, 0, 62]
+        - [3.6, 12.4, -4.6, 0.4, 10.6, 0, 46]
+      Notes:
+        Good: >-
+          The stouter mast with eight wheels a side, box beam on two knees, gratings with rails, a leaning frame with lugs to lift the rope from.
+        Not there yet: >-
+          No number on its plate.
+    - Mesh: FixedTripleTowerSnow.gltf
+      Kind: LiftTower
+      Size: [5.14, 12.45, 3.95]
+      Footprint: [-1.95, -1.8, 1.95, 1.8]
+      CloseUps:
+        - [7, 2.2, -9, 0, 6.2, 0, 62]
+      Notes:
+        Good: >-
+          Snow on beam and gratings and round the foot.
+        Not there yet: >-
+          One fixed depth of snow.
+    - Mesh: FixedTripleValleyStation.gltf
+      Kind: LiftStation
+      Size: [11.72, 7.35, 7.98]
+      Footprint: [-4.9, -3.45, 6.85, 4.3]
+      CloseUps:
+        - [11, 3.6, -8, 0.6, 2.6, 0.4, 48]
+        - [-8, 2.0, 8, 0, 3.0, 0, 50]
+        - [5.4, 1.9, -1.2, 1.6, 2.2, 2.6, 60]
+      Notes:
+        Good: >-
+          An orange machine house of ribbed sheet on four posts; under it the big wheel turns in the open. Ramp, deck, hut with a view of the deck.
+        Not there yet: >-
+          The wheel is no part of its own yet; the drive in the house is not modelled.
+    - Mesh: FixedTripleValleyStationSnow.gltf
+      Kind: LiftStation
+      Size: [12.08, 7.35, 9.04]
+      Footprint: [-5.3, -4.6, 6.85, 4.3]
+      CloseUps:
+        - [11, 3.6, -8, 0.6, 2.6, 0.4, 48]
+        - [-8, 2.0, 8, 0, 3.0, 0, 50]
+      Notes:
+        Good: >-
+          Snow on both roofs, on the girders and in banks where nobody walks.
+        Not there yet: >-
+          One fixed depth of snow.
+    - Mesh: FixedTripleTopStation.gltf
+      Kind: LiftStation
+      Size: [9.52, 5.02, 8.45]
+      Footprint: [-1.65, -3.5, 6.7, 5]
+      CloseUps:
+        - [8.5, 2.6, -9, 0.6, 2.2, 0, 50]
+        - [-8, 3.0, 8, 0.4, 2.2, 1.0, 50]
+      Notes:
+        Good: >-
+          The return wheel on its four-wheeled carriage, pulled back by the weight in the tower behind it.
+        Not there yet: >-
+          Wheel and weight are no parts of their own yet.
+    - Mesh: FixedTripleTopStationSnow.gltf
+      Kind: LiftStation
+      Size: [10.36, 5.02, 9.57]
+      Footprint: [-3.4, -3.5, 6.7, 6.1]
+      CloseUps:
+        - [8.5, 2.6, -9, 0.6, 2.2, 0, 50]
+        - [-8, 3.0, 8, 0.4, 2.2, 1.0, 50]
+      Notes:
+        Good: >-
+          The same in deep winter.
+        Not there yet: >-
+          One fixed depth of snow.

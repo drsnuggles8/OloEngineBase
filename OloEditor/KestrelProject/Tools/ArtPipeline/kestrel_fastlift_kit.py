@@ -6,6 +6,7 @@ own: seats, hood, colours and lettering follow no maker (D-009). Frames: Assets/
 
 from __future__ import annotations
 
+import contextlib
 import math
 import random
 
@@ -27,6 +28,19 @@ RIB_WHITE, RIB_ORANGE, RIB_BROWN, PANEL, ORANGE, BROWN, VINYL, GALV, CAST, TYRE 
     f"TrimModern:{n}" for n in ("ribWhite", "ribOrange", "ribBrown", "panel", "plasticOrange", "plasticBrown", "vinyl", "galvanised", "cast", "tyre"))
 HOOD = "HoodGlass"
 ROPE = q.ROPE
+TYRE_SIDES = 18
+
+
+@contextlib.contextmanager
+def measured(numbers, **materials):
+    """Builds with the measures of another lift of this kind (a module like fast_quad_numbers) and, by the names above, with other materials."""
+    new = {"q": numbers, "ROPE": numbers.ROPE, **materials}
+    old = {name: globals()[name] for name in new}
+    globals().update(new)
+    try:
+        yield
+    finally:
+        globals().update(old)
 
 
 def turned(point, pivot, degrees: float):
@@ -265,12 +279,13 @@ def mast(b: Builder, foot: float, top: float, radius: float, narrow: float):
         b.tube((math.cos(a) * (r + 0.045), y - 0.048, math.sin(a) * (r + 0.045)), (math.cos(a) * (r + 0.045), y + 0.048, math.sin(a) * (r + 0.045)), 0.017, ZINC, sides=6)
 
 
-def tower(b: Builder, snow: float = 0.0):
+def tower(b: Builder, snow: float = 0.0, radius: float = 0.40, narrow: float = 0.275):
     """A tube with a box beam across, six wheels a side, a grating to stand on beside them, and the frame one lifts the rope from."""
     rope, h = q.TOWER_ROPE, q.HALF
+    more = h - 2.40  # how much wider than the lift for four
     pin = rope - 0.62
     lift.cast(b, (0, (0.28 - lift.TOWER_FOUNDATION) / 2, 0), (1.55, 0.28 + lift.TOWER_FOUNDATION, 1.55), 0.04)
-    mast(b, 0.28, pin - 0.12, 0.40, 0.275)
+    mast(b, 0.28, pin - 0.12, radius, narrow)
     b.box((0, pin - 0.115, 0), (0.78, 0.03, 0.62), ZINC, bevel=0.004)
     reach = h - 0.17
     b.box((0, pin, 0), (2 * reach, 0.26, 0.24), ZINC, bevel=0.010)
@@ -283,9 +298,9 @@ def tower(b: Builder, snow: float = 0.0):
         b.tube((sx * (reach - 0.05), pin, 0), (sx * (h + 0.14), pin, 0), 0.042, lift.STEEL, sides=12)
         lift.six_sheave_train(b, sx * h, rope, pin, material=ZINC, drop=0.195)  # the chair's arm goes out 0.12 m under the rope: it passes 3 cm over the catchers
         # The lifting frame and the grating.
-        foot, head = (sx * 1.05, pin + 0.12, 0), (sx * 1.78, rope + 0.95, 0)
+        foot, head = (sx * (1.05 + more), pin + 0.12, 0), (sx * (1.78 + more), rope + 0.95, 0)
         b.section(foot, head, lift.i_beam(0.14, 0.12, 0.008, 0.010), ZINC, up=(0, 0, 1))
-        b.box((sx * 1.98, rope + 0.99, 0), (0.62, 0.11, 0.11), ZINC, bevel=0.004)
+        b.box((sx * (1.98 + more), rope + 0.99, 0), (0.62, 0.11, 0.11), ZINC, bevel=0.004)
         x = sx * (h - 0.50)
         b.box((x, pin + 0.150, 0), (0.42, 0.030, 3.20), ZINC, bevel=0.002)
         for z in (-1.50, -0.5, 0.5, 1.50):
@@ -293,9 +308,9 @@ def tower(b: Builder, snow: float = 0.0):
             b.tube((x - sx * 0.19, pin + 0.16, z), (x - sx * 0.19, pin + 1.10, z), 0.0150, ZINC, sides=6)
         for y in (0.66, 1.10):
             b.tube((x - sx * 0.19, pin + y, -1.52), (x - sx * 0.19, pin + y, 1.52), 0.0150, ZINC, sides=6)
-    b.section((-1.80, rope + 0.99, 0), (1.80, rope + 0.99, 0), lift.i_beam(0.12, 0.10, 0.008, 0.010), ZINC)
-    lift.ladder(b, 0.0, -0.48, 0.50, pin - 0.15)
-    lift.tower_plates(b, 2.85, -0.52)
+    b.section((-1.80 - more, rope + 0.99, 0), (1.80 + more, rope + 0.99, 0), lift.i_beam(0.12, 0.10, 0.008, 0.010), ZINC)
+    lift.ladder(b, 0.0, -0.08 - radius, 0.50, pin - 0.15)
+    lift.tower_plates(b, 2.85, -0.12 - radius)
     if snow:
         slope.snow_line(b, (-1.0, pin + 0.133, 0), (1.0, pin + 0.133, 0), 0.20, snow * 0.5, 3.0)
         for sx in (-1, 1):
@@ -346,9 +361,10 @@ def sweep(b: Builder, line, profile, material, closed_ends: bool = True, spread=
     return faces
 
 
-def outline(inset: float = 0.0, z1: float = q.COUPLE_TO):
+def outline(inset: float = 0.0):
     """The hood in plan, open at the line's end: down one side, across the back with its corners cut, up the other. The ends stay where they are."""
     s, back, cut = q.SIDE - inset, q.BACK + inset, 1.35
+    z1 = q.COUPLE_TO
     c = cut - inset * 0.586  # so that the cut corner moves in by `inset` as well
     points = [(s, z1), (s, back + c), (s - c, back), (-s + c, back), (-s, back + c), (-s, z1)]
     d = math.sqrt(0.5)
@@ -493,7 +509,7 @@ def tyres(b: Builder):
         b.section((inner, y, q.SLOW_TO - 0.1), (inner, y, q.TYRES_TO + 0.1), lift.channel(0.16, 0.060, 0.008, flip=sx > 0), GALV)
         for k in range(count):
             z = q.SLOW_TO + q.PITCH * (k + 0.5)
-            b.lathe((x, y, z), (1, 0, 0), [(0.120, -0.036), (0.180, -0.046), (r - 0.012, -0.044), (r, -0.026), (r, 0.026), (r - 0.012, 0.044), (0.180, 0.046), (0.120, 0.036)], TYRE, segments=18)
+            b.lathe((x, y, z), (1, 0, 0), [(0.120, -0.036), (0.180, -0.046), (r - 0.012, -0.044), (r, -0.026), (r, 0.026), (r - 0.012, 0.044), (0.180, 0.046), (0.120, 0.036)], TYRE, segments=TYRE_SIDES)
             b.lathe((x, y, z), (1, 0, 0), [(0.0, -0.030), (0.121, -0.030), (0.121, 0.030), (0.0, 0.030)], CAST, segments=12)
             b.tube((x - sx * 0.03, y, z), (inner - sx * 0.035, y, z), 0.020, GALV, sides=6)
             b.lathe((x - sx * 0.120, y, z), (sx, 0, 0), [(0.0, -0.020), (0.062, -0.020), (0.052, 0.0), (0.062, 0.020), (0.0, 0.020)], CAST, segments=10)
@@ -577,7 +593,7 @@ def guides(b: Builder, above: bool):
     b.box((0, arm, z), (2 * q.HALF + 0.20, 0.17, 0.15), GALV, bevel=0.008)
     for sx in (-1, 1):
         b.box((sx * 0.55, (beam - 0.17 + arm) / 2, z), (0.15, beam - 0.17 - arm + 0.10, 0.15), GALV, bevel=0.006)
-        b.beam((sx * 0.62, max(arm, beam - 0.25), z), (sx * 1.55, arm + (0.02 if above else 0.06), z), 0.09, 0.07, GALV)
+        b.beam((sx * 0.62, max(arm, beam - 0.25), z), (sx * (q.HALF - 0.85), arm + (0.02 if above else 0.06), z), 0.09, 0.07, GALV)
         st.guide_train(b, sx * q.HALF, ROPE, z, above)
 
 
@@ -658,8 +674,10 @@ def roof_snow(b: Builder, depth: float, seed: float):
     b.sheet(point, 24, 70, kit.SNOW, facing=(0, 1, 0))
 
 
-def station(b: Builder, driven: bool, boarding: int, snow: float = 0.0):
-    """The whole station with its line towards +Z. `boarding` is the side (+1: +X) on which guests get on, or at the top get off; there stand booth and signs."""
+def station(b: Builder, driven: bool, boarding: int, snow: float = 0.0, hood=cladding, hood_snow=roof_snow):
+    """The whole station with its line towards +Z. `boarding` is the side (+1: +X) on which guests get on, or at the top get off; there stand booth and signs.
+    `hood` and `hood_snow` draw the shell over the machinery."""
+    more = q.HALF - 2.40  # how much further out everything beside the chairs stands than at the lift for four
     rng = random.Random(1981 if driven else 1982)
     steelwork(b, driven)
     wheel(b, driven)
@@ -667,25 +685,25 @@ def station(b: Builder, driven: bool, boarding: int, snow: float = 0.0):
     tyres(b)
     chain(b)
     guides(b, above=driven)
-    cladding(b)
+    hood(b)
     # A ceiling under the main beams keeps snow and grease off the guests; it leaves wheel and rails open.
-    b.box((0, ROPE + 0.555, (q.SLOW_TO + q.COUPLE_TO) / 2 - 0.5), (2.9, 0.035, q.COUPLE_TO - q.SLOW_TO - 1.2), PANEL, bevel=0.004)
+    b.box((0, ROPE + 0.555, (q.SLOW_TO + q.COUPLE_TO) / 2 - 0.5), (2 * q.HALF - 1.9, 0.035, q.COUPLE_TO - q.SLOW_TO - 1.2), PANEL, bevel=0.004)
     for z in (6.4, 11.2):  # strip lights in it
         b.box((0, ROPE + 0.520, z), (0.16, 0.045, 1.30), GALV, bevel=0.004)
     s = boarding
     if driven:
-        booth(b, s * 5.55, 5.55, 180 + s * 38, rng, snow)
-        sign_post(b, s * 5.05, 0.95, 180, "wait", 0.42, 0.30)
+        booth(b, s * (5.55 + more), 5.55, 180 + s * 38, rng, snow)
+        sign_post(b, s * (5.05 + more), 0.95, 180, "wait", 0.42, 0.30)
         hung_sign(b, s * 1.55, 7.0, 180, "barShut", 0.56, 0.35, ROPE - 0.30)
         hung_sign(b, s * 1.55, 12.6, 180, "tipsUp", 0.63, 0.35, ROPE - 0.30)
     else:
-        booth(b, s * 5.75, 1.9, 180 if s > 0 else 180, rng, snow)
+        booth(b, s * (5.75 + more), 1.9, 180 if s > 0 else 180, rng, snow)
         hung_sign(b, s * 1.45, 13.2, 0, "barOpen", 0.56, 0.35, ROPE - 0.30)
         hung_sign(b, s * 1.45, 8.0, 0, "tipsUp", 0.63, 0.35, ROPE - 0.30)
     if snow:
-        roof_snow(b, snow, 4.0)
+        hood_snow(b, snow, 4.0)
         for k, z in enumerate(q.COLUMNS):
             slope.snow_mound(b, 0.0, z, 0.95, 0.85, 0.26, 11.0 + k, below=1.4)
-        slope.snow_heap(b, -s * 4.7, 8.5, 0.75, 2.20, 0.62, 31.0, yaw=4.0, below=1.4, rings=14, sides=36)  # what slid off the roof on the empty chairs' side
+        slope.snow_heap(b, -s * (4.7 + more), 8.5, 0.75, 2.20, 0.62, 31.0, yaw=4.0, below=1.4, rings=14, sides=36)  # what slid off the roof on the empty chairs' side
         for cz, count in ((8.0, 9), (1.0, 6)):
-            slope.snow_clods(b, rng, -s * 4.6, cz, 1.5, count, 0.080)
+            slope.snow_clods(b, rng, -s * (4.6 + more), cz, 1.5, count, 0.080)

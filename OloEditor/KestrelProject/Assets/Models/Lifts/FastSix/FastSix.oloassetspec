@@ -1,0 +1,114 @@
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: FastSixChair.gltf
+      Kind: LargeCarrier
+      Size: [3.39, 3.64, 0.91]
+      CloseUps:
+        - [-3.0, -1.6, -4.2, 0, -1.9, 0, 46]
+        - [3.2, -1.2, 3.8, 0, -1.8, 0.1, 44]
+        - [-1.1, 0.5, -1.0, -0.2, -0.05, 0, 40]
+      Notes:
+        Good: >-
+          Six upholstered places in a frame of thick tube that bends wide over the outer guests, a bolted joint under the hanger, the bar with three forked legs and a footrest for each guest.
+        Not there yet: >-
+          The photographs it follows were only looked at; no engine capture yet.
+    - Mesh: FastSixChairOpen.gltf
+      Kind: LargeCarrier
+      Size: [3.39, 3.32, 1.25]
+      CloseUps:
+        - [-3.0, -1.6, -4.2, 0, -1.9, 0, 46]
+        - [3.2, -1.2, 3.8, 0, -1.8, 0.1, 44]
+      Notes:
+        Good: >-
+          The same with the bar up over the heads, as in the stations and when nobody rides.
+        Not there yet: >-
+          The bar is no part of its own yet, so the game cannot move it.
+    - Mesh: FastSixChairSnow.gltf
+      Kind: LargeCarrier
+      Size: [3.39, 3.32, 1.25]
+      CloseUps:
+        - [-3.0, -1.6, -4.2, 0, -1.9, 0, 46]
+        - [3.2, -1.2, 3.8, 0, -1.8, 0.1, 44]
+      Notes:
+        Good: >-
+          Snow on seats and upper tube of a chair that stood out overnight.
+        Not there yet: >-
+          Only with the bar up.
+    - Mesh: FastSixTower.gltf
+      Kind: LiftTower
+      Size: [6.41, 13.05, 3.2]
+      Footprint: [-0.8, -0.8, 0.8, 0.8]
+      CloseUps:
+        - [5.6, 12.9, 5.0, 1.2, 11.6, 0, 42]
+        - [3.2, 1.7, 4.4, 0, 1.2, 0, 48]
+      Notes:
+        Good: >-
+          The fast chairlift's round mast, stouter, with arms for a gauge of 6.1 m; six wheels a side, gratings, the lifting frame.
+        Not there yet: >-
+          Every tower carries the number 7; wheels do not turn.
+    - Mesh: FastSixTowerSnow.gltf
+      Kind: LiftTower
+      Size: [6.41, 13.05, 3.88]
+      Footprint: [-2.1, -1.95, 2.1, 1.95]
+      CloseUps:
+        - [5.6, 12.9, 5.0, 1.2, 11.6, 0, 42]
+        - [3.2, 1.7, 4.4, 0, 1.2, 0, 48]
+      Notes:
+        Good: >-
+          Snow on beam and gratings, a drift round the block.
+        Not there yet: >-
+          As the bare one.
+    - Mesh: FastSixValleyStation.gltf
+      Kind: LiftStation
+      Size: [12.17, 6.9, 22.31]
+      Footprint: [-0.85, -4.9, 7.75, 15.65]
+      CloseUps:
+        - [11.0, 2.0, 1.2, 2.2, 2.6, 4.5, 52]
+        - [3.4, 1.7, -12.0, 0, 3.4, 0, 56]
+        - [1.2, 1.6, 10.6, -1.4, 3.5, 3.0, 62]
+        - [-10.5, 6.4, 24.0, 0, 3.8, 9.0, 46]
+      Notes:
+        Good: >-
+          A round hall like a hull on four columns: a belly that draws in, a band of dark glass, a vaulted roof with seams, half a circle at its end; rail, tyres, belts and chain in view from below.
+        Not there yet: >-
+          The glass is dark and opaque; no engine capture yet.
+    - Mesh: FastSixValleyStationSnow.gltf
+      Kind: LiftStation
+      Size: [14.14, 6.9, 22.84]
+      Footprint: [-6.25, -5.4, 7.75, 16.2]
+      CloseUps:
+        - [11.0, 2.0, 1.2, 2.2, 2.6, 4.5, 52]
+        - [3.4, 1.7, -12.0, 0, 3.4, 0, 56]
+        - [-10.5, 6.4, 24.0, 0, 3.8, 9.0, 46]
+      Notes:
+        Good: >-
+          A winter's snow on the vault with a torn edge where the roof grows steep, the ways kept clear.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+    - Mesh: FastSixTopStation.gltf
+      Kind: LiftStation
+      Size: [11.9, 6.9, 22.31]
+      Footprint: [-0.75, -15.65, 7.55, 4.9]
+      CloseUps:
+        - [-11.0, 2.0, 3.2, -2.2, 2.6, -4.5, 52]
+        - [10.5, 6.4, -24.0, 0, 3.8, -9.0, 46]
+        - [4.2, 1.7, 11.0, 1.2, 3.4, 0, 56]
+      Notes:
+        Good: >-
+          The return on its ram; signs to open the bar and lift the ski tips on the side of the full chairs.
+        Not there yet: >-
+          As the valley station.
+    - Mesh: FastSixTopStationSnow.gltf
+      Kind: LiftStation
+      Size: [14.22, 6.9, 22.84]
+      Footprint: [-6.6, -16.2, 7.55, 5.4]
+      CloseUps:
+        - [-11.0, 2.0, 3.2, -2.2, 2.6, -4.5, 52]
+        - [10.5, 6.4, -24.0, 0, 3.8, -9.0, 46]
+        - [4.2, 1.7, 11.0, 1.2, 3.4, 0, 56]
+      Notes:
+        Good: >-
+          As the bare one, under snow.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
