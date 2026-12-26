@@ -484,6 +484,8 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/FastQuad/
     Licence: KESTREL-Proprietary
+  - Path: Models/Lifts/Gondola1954/
+    Licence: KESTREL-Proprietary
   - Path: Models/Lifts/Gondola1986/
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/Platter/

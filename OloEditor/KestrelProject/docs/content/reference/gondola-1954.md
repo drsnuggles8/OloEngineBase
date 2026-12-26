@@ -1,4 +1,4 @@
-# Small gondola of 1951: photographs and measures
+# Small gondola of 1954: photographs and measures
 
 For the gondola with cabins for four on one rope (#2353). Collected on 26 December 2026. None of the photographs has a free licence: they are linked and not stored. Sizes of cabins of
 the 1970s, ropes and speeds were collected for #2147 and are repeated here where the model uses them.
@@ -14,8 +14,11 @@ the 1970s, ropes and speeds were collected for #2147 and are repeated here where
 
 Source: [history of ropeways in Switzerland](https://www.seilbahn-nostalgie.ch/geschichte.html), [Cry d'Er to Bella Lui](https://www.seilbahn-nostalgie.ch/bellalui.html).
 
-**The model follows the kind of 1954**, in which the whole cabin leaves the rope and a rail carries it round. The kind of 1951 leaves empty hangers running round without cabins, which the
-game's lifts cannot show, and was built only a few times. So the game's year for this lift is a design question: the first of its kind on one rope is of 1951.
+**The model follows the kind of 1954**, in which the whole cabin leaves the rope and a rail carries it round, and that is its year in the game (Planning, 26 December 2026). The kind of 1951
+leaves empty hangers running round without cabins, and only a few were built.
+
+**Colours are ours:** ivory over a muted light blue. The photographed cabins are white, ivory, red and yellow; blue keeps this lift apart from the small cable car of 1950, which is cream
+over bottle green.
 
 ## What the photographs show
 

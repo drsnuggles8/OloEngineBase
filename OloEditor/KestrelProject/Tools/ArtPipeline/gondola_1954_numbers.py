@@ -1,5 +1,5 @@
-"""Measures of the small gondola of 1951, cabins for four on one rope. Metres; what is measured and what is reasoned:
-OloEditor/KestrelProject/docs/content/reference/gondola-1951.md.
+"""Measures of the small gondola of 1954, cabins for four on one rope. Metres; what is measured and what is reasoned:
+OloEditor/KestrelProject/docs/content/reference/gondola-1954.md.
 """
 
 from __future__ import annotations
@@ -21,9 +21,20 @@ FLOOR, SEAT = 0.09, 0.50
 SILL, HEAD, EAVE = 0.84, 1.42, 1.55
 DOOR_HALF = 0.310  # half the doorway
 SEATS_X = (-0.26, 0.26)
-OUT = -0.245  # where the hanger passes the towers' wheels
+OUT = -0.280  # where the hanger passes the towers' wheels
 
 TOWER_ROPE = 10.0
+
+# --- the station, in its own frame: the wheel's axis at z = 0, the line towards +Z
+ROPE = 3.15  # over the ground: the cabin's lowest edge passes 0.20 m over it
+WHEEL = 1.72  # less than half the gauge, so that a grip on the rail passes the rim
+TURN = -3.0  # the middle of the bend behind the wheel
+PLATFORM = 0.12
+EDGE = HALF + 0.50  # where the platform begins, under the cabins' sides
+BACK, FRONT, SIDE = -6.7, 4.6, 4.3  # the walls' outer faces
+WALL, PITCH = 4.35, 15.0  # the eaves, the roof's slope in degrees
+GUIDE = 5.9  # the rope runs level as far as this
+DOORS = (-2.9, -1.2)  # z of the doorways in both long walls
 
 
 def inset(y: float) -> float:
