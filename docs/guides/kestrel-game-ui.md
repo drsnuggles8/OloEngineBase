@@ -18,7 +18,7 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | `RATING` readout in the HUD bar, and its panel | With reputation switched on ([how](../../OloEditor/KestrelProject/docs/gameplay/reputation.md#switching-it-on)) the readout is a button. The panel has the stars, their trend, six categories with today's figure beside each, and the four causes that cost the most stars with their share (none for an average, such as the queues), their cost and what helps | Click the readout to open or close. A cause with a place on the mountain shows it: click for its map, click again to take it off. **Close** or Esc closes |
 | Rails, left edge | A **Tools** rail with **Build** and an **Overlays** rail with **Slope**, **Runs**, **Depth**, **Quality** and **Guests**, each an icon over its name. The active tool or map is filled and outlined in the accent | Click **Build** to toggle the menu. Click a map to show it and click again to hide it. One overlay shows at a time |
 | Build menu, beside the rails | `CONSTRUCTION` over the **Build** title, the funds, a tab strip (**Lifts**, **Pistes**, **Buildings**, **Built**), then one card per row: an icon tile, the name (a `SELECTED` pill on the chosen tool), the price with its rates under it, and in the alert ink what an unaffordable row needs ([below](#build-menu-and-map-overlays)) | Click a tab; click a row to choose its tool, then click the map to place it; the close icon or Esc closes |
-| **Problems** sign and list | How many things in the resort do not work, on a sign: under the speeds in the themes with signs, under the maps in Glacier Instrument. The list says for each what, why and, where the game knows it, what helps, the worst first, with a triangle, a diamond or a disc and its word for how bad it is ([below](#the-list-of-problems)) | Click the sign to open or close; **Show** selects the thing and turns the camera to it; **x** or Esc closes |
+| **Problems** sign and list | How many things in the resort do not work, on a sign: under the speeds in the themes with signs, under the maps in Glacier Instrument. The list says for each what, why and, where the game knows it, what helps, the worst first, with a triangle, a diamond or a disc and its word for how bad it is ([below](#what-does-not-work)) | Click the sign to open or close; **Show** selects the thing and turns the camera to it; **x** or Esc closes |
 | Overlay legend, bottom right | The active overlay's classes, each a swatch in its colour and pattern as the map draws them, its label and the pattern in words, and the overlay's notes, eleven lines a page: `More 1/3` steps through the pages, so every run's explanation stays readable. With a lift or building selected the notes take the room its panel leaves; the panel scrolls to leave it the least height, and where both cannot have theirs (large text) the legend waits until the panel closes | Shown while an overlay is on |
 | Info panel, top right | A small-caps kind line (`LIFT · CONTROL`, `PISTE · ROUTE`, `BUILDING`), the name and subtitle. A lift or piste has **Closed**, **Test** and **Open** tiles under `OPERATING STATE`, each a lamp, the state word and its shortcut, the current state filled in its colour and an unavailable one dashed. A status card in the state's colour holds the lifecycle in words and, during a test run, a segmented progress bar. A lift's line adds **Riders**, **Queue** and **Line** cards and the [queue section](#the-lift-queue). The footer holds **Show details**, which expands the selection's details in place (it then reads **Hide details**), and **Demolish** (or **Undo build** before the first opening). Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
 
@@ -133,7 +133,7 @@ state.
 | **Buildings** | Each `Building` definition the build mode offers, in `MenuOrder`, with its cost | Choose a building and click to place it. An unaffordable building shows the shortfall. |
 | **Pistes** | [Draw a piste](strategy-build-tools.md#trail-construction) | Choose **Draw a piste** or press **T**, click from the top station to the bottom one and press **Enter** to submit `Kestrel.BuildTrail`. A card beside the pointer shows length, drop, the steepest part and what is wrong, at the place where it is wrong. **Move or remove signs** changes the [signs](../../OloEditor/KestrelProject/docs/gameplay/piste-network.md#signs) the game puts up |
 | **Lifts** | Each `LiftType` definition with its price (`8,000 + 20/m + 600/tower`) | Yes, unless the funds cannot pay its base price (`Needs 8,000, funds 5,000`). Choosing it selects the lift tool for that type, as the L key does; the line's own price is the tool's preview ([strategy-build-tools.md](strategy-build-tools.md#lift-construction)) |
-| **Built** | Each placed building, lift and named trail with its lifecycle as glyph and words (`> Open`, `~ Test run`, `- Closed`, `= Closed for now: weather`) and what was paid, or, when the last command about it was refused, `Refused: <the module's reason>`. Each record keeps its own refusal until a command about it applies. Named trails show their piste name | Select a piste by name here, or a building on the map |
+| **Built** | Each placed building, lift and named trail with its lifecycle as glyph and words (`> Open`, `~ Test run`, `- Closed`, `= Closed for now`) and what was paid, or, when the list of problems names it, why it does not work, or, when the last command about it was refused, `Refused: <the module's reason>`. Each record keeps its own refusal until a command about it applies. Named trails show their piste name | Select a piste by name here, or a building on the map |
 
 **Availability.** A definition locked by research is hidden from the menu and the number keys. The
 seam is `IBuildAvailability` (`LockedReason(definitionId)`, `Revision`), passed to `BuildToolCatalog`.
@@ -177,45 +177,37 @@ The words come from the module (`GuestFlow::DescribeQueue`, `DescribeRemedy`), s
 overlay's notes and the pointer text cannot disagree. The skill mix is
 `Kestrel.Lifts`' `QueueBeginners` and `QueueIntermediates`; the rest of the queue is experts.
 
-### The list of problems
+### What does not work
 
-`ProblemList.Collect` reads the state views and changes nothing. It names what they publish today:
+Every lift, piste and building says in its panel why it does not work and what helps, in the module's
+words ([problems](../../OloEditor/KestrelProject/docs/gameplay/problems.md), #2177). Point at one on the mountain, with no
+tool active, and the pointer gives its name, its state and the same sentence. A lift also gives its queue; any other thing that
+works says nothing. The **Built** tab shows the sentence under the name.
 
-- money below zero;
-- lifts that do not run, with the cause their own panel shows (not those closed by the player, being
-  tested, out of hours or out of season);
-- queues past the wait guests accept, with the module's cause and remedy;
-- buildings and pistes closed for now by weather or safety,
-- a hurt skier nobody has reached yet, with the piste and the minutes until help comes (#1857);
-- pistes the snow keeps closed, in one row: the depth at the thinnest place and in how many days the usual weather brings
-  enough (`ResortNeeds`);
-- a day in the season on which 20 people or more thought of coming and nobody did, with the reason of the open lift that is
-  closest to serving them: too far from the guests, no piste back, a piste the player has not opened, one without snow or
-  not checked by the patrol yet, a dear day pass, or opened after the morning's arrivals;
-- lifts, pistes and buildings that were built but never tested or never opened, as notes.
-
-The sign counts every row and is red only when one is more than a note.
-
-It cannot name yet, because no view publishes it: idle crews, unhappy guests (the rating's panel names what costs stars, #1860), a declined loan and why a building cannot stand somewhere. #2177 completes the
-list; a row without a known remedy says only what and why.
+The problems sign opens the list. `ProblemList.Collect(view)` is what it draws: `ResortProblem` holds the level, what,
+why, what helps and the lift or building to show. `NativeResort` reads it from the module about once a second and moves the
+view's revision when it changed. The scripts add one row the module does not have, a day nobody comes. Never word a cause in C#: a state's sentence comes from `ProblemList.Describe`, or from
+`About` for one thing.
 
 ### The event feed
 
 `ResortEvents` derives the feed from the state views: a problem that begins (`ProblemList`, once an hour at
 most for the same one, so a queue around its limit is one event), a thing that is newly built, a test that
-ended, a refused clock command. The first look at a world, and one after an earlier save was loaded, only
+ended, a refused clock command. A problem is known by its cause and each thing it is about (`ResortEvents.Raise`), so a row
+whose first lift was repaired is no new event. Notes and what the rating's panel adds up (`ProblemList.IsNews`) stay out of
+the feed. The first look at a world, and one after an earlier save was loaded, only
 learns what is there. `HudSeamChecks.TheFeedTakesOnlyEvents` runs eight hours of changing guests, money and
 queues through it and expects no entry. Native alerts (#1864) will join through
 `IResortStateView.Notifications`. A new kind of row must be an event: if it can be true for an hour, it
 belongs in the resort's panel or the list of problems.
 
-A problem that is still there is not told again, however far the clock jumps. What `ResortNeeds` finds has one entry each,
-for a minute: missing snow when it begins, with the days; a day nobody comes once that day, in place of the day before's; and
-things never opened on the first day of the season after they were built. `ResortProblem.Topic` keeps such a subject one
-entry while its place and words change. A note without its own text for the feed stands in the list only.
+A problem that is still there is not told again, however far the clock jumps. What comes without the player is told with it ("Larch
+Meadow lacks snow. It usually opens in about 20 days."), for a minute. A day nobody comes (`NobodyComes`) is told once that
+day, in place of the day before's, in the words of the row it cites. Things never opened (`ForgottenThings`) have one entry
+together, on the first day of the season after they were built; other notes stand in the list only.
 
 Guests who go home **hungry**, and guests who go home **cold**, are two problems with a pop-up each (the owner, 2026-12-24):
-from 20 guests and one in twenty of the day's on, once a day, for a minute; the list keeps the count until midnight. A
+from 20 guests and one in twenty of the day's on (`Problems::OfGoneHome`), once a day, for a minute; the list keeps the count until midnight. A
 problem asks for that with `ResortProblem.DailyEvent`. The feed holds one of each, so days that pass in seconds do not
 push the queue's warning out. A hut and a restaurant both feed and warm (`Serve` in `KestrelGuests.cpp`), so the advice
 names both. Somebody hungry and cold at the same moment counts in both.

@@ -437,6 +437,48 @@ namespace Kestrel::Reputation
         return result;
     }
 
+    Words Describe(Cause cause, bool guns)
+    {
+        switch (cause)
+        {
+            case Cause::BareRuns:
+                return { "Bare ground on the runs", guns ? "Make snow there, or close the run until it snows" : "Close the run until it snows" };
+            case Cause::IcyRuns:
+                return { "Icy runs", "Groom them overnight" };
+            case Cause::CrudRuns:
+                return { "Cut-up snow", "Groom the busy runs overnight" };
+            case Cause::SoftRuns:
+                return { "Slush and wet snow", "Warm days do this: open higher runs" };
+            case Cause::TooHardRuns:
+                return { "Runs too hard for the guest", "Open an easier way down beside them" };
+            case Cause::CrowdedRuns:
+                return { "Crowded runs", "Open another run beside them" };
+            case Cause::NothingToSki:
+                return { "Left with nothing to ski", "Open a run and lift for their level" };
+            case Cause::LongWaits:
+                return { "Long waits at the lifts", "Add or replace lifts where they queue" };
+            case Cause::Hunger:
+                return { "Went hungry", "Build a hut or restaurant where they pass" };
+            case Cause::Cold:
+                return { "Got too cold", "A hut or restaurant on the way warms them up" };
+            case Cause::Fatigue:
+                return { "Got too tired", "A hut on the way lets them rest" };
+            case Cause::DearPass:
+                return { "The pass took half their budget", "Lower the day pass" };
+            case Cause::Crashes:
+                return { "Crashes", "Groom ice, and rate steep runs honestly" };
+            case Cause::Injuries:
+                return { "Injuries", "Groom ice, and rate steep runs honestly" };
+            case Cause::SlowRescue:
+                return { "The injured waited for help", "Hire more patrollers in a piste's details" };
+            case Cause::Stranded:
+                return { "Brought home by staff", "Keep a way home open until closing" };
+            case Cause::Count:
+                break;
+        }
+        return {};
+    }
+
     DayCounts CountsOf(const KestrelGuestsComponent* guests, const Inputs& inputs, const Patrol::ResponseDay& rescues, const Overnight& overnight)
     {
         DayCounts day;

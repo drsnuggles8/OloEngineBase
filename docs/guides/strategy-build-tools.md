@@ -95,7 +95,7 @@ the selected building's site. Ctrl+Delete demolishes the selected building, post
 any configured recovery. Availability and the first opening survive closures and save/load.
 Each building records `BuiltAt`, the simulated second of its last build: placement, redo or a paid
 replacement. Undo clears it. The HUD's info panel shows it as the build date, with the lifecycle
-in words (`Closed`, `Test run`, `Open`, `Closed for now: <cause>`).
+in words (`Closed`, `Test run`, `Open`, `Closed for now`) and why it does not work.
 
 The module publishes `Kestrel.ConstructionRecords` (`Id`, `Kind`, `DefinitionKey`, `Center`, `Size`, `Paid`,
 `Lifecycle`, `Closures`, `BuiltAt`), `Kestrel.ConstructionHistory` (`Undo`, `Undoable`, `Redo`) and

@@ -32,22 +32,12 @@ namespace Kestrel.UI
 
     public static class LiftCauses
     {
-        /// <summary>Why, in words: the HUD's copy of Lifts::Describe.</summary>
-        public static string Describe(LiftCause cause) => cause switch
-        {
-            LiftCause.None => null,
-            LiftCause.NotInNetwork => "its line is not in the piste network",
-            LiftCause.NotBuilt => "it has not been built",
-            LiftCause.UnderConstruction => "test it, then open it",
-            LiftCause.TestRun => "test run, no public riders until it opens",
-            LiftCause.TemporaryClosure => "closed for now",
-            LiftCause.NoOperators => "no operator. See details",
-            LiftCause.OutOfSeason => "closed until the ski season opens",
-            LiftCause.AfterHours => "outside operating hours",
-            LiftCause.UnknownType => "its lift type is not in this world's content",
-            LiftCause.LineRebound => "its line was rebound to another construction object; restore the binding, or remove and register the lift again",
-            _ => "stopped for an unknown reason"
-        };
+        /// <summary>Why, in the module's words (Lifts::Describe), or null for a lift that runs.</summary>
+        public static string Describe(LiftCause cause) => cause == LiftCause.None ? null : ProblemList.Describe(ProblemText.Lift, (uint)cause);
+
+        /// <summary>The same for a lift at work: one that closes says so.</summary>
+        internal static string Describe(LiftOperation operation, LiftCause cause) =>
+            operation == LiftOperation.Closing ? ProblemList.Describe(ProblemText.LiftClosing, (uint)cause) : Describe(cause);
 
         /// <summary>The HUD's four statuses: running, stopped (a gate the operator or
         /// the game will reopen) or closed (not built, or not its hours).</summary>
@@ -152,6 +142,8 @@ namespace Kestrel.UI
 
         public List<ILiftView> Rows { get; } = new List<ILiftView>();
         public Dictionary<int, ILiftView> ById { get; } = new Dictionary<int, ILiftView>();
+        /// <summary>The HUD's ID of a native lift, or -1 for one it has not seen.</summary>
+        public int HudId(ulong line) => m_HudIds.TryGetValue(line, out int id) ? id : -1;
         /// <summary>False until the module publishes the view.</summary>
         public bool Available { get; private set; }
 
@@ -227,9 +219,7 @@ namespace Kestrel.UI
                     VerticalM = (int)m_Rise[i],
                     BuiltYear = m_Built[i] != 0 && calendar is ResortCalendar known ? known.DateOf(m_BuiltAt[i]).Year : (int?)null,
                     Status = LiftCauses.Status(operation, cause),
-                    StatusCause = operation == LiftOperation.Closing
-                        ? "closing, serving the last queue"
-                        : LiftCauses.Describe(cause),
+                    StatusCause = LiftCauses.Describe(operation, cause),
                     RidersPerHour = (int)m_Actual[i],
                     QueueLength = (int)m_Queue[i],
                     WaitMinutes = (int)(((ulong)m_Wait[i] + 30) / 60), // to the nearest minute
