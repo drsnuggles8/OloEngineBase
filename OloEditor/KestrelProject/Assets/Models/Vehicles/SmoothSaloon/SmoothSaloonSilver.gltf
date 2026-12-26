@@ -217,7 +217,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 8530,
+   "count": 8594,
    "max": [
     0.978452742099762,
     1.4054151773452759,
@@ -233,13 +233,13 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 8530,
+   "count": 8594,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 8530,
+   "count": 8594,
    "type": "VEC2"
   },
   {
@@ -456,176 +456,176 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 102360,
+   "byteLength": 103128,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 102360,
-   "byteOffset": 102360,
+   "byteLength": 103128,
+   "byteOffset": 103128,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 68240,
-   "byteOffset": 204720,
+   "byteLength": 68752,
+   "byteOffset": 206256,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 62388,
-   "byteOffset": 272960,
+   "byteOffset": 275008,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 5556,
-   "byteOffset": 335348,
+   "byteOffset": 337396,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 5556,
-   "byteOffset": 340904,
+   "byteOffset": 342952,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3704,
-   "byteOffset": 346460,
+   "byteOffset": 348508,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 3576,
-   "byteOffset": 350164,
+   "byteOffset": 352212,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 1128,
-   "byteOffset": 353740,
+   "byteOffset": 355788,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1128,
-   "byteOffset": 354868,
+   "byteOffset": 356916,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 752,
-   "byteOffset": 355996,
+   "byteOffset": 358044,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 636,
-   "byteOffset": 356748,
+   "byteOffset": 358796,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 1440,
-   "byteOffset": 357384,
+   "byteOffset": 359432,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1440,
-   "byteOffset": 358824,
+   "byteOffset": 360872,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 960,
-   "byteOffset": 360264,
+   "byteOffset": 362312,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 852,
-   "byteOffset": 361224,
+   "byteOffset": 363272,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 113004,
-   "byteOffset": 362076,
+   "byteOffset": 364124,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 113004,
-   "byteOffset": 475080,
+   "byteOffset": 477128,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 75336,
-   "byteOffset": 588084,
+   "byteOffset": 590132,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 59136,
-   "byteOffset": 663420,
+   "byteOffset": 665468,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 28464,
-   "byteOffset": 722556,
+   "byteOffset": 724604,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 28464,
-   "byteOffset": 751020,
+   "byteOffset": 753068,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 18976,
-   "byteOffset": 779484,
+   "byteOffset": 781532,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 19236,
-   "byteOffset": 798460,
+   "byteOffset": 800508,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 56940,
-   "byteOffset": 817696,
+   "byteOffset": 819744,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 56940,
-   "byteOffset": 874636,
+   "byteOffset": 876684,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 37960,
-   "byteOffset": 931576,
+   "byteOffset": 933624,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 24096,
-   "byteOffset": 969536,
+   "byteOffset": 971584,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 993632,
+   "byteLength": 995680,
    "uri": "SmoothSaloonMandarin.bin"
   }
  ],

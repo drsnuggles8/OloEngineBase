@@ -241,7 +241,12 @@ def door_mirror(shell, z: float, y: float, size=(0.190, 0.120), reach: float = 0
             ring.append(c + np.array([a * s * w / 2 * grow, b * s * h / 2 * grow, back - 0.02 * a * s * grow]))
         rows.append(np.array(ring))
     points = np.stack(rows)
-    normals = unit((points - points.mean((0, 1))) / (w / 2, h / 2, 0.055))  # as on an ellipsoid
+    turn = np.roll(points, -1, 1) - np.roll(points, 1, 1)
+    turn[-1] = turn[-2]  # the last ring is one point
+    normals = unit(np.cross(turn, np.gradient(points, axis=0)))
+    normals *= np.sign(np.sum(normals * (points - points.mean((0, 1))), -1).mean())
+    normals[-1] = (0, 0, 1)
+    round_, deep = np.linspace(0, 2 * (w + h), around + 1), np.linspace(0, 0.10, len(rows))
     u0, v0, _, v1 = kit.rect(token)
     uv = np.stack([np.tile(u0 + np.linspace(0, 0.2, around), (len(rows), 1)), np.tile(v0 + (v1 - v0) * np.linspace(0.2, 0.8, len(rows))[:, None], (1, around))], -1)
     for j in range(len(rows) - 1):
@@ -249,7 +254,8 @@ def door_mirror(shell, z: float, y: float, size=(0.190, 0.120), reach: float = 0
             i = (k + 1) % around
             q, qn, qt = points[[j, j, j + 1, j + 1], [k, i, i, k]], normals[[j, j, j + 1, j + 1], [k, i, i, k]], uv[[j, j, j + 1, j + 1], [k, i, i, k]]
             if token == "paint":
-                qt = kit.body_uv("paint", q, qn, np.stack([q[:, 2], q[:, 1]], -1))
+                # Laid round the housing, not projected from the side: faces that look ahead or back would get no width there.
+                qt = kit.body_uv("paint", q, qn, np.stack([round_[[k, k + 1, k + 1, k]], 0.2 + 2 * deep[[j, j, j + 1, j + 1]]], -1))
             if np.cross(q[1] - q[0], q[2] - q[0]) @ qn.sum(0) + np.cross(q[2] - q[0], q[3] - q[0]) @ qn.sum(0) < 0:
                 q, qn, qt = q[::-1], qn[::-1], qt[::-1]
             out.add(q, qn, qt, token)
@@ -340,7 +346,7 @@ def seam(shell, line, width: float = 0.0045) -> Faces:
     """A dark joint between two panels that only shows on the skin: `line` on the surface. For what never opens, such as a bumper against its wing."""
     line = np.asarray(line, float)
     n = shell.field.normal(line)
-    return kit.swept(line + n * 0.0006, unit(np.cross(n, unit(np.gradient(line, axis=0)))), n, [(width / 2, 0.0), (-width / 2, 0.0)], "gap", caps=False)
+    return kit.swept(line + n * 0.0016, unit(np.cross(n, unit(np.gradient(line, axis=0)))), n, [(width / 2, 0.0), (-width / 2, 0.0)], "gap", caps=False)  # above the skin's flat triangles too
 
 
 def post(shell, a, c, wide: float, token: str = "plastic") -> Faces:

@@ -26,6 +26,7 @@ NOSE = Spline((0.20, 2.060), (0.38, 2.150), (0.62, 2.185), (0.82, 2.180), (0.96,
 TAIL = Spline((0.20, -2.050), (0.40, -2.185), (0.62, -2.215), (0.90, -2.200), (1.10, -2.150))
 SHOULDER = Spline((-2.1, 1.020), (-1.3, 1.005), (-0.3, 0.965), (0.8, 0.915), (1.8, 0.850))  # the crease through the door handles, which rises to the tail lamp
 CREASE = 0.105  # its reach to either side
+LEDGE = (0.762, 0.662)  # where the bumper begins to stand out below the lamps, and where it has reached its depth
 
 SKIS = ((-0.32, 1.70, (0.062, 0.038, 0.055), "lampred"), (-0.13, 1.65, (0.062, 0.038, 0.055), "plastic"), (0.22, 1.60, (0.062, 0.038, 0.055), "alloy"))  # pairs on the roof: (x, length, half widths at tip, waist and tail, colour)
 
@@ -47,7 +48,7 @@ def body() -> Field:
         return 0.016 * np.exp(-(((p[:, 1] - 0.800) / 0.170) ** 2)) * (np.exp(-(((p[:, 2] - FRONT) / 0.42) ** 2)) + np.exp(-(((p[:, 2] - REAR) / 0.46) ** 2))) * (np.abs(p[:, 0]) > 0.3)
 
     def ledge(p):  # the bumper stands before the lamps
-        k = np.clip((0.768 - p[:, 1]) / 0.050, 0, 1)
+        k = np.clip((LEDGE[0] - p[:, 1]) / (LEDGE[0] - LEDGE[1]), 0, 1)
         return 0.032 * k * k * (3 - 2 * k) * np.clip((p[:, 2] - 1.80) / 0.20, 0, 1)
 
     def ridge(p):  # two creases over the bonnet, from the windscreen's corners towards the grille's
@@ -110,6 +111,8 @@ def skin() -> tuple[kit.BodyShell, Faces]:
     modern.run_lines(s, [lambda z, d=d: SHOULDER(z) + d for d in (0.0, -CREASE, CREASE)], -1.75, 1.60)
     modern.run_lines(s, [lambda z, d=d: SHOULDER(z) + d for d in (-0.040, 0.038)], -1.60, 1.40)
     modern.run_ridges(s, [lambda z, d=d: np.interp(z, [1.0, 2.1], [0.600, 0.400]) + d for d in (-0.040, 0.0, 0.040)], 1.15, 2.00)
+    for y in np.linspace(*LEDGE, 5):
+        s.guide(s.path(("front", 0.10, y), ("front", 0.640, y, 0.050), ("side", 1.880, y)), clear=0.012, chord=0.0006, longest=0.10)
     return s, s.build()
 
 
