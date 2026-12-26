@@ -629,13 +629,30 @@ namespace Kestrel::Tests
         clock.ElementaryTicks = true;
         clock.StepBudgetMicroseconds = 1;
         Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
-        // Speed 5 is 21 600 simulated s per real s: 6 ticks a step.
+        // Speed 5 is 21 600 simulated s per real s: 6 ticks a step. The control's wall clock moves a
+        // millisecond at every read, so the budget cuts the step short however fast the machine is.
+        struct FastWallClock
+        {
+            FastWallClock()
+            {
+                Kestrel::SetWallClockForTesting([]
+                                                {
+                                                    static u64 now = 0;
+                                                    return now += 1000;
+                                                });
+            }
+            ~FastWallClock() { Kestrel::SetWallClockForTesting(nullptr); }
+        };
         u64 before = clock.State.Now;
-        scene->OnUpdateRuntime(Timestep{ k60Hz });
+        {
+            const FastWallClock fast;
+            scene->OnUpdateRuntime(Timestep{ k60Hz });
+        }
         EXPECT_LT(clock.State.Now - before, 6u * clock.TickSeconds) << "the control: this budget does cut a step short";
 
         clock.Pacing.OwedMicroseconds = 0;
         const GameModuleHost::ScopedFixedHostTime fixed;
+        const FastWallClock fast; // the same clock that cut the control short
         for (u32 step = 0; step < 10; ++step)
         {
             before = clock.State.Now;

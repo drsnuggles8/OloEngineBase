@@ -347,15 +347,36 @@ def check(args, exe: Path, plan_file: Path, plan: dict, out: Path) -> bool:
     return show_report("check (no GPU)", play(exe, plan_file, out / "check", None, args.timeout))
 
 
+def record_validation(directory: Path, problem: dict | None = None) -> None:
+    """Keeps the checks made after the process in its film.json: `complete` says only that every picture
+    was taken, so a reader of the files alone could not tell a whole film from one that failed a check."""
+    file = directory / "film.json"
+    report = read_json(file)
+    validation = report.setdefault("validation", {"passed": True, "problems": []})
+    if problem is not None:
+        validation["problems"].append(problem)
+    validation["passed"] = bool(report.get("complete")) and not report.get("problems") and not validation["problems"]
+    file.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+
 def film(args, exe: Path, plan_file: Path, out: Path, label: str, backend: str, baseline: list[dict] | None) -> tuple[bool, Path]:
     path = read_json(plan_file).get("picture", {}).get("path", "Deferred")
     directory = out / f"{label}{backend}_{path}"
-    good = show_report(directory.name, play(exe, plan_file, directory, backend, args.timeout))
+    report = play(exe, plan_file, directory, backend, args.timeout)
+    good = show_report(directory.name, report)
+    # A process failure found only in its exit code is in the returned report, not yet in the file.
+    saved = read_json(directory / "film.json")
+    if saved.get("problems") != report["problems"]:
+        saved["problems"] = report["problems"]
+        (directory / "film.json").write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
+    record_validation(directory)
     rows = read_rows(directory)
     if baseline is not None and good:
         difference = compare_rows(baseline, rows, OBSERVED)
         print(f"  PROBLEM (capture) the filmed run is not the unfilmed one: {difference}" if difference
               else f"  rows equal the unfilmed run's: {len(rows)}, {compared_state(baseline, rows)}")
+        if difference:
+            record_validation(directory, {"check": "capture", "message": f"the filmed run is not the unfilmed one: {difference}"})
         good = good and difference is None
     for fact in picture_facts(rows):
         print(f"  {fact}")
@@ -391,6 +412,8 @@ def command_run(args) -> int:
                 difference = compare_rows(one, other, UNREPEATABLE)
                 print(f"  PROBLEM (repeat) {difference}" if difference
                       else f"  rows equal {first.name}'s, the frames' work included, {compared_state(one, other)}")
+                if difference:
+                    record_validation(directory, {"check": "repeat", "message": f"not as {first.name}: {difference}"})
                 good &= difference is None
     print(f"Output: {out}")
     print("The files are complete. Nobody has looked at the pictures yet." if good else "Not complete: see the problems above.")
@@ -465,7 +488,7 @@ class LiveEditor:
 
     def summary(self) -> dict:
         """The scene's facts. Without the origin the camera would stand in the wrong place without a word."""
-        found = self.tool("olo_scene_summary")
+        found = self.tool("olo_scene_summary", includeProjectFile=True)
         if found["hasActiveScene"] and "worldOrigin" not in found:
             raise FilmError("the editor's olo_scene_summary has no worldOrigin: the editor is older than this tool. Rebuild OloEditor")
         return found
@@ -538,11 +561,21 @@ class LiveEditor:
     def pose(self, camera: str, pose: dict) -> None:
         # The camera's own script moved it during the steps. The scene is paused, so
         # this stands until the next ones. The floating origin may have moved too.
-        origin = self.summary()["worldOrigin"]
+        summary = self.summary()
+        origin = summary["worldOrigin"]
+        # Both writes go into the scene object the film started in, or into none: Play started or
+        # stopped in the editor would otherwise split a pose across two scenes (the editor checks it
+        # in the same job as the write).
+        instance = summary.get("sceneInstance")
+        if getattr(self, "scene_instance", None) is None:
+            self.scene_instance = instance
+        elif instance != self.scene_instance:
+            raise FilmError("the editor's scene changed during the film (Play started or stopped, or another scene was opened)")
+        guard = {"expectSceneInstance": instance} if instance else {}
         self.tool("olo_entity_set_field", entity=camera, component="TransformComponent", field="Translation",
-                  value=[absolute - zero for absolute, zero in zip(pose["position"], origin)])
+                  value=[absolute - zero for absolute, zero in zip(pose["position"], origin)], **guard)
         self.tool("olo_entity_set_field", entity=camera, component="TransformComponent", field="Rotation",
-                  value=[-math.radians(pose["pitch"]), -math.radians(pose["yaw"]), 0.0])
+                  value=[-math.radians(pose["pitch"]), -math.radians(pose["yaw"]), 0.0], **guard)
 
     def frame_number(self) -> int:
         return self.tool("olo_perf_snapshot")["renderFrameNumber"]
@@ -605,6 +638,8 @@ def command_live(args) -> int:
                            path=f"films/{plan['id']}-{checked['picture']:04}.png")
         if shot.get("stale"):
             raise FilmError(f"picture {checked['picture']}: the editor answered with an old frame (is it minimised?)")
+        if shot.get("settleTimedOut"):
+            raise FilmError(f"picture {checked['picture']}: the editor did not draw fresh frames at the pose in time, so the picture may be an older one")
         name = f"frames/{checked['picture']:04}.png"
         shutil.move(shot["path"], directory / name)
         work, times = editor.frame(drawn)

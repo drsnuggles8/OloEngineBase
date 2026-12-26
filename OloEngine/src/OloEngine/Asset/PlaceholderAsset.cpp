@@ -273,9 +273,7 @@ namespace OloEngine
 
         // Create new placeholder
         Ref<Asset> placeholder = CreatePlaceholderAsset(type);
-        // One made without a graphics device holds no texture or material. Kept, it
-        // would stay empty after a device came up.
-        if (placeholder && RenderCommand::IsDeviceAvailable())
+        if (placeholder && MayKeepPlaceholder(type))
         {
             Placeholders()[type] = placeholder;
             OLO_CORE_TRACE("PlaceholderAssetManager: Created new placeholder for asset type {}",
@@ -283,6 +281,22 @@ namespace OloEngine
         }
 
         return placeholder;
+    }
+
+    bool PlaceholderAssetManager::MayKeepPlaceholder(AssetType type)
+    {
+        switch (type)
+        {
+            case AssetType::Texture2D:
+            case AssetType::TextureCube:
+            case AssetType::Material:
+            case AssetType::Mesh:
+            case AssetType::StaticMesh:
+            case AssetType::MeshSource:
+                return RenderCommand::IsDeviceAvailable();
+            default:
+                return true;
+        }
     }
 
     bool PlaceholderAssetManager::IsPlaceholderAsset(const Ref<Asset>& asset)

@@ -112,7 +112,9 @@ the C# HUD, the present, a world you built by hand (`--as-is` films the game tha
 editor has its own scripts and starting steps, so its rows are not held against the check's: each has the
 editor's own clock and digest, and the statistics of a frame of the same held view. It cannot load a fixture, a save or a trace: film those
 with `run`. It refuses an editor with another project open, and a primary camera that is attached to
-another entity. `views` needs `olo_game_state_views` (#2160).
+another entity. It stops when the editor's scene changes during the film (Play started or stopped): every camera write names
+the scene object the film started in (`expectSceneInstance`), so a pose never lands half in another scene. A screenshot
+whose wait for fresh frames timed out (`settleTimedOut`) stops it too. `views` needs `olo_game_state_views` (#2160).
 The game stays paused at the end.
 
 ## For a module and its host
