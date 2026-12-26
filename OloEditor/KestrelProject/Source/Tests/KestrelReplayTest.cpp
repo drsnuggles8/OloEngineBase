@@ -18,6 +18,7 @@
 // variant then runs against it. A system that runs only on authored scene content
 // names that scene in its fixture (fixture "scene", schema 2).
 
+#include "KestrelGuestFlowTestSupport.h"
 #include "KestrelSceneSession.h"
 #include "KestrelTestSupport.h"
 
@@ -2209,6 +2210,126 @@ namespace Kestrel::Tests
         EXPECT_NE(StateDigest::Compute(saved), beforeTheSave) << "the worlds did not run on, so they prove nothing";
         for (auto& world : worlds)
             world->OnRuntimeStop();
+    }
+
+    // What an autosave costs the frame it is taken on (#2164): the world is captured on the game
+    // thread, then compressed and written in the background. A measurement for a Release build on a
+    // quiet computer, not a check; the numbers belong in the PR.
+    TEST(KestrelSaveResume, TheFrameOfAnAutosave)
+    {
+        if (!Env::IsTruthy("OLO_KESTREL_AUTOSAVE_COST"))
+            GTEST_SKIP() << "Set OLO_KESTREL_AUTOSAVE_COST=1 to time an autosave's frame";
+        const auto time = [](const char* name, Scene& world)
+        {
+            u32 capturedEntities = 0;
+            const auto state = SaveGameSerializer::CaptureSceneState(world, &capturedEntities);
+            u32 restoredGuests = 0;
+            {
+                auto restored = Scene::Create();
+                restored->SetRenderingEnabled(false);
+                EXPECT_TRUE(SceneSerializer(restored).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+                restored->PinGameContent();
+                EXPECT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, state));
+                if (const auto* guests = Guests::Find(*restored))
+                    restoredGuests = static_cast<u32>(Guests::CensusOf(*guests).Present);
+            }
+            // The part of a save the player's frame waits for: the capture on the game thread, in the
+            // game's own project (the test project below cannot resolve the game's assets, so its saves
+            // leave out what those carry and are smaller than a player's).
+            std::vector<f64> captures;
+            for (u32 i = 0; i < 12; ++i)
+            {
+                const auto begin = std::chrono::steady_clock::now();
+                const auto again = SaveGameSerializer::CaptureSceneState(world);
+                captures.push_back(std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count());
+                EXPECT_EQ(again.size(), state.size()) << name << ": a capture of the same world came out another size";
+            }
+            const f64 firstCapture = captures.front();
+            captures.erase(captures.begin());
+            std::ranges::sort(captures);
+            std::cout << std::format("[AutosaveCost] {}: the captured state is {} entities, {:.0f} KiB before compression; {} guests "
+                                     "in it when restored; the capture {:.2f} ms median, {:.2f} ms most (first {:.2f} ms)\n",
+                                     name, capturedEntities, static_cast<f64>(state.size()) / 1024.0, restoredGuests,
+                                     captures[captures.size() / 2], captures.back(), firstCapture);
+            const Ref<Project> project = Project::GetActive();
+            const Ref<AssetManagerBase> assets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
+            ProjectConfig config;
+            config.Name = "kestrel-autosave-cost";
+            config.AssetDirectory = "Assets";
+            Project::NewInMemory(FreshTempDir("KestrelSaveResume.AutosaveCost"), config);
+            std::filesystem::create_directories(SaveGameManager::GetSaveDirectory());
+            ResortSaves::CurrentResort resort;
+            resort.StartNew();
+            ResortSaves::Notice notice;
+            std::vector<f64> frames, whole;
+            for (u32 i = 0; i < 12; ++i)
+            {
+                const auto begin = std::chrono::steady_clock::now();
+                ResortSaves::AutoSave(world, resort, notice);
+                frames.push_back(std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count());
+                const auto deadline = begin + std::chrono::seconds(60);
+                while (notice.Saving() && std::chrono::steady_clock::now() < deadline)
+                {
+                    Tasks::FNamedThreadManager::Get().GetQueue(Tasks::ENamedThread::GameThread).ProcessAll(true);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                EXPECT_FALSE(notice.Saving()) << name << ": the save did not end within a minute";
+                whole.push_back(std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count());
+            }
+            const auto written = SaveGameManager::EnumerateSaves();
+            std::uintmax_t bytes = 0;
+            for (const auto& save : written)
+                bytes = std::max(bytes, std::filesystem::file_size(save.FilePath));
+            Project::RestoreActive(project, assets);
+            // The first save also warms the caches; the rest are what a player meets.
+            const std::vector<f64> first{ frames.front() };
+            frames.erase(frames.begin());
+            whole.erase(whole.begin());
+            std::ranges::sort(frames);
+            std::ranges::sort(whole);
+            const auto* guests = Guests::Find(world);
+            const u32 present = guests ? static_cast<u32>(Guests::CensusOf(*guests).Present) : 0u;
+            std::cout << std::format("[AutosaveCost] {}, {} guests, saved in the test project: the call {:.2f} ms median, {:.2f} ms most (first save {:.2f} ms); "
+                                     "until written {:.0f} ms median; {} files, the largest {:.0f} KiB\n",
+                                     name, present, frames[frames.size() / 2], frames.back(), first.front(), whole[whole.size() / 2],
+                                     written.size(), static_cast<f64>(bytes) / 1024.0);
+        };
+
+        auto start = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(start).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+        start->SetRenderingEnabled(false);
+        start->PinGameContent();
+        start->PrepareNewGameWorld({});
+        start->OnUpdateRuntime(Timestep{ 0.0f });
+        time("a new game in the start valley", *start);
+
+        // The busiest world a player autosaves: the tow and its piste open at noon with more day
+        // visitors than it carries. (The stress mountain is a benchmark, which never autosaves, and
+        // its guests are not saved state.)
+        Ref<Scene> busy;
+        ASSERT_NO_FATAL_FAILURE(BuildFirstDescent(busy));
+        CoverWithSnow(*busy);
+        Clock::Find(*busy)->StepBudgetMicroseconds = 0;
+        const auto advance = [&](const u64 when)
+        {
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(*busy, Clock::kAdvanceToCommand, AdvanceToCommand{ when, 0, 0 }));
+            for (u32 i = 0; i < 20'000 && Clock::Now(*busy) < when; ++i)
+                busy->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+            ASSERT_EQ(Clock::Now(*busy), when);
+        };
+        const auto* site = Construction::Find(*busy);
+        const auto built = LiftTool::FindBuilt(*busy, site->Records[0].Id);
+        ASSERT_TRUE(built);
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(*busy, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(*busy, Construction::kTest, Construction::ObjectCommand{ built->Record }));
+        ASSERT_NO_FATAL_FAILURE(advance((Clock::Now(*busy) + site->TestDurationSeconds + 59) / 60 * 60));
+        for (const u64 object : { built->Record, site->Records[1].Id })
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(*busy, Construction::kOpen, Construction::ObjectCommand{ object }));
+        auto& guests = Guests::Ensure(*busy);
+        guests.Sources.Add({ built->Bottom, 20'000, 40, 30, 0 });
+        ++guests.Revision;
+        ASSERT_NO_FATAL_FAILURE(advance(12 * 3'600));
+        time("the start valley's tow at noon, overrun", *busy);
     }
 #endif
 
