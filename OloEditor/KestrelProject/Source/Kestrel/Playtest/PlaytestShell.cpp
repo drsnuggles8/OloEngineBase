@@ -676,8 +676,9 @@ namespace Kestrel
             choice = Choice::Quit;
         ui.EndWindow();
 
-        // The playtest's own tools, small in the lower right corner. The column grows upwards.
-        ui.BeginColumn("Tools", { 1330.0f, -22.0f }, 540.0f);
+        // The playtest's own tools, small under the menu, where the picture is dark, and over the frame rate's
+        // corner. The column grows upwards.
+        ui.BeginColumn("Tools", { kMenuCorner.x, -44.0f }, 540.0f);
         if (m_BenchmarkResult == BenchmarkResult::Completed)
         {
             ui.Note("Benchmark finished. Report saved to:");

@@ -3,7 +3,9 @@
 
 #include "OloEngine/Project/ContentPath.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer.h"
+#include "OloEngine/Renderer/TextureCompression.h"
 #include "Platform/OpenGL/OpenGLTexture.h"
 
 #if OLO_WITH_VULKAN
@@ -141,6 +143,10 @@ namespace OloEngine
         return ResolveContentPath(sourcePath);
     }
 
+    // The OpenGL arms below refuse without a device, like the Vulkan ones: a
+    // headless host (OloServer, a film's dry run) loads scenes and assets for
+    // their CPU side, and the loader pointers a constructor calls are null there.
+    // Callers read null as "no texture"; a caller with a CPU copy uploads later.
     Ref<Texture2D> Texture2D::Create(const TextureSpecification& specification)
     {
         switch (Renderer::GetAPI())
@@ -166,6 +172,8 @@ namespace OloEngine
             }
             case RendererAPI::API::OpenGL:
             {
+                if (!RenderCommand::IsDeviceAvailable())
+                    return nullptr;
                 return Ref<OpenGLTexture2D>::Create(specification);
             }
         }
@@ -200,6 +208,11 @@ namespace OloEngine
             }
             case RendererAPI::API::OpenGL:
             {
+                if (!RenderCommand::IsDeviceAvailable())
+                {
+                    OLO_CORE_WARN("Texture2D: no graphics device, so '{}' is not loaded", compressedImage.SourcePath.ToView());
+                    return nullptr;
+                }
                 return Ref<OpenGLTexture2D>::Create(compressedImage);
             }
         }
@@ -232,6 +245,11 @@ namespace OloEngine
         switch (Renderer::GetAPI())
         {
             case RendererAPI::API::OpenGL:
+                if (!RenderCommand::IsDeviceAvailable())
+                {
+                    OLO_CORE_WARN("Texture2D: no graphics device, so '{}' is not loaded", identityPath);
+                    return nullptr;
+                }
                 return Ref<OpenGLTexture2D>::Create(image, srgb, generateMips, identityPath, preserveAlphaCoverage);
             case RendererAPI::API::Vulkan:
 #if OLO_WITH_VULKAN
@@ -268,6 +286,11 @@ namespace OloEngine
             }
             case RendererAPI::API::OpenGL:
             {
+                if (!RenderCommand::IsDeviceAvailable())
+                {
+                    OLO_CORE_WARN("Texture2D: no graphics device, so '{}' is not loaded", path);
+                    return nullptr;
+                }
                 return Ref<OpenGLTexture2D>::Create(path, srgb, identityPath);
             }
         }

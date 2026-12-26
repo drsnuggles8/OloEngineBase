@@ -8,7 +8,7 @@ namespace Kestrel.UI
     /// </summary>
     public static class KestrelThemePreferences
     {
-        /// <summary>The player's theme, or Glacier Instrument where none, or an unknown one, is chosen.</summary>
+        /// <summary>The player's theme, or the default where none, or an unknown one, is chosen.</summary>
         public static KestrelThemeId Load() =>
             KestrelThemePresets.TryParseKey(PlayerSettings.UiTheme, out KestrelThemeId saved) ? saved : KestrelThemePresets.Default.Id;
 

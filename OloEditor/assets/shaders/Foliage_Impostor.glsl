@@ -35,6 +35,9 @@
 #version 460 core
 
 layout(location = 0) out vec4 FragColor;
+// Scene attachment 1: whose pixel this is (PlantEntityID.h). Without it a leaf kept
+// the ID of whatever stood behind it, or an undefined one (#2282).
+layout(location = 1) out int o_EntityID;
 // Scene attachment 2: the octahedral view normal, the same value
 // Foliage_Impostor_DepthNormal.glsl writes in the forward prepass, so a forward
 // colour draw never leaves this output undefined (#1840).
@@ -147,9 +150,12 @@ layout(binding = 12) uniform sampler2D u_BRDFLutMap;       // TEX_USER_2
 // paths (matching Foliage_Impostor_DepthNormal.glsl and Foliage_Impostor_GBuffer.glsl).
 #include "include/FoliageImpostorSampling.glsl"
 #include "include/FoliageSnow.glsl"
+#include "include/InstanceBlock_Single.glsl"
 
 void main()
 {
+    o_EntityID = instances[0].EntityID; // one record per layer draw
+
     ImpostorSample card = SampleImpostorCard();
     card.Albedo *= v_InstanceTint;
     if (u_WindWeights.w > 0.5) card.Albedo = vec3(v_WindDisplacement, 0.0, 1.0);

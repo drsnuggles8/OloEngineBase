@@ -27,6 +27,7 @@ namespace
         facts.HasActiveScene = true;
         facts.IsPlaying = true;
         facts.SimulationTick = 120;
+        facts.Instant = (1ull << 53u) + 1u;
         facts.ModuleName = "Kestrel";
         facts.Digest = GameStateDigest{ "kestrel-state", 1, 0x00ABCDEF01234567ull, 0 };
 
@@ -37,6 +38,7 @@ namespace
         EXPECT_EQ(j.at("scheme").get<std::string>(), "kestrel-state");
         EXPECT_EQ(j.at("version").get<u32>(), 1u);
         EXPECT_EQ(j.at("simulationTick").get<u64>(), 120u);
+        EXPECT_EQ(j.at("instant").get<std::string>(), "9007199254740993") << "a double would round it";
         EXPECT_EQ(j.at("module").get<std::string>(), "Kestrel");
         EXPECT_EQ(j.at("nanCount").get<u64>(), 0u);
         EXPECT_FALSE(j.contains("reason"));
@@ -54,6 +56,7 @@ namespace
         EXPECT_FALSE(j.contains("digest"));
         EXPECT_FALSE(j.contains("value"));
         EXPECT_FALSE(j.contains("module"));
+        EXPECT_FALSE(j.contains("instant")) << "no module, so no game clock";
     }
 
     TEST(McpGameStateDigestTest, TheOutputSchemaRequiresOnlyTheAlwaysPresentFields)
@@ -64,12 +67,13 @@ namespace
         EXPECT_EQ(required.size(), 3u);
         for (const char* field : { "hasActiveScene", "isPlaying", "available" })
             EXPECT_NE(std::find(required.begin(), required.end(), field), required.end()) << field;
-        for (const char* field : { "digest", "scheme", "version", "value", "nanCount", "simulationTick", "module", "reason" })
+        for (const char* field : { "digest", "scheme", "version", "value", "nanCount", "simulationTick", "instant", "module", "reason" })
             EXPECT_TRUE(schema.at("properties").contains(field)) << field;
 
         // Every field ToJson can emit is declared.
         GameStateDigestTool::Facts full;
         full.HasActiveScene = true;
+        full.Instant = 7;
         full.ModuleName = "Kestrel";
         full.Digest = GameStateDigest{ "kestrel-state", 1, 1, 0 };
         // A named object: items() only points at it, and before C++23's range-for

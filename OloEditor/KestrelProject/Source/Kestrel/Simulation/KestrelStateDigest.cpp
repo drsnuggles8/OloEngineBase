@@ -147,11 +147,12 @@ namespace Kestrel::StateDigest
         constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kEconomySection, kGuestsSection, kLedgerSection, kLiftsSection, kPatrolSection, kPisteNetworkSection, kProbeSection, kReputationSection, kResearchSection, kSimulationSection, kSkiSchoolSection, kSnowSection, kWeatherSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 17> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 18> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
             { "KestrelConstructionComponent", kConstructionSection, {} },
             { "KestrelEconomyComponent", kEconomySection, {} },
             { "KestrelGeoReferenceComponent", kWeatherSection, {} },
+            { "KestrelGoalsComponent", {}, "presentation: how far the player is with the goals on the screen; no rule reads it (#2285)" },
             { "KestrelGuestsComponent", kGuestsSection, {} },
             { "KestrelLedgerComponent", kLedgerSection, {} },
             { "KestrelLiftsComponent", kLiftsSection, {} },

@@ -177,6 +177,7 @@ namespace OloEngine
                 s_AssetManager = nullptr;
             }
             project->m_ProjectDirectory = path.parent_path();
+            project->m_ProjectFile = path;
             s_ActiveProject = project;
             GameModuleHost::SetRequiredModule(project->m_Config.GameModule);
             return s_ActiveProject;
@@ -191,6 +192,7 @@ namespace OloEngine
         if (ProjectSerializer serializer(s_ActiveProject); serializer.Serialize(path))
         {
             s_ActiveProject->m_ProjectDirectory = path.parent_path();
+            s_ActiveProject->m_ProjectFile = path;
             return true;
         }
 

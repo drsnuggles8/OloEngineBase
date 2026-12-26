@@ -31,7 +31,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 
 ## The KESTREL save version
 
-`Kestrel::kSaveVersion` (`KestrelModule.h`, now 17) is the version of all those blocks together. A PR changing, adding or removing blocks normally bumps it once. The owner requested a second bump in [the #1737 history review](https://github.com/drsnuggles8/OloEngineBase/pull/2029#discussion_r4903585161) so the earlier snowpack prototype is refused. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
+`Kestrel::kSaveVersion` (`KestrelModule.h`, now 19) is the version of all those blocks together. A PR changing, adding or removing blocks normally bumps it once. The owner requested a second bump in [the #1737 history review](https://github.com/drsnuggles8/OloEngineBase/pull/2029#discussion_r4903585161) so the earlier snowpack prototype is refused. The table in `KestrelSaveResume.EveryBlockVersionChangeBumpsTheKestrelSaveVersion` pins every block's version and fails until the bump is made.
 
 | KESTREL save version | Change |
 |---|---|
@@ -52,6 +52,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 | 15 | Reputation block 1 (#1860); ski patrol block 1 and a guest's injury states (#1857); ski school block 1 and a saved guest in a lesson (#1859) |
 | 16 | Construction block 9 stores the level ground under buildings and lift stations: a list of terrain deltas and the ground sources of each record, the ground cleared of trees at lift stations, and the resolution of the pinned terrain (#2157) |
 | 17 | Snowpack block 4 adds each run's snow at its thinnest place, whether that keeps it closed and the estimate of its opening (#2169) |
+| 19 | Goals block 1 stores how far a new game's goals are and whether the list is folded up (#2285). Saves from before the slower speeds, which hold the old rates, are refused with it (#2283). 18 belongs to #2209 |
 
 The save records the module's name and save version twice:
 - **in the file header,** with a hash of the content the world is pinned to: so the load list marks an incompatible save, with the reason, without reading its payload, and a save about to overwrite such a file keeps a copy;

@@ -24,11 +24,14 @@ namespace OloEngine
         OLO_CORE_INFO("Creating DecalRenderPass.");
     }
 
-    bool DecalRenderPass::HasReceiverDecal() const
+    bool DecalRenderPass::AsksWhosePixel() const
     {
         return std::ranges::any_of(m_CommandBucket.GetPackets(), [](const CommandPacket* packet)
-                                   { return packet && packet->GetCommandType() == CommandType::DrawDecal &&
-                                            packet->GetCommandData<DrawDecalCommand>()->receiverEntityID != -1; });
+                                   {
+                                       if (!packet || packet->GetCommandType() != CommandType::DrawDecal)
+                                           return false;
+                                       const auto* decal = packet->GetCommandData<DrawDecalCommand>();
+                                       return decal->receiverEntityID != -1 || decal->plantFreeTerrainID != -1; });
     }
 
     void DecalRenderPass::Setup(RGBuilder& builder, FrameBlackboard& board)
@@ -52,7 +55,7 @@ namespace OloEngine
         {
             m_SelectedSceneDepthTexture = board.Scene.SceneDepthSnapshot;
             [[maybe_unused]] const auto sceneDepthRead = builder.Read(board.Scene.SceneDepthSnapshot, RGReadUsage::ShaderSample);
-            if (HasReceiverDecal() && board.Scene.DecalSceneEntitySnapshot.IsValid())
+            if (AsksWhosePixel() && board.Scene.DecalSceneEntitySnapshot.IsValid())
             {
                 m_SelectedSceneEntityTexture = board.Scene.DecalSceneEntitySnapshot;
                 [[maybe_unused]] const auto sceneEntityRead = builder.Read(board.Scene.DecalSceneEntitySnapshot, RGReadUsage::ShaderSample);
@@ -169,7 +172,7 @@ namespace OloEngine
         {
             HeapBinding::PublishTextureOffsetAndBind(ShaderBindingLayout::TEX_POSTPROCESS_DEPTH, depthTextureID,
                                                      RHI::HeapSlotLifetime::FrameTransient);
-            // Without a decal that has a receiver there is no copy. No draw reads the slot then, but the
+            // Without a decal that asks whose pixel it paints there is no copy. No draw reads the slot then, but the
             // shader declares an integer sampler there, and an earlier pass may have left a colour texture.
             if (!entityTextureID.IsValid())
             {
