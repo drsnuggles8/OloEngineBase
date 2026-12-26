@@ -44,6 +44,9 @@ def spun(degrees: float) -> art.Builder:
 
 
 if __name__ == "__main__":
+    import json
+
+    (Path(__file__).parent / "snow_fan_points.json").write_text(json.dumps(fan.points(), indent=1) + "\n", encoding="utf-8", newline="\n")
     art.run(__file__, {
         "SnowFanHead": made(fan.head),
         "SnowFanHeadIced": made(fan.head, 0.09),

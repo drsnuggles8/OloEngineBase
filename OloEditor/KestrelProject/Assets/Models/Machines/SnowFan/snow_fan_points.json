@@ -1,0 +1,53 @@
+{
+ "Mouth": {
+  "Point": [
+   0.0,
+   1.06,
+   0.4503
+  ],
+  "Direction": [
+   0.0,
+   0.5,
+   0.866
+  ],
+  "Radius": 0.312,
+  "NozzleRingRadius": 0.395
+ },
+ "Lamp": {
+  "Point": [
+   0.0,
+   1.4239,
+   0.1228
+  ],
+  "Direction": [
+   0.0,
+   0.0995,
+   0.995
+  ],
+  "Radius": 0.072
+ },
+ "Fan": {
+  "Part": "SnowFanBlades",
+  "Point": [
+   0.0,
+   0.665,
+   -0.2338
+  ],
+  "Axle": [
+   0.0,
+   0.5,
+   0.866
+  ],
+  "TiltAboutX": -30.0
+ },
+ "HeadOnCarriage": [
+  0,
+  0.95,
+  0
+ ],
+ "HeadOnTower": [
+  0,
+  3.4,
+  0
+ ]
+}

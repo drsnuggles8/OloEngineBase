@@ -18,10 +18,12 @@ one. How the real thing works, with sources and measures: [fan-snow-gun-1977.md]
 | Fan | at (0, 0.665, -0.234) in the head's frame, tilted with the duct: its own axle is Z, turn it by -30 degrees about +X so that it points up along the duct, then spin it about its axle. Tested: free of vanes and guard |
 | Turning | about the vertical axis through that point, all the way round: tested, touches nothing |
 | Direction | it blows towards +Z, 30 degrees above level |
-| Where the plume starts | the mouth's middle, in the head's frame (0, 1.06, 0.45), 0.35 m in radius, along (0, 0.50, 0.87) |
+| Named points | [`snow_fan_points.json`](snow_fan_points.json), written by the build script, all in the head's frame: `Mouth` (point, direction, radius: the plume of #2364 starts here), `Lamp`, `Fan` (its place and axle) |
+| Mouth | (0, 1.06, 0.45), 0.31 m in radius, blowing along (0, 0.50, 0.87) |
+| Lamp | (0, 1.42, 0.12), shining forwards and a little up, along (0, 0.10, 1.0) |
 | Hose and cable | end behind the carriage at z -2.44: water at x 0.17, where a [hose run](../Hydrant/README.md) takes over; the cable at x -0.17, where that run has its air hose |
 | On a slope | tilt the carriage with the ground, as the older gun; the tower stands upright, its foot reaches 0.44 m down |
-| Still to add | the plume, the sound, the work lamp's light |
+| Still to add | the plume (#2364), the sound, the lamp's light |
 
 **No textures of its own:** it uses TrimModern, TrimLift and TrimSigns from the shared library, and enamel and zinc without maps.
 

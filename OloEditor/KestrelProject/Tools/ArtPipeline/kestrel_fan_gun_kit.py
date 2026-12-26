@@ -175,6 +175,20 @@ def out(x: float, h: float, z: float):
 FAN_AT = out(0, FAN, 0)  # the fan's middle in the head's frame
 
 
+LAMP_AT = tuple(p + q for p, q in zip(out(0, 0.30, -BORE - 0.024), (0.0, 0.150, 0.050)))  # the work lamp's middle
+
+
+def points() -> dict:
+    """What the game fixes to the head, in the head's own frame, metres: where the plume starts and which way it goes, the lamp, the fan with its axle."""
+    r = lambda v: [round(float(q), 4) for q in v]  # noqa: E731
+    return {
+        "Mouth": {"Point": r(out(0, FRONT, 0)), "Direction": r((0, S, C)), "Radius": COLLAR, "NozzleRingRadius": WATER_RING[0]},
+        "Lamp": {"Point": r(LAMP_AT), "Direction": r(mk.unit((0, 0.10, 1))), "Radius": 0.072},
+        "Fan": {"Part": "SnowFanBlades", "Point": r(FAN_AT), "Axle": r((0, S, C)), "TiltAboutX": -RAISE},
+        "HeadOnCarriage": [0, CARRIAGE_RING, 0], "HeadOnTower": [0, TOWER_RING, 0],
+    }
+
+
 def head(b: Builder, ice: float = 0.0):
     """Everything that turns: the ring's upper half, the yoke with its screw for the height, the duct."""
     b.lathe((0, 0, 0), (0, 1, 0), [(0.0, 0.002), (0.205, 0.002), (0.205, 0.030), (0.165, 0.036), (0.150, 0.062), (0.0, 0.062)], CAST, segments=32)
@@ -223,8 +237,7 @@ def head(b: Builder, ice: float = 0.0):
         for sx in (-1, 1):  # two handles behind to turn it by
             b.pipe([(sx * (BORE + 0.02), -0.20, -0.13), (sx * (BORE + 0.13), -0.26, -0.13), (sx * (BORE + 0.13), -0.40, -0.13), (sx * (BORE + 0.050), -0.43, -0.13)], 0.012, ALLOY, sides=8, bend=0.04)
     # A work lamp over the mouth, so that one sees at night what comes out.
-    foot = out(0, 0.30, -BORE - 0.024)
-    lamp = (0.0, foot[1] + 0.150, foot[2] + 0.050)
+    foot, lamp = out(0, 0.30, -BORE - 0.024), LAMP_AT
     b.pipe([foot, (0.0, foot[1] + 0.09, foot[2] + 0.010), lamp], 0.011, ALLOY, sides=8)
     b.lathe(lamp, (0, 0.10, 1), [(0.0, -0.060), (0.045, -0.052), (0.068, -0.022), (0.072, 0.012), (0.076, 0.018), (0.070, 0.026)], CAST, segments=20)
     b.lathe(lamp, (0, 0.10, 1), [(0.072, 0.024), (0.036, 0.034), (0.0, 0.037)], "Reflector", segments=20)
@@ -405,8 +418,9 @@ def tower(b: Builder, snow: float = 0.0):
         b.box((0.200, h, 0.0), (0.110, 0.034, 0.030), CAST, bevel=0.003)
         b.lathe((0.260, h, 0.0), (0, 1, 0), [(0.034, -0.018), (0.041, -0.018), (0.041, 0.018), (0.034, 0.018)], CAST, segments=14)
     if snow:
-        slope.snow_mound(b, 0.05, 0.05, 1.05, 0.98, 0.34, 5.0, below=0.44)
-        slope.snow_on(b, -0.500, 0.500, -0.500, 0.500, 0.100, snow * 1.3, 9.0, bare=0.10, foot=lambda x, z: max(0.0, 1 - math.hypot(x, z) / 0.5), cell=0.055)
+        slope.snow_mound(b, 0.05, 0.05, 1.05, 0.98, 0.26, 5.0, below=0.44)
+        slope.snow_on(b, -0.455, 0.455, -0.455, 0.455, 0.100, snow * 1.2, 9.0, bare=0.10,  # inside the rim: over the edge it would make a straight block look bent
+                       foot=lambda x, z: max(0.0, 1 - math.hypot(x, z) / 0.5), cell=0.055)
         slope.snow_on(b, -0.480, -0.195, -0.195, 0.195, 1.542, snow, 4.0, bare=0.05)
         slope.snow_on(b, -0.415, 0.010, -0.95, -0.25, floor + 0.018, snow * 0.8, 7.0, bare=0.45)
 

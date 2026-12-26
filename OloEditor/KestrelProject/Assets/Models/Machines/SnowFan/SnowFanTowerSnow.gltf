@@ -375,7 +375,7 @@
   {
    "bufferView": 20,
    "componentType": 5126,
-   "count": 932,
+   "count": 886,
    "max": [
     1.577109694480896,
     2.345123767852783,
@@ -391,19 +391,19 @@
   {
    "bufferView": 21,
    "componentType": 5126,
-   "count": 932,
+   "count": 886,
    "type": "VEC3"
   },
   {
    "bufferView": 22,
    "componentType": 5126,
-   "count": 932,
+   "count": 886,
    "type": "VEC2"
   },
   {
    "bufferView": 23,
    "componentType": 5123,
-   "count": 4386,
+   "count": 4224,
    "type": "SCALAR"
   }
  ],
@@ -530,32 +530,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 11184,
+   "byteLength": 10632,
    "byteOffset": 333376,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 11184,
-   "byteOffset": 344560,
+   "byteLength": 10632,
+   "byteOffset": 344008,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 7456,
-   "byteOffset": 355744,
+   "byteLength": 7088,
+   "byteOffset": 354640,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 8772,
-   "byteOffset": 363200,
+   "byteLength": 8448,
+   "byteOffset": 361728,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 371972,
+   "byteLength": 370176,
    "uri": "SnowFanTowerSnow.bin"
   }
  ],
