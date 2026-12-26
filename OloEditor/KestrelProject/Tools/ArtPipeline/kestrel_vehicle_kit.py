@@ -372,6 +372,9 @@ def cushion(centre, size, token: str, bulge: float = 0.02, turn: np.ndarray | No
         n = np.broadcast_to((float(sign), 0.0, 0.0), ring.shape)
         area = sum(np.cross(ring[i] - ring[0], ring[i + 1] - ring[0]) for i in range(1, len(ring) - 1))
         out.add(ring if area[0] * sign > 0 else ring[::-1], n, t if area[0] * sign > 0 else t[::-1], token)
+    # Its back: one sees a front seat's from behind, through the rear window. Without it the game shows a hole there (#2353).
+    ring = np.array([points[0, 0], points[-1, 0], points[-1, -1], points[0, -1]])
+    out.add(ring[::-1] if np.cross(ring[1] - ring[0], ring[2] - ring[0])[1] > 0 else ring, np.broadcast_to((0.0, -1.0, 0.0), ring.shape), np.stack([ring[:, 0] / 2 + 0.25, v0 + (v1 - v0) * (0.05 + 0.9 * (ring[:, 2] + hz) / size[2])], -1), token)
     return out.moved(centre, None if turn is None else turn)
 
 
