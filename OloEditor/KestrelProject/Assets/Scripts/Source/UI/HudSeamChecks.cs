@@ -202,6 +202,7 @@ namespace Kestrel.UI
             HungryAndColdGuestsAreToldOnceADayEach();
             WhatIsBuiltAndServesNobodySaysWhatIsMissing();
             TheResortsPanelSaysWhatIsCounted();
+            TheForecastIsARoughRange();
             EveryTooltipNamesItsKeys();
             ALiftUnderThePointerIsNamedWithItsQueueOrItsCause();
             SlowerAndFasterLeaveAStoppedClockAlone();
@@ -1037,9 +1038,27 @@ namespace Kestrel.UI
             ExpectEqual("62 %, the average of today's guests", rows[0].Text, "satisfaction");
             ExpectEqual("14 sold for 1,240", rows[2].Text, "meals and what they brought in");
             ExpectEqual("No lifts built yet", rows[3].Text, "how the lifts run");
+            ExpectEqual("Unavailable", rows[4].Text, "a forecast nobody has made is not a day without guests");
+            rows = ResortPanel.Read(view, day, "Tomorrow: nobody can come", "On patrol");
+            ExpectEqual("Guests to expect", rows[4].Name, "the forecast has a row of its own");
+            ExpectEqual("Tomorrow: nobody can come", rows[4].Text, "and its words");
+            ExpectEqual("Ski patrol", rows[5].Name, "above the patrol's");
             ExpectEqual("No guests yet today", ResortPanel.Read(view, null)[0].Text, "before the first guest");
             view.GuestCount = null;
             ExpectEqual("Unavailable", ResortPanel.Read(view, null)[0].Text, "without the view it is said, never shown as 0");
+        }
+
+        private static void TheForecastIsARoughRange()
+        {
+            var friday = new ResortDate(1950, 12, 15, 600);
+            ExpectEqual("Tomorrow, Saturday: about 100 to 300 guests", HudFormat.GuestsToExpect(friday, (100, 300), (100, 300)), "one line for one day");
+            var saturday = new ResortDate(1950, 12, 16, 600);
+            ExpectEqual("Tomorrow: about 80 to 200 guests\nSaturday 23 Dec: about 150 to 400 guests", HudFormat.GuestsToExpect(saturday, (80, 200), (150, 400)),
+                        "on a Saturday the next one is a week away");
+            var overNewYear = new ResortDate(1950, 12, 31, 0);
+            ExpectEqual("Tomorrow: nobody can come\nSaturday 6 Jan: about 14,000 to 20,000 guests", HudFormat.GuestsToExpect(overNewYear, (0, 0), (14_000, 20_000)),
+                        "0 to 0 is no range, and long numbers are grouped");
+            ExpectEqual("Tomorrow: up to about 30 guests\nSaturday 6 Jan: about 10 guests", HudFormat.GuestsToExpect(overNewYear, (0, 30), (10, 10)), "no range from 0, none from a number to itself");
         }
 
         private static void EveryTooltipNamesItsKeys()
@@ -1569,6 +1588,7 @@ namespace Kestrel.UI
             public int OnTheirWay => 45;
             public string QueueCause { get; set; }
             public string QueueRemedy { get; set; }
+            public bool QueueTooLong => false;
         }
 
         private static void AQueueIsExplainedWithSharesThatAddUp()
@@ -1626,6 +1646,7 @@ namespace Kestrel.UI
             public int OnTheirWay => 0;
             public string QueueCause { get; set; }
             public string QueueRemedy { get; set; }
+            public bool QueueTooLong => false;
             public ulong ConstructionObject { get; set; }
             public uint OperatorLimit => 0;
             public uint Hired => 0;

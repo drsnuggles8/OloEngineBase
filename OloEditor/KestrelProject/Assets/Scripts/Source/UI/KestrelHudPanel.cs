@@ -403,7 +403,7 @@ namespace Kestrel.UI
             const int queue = 1;
             UITextComponent value = m_LiftStatValue[queue], note = m_LiftStatNote[queue];
             m_Visibility.SetShown(m_LiftStatTitle[queue]?.Entity, false);
-            bool late = line is ILiftQueueView view && !string.IsNullOrEmpty(view.QueueRemedy);
+            bool late = line is ILiftQueueView view && view.QueueTooLong;
             if (note != null)
             {
                 SetText(note, late ? $"wait {line.WaitMinutes} min, too long" : $"wait {line.WaitMinutes} min");

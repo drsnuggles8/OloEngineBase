@@ -673,15 +673,17 @@ namespace Kestrel::Overlays
         }
 
         // Why the lift's queue is what it is, a line break, and what shortens it (empty
-        // when nothing needs to). Null for a lift that is not operated.
-        MonoString* ScriptDescribeQueue(u64 lift, u32* onTheirWay)
+        // when nothing needs to). `tooLong`: the queue is, now. Null for a lift that is not operated.
+        MonoString* ScriptDescribeQueue(u64 lift, u32* onTheirWay, u32* tooLong)
         {
             *onTheirWay = 0;
+            *tooLong = 0;
             const Scene* scene = ScriptEngine::GetSceneContext();
             const auto flow = scene ? GuestFlow::ReadLift(*scene, lift) : std::nullopt;
             if (!flow)
                 return nullptr;
             *onTheirWay = flow->OnTheirWay;
+            *tooLong = GuestFlow::QueueStaysLong(*flow) ? 1 : 0;
             return ToMono(GuestFlow::DescribeQueue(*flow) + '\n' + GuestFlow::DescribeRemedy(*flow));
         }
 #endif

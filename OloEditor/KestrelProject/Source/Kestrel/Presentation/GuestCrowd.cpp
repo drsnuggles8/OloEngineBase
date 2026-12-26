@@ -1843,7 +1843,7 @@ namespace Kestrel::GuestCrowd
             {
                 return built ? LiftBoarding::WayToQueue(built->Bottom, InStation(*built, from), InStation(*built, to)) : LiftBoarding::Way{};
             };
-            // Who has just arrived, or comes out of a building, was not in the picture before. If it is
+            // Who comes from a lesson, was turned away by a lift or has just arrived was not on its way in the picture. If it is
             // too late for the way round the station it comes into the picture on the way every
             // passenger takes to the carrier, a little behind, and catches up.
             const bool unseen = world.Watching && passage.From == Came::Other;
@@ -2692,14 +2692,12 @@ namespace Kestrel::GuestCrowd
                 if (!stand)
                     return false;
                 // Just off a lift, it goes over from where the way out ends (#2293).
-                if (const auto ridden = world.Cableways.Records.find(guest.Recent[0]);
-                    ridden != world.Cableways.Records.end() && now - static_cast<f64>(guest.Since) < LiftBoarding::kSettleSeconds)
+                const auto ridden = world.Cableways.Records.find(guest.Recent[0]);
+                const auto clear = ridden == world.Cableways.Records.end() ? std::nullopt : ClearOf(world.Cableways, ridden->second, guest.Id, guest.Since);
+                if (clear && now - static_cast<f64>(guest.Since) < LiftBoarding::kSettleSeconds)
                 {
-                    if (const auto clear = ClearOf(world.Cableways, ridden->second, guest.Id, guest.Since))
-                    {
-                        Glide(SnowBy(world, guest.Where), *clear, *stand, static_cast<f32>((now - static_cast<f64>(guest.Since)) / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
-                        return true;
-                    }
+                    Glide(SnowBy(world, guest.Where), *clear, *stand, static_cast<f32>((now - static_cast<f64>(guest.Since)) / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
+                    return true;
                 }
                 f64 from = static_cast<f64>(guest.Since), until = static_cast<f64>(guest.WakeAt);
                 // Watched, a run ends and begins within reach of the node (WithinReach). Whoever stops for longer
@@ -2710,7 +2708,7 @@ namespace Kestrel::GuestCrowd
                     const Stand edge = WithinReach(world, guest.Where, *stand);
                     const f64 since = from;
                     const f64 takes = std::min(static_cast<f64>(glm::distance(edge.Position, stand->Position)) / kAsideSpeed, 0.4 * (until - since));
-                    const bool byRun = passage.From != LookAhead::Came::Lift && passage.From != LookAhead::Came::Other && passage.From != LookAhead::Came::Walked;
+                    const bool byRun = !clear && passage.From != LookAhead::Came::Lift && passage.From != LookAhead::Came::Other && passage.From != LookAhead::Came::Walked;
                     if (takes > 0.0 && until - now < takes)
                     {
                         Glide(SnowBy(world, guest.Where), *stand, edge, static_cast<f32>(std::clamp(1.0 - (until - now) / takes, 0.0, 1.0)), animation, guest.Id, out);
@@ -2721,8 +2719,9 @@ namespace Kestrel::GuestCrowd
                         Glide(SnowBy(world, guest.Where), edge, *stand, static_cast<f32>(std::max(now - since, 0.0) / takes), animation, guest.Id, out);
                         return true;
                     }
-                    from += passage.From == LookAhead::Came::Lift ? static_cast<f64>(LiftBoarding::kSettleSeconds) : byRun ? takes
-                                                                                                                           : 0.0;
+                    // By whether it glided, not by where it is known to come from: a loaded save does not know that.
+                    from += clear ? static_cast<f64>(LiftBoarding::kSettleSeconds) : byRun ? takes
+                                                                                           : 0.0;
                     until -= takes;
                 }
                 Standing(stand->Position, stand->Yaw, animation, guest.Id, out);

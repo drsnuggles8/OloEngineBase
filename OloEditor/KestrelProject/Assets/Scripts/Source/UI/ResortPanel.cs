@@ -6,13 +6,13 @@ namespace Kestrel.UI
 {
     /// <summary>
     /// The resort's own panel (#2207), opened by the Resort button beside Research: how satisfied today's
-    /// guests are, what they complained about, the meals sold, how the lifts run, and the ski patrol (#1857) and
-    /// ski school (#1859) of a resort that has them. States, so none of it
-    /// is in the feed. Reads the views, commands nothing.
+    /// guests are, what they complained about, the meals sold, how the lifts run, how many guests to expect
+    /// (#2293), and the ski patrol (#1857) and ski school (#1859) of a resort that has them. States, so none
+    /// of it is in the feed. Reads the views, commands nothing.
     /// </summary>
     internal sealed class ResortPanel
     {
-        private const int Rows = 6;
+        private const int Rows = 7;
         private const float PanelWidth = 292.0f;
         private static readonly Vector2 s_Reference = KestrelStyle.CanvasSize;
 
@@ -60,7 +60,7 @@ namespace Kestrel.UI
         }
 
         /// <summary>The rows, from the views.</summary>
-        internal static List<(string Name, string Text)> Read(IResortStateView view, GuestDay day, string patrol = null, string lessons = null)
+        internal static List<(string Name, string Text)> Read(IResortStateView view, GuestDay day, string expected = null, string patrol = null, string lessons = null)
         {
             string none = view.Guests == null ? "Unavailable" : "No guests yet today";
             var rows = new List<(string, string)>
@@ -68,7 +68,8 @@ namespace Kestrel.UI
                 ("Satisfaction", day != null ? $"{day.SatisfactionPercent} %, the average of today's guests" : none),
                 ("Complaints today", day?.ComplaintLine() ?? none),
                 ("Meals today", day?.MealLine() ?? none),
-                ("Lifts", view.Lifts == null ? "Unavailable" : HudFormat.LiftOperations(view.Lifts))
+                ("Lifts", view.Lifts == null ? "Unavailable" : HudFormat.LiftOperations(view.Lifts)),
+                ("Guests to expect", expected ?? "Unavailable")
             };
             if (patrol != null)
                 rows.Add(("Ski patrol", patrol));
