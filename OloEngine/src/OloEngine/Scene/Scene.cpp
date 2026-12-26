@@ -382,7 +382,7 @@ namespace OloEngine
             return fallback;
         // By the largest component first: squaring a very small or large one would leave the float range.
         const f32 largest = std::max({ std::abs(basis.x), std::abs(basis.y), std::abs(basis.z) });
-        if (largest < std::numeric_limits<f32>::min())
+        if (!(largest > 0.0f))
             return fallback;
         return glm::normalize(basis / largest);
     }
@@ -7667,8 +7667,7 @@ namespace OloEngine
         auto pose = GetAudioSourceWorldPose(ears);
         pose.Orientation = -pose.Orientation; // an entity looks along -Z
         listener->SetPosition(pose.Position);
-        listener->SetDirection(pose.Orientation);
-        listener->SetUp(pose.Up);
+        listener->SetOrientation(pose.Orientation, pose.Up);
         Audio::VoiceManager::Get().SetListenerPosition(pose.Position);
         // The 3D spatializer's listener too, so SoundGraph voices pan and attenuate
         // relative to the live pose (issue #424).

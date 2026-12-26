@@ -8,7 +8,7 @@
 //   Scene::OnUpdateRuntime contains:
 //     (a) `m_AudioEventsManager->Update(ts)` — drains queued audio events
 //     (b) a loop over Active AudioListenerComponents that resyncs
-//         listener.SetPosition/SetDirection from TransformComponent.
+//         listener.SetPosition/SetOrientation from TransformComponent.
 //   Both rely on (1) InitAudioRuntime having created m_AudioEventsManager
 //   and the listener Ref<AudioListener>, and (2) OnUpdateRuntime actually
 //   invoking the audio block (not gated on a state we forgot to set).
@@ -146,7 +146,7 @@ TEST_F(AudioRuntimeTicksViaSceneTest, AVerySmallOrLargeEntityStillFacesWhereItLo
     Entity entity = GetScene().CreateEntity("Scaled");
     auto& transform = entity.GetComponent<TransformComponent>();
     transform.SetRotationEuler({ 0.0f, glm::pi<f32>(), 0.0f });
-    for (const f32 scale : { 1.0f, 1.0e-5f, 1.0e-30f, 1.0e30f })
+    for (const f32 scale : { 1.0f, 1.0e-5f, 1.0e-30f, 1.0e-40f, 1.0e30f })
     {
         SCOPED_TRACE(scale);
         transform.Scale = glm::vec3(scale);
@@ -245,6 +245,37 @@ TEST_F(AudioRuntimeTicksViaSceneTest, AHeadUpsideDownHearsTheRightSideOnItsLeft)
             component.Source = nullptr; // before the engine goes
         }
     }
+}
+
+// Where the listener looks and which way is up change for the mixer in one step: a block never
+// hears the new direction with the old up vector. Before a read both are still the old ones.
+TEST_F(AudioRuntimeTicksViaSceneTest, TheMixerGetsDirectionAndUpTogether)
+{
+    const OloEngine::Tests::OfflineAudio audio;
+    ASSERT_TRUE(audio.IsReady());
+    auto* mixer = static_cast<ma_engine*>(AudioEngine::GetEngine());
+    const auto facing = [mixer]
+    {
+        const ma_vec3f direction = ::ma_engine_listener_get_direction(mixer, 0);
+        const ma_vec3f up = ::ma_engine_listener_get_world_up(mixer, 0);
+        return std::pair{ glm::vec3(direction.x, direction.y, direction.z), glm::vec3(up.x, up.y, up.z) };
+    };
+    auto& transform = m_Listener.GetComponent<TransformComponent>();
+    transform.SetRotationEuler(glm::vec3(0.0f));
+    RunFrames(1);
+    (void)audio.Render(480);
+    const auto before = facing();
+    EXPECT_NEAR(glm::length(before.first - glm::vec3(0.0f, 0.0f, -1.0f)), 0.0f, 1.0e-4f);
+
+    transform.SetRotationEuler({ -glm::half_pi<f32>(), 0.0f, 0.0f }); // straight down
+    RunFrames(1);
+    const auto waiting = facing();
+    EXPECT_NEAR(glm::length(waiting.first - before.first), 0.0f, 1.0e-4f);
+    EXPECT_NEAR(glm::length(waiting.second - before.second), 0.0f, 1.0e-4f);
+    (void)audio.Render(480);
+    const auto after = facing();
+    EXPECT_NEAR(glm::length(after.first - glm::vec3(0.0f, -1.0f, 0.0f)), 0.0f, 1.0e-3f);
+    EXPECT_NEAR(glm::length(after.second - glm::vec3(0.0f, 0.0f, -1.0f)), 0.0f, 1.0e-3f);
 }
 
 // A scene with no listener is heard from its camera, not from the world origin.

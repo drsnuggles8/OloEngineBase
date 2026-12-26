@@ -33,15 +33,17 @@ namespace OloEngine
     static constexpr u32 kVolumeRampFrames = 1024;
 
     // What miniaudio keeps of its listener in plain floats, on its way from the game thread
-    // to the mixer.
+    // to the mixer. The direction is not one of them, but goes with the up vector: a block must
+    // not mix one with the other's predecessor.
     struct ListenerSettings
     {
         std::atomic_flag Busy;
         bool ConePending = false; // this and the values below: only while holding Busy
-        bool UpPending = false;
+        bool OrientationPending = false;
         f32 InnerAngle = 0.0f;
         f32 OuterAngle = 0.0f;
         f32 OuterGain = 0.0f;
+        glm::vec3 Direction{ 0.0f, 0.0f, -1.0f };
         glm::vec3 Up{ 0.0f, 1.0f, 0.0f };
     };
     static ListenerSettings s_Listener;
@@ -57,10 +59,11 @@ namespace OloEngine
             ::ma_engine_listener_set_cone(mixer, 0, s_Listener.InnerAngle, s_Listener.OuterAngle, s_Listener.OuterGain);
             s_Listener.ConePending = false;
         }
-        if (s_Listener.UpPending)
+        if (s_Listener.OrientationPending)
         {
+            ::ma_engine_listener_set_direction(mixer, 0, s_Listener.Direction.x, s_Listener.Direction.y, s_Listener.Direction.z);
             ::ma_engine_listener_set_world_up(mixer, 0, s_Listener.Up.x, s_Listener.Up.y, s_Listener.Up.z);
-            s_Listener.UpPending = false;
+            s_Listener.OrientationPending = false;
         }
         s_Listener.Busy.clear(std::memory_order_release);
     }
@@ -116,7 +119,7 @@ namespace OloEngine
 
         s_Engine = new ::ma_engine();
         s_Listener.ConePending = false; // no mixer yet; what an earlier engine left is not ours
-        s_Listener.UpPending = false;
+        s_Listener.OrientationPending = false;
         config.onProcess = &ApplyListenerSettings;
         config.pProcessUserData = s_Engine;
         ma_result result = ::ma_engine_init(&config, s_Engine);
@@ -315,14 +318,15 @@ namespace OloEngine
         s_Listener.Busy.clear(std::memory_order_release);
     }
 
-    void AudioEngine::SetListenerUp(const glm::vec3& up)
+    void AudioEngine::SetListenerOrientation(const glm::vec3& direction, const glm::vec3& up)
     {
         if (!s_Engine)
             return;
         while (s_Listener.Busy.test_and_set(std::memory_order_acquire))
             std::this_thread::yield();
+        s_Listener.Direction = direction;
         s_Listener.Up = up;
-        s_Listener.UpPending = true;
+        s_Listener.OrientationPending = true;
         s_Listener.Busy.clear(std::memory_order_release);
     }
 

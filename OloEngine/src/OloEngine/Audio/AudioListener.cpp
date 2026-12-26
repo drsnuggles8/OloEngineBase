@@ -18,15 +18,9 @@ namespace OloEngine
         ::ma_engine_listener_set_position(engine, m_ListenerIndex, position.x, position.y, position.z);
     }
 
-    void AudioListener::SetDirection(const glm::vec3& forward) const
+    void AudioListener::SetOrientation(const glm::vec3& forward, const glm::vec3& up) const
     {
-        auto* engine = (ma_engine*)AudioEngine::GetEngine();
-        ::ma_engine_listener_set_direction(engine, m_ListenerIndex, forward.x, forward.y, forward.z);
-    }
-
-    void AudioListener::SetUp(const glm::vec3& up) const
-    {
-        AudioEngine::SetListenerUp(up);
+        AudioEngine::SetListenerOrientation(forward, up);
     }
 
     void AudioListener::SetVelocity(const glm::vec3& velocity) const

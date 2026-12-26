@@ -67,9 +67,9 @@ namespace OloEngine
         // reads, so the mixing thread applies it: it is heard from the next block on. A no-op
         // before Init. RenderOffline applies it before it mixes.
         static void SetListenerCone(f32 innerAngle, f32 outerAngle, f32 outerGain);
-        // Which way is up for the one listener, a unit vector not parallel to its direction. It
-        // reaches the mixer the way the cone does.
-        static void SetListenerUp(const glm::vec3& up);
+        // Where the one listener looks and which way is up for it: unit vectors, not parallel. They
+        // reach the mixer together, the way the cone does.
+        static void SetListenerOrientation(const glm::vec3& direction, const glm::vec3& up);
 
         // The gain that undoes what the spatializer takes from a listener-relative sound: with it
         // the summed power of all speakers does not depend on `direction` (a unit vector in
