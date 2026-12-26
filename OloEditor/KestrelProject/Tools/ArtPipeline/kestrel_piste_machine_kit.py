@@ -425,10 +425,9 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     lo, hi = FACE
     z = 2.312
     once.extend(kit.plate([(-0.640, lo - 0.02, z), (0.640, lo - 0.02, z), (0.640, hi + 0.02, z), (-0.640, hi + 0.02, z)], "mesh", (0, 0, 1)))
-    for k in range(15):  # upright fins before the mesh, held by one rail behind them
-        x = -0.525 + 0.075 * k
-        top = hi - 0.004 if abs(x) < 0.49 else hi - 0.004 - (abs(x) - 0.49) * 3.4
-        once.extend(bar((x, lo + 0.004, z + 0.044), (x, top, z + 0.044), (0, 0, 1), 0.046, 0.011, "aluminium", 0.0025))
+    for k in range(15):  # fins before the mesh, held by one rail behind them: upright in the middle, the outer ones follow the mouth's slant
+        t = (k - 7) / 7
+        once.extend(bar((t * 0.562, lo + 0.002, z + 0.044), (t * 0.466, hi - 0.002, z + 0.044), (0, 0, 1), 0.046, 0.011, "aluminium", 0.0025))
     once.extend(bar((-0.590, (lo + hi) / 2, z + 0.022), (0.590, (lo + hi) / 2, z + 0.022), (0, 1, 0), 0.030, 0.014, "black", 0.003))
     p, m = s.place("front", *LAMP[:2])
     left.extend(kit.headlamp(p - (0, 0, 0.018), (0.0, 0.0, 1.0), LAMP[2], stand=0.022, segments=40, painted=False))
