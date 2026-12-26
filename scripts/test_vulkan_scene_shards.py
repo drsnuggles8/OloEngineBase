@@ -285,6 +285,26 @@ class ShardFilesTest(unittest.TestCase):
 
         self.assertEqual(set(overhead), gated_shards)
 
+    def test_shards_take_the_lfs_objects_of_one_fetching_job(self):
+        # Every shard restoring for itself is one full LFS pull per shard on a cache miss.
+        repo_root = Path(__file__).resolve().parent.parent
+        workflow = (repo_root / '.github/workflows/vulkan-software.yml').read_text(encoding='utf-8')
+        parts = re.split(r'\n  ([\w-]+):\n', workflow.split('\njobs:', 1)[1])
+        jobs = dict(zip(parts[1::2], parts[2::2]))
+        action = 'uses: ./.github/actions/restore-lfs-assets\n'
+        users = {name: body for name, body in jobs.items() if action in body}
+        self.assertEqual(set(users), {'lfs-objects', 'lavapipe'})
+        self.assertNotIn('matrix:', users['lfs-objects'])
+        self.assertRegex(users['lfs-objects'], action + r' +with:\n +artifact-name: lavapipe-lfs\n')
+        self.assertNotIn('restore-artifact:', users['lfs-objects'])
+        self.assertRegex(
+            users['lavapipe'],
+            action + r" +with:\n +artifact-name: lavapipe-lfs\n +restore-artifact: 'true'\n",
+        )
+        # A failed fetch must turn the shards red, not skip them.
+        self.assertRegex(users['lavapipe'], r'(?m)^    needs: lfs-objects$')
+        self.assertIn('    if: ${{ !cancelled() }}\n', users['lavapipe'])
+
 
 if __name__ == '__main__':
     unittest.main()

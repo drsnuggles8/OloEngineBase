@@ -164,7 +164,30 @@ env:
   # lavapipe locally, #1659); its three cases that render no frames run here.
 
 jobs:
+  # ONE LFS FETCH PER RUN (#1682), as in asan.yml: with the master `olo-lfs-v1-*`
+  # entry missing, every shard would pull the full ~1 GB set from a 10 GiB monthly
+  # quota. This job alone talks to the cache and to LFS; the shards take its artifact.
+  lfs-objects:
+    name: LFS objects (one fetch for this run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore full model and groom assets
+        uses: ./.github/actions/restore-lfs-assets
+        with:
+          artifact-name: lavapipe-lfs
+
   lavapipe:
+    needs: lfs-objects
+    # Runs even when lfs-objects failed, and then fails at the artifact download:
+    # a skipped shard reads as green, and the red-streak alert counts it as neutral.
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       # List cache usage and retract an over-budget vcpkg save.
@@ -201,6 +224,9 @@ jobs:
 
       - name: Restore full model and groom assets
         uses: ./.github/actions/restore-lfs-assets
+        with:
+          artifact-name: lavapipe-lfs
+          restore-artifact: 'true'
 
       - name: Install Python 3.10
         id: py
