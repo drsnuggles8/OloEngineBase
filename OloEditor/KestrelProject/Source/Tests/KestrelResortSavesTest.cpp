@@ -212,7 +212,7 @@ namespace Kestrel::Tests
             ResortSaves::CurrentResort resort;
             resort.Continue("quicksave_resort-1_0");
             // A world of its own: two games never share one.
-            const Ref<Scene> world = Scene::Create();
+            Ref<Scene> world = Scene::Create();
             world->SetRenderingEnabled(false);
             for (int i = 0; i < 100; ++i)
             {

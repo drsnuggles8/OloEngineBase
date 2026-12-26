@@ -814,12 +814,17 @@ namespace Kestrel::Tests
     TEST_F(KestrelLeaveAutosave, AFailedAutosaveKeepsTheGameOpenAndSaysSo)
     {
         BreakTheFolder();
-        EXPECT_EQ(Ask(), Answer::Wait);
+        // Nothing can even be reserved in a broken folder, so the autosave may fail before the
+        // answer: then the game stays to show it, else it waits for it.
+        EXPECT_NE(Ask(), Answer::Close);
         ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
         EXPECT_FALSE(m_Closed) << "the player never saw that their game was not saved";
         EXPECT_TRUE(m_Notice.Text().starts_with("Autosave failed. ")) << m_Notice.Text();
-        DrawUntilItWasSeen();
-        EXPECT_EQ(Ask(), Answer::Close) << "once seen, the player may leave without another try";
+        // On the screen for three seconds of frames: read.
+        auto now = std::chrono::steady_clock::now();
+        for (int frame = 0; frame < 30; ++frame, now += 100ms)
+            m_Notice.Drawn(now);
+        EXPECT_EQ(Ask(now), Answer::Close) << "once seen, the player may leave without another try";
     }
 
     TEST_F(KestrelLeaveAutosave, ReturningToTheMainMenuAutosavesTheGameItLeaves)

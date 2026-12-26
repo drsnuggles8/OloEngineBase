@@ -2081,7 +2081,7 @@ namespace Kestrel::Tests
     {
         const auto fixture = FoundationFixture();
         const auto configuration = FoundationConfiguration();
-        const std::array<Ref<Scene>, 2> worlds{ PrepareGameFixtureScene(fixture, configuration, kSeed),
+        std::array<Ref<Scene>, 2> worlds{ PrepareGameFixtureScene(fixture, configuration, kSeed),
                                                 PrepareGameFixtureScene(fixture, configuration, kSeed) };
         Scene& saved = *worlds[0];
         Scene& unsaved = *worlds[1];
@@ -2096,10 +2096,10 @@ namespace Kestrel::Tests
         };
         const auto submit = [&](const auto& kind, const auto& command)
         {
-            for (const auto& world : worlds)
+            for (auto& world : worlds)
                 Submit(*world, kind, command);
         };
-        for (const auto& world : worlds)
+        for (auto& world : worlds)
         {
             world->OnRuntimeStart();
             Clock::Find(*world)->StepBudgetMicroseconds = 8000;
@@ -2150,7 +2150,7 @@ namespace Kestrel::Tests
             ASSERT_EQ(StateDigest::Compute(saved), StateDigest::Compute(unsaved)) << "after " << frame << " frames";
         }
         EXPECT_NE(StateDigest::Compute(saved), beforeTheSave) << "the worlds did not run on, so they prove nothing";
-        for (const auto& world : worlds)
+        for (auto& world : worlds)
             world->OnRuntimeStop();
     }
 
