@@ -1,6 +1,6 @@
 # KESTREL tall five-door car of about 2015
 
-`TallTourer`: a tall car with five doors, 4.47 m long, 1.82 m wide, 1.67 m high.
+`TallTourer`: a tall car with five doors, 4.46 m long, 1.82 m wide, 1.67 m high.
 
 What makes it its own shape: a grille of five bars, the middle one bright, wider above than below, and a mouth in the black bumper below it that is wider **below**; slanting lamps with two small projectors over a bright line; a window line that climbs to the rear under a falling roof, the last side window drawn to a wedge; one strong crease from the front wing over the door handles to the tail lamp, and a hollow above the sill; one tail lamp across wing and tailgate, with only the shut line on it; darkened glass behind the front doors; one belt of black plastic from the front round both wheels to the rear, where it rises in the middle.
 

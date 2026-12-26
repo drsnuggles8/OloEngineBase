@@ -16,7 +16,7 @@ that says what keeps the shape from being anybody's real vehicle.
 | [SquareHatchback](SquareHatchback/README.md) | `SquareHatchback`: small three-door car of the early 1980s | 3.77 m | 28,700 |
 | [WedgeEstate](WedgeEstate/README.md) | `WedgeEstate`: five-door estate of about 1990 | 4.49 m | 32,400 |
 | [SmoothSaloon](SmoothSaloon/README.md) | `SmoothSaloon`: four-door saloon of about 1990 | 4.45 m | 28,300 |
-| [TallTourer](TallTourer/README.md) | `TallTourer`: tall five-door car of about 2015 | 4.47 m | 31,500 |
+| [TallTourer](TallTourer/README.md) | `TallTourer`: tall five-door car of about 2015 | 4.46 m | 31,500 |
 
 These are the closest level's figures.
 
@@ -73,26 +73,30 @@ They are painted by `Tools/ArtPipeline/kestrel_vehicle_sheets.py`; rebuild them 
 
 ## Levels of detail
 
-The engine makes them from the import settings beside each model and changes level where the error falls below one pixel. Measured on
-1080 lines at 60 degrees, with a copy of the engine's arithmetic that agrees with the validator's log:
+The engine makes them from the import settings beside each model and changes level where the error falls below one pixel. Triangles, and the
+distance from which a level is drawn on 1080 lines at 60 degrees, worked out from the errors that `KestrelArtPipeline` prints:
 
-| Model | Second level | Third level |
-|---|---|---|
-| RoundSaloon | 17,500 from 77 m | 8,700 from 195 m |
-| BubbleCar | 15,300 from 54 m | 7,700 from 179 m |
-| FamilySaloon | 17,500 from 96 m | 8,700 from 247 m |
-| FamilyEstate | 17,600 from 101 m | 8,800 from 284 m |
-| PostCoach | 28,500 from 264 m | 14,200 from 842 m |
-| DeliveryLorry | 19,500 from 86 m | 9,700 from 274 m |
-| FarmTractor | 19,900 from 165 m | 9,900 from 339 m |
+| Model | Second level | Third level | Fourth level |
+|---|---|---|---|
+| RoundSaloon | 17,500 from 15 m | 10,300 from 58 m | 7,200 from 253 m |
+| BubbleCar | 17,300 from 6 m | 9,200 from 39 m | |
+| FamilySaloon | 17,500 from 25 m | 10,400 from 63 m | 7,400 from 229 m |
+| FamilyEstate | 17,700 from 35 m | 10,500 from 63 m | 6,400 from 229 m |
+| AngularSaloon | 15,900 from 103 m | 9,100 from 602 m | 6,500 from 602 m |
+| SlantFastback | 15,600 from 20 m | 9,100 from 64 m | |
+| SquareHatchback | 15,300 from 8 m | 9,100 from 89 m | |
+| WedgeEstate | 17,400 from 10 m | 10,400 from 125 m | |
+| SmoothSaloon | 15,600 from 10 m | 10,300 from 152 m | |
+| TallTourer | 16,400 from 35 m | 9,900 from 276 m | |
+| PostCoach | 28,700 from 30 m | 16,200 from 134 m | 11,200 from 331 m |
+| DeliveryLorry | 19,500 from 29 m | 11,100 from 81 m | 6,100 from 190 m |
+| FarmTractor | 22,300 from 45 m | 11,900 from 105 m | 6,400 from 184 m |
 
-- At each change silhouette, wheels, windows and colours stay. Drawn at that distance from three sides (seven models, two changes
-  each), at most 3.1 % of a vehicle's pixels change by more than a tenth, mostly under 1 %: single pixels along edges.
-- **The levels begin later than the shapes need.** One halving moves the surface by 5 mm. What holds it back is the engine's charge for
-  changed patches of colour, not the model. #2196 changes that.
-- **Shadows always draw the closest level**, however far away the vehicle is.
-- A panel and its own rolled edges share one patch of the sheet (`BodyShell.strip_uv`). As separate patches they counted as a change of
-  colour when they melted together, and the third level began at 534 m instead of 211 m.
+- The figures are for the bare model in its first paint. Snow and skis differ a little; AngularSaloon with skis changes far sooner than bare.
+- Nobody has looked at these levels in the game at the distances where they change.
+- A shadow is drawn from the level that fits the shadow map's texels, not the camera's distance (#2196).
+- A panel and its own rolled edges share one patch of the sheet (`BodyShell.strip_uv`). As separate patches they count as a change of
+  colour when they melt together, and a level begins later.
 - `MaxStepError: 0.01` ends the chain before the panels are cut so flat that the lining behind them shows through.
 
 ## Adding a body
