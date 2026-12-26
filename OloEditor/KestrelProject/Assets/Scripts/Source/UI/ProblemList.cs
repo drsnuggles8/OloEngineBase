@@ -56,7 +56,7 @@ namespace Kestrel.UI
         public readonly string Why;
         /// <summary>Empty where the player has nothing to do.</summary>
         public readonly string Helps;
-        /// <summary>What happens without the player, where nothing they can do helps.</summary>
+        /// <summary>What happens without the player.</summary>
         public readonly string Outlook;
         /// <summary>The lift or the placed thing to show: -1 and 0 for a problem of the whole resort.</summary>
         public readonly int Lift;
@@ -86,8 +86,8 @@ namespace Kestrel.UI
             DailyEvent = dailyEvent ?? "";
         }
 
-        /// <summary>The line under the reason: what helps, or else the outlook. Empty when there is neither.</summary>
-        public string Advice => Helps.Length > 0 ? "Helps: " + Helps : Outlook;
+        /// <summary>The lines under the reason: what comes by itself, then what helps. Empty when there is neither.</summary>
+        public string Advice => Helps.Length == 0 ? Outlook : (Outlook.Length > 0 ? Outlook + "\n" : "") + "Helps: " + Helps;
 
         public bool HasPlace => Lift >= 0 || Building != 0;
     }
@@ -178,9 +178,10 @@ namespace Kestrel.UI
             return problems;
         }
 
-        // Kestrel::Problems::Cause: the three the panel words in another place, the first and the last of those
-        // that keep a lift standing and of those that cut a piste off, a piste the patrol still keeps shut, one without snow, what the rating shows, and a piste behind one the patrol keeps shut.
-        internal const uint NotOpen = 0, TestRun = 1, NoLine = 3, OutOfHours = 6, LongQueue = 7, NoAccess = 8, NoReturn = 9, ReturnClosed = 10, LiftStopped = 11, SweepPending = 12, NoSnow = 15, GuestTrouble = 21, WayHeld = 26;
+        // Kestrel::Problems::Cause, those the HUD treats in a way of their own: what the panel words in another place, the first and
+        // the last of those that keep a lift standing and of those that cut a piste off, a piste behind one the patrol keeps shut, and what a message is about.
+        internal const uint NotOpen = 0, TestRun = 1, NoLine = 3, NoOperator = 5, OutOfHours = 6, LongQueue = 7, NoAccess = 8, NoReturn = 9, ReturnClosed = 10, LiftStopped = 11, SweepPending = 12, Unswept = 13, SkierHurt = 14, NoSnow = 15, NotGroomed = 16, NoSnowMade = 17,
+                            GuestTrouble = 21, Debt = 22, MoneyRunsOut = 23, GuestsHungry = 24, GuestsCold = 25, WayHeld = 26;
         // A panel is about its thing, not a list of everything.
         private const int PanelProblems = 2;
 

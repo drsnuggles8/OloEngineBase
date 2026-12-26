@@ -1241,10 +1241,11 @@ jobs:
       run: |
         set -euo pipefail
         sccache --stop-server
-        # ~110 objects at the main snapshot's 1.5 MiB each, with room for the module to double.
+        # 182 objects, 409 MiB on 2026-12-25, with room for the module to double. It grew by
+        # 143 MiB between two master runs. The store arithmetic is in docs/agent-rules/actions-cache-budget-details.md.
         python scripts/sccache_snapshot_prune.py collect --cache "${SCCACHE_DIR}" \
           --mark "${RUNNER_TEMP}/cache-kestrel-start.json" --output .sccache-kestrel \
-          --budget-bytes "$((400 * 1048576))"
+          --budget-bytes "$((800 * 1048576))"
 
     - name: Save the KESTREL compiler cache
       if: steps.collect_kestrel.outcome == 'success'

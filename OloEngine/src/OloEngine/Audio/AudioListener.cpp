@@ -16,19 +16,11 @@ namespace OloEngine
     {
         auto* engine = (ma_engine*)AudioEngine::GetEngine();
         ::ma_engine_listener_set_position(engine, m_ListenerIndex, position.x, position.y, position.z);
-
-        static bool setupWorldUp = false;
-        if (!setupWorldUp)
-        {
-            ::ma_engine_listener_set_world_up(engine, m_ListenerIndex, 0, 1, 0);
-            setupWorldUp = true;
-        }
     }
 
-    void AudioListener::SetDirection(const glm::vec3& forward) const
+    void AudioListener::SetOrientation(const glm::vec3& forward, const glm::vec3& up) const
     {
-        auto* engine = (ma_engine*)AudioEngine::GetEngine();
-        ::ma_engine_listener_set_direction(engine, m_ListenerIndex, forward.x, forward.y, forward.z);
+        AudioEngine::SetListenerOrientation(forward, up);
     }
 
     void AudioListener::SetVelocity(const glm::vec3& velocity) const

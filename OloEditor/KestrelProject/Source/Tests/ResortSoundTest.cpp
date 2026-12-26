@@ -41,10 +41,12 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <thread>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -301,6 +303,9 @@ namespace Kestrel::Tests
         const f32 running = Gain(RS::Bed::LiftMotor);
         const f32 sheaves = Gain(RS::Bed::LiftSheaves);
         ASSERT_GT(running, 0.05f);
+        const auto* beds = RS::Beds(*m_Scene);
+        // A faster type of lift hums higher.
+        const f32 pitch = beds->GetState(beds->Find("LiftMotor")).TargetPitch;
 
         auto& lifts = Lifts::Ensure(*m_Scene);
         const auto operators = [&lifts](Lifts::StaffingPolicy policy, u32 limit)
@@ -317,8 +322,7 @@ namespace Kestrel::Tests
         const f32 stopping = Gain(RS::Bed::LiftMotor);
         EXPECT_LT(stopping, 0.85f * running) << "within a tenth of a second";
         EXPECT_GT(Gain(RS::Bed::LiftSheaves), 0.8f * sheaves) << "the rope coasts";
-        const auto* beds = RS::Beds(*m_Scene);
-        EXPECT_LT(beds->GetState(beds->Find("LiftMotor")).TargetPitch, 0.98f) << "and it slows down";
+        EXPECT_LT(beds->GetState(beds->Find("LiftMotor")).TargetPitch, 0.98f * pitch) << "and it slows down";
         const auto rundown = Hold(listener, 12.0f);
         mix.insert(mix.end(), rundown.begin(), rundown.end());
         EXPECT_EQ(Gain(RS::Bed::LiftMotor), 0.0f) << "a stopped lift is silent";
@@ -519,6 +523,31 @@ namespace Kestrel::Tests
         ASSERT_TRUE(ears);
         EXPECT_NEAR(ears->Position.x, 2'100.0f, 1e-2f) << "absolute, whatever the render origin";
         EXPECT_NEAR(ears->Forward.x, -1.0f, 1e-4f);
+    }
+
+    // The render throttle skips the frame hook, which then gets only the last frame's time. The
+    // sound must have moved on by all of it.
+    TEST_F(ResortSoundTest, AFrameAfterSkippedOnesMovesTheSoundByTheWholeInterval)
+    {
+        m_Scene = Scene::Create();
+        Clock::Ensure(*m_Scene).Pacing.Speed = 1;
+        auto& wind = m_Scene->GetWindSettings();
+        wind.Enabled = true;
+        wind.Speed = 15.0f;
+        m_Scene->CreateEntity("Camera").AddComponent<CameraComponent>().Primary = true;
+
+        constexpr f32 kFrame = 1.0e-4f;
+        RS::PresentFrame(*m_Scene, kFrame);
+        const auto* beds = RS::Beds(*m_Scene);
+        ASSERT_NE(beds, nullptr);
+        const auto& state = beds->GetState(beds->Find("Wind"));
+        ASSERT_GT(state.Target.Level, 0.0f);
+        EXPECT_LT(state.Now.Level, 0.01f * state.Target.Level) << "the first call has only the frame's time";
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        RS::PresentFrame(*m_Scene, kFrame);
+        // At least 250 ms of the wind's 0.8 s attack: 27 %.
+        EXPECT_GT(state.Now.Level, 0.2f * state.Target.Level);
     }
 
     // First frame before anything is built, then a network appears and ground changes:

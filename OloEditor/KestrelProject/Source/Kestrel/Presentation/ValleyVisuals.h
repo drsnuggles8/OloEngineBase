@@ -125,7 +125,16 @@ namespace Kestrel::ValleyVisuals
         i32 WideSpots = 0;
         std::map<u64, i32> StandsOn; // who has which of them (GiveSpots)
         std::vector<u64> Here;       // its scratch
-        bool Built = false;          // what stands there, on the ground as it is now
+        // Whether snow lies there, as the simulation has it: at the stop, in the village and along the road. What stands
+        // there is built with snow or without.
+        struct Cover
+        {
+            glm::vec2 At{ 0.0f };
+            bool Known = false;
+            bool Snow = true;
+        };
+        std::vector<Cover> Covers;
+        bool Built = false; // what stands there, on the ground as it is now
 
         // The ways guests are on, by the places they join (Arrival::Pack).
         std::map<std::pair<u64, u64>, Track> Ways;
@@ -185,6 +194,8 @@ namespace Kestrel::ValleyVisuals
     void LayWay(const OloEngine::Scene& scene, World& world, const Guests::Guest& guest);
     // Gives everybody at the coach stop, or on the way to it, a place of their own. They keep it until they have left.
     void GiveSpots(World& world, const KestrelGuestsComponent* guests, std::span<const LookAhead::Act> ahead = {});
+    // Whether snow is shown where it lies `depth` metres deep, and was shown before: from 5 cm on, and until less than 2 cm.
+    [[nodiscard]] bool ShowsSnow(f32 depth, bool known, bool before);
     // Puts road, gallery, stop and village into the scene when they are not there.
     void Build(OloEngine::Scene& scene, World& world);
     // Writes the coaches and sleds of this frame.

@@ -6,30 +6,14 @@ namespace Kestrel
     /// </summary>
     internal static class ResearchText
     {
-        // "x" for locked, not "-": the runtime font draws a hyphen too thin to read at row size.
-        public static string Glyph(ResearchStatus status) => status switch
-        {
-            ResearchStatus.Unlocked => "+",
-            ResearchStatus.Available => "o",
-            _ => "x",
-        };
-
-        /// <summary>The status column of a row: "Researched", "Known", "Available", "From 1958", "Needs T-bar lifts".</summary>
+        /// <summary>The line under a technology's name: "known", "3,000", "from 1958", "needs Snow rollers".</summary>
         public static string Status(ResearchNode node) => node.Status switch
         {
-            // A free node is never researched by command: it is known once its year has come.
-            ResearchStatus.Unlocked => node.Cost > 0 ? "Researched" : "Known",
-            ResearchStatus.Available => "Available",
-            ResearchStatus.NeedsYear => $"From {node.Year}",
-            _ => "Needs " + FirstPrerequisite(node),
+            ResearchStatus.Unlocked => "known",
+            ResearchStatus.Available => KestrelMoney.FormatMoney(node.Cost),
+            ResearchStatus.NeedsYear => $"from {node.Year}",
+            _ => "needs " + FirstPrerequisite(node),
         };
-
-        /// <summary>One row of the panel: glyph, name, year, cost and status.</summary>
-        public static string Row(ResearchNode node)
-        {
-            string cost = node.Cost == 0 ? "free" : KestrelMoney.FormatMoney(node.Cost);
-            return $"{Glyph(node.Status)}  {node.Name}   {node.Year}   {cost}   {Status(node)}";
-        }
 
         /// <summary>What a locked definition needs, for the build tools' reason:
         /// "Ski school (research costs 1,500)", "Double chairlifts (available from 1958)".</summary>
@@ -41,30 +25,42 @@ namespace Kestrel
             _ => node.Name,
         };
 
-        /// <summary>The detail line under the list for the selected node: why it is or is not
-        /// available, what it costs and what it unlocks.</summary>
+        /// <summary>What the chosen technology brings, and what stands in its way.</summary>
         public static string Detail(ResearchNode node, int? year)
         {
-            string unlocks = node.Unlocks.Length == 0 ? "" : $" Unlocks: {string.Join(", ", node.Unlocks)}.";
+            string unlocks = node.Unlocks.Length == 0 ? "" : $"You can then build: {string.Join(", ", node.Unlocks)}. ";
+            string about = node.About.Length > 0 ? node.About + "\n" : "";
             switch (node.Status)
             {
                 case ResearchStatus.Unlocked:
-                    return (node.Cost == 0 ? $"{node.Name} is known to every resort; it needs no research."
-                                                                     : $"{node.Name} is researched.") + unlocks;
+                    return about + (node.Unlocks.Length > 0 ? $"You can build: {string.Join(", ", node.Unlocks)}." : node.IsFree ? "Every resort knows it." : "You know it.");
                 case ResearchStatus.Available:
-                    return $"{node.Name}: research costs {KestrelMoney.FormatMoney(node.Cost)}, paid once from the resort's cash and booked as a research expense." + unlocks;
+                    return about + unlocks + "Paid once and known at once.";
                 case ResearchStatus.NeedsYear:
-                    return (year.HasValue ? $"{node.Name} becomes available in {node.Year}; it is {year}."
-                                          : $"{node.Name} becomes available in {node.Year}.") + unlocks;
+                    return about + unlocks + $"It can be researched from {node.Year}{(year.HasValue ? $", now it is {year}" : "")}.";
                 default:
-                    return $"{node.Name} needs {FirstPrerequisite(node)} researched first." + unlocks;
+                    return about + unlocks + $"First research {FirstPrerequisite(node)}.";
             }
         }
 
-        /// <summary>The research button's label for the selected node.</summary>
-        public static string Action(ResearchNode node) => node?.Status == ResearchStatus.Available
-            ? $"Research for {KestrelMoney.FormatMoney(node.Cost)}"
-            : "Research";
+        /// <summary>The research button's label for the chosen technology.</summary>
+        public static string Action(ResearchNode node) => $"Research for {KestrelMoney.FormatMoney(node.Cost)}";
+
+        /// <summary>Under the button: what is left of the funds, or how much is missing.</summary>
+        public static string Left(ResearchNode node, long? money) =>
+            !(money is long funds) ? "The funds are unavailable"
+            : funds >= node.Cost ? $"{KestrelMoney.FormatMoney(funds - node.Cost)} left after that" : $"{KestrelMoney.FormatMoney(node.Cost - funds)} too little";
+
+        public static string IconOf(string branch) => branch switch
+        {
+            "Lifts" => "chair",
+            "Grooming" => "groom",
+            "Snow guns" => "snow",
+            "Ski school" => "figure",
+            "Rescue" => "cross",
+            "Forecasts" => "eye",
+            _ => "research"
+        };
 
         /// <summary>Breaks <paramref name="text"/> into lines of at most <paramref name="width"/>
         /// characters at spaces: the runtime UI text does not wrap by itself.</summary>

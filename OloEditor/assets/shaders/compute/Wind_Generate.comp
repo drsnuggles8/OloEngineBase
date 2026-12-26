@@ -1,16 +1,14 @@
 #version 460 core
 
 // ============================================================================
-// Wind_Generate.comp — Generates a 3D wind-field volume texture.
+// Wind_Generate.comp — Generates the wind's turbulence volume.
 //
-// Each invocation writes to one voxel of a 128³ (configurable) RGBA16F 3D
-// texture.  RGB = wind velocity (m/s), A = wind magnitude (for debug viz).
+// Each invocation writes to one voxel of an RGBA16F 3D texture.
+// RGB = the turbulent part of the wind (m/s), A = its magnitude (debug viz).
 //
-// The wind model combines:
-//   1) Base directional wind (uniform direction × speed)
-//   2) Gust modulation (time-based sine oscillation)
-//   3) Simplex-noise turbulence (spatially & temporally varying)
-//   4) Curl-noise divergence-free perturbation (natural look)
+// Curl noise only. The sustained wind and its gusts are one formula that every
+// reader evaluates itself (include/WindField.glsl), so they do not depend on
+// this grid, its resolution or the camera it is centred on.
 // ============================================================================
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
@@ -38,15 +36,14 @@ layout(std140, binding = 62) uniform WindGenerateParams
 {
     vec3  u_GridMin;              // 0  — world-space AABB minimum corner
     float u_GridWorldSize;        // 12 — side length of the cube (meters)
-    vec3  u_WindDirection;        // 16 — normalized base wind direction
-    float u_WindSpeed;            // 28 — base wind speed (m/s)
-    int   u_GridResolution;       // 32 — voxels per axis (e.g. 128)
-    float u_GustStrength;         // 36 — 0–1 gust amplitude
-    float u_GustFrequency;        // 40 — Hz
-    float u_TurbulenceIntensity;  // 44 — strength of noise-based perturbation
-    float u_TurbulenceScale;      // 48 — spatial frequency of noise
-    float u_Time;                 // 52 — accumulated time (seconds)
-    vec2  _windGenPad0;           // 56
+    float u_WindSpeed;            // 16 — sustained wind speed (m/s)
+    int   u_GridResolution;       // 20 — voxels per axis (e.g. 64)
+    float u_TurbulenceIntensity;  // 24 — turbulence as a fraction of the speed
+    float u_TurbulenceScale;      // 28 — spatial frequency of noise
+    float u_Time;                 // 32 — the wind's clock (seconds)
+    float _windGenPad0;           // 36
+    float _windGenPad1;           // 40
+    float _windGenPad2;           // 44
 };
 
 // ============================================================================
@@ -188,25 +185,9 @@ void main()
     float voxelSize = safeWorldSize / float(safeResolution);
     vec3 worldPos = u_GridMin + (vec3(gid) + 0.5) * voxelSize;
 
-    // ---- 1. Base directional wind ----
-    vec3 wind = u_WindDirection * u_WindSpeed;
-
-    // ---- 2. Gust modulation (time-varying, spatially coherent) ----
-    float gustPhase = u_Time * u_GustFrequency * 6.2831853; // 2π
-    float spatialPhase = dot(worldPos, u_WindDirection) * 0.05;
-    float gust = 1.0 + u_GustStrength * sin(gustPhase + spatialPhase);
-    wind *= gust;
-
-    // ---- 3. Turbulence (noise-driven spatial variation) ----
-    // Sample noise at scaled world position with slow time evolution
+    // Noise at the scaled world position, slowly evolving in time.
     vec3 noiseCoord = worldPos * u_TurbulenceScale + vec3(u_Time * 0.3);
     vec3 turbulence = curlNoise(noiseCoord) * u_TurbulenceIntensity * u_WindSpeed;
-    wind += turbulence;
 
-    // ---- 4. Height-based wind increase (wind is stronger at altitude) ----
-    float heightFactor = clamp((worldPos.y - u_GridMin.y) / safeWorldSize, 0.0, 1.0);
-    wind *= mix(0.6, 1.4, heightFactor);
-
-    // Store: RGB = velocity, A = magnitude (handy for debug visualization)
-    imageStore(u_WindField, gid, vec4(wind, length(wind)));
+    imageStore(u_WindField, gid, vec4(turbulence, length(turbulence)));
 }

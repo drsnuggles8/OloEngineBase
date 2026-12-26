@@ -167,7 +167,6 @@ void main()
     float heightFalloff  = u_FogDistanceParams.z;
     float heightOffset   = u_FogDistanceParams.w;
     float maxOpacity     = u_FogRayleighColorAndMaxOpacity.a;
-    vec3  fogColor       = u_FogColorAndDensity.rgb;
     float absorptionCoeff = u_FogVolumetricParams.y;
 
     bool volumetric  = u_FogFlags.w > 0.5;
@@ -228,6 +227,7 @@ void main()
     // [near, froxelFar]; geometry farther than that gets the remaining path
     // fogged with the closed-form height-fog density at the fragment.
     float rayDistFull = distance(worldPos, cameraPos);
+    vec3 fogColor = fogColorToward((worldPos - cameraPos) / max(rayDistFull, 1e-4));
     float secant = rayDistFull / max(viewDepth, 1e-4);
     float maxRayDist = max(u_FogDistanceParams.y, 500.0);
     float rayLen = (depth > 0.9999) ? maxRayDist : min(rayDistFull, maxRayDist);

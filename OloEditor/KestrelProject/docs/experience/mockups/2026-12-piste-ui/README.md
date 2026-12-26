@@ -16,3 +16,25 @@ in the Alpine Enamel look over pictures from the game. All names and numbers in 
 `piste-sketches.html#screen=side` opens one sketch in a browser; the screens are `draw`, `piste`, `waits`, `facts`,
 `side`, `messages`, `advance`, `map` and `research`. `node capture.mjs <folder>` makes the pictures again as PNG, and
 `node capture.mjs --check` looks for text that is cut off or hard to read (100 %, 1080p only).
+
+## The whole screen (#2307)
+
+<a id="d-35"></a>
+
+### D-35
+
+**Disposition:** Accepted (owner decision, 2026-12-25).
+
+Every corner answers one question, and the middle stays free
+for the mountain. Where a picture above puts a panel somewhere else, these places count.
+
+| Corner | Question | What stands there |
+|---|---|---|
+| Top left | How is it going? | Clock and weather, funds, guests, rating; below them problems and messages |
+| Top right | What is next? | Time controls; below them the goals, and the panel of whatever is chosen |
+| Bottom left | What do I do? | Lifts, pistes, buildings, snow guns; after a gap research, finance, resort |
+| Bottom right | What do I want to see? | The map views |
+
+[New game](screen-layout/1-new-game.jpg), [a winter day](screen-layout/2-a-winter-day.jpg),
+[building a lift](screen-layout/3-building-a-lift.jpg), [a lift is chosen](screen-layout/4-a-lift-is-chosen.jpg).
+`screen-layout.html#screen=l2` opens one in a browser (`l1` to `l5`; `l5` is a way that was not chosen).

@@ -180,6 +180,23 @@ namespace OloEngine::RHI
     // inverts and the triangle stops covering anything.
     [[nodiscard]] f32 WindowSpaceFrontFaceSign();
 
+    // From a position on the screen (0 to 1, in the texture's own row order) and a depth to view
+    // space: xy = (Mul * uv + Add) * depth, for a perspective projection as
+    // AdjustProjectionForShaderReconstruction returns it. The third column is the projection's
+    // offset. It is zero for an ordinary view, and not for one tile of a large picture
+    // (ScenePictureCapture), whose middle is not the camera's axis.
+    struct ScreenToView
+    {
+        glm::vec2 Mul{ 1.0f };
+        glm::vec2 Add{ 0.0f };
+    };
+    [[nodiscard]] inline ScreenToView ScreenToViewOf(const glm::mat4& reconstruction)
+    {
+        const glm::vec2 scale{ reconstruction[0][0], reconstruction[1][1] };
+        const glm::vec2 offset{ reconstruction[2][0], reconstruction[2][1] };
+        return { 2.0f / scale, (offset - 1.0f) / scale };
+    }
+
     // The ROW-ORDER half of the same seam (#691, ADR 0011 amendment
     // (85)): every off-screen target is bottom-up on GL and top-down on
     // Vulkan, so this one predicate answers "does a top-left-origin consumer

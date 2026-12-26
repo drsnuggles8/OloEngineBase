@@ -120,7 +120,7 @@ The forest shows these trees fully only when the foliage renderer can do the fol
 | Several meshes in one layer, chosen per tree | today every kind of tree is a layer of its own, so ages cannot follow the edge of the forest | #2092 |
 | Tree kind from the distance to the forest edge | edge trees belong at the edge, forest trees inside | #2092 |
 | Canopy colour weighted by drawn surface | today it is the average of the whole texture, and the bark in the atlas counts too | #2093 |
-| Sway by part: stem, branch, spray | the cards are short now, so whole-tree sway looks stiff up close | #2094 |
+| Sway by part: stem, branch, spray | the cards are short now, so whole-tree sway looks stiff up close. The renderer does it (`WindBranchWeight`, `WindLeafWeight`); the spruce layers leave both at 0 until somebody has looked at them moving | #2094 |
 
 **Snow** (#2165): needle normals follow the branch, up on top and sideways at the edge, so snow lies where the normal points up. The
 green channel of the thickness map marks the twigs that hold snow. Ground layers and trees hold no snow of their own.

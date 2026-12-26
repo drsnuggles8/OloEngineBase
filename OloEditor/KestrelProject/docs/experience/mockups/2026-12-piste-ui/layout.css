@@ -1,0 +1,17 @@
+/* The whole screen: numbers and messages top left, time and goals top right, build bottom left, map views bottom right. */
+.tl2 { position: absolute; left: 20px; top: 122px; width: 21.5rem; display: grid; gap: 6px; justify-items: stretch; }
+.tl2 .alarm { justify-self: start; margin-bottom: 3px; }
+.tr2 { position: absolute; right: 20px; top: 86px; display: grid; gap: 8px; justify-items: end; }
+.goals { padding: 13px 22px 15px 20px; min-width: 18rem; display: grid; gap: 7px; } .goals header { display: flex; justify-content: space-between; align-items: center; gap: 26px; font-size: 1.15rem; } .goals .g { display: flex; gap: 11px; align-items: center; } .goals .g span:last-child { margin-left: auto; font-weight: 700; padding-left: 22px; }
+.goals i { width: 1.45rem; height: 1.45rem; border-radius: 50%; border: 2.5px solid #12171d; background: #fffdf5; display: grid; place-items: center; flex: none; } .goals i.ok { background: var(--green); border-color: #0b3a24; color: #fff; } .goals i svg.ic { width: .9rem; height: .9rem; stroke-width: 4; } .goals.fold { min-width: 0; padding: 7px 18px 8px; } .goals header svg.ic { width: 1.05rem; height: 1.05rem; stroke-width: 3; }
+.bar2 { position: absolute; bottom: 18px; display: flex; gap: 7px; align-items: flex-end; } .bar2.l { left: 20px; } .bar2.r { right: 20px; } .bar2 .gap { width: 16px; }
+.tile { width: 5.9rem; padding: 9px 4px 8px; display: grid; justify-items: center; gap: 3px; font-weight: 600; font-size: .98rem; line-height: 1.1; text-align: center; } .tile svg.ic { width: 1.9rem; height: 1.9rem; stroke-width: 2.1; } .tile.on { margin-bottom: 8px; } .bar2.r .tile { width: 5.5rem; padding-top: 7px; } .bar2.r .tile svg.ic { width: 1.55rem; height: 1.55rem; }
+.bar2.small .tile { width: 5.2rem; }
+.pop { position: absolute; left: 20px; bottom: 118px; width: 50rem; } .pop .body { padding: 14px 24px 26px; } .pop .title { margin: 0 -14px; }
+.pick3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; } .pick3 > button { padding: 13px 16px 15px; display: grid; gap: 3px; align-content: start; } .pick3 h2 { display: flex; gap: 10px; align-items: center; font-size: 1.25rem; } .pick3 h2 svg.ic { width: 2.1rem; height: 2.1rem; } .pick3 b.num { font-size: 1.35rem; } .pick3 .no { color: #8d1610; font-weight: 700; }
+.colb { position: absolute; left: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 7px; align-items: flex-start; } .colb .arm { min-width: 9.4rem; } .colb .bigb { padding: 11px 40px 13px 15px; font-size: 1.35rem; min-width: 11.5rem; margin-top: 6px; } .colb .bigb svg.ic { width: 2.1rem; height: 2.1rem; }
+.colr { position: absolute; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 7px; align-items: flex-end; } .colr .arm { min-width: 10rem; padding: 6px 12px 7px 26px; }
+.stopnote { padding: 6px 16px 7px 12px; display: flex; gap: 9px; align-items: center; font-weight: 600; } .stopnote svg.ic { width: 1.15rem; height: 1.15rem; }
+.zone { position: absolute; border: 4px dashed #12171d; background: #ffffffc4; display: grid; place-content: center; text-align: center; font-size: 1.5rem; line-height: 1.25; } .zone b { font-size: 2.2rem; display: block; }
+.s-l1 .lift, .s-l3 .lift { top: 134px; }
+.lift { top: 134px !important; right: 20px; --max-h: 820px; }

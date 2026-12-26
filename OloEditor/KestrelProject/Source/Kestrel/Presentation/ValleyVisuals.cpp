@@ -6,6 +6,7 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
 
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
@@ -666,7 +667,8 @@ namespace Kestrel::ValleyVisuals
             glm::vec3 Tint{ 1.0f };
             f32 Roughness = 0.85f;
             f32 Metal = 0.0f;
-            f32 Light = 1.0f; // how much of the sky's light gets there
+            f32 Light = 1.0f;    // how much of the sky's light gets there
+            bool Ragged = false; // ends where its colour map has no alpha
         };
         // By their registry handles. The road's are painted by Tools/Valley/build_road_snow.py.
         constexpr Finish kRoadSheet{ { "Materials/ValleyRoad/RoadColor.png", 12643215589445646001ull }, { "Materials/ValleyRoad/RoadNormal.png", 1970279229355123039ull } };
@@ -675,8 +677,13 @@ namespace Kestrel::ValleyVisuals
         constexpr Finish kYardSheet{ { "Materials/ValleyRoad/YardColor.png", 10689681262480129597ull }, { "Materials/ValleyRoad/YardNormal.png", 3221861254283623017ull } };
         constexpr Finish kStone{ { "Materials/Library/RubbleStoneColor.png", 14017051971456282864ull }, { "Materials/Library/RubbleStoneNormal.png", 13803855583457579341ull }, { "Materials/Library/RubbleStoneORM.png", 8508783978690545701ull } };
         constexpr Finish kBoards{ { "Materials/Library/LarchBoardsColor.png", 1300182001205523318ull }, { "Materials/Library/LarchBoardsNormal.png", 9455147327390857789ull }, { "Materials/Library/LarchBoardsORM.png", 10862824776669539313ull }, { 0.62f, 0.52f, 0.44f } };
+        // The same without snow: gravel, and grass where no wheel goes.
+        constexpr Finish kRoadBare{ { "Materials/ValleyRoad/RoadBareColor.png", 8762057438243492780ull }, { "Materials/ValleyRoad/RoadBareNormal.png", 3212883126365649827ull }, {}, glm::vec3(1.0f), 0.95f, 0.0f, 1.0f, true };
+        constexpr Finish kLaneBare{ { "Materials/ValleyRoad/LaneBareColor.png", 16242809464234639159ull }, { "Materials/ValleyRoad/LaneBareNormal.png", 5940049653408106915ull }, {}, glm::vec3(1.0f), 0.95f, 0.0f, 1.0f, true };
+        constexpr Finish kCircleBare{ { "Materials/ValleyRoad/CircleBareColor.png", 17136081280835915349ull }, { "Materials/ValleyRoad/CircleBareNormal.png", 1440180897042449501ull }, {}, glm::vec3(1.0f), 0.95f, 0.0f, 1.0f, true };
+        constexpr Finish kYardBare{ { "Materials/ValleyRoad/YardBareColor.png", 5784752315029882752ull }, { "Materials/ValleyRoad/YardBareNormal.png", 6149152210482787608ull }, {}, glm::vec3(1.0f), 0.95f, 0.0f, 1.0f, true };
         // Tinted as the terrain shows its snow, or its outline would be seen on the ground.
-        constexpr Finish kLooseSnow{ { "Materials/Library/SnowSettledColor.png", 15201045599499341542ull }, { "Materials/Library/SnowSettledNormal.png", 4683668278741521565ull }, { "Materials/Library/SnowSettledORM.png", 3840870716329760751ull }, { 0.72f, 0.82f, 0.88f } };
+        constexpr Finish kLooseSnow{ { "Materials/Library/SnowSettledColor.png", 15201045599499341542ull }, { "Materials/Library/SnowSettledNormal.png", 4683668278741521565ull }, { "Materials/Library/SnowSettledORM.png", 3840870716329760751ull }, { 0.87f, 0.90f, 0.925f } };
         // Reflects nothing, not even the sky: a metal without a colour.
         constexpr Finish kNight{ {}, {}, {}, { 0.0f, 0.0f, 0.0f }, 1.0f, 1.0f };
         constexpr f32 kTile = 2.0f; // the library's sheets repeat after this many metres
@@ -727,6 +734,11 @@ namespace Kestrel::ValleyVisuals
                 return map;
             };
             material.SetBaseColorFactor(glm::vec4(finish.Tint, 1.0f));
+            if (finish.Ragged)
+            {
+                material.SetAlphaMode(AlphaMode::Mask);
+                material.SetAlphaCutoff(0.5f);
+            }
             if (const auto map = picture(finish.Color))
                 material.SetAlbedoMap(map);
             if (const auto map = picture(finish.Relief))
@@ -820,9 +832,46 @@ namespace Kestrel::ValleyVisuals
             Weave(draft, base, kSteps + 1, static_cast<u32>(N));
         }
 
+        constexpr f32 kPiece = 240.0f; // metres of road in one mesh
+
+        // Whether snow lies nearest to there. The first two are the stop and the village.
+        constexpr sizet kStopCover = 0;
+        constexpr sizet kVillageCover = 1;
+        [[nodiscard]] bool SnowAt(const World& world, glm::vec2 point)
+        {
+            const auto nearest = std::ranges::min_element(world.Covers, {}, [&](const World::Cover& cover)
+                                                          { return glm::distance(cover.At, point); });
+            return nearest == world.Covers.end() || nearest->Snow;
+        }
+
+        // Asks the simulation how much snow lies; true when something has to look different now.
+        bool ReadCovers(const Scene& scene, World& world)
+        {
+            if (world.Covers.empty())
+            {
+                world.Covers.push_back({ Metres(Arrival::Places::kStop) });
+                world.Covers.push_back({ Metres(Arrival::Places::kGate) });
+                for (f32 along = 0.0f; along < world.Road.Length(); along += kPiece)
+                {
+                    const glm::vec3 at = world.Road.At(along).Position;
+                    world.Covers.push_back({ { at.x, at.z } });
+                }
+            }
+            bool changed = false;
+            // A world without a snowpack is a winter's.
+            const bool measured = Snow::Find(scene) != nullptr;
+            for (World::Cover& cover : world.Covers)
+            {
+                const bool snow = !measured || ShowsSnow(Snow::DepthAt(scene, cover.At), cover.Known, cover.Snow);
+                changed = changed || !cover.Known || snow != cover.Snow;
+                cover.Snow = snow;
+                cover.Known = true;
+            }
+            return changed;
+        }
+
         void BuildRoad(Scene& scene, World& world, const GroundAt& ground)
         {
-            constexpr f32 kPiece = 240.0f;
             const auto& road = world.Road;
             const f32 length = road.Length();
             const auto end = road.At(length);
@@ -872,8 +921,11 @@ namespace Kestrel::ValleyVisuals
                 };
 
                 MeshDraft surface, banks;
+                const bool snow = SnowAt(world, flat(road.At(middle).Position));
                 const f32 wide = half + kSheetMargin;
-                const std::array<Shape, 5> across{ { { -wide, -0.06f, 0.0f }, { -half, kRoadRise, 1.0f }, { 0.0f, kRoadRise, 1.0f }, { half, kRoadRise, 1.0f }, { wide, -0.06f, 0.0f } } };
+                // Without snow it is down on the ground before its sheet ends.
+                const f32 foot = half + (snow ? kSheetMargin : 0.6f * kSheetMargin);
+                const std::array<Shape, 5> across{ { { -foot, -0.06f, 0.0f }, { -half, kRoadRise, 1.0f }, { 0.0f, kRoadRise, 1.0f }, { half, kRoadRise, 1.0f }, { foot, -0.06f, 0.0f } } };
                 lay(
                     surface, 2.0f, static_cast<u32>(across.size()),
                     [&](f32 along, u32 column)
@@ -924,8 +976,11 @@ namespace Kestrel::ValleyVisuals
                     if (light >= 1.0f && middle < until)
                         light = left;
                 }
-                AddMesh(scene, world, "Valley road", std::move(surface), origin, Darkened(lower ? kRoadSheet : kLaneSheet, light));
-                AddMesh(scene, world, "Valley road banks", std::move(banks), origin, kLooseSnow);
+                AddMesh(scene, world, "Valley road", std::move(surface), origin, Darkened(snow ? (lower ? kRoadSheet : kLaneSheet) : lower ? kRoadBare
+                                                                                                                                           : kLaneBare,
+                                                                                          light));
+                if (snow)
+                    AddMesh(scene, world, "Valley road banks", std::move(banks), origin, kLooseSnow);
             }
 
             // A round place, laid on the ground from its middle outwards.
@@ -961,7 +1016,7 @@ namespace Kestrel::ValleyVisuals
             constexpr std::array<glm::vec2, 6> kCircle{ { { 5.0f, kRoadRise }, { 10.0f, kRoadRise }, { 13.0f, kRoadRise }, { kTurnGround, kRoadRise }, { kCircleLevel, 0.12f }, { kCircleReach, -0.12f } } };
             AddMesh(scene, world, "Coach stop", disc(kCircle, [&](glm::vec2 offset, f32 over)
                                                      { return Vertex{ { offset.x, ground(flat(world.Circle) + offset) + over - world.Circle.y, offset.y }, {}, glm::vec2(0.5f) + 0.5f * glm::vec2(offset.x, -offset.y) / kCircleReach }; }),
-                    world.Circle, kCircleSheet);
+                    world.Circle, world.Covers[kStopCover].Snow ? kCircleSheet : kCircleBare);
 
             // The yard where the road ends: level with it in the middle, down to the ground outside.
             const glm::vec3 left = LeftOf(end.Forward);
@@ -975,7 +1030,7 @@ namespace Kestrel::ValleyVisuals
                                                        {
                 const glm::vec2 uv(glm::dot(offset, flat(left)), -glm::dot(offset, onward)); // its picture has the road at the top
                 return Vertex{ { offset.x, yardGround(flat(end.Position) + offset) + over - end.Position.y, offset.y }, {}, 0.5f + 0.5f * uv / kYardReach }; }),
-                    end.Position, kYardSheet);
+                    end.Position, SnowAt(world, flat(end.Position)) ? kYardSheet : kYardBare);
 
             // Snow pushed up round both, open for the road, for the people at the stop and for the houses.
             const auto besideRoad = [&](glm::vec2 point, f32 half)
@@ -1003,8 +1058,10 @@ namespace Kestrel::ValleyVisuals
                      return besideRoad(point, kHalfRoad) * Ease((coach - 2.2f) / 1.5f) * open; }, 71);
             Heap(pushedYard, end.Position, std::array{ 6.2f, 6.9f, 7.6f, 8.4f, 9.6f, 11.4f }, std::array{ 0.06f, 0.34f, 0.50f, 0.32f, 0.10f, -0.12f }, yardGround, [&](glm::vec2 point)
                  { return besideRoad(point, kHalfTrack); }, 72);
-            AddMesh(scene, world, "Coach stop banks", std::move(pushed), world.Circle, kLooseSnow);
-            AddMesh(scene, world, "Village yard banks", std::move(pushedYard), end.Position, kLooseSnow);
+            if (world.Covers[kStopCover].Snow)
+                AddMesh(scene, world, "Coach stop banks", std::move(pushed), world.Circle, kLooseSnow);
+            if (SnowAt(world, flat(end.Position)))
+                AddMesh(scene, world, "Village yard banks", std::move(pushedYard), end.Position, kLooseSnow);
         }
 
         // A gallery against avalanches at the edge of the map, where the coaches come from: a stone wall
@@ -1150,7 +1207,8 @@ namespace Kestrel::ValleyVisuals
             AddMesh(scene, world, "Valley gallery", std::move(stone), middle.Position, kStone);
             AddMesh(scene, world, "Valley gallery", std::move(boards), middle.Position, kBoards);
             AddMesh(scene, world, "Valley gallery", std::move(night), middle.Position, kNight);
-            AddMesh(scene, world, "Valley gallery snow", std::move(snow), middle.Position, kLooseSnow);
+            if (SnowAt(world, { middle.Position.x, middle.Position.z }))
+                AddMesh(scene, world, "Valley gallery snow", std::move(snow), middle.Position, kLooseSnow);
         }
 
         // The village's models, by their registry handles (Tools/ArtPipeline/register_assets.py).
@@ -1166,7 +1224,16 @@ namespace Kestrel::ValleyVisuals
             { "Models/Buildings/Gasthof/GasthofSnow.gltf", 7535044992156317765ull },
             { "Models/Buildings/Church/ChurchSnow.gltf", 5864991036369394200ull },
         } };
-        constexpr Model kBench{ "Models/Props/Bench/BenchSnow.gltf", 11584009455541933346ull };
+        // The same without snow.
+        constexpr std::array<Model, 5> kBareModels = { {
+            { "Models/Buildings/Farmhouse/FarmhouseLog.gltf", 10131542498600269034ull },
+            { "Models/Buildings/Farmhouse/FarmhouseRendered.gltf", 6244599804680934032ull },
+            { "Models/Buildings/Farmhouse/FarmhouseBarn.gltf", 11302209283305296497ull },
+            { "Models/Buildings/Gasthof/Gasthof.gltf", 444437097273687047ull },
+            { "Models/Buildings/Church/Church.gltf", 6055086461681254555ull },
+        } };
+        constexpr Model kBench{ "Models/Props/Bench/LogBenchSnow.gltf", 18270910195991208740ull };
+        constexpr Model kBareBench{ "Models/Props/Bench/LogBench.gltf", 8548954698406520643ull };
         constexpr sizet kGasthof = 3;
         constexpr sizet kChurch = 4;
 
@@ -1174,12 +1241,13 @@ namespace Kestrel::ValleyVisuals
         {
             if (!Project::HasAssetManager())
                 return;
+            const auto& models = world.Covers[kVillageCover].Snow ? kModels : kBareModels;
             const auto place = [&](const Arrival::Places::House& house, sizet model, glm::vec2 corner)
             {
-                const auto source = AssetManager::GetAsset<MeshSource>(AssetHandle(kModels[model].Asset));
+                const auto source = AssetManager::GetAsset<MeshSource>(AssetHandle(models[model].Asset));
                 if (!source)
                 {
-                    OLO_CORE_ERROR("[Kestrel] The village's '{}' did not load; it is not drawn", kModels[model].Path);
+                    OLO_CORE_ERROR("[Kestrel] The village's '{}' did not load; it is not drawn", models[model].Path);
                     return;
                 }
                 const f32 yaw = static_cast<f32>(house.Yaw) * 0.001f;
@@ -1398,7 +1466,8 @@ namespace Kestrel::ValleyVisuals
             add(sign, { { 0.0f, 1.3f, 0.0f }, { 0.09f, 2.6f, 0.09f }, kBlack });
             add(sign, { { 0.0f, 2.5f, 0.0f }, { 0.62f, 0.62f, 0.05f }, kYellow });
             // It looks at the coach, like the people beside it.
-            if (const auto source = Project::HasAssetManager() ? AssetManager::GetAsset<MeshSource>(AssetHandle(kBench.Asset)) : nullptr)
+            const Model& model = world.Covers[kStopCover].Snow ? kBench : kBareBench;
+            if (const auto source = Project::HasAssetManager() ? AssetManager::GetAsset<MeshSource>(AssetHandle(model.Asset)) : nullptr)
             {
                 Entity bench = Owner(scene, world, "Valley stop bench");
                 auto& transform = bench.GetComponent<TransformComponent>();
@@ -1408,7 +1477,7 @@ namespace Kestrel::ValleyVisuals
                 Construction::ShareLods(scene, bench, source);
             }
             else if (Project::HasAssetManager())
-                OLO_CORE_ERROR("[Kestrel] The stop's '{}' did not load; it is not drawn", kBench.Path);
+                OLO_CORE_ERROR("[Kestrel] The stop's '{}' did not load; it is not drawn", model.Path);
         }
 
         void Clear(Scene& scene, World& world)
@@ -1934,6 +2003,14 @@ namespace Kestrel::ValleyVisuals
         world.Points.clear();
     }
 
+    bool ShowsSnow(f32 depth, bool known, bool before)
+    {
+        // On the first look there is no before: the middle between both.
+        const f32 needs = !known ? 0.035f : before ? 0.02f
+                                                   : 0.05f;
+        return depth >= needs;
+    }
+
     void Build(Scene& scene, World& world)
     {
         if (!world.Valley || world.Drive.Points.IsEmpty())
@@ -1942,6 +2019,8 @@ namespace Kestrel::ValleyVisuals
                 Clear(scene, world);
             return;
         }
+        if (ReadCovers(scene, world))
+            world.Built = false;
         if (world.Built)
             return;
         Clear(scene, world);
@@ -2311,7 +2390,8 @@ namespace Kestrel::ValleyVisuals
     void Register(GameModuleRegistry& registry)
     {
         registry.AddPackagedContent(std::string(kBench.Path));
-        for (const Finish& finish : { kRoadSheet, kLaneSheet, kCircleSheet, kYardSheet, kStone, kBoards, kLooseSnow })
+        registry.AddPackagedContent(std::string(kBareBench.Path));
+        for (const Finish& finish : { kRoadSheet, kLaneSheet, kCircleSheet, kYardSheet, kRoadBare, kLaneBare, kCircleBare, kYardBare, kStone, kBoards, kLooseSnow })
         {
             for (const Asset& picture : { finish.Color, finish.Relief, finish.Orm })
             {
@@ -2319,7 +2399,7 @@ namespace Kestrel::ValleyVisuals
                     registry.AddPackagedContent(std::string(picture.Path));
             }
         }
-        for (const std::span<const Model> models : { std::span<const Model>(kModels), std::span<const Model>(kMovers) })
+        for (const std::span<const Model> models : { std::span<const Model>(kModels), std::span<const Model>(kBareModels), std::span<const Model>(kMovers) })
         {
             for (const Model& model : models)
                 registry.AddPackagedContent(std::string(model.Path));

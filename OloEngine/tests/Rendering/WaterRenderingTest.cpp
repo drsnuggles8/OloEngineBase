@@ -787,8 +787,7 @@ TEST(WaterRendering, UnderwaterFogUBOFieldOffsets)
 
 TEST(WaterRendering, UnderwaterFogUBOBindingSlot)
 {
-    // Master's Preetham procedural-sky UBO occupies slot 36, so underwater fog
-    // lives at 37. Must match `layout(std140, binding = 37)` in PostProcess_ToneMap.glsl.
+    // Slot 36 was the Preetham sky's when this was placed. Must match `layout(std140, binding = 37)` in PostProcess_ToneMap.glsl.
     EXPECT_EQ(ShaderBindingLayout::UBO_UNDERWATER, 37u);
 }
 

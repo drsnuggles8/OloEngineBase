@@ -21,6 +21,8 @@
 //     target (OLO_FAULT_CSM_STATIC_REBUILD_TARGET_LOST, as a failed Vulkan
 //     attachment view): those cascades must draw uncached that frame, still
 //     matching, and rebuild on the next instead of keeping the lost layer.
+//   * Masked: a resting caster that draws into the uncached cascade only is in
+//     no static layer, so neither its rest nor its departure redraws one.
 //
 // THE NEGATIVE CONTROL, OLO_FAULT_CSM_STATIC_CACHE_NO_INVALIDATION, keeps the
 // static layers through the edit: the old tower and the destroyed block stay
@@ -324,6 +326,8 @@ namespace OloEngine::Tests
                     if (lastFrame)
                         lastFrame();
                 }
+                if (m_SubmitExtraCasters)
+                    m_SubmitExtraCasters(frame);
                 RunEditorFrames(camera, 1);
                 if (frame + 2u == kFrames)
                     m_StatsBeforeLast = Renderer3D::GetCascadeCacheStats();
@@ -412,6 +416,8 @@ namespace OloEngine::Tests
         Entity m_Mover;
         CascadeShadowCache::Stats m_StatsBeforeLast;
         Arm m_Arm = Arm::Cached;
+        // Casters no entity submits, added before frame `frame` of an arm.
+        std::function<void(u32 frame)> m_SubmitExtraCasters;
         const Levers::Tristate m_CacheWas = Levers::CsmStaticCache();
         const bool m_RebuildWas = Levers::CsmStaticCacheRebuildEveryFrame();
         const bool m_NoInvalidationWas = Levers::FaultCsmStaticCacheNoInvalidation();
@@ -502,6 +508,37 @@ namespace OloEngine::Tests
                         EXPECT_EQ(staleStats.Rebuilt, 0u);
                         EXPECT_GT(diff.Differing, 500u) << "the stale static layers left no visible shadow";
                     });
+        Time::ClearMockTime();
+    }
+
+    // A caster can be limited to some cascades: the crowd's (#2086), or a level of
+    // detail's (#2196). One that only the uncached cascade draws is in no static
+    // layer. Tracked as static it redrew them twice, when it came to rest and
+    // when it left.
+    TEST_F(CachedShadowCascadeEvidenceTest, ACasterOnlyAnUncachedCascadeDrawsRedrawsNoStaticLayer)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Time::SetMockTime(5.0f);
+        Ref<Mesh> const cube = MeshPrimitives::CreateCube();
+        ASSERT_TRUE(cube && cube->GetVertexArray());
+        const glm::mat4 world = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(-2.0f, 3.0f, -30.0f)), glm::vec3(2.0f));
+        // At rest for longer than kStaticAfter, and gone in the last frame.
+        m_SubmitExtraCasters = [&](const u32 frame)
+        {
+            if (frame + 1u < kFrames)
+                Renderer3D::AddMeshShadowCaster(cube->GetVertexArray()->GetRHIHandle(), cube->GetIndexCount(), cube->GetBaseIndex(),
+                                                world, {}, cube->GetBoundingBox().Transform(world), false, 0x1u);
+        };
+        ForEachPath("Masked", {},
+                    [&](const std::string&, const std::vector<u8>&, const CascadeShadowCache::Stats& stats,
+                        const CascadeShadowCache::Stats& beforeLast)
+                    {
+                        EXPECT_EQ(beforeLast.StaticMeshCasters, 3u) << "ground, tower and block";
+                        EXPECT_EQ(beforeLast.DynamicMeshCasters, 2u) << "the moving cube and the masked caster";
+                        EXPECT_EQ(stats.DynamicMeshCasters, 1u) << "the masked caster is still submitted";
+                        EXPECT_EQ(stats.Rebuilt, 0u) << "the departure of a caster no static layer holds redrew one";
+                    });
+        m_SubmitExtraCasters = {};
         Time::ClearMockTime();
     }
 

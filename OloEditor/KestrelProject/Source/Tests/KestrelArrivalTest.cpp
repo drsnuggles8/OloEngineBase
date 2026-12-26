@@ -15,6 +15,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Economy/KestrelEconomyComponent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -383,6 +384,7 @@ namespace Kestrel::Tests
         auto& scene = *resort.World;
         auto& guests = G::Ensure(scene);
         guests.RecordActs = true;
+        Economy::Find(scene)->MarketPercent = 300; // enough people for several coaches at once
         const CalendarConfig config = Clock::ConfigOf(*Clock::Find(scene));
         const u64 stop = A::Pack(A::Places::kStop);
         const u64 station = A::Pack(PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position);
@@ -1182,6 +1184,26 @@ namespace Kestrel::Tests
                 }
             }
         }
+    }
+
+    // The valley is built with snow where snow lies, and does not flicker at the limit: a new game begins on a green
+    // meadow in November.
+    TEST(KestrelArrival, RoadAndRoofsHaveSnowWhereItLies)
+    {
+        using ValleyVisuals::ShowsSnow;
+        EXPECT_FALSE(ShowsSnow(0.0f, false, true)) << "a new game in November";
+        EXPECT_TRUE(ShowsSnow(0.6f, false, false)) << "a loaded one in January";
+        bool snow = false;
+        std::vector<f32> turns;
+        const std::array depths{ 0.0f, 0.01f, 0.03f, 0.049f, 0.051f, 0.045f, 0.03f, 0.021f, 0.051f, 0.021f, 0.019f, 0.03f, 0.049f, 0.03f, 0.2f };
+        for (const f32 depth : depths)
+        {
+            const bool now = ShowsSnow(depth, true, snow);
+            if (now != snow)
+                turns.push_back(depth);
+            snow = now;
+        }
+        EXPECT_EQ(turns, (std::vector{ 0.051f, 0.019f, 0.2f }));
     }
 
     // The skis are on the roof when they have been put up there: at the coach that stands five minutes and at the last
