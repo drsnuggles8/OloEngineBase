@@ -605,7 +605,7 @@ namespace Kestrel::Tests
                 (void)hidden.KeyPressed(key);
                 Tap(key, letter);
             };
-            press(Key::X, 'x');
+            press(Key::T, 't');
             press(Key::Backspace);
             press(Key::Enter);
             Input::OnCharTyped('y');
