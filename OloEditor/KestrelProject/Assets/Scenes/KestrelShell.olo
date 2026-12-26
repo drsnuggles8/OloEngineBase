@@ -38,7 +38,8 @@ SnowSettings:
     GroomerWidth: 5.5
     TreeSnow: 1
     TreeAlbedo: [0.90, 0.92, 0.94]
-# Nor does the wind carry flakes up the screen (#2281): at 1.5 m/s none climbs it, however hard it blows, up to a tilt of 55 degrees.
+FogSettings: { Mode: 0, Start: 100000, End: 200000, AirShare: 0.55, LowSunDensity: 2.2, HeightOffset: 700 }
+# The wind carries no flakes up the screen (#2281): at 1.5 m/s none climbs it, however hard it blows, up to a tilt of 55 degrees.
 PrecipitationSettings: { ScreenStreaksEnabled: false, LensImpactsEnabled: false, WindDriftLimit: 1.5 }
 Entities:
   - Entity: 184600000000001

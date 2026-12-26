@@ -80,9 +80,16 @@ groomed shows no grass that the simulation does not have: up to 15 cm, its own d
 ## Haze
 
 Every weather of `KestrelStart.olo` has a haze (`WeatherStateComponent`, the four `Preset…` blocks), a clear day a thin blue one:
-about 3 % at 3 km, 8 % from 5 km on. Without it the mountains behind the valley are black in the morning (owner,
-2026-12-24). It stops that early because it is far brighter than the ground: at 35 % it hid the valley from high above. It grows with the square of the distance and does not follow the sun, so a clear night has it too. A save keeps the
-haze it was made with.
+from the first view about 4 % at 5 km and 8 % at 10 km, along the valley floor 14 % at 3 km. Without it the mountains behind the valley
+are black in the morning (owner, 2026-12-24). It is far brighter than the ground, and at 35 % it hid the valley from high above. So it
+lies low: by height, not by distance (`FogSettings`, Mode 0 with a far `Start`), which leaves about 5 % for an eye 5 km up at noon. With the
+sun low it is 2.2 times as thick. The sums behind it: [mountain quality standard](../content/mountain-quality-standard.md#the-haze-in-numbers).
+Under cloud, in rain and in snowfall it was halved on 2026-12-25 (owner): a slope 6 km away and 300 m below the eye is covered to 15 % under cloud,
+29 % in rain and 40 % in snowfall, where the first version had 28 %, 50 % and 64 %. It is grey there: only a clear day's haze is blue.
+A save keeps the haze it was made with.
+
+`KestrelShell.olo` must carry the same `FogSettings`: the runtime keeps the menu on screen while the game loads only if both scenes' render
+settings are equal (`KestrelCloudFade.TheGameSceneAsksForTheFadeAndTheShellMatchesIt`).
 
 ## Buildings
 

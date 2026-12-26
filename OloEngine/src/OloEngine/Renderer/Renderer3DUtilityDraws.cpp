@@ -638,7 +638,8 @@ namespace OloEngine
         RHI::ResourceHandle terrainIndirectArgsID,
         RHI::ResourceHandle terrainVisibleNodesID,
         const TerrainVTBindings& virtualTexture,
-        RHI::ResourceHandle macroMapID)
+        RHI::ResourceHandle macroMapID,
+        const TerrainFormBindings& form)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -679,6 +680,7 @@ namespace OloEngine
         cmd->normalArrayTextureID = normalArrayID;
         cmd->armArrayTextureID = armArrayID;
         cmd->macroMapTextureID = macroMapID;
+        cmd->form = form;
         cmd->transform = transform;
         cmd->entityID = entityID;
         // Both or neither. With only one supplied the dispatcher takes the

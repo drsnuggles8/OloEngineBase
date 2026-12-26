@@ -632,6 +632,18 @@ namespace OloEngine
             // metre of node span. Zero for ordinary terrain and casters.
             glm::vec4 PatchMorph{ 0.0f };
 
+            // The terrain's form (issue #2173): x = relief map bound (0/1),
+            // y = distance it is absent within, z = distance it is whole beyond,
+            // w = open-sky map bound (0/1). Packing owner:
+            // TerrainSurfaceShading::PackReliefParams. All zero without a form.
+            glm::vec4 ReliefParams{ 0.0f };
+
+            // Open ground past the material layers (issue #2173): x = drawn (0/1),
+            // y = distance it is absent within, z = distance it is alone beyond,
+            // w = index of the material layer that is its turf up close.
+            // Packing owner: TerrainOpenGround::PackParams.
+            glm::vec4 OpenGround{ 0.0f };
+
             static constexpr u32 GetSize()
             {
                 return sizeof(TerrainUBO);
@@ -2648,6 +2660,13 @@ namespace OloEngine
             // the kernel to the descriptor).
             glm::vec4 VsmVolume = glm::vec4(0.0f);
 
+            // Shade between mountains (issue #2173): MountainShadeMap::Lanes, which
+            // documents them. All zero switches it off.
+            glm::vec4 MountainShade = glm::vec4(0.0f);
+            glm::vec4 MountainShadeNear = glm::vec4(0.0f);
+            glm::vec4 MountainShadeWide = glm::vec4(0.0f);
+            glm::vec4 MountainShadeHeight = glm::vec4(0.0f);
+
             static constexpr u32 GetSize()
             {
                 return static_cast<u32>(sizeof(AtmosphereShadingUBO));
@@ -2655,7 +2674,7 @@ namespace OloEngine
         };
 
         static_assert(sizeof(AtmosphereShadingUBO) % 16 == 0, "AtmosphereShadingUBO must be 16-byte aligned for std140");
-        static_assert(sizeof(AtmosphereShadingUBO) == 336, "AtmosphereShadingUBO std140 size drifted from GLSL expectation (336 B)");
+        static_assert(sizeof(AtmosphereShadingUBO) == 400, "AtmosphereShadingUBO std140 size drifted from GLSL expectation (400 B)");
 
         // @brief GPU fluid solver parameters UBO (Position-Based Fluids, issue #630).
         //
@@ -3047,11 +3066,11 @@ namespace OloEngine
     // 144 before issue #715 appended the three virtual-texture vec4s (-> 192);
     // slices 3+4 appended VTParams3 and the 64-sector x 2-vec4 adaptive table
     // (-> 2256); #1336 appended the ambient-ladder vec4 (-> 2272); #1721 the
-    // two-scale layer sampling and macro-map vec4s (-> 2304), #1733 PatchMorph (-> 2320). Bumping this is
+    // two-scale layer sampling and macro-map vec4s (-> 2304), #1733 PatchMorph (-> 2320), #2173 ReliefParams and OpenGround (-> 2352). Bumping this is
     // only half the edit: the GLSL block lives in
     // include/TerrainParamsBlock.glsl and is declared ONCE for all eight
     // terrain shaders (see that file for why).
-    static_assert(sizeof(UBOStructures::TerrainUBO) == 2320, "TerrainUBO unexpected size — update include/TerrainParamsBlock.glsl");
+    static_assert(sizeof(UBOStructures::TerrainUBO) == 2352, "TerrainUBO unexpected size — update include/TerrainParamsBlock.glsl");
     static_assert(sizeof(UBOStructures::BrushPreviewUBO) == 32, "BrushPreviewUBO unexpected size — update GLSL layout");
     // 48 before issue #433 appended the two impostor vec4s (-> 80); #1233
     // appended MeshParams and MeshViewPos (-> 112); #1234 appended the four
@@ -3698,6 +3717,14 @@ namespace OloEngine
         static constexpr u32 TEX_CLOUD_DETAIL_NOISE = 60; // sampler3D RGBA8 (repeat)
         static constexpr u32 TEX_CLOUD_WEATHER_MAP = 61;  // sampler2D RGBA8
         static constexpr u32 TEX_CLOUD_SHADOW = 62;       // sampler2D R8 (1 = unshadowed transmittance)
+        // Shade between mountains (issue #2173, Renderer/MountainShadeMap.h): RG16F, how
+        // high it reaches over each place. SHARES THE NUMBER of TEX_FLUID_THICKNESS: the
+        // last free number would leave a shader graph one texture. No shader declares
+        // both, and every pass that lights a surface binds it itself (mesh dispatch,
+        // deferred lighting, froxel scatter), so what the fluid composite leaves on the
+        // slot is never read. No lit shader has a buffer at 55 (UBO_IMPOSTOR_BAKE and
+        // SSBO_PREFIX_SUM_BLOCK_SUMS belong to bakes and compute).
+        static constexpr u32 TEX_MOUNTAIN_SHADE = 55;
         // 63 is deliberately left unused in the SAMPLER namespace: it is
         // SSBO_BONE_PULL in the storage namespace (see below), and keeping the
         // number sampler-free means no shader can ever recreate the A2
@@ -4724,6 +4751,10 @@ namespace OloEngine
                            // matches "Depth" above; naming it is what makes the
                            // move visible rather than accidental.)
                            name == "u_NormalDepthAtlas" ||
+                           // The terrain form's rock, scree and open sky (issue #2173).
+                           // Terrain is not drawn through the material system: see
+                           // TEX_DIFFUSE.
+                           name == "u_TerrainSharesMap" ||
                            // Skin diffusion (issue #1241): the vertical pass
                            // reads the UNBLURRED hand-off here so it can output
                            // `blur - original` for the additive blend into scene
@@ -4788,6 +4819,9 @@ namespace OloEngine
                            name == "u_Reservoir1";
                 case TEX_NORMAL:
                     return name.contains("Normal") || name.contains("normal") ||
+                           // The terrain form's added slope (issue #2173), under
+                           // terrain only, like u_TerrainSharesMap one slot down.
+                           name == "u_TerrainReliefMap" ||
                            // SSGI shared surface-history resolve (#976), pass-local
                            // fullscreen reuse with no material bound.
                            name == "u_SurfaceHistory" ||
@@ -4915,6 +4949,8 @@ namespace OloEngine
                            // with a bound material, which is what makes the
                            // low-slot reuse above safe and makes this safe too.
                            name == "u_ShadingRate" ||
+                           // The terrain form's cover (issue #2173), under terrain only.
+                           name == "u_TerrainCoverMap" ||
                            // ReSTIR DI (issue #1140): the four reservoir draws are
                            // fullscreen passes with no material bound, so they reuse the
                            // pass-local low slots the same way every entry above does.
@@ -4932,6 +4968,8 @@ namespace OloEngine
                            // goes through the material system, so no material can
                            // occupy the slot underneath it.
                            name == "u_LeafThicknessMap" ||
+                           // The tile of open ground (issue #2173), under terrain only.
+                           name == "u_TerrainGroundDetail" ||
                            // ReSTIR DI (issue #1140): the four reservoir draws are
                            // fullscreen passes with no material bound, so they reuse the
                            // pass-local low slots the same way every entry above does.
@@ -5026,10 +5064,12 @@ namespace OloEngine
                     // Integrated froxel fog volume (issue #435): u_FroxelFogVolume.
                     return name.contains("FroxelFog") || name.contains("froxelFog");
                 case TEX_FLUID_DEPTH:
-                case TEX_FLUID_THICKNESS:
                     // Screen-space fluid intermediates (issue #630):
                     // u_FluidDepth / u_FluidThickness.
                     return name.contains("Fluid") || name.contains("fluid");
+                case TEX_FLUID_THICKNESS:
+                    // And, in the lit shaders, the shade between mountains (issue #2173).
+                    return name.contains("Fluid") || name.contains("fluid") || name == "u_MountainShadeMap";
                 case TEX_DDGI_IRRADIANCE:
                 case TEX_DDGI_VISIBILITY:
                 case TEX_DDGI_PROBE_DATA:

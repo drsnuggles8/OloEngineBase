@@ -64,6 +64,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Integrated checkpoints and roadmap reconciliation](validation/production-checkpoints.md)
 - [Scenario catalogue](content/scenario-catalogue.md) — candidate scenarios.
 - [Asset catalogue](content/asset-catalogue.md) and [asset quality standard](content/asset-quality-standard.md) — what the slice needs through about 1965, how good it has to be, and the three reference assets (#2147, proposed); [reference photographs](content/reference/NOTICE.md).
+- [Mountain quality standard](content/mountain-quality-standard.md) — what ridges, faces and the horizon must look like at 500 m, 2.5 km, 10 km and beyond, and how the shape is added without moving the ground (#2173, direction approved 2026-12-22); [reference photographs](content/reference/mountain/NOTICE.md).
 - [Gameplay feature acceptance template](validation/acceptance-template.md) — the design-acceptance block for gameplay plans and PRs.
 
 ## Archive
