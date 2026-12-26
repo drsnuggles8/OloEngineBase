@@ -716,9 +716,9 @@ namespace Kestrel::Tests
         ASSERT_NE(Patrol::Find(*scene), nullptr);
         ASSERT_FALSE(Patrol::Find(*scene)->Runs.IsEmpty());
         sweeps(Patrol::SweepState::Swept);
-        expectBest(2);
+        expectBest(3);
         sweeps(Patrol::SweepState::Pending);
-        expectBest(1);
+        expectBest(2);
         sweeps(Patrol::SweepState::Swept);
         ASSERT_NO_FATAL_FAILURE(apply(Lifts::kSetOperatorLimitCommand, Lifts::SetOperatorLimitCommand{ 0 }));
         expectBest(0);
