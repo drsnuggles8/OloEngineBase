@@ -63,7 +63,7 @@ except what costs today's rating.
 - **Lifts**: closed, testing, closed for now, no operator, no line, unknown type, out of hours; in the slice valley also
   no way back down, a closed way back, and a bottom station guests can neither walk to nor reach by other lifts; a queue
   the module has a remedy for. A lift or piste that is part of a longer round needs no way back of its own: guests have
-  to get to it and from it to the station they came in by, over any lifts and pistes. No way home, a closed
+  to get to it and from it to a station they walk to from the coach stop, over any lifts and pistes. No way home, a closed
   one, or a closed way there is said at each of them. A piste is also asked whether that round works now: when it needs a lift
   that stands still, or crosses a piste that waits for its sweep, the piste says so, unless another round serves it.
 - **Pistes**: closed, closed for now, no lift, a closed way on, waiting for the opening sweep, never checked, a hurt

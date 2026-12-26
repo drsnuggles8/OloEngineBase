@@ -82,8 +82,9 @@ namespace Kestrel::Reputation
 
         Overnight StillOut(const KestrelGuestsComponent& guests)
         {
+            // On the run, or on the way out of the valley already (#2209).
             const auto injured = std::ranges::count_if(guests.Present, [](const Guests::Guest& guest)
-                                                       { return guest.Act != Guests::Activity::Departed && guest.Day.Injured != 0; });
+                                                       { return guest.Act != Guests::Activity::Departed && (guest.Day.Injured != 0 || guest.Leaving == Guests::Departure::Injured); });
             return { Guests::CensusOf(guests).Present, static_cast<u64>(injured) };
         }
 

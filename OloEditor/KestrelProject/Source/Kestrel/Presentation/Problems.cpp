@@ -2,6 +2,7 @@
 
 #include "Kestrel/Presentation/Problems.h"
 
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
@@ -189,7 +190,7 @@ namespace Kestrel::Problems
             Count
         };
 
-        // The nodes that guests who came in by one station get to over lifts and pistes, and those they get home from.
+        // The nodes that guests get to over lifts and pistes, and those they get home from.
         struct Station
         {
             std::set<PisteNetwork::Id> There;
@@ -283,7 +284,8 @@ namespace Kestrel::Problems
             return record.Status == Construction::Lifecycle::Green && record.Closures == 0;
         }
 
-        // The stations where guests arrive, with the ways from and to them.
+        // The stations guests walk to from the coach stop, with the ways from and to them, as one: they come in by
+        // any of them and go home from any of them (Arrival, #2209).
         const std::map<PisteNetwork::Id, Station>& StationsOf(const Reading& reading, Through through)
         {
             auto& stations = reading.Stations[static_cast<sizet>(through)];
@@ -294,6 +296,7 @@ namespace Kestrel::Problems
                 return *stations;
             const auto& graph = reading.Ways->GetGraph();
             const auto& nodes = reading.Ways->GetNodes();
+            const auto* valley = Arrival::Of(reading.World);
             std::map<u64, bool> known;
             const auto usable = [&](u64 owner)
             {
@@ -318,11 +321,11 @@ namespace Kestrel::Problems
                 const auto* lift = reading.Machines ? Lifts::FindLift(*reading.Machines, id) : nullptr;
                 return lift && Lifts::StatusAt(reading.World, *lift, reading.Now).Cause == Lifts::StopCause::None;
             };
-            const auto walk = [&](PisteNetwork::Id station, bool onward)
+            TArray<PisteNetwork::Id> arrivals;
+            const auto walk = [&](bool onward)
             {
-                TArray<PisteNetwork::Id> pending;
-                pending.Add(station);
-                std::set<PisteNetwork::Id> seen{ station };
+                TArray<PisteNetwork::Id> pending = arrivals;
+                std::set<PisteNetwork::Id> seen(arrivals.begin(), arrivals.end());
                 for (i32 i = 0; i < pending.Num(); ++i)
                 {
                     const auto& edges = graph.Nodes.at(pending[i]);
@@ -339,13 +342,15 @@ namespace Kestrel::Problems
             };
             for (const auto& [id, node] : nodes)
             {
-                if (FirstDescent::HasAccess(*reading.Ways, node) && usable(node.ConstructionObject))
-                    stations->emplace(id, Station{ walk(id, true), walk(id, false) });
+                if (valley && FirstDescent::IsValleyStation(*reading.Ways, node) && Arrival::OnFoot(*valley, *reading.Ways, node) && usable(node.ConstructionObject))
+                    arrivals.Add(id);
             }
+            if (!arrivals.IsEmpty())
+                stations->emplace(arrivals[0], Station{ walk(true), walk(false) });
             return *stations;
         }
 
-        // Whether guests get to a part of a lift or piste, and with `home` from there back to the station they came in by.
+        // Whether guests get to a part of a lift or piste, and with `home` from there back to a station they walk home from.
         bool IsServed(const Reading& reading, u64 record, Through through, bool home)
         {
             const auto& stations = StationsOf(reading, through);
@@ -363,7 +368,7 @@ namespace Kestrel::Problems
             bool Shut = false; // it is all built, and part of it is closed
         };
 
-        // It has to be on a round: guests get to it, and from it home to the station they came in by, as their
+        // It has to be on a round: guests get to it, and from it home to a station they walk home from, as their
         // routing has it, over any lifts and pistes. It need not have a way back of its own.
         Place PlaceOf(const Reading& reading, const Record& record, const std::optional<World::ReturnStatus>& link)
         {
@@ -816,8 +821,8 @@ namespace Kestrel::Problems
                             : Make(Cause::NoReturn, Level::Warning, "No lift takes guests down this piste and back up.", "Start it at a lift's top station, and end it at the bottom one.");
             case World::Link::NoAccess:
                 // It can still be a transfer lift, or a piste of one.
-                return Make(Cause::NoAccess, lift ? Level::Note : Level::Expected, lift ? "It is too far from where guests arrive." : "Its lift is too far from where guests arrive.",
-                            std::format("Start a lift where guests arrive: they walk at most {} m.", FirstDescent::kRadius / 100));
+                return Make(Cause::NoAccess, lift ? Level::Note : Level::Expected, lift ? "It is too far to walk from the coach stop." : "Its lift is too far to walk to from the coach stop.",
+                            std::format("Start a lift nearer to the stop: guests walk at most {} minutes.", Arrival::Tuning::kWalkLimitSeconds / 60));
             case World::Link::Closed:
                 // The piste that lacks it is in the list itself.
                 if (lacksSnow)

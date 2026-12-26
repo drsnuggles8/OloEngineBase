@@ -86,6 +86,8 @@ namespace Kestrel
             Require(FinanceText.PriceAsked(Demand(0, 0), Pass(800, 500), earlier) == 800, "before anyone decides, the price in force is the one that waits for them");
             Require(FinanceText.PriceAsked(Demand(1, 1, asked: 2), Pass(800, 500), earlier) == 500, "a new price is no reason for those who decided before it");
             Require(FinanceText.PriceAsked(Demand(1, 1), Pass(800, 500), earlier) == null, "season-pass holders were asked nothing");
+            string stranded = FinanceText.Demand(Demand(0, 40, weekday: 16_500), 800, 500, nobodyReaches: true);
+            Require(stranded.Contains("coach stop") && !stranded.Contains("Against"), "a lift nobody gets to is the reason, not the weekday or the price");
             Require(FinanceText.Demand(null, null, null).Contains("unavailable"), "a world without an economy is said");
             Require(FinanceText.PassNote(Pass(300, 500)).StartsWith("Below the usual 5: more buy\nSold today 12, 36"), FinanceText.PassNote(Pass(300, 500)));
 

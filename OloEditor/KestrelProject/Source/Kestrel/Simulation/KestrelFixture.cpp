@@ -938,7 +938,7 @@ namespace Kestrel
             }
             const auto counted = Guests::CountGuests(*guests);
             invariants["guest_counts_consistent"] = counted.Present == census.Present && counted.Deciding == census.Deciding &&
-                                                            counted.Skiing == census.Skiing && counted.WithLifts == census.WithLifts && counted.Resting == census.Resting && counted.Learning == census.Learning &&
+                                                            counted.Skiing == census.Skiing && counted.WithLifts == census.WithLifts && counted.Resting == census.Resting && counted.Learning == census.Learning && counted.OnTheWay == census.OnTheWay &&
                                                             counted.MoodSum == census.MoodSum
                                                         ? Json(true)
                                                         : Json("the kept guest counts differ from the records");
@@ -980,7 +980,10 @@ namespace Kestrel
                 for (const auto& task : patrol->Tasks)
                     waiting += task.State != Patrol::TaskState::Working ? 1u : 0u;
                 const auto& today = patrol->Today;
-                const u64 home = guests->LeftToday[static_cast<u32>(Guests::Departure::Injured)];
+                // Gone home, or on the way to the coach that takes it there (#2209).
+                const u64 home = guests->LeftToday[static_cast<u32>(Guests::Departure::Injured)] +
+                                 static_cast<u64>(std::ranges::count_if(guests->Present, [](const Guests::Guest& guest)
+                                                                        { return guest.Act != Guests::Activity::Departed && guest.Leaving == Guests::Departure::Injured; }));
                 if (firstDay)
                     invariants["injured_guests_reached"] = today.Reached == home + static_cast<u64>(patrol->Tasks.Num()) - waiting &&
                                                                    today.WorstSeconds <= Patrol::Tuning::kOutsideHelpSeconds

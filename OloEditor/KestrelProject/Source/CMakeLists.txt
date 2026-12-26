@@ -39,6 +39,9 @@ olo_add_game_module(Kestrel
     NAMESPACE Kestrel
     SOURCES
         ${_kestrel_windows_sources}
+        Kestrel/Arrival/KestrelArrival.cpp
+        Kestrel/Arrival/KestrelArrival.h
+        Kestrel/Arrival/KestrelValleyPlaces.h
         Kestrel/Construction/KestrelConstruction.cpp
         Kestrel/Construction/KestrelConstruction.h
         Kestrel/Construction/KestrelConstructionComponent.h
@@ -128,6 +131,8 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/SkiClass.cpp
         Kestrel/Presentation/SkiClass.h
         Kestrel/Presentation/SkierAnimation.cpp
+        Kestrel/Presentation/ValleyVisuals.cpp
+        Kestrel/Presentation/ValleyVisuals.h
         Kestrel/Presentation/SkierAnimation.h
         Kestrel/Presentation/KestrelOverlays.cpp
         Kestrel/Presentation/KestrelOverlays.h
@@ -222,6 +227,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelMenuBackdropTest.cpp
         Tests/GuestCrowdCostTest.cpp
         Tests/GuestCrowdTest.cpp
+        Tests/KestrelArrivalTest.cpp
+        Tests/KestrelArrivalVisualEvidenceTest.cpp
         Tests/KestrelGuestFlowTest.cpp
         Tests/KestrelGuestFlowTestSupport.h
         Tests/KestrelGoalsTest.cpp

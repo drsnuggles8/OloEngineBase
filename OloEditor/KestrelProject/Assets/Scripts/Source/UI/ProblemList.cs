@@ -121,6 +121,26 @@ namespace Kestrel.UI
             return problems;
         }
 
+        /// <summary>There are open lifts, and no guest gets to any of them (#2209).</summary>
+        internal static bool NobodyReachesALift(IResortStateView view)
+        {
+            if (!(view is IResortProblems source) || source.Problems == null || !(view is IDemandView game))
+                return false;
+            bool any = false;
+            foreach (IBuildingView thing in view.Buildings ?? Array.Empty<IBuildingView>())
+            {
+                if (thing.Lifecycle != BuildingLifecycle.Open || !game.IsLift(thing.Id))
+                    continue;
+                any = true;
+                bool cut = false;
+                foreach (ResortProblem problem in source.Problems)
+                    cut |= problem.Cause == NoAccess && Array.IndexOf(problem.Things, thing.Id) >= 0;
+                if (!cut)
+                    return false;
+            }
+            return any;
+        }
+
         /// <summary>What a level is called beside its sign.</summary>
         public static string LevelName(ProblemLevel level) => level switch
         {

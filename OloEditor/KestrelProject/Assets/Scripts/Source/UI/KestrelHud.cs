@@ -787,7 +787,7 @@ namespace Kestrel.UI
                 case 22:
                 case 23:
                     m_BuildMode?.ViewFrom(StrategyBuildMode.OpeningDistance);
-                    m_BuildMode?.PlanLift("kestrel.lift.rope_tow", new Vector2(-170, -120), stage == 22 ? new Vector2(-170, -300) : (Vector2?)null);
+                    m_BuildMode?.PlanLift("kestrel.lift.rope_tow", new Vector2(0, -560), stage == 22 ? new Vector2(0, -740) : (Vector2?)null);
                     m_StagedGoals = new GoalsState(GoalStep.BuildLift);
                     if (stage == 23)
                         m_BuildMode?.LookBeside(900);
