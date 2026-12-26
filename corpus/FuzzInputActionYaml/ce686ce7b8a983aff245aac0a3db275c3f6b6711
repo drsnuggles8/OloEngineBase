@@ -1,0 +1,7 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: {ned: g}
+          n     Type: K      65

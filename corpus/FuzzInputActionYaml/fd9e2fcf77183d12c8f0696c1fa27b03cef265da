@@ -1,0 +1,33 @@
+InputActionContexts:
+  - Ccs:
+  - Context: Gameplay
+    Map:
+     Actions:
+     -    Name: !m&ati:nputActionContexts:
+  - Ccs:
+  - Context: Gameplay
+    Map:
+     Actions:
+     - Name: !m&ati:
+     -    Name: !m&ations:
+     -    Name: !m&s:
+     -    Name: !m&at
+     -    Name: !m&ations:
+     -    Name: !m&s:
+     -    Name: !m&atonContexts:
+  - Ccs:
+  - Context: Gameplay
+    Map:
+     Actions:
+     -    Name: !m&ati:nputActionContexts:
+  - Ccs:
+  - Context: Gameplay
+    Map:
+     Actions:
+     - Name: !m&ati:
+     -    Name: !m&ations:
+     -    Name: !m&s:
+     -    Name: !m&at
+     -    Name: !m&ations:
+     -    Name: !m&s:
+     -    Name: !m&at
