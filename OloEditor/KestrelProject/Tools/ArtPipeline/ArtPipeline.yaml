@@ -19,7 +19,7 @@ ArtPipeline:
   Library:
     Root: Materials/Library/
     # A sheet takes 12 MiB: 2048-pixel colour and relief, 1024-pixel ORM. Every map in the folder counts, used or not: 255 MiB, 229 of them
-    # for buildings and slopes, 26 for the vehicles (TrimVehicle 12, ten paints with one relief and one ORM 14) (#2147). 270 is 4.4 % of a 6 GB card.
+    # for buildings and slopes, 26 for the vehicles (TrimVehicle 12, ten paints with one relief and one ORM 14) (#2147). 285 is 4.6 % of a 6 GB card.
     MaxTextureSize: 2048
     MaxTextureMiB: 285
   Kinds:
