@@ -79,7 +79,7 @@ namespace Kestrel.UI
         private readonly UIImageComponent m_Pencil;
         private readonly ButtonClick m_Click;
         private string m_Input = "", m_Sent;
-        private bool m_Untouched;
+        private bool m_Untouched, m_HeldUnseen;
         private ulong m_Subject;
         private int m_SentFrames;
         private (bool, string, string) m_Seen;
@@ -141,12 +141,17 @@ namespace Kestrel.UI
                 Leave(); // it is gone, or something else is selected
             if (subject == 0)
                 return null;
-            if (clicked && !IsTyping)
+            if (clicked && !IsTyping && !InterfaceState.Hidden)
             {
                 Begin(subject);
                 return null;
             }
             if (!IsTyping)
+                return null;
+            // Nobody sees what they would type (#2347): the field waits as it is, and a mouse button that is still
+            // down when it is seen again is no click beside it.
+            m_HeldUnseen = Input.IsMouseButtonDown(0) && (m_HeldUnseen || InterfaceState.Hidden);
+            if (InterfaceState.Hidden)
                 return null;
             m_Input = Apply(m_Input, current, Input.GetTypedText(), ref m_Untouched, out char finish);
             if (finish == '\u001b')
@@ -154,7 +159,7 @@ namespace Kestrel.UI
                 Leave();
                 return null;
             }
-            bool elsewhere = Input.IsMouseButtonDown(0) && m_Button != null && m_Button.State != 1 && m_Button.State != 2;
+            bool elsewhere = Input.IsMouseButtonDown(0) && !m_HeldUnseen && m_Button != null && m_Button.State != 1 && m_Button.State != 2;
             if (finish != '\r' && !elsewhere)
                 return null;
             string name = Accepted(m_Input, current);

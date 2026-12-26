@@ -14,6 +14,7 @@
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Playtest/HiddenInterface.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Signs/SignLayout.h"
@@ -581,6 +582,73 @@ namespace Kestrel::Tests
         Tap(Key::Escape);
         Frames(2);
         EXPECT_FALSE(Shown("Lift Panel"));
+    }
+
+    // While nothing is drawn over the mountain (#2347) nobody sees what they would type.
+    TEST_F(KestrelNamesHud, AHalfTypedNameWaitsWhileTheInterfaceIsHidden)
+    {
+        ASSERT_NO_FATAL_FAILURE(Select(m_Lift, 0));
+        const u32 speed = Clock::Ensure(*m_Scene).Pacing.Speed;
+        HiddenInterface hidden;
+        for (const KeyCode back : { Key::F10, Key::Escape })
+        {
+            SCOPED_TRACE(back == Key::F10 ? "back with F10" : "back with Esc");
+            Click("Lift Rename");
+            Type(U"Gams");
+            ASSERT_EQ(Title(), "Gams_");
+            ASSERT_TRUE(hidden.Hide(*m_Scene));
+            Frames(2);
+
+            // Letters, a finished name, a name given up and a click: the field hears none of it.
+            const auto press = [&](KeyCode key, u32 letter = 0)
+            {
+                (void)hidden.KeyPressed(key);
+                Tap(key, letter);
+            };
+            press(Key::X, 'x');
+            press(Key::Backspace);
+            press(Key::Enter);
+            Input::OnCharTyped('y');
+            Frames(2);
+            SyntheticInput::SetMouseButton(Mouse::ButtonLeft, true);
+            Frames(2);
+            EXPECT_EQ(Names::Revision(*m_Scene), 0u);
+            // The clock's keys are the game's meanwhile.
+            press(Key::Space, ' ');
+            EXPECT_NE(Clock::Ensure(*m_Scene).Pacing.Speed, speed);
+            press(Key::Space, ' ');
+
+            // A last letter in the same step as the return, with the mouse button still down.
+            Input::OnCharTyped('z');
+            Input::OnKeyAction(Key::Enter, true);
+            Input::OnKeyAction(back, true);
+            ASSERT_TRUE(hidden.KeyPressed(back));
+            Frames(3);
+            Input::OnKeyAction(back, false);
+            Input::OnKeyAction(Key::Enter, false);
+            Frames(2);
+            EXPECT_EQ(Names::Revision(*m_Scene), 0u) << "nothing half typed is kept by itself";
+            EXPECT_EQ(Title(), "Gams_") << "it stands there as it was";
+            SyntheticInput::SetMouseButton(Mouse::ButtonLeft, false);
+            Frames(2);
+
+            // The keyboard is the field's again, and Esc gives up the name as ever.
+            Type(U"e");
+            EXPECT_EQ(Title(), "Gamse_");
+            Tap(Key::Escape);
+            Frames(2);
+            EXPECT_EQ(Title(), std::format("Lift #{}", m_Lift));
+            EXPECT_TRUE(Shown("Lift Panel"));
+            EXPECT_EQ(Names::Revision(*m_Scene), 0u);
+        }
+
+        // Without a field open, the name takes no click while it is hidden.
+        ASSERT_TRUE(hidden.Hide(*m_Scene));
+        Click("Lift Rename");
+        hidden.Show();
+        Frames(2);
+        EXPECT_EQ(Title(), std::format("Lift #{}", m_Lift));
+        EXPECT_TRUE(Shown("Lift Rename Icon"));
     }
 
     TEST_F(KestrelNamesHud, BackspaceTakesTheOldNameUp)

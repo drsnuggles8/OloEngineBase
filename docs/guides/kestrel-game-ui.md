@@ -102,7 +102,9 @@ What each screen offers and where settings are kept:
 
 [Picture mode](kestrel-picture-mode.md) (**F9**, or its entry in the pause menu) is the shell's too. It
 draws its panel with the same kit, at the top right (`Menu::Ui::Place::TopRight`), and holds the game's
-input until the player leaves it.
+input until the player leaves it. **F10** hides everything over the running game
+([recording the running game](kestrel-picture-mode.md#recording-the-running-game)); the HUD's scripts run on
+meanwhile and ask `InterfaceState.Hidden` before they act on a key or a click.
 
 Esc is layered. A HUD panel or build tool that acts on Esc consumes the press
 (`Input.ConsumeKeyPress(KeyCode.Escape)`, [input-action-maps.md](input-action-maps.md)); the pause
@@ -117,7 +119,8 @@ The player names lifts, pistes and buildings in the title of the selection's pan
 the name or on its pencil takes the keyboard. Enter or a click elsewhere keeps what was typed, Esc the old name, and
 so does an empty field. The old name stays there, faint, until something is typed; Backspace takes it up to change it.
 A name has at most 32 characters. While one is typed no key means anything else (`HudKeyboard.IsTaken`): a new
-shortcut asks that first.
+shortcut asks that first. While the interface is hidden (#2347) the field takes no key and no click, and what is half
+typed waits until it is seen again.
 
 `Kestrel.Rename` stores the name outside the state digest (`Kestrel/Names/KestrelNames.h`). Native code that shows a
 name asks `Names::Of`, scripts ask `GivenNames.Of`, and whatever caches one watches `Names::Revision`. Messages in the
