@@ -1,5 +1,5 @@
 Scene: OceanCoast.olo
-Version: 2
+Version: 3
 # =============================================================================
 # OceanCoast — ocean / coast hero benchmark scene (issue #974).
 #
@@ -200,7 +200,7 @@ Entities:
       # note). Turbidity 2.6 is the marine value — clean sea horizon.
       SunDirection: [0.3, 0.7, 0.4]
       Turbidity: 2.6
-      Exposure: 0.1
+      SunStrength: 3
       SunIntensity: 1
       SunDiskSize: 1.3
       ShowSunDisk: true
@@ -223,10 +223,9 @@ Entities:
       # flank so the terrain bands read, which beat the backlit sun-disk/glint
       # composition (a lit island + dark sky trade the sweep made explicit).
       NorthOffsetDegrees: 40
-      SunIntensityMax: 3.6
+      SunIntensityMax: 6
       MoonIntensityMax: 0.22
       MoonPhase: 0.5
-      SkyExposureDay: 0.1
       SkyExposureNight: 0.35
       StarIntensity: 1.2
       MoonDiskSize: 1.4

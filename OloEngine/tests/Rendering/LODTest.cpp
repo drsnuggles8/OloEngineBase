@@ -1,11 +1,18 @@
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
 
+#include "ProjectIsolation.h"
+#include "TestTempDir.h"
+
+#include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Renderer/LOD.h"
+#include "OloEngine/Renderer/Mesh.h"
+#include "OloEngine/Renderer/MeshSource.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -547,4 +554,180 @@ TEST(LODGroup, PixelSizeFollowsTransformScale)
     // which the larger box reaches sooner. Bracket it instead of pinning it.
     EXPECT_GT(scaled, unscaled * 3.9f);
     EXPECT_LT(scaled, unscaled * 4.2f);
+}
+
+// =============================================================================
+// Shadow caster levels (#2196)
+// =============================================================================
+
+// A caster's level keeps its error under half a texel of the cascade. A mesh of 10 m with levels
+// that are 0.1 m and 0.5 m off: the first is allowed from texels of 0.2 m, the second from 1 m.
+TEST(LODGroup, ShadowCasterLevelKeepsItsErrorUnderHalfATexel)
+{
+    LODGroup group;
+    group.Levels.Emplace(AssetHandle(1), 0.0f, 1000u, 0.0f);
+    group.Levels.Emplace(AssetHandle(2), 0.0f, 500u, 0.01f);
+    group.Levels.Emplace(AssetHandle(3), 0.0f, 250u, 0.05f);
+    constexpr f32 kExtent = 10.0f;
+
+    EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 0.19f), 0);
+    EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 0.21f), 1);
+    EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 0.95f), 1);
+    EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 1.05f), 2);
+
+    // The same mesh twice as large is twice as far off.
+    EXPECT_EQ(SelectShadowCasterLevel(group, 2.0f * kExtent, 0.21f), 0);
+    EXPECT_EQ(SelectShadowCasterLevel(group, 2.0f * kExtent, 0.41f), 1);
+
+    // A group that holds detail longer on screen holds it in the shadow too.
+    group.Bias = 4.0f;
+    EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 0.21f), 0);
+
+    // One that gives up detail on screen does not loosen the limit: 0.1 m is 0.8 texels of 0.125 m.
+    group.Bias = 0.5f;
+    EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 0.125f), 0);
+    EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 0.21f), 1);
+    for (f32 const bias : { std::numeric_limits<f32>::min(), 0.99f, 1.0f })
+    {
+        group.Bias = bias;
+        EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 0.125f), 0) << "bias " << bias;
+        EXPECT_EQ(SelectShadowCasterLevel(group, kExtent, 1.05f), 2) << "bias " << bias;
+    }
+}
+
+// Whatever is not known to be safe casts with the closest level.
+TEST(LODGroup, ShadowCasterLevelIsTheClosestOneWithoutAMeasurement)
+{
+    LODGroup authored;
+    authored.Levels.Emplace(AssetHandle(1), 50.0f, 1000u);
+    authored.Levels.Emplace(AssetHandle(2), 500.0f, 10u);
+    EXPECT_EQ(SelectShadowCasterLevel(authored, 1.0f, 100.0f), 0) << "an authored level's deviation is unknown";
+    EXPECT_EQ(SelectShadowCasterLevel(LODGroup{}, 1.0f, 100.0f), 0);
+
+    LODGroup measured;
+    measured.Levels.Emplace(AssetHandle(1), 0.0f, 1000u, 0.0f);
+    measured.Levels.Emplace(AssetHandle(2), 0.0f, 500u, 0.01f);
+    for (f32 const texel : { 0.0f, -1.0f, std::numeric_limits<f32>::quiet_NaN(), std::numeric_limits<f32>::infinity() })
+    {
+        EXPECT_EQ(SelectShadowCasterLevel(measured, 1.0f, texel), 0) << "texel " << texel;
+    }
+    EXPECT_EQ(SelectShadowCasterLevel(measured, std::numeric_limits<f32>::quiet_NaN(), 1.0f), 0);
+
+    // No group: one caster, the mesh itself, for every cascade and every local light.
+    const std::array<f32, 4> texels{ 1.0f, 2.0f, 4.0f, 8.0f };
+    const ShadowCasterLevels levels = SelectShadowCasterLevels(Ref<MeshSource>(), glm::mat4(1.0f), nullptr, texels, 0xEu);
+    EXPECT_EQ(levels.Count, 1u);
+    EXPECT_FALSE(levels.Entries[0].Level);
+    EXPECT_EQ(levels.Entries[0].CascadeMask, 0xFFu);
+}
+
+namespace
+{
+    // A unit square of `submeshes` submeshes, never uploaded: the selection reads boxes and counts.
+    [[nodiscard]] Ref<MeshSource> UnitSquare(u32 submeshes)
+    {
+        glm::vec3 const normal(0.0f, 0.0f, 1.0f);
+        TArray<Vertex> vertices;
+        for (glm::vec2 const p : { glm::vec2(0.0f, 0.0f), glm::vec2(1.0f, 0.0f), glm::vec2(1.0f, 1.0f), glm::vec2(0.0f, 1.0f) })
+        {
+            vertices.Add(Vertex(glm::vec3(p, 0.0f), normal, p));
+        }
+        TArray<u32> indices = { 0u, 1u, 2u, 0u, 2u, 3u };
+        auto source = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+        for (u32 s = 0; s < submeshes; ++s)
+        {
+            Submesh submesh;
+            submesh.m_VertexCount = 4;
+            submesh.m_IndexCount = 6;
+            source->AddSubmesh(submesh);
+        }
+        return source;
+    }
+
+    // A mesh of one metre whose generated levels are off by 1 % and 6 % of it.
+    class ShadowCasterLevelsTest : public ::testing::Test
+    {
+      protected:
+        void SetUp() override
+        {
+            ASSERT_TRUE(Tests::ProjectIsolation::ScopedProjectRestore::MountTempProject(Tests::TempDir("casterlevels"), "CasterLevels"));
+            m_Base = UnitSquare(1);
+            m_Near = Ref<Mesh>::Create(UnitSquare(1), 0u);
+            m_Far = Ref<Mesh>::Create(UnitSquare(1), 0u);
+            m_Group.Levels.Emplace(AssetManager::AddMemoryOnlyAsset(Ref<Mesh>::Create(m_Base, 0u)), 0.0f, 1000u, 0.0f);
+            m_Group.Levels.Emplace(AssetManager::AddMemoryOnlyAsset(m_Near), 0.0f, 500u, 0.01f);
+            m_Group.Levels.Emplace(AssetManager::AddMemoryOnlyAsset(m_Far), 0.0f, 250u, 0.06f);
+        }
+
+        Tests::ProjectIsolation::ScopedProjectRestore m_Restore;
+        Ref<MeshSource> m_Base;
+        Ref<Mesh> m_Near;
+        Ref<Mesh> m_Far;
+        LODGroup m_Group;
+    };
+} // namespace
+
+// Each cascade is in exactly one entry, and a cached cascade never shares one with an uncached cascade.
+TEST_F(ShadowCasterLevelsTest, EveryCascadeIsInOneEntryAndCachedOnesKeepToThemselves)
+{
+    // The near level is allowed from texels of 2 cm, the far one from 12 cm.
+    const std::array<f32, 4> texels{ 0.05f, 0.05f, 0.5f, 1.0f };
+    const ShadowCasterLevels cached = SelectShadowCasterLevels(m_Base, glm::mat4(1.0f), &m_Group, texels, 0xEu);
+    ASSERT_EQ(cached.Count, 4u);
+    EXPECT_FALSE(cached.Entries[0].Level);
+    EXPECT_EQ(cached.Entries[0].CascadeMask, 0xF0u) << "no cascade is left for the mesh itself";
+    EXPECT_EQ(cached.Entries[1].Level.Raw(), m_Near.Raw());
+    EXPECT_EQ(cached.Entries[1].CascadeMask, 0x1u) << "the uncached cascade";
+    EXPECT_EQ(cached.Entries[2].Level.Raw(), m_Near.Raw());
+    EXPECT_EQ(cached.Entries[2].CascadeMask, 0x2u) << "the cached cascade at the same level";
+    EXPECT_EQ(cached.Entries[3].Level.Raw(), m_Far.Raw());
+    EXPECT_EQ(cached.Entries[3].CascadeMask, 0xCu);
+
+    // Nothing cached: the two near cascades share an entry.
+    const ShadowCasterLevels uncached = SelectShadowCasterLevels(m_Base, glm::mat4(1.0f), &m_Group, texels, 0u);
+    ASSERT_EQ(uncached.Count, 3u);
+    EXPECT_EQ(uncached.Entries[1].CascadeMask, 0x3u);
+    EXPECT_EQ(uncached.Entries[2].CascadeMask, 0xCu);
+
+    // A cascade too fine for any level stays with the mesh itself.
+    const std::array<f32, 4> fine{ 0.01f, 0.05f, 0.05f, 0.05f };
+    const ShadowCasterLevels mixed = SelectShadowCasterLevels(m_Base, glm::mat4(1.0f), &m_Group, fine, 0xEu);
+    ASSERT_EQ(mixed.Count, 2u);
+    EXPECT_EQ(mixed.Entries[0].CascadeMask, 0xF1u);
+    EXPECT_EQ(mixed.Entries[1].CascadeMask, 0xEu);
+}
+
+// A level that is not a resident copy with the mesh's own submeshes leaves its cascades to the mesh.
+TEST_F(ShadowCasterLevelsTest, ALevelThatCannotStandInLeavesItsCascadesToTheMesh)
+{
+    const std::array<f32, 4> texels{ 0.05f, 0.05f, 1.0f, 1.0f };
+    LODGroup group = m_Group;
+    group.Levels[2].MeshHandle = AssetManager::AddMemoryOnlyAsset(Ref<Mesh>::Create(UnitSquare(2), 0u));
+    const ShadowCasterLevels otherSubmeshes = SelectShadowCasterLevels(m_Base, glm::mat4(1.0f), &group, texels, 0u);
+    ASSERT_EQ(otherSubmeshes.Count, 2u);
+    EXPECT_EQ(otherSubmeshes.Entries[0].CascadeMask, 0xFCu);
+    EXPECT_EQ(otherSubmeshes.Entries[1].CascadeMask, 0x3u);
+
+    group.Levels[2].MeshHandle = AssetHandle(987654321);
+    const ShadowCasterLevels unknown = SelectShadowCasterLevels(m_Base, glm::mat4(1.0f), &group, texels, 0u);
+    ASSERT_EQ(unknown.Count, 2u);
+    EXPECT_EQ(unknown.Entries[0].CascadeMask, 0xFCu);
+}
+
+// A parent scaled ten times along x over a child turned by 45 degrees: no column of the matrix is longer
+// than 7.2, but the mesh's diagonal is stretched ten times, and the far level's 6 % with it.
+TEST_F(ShadowCasterLevelsTest, AShearedCasterCountsWithItsWholeStretch)
+{
+    const glm::mat4 sheared = glm::rotate(glm::scale(glm::mat4(1.0f), glm::vec3(10.0f, 1.0f, 1.0f)), glm::radians(45.0f),
+                                          glm::vec3(0.0f, 0.0f, 1.0f));
+    // 0.6 m is over half a texel of 1 m; by the longest column it would be 0.43 m and under it.
+    const std::array<f32, 1> tooFine{ 1.0f };
+    const ShadowCasterLevels fineLevels = SelectShadowCasterLevels(m_Base, sheared, &m_Group, tooFine, 0u);
+    ASSERT_EQ(fineLevels.Count, 2u);
+    EXPECT_EQ(fineLevels.Entries[1].Level.Raw(), m_Near.Raw());
+
+    const std::array<f32, 1> coarse{ 1.3f };
+    const ShadowCasterLevels coarseLevels = SelectShadowCasterLevels(m_Base, sheared, &m_Group, coarse, 0u);
+    ASSERT_EQ(coarseLevels.Count, 2u);
+    EXPECT_EQ(coarseLevels.Entries[1].Level.Raw(), m_Far.Raw());
 }

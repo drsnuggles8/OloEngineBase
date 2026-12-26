@@ -559,27 +559,30 @@ namespace Kestrel::Tests
         constexpr f32 kViewDistance = 145.0f;
         auto suns = scene->GetAllEntitiesWith<DirectionalLightComponent, TimeOfDayComponent>();
         ASSERT_NE(suns.begin(), suns.end());
-        auto& light = suns.get<DirectionalLightComponent>(*suns.begin());
-        auto& sky = suns.get<TimeOfDayComponent>(*suns.begin());
+        Entity sun{ *suns.begin(), scene.get() };
+        // Looked up at every use: shootUnlit takes the component away and puts it back.
+        const auto light = [&sun]() -> DirectionalLightComponent&
+        { return sun.GetComponent<DirectionalLightComponent>(); };
+        const auto& sky = sun.GetComponent<TimeOfDayComponent>();
         const auto shoot = [&](const std::string& name)
         {
             render(24);
             return save(name + suffix);
         };
-        // The same view with a sun and a moon of no strength: only the light of the sky.
+        // The same view without the directional light that stands for sun and moon: only the light of the
+        // sky. A sun of no strength would not do, it leaves no sky either (#2190).
         const auto shootUnlit = [&]
         {
-            const f32 sun = std::exchange(sky.m_SunIntensityMax, 0.0f);
-            const f32 moon = std::exchange(sky.m_MoonIntensityMax, 0.0f);
+            const DirectionalLightComponent kept = light();
+            sun.RemoveComponent<DirectionalLightComponent>();
             render(24);
             auto pixels = read();
-            sky.m_SunIntensityMax = sun;
-            sky.m_MoonIntensityMax = moon;
+            sun.AddComponent<DirectionalLightComponent>(kept);
             return pixels;
         };
         // How much of the ground in view the mountains really shade from the light that lit the frame
-        // (the sun, or the moon at night), from the height map alone. The light is read before the
-        // unlit frame: with no sun and no moon, the time of day points the light at the sun again.
+        // (the sun, or the moon at night), from the height map alone. The light is read before the unlit
+        // frame, which takes the light away and puts it back.
         const auto trulyShaded = [&](const glm::vec3& lightDirection)
         {
             const glm::vec3 toLight = -glm::normalize(lightDirection);
@@ -625,8 +628,8 @@ namespace Kestrel::Tests
             render(24);
             const auto name = std::format("Blotches_{:05.2f}h", hour);
             const auto frame = shoot(name);
-            const glm::vec3 litDirection = light.m_Direction;
-            const f32 litStrength = light.m_Intensity;
+            const glm::vec3 litDirection = light().m_Direction;
+            const f32 litStrength = light().m_Intensity;
             // The time of day points the light away from the sun or the moon, whichever gives more.
             const bool moonLit = glm::length(litDirection + sky.m_SunDirection) > 1.0e-3f;
             const auto unlit = shootUnlit();
@@ -672,8 +675,8 @@ namespace Kestrel::Tests
             const bool snowLayerOn = snowLayer.Enabled;
 
             ASSERT_NO_FATAL_FAILURE(without("Shadows", [&]
-                                            { light.m_CastShadows = false; }, [&]
-                                            { light.m_CastShadows = true; }));
+                                            { light().m_CastShadows = false; }, [&]
+                                            { light().m_CastShadows = true; }));
             ASSERT_NO_FATAL_FAILURE(without("SoftShadows", [&]
                                             { tier([](QualityTieringSettings& s)
                                                    { s.SoftShadows = false; }); }, ultra));
@@ -692,13 +695,13 @@ namespace Kestrel::Tests
             // What is left with all of them off is the ground's own normals and materials.
             ASSERT_NO_FATAL_FAILURE(without("AnyOfThem", [&]
                                             {
-                                                light.m_CastShadows = false;
+                                                light().m_CastShadows = false;
                                                 deck.m_CastCloudShadows = false;
                                                 foliage.m_Enabled = false;
                                                 tier([](QualityTieringSettings& s)
                                                      { s.AO = AOTechnique::None; }); }, [&]
                                             {
-                                                light.m_CastShadows = true;
+                                                light().m_CastShadows = true;
                                                 deck.m_CastCloudShadows = true;
                                                 foliage.m_Enabled = true;
                                                 ultra(); }));

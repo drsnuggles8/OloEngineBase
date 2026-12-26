@@ -67,6 +67,15 @@ namespace Kestrel::GuestMotion
             "RestOnBack",
             "StepBackIn",
             "SideStep",
+            "OnSled",
+            "Sled",
+            "Walk",
+            "WalkUnderArm",
+            "WalkInHand",
+            "StandWithSkis",
+            "TakeSkis",
+            "PutOnSkis",
+            "OnFoot",
         };
 
         [[nodiscard]] nlohmann::json ReadJson(const std::filesystem::path& path)

@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from math import atan, atan2, cos, hypot, pi, sin, tau
 
 from people_motion import (
-    eat, instruct, pull_roller, put_on_skis, shovel, sit, sit_down, sit_talk, sled, stand, stop_signal, talk, wait_cold, wait_talk, walk_shoes, walk_with_skis,
+    eat, empty_handed, instruct, on_sled, pull_roller, put_on_skis, shovel, sit, sit_down, sit_talk, sled, stand, stand_with_skis, stop_signal, take_skis, talk, wait_cold, wait_talk, walk_shoes, walk_with_skis,
 )
 from skier_pose import (
     IDENTITY, JOINTS, POLE_LENGTH, POLE_SHAFT, SIDES, SKI_PROFILE, Arm, Leg, Style, add, angles, axis_angle, clamp, cross,
@@ -112,8 +112,13 @@ CLIPS = (
     Clip("WaitTalk", 6.00, True),
     # In ski boots, the skis in the hands: Walk has them on the shoulder.
     Clip("WalkUnderArm", 1.34, True),
-    Clip("WalkUpright", 1.34, True),
+    Clip("WalkInHand", 1.34, True),
     Clip("PutOnSkis", 9.00, False, FAST),
+    Clip("StandWithSkis", 6.00, True),
+    # From the coach's back onto the shoulder; and on foot with nothing at all, on a body that has skis.
+    Clip("TakeSkis", 4.00, False, FAST),
+    Clip("OnFoot", 1.30, True, FAST),
+    Clip("StandOnFoot", 6.00, True),
     # On foot, for bodies without skis and poles.
     Clip("WalkShoes", 1.30, True, FAST),
     Clip("Stand", 6.00, True),
@@ -128,6 +133,7 @@ CLIPS = (
     Clip("Instruct", 7.00, True, FAST),
     Clip("PullRoller", 1.40, True, FAST),
     Clip("Shovel", 2.60, True, FAST),
+    Clip("OnSled", 8.00, True),
 )
 
 
@@ -481,9 +487,9 @@ def clip_style(name, phase):
         return stop_signal(phase, attendant(0))
     simple = {"AtEase": at_ease, "GetOff": get_off, "GlideOut": glide_out, "Lie": lie, "SideStep": side_step, "FallSlide": slide_on_back, "FallSpin": spin_round, "FallTumble": tumble, "FallLoseSki": lose_a_ski, "RunsInto": runs_into, "IsRunInto": is_run_into, "RestOnBack": rest_on_back,
               "RopeTow": rope_tow, "TBarRight": lambda t: t_bar(t, BAR_BELOW).mirror(), "Skate": skate, "DoublePole": double_pole, "Tuck": tuck, "SideSlip": side_slip, "Hop": hop, "Jump": jump, "JumpFar": jump_far, "JumpBad": jump_badly,
-              "WalkShoes": walk_shoes, "Stand": stand, "Talk": talk, "SitDown": sit_down, "Sit": sit, "SitTalk": sit_talk, "Eat": eat,
-              "Sled": sled, "PullRoller": pull_roller, "Shovel": shovel, "FallBack": sit_down_backwards, "FallForward": head_over, "Straight": straight, "Snowplough": snowplough, "Fall": fall, "Queue": queue, "Shuffle": shuffle,
-              "Wait": wait, "Chair": chair, "TBar": t_bar, "Walk": lambda t: walk_with_skis(t, "carry"), "WalkUnderArm": lambda t: walk_with_skis(t, "under"), "WalkUpright": lambda t: walk_with_skis(t, "upright"), "Attendant": attendant}
+              "WalkShoes": walk_shoes, "Stand": stand, "StandWithSkis": stand_with_skis, "TakeSkis": take_skis, "OnFoot": lambda t: empty_handed(walk_shoes(t)), "StandOnFoot": lambda t: empty_handed(stand(t)), "Talk": talk, "SitDown": sit_down, "Sit": sit, "SitTalk": sit_talk, "Eat": eat,
+              "Sled": sled, "OnSled": on_sled, "PullRoller": pull_roller, "Shovel": shovel, "FallBack": sit_down_backwards, "FallForward": head_over, "Straight": straight, "Snowplough": snowplough, "Fall": fall, "Queue": queue, "Shuffle": shuffle,
+              "Wait": wait, "Chair": chair, "TBar": t_bar, "Walk": lambda t: walk_with_skis(t, "carry"), "WalkUnderArm": lambda t: walk_with_skis(t, "under"), "WalkInHand": lambda t: walk_with_skis(t, "low"), "Attendant": attendant}
     if name not in simple:
         raise ValueError(f"Unknown skier clip {name}")
     return simple[name](phase)

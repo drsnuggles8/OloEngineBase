@@ -7,6 +7,10 @@
 # Like the started hook, this must never fail the job: a job whose work is
 # already done must not be reported red because a pid file was missing.
 
+# Clear what killed test runs left in /tmp; a cancelled job reaches this hook too. First, because the
+# inhibitor code below returns early.
+bash "$(dirname "${BASH_SOURCE[0]}")/sweep-test-temp.sh" || true
+
 runner="${RUNNER_NAME:-unknown-runner}"
 pidfile="${XDG_RUNTIME_DIR:-/tmp}/olo-runner-inhibit-${runner}.pid"
 

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace Kestrel.UI
@@ -326,6 +327,18 @@ namespace Kestrel.UI
         public bool HasPlace => SubjectLiftId >= 0 || SubjectBuilding != 0;
         /// <summary>It leaves by itself: the list of problems keeps saying it.</summary>
         public bool Passes { get; set; }
+        /// <summary>The other placed things that began with it: one row, and each click goes to the next of them.</summary>
+        internal IReadOnlyList<ulong> Others { get; set; } = Array.Empty<ulong>();
+        private int m_Visited;
+
+        /// <summary>Where this click goes: to the subject, then to each of <see cref="Others"/>.</summary>
+        /// <param name="last">Nothing is left to show: the row can go.</param>
+        internal (int Lift, ulong Building) Visit(out bool last)
+        {
+            int at = m_Visited++;
+            last = at >= Others.Count;
+            return at == 0 || at > Others.Count ? (SubjectLiftId, SubjectBuilding) : (-1, Others[at - 1]);
+        }
 
         public ResortNotification(int id, NotificationKind kind, string text, ResortDate when, int subjectLiftId, ulong subjectBuilding = 0)
         {

@@ -35,7 +35,10 @@ Read before touching `Renderer3D::DrawMesh`, `SubmitMeshesParallel`, `Occlusion/
    drew every hidden object every other frame. After more than 16 frames without an answer
    (`OcclusionQueryPool::kGiveUpAfterFrames`) `BeginFrame` gives the query up: the object is unknown,
    is drawn and can be tested again. A draw gated on a query in flight never waits for it:
-   `BeginConditionalRender` draws while the answer is unknown, on both backends.
+   `BeginConditionalRender` draws while the answer is unknown, on both backends. Only the frame after
+   the query was issued is gated on it. Mesa's radeonsi reports an answer once the query's buffer is
+   idle, and a gated draw uses that buffer: gated every frame, a query never got its answer and no
+   model was ever culled there (#2106).
 7. **One query per object and frame.** Every submesh adds its box with
    `OcclusionCuller::QueueBoundingBox`, which merges them. Vulkan rejects a second begin in a frame.
 8. **Test the boxes where the depth is complete**: after the scene pass's colour draws, on every path.
