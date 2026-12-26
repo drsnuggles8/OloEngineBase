@@ -26,6 +26,7 @@
 #include "KestrelTestSupport.h"
 #include "KestrelVisualCapture.h"
 
+#include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -270,12 +271,21 @@ namespace Kestrel::Tests
             for (u32 i = 0; i < frames; ++i)
                 scene->OnUpdateRuntime(Timestep{ dt });
         };
+        // The game module's frame hook puts the snowpack on the ground; it needs a running application, which a
+        // test has not, so every rendered frame presents it here. Without it the winter was drawn as bare grass.
+        // Between pictures the clock stands still so that the hour holds. A standing clock holds the weather too
+        // (#2281), and the pictures are of a game that runs: the snow falls and lands on the lens as it does there.
+        // At the slowest speed a minute of the day goes by in a second of pictures.
         const auto render = [&](u32 frames)
         {
             scene->SetRenderingEnabled(true);
+            clock->Pacing.Speed = 1;
             for (u32 i = 0; i < frames; ++i)
                 device.Frame([&]
-                             { tick(1); });
+                             {
+                                 Kestrel::WinterLook::Present(*scene, 1.0f / 60.0f);
+                                 tick(1); });
+            clock->Pacing.Speed = 0;
             scene->SetRenderingEnabled(false);
         };
         const auto advanceTo = [&](u64 when)
