@@ -330,7 +330,7 @@ namespace Kestrel::Guests
                     const FoodPlace* place = FindPlace(context.Guests, stop.Building);
                     const u32 seats = outside ? stop.Terrace : stop.Inside, taken = !place ? 0 : outside ? place->Terrace
                                                                                                          : place->Inside;
-                    if (taken < (idle ? seats - seats / Tuning::kSeatsKept : seats) && (!outside || TerraceOf(context, stop.Building, at) == TerraceState::Open))
+                    if (taken < (idle ? seats * (Tuning::kSeatsKept - 1) / Tuning::kSeatsKept : seats) && (!outside || TerraceOf(context, stop.Building, at) == TerraceState::Open))
                         return Seat{ stop.Building, outside };
                 }
             }

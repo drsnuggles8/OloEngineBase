@@ -81,19 +81,19 @@ namespace Kestrel::Guests
             return dx * dx + dz * dz;
         }
 
-        // The nearest node of `network` within walking distance that `open` admits, by
-        // squared metres. Ties use the first node ID.
+        // The nodes within walking distance that `open` admits, the nearest first. Ties use the first node ID.
         template<typename IsOpen>
-        std::optional<std::pair<u64, f64>> NearestStop(const PisteNetwork::Network& network, f64 x, f64 z, IsOpen&& open)
+        std::vector<std::pair<u64, f64>> StopsAround(const PisteNetwork::Network& network, f64 x, f64 z, IsOpen&& open)
         {
-            std::optional<std::pair<u64, f64>> stop;
+            std::vector<std::pair<u64, f64>> stops;
             for (const auto& [id, node] : network.GetNodes())
             {
-                const f64 distance = SquaredMetres(node, x, z);
-                if ((stop ? distance < stop->second : distance <= kSquaredWalk) && open(PisteNetwork::ElementKind::Node, id))
-                    stop.emplace(id, distance);
+                if (const f64 distance = SquaredMetres(node, x, z); distance <= kSquaredWalk && open(PisteNetwork::ElementKind::Node, id))
+                    stops.emplace_back(id, distance);
             }
-            return stop;
+            std::ranges::sort(stops, [](const auto& a, const auto& b)
+                              { return a.second != b.second ? a.second < b.second : a.first < b.first; });
+            return stops;
         }
 
         // Whether guests come past an open node and get home from it, over the open runs
@@ -162,21 +162,6 @@ namespace Kestrel::Guests
             return state;
         }
 
-        // The nodes within walking distance that `open` admits, the nearest first. Ties use the first node ID.
-        template<typename IsOpen>
-        std::vector<std::pair<u64, f64>> StopsAround(const PisteNetwork::Network& network, f64 x, f64 z, IsOpen&& open)
-        {
-            std::vector<std::pair<u64, f64>> stops;
-            for (const auto& [id, node] : network.GetNodes())
-            {
-                if (const f64 distance = SquaredMetres(node, x, z); distance <= kSquaredWalk && open(PisteNetwork::ElementKind::Node, id))
-                    stops.emplace_back(id, distance);
-            }
-            std::ranges::sort(stops, [](const auto& a, const auto& b)
-                              { return a.second != b.second ? a.second < b.second : a.first < b.first; });
-            return stops;
-        }
-
         bool IsOpenKitchen(const Scene& scene, const Construction::Record& record)
         {
             if (!record.Present || record.Kind != Construction::Kind::Building || !ServesFood(record.Definition.ToView()))
@@ -220,8 +205,8 @@ namespace Kestrel::Guests
             }
         }
 
-        // The ski schools that can teach and the node each one's pupils walk from, as for
-        // LocateServices: its nearest open one within walking distance (#1859). One that
+        // The ski schools that can teach and the nodes their pupils walk from, as for
+        // LocateServices: every open one within walking distance (#1859). One that
         // cannot says so on the board (G-08): it is left out, so that nobody sets off for
         // it and it hides no school farther away.
         template<typename IsOpen>
@@ -230,17 +215,21 @@ namespace Kestrel::Guests
             const i32 nodes = cache.NodeIds.Num();
             for (const SkiSchool::School& school : SkiSchool::SchoolsOf(scene))
             {
-                const auto nearest = SkiSchool::CanTeach(scene, school) ? NearestStop(network, school.Center.x, school.Center.z, open) : std::nullopt;
-                const u32 stop = nearest ? NodeIndex(cache, nearest->first) : kUnreachable;
-                if (stop == kUnreachable)
+                if (!SkiSchool::CanTeach(scene, school))
                     continue;
-                cache.LessonStops.Add({ school.Id, stop });
-                if (cache.Lesson.IsEmpty())
-                    cache.Lesson.SetNum(nodes * static_cast<i32>(kTiers));
-                for (i32 i = static_cast<i32>(stop); i < nodes * static_cast<i32>(kTiers); i += nodes)
+                for (const auto& [id, distance] : StopsAround(network, school.Center.x, school.Center.z, open))
                 {
-                    if (cache.Lesson[i].Building == 0)
-                        cache.Lesson[i] = { school.Id, stop, 0, kUnreachable };
+                    const u32 stop = NodeIndex(cache, id);
+                    if (stop == kUnreachable)
+                        continue;
+                    cache.LessonStops.Add({ school.Id, stop });
+                    if (cache.Lesson.IsEmpty())
+                        cache.Lesson.SetNum(nodes * static_cast<i32>(kTiers));
+                    for (i32 i = static_cast<i32>(stop); i < nodes * static_cast<i32>(kTiers); i += nodes)
+                    {
+                        if (cache.Lesson[i].Building == 0)
+                            cache.Lesson[i] = { school.Id, stop, 0, kUnreachable };
+                    }
                 }
             }
         }
@@ -704,9 +693,9 @@ namespace Kestrel::Guests
         }
         if (nearest)
             return *nearest;
-        const auto closed = NearestStop(*network, x, z, [](PisteNetwork::ElementKind, u64)
+        const auto closed = StopsAround(*network, x, z, [](PisteNetwork::ElementKind, u64)
                                         { return true; });
-        return closed ? answer(closed->first, FoodStopState::Closed, closed->second) : FoodStop{};
+        return closed.empty() ? FoodStop{} : answer(closed[0].first, FoodStopState::Closed, closed[0].second);
     }
 
     std::string Describe(FoodStopState state, f32 metres)
