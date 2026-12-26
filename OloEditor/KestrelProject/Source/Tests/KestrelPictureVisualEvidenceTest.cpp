@@ -29,6 +29,7 @@
 #include "Kestrel/Playtest/MenuTheme.h"
 #include "Kestrel/Playtest/PictureScreen.h"
 #include "Kestrel/Playtest/StyledMenu.h"
+#include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -41,6 +42,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
+#include "OloEngine/Terrain/TerrainDataOverlay.h"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -161,6 +163,23 @@ namespace Kestrel::Tests
 
     // No sign of the game in a picture (#2183): the film's valley with guests waiting at its first
     // lift, which the game marks with a yellow sign over the station.
+    // The share of pixels whose colour differs by more than 8 of 255 between two frames of the
+    // same view: a map overlay changes most of the ground, even as faint as a picture's exposure
+    // leaves it (half the pixels or more), and the guests moving between them about 1 %.
+    [[nodiscard]] f64 Changed(const std::vector<u8>& a, const std::vector<u8>& b)
+    {
+        EXPECT_EQ(a.size(), b.size());
+        u64 count = 0;
+        for (sizet i = 0; i + 3 < std::min(a.size(), b.size()); i += 4)
+        {
+            i32 most = 0;
+            for (sizet c = 0; c < 3; ++c)
+                most = std::max(most, std::abs(static_cast<i32>(a[i + c]) - static_cast<i32>(b[i + c])));
+            count += most > 8 ? 1u : 0u;
+        }
+        return a.empty() ? 1.0 : static_cast<f64>(count) / static_cast<f64>(a.size() / 4);
+    }
+
     TEST(KestrelPictureVisualEvidence, APictureAtTheFullLiftHasNoSignOfTheGame)
     {
         const auto wanted = Env::Get("OLO_KESTREL_PICTURE_VISUAL");
@@ -277,6 +296,53 @@ namespace Kestrel::Tests
         std::cout << std::format("[KestrelPicture] {} full lift: sign yellow {} pixels in the game, {} in the picture\n", backend, inTheGame, inThePicture);
         EXPECT_GE(inTheGame, 40u) << "the control: the game shows its sign over the full lift";
         EXPECT_LE(inThePicture, inTheGame / 10) << "the sign is in the picture";
+
+        // A map overlay the player chose stays out of a picture, and is on the ground as before
+        // afterwards (#2183, #2347): the snow depth, and the slope the legend explains.
+        for (const auto& [kind, name] : { std::pair{ Overlays::Kind::SnowDepth, "SnowDepth" }, std::pair{ Overlays::Kind::Slope, "Slope" } })
+        {
+            Overlays::Description description;
+            TerrainOverlayField field;
+            u64 terrainId = 0;
+            std::string reason;
+            ASSERT_TRUE(Overlays::Describe(*scene, kind, description, reason)) << reason;
+            ASSERT_TRUE(Overlays::BuildField(*scene, kind, field, terrainId, reason)) << reason;
+            const auto terrain = scene->TryGetEntityWithUUID(OloEngine::UUID(terrainId));
+            ASSERT_TRUE(terrain);
+            ASSERT_TRUE(ShowTerrainOverlay(*scene, *terrain, BakeTerrainOverlay(field, description.Legend)));
+            frames(60);
+            const auto shown = CaptureUIComposite(pictures / std::format("Overlay_{}_Game.png", name));
+            std::filesystem::remove(pictures / "KESTREL-0001.png", ignored);
+            ASSERT_TRUE(screen.Enter(*scene, { pictures, pictures / "places.json" }));
+            frames(20);
+            mode.TakePicture();
+            for (u32 i = 0; i < 4'000 && mode.IsTakingPicture(); ++i)
+                frames(1);
+            ASSERT_FALSE(mode.IsTakingPicture());
+            mode.FinishWriting();
+            ASSERT_FALSE(mode.LastMessage().Caution) << mode.LastMessage().Text.ToView();
+            const auto overlaid = Load(pictures / "KESTREL-0001.png");
+            ASSERT_EQ(overlaid.Width, kCaptureWidth);
+            std::filesystem::copy_file(pictures / "KESTREL-0001.png", pictures / std::format("Overlay_{}_Picture.png", name), std::filesystem::copy_options::overwrite_existing,
+                                       ignored);
+            screen.Leave();
+            frames(60);
+            const auto again = CaptureUIComposite(pictures / std::format("Overlay_{}_Again.png", name));
+            EXPECT_TRUE(IsTerrainOverlayShown(*scene, *terrain)) << name << " is gone after the picture";
+            HideTerrainOverlay(*scene, *terrain);
+
+            const f64 inGame = Changed(shown, game);
+            const f64 inPicture = Changed(overlaid.Rgba, picture.Rgba);
+            const f64 afterwards = Changed(again, shown);
+            std::cout << std::format("[KestrelPicture] {} {} overlay: changes {:.2f} % of the game's frame and {:.2f} % of the picture; afterwards {:.2f} % differ from "
+                                     "before it\n",
+                                     backend, name, 100.0 * inGame, 100.0 * inPicture, 100.0 * afterwards);
+            EXPECT_GT(inGame, 0.2) << "the control: the game shows " << name << " on the ground";
+            // The guests move between any two of these frames: the same overlay 60 frames apart
+            // differs in about 0.7 % of the pixels. A twentieth of the overlay's own change is left.
+            EXPECT_LT(inPicture, inGame / 20.0) << name << " is on the ground in the picture";
+            EXPECT_LT(afterwards, inGame / 20.0) << name << " is not as before after the picture";
+        }
     }
 
     TEST(KestrelPictureVisualEvidence, PicturesPanelAndFlightOfTheValley)
