@@ -9,6 +9,7 @@
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Lifts/KestrelLiftWind.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Reputation/KestrelReputationInputs.h"
@@ -1380,8 +1381,9 @@ namespace Kestrel::Guests
             const bool offLift = std::exchange(guest.Day.Standing, Halt::None) == Halt::OffLift;
             // The lifts can open or close inside a tick whose hours are off its grid:
             // a decision in another phase than the tables were built in sees the
-            // lifts as they are at its own second.
-            if (static_cast<u8>(Calendar::PhaseAt(at, context.Config)) != context.Guests.Routing.Phase)
+            // lifts as they are at its own second. So does one in other gusts (#1864).
+            if (static_cast<u8>(Calendar::PhaseAt(at, context.Config)) != context.Guests.Routing.Phase ||
+                at / LiftWind::kStepSeconds != context.Guests.Routing.WindStep)
                 RefreshRouting(context.World, context.Guests.Routing, at);
             const RoutingCache& cache = context.Guests.Routing;
             if (const auto* here = context.Valley ? PlaceOf(context.Network, guest.Where) : nullptr)
@@ -1480,12 +1482,7 @@ namespace Kestrel::Guests
                         guest->Target = 0;
                         guest->Committed = 0;
                         guest->Day.Standing = Halt::OffLift;
-                        const Lifts::Lift* record = LiftRecord(context, handoff.Lift);
-                        const u64 ride = record ? Lifts::RideSecondsOf(context.World, *record).value_or(0) : 0;
-                        // An early unload shortens the ride, never the queue.
-                        const u64 arrival = std::max(handoff.ScheduledArrival, handoff.At);
-                        const u64 boarded = arrival - std::min(arrival, ride);
-                        const u64 wait = boarded - std::min(boarded, joined);
+                        const u64 wait = handoff.Boarded - std::min(handoff.Boarded, joined);
                         if (wait > Tuning::kToleratedWaitSeconds)
                         {
                             guest->Day.QueueLift = handoff.Lift;

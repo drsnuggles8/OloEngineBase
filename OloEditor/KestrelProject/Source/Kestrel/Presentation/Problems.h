@@ -107,6 +107,7 @@ namespace Kestrel::Problems
         GuestsHungry,
         GuestsCold,
         WayHeld,         // a piste behind another one the patrol has not swept
+        WindStop,        // too much wind across a lift's line
         FullAtNoon = 28, // a restaurant or hut with more guests than seats
         FullToday,       // the same, mostly at another time of the day
         Count

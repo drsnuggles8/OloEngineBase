@@ -239,6 +239,7 @@ namespace Kestrel::GuestFlow
             row.Construction = lift.ConstructionObject;
             row.State = status.State;
             row.Cause = status.Cause;
+            row.WindKmh = status.WindKmh;
             if (status.Cause == Lifts::StopCause::TemporaryClosure)
             {
                 if (const auto record = Construction::QueryAvailability(scene, lift.ConstructionObject))
@@ -246,7 +247,7 @@ namespace Kestrel::GuestFlow
             }
             row.Waiting = lift.QueueLength();
             row.Skills = lift.Queued;
-            row.WaitSeconds = Lifts::QueueWaitSeconds(scene, lift, status.State);
+            row.WaitSeconds = Lifts::QueueWaitSeconds(scene, lift, status);
             ReadTrend(lift, Clock::Now(scene), row);
             row.RatedPerHour = Lifts::RatedPerHour(scene, lift);
             row.ActualPerHour = Lifts::ActualPerHour(lift, Clock::Now(scene));
@@ -548,7 +549,7 @@ namespace Kestrel::GuestFlow
             case QueueReason::Clearing:
                 return "Getting shorter: " + trend();
             case QueueReason::NotServing:
-                return Lifts::Describe({ lift.State, lift.Cause }, lift.Closures);
+                return Lifts::Describe({ lift.State, lift.Cause, lift.WindKmh }, lift.Closures);
         }
         return {};
     }

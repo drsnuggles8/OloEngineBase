@@ -849,6 +849,9 @@ namespace Kestrel.UI
             m_PresentedRevision = -1;
         }
 
+        /// <summary>A lift being planned between two absolute places, for a visual evidence test.</summary>
+        internal void PlanLift(string type, Vector2 bottom, Vector2 top) => m_BuildMode?.PlanLiftBetween(type, bottom, top);
+
         /// <summary>Points the camera at a place, for a visual evidence test.</summary>
         internal void LookAt(Vector3 place, float distance) => m_BuildMode?.LookAt(place, distance);
 

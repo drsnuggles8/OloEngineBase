@@ -322,6 +322,60 @@ namespace Kestrel::Tests
         EXPECT_FALSE(towards(eye + (eye - tower), LL::Part::Solid).has_value());
     }
 
+    // A chair that leans into the tower it passes would go through its wheels. In a storm from either side none
+    // does, on the way up and back, and all of them still swing in the open.
+    TEST_F(KestrelLiftTool, NoChairSwingsIntoTheTowerItPasses)
+    {
+        auto& scene = *m_Scene;
+        StartSite(scene, false);
+        for (const std::string_view type : { "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
+        {
+            SCOPED_TRACE(type);
+            const auto built = Build(scene, Line(scene, type, { { 40, 20 }, { 40, 120 }, { 40, 220 } }));
+            ASSERT_NE(built.Record, 0u);
+            const u64 start = Clock::Now(scene);
+            Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
+            for (const f32 side : { 1.0f, -1.0f })
+            {
+                auto& wind = scene.GetWindSettings();
+                wind.Enabled = true;
+                wind.Direction = { side, 0.0f, 0.0f };
+                wind.Speed = 40.0f;
+                wind.GustStrength = 0.0f;
+                LiftVisuals::World world;
+                u32 beside = 0, there = 0;
+                f32 open = 0.0f, outwards = 0.0f;
+                for (f64 t = 20.0; t < 45.0; t += 0.5)
+                {
+                    LiftVisuals::Present(scene, world, static_cast<f64>(start) + t, false);
+                    const auto& line = world.Lines.at(built.Record);
+                    ASSERT_EQ(line.Status.State, Lifts::LiftState::TestRun);
+                    for (const auto& grip : line.Grips)
+                    {
+                        // How far under the grip the seat has moved towards the towers, in radians.
+                        const glm::vec3 hangs = -glm::vec3(grip[1]);
+                        const f32 inwards = std::asin(hangs.x) * (grip[3].x > 40.0f ? -1.0f : 1.0f);
+                        const f32 off = std::abs(grip[3].z - 120.0f);
+                        if (off < 3.0f)
+                        {
+                            EXPECT_LT(inwards, 0.018f) << "at z " << grip[3].z << ", " << t << " s";
+                            outwards = std::min(outwards, inwards);
+                            ++beside;
+                            there += grip[3].x > 40.0f ? 1 : 0;
+                        }
+                        else if (off > 15.0f)
+                            open = std::max(open, std::abs(inwards));
+                    }
+                }
+                EXPECT_GT(there, 0u) << "a chair passed the tower on the way up";
+                EXPECT_GT(beside, there) << "and one on the way back";
+                EXPECT_LT(outwards, -0.05f) << "away from the tower it swings as it likes";
+                EXPECT_GT(open, 0.05f) << "and in the open too";
+            }
+            Apply(scene, C::kUndo, C::ObjectCommand{ built.Record });
+        }
+    }
+
     TEST_F(KestrelLiftTool, EveryTypeUsesTheBuiltSupportsAndDropsUndoParts)
     {
         StartSite(*m_Scene, false);
