@@ -268,7 +268,7 @@ namespace Kestrel::Tests
         EXPECT_FLOAT_EQ(continued.PlayedSeconds(), 185.0f);
         const std::string slot = continued.NewNamedSlot(); // Before WhenEnded, which settles its reservation.
         (void)SaveGameManager::Save(*m_Scene, slot, continued.NamedSaveText(*m_Scene, "Opening day"), {},
-                                    continued.WhenEnded(m_Notice.Begin("Opening day")), continued.PlayedSeconds());
+                                    continued.WhenEnded(*m_Scene, m_Notice.Begin("Opening day")), continued.PlayedSeconds());
         WaitForTheSave();
         m_Shell.SavesChanged();
         ASSERT_EQ(m_Shell.Resorts().size(), 1u) << "a named save of the resort is listed under another one";
@@ -772,6 +772,147 @@ namespace Kestrel::Tests
         EXPECT_TRUE(m_Notice.Text(std::chrono::steady_clock::now() + 1h).empty());
     }
 
+    // Autosaves on leaving (#2164): the game started as the shell starts it, with autosaves on.
+    class KestrelLeaveAutosave : public KestrelCloseGame
+    {
+      protected:
+        void SetUp() override
+        {
+            KestrelCloseGame::SetUp();
+            m_Menu.SceneStarted(*m_Scene, /*onShell=*/false, /*onGame=*/true);
+            m_Menu.SetAutosaveOnLeave(true);
+        }
+        [[nodiscard]] static std::vector<std::string> Autosaves()
+        {
+            std::vector<std::string> slots;
+            for (const auto& save : Saves())
+                if (save.Metadata.SlotType == SaveSlotType::AutoSave)
+                    slots.push_back(save.FilePath.stem().string());
+            return slots;
+        }
+    };
+
+    TEST_F(KestrelLeaveAutosave, ClosingAnUnsavedGameAutosavesItFirst)
+    {
+        SetMarker(4.0f);
+        EXPECT_EQ(Ask(), Answer::Wait);
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        EXPECT_TRUE(m_Closed);
+        ASSERT_EQ(Autosaves(), std::vector<std::string>{ "autosave_resort-1_0" });
+        EXPECT_FLOAT_EQ(LoadedMarker("autosave_resort-1_0"), 4.0f);
+        EXPECT_TRUE(ResortSaves::Describe(Saves()[0]).Label.starts_with("Autosave, "));
+    }
+
+    TEST_F(KestrelLeaveAutosave, AGameSavedSinceItLastChangedClosesAtOnce)
+    {
+        QuickSave();
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        EXPECT_EQ(Ask(), Answer::Close);
+        EXPECT_TRUE(Autosaves().empty());
+    }
+
+    TEST_F(KestrelLeaveAutosave, AFailedAutosaveKeepsTheGameOpenAndSaysSo)
+    {
+        BreakTheFolder();
+        // Nothing can even be reserved in a broken folder, so the autosave may fail before the
+        // answer: then the game stays to show it, else it waits for it.
+        EXPECT_NE(Ask(), Answer::Close);
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        EXPECT_FALSE(m_Closed) << "the player never saw that their game was not saved";
+        EXPECT_TRUE(m_Notice.Text().starts_with("Autosave failed. ")) << m_Notice.Text();
+        // On the screen for three seconds of frames: read.
+        auto now = std::chrono::steady_clock::now();
+        for (int frame = 0; frame < 30; ++frame, now += 100ms)
+            m_Notice.Drawn(now);
+        EXPECT_EQ(Ask(now), Answer::Close) << "once seen, the player may leave without another try";
+    }
+
+    // A failed leave lets the player go the next time; back in the game, the next leave tries again.
+    TEST_F(KestrelLeaveAutosave, AfterAFailedAutosaveGoingBackToTheGameMakesTheNextLeaveTryAgain)
+    {
+        BreakTheFolder();
+        EXPECT_NE(Ask(), Answer::Close);
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        ASSERT_TRUE(m_Notice.Failed());
+        // The player makes room, pauses and goes back to the game.
+        std::filesystem::remove(SaveGameManager::GetSaveDirectory());
+        std::filesystem::create_directories(SaveGameManager::GetSaveDirectory());
+        Input::OnKeyAction(Key::Escape, true);
+        m_Scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+        Input::OnKeyAction(Key::Escape, false);
+        Frame();
+        ASSERT_TRUE(m_Menu.IsPaused());
+        Frame();
+        Press(Key::Down); // Resume
+        Press(Key::Enter);
+        ASSERT_FALSE(m_Menu.IsPaused());
+        m_Closed = false;
+        EXPECT_EQ(Ask(), Answer::Wait) << "the leave did not autosave again";
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        EXPECT_TRUE(m_Closed);
+        EXPECT_EQ(Autosaves(), std::vector<std::string>{ "autosave_resort-1_0" });
+    }
+
+    // Return to main menu while another save is written: the game waits for it and autosaves
+    // after it, rather than leaving with nothing of what came after that save.
+    TEST_F(KestrelLeaveAutosave, ReturningToTheMainMenuDuringASaveWaitsForItAndAutosavesAfter)
+    {
+        Input::OnKeyAction(Key::Escape, true);
+        m_Scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+        Input::OnKeyAction(Key::Escape, false);
+        Frame();
+        ASSERT_TRUE(m_Menu.IsPaused());
+        Frame();
+        for (int i = 0; i < 5; ++i)
+            Press(Key::Down);
+        // A save that cannot end yet: until the game thread's queue runs, which the menu's own
+        // frame does not do. Its end is refused, as in a broken folder.
+        BreakTheFolder();
+        QuickSave();
+        ASSERT_TRUE(m_Notice.Saving());
+        ASSERT_TRUE(m_Ui.OnKey(Key::Enter));
+        Draw([&]
+             { (void)m_Menu.Draw(m_Ui, /*onGame=*/true, m_Settings); });
+        for (int frame = 0; frame < 3; ++frame)
+        {
+            const auto step = m_Menu.Frame(*m_Scene, /*onShell=*/false, /*onGame=*/true, m_Settings);
+            EXPECT_FALSE(step.Request && step.Request->Action == GameAppShellRequest::Kind::OpenScene) << "left while a save was still being written";
+        }
+        // The save ends (it failed: the folder is broken), and the next frame leaves.
+        Tasks::FNamedThreadManager::Get().GetQueue(Tasks::ENamedThread::GameThread).ProcessAll(true);
+        ASSERT_FALSE(m_Notice.Saving());
+        std::filesystem::remove(SaveGameManager::GetSaveDirectory());
+        std::filesystem::create_directories(SaveGameManager::GetSaveDirectory());
+        const auto step = m_Menu.Frame(*m_Scene, /*onShell=*/false, /*onGame=*/true, m_Settings);
+        EXPECT_TRUE(step.Request && step.Request->Action == GameAppShellRequest::Kind::OpenScene) << "the choice was lost while it waited";
+        WaitForTheSave();
+        EXPECT_EQ(Autosaves(), std::vector<std::string>{ "autosave_resort-1_0" }) << "left without the autosave";
+    }
+
+    TEST_F(KestrelLeaveAutosave, ReturningToTheMainMenuAutosavesTheGameItLeaves)
+    {
+        SetMarker(9.0f);
+        Input::OnKeyAction(Key::Escape, true);
+        m_Scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+        Input::OnKeyAction(Key::Escape, false);
+        Frame();
+        ASSERT_TRUE(m_Menu.IsPaused());
+        Frame();
+        for (int i = 0; i < 5; ++i) // Resume, Save, Settings, Keys and mouse, Return to main menu.
+            Press(Key::Down);
+        Press(Key::Enter);
+        WaitForTheSave();
+        ASSERT_EQ(Autosaves(), std::vector<std::string>{ "autosave_resort-1_0" });
+        EXPECT_FLOAT_EQ(LoadedMarker("autosave_resort-1_0"), 9.0f);
+    }
+
+    TEST_F(KestrelLeaveAutosave, WithAutosavesOffNothingIsSavedOnLeaving)
+    {
+        m_Menu.SetAutosaveOnLeave(false);
+        EXPECT_EQ(Ask(), Answer::Close);
+        EXPECT_TRUE(Autosaves().empty());
+    }
+
     TEST_F(KestrelCloseGame, ASaveClickedJustBeforeIsWrittenFirst)
     {
         SetMarker(5.0f);
@@ -983,7 +1124,7 @@ namespace Kestrel::Tests
         other.StartNew();
         const std::string slot = other.NewNamedSlot();
         ASSERT_EQ(slot, "save_resort-1_1");
-        (void)SaveGameManager::Save(*m_Scene, slot, "Opening day", {}, other.WhenEnded(m_Notice.Begin("the other game's")));
+        (void)SaveGameManager::Save(*m_Scene, slot, "Opening day", {}, other.WhenEnded(*m_Scene, m_Notice.Begin("the other game's")));
         WaitForTheSave();
 
         SetMarker(1.0f);

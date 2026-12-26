@@ -23,7 +23,7 @@
 #include <vector>
 
 // =============================================================================
-// QuickSaveSlotTest: which slot a quick-save (and an auto-save) goes to (#2163).
+// QuickSaveSlotTest: which slot a quick-save and an auto-save go to (#2163, #2164).
 // The files on disk decide, so a restart changes nothing: an empty slot first,
 // then the oldest save, never the newest. A group has slots of its own.
 // =============================================================================
@@ -52,6 +52,7 @@ namespace
 
         void TearDown() override
         {
+            SaveGameManager::SetWriteFailureForTesting({});
             Project::RestoreActive(m_PreviousProject, m_PreviousAssets);
         }
 
@@ -98,10 +99,16 @@ namespace
             return outcome->value_or(std::pair{ SaveLoadResult::Pending, std::string{} });
         }
 
-        std::pair<SaveLoadResult, std::string> QuickSave(const QuickSaveOptions& options = {})
+        std::pair<SaveLoadResult, std::string> QuickSave(const RotatingSaveOptions& options = {})
         {
             return Finish([&](SaveLoadCompletionCallback done)
                           { return SaveGameManager::QuickSave(*m_Scene, {}, std::move(done), options); });
+        }
+
+        std::pair<SaveLoadResult, std::string> AutoSave(const RotatingSaveOptions& options = {})
+        {
+            return Finish([&](SaveLoadCompletionCallback done)
+                          { return SaveGameManager::AutoSave(*m_Scene, {}, std::move(done), options); });
         }
 
         Ref<Scene> m_Scene;
@@ -129,7 +136,7 @@ TEST_F(QuickSaveSlot, TheTimePlayedIsInTheSavesMetadata)
         SaveFileInfo info;
         return SaveGameManager::GetSaveInfo(slot, info) ? info.Metadata.PlaytimeSeconds : -1.0f;
     };
-    QuickSaveOptions options;
+    RotatingSaveOptions options;
     options.Group = "resort-4";
     options.PlaytimeSeconds = 5400.5f;
     EXPECT_EQ(QuickSave(options).first, SaveLoadResult::Success);
@@ -179,7 +186,7 @@ TEST_F(QuickSaveSlot, AGroupRotatesOverItsOwnSlotsAndLeavesEveryOtherGroupAlone)
 {
     WriteSave("quicksave_0", 60);
     WriteSave("quicksave_sandbox-1_0", 7200);
-    const QuickSaveOptions options{ "sandbox-2", "Sandbox 2" };
+    const RotatingSaveOptions options{ "sandbox-2", "Sandbox 2" };
     EXPECT_EQ(QuickSave(options).second, "quicksave_sandbox-2_0");
     EXPECT_EQ(QuickSave(options).second, "quicksave_sandbox-2_1");
     EXPECT_EQ(QuickSave(options).second, "quicksave_sandbox-2_2");
@@ -188,9 +195,9 @@ TEST_F(QuickSaveSlot, AGroupRotatesOverItsOwnSlotsAndLeavesEveryOtherGroupAlone)
     EXPECT_EQ(NameOf("quicksave_sandbox-1_0"), "before");
     EXPECT_EQ(NameOf("quicksave_sandbox-2_0"), "Sandbox 2");
 
-    EXPECT_EQ(SaveGameManager::QuickSaveGroupOf("quicksave_sandbox-2_1"), "sandbox-2");
-    EXPECT_EQ(SaveGameManager::QuickSaveGroupOf("quicksave_1"), "");
-    EXPECT_EQ(SaveGameManager::QuickSaveGroupOf("my_save_1"), "");
+    EXPECT_EQ(SaveGameManager::RotatingSaveGroupOf("quicksave_sandbox-2_1"), "sandbox-2");
+    EXPECT_EQ(SaveGameManager::RotatingSaveGroupOf("quicksave_1"), "");
+    EXPECT_EQ(SaveGameManager::RotatingSaveGroupOf("my_save_1"), "");
 }
 
 TEST_F(QuickSaveSlot, AGroupThatIsNoFileNameIsRefusedThroughTheCallback)
@@ -296,4 +303,56 @@ TEST_F(QuickSaveSlot, AnAutoSaveFollowsTheSameRule)
     };
     EXPECT_EQ(autoSave(), "autosave_2");
     EXPECT_EQ(autoSave(), "autosave_1");
+}
+
+TEST_F(QuickSaveSlot, AutoSavesRotateOverTheirResortsOwnSlotsAndNeverReplaceAnotherKindOrResort)
+{
+    WriteSave("quicksave_resort-4_0", 60);
+    WriteSave("save_resort-4_1", 7200);
+    WriteSave("autosave_resort-5_0", 7200);
+    WriteSave("autosave_0", 7200);
+    const RotatingSaveOptions options{ "resort-4", "Resort 4" };
+    EXPECT_EQ(AutoSave(options).second, "autosave_resort-4_0");
+    EXPECT_EQ(AutoSave(options).second, "autosave_resort-4_1");
+    EXPECT_EQ(AutoSave(options).second, "autosave_resort-4_2");
+    EXPECT_EQ(AutoSave(options).second, "autosave_resort-4_0");
+    for (const char* other : { "quicksave_resort-4_0", "save_resort-4_1", "autosave_resort-5_0", "autosave_0" })
+        EXPECT_EQ(NameOf(other), "before") << other << " was replaced by an auto-save";
+    EXPECT_EQ(NameOf("autosave_resort-4_1"), "Resort 4");
+    SaveFileInfo info;
+    ASSERT_TRUE(SaveGameManager::GetSaveInfo("autosave_resort-4_1", info));
+    EXPECT_EQ(info.Metadata.SlotType, SaveSlotType::AutoSave);
+
+    EXPECT_EQ(SaveGameManager::RotatingSaveGroupOf("autosave_resort-4_2"), "resort-4");
+    EXPECT_EQ(SaveGameManager::RotatingSaveGroupOf("autosave_2"), "");
+}
+
+TEST_F(QuickSaveSlot, AnAutoSaveThatCannotBeWrittenLeavesEveryEarlierOneLoadable)
+{
+    const RotatingSaveOptions options{ "resort-4", "Resort 4" };
+    for (u32 i = 0; i < 3; ++i)
+        ASSERT_EQ(AutoSave(options).first, SaveLoadResult::Success);
+    // What a crash in the middle of a write leaves beside the saves.
+    std::ofstream(SaveGameManager::GetSaveDirectory() / "autosave_resort-4_0.4711.tmp", std::ios::binary) << "half a save";
+
+    // A full disk: the new file is written and never replaces the old one.
+    u32 refused = 0;
+    SaveGameManager::SetWriteFailureForTesting([&refused](const fs::path&)
+                                               { ++refused; return true; });
+    const auto [result, slot] = AutoSave(options);
+    SaveGameManager::SetWriteFailureForTesting({});
+    EXPECT_EQ(result, SaveLoadResult::IOError) << "the failure must reach the caller, to be shown";
+    EXPECT_EQ(refused, 1u);
+    for (u32 i = 0; i < 3; ++i)
+    {
+        const std::string earlier = "autosave_resort-4_" + std::to_string(i);
+        EXPECT_TRUE(SaveGameManager::ValidateSave(earlier)) << earlier;
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        EXPECT_EQ(SaveGameManager::Load(*loaded, earlier), SaveLoadResult::Success) << earlier;
+    }
+    for (const auto& save : SaveGameManager::EnumerateSaves())
+        EXPECT_NE(save.FilePath.extension(), ".tmp") << "a crash's leftover is listed as a save";
+    // And the next auto-save goes through again, to the oldest slot.
+    EXPECT_EQ(AutoSave(options).first, SaveLoadResult::Success);
 }

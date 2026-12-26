@@ -76,6 +76,12 @@ A key whose control is on the screen also stands in that control's tooltip (`Hud
 key to both: `KestrelKeysScript.EveryKeyIsOnTheKeysPageAndInTheTooltipOfItsControl` compares the lists,
 and names the keys that have no control, such as the camera's.
 
+**Autosave** in **Settings > Interface** is `UserSettings` `Interface.AutosaveMinutes`: Off, or every 5, 10
+(the default) or 20 minutes on a game, paused or not; only a world that changed since its last save
+is saved. The shell counts the time (`ResortSaves::AutoSaveTimer::Due`) and
+`MenuFlow` autosaves on leaving the game; which files they go to and what the player is told:
+[save-and-resume.md](../../OloEditor/KestrelProject/docs/validation/save-and-resume.md#which-file-a-save-goes-to).
+
 **The frame rate** (`FrameRateCounter`) is averaged over half a second, so its text changes twice a second and
 costs one string. The choice is `UserSettings` `Interface.FrameRate`. Until the player makes one the build
 decides: shown in a playtest build, hidden in a release (`-DKESTREL_PLAYTEST_BUILD=OFF`). A benchmark never
