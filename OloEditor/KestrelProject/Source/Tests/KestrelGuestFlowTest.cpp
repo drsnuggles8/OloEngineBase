@@ -468,6 +468,11 @@ namespace Kestrel::Tests
             EXPECT_FALSE(DescribeRemedy(holding(lift)).empty());
             EXPECT_EQ(QueueStaysLong(holding(lift)), QueueStaysLong(lift)) << "the queue itself is no longer for it";
         }
+        LiftFlow evening = holding(QueueOf(0, 0, 0, 0, Lifts::LiftState::Stopped));
+        EXPECT_FALSE(HeldEverythingUp(evening)) << "stopped for another reason than the hour";
+        evening.Cause = Lifts::StopCause::AfterHours;
+        EXPECT_EQ(DescribeQueue(evening), "It held everything up today: guests waited 18 min on average.");
+        EXPECT_FALSE(DescribeRemedy(evening).empty());
         EXPECT_FALSE(QueueStaysLong(QueueOf(120, 11, 0, 0))) << "it is getting shorter";
         EXPECT_TRUE(QueueStaysLong(QueueOf(120, 11, 0)));
         EXPECT_EQ(DescribeRemedy(holding(QueueOf(120, 11, 28))), DescribeRemedy(QueueOf(120, 11, 28)));

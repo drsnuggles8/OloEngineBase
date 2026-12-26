@@ -429,6 +429,14 @@ namespace Kestrel::Problems
                 const bool now = GuestFlow::QueueStaysLong(queue);
                 Problem wait = Make(Cause::LongQueue, now ? Level::Warning : Level::Note, GuestFlow::DescribeQueue(queue), remedy);
                 wait.What = FString(now ? GuestFlow::QueueLine(queue.Waiting, queue.WaitSeconds, true) : "holds everything up today");
+                if (GuestFlow::HeldEverythingUp(queue))
+                {
+                    // The title says the rest of the panel's sentence.
+                    std::string waited = GuestFlow::AverageWaitLine(queue) + '.';
+                    waited[0] = 'G';
+                    wait.What = FString("held everything up today");
+                    wait.Why = FString(waited);
+                }
                 wait.Weight = 1'000ull * (now ? queue.WaitSeconds : queue.BottleneckSeconds) / 3'600;
                 out.Add(std::move(wait));
             }

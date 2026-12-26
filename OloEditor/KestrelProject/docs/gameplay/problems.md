@@ -58,8 +58,8 @@ goes to the first thing of a row.
 <a id="the-lift-that-holds-everything-up"></a>
 **The lift that holds everything up (#2293)** is the one with the longest average wait today, once that passes 10 minutes
 ([`Kestrel.GuestOutlook`](economy.md#word-of-mouth)). It has one row, the same as a long queue: `Lift #4: 120 waiting, 14 min`
-while people wait too long, and `Lift #4: holds everything up today`, as a note, while they do not and in the evening. The reason
-gives the average wait either way. It is read again once an hour, so it does not come and go with the queue; at midnight it ends. A
+while people wait too long, and `Lift #4: holds everything up today`, as a note, while they do not. After closing time it is
+`Lift #4: held everything up today` until midnight, for planning the next lift. The reason gives the average wait each time. It is read again once an hour, so it does not come and go with the queue; at midnight it ends. A
 lift that stands still for another reason than the hour says only that reason.
 
 A warning or something serious that begins is also a [message](../../../../docs/guides/kestrel-game-ui.md#messages),

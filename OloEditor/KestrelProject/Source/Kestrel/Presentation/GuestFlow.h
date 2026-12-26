@@ -131,11 +131,15 @@ namespace Kestrel::GuestFlow
     [[nodiscard]] QueueReason ReasonOf(const LiftFlow& lift);
     // The queue is too long now, and not getting shorter by itself.
     [[nodiscard]] bool QueueStaysLong(const LiftFlow& lift);
+    // It held everything up today, and the day is over for it.
+    [[nodiscard]] bool HeldEverythingUp(const LiftFlow& lift);
 
     // In words: why the queue is what it is, and whether the lift holds everything up today; and what
     // helps against either (empty when nothing needs to).
     [[nodiscard]] std::string DescribeQueue(const LiftFlow& lift);
     [[nodiscard]] std::string DescribeRemedy(const LiftFlow& lift);
+    // "guests waited 12 min on average", for the lift that holds everything up.
+    [[nodiscard]] std::string AverageWaitLine(const LiftFlow& lift);
     // "120 waiting, 14 min"; without the wait for a lift that serves nobody. The words
     // of every place that names a queue.
     [[nodiscard]] std::string QueueLine(u32 waiting, u32 waitSeconds, bool serving);

@@ -506,13 +506,25 @@ namespace Kestrel::GuestFlow
         return reason == QueueReason::Full || reason == QueueReason::Loading;
     }
 
+    bool HeldEverythingUp(const LiftFlow& lift)
+    {
+        return lift.BottleneckSeconds != 0 && lift.State == Lifts::LiftState::Stopped && lift.Cause == Lifts::StopCause::AfterHours;
+    }
+
+    std::string AverageWaitLine(const LiftFlow& lift)
+    {
+        return std::format("guests waited {} min on average", (lift.BottleneckSeconds + 30) / 60);
+    }
+
     std::string DescribeQueue(const LiftFlow& lift)
     {
+        if (HeldEverythingUp(lift))
+            return std::format("It held everything up today: {}.", AverageWaitLine(lift));
         if (lift.BottleneckSeconds != 0)
         {
             LiftFlow now = lift;
             now.BottleneckSeconds = 0;
-            return std::format("{} It holds everything up today: guests waited {} min on average.", DescribeQueue(now), (lift.BottleneckSeconds + 30) / 60);
+            return std::format("{} It holds everything up today: {}.", DescribeQueue(now), AverageWaitLine(lift));
         }
         // Those who joined and have boarded since are not counted, so a queue that joined whole
         // had at least this many.
