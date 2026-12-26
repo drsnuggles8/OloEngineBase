@@ -195,7 +195,7 @@ namespace Kestrel::GuestCrowd
         // A rescuer stands this far beside the casualty, and skis this far ahead of the sled, where it
         // gets to in the sled's first metres. Patrollers stand by this far from their node.
         constexpr f32 kBesideMetres = 1.4f;
-        constexpr f32 kAheadMetres = 2.5f;
+        constexpr f32 kAheadMetres = 2.0f; // its grips, 1.78 m ahead, and HANDLES in people_motion.py behind who holds them
         constexpr f32 kSledStarts = 8.0f;
         constexpr f32 kPatrolRing = 6.0f;
         // Only network fixtures without a built line need a nominal ride.
@@ -1131,6 +1131,14 @@ namespace Kestrel::GuestCrowd
             out.Hold = std::clamp(phase, 0.0f, kLastPhase);
         }
 
+        // On the back on the sled's floor.
+        void OnSled(f32 animation, u64 id, Proxy& out)
+        {
+            out.Pose = Clip::OnSled;
+            out.Seconds = animation + 10.0f * Unit(id, 3);
+            out.Hold = -1.0f;
+        }
+
         // Of the falls there are for the speed, the one drawn by `share`. A set may play another
         // fall's clip for it: then it is that one altogether, in its length and its slide.
         [[nodiscard]] Tumble FallOf(const GuestMotion::Set& motion, bool beginner, f32 speed, f32 seconds, f32 share)
@@ -1265,7 +1273,7 @@ namespace Kestrel::GuestCrowd
                 }
             }
             // Watched, it skis on from the run it came by.
-            const bool through = world.Watching && !offLift && passage.From != Came::Other;
+            const bool through = world.Watching && !offLift && passage.From != Came::Other && passage.From != Came::Walked;
             // It set off inside a tick, and that is known only since the tick's end.
             // It leaves then, not part-way down the run, and still arrives in its
             // own second: a little faster than it is simulated, never twice as fast.
@@ -1557,7 +1565,7 @@ namespace Kestrel::GuestCrowd
             out.Along = crashAt + further;
             if (casualty && casualty->Taken > 0.0f)
             {
-                // On the sled, on its back, straight down its lane. Whoever lay another way is turned over at
+                // On the sled, on its back, straight down its lane. However it lay, it is laid on it at
                 // once: the rescuers stand before them.
                 RunLine sled(path, guest, motion, cruising);
                 sled.Cycles = sled.Width = 0.0f;
@@ -1571,8 +1579,7 @@ namespace Kestrel::GuestCrowd
                 const glm::vec3 level = RunLine::Flat(here);
                 out.Ground = glm::normalize(glm::cross(here.Tangent, glm::vec3(level.z, here.CrossGrade, -level.x)));
                 out.Upright = 0.0f;
-                out.Pose = Clip::Lie;
-                out.Hold = 0.25f * static_cast<f32>(LiesAs(Clip::FallSlide));
+                OnSled(animation, guest.Id, out);
                 return true;
             }
             if (down <= 0.0 || after < down)
@@ -1811,7 +1818,7 @@ namespace Kestrel::GuestCrowd
                     if (!stand)
                         stand = StandBeside(world, line.From, guest.Id);
                 }
-                else if (world.Watching && passage.From != Came::Other)
+                else if (world.Watching && passage.From != Came::Other && passage.From != Came::Walked)
                 {
                     if (passage.By.Rest != 0)
                         stand = RestAt(world, passage.By.Rest, guest.Id);
@@ -1908,6 +1915,119 @@ namespace Kestrel::GuestCrowd
             // By the lift's own time, as what it does: a stop holds both.
             if (queue.Moment.Into > 0.0 && queue.Moment.Into > (built ? built->RiderTime : now) - KnownFrom(world, guest.Since) - settling)
                 Standing(queue.At, queue.Yaw, animation, guest.Id, out);
+            return true;
+        }
+
+        // The sled's floor is this far above the snow.
+        constexpr f32 kSledHeight = 0.08f;
+
+        // Steps on skis to a shelter and back. At the watch speed a step is as long as the way it covers.
+        void Step(f32 walked, bool watching, f32 animation, u64 id, Proxy& out)
+        {
+            out.Pose = Clip::Shuffle;
+            if (watching)
+                out.Hold = std::min(walked / kStepMetres - std::floor(walked / kStepMetres), kLastPhase);
+            else
+                out.Seconds = animation + 10.0f * Unit(id, 3);
+        }
+
+        // The metres of two steps, SKIS_LENGTH and WALK_LENGTH in people_motion.py: played by the way walked, so no
+        // foot slides.
+        constexpr f32 kStepsWithSkis = 1.16f;
+        constexpr f32 kStepsWithout = 1.30f;
+        void OnFoot(Clip clip, f32 cycles, bool watching, Proxy& out)
+        {
+            out.Pose = clip;
+            // Faster than the watch speed a way goes by in no time: then the legs keep their own.
+            if (watching)
+                out.Hold = std::min(cycles - std::floor(cycles), kLastPhase);
+        }
+
+        // Where somebody stands by a node after a run that ended there: at the watch speed a
+        // run ends within reach of where it leads (MapSkiing).
+        [[nodiscard]] std::optional<Stand> StoppedBeside(const ProxyWorld& world, u64 node, u64 guest)
+        {
+            const auto stand = StandBeside(world, node, guest);
+            return stand && world.Watching ? std::optional(WithinReach(world, node, *stand)) : stand;
+        }
+
+        // Over to the hut or restaurant from the place it stopped at, and back again before
+        // its break is over. Inside in between.
+        bool MapResting(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out)
+        {
+            constexpr f32 kPace = 1.4f;
+            const auto shelter = world.Shelters.find(guest.Day.Facility);
+            const f64 gone = std::max(now - KnownFrom(world, guest.Since), 0.0), left = std::max(static_cast<f64>(guest.WakeAt) - now, 0.0);
+            const bool back = left < gone;
+            const auto stand = shelter == world.Shelters.end() ? std::nullopt
+                               : back                          ? StandBeside(world, guest.Where, guest.Id)
+                                                               : StoppedBeside(world, guest.Where, guest.Id);
+            if (!stand)
+                return false;
+            const glm::vec3 way = shelter->second.Middle - stand->Position;
+            const glm::vec2 flat(way.x, way.z);
+            const f32 length = glm::length(flat);
+            // Where that line meets the wall.
+            const glm::vec2 share = shelter->second.Half / glm::max(glm::abs(flat), glm::vec2(1e-3f));
+            const f32 outside = length * std::max(1.0f - std::min(share.x, share.y), 0.0f);
+            const f32 done = static_cast<f32>(std::min(gone, left)) * kPace;
+            if (done > outside)
+                return false;
+            const f32 yaw = back ? YawOf(-way) : YawOf(way);
+            Standing(stand->Position + way * (length > 1e-3f ? done / length : 0.0f), MixAngle(stand->Yaw, yaw, Ease(done / 1.0f)), animation, guest.Id, out);
+            OnSnow(SnowBy(world, guest.Where).Normal(out.Position), out);
+            if (done > 0.0f)
+                Step(back ? outside - done : done, world.Watching, animation, guest.Id, out);
+            return true;
+        }
+
+        // In the start valley, between the edge of the map or the village and the lift.
+        bool MapOnTheWay(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, const Passage& passage, Proxy& out)
+        {
+            ValleyVisuals::Seen seen;
+            seen.From = KnownFrom(world, guest.Since);
+            seen.AtOnce = world.Watching || world.TickSeconds <= 0.0;
+            seen.Coaches = passage.Coaches;
+            seen.Calendar = world.Calendar;
+            // It comes to its own place by the station, and goes home from where it stopped.
+            if (const auto stand = guest.About == Guests::Errand::Home ? StoppedBeside(world, guest.Home, guest.Id) : StandBeside(world, guest.Home, guest.Id))
+                seen.Station = ValleyVisuals::Spot{ stand->Position, stand->Yaw };
+            const auto figure = ValleyVisuals::Person(world.Valley, guest, now, seen);
+            if (!figure)
+                return false;
+            Standing(figure->At.Position, figure->At.Yaw, animation, guest.Id, out);
+            switch (figure->Pose)
+            {
+                case ValleyVisuals::Look::Stand:
+                    break;
+                case ValleyVisuals::Look::Walk:
+                {
+                    // Mostly on the shoulder (the owner, #2209).
+                    const f32 way = Unit(guest.Id, 50);
+                    OnFoot(way < 0.7f ? Clip::Walk : way < 0.85f ? Clip::WalkUnderArm
+                                                                 : Clip::WalkInHand,
+                           figure->Walked / kStepsWithSkis, world.Watching, out);
+                    break;
+                }
+                case ValleyVisuals::Look::OnFoot:
+                    OnFoot(Clip::OnFoot, figure->Walked / kStepsWithout, world.Watching, out);
+                    break;
+                case ValleyVisuals::Look::Carry:
+                    out.Pose = Clip::StandWithSkis;
+                    break;
+                case ValleyVisuals::Look::TakeSkis:
+                case ValleyVisuals::Look::PutOnSkis:
+                    out.Pose = figure->Pose == ValleyVisuals::Look::TakeSkis ? Clip::TakeSkis : Clip::PutOnSkis;
+                    out.Hold = std::clamp(figure->Share, 0.0f, kLastPhase);
+                    break;
+                case ValleyVisuals::Look::Lie:
+                    OnSled(animation, guest.Id, out);
+                    break;
+            }
+            out.Ground = figure->Up;
+            out.Upright = figure->Pose == ValleyVisuals::Look::Lie ? 0.0f : 1.0f;
+            if (guest.About == Guests::Errand::Opening)
+                OnSnow(SnowBy(world, guest.Home).Normal(out.Position), out);
             return true;
         }
 
@@ -2130,6 +2250,17 @@ namespace Kestrel::GuestCrowd
             world.Nodes.clear();
             world.Snow.clear();
             world.Ways.clear();
+            world.Shelters.clear();
+            if (const auto* site = Construction::Find(scene))
+            {
+                // Demolished ones too: somebody may still be inside.
+                for (const auto& record : site->Records)
+                {
+                    if (record.Kind == Construction::Kind::Building && Guests::ServesFood(record.Definition.ToView()))
+                        world.Shelters.emplace(record.Id, Shelter{ record.Center - glm::vec3(0.0f, 0.5f * record.Size.y, 0.0f),
+                                                                   0.5f * glm::vec2(record.Size.x, record.Size.z) });
+                }
+            }
             if (network)
             {
                 // A node's height is where the runs that meet it start or end.
@@ -2322,9 +2453,19 @@ namespace Kestrel::GuestCrowd
             }
         }
         const auto* clock = Clock::Find(scene);
-        world.TickSeconds = clock ? static_cast<f64>(Clock::ConfigOf(*clock).TickSeconds) : 0.0;
-        world.Year = clock ? Calendar::DateOf(clock->State.Now, Clock::ConfigOf(*clock)).Year : 0;
+        world.Calendar = clock ? Clock::ConfigOf(*clock) : CalendarConfig{};
+        world.TickSeconds = clock ? static_cast<f64>(world.Calendar.TickSeconds) : 0.0;
+        world.Year = clock ? Calendar::DateOf(clock->State.Now, world.Calendar).Year : 0;
         world.Motion = &GuestMotion::Active();
+        ValleyVisuals::Refresh(scene, world.Valley);
+        if (const auto* guests = Guests::Find(scene))
+            ValleyVisuals::LayWays(scene, world.Valley, *guests);
+        if (world.Watching)
+        {
+            for (const LookAhead::Act& act : world.Ahead.Known())
+                ValleyVisuals::LayWay(scene, world.Valley, act.After);
+        }
+        ValleyVisuals::GiveSpots(world.Valley, Guests::Find(scene), world.Watching ? world.Ahead.Known() : std::span<const LookAhead::Act>{});
         // Once a tick: that is when guests come off a lift's line.
         if (const auto* guests = Guests::Find(scene); guests && clock && world.SeatsAt != clock->State.Now)
         {
@@ -2513,7 +2654,7 @@ namespace Kestrel::GuestCrowd
             OnSnow(patient.Ground, out);
             if (leads > 0.0f)
             {
-                out.Pose = Clip::Snowplough;
+                out.Pose = Clip::Sled;
                 out.Upright = 0.0f;
             }
             drawn = true;
@@ -2572,7 +2713,13 @@ namespace Kestrel::GuestCrowd
                 }
                 return true;
             }
-            case Guests::Activity::Resting:  // inside a restaurant or hut
+            case Guests::Activity::Resting:
+                return MapResting(guest, world, now, animation, out);
+            case Guests::Activity::Travelling:
+            case Guests::Activity::Walking:
+            case Guests::Activity::Waiting:
+            case Guests::Activity::Brought:
+                return MapOnTheWay(guest, world, now, animation, passage, out);
             case Guests::Activity::Departed: // gone home
                 return false;
         }
@@ -2727,25 +2874,40 @@ namespace Kestrel::GuestCrowd
     {
         for (auto& members : out.Members)
             members.Reset();
+        out.Sleds.Reset();
         const auto* guests = Guests::Find(scene);
+        const std::span<const Guests::CoachRun> aheadCoaches =
+            world.Watching ? std::span<const Guests::CoachRun>(world.Ahead.Coaches.GetData(), static_cast<sizet>(world.Ahead.Coaches.Num()))
+                           : std::span<const Guests::CoachRun>{};
+        ValleyVisuals::PlaceCoaches(world.Valley, guests, world.Calendar, now, out.Coaches, aheadCoaches);
         const auto* patrol = Patrol::Find(scene);
         if (!guests && !patrol)
             return 0;
+        const std::span<const ValleyVisuals::Coach> coaches(out.Coaches.GetData(), static_cast<sizet>(out.Coaches.Num()));
         // Absolute world metres to the renderer's rebased frame.
         const glm::vec3 origin = scene.RebasedToAbsolute(glm::vec3(0.0f));
         std::array<i32, kMaxBodies> cursor{};
         u32 drawn = 0;
         Proxy proxy;
-        // Puts `proxy` among the members of its body.
         const Construction::GroundHeightQuery* ground = nullptr;
-        const auto place = [&](u64 stable)
+        const auto follow = [&]
         {
-            if (ground && proxy.Snow > 0.0f)
-            {
-                // Only near the camera, where a hand's breadth shows; over the last metres it fades out.
-                const auto& eye = world.Cableways.Eye;
-                FollowGround(*ground, eye ? 1.0f - Ease((glm::distance(*eye, proxy.Position) - kGroundNear) / kGroundFades) : 1.0f, proxy);
-            }
+            if (!ground || proxy.Snow <= 0.0f)
+                return;
+            // Only near the camera, where a hand's breadth shows; over the last metres it fades out.
+            const auto& eye = world.Cableways.Eye;
+            FollowGround(*ground, eye ? 1.0f - Ease((glm::distance(*eye, proxy.Position) - kGroundNear) / kGroundFades) : 1.0f, proxy);
+        };
+        // Whoever is on the way stands on the snow itself where no road is. Asked only where it can be seen.
+        const auto onSnow = [&](const glm::vec3& at)
+        {
+            const auto& eye = world.Cableways.Eye;
+            return ground && (!eye || glm::distance(*eye, at) < kGroundNear + kGroundFades) ? ValleyVisuals::OffRoad(world.Valley, at) : 0.0f;
+        };
+        // Puts `proxy` among the members of its body. `sled`: what it lies on, moved with it.
+        const auto place = [&](u64 stable, ValleyVisuals::Sled* sled = nullptr)
+        {
+            follow();
             const u32 body = proxy.Body;
             // Last frame's members are in the same (serial) order: walk them.
             const auto& before = previous.Members[body];
@@ -2759,6 +2921,8 @@ namespace Kestrel::GuestCrowd
                 out.Members[body].Add(before[at]);
                 out.Members[body].Last().PrevTransform = before[at].Transform;
                 ++drawn;
+                if (sled)
+                    sled->At.Position = glm::vec3((*last)[3]) + origin;
                 return;
             }
             if (last && reach > 0.0f)
@@ -2770,6 +2934,8 @@ namespace Kestrel::GuestCrowd
             }
             out.Members[body].Add(ToMember(proxy, stable, origin, clips[body], last));
             ++drawn;
+            if (sled)
+                sled->At.Position = proxy.Position;
         };
         const auto draw = [&](const Guests::Guest& guest, const Passage& passage)
         {
@@ -2780,8 +2946,31 @@ namespace Kestrel::GuestCrowd
                                                        { return task.Kind != Patrol::TaskKind::AvalancheControl && task.Subject == guest.Id; });
                 rescue = call != patrol->Tasks.end() ? &*call : nullptr;
             }
-            if (MapGuest(guest, world, now, animation, proxy, rescue, passage))
-                place(guest.Id & ~Lifts::kGuestRiderBit);
+            if (!MapGuest(guest, world, now, animation, proxy, rescue, passage))
+                return;
+            const u64 stable = guest.Id & ~Lifts::kGuestRiderBit;
+            const f32 taken = rescue ? HurtBy(guest, rescue, now).Taken : 0.0f;
+            if (taken <= 0.0f && guest.Act != Guests::Activity::Brought)
+            {
+                if (guest.About != Guests::Errand::None)
+                    proxy.Snow = std::max(proxy.Snow, onSnow(proxy.Position));
+                place(stable);
+                return;
+            }
+            // Down its run with the ski patrol, and from there on to the coach stop.
+            // The sled is on the ground, and whoever lies on it above that.
+            if (taken <= 0.0f)
+                proxy.Snow = onSnow(proxy.Position);
+            follow();
+            proxy.Snow = 0.0f;
+            ValleyVisuals::Sled sled{ stable, { proxy.Position, proxy.Yaw }, proxy.Ground, taken > 0.0f };
+            const f32 lies = kSledHeight * (sled.OnRun ? Ease(std::min(20.0f * taken, 1.0f)) : 1.0f);
+            proxy.Position.y += lies;
+            place(stable, &sled);
+            sled.At.Position.y -= lies;
+            // A pause holds the sled as well as who lies on it.
+            const auto held = reach >= 0.0f && reach <= 0.0f ? std::ranges::find(previous.Sleds, stable, &ValleyVisuals::Sled::Guest) : previous.Sleds.end();
+            out.Sleds.Add(held != previous.Sleds.end() ? *held : sled);
         };
         // Each guest as its record is now, or as it will be from an act the world's
         // clock has yet to reach but the picture has (LookAhead). Both by ID.
@@ -2790,6 +2979,7 @@ namespace Kestrel::GuestCrowd
         const auto show = [&](u64 id, const Guests::Guest* shown)
         {
             Passage passage;
+            passage.Coaches = coaches;
             if (shown && world.Watching)
             {
                 const auto arrival = world.Ahead.Arrivals.find(id);
@@ -2884,6 +3074,23 @@ namespace Kestrel::GuestCrowd
                         place(kRescuerMember | task.Id);
                 }
             }
+            // And whoever takes a sled on to the coach stop, a little ahead of it.
+            for (i32 i = 0; i < out.Sleds.Num(); ++i)
+            {
+                const auto sled = out.Sleds[i];
+                if (sled.OnRun)
+                    continue; // MapRescuer's
+                const glm::vec3 ahead(std::sin(sled.At.Yaw), 0.0f, std::cos(sled.At.Yaw));
+                const f32 rise = -glm::dot(sled.Up, ahead) / std::max(sled.Up.y, 0.1f);
+                proxy = Proxy{};
+                Standing(sled.At.Position + kAheadMetres * (ahead + glm::vec3(0.0f, rise, 0.0f)), sled.At.Yaw, animation, kHelperMember | sled.Guest, proxy);
+                proxy.Ground = sled.Up;
+                // On the sled's own slope, which the ground has already given it: so the hands stay at its grips.
+                proxy.Pose = Clip::Sled;
+                proxy.Upright = 0.0f;
+                proxy.Body = static_cast<u8>(PatrolBody(world.Motion ? *world.Motion : GuestMotion::Active()));
+                place(kHelperMember | sled.Guest);
+            }
         };
         bool read = false;
         if (const auto* site = Construction::Find(scene))
@@ -2926,6 +3133,8 @@ namespace Kestrel::GuestCrowd
             found = &root.AddComponent<CrowdState>();
         }
         auto& state = *found;
+        // Before anything reads it: the ticks ahead run on a copy, which has no terrain to read.
+        Arrival::PrepareIfReadable(scene);
         // A new game has a patrol before it has a run: the models load with the first people.
         const auto* patrol = Patrol::Find(std::as_const(scene));
         if (!state.Created && (Guests::Find(scene) || (patrol && !patrol->Crew.IsEmpty())))
@@ -3002,12 +3211,27 @@ namespace Kestrel::GuestCrowd
         LiftVisuals::Present(scene, state.World.Cableways, displayed, loadModels);
         PisteMarks::Present(scene, state.Marks, loadModels);
         Signs::Present(scene, state.Signposts, loadModels);
-        if (!state.Created)
-            return;
         Refresh(scene, state.World);
+        if (loadModels)
+            ValleyVisuals::Build(scene, state.World.Valley);
+        const auto drawValley = [&]
+        {
+            const auto& coaches = state.Scratch.Coaches;
+            const auto& sleds = state.Scratch.Sleds;
+            ValleyVisuals::Draw(scene, state.World.Valley, { coaches.GetData(), static_cast<sizet>(coaches.Num()) },
+                                { sleds.GetData(), static_cast<sizet>(sleds.Num()) });
+        };
+        if (!state.Created)
+        {
+            // The coaches drive before the first guest is there.
+            ValleyVisuals::PlaceCoaches(state.World.Valley, nullptr, state.World.Calendar, displayed, state.Scratch.Coaches);
+            drawValley();
+            return;
+        }
 
         std::array<InstancedMeshComponent*, kMaxBodies> owners{};
         Frame previous;
+        previous.Sleds = std::move(state.Scratch.Sleds);
         for (u32 body = 0; body < kMaxBodies; ++body)
         {
             auto owner = scene.TryGetEntityWithUUID(state.Owners[body]);
@@ -3019,6 +3243,7 @@ namespace Kestrel::GuestCrowd
         }
         (void)BuildMembers(scene, state.World, displayed, static_cast<f32>(std::fmod(state.Animation, 86'400.0)),
                            state.Clips, previous, state.Scratch, reach);
+        drawValley();
         for (u32 body = 0; body < kMaxBodies; ++body)
         {
             if (!owners[body])
@@ -3100,6 +3325,7 @@ namespace Kestrel::GuestCrowd
 
     void Register(GameModuleRegistry& registry)
     {
+        ValleyVisuals::Register(registry);
         // No scene names the bodies: the module opens them, so Build Game ships them.
         // It follows the list to its sets and from there to the bodies.
         registry.AddPackagedContent(std::string(GuestMotion::kListPath));

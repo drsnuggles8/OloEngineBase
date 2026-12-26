@@ -313,6 +313,7 @@ add_executable(OloEngine-Tests
 		Rendering/TerrainGPUPickerLayoutTest.cpp
 		Rendering/LODTest.cpp
 		Rendering/FarFieldHLODTest.cpp
+		Rendering/LODVisibleErrorTest.cpp
 		Rendering/MeshOptimizationTest.cpp
 		Rendering/SubmeshMaterialResolveTest.cpp
 		Rendering/VirtualSkinnedBoundsTest.cpp
@@ -465,10 +466,11 @@ add_executable(OloEngine-Tests
 		Rendering/DeferredTwoPhaseOcclusionTest.cpp
 		Rendering/ScatterBrushMathTest.cpp
 		Rendering/SphereAreaLightMathTest.cpp
-		Rendering/ProceduralSkyMathTest.cpp
 		Rendering/StarNestSkyMathTest.cpp
+		Atmosphere/ClearAirTest.cpp
 		Atmosphere/EphemerisMathTest.cpp
 		Atmosphere/SkyKeyframeScheduleTest.cpp
+		Atmosphere/SkyRepaintTest.cpp
 		Atmosphere/ClimateTest.cpp
 		Atmosphere/WeatherBlendTest.cpp
 		Atmosphere/CloudDensityMathTest.cpp
@@ -478,6 +480,9 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/WeatherPauseTest.cpp
 		Rendering/PropertyTests/SmallShadowEvidenceTest.cpp
 		Rendering/PropertyTests/TimeOfDaySkyEvidenceTest.cpp
+		Rendering/PropertyTests/ClearAirSkyEvidenceTest.cpp
+		Rendering/PropertyTests/ComputedSkySceneTest.cpp
+		Rendering/PropertyTests/ComputedSkyPerfProbe.cpp
 		Rendering/PropertyTests/DriftWeatherVisualEvidenceTest.cpp
 		Rendering/PropertyTests/VolumetricShadowVisualEvidenceTest.cpp
 		Rendering/AutoExposureMathTest.cpp
@@ -1294,6 +1299,7 @@ add_executable(OloEngine-Tests
 		Serialization/StreamHelpersTest.cpp
 		Serialization/MeshBinarySerializerTest.cpp
 		Serialization/SceneBinarySidecarTest.cpp
+		Serialization/AtmosphereComponentsPersistenceTest.cpp
 		Serialization/MeshAssetSerializerTest.cpp
 		Serialization/SoundGraphSerializerTest.cpp
 		Serialization/VisualScriptSerializerTest.cpp

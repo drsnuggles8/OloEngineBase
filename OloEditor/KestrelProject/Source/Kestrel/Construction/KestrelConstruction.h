@@ -6,6 +6,7 @@
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 
 #include "OloEngine/Content/ContentDatabase.h"
+#include "OloEngine/Core/Ref.h"
 #include "OloEngine/Project/GameModule/GameCommands.h"
 
 #include <array>
@@ -17,7 +18,9 @@
 namespace OloEngine
 {
     class CanonicalHasher;
+    class Entity;
     class GameModuleRegistry;
+    class MeshSource;
     class Scene;
 } // namespace OloEngine
 
@@ -194,6 +197,8 @@ namespace Kestrel::Construction
     // process, as there is one build tool.
     [[nodiscard]] OloEngine::TArray<GroundPad>& PreviewPads();
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
+    // Gives a drawn building the one LOD chain all buildings of its model share.
+    void ShareLods(OloEngine::Scene& scene, OloEngine::Entity building, const OloEngine::Ref<OloEngine::MeshSource>& model);
     void RegisterSiteSetup(OloEngine::GameModuleRegistry& registry);
     void StartWorld(OloEngine::Scene& scene);
     void RebaseWorld(OloEngine::Scene& scene, const glm::vec3& shift);

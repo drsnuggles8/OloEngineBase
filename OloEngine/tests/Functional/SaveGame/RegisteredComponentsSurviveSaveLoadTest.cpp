@@ -125,7 +125,9 @@ class RegisteredComponentsSurviveSaveLoadTest : public FunctionalTest
             auto& sky = make("ProceduralSkyComponent").AddComponent<ProceduralSkyComponent>();
             sky.m_SunDirection = { 0.2f, 0.8f, 0.3f };
             sky.m_Turbidity = 4.0f;
-            sky.m_Exposure = 0.5f;
+            sky.m_SunStrength = 6.5f;
+            sky.m_GroundBrightness = 0.6f;
+            sky.m_AltitudeMetres = 800.0f;
             sky.m_SunIntensity = 2.5f;
             sky.m_EnableSkybox = true;
             sky.m_EnableIBL = true;
@@ -443,7 +445,9 @@ TEST_F(RegisteredComponentsSurviveSaveLoadTest, PreviouslyDroppedComponentsRound
                                    {
                                        EXPECT_FLOAT_EQ(sky.m_SunDirection.y, 0.8f);
                                        EXPECT_FLOAT_EQ(sky.m_Turbidity, 4.0f);
-                                       EXPECT_FLOAT_EQ(sky.m_Exposure, 0.5f);
+                                       EXPECT_FLOAT_EQ(sky.m_SunStrength, 6.5f);
+                                       EXPECT_FLOAT_EQ(sky.m_GroundBrightness, 0.6f);
+                                       EXPECT_FLOAT_EQ(sky.m_AltitudeMetres, 800.0f);
                                        EXPECT_FLOAT_EQ(sky.m_SunIntensity, 2.5f);
                                        EXPECT_TRUE(sky.m_EnableSkybox);
                                        EXPECT_TRUE(sky.m_EnableIBL);

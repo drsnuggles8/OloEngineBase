@@ -1,0 +1,1142 @@
+// OLO_TEST_LAYER: Functional
+//
+// How guests come to the start valley and leave it (#2209): the coaches' timetable, the
+// time a way on foot takes, which stations people walk to, and one whole day in which
+// every guest is followed from the edge of the map or its house to a lift and back.
+// Nobody's record begins or ends anywhere else, and at the watch speed nobody is drawn
+// appearing or vanishing in the open.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelGuestFlowTestSupport.h"
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Arrival/KestrelArrival.h"
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/PeopleAt.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Terrain/TerrainData.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <iostream>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    namespace A = Arrival;
+    namespace G = Guests;
+    namespace GC = GuestCrowd;
+    using Point = A::Point;
+
+    namespace
+    {
+        constexpr u64 At(u64 hour, u64 minute = 0)
+        {
+            return (hour * 60 + minute) * 60;
+        }
+
+        constexpr Point Beside(i32 xMetres, i32 zMetres)
+        {
+            return { A::Places::kStop.X + xMetres * 100, A::Places::kStop.Z + zMetres * 100 };
+        }
+
+        // Ground that rises `grade` metres for every metre along +X.
+        std::shared_ptr<const A::Valley> Plane(f32 grade)
+        {
+            return A::ReadValley([grade](glm::vec2 at)
+                                 { return std::optional(1'000.0f + grade * at.x); });
+        }
+
+        void AdvanceClockTo(Scene& scene, u64 when)
+        {
+            if (Clock::Now(scene) >= when)
+                return;
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ when, 0, 0 }));
+            for (u32 i = 0; i < 20'000 && Clock::Now(scene) < when; ++i)
+                scene.OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+            ASSERT_EQ(Clock::Now(scene), when);
+        }
+
+        // First Descent's tow and piste, open before the first guest decides to come. Only
+        // the resort's own offer brings guests: there is no test source.
+        struct Resort
+        {
+            Ref<Scene> World;
+            u64 Bottom = 0; // the tow's valley station
+
+            // With the autumn's snow, or the run stays closed (#2169).
+            void Open(bool withPatrol = false)
+            {
+                ASSERT_NO_FATAL_FAILURE(BuildFirstDescent(World, { .Seed = std::nullopt, .Data = Kestrel::World::MidwinterStart() }));
+                if (withPatrol)
+                    (void)Patrol::Ensure(*World);
+                Clock::Find(*World)->StepBudgetMicroseconds = 0;
+                const auto* site = Construction::Find(*World);
+                const auto built = LiftTool::FindBuilt(*World, site->Records[0].Id);
+                ASSERT_TRUE(built);
+                Bottom = built->Bottom;
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Construction::kTest, Construction::ObjectCommand{ built->Record }));
+                ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*World, (Clock::Now(*World) + site->TestDurationSeconds + 59) / 60 * 60));
+                for (const u64 object : { built->Record, site->Records[1].Id })
+                    ASSERT_NO_FATAL_FAILURE(ApplyNow(*World, Construction::kOpen, Construction::ObjectCommand{ object }));
+            }
+        };
+
+        // The guest's record and what is foreseen of it, for a failure.
+        std::string DoesWhat(const Scene& scene, const GC::ProxyWorld& world, u64 serial)
+        {
+            const auto line = [](u64 at, const G::Guest& guest)
+            {
+                return std::format("\n  at {}: act {} errand {} where {} to {} home {} since {} until {} leaving {} rides {} runs {}", at, static_cast<u32>(guest.Act),
+                                   static_cast<u32>(guest.About), guest.Where, guest.Destination, guest.Home, guest.Since, guest.WakeAt, static_cast<u32>(guest.Leaving),
+                                   guest.Rides, guest.Runs);
+            };
+            std::string out;
+            const u64 id = Lifts::kGuestRiderBit | serial;
+            const auto* guests = G::Find(scene);
+            if (const auto* guest = guests ? G::FindGuest(*guests, id) : nullptr)
+                out += line(Clock::Now(scene), *guest);
+            for (const auto& act : world.Ahead.Known())
+            {
+                if (act.After.Id == id)
+                    out += line(act.At, act.After);
+            }
+            return out;
+        }
+
+        const G::Guest* Known(const Scene& scene, u64 id)
+        {
+            const auto* guests = G::Find(scene);
+            return guests ? G::FindGuest(*guests, id) : nullptr;
+        }
+    } // namespace
+
+    // ── The timetable ───────────────────────────────────────────────────────
+
+    TEST(KestrelArrival, TheCoachesComeBeforeTheLiftsOpenAndWaitForTheLastGuests)
+    {
+        const CalendarConfig config;
+        const auto runs = A::RunsOf(3 * kSecondsPerDay, config);
+        ASSERT_GT(runs.Num(), 20);
+        const u64 day = 3 * kSecondsPerDay;
+        EXPECT_EQ(runs[0].At, day + At(8, 15));
+        for (i32 i = 0; i < runs.Num(); ++i)
+        {
+            SCOPED_TRACE(i);
+            EXPECT_GE(runs[i].Leaves, runs[i].At + A::Tuning::kStandSeconds);
+            EXPECT_GE(runs[i].Enters(), day);
+            EXPECT_LE(runs[i].Gone(), day + kSecondsPerDay) << "off the map before midnight";
+            if (i > 0)
+                EXPECT_GT(runs[i].At, runs[i - 1].Leaves) << "one run at the stop at a time";
+            EXPECT_EQ(A::RunAt(runs[i].At, config)->Leaves, runs[i].Leaves);
+        }
+        const auto evening = A::NextLeaving(day + At(16, 21), config);
+        ASSERT_TRUE(evening);
+        EXPECT_EQ(evening->At, day + At(16, 35)) << "after the lifts have closed";
+        EXPECT_EQ(evening->Leaves, day + At(17, 15));
+        EXPECT_EQ(A::NextEntering(day + At(23, 59), config)->At, day + kSecondsPerDay + At(8, 15)) << "the next morning's first";
+        EXPECT_EQ(day + A::DecidingFrom(config) + A::Tuning::kEverySeconds, runs[0].Enters()) << "one interval of guests in the first coach";
+    }
+
+    // ── Ways on foot ────────────────────────────────────────────────────────
+
+    TEST(KestrelArrival, APlaceSurvivesBeingPackedAndNoneIsNothing)
+    {
+        for (const Point point : { Point{ 0, 0 }, Point{ -500'000, 500'000 }, Point{ 1, -1 }, A::Places::kStop })
+        {
+            EXPECT_EQ(A::Unpack(A::Pack(point)), point);
+            EXPECT_NE(A::Pack(point), 0u);
+        }
+    }
+
+    TEST(KestrelArrival, PeopleWalkFourKilometresAnHourAndLongerUphill)
+    {
+        const auto level = Plane(0.0f);
+        ASSERT_TRUE(level);
+        const Point there = Beside(300, 0);
+        const auto flat = A::WalkSeconds(*level, A::Places::kStop, there);
+        ASSERT_TRUE(flat);
+        EXPECT_NEAR(*flat, 270.0, 2.0);
+        EXPECT_EQ(A::WalkSeconds(*level, there, A::Places::kStop), flat);
+        EXPECT_EQ(A::WalkSeconds(*Plane(0.0f), A::Places::kStop, there), flat) << "a function of the ground alone";
+
+        const auto slope = Plane(0.10f);
+        const auto up = A::WalkSeconds(*slope, A::Places::kStop, there);
+        const auto down = A::WalkSeconds(*slope, there, A::Places::kStop);
+        ASSERT_TRUE(up && down);
+        EXPECT_NEAR(*up, 270.0 + 180.0, 4.0) << "30 m of climb are three minutes";
+        EXPECT_NEAR(*down, 270.0, 4.0);
+
+        const auto zigzag = A::WalkSeconds(*Plane(0.50f), A::Places::kStop, there);
+        EXPECT_TRUE(!zigzag || *zigzag > A::Tuning::kWalkLimitSeconds) << "up a black run only in zigzags, and nobody does it for a lift";
+        EXPECT_FALSE(A::WalkSeconds(*Plane(0.80f), A::Places::kStop, there)) << "nor up a cliff at all";
+        EXPECT_FALSE(A::WalkSeconds(*level, A::Places::kStop, Beside(9'000, 0))) << "nor for hours";
+        EXPECT_FALSE(A::ReadValley([](glm::vec2)
+                                   { return std::optional<f32>{}; }))
+            << "no ground, no valley";
+
+        TArray<Point> way;
+        A::Way(*level, there, A::Places::kStop, way);
+        ASSERT_GT(way.Num(), 2);
+        EXPECT_EQ(way[0], there);
+        EXPECT_EQ(way.Last(), A::Places::kStop);
+    }
+
+    // ── The real valley ─────────────────────────────────────────────────────
+
+    TEST(KestrelArrival, ALiftMayStandAnywhereAndTheWalkDecidesWhoComes)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        const auto& scene = *resort.World;
+        const auto* valley = A::Of(scene);
+        ASSERT_TRUE(valley);
+        const auto* network = PisteNetwork::Find(scene);
+        const auto& bottom = network->GetNodes().at(resort.Bottom);
+        EXPECT_TRUE(A::OnFoot(*valley, *network, bottom));
+        const auto walk = A::WalkSeconds(*valley, A::Places::kStop, bottom.Position);
+        ASSERT_TRUE(walk);
+        EXPECT_GT(*walk, 60u);
+        EXPECT_LT(*walk, 6 * 60u) << "the guided first lift is close to the coach";
+        // The old limit was a circle of 45 m around it. Ten minutes past the village is as good.
+        auto station = bottom;
+        station.Position = Beside(-500, 300);
+        EXPECT_TRUE(A::OnFoot(*valley, *network, station));
+        station.Position = { -200'000, -300'000 };
+        EXPECT_FALSE(A::OnFoot(*valley, *network, station)) << "kilometres up the valley";
+        for (const auto& house : A::Places::kHouses)
+        {
+            const auto way = A::WalkSeconds(*valley, house.At, bottom.Position);
+            ASSERT_TRUE(way) << "somebody cannot leave the village";
+            EXPECT_LT(*way, 15 * 60u);
+            EXPECT_TRUE(A::WalkSeconds(*valley, house.At, Beside(-500, 300))) << "every house walks to any walkable valley station";
+        }
+
+        // Nobody builds a house on the road, and nothing else is refused because of it.
+        const auto refusal = [&](glm::vec2 at)
+        {
+            const auto command = Construction::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, at.x, at.y);
+            return Construction::QuotePlacement(scene, command).Verdict.Reason;
+        };
+        const auto metres = [](Point point)
+        { return glm::vec2(static_cast<f32>(point.X), static_cast<f32>(point.Z)) * 0.01f; };
+        EXPECT_NE(refusal(metres(A::Places::kStop)).find("road"), std::string::npos);
+        EXPECT_TRUE(A::Blocks(metres(A::Places::kHouses[0].At), { 7.0f, 7.0f }));
+        EXPECT_FALSE(A::Blocks(metres(bottom.Position), { 7.0f, 7.0f }));
+    }
+
+    // The first picture of a new game, before anything is built: road, coaches and village are
+    // there, and no tree stands on them.
+    // A hut's corner is as much in the way as its middle.
+    TEST(KestrelArrival, NothingIsBuiltIntoTheCoachStopNotEvenWithACorner)
+    {
+        EXPECT_TRUE(A::Blocks({ 3'625.0f, -2'853.0f }, { 7.0f, 7.0f })) << "its corner is 24.8 m from the stop";
+        EXPECT_FALSE(A::Blocks({ 3'545.0f, -3'050.0f }, { 7.0f, 7.0f })) << "control: up on the slope";
+    }
+
+    // The ways on foot come from the mountain as it was before anybody built: the same before and after a load.
+    // And a read that is refused once is asked for again.
+    TEST(KestrelArrival, TheWalkingGroundIsTheUntouchedMountainAndIsAskedForAgain)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        auto& site = *const_cast<KestrelConstructionComponent*>(Construction::Find(std::as_const(scene)));
+        const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
+        const auto around = [&](const Construction::GroundHeightQuery& height)
+        {
+            std::vector<f32> heights;
+            for (f32 x = -14.0f; x <= 14.0f; x += 1.0f)
+                for (f32 z = -14.0f; z <= 14.0f; z += 1.0f)
+                    heights.push_back(height({ static_cast<f32>(station.X) * 0.01f + x, static_cast<f32>(station.Z) * 0.01f + z }).value_or(0.0f));
+            return heights;
+        };
+        std::vector<f32> authored, built;
+        ASSERT_TRUE(Construction::WithGroundHeights(scene, site, Construction::TerrainRead::VerifySource, [&](const Construction::GroundHeightQuery& height, const auto&, const auto&)
+                                                    { built = around(height); })
+                        .Accepted);
+        ASSERT_TRUE(Construction::WithAuthoredHeights(scene, site, [&](const Construction::GroundHeightQuery& height)
+                                                      { authored = around(height); })
+                        .Accepted);
+        f32 moved = 0.0f;
+        for (sizet i = 0; i < authored.size(); ++i)
+            moved = std::max(moved, std::abs(authored[i] - built[i]));
+        EXPECT_GT(moved, 0.02f) << "the station stands on ground that was levelled for it";
+
+        ASSERT_TRUE(A::Of(std::as_const(scene)));
+        const auto known = site.TerrainFingerprint;
+        ASSERT_TRUE(known);
+        site.Walks.reset();
+        site.TerrainFingerprint = *known ^ 1;
+        A::Prepare(scene);
+        EXPECT_FALSE(A::Of(std::as_const(scene))) << "control: another terrain is refused";
+        site.TerrainFingerprint = known;
+        A::Prepare(scene);
+        EXPECT_TRUE(A::Of(std::as_const(scene))) << "and read when it can be";
+    }
+
+    TEST(KestrelArrival, TheRoadIsThereBeforeAnythingIsBuilt)
+    {
+        ResetWaterSystems();
+        auto scene = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+        scene->SetRenderingEnabled(false);
+        scene->PinGameContent();
+        scene->PrepareNewGameWorld(BareJanuary());
+        Clock::Ensure(*scene).Pacing.Speed = 0;
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+        const auto& site = *Construction::Find(std::as_const(*scene));
+        ASSERT_TRUE(site.Records.IsEmpty());
+        ASSERT_TRUE(A::Of(std::as_const(*scene)));
+
+        const glm::vec2 stop = glm::vec2(static_cast<f32>(A::Places::kStop.X), static_cast<f32>(A::Places::kStop.Z)) * 0.01f;
+        EXPECT_TRUE(Construction::ReadForestCleared(*scene, site, stop));
+        // From where a new game begins the church is seen, with the forest behind it.
+        const glm::vec2 church = glm::vec2(static_cast<f32>(A::Places::kChurch.At.X), static_cast<f32>(A::Places::kChurch.At.Z)) * 0.01f;
+        const glm::vec2 from = glm::normalize(glm::vec2(FirstDescent::kOverlook.x, FirstDescent::kOverlook.z) - church);
+        for (const f32 metres : { 20.0f, 40.0f, 60.0f })
+            EXPECT_TRUE(Construction::ReadForestCleared(*scene, site, church + from * metres)) << metres;
+        EXPECT_FALSE(Construction::ReadForestCleared(*scene, site, church - from * 60.0f));
+        bool cleared = false;
+        for (const auto handle : scene->GetAllEntitiesWith<TerrainComponent>())
+        {
+            const auto& terrain = scene->GetAllEntitiesWith<TerrainComponent>().get<TerrainComponent>(handle);
+            cleared = cleared || (terrain.m_TerrainData && terrain.m_TerrainData->GetForestClearings().size() >= A::Places::kRoad.size());
+        }
+        EXPECT_TRUE(cleared) << "the trees stay off the road on the terrain too";
+
+        GC::ProxyWorld world;
+        GC::Refresh(*scene, world);
+        ASSERT_GT(world.Valley.Road.Points.Num(), 100);
+        TArray<ValleyVisuals::Coach> coaches;
+        ValleyVisuals::PlaceCoaches(world.Valley, nullptr, Clock::ConfigOf(*Clock::Find(std::as_const(*scene))), static_cast<f64>(At(8, 17)), coaches);
+        ASSERT_EQ(coaches.Num(), 1);
+        EXPECT_LT(glm::distance(glm::vec2(coaches[0].At.Position.x, coaches[0].At.Position.z), stop), 16.0f) << "at the stop";
+
+        // Never beside the driven snow: on the road, or on the circle.
+        f32 farthest = 0.0f;
+        for (const glm::vec3& at : world.Valley.Drive.Points)
+        {
+            f32 aside = std::numeric_limits<f32>::max();
+            for (const glm::vec3& point : world.Valley.Road.Points)
+                aside = std::min(aside, glm::distance(glm::vec2(at.x, at.z), glm::vec2(point.x, point.z)));
+            if (glm::distance(glm::vec2(at.x, at.z), stop) > 15.0f)
+                farthest = std::max(farthest, aside);
+        }
+        EXPECT_LT(farthest, 4.0f) << "a coach drives through the snow";
+
+        // Level across on any hillside, with no ground coming through, and no steeper than a coach climbs.
+        const auto& road = world.Valley.Road;
+        u32 buried = 0;
+        f32 steepest = 0.0f;
+        const auto read = Construction::WithGroundHeights(
+            *scene, site, Construction::TerrainRead::Preview,
+            [&](const Construction::GroundHeightQuery& ground, const Construction::GroundCellCrossings&, const LiftLine::BandCeiling&)
+            {
+                for (i32 i = 0; i < road.Points.Num(); ++i)
+                {
+                    const auto at = road.At(road.Along[i]);
+                    const glm::vec2 side = glm::normalize(glm::vec2(at.Forward.z, -at.Forward.x));
+                    for (const f32 aside : { -2.9f, 0.0f, 2.9f })
+                    {
+                        const auto height = ground(glm::clamp(glm::vec2(at.Position.x, at.Position.z) + side * aside, glm::vec2(-4'999.0f), glm::vec2(4'999.0f)));
+                        buried += height && *height > at.Position.y + 0.14f;
+                    }
+                }
+                for (i32 i = 0; i + 25 < road.Points.Num() && road.Along[i + 25] < world.Valley.StopAlong; ++i)
+                    steepest = std::max(steepest, std::abs(road.Points[i + 25].y - road.Points[i].y) / (road.Along[i + 25] - road.Along[i]));
+            });
+        ASSERT_TRUE(read.Accepted) << read.Reason;
+        EXPECT_EQ(buried, 0u) << "ground above the road";
+        EXPECT_LT(steepest, 0.12f) << "over 100 m";
+    }
+
+    // Acceptance: every guest of a day has a place it comes from and one it goes to, and
+    // each leg of its way begins where the last one ended.
+    TEST(KestrelArrival, EveryGuestOfADayComesFromSomewhereAndGoesBackThere)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        auto& guests = G::Ensure(scene);
+        guests.RecordActs = true;
+        const CalendarConfig config = Clock::ConfigOf(*Clock::Find(scene));
+        const u64 stop = A::Pack(A::Places::kStop);
+        const u64 station = A::Pack(PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position);
+
+        std::map<u64, G::Guest> last;
+        std::map<u64, u32> carried; // people in each run's coaches, both ways apart
+        u32 byCoach = 0, onFoot = 0, gone = 0, skied = 0;
+        const auto begins = [&](const G::Guest& guest)
+        {
+            if (guest.Act == G::Activity::Travelling)
+            {
+                const auto run = A::RunAt(guest.Where, config);
+                ASSERT_TRUE(run);
+                EXPECT_EQ(guest.Since, run->Enters()) << "over the edge of the map";
+                ++byCoach;
+                ++carried[2 * run->At];
+                return;
+            }
+            ASSERT_EQ(guest.Act, G::Activity::Walking);
+            EXPECT_EQ(guest.Where, A::Pack(A::HouseOf(guest.Id).At)) << "out of its house";
+            EXPECT_EQ(guest.FromVillage, 1u);
+            ++onFoot;
+        };
+        const auto follows = [&](const G::Guest& before, const G::Guest& after)
+        {
+            const auto place = [&](const G::Guest& guest, bool end) -> u64
+            {
+                switch (guest.Act)
+                {
+                    case G::Activity::Travelling:
+                        return stop;
+                    case G::Activity::Walking:
+                        return end ? guest.Destination : guest.Where;
+                    case G::Activity::Waiting:
+                        return guest.Where;
+                    case G::Activity::Brought:
+                        return end ? stop : guest.Where;
+                    default:
+                        return guest.Home == resort.Bottom ? station : 0;
+                }
+            };
+            const bool mountain = before.About == G::Errand::None, still = after.About == G::Errand::None;
+            if (mountain && still)
+            {
+                skied += after.Runs > before.Runs;
+                return;
+            }
+            if (after.Act == G::Activity::Brought)
+            {
+                EXPECT_NE(after.Spot, 0u);
+                EXPECT_EQ(after.Where, after.Spot) << "rescue starts where the guest is";
+                EXPECT_TRUE(after.Destination == station || after.Destination == stop);
+                return;
+            }
+            EXPECT_EQ(place(before, true), place(after, false)) << "guest " << after.Id << " from errand " << static_cast<u32>(before.About) << " to "
+                                                                << static_cast<u32>(after.About);
+        };
+
+        u32 convoys = 0;
+        for (u64 when = Clock::Now(scene) + 60; when <= At(23, 0); when += 60)
+        {
+            // The coaches that enter in this minute, as the picture draws them before it has run.
+            const auto enters = A::NextEntering(when - 60, config);
+            const bool now = enters && enters->Enters() == when - 60;
+            const u32 drawn = now ? std::max(1u, G::CoachesNeeded(guests, config, *enters)) : 0;
+            ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, when));
+            if (now)
+            {
+                const auto sent = std::ranges::find(guests.Coaches, enters->At, &G::CoachRun::At);
+                EXPECT_EQ(sent != guests.Coaches.end() ? std::max(1u, sent->Coaches) : 1u, drawn) << "a coach appears or vanishes on the road";
+                convoys += drawn > 1;
+            }
+            // Whoever is new has not acted yet: its record is the one it began with, unless
+            // the tick it came in already saw it act.
+            std::map<u64, std::vector<G::Guest>> acts;
+            for (const auto& act : guests.Acts)
+                acts[act.After.Id].push_back(act.After);
+            guests.Acts.Reset();
+            for (const auto& guest : guests.Present)
+            {
+                if (last.contains(guest.Id))
+                    continue;
+                ASSERT_FALSE(acts.contains(guest.Id)) << "nobody comes and acts within one minute";
+                ASSERT_NO_FATAL_FAILURE(begins(guest));
+                last.emplace(guest.Id, guest);
+            }
+            for (const auto& [id, steps] : acts)
+            {
+                for (const auto& guest : steps)
+                {
+                    auto& before = last.at(id);
+                    if (guest.Act != G::Activity::Departed)
+                    {
+                        follows(before, guest);
+                        if (guest.Act == G::Activity::Travelling)
+                            ++carried[2 * guest.Where + 1];
+                        before = guest;
+                        continue;
+                    }
+                    ++gone;
+                    if (before.Act == G::Activity::Travelling)
+                        EXPECT_EQ(before.WakeAt, A::RunAt(before.Where, config)->Gone()) << "over the edge of the map";
+                    else
+                    {
+                        EXPECT_EQ(before.Act, G::Activity::Walking);
+                        EXPECT_EQ(before.Destination, A::Pack(A::HouseOf(id).At)) << "into its house";
+                    }
+                    before = guest;
+                }
+            }
+            // Seats for everybody, in the coaches that are on the map.
+            for (const auto& run : guests.Coaches)
+            {
+                if (run.Coaches > 0)
+                    EXPECT_LE(std::max(run.In, run.Out), run.Coaches * A::Tuning::kCoachSeats);
+            }
+        }
+        EXPECT_GT(convoys, 0u) << "one run at least needs more than one coach";
+        EXPECT_GT(byCoach, 50u);
+        EXPECT_GT(onFoot, 30u);
+        EXPECT_GT(skied, 500u);
+        EXPECT_EQ(gone, byCoach + onFoot);
+        EXPECT_EQ(guests.ArrivedToday, byCoach + onFoot);
+        EXPECT_EQ(G::CensusOf(guests).Present, 0u) << "everybody is home at eleven";
+        EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::Recovered)], 0u);
+        u32 fullest = 0;
+        u64 when = 0;
+        for (const auto& [key, people] : carried)
+        {
+            if (key % 2 == 1 && people > fullest)
+            {
+                fullest = people;
+                when = key / 2;
+            }
+        }
+        EXPECT_TRUE(A::RunAt(when, config)) << "people leave with a run of the timetable";
+        EXPECT_GE(when, At(9)) << "nobody leaves before the lifts have run a while";
+        RecordProperty("by_coach", static_cast<int>(byCoach));
+        RecordProperty("on_foot", static_cast<int>(onFoot));
+        RecordProperty("evening_passengers", static_cast<int>(fullest));
+    }
+
+    // Whoever is still on the mountain late at night is fetched and driven home before midnight.
+    TEST(KestrelArrival, StragglersAreFetchedAndLeaveByCoach)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(20)));
+        auto& guests = G::Ensure(scene);
+        ASSERT_EQ(G::CensusOf(guests).Present, 0u);
+        const u64 stop = A::Pack(A::Places::kStop);
+        const u64 station = A::Pack(PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position);
+        const CalendarConfig config = Clock::ConfigOf(*Clock::Find(scene));
+        const u64 fallSpot = A::Pack(Beside(-100, -300));
+        G::Guest guest;
+        guest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
+        guest.Home = guest.Where = resort.Bottom;
+        guest.Skill = 500;
+        guest.Mood = 500;
+        guest.StaminaSeconds = 9'000;
+        guest.Since = At(20);
+        guest.WakeAt = At(23, 50); // a decision that never comes in time
+        guest.Spot = fallSpot;
+        guests.Present.Add(guest);
+        ++guests.ArrivedToday;
+        G::Recount(guests);
+        guests.RecordActs = true;
+        guests.Acts.Reset();
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(22, 31)));
+        const auto* fetched = Known(scene, guest.Id);
+        ASSERT_TRUE(fetched);
+        EXPECT_EQ(fetched->Act, G::Activity::Brought);
+        EXPECT_EQ(fetched->Leaving, G::Departure::Recovered);
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(23, 59)));
+        EXPECT_EQ(G::CensusOf(guests).Present, 0u);
+        EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::Recovered)], 1u);
+        std::vector<G::Guest> steps;
+        for (const auto& act : guests.Acts)
+        {
+            if (act.After.Id == guest.Id)
+                steps.push_back(act.After);
+        }
+        ASSERT_EQ(steps.size(), 4u) << "Brought -> Waiting -> Travelling -> Departed";
+        EXPECT_EQ(steps[0].Act, G::Activity::Brought);
+        EXPECT_EQ(steps[0].Where, fallSpot);
+        EXPECT_TRUE(steps[0].Destination == station || steps[0].Destination == stop);
+        EXPECT_EQ(steps[1].Act, G::Activity::Waiting);
+        EXPECT_EQ(steps[1].Where, stop);
+        EXPECT_EQ(steps[1].About, G::Errand::Coach);
+        EXPECT_EQ(steps[2].Act, G::Activity::Travelling);
+        EXPECT_EQ(steps[2].Where, steps[1].Destination);
+        ASSERT_TRUE(A::RunAt(steps[2].Where, config));
+        EXPECT_EQ(steps[2].WakeAt, A::RunAt(steps[2].Where, config)->Gone());
+        EXPECT_EQ(steps[3].Act, G::Activity::Departed);
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, kSecondsPerDay));
+        EXPECT_EQ(guests.RecoveredOvernight, 0u) << "nobody is left to vanish at midnight";
+    }
+
+    // The ski patrol brings somebody hurt to the end of its run (#1857); from there a sled goes on
+    // to the coach stop, and the guest leaves the valley by coach.
+    TEST(KestrelArrival, WhoeverThePatrolBringsDownGoesOnToTheCoach)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open(/*withPatrol=*/true));
+        auto& scene = *resort.World;
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(10)));
+        auto& guests = G::Ensure(scene);
+        const auto run = [&]() -> u64
+        {
+            for (const auto& guest : guests.Present)
+            {
+                if (guest.Act == G::Activity::Skiing && guest.Day.Injured == 0 && guest.WakeAt > Clock::Now(scene) + 30)
+                    return guest.Where;
+            }
+            return 0;
+        };
+        for (u64 when = At(10); run() == 0 && when < At(12); when += 60)
+            ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, when + 60));
+        ASSERT_NE(run(), 0u);
+        // Under the pointer everybody on the way says what they are about, and so does who leads the sled.
+        u32 onTheWay = 0;
+        for (const auto& guest : guests.Present)
+        {
+            if (guest.About == G::Errand::None || guest.Act == G::Activity::Departed)
+                continue;
+            const std::string words = PeopleAt::Describe(scene, guest.Id & ~Lifts::kGuestRiderBit);
+            EXPECT_FALSE(words.empty() || words.ends_with("\nOn the way")) << words;
+            ++onTheWay;
+        }
+        EXPECT_GT(onTheWay, 0u) << "control: somebody is on the way";
+        EXPECT_EQ(PeopleAt::Describe(scene, GC::kHelperMember | 1), "Rescuer\nLeads the sled to the coach");
+        guests.RecordActs = true;
+        guests.Acts.Reset();
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, G::kInjureSkierCommand, G::InjureSkierCommand{ run() }));
+        const auto hurt = std::ranges::find_if(guests.Present, [](const G::Guest& guest)
+                                               { return guest.Day.Injured != 0; });
+        ASSERT_NE(hurt, guests.Present.end());
+        const u64 id = hurt->Id;
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(14)));
+        std::vector<G::Guest> steps;
+        for (const auto& act : guests.Acts)
+        {
+            if (act.After.Id == id)
+                steps.push_back(act.After);
+        }
+        ASSERT_EQ(steps.size(), 5u) << "down -> brought -> waiting -> in the coach -> gone";
+        EXPECT_EQ(steps[0].Day.Injured, G::kDown);
+        const auto* end = &PisteNetwork::Find(scene)->GetNodes().at(steps[0].Destination);
+        EXPECT_EQ(steps[1].Act, G::Activity::Brought);
+        EXPECT_EQ(steps[1].Where, A::Pack(end->Position)) << "from the end of the run it fell on";
+        EXPECT_EQ(steps[1].Day.Injured, 0u);
+        EXPECT_EQ(steps[1].Leaving, G::Departure::Injured);
+        EXPECT_EQ(steps[2].Act, G::Activity::Waiting);
+        EXPECT_EQ(steps[2].Where, A::Pack(A::Places::kStop));
+        EXPECT_EQ(steps[3].Act, G::Activity::Travelling);
+        EXPECT_EQ(steps[4].Act, G::Activity::Departed);
+        EXPECT_GE(guests.LeftToday[static_cast<u32>(G::Departure::Injured)], 1u);
+    }
+
+    TEST(KestrelArrival, ASaveOnTheWayInAndOnTheWayOutGoesOnTheSame)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        u32 totalWalking = 0;
+        // 08:32: the 08:35 inbound coach is on the road (entered 08:30) and villagers are walking.
+        // Then the first coach from noon on that has left with somebody in it.
+        const auto rides = [&](const G::Guest& guest)
+        { return guest.Act == G::Activity::Travelling && guest.About == G::Errand::Coach; };
+        for (const bool out : { false, true })
+        {
+            SCOPED_TRACE(out ? "out" : "in");
+            u64 when = out ? At(12) : At(8, 32);
+            ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, when));
+            for (; out && when < At(18) && std::ranges::none_of(G::Find(scene)->Present, rides); when += 60)
+                ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, when + 60));
+            const auto& guests = *G::Find(scene);
+            const auto census = G::CensusOf(guests);
+            ASSERT_GT(census.OnTheWay, 0u);
+            EXPECT_EQ(census.OnTheWay, G::CountGuests(guests).OnTheWay);
+            u32 travelling = 0, walking = 0;
+            for (const auto& guest : guests.Present)
+            {
+                travelling += guest.Act == G::Activity::Travelling;
+                walking += guest.Act == G::Activity::Walking;
+            }
+            ASSERT_GT(travelling, 0u) << "checkpoint must exercise a moving coach";
+            totalWalking += walking;
+            auto restored = Scene::Create();
+            restored->SetRenderingEnabled(false);
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, SaveGameSerializer::CaptureSceneState(scene)));
+            ASSERT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(scene));
+            Clock::Find(*restored)->StepBudgetMicroseconds = 0;
+            ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*restored, when + 40 * 60));
+            ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, when + 40 * 60));
+            EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(scene));
+        }
+        EXPECT_GT(totalWalking, 0u) << "checkpoints must also exercise a guest walking";
+    }
+
+    // The first minute after a load already knows that guests decide to come before the lifts open.
+    TEST(KestrelArrival, ASaveFromBeforeTheFirstGuestDecidesGoesOnTheSame)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(7, 45)));
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, SaveGameSerializer::CaptureSceneState(scene)));
+        Clock::Find(*restored)->StepBudgetMicroseconds = 0;
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*restored, At(8, 20)));
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(8, 20)));
+        EXPECT_GT(G::CensusOf(*G::Find(scene)).OnTheWay, 0u);
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(scene));
+    }
+
+    // The lift can be built away under those who wait for it to open: they walk home, and nobody fetches them.
+    TEST(KestrelArrival, WhoeverWaitsAtALiftThatGoesTurnsBackOnFoot)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(8, 28)));
+        std::vector<u64> waiting;
+        for (const auto& guest : G::Find(scene)->Present)
+        {
+            if (guest.About == G::Errand::Opening)
+                waiting.push_back(guest.Id);
+        }
+        ASSERT_FALSE(waiting.empty());
+        // The piste first: it ends at the lift.
+        const auto& records = Construction::Find(scene)->Records;
+        for (const u64 object : { records[1].Id, records[0].Id })
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kDemolish, Construction::ObjectCommand{ object }));
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(8, 31)));
+        for (const u64 id : waiting)
+        {
+            const auto* guest = Known(scene, id);
+            ASSERT_TRUE(guest);
+            EXPECT_EQ(guest->Act, G::Activity::Walking) << id << " does " << static_cast<u32>(guest->Act) << ", errand " << static_cast<u32>(guest->About);
+            EXPECT_EQ(guest->Leaving, G::Departure::NoTerrain) << id;
+        }
+    }
+
+    // ── The picture ─────────────────────────────────────────────────────────
+
+    // Two coaches full of people stand so far apart that the skis on their shoulders do not cross, nobody in the
+    // sign or the coaches' way, and nobody moves when others come and go. Twelve full coaches still find room.
+    TEST(KestrelArrival, EverybodyAtTheStopHasRoomForTheSkis)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        GC::ProxyWorld world;
+        GC::Refresh(*resort.World, world);
+        const CalendarConfig config = Clock::ConfigOf(*Clock::Find(*resort.World));
+        KestrelGuestsComponent guests;
+        const auto come = [&](u64 first, u32 count, u64 step)
+        {
+            for (u32 i = 0; i < count; ++i)
+            {
+                G::Guest guest;
+                guest.Id = Lifts::kGuestRiderBit | (first + i * step);
+                guest.Act = G::Activity::Waiting;
+                guest.About = G::Errand::Coach;
+                guest.Where = A::Pack(A::Places::kStop);
+                guest.Destination = At(16, 40);
+                guest.Since = At(16, 0);
+                guest.WakeAt = At(16, 40);
+                guests.Present.Add(guest);
+            }
+        };
+        const auto stand = [&]
+        {
+            ValleyVisuals::GiveSpots(world.Valley, &guests);
+            std::map<u64, glm::vec3> places;
+            for (const auto& guest : guests.Present)
+            {
+                const auto figure = ValleyVisuals::Person(world.Valley, guest, static_cast<f64>(At(16, 10)), { .From = static_cast<f64>(guest.Since), .AtOnce = true, .Calendar = config });
+                if (figure)
+                    places.emplace(guest.Id, figure->At.Position);
+            }
+            return places;
+        };
+        const auto closest = [&](const std::map<u64, glm::vec3>& places)
+        {
+            f32 least = std::numeric_limits<f32>::max();
+            for (auto a = places.begin(); a != places.end(); ++a)
+            {
+                EXPECT_GT(glm::distance(glm::vec2(a->second.x, a->second.z), glm::vec2(world.Valley.Circle.x, world.Valley.Circle.z)), 14.0f);
+                for (auto b = std::next(a); b != places.end(); ++b)
+                    least = std::min(least, glm::distance(a->second, b->second));
+            }
+            return least;
+        };
+        come(1'000, 29, 1);
+        come(5'003, 29, 251);
+        const auto first = stand();
+        ASSERT_EQ(first.size(), 58u);
+        EXPECT_GT(closest(first), 1.95f);
+
+        while (guests.Present.Num() > 40)
+            guests.Present.RemoveAt(0);
+        come(90'000, 30, 7);
+        const auto then = stand();
+        ASSERT_EQ(then.size(), 70u);
+        EXPECT_GT(closest(then), 1.95f);
+        for (const auto& [id, place] : then)
+        {
+            if (const auto before = first.find(id); before != first.end())
+                EXPECT_LT(glm::distance(before->second, place), 0.001f);
+        }
+
+        come(200'000, 278, 3);
+        const auto many = stand();
+        ASSERT_EQ(many.size(), 348u);
+        EXPECT_GT(closest(many), 0.8f);
+
+        // Who left with a coach, or is still on the road in one, has none; the records stay for the day.
+        for (i32 i = 0; i < guests.Present.Num(); ++i)
+            guests.Present[i].Act = i % 2 ? G::Activity::Departed : G::Activity::Travelling;
+        stand();
+        EXPECT_TRUE(world.Valley.StandsOn.empty());
+    }
+
+    // Whoever comes to the stop in the last seconds and has a seat in the last of ten coaches gets into the front
+    // one instead, from its place on the stop. It is not suddenly beside the coach. And how skis are carried.
+    TEST(KestrelArrival, WhoeverIsLateTakesTheFrontCoachAndSkisAreCarriedToTheLift)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        GC::ProxyWorld world;
+        GC::Refresh(scene, world);
+        const CalendarConfig config = Clock::ConfigOf(*Clock::Find(scene));
+        const auto run = A::NextLeaving(At(16, 40), config);
+        ASSERT_TRUE(run);
+        KestrelGuestsComponent guests;
+        guests.Coaches.Add(G::CoachRun{ run->At, 0, 290, 10 });
+        G::Guest guest;
+        guest.Id = Lifts::kGuestRiderBit | 1'000;
+        while (guest.Id % 10 != 9) // its seat is in the last coach
+            ++guest.Id;
+        guest.Act = G::Activity::Waiting;
+        guest.About = G::Errand::Coach;
+        guest.Where = A::Pack(A::Places::kStop);
+        guest.Destination = run->At;
+        guest.Since = run->Leaves - A::Tuning::kBoardSeconds;
+        guest.WakeAt = run->Leaves;
+        TArray<ValleyVisuals::Coach> coaches;
+        std::optional<glm::vec3> before;
+        f32 farthest = 0.0f, goes = 0.0f;
+        for (f64 now = static_cast<f64>(guest.Since); now < static_cast<f64>(run->Leaves); now += 0.1)
+        {
+            ValleyVisuals::PlaceCoaches(world.Valley, &guests, config, now, coaches);
+            ASSERT_EQ(coaches.Num(), 10);
+            const auto figure = ValleyVisuals::Person(world.Valley, guest, now, { .From = static_cast<f64>(guest.Since), .AtOnce = true, .Coaches = std::span<const ValleyVisuals::Coach>(coaches.GetData(), static_cast<sizet>(coaches.Num())), .Calendar = config });
+            if (!figure)
+                break;
+            if (before)
+            {
+                farthest = std::max(farthest, glm::distance(*before, figure->At.Position));
+                goes += glm::distance(*before, figure->At.Position);
+            }
+            before = figure->At.Position;
+        }
+        ASSERT_TRUE(before);
+        EXPECT_GT(goes, 12.0f);
+        EXPECT_LT(farthest, 0.35f) << "in a tenth of a second";
+        EXPECT_LT(glm::distance(*before, coaches[0].At.Position), 6.0f) << "gets in";
+
+        // The owner's order (#2209): out of the coach on foot, the skis from its back onto the shoulder, carried to
+        // the lift, and put on there. In the evening the same backwards.
+        using ValleyVisuals::Look;
+        const auto looks = [&](const G::Guest& who, const std::optional<ValleyVisuals::Spot>& station)
+        {
+            std::vector<Look> order;
+            for (f64 now = static_cast<f64>(who.Since); now < static_cast<f64>(who.WakeAt); now += 0.1)
+            {
+                ValleyVisuals::PlaceCoaches(world.Valley, &guests, config, now, coaches);
+                const auto figure = ValleyVisuals::Person(world.Valley, who, now, { .From = static_cast<f64>(who.Since), .AtOnce = true, .Coaches = std::span<const ValleyVisuals::Coach>(coaches.GetData(), static_cast<sizet>(coaches.Num())), .Calendar = config, .Station = station });
+                if (figure && (order.empty() || order.back() != figure->Pose))
+                    order.push_back(figure->Pose);
+            }
+            return order;
+        };
+        const auto morning = A::RunAt(At(8, 35), config);
+        ASSERT_TRUE(morning);
+        guests.Coaches.Reset();
+        guests.Coaches.Add(G::CoachRun{ morning->At, 29, 0, 1 });
+        G::Guest arrives = guest;
+        arrives.About = G::Errand::Skis;
+        arrives.Destination = 0;
+        arrives.Since = morning->At + 20;
+        arrives.WakeAt = arrives.Since + A::Tuning::kSkisSeconds;
+        EXPECT_EQ(looks(arrives, std::nullopt), (std::vector{ Look::OnFoot, Look::TakeSkis, Look::Walk, Look::Carry }));
+
+        arrives.Act = G::Activity::Walking;
+        arrives.About = G::Errand::Station;
+        arrives.Home = resort.Bottom;
+        const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
+        arrives.Destination = A::Pack(station);
+        arrives.Since = arrives.WakeAt;
+        arrives.WakeAt = arrives.Since + *A::WalkSeconds(*world.Valley.Valley, A::Places::kStop, station);
+        ValleyVisuals::LayWay(scene, world.Valley, arrives);
+        const glm::vec2 lift = glm::vec2(static_cast<f32>(station.X), static_cast<f32>(station.Z)) * 0.01f;
+        const ValleyVisuals::Spot there{ { lift.x, world.Valley.Platform.Position.y, lift.y }, 0.0f };
+        const auto in = looks(arrives, there);
+        ASSERT_GE(in.size(), 2u);
+        EXPECT_EQ(in.back(), Look::PutOnSkis);
+        EXPECT_TRUE(std::ranges::find(in, Look::Stand) == in.end() && std::ranges::find(in, Look::Walk) != in.end()) << "carries them all the way";
+
+        std::swap(arrives.Where, arrives.Destination);
+        arrives.About = G::Errand::Home;
+        ValleyVisuals::LayWay(scene, world.Valley, arrives);
+        const auto home = looks(arrives, there);
+        ASSERT_GE(home.size(), 2u);
+        EXPECT_EQ(home.front(), Look::PutOnSkis) << "backwards: off";
+        EXPECT_TRUE(std::ranges::find(home, Look::Stand) == home.end());
+
+        guests.Coaches.Reset();
+        guests.Coaches.Add(G::CoachRun{ run->At, 0, 29, 1 });
+        G::Guest leaves = guest;
+        leaves.Since = run->At;
+        EXPECT_EQ(looks(leaves, std::nullopt), (std::vector{ Look::Carry, Look::Walk, Look::TakeSkis, Look::OnFoot }));
+    }
+
+    // On a quiet day nobody waits at the lift: whoever walks up to it takes the next carrier from the place where the
+    // skis were put on, and does not jump part of the way there.
+    TEST(KestrelArrival, WhoeverWalksUpToAnEmptyLiftSkisOnToTheCarrier)
+    {
+        constexpr f32 kStep = 0.1f;
+        u32 watched = 0;
+        f32 unseen = 0.0f; // control: the longest step of somebody the picture takes for new at the lift
+        // Who would jump depends on when the next carrier comes: watched until one would have, three at least.
+        const auto enough = [&]
+        { return watched >= 12 || (watched >= 3 && unseen > GC::kWatchMetresPerSecond * kStep); };
+        // The dearer the pass, the fewer come: about 90 on this day. Two prices, should the demand change a little.
+        for (const i64 price : { 1'700, 1'850 })
+        {
+            if (enough())
+                break;
+            SCOPED_TRACE(std::format("day pass {}", price));
+            Resort resort;
+            ASSERT_NO_FATAL_FAILURE(resort.Open());
+            auto& scene = *resort.World;
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Economy::kSetPassPriceCommand, Economy::SetPassPriceCommand{ ContentRef::FromId("kestrel.pass.day_pass"), price }));
+            // Somebody who gets there within the next minute, with nobody at the lift.
+            const auto next = [&]() -> const G::Guest*
+            {
+                // Looked up each time: the scene moves its components.
+                const auto* lifts = Lifts::Find(std::as_const(scene));
+                const auto* guests = G::Find(std::as_const(scene));
+                if (!guests || !lifts || lifts->Operated.IsEmpty() || lifts->Operated[0].QueueLength() != 0)
+                    return nullptr;
+                for (const auto& guest : guests->Present)
+                {
+                    if (guest.Act == G::Activity::Walking && guest.About == G::Errand::Station && guest.WakeAt > Clock::Now(scene) + 5 && guest.WakeAt <= Clock::Now(scene) + 65)
+                        return &guest;
+                }
+                return nullptr;
+            };
+            for (u64 when = At(9, 1); !enough() && when < At(16); when = Clock::Now(scene) / 60 * 60 + 60)
+            {
+                ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, when));
+                const auto* found = next();
+                if (!found)
+                    continue;
+                const u64 id = found->Id, arrives = found->WakeAt;
+                SCOPED_TRACE(std::format("guest {} at {}", id & ~Lifts::kGuestRiderBit, arrives));
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
+                GC::ProxyWorld world;
+                world.Watching = true;
+                world.Cableways.Joining = &world.Ahead.Joining;
+                world.Cableways.ForecastSeconds = 20.0;
+                std::array<GC::BodyClips, GC::kMaxBodies> clips{};
+                for (auto& body : clips)
+                    body.Duration.fill(1.0f);
+                GC::Frame previous, frame, previousNew, asNew;
+                std::optional<glm::vec3> before, beforeNew;
+                bool queued = false;
+                f32 longest = 0.0f;
+                for (u32 i = 0; i < 4'000 && GC::PresentationSeconds(scene) < static_cast<f64>(arrives + 100); ++i) // past the end of its tick
+                {
+                    scene.OnUpdateRuntime(Timestep{ kStep });
+                    const f64 now = GC::PresentationSeconds(scene);
+                    LookAhead::Refresh(scene, world.Ahead);
+                    LiftVisuals::Present(scene, world.Cableways, now, false);
+                    GC::Refresh(scene, world);
+                    (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
+                    const auto placeIn = [&](const GC::Frame& shown) -> std::optional<glm::vec3>
+                    {
+                        for (const auto& body : shown.Members)
+                        {
+                            for (const auto& member : body)
+                            {
+                                if (member.StableID == (id & ~Lifts::kGuestRiderBit))
+                                    return scene.RebasedToAbsolute(glm::vec3(member.Transform[3]));
+                            }
+                        }
+                        return std::nullopt;
+                    };
+                    const auto at = placeIn(frame);
+                    // The same instant once more, as it was before Came::Walked.
+                    std::vector<LookAhead::Came*> walked;
+                    if (const auto arrival = world.Ahead.Arrivals.find(id); arrival != world.Ahead.Arrivals.end() && arrival->second.From == LookAhead::Came::Walked)
+                        walked.push_back(&arrival->second.From);
+                    for (auto& act : world.Ahead.Acts)
+                    {
+                        if (act.After.Id == id && act.From == LookAhead::Came::Walked)
+                            walked.push_back(&act.From);
+                    }
+                    for (auto* came : walked)
+                        *came = LookAhead::Came::Other;
+                    (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previousNew, asNew);
+                    for (auto* came : walked)
+                        *came = LookAhead::Came::Walked;
+                    const auto there = placeIn(asNew);
+                    if (there && beforeNew)
+                        longest = std::max(longest, glm::distance(*there, *beforeNew));
+                    beforeNew = there;
+                    std::swap(previousNew, asNew);
+                    ASSERT_TRUE(at) << "gone at " << now;
+                    if (before)
+                        ASSERT_LT(glm::distance(*at, *before), GC::kWatchMetresPerSecond * kStep) << "jumps at " << now << DoesWhat(scene, world, id & ~Lifts::kGuestRiderBit);
+                    before = at;
+                    const auto* guest = Known(scene, id);
+                    queued |= guest && guest->Act == G::Activity::WithLift;
+                    std::swap(previous, frame);
+                }
+                EXPECT_TRUE(queued) << "control: it took the lift";
+                ++watched;
+                unseen = std::max(unseen, longest);
+                std::cout << "[Arrival] guest " << (id & ~Lifts::kGuestRiderBit) << " at " << arrives << ": taken for new, a step of " << longest << " m\n";
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 }));
+            }
+            const auto* came = G::Find(std::as_const(scene));
+            std::cout << "[Arrival] day pass " << price << ": " << (came ? came->Present.Num() : 0) << " guests, " << watched << " watched at an empty lift\n";
+        }
+        EXPECT_GE(watched, 3u) << "control: somebody walked up to an empty lift";
+        EXPECT_GT(unseen, GC::kWatchMetresPerSecond * kStep) << "control: they jump when the picture takes them for new";
+    }
+
+    // Acceptance: never on or off the screen in one frame. At the watch speed, over the
+    // coach in the morning and one in the afternoon, whoever is drawn for the first time or the last is at
+    // a coach's door, in a house or in a hut, and nobody jumps in between.
+    // The resort has a ski patrol, as every new game has. A lab without one may move somebody who
+    // is hurt on a run of a few seconds from where they fell to the run's end (guests.md).
+    TEST(KestrelArrival, NobodyAppearsOrVanishesInTheOpen)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open(/*withPatrol=*/true));
+        auto& scene = *resort.World;
+        constexpr f32 kStep = 0.2f;
+        u32 appeared = 0, vanished = 0, coaches = 0;
+        for (const auto& [from, to] : { std::pair{ At(8, 30), At(8, 52) }, std::pair{ At(14, 28), At(14, 50) } })
+        {
+            SCOPED_TRACE(from);
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 }));
+            ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, from));
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
+            GC::ProxyWorld world;
+            world.Watching = true;
+            world.Cableways.Joining = &world.Ahead.Joining;
+            world.Cableways.ForecastSeconds = 20.0;
+            std::array<GC::BodyClips, GC::kMaxBodies> clips{};
+            for (auto& body : clips)
+                body.Duration.fill(1.0f);
+            GC::Frame previous, frame;
+            std::map<u64, glm::vec3> before;
+            std::map<u64, glm::vec3> coachesBefore;
+            bool first = true;
+            for (u32 i = 0; i < 20'000 && Clock::Now(scene) < to; ++i)
+            {
+                scene.OnUpdateRuntime(Timestep{ kStep });
+                const f64 now = GC::PresentationSeconds(scene);
+                LookAhead::Refresh(scene, world.Ahead);
+                LiftVisuals::Present(scene, world.Cableways, now, false);
+                GC::Refresh(scene, world);
+                (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
+                std::map<u64, glm::vec3> places;
+                for (const auto& body : frame.Members)
+                {
+                    for (const auto& member : body)
+                    {
+                        if (member.StableID < GC::kAttendantIds)
+                            places.emplace(member.StableID, scene.RebasedToAbsolute(glm::vec3(member.Transform[3])));
+                    }
+                }
+                const auto hidden = [&](const glm::vec3& at)
+                {
+                    for (const auto& coach : frame.Coaches)
+                    {
+                        if (glm::distance(at, coach.At.Position) < 5.0f)
+                            return true;
+                    }
+                    for (const auto& house : A::Places::kHouses)
+                    {
+                        if (glm::distance(glm::vec2(at.x, at.z), glm::vec2(static_cast<f32>(house.At.X), static_cast<f32>(house.At.Z)) * 0.01f) < 6.0f)
+                            return true;
+                    }
+                    return false;
+                };
+                for (const auto& [id, at] : places)
+                {
+                    for (const auto& coach : frame.Coaches)
+                    {
+                        const glm::vec2 away(at.x - coach.At.Position.x, at.z - coach.At.Position.z), ahead(std::sin(coach.At.Yaw), std::cos(coach.At.Yaw));
+                        const f32 along = glm::dot(away, ahead), left = glm::dot(away, glm::vec2(ahead.y, -ahead.x));
+                        const bool door = left < 0.0f && std::abs(along - 2.1f) < 1.2f;
+                        EXPECT_FALSE(std::abs(left) < 0.95f && std::abs(along) < 4.0f && !door) << "guest " << id << " walks through coach " << coach.Index << " at " << now;
+                    }
+                    const auto was = before.find(id);
+                    if (was != before.end())
+                        EXPECT_LT(glm::distance(at, was->second), GC::kWatchMetresPerSecond * kStep) << "guest " << id << " jumps at " << now << DoesWhat(scene, world, id);
+                    else if (!first)
+                    {
+                        ++appeared;
+                        EXPECT_TRUE(hidden(at)) << "guest " << id << " appears at " << at.x << ", " << at.z << " at " << now;
+                    }
+                }
+                for (const auto& [id, at] : before)
+                {
+                    if (places.contains(id))
+                        continue;
+                    ++vanished;
+                    EXPECT_TRUE(hidden(at)) << "guest " << id << " vanishes at " << at.x << ", " << at.z << " at " << now;
+                }
+                // The coaches themselves come out of the gallery and go back into it.
+                std::map<u64, glm::vec3> shown;
+                for (const auto& coach : frame.Coaches)
+                {
+                    if (!coach.Hidden)
+                        shown.emplace(coach.Run * 16 + coach.Index, coach.At.Position);
+                }
+                const auto inGallery = [&](const glm::vec3& at)
+                { return glm::distance(at, world.Valley.Road.At(0.0f).Position) < 24.0f; };
+                for (const auto& [id, at] : shown)
+                {
+                    if (!coachesBefore.contains(id) && !first)
+                    {
+                        ++coaches;
+                        EXPECT_TRUE(inGallery(at)) << "a coach appears at " << at.x << ", " << at.z;
+                    }
+                }
+                for (const auto& [id, at] : coachesBefore)
+                    EXPECT_TRUE(shown.contains(id) || inGallery(at)) << "a coach vanishes at " << at.x << ", " << at.z;
+                coachesBefore = std::move(shown);
+                before = std::move(places);
+                std::swap(previous, frame);
+                first = false;
+            }
+        }
+        EXPECT_GT(appeared, 10u);
+        EXPECT_GT(vanished, 10u);
+        EXPECT_GT(coaches, 0u);
+    }
+} // namespace Kestrel::Tests

@@ -949,10 +949,11 @@ namespace Kestrel::Tests
         EXPECT_EQ(helper.Body, GuestCrowd::kPatrolBody);
         ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, static_cast<f64>(task.DoneAt), 0.0f, casualty, &task));
         EXPECT_NEAR(casualty.Position.z, 1'000.0f, 8.0f) << "at the foot of the run";
-        EXPECT_EQ(casualty.Pose, GuestCrowd::Clip::Lie);
+        EXPECT_EQ(casualty.Pose, GuestCrowd::Clip::OnSled);
+        EXPECT_LT(casualty.Hold, 0.0f) << "and breathes";
         ASSERT_TRUE(GuestCrowd::MapRescuer(task, guest, world, static_cast<f64>(task.DoneAt), 0.0f, helper));
         EXPECT_LT(glm::distance(helper.Position, casualty.Position), 4.0f) << "in front of the sled";
-        EXPECT_EQ(helper.Pose, GuestCrowd::Clip::Snowplough);
+        EXPECT_EQ(helper.Pose, GuestCrowd::Clip::Sled);
 
         P::Patroller patroller{ 1, 0, 0 };
         ASSERT_TRUE(GuestCrowd::MapPatroller(patroller, 0, world, 5.0, 0.0f, helper));

@@ -59,7 +59,7 @@ namespace Kestrel::Problems
         inline constexpr u32 kWarningCost = kStarHundredths / 2;
         inline constexpr u32 kNoteCost = kStarHundredths / 10;
         inline constexpr i32 kGuestRows = 3;
-        // Guests who went home hungry, or cold, are a problem from this many on, and from one in
+        // Guests who go home hungry, or cold, are a problem from this many on, and from one in
         // kOneInMany of the day's: a few miss a kitchen that serves the rest (owner, 2026-12-24).
         inline constexpr u64 kManyGuests = 20;
         inline constexpr u64 kOneInMany = 20;
@@ -89,7 +89,7 @@ namespace Kestrel::Problems
         NoAccess, // a lift or piste guests cannot get to
         NoReturn, // no way down leads back to the lift
         ReturnClosed,
-        LiftStopped, // a piste whose lift does not run
+        LiftStopped, // a piste without a round of running lifts
         SweepPending,
         Unswept,
         SkierHurt,
@@ -104,6 +104,7 @@ namespace Kestrel::Problems
         MoneyRunsOut,
         GuestsHungry,
         GuestsCold,
+        WayHeld, // a piste behind another one the patrol has not swept
         Count
     };
 
@@ -151,9 +152,10 @@ namespace Kestrel::Problems
     [[nodiscard]] std::optional<Problem> Of(Guests::FoodStopState state, f32 metres);
     // `held`: guests are kept off until it is swept; `crewless`: the player hires nobody.
     [[nodiscard]] std::optional<Problem> Of(Patrol::SweepState state, bool held, bool crewless, bool liftsOpen);
-    // Cause::Hunger or Cause::Cold: `count` of the day's `arrived` guests went home for it. `served`:
+    // Cause::Hunger or Cause::Cold: `count` of the day's `arrived` guests gave up for it. Some are still on
+    // their way home, so the words are not in the past. `served`:
     // a kitchen sold meals today, so there is one and they did not get to it.
-    [[nodiscard]] std::optional<Problem> OfGoneHome(Reputation::Cause cause, u64 count, u64 arrived, bool served);
+    [[nodiscard]] std::optional<Problem> OfGoingHome(Reputation::Cause cause, u64 count, u64 arrived, bool served);
     // Cash is in minor units.
     [[nodiscard]] std::optional<Problem> OfMoney(Ledger::Money cash, Economy::DistressStage stage);
 

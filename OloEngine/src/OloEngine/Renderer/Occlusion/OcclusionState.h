@@ -57,7 +57,7 @@ namespace OloEngine
     {
         bool Culled = false;    // Skip the draw
         bool QueueTest = false; // Add the draw's box to the object's query (culled or not)
-        bool GateOnGPU = false; // The in-flight query covers this draw: let the GPU gate it
+        bool GateOnGPU = false; // Last frame's query covers this draw: let the GPU gate it
     };
 
     [[nodiscard]] inline bool ContainsBounds(const BoundingBox& outer, const BoundingBox& inner)
@@ -113,6 +113,11 @@ namespace OloEngine
     /// mesh, a mesh that entered the frustum, a moved object) is drawn (#1933).
     /// An answer about a box the viewer has entered since is dropped for good: no new
     /// query replaces it from in there, and it says nothing once the viewer is out.
+    ///
+    /// A draw is gated only on the query of the frame before. Mesa's radeonsi calls an
+    /// answer available once the query's buffer is idle, and a gated draw uses that
+    /// buffer: gated on every frame until its answer arrived, a query never got one
+    /// (#2106). The gate would also have discarded draws on an ever older answer.
     [[nodiscard]] inline OcclusionVerdict ResolveOcclusion(OcclusionState& state, u32 frame,
                                                            const OcclusionQueryState& query, const BoundingBox& bounds,
                                                            const BoundingBox& viewer)
@@ -136,7 +141,8 @@ namespace OloEngine
         OcclusionVerdict verdict;
         verdict.Culled = !state.WasVisible && ContainsBounds(query.TestedBounds, bounds);
         verdict.QueueTest = state.TestThisFrame;
-        verdict.GateOnGPU = !verdict.Culled && query.InFlight && query.InFlightFrame >= state.TrackedSinceFrame &&
+        verdict.GateOnGPU = !verdict.Culled && query.InFlight && query.InFlightFrame + 1u == frame &&
+                            query.InFlightFrame >= state.TrackedSinceFrame &&
                             ContainsBounds(query.InFlightBounds, bounds);
         return verdict;
     }

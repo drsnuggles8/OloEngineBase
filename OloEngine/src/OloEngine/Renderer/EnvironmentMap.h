@@ -54,8 +54,8 @@ namespace OloEngine
         // files, though: procedurally generated cubemaps whose pixels change at
         // runtime keep a constant debug path ("Generated Cubemap") with no
         // mtime, so they must still set this false so a stale cache entry can't
-        // be served for freshly-baked content (e.g. ProceduralSky changing sun
-        // direction / turbidity / exposure).
+        // be served for freshly-baked content (e.g. a computed sky whose sun
+        // or haze changed).
         bool UseDiskCache = true;
 
         // A bake repeated while frames run (a time-of-day sky's keyframes,

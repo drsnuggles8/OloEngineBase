@@ -131,6 +131,14 @@ namespace Kestrel::Weather
             }
         }
 
+        // The sky is seen through the air above the resort, not above the sea.
+        void ApplySkyAltitude(Scene& scene, const GeoReference::Frame& geo)
+        {
+            auto skies = scene.GetAllEntitiesWith<ProceduralSkyComponent>();
+            for (const auto entity : skies)
+                skies.get<ProceduralSkyComponent>(entity).m_AltitudeMetres = geo.AbsoluteYToAltitude(0.0f);
+        }
+
         Climate::Conditions PresentationSample(Scene& scene, const KestrelWeatherComponent& weather, const GeoReference::Frame& geo,
                                                const Climate::Conditions& valley)
         {
@@ -171,7 +179,10 @@ namespace Kestrel::Weather
             const KestrelClockComponent* clock = Clock::Find(scene);
             const auto geo = GeoReference::Find(scene);
             if (geo)
+            {
                 ApplyCloudDeck(scene, *geo);
+                ApplySkyAltitude(scene, *geo);
+            }
             if (!weather || !clock || !geo || !weather->Normals || weather->DayStart == kNoWeatherDay)
             {
                 if (views.GetRowCount(kView) != 0)
@@ -493,7 +504,10 @@ namespace Kestrel::Weather
     void RefreshCloudDeck(Scene& scene)
     {
         if (const auto geo = GeoReference::Find(scene))
+        {
             ApplyCloudDeck(scene, *geo);
+            ApplySkyAltitude(scene, *geo);
+        }
     }
 
     Clock::SceneListener ClockListener()

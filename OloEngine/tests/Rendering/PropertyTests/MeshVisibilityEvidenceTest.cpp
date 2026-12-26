@@ -164,6 +164,7 @@ namespace OloEngine::Tests
                 auto& sky = atmosphere.AddComponent<ProceduralSkyComponent>();
                 sky.m_Turbidity = 2.6f;
                 sky.m_SunDiskSize = 1.1f;
+                sky.m_SunStrength = 4.0f;
                 sky.m_IBLIntensity = 0.8f;
                 sky.m_CubemapResolution = 128; // four captures — keep each cheap
             }

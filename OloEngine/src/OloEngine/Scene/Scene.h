@@ -1682,7 +1682,10 @@ namespace OloEngine
         void ProcessScene3DSharedLogic(const glm::mat4& viewMatrix, const glm::mat4& projectionMatrix,
                                        const glm::vec3& cameraPosition,
                                        f32 cameraNearClip, f32 cameraFarClip);
-        void LoadAndRenderSkybox();
+        void LoadAndRenderSkybox(const glm::vec3& cameraPosition);
+        // The camera's height over the world's y = 0, the same for every view of a
+        // physical frame: how much air the clock's sun and sky are seen through.
+        [[nodiscard]] f32 SkyViewerHeight(const glm::vec3& cameraPosition);
         // Override the global IBL when a baked reflection probe contains the
         // camera. Falls through (no-op) when no probe applies, leaving the
         // EnvironmentMapComponent IBL set by LoadAndRenderSkybox in place.
@@ -1947,6 +1950,10 @@ namespace OloEngine
         FString m_PendingSceneLoadSaveSlot;
         int m_StepFrames = 0;
         u64 m_TerrainFrameCounter = 0;
+        // SkyViewerHeight: this physical frame's viewer.
+        bool m_HasSkyViewer = false;
+        u64 m_SkyViewerFrame = 0;
+        f32 m_SkyViewerHeight = 0.0f;
         u64 m_StreamingFrameCounter = 0;
         // Fixed-timestep accumulator for OnUpdateRuntimeFixed: leftover real
         // time (< fixedDt) carried into the next frame. Tick counter increments

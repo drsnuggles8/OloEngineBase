@@ -88,7 +88,8 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/content-definitions.md](guides/content-definitions.md) — a game's gameplay definitions as `.olocontent` data: schemas, stable IDs, the validator's messages and the content fingerprint (#1843).
 - [guides/ambient-sound.md](guides/ambient-sound.md) — ambience beds: levels from agent counts and weather, the bed file, and measuring the mix without a device (#1756).
 - [guides/climate.md](guides/climate.md) — daily weather from monthly station normals, local queries and presentation targets.
-- [guides/time-of-day-sky.md](guides/time-of-day-sky.md) — how a time-of-day sky follows a moving clock without lighting steps: the live sky render, the keyframe bakes, the IBL blend between them and when it bakes.
+- [guides/clear-air-sky.md](guides/clear-air-sky.md) — the day sky computed from the air (#2190): the one strength that sets sun, sky, fog and clouds, the haze, ground and height it depends on, and the tables behind it.
+- [guides/time-of-day-sky.md](guides/time-of-day-sky.md) — how that sky follows a moving clock and the weather: when its cube map is painted again, the keyframe bakes of the ambient light and the blend between them.
 - [guides/native-game-module.md](guides/native-game-module.md) — what goes in a project's native game module versus `OloEngine/`, building with `OLO_GAME_PROJECT`, and the component, system, command and state-view interfaces a module registers (#1731).
 - [guides/headless-game-fixtures.md](guides/headless-game-fixtures.md) — run versioned native game fixtures in OloServer and read the batch report (#1848).
 - [guides/command-traces.md](guides/command-traces.md) — record a game module's commands as a versioned trace and replay it to the same digests at the same simulated instants, in the editor, the console or OloServer (#1849).
