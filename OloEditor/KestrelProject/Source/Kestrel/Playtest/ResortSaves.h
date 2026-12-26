@@ -287,6 +287,16 @@ namespace Kestrel::ResortSaves
         {
             m_Played = 0.0;
         }
+        // Counts `seconds` on a game, paused or not; true when a save is due and the world
+        // `changed` since its last save. An unchanged world is not saved: the count starts again.
+        [[nodiscard]] bool Due(f64 seconds, bool changed)
+        {
+            if (!Played(seconds))
+                return false;
+            if (!changed)
+                Restart();
+            return changed;
+        }
 
       private:
         u32 m_Minutes = 10;

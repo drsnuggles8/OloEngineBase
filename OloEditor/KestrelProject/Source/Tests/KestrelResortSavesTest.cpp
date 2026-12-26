@@ -74,6 +74,12 @@ namespace Kestrel::Tests
         timer.SetMinutes(0);
         EXPECT_FALSE(timer.Enabled());
         EXPECT_FALSE(timer.Played(1.0e6));
+
+        // A world that did not change since its last save is not saved, and waits a whole interval again.
+        ResortSaves::AutoSaveTimer changes;
+        EXPECT_FALSE(changes.Due(600.0, false));
+        EXPECT_FALSE(changes.Due(599.0, true));
+        EXPECT_TRUE(changes.Due(1.0, true));
     }
 
     // The IDs are reserved in the save folder, so these have one of their own.

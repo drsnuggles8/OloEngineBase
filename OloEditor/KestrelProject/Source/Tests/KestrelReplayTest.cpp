@@ -2075,6 +2075,60 @@ namespace Kestrel::Tests
         resumed->OnRuntimeStop();
     }
 
+    // The autosave's minutes run in a pause (#2164), and a paused world is saved only once something
+    // was built, changed or paid since its last save.
+    class KestrelPausedAutosave : public ::testing::Test
+    {
+      protected:
+        void SetUp() override
+        {
+            m_World = PrepareGameFixtureScene(FoundationFixture(), FoundationConfiguration(), kSeed);
+            m_World->OnRuntimeStart();
+            auto* clock = Clock::Find(*m_World);
+            clock->StepBudgetMicroseconds = 8000;
+            ASSERT_EQ(Ledger::ContributeCapital(*Ledger::Find(*m_World), Construction::kBook, { 1950, 1 }, 10'000'000), Ledger::PostingError::None);
+            Submit(*m_World, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
+            Frames(20);
+            clock->Pacing.Speed = 0; // the player pauses
+            Frames(5);
+            m_Resort.StartNew();
+            m_Resort.Loaded(*m_World); // as it was last saved
+        }
+        void TearDown() override
+        {
+            m_World->OnRuntimeStop();
+        }
+        void Frames(const u32 count)
+        {
+            for (u32 i = 0; i < count; ++i, ++m_Frame)
+                EditorFrame(*m_World, m_Frame);
+        }
+        Ref<Scene> m_World;
+        u32 m_Frame = 0;
+        ResortSaves::CurrentResort m_Resort;
+        ResortSaves::AutoSaveTimer m_Timer;
+    };
+
+    TEST_F(KestrelPausedAutosave, AnUntouchedPauseIsNotSaved)
+    {
+        const u64 now = Clock::Now(*m_World);
+        Frames(60);
+        ASSERT_EQ(Clock::Now(*m_World), now) << "the pause let the clock run";
+        EXPECT_FALSE(m_Resort.ChangedSinceSave(*m_World));
+        EXPECT_FALSE(m_Timer.Due(600.0, m_Resort.ChangedSinceSave(*m_World))) << "an untouched pause was saved";
+        EXPECT_FALSE(m_Timer.Due(1.0, m_Resort.ChangedSinceSave(*m_World)));
+    }
+
+    TEST_F(KestrelPausedAutosave, BuildingInAPauseIsSavedAfterTheMinutes)
+    {
+        Submit(*m_World, Construction::kPlace, Hut(60.0f, 30.0f));
+        Frames(20);
+        ASSERT_EQ(Construction::Find(*m_World)->Records.Num(), 1) << "the hut was not built in the pause";
+        EXPECT_TRUE(m_Resort.ChangedSinceSave(*m_World));
+        EXPECT_FALSE(m_Timer.Due(599.0, m_Resort.ChangedSinceSave(*m_World)));
+        EXPECT_TRUE(m_Timer.Due(1.0, m_Resort.ChangedSinceSave(*m_World))) << "what was built in the pause is not autosaved";
+    }
+
     // An autosave in a running game (#2164) only reads the world: the world it was taken from runs on
     // through the same commands to the digests of a twin that was never saved.
     TEST(KestrelSaveResume, AnAutosaveLeavesTheWorldAsAnUnsavedTwinRunsOn)

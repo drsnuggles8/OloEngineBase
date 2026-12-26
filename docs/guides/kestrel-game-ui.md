@@ -76,7 +76,8 @@ key to both: `KestrelKeysScript.EveryKeyIsOnTheKeysPageAndInTheTooltipOfItsContr
 and names the keys that have no control, such as the camera's.
 
 **Autosave** in **Settings > Interface** is `UserSettings` `Interface.AutosaveMinutes`: Off, or every 5, 10
-(the default) or 20 minutes of play. The shell counts the time (`ResortSaves::AutoSaveTimer`) and
+(the default) or 20 minutes on a game, paused or not; only a world that changed since its last save
+is saved. The shell counts the time (`ResortSaves::AutoSaveTimer::Due`) and
 `MenuFlow` autosaves on leaving the game; which files they go to and what the player is told:
 [save-and-resume.md](../../OloEditor/KestrelProject/docs/validation/save-and-resume.md#which-file-a-save-goes-to).
 

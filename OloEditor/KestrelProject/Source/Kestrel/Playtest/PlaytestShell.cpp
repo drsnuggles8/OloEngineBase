@@ -1229,16 +1229,19 @@ namespace Kestrel
             if (session.OnShell && std::exchange(session.SavesSeen, session.SaveNotice.Finished()) != session.SaveNotice.Finished())
                 session.Shell.SavesChanged();
             auto choice = std::exchange(session.LastChoice, Choice::None);
-            // The benchmark's runs are not the player's, and neither is the time in the pause menu.
+            // The benchmark's runs are not the player's. The autosave's minutes run in a pause too, as
+            // many build while paused, but only a world that changed since its last save is saved.
             session.AutoSaves.SetMinutes(UserSettings::Get().Interface.AutosaveMinutes);
             const bool benchmarking = session.Benchmark || session.Shell.BenchmarkActive();
             session.Menu.SetAutosaveOnLeave(session.AutoSaves.Enabled() && !benchmarking);
-            if (session.OnGame && !benchmarking && !session.Menu.IsPaused())
+            if (session.OnGame && !benchmarking)
             {
                 const f64 played = std::min(session.Shell.FrameSeconds(), kLongestPlayedFrame);
-                session.Resort.AddPlayed(played);
+                if (!session.Menu.IsPaused())
+                    session.Resort.AddPlayed(played);
                 // Never while a scene opens, nor in a scripted check, which counts its own saves.
-                if (session.AutoSaves.Played(played) && !session.Opening && !session.Menu.IsScripted() && !session.SaveNotice.Saving())
+                if (session.AutoSaves.Due(played, session.Resort.ChangedSinceSave(running)) && !session.Opening && !session.Menu.IsScripted() &&
+                    !session.SaveNotice.Saving())
                 {
                     session.AutoSaves.Restart();
                     ResortSaves::AutoSave(running, session.Resort, session.SaveNotice);

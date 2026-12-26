@@ -408,6 +408,6 @@ namespace Kestrel
         const std::string label = choices[autosaveAt] == 0 ? std::string("Off") : std::format("Every {} minutes", choices[autosaveAt]);
         if (const i32 step = ui.Stepper("Autosave", label, autosaveAt > 0, autosaveAt + 1 < choices.size()); step != 0)
             m_Edit.Interface.AutosaveMinutes = choices[static_cast<sizet>(static_cast<i32>(autosaveAt) + step)];
-        ui.Note("Three autosaves per resort, the oldest replaced. Also when you leave the game. Not while paused.");
+        ui.Note("Three autosaves per resort, the oldest replaced. Also when you leave the game.");
     }
 } // namespace Kestrel
