@@ -18459,7 +18459,17 @@ namespace OloEngine
                     if (packet)
                     {
                         if (mark)
-                            Renderer3D::SetDecalReceiver(packet, groundUnder(decalTransform));
+                        {
+                            const i32 ground = groundUnder(decalTransform);
+                            Renderer3D::SetDecalReceiver(packet, ground);
+                            Renderer3D::SetDecalLeavesOutPlants(packet, ground);
+                        }
+                        else if (const auto mapped = TerrainOfOverlay(*this, Entity{ entity, this }))
+                        {
+                            // A map of the ground tints a roof but no tree: a crown's faces point
+                            // everywhere, so it came out in flickering patches (#2282).
+                            Renderer3D::SetDecalLeavesOutPlants(packet, static_cast<i32>(std::to_underlying(static_cast<entt::entity>(*mapped))));
+                        }
                         Renderer3D::SubmitDecalPacket(packet);
                     }
                 }

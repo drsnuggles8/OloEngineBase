@@ -23,6 +23,7 @@
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Snow/SnowSurfaceMap.h"
 
 #include <gtest/gtest.h>
 
@@ -180,5 +181,34 @@ namespace Kestrel::Tests
             EXPECT_EQ(C::HasRoofSnow(*loaded, hut), std::optional(millimetres > 0)) << "a loaded save shows the right roof at once";
         }
         EXPECT_FALSE(C::HasRoofSnow(*scene, hut + 1'000)) << "no such building";
+    }
+
+    // A film (docs/guides/play-and-film.md) has no Application. The systems then draw no
+    // building, and the frame hook used to end before the snow: a green valley in January.
+    TEST(KestrelRoofSnow, AFilmHasTheBuildingsAndTheSnowFromItsFirstFrame)
+    {
+        ResetWaterSystems();
+        auto scene = StartScene();
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
+        const auto* module = GameModuleHost::GetActive();
+        module->StartWorld(*scene);
+        auto& clock = Clock::Ensure(*scene);
+        clock.Pacing.Speed = 0;
+        clock.StepBudgetMicroseconds = 0;
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_NO_FATAL_FAILURE(LaySnow(*scene, 200));
+        u64 hut = 0;
+        ASSERT_NO_FATAL_FAILURE(PlaceHut(*scene, hut));
+        const auto digest = StateDigest::Compute(*scene);
+
+        module->PresentFrame(*scene, 1.0f / 60.0f);
+        EXPECT_FALSE(C::HasRoofSnow(*scene, hut)) << "the control: a host with neither a window nor its own time draws nothing";
+        EXPECT_FALSE(scene->GetSnowSurface());
+
+        const GameModuleHost::ScopedFixedHostTime film;
+        module->PresentFrame(*scene, 0.0f);
+        EXPECT_EQ(C::HasRoofSnow(*scene, hut), std::optional(true));
+        EXPECT_TRUE(scene->GetSnowSurface());
+        EXPECT_EQ(StateDigest::Compute(*scene), digest) << "presenting changes no simulation state";
     }
 } // namespace Kestrel::Tests

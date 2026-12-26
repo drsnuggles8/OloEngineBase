@@ -409,12 +409,14 @@ def parse_roster(data: object, path: str = ROSTER_NAME) -> Roster:
     review = data.get("review") or {}
     order = review.get("order") if isinstance(review, dict) else None
     if not isinstance(order, dict):
-        problems.append("review.order must map each provider to the other two, in order")
+        problems.append("review.order must map each provider to its reviewers, in order")
         order = {}
     for provider in PROVIDERS:
         others = order.get(provider)
-        if not isinstance(others, list) or sorted(others) != sorted(p for p in PROVIDERS if p != provider):
-            problems.append(f"review.order.{provider} must list the other two providers")
+        # One of the others may be left out: a provider the owner has no subscription for reviews nothing.
+        if (not isinstance(others, list) or not others or any(p not in PROVIDERS or p == provider for p in others)
+                or len(set(others)) != len(others)):
+            problems.append(f"review.order.{provider} must list one or both of the other providers, each once")
         else:
             roster.review_order[provider] = tuple(others)
     weekly = review.get("claude_weekly_max") if isinstance(review, dict) else None

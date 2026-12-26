@@ -168,6 +168,26 @@ namespace Kestrel.UI
             panel.ShadowColor = Vector4.Zero;
         }
 
+        /// <summary>A button that is part of what it stands on: nothing at rest, a shade under the pointer.</summary>
+        public static void Clear(UIButtonComponent button)
+        {
+            if (button == null)
+                return;
+            Plain(button);
+            button.NormalColor = button.DisabledColor = Vector4.Zero;
+            button.HoveredColor = WithAlpha(KestrelStyle.Accent, 0.16f);
+            button.PressedColor = WithAlpha(KestrelStyle.Accent, 0.28f);
+            button.CornerRadii = Corners(ControlRadius);
+            button.BorderWidth = 0;
+            button.DashedBorder = false;
+            button.DisabledDashed = false;
+            button.Gradient = false;
+            button.ShadowBlur = 0;
+            button.ShadowColor = Vector4.Zero;
+            button.Pill = false;
+            button.Selected = false;
+        }
+
         private static Vector4 Px(Vector4 v) => new Vector4(Px(v.X), Px(v.Y), Px(v.Z), Px(v.W));
 
         // Type scale, in canvas units.

@@ -254,7 +254,12 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | D-25 | Accepted; owner decision 2026-12-22, delivered by #2169 | [D-25](gameplay/time-and-history.md#d-25) |
 | D-26 | Accepted; owner decision 2026-12-22, delivered by #2169 | [D-26](gameplay/snow-and-weather.md#d-26) |
 | D-27 | Accepted; owner decision 2026-12-22, delivered by #2169; weather modes in #2184 | [D-27](gameplay/snow-and-weather.md#d-27) |
-| D-28 | Accepted; owner decision 2026-12-23, delivered by #2169; the exact spot is judged at a playtest | [D-28](gameplay/geography.md#d-28) |
+| D-28 | Accepted; owner decision 2026-12-23, delivered by #2169; the place is replaced by D-32 once #2301 is built | [D-28](gameplay/geography.md#d-28) |
+| D-30 | Accepted as a direction; owner decision 2026-12-25; growth later (#2299) | [D-30](gameplay/geography.md#d-30) |
+| D-31 | Accepted as a direction; owner decision 2026-12-25; later (#2298) | [D-31](gameplay/geography.md#d-31) |
+| D-32 | Accepted; owner decision 2026-12-25; replaces the place in D-28 (#2301) | [D-32](gameplay/geography.md#d-32) |
+| D-33 | Accepted as a direction; owner decision 2026-12-25; later (#2302) | [D-33](gameplay/geography.md#d-33) |
+| D-34 | Accepted; owner decision 2026-12-25, delivered by #2293 | [D-34](gameplay/economy.md#d-34) |
 
 AUD-21 to AUD-28 are owner decisions of 2026-11-28 from the EXP-17 backlog reconciliation, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309).
 
@@ -269,5 +274,7 @@ D-21 to D-24 are owner decisions of 2026-12-22 on how KESTREL is designed and pl
 D-25 is an owner decision of 2026-12-22 on the day a new game starts, recorded [on #2169](https://github.com/drsnuggles8/OloEngineBase/issues/2169#issuecomment-7949361285).
 
 D-26 and D-27 are owner decisions of 2026-12-22 on runs without snow and on every winter being different, recorded [on #2169](https://github.com/drsnuggles8/OloEngineBase/issues/2169#issuecomment-7962347875).
+
+D-30 to D-34 are owner decisions of 2026-12-25 on places, villages, arrival and the number of guests, recorded in [geography.md](gameplay/geography.md#d-30) and [economy.md](gameplay/economy.md#d-34). D-29 belongs to #2209.
 
 Source: [v0.15 register](archive/KESTREL-design-register-v0.15.md) and [v0.4 audit](archive/KESTREL-consistency-audit-v0.4.md).

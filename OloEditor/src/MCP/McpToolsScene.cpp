@@ -27,6 +27,8 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -39,12 +41,24 @@ namespace OloEngine::MCP
 {
     namespace
     {
+        // Which scene object is active: Play runs a copy and Stop returns to the edited one, under the
+        // same name. A client that checked one gives it to olo_entity_set_field (expectSceneInstance),
+        // which refuses to write into another, in the same main-thread job as the write.
+        std::string SceneInstanceToken(const Scene& scene)
+        {
+            return std::to_string(reinterpret_cast<std::uintptr_t>(&scene));
+        }
+
         // ---- olo_scene_summary (main-marshaled) --------------------------------
         // Reads the active Scene + EnTT registry, which are NOT thread-safe, so the
         // read is marshaled onto the game thread and returns a consistent snapshot.
-        ToolResult Handle_SceneSummary(IAutomationHost& host, const Json& /*arguments*/)
+        ToolResult Handle_SceneSummary(IAutomationHost& host, const Json& arguments)
         {
-            Json summary = host.MarshalRead([&host]() -> Json
+            // The absolute path names the machine's folders, often the account: only for a caller that
+            // asks for it (the film tool), not in every summary a script copies into its output.
+            const bool withProjectFile = arguments.contains("includeProjectFile") && arguments["includeProjectFile"].is_boolean() &&
+                                         arguments["includeProjectFile"].get<bool>();
+            Json summary = host.MarshalRead([&host, withProjectFile]() -> Json
                                             {
                 Json j;
                 const Ref<Scene> scene = host.Context().GetActiveScene
@@ -54,9 +68,14 @@ namespace OloEngine::MCP
 
                 j["hasActiveScene"] = static_cast<bool>(scene);
                 j["isPlaying"] = isPlaying;
+                if (withProjectFile && Project::GetActive() && !Project::GetProjectFile().empty())
+                    j["projectFile"] = std::filesystem::absolute(Project::GetProjectFile()).lexically_normal().generic_string();
                 if (scene)
                 {
                     j["name"] = scene->GetName();
+                    j["sceneInstance"] = SceneInstanceToken(*scene);
+                    const glm::vec3& origin = scene->GetWorldOrigin();
+                    j["worldOrigin"] = { origin.x, origin.y, origin.z };
                     j["isPaused"] = scene->IsPaused();
                     // Every entity carries an IDComponent, so this view's size is the
                     // entity count without walking individual archetypes.
@@ -89,6 +108,8 @@ namespace OloEngine::MCP
                 }
                 facts.HasActiveScene = true;
                 facts.SimulationTick = scene->GetSimulationTick();
+                if (const auto* module = GameModuleHost::GetActive(); module && module->GetReplayHooks())
+                    facts.Instant = module->GetReplayHooks()->Instant(*scene);
                 facts.Digest = GameModuleHost::ComputeActiveStateDigest(*scene, &facts.Reason);
                 return GameStateDigestTool::ToJson(facts); });
             return ToolResult::Structured(payload);
@@ -363,13 +384,24 @@ namespace OloEngine::MCP
             if (const auto error = GenericFieldWrite::ParseArgs(args, entityUuid, component, field, value))
                 return ToolResult::Error(*error);
 
-            const Json result = host.MarshalRead([&host, entityUuid, component, field, value]() -> Json
+            std::optional<std::string> expectedScene;
+            if (args.contains("expectSceneInstance"))
+            {
+                if (!args["expectSceneInstance"].is_string() || args["expectSceneInstance"].get<std::string>().empty())
+                    return ToolResult::Error("expectSceneInstance is the sceneInstance string olo_scene_summary returned.");
+                expectedScene = args["expectSceneInstance"].get<std::string>();
+            }
+
+            const Json result = host.MarshalRead([&host, entityUuid, component, field, value, expectedScene]() -> Json
                                                  {
                 const Ref<Scene> scene = host.Context().GetActiveScene
                                              ? host.Context().GetActiveScene()
                                              : nullptr;
                 if (!scene)
                     return Json{ { "__error", "No active scene." } };
+                if (expectedScene && SceneInstanceToken(*scene) != *expectedScene)
+                    return Json{ { "__error", "The active scene is not the one expected (expectSceneInstance): Play started or stopped, or "
+                                              "another scene was opened. Nothing was written." } };
 
                 const bool isPlaying = host.Context().IsPlaying && host.Context().IsPlaying();
                 if (isPlaying)
@@ -929,15 +961,21 @@ namespace OloEngine::MCP
             tool.Annotations = ReadOnlyAnnotations();
             tool.Description =
                 "Summarise the active scene currently open in the editor: its name, whether the game "
-                "is playing or paused, whether a scene is loaded, and the total entity count. Read "
+                "is playing or paused, whether a scene is loaded, the total entity count, the floating world "
+                "origin and, when asked for, the open project's file. Read "
                 "directly from the live ECS on the editor's main thread (a consistent frame snapshot).";
-            tool.InputSchema = Schema::EmptyObject();
+            tool.InputSchema = Schema::Object()
+                                   .Prop("includeProjectFile", Schema::Bool().Desc("Also return the open project's .oloproj as an absolute path (default false: it names the machine's folders)."))
+                                   .NoAdditional();
             tool.OutputSchema = Schema::Object()
                                     .Prop("hasActiveScene", Schema::Bool().Desc("Whether a scene is currently loaded."))
                                     .Prop("isPlaying", Schema::Bool().Desc("Whether the game is in Play mode."))
                                     .Prop("name", Schema::String().Desc("Active scene name (only when a scene is loaded)."))
                                     .Prop("isPaused", Schema::Bool().Desc("Whether the playing scene is paused (only when a scene is loaded)."))
                                     .Prop("entityCount", Schema::Int().Min(0).Desc("Total entity count (only when a scene is loaded)."))
+                                    .Prop("projectFile", Schema::String().Desc("The open project's .oloproj as an absolute path (only with includeProjectFile and a project from a file open)."))
+                                    .Prop("sceneInstance", Schema::String().Desc("Which scene object is active (Play runs a copy under the same name). Give it to olo_entity_set_field as expectSceneInstance to write only into this one (only when a scene is loaded)."))
+                                    .Prop("worldOrigin", Schema::Vec3("The absolute world position that is (0, 0, 0) to every stored transform now: absolute = stored world position + worldOrigin. Moves when the floating origin rebases (only when a scene is loaded)."))
                                     .Required({ "hasActiveScene", "isPlaying" });
             tool.MainMarshaled = true;
             tool.Handler = Handle_SceneSummary;

@@ -123,17 +123,18 @@ namespace Kestrel
         u32 LiftsCloseMinute = 16 * 60 + 30;
 
         // ── Pacing (developer configuration; not digested) ──
-        // Simulated seconds per real second at speeds 1 to 5 (T-01 tunables).
+        // Simulated seconds per real second at speeds 1 to 5 (T-01 tunables; 10 and 60 are
+        // the owner's, #2283). The one place that says so. A longer way is an advance's.
         OLO_SERIALIZE(Clamp, Min = 1, Max = 10000000)
-        u32 Speed1Rate = 60;
+        u32 Speed1Rate = 10;
         OLO_SERIALIZE(Clamp, Min = 1, Max = 10000000)
-        u32 Speed2Rate = 180;
+        u32 Speed2Rate = 30;
         OLO_SERIALIZE(Clamp, Min = 1, Max = 10000000)
-        u32 Speed3Rate = 600;
+        u32 Speed3Rate = 60;
         OLO_SERIALIZE(Clamp, Min = 1, Max = 10000000)
-        u32 Speed4Rate = 3600;
+        u32 Speed4Rate = 600;
         OLO_SERIALIZE(Clamp, Min = 1, Max = 10000000)
-        u32 Speed5Rate = 21600;
+        u32 Speed5Rate = 3600;
         // The speed a new world starts at (0 = paused).
         OLO_SERIALIZE(Clamp, Min = 0, Max = 5)
         u32 StartSpeed = 1;

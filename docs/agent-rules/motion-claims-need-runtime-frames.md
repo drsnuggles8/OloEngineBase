@@ -32,6 +32,8 @@ history before each arm, so the arm is the only difference. The arm that ships g
   budget step re-selects the simulated guides. Settle the LOD at the view with held frames before
   every arm, so every replay starts from the same tier and budget. Then compare the replays' clip
   times and solver steps to show the state really was the same.
+- **Pictures of motion come from [play-and-film.md](../guides/play-and-film.md)**, which films runtime
+  frames through a runtime camera.
 - **A frame-to-frame metric in motion measures the motion.** `MeasureShimmer` is defined on static
   sequences. In a walk, compare two draws of the same frames instead (the same clip times, every
   jitter and stochastic sample shifted by held frames before the clip starts) and check lag

@@ -46,6 +46,7 @@
 #include "OloEngine/Terrain/TerrainChunkManager.h"
 #include "OloEngine/Terrain/TerrainGPUPicker.h"
 #include "OloEngine/Networking/Core/NetworkManager.h"
+#include "OloEngine/Renderer/PlantEntityID.h"
 #include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/Renderer/Renderer2D.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
@@ -2430,8 +2431,12 @@ namespace OloEngine
                     }
                 }
                 // A delayed readback can refer to an entity deleted since submission.
-                const auto handle = static_cast<entt::entity>(pixelData);
-                m_HoveredEntity = pixelData != -1 && m_ActiveScene->GetAllEntitiesWith<IDComponent>().contains(handle)
+                // A plant's pixel carries its terrain's ID in another form (PlantEntityID.h).
+                const auto entities = m_ActiveScene->GetAllEntitiesWith<IDComponent>();
+                auto handle = static_cast<entt::entity>(pixelData);
+                if (!entities.contains(handle))
+                    handle = static_cast<entt::entity>(PlantEntityID(pixelData));
+                m_HoveredEntity = pixelData != -1 && entities.contains(handle)
                                       ? Entity(handle, m_ActiveScene.get())
                                       : Entity();
             }

@@ -230,6 +230,18 @@ the exclusions are partial).
   because every merge can force long rebuilds in all other branches. After a round, each branch takes in
   `master` once, just before its final tests. Outside a round, merge only what unblocks another approved PR or
   causes no rebuilds. Every merge still needs the owner's word (§0).
+- **Trial merge before each round** (2026-12-25): the PRs of a round are tested together first.
+  1. A few hours before, fix the list, the order and each PR's exact commit. A PR that is not ready waits for the
+     next round.
+  2. Merge them in that order in memory (`git merge-tree --write-tree`, then `git commit-tree`): that shows text
+     conflicts in seconds.
+  3. Settle a conflict in the later PR, never in the trial: once the earlier PR is approved and its commit fixed, the
+     later branch merges it. That PR then cannot go in without the earlier one.
+  4. Check the result out as a detached commit in a built worktree nobody needs, build once, and run the suites that
+     need no graphics card. This replaces no check a PR owes on its own.
+  5. If it is red, take the culprit out and repeat.
+  6. Merge in the same order with unchanged commits. Afterwards `git rev-parse origin/master^{tree}` must equal the
+     trial's tree. If `master` moved in between, the trial is out of date.
 - **Build order** (2026-12-25): the builds of a PR the owner approved for merging go first, with
   `build-lock.ps1 -Priority`. For any other build, `-Priority` stays the owner's decision, build by build.
 - **First look** (2026-12-25): a change the owner will see or hear gets a first picture, short film or sound to

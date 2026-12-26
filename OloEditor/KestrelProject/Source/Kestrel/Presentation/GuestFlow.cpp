@@ -2,6 +2,7 @@
 
 #include "Kestrel/Presentation/GuestFlow.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/OverlayPlacement.h"
@@ -235,6 +236,11 @@ namespace Kestrel::GuestFlow
             row.Construction = lift.ConstructionObject;
             row.State = status.State;
             row.Cause = status.Cause;
+            if (status.Cause == Lifts::StopCause::TemporaryClosure)
+            {
+                if (const auto record = Construction::QueryAvailability(scene, lift.ConstructionObject))
+                    row.Closures = record->Closures;
+            }
             row.Waiting = lift.QueueLength();
             row.Skills = lift.Queued;
             row.WaitSeconds = Lifts::QueueWaitSeconds(scene, lift, status.State);
@@ -426,6 +432,11 @@ namespace Kestrel::GuestFlow
         return reading;
     }
 
+    LiftFlow ReadQueue(const Scene& scene, const Lifts::Lift& lift)
+    {
+        return ReadRow(scene, lift);
+    }
+
     std::optional<LiftFlow> ReadLift(const Scene& scene, u64 lift)
     {
         const auto* lifts = Lifts::Find(scene);
@@ -507,8 +518,7 @@ namespace Kestrel::GuestFlow
             case QueueReason::Clearing:
                 return "Getting shorter: " + trend();
             case QueueReason::NotServing:
-                return lift.State == Lifts::LiftState::Closing ? std::string("Closing: it serves this queue, then stops.")
-                                                               : std::string(Lifts::Describe(lift.Cause));
+                return Lifts::Describe({ lift.State, lift.Cause }, lift.Closures);
         }
         return {};
     }
@@ -666,7 +676,7 @@ namespace Kestrel::GuestFlow
             const auto content = Content::ForScene(scene);
             const std::string first = std::format("{}: {}", LiftName(content.Raw(), *lift), QueueLine(*lift));
             if (!Lifts::ServesQueue(lift->State))
-                return first + '\n' + std::string(Lifts::Describe(lift->Cause));
+                return first + '\n' + Lifts::Describe({ lift->State, lift->Cause }, lift->Closures);
             return std::format("{}\n{} of {} riders an hour up, {} on their way", first, lift->ActualPerHour, lift->RatedPerHour, lift->OnTheirWay);
         }
         if (drawn.Run)

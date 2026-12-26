@@ -15,7 +15,7 @@ that calls it, and `cache-prune.yml`. Issue #1682.
    `git lfs pull`. A bare `git lfs pull`, or `actions/checkout` with `lfs: true`, pulls the full
    set on every run. [Details](ci-lfs-bandwidth-details.md#how-ci-gets-the-objects)
 3. **One LFS fetch per workflow run: a workflow with several builds gets one job that fetches, and
-   the others take its artifact.** asan.yml's `lfs-objects` job is the pattern; a new parallel
+   the others take its artifact.** The `lfs-objects` job of asan.yml and vulkan-software.yml is the pattern; a new parallel
    build `needs:` it and passes `restore-artifact: 'true'`. Four builds that each restore the
    cache become four full pulls when the entry is missing.
    [Details](ci-lfs-bandwidth-details.md#2026-11-02-four-builds-four-pulls)
