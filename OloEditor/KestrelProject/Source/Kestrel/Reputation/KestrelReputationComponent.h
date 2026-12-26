@@ -75,7 +75,11 @@ namespace Kestrel::Reputation
     };
 
     inline constexpr u32 kNoScore = ~0u;
-    inline constexpr i32 kMaxRatedDays = 60;
+    // More than a season of them, with the last days of the season before: the season's end
+    // says what the rating was before its first day (#2179).
+    inline constexpr i32 kMaxRatedDays = 200;
+    // The newest of them are in the state digest (Economy::kDigestedBusinessDays says why).
+    inline constexpr i32 kDigestedRatedDays = 60;
 } // namespace Kestrel::Reputation
 
 namespace Kestrel

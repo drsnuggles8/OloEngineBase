@@ -35,6 +35,10 @@ namespace Kestrel.UI
         /// <summary>Until the resort has the amount the player typed (the owner, 2026-12-25).</summary>
         Money,
         ChosenDate,
+        /// <summary>1 November, the day a new game starts on: from the page at the season's end (#2179).</summary>
+        Autumn,
+        /// <summary>The first morning from 1 October on when it snows in the valley, from the same page.</summary>
+        FirstSnow,
         Count
     }
 
@@ -318,6 +322,15 @@ namespace Kestrel.UI
                     target = calendar.SecondsOf(today.Year, today.Month, today.Day, calendar.LiftsOpenSecond);
                     if (target <= view.Now)
                         target += ResortCalendar.SecondsPerDay;
+                    mask |= StopAtTheSeasonsEnd(view, calendar, target ?? 0);
+                    break;
+                case AdvanceTarget.Autumn:
+                    target = calendar.NextMorningOf(ResortCalendar.AutumnMonth, 1, view.Now);
+                    break;
+                case AdvanceTarget.FirstSnow:
+                    // Every morning from then on is looked at (Follow). A season that opens without snow in the valley ends it.
+                    target = calendar.FirstSnowLook(view.Now);
+                    mask |= ClockEvents.Bit(ClockEvent.SkiSeasonOpen);
                     break;
                 case AdvanceTarget.Money:
                     if (!(view.Money is long money))
@@ -340,6 +353,8 @@ namespace Kestrel.UI
                     // The clock's own ski-season opening event ends this advance: no
                     // date arithmetic here can disagree with it.
                     mask |= ClockEvents.Bit(ClockEvent.SkiSeasonOpen);
+                    if (view.InSkiSeason)
+                        mask |= ClockEvents.Bit(ClockEvent.SkiSeasonClose);
                     target = 0;
                     break;
                 case AdvanceTarget.FirstRun:
@@ -366,6 +381,7 @@ namespace Kestrel.UI
                         ++Revision;
                         return null;
                     }
+                    mask |= StopAtTheSeasonsEnd(view, calendar, target.Value);
                     break;
             }
             return new AdvanceRequest(target ?? 0, mask);
@@ -391,15 +407,36 @@ namespace Kestrel.UI
             m_Final = request.Target;
             m_Mask = request.StopMask;
             m_Evening = 0;
-            if (Watches && (m_Final == 0 || EveningAfter(view.Now) < m_Final))
+            ulong evening = EveningAfter(view.Now);
+            // Over the summer nothing changes from day to day: an evening a week is enough.
+            if ((m_UnderWay == AdvanceTarget.Autumn || m_UnderWay == AdvanceTarget.FirstSnow) && evening + 6 * ResortCalendar.SecondsPerDay < m_Final)
+                evening += 6 * ResortCalendar.SecondsPerDay;
+            if (Watches && (m_Final == 0 || evening < m_Final))
             {
-                m_Evening = EveningAfter(view.Now);
+                m_Evening = evening;
                 request = new AdvanceRequest(m_Evening, m_Mask, request.Speed);
             }
             commands.RequestAdvance(request);
             m_SentAt = view.Now;
             m_Ran = m_Stopped = false;
             m_Waited = 0;
+        }
+
+        // The clock stops once at the season's end for the page that says how it went (#2179), so an advance that would
+        // cross it names it. The end itself is midnight.
+        private static uint StopAtTheSeasonsEnd(IResortStateView view, ResortCalendar calendar, ulong target) =>
+            target > calendar.SeasonEndAfter(view.Now) ? ClockEvents.Bit(ClockEvent.SkiSeasonClose) : 0;
+
+        /// <summary>Goes to a target of the season's page with the stops of the panel; what the panel shows chosen stays.</summary>
+        public bool Go(IResortStateView view, IResortCommands commands, AdvanceTarget target)
+        {
+            (AdvanceTarget shown, bool chosen) = (Target, m_TargetChosen);
+            Open(view);
+            Target = target;
+            bool sent = Submit(view, commands);
+            (Target, m_TargetChosen) = (shown, chosen);
+            Close();
+            return sent;
         }
 
         /// <summary>Once per frame: sends what follows the command that has run. The season opens at midnight, so
@@ -416,7 +453,9 @@ namespace Kestrel.UI
                 return null;
             }
             bool evening = m_Evening != 0 && view.Now == m_Evening && view.Speed == SimSpeed.Paused && !view.StoppedBy.HasValue;
-            if (!evening && (view.Speed != SimSpeed.Paused || !view.StoppedBy.HasValue || view.Now <= m_SentAt))
+            // A morning on the way to the first snow: the clock has reached its target there.
+            bool look = target == AdvanceTarget.FirstSnow && view.Now == m_Final && view.Speed == SimSpeed.Paused && !view.StoppedBy.HasValue;
+            if (!evening && !look && (view.Speed != SimSpeed.Paused || !view.StoppedBy.HasValue || view.Now <= m_SentAt))
             {
                 // Not started yet; or the player has paused, or the command was refused.
                 if (m_Ran || (m_Final != 0 && view.Now >= m_Final) || ++m_Waited > MostFramesToStart)
@@ -443,7 +482,18 @@ namespace Kestrel.UI
                 ++Revision;
                 return target == AdvanceTarget.Money && view.Money >= m_GoalUnderWay ? target : (AdvanceTarget?)null;
             }
-            if (target == AdvanceTarget.Money || target == AdvanceTarget.NextMorning || target == AdvanceTarget.ChosenDate)
+            if (look)
+            {
+                if (view.Weather?.Kind != WeatherKind.Snowfall)
+                {
+                    Send(view, commands, new AdvanceRequest(m_Final + ResortCalendar.SecondsPerDay, m_Mask));
+                    return null;
+                }
+                m_UnderWay = null;
+                ++Revision;
+                return target;
+            }
+            if (target != AdvanceTarget.SeasonOpening && target != AdvanceTarget.FirstRun)
             {
                 // A stop the player ticked, or the end of the season: the clock says which.
                 m_UnderWay = null;
@@ -537,7 +587,7 @@ namespace Kestrel.UI
             m_StopsUnderWay = StopMask;
             Send(view, commands, request.Value);
             // Nothing follows a single command.
-            if (m_Evening == 0 && (Target == AdvanceTarget.NextMorning || Target == AdvanceTarget.ChosenDate))
+            if (m_Evening == 0 && (Target == AdvanceTarget.NextMorning || Target == AdvanceTarget.ChosenDate || Target == AdvanceTarget.Autumn))
                 m_UnderWay = null;
             IsOpen = false;
             ++Revision;

@@ -54,6 +54,13 @@ namespace Kestrel.UI
         private static readonly string[] s_Weekdays = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
         private static readonly string[] s_Months = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
+        private static readonly string[] s_LongMonths = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
+
+        public static string MonthName(int month) => month >= 1 && month <= 12 ? s_LongMonths[month - 1] : "?";
+
+        /// <summary>"17 October": for a sentence.</summary>
+        public static string LongDay(ResortDate date) => $"{date.Day} {MonthName(date.Month)}";
+
         public static string Number(long value) => value.ToString("N0", s_Culture);
 
         public static string Time(ResortDate date) =>
