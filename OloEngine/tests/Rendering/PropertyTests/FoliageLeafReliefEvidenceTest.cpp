@@ -25,6 +25,7 @@
 // =============================================================================
 #include "OloEnginePCH.h"
 
+#include "FoliageTestSupport.h"
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
 #include "TestPaths.h"
@@ -116,6 +117,9 @@ namespace OloEngine::Tests
             terrain.m_WorldSizeZ = kSize;
             terrain.m_HeightScale = 1.0f;
             terrain.m_CollisionEnabled = false;
+            // The ground is a plane in every shape, level or sloping, and no assertion reads it:
+            // the default 8 pixels only cost a software rasteriser time (#1905).
+            terrain.m_TargetTriangleSize = 32.0f;
             terrain.m_TerrainData = Ref<TerrainData>::Create();
             terrain.m_TerrainData->CreateFlat(65, 0.0f);
             terrain.m_Material = Ref<TerrainMaterial>::Create();
@@ -160,9 +164,14 @@ namespace OloEngine::Tests
             return file.generic_string();
         }
 
-        [[nodiscard]] std::vector<u8> Capture(const EditorCamera& camera, const std::string& name, u32 frames)
+        // The scene is still, with no TAA and no auto exposure, so it is final once the plants
+        // stand (WaitForPlants). Two leaves a frame of margin; twelve took half an hour a path
+        // on software Vulkan (lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md).
+        static constexpr u32 kSettleFrames = 2u;
+
+        [[nodiscard]] std::vector<u8> Capture(const EditorCamera& camera, const std::string& name)
         {
-            RunEditorFrames(camera, frames, 0.0f);
+            RunEditorFrames(camera, kSettleFrames, 0.0f);
             std::vector<u8> pixels;
             u32 width = 0;
             u32 height = 0;
@@ -267,7 +276,10 @@ namespace OloEngine::Tests
                 foliage.m_Layers.Reset();
                 foliage.m_Layers.Add(layer);
                 foliage.m_NeedsRebuild = true;
-                return Capture(camera, TestRenderBackend::EvidenceName("LeafRelief") + PathName(path) + "_" + shape.Name + arm, 12);
+                if (foliage.m_Enabled)
+                    WaitForPlants(m_Terrain, [&]()
+                                  { RunEditorFrames(camera, 1u, 0.0f); });
+                return Capture(camera, TestRenderBackend::EvidenceName("LeafRelief") + PathName(path) + "_" + shape.Name + arm);
             };
             const auto ground = show("Ground", {});
             const auto none = show("None", {});

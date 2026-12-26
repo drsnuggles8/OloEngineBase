@@ -41,6 +41,7 @@
 #include "OloEngine/Tilemap/Tileset.h"
 #include "OloEngine/Asset/VolumeAsset.h"
 #include "OloEngine/Core/Application.h"
+#include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Core/InputActionManager.h"
@@ -2020,6 +2021,7 @@ namespace OloEngine
         m_SimulationTick = 0;
         m_FixedTimeAccumulator = 0.0f;
         m_SimulationTime = 0.0f;
+        m_WeatherPaused = false;
         // A fresh session must not inherit spawn/destroy requests queued by the
         // previous one (issue #643) — their UUIDs refer to a scene that no
         // longer exists, and applying them would spawn phantom entities into
@@ -6156,6 +6158,8 @@ namespace OloEngine
 
     void Scene::SimulateRuntimeStep(Timestep const ts)
     {
+        // One sample a step: a slow frame runs several to catch up (#2281).
+        OLO_PERF_SCOPE_AUTO("Scene::SimulateRuntimeStep");
         s_TickedFieldOwner = GetGPUSceneOwnerToken();
 
         // A Lua command can regenerate between two fixed ticks in a frame.
@@ -16175,6 +16179,8 @@ namespace OloEngine
                     foliage.m_Renderer->SetTerrainTransform(
                         GetWorldTransform(entity));
 
+                    // Asked for by someone, as opposed to found out below: then it is done in full.
+                    const bool rebuildAsked = foliage.m_NeedsRebuild;
                     if (terrain.m_TerrainData && foliage.m_Renderer->HasTerrainSourceChanges(
                                                      *terrain.m_TerrainData, terrain.m_Material.get(),
                                                      terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale))
@@ -16196,12 +16202,16 @@ namespace OloEngine
                         Renderer3D::CountSceneAdvance(Renderer3D::SceneAdvanceStep::FoliageWorld);
                         if (foliage.m_NeedsRebuild && terrain.m_TerrainData)
                         {
-                            foliage.m_NeedsRebuild = !foliage.m_Renderer->RequestRebuild(
-                                foliage.m_Layers,
-                                *terrain.m_TerrainData,
-                                terrain.m_Material.get(),
-                                terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
-                                terrain.m_StreamingEnabled ? nullptr : terrain.m_Streamer.get());
+                            // A trail that was cut, or taken back, changes a few chunks of the forest.
+                            const bool edited = !rebuildAsked && foliage.m_Renderer->TryEditClearings(
+                                                                     foliage.m_Layers, *terrain.m_TerrainData, terrain.m_Material.get(),
+                                                                     terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale);
+                            foliage.m_NeedsRebuild = !edited && !foliage.m_Renderer->RequestRebuild(
+                                                                    foliage.m_Layers,
+                                                                    *terrain.m_TerrainData,
+                                                                    terrain.m_Material.get(),
+                                                                    terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale,
+                                                                    terrain.m_StreamingEnabled ? nullptr : terrain.m_Streamer.get());
                         }
 
                         foliage.m_Renderer->AdvanceRebuild();
@@ -16287,7 +16297,7 @@ namespace OloEngine
                 {
                     m_AnimationClock = wallNow;
                 }
-                else if (!m_IsPaused)
+                else if (!m_IsPaused && !m_WeatherPaused)
                 {
                     m_AnimationClock += std::clamp(wallNow - m_AnimationClockWall, 0.0f, 0.1f);
                 }
@@ -16580,7 +16590,7 @@ namespace OloEngine
                             if (const auto crowns = canopy ? canopy->Find(terrainData) : nullptr)
                             {
                                 macroMapID = crowns->GetRHIHandle();
-                                terrainUBOData.MacroParams = canopy->Parameters(horizon);
+                                terrainUBOData.MacroParams = canopy->Parameters(horizon, Levers::FoliageNoFarLevels() ? 0.0f : Renderer3D::GetCullPixelScale());
                             }
 
                             // The terrain's form (issue #2173). A horizon tile has its own
@@ -17074,7 +17084,7 @@ namespace OloEngine
                     // quietly followed the observer would produce a plausible
                     // set that is not the frozen one.
                     foliage.m_Renderer->DispatchMainViewCulling(Renderer3D::GetCullViewProjectionMatrix(),
-                                                                Renderer3D::GetCullViewPosition());
+                                                                Renderer3D::GetCullViewPosition(), Renderer3D::GetCullPixelScale());
 
                     auto layerInfos = foliage.m_Renderer->GetActiveLayerDrawInfo(&Renderer3D::GetCullViewProjectionMatrix());
                     for (const auto& layer : layerInfos)
@@ -17090,6 +17100,8 @@ namespace OloEngine
                             impostor.StartDistance = layer.ImpostorStartDistance;
                             impostor.TransitionBand = layer.ImpostorTransitionBand;
                             impostor.Radius = layer.ImpostorRadius;
+                            impostor.HalfWidth = layer.ImpostorHalfWidth;
+                            impostor.FarLevel = layer.ImpostorFarLevel;
                             impostor.Center = layer.ImpostorCenter;
                         }
 
@@ -17115,6 +17127,15 @@ namespace OloEngine
                         leaf.TransmissionAmbient = layer.LeafTransmissionAmbient;
                         leaf.SnowBySlope = layer.SnowBySlope;
 
+                        Renderer3D::FoliageLadder ladder;
+                        ladder.Level = layer.Level;
+                        ladder.MiddleStart = layer.MiddleHandoverStartDistance;
+                        ladder.MiddleEnd = layer.MiddleHandoverEndDistance;
+                        ladder.MeshStart = layer.MeshHandoverStartDistance;
+                        ladder.MeshEnd = layer.MeshHandoverEndDistance;
+                        ladder.CardNormalLane = layer.CardNormalLane;
+                        ladder.ScreenReach = layer.ScreenReach;
+
                         Renderer3D::DrawFoliageLayer(
                             layer.VertexArrayID, layer.BaseIndex, layer.IndexCount, layer.InstanceCount,
                             layer.AlbedoTextureID,
@@ -17128,15 +17149,14 @@ namespace OloEngine
                             entityID,
                             impostor,
                             leaf,
-                            layer.IsAuthoredMesh,
-                            layer.MeshHandoverStartDistance, layer.MeshHandoverEndDistance, layer.WindWeights,
+                            ladder,
+                            layer.WindWeights,
                             layer.InteractionResponse,
                             layer.IndirectBufferID, layer.IndirectOffsetBytes,
                             // LOD transitions + coverage-preserving density
                             // (issue #1237), packed by FoliageRenderer.
                             layer.LodTransition0, layer.LodTransition1,
-                            // The far card's normal lane (#1533).
-                            layer.CardNormalLane, layer.PlantParent, layer.PlantTable, layer.FirstInstance);
+                            layer.PlantParent, layer.PlantTable, layer.FirstInstance);
                     }
                 }
             }
@@ -19797,7 +19817,8 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        Renderer3D::SetWindPaused(m_IsPaused);
+        Renderer3D::SetWindPaused(m_IsPaused || m_WeatherPaused);
+        Renderer3D::SetWeatherPaused(m_IsPaused || m_WeatherPaused);
         // Before BeginScene: that is where the frame's jitter is decided (#1429).
         Renderer3D::RequestSceneTemporalResolve(CountGroomsNeedingTemporalResolve());
         Renderer3D::BeginScene(camera);
@@ -20382,6 +20403,7 @@ namespace OloEngine
 
         Renderer3D::EndScene();
         Renderer3D::SetWindPaused(false);
+        Renderer3D::SetWeatherPaused(false);
     }
 
     void Scene::RenderScene3D(Camera const& camera, const glm::mat4& cameraTransform)
@@ -20416,7 +20438,8 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        Renderer3D::SetWindPaused(m_IsPaused);
+        Renderer3D::SetWindPaused(m_IsPaused || m_WeatherPaused);
+        Renderer3D::SetWeatherPaused(m_IsPaused || m_WeatherPaused);
         {
             OLO_PERF_SCOPE_AUTO("Renderer3D::BeginScene");
             // Before BeginScene: that is where the frame's jitter is decided (#1429).
@@ -20470,6 +20493,7 @@ namespace OloEngine
 
         Renderer3D::EndScene();
         Renderer3D::SetWindPaused(false);
+        Renderer3D::SetWeatherPaused(false);
     }
 
     void Scene::RequestAdditionalView(const SceneViewRequest& request)

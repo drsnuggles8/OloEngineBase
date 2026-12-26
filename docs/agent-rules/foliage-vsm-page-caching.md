@@ -4,10 +4,10 @@
 layer's *declared* maximum displacement, and only where the motion is: the wind bound over the whole
 footprint, wind plus the interaction bound around each influence. Coarser levels keep their cached
 foliage pages, are refreshed one level every `kCoarseRefreshPeriodFrames` frames in rotation, and the
-foliage clip-level cull rejects every group over no dirty page so a cached level draws nothing.
+foliage clip-level cull rejects every chunk over no dirty page so a cached level draws nothing.
 Code: `Renderer/Shadow/FoliageShadowInvalidation.h` (policy and error bound),
 `FoliageRenderer::CollectVsmInvalidations`, `ShadowRenderPass::SubmitFamilyDynamicInvalidations`,
-`compute/FoliageGroupCullVsm.comp`. Issue #1580.
+`compute/FoliageChunkCullVsm.comp`. Issue #1580.
 
 ## Why
 

@@ -158,4 +158,49 @@ namespace OloEngine::Tests
         EXPECT_TRUE(std::isfinite(got.CoverRadius));
         EXPECT_LE(got.CoverRadius, 500.0f);
     }
+
+    TEST(FoliageHabitatRulesSaveLoad, TreeKindsTheEdgeAndTheMiddleMeshSurvive)
+    {
+        FoliageComponent seed;
+        FoliageLayer layer = MakeHabitatLayer();
+        layer.MiddleMeshPath = "Assets/SpruceStandMid.gltf";
+        layer.MiddleMeshDistance = 42.5f;
+        layer.MiddleMeshFadeStartDistance = 31.25f;
+        layer.ForestEdgeWidth = 27.5f;
+        for (const f32 share : { 0.0625f, 0.125f })
+        {
+            FoliageTreeKind kind;
+            kind.Name = share > 0.1f ? "Young" : "Edge";
+            kind.MeshPath = "Assets/Kind.gltf";
+            kind.MiddleMeshPath = "Assets/KindMid.gltf";
+            kind.Share = share;
+            kind.EdgeShare = 4.0f * share;
+            kind.HeightScale = 1.0f - share;
+            layer.Kinds.Add(kind);
+        }
+        seed.m_Layers.Add(layer);
+        // A second layer behind it: a kind list read short would shift its fields.
+        seed.m_Layers.Add(MakeHabitatLayer());
+        const FoliageComponent loaded = RoundTrip(seed);
+        ASSERT_EQ(loaded.m_Layers.Num(), 2);
+        EXPECT_TRUE(loaded.m_Layers == seed.m_Layers);
+
+        // Every new field takes part in equality, which undo and rebuild detection read.
+        const auto differs = [&seed](const auto& edit)
+        {
+            FoliageLayer changed = seed.m_Layers[0];
+            edit(changed);
+            return !(changed == seed.m_Layers[0]);
+        };
+        EXPECT_TRUE(differs([](FoliageLayer& l)
+                            { l.MiddleMeshPath = "other"; }));
+        EXPECT_TRUE(differs([](FoliageLayer& l)
+                            { l.MiddleMeshDistance += 1.0f; }));
+        EXPECT_TRUE(differs([](FoliageLayer& l)
+                            { l.MiddleMeshFadeStartDistance -= 1.0f; }));
+        EXPECT_TRUE(differs([](FoliageLayer& l)
+                            { l.ForestEdgeWidth += 1.0f; }));
+        EXPECT_TRUE(differs([](FoliageLayer& l)
+                            { l.Kinds[1].EdgeShare = 0.0f; }));
+    }
 } // namespace OloEngine::Tests

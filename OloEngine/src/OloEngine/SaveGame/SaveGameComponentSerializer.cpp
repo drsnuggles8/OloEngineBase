@@ -723,6 +723,45 @@ namespace OloEngine
         }
         // The shadow-caster switch (#1533).
         ar << l.CastShadows;
+        // Middle mesh, tree kinds and the forest's edge (#2092, #2093).
+        ar << l.MiddleMeshPath << l.MiddleMeshDistance << l.MiddleMeshFadeStartDistance;
+        ar << l.ForestEdgeWidth << l.MinScreenHeight;
+        u32 kindCount = static_cast<u32>(l.Kinds.Num());
+        ar << kindCount;
+        if (ar.IsLoading())
+        {
+            // The same bounds DeserializeFoliageComponent applies. No writer stores
+            // more kinds than the cap, so a larger count is a corrupt stream.
+            const auto bounded = [](f32 v, f32 lo, f32 hi, f32 fallback)
+            { return std::isfinite(v) ? std::clamp(v, lo, hi) : fallback; };
+            constexpr f32 kUnbounded = std::numeric_limits<f32>::max();
+            l.MiddleMeshDistance = bounded(l.MiddleMeshDistance, 0.0f, kUnbounded, 15.0f);
+            l.MiddleMeshFadeStartDistance = bounded(l.MiddleMeshFadeStartDistance, 0.0f, l.MiddleMeshDistance, 0.7f * l.MiddleMeshDistance);
+            l.ForestEdgeWidth = bounded(l.ForestEdgeWidth, 0.0f, kUnbounded, 0.0f);
+            l.MinScreenHeight = bounded(l.MinScreenHeight, 0.0f, 256.0f, 0.0f);
+            if (kindCount > static_cast<u32>(kMaxFoliageTreeKinds))
+            {
+                OLO_CORE_ERROR("SaveGame: foliage layer '{}' stores {} tree kinds, more than the {} a layer can have; "
+                               "the save is corrupt.",
+                               l.Name.ToView(), kindCount, kMaxFoliageTreeKinds);
+                ar.SetError();
+                return;
+            }
+            l.Kinds.Reset();
+            l.Kinds.SetNum(static_cast<i32>(kindCount));
+            for (auto& kind : l.Kinds)
+            {
+                ar << kind.Name << kind.MeshPath << kind.MiddleMeshPath << kind.Share << kind.EdgeShare << kind.HeightScale;
+                kind.Share = bounded(kind.Share, 0.0f, 1.0f, 0.0f);
+                kind.EdgeShare = bounded(kind.EdgeShare, 0.0f, 1.0f, 0.0f);
+                kind.HeightScale = bounded(kind.HeightScale, 0.01f, 10.0f, 1.0f);
+            }
+        }
+        else
+        {
+            for (auto& kind : l.Kinds)
+                ar << kind.Name << kind.MeshPath << kind.MiddleMeshPath << kind.Share << kind.EdgeShare << kind.HeightScale;
+        }
         // AlbedoTexture and the leaf maps beside it (Ref<Texture2D>) are
         // runtime — the PATHS above are what round-trips.
     }
