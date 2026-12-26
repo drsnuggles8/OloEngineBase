@@ -185,12 +185,6 @@ namespace Kestrel::Tests
             };
             GuestCrowd::Present(*scene, 0.0f, true);
             look();
-            if (portrait)
-            {
-                // Nobody is shown at work until the camera is near the station.
-                GuestCrowd::Present(*scene, 0.0f, true);
-                ASSERT_NO_FATAL_FAILURE(portray(kViews[0]));
-            }
             for (int i = 0; i < kWarmupFrames; ++i)
             {
                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
@@ -198,6 +192,10 @@ namespace Kestrel::Tests
                     Show(*scene, 0.0f);
                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
             }
+            // Nobody is shown at work until the camera is near the station, and the crowd takes the eye from the
+            // last picture drawn: from the warm-up's, not from the opening view's.
+            if (portrait)
+                ASSERT_NO_FATAL_FAILURE(portray(kViews[0]));
             // Resumed without a command: applying one updates the scene, which now renders, outside a frame.
             clock.Pacing.Speed = Clock::kWatchSpeed;
             ASSERT_TRUE(Clock::IsWatching(clock));
