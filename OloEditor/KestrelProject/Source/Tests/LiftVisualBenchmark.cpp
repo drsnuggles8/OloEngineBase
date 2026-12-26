@@ -1704,7 +1704,7 @@ namespace Kestrel::Tests
                 spruce.UseAuthoredMesh = true;
                 spruce.MeshViewDistance = 120.0f;
                 spruce.MeshFadeStartDistance = 85.0f;
-                spruce.WindStrength = 0.35f;
+                spruce.WindStrength = 2.1f;
                 spruce.WindStiffness = 0.85f;
                 foliage.m_Layers.Add(spruce);
                 foliage.m_NeedsRebuild = true;
