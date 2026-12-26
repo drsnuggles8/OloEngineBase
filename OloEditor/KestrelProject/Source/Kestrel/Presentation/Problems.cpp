@@ -190,7 +190,7 @@ namespace Kestrel::Problems
             Count
         };
 
-        // The nodes that guests who came in by one station get to over lifts and pistes, and those they get home from.
+        // The nodes that guests get to over lifts and pistes, and those they get home from.
         struct Station
         {
             std::set<PisteNetwork::Id> There;
@@ -347,7 +347,7 @@ namespace Kestrel::Problems
             return *stations;
         }
 
-        // Whether guests get to a part of a lift or piste, and with `home` from there back to the station they came in by.
+        // Whether guests get to a part of a lift or piste, and with `home` from there back to a station they walk home from.
         bool IsServed(const Reading& reading, u64 record, Through through, bool home)
         {
             const auto& stations = StationsOf(reading, through);
@@ -365,7 +365,7 @@ namespace Kestrel::Problems
             bool Shut = false; // it is all built, and part of it is closed
         };
 
-        // It has to be on a round: guests get to it, and from it home to the station they came in by, as their
+        // It has to be on a round: guests get to it, and from it home to a station they walk home from, as their
         // routing has it, over any lifts and pistes. It need not have a way back of its own.
         Place PlaceOf(const Reading& reading, const Record& record, const std::optional<World::ReturnStatus>& link)
         {
