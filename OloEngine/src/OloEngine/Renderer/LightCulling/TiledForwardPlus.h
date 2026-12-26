@@ -91,6 +91,13 @@ namespace OloEngine
         // and then unbinds whatever held them (issue #1487).
         void PublishBuffers() const;
 
+        // The light clusters are those of the scene last culled. Until the next world's first
+        // culling there are none, and the shading parameters say so (Renderer3D::ResetSceneState).
+        void DropWorldLights()
+        {
+            m_ActiveThisFrame = false;
+        }
+
         // Should Forward+ be active this frame?
         [[nodiscard]] bool ShouldUseForwardPlus() const;
 

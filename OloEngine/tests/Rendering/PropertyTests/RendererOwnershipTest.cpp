@@ -38,7 +38,6 @@
 #include "OloEngine/Renderer/FrontendRecordingContext.h"
 #include "OloEngine/Renderer/IBLPrecompute.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
-#include "OloEngine/Renderer/ProceduralSky.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -429,15 +428,15 @@ namespace OloEngine::Tests
             const RHI::ResourceHandle frameCamera = api.GetUniformBufferOccupant(ShaderBindingLayout::UBO_CAMERA);
             ASSERT_TRUE(frameCamera.IsValid());
 
-            PreethamParameters params;
+            AtmosphereSkyParameters params;
             params.SunDirection = glm::normalize(glm::vec3(0.3f, 0.7f, 0.4f));
 
-            // The six-face bake on its own. ProceduralSky::Generate follows it
+            // The six-face bake on its own. AtmosphereSky::Generate follows it
             // with the IBL convolution, whose own restore would hide a face
             // bake that left its camera behind (measured: with only the face
             // bake's restore removed, the check at the end still passed).
             ShaderLibrary& library = Renderer3D::GetShaderLibrary();
-            ASSERT_TRUE(library.Exists("ProceduralSky"));
+            ASSERT_TRUE(library.Exists("AtmosphereSky"));
             CubemapSpecification faceSpec;
             faceSpec.Width = 32;
             faceSpec.Height = 32;
@@ -446,11 +445,11 @@ namespace OloEngine::Tests
             Ref<TextureCubemap> faces = TextureCubemap::Create(faceSpec);
             Ref<UniformBuffer> bakeCamera = UniformBuffer::Create(
                 ShaderBindingLayout::CameraUBO::GetSize(), ShaderBindingLayout::UBO_CAMERA, "CameraMatrices", "Camera");
-            const PreethamCoefficientsUBO coefficients = ProceduralSky::ComputeCoefficients(params);
+            const AtmosphereSkyUBO skyData = AtmosphereSky::ComputeUBO(params, faceSpec.Width);
             Ref<UniformBuffer> skyBlock =
-                UniformBuffer::Create(sizeof(PreethamCoefficientsUBO), ShaderBindingLayout::UBO_PROCEDURAL_SKY);
-            skyBlock->SetData(&coefficients, sizeof(PreethamCoefficientsUBO));
-            ASSERT_TRUE(SkyBake::RenderSkyToCubemap(faces, library.Get("ProceduralSky"), bakeCamera, skyBlock));
+                UniformBuffer::Create(sizeof(AtmosphereSkyUBO), ShaderBindingLayout::UBO_ATMOSPHERE_SKY);
+            skyBlock->SetData(&skyData, sizeof(AtmosphereSkyUBO));
+            ASSERT_TRUE(SkyBake::RenderSkyToCubemap(faces, library.Get("AtmosphereSky"), bakeCamera, skyBlock));
             EXPECT_EQ(api.GetUniformBufferOccupant(ShaderBindingLayout::UBO_CAMERA), frameCamera)
                 << "the sky face bake left its own camera buffer on the frame-published camera binding";
 
@@ -473,20 +472,13 @@ namespace OloEngine::Tests
             // The whole bake, IBL convolution included.
             CommandDispatch::BindSceneResources();
             ASSERT_EQ(api.GetUniformBufferOccupant(ShaderBindingLayout::UBO_CAMERA), frameCamera);
-            const Ref<EnvironmentMap> sky = ProceduralSky::Generate(params, 64);
+            const Ref<EnvironmentMap> sky = AtmosphereSky::Generate(params, 64);
             ASSERT_TRUE(sky) << "the sky bake produced nothing, so this proves nothing about what it leaves bound";
             EXPECT_EQ(api.GetUniformBufferOccupant(ShaderBindingLayout::UBO_CAMERA), frameCamera)
                 << "the bake left a camera buffer of its own on the frame-published camera binding";
 
-            // The other two sky generators create a camera buffer of their own
-            // on the same binding and go through the same two bakes.
-            CommandDispatch::BindSceneResources();
-            ASSERT_EQ(api.GetUniformBufferOccupant(ShaderBindingLayout::UBO_CAMERA), frameCamera);
-            const Ref<EnvironmentMap> atmosphere = AtmosphereSky::Generate(AtmosphereSkyParameters{}, 32);
-            ASSERT_TRUE(atmosphere) << "the atmosphere bake produced nothing";
-            EXPECT_EQ(api.GetUniformBufferOccupant(ShaderBindingLayout::UBO_CAMERA), frameCamera)
-                << "the atmosphere sky bake left a camera buffer of its own on the frame-published camera binding";
-
+            // The other sky generator creates a camera buffer of its own on the
+            // same binding and goes through the same two bakes.
             CommandDispatch::BindSceneResources();
             ASSERT_EQ(api.GetUniformBufferOccupant(ShaderBindingLayout::UBO_CAMERA), frameCamera);
             const Ref<EnvironmentMap> stars = StarNestSky::Generate(StarNestParameters{}, 32);

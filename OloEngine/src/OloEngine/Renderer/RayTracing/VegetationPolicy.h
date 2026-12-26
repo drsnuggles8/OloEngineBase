@@ -256,7 +256,8 @@ namespace OloEngine::RayTracing
                 trunkRate = 0.1f * std::abs(fieldSpeed * gustAmplitude * gustFrequency) * 6.28318530718f;
                 trunkExtent = std::min(2.0f, 0.1f * std::abs(fieldSpeed) * (1.0f + std::abs(gustAmplitude)));
             }
-            trunkRate += trunkExtent * 0.2f * 0.8f * angularSpeed;
+            // Rocks by 0.3 at up to 1.2 times the layer's speed.
+            trunkRate += trunkExtent * 0.3f * 1.2f * angularSpeed;
             const f32 branchRate = 1.118034f * 0.3f * branch * 1.7f * angularSpeed;
             const f32 leafRate = 1.118034f * 0.13f * leaf * 8.3f * angularSpeed;
             return std::abs(strength) * (trunkRate + branchRate + leafRate) * transformNorm;

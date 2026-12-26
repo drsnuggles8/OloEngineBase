@@ -14,6 +14,8 @@ namespace Kestrel
 		internal static extern uint KestrelEconomyComponent_GetDistressSetting(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern uint KestrelEconomyComponent_GetMarketPercent(ulong entityID);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern uint KestrelEconomyComponent_GetKnownBasisPoints(ulong entityID);
 		#endregion
 
 		#region KestrelLedgerComponent

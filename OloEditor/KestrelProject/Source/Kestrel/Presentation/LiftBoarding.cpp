@@ -592,7 +592,7 @@ namespace Kestrel::LiftBoarding
         if (const Episode episode = EpisodeAt(person, seconds); episode.Start >= from && episode.End() <= until && seconds >= episode.Start && seconds < episode.End())
             Play(episode, seconds, out);
         else
-            StandOwnWay(person, episode, seconds, std::min(seconds - from, until - seconds), out);
+            StandOwnWay(person, episode, seconds, std::max(std::min(seconds - from, until - seconds), 0.0), out);
     }
 
     Moment Waiting(const Valley& plan, std::span<const Departure> departures, u32 index, u64 ordinal, u64 rider, f64 time, const Row& row)

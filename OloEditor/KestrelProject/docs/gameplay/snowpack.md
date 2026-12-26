@@ -89,9 +89,9 @@ The following are CP4 tuning proposals for [W-06 and W-07](snow-and-weather.md#w
 [C-11](construction.md#c-11) and [AUD-15](snow-and-weather.md#aud-15). The
 numbers are open under EXP-06 and EXP-14.
 
-Select a piste on the map or in **Built**. The night shift button cycles
-from normal service to first priority to natural snow and back. Expand the
-details for the last result, cells worked and cost. Check **Quality** after
+Select a piste on the map or in **Built**. **Groom every night** in its panel switches between
+normal service and natural snow, the box under it gives it first priority, and the line beside it says what
+the last shift did and cost. Check **Quality** after
 the lifts close. A powder lane left natural can still turn to crud under traffic.
 
 At `LiftsClose` the planner reserves natural areas, then serves first priority
@@ -153,7 +153,7 @@ enough snow closes by itself, says why, and opens again by itself. `KestrelRunSn
 - **Closes at any hour** below 3 cm, so guests never ski on grass.
 - **The player's own open or closed state does not change.** Routes, demand and guests treat the run as closed
   (`Snow::IsRunClosedForSnow` in `PisteNetwork::MakeAvailabilitySnapshot`), and grooming and snow guns go on working on it.
-- **The estimate** on the run's panel ("It usually opens in about 20 days, or sooner with snow guns.", `Snow::DescribeOpening`; the guns only once they are researched) comes from the region's average weather at the
+- **The estimate** on the run's panel ("It usually opens around New Year.", `Snow::DescribeOpening`; snow guns are named as what helps, only once they are researched) comes from the region's average weather at the
   thinnest cell's altitude. It draws from no random stream and does not know the coming weather.
 
 A scene without a snow field, such as a flat fixture, has no such closures. The view publishes `Cover`, `SnowMm`,

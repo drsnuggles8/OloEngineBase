@@ -1,5 +1,5 @@
 Scene: ModuleProbe
-Version: 2
+Version: 3
 GameModule: Kestrel
 Entities:
   - Entity: 173100000000001

@@ -3,6 +3,8 @@
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -309,6 +311,19 @@ namespace Kestrel::LiftTool
             return nullptr;
         }
 
+        // About how many guests a day a lift of this type and length keeps moving without a
+        // long queue (Guests::GuestsADay), for the build menu; 0 for an unknown type.
+        i32 GetLiftGuestsADay(u64 type, f32 lengthMetres)
+        {
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            const ContentDefinition* definition = scene ? TypeOf(*scene, ContentRef{ type }) : nullptr;
+            const auto machine = definition ? Lifts::MachineOf(*definition) : std::nullopt;
+            if (!machine || !std::isfinite(lengthMetres) || lengthMetres <= 0.0f)
+                return 0;
+            const auto length = static_cast<u32>(std::min(lengthMetres, static_cast<f32>(Lifts::kMaxLengthMetres)));
+            return static_cast<i32>(Guests::GuestsADay(*machine, length, Economy::AbilityShares(Content::ForScene(*scene).get())));
+        }
+
         // One support of the last preview's line: its pivot (absolute world
         // position of the ground under it), the rope's height above it and the
         // heading up the line. False past the last support or without a line.
@@ -337,6 +352,7 @@ namespace Kestrel::LiftTool
                                                             { return Apply(scene, command); });
 #if OLO_ENABLE_CSHARP_SCRIPTING
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetLiftQuote", reinterpret_cast<const void*>(&GetLiftQuote));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetLiftGuestsADay", reinterpret_cast<const void*>(&GetLiftGuestsADay));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetLiftPreviewSupport", reinterpret_cast<const void*>(&GetLiftPreviewSupport));
 #endif
     }

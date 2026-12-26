@@ -167,6 +167,19 @@ build is ~12 GB and the sanitizer's symbolizer ~0.9 GB. Two CI runners and the G
 ceiling turns a runner kill into a red job. The script's report prints each runner cgroup's
 `memory.peak` since its last start; revise the default from that number, not from a guess.
 
+## 7. Killed test runs must not fill the root disk
+
+**Rule: every job sweeps `/tmp/OloEngineTests-*` before and after it runs.** `/tmp` is on the
+70 GB root disk. A test process deletes its scratch folder when it exits normally, but a
+cancelled job, a timeout or a crash kills it first. On 2026-12-26 three such folders held 43 GB
+and `/` was at 92 %; `systemd-tmpfiles` clears `/tmp` only after 10 days.
+
+[`scripts/ci-host/sweep-test-temp.sh`](../../scripts/ci-host/sweep-test-temp.sh) deletes the
+runner account's folders whose process is gone, and keeps those of a live process because both
+runners share `/tmp`. The two job hooks of section 5 run it, so it covers every workflow and also
+a cancelled job. Each sweep prints one `olo-ci sweep:` line with the counts and the free space in
+the job's "Set up runner" and "Complete runner" steps.
+
 ## Root steps, once
 
 ```
@@ -175,7 +188,7 @@ sudo bash scripts/setup-olo-ci-host.sh
 
 Idempotent, and safe to re-run: everything it does is checked first and skipped when already
 in place. It installs the sanitizer runtimes and `lld` for the system clang, the update-timer
-drop-in, the GPU runtime-PM rule, the job-inhibitor hooks and their polkit rule, the runner
+drop-in, the GPU runtime-PM rule, the job hooks (inhibitor and `/tmp` sweep) and their polkit rule, the runner
 memory ceilings, and the pinned clang-23 at `/opt/llvm-23.1.0`, then prints the resulting
 state -- including whether a job lock is held right now and each runner cgroup's `memory.peak`. The compiler step is **last on purpose** -- it is the only one that needs the
 network and moves gigabytes, and under `set -e` anything after it would be skipped when a

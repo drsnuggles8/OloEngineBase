@@ -244,7 +244,8 @@ namespace Kestrel::Tests
     TEST_F(KestrelReputation, ADayIsClosedAtMidnightWithTheGuestsItHad)
     {
         const Json fixture = LoadDocument("cp2-region.json");
-        const Json configuration = RegionDays(474, 1u);
+        // Enough people for a queue at its lifts.
+        const Json configuration = RegionDays(474, 1u, 700);
         Ref<Scene> scene = PrepareRegion(configuration);
         const auto& hooks = GameModuleHost::GetActive()->GetFixtureHooks();
         Json metrics = Json::object(), invariants = Json::object();

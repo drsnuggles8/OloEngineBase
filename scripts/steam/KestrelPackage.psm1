@@ -304,18 +304,40 @@ function Publish-KestrelCandidate {
     if (-not (Test-Path -LiteralPath "$Symbols/OloRuntime.pdb" -PathType Leaf)) {
         throw "$Symbols holds no OloRuntime.pdb."
     }
-    $existed = Test-Path -LiteralPath $Target
+    # From here to the end nobody else delivers into this folder, so the clean-up below can only
+    # remove what this call wrote.
+    $lock = Lock-KestrelFolder $Target
     try {
-        Copy-KestrelCandidate -Target $Target -Playtest $Playtest -Benchmark $Benchmark -Symbols $Symbols -Page $Page
-    } catch {
-        # Half a delivery looks like a whole one, and it would block the next try. The folder was empty or new.
-        if (Test-Path -LiteralPath $Target) {
-            Get-ChildItem -LiteralPath $Target -Force | Remove-Item -Recurse -Force -ErrorAction Continue
-            if (-not $existed) { Remove-Item -LiteralPath $Target -Recurse -Force -ErrorAction Continue }
+        Assert-KestrelNewFolder $Target  # again: another delivery may have ended in between
+        $existed = Test-Path -LiteralPath $Target
+        try {
+            Copy-KestrelCandidate -Target $Target -Playtest $Playtest -Benchmark $Benchmark -Symbols $Symbols -Page $Page
+        } catch {
+            # Half a delivery looks like a whole one, and it would block the next try. The folder was empty or new.
+            if (Test-Path -LiteralPath $Target) {
+                Get-ChildItem -LiteralPath $Target -Force | Remove-Item -Recurse -Force -ErrorAction Continue
+                if (-not $existed) { Remove-Item -LiteralPath $Target -Recurse -Force -ErrorAction Continue }
+            }
+            throw
         }
-        throw
+    } finally {
+        $lock.Dispose()
     }
     return $Page.Contains($PageGap)
+}
+
+# Reserves a folder with a new file beside it. Windows removes the file with the handle, so a process
+# that dies leaves no reservation behind. A file that is there already is never opened: closing it would
+# delete it, and it may be somebody else's.
+function Lock-KestrelFolder([string]$Path) {
+    $file = [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Path)) + '.lock'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force | Out-Null
+    try {
+        return [IO.FileStream]::new($file, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None,
+            1, [IO.FileOptions]::DeleteOnClose)
+    } catch {
+        throw "Another delivery into $Path is running, or $file is left over or cannot be written: $($_.Exception.GetBaseException().Message)"
+    }
 }
 
 function Copy-KestrelCandidate([string]$Target, [string]$Playtest, [string]$Benchmark, [string]$Symbols, [string]$Page) {

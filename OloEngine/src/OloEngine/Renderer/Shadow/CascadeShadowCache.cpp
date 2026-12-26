@@ -108,7 +108,10 @@ namespace OloEngine::CascadeShadowCache
         {
             if (inserted)
             {
-                entry.Age = 0;
+                // One frame short of static where a static caster stood under
+                // another level: it enters below, in this frame.
+                const bool takesOver = !m_StaticPlaces.empty() && IsPlace(bounds) && m_StaticPlaces.contains(PlaceKey(bounds));
+                entry.Age = takesOver ? threshold - 1u : 0u;
                 entry.Bounds = bounds;
             }
             entry.LastSeenFrame = m_Frame;
@@ -121,27 +124,40 @@ namespace OloEngine::CascadeShadowCache
         return entry.Age >= threshold;
     }
 
-    u64 MeshCasterIdentity(const u64 geometry, const u32 indexCount, const u32 baseIndex, const bool twoSided,
-                           const glm::mat4& transform, const u8 cascadeMask)
+    namespace
     {
-        // SplitMix64 over every word: two casters differing in one transform bit
-        // are two identities, which is what "moved" means here.
-        u64 hash = 0x9e3779b97f4a7c15ull ^ geometry;
-        const auto mix = [&hash](const u64 value)
+        // One SplitMix64 step: two inputs differing in one bit give two hashes.
+        void Mix(u64& hash, const u64 value)
         {
             hash ^= value + 0x9e3779b97f4a7c15ull + (hash << 6) + (hash >> 2);
             u64 z = hash;
             z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
             z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
             hash = z ^ (z >> 31);
-        };
-        mix((static_cast<u64>(indexCount) << 32) | baseIndex);
-        mix((twoSided ? 1u : 0u) | (static_cast<u64>(cascadeMask) << 8));
+        }
+    } // namespace
+
+    u64 StaticCasterTracker::PlaceKey(const BoundingBox& bounds)
+    {
+        u64 hash = 0x9e3779b97f4a7c15ull;
+        for (i32 axis = 0; axis < 3; ++axis)
+            Mix(hash, (static_cast<u64>(std::bit_cast<u32>(bounds.Min[axis])) << 32) | std::bit_cast<u32>(bounds.Max[axis]));
+        return hash;
+    }
+
+    u64 MeshCasterIdentity(const u64 geometry, const u32 indexCount, const u32 baseIndex, const bool twoSided,
+                           const glm::mat4& transform, const u8 cascadeMask)
+    {
+        // Two casters differing in one transform bit are two identities, which
+        // is what "moved" means here.
+        u64 hash = 0x9e3779b97f4a7c15ull ^ geometry;
+        Mix(hash, (static_cast<u64>(indexCount) << 32) | baseIndex);
+        Mix(hash, (twoSided ? 1u : 0u) | (static_cast<u64>(cascadeMask) << 8));
         std::array<u32, 16> words{};
         static_assert(sizeof(words) == sizeof(transform));
         std::memcpy(words.data(), &transform, sizeof(transform));
         for (sizet i = 0; i < words.size(); i += 2)
-            mix((static_cast<u64>(words[i]) << 32) | words[i + 1]);
+            Mix(hash, (static_cast<u64>(words[i]) << 32) | words[i + 1]);
         return hash;
     }
 

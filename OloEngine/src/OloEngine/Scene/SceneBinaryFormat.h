@@ -124,8 +124,10 @@ namespace OloEngine
         // v12 (#2086): CrowdAnimationComponent gains m_ShadowCascadeMask.
         // v15 (#2215): the directional light gains two shadow fields (13 and 14 belong to open branches).
         // v16 (#2095): outlines on UI panels and buttons, wrapped text, counted icons.
-        constexpr u32 CurrentVersion = 16;
-        constexpr u32 MinSupportedVersion = 16;
+        // v17 (#2190): TimeOfDayComponent loses m_SkyExposureDay and every
+        // WeatherPreset gains Haze.
+        constexpr u32 CurrentVersion = 17;
+        constexpr u32 MinSupportedVersion = 17;
 
         // Per-entity storage kind (the u8 that prefixes each EntityRecord).
         enum EntityKind : u8
