@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <iostream>
 #include <limits>
 #include <vector>
@@ -46,8 +47,13 @@ namespace OloEngine::Tests
             const f32 distance = glm::length(inputs.ToWorld * (tree.Position - inputs.DistanceOrigin));
             // Thinning and shrinking only grow with distance, so the slack is a step towards the eye.
             const f32 nearer = std::max(distance - slack, 0.0f);
-            if (FoliageLod::EvaluateDensity(lod, tree.Seed, nearer).IsCulled() ||
-                FoliageLod::ScreenSizeAlpha(nearer, tree.Scale * tree.Height, view.ScreenReach) <= 0.0f)
+            if (FoliageLod::EvaluateDensity(lod, tree.Seed, nearer).IsCulled())
+                return 0u;
+            // The size fade ends flat, so it rounds to 0 before its limit: from 2.6e-5 of it in the order
+            // the CPU multiplies, from 5.2e-5 (9 mm of 180 m) in the other order a shader compiler may take (llvmpipe and a Radeon driver drop a tree there).
+            const f32 height = tree.Scale * tree.Height;
+            const f32 flatEnd = std::copysign(1.0e-4f * view.ScreenReach * height, slack);
+            if (FoliageLod::ScreenSizeAlpha(std::max(nearer - flatEnd, 0.0f), height, view.ScreenReach) <= 0.0f)
                 return 0u;
             return (distance <= view.NearTo + slack ? 1u : 0u) |
                    (distance >= view.MiddleFrom - slack && distance <= view.MiddleTo + slack ? 2u : 0u) |
