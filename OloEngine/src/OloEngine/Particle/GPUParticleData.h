@@ -72,7 +72,7 @@ namespace OloEngine
         i32 EnableNoise = 0; // Noise-based turbulence
 
         // Wind influence
-        f32 WindInfluence = 1.0f; // 0–1 multiplier on sampled wind velocity
+        f32 WindInfluence = 1.0f;  // 0–1 multiplier on sampled wind velocity
         f32 WindDriftLimit = 0.0f; // m/s the wind carries a particle at most; 0: no limit
 
         // Noise turbulence (per-particle procedural variation)

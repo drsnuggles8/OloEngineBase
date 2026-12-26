@@ -33,10 +33,10 @@ namespace OloEngine::Tests
             glm::vec3 Expected;
         };
         const std::array cases{
-            Case{ { 3.3f, 121.7f, 20.1f }, { 3.3f, 121.7f, 20.1f } },    // inside
-            Case{ { 10.5f, 121.0f, 20.0f }, { -9.5f, 121.0f, 20.0f } },  // out at the high side
-            Case{ { 0.0f, 99.0f, 20.0f }, { 0.0f, 163.0f, 20.0f } },     // and at the low one
-            Case{ { 0.0f, 121.0f, 111.0f }, { 0.0f, 121.0f, 15.0f } },   // three volumes away
+            Case{ { 3.3f, 121.7f, 20.1f }, { 3.3f, 121.7f, 20.1f } },   // inside
+            Case{ { 10.5f, 121.0f, 20.0f }, { -9.5f, 121.0f, 20.0f } }, // out at the high side
+            Case{ { 0.0f, 99.0f, 20.0f }, { 0.0f, 163.0f, 20.0f } },    // and at the low one
+            Case{ { 0.0f, 121.0f, 111.0f }, { 0.0f, 121.0f, 15.0f } },  // three volumes away
         };
         std::vector<GPUParticle> particles(kCount);
         for (sizet i = 0; i < cases.size(); ++i)
