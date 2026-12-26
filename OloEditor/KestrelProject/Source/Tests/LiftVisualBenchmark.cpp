@@ -1683,9 +1683,9 @@ namespace Kestrel::Tests
             auto scene = Scene::Create();
             ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, 200.0f, false, kSingleChair, kSingleChairCorridor));
             const glm::vec3 focus{ kLeft + 90.0f, 7.0f, kFront };
-            // A run cut before the front lift, wide enough for the camera to stand on:
-            // no tree between it and the chairs, and the forest behind them.
-            const ForestCorridor slope{ { focus.x - 70.0f, kFront + 23.0f }, { focus.x + 70.0f, kFront + 23.0f }, 54.0f };
+            // A run cut round the front lift: the camera stands on it with no tree before the
+            // chairs, and the forest begins behind the lift.
+            const ForestCorridor slope{ { focus.x - 70.0f, kFront + 8.0f }, { focus.x + 70.0f, kFront + 8.0f }, 60.0f };
             {
                 // KestrelStart.olo's spruce, on flat ground.
                 auto& foliage = scene->TryGetEntityWithUUID(OloEngine::UUID(kTerrainId))->AddComponent<FoliageComponent>();
@@ -1751,7 +1751,10 @@ namespace Kestrel::Tests
             LiftRun run{ gpu, *scene };
             run.Length = 200.0f;
             run.Configure(RenderingPath::Deferred);
-            run.Camera.Focus(focus, 42.0f, 0.45f, 0.10f);
+            // From below the chairs, so that they hang against the sky.
+            run.Camera.Focus(focus, 25.0f, 0.45f, -0.12f);
+            // The lifts were built with the game's clock standing, which holds the weather too.
+            scene->SetWeatherPaused(false);
             // The first frame makes the terrain, which holds the cut; the forest grows round it.
             ASSERT_NO_FATAL_FAILURE(step(run));
             {
