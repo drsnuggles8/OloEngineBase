@@ -1,8 +1,8 @@
 # Research and the 1950s tech tree: statuses, command, views and save
 
 Status: technical contract of the native module (#1752), implemented 2026-12-10. It applies
-[P-11](progression-and-research.md#p-11) as the slice's rule only (year-gated unlocks, about 1950 to 1965;
-the full game's era locking stays open, EXP-20), [AUD-09](progression-and-research.md#aud-09) (research
+[P-11](progression-and-research.md#p-11) as year-gated unlocks: each technology has its own
+year, and there are no eras ([D-37](time-and-history.md#d-37), #2340), [AUD-09](progression-and-research.md#aud-09) (research
 unlocks capabilities, never basic usability), [T-06](time-and-history.md#t-06) (historical availability
 mixed with player research) and [P-04](progression-and-research.md#p-04) (interconnected branches). The
 tree's years and costs, and research paid from cash rather than from research points, are **defaults
@@ -105,4 +105,5 @@ them. Opening the page closes the other panels, and the reverse.
   ([P-05](progression-and-research.md#p-05), EXP-08) wait for staff (#1750) and the owner's pacing call.
 - **Pacing and costs**: every year and cost above is a placeholder for the owner's balancing pass.
 - **Manufacturer partnerships and early adoption** ([P-06](progression-and-research.md#p-06)).
-- **Era locking beyond the slice** (EXP-20).
+- **The years after 1963.** The mid-2027 version covers 1950 to 2027 ([D-37](time-and-history.md#d-37)); the tree's last node is of
+  1963. What comes later, with a source for every year, and a start in a later year are #2340.

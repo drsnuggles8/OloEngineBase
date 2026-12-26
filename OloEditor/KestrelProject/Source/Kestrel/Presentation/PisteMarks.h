@@ -21,6 +21,7 @@
 
 #include <array>
 #include <optional>
+#include <string_view>
 #include <unordered_map>
 
 namespace OloEngine
@@ -30,6 +31,9 @@ namespace OloEngine
 
 namespace Kestrel::PisteMarks
 {
+    // The marks' entity name: a picture can leave them out (the picture mode's "Piste lines").
+    inline constexpr std::string_view kMarkName = "Piste Mark";
+
     // One piste's stretch between two of its junctions: one mark for each detail.
     struct Band
     {

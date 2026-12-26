@@ -40,15 +40,16 @@ engine work that is merely good.
 - **Game:** KESTREL (codename; no public title yet), a photoreal ski resort management game on real
   mountains. You design and run each resort through full seasons, unlock lifts and technology as
   history made them available, from 1950 to today (a historical tech tree, in the style of Two Point
-  Museum and Hollywood Animals; whether eras lock stays open,
+  Museum and Hollywood Animals; each thing comes in its own year, there are no named eras (#2340),
   [P-11](../../OloEditor/KestrelProject/docs/gameplay/progression-and-research.md#p-11) and
   [EXP-20](../../OloEditor/KestrelProject/docs/OPEN_QUESTIONS.md)), and build a group of resorts, moving
   to new regions of the world (in the style of Planet Zoo and RollerCoaster Tycoon). Sandbox first, plus a scenario campaign. Riding your own runs is a
   nice extra, not core. Full seasons, summer included. It lives in this repo as
   `OloEditor/KestrelProject` ([ADR 0027](../adr/0027-kestrel-lives-in-the-engine-repo-as-a-second-project.md)).
 - **Milestone:** *KESTREL: vertical slice*, internal, mid-2027 (GitHub milestone due 2027-06-30). One
-  real mountain in an unnamed Austrian or Swiss valley, a 1950 start, one full year of seasons, the
-  first slice of the tech tree (about 1950–1965), sandbox only, with at least 20,000 concurrent, individually simulated
+  real mountain in an unnamed Austrian or Swiss valley, one full year of seasons, the
+  whole time from 1950 to 2027 ([owner, 2026-12-26](https://github.com/drsnuggles8/OloEngineBase/issues/1727); before that about 1950 to 1965) with a start in any
+  of these years (#2340), sandbox only, with at least 20,000 concurrent, individually simulated
   skiers on a busy day ([AUD-21](../../OloEditor/KestrelProject/docs/gameplay/guests-and-networks.md#aud-21); the target was
   5,000 before 2026-11-28). The full game's engineering ambition is about 100,000–200,000 concurrent guests in a large
   region: a scalability target, not a measured capability. Also in it, by the owner's decision of 2026-12-23:
@@ -62,8 +63,7 @@ engine work that is merely good.
   other Drift gameplay work. The renderer research items (#654, #1046, #1353, #805) and #437 stay where
   the rank puts them.
 
-Not on the critical path: riding your runs, the multi-resort empire, the scenario campaign, eras after
-1965, summer activities.
+Not on the critical path: riding your runs, the multi-resort empire, the scenario campaign, summer activities.
 
 Integration checkpoints, in the milestone but not capability lines: CP1 First Descent (#1865), CP2 First Business
 (#1866) and CP3 First Fun Prototype (#1867), which gates the first external Steam playtest (#1868). CP1 and CP2 are
@@ -86,7 +86,7 @@ ticked when all of them close. Draft lines nobody has confirmed stay out until t
 - [ ] Snowpack simulation: depth and quality from snowfall, melt, rain, wind and skier traffic; grooming; snowmaking that depends on cold, dry air; avalanche risk with occasional visible avalanche incidents, patrol response and consequences, never damaging lifts or buildings ([AUD-24](../../OloEditor/KestrelProject/docs/gameplay/snow-and-weather.md#aud-24)); opening and closing runs (#1737, #1738, #1739, #1858)
 - [ ] Strategy camera and build tools: lifts with terrain-following towers, a piste network of corridors, junctions and named pistes, trails cut through forest and graded, buildings, cost previews, a red/yellow/green lifecycle with transaction-safe undo (#1740, #1850, #1845, #1741, #1742, #1855, #1930)
   - [x] Native building lifecycle, ledger payments and transaction-safe construction history (#1850).
-- [ ] Lifts from the 1950s: rope tow, T-bar, single and double chair, with capacity, queues, wind holds and breakdowns (#1743, #1744, #1864, #1930, #2015)
+- [ ] Lifts from 1950 to 2027, each from its own year. Started with the rope tow, T-bar, single and double chair; the later ones follow (#2340). With capacity, queues, wind holds and breakdowns (#1743, #1744, #1864, #1930, #2015)
 - [ ] Guests: at least 20,000 concurrent, individually simulated skiers with skills and wants choosing runs on the piste network, riding lifts, crashing, eating and learning at a basic ski school, with a satisfaction score; one authoritative simulation whose outcomes never depend on the camera, presets, speed or headless execution, with level of detail used only for rendering ([G-17](../../OloEditor/KestrelProject/docs/gameplay/guests-and-networks.md#g-17), [AUD-21](../../OloEditor/KestrelProject/docs/gameplay/guests-and-networks.md#aud-21), [AUD-25](../../OloEditor/KestrelProject/docs/gameplay/guests-and-networks.md#aud-25)) (#1745, #1746, #1747, #1859)
 - [ ] Skiers on screen
   - [ ] Skier model and skiing animation, driven by the simulated guests through render proxies (#1748, #1863)
@@ -94,7 +94,7 @@ ticked when all of them close. Draft lines nobody has confirmed stay out until t
   - [x] Crowd rendering with animated level of detail (#1749). At native 1080p, 5,000 stand-ins added 2.876–2.885 ms on the RX 5600 XT. [Benchmark](https://github.com/drsnuggles8/OloEngineBase/actions/runs/45456157390)
 - [ ] Staff: lift operators, ski patrol, maintenance crews, groomers, simple for the slice (#1750, #1856, #1857)
 - [ ] Economy and reputation: ticket prices, running costs, loans, a finance screen, a star rating that summarises the resort's category reputations and shows what drives them, never an input to guests' resort choice ([G-11](../../OloEditor/KestrelProject/docs/gameplay/guests-and-networks.md#g-11), [G-03](../../OloEditor/KestrelProject/docs/gameplay/guests-and-networks.md#g-03)) (#1751, #1860)
-- [ ] Tech tree and eras: research with unlocks gated by year, 1950 to about 1965, as a rule for the slice only: the full game's era locking stays open ([P-11](../../OloEditor/KestrelProject/docs/gameplay/progression-and-research.md#p-11)) (#1752)
+- [ ] Tech tree: research with unlocks gated by year, 1950 to 2027, without named eras or steps; the tree reaches 1963 today (#2340, [P-11](../../OloEditor/KestrelProject/docs/gameplay/progression-and-research.md#p-11)) (#1752)
 - [ ] Game UI: HUD, build menus, info panels, map overlays, notifications (#1753, #1754, #1861, #1929)
 - [ ] Save and load the whole resort mid-season, with tester saves kept across ordinary updates ([AUD-27](../../OloEditor/KestrelProject/docs/gameplay/time-and-history.md#aud-27)) (#1755, #1862)
 - [ ] Sound: lifts, crowds, wind, weather (#1756)

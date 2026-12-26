@@ -84,10 +84,17 @@ rain at the valley and snow at the summit on the same simulated day. The local p
 preset also changes cloud and fog appearance. Solar time, the geographic frame, the regional
 wind provided to physics and the valley forecast stay fixed while orbiting on that day. The
 [snowpack](../gameplay/snowpack.md) uses the same hourly weather, sharing the solar direction
-and temperature wave across cells. Lift wind holds remain separate (#1864). At every speed the sun shows the
+and temperature wave across cells. At every speed the sun shows the
 calendar's own solar hour, except while it catches up after an as-fast-as-possible advance, and
 the sky and its ambient light change without steps
 ([simulation clock](simulation-clock.md#presentation)).
+
+`Weather::WindAt` is the one place to read the simulated wind at a point: direction, sustained speed
+and the day's gust, with altitude, exposure and aspect applied. Lift wind holds (#1864) ask it for
+their line. The wind that is drawn is the valley floor's: it drives the one
+[wind field](../../../../docs/guides/wind-field.md) the trees, the snow and the lifts' cables and chairs move in,
+and its gusts peak at that day's gust. The drawn wind does not grow with altitude, so a lift held at
+the summit can stand above trees that move less than its own wind would move them.
 
 The strategy camera enters the cloud deck about 2 km from the valley and flies above it up to
 17 km. `KestrelStart.olo` sets `CloudGroundFade: 1.0` (#2151), so the clouds between the camera
@@ -116,7 +123,7 @@ snowing weather, with and without the fade. Run it with `OLO_KESTREL_CLOUD_FADE_
 
 `KestrelClearPictureVisualEvidence` captures 3840 × 2160 pictures of the forest near the first lift
 from strategy distance, 50 m and 10 m, clear and snowing, on every preset. It also films the trees
-from 60 to 1,500 m and follows the shade at the lift's top through a January day. Run it with
+from 60 m to past their view distance and follows the shade at the lift's top through a January day. Run it with
 `OLO_KESTREL_CLEAR_PICTURE_VISUAL=gl` or `vulkan` in its own process.
 
 The weather scene tests cover speed and advance invariance, save/load, the map frame and a
