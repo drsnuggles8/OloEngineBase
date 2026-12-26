@@ -9,12 +9,12 @@ from math import acos, atan, atan2, cos, degrees, hypot, isfinite, sin, sqrt, ta
 from build_skier import FORMAT, HERE, PREVIEW_STEM, WIDTH, carriers
 from skier_mesh import LOD_SEGMENTS, OUTFITS, build_skier
 from skier_motion import (
-    CLIPS, JOINTS, LETS_GO, LIES, PREVIEW_SECONDS, RUN_END, RUN_START, SHUFFLE_LENGTH, SIDE_LENGTH, SIDES, add, clip_style,
+    BAR_GIVEN, BAR_TAKEN, CLIPS, JOINTS, LETS_GO, LIES, PREVIEW_SECONDS, ROPE_SPEED, RUN_END, RUN_START, SHUFFLE_LENGTH, SIDE_LENGTH, SIDES, add, bar_end, clip_style,
     descent_path, dot, preview_sample, rotate, skier_pose, sub,
 )
 from skier_moves import ACROSS, AIR, SITS_AT, flight_height
 from people_motion import BENCH_BEHIND, HANDLES, HALF, LINGER, SEAT, SHOVEL_GRIP, WALK_LENGTH, lingering
-from skier_pose import GRIP, POLE_LENGTH, POLE_SHAFT, STOWED, Leg, Style, axis_angle, inverse, mul, qmul, unit
+from skier_pose import GRIP, POLE_LENGTH, POLE_SHAFT, STOWED, Leg, Style, axis_angle, ease, inverse, length, mix3, mul, qmul, unit
 from skier_turns import ABILITIES, MANNERS, SPEEDS, TURN_JOINT, linked_turns
 
 
@@ -105,7 +105,7 @@ def pole_point(joints, side):
 
 
 # For bodies without skis and poles; the attendant's stand in the snow beside.
-ON_FOOT = ("WalkShoes", "Stand", "Talk", "SitDown", "Sit", "SitTalk", "Eat", "PullRoller", "Shovel", "Attendant", "StopSignal", "OnFoot", "StandOnFoot")
+ON_FOOT = ("WalkShoes", "Stand", "Talk", "SitDown", "Sit", "SitTalk", "Eat", "PullRoller", "Shovel", "Attendant", "AttendantHelp", "AttendantBar", "StopSignal", "OnFoot", "StandOnFoot")
 
 
 # Clips in which somebody is down in the snow.
@@ -229,13 +229,15 @@ class SkierAuthoringTest(unittest.TestCase):
             # Control: without them the change would be a jump.
             self.assertGreater(min(step(pose("Turns" + ability + ground, TURN_JOINT), straight) for ability in ABILITIES), .12)
         # Two scenes in one clip: the game can play either half.
-        for name, rest in (("Wait", "Queue"), ("Stand", "Stand"), ("WaitCold", "Queue"), ("WaitTalk", "Queue"), ("Instruct", "Queue"), ("Talk", "Stand"), ("SitTalk", "Sit"), ("Eat", "Eat"), ("Attendant", "Attendant")):
+        for name, rest in (("Wait", "Queue"), ("Stand", "Stand"), ("WaitCold", "Queue"), ("WaitTalk", "Queue"), ("Instruct", "Queue"), ("Talk", "Stand"), ("SitTalk", "Sit"), ("Eat", "Eat")):
             for phase in (0, HALF, 1):
                 self.assertLess(step(pose(name, phase), pose(rest, 0)), 1e-6, (name, phase))
         self.assertLess(step(pose("SitDown", 0), pose("Stand", 0)), 1e-6)
         self.assertLess(step(pose("SitDown", 1), pose("Sit", 0)), 1e-6)
-        for phase in (0, 1):
-            self.assertLess(step(pose("StopSignal", phase), pose("Attendant", 0)), 1e-6)
+        # Between two carriers four scenes, and all the attendant does begins and ends the same.
+        for name, phases in (("Attendant", (0, .25, .5, .75, 1)), ("AttendantHelp", (0, 1)), ("AttendantBar", (0, 1)), ("StopSignal", (0, 1))):
+            for phase in phases:
+                self.assertLess(step(pose(name, phase), pose("Attendant", 0)), 1e-6, (name, phase))
         # After a stop the game turns the skier's heading by as much and plays Queue.
         turned = skier_pose(clip_style("Queue", 0), (0, 0, 0), axis_angle((0, 1, 0), -ACROSS))
         self.assertLess(step(pose("Stop", 1), turned), 1e-6)
@@ -270,7 +272,7 @@ class SkierAuthoringTest(unittest.TestCase):
                 joints = pose(name, sum(LINGER[name, half]) / 2)
                 for joint, least in (("Head", .85), ("Chest", .5)):
                     self.assertGreater(side * rotate(joints[joint][1], (0, 0, 1))[0], least, (name, half, joint))
-        for name, phase in (("Stand", 0), ("Talk", 0), ("Attendant", 0), ("WalkShoes", .25), ("WalkShoes", .5)):
+        for name, phase in (("Stand", 0), ("Talk", 0), ("WalkShoes", .25), ("WalkShoes", .5)):
             joints = pose(name, phase)
             for side in ("Left", "Right"):
                 upper = sub(joints[side + "ForeArm"][0], joints[side + "Arm"][0])
@@ -317,7 +319,7 @@ class SkierAuthoringTest(unittest.TestCase):
 
     def test_the_pole_never_turns_in_the_fist(self):
         for clip in CLIPS:
-            if clip.name in ("Attendant", "StopSignal", "Walk", "WalkUnderArm", "WalkInHand", "StandWithSkis", "PutOnSkis", "TakeSkis", "OnFoot", "StandOnFoot", "OnSled", "Sled"):
+            if clip.name in ("Attendant", "AttendantHelp", "AttendantBar", "StopSignal", "Walk", "WalkUnderArm", "WalkInHand", "StandWithSkis", "PutOnSkis", "TakeSkis", "OnFoot", "StandOnFoot", "OnSled", "Sled"):
                 continue  # stuck in the snow, both in one hand, and on the sled
             for eighth in range(9):
                 joints = pose(clip.name, eighth / 8)
@@ -624,7 +626,7 @@ class SkierAuthoringTest(unittest.TestCase):
                 self.assertLess(hypot(x + beside, z + ahead + reach * still * still), .06, (clip, k / 240))
         # Where the game puts the rider: that far beside and ahead of the carrier (PlaceRider in LiftVisuals.cpp), and
         # on a slope tilted with it, the skis ahead by the height they are held at (the same).
-        for clip, side, beside, ahead, held, low, high in (("TBar", "Left", -.28, .16, .95, .95, 1.38), ("TBarRight", "Right", .28, .16, .95, .84, 1.35), ("RopeTow", "Right", .29, -.26, .80, .66, .96)):
+        for clip, side, beside, ahead, held, low, high in (("TBar", "Left", -.28, .16, .95, .95, 1.38), ("TBarRight", "Right", .28, .16, .95, .82, 1.35), ("RopeTow", "Right", .29, -.26, .80, .66, .96)):
             for slope in (0, .15, .30):
                 tilt = atan(slope)
                 for eighth in range(8):
@@ -633,16 +635,65 @@ class SkierAuthoringTest(unittest.TestCase):
                     self.assertLess(hypot(x + beside, along), .06, (clip, slope, eighth))  # the stem hangs straight down
                     self.assertTrue(low < up < high, (clip, slope, eighth, up))
         self.assertLess(step(pose("BoardChair", 1), pose("Chair", 0)), 1e-6)
-        self.assertLess(step(pose("Attendant", 0), pose("Attendant", .5)), 1e-6)
         # Each says something: its middle is not the pose it starts from.
         for name, phase in (("Shuffle", .25), ("Wait", .15), ("Wait", .65), ("BoardBar", .5), ("BoardChair", .5)):
             self.assertGreater(step(queue, pose(name, phase)), .05, (name, phase))
-        self.assertGreater(step(pose("Attendant", 0), pose("Attendant", .625)), .4)
-        for clip in (clip for clip in CLIPS if clip.name in ("Shuffle", "Wait", "BoardBar", "BoardChair", "BoardBarRight", "BoardRope", "Attendant")):
+        self.assertGreater(step(pose("Attendant", 0), pose("AttendantHelp", .25)), .4)
+        for clip in (clip for clip in CLIPS if clip.name in ("Shuffle", "Wait", "BoardBar", "BoardChair", "BoardBarRight", "BoardRope", "Attendant", "AttendantHelp")):
             frames = int(clip.seconds * 60)
             for frame in range(frames):
                 self.assertLess(step(pose(clip.name, frame / frames), pose(clip.name, (frame + 1) / frames)), .045 if clip.name == "Shuffle" else .032,  # a pole swung ahead
                                 (clip.name, frame))
+
+    def test_whoever_hands_out_a_t_bar_has_its_end_in_the_hand(self):
+        # At 3 m/s, from where it is taken out of the air to where it is let go behind the riders.
+        for k in range(181):
+            seconds = k / 60
+            joints = pose("AttendantBar", seconds / 3)
+            position, rotation = joints["LeftHand"]
+            fist = add(position, rotate(rotation, GRIP))
+            if BAR_TAKEN <= seconds <= BAR_GIVEN:
+                self.assertLess(length(sub(fist, bar_end(seconds))), .005, seconds)
+                # Round the wood, which lies along +Z here, and not along it.
+                self.assertGreater(abs(rotate(rotation, unit(POLE_SHAFT))[2]), .80, seconds)
+                forearm = unit(sub(position, joints["LeftForeArm"][0]))
+                self.assertGreater(dot(forearm, unit(rotate(rotation, GRIP))), .5, (seconds, "the wrist"))
+        self.assertGreater(ROPE_SPEED * (BAR_GIVEN - BAR_TAKEN), 1.0)  # metres
+
+    def test_somebody_at_ease_stands_on_one_leg_and_is_never_still(self):
+        rest = pose("Attendant", 0)
+        hips, feet = rest["Hips"][0][0], [rest[side + "Foot"][0][0] for side in ("Left", "Right")]
+        self.assertLess(abs(hips - feet[0]), .06)
+        self.assertGreater(abs(hips - feet[1]), .18)
+        others = set()
+        for scene in range(4):
+            sways = [pose("Attendant", (scene + k / 40) / 4) for k in range(41)]
+            others.add(min(joints["Hips"][0][0] for joints in sways) < -.02)  # over onto the other leg
+            for k in range(2, 38):
+                self.assertGreater(step(sways[k], sways[k + 1]), .0004, (scene, k))
+        self.assertIn(True, others)
+
+    def test_two_side_by_side_keep_their_arms_to_themselves(self):
+        # Of two who stand and ride .56 m apart nobody reaches past the middle but with the hand on the stem, one above
+        # the other: getting on and riding the T-bar, and on the double chair.
+        def arm(joints, side, beside):
+            chain = [add(joints[side + joint][0], (beside, 0, 0)) for joint in ("Arm", "ForeArm", "Hand", "Pole")]
+            return list(zip(chain, chain[1:], (.060, .050, .045)))
+
+        def between(a, b, c, d):
+            points = lambda p, q: [mix3(p, q, i / 12) for i in range(13)]
+            return min(length(sub(p, q)) for p in points(a, b) for q in points(c, d))
+
+        def room(one, other, phase, wider=0.0):
+            near = arm(pose(one, phase), "Left", -.28 - wider), arm(pose(other, phase), "Right", .28 + wider)
+            return min(between(a, b, c, d) - r - q for a, b, r in near[0] for c, d, q in near[1])
+
+        for one, other in (("BoardBar", "BoardBarRight"), ("TBar", "TBarRight"), ("BoardChair", "BoardChair"), ("Chair", "Chair")):
+            for k in range(49):
+                # Until the arms are by the hips they stand further apart (AcrossOnMark in LiftBoarding.cpp).
+                wider = .14 * (1 - ease(k / 24)) if one.startswith("Board") else 0
+                self.assertGreater(room(one, other, k / 48, wider), -.005, (one, k))
+        self.assertLess(room("Queue", "Queue", 0), 0)  # control: why they do
 
     def test_a_step_is_long_and_the_poles_stand(self):
         # It was half a metre a cycle, five steps a second, with both points dragged through the snow.

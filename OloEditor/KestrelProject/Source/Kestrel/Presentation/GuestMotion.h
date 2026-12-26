@@ -83,6 +83,9 @@ namespace Kestrel::GuestMotion
         StepBackIn,
         // Aside on skis, one ski after the other; backwards to the right.
         SideStep,
+        // Whoever works at a lift, helping somebody onto it: held at a phase. Attendant is between two carriers.
+        AttendantHelp,
+        AttendantBar,
         // On the back on the rescue sled, skis and poles beside.
         OnSled,
         // In front of that sled, a handle in either hand.
