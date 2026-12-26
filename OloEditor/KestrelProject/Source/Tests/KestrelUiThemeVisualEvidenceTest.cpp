@@ -7,6 +7,8 @@
 // midwinter (a "_Snow" in the name).
 // OLO_KESTREL_THEME_GOALS=1 takes only the first view of a new game on 1 November and its goals (#2285);
 // "brief" those that show most, in two themes.
+// OLO_KESTREL_THEME_HIDDEN=1 takes only pictures before, while and after everything over the mountain is hidden (#2347),
+// KestrelHidden_<Backend>_<Theme>_<Stage>_<Before|Hidden|After>.png, and compares them.
 // OLO_KESTREL_THEME_PROBLEMS=1 takes only the pictures of what does not work, in two themes (#2177).
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/: fifteen stages per theme
 // (the normal view, the list of problems, the mockup view with the Build menu and a testing lift, Research with an overlay
@@ -29,6 +31,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Playtest/HiddenInterface.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
@@ -54,6 +57,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <iostream>
 #include <optional>
 #include <span>
@@ -361,6 +365,60 @@ namespace Kestrel::Tests
             ASSERT_TRUE(open.Accepted) << open.Reason;
             scene->OnUpdateRuntime(Timestep{ 0.0f });
             ASSERT_EQ(scene->GetGameState().Commands.GetOutcome(open.Id).Status, GameCommandStatus::Applied);
+
+            // Everything over the mountain hidden (#2347): what is left has no trace of the look, the panels, the map
+            // overlay or the tool, so all of these pictures are the same one.
+            if (Env::Get("OLO_KESTREL_THEME_HIDDEN") == "1")
+            {
+                ASSERT_TRUE(scene->GetGameState().Commands.Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 }).Accepted);
+                const auto differs = [](const std::vector<u8>& a, const std::vector<u8>& b)
+                {
+                    if (a.empty() || a.size() != b.size())
+                        return 1.0;
+                    u64 count = 0;
+                    for (sizet pixel = 0; pixel < a.size(); pixel += 4)
+                    {
+                        int most = 0;
+                        for (sizet c = 0; c < 3; ++c)
+                            most = std::max(most, std::abs(static_cast<int>(a[pixel + c]) - static_cast<int>(b[pixel + c])));
+                        count += most > 12 ? 1u : 0u;
+                    }
+                    return static_cast<f64>(count) / (static_cast<f64>(a.size()) / 4.0);
+                };
+                const auto shoot = [&](const std::string& name)
+                {
+                    scene->SetRenderingEnabled(true);
+                    for (int warmup = 0; warmup < 30; ++warmup)
+                        device.Frame([&]()
+                                     { scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
+                    scene->SetRenderingEnabled(false);
+                    return CaptureUIComposite(outDir / ("KestrelHidden_" + backendName + "_" + name + ".png"), width, height);
+                };
+                std::vector<u8> world;
+                for (const ThemeCase& themeCase : kThemes)
+                {
+                    for (const StageCase& stage : { StageCase{ 0, "BuildAndLift" }, StageCase{ 16, "EventsAndTool" }, StageCase{ 17, "SnowDepth" }, StageCase{ 13, "Problems" } })
+                    {
+                        (void)capture(themeCase, stage, liftId);
+                        const std::string name = std::string(themeCase.Name) + "_" + stage.Name;
+                        const auto before = shoot(name + "_Before");
+                        HiddenInterface hidden;
+                        ASSERT_TRUE(hidden.Hide(*scene));
+                        const auto bare = shoot(name + "_Hidden");
+                        hidden.Show();
+                        const auto after = shoot(name + "_After");
+                        if (world.empty())
+                            world = bare;
+                        const f64 gone = differs(before, bare), left = differs(world, bare), back = differs(before, after);
+                        std::cout << std::format("[KestrelHidden] {} {}: hiding changes {:.2f} %, against the first hidden picture {:.3f} %, back again {:.3f} % of the pixels\n",
+                                                 backendName, name, 100.0 * gone, 100.0 * left, 100.0 * back);
+                        EXPECT_GT(gone, 0.05) << name;
+                        EXPECT_LT(left, 0.002) << name << " leaves something over the mountain";
+                        EXPECT_LT(back, 0.002) << name << " is not what it was";
+                    }
+                }
+                return;
+            }
 
             if (goalsOnly)
             {

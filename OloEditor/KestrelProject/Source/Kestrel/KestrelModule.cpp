@@ -12,6 +12,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Playtest/HiddenInterface.h"
 #include "Kestrel/Playtest/KestrelStress.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
@@ -79,6 +80,8 @@ namespace OloEngine
         Kestrel::LiftVisuals::Register(registry);
         Kestrel::Signs::Register(registry);
         Kestrel::ResortSound::Register(registry);
+        // Whether the player hid the interface (#2347), for the HUD's scripts.
+        Kestrel::HiddenInterface::Register(registry);
         registry.SetFramePresentation([](Scene& scene, f32 frameSeconds)
                                       {
                                           Kestrel::GuestCrowd::PresentFrame(scene, frameSeconds);

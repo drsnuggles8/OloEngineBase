@@ -102,6 +102,8 @@ olo_add_game_module(Kestrel
         Kestrel/Patrol/KestrelPatrolComponent.h
         Kestrel/Patrol/KestrelPatrolPlan.cpp
         Kestrel/Patrol/KestrelPatrolState.cpp
+        Kestrel/Playtest/HiddenInterface.cpp
+        Kestrel/Playtest/HiddenInterface.h
         Kestrel/Playtest/KestrelStress.cpp
         Kestrel/Playtest/KestrelStress.h
         Kestrel/Playtest/MenuForm.cpp
@@ -287,6 +289,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelCalendarTest.cpp
         Tests/KestrelClockTest.cpp
         Tests/KestrelClockSceneTest.cpp
+        Tests/KestrelHiddenInterfaceTest.cpp
         Tests/KestrelPictureModeTest.cpp
         Tests/KestrelPictureVisualEvidenceTest.cpp
         Tests/KestrelFrameRateCounterTest.cpp

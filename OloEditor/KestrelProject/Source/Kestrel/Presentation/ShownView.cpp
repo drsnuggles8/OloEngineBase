@@ -14,7 +14,7 @@ namespace Kestrel::ShownView
 
     std::optional<glm::vec3> Eye(const Scene& scene)
     {
-        if (const auto* picture = scene.GetPresentationOverride())
+        if (const auto* picture = scene.GetPresentationOverride(); picture && picture->OwnView)
             return picture->Position; // the scene takes finite ones only
         const Entity camera = scene.GetPrimaryCameraEntity();
         if (!camera)

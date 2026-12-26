@@ -399,6 +399,13 @@ namespace Kestrel
         private bool Press(KeyCode key) =>
             Pressed(ref m_Held[(int)key], Input.IsKeyDown(key), Input.IsKeyJustPressed(key));
 
+        /// <summary>A shortcut that is down now fires nothing until it was up.</summary>
+        internal void IgnoreHeldKeys()
+        {
+            foreach (KeyCode key in s_TrackedKeys)
+                m_Held[(int)key] = true;
+        }
+
         internal static string ApplyNameInput(string current, string input, out char finish)
         {
             finish = '\0';

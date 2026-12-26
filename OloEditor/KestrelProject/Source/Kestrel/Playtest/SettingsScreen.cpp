@@ -26,7 +26,7 @@ namespace Kestrel
         constexpr std::array<VideoMode, 9> kWindowSizes{ { { 960, 540, 0 }, { 1024, 576, 0 }, { 1152, 648, 0 }, { 1280, 720, 0 }, { 1366, 768, 0 }, { 1600, 900, 0 }, { 1920, 1080, 0 }, { 2560, 1440, 0 }, { 3840, 2160, 0 } } };
 
         // Rebinding them waits for input actions (#2083).
-        constexpr std::array<SettingsScreen::KeyRow, 30> kKeys{ {
+        constexpr std::array<SettingsScreen::KeyRow, 31> kKeys{ {
             { "Right mouse drag", "Turn and tilt the view round the place under the pointer" },
             { "Mouse wheel", "Zoom to the place under the pointer" },
             { "Middle mouse drag", "Move the ground with the pointer" },
@@ -56,6 +56,7 @@ namespace Kestrel
             { "F5", "Quick save" },
             { "F8", "Send feedback" },
             { "F9", "Picture mode: take pictures and films of the mountain" },
+            { "F10", "Hide everything over the mountain, for a recording; F10 or Esc brings it back" },
             { "Esc", "Cancel the tool or close the panel, then the pause menu" },
         } };
 

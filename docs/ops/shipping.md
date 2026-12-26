@@ -452,7 +452,7 @@ save. A window the player resized by hand keeps its size until another size or m
 choose the window mode for one session.
 
 **Esc** in the game closes the open panel or cancels the tool first. With nothing open it pauses the
-game, simulation and clock included, on a menu with **Resume**, **Save**, **Settings**, **Picture mode**,
+game, simulation and clock included, on a menu with **Resume**, **Save**, **Settings**, **Picture mode**, **Hide the interface**,
 **Keys and mouse**, **Return to main menu** and **Quit to desktop**. Returning to the main menu releases the
 game's scene, so the next game starts from its file without a restart; if the main menu cannot be opened, the game stays
 paused behind the menu with the error on it. **Credits** displays every entry of
@@ -464,7 +464,8 @@ running world; the log carries the same fingerprint on its `[GameContent]` and
 
 **F9** in the game, or the entry in the pause menu, opens
 [picture mode](../guides/kestrel-picture-mode.md). Its pictures go to a `KESTREL` folder in the player's
-own Pictures.
+own Pictures. **F10** hides everything over the running game, for a recording with another program; **F10** or
+**Esc** brings it back.
 
 Choose **Feedback (F8)** in the launcher or press **F8** in the game. The
 [playtest feedback guide](../guides/playtest-feedback.md) covers attachment review, local queueing

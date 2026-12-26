@@ -4367,15 +4367,20 @@ namespace OloEngine
             // states the paused frames left are reset here, not only held from the next input.
             // The click detection's last-frame snapshot is reset with them: a Pressed left there
             // would read the first Hovered after the hold as a click.
-            for (const auto view = GetAllEntitiesWith<UIButtonComponent>(); const auto entity : view)
-            {
-                if (auto& button = view.get<UIButtonComponent>(entity); button.m_Interactable)
-                    button.m_State = UIButtonState::Normal;
-            }
-            m_UINavigation->ForgetButtonPresses();
-            m_UIButtonHold = UIButtonHold::UntilStepAndMouseUp;
+            LetGoOfUIButtons();
         }
         m_IsPaused = paused;
+    }
+
+    void Scene::LetGoOfUIButtons()
+    {
+        for (const auto view = GetAllEntitiesWith<UIButtonComponent>(); const auto entity : view)
+        {
+            if (auto& button = view.get<UIButtonComponent>(entity); button.m_Interactable)
+                button.m_State = UIButtonState::Normal;
+        }
+        m_UINavigation->ForgetButtonPresses();
+        m_UIButtonHold = UIButtonHold::UntilStepAndMouseUp;
     }
 
     bool Scene::SetPresentationOverride(std::optional<ScenePresentationOverride> presentation)
@@ -4386,7 +4391,12 @@ namespace OloEngine
             return false;
         }
         // Between the game's camera and the picture's there is no motion to reproject.
-        const bool cut = presentation.has_value() != m_PresentationOverride.has_value();
+        const auto ownView = [](const auto& shown)
+        { return shown && shown->OwnView; };
+        const bool cut = ownView(presentation) != ownView(m_PresentationOverride);
+        // A button held down while the interface goes would complete its click when it is back.
+        if (presentation && presentation->HideUI && !(m_PresentationOverride && m_PresentationOverride->HideUI))
+            LetGoOfUIButtons();
         m_PresentationOverride = std::move(presentation);
         if (cut)
             Renderer3D::ResetFrameCamera();
@@ -7873,7 +7883,8 @@ namespace OloEngine
         if (m_PresentationOverride && m_ViewportWidth > 0 && m_ViewportHeight > 0)
         {
             presentation.emplace(*this, *m_PresentationOverride, m_ViewportHeight);
-            pictureCamera.emplace(m_PresentationOverride->Projection(static_cast<f32>(m_ViewportWidth) / static_cast<f32>(m_ViewportHeight)));
+            if (m_PresentationOverride->OwnView)
+                pictureCamera.emplace(m_PresentationOverride->Projection(static_cast<f32>(m_ViewportWidth) / static_cast<f32>(m_ViewportHeight)));
         }
 
         // Find the primary camera
@@ -8051,7 +8062,7 @@ namespace OloEngine
 
         // What the picture leaves out goes far below the world, where no view sees it, and comes
         // back with the interpolated poses.
-        if (pictureCamera && !m_PresentationOverride->HiddenEntities.IsEmpty())
+        if (presentation && !m_PresentationOverride->HiddenEntities.IsEmpty())
         {
             constexpr f32 kOutOfSightMetres = 1.0e6f;
             const i32 interpolated = restorePoses.Num();

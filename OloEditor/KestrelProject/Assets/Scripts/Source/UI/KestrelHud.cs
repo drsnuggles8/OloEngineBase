@@ -154,7 +154,7 @@ namespace Kestrel.UI
 
         private void UpdateTests(float dt)
         {
-            if (m_NoticeTime > 0 && (m_NoticeTime -= dt) <= 0)
+            if (m_NoticeTime > 0 && !InterfaceState.Hidden && (m_NoticeTime -= dt) <= 0)
                 m_Visibility.SetShown(m_Notice, false);
             m_Finished.Clear();
             foreach (var test in m_Tests)
@@ -879,6 +879,8 @@ namespace Kestrel.UI
 
             Vector2 cursor = Input.GetMousePosition();
             Vector2 viewport = Input.GetWindowSize();
+            // What nobody sees takes no click and no key but the clock's, and no message runs out (#2347).
+            bool hidden = InterfaceState.Hidden;
 
             ++m_UpdateCount;
             // A theme chosen in Settings (or anywhere else that changed the player's setting)
@@ -904,7 +906,7 @@ namespace Kestrel.UI
             // before this tick so the answer does not depend on which script ran first. An
             // Esc that closes something here is consumed; one that closes nothing reaches
             // the app shell, which opens the pause menu (#1759, #2068).
-            if (Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolWasActiveAtTickStart())
+            if (!hidden && Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolWasActiveAtTickStart())
             {
                 bool closed = true;
                 if (m_Dock?.IsMenuOpen == true)
@@ -928,7 +930,8 @@ namespace Kestrel.UI
                 if (closed)
                     Input.ConsumeKeyPress(KeyCode.Escape);
             }
-            UpdateHover(dt, cursor, viewport);
+            if (!hidden)
+                UpdateHover(dt, cursor, viewport);
             // One contextual panel at a time: opening research, finance, the resort's panel, the rating,
             // the advance dialog or the build menu (KestrelBuildDock) closes the others.
             bool advanceWasOpen = m_Advance.IsOpen;
@@ -1042,7 +1045,8 @@ namespace Kestrel.UI
             // The player's UI text scale re-lays the top bar out, even while the clock is paused.
             int textScale = (int)Math.Round(KestrelChrome.RenderedFontSize(100.0f));
             // What happened since: from the views and the list of problems, each only when it changed.
-            m_Feed.Tick(dt);
+            if (!hidden)
+                m_Feed.Tick(dt);
             if (m_View.Revision != m_EventsAt)
             {
                 m_EventsAt = m_View.Revision;
@@ -1289,7 +1293,7 @@ namespace Kestrel.UI
 
         // A lift's staffing controls are open.
         private bool OperatorKeysOpen =>
-            m_ShowDetail && !m_Advance.IsOpen && !m_Research.IsOpen && !m_Finance.IsOpen && !m_ResortPanel.IsOpen && !m_Reputation.IsOpen && !m_Problems.IsOpen &&
+            !InterfaceState.Hidden && m_ShowDetail && !m_Advance.IsOpen && !m_Research.IsOpen && !m_Finance.IsOpen && !m_ResortPanel.IsOpen && !m_Reputation.IsOpen && !m_Problems.IsOpen &&
             m_Dock?.IsMenuOpen != true && m_BuildMode?.IsToolActive != true;
 
         /// <summary>Page Up and Page Down change the shown lift's operators, or the ski patrol from a piste's details, so the
@@ -1365,7 +1369,7 @@ namespace Kestrel.UI
                 HandleOperatorInput();
 
             // N opens what the newest notification is about, without the mouse.
-            bool keyed = !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false) && Input.IsKeyJustPressed(KeyCode.N);
+            bool keyed = !InterfaceState.Hidden && !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false) && Input.IsKeyJustPressed(KeyCode.N);
             for (int i = 0; i < FeedRows; ++i)
             {
                 int? shown = i < m_Feed.Visible.Count ? m_Feed.Visible[i].Id : (int?)null;
@@ -1400,6 +1404,12 @@ namespace Kestrel.UI
         private void HandleWorldClick(Vector2 cursor, Vector2 viewport)
         {
             bool left = Input.IsMouseButtonDown(0);
+            if (InterfaceState.Hidden)
+            {
+                m_PressStartedOverWorld = false;
+                m_LeftWasDown = left;
+                return;
+            }
             bool over = StrategyCamera.IsOverViewport(cursor, viewport) && !IsPointerOverHud(cursor, viewport);
             if (left && !m_LeftWasDown)
             {
