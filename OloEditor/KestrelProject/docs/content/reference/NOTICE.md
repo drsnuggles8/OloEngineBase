@@ -92,4 +92,4 @@ README, never stored here.
 Photographs and sizes for the small gondola and the cable car, stored and linked: [gondola-and-cable-car.md](gondola-and-cable-car.md).
 
 The fast chairlift for four of 1981, all linked and none stored: [fast-chairlift-1981.md](fast-chairlift-1981.md). Its
-[sheet of proportions](fast-chairlift-proportions.svg) is our own drawing.
+[sheet of proportions](fast-chairlift-proportions.svg) is our own drawing. The piste machine of about 1979: [piste-machine-1979.md](piste-machine-1979.md).

@@ -467,6 +467,8 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/TBar/
     Licence: KESTREL-Proprietary
+  - Path: Models/Machines/PisteMachine/
+    Licence: KESTREL-Proprietary
   - Path: Models/Machines/Groomer/
     Licence: KESTREL-Proprietary
   - Path: Models/Machines/Hydrant/
