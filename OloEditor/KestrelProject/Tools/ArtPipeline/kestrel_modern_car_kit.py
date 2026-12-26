@@ -49,6 +49,13 @@ def cap(shell, name: str, high: float, low: float, stop: float, ahead: bool, pro
     return shell.curve(name, shell.from_chart(rounded(ring, closed=False)), legs, *at, closed=False, inside=(0.5, (height(0.5) + low) / 2, 2.1 if ahead else -2.1), chord=0.0012)
 
 
+def moved_in(body, lines: dict, depth: float) -> dict:
+    """The windows of a body `depth` metres further in, for its lining: {name: (line, closed, inside)}. Drawn anew on the smaller body, a pillar's two sides would slide together
+    where the body turns away from the view."""
+    inner = body.grown(-depth)
+    return {name: (inner.onto(line - body.normal(line) * depth), closed, inside) for name, (line, closed, inside) in lines.items()}
+
+
 def outline(corners, centre=(0.0, 0.0)) -> np.ndarray:
     """A closed ring of (a, b[, radius]) corners, moved by `centre`."""
     return rounded([(c[0] + centre[0], c[1] + centre[1], *c[2:]) for c in corners], closed=True)
@@ -56,9 +63,10 @@ def outline(corners, centre=(0.0, 0.0)) -> np.ndarray:
 
 def lamp_box(shell, ring: np.ndarray, view: str, deep: float, bulbs, token: str = "silver") -> Faces:
     """What one sees through a lamp's clear pane: a bright tray `deep` metres behind it, and a round reflector with its bulb for each of `bulbs` (a, b, radius).
-    `ring` is the pane's outline in the view."""
+    `ring` is the pane's outline, in the view or already on the surface."""
     out = Faces()
-    front = shell.lift(view, ring[:: max(1, len(ring) // 36)])
+    front = ring[:: max(1, len(ring) // 36)]
+    front = front if ring.shape[1] == 3 else shell.lift(view, front)
     way = np.array([0, 0, 1.0 if view == "front" else -1.0])
     n = shell.field.normal(front)
     rim = front - n * 0.010
@@ -187,7 +195,8 @@ def trim_wheel(radius: float, width: float, rim: float, holes: int = 14, token: 
     w, x = width / 2, (1, 0, 0)
     out.extend(kit.turned((0, 0, 0), x, [("alloy", [(rim + 0.004, w * 0.62), (rim + 0.008, w * 0.76), (rim, w * 0.82), (rim - 0.010, w * 0.80), (rim - 0.020, w * 0.80)]), (token, [(rim - 0.020, w * 0.80), (rim * 0.86, w * 0.84)])], segments))
     out.extend(_pierced(rim * 0.86, rim * 0.68, w * 0.84, w * 0.88, holes, token, 0.50))
-    return out.extend(kit.turned((0, 0, 0), x, [(token, [(rim * 0.68, w * 0.88), (rim * 0.45, w * 0.90), (rim * 0.30, w * 0.84)]), (token, [(rim * 0.30, w * 0.84), (rim * 0.27, w * 0.93), (rim * 0.12, w * 0.96), (0.0, w * 0.96)])], segments))
+    return out.extend(kit.turned((0, 0, 0), x, [(token, [(rim * 0.68, w * 0.88), (rim * 0.45, w * 0.90), (rim * 0.30, w * 0.84)]), (token, [(rim * 0.30, w * 0.84), (rim * 0.27, w * 0.93), (rim * 0.12, w * 0.96), (0.0, w * 0.96)])], segments)).extend(
+        kit.turned((0, 0, 0), (-1, 0, 0), [("black", [(rim + 0.004, w * 0.62), (0.0, w * 0.45)])], 12))  # seen from under the car
 
 
 def alloy_wheel(radius: float, width: float, rim: float, spokes: int = 5, segments: int = 40) -> Faces:
