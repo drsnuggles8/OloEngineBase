@@ -322,9 +322,12 @@ script does not build them. Run all of this in the folder the candidate was buil
 one, after the candidate script has configured it. A commit from before `gtest_sweep.py` needs that script's full path in this checkout.
 
 ```powershell
+& {  # one block, so a build that fails or stands down ends all of it: the sweeps would test an older binary
 foreach ($target in 'Kestrel-Tests', 'OloEngine-Tests') {
     pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command `
-        "cmake --build build-cached --target $target --config Release --parallel 6"
+        "cmake --build build-cached --target $target --config Release --parallel 6" | Tee-Object -Variable said
+    if ($LASTEXITCODE -ne 0) { throw "$target was not built: exit code $LASTEXITCODE." }
+    if ($said -match '^\[build-lock\] superseded') { throw "$target was not built: a newer build is queued for this folder." }
 }
 $tests = 'build-cached/OloEngine/tests/Release/OloEngine-Tests.exe'
 python scripts/gtest_sweep.py build-cached/GameModule/KestrelProject/Release/Kestrel-Tests.exe --out build-cached/sweep/kestrel
@@ -333,6 +336,7 @@ python scripts/gtest_sweep.py $tests --cwd OloEditor --out build-cached/sweep/vk
 python scripts/gtest_sweep.py $tests --cwd OloEditor --out build-cached/sweep/gl --single 'Vulkan|GpuPathTracerDevice' `
     --last 'Dog|Groom|Breed|Fox|Hair|Fur|Skin|Drift'
 python scripts/gtest_sweep.py $tests --cwd OloEditor --out build-cached/sweep/again --workers 1 --failed build-cached/sweep/gl/results.json --repeat 3
+}
 ```
 
 A process that ends badly outside a case, for example in a suite's teardown, fails the sweep too. `--failed` cannot

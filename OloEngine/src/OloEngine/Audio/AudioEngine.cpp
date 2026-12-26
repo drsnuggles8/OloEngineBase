@@ -32,28 +32,40 @@ namespace OloEngine
     // no ramp, which steps the waveform and clicks. A sound's first volume applies at once.
     static constexpr u32 kVolumeRampFrames = 1024;
 
-    // The listener cone on its way from the game thread to the mixer.
-    struct ListenerCone
+    // What miniaudio keeps of its listener in plain floats, on its way from the game thread
+    // to the mixer. The direction is not one of them, but goes with the up vector: a block must
+    // not mix one with the other's predecessor.
+    struct ListenerSettings
     {
         std::atomic_flag Busy;
-        bool Pending = false; // this and the values below: only while holding Busy
+        bool ConePending = false; // this and the values below: only while holding Busy
+        bool OrientationPending = false;
         f32 InnerAngle = 0.0f;
         f32 OuterAngle = 0.0f;
         f32 OuterGain = 0.0f;
+        glm::vec3 Direction{ 0.0f, 0.0f, -1.0f };
+        glm::vec3 Up{ 0.0f, 1.0f, 0.0f };
     };
-    static ListenerCone s_ListenerCone;
+    static ListenerSettings s_Listener;
 
     // Called by miniaudio on the mixing thread after every block. It never waits.
-    static void ApplyListenerCone(void* engine, float* /*frames*/, ma_uint64 /*frameCount*/)
+    static void ApplyListenerSettings(void* engine, float* /*frames*/, ma_uint64 /*frameCount*/)
     {
-        if (s_ListenerCone.Busy.test_and_set(std::memory_order_acquire))
+        if (s_Listener.Busy.test_and_set(std::memory_order_acquire))
             return; // being written: the next block takes it
-        if (s_ListenerCone.Pending)
+        auto* mixer = static_cast<ma_engine*>(engine);
+        if (s_Listener.ConePending)
         {
-            ::ma_engine_listener_set_cone(static_cast<ma_engine*>(engine), 0, s_ListenerCone.InnerAngle, s_ListenerCone.OuterAngle, s_ListenerCone.OuterGain);
-            s_ListenerCone.Pending = false;
+            ::ma_engine_listener_set_cone(mixer, 0, s_Listener.InnerAngle, s_Listener.OuterAngle, s_Listener.OuterGain);
+            s_Listener.ConePending = false;
         }
-        s_ListenerCone.Busy.clear(std::memory_order_release);
+        if (s_Listener.OrientationPending)
+        {
+            ::ma_engine_listener_set_direction(mixer, 0, s_Listener.Direction.x, s_Listener.Direction.y, s_Listener.Direction.z);
+            ::ma_engine_listener_set_world_up(mixer, 0, s_Listener.Up.x, s_Listener.Up.y, s_Listener.Up.z);
+            s_Listener.OrientationPending = false;
+        }
+        s_Listener.Busy.clear(std::memory_order_release);
     }
 
     ma_engine* AudioEngine::s_Engine = nullptr;
@@ -106,8 +118,9 @@ namespace OloEngine
         }
 
         s_Engine = new ::ma_engine();
-        s_ListenerCone.Pending = false; // no mixer yet; one left by an earlier engine is not ours
-        config.onProcess = &ApplyListenerCone;
+        s_Listener.ConePending = false; // no mixer yet; what an earlier engine left is not ours
+        s_Listener.OrientationPending = false;
+        config.onProcess = &ApplyListenerSettings;
         config.pProcessUserData = s_Engine;
         ma_result result = ::ma_engine_init(&config, s_Engine);
 
@@ -246,6 +259,9 @@ namespace OloEngine
             OLO_CORE_ERROR("[AudioEngine] RenderOffline: {} samples are not whole frames of {} channels", interleaved.size(), channels);
             return false;
         }
+        // onProcess runs after the whole read. No other thread mixes offline, so what the caller
+        // has just set is already heard in the frames it asks for.
+        ApplyListenerSettings(s_Engine, nullptr, 0);
         const ma_uint64 frames = interleaved.size() / channels;
         ma_uint64 read = 0;
         return ::ma_engine_read_pcm_frames(s_Engine, interleaved.data(), frames, &read) == MA_SUCCESS && read == frames;
@@ -293,13 +309,25 @@ namespace OloEngine
     {
         if (!s_Engine)
             return;
-        while (s_ListenerCone.Busy.test_and_set(std::memory_order_acquire))
+        while (s_Listener.Busy.test_and_set(std::memory_order_acquire))
             std::this_thread::yield();
-        s_ListenerCone.InnerAngle = innerAngle;
-        s_ListenerCone.OuterAngle = outerAngle;
-        s_ListenerCone.OuterGain = outerGain;
-        s_ListenerCone.Pending = true;
-        s_ListenerCone.Busy.clear(std::memory_order_release);
+        s_Listener.InnerAngle = innerAngle;
+        s_Listener.OuterAngle = outerAngle;
+        s_Listener.OuterGain = outerGain;
+        s_Listener.ConePending = true;
+        s_Listener.Busy.clear(std::memory_order_release);
+    }
+
+    void AudioEngine::SetListenerOrientation(const glm::vec3& direction, const glm::vec3& up)
+    {
+        if (!s_Engine)
+            return;
+        while (s_Listener.Busy.test_and_set(std::memory_order_acquire))
+            std::this_thread::yield();
+        s_Listener.Direction = direction;
+        s_Listener.Up = up;
+        s_Listener.OrientationPending = true;
+        s_Listener.Busy.clear(std::memory_order_release);
     }
 
     f32 AudioEngine::GetPlacementGain(const glm::vec3& direction, const f32 focus)

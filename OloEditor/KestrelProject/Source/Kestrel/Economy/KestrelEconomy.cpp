@@ -1,12 +1,14 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Arrival/KestrelArrival.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Simulation/KestrelRngDomains.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
@@ -768,6 +770,19 @@ namespace Kestrel::Economy
             const u32 preferredRank = tier;
             const u64 closeAt = overlapFrom - overlapFrom % kSecondsPerDay + config.LiftsCloseSecond;
             const KestrelLiftsComponent* liftsComp = Lifts::Find(scene);
+            // In the start valley a visitor decides at home and still has the whole way in before it (#2209).
+            const auto* valley = Arrival::Of(scene);
+            const auto* network = PisteNetwork::Find(scene);
+            const auto wayIn = [&](u32 homeDense) -> std::optional<u64>
+            {
+                if (!valley)
+                    return 0;
+                const u64 id = routing.NodeIds[static_cast<i32>(homeDense)];
+                if (!network || !network->GetNodes().contains(id))
+                    return std::nullopt;
+                const auto walk = Arrival::WalkSeconds(*valley, Arrival::Places::kStop, network->GetNodes().at(id).Position);
+                return walk ? std::optional<u64>(Arrival::LongestWayIn(*walk)) : std::nullopt;
+            };
 
             struct ValidHome
             {
@@ -783,15 +798,18 @@ namespace Kestrel::Economy
             for (i32 h = 0; h < homeTotal; ++h)
             {
                 const u32 homeDense = routing.Homes[h];
+                const auto before = wayIn(homeDense);
+                if (!before)
+                    continue;
                 std::optional<u64> homeLatest;
                 for (i32 l = 0; l < liftTotal; ++l)
                 {
-                    const auto latest = LiftLatestFeasibleArrival(scene, routing, liftsComp, tier, static_cast<u32>(h),
+                    const auto latest = LiftLatestFeasibleArrival(scene, routing, liftsComp, tier, Guests::HomeSlot(routing, homeDense),
                                                                   homeDense, static_cast<u32>(l), closeAt);
-                    if (!latest || *latest < overlapFrom)
+                    if (!latest || *latest < overlapFrom + *before)
                         continue;
 
-                    homeLatest = homeLatest ? std::max(*homeLatest, *latest) : *latest;
+                    homeLatest = homeLatest ? std::max(*homeLatest, *latest - *before) : *latest - *before;
                     const u8 ranks = routing.Lifts[l].TopRanks[tier - 1];
                     if ((ranks & (1u << preferredRank)) != 0)
                         offer.MatchedPreference = true;
@@ -813,9 +831,10 @@ namespace Kestrel::Economy
                 for (i32 h = 0; h < homeTotal && !reachableAndSafe; ++h)
                 {
                     const u32 homeDense = routing.Homes[h];
-                    const auto latest = LiftLatestFeasibleArrival(scene, routing, liftsComp, tier, static_cast<u32>(h),
+                    const auto before = wayIn(homeDense);
+                    const auto latest = LiftLatestFeasibleArrival(scene, routing, liftsComp, tier, Guests::HomeSlot(routing, homeDense),
                                                                   homeDense, static_cast<u32>(l), closeAt);
-                    reachableAndSafe = latest.has_value() && *latest >= overlapFrom;
+                    reachableAndSafe = before && latest && *latest >= overlapFrom + *before;
                 }
                 if (!reachableAndSafe)
                     continue;
@@ -910,6 +929,7 @@ namespace Kestrel::Economy
                 batch.WindowFrom = ctx.OverlapFrom;
                 batch.WindowTo = ctx.Offer.FeasibleWindowTo;
                 batch.AccountingMonthIndex = ctx.AccountingMonthIndex;
+                batch.Stations = &ctx.Economy.Routing;
                 const Guests::DemandArrivalResult res = Guests::AdmitDemandVisitors(ctx.World, guestRng, batch);
                 admitted = res.Admitted;
                 if (ctx.DayPassDef && admitted > 0)
@@ -937,6 +957,24 @@ namespace Kestrel::Economy
 
         // ── Clock callbacks ─────────────────────────────────────────────────
 
+        // The part of a day visitors decide to come in: the three hours from the lifts'
+        // opening. In the start valley it begins earlier, with those who take the first
+        // coach (#2209), and ends at the same second.
+        struct Window
+        {
+            u64 From = 0;
+            u64 To = 0;
+        };
+
+        Window ArrivalWindow(const Scene& scene, const CalendarConfig& config, u64 dayStart)
+        {
+            const u64 open = dayStart + config.LiftsOpenSecond;
+            Window window{ open, std::min(dayStart + config.LiftsCloseSecond, open + Guests::Tuning::kArrivalWindowSeconds) };
+            if (window.To > window.From && Arrival::Of(scene))
+                window.From = dayStart + Arrival::DecidingFrom(config);
+            return window;
+        }
+
         u64 NextTick(const Scene& scene, const CalendarConfig& config, const ClockState&, u64 from)
         {
             const Component* economy = Find(scene);
@@ -951,9 +989,7 @@ namespace Kestrel::Economy
                 const CalendarDate date = Calendar::DateOf(dayStart, config);
                 if (!Calendar::IsSkiSeasonDay(date.Month, date.Day, config))
                     continue;
-                const u64 open = dayStart + config.LiftsOpenSecond;
-                const u64 windowEnd = std::min(dayStart + config.LiftsCloseSecond,
-                                               open + Guests::Tuning::kArrivalWindowSeconds);
+                const auto [open, windowEnd] = ArrivalWindow(scene, config, dayStart);
                 if (windowEnd <= open)
                     continue;
                 const u64 openTick = config.TickSeconds > 0 ? open - open % config.TickSeconds : open;
@@ -981,9 +1017,8 @@ namespace Kestrel::Economy
             if (!Calendar::IsSkiSeasonDay(date.Month, date.Day, config))
                 return;
 
-            const u64 windowOpen = dayStart + config.LiftsOpenSecond;
-            const u64 windowEnd = std::min(dayStart + config.LiftsCloseSecond,
-                                           windowOpen + Guests::Tuning::kArrivalWindowSeconds);
+            Arrival::Prepare(scene);
+            const auto [windowOpen, windowEnd] = ArrivalWindow(scene, config, dayStart);
             if (windowEnd <= windowOpen)
                 return;
             const u64 tickEnd = start + seconds;
@@ -1006,7 +1041,9 @@ namespace Kestrel::Economy
             const Ledger::Money dayRefPrice = dayPassDef ? ReferencePriceFrom(*dayPassDef) : 0;
             const i64 dayElasticityBp = dayPassDef ? dayPassDef->GetInteger("ElasticityBasisPoints").value_or(0) : 0;
 
-            Guests::RefreshRouting(scene, economy->Routing, overlapFrom);
+            // Whoever decides before the lifts open goes by what will run when they do.
+            const u64 opening = dayStart + config.LiftsOpenSecond;
+            Guests::RefreshRouting(scene, economy->Routing, std::max(overlapFrom, opening), overlapFrom < opening);
             const u32 dayRotation = static_cast<u32>(dayStart / kSecondsPerDay);
             std::array<BandOffer, 3> offers{
                 EvaluateBandOffer(scene, *content, economy->Routing, config, overlapFrom, overlapTo, 0, dayRotation),
@@ -1315,6 +1352,7 @@ namespace Kestrel::Economy
                         batch.WindowFrom = overlapFrom;
                         batch.WindowTo = offers[t].FeasibleWindowTo;
                         batch.AccountingMonthIndex = accountingMonthIndex;
+                        batch.Stations = &economy->Routing;
                         admittedHolders = Guests::AdmitDemandVisitors(scene, guestRng, batch).Admitted;
                     }
                     economy->CandidatesToday += holderCandidatesNow;
