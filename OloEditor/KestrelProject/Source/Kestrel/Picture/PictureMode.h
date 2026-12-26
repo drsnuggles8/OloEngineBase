@@ -102,6 +102,8 @@ namespace Kestrel::Picture
         // ends, so a recording has a clean beginning and end.
         static constexpr f32 kHoldSeconds = 3.0f;
         static constexpr i32 kMaxFlightPoints = 32;
+        // A frame longer than this (a window dragged, a view created) moves the camera no further.
+        static constexpr f32 kLongestMove = 0.1f;
 
         struct Folders
         {
@@ -126,7 +128,8 @@ namespace Kestrel::Picture
             return m_Scene != nullptr;
         }
 
-        // Once after every drawn frame, with the real seconds since the last one.
+        // Once after every drawn frame, with the real seconds since the last one. A film goes by
+        // them, however slowly the frames come; what the player moves goes by kLongestMove at most.
         void Update(const CameraInput& input, f32 seconds);
         // The frame hook (GuestCrowd's), after the skiers and chairs of this frame are placed and
         // before it is drawn: a camera that follows one is exactly at it.

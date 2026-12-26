@@ -458,6 +458,50 @@ namespace Kestrel::Tests
         EXPECT_TRUE(Clock::Find(*scene)->Pacing.Advancing);
     }
 
+    // At five frames a second a film takes as long as the player set, and the keys still move the
+    // camera no further in one frame than a tenth of a second would.
+    TEST(KestrelPictureMode, AFilmTakesItsTimeHoweverSlowTheFramesAre)
+    {
+        auto scene = BusyResort();
+        P::Mode mode;
+        ASSERT_TRUE(mode.Enter(*scene, TestFolders("PictureSlowFrames")));
+        constexpr f32 kSlow = 0.2f;
+        ASSERT_TRUE(mode.AddFlightPoint());
+        const glm::vec3 at = mode.View().Get().At.Position;
+        mode.View().Place(Looking(at + glm::vec3(80, 20, 0), at));
+        ASSERT_TRUE(mode.AddFlightPoint());
+        mode.Choices().FlightSeconds = 5;
+        ASSERT_TRUE(mode.StartFlight());
+        f32 seconds = 0.0f;
+        for (; mode.CurrentShot() == P::Shot::Flight && seconds < 60.0f; seconds += kSlow)
+            mode.Update({}, kSlow);
+        EXPECT_NEAR(seconds, 5.0f + 2.0f * P::Mode::kHoldSeconds, 2.0f * kSlow);
+
+        const glm::vec3 from = mode.View().Get().At.Position;
+        mode.View().Place(Looking(from, from + glm::vec3(1, -1, 0)));
+        mode.Choices().TurnSeconds = 20;
+        ASSERT_TRUE(mode.StartTurn());
+        for (f32 t = 0.0f; t < P::Mode::kHoldSeconds + 3.0f; t += kSlow)
+            mode.Update({}, kSlow);
+        const f32 yaw = mode.View().Get().At.YawDegrees;
+        for (u32 i = 0; i < 10; ++i)
+            mode.Update({}, kSlow);
+        EXPECT_NEAR(std::abs(std::remainder(mode.View().Get().At.YawDegrees - yaw, 360.0f)), 36.0f, 1.0f) << "two of twenty seconds";
+        mode.StopShot();
+
+        const auto moved = [&mode](const f32 frame)
+        {
+            mode.View().Release(); // from standing still
+            const glm::vec3 before = mode.View().Get().At.Position;
+            mode.Update({ .Move = { 0, 1, 0 } }, frame);
+            return glm::distance(mode.View().Get().At.Position, before);
+        };
+        const f32 tenth = moved(P::Mode::kLongestMove);
+        EXPECT_GT(tenth, 0.0f);
+        EXPECT_LT(moved(5.0f), 1.5f * tenth);
+        mode.Leave();
+    }
+
     TEST(KestrelPictureMode, FollowingKeepsTheOneChosenInTheMiddle)
     {
         auto scene = BusyResort();

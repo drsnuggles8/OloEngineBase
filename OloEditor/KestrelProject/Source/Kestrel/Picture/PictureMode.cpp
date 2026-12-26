@@ -348,19 +348,22 @@ namespace Kestrel::Picture
             return;
         }
 
+        const f32 moved = std::min(seconds, kLongestMove);
         m_ShotSeconds += seconds;
         switch (m_Shot)
         {
             case Shot::None:
             case Shot::Follow:
-                m_Camera.Step(input, seconds);
+                m_Camera.Step(input, moved);
                 break;
             case Shot::Turn:
             {
                 const f32 rate = 360.0f / static_cast<f32>(std::clamp(m_Choices.TurnSeconds, 20, 180));
                 const f32 begun = std::clamp((m_ShotSeconds - kHoldSeconds) / kTurnEaseSeconds, 0.0f, 1.0f);
                 m_Camera.SetTurning((m_Choices.TurnLeft ? -rate : rate) * begun);
-                m_Camera.Step(input, seconds);
+                m_Camera.Step(input, moved);
+                // The turn itself is the film's, and takes the time the player set.
+                m_Camera.Step({}, seconds - moved);
                 break;
             }
             case Shot::Flight:
