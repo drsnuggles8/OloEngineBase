@@ -1,0 +1,65 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2292).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: SkiPairHickory.gltf
+      Kind: SmallProp
+      Size: [0.11, 1.92, 0.23]
+      Footprint: [-0.08, -0.14, 0.08, 0.14]
+      CloseUps:
+        - [1.0, 1.4, 1.6, 0, 0.95, 0, 60]
+      Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          The same skis and poles the guests have.
+        Not there yet: >-
+          Made for the distance of a person, not for arm's length as the ski rack is.
+    - Mesh: SkiPairRed.gltf
+      Kind: SmallProp
+      Size: [0.11, 1.92, 0.23]
+      Footprint: [-0.08, -0.14, 0.08, 0.14]
+      CloseUps:
+        - [1.0, 1.4, 1.6, 0, 0.95, 0, 60]
+      Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          The same skis and poles the guests have.
+        Not there yet: >-
+          Made for the distance of a person, not for arm's length as the ski rack is.
+    - Mesh: SkiPairHoney.gltf
+      Kind: SmallProp
+      Size: [0.11, 1.92, 0.23]
+      Footprint: [-0.08, -0.14, 0.08, 0.14]
+      CloseUps:
+        - [1.0, 1.4, 1.6, 0, 0.95, 0, 60]
+      Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          The same skis and poles the guests have.
+        Not there yet: >-
+          Made for the distance of a person, not for arm's length as the ski rack is.
+    - Mesh: SkiPairBlue.gltf
+      Kind: SmallProp
+      Size: [0.11, 1.92, 0.23]
+      Footprint: [-0.08, -0.14, 0.08, 0.14]
+      CloseUps:
+        - [1.0, 1.4, 1.6, 0, 0.95, 0, 60]
+      Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          The same skis and poles the guests have.
+        Not there yet: >-
+          Made for the distance of a person, not for arm's length as the ski rack is.
+    - Mesh: PolePair.gltf
+      Kind: SmallProp
+      Size: [0.18, 1.11, 0.14]
+      Footprint: [-0.11, -0.09, 0.11, 0.1]
+      CloseUps:
+        - [1.0, 1.4, 1.6, 0, 0.95, 0, 60]
+      Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          The same skis and poles the guests have.
+        Not there yet: >-
+          Made for the distance of a person, not for arm's length as the ski rack is.

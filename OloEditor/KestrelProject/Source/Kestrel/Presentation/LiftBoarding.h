@@ -46,14 +46,15 @@ namespace Kestrel::LiftBoarding
     {
         glm::vec3 At{ 0.0f };
         f32 Floor = 0.0f;
-        f32 Yaw = 0.0f; // from the station's +Z towards its +X
+        f32 Yaw = 0.0f;          // from the station's +Z towards its +X
+        glm::vec2 Slope{ 0.0f }; // how the way itself climbs, along the station's x and z: a ramp's, on top of the snow's
     };
 
     // A polyline whose corners are rounded and whose ends are exact.
     struct Way
     {
-        std::array<Waypoint, 8> Points{};
-        std::array<f32, 8> Along{};
+        std::array<Waypoint, 10> Points{};
+        std::array<f32, 10> Along{};
         u32 Count = 0;
 
         void Add(const Waypoint& point);
@@ -83,6 +84,7 @@ namespace Kestrel::LiftBoarding
         f32 AttendantFloor = 0.0f;
         f32 AttendantYaw = 0.0f;
         glm::vec4 Footprint{ 0.0f }; // x0, z0, x1, z1 of what is built
+        glm::vec4 Ramp{ 0.0f };      // the same of the snow heaped up for the way in, where it stands out of that; empty without one
 
         // Metres the rope runs while a rider gets up to its speed, halved.
         [[nodiscard]] f32 TakeReach() const
@@ -215,13 +217,40 @@ namespace Kestrel::LiftBoarding
     // it at `carried` metres along the line. Past TakenAfter Carried is 1.
     [[nodiscard]] Moment Taking(const Valley& plan, u32 seat, f64 since, f32 carried);
 
-    // The attendant's phase of its clip. `since` and `until` are the seconds from
-    // the last and to the next carrier passing the wheel that somebody boards;
-    // `time` is the drive's own, to look round by when there is nobody to help.
-    [[nodiscard]] f32 AttendantShare(const Valley& plan, f64 since, f64 until, f64 time);
+    // What whoever works at the valley station is at, and the phase of the clip for it.
+    struct Duty
+    {
+        enum class Work : u8
+        {
+            Waits,    // Attendant: stands about, in one of kDutyScenes after another
+            Helps,    // AttendantHelp: a chair or a tow's handle
+            HandsBar, // AttendantBar: a T-bar
+        };
+        Work What = Work::Waits;
+        f32 Share = 0.0f;
+    };
+    inline constexpr u32 kDutyScenes = 4;
+
+    // `since` and `until` are the seconds from the last and to the next carrier passing the wheel
+    // that somebody boards, `round` numbers the last one (which scene comes first after it), and
+    // `time` is the drive's own, to go by when nobody comes. Every scene begins and ends in the pose
+    // the help begins and ends in, and the last one before a carrier lasts until it comes: nobody
+    // stands frozen for longer than the 2.5 s no scene fits in. A carrier has to be known 8 s before its help begins.
+    [[nodiscard]] Duty AttendantDuty(const Valley& plan, f64 since, f64 until, f64 time, u64 round = 0);
 
     // How far a T-bar is drawn down at `along` metres past the lower wheel.
     [[nodiscard]] f32 BarDrawn(f32 along);
+
+    // Where the hand of whoever hands out a T-bar has the bar's end at a phase of AttendantBar, in
+    // that person's own frame (bar_end in skier_motion.py), and how firmly: 1 while it holds it.
+    struct BarHold
+    {
+        glm::vec3 End{ 0.0f };
+        f32 Weight = 0.0f;
+    };
+    [[nodiscard]] BarHold BarInHand(f32 share);
+    // From the bar's middle to where that hand has it.
+    inline constexpr f32 kBarEndAcross = 0.52f;
 
     // ── The top station ─────────────────────────────────────────────────────
 
@@ -258,7 +287,9 @@ namespace Kestrel::LiftBoarding
     inline constexpr f32 kSettleSeconds = 6.0f;
     // Seconds it takes to get up from the carrier, and to stand up straight at the end.
     inline constexpr f32 kGetOffSeconds = 0.5f;
-    // The hand that held on is open this long after letting go began (get_off in skier_motion.py).
+    // The hand that held on is off the rope or bar this long after letting go began. get_off in skier_motion.py
+    // opens the arms after the body, by ease((u - .25) / .75) of kGetOffSeconds: the hand leaves at 0.125 s and
+    // the arm is near half way back by now.
     inline constexpr f32 kHandOpenSeconds = 0.3f;
     inline constexpr f32 kSettleUpSeconds = 1.2f;
 
@@ -279,7 +310,7 @@ namespace Kestrel::LiftBoarding
     void AddAreas(const Summit& plan, glm::vec2 origin, glm::vec2 forward, OloEngine::TArray<Area>& areas);
 
     // The way over the snow from a place by a valley station to one in its queue (x, z in the
-    // station's frame), round what is built there: behind it, where the queue is, rather than
+    // station's frame), round what is built there and its snow ramp: behind it, where the queue is, rather than
     // in front, under the ropes. A queue's head can lie beside the wheel, within the station:
     // there the way goes along the queue.
     [[nodiscard]] Way WayToQueue(const Valley& plan, glm::vec2 from, glm::vec2 to);

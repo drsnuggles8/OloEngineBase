@@ -22,6 +22,10 @@ namespace Kestrel::SkiClass
         // A group and the ground it needs around it.
         constexpr f32 kGroupMetres = 19.0f;
         constexpr u32 kGroupsAcross = 3;
+        // An instructor stands this far beside the outermost lane, still on the group's own ground, and
+        // this far down it: pupils ski past on their way down.
+        constexpr f32 kTeacherAside = 2.6f;
+        constexpr f32 kTeacherDown = 0.4f;
         // Between the school's corner and the first group's edge.
         constexpr f32 kClearMetres = 3.0f;
         // Below this gradient the ground counts as flat and the class skis away from the school.
@@ -104,6 +108,11 @@ namespace Kestrel::SkiClass
                 strip[i] = { at.x, height(at), at.y };
             }
             meadow.Lanes.Add(strip);
+            if (place % kLanes == 0)
+            {
+                const glm::vec2 at = lane - across * kTeacherAside + down * (kDescentMetres * (kTeacherDown - 0.5f));
+                meadow.Teachers.Add({ at.x, height(at), at.y });
+            }
         }
         return meadow;
     }
@@ -128,9 +137,19 @@ namespace Kestrel::SkiClass
         return pose;
     }
 
+    std::optional<Pose> TeacherAt(const Meadow& meadow, u32 group)
+    {
+        if (group >= static_cast<u32>(meadow.Teachers.Num()))
+            return std::nullopt;
+        // Towards the lanes: across the slope, so the skis hold.
+        const glm::vec2 across = Perpendicular({ meadow.Downhill.x, meadow.Downhill.z });
+        return Pose{ meadow.Teachers[static_cast<i32>(group)], std::atan2(across.x, across.y), false };
+    }
+
     void Refresh(const Scene& scene, World& world, const std::unordered_map<u64, glm::vec3>& nodes, u64 groundKey)
     {
         world.Pupils.Reset();
+        world.Instructors.Reset();
         const auto* office = SkiSchool::Find(scene);
         if (!office)
             return;
@@ -167,9 +186,17 @@ namespace Kestrel::SkiClass
             return;
         for (const SkiSchool::Pupil& pupil : office->Pupils)
         {
-            if (pupil.State == SkiSchool::Lesson::Learning)
-                world.Pupils.Add({ pupil.Guest, pupil.School, pupil.Place });
+            if (pupil.State != SkiSchool::Lesson::Learning)
+                continue;
+            world.Pupils.Add({ pupil.Guest, pupil.School, pupil.Place });
+            // One instructor for as many pupils as the content gives one, beside the first of them; classes
+            // smaller than a group of lanes share theirs.
+            const u32 size = std::max(desk.Rules->Group, 1u);
+            const Teaching teaching{ pupil.School, pupil.Place / size * size / kLanes };
+            if (std::ranges::find(world.Instructors, teaching) == world.Instructors.end())
+                world.Instructors.Add(teaching);
         }
+        std::sort(world.Instructors.GetData(), world.Instructors.GetData() + world.Instructors.Num());
     }
 
     std::optional<Pose> PoseOf(const World& world, u64 guest, f32 seconds)

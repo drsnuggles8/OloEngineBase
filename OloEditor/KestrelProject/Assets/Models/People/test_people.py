@@ -12,14 +12,20 @@ import sys
 import unittest
 from pathlib import Path
 
+import numpy as np
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "Skier"))
 sys.path.insert(0, str(HERE.parents[2] / "Tools" / "ArtPipeline"))
 
+import build_on_foot as foot  # noqa: E402
 import kestrel_people_sheets as sheets  # noqa: E402
 from skier_motion import JOINTS  # noqa: E402
 
+ON_FOOT = re.compile(r"(Groomer|\w+OnFoot)LOD\d")  # without skis, whose thickness is then missing under the boots
+SKI = 0.0225
 BUDGET = (9000, 4500, 2200)  # triangles a level; the first is the Character budget in ArtPipeline.yaml
+CLEARLY = 1.15  # times the error of the level before
 MATERIALS = ["Outfit", "Head", "Gear"]
 FORMAT = {5126: "f", 5123: "H", 5125: "I"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -80,6 +86,39 @@ class Body:
 
     def triangles(self) -> int:
         return sum(self.doc["accessors"][p["indices"]]["count"] // 3 for p in self.primitives)
+
+
+def distance(at: np.ndarray, a: np.ndarray, b: np.ndarray, c: np.ndarray) -> np.ndarray:
+    """From points to triangles, row by row (they broadcast)."""
+    n = np.cross(b - a, c - a)
+    area = (n * n).sum(-1)
+    inside, best = area > 1e-24, np.inf
+    for p, q in ((a, b), (b, c), (c, a)):
+        edge = q - p
+        along = np.clip(((at - p) * edge).sum(-1) / np.maximum((edge * edge).sum(-1), 1e-24), 0, 1)
+        best = np.minimum(best, ((p + along[..., None] * edge - at) ** 2).sum(-1))
+        inside = inside & ((np.cross(edge, at - p) * n).sum(-1) >= 0)
+    return np.sqrt(np.where(inside, ((at - a) * n).sum(-1) ** 2 / np.maximum(area, 1e-24), best))
+
+
+def furthest(points: np.ndarray, corners: np.ndarray) -> tuple[float, np.ndarray]:
+    """The largest distance from any point to a surface of triangles, and that point."""
+    middles = corners.mean(1)
+    near = np.concatenate([((middles**2).sum(1) - 2 * some @ middles.T).argmin(1) for some in np.array_split(points, len(points) // 256 + 1)])
+    at_most = distance(points, *corners[near].swapaxes(0, 1))
+    worst, where = 0.0, points[0]
+    for i in np.argsort(-at_most):
+        if at_most[i] <= worst:
+            break
+        exact = float(distance(points[i], *corners.swapaxes(0, 1)).min())
+        if exact > worst:
+            worst, where = exact, points[i]
+    return worst, where
+
+
+def corners_of(body: Body) -> np.ndarray:
+    """Every triangle of a body in the bind pose, (triangles, 3, 3)."""
+    return np.concatenate([np.array(body.rows(p["attributes"]["POSITION"]))[np.array(body.rows(p["indices"])).reshape(-1, 3)] for p in body.primitives])
 
 
 BODIES = {p.stem: Body(p) for p in sorted(HERE.glob("*.gltf"))}
@@ -162,11 +201,53 @@ class PeopleTest(unittest.TestCase):
                 gear = [i["uri"] for i in body.doc["images"] if i["uri"].startswith("SkierGear")]
                 self.assertEqual(len(gear), 3, "boots, skis and poles come from the sheet that all bodies share")
 
+    def test_every_level_gives_up_clearly_more_than_the_one_before(self):
+        """The engine's SurfaceDeviation (AssetValidation.cpp) in shares of the body's size; it refuses levels whose error does not rise. A
+        thing left out one level too early does that: without her whistle the instructor's level 1 was as far off as level 2."""
+        for name, body in BODIES.items():
+            if not name.endswith("LOD0") or body.doc["buffers"][-1]["uri"] != name + ".bin":
+                continue  # a colour: the same shape as the body's first colour
+            fine, before = corners_of(body), 0.0
+            size = np.ptp(fine.reshape(-1, 3), axis=0).max()
+            for level in (1, 2):
+                light = corners_of(BODIES[f"{name[:-1]}{level}"])
+                off, where = max(furthest(np.unique(light.reshape(-1, 3), axis=0), fine), furthest(fine.mean(1), light), key=lambda f: f[0])
+                error = float(off / size)
+                with self.subTest(name, level=level):
+                    self.assertGreater(error, CLEARLY * before, f"error {error:.4f} after {before:.4f}; furthest off at {np.round(where, 3).tolist()}")
+                before = error
+
+    def test_who_is_on_foot_has_no_skis_and_no_poles(self):
+        walkers = [name for name in BODIES if ON_FOOT.fullmatch(name)]
+        self.assertGreater(len(walkers), len(foot.BODIES))
+        for name in walkers:
+            body = BODIES[name]
+            joints = [body.doc["nodes"][j]["name"] for j in body.doc["skins"][0]["joints"]]
+            for primitive in body.primitives:
+                held = {joints[row[weights.index(max(weights))]] for row, weights in zip(*(body.rows(primitive["attributes"][a]) for a in ("JOINTS_0", "WEIGHTS_0")))}
+                with self.subTest(name, material=primitive["material"]):
+                    self.assertFalse([j for j in held if j.endswith(("Ski", "Pole"))])
+
+    def test_bodies_on_foot_and_carried_skis_are_made_from_the_bodies_as_they_are(self):
+        for name, content in foot.files(HERE).items():
+            with self.subTest(name):
+                there = (HERE / name).read_bytes().replace(b"\r\n", b"\n")
+                self.assertTrue(there == (content.encode("utf-8") if isinstance(content, str) else content).replace(b"\r\n", b"\n"), "run build_on_foot.py")
+
+    def test_a_carried_pair_stands_on_its_tails(self):
+        for name in (*foot.PAIRS, "PolePair"):
+            doc = json.loads((HERE / foot.WHERE / f"{name}.gltf").read_text(encoding="utf-8"))
+            box = doc["accessors"][doc["meshes"][0]["primitives"][0]["attributes"]["POSITION"]]
+            with self.subTest(name):
+                self.assertAlmostEqual(box["min"][1], 0, places=4)
+                self.assertGreater(box["max"][1], 1.0 if name == "PolePair" else 1.8)
+                self.assertLess(max(box["max"][0], box["max"][2], -box["min"][0], -box["min"][2]), 0.20)
+
     def test_nobody_stands_in_the_snow_or_above_it(self):
         for name, body in BODIES.items():
             low = min(body.doc["accessors"][p["attributes"]["POSITION"]]["min"][1] for p in body.primitives)
             with self.subTest(name):
-                self.assertTrue(-0.005 <= low <= 0.005, low)
+                self.assertAlmostEqual(low, SKI if ON_FOOT.fullmatch(name) else 0, delta=0.005)
 
 
 if __name__ == "__main__":

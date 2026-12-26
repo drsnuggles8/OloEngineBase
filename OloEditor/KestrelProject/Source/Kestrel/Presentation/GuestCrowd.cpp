@@ -194,7 +194,8 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kJoinPeak = LiftBoarding::kSteadyPeak;
         // A rescuer stands this far beside the casualty, and skis this far ahead of the sled, where it
         // gets to in the sled's first metres. Patrollers stand by this far from their node.
-        constexpr f32 kBesideMetres = 1.4f;
+        // Beside is clear of the poles of whoever lies there: Lie reaches 1.9 m to that side (test_skier.py holds it to 2.0).
+        constexpr f32 kBesideMetres = 2.6f;
         constexpr f32 kAheadMetres = 2.0f; // its grips, 1.78 m ahead, and HANDLES in people_motion.py behind who holds them
         constexpr f32 kSledStarts = 8.0f;
         constexpr f32 kPatrolRing = 6.0f;
@@ -755,14 +756,14 @@ namespace Kestrel::GuestCrowd
             const auto leaving = LeavingOf(BuiltLine(world, lift));
             if (const u32 index = place ? place->Index : 0; index < leaving.size())
                 ahead = std::clamp(static_cast<f32>(leaving[index].Pass - known) - kJoinSpare, 0.0f, ahead);
-            // Nobody skis up the steps of a station: then to where it stands before them.
+            // Nobody skis up a station's ramp: then to where it stands before it.
             InQueue there = QueueAt(world, line, lift, place, guest, known + ahead, now);
             while (there.Moment.Place.Floor > 0.0f && ahead > 0.0f)
             {
                 ahead = std::max(ahead - 0.5f, 0.0f);
                 there = QueueAt(world, line, lift, place, guest, known + ahead, now);
             }
-            // On its way up them already: to where that way begins.
+            // On its way up already: to where that way begins.
             if (there.Moment.Place.Floor > 0.0f && there.Index < leaving.size())
                 there = QueueAt(world, line, lift, place, guest, leaving[there.Index].Leave, now);
             return { there, ahead };
@@ -1199,23 +1200,14 @@ namespace Kestrel::GuestCrowd
             return guest.Day.Injured == Guests::kFallsAtWake || guest.Day.Injured == Guests::kDown;
         }
 
-        [[nodiscard]] u32 PatrolBody(const GuestMotion::Library& library)
-        {
-            return std::min(static_cast<u32>(kPatrolBody), static_cast<u32>(library.Bodies.size()) - 1);
-        }
-
-        // How the snow lies where a pupil of a ski school practises: from its strip and the one beside it.
-        [[nodiscard]] glm::vec3 ClassNormal(const SkiClass::World& classes, u64 guest)
+        // How the snow lies at a place of a ski school's class: from its strip and the one beside it.
+        [[nodiscard]] glm::vec3 ClassNormal(const SkiClass::Meadow& meadow, u32 at)
         {
             const glm::vec3 level(0.0f, 1.0f, 0.0f);
-            const auto pupil = std::ranges::find(classes.Pupils, guest, &SkiClass::Attendance::Guest);
-            if (pupil == classes.Pupils.end())
+            const auto& lanes = meadow.Lanes;
+            if (at >= static_cast<u32>(lanes.Num()))
                 return level;
-            const auto meadow = classes.Meadows.find(pupil->School);
-            if (meadow == classes.Meadows.end() || pupil->Place >= static_cast<u32>(meadow->second.Lanes.Num()))
-                return level;
-            const auto& lanes = meadow->second.Lanes;
-            const auto& lane = lanes[static_cast<i32>(pupil->Place)];
+            const auto& lane = lanes[static_cast<i32>(at)];
             const glm::vec3 down = lane[2] - lane[0];
             const f32 length = glm::length(glm::vec2(down.x, down.z));
             if (length < 0.1f)
@@ -1224,7 +1216,7 @@ namespace Kestrel::GuestCrowd
             const f32 falls = down.y / length;
             f32 rises = 0.0f;
             // In a group of lanes the next one, or for the last the one before.
-            const auto place = static_cast<i32>(pupil->Place);
+            const auto place = static_cast<i32>(at);
             const i32 next = place % static_cast<i32>(SkiClass::kLanes) == static_cast<i32>(SkiClass::kLanes) - 1 || place + 1 >= lanes.Num() ? place - 1 : place + 1;
             if (next >= 0 && next / static_cast<i32>(SkiClass::kLanes) == place / static_cast<i32>(SkiClass::kLanes))
             {
@@ -1235,6 +1227,16 @@ namespace Kestrel::GuestCrowd
             }
             const glm::vec2 slope = along * falls + across * rises;
             return glm::normalize(glm::vec3(-slope.x, 1.0f, -slope.y));
+        }
+
+        // The same for a pupil.
+        [[nodiscard]] glm::vec3 ClassNormal(const SkiClass::World& classes, u64 guest)
+        {
+            const auto pupil = std::ranges::find(classes.Pupils, guest, &SkiClass::Attendance::Guest);
+            if (pupil == classes.Pupils.end())
+                return { 0.0f, 1.0f, 0.0f };
+            const auto meadow = classes.Meadows.find(pupil->School);
+            return meadow == classes.Meadows.end() ? glm::vec3(0.0f, 1.0f, 0.0f) : ClassNormal(meadow->second, pupil->Place);
         }
 
         bool MapSkiing(const Guests::Guest& guest, const ProxyWorld& world, const GuestMotion::Set& motion, f64 now, f32 animation, const Passage& passage, const Casualty* casualty, Proxy& out,
@@ -2562,7 +2564,7 @@ namespace Kestrel::GuestCrowd
         const auto& library = world.Motion ? *world.Motion : GuestMotion::Active();
         if (library.Bodies.empty())
             return false;
-        const u32 body = PatrolBody(library);
+        const u32 body = library.Patroller;
         bool drawn = false;
         if (patroller.Does == Patrol::Duty::Idle)
         {
@@ -2620,7 +2622,7 @@ namespace Kestrel::GuestCrowd
         if (!MapGuest(casualty, world, now, animation, patient, &task))
             return false;
         const auto& library = world.Motion ? *world.Motion : GuestMotion::Active();
-        const u32 body = PatrolBody(library);
+        const u32 body = library.Patroller;
         const u64 id = kRescuerMember | task.Id;
         // So many metres to the patient's left and ahead of it, on the snow.
         const auto from = [&](f32 left, f32 ahead)
@@ -2654,18 +2656,45 @@ namespace Kestrel::GuestCrowd
         else if (task.State == Patrol::TaskState::Working)
         {
             // Beside the patient, then in front of the sled, braking it.
-            const f32 leads = Ease(HurtBy(casualty, &task, now).Taken * run->second.Length / kSledStarts);
-            Standing(from(kBesideMetres * (1.0f - leads), kAheadMetres * leads), patient.Yaw, animation, id, out);
+            // First ahead and only then across, or they would ski over the sled's front.
+            const f32 leads = std::clamp(HurtBy(casualty, &task, now).Taken * run->second.Length / kSledStarts, 0.0f, 1.0f);
+            const f32 ahead = Ease(leads / 0.5f), across = Ease((leads - 0.5f) / 0.5f);
+            Standing(from(kBesideMetres * (1.0f - across), kAheadMetres * ahead), patient.Yaw, animation, id, out);
             OnSnow(patient.Ground, out);
             if (leads > 0.0f)
             {
-                out.Pose = Clip::Sled;
+                // The handles are in the clip: they come with who has got there.
+                out.Pose = across < 1.0f ? Clip::Snowplough : Clip::Sled;
                 out.Upright = 0.0f;
             }
             drawn = true;
         }
         out.Body = static_cast<u8>(body);
         return drawn;
+    }
+
+    bool MapInstructor(const SkiClass::Teaching& teaching, const ProxyWorld& world, f32 animation, Proxy& out)
+    {
+        out = Proxy{};
+        const auto& library = world.Motion ? *world.Motion : GuestMotion::Active();
+        const auto meadow = world.Classes.Meadows.find(teaching.School);
+        if (library.Bodies.empty() || meadow == world.Classes.Meadows.end())
+            return false;
+        const auto stand = SkiClass::TeacherAt(meadow->second, teaching.Group);
+        if (!stand)
+            return false;
+        // The lengths of the two clips; both begin and end in the same pose, so one can follow the other.
+        constexpr f32 kInstructs = 7.0f;
+        constexpr f32 kWatches = 3.2f;
+        constexpr f32 kRound = kInstructs + 2.0f * kWatches;
+        const f32 at = std::fmod(std::max(animation, 0.0f) + 4.3f * static_cast<f32>(teaching.Group), kRound);
+        out.Position = stand->Position;
+        out.Yaw = stand->Yaw;
+        out.Pose = at < kInstructs ? Clip::Instruct : Clip::Queue;
+        out.Hold = std::min(at < kInstructs ? at / kInstructs : std::fmod((at - kInstructs) / kWatches, 1.0f), kLastPhase);
+        OnSnow(ClassNormal(meadow->second, teaching.Group * SkiClass::kLanes), out);
+        out.Body = static_cast<u8>(library.SkiInstructor);
+        return true;
     }
 
     bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out, const Patrol::Task* rescue, const Passage& passage)
@@ -2793,11 +2822,31 @@ namespace Kestrel::GuestCrowd
             lean.RestAside = 0.5f * (aside - tipped);
             return lean;
         }
+
+        // The body's axes in the world. Seen from above the skis keep their heading: straight down onto the
+        // slope, not square to it, or on a steep run they would point past the way the skier goes. What the
+        // body does not lean, the knees and ankles take up: everything goes down or up as the snow does
+        // under it, and stays upright.
+        [[nodiscard]] glm::mat3 BodyFrame(const Proxy& proxy, const SnowLean& lean)
+        {
+            const f32 c = std::cos(proxy.Yaw), sn = std::sin(proxy.Yaw);
+            const glm::vec3 level(sn, 0.0f, c), right(c, 0.0f, -sn);
+            const glm::vec3 ahead = glm::normalize(level + glm::vec3(0.0f, lean.Ahead, 0.0f));
+            glm::mat3 frame(glm::cross(lean.Up, ahead), lean.Up, ahead);
+            for (i32 axis = 0; axis < 3; ++axis)
+                frame[axis].y += lean.RestAhead * glm::dot(level, frame[axis]) + lean.RestAside * glm::dot(right, frame[axis]);
+            return frame;
+        }
     } // namespace
 
     glm::vec3 BodyUp(const Proxy& proxy)
     {
         return LeanOn(proxy).Up;
+    }
+
+    glm::vec3 BodyPoint(const Proxy& proxy, const glm::vec3& local)
+    {
+        return proxy.Position + BodyFrame(proxy, LeanOn(proxy)) * local;
     }
 
     void FindWays(ProxyWorld& world)
@@ -2861,32 +2910,19 @@ namespace Kestrel::GuestCrowd
                                   glm::vec4(sn, 0.0f, c, -(sn * t.x + c * t.z)), glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
         if (proxy.Ground.y < 0.99999f)
         {
-            // Tilted with the snow. Seen from above the skis keep their heading: straight down onto
-            // the slope, not square to it, or on a steep run they would point past the way the
-            // skier goes.
+            // Tilted with the snow.
             const SnowLean lean = LeanOn(proxy);
-            const glm::vec3 level(sn, 0.0f, c), right(c, 0.0f, -sn);
-            const glm::vec3 ahead = glm::normalize(level + glm::vec3(0.0f, lean.Ahead, 0.0f));
-            const glm::vec3 side = glm::cross(lean.Up, ahead);
-            transform = glm::mat4(glm::vec4(side, 0.0f), glm::vec4(lean.Up, 0.0f), glm::vec4(ahead, 0.0f), glm::vec4(t, 1.0f));
+            const glm::mat3 frame = BodyFrame(proxy, lean);
+            transform = glm::mat4(glm::vec4(frame[0], 0.0f), glm::vec4(frame[1], 0.0f), glm::vec4(frame[2], 0.0f), glm::vec4(t, 1.0f));
             if (std::abs(lean.RestAhead) + std::abs(lean.RestAside) < 1e-5f)
             {
                 // Still a rigid turn, so its inverse is written out the same way.
-                const glm::vec3& up = lean.Up;
+                const glm::vec3 &side = frame[0], &up = frame[1], &ahead = frame[2];
                 member.Normal = glm::mat4(glm::vec4(side, -glm::dot(side, t)), glm::vec4(up, -glm::dot(up, t)), glm::vec4(ahead, -glm::dot(ahead, t)),
                                           glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
             }
             else
-            {
-                // What the body does not lean, the knees and ankles take up: everything goes down or
-                // up as the snow does under it, and stays upright.
-                for (i32 axis = 0; axis < 3; ++axis)
-                {
-                    const glm::vec3 column(transform[axis]);
-                    transform[axis].y += lean.RestAhead * glm::dot(level, column) + lean.RestAside * glm::dot(right, column);
-                }
                 member.Normal = glm::transpose(glm::inverse(transform));
-            }
             member.Transform = transform;
         }
         if (std::abs(proxy.Roll) > 1e-7f)
@@ -3083,10 +3119,12 @@ namespace Kestrel::GuestCrowd
                 proxy.Position = attendant.Position;
                 proxy.Yaw = attendant.Yaw;
                 OnSnow(attendant.Snow, proxy);
-                proxy.Pose = Clip::Attendant;
-                proxy.Hold = std::clamp(attendant.Share, 0.0f, kLastPhase);
+                using enum LiftBoarding::Duty::Work;
+                proxy.Pose = attendant.Doing.What == Waits ? Clip::Attendant : attendant.Doing.What == Helps ? Clip::AttendantHelp
+                                                                                                             : Clip::AttendantBar;
+                proxy.Hold = std::clamp(attendant.Doing.Share, 0.0f, kLastPhase);
                 proxy.Body = static_cast<u8>(attendantBody);
-                const u64 stable = kAttendantIds | (attendant.Lift & ((1ull << 61) - 1)); // below the patrol's
+                const u64 stable = kAttendantIds | (attendant.Lift & kStaffSerial);
                 const glm::mat4* last = nullptr;
                 for (i32 i = before.Num() - 1; i >= 0 && before[i].StableID >= kAttendantIds; --i) // the patrol's too
                 {
@@ -3097,8 +3135,13 @@ namespace Kestrel::GuestCrowd
             }
             std::sort(crew.GetData() + guestsOfBody, crew.GetData() + crew.Num(), [](const InstanceData& a, const InstanceData& b)
                       { return a.StableID < b.StableID; });
-            // The ski patrol, after everybody else; not counted among the guests.
+            // The ski schools' instructors and the patrol, after everybody else; not counted among the guests.
             guestsDrawn = drawn;
+            for (const auto& teaching : world.Classes.Instructors)
+            {
+                if (MapInstructor(teaching, world, animation, proxy))
+                    place(kInstructorIds | ((teaching.School * (SkiSchool::kMaxPlaces / SkiClass::kLanes + 1) + teaching.Group) & kStaffSerial));
+            }
             if (patrol)
             {
                 for (i32 i = 0; i < patrol->Crew.Num(); ++i)
@@ -3127,7 +3170,7 @@ namespace Kestrel::GuestCrowd
                 // On the sled's own slope, which the ground has already given it: so the hands stay at its grips.
                 proxy.Pose = Clip::Sled;
                 proxy.Upright = 0.0f;
-                proxy.Body = static_cast<u8>(PatrolBody(world.Motion ? *world.Motion : GuestMotion::Active()));
+                proxy.Body = static_cast<u8>((world.Motion ? *world.Motion : GuestMotion::Active()).Patroller);
                 place(kHelperMember | sled.Guest);
             }
         };

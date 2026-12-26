@@ -70,7 +70,7 @@ def depot(snow: bool, open_gate: bool = False) -> art.Builder:
         village.quoins(b, x, z, -kit.FOUNDATION, HEAD if z == front else BASE - 0.02, yaw, seed)
     kit.roof_frame(b, ROOF, W / 2, rear, front, rng, purlins=(0.0, 0.5, 0.97), rafter=0.95)
     village.corrugated(b, ROOF, rng, rusty=0.38)
-    flue(b, *FLUE)
+    village.stove_pipe(b, ROOF, *FLUE)
     if open_gate:
         inside(b, front, rear, rng)
     if snow:
@@ -88,19 +88,6 @@ def shovels(b, x):
         with b.push_axes((foot[0] + lean * 0.12, 0.21, 0.405), (1, 0, 0), (lean * 0.3, 1.0, -0.20)):
             b.sheet(lambda u, v: ((u - 0.5) * 0.36, (v - 0.5) * 0.38, 0.05 * (2 * u - 1) ** 2), 6, 1, "TrimJoinery:zinc", facing=(0, 0, 1))
             b.sheet(lambda u, v: ((u - 0.5) * 0.36, (v - 0.5) * 0.38, 0.05 * (2 * u - 1) ** 2 - 0.003), 6, 1, "TrimJoinery:zinc", facing=(0, 0, -1))
-
-
-def flue(b, x, z):
-    """The stove's iron pipe with its cowl and a guy wire."""
-    y = ROOF.y(x)
-    b.lathe((x, y - 0.05, z), (0, 1, 0), [(0.20, 0.0), (0.17, 0.10), (0.078, 0.17), (0.078, 0.98), (0.086, 0.98), (0.086, 1.02), (0.0, 1.02)], "TrimJoinery:zinc", segments=12)
-    b.lathe((x, y + 1.06, z), (0, 1, 0), [(0.15, 0.0), (0.0, 0.09)], "TrimVillage:rust", segments=12)
-    b.lathe((x, y + 1.06, z), (0, 1, 0), [(0.0, 0.002), (0.15, 0.0)], "TrimVillage:rust", segments=12)
-    for k in range(3):
-        a = 2.094 * k
-        import math
-
-        b.tube((x + 0.082 * math.cos(a), y + 0.94, z + 0.082 * math.sin(a)), (x + 0.10 * math.cos(a), y + 1.07, z + 0.10 * math.sin(a)), 0.006, "TrimJoinery:iron", sides=4, caps=False)
 
 
 def inside(b, front, rear, rng):

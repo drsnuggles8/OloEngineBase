@@ -1,12 +1,13 @@
 """Trim sheets for the slopes: piste furniture, signs and the props beside a run (#2147 part 2).
 
-Four sheets, painted by the same means as kestrel_scans' own (CC0 scans plus seeded wear):
+Sheets, painted by the same means as kestrel_scans' own (CC0 scans plus seeded wear):
 
 - TrimSlope: sign paint on steel, poles, planks, rope and cloth, for whatever stands on a piste.
 - TrimSigns: every lettered board, disc and plate of the lifts and slopes. All of it is cells.
 - TrimProps: striped canvas, varnished beech, barrel staves, tin and blanket.
 - TrimBoards: markers and arrow boards without number and name, with their posts: the game writes on them (#2186). One
-  material for a whole sign, because a thousand stand on a mountain.
+  material for a whole sign, because a thousand stand on a mountain. In the space they leave (#2292): the signs of rental,
+  workshop and lookout, a blue flag, straw, and the finish banner.
 - TrimMachine: the groomer: body paint (faded at the strip's top, dirty and chipped at its foot), track belt, grousers, scaled rust, a lamp, a dashboard.
 
 Importing this module adds the sheets to kestrel_scans.TRIMS and SETS and to kestrel_materials.LIBRARY, so a
@@ -70,6 +71,12 @@ TRIMS = {
         "discBlue": Band(496, 752, (0, 256)),
         "discRed": Band(496, 752, (256, 512)),
         "discBlack": Band(496, 752, (512, 768)),
+        "flagBlue": Band(496, 752, (768, 1024)),
+        "signRental": Band(752, 848, (0, 512)),
+        "signWorkshop": Band(752, 848, (512, 1024)),
+        "straw": Band(848, 1024, (0, 512)),
+        "signLookout": Band(848, 936, (512, 1024)),
+        "banner": Band(936, 1024, (512, 1024)),
     },
     "TrimProps": _stack(("canvasRed", 224), ("canvasBlue", 224), ("canvasGreen", 224), ("beech", 64), ("oak", 96), ("hoop", 32), ("tin", 64), ("blanket", 96)),
     "TrimMachine": {
@@ -79,9 +86,12 @@ TRIMS = {
         "tail": Band(864, 1024, (896, 1024)),
     },
 }
+TRIMS["PisteMap"] = {"picture": Band(0, 1024, (0, 1024))}  # the panorama board's picture and nothing else, so that another can take its place
 scans.TRIMS.update(TRIMS)
 for _name, _what in (("TrimSlope", "Sign paint, poles, planks, rope and cloth of the piste"), ("TrimSigns", "Lettered boards, discs and plates"), ("TrimBoards", "Blank markers and arrow boards for the game's own names, with their posts"), ("TrimProps", "Striped canvas, beech, staves, tin and blanket"), ("TrimMachine", "The groomer's paint, track, rust, lamps and seat")):
     LIBRARY[_name] = _m(_name, _what, repeat=SHEET_METRES, size=SHEET * MAP_SCALE, maps=_name, scanned=True, sheet=True)
+
+LIBRARY["PisteMap"] = _m("PisteMap", "The painted mountain on the panorama board (kestrel_panorama.py)", repeat=1.0, size=1024, maps="PisteMap", sheet=True)
 
 # Glass one looks through, and the silvered bowl of a lamp. Glass is written as a thin dark metal: a blended surface shows only its
 # `alpha` of a reflection, and as glass proper (4 %) that is nothing. 0.34 x 0.24 gives the 8 % that a pane's two faces throw back.
@@ -730,9 +740,67 @@ def trim_boards(rng) -> Surface:
     for band, color in (("discBlue", BLUE), ("discRed", RED), ("discBlack", BLACK)):
         disc(rng, sheet, band, color, "")
     weathered_dull(sheet, [n for n in TRIMS["TrimBoards"] if n.startswith(("arrow", "disc"))])
+    # Below them: three house signs, the finish banner of a race and the straw of the bales beside it. A random source of their own keeps what is above as it was.
+    rng = np.random.default_rng(47)
+    for band, text, ground, ink in (("signRental", "SKIVERLEIH", RED, IVORY), ("signWorkshop", "WERKSTATT", GREEN, CREAM), ("signLookout", "GIPFELWACHT", CREAM, INK)):
+        h, w = sheet.size(band)
+        s = boarded(rng, h, w, ground, 0.64, int(rng.integers(300, 1200)))
+        paint(s, [(scans.frame_mask(h, w, 9, 6), ink), (letters(text, h, w, px(60), px(12), spacing=3.0, fit_to=0.84), ink)], rng)
+        sheet.put(band, weather(screws(s, [(0.025, 0.5), (0.975, 0.5)]), rng, 0.45, 0.6))
+    h, w = sheet.size("banner")
+    s = cloth(rng, h, w, IVORY, fade=0.18, folds=0.35)
+    edge = np.zeros((h, w), np.float32)
+    edge[: round(0.10 * h)] = edge[-round(0.10 * h):] = 1
+    paint(s, [(edge, RED), (letters("ZIEL", h, w, 0.52 * h, 0.115 * h, spacing=3.2), RED)], rng, 0.0)
+    sheet.put("banner", s)
+    sheet.put("flagBlue", cloth(rng, *sheet.size("flagBlue"), (0.055, 0.150, 0.42), 2.6, 0.26, folds=0.6))
+    sheet.put("straw", straw(rng, *sheet.size("straw")))
+    weathered_dull(sheet, ["signRental", "signWorkshop", "signLookout"])
     return sheet.surface
 
 
+def straw(rng, height: int, width: int) -> Surface:
+    """The side of a pressed bale: broken stalks lying mostly along it, pale ones over dark ones."""
+    from PIL import Image, ImageDraw
+
+    color = np.full((height, width, 3), (0.23, 0.165, 0.08), np.float32)
+    lift = np.zeros((height, width), np.float32)
+    layers = 12
+    for layer in range(layers):
+        pale = 0.45 + 0.55 * layer / (layers - 1)
+        stalk, tone = Image.new("L", (width, height), 0), Image.new("L", (width, height), 0)
+        one, two = ImageDraw.Draw(stalk), ImageDraw.Draw(tone)
+        for _ in range(round(width * height / 2300)):
+            x, y, long = rng.uniform(-px(300), width + 40), rng.uniform(-10, height + 10), rng.uniform(px(60), px(210))
+            a = rng.normal(0, 0.24) if rng.random() < 0.86 else rng.uniform(-1.4, 1.4)
+            end = x + math.cos(a) * long, y + math.sin(a) * long
+            thick = max(1, round(px(rng.uniform(0.9, 2.1))))  # a stalk is 3 to 5 mm thick, on a picture one metre wide
+            one.line([(x, y), end], fill=255, width=thick)
+            two.line([(x, y), end], fill=int(rng.integers(120, 255)), width=thick)
+        on = np.asarray(stalk, np.float32) / 255
+        k = np.asarray(tone, np.float32)[..., None] / 255
+        hue = np.array([0.80, 0.64, 0.36], np.float32) * (0.55 + 0.55 * k) * pale
+        color = color * (1 - on[..., None]) + hue * on[..., None]
+        lift = np.maximum(lift, on * (layer + 1) / layers)
+    s = blank(height, width, (1, 1, 1), 0.88)
+    s.color = np.clip(color * (0.93 + 0.14 * noise(height, width, 5, rng, 4))[..., None], 0, 1).astype(np.float32)
+    s.ao = (0.55 + 0.45 * lift).astype(np.float32)
+    s.slope = np.clip(gradient(blur(lift, 1.0) * 0.0026, working_pixel()), -1.2, 1.2)
+    return s
+
+
+def piste_map(rng) -> Surface:
+    """The panorama on its board: varnished paper, a little uneven where it was pasted down."""
+    from kestrel_panorama import paint as panorama
+
+    size = 1024
+    s = blank(size, size, (1, 1, 1), 0.42)
+    s.color = panorama(size)
+    s.color = np.clip(s.color * (0.975 + 0.04 * noise(size, size, 6, rng, 4))[..., None], 0, 1).astype(np.float32)
+    s.slope = np.clip(gradient(0.0006 * noise(size, size, 9, rng, 3), 1.04 / size), -0.3, 0.3)
+    return s
+
+
 # Name -> (builder, seed), as in kestrel_scans.SETS.
-SETS = {"TrimSlope": (trim_slope, 41), "TrimSigns": (trim_signs, 42), "TrimBoards": (trim_boards, 45), "TrimProps": (trim_props, 43), "TrimMachine": (trim_machine, 44)}
+SETS = {"PisteMap": (piste_map, 48), "TrimSlope": (trim_slope, 41), "TrimSigns": (trim_signs, 42), "TrimBoards": (trim_boards, 45), "TrimProps": (trim_props, 43), "TrimMachine": (trim_machine, 44)}
 scans.SETS.update(SETS)

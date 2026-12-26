@@ -104,6 +104,12 @@ class Person:
     hair: tuple = (0.10, 0.062, 0.035)  # linear colour
 
     @property
+    def looks(self) -> dict:
+        """What `finished` does to a dressed figure. A head of real size looks small on a body in winter clothes: `head` makes it larger,
+        `shoulders` brings the arms closer to the body, in metres."""
+        return {"head": 1.055, "shoulders": 0.0} if self.sex < 0.5 else {"head": 1.065, "shoulders": 0.016}
+
+    @property
     def build(self) -> dict:
         """What a woman's figure needs on a rig whose joints were measured on a man. All of it is in the mesh: the joints stay.
 
@@ -407,6 +413,20 @@ def body(p: Person) -> Mesh:
     hand = {finger: np.array([m @ q + t for q in chain_]) for (side, finger), chain_ in bones_of.items() if side == "L"}
     marks = {"scale": scale, "fingers": hand, "eye.L": shaped[np.unique(quads[groups["helper-l-eye"]])].mean(0)}
     return Mesh(out, quads, uv, coarse, keep, marks)
+
+
+def finished(p: np.ndarray, weights: np.ndarray, person: Person) -> np.ndarray:
+    """The last touch on points of a dressed figure in the bind pose: a larger head and narrower shoulders (`Person.looks`).
+
+    It moves space, not parts, so whatever is worn keeps its fit: hats and hair grow with the head, straps and collars follow the shoulders.
+    The joints stay. Hands stay on their poles, so the arms come in fully at the shoulder and not at all at the wrist."""
+    ramp = lambda a, b, v: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))  # noqa: E731
+    out = p.copy()
+    near, y = np.abs(p[:, 0]), p[:, 1]
+    out[:, 0] -= np.sign(p[:, 0]) * person.looks["shoulders"] * ramp(0.050, 0.170, near) * np.interp(y, [0.88, 1.12, 1.36], [0.0, 0.6, 1.0])
+    chin = np.array([0.0, 1.520, 0.0])
+    share = weights[:, INDEX["Head"]] * ramp(1.455, 1.535, y)  # not the throat, which a roll collar encloses
+    return out + (out - chin) * ((person.looks["head"] - 1) * share)[:, None]
 
 
 # The hand holds the pole at its joint: seen from the wrist the fist lies along WRIST_TO_GRIP, and the shaft crosses it,

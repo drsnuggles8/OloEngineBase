@@ -241,6 +241,12 @@ Assets:
   - {Path: Materials/Library/PaintedSteelSnowNormal.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/PaintedSteelSnowORM.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/PaintedSteelSnowORM.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/PisteMapColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/PisteMapColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/PisteMapNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/PisteMapNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/PisteMapORM.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/PisteMapORM.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/README.md, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/SnowColor.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/SnowColor.png.oloimport, Licence: KESTREL-Proprietary}
@@ -446,9 +452,15 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Restaurant/
     Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/SkiRental/
+    Licence: KESTREL-Proprietary
   - Path: Models/Buildings/SkiSchool/
     Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/SummitLookout/
+    Licence: KESTREL-Proprietary
   - Path: Models/Buildings/TicketOffice/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Buildings/Workshop/
     Licence: KESTREL-Proprietary
   - Path: Models/Conifers/
     Licence: KESTREL-Proprietary
@@ -492,13 +504,19 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Piste/EdgePole/
     Licence: KESTREL-Proprietary
+  - Path: Models/Piste/MapBoard/
+    Licence: KESTREL-Proprietary
   - Path: Models/Piste/PisteMarker/
     Licence: KESTREL-Proprietary
   - Path: Models/Piste/QueueFence/
     Licence: KESTREL-Proprietary
+  - Path: Models/Piste/RaceGate/
+    Licence: KESTREL-Proprietary
   - Path: Models/Piste/Signpost/
     Licence: KESTREL-Proprietary
   - Path: Models/Piste/SnowFence/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Piste/StrawBales/
     Licence: KESTREL-Proprietary
   - Path: Models/Props/Barrels/
     Licence: KESTREL-Proprietary
@@ -519,6 +537,8 @@ Assets:
   - Path: Models/Props/MilkCans/
     Licence: KESTREL-Proprietary
   - Path: Models/Props/RescueSled/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Props/SkiPair/
     Licence: KESTREL-Proprietary
   - Path: Models/Rock/Crag/
     Licence: CC0-1.0

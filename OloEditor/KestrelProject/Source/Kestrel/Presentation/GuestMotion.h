@@ -83,6 +83,12 @@ namespace Kestrel::GuestMotion
         StepBackIn,
         // Aside on skis, one ski after the other; backwards to the right.
         SideStep,
+        // In front of a class: shows the plough, points at a pupil and waves them on (#1748). Both halves
+        // begin and end as Queue.
+        Instruct,
+        // Whoever works at a lift, helping somebody onto it: held at a phase. Attendant is between two carriers.
+        AttendantHelp,
+        AttendantBar,
         // On the back on the rescue sled, skis and poles beside.
         OnSled,
         // In front of that sled, a handle in either hand.
@@ -177,7 +183,10 @@ namespace Kestrel::GuestMotion
     {
         std::vector<Set> Sets;
         std::vector<Body> Bodies; // of every set, in order: its guests' bodies, then its staff's
-        u32 LiftAttendant = 0;    // the body that works at the lifts
+        // The bodies of those who work here, by their work.
+        u32 LiftAttendant = 0;
+        u32 Patroller = 0;
+        u32 SkiInstructor = 0;
 
         // The body of the guest whose fixed random number is `hash`, in `year`. Nothing
         // if no set has begun yet.
