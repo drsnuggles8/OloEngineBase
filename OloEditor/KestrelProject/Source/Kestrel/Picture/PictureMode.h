@@ -237,7 +237,7 @@ namespace Kestrel::Picture
         void FollowTarget();
         void WriteFinishedPicture();
         void PollWriting();
-        [[nodiscard]] bool SubmitSpeed(u32 speed) const;
+        [[nodiscard]] bool BorrowSpeed(u32 speed) const;
         void RestoreSpeed();
         // The places in the file. False when there are none: no file, or one that cannot be read,
         // which is set aside.
@@ -262,7 +262,6 @@ namespace Kestrel::Picture
         bool m_Running = false;
         bool m_SpeedChanged = false;
         u32 m_SpeedBefore = 0;
-        u32 m_LastRunningBefore = 0;
 
         Shot m_Shot = Shot::None;
         f32 m_ShotSeconds = 0.0f;

@@ -32,12 +32,12 @@ namespace Kestrel.UI
         private readonly struct SetSpeedPayload
         {
             public readonly uint Speed;
-            public readonly uint Reserved;
+            public readonly uint Borrowed; // no: the player chose it
 
             public SetSpeedPayload(SimSpeed speed)
             {
                 Speed = (uint)speed;
-                Reserved = 0;
+                Borrowed = 0;
             }
         }
 

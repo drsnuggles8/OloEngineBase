@@ -763,9 +763,9 @@ namespace Kestrel::Picture
         return clock && !clock->Pacing.Advancing;
     }
 
-    bool Mode::SubmitSpeed(const u32 speed) const
+    bool Mode::BorrowSpeed(const u32 speed) const
     {
-        return m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, 0 }).Accepted;
+        return m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, /*Borrowed=*/1 }).Accepted;
     }
 
     void Mode::SetRunning(const bool run)
@@ -774,12 +774,10 @@ namespace Kestrel::Picture
             return;
         if (run && !m_SpeedChanged)
         {
-            const auto& pacing = Clock::Find(*m_Scene)->Pacing;
-            m_SpeedBefore = pacing.Speed;
-            m_LastRunningBefore = pacing.LastRunningSpeed;
+            m_SpeedBefore = Clock::Find(*m_Scene)->Pacing.Speed;
             m_SpeedChanged = true;
             // The pace of life (#2182): people and lifts move as they would.
-            if (!SubmitSpeed(Clock::kWatchSpeed))
+            if (!BorrowSpeed(Clock::kWatchSpeed))
                 OLO_CORE_ERROR("[Picture] The watch speed was refused; the mountain runs at speed {}", m_SpeedBefore);
         }
         m_Running = run;
@@ -791,9 +789,7 @@ namespace Kestrel::Picture
         m_Running = false;
         if (!std::exchange(m_SpeedChanged, false))
             return;
-        // The speed Space resumes at is the player's too, and only choosing it sets it.
-        if (m_LastRunningBefore != 0)
-            (void)SubmitSpeed(m_LastRunningBefore);
-        (void)SubmitSpeed(m_SpeedBefore);
+        if (!BorrowSpeed(m_SpeedBefore))
+            OLO_CORE_ERROR("[Picture] The player's speed {} was refused; the mountain stays at the watch speed", m_SpeedBefore);
     }
 } // namespace Kestrel::Picture

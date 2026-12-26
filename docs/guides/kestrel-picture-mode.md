@@ -85,6 +85,8 @@ Rules for a change here:
   measured from the middle of a frame, which a tile does not have.
 - **A film goes by real seconds, the keys by a tenth of a second a frame at most** (`Mode::kLongestMove`): a
   slow computer films a flight of 20 seconds in 20 seconds.
+- **Borrow the clock's speed** (`SetSimulationSpeedCommand::Borrowed`): the speed a pause resumes at is the
+  player's.
 - **No path on the screen.** The player may be recording, and a path can hold their name. Reasons that
   name a file go to `OloEngine.log`.
 

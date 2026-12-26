@@ -477,6 +477,25 @@ namespace Kestrel::Tests
         EXPECT_TRUE(Clock::Find(*scene)->Pacing.Advancing);
     }
 
+    // A clock that never ran has no speed to resume at, and still has none after the picture.
+    TEST(KestrelPictureMode, AClockThatNeverRanStaysOneThatNeverRan)
+    {
+        auto scene = BusyResort();
+        auto& pacing = Clock::Find(*scene)->Pacing;
+        pacing.Speed = 0;
+        pacing.LastRunningSpeed = 0;
+        P::Mode mode;
+        ASSERT_TRUE(mode.Enter(*scene, TestFolders("PictureNeverRan")));
+        mode.SetRunning(true);
+        Play(*scene, 5);
+        EXPECT_EQ(pacing.Speed, Clock::kWatchSpeed) << "the control: it runs for the picture";
+        EXPECT_EQ(pacing.LastRunningSpeed, 0u) << "a save made now resumes at the player's speed too";
+        mode.Leave();
+        Play(*scene, 1);
+        EXPECT_EQ(pacing.Speed, 0u);
+        EXPECT_EQ(pacing.LastRunningSpeed, 0u);
+    }
+
     // At five frames a second a film takes as long as the player set, and the keys still move the
     // camera no further in one frame than a tenth of a second would.
     TEST(KestrelPictureMode, AFilmTakesItsTimeHoweverSlowTheFramesAre)
