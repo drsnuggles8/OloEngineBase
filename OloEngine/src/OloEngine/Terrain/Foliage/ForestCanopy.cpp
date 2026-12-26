@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -1171,6 +1172,30 @@ namespace OloEngine
         return masks;
     }
 
+    ForestPlacements ForestLand::Place(const TerrainData& ground, const FoliagePlacement::MaskSnapshot& masks, glm::vec2 low, glm::vec2 high) const
+    {
+        const glm::vec2 extent(m_Dimensions);
+        ForestPlacements out;
+        out.SetNum(m_Layers.Num());
+        for (i32 layer = 0; layer < m_Layers.Num(); ++layer)
+        {
+            // A map shows no rock and no grass.
+            if (m_Layers[layer].KindOf >= 0 || !MakesForest(m_Layers[layer]))
+                continue;
+            const f32 spacing = FoliagePlacement::SpacingForDensity(m_Layers[layer].Density);
+            const FoliagePlacement::CellWindow window{ glm::uvec2(glm::floor(glm::max(low, glm::vec2(0.0f)) / spacing)),
+                                                       glm::uvec2(glm::ceil(glm::clamp(high, glm::vec2(0.0f), extent) / spacing)) };
+            const i32 firstKind = FoliageKinds::FirstKind(m_Layers, layer);
+            TArray<FoliagePlacement::Placement> plants;
+            FoliagePlacement::GenerateCells(m_Layers[layer], static_cast<u32>(layer), ground.GetHeightData(), ground.GetResolution(),
+                                            masks, extent.x, extent.y, m_Dimensions.z, { window }, firstKind < 0 ? out[layer] : plants);
+            // Which kind stands at the forest's edge is not known from a window. It counts as inside.
+            for (auto& plant : plants)
+                out[FoliageKinds::DealToKind(m_Layers, layer, firstKind, {}, plant)].Add(plant);
+        }
+        return out;
+    }
+
     ForestPlacements ForestLand::TreesBeyond(glm::ivec2 square) const
     {
         const glm::vec2 extent(m_Dimensions);
@@ -1204,24 +1229,7 @@ namespace OloEngine
             // The strip along the line the two share, or the corner.
             const glm::vec2 low(step.x < 0 ? extent.x - m_Reach : 0.0f, step.y < 0 ? extent.y - m_Reach : 0.0f);
             const glm::vec2 high(step.x > 0 ? m_Reach : extent.x, step.y > 0 ? m_Reach : extent.y);
-            ForestPlacements strip;
-            strip.SetNum(m_Layers.Num());
-            for (i32 layer = 0; layer < m_Layers.Num(); ++layer)
-            {
-                if (m_Layers[layer].KindOf >= 0 || !MakesForest(m_Layers[layer]))
-                    continue;
-                const f32 spacing = FoliagePlacement::SpacingForDensity(m_Layers[layer].Density);
-                const FoliagePlacement::CellWindow window{ glm::uvec2(glm::floor(glm::max(low, glm::vec2(0.0f)) / spacing)),
-                                                           glm::uvec2(glm::ceil(glm::min(high, extent) / spacing)) };
-                TArray<FoliagePlacement::Placement> plants;
-                FoliagePlacement::GenerateCells(m_Layers[layer], static_cast<u32>(layer), ground->GetHeightData(), ground->GetResolution(),
-                                                masks, extent.x, extent.y, m_Dimensions.z, { window }, plants);
-                // Which kind stands at the forest's edge is not known from a strip. It counts as inside.
-                const i32 firstKind = FoliageKinds::FirstKind(m_Layers, layer);
-                for (auto& plant : plants)
-                    strip[FoliageKinds::DealToKind(m_Layers, layer, firstKind, {}, plant)].Add(plant);
-            }
-            take(strip, step);
+            take(Place(*ground, masks, low, high), step);
         }
         return out;
     }
@@ -1254,13 +1262,6 @@ namespace OloEngine
                                                      .Origin = masks.Origin,
                                                      .Size = m_Dimensions },
                                                    513u);
-            // The map shows no rock and no grass, so do not place them.
-            TArray<FoliageLayer> forest = m_Layers;
-            for (auto& layer : forest)
-                layer.Enabled = MakesForest(layer);
-            ForestPlacements trees;
-            FoliageKinds::GenerateLayers(forest, ground->GetHeightData(), ground->GetResolution(), masks, extent.x, extent.y,
-                                         m_Dimensions.z, trees);
             const ForestPlacements beyond = TreesBeyond(square);
             // The trees count from the tile's corner, so the clearings have to as well.
             TArray<ForestCorridor> clearings = masks.Clearings;
@@ -1269,7 +1270,25 @@ namespace OloEngine
                 cut.From -= masks.Origin;
                 cut.To -= masks.Origin;
             }
-            return BakeTrees(size, extent, m_Layers, colors, trees, { clearings.GetData(), static_cast<sizet>(clearings.Num()) }, &beyond);
+            ForestImage image = EmptyImage(size);
+            if (image.Pixels.IsEmpty())
+                return {};
+            // Each strip places the trees whose crowns reach into it and paints them, then forgets
+            // them: a tile holds more than a million. They come in the order of the whole tile, so
+            // the picture is the one a single list would paint.
+            constexpr i32 kRows = 32;
+            const auto side = static_cast<i32>(size);
+            std::atomic<bool> painted{ true };
+            ParallelFor("ForestTileStrips", side / kRows, 1, [&](i32 strip)
+                        {
+                const i32 top = strip * kRows;
+                const f32 low = extent.y * static_cast<f32>(top) / static_cast<f32>(side) - m_Reach;
+                const f32 high = extent.y * static_cast<f32>(top + kRows) / static_cast<f32>(side) + m_Reach;
+                const ForestPlacements trees = Place(*ground, masks, { 0.0f, low }, { extent.x, high });
+                if (!PaintTrees(image.Pixels.GetData() + static_cast<sizet>(top) * size * 4u, { 0, top, side, top + kRows }, size, extent, m_Layers,
+                                colors, trees, { clearings.GetData(), static_cast<sizet>(clearings.Num()) }, &beyond))
+                    painted = false; });
+            return painted ? std::move(image) : ForestImage{};
         }
         return {};
     }

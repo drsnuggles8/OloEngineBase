@@ -69,6 +69,9 @@ namespace OloEngine
 
       private:
         [[nodiscard]] FoliagePlacement::MaskSnapshot MasksOf(glm::ivec2 square, const TerrainData& ground) const;
+        // The trees a square's ground has in a window, all in the square's own metres.
+        [[nodiscard]] ForestPlacements Place(const TerrainData& ground, const FoliagePlacement::MaskSnapshot& masks, glm::vec2 low,
+                                             glm::vec2 high) const;
 
         const TerrainData& m_Terrain;
         glm::vec3 m_Dimensions;

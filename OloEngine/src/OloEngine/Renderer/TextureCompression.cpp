@@ -135,8 +135,9 @@ namespace OloEngine
             TArray64<u8> dst(static_cast<sizet>(outW) * outH * 4);
             const std::array<f32, 256>& decode = SRGBDecodeTable();
 
-            for (u32 y = 0; y < outH; ++y)
-            {
+            ParallelFor("DownsampleRGBA8", static_cast<i32>(outH), 64, [&](i32 row)
+                        {
+                const u32 y = static_cast<u32>(row);
                 const u32 sy0 = std::min(y * 2, height - 1);
                 const u32 sy1 = std::min(y * 2 + 1, height - 1);
                 for (u32 x = 0; x < outW; ++x)
@@ -163,7 +164,7 @@ namespace OloEngine
                         }
                     }
                 }
-            }
+            });
             return dst;
         }
 
