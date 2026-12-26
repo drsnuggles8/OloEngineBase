@@ -106,8 +106,25 @@ namespace Kestrel::Picture
                 return;
             }
         }
-        // It looks past the map altogether: keep the place, only not under it.
-        m_Now.At.Position = Allowed(pose.At.Position, pose.At.Position);
+        // It looks past the map altogether: keep the place, only not under it, or from outside the
+        // map the nearest one on it.
+        const glm::vec3 from = Floor(pose.At.Position.x, pose.At.Position.z) ? pose.At.Position : NearestOnMap(pose.At.Position);
+        m_Now.At.Position = Allowed(from, from);
+    }
+
+    glm::vec3 PictureCamera::NearestOnMap(const glm::vec3& from) const
+    {
+        constexpr u32 kWays = 64;
+        for (f32 away = 5.0f; away <= kFarthestLook; away *= 1.03f)
+        {
+            for (u32 i = 0; i < kWays; ++i)
+            {
+                const glm::vec3 at = from + away * CameraPath::Forward(360.0f * static_cast<f32>(i) / static_cast<f32>(kWays), 0.0f);
+                if (Floor(at.x, at.z))
+                    return at;
+            }
+        }
+        return from; // there is no ground at all, so nothing to keep to
     }
 
     void PictureCamera::Put(const CameraPath::Point& pose)

@@ -41,7 +41,8 @@ namespace Kestrel::Picture
         explicit PictureCamera(OloEngine::CameraPath::GroundHeight ground = {});
 
         // Starts at `pose`. From outside the map or under the ground it comes in along the
-        // direction it looks, so what was in the middle of the view still is.
+        // direction it looks, so what was in the middle of the view still is. From outside and
+        // looking past the map, it starts at the nearest place on it.
         void Place(const OloEngine::CameraPath::Point& pose);
         void Step(const CameraInput& input, f32 seconds);
         // Exactly there: a place on a flight, which keeps over the ground and clear of it by
@@ -87,6 +88,8 @@ namespace Kestrel::Picture
         void StepRound(const CameraInput& input, f32 seconds);
         // Slides along the map's edge instead of leaving it, and stays between floor and ceiling.
         [[nodiscard]] glm::vec3 Allowed(const glm::vec3& from, glm::vec3 to) const;
+
+        [[nodiscard]] glm::vec3 NearestOnMap(const glm::vec3& from) const;
 
         OloEngine::CameraPath::GroundHeight m_Ground;
         OloEngine::CameraPath::Point m_Now;

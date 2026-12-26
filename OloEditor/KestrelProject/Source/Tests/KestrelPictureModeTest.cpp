@@ -230,6 +230,16 @@ namespace Kestrel::Tests
 
         camera.Place(Looking({ 0, -200, 0 }, { 10, -300, 0 }));
         ExpectOnTheMountain(camera);
+
+        // Beyond the map with its back to it, high and low: the nearest edge.
+        for (const f32 height : { 9'000.0f, 700.0f, -50.0f })
+        {
+            const auto away = Looking({ -3'000, height, 200 }, { -4'000, height, 200 });
+            camera.Place(away);
+            ExpectOnTheMountain(camera);
+            EXPECT_LT(camera.Get().At.Position.x, -800.0f);
+            EXPECT_NEAR(camera.Get().At.YawDegrees, away.At.YawDegrees, 1.0e-3f) << "it still looks where it looked";
+        }
     }
 
     TEST(KestrelPictureCamera, TurningKeepsItsCentreInTheMiddleAndGoesAllTheWayRound)
