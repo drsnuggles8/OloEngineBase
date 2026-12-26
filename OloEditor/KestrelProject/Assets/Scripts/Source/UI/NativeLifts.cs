@@ -102,22 +102,24 @@ namespace Kestrel.UI
             public int Intermediates { get; set; }
             public int Experts => QueueLength - Beginners - Intermediates;
 
-            // Read when a panel asks, once per published row: only the lift on screen needs it.
-            private (string Cause, string Remedy, int OnTheirWay)? m_Queue;
-            private (string Cause, string Remedy, int OnTheirWay) Queue
+            // Read when a panel asks, once per published row or outlook: only the lift on screen needs it.
+            private (string Cause, string Remedy, int OnTheirWay, bool TooLong)? m_Queue;
+            private (string Cause, string Remedy, int OnTheirWay, bool TooLong) Queue
             {
                 get
                 {
                     if (!m_Queue.HasValue)
                     {
-                        string[] parts = (InternalCalls.Overlay_GetQueue(LineId, out uint coming) ?? "").Split('\n');
-                        m_Queue = (parts[0], parts.Length > 1 ? parts[1] : "", (int)Math.Min(coming, (uint)int.MaxValue));
+                        string[] parts = (InternalCalls.Overlay_GetQueue(LineId, out uint coming, out uint tooLong) ?? "").Split('\n');
+                        m_Queue = (parts[0], parts.Length > 1 ? parts[1] : "", (int)Math.Min(coming, (uint)int.MaxValue), tooLong != 0);
                     }
                     return m_Queue.Value;
                 }
             }
+            public void ForgetQueue() => m_Queue = null;
             public string QueueCause => Queue.Cause;
             public string QueueRemedy => Queue.Remedy;
+            public bool QueueTooLong => Queue.TooLong;
             public int OnTheirWay => Queue.OnTheirWay;
         }
 
@@ -146,6 +148,13 @@ namespace Kestrel.UI
         public int HudId(ulong line) => m_HudIds.TryGetValue(line, out int id) ? id : -1;
         /// <summary>False until the module publishes the view.</summary>
         public bool Available { get; private set; }
+
+        /// <summary>Asks the module for the queues' words again.</summary>
+        public void ForgetQueues()
+        {
+            foreach (ILiftView lift in Rows)
+                ((Row)lift).ForgetQueue();
+        }
 
         /// <returns>True when the rows changed.</returns>
         public bool Refresh(ResortCalendar? calendar)

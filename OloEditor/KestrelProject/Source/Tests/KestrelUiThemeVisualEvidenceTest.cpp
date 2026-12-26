@@ -394,6 +394,10 @@ namespace Kestrel::Tests
                 };
                 ASSERT_NO_FATAL_FAILURE(advanceTo((Clock::Now(*scene) / 60 + 1) * 60 + Construction::Find(*scene)->TestDurationSeconds));
                 ASSERT_NO_FATAL_FAILURE(submit(Construction::kOpen, Construction::ObjectCommand{ liftId }));
+                // What the guest numbers say (#2293): everybody knows the resort, so its only lift holds everything up.
+                const bool guestNumbers = Env::Get("OLO_KESTREL_THEME_GUEST_NUMBERS") == "1";
+                if (guestNumbers)
+                    Economy::Ensure(*scene).KnownBasisPoints = 10'000;
                 // The first day at half past eleven with a clear sky and guests on the snow, after a week that filled the rating.
                 const auto skiers = [&]
                 {
@@ -406,10 +410,24 @@ namespace Kestrel::Tests
                     ASSERT_NO_FATAL_FAILURE(advanceTo(day * kSecondsPerDay + 11 * 3'600 + 1'800));
                     const auto weather = Weather::Sample(*scene, { 0.0f, 800.0f, 0.0f });
                     ASSERT_TRUE(weather);
-                    sunny = weather->CloudFraction < 0.25f && weather->PrecipitationMm < 0.01f && skiers() > 50;
+                    sunny = weather->CloudFraction < 0.25f && weather->PrecipitationMm < 0.01f && skiers() > 50 &&
+                            (!guestNumbers || Economy::Find(*scene)->Ahead.BottleneckLift != 0);
                 }
                 ASSERT_TRUE(sunny) << "no clear day with guests in the winter";
                 std::cout << "[KestrelUiTheme] in play on day " << Clock::Now(*scene) / kSecondsPerDay << " with " << skiers() << " guests\n";
+                if (guestNumbers)
+                {
+                    for (const ThemeCase& themeCase : kThemes)
+                        for (const StageCase& stage : { StageCase{ 2, "ResortForecast" }, StageCase{ 8, "LiftHoldsUp" }, StageCase{ 13, "ProblemsHoldsUp" } })
+                            (void)capture(themeCase, stage, liftId);
+                    // In the evening nobody waits, and the list still names it.
+                    ASSERT_NO_FATAL_FAILURE(advanceTo(Clock::Now(*scene) / kSecondsPerDay * kSecondsPerDay + 20 * 3'600));
+                    for (int frame = 0; frame < 70; ++frame) // the HUD reads the list about once a second
+                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                    for (const ThemeCase& themeCase : kThemes)
+                        (void)capture(themeCase, { 13, "ProblemsHoldsUpEvening" }, liftId);
+                    return;
+                }
                 for (const ThemeCase& themeCase : kThemes)
                 {
                     // The camera of stage 20 stays: it looks at the lift from the opening distance.

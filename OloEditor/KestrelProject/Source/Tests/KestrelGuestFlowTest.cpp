@@ -453,6 +453,31 @@ namespace Kestrel::Tests
             EXPECT_FALSE(DescribeRemedy(lift).empty()) << DescribeQueue(lift);
     }
 
+    // #2293: the lift that holds everything up says so whatever its queue is like now, and what helps.
+    TEST(KestrelGuestFlow, TheLiftThatHoldsEverythingUpSaysSoWithoutAQueueToo)
+    {
+        const auto holding = [](LiftFlow lift)
+        {
+            lift.BottleneckSeconds = 18 * 60 + 29;
+            return lift;
+        };
+        EXPECT_EQ(DescribeQueue(holding(QueueOf(0, 0, 0))), "Nobody is waiting. It holds everything up today: guests waited 18 min on average.");
+        for (const auto& lift : { QueueOf(0, 0, 0), QueueOf(5, 2, 0), QueueOf(120, 11, 0, 0), QueueOf(120, 11, 0), QueueOf(120, 11, 28) })
+        {
+            EXPECT_TRUE(DescribeQueue(holding(lift)).starts_with(DescribeQueue(lift) + " It holds")) << DescribeQueue(holding(lift));
+            EXPECT_FALSE(DescribeRemedy(holding(lift)).empty());
+            EXPECT_EQ(QueueStaysLong(holding(lift)), QueueStaysLong(lift)) << "the queue itself is no longer for it";
+        }
+        LiftFlow evening = holding(QueueOf(0, 0, 0, 0, Lifts::LiftState::Stopped));
+        EXPECT_FALSE(HeldEverythingUp(evening)) << "stopped for another reason than the hour";
+        evening.Cause = Lifts::StopCause::AfterHours;
+        EXPECT_EQ(DescribeQueue(evening), "It held everything up today: guests waited 18 min on average.");
+        EXPECT_FALSE(DescribeRemedy(evening).empty());
+        EXPECT_FALSE(QueueStaysLong(QueueOf(120, 11, 0, 0))) << "it is getting shorter";
+        EXPECT_TRUE(QueueStaysLong(QueueOf(120, 11, 0)));
+        EXPECT_EQ(DescribeRemedy(holding(QueueOf(120, 11, 28))), DescribeRemedy(QueueOf(120, 11, 28)));
+    }
+
     TEST(KestrelGuestFlow, TheBandsMeetWhereTheirLabelsSay)
     {
         const auto crowding = [](u32 skiers, u32 capacity)
