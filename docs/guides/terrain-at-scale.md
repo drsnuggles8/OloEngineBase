@@ -170,7 +170,7 @@ The tiles around the terrain get such a map too, but no horizon instances
 So the forest does not change where the play area ends (#2265). Openings, trails
 and clumps go on across the border, and so do the crowns that stand on it. A
 painted central splatmap affects the central roots only, so use the recipe mask
-for features that cross. The maps of a radius of 3 take about 300 MB with their
+for features that cross. The maps of a radius of 3 take about 285 MiB with their
 mips, 85 of them for the terrain itself. A tile's map is painted again when its
 own heights, the species, the mask or a clearing that leaves the terrain
 changes. A grade inside the terrain leaves it alone.
