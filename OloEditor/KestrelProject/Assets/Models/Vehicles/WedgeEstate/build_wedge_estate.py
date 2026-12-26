@@ -25,7 +25,7 @@ CHART = dict(axis=(-1.48, 1.48), height=0.36, radius=0.72)
 NOSE = Spline((0.15, 2.080), (0.35, 2.160), (0.52, 2.180), (0.68, 2.168), (0.78, 2.145), (0.86, 2.090))
 TAIL = Spline((0.15, -2.110), (0.38, -2.215), (0.55, -2.225), (0.80, -2.190), (0.98, -2.155))
 SHOULDER = Spline((-2.30, 0.892), (-1.2, 0.896), (0.0, 0.890), (0.8, 0.884), (1.3, 0.864), (1.8, 0.828), (2.20, 0.790))  # the body's upper line under the windows, falling to the nose
-PROUD = 0.030  # how far the plastic stands out
+PROUD = 0.021  # how far the plastic stands out
 BUMPER, SKIRT = 0.552, 0.602  # the upper edge of the plastic, in front and behind
 
 SKIS = ((-0.32, 1.95, (0.043, 0.032, 0.039), "lampred"), (-0.16, 1.90, (0.043, 0.032, 0.039), "alloy"), (0.18, 1.80, (0.043, 0.032, 0.039), "lampamber"))  # pairs on the roof: (x, length, half widths at tip, waist and tail, colour)
@@ -45,10 +45,10 @@ def body() -> Field:
 
 def windows(s: kit.BodyShell) -> dict:
     return {
-        "front glass": (s.side([(0.650, 0.918, 0.030), (-0.232, 0.916, 0.024), (-0.232, 1.352, 0.030), (0.125, 1.350, 0.060)]), True, None),
+        "front glass": (s.side([(0.674, 0.918, 0.030), (-0.232, 0.916, 0.024), (-0.232, 1.352, 0.030), (0.124, 1.350, 0.060)]), True, None),
         "rear glass": (s.side([(-0.336, 0.916, 0.024), (-1.068, 0.922, 0.030), (-0.972, 1.350, 0.035), (-0.336, 1.350, 0.030)]), True, None),
         "load glass": (s.side([(-1.186, 0.924, 0.030), (-1.940, 0.932, 0.045), (-1.775, 1.330, 0.050), (-1.090, 1.350, 0.035)]), True, None),
-        "screen": (s.pane("front", 0.932, 1.348, 0.695, 0.518, 0.045, (0.014, 0.018)), False, (0, 1.20, 0.5)),
+        "screen": (s.pane("front", 0.932, 1.348, 0.722, 0.552, 0.045, (0.014, 0.018)), False, (0, 1.20, 0.5)),
         "backlight": (s.pane("rear", 0.960, 1.292, 0.640, 0.505, 0.055, (0.004, 0.014)), False, (0, 1.2, -2.0)),
     }
 

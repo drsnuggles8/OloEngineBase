@@ -52,19 +52,20 @@ def body() -> Field:
 
 def windows(s: kit.BodyShell) -> dict:
     return {
-        "front glass": (s.side([(0.694, 1.092, 0.030), (-0.252, 1.098, 0.022), (-0.252, 1.522, 0.028), (0.078, 1.514, 0.080)]), True, None),
+        "front glass": (s.side([(0.706, 1.092, 0.030), (-0.252, 1.098, 0.022), (-0.252, 1.522, 0.028), (0.084, 1.514, 0.080)]), True, None),
         "rear glass": (s.side([(-0.352, 1.104, 0.022), (-1.086, 1.146, 0.030), (-1.000, 1.518, 0.040), (-0.352, 1.534, 0.028)]), True, None),
         "last glass": (s.side([(-1.196, 1.154, 0.030), (-1.790, 1.250, 0.050), (-1.600, 1.448, 0.060), (-1.108, 1.505, 0.040)]), True, None),
-        "screen": (s.pane("front", 1.082, 1.548, 0.728, 0.552, 0.055, (0.020, 0.024)), False, (0, 1.35, 0.5)),
+        "screen": (s.pane("front", 1.082, 1.548, 0.728, 0.570, 0.055, (0.020, 0.024)), False, (0, 1.35, 0.5)),
         "backlight": (s.pane("rear", 1.140, 1.468, 0.606, 0.500, 0.070, (0.006, 0.020)), False, (0, 1.3, -2.0)),
     }
 
 
 HEAD = [(0.408, 0.792, 0.010), (0.775, 0.812, 0.034), (0.797, 0.962, 0.014), (0.462, 0.906, 0.018)]
-STERN = (("rear", 0.580, 0.850, 0.015), ("side", -1.985, 0.878, 0.030), ("side", -1.800, 1.005, 0.015), ("rear", 0.640, 0.998, 0.025))  # round the corner to a point on the wing
+STERN = (("rear", 0.573, 0.850, 0.015), ("side", -1.985, 0.878, 0.030), ("side", -1.800, 1.005, 0.015), ("rear", 0.620, 0.998, 0.012))  # round the corner to a point on the wing
 STERN_CLEAR = (("rear", 0.604, 0.874, 0.006), ("side", -2.030, 0.892, 0.012), ("side", -1.990, 0.925, 0.012), ("rear", 0.618, 0.914, 0.006))
 FOG = [(0.602, 0.424, 0.018), (0.770, 0.432, 0.020), (0.768, 0.526, 0.018), (0.580, 0.514, 0.018)]  # the hollow of the fog lamp
-STERN_LID = [(0.335, 0.915, 0.010), (0.528, 0.853, 0.012), (0.570, 0.992, 0.012), (0.352, 0.955, 0.010)]  # and its other half on the tailgate
+STERN_LID = [(0.322, 0.872, 0.012), (0.531, 0.850, 0.010), (0.573, 0.996, 0.012), (0.346, 0.970, 0.014)]  # and its other half on the tailgate
+LID_CLEAR = [(0.352, 0.892, 0.006), (0.514, 0.876, 0.006), (0.526, 0.916, 0.006), (0.356, 0.922, 0.006)]
 SEAM = [Leg((-0.0016, 0.0), (0.0016, 0.0), "gap", (0, 1), (0, 1))]
 
 
@@ -98,9 +99,10 @@ def skin() -> tuple[kit.BodyShell, Faces]:
         s.curve(name, s.lift(view, modern.outline(ring)), modern.JOINT, *modern.JOINT_AT, chord=0.0008)
     s.curve("tail lamp", s.path(*STERN, closed=True), modern.JOINT, *modern.JOINT_AT, chord=0.0008)
     s.curve("clear", s.path(*STERN_CLEAR, closed=True), SEAM, -0.0016, 0.0016, chord=0.0008)
+    s.curve("lid clear", s.lift("rear", modern.outline(LID_CLEAR)), SEAM, -0.0016, 0.0016, chord=0.0008)
     for view, at_, token, out in (("side", (0.3, 0.7), "paint", 0), ("side", (-0.6, 0.7), "paint", 0), ("side", (-1.9, 0.75), "paint", 0), ("top", (0.05, 1.6), "paint", 0), ("rear", (0.05, 0.80), "paint", 0),
             ("side", (0.0, 1.32), "glass", modern.RUBBER_GLASS), ("side", (-0.7, 1.32), "darkglass", modern.RUBBER_GLASS), ("side", (-1.35, 1.32), "darkglass", modern.RUBBER_GLASS), ("front", (0.05, 1.35), "glass", modern.RUBBER_GLASS), ("rear", (0.05, 1.32), "darkglass", modern.RUBBER_GLASS),
-            ("side", (0.0, 0.33), "plastic", 0.010), ("front", (0.62, 0.855), "glass", modern.PANE_IN), ("front", (0.70, 0.48), "plastic", modern.POCKET_IN + 0.010), ("rear", (0.68, 0.96), "lampred", modern.PANE_IN), ("rear", (0.68, 0.896), "silver", modern.PANE_IN), ("rear", (0.46, 0.93), "lampred", modern.PANE_IN)):
+            ("side", (0.0, 0.33), "plastic", 0.010), ("front", (0.62, 0.855), "glass", modern.PANE_IN), ("front", (0.70, 0.48), "plastic", modern.POCKET_IN + 0.010), ("rear", (0.68, 0.96), "lampred", modern.PANE_IN), ("rear", (0.68, 0.896), "silver", modern.PANE_IN), ("rear", (0.46, 0.945), "lampred", modern.PANE_IN), ("rear", (0.44, 0.902), "silver", modern.PANE_IN)):
         s.seed(view, at_, token, out)
     modern.run_lines(s, [lambda z, d=d: SHOULDER(z) + d for d in (0.0, -CREASE, CREASE)], -1.75, 1.60)
     modern.run_lines(s, [lambda z, d=d: SHOULDER(z) + d for d in (-0.040, 0.038)], -1.60, 1.40)

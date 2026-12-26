@@ -49,9 +49,9 @@ def body() -> Field:
 
 def windows(s: kit.BodyShell) -> dict:
     return {
-        "front glass": (s.side([(0.650, 0.905, 0.030), (-0.405, 0.903, 0.026), (-0.405, 1.284, 0.030), (0.250, 1.286, 0.050)]), True, None),
+        "front glass": (s.side([(0.676, 0.905, 0.030), (-0.405, 0.903, 0.026), (-0.405, 1.284, 0.030), (0.260, 1.286, 0.050)]), True, None),
         "rear glass": (s.side([(-0.507, 0.903, 0.026), (-1.200, 0.909, 0.040), (-0.930, 1.246, 0.090), (-0.507, 1.282, 0.030)]), True, None),
-        "screen": (s.pane("front", 0.928, 1.302, 0.655, 0.525, 0.045, (0.012, 0.018)), False, (0, 1.15, 0.6)),
+        "screen": (s.pane("front", 0.928, 1.302, 0.688, 0.556, 0.045, (0.012, 0.018)), False, (0, 1.15, 0.6)),
         "backlight": (s.pane("rear", 0.930, 1.268, 0.630, 0.515, 0.050, (0.010, 0.018)), False, (0, 1.13, -1.2)),
     }
 
@@ -141,7 +141,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     # A bright line along the pressed edge, one along the sill, one over the doors.
     zs = np.linspace(1.92, -1.92, 90)
     left.extend(kit.flank_line(s, np.stack([zs, BELT(zs) - 0.040], -1), (0.755, -0.456), 0.012, 0.0055, tips=(0.03, 0.03)))
-    rail = s.path(("side", 0.330, 1.318), ("side", 0.150, 1.349), ("side", -0.45, 1.350), ("side", -0.88, 1.322), ("side", -1.02, 1.250))
+    rail = s.path(("side", 0.330, 1.318), ("side", 0.150, 1.349), ("side", -0.45, 1.350), ("side", -0.88, 1.328, 0.10), ("side", -1.045, 1.245, 0.10), ("side", -1.290, 0.930))
     left.extend(s.strip(s.curve("rail", rail, kit.moulding(0.013, 0.010, "chrome"), 0, closed=False, cuts=False, inside=(0, 1.5, -0.4), chord=0.003)))
     p, n = s.place("side", -0.345, 0.838)
     left.extend(kit.door_handle(p, n, (0, 0, 1), length=0.125))
