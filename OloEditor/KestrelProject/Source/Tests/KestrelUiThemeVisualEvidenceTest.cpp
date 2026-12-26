@@ -63,6 +63,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -394,6 +395,18 @@ namespace Kestrel::Tests
                     scene->SetRenderingEnabled(false);
                     return CaptureUIComposite(outDir / ("KestrelHidden_" + backendName + "_" + name + ".png"), width, height);
                 };
+                // Fog, exposure and the sun come to rest first: until then every picture is another one.
+                {
+                    auto last = shoot("Settling");
+                    u32 still = 0;
+                    for (u32 i = 0; i < 40 && still < 2; ++i)
+                    {
+                        auto next = shoot("Settling");
+                        still = differs(last, next) < 0.0005 ? still + 1 : 0;
+                        last = std::move(next);
+                    }
+                    ASSERT_EQ(still, 2u) << "the view never came to rest";
+                }
                 std::vector<u8> world;
                 for (const ThemeCase& themeCase : kThemes)
                 {
