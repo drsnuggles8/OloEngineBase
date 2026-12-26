@@ -250,6 +250,12 @@ namespace OloEngine
         }
     }
 
+    void WeatherSystem::ApplyPreset(Scene& scene, WeatherStateComponent& component, const WeatherPreset& preset)
+    {
+        component.m_Blended = preset;
+        ApplyBlended(scene, component);
+    }
+
     f32 WeatherSystem::CleanAirLeft(const WeatherPreset& clear, f32 density)
     {
         if (!clear.FogEnabled || !(clear.FogDensity > 0.0f) || !(density > clear.FogDensity))

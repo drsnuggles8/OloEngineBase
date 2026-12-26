@@ -162,7 +162,7 @@ namespace Kestrel.UI
             }
             if (ProblemList.Find(about, ProblemList.SweepPending) is ResortProblem held)
                 return new PisteStatus(PisteSign.Waits, "Waits for the patrol", opens == null ? held.Why : $"It is being checked and opens at {opens}", opens == null ? held.Helps : "", MessageTopic.Patrol);
-            if (first is ResortProblem way && way.Cause == ProblemList.WayHeld)
+            if (!(worst?.Level >= ProblemLevel.Warning) && ProblemList.Find(about, ProblemList.WayHeld) is ResortProblem way)
                 return new PisteStatus(PisteSign.Waits, "Waits for the patrol", way.Why, way.Helps, MessageTopic.Patrol);
             if ((worst?.Level >= ProblemLevel.Warning ? worst : first) is ResortProblem trouble)
                 return trouble.Level >= ProblemLevel.Warning

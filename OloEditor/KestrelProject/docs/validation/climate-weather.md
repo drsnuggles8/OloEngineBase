@@ -90,6 +90,13 @@ calendar's own solar hour, except while it catches up after an as-fast-as-possib
 the sky and its ambient light change without steps
 ([simulation clock](simulation-clock.md#presentation)).
 
+`Weather::WindAt` is the one place to read the simulated wind at a point: direction, sustained speed
+and the day's gust, with altitude, exposure and aspect applied. The [wind that stops a lift](../gameplay/lifts.md#wind)
+(#1864) is the same sample along the lift's line, which the placing tool also takes for days of other winters. The wind that is drawn is the valley floor's: it drives the one
+[wind field](../../../../docs/guides/wind-field.md) the trees, the snow and the lifts' cables and chairs move in,
+and its gusts peak at that day's gust. The drawn wind does not grow with altitude, so a lift held at
+the summit can stand above trees that move less than its own wind would move them.
+
 The strategy camera enters the cloud deck about 2 km from the valley and flies above it up to
 17 km. `KestrelStart.olo` sets `CloudGroundFade: 1.0` (#2151), so the clouds between the camera
 and the ground fade over the last 55 m below the deck (5% of its height) and are gone when the camera reaches it. The mountain, the buildings and the
@@ -117,7 +124,7 @@ snowing weather, with and without the fade. Run it with `OLO_KESTREL_CLOUD_FADE_
 
 `KestrelClearPictureVisualEvidence` captures 3840 × 2160 pictures of the forest near the first lift
 from strategy distance, 50 m and 10 m, clear and snowing, on every preset. It also films the trees
-from 60 to 1,500 m and follows the shade at the lift's top through a January day. Run it with
+from 60 m to past their view distance and follows the shade at the lift's top through a January day. Run it with
 `OLO_KESTREL_CLEAR_PICTURE_VISUAL=gl` or `vulkan` in its own process.
 
 The weather scene tests cover speed and advance invariance, save/load, the map frame and a

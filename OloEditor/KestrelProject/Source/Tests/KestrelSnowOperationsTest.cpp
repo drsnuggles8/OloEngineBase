@@ -703,7 +703,7 @@ namespace Kestrel::Tests
             auto* method = checks.GetMethod("CheckRuns", 3);
             ASSERT_NE(method, nullptr);
             // No patrol and no network here: a run with snow is open.
-            u32 best = snow != 0 ? 2u : 0u;
+            u32 best = snow != 0 ? 3u : 0u;
             void* parameters[] = { &opened, &snow, &best };
             bool threw = false;
             (void)checks.InvokeMethod(nullptr, method, parameters, &threw);

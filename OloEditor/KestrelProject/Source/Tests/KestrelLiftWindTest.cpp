@@ -139,6 +139,17 @@ namespace Kestrel::Tests
         { return Weather::SampleMicroclimate(terrain, at); };
         const auto [foot, ridge] = OpenRidge(terrain, *geo);
 
+        // The wind that stops a lift is the one everything else reads at that place.
+        {
+            const auto here = ground(ridge);
+            ASSERT_TRUE(here);
+            const auto wind = Weather::WindAt(*scene, scene->AbsoluteToRebased(glm::vec3(ridge.x, here->GroundAbsoluteY, ridge.y)));
+            const auto line = W::ReadLine(*scene, ridge, ridge + glm::vec2(0.001f, 0.0f));
+            ASSERT_TRUE(wind && line);
+            const f32 across = W::ShareAcross(line->Along, wind->Direction);
+            EXPECT_NEAR(static_cast<f32>(W::StrongestGust(*line, weather->Today, normals, wind->Direction)) / 1'000.0f, across * wind->Gust, 0.02f);
+        }
+
         struct Case
         {
             std::string_view Name;

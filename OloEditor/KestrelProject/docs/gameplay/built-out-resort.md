@@ -42,5 +42,5 @@ mid-2027 ([his answers](https://github.com/drsnuggles8/OloEngineBase/issues/2203
 - No resort levels ([P-02](progression-and-research.md#p-02)), no difficulty that punishes success
   ([P-09](progression-and-research.md#p-09)).
 - Alpine racing, freestyle skiing and snowboarding have priority; other sports are open ([S-08](scenarios-and-events.md#s-08)).
-- The version for mid-2027 has one mountain and covers about 1950 to 1965
-  ([north star](../../../../docs/process/north-star.md)).
+- The version for mid-2027 has one mountain and covers 1950 to 2027 ([D-37](time-and-history.md#d-37);
+  [north star](../../../../docs/process/north-star.md)).

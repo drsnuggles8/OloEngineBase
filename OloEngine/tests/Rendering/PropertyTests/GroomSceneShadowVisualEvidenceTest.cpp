@@ -71,6 +71,7 @@
 
 #include "RendererAttachedTest.h"
 #include "TestRenderBackend.h"
+#include "TestPaths.h"
 #include "TestTempDir.h"
 #include "UniformSkyFixture.h"
 
@@ -2148,8 +2149,10 @@ namespace OloEngine::Tests
     // shader reads them: two constants on two sides of the language boundary.
     TEST(ShadowMapOpaqueLayers, TheStrandShaderReadsTheLayersTheShadowMapWrites)
     {
-        std::ifstream file("assets/shaders/GroomStrand.glsl");
-        ASSERT_TRUE(file.good()) << "run from OloEditor/: assets/shaders/GroomStrand.glsl not found";
+        // From the editor root, not the working directory: a GPU gate earlier in the process moves
+        // that to OloEditor/, and this test passed only behind one.
+        std::ifstream file(std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "assets/shaders/GroomStrand.glsl");
+        ASSERT_TRUE(file.good()) << OLO_TEST_EDITOR_ROOT << "/assets/shaders/GroomStrand.glsl not found";
         const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
         const auto literalAfter = [&text](const std::string& declaration) -> std::string
         {

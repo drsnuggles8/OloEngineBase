@@ -85,8 +85,8 @@ layout(std140, binding = 7) uniform PostProcessUBO
 
     float u_DisplayMinNits;
     float _ppDisplayPad0;
-    float _ppDisplayPad1;
-    float _ppDisplayPad2;
+    float u_DitherOriginX;
+    float u_DitherOriginY;
 };
 
 void main()

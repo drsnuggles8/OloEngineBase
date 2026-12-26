@@ -236,6 +236,12 @@ the valley station asks for the player when the lift is closed, its queue too lo
 name, state and queue are under the pointer and in its panel. A closing lift drains its queue. A gate that shuts the line stops travel
 and the machine releases its riders at the next tick.
 
+A running chairlift moves in the drawn [wind](../../../../docs/guides/wind-field.md). Each span of cable
+leans aside by its sag and carries its chairs with it, and the chairs swing below it. The cable stays
+on the wheels at every tower and on a station's guide wheels. The lean stays inside the type's `SwingDegrees`. The cables of rope tows
+and T-bars do not sway. A stopped line holds the pose it stopped in. None of this decides anything:
+when wind slows and stops a lift is [its own rule](lifts.md#wind) (#1864).
+
 The lift and its [riders](guests.md) share one displayed instant. Between ticks the presentation
 projects people already in the queue, and at the [watch speed](guests.md#at-the-watch-speed) those about to join it, using the machine's loading credit. The next tick replaces
 that projection with the actual FIFO. The render entities, motion history and projected seats are
