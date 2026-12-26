@@ -1165,7 +1165,7 @@ namespace OloEngine
             glm::mat4 InverseViewProjection; // Precomputed on CPU to avoid per-fragment inverse()
             glm::vec4 DecalColor;
             glm::vec4 DecalParams;          // x = fadeDistance, y = normalAngleThreshold, z = receiver query, w = class pattern spacing
-            glm::ivec4 DecalReceiver{ -1 }; // x = the one entity it covers, -1 = everything (ground marks have one)
+            glm::ivec4 DecalReceiver{ -1 }; // x = the one entity it covers, y = the plants it leaves out, -1 = no such rule
 
             static constexpr u32 GetSize()
             {

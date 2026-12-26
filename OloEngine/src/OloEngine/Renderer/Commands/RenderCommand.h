@@ -1076,6 +1076,8 @@ namespace OloEngine
         i32 entityID = -1;
         // The one entity a transparent decal covers, or -1 for everything inside its box.
         i32 receiverEntityID = -1;
+        // The terrain whose plants a transparent decal leaves out (PlantEntityID.h), or -1.
+        i32 plantFreeTerrainID = -1;
 
         // OIT program override. When non-zero, CommandDispatch::DrawDecal
         // substitutes this program ID for `shaderRendererID` so decal

@@ -88,6 +88,15 @@ orthographic camera.
 The decal colours whatever faces up inside its box, not only the terrain: a flat roof takes the class of
 the ground under it, while walls are left clear. KESTREL keeps that (its decision D-17, #2008).
 
+Plants are the exception: an overlay leaves out the terrain's foliage, at every distance and on every path. A
+crown cannot be judged by the direction of its faces. The shader takes the direction from the depth of a 2x2 pixel
+quad, whose four pixels lie on four leaves, so parts of a crown took the overlay and others did not, and
+others again with each step of the camera (#2282). The renderer tells plants from ground by their entity ID:
+foliage writes `PlantEntityID(terrain)` (`Renderer/PlantEntityID.h`), and `Renderer3D::SetDecalLeavesOutPlants` names the
+terrain whose plants a decal leaves out. A ground pixel that shares its quad with a plant skips the direction test and
+reads the image's full detail, so no bare rim is left round a trunk (`include/DecalReceiverEntity.glsl`). A frame with an overlay copies
+the picture's entity IDs once. Its pixels keep those IDs, so a click selects the ground or roof under the overlay.
+
 - `Brightness` multiplies the image's colour, for a scene whose exposure darkens it.
 - `Region` is the part of the terrain the image covers, the whole of it by default: a crop's region.
 
@@ -108,7 +117,10 @@ texel. Its runs and guests are sparse fields of 2.4 m and 4 m cells, baked a tex
   setting). Run both in the default process and with `--olo-rhi=vulkan`. It checks that each class lands in its quadrant with its pattern, its stripes rising as the legend shows them, and that
   hiding the overlay restores the terrain, and that a cropped picture draws the whole field's frame. A wall shows that the threshold keeps the overlay off
   vertical faces, with threshold 0 as the negative control, from a perspective and from a close
-  orthographic camera. Placement refuses another scene's terrain and spans heights beyond `[0, 1]`.
+  orthographic camera. Pines keep every pixel of their picture while the camera moves, and the ground beside them takes the
+  overlay. Placement refuses another scene's terrain and spans heights beyond `[0, 1]`.
+- `KestrelOverlayTreesVisualEvidence.*` (`OLO_KESTREL_OVERLAY_TREES_VISUAL=gl` or `vulkan`, alone in its process) checks
+  the same on KESTREL's first slope under all five overlays at 3840x2160.
 - `VulkanPassSuite.DecalGBufferModeMatrixMasksItsTargetRenderTargets` pins the decal normal threshold
   at pass level.
 

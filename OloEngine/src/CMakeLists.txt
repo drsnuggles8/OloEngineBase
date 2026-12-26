@@ -792,6 +792,7 @@ set(SOURCES
 		"OloEngine/Renderer/MaterialOverride.cpp"
 		"OloEngine/Renderer/MaterialOverride.h"
 		"OloEngine/Renderer/DeferredForwardOverlayRoute.h"
+		"OloEngine/Renderer/PlantEntityID.h"
 		"OloEngine/Renderer/GltfPhysicalMaterial.cpp"
 		"OloEngine/Renderer/GltfPhysicalMaterial.h"
 		"OloEngine/Renderer/MaterialKind.h"
