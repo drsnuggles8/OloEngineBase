@@ -168,13 +168,17 @@ function(olo_prepare_fetched_sources)
     endforeach()
     string(TOLOWER "${_pins}" _pins_lower)
     include(FetchContent)
-    # CPM_<name>_SOURCE spells the name as CPMAddPackage does; the directories are in lower case.
+    # CPM reads CPM_<name>_SOURCE from the cache or a normal variable, with the name spelled as in
+    # CPMAddPackage. The directories are in lower case.
     set(_local_checkouts "")
-    get_cmake_property(_cache_variables CACHE_VARIABLES)
-    foreach(_variable IN LISTS _cache_variables)
-        if(_variable MATCHES "^CPM_(.+)_SOURCE$" AND NOT "${${_variable}}" STREQUAL "")
+    get_cmake_property(_variables VARIABLES)
+    foreach(_variable IN LISTS _variables)
+        # Reading some of the others makes CMake warn about a policy, so look at the value second.
+        if(_variable MATCHES "^CPM_(.+)_SOURCE$")
             string(TOLOWER "${CMAKE_MATCH_1}" _local_checkout)
-            list(APPEND _local_checkouts "${_local_checkout}")
+            if(NOT "${${_variable}}" STREQUAL "")
+                list(APPEND _local_checkouts "${_local_checkout}")
+            endif()
         endif()
     endforeach()
     file(GLOB _markers "${FETCHCONTENT_BASE_DIR}/*-src/.git/olo-pin")

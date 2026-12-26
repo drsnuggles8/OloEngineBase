@@ -409,6 +409,16 @@ class FirstConfigure(unittest.TestCase):
         self.assertIn(f'downloaded={custom.as_posix()}', output)
         self.assertEqual((custom / 'source.txt').read_text(), 'custom')
 
+        # CPM also accepts a normal variable, which a toolchain file or a CMakeLists.txt can set.
+        write(tree / 'CMakeLists.txt', (tree / 'CMakeLists.txt').read_text().replace(
+            'olo_prepare_fetched_sources(', f'set(CPM_DownLoaded_SOURCE "{custom.as_posix()}")\nolo_prepare_fetched_sources('))
+        result = self.configure(tree, extra_args=('-UCPM_DownLoaded_SOURCE',))
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertNotIn('CPM_DownLoaded_SOURCE', self.cache(tree))
+        self.assertNotIn('CMake Warning', output)
+        self.assertIn(f'downloaded={custom.as_posix()}', output)
+
     def test_seed_opt_out_disables_marker_reuse(self):
         commit = self.upstream_commit('first')
         for name in ('declared', 'downloaded'):
