@@ -456,15 +456,20 @@ save. A window the player resized by hand keeps its size until another size or m
 choose the window mode for one session.
 
 **Esc** in the game closes the open panel or cancels the tool first. With nothing open it pauses the
-game, simulation and clock included, on a menu with **Resume**, **Save**, **Settings**, **Keys and mouse**,
-**Return to main menu** and **Quit to desktop**. Returning to the main menu releases the game's scene, so the next
-game starts from its file without a restart; if the main menu cannot be opened, the game stays
+game, simulation and clock included, on a menu with **Resume**, **Save**, **Settings**, **Picture mode**,
+**Keys and mouse**, **Return to main menu** and **Quit to desktop**. Returning to the main menu releases the
+game's scene, so the next game starts from its file without a restart; if the main menu cannot be opened, the game stays
 paused behind the menu with the error on it. **Credits** displays every entry of
 `Assets/Credits/Credits.yaml` word for word: the Copernicus GLO-30 terrain notice and
 disclaimer, and the GeoSphere Austria climate notices, each with its source and licence URL.
 The main menu's footer shows the build ID, the commit and the content fingerprint of the
 running world; the log carries the same fingerprint on its `[GameContent]` and
 `[Playtest] Content fingerprint:` lines.
+
+**F9** in the game, or the entry in the pause menu, opens
+[picture mode](../guides/kestrel-picture-mode.md). Its pictures go to a `KESTREL` folder in the player's
+own Pictures.
+
 Choose **Feedback (F8)** in the launcher or press **F8** in the game. The
 [playtest feedback guide](../guides/playtest-feedback.md) covers attachment review, local queueing
 and synthetic verification with the private HTTPS fixture.

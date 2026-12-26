@@ -21,7 +21,7 @@ namespace OloEngine
     namespace
     {
         // The overlay decal's tag. It is a direct child of the terrain it covers.
-        constexpr std::string_view kOverlayTag = "Terrain Data Overlay";
+        constexpr std::string_view kOverlayTag = kTerrainOverlayEntityName;
 
         u8 ToByte(f32 value)
         {

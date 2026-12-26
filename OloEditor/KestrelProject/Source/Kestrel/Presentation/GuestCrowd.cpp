@@ -10,6 +10,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Picture/PictureMode.h"
 #include "Kestrel/Presentation/CameraObstacles.h"
 #include "Kestrel/Playtest/KestrelStress.h"
 #include "Kestrel/Time/KestrelCalendar.h"
@@ -2125,6 +2126,7 @@ namespace Kestrel::GuestCrowd
             Construction::DrawBuildings(scene);
             WinterLook::Present(scene, frameSeconds);
             Present(scene, frameSeconds, scene.IsRenderingEnabled());
+            Picture::Mode::PresentFrame(scene);
             return;
         }
         const Application* app = Application::TryGet();
@@ -2134,6 +2136,8 @@ namespace Kestrel::GuestCrowd
         OLO_PERF_SCOPE_AUTO("Kestrel.GuestCrowd");
         if (!Stress::Preview(scene, frameSeconds))
             Present(scene, -1.0f, true);
+        // After everyone is in place: a picture mode's camera may follow one of them.
+        Picture::Mode::PresentFrame(scene);
     }
 
     u32 BodyCount()

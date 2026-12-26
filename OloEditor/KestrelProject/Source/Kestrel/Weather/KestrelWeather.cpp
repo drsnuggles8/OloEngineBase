@@ -149,6 +149,8 @@ namespace Kestrel::Weather
             const Entity camera = scene.GetPrimaryCameraEntity();
             if (!camera)
                 return valley;
+            // The game's camera even while picture mode draws from its own: this sets the
+            // director's target and presets, which a save holds.
             const glm::mat4 pose = scene.ComputeWorldTransform(camera);
             const auto hit = ViewGround(*weather.Microclimate, scene.RebasedToAbsolute(glm::vec3(pose[3])), -glm::vec3(pose[2]));
             if (!hit)

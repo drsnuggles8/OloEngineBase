@@ -1534,7 +1534,7 @@ namespace OloEngine
                 placement.Opacity = cmd.m_MarkSettings.z;
                 placement.Blend = static_cast<GroundMarkBlend>(cmd.m_MarkBlend);
                 placement.Order = cmd.m_MarkOrder;
-                (void)SetGroundMark(*this, cmd.m_EntityID, cmd.m_Texture, placement);
+                (void)SetGroundMark(*this, cmd.m_EntityID, cmd.m_Texture, placement, kScriptGroundMarkName);
                 return;
             }
             case PendingEntityCommand::Kind::DestroyEntity:
@@ -4382,6 +4382,21 @@ namespace OloEngine
         m_IsPaused = paused;
     }
 
+    bool Scene::SetPresentationOverride(std::optional<ScenePresentationOverride> presentation)
+    {
+        if (presentation && !presentation->IsUsable())
+        {
+            OLO_CORE_ERROR("Scene::SetPresentationOverride: refused a camera, lens or time that cannot be drawn");
+            return false;
+        }
+        // Between the game's camera and the picture's there is no motion to reproject.
+        const bool cut = presentation.has_value() != m_PresentationOverride.has_value();
+        m_PresentationOverride = std::move(presentation);
+        if (cut)
+            Renderer3D::ResetFrameCamera();
+        return true;
+    }
+
     void Scene::OnUpdateRuntime(Timestep const ts)
     {
         {
@@ -4797,6 +4812,10 @@ namespace OloEngine
         // is unchanged. GetWorldTransform falls back to the local transform when
         // the propagation pass hasn't run yet (first frame), matching the prior
         // behaviour. Missing camera → (0,0,0), same as before.
+        //
+        // The game's camera even while a presentation override draws from another one: a rebase
+        // moves every stored position and the streamer adds and removes entities, and a save
+        // holds both. A picture must not change either.
         glm::vec3 cameraWorldPos = PrimaryCameraPosition();
         const bool haveCamera = static_cast<bool>(GetPrimaryCameraEntity());
 
@@ -7901,6 +7920,16 @@ namespace OloEngine
             VideoSystem::OnUpdate(this, static_cast<f32>(ts));
         }
 
+        // A picture's own light, lens and camera, for this frame's drawing only: what the scope
+        // changed is back before this function returns.
+        std::optional<ScopedScenePresentation> presentation;
+        std::optional<Camera> pictureCamera;
+        if (m_PresentationOverride && m_ViewportWidth > 0 && m_ViewportHeight > 0)
+        {
+            presentation.emplace(*this, *m_PresentationOverride, m_ViewportHeight);
+            pictureCamera.emplace(m_PresentationOverride->Projection(static_cast<f32>(m_ViewportWidth) / static_cast<f32>(m_ViewportHeight)));
+        }
+
         // Find the primary camera
         Camera const* mainCamera = nullptr;
         glm::mat4 cameraTransform;
@@ -7910,6 +7939,13 @@ namespace OloEngine
         // display-rate camera untouched (issue #502, #2205).
         entt::entity primaryCameraEntity = entt::null;
         bool primaryCameraIsDisplayRate = false;
+        if (pictureCamera)
+        {
+            // No entity: nothing below interpolates it or adds a parent to it.
+            mainCamera = &*pictureCamera;
+            cameraTransform = m_PresentationOverride->CameraTransform(*this);
+        }
+        else
         {
             for (const auto view = m_Registry.view<TransformComponent, CameraComponent>(); const auto entity : view)
             {
@@ -8034,7 +8070,7 @@ namespace OloEngine
         if (interpolateThisFrame)
         {
             OLO_PERF_SCOPE_AUTO("Scene::InterpolatePoses");
-            if (mainCamera && !primaryCameraIsDisplayRate)
+            if (mainCamera && !primaryCameraIsDisplayRate && !pictureCamera)
             {
                 cameraTransform = GetInterpolatedLocalTransform(primaryCameraEntity);
             }
@@ -8067,6 +8103,31 @@ namespace OloEngine
             }
         }
 
+        // What the picture leaves out goes far below the world, where no view sees it, and comes
+        // back with the interpolated poses.
+        if (pictureCamera && !m_PresentationOverride->HiddenEntities.IsEmpty())
+        {
+            constexpr f32 kOutOfSightMetres = 1.0e6f;
+            const i32 interpolated = restorePoses.Num();
+            const TArray<FString>& names = m_PresentationOverride->HiddenEntities;
+            for (const auto view = m_Registry.view<TagComponent, TransformComponent>(); const auto entity : view)
+            {
+                const std::string_view name = view.get<TagComponent>(entity).Tag;
+                if (!names.ContainsByPredicate([name](const FString& hidden)
+                                               { return hidden.ToView() == name; }))
+                    continue;
+                auto& tc = view.get<TransformComponent>(entity);
+                const auto saved = [entity](const SavedRenderPose& pose)
+                { return pose.Entity == entity; };
+                // An interpolated entity's own pose is saved already; what it has now is not it.
+                if (std::none_of(restorePoses.GetData(), restorePoses.GetData() + interpolated, saved))
+                    restorePoses.Add({ entity, tc });
+                tc.Translation.y -= kOutOfSightMetres;
+            }
+            if (restorePoses.Num() > 0)
+                PropagateWorldTransforms();
+        }
+
         // A PARENTED camera renders from its world pose (#1533): cameraTransform
         // is its local transform (live, interpolated or flown), and a camera
         // riding a character -- the dog scene's, which follows the walking dog
@@ -8075,7 +8136,7 @@ namespace OloEngine
         // world matrices after every local-transform mover, root motion
         // included, and the interpolation above recomposes them from the
         // blended locals.
-        if (mainCamera)
+        if (mainCamera && !pictureCamera)
         {
             if (const Entity parent = Entity{ primaryCameraEntity, this }.GetParent(); parent)
             {
@@ -8170,7 +8231,10 @@ namespace OloEngine
                                                              // Screen-space UI overlay
                                                              RenderUIOverlay(); });
 
-                RenderScene3D(*mainCamera, cameraTransform);
+                if (pictureCamera)
+                    RenderScene3DFromCamera(*mainCamera, cameraTransform, m_PresentationOverride->NearClip, m_PresentationOverride->FarClip);
+                else
+                    RenderScene3D(*mainCamera, cameraTransform);
             }
             else
             {
@@ -15133,10 +15197,12 @@ namespace OloEngine
                     if (const auto ground = SampleTerrainGroundHeight(*this, eye.x, eye.z))
                         heightAboveGround = eye.y - *ground;
                 }
+                // A picture's tile fits them to the whole picture instead: fitted to the
+                // tile, each tile's shadows have their own texels and edges step at the seams.
                 shadowMap.ComputeCSMCascades(
                     directionalLightDir,
                     Renderer3D::GetCullViewMatrix(),
-                    Renderer3D::GetCullProjectionMatrix(),
+                    m_ShadowFitProjection.value_or(Renderer3D::GetCullProjectionMatrix()),
                     Renderer3D::GetCullNearClip(),
                     Renderer3D::GetCullFarClip(),
                     heightAboveGround);
@@ -20629,6 +20695,16 @@ namespace OloEngine
         }
         const Renderer3D::ScopedView scope(request.View);
         const Camera camera(request.Projection);
+        // The request's frustum for the cascades, for this view only: put back however the view ends.
+        struct ShadowFitScope
+        {
+            std::optional<glm::mat4>& Fit;
+            ~ShadowFitScope()
+            {
+                Fit.reset();
+            }
+        } const shadowFit{ m_ShadowFitProjection };
+        m_ShadowFitProjection = request.ShadowFitProjection;
         RenderScene3DFromCamera(camera, request.CameraTransform, request.NearClip, request.FarClip);
     }
 

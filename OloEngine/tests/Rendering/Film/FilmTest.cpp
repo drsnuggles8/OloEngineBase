@@ -377,7 +377,9 @@ namespace OloEngine::Tests
                                             const auto height = SampleTerrainGroundHeight(scene, at.x, at.z);
                                             if (!height)
                                                 return std::nullopt;
-                                            return scene.RebasedToAbsolute({ at.x, *height, at.z }).y; });
+                                            return scene.RebasedToAbsolute({ at.x, *height, at.z }).y; },
+                                        // A hair over what the clearance check asks for.
+                                        m_Plan.GroundClearance + 0.05f);
                 }
                 catch (const std::invalid_argument& error)
                 {

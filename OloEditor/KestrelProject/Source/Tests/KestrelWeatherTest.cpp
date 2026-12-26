@@ -22,6 +22,7 @@
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Renderer/AtmosphereSky.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Scene/ScenePresentationOverride.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/Terrain/Import/ElevationImport.h"
@@ -511,6 +512,20 @@ namespace Kestrel::Tests
         EXPECT_GT(ridgeWind->Gust, valleyWind->Gust) << "a lift high up asks for its own wind";
         EXPECT_FLOAT_EQ(worldTurbulence, director.m_PresetRain.WindTurbulence);
         const auto beforeCameraMove = StateDigest::Compute(*m_Scene);
+        {
+            // Picture mode's camera looks where the game's camera looks next (#2183). What the
+            // director shows is in a save, so a picture must not change it.
+            RunFrames(1, 0.0f);
+            const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+            ScenePresentationOverride picture;
+            picture.Position = { 900.0f, 900.0f, 1.0f };
+            picture.Orientation = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+            ASSERT_TRUE(m_Scene->SetPresentationOverride(picture));
+            RunFrames(2, 0.0f);
+            EXPECT_EQ(director.m_TargetState, WeatherStateId::Rain);
+            ASSERT_TRUE(m_Scene->SetPresentationOverride(std::nullopt));
+            EXPECT_EQ(SaveGameSerializer::CaptureSceneState(*m_Scene), saved);
+        }
         transform.Translation = { 900.0f, 900.0f, 1.0f };
         RunFrames(2, 0.0f);
         EXPECT_EQ(director.m_TargetState, WeatherStateId::Snow);

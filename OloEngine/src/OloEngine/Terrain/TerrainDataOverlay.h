@@ -70,6 +70,8 @@ namespace OloEngine
         TArray<TerrainOverlayClass> Classes;
     };
 
+    // The name of the entity a shown overlay is drawn by, a child of its terrain.
+    inline constexpr std::string_view kTerrainOverlayEntityName = "Terrain Data Overlay";
     // A cell holding this leaves the terrain uncovered there.
     inline constexpr u8 kTerrainOverlayNoData = 255;
     // Classes 0..kTerrainOverlayMaxClasses-1 index the legend.
