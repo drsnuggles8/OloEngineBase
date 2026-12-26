@@ -79,6 +79,13 @@ namespace OloEngine
         }
     };
 
+    // Its members are plain values, a TArray of TArrays and an FString: none points into itself.
+    template<>
+    struct TIsTriviallyRelocatable<CompressedTextureImage>
+    {
+        static constexpr bool Value = TIsTriviallyRelocatable_V<FString> && TIsTriviallyRelocatable_V<TArray<TArray64<u8>>>;
+    };
+
     namespace TextureCompression
     {
         // Filename -> "is this a colour (sRGB) texture?" heuristic. Single source of
