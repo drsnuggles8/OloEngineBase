@@ -47,6 +47,8 @@ KITS = {
                      skis=(("#e9e9e6", "#d9402c", "#2b9aa8"), ("#22242c", "#e24a86", "#d8d23a"), ("#e9e9e6", "#5b2f8f", "#e07a2a"), ("#e2c62e", "#22242c", "#2b9aa8")),
                      shaft=("#c9ccd0", "#d23a2c"), binding="#2a3f9e", frame="#ecece8", lens=("#e0762a", "#7a2f86"), elastic="#e24a86"),
 }
+KITS["NinetiesRed"] = {**KITS["Nineties"], "shell": srgb("#b8241d"), "front": srgb("#b8241d"), "dot": srgb("#e6e6e0"), "glove": srgb("#22242a"), "palm": srgb("#2d2f36"), "patch": srgb("#b8241d"),
+                       "shaft": ("#2a4f9e", "#e6e6e0"), "binding": "#d9dadc", "frame": "#22242a", "elastic": "#22242a"}  # red boots, dark mittens
 
 
 # --- boots -------------------------------------------------------------------------------------------------------------
@@ -484,7 +486,7 @@ def poles(bits: Bits, year: int, detail: int = 0) -> None:
             bits.rod([at(0.066), (at(0.066) + nearest) / 2 + d * 0.009, nearest], 0.0056, CELLS["strap"], joint, sides=3, flat=0.4)
 
 
-def wide_goggles(model: wear.Model, bits: Bits, over: list, detail: int = 0, tilt: float = 18.0, height: float = 0.022, wide: float = 47.0, high: float = 0.0320) -> None:
+def wide_goggles(model: wear.Model, bits: Bits, over: list, detail: int = 0, tilt: float = 18.0, height: float = 0.016, wide: float = 47.0, high: float = 0.0310) -> None:
     """Goggles with one wide pane in a soft frame, pushed up over the brow: they lie on what is worn there (`over`), and an elastic band runs round the head.
 
     `height` is where their middle sits above the skull's axis point, `wide` half their width in degrees, `high` half their height in metres."""
@@ -565,7 +567,9 @@ def chin_strap(model: wear.Model, bits: Bits, detail: int = 0) -> None:
     over = np.array([0, 0.25, 1.0]) / np.linalg.norm([0, 0.25, 1.0]) * 0.0085
     bits.grid(np.array([mid - over, mid + over]), CELLS["strap"], "Head", around=False, centre=middle)
     if detail == 0:
-        bits.box(mid[4] + (mid[4] - middle) * 0.03, (0.010, 0.026, 0.020), CELLS["clip"], "Head")
+        along = (mid[5] - mid[3]) / np.linalg.norm(mid[5] - mid[3])
+        out = (mid[4] - middle) / np.linalg.norm(mid[4] - middle) * 0.0022
+        bits.rod([mid[4] + out - along * 0.013, mid[4] + out, mid[4] + out + along * 0.013], (0.0095, 0.0110, 0.0095), CELLS["clip"], "Head", sides=6, flat=0.45)
 
 
 def dress(f: Figurine, kit: str, design: str = "first", goggles: list | None = None, **worn) -> None:

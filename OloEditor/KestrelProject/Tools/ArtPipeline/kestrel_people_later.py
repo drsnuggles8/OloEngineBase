@@ -7,6 +7,7 @@ kestrel_people_later_gear."""
 from __future__ import annotations
 
 import math
+from functools import partial
 
 import numpy as np
 
@@ -17,15 +18,23 @@ import kestrel_people_paint as paint
 import kestrel_people_wear as wear
 from kestrel_people import Figurine, Part, front_back, jacket_panels, legs, quarters
 from kestrel_people_body import INDEX, JOINT_NAMES
-from kestrel_people_outfits import GRACE, WARMTH, above, armpits, around_head, both, crotch, draped, dress_head, dressed, neck_axis
+from kestrel_people_outfits import (
+    EASE, GRACE, GRIN, JAW, WARMTH, above, armpits, around_head, both, collar_sides, crotch, draped, dress_head, dressed, knitted, neck_axis, short,
+)
 from kestrel_people_paint import Coat, ridge, seam, srgb, step
 from kestrel_people_wear import Garment, _rims, _round, outward, rings, soft_step
 
 
+def collar_faces(c, n, part):
+    """A standing collar's outer side and its lining."""
+    return np.where((n * (c * [1, 0, 1] - [0, 0, 0.004])).sum(1) > 0, 0, 1)
+
+
 # --- cut --------------------------------------------------------------------------------------------------------------
-def over_boots(trousers: Garment, boot: Garment, gap: float = 0.005) -> Garment:
-    """Trousers that end outside a plastic boot: pushed clear of its cuff in the fitting pose, on both legs."""
-    cuffs = [(g.points, g.tris) for g in (boot, wear.mirrored(boot))]
+def over_boots(trousers: Garment, year: int, gap: float = 0.005) -> Garment:
+    """Trousers that end outside a plastic boot: pushed clear of its shell and cuff in the fitting pose, on both legs."""
+    boot = kit.plastic_boot(year)
+    cuffs = [(g.points, g.tris) for part in ("shell", "cuff") for g in (boot[part], wear.mirrored(boot[part]))]
     points = trousers.points
     e = wear.edges_of(trousers.tris)
     for _ in range(3):
@@ -151,6 +160,43 @@ def helmet(model: wear.Model, air: float = 0.0290) -> Garment:
     return wear.rigid(p, outward(p, f, dome.centre), "Head", {"up": up, "inside": inside, "edge_up": np.append(np.tile(low, count), 0.0)})
 
 
+def long_hair(model: wear.Model, *over: Garment, low: float = 1.375, wide: float = 0.074) -> Garment:
+    """Long loose hair that comes out from under a cap or a helmet at the nape and lies on the back, over the collar.
+
+    What the cap covers moves with the head, what lies on the back with the back, as a plait does (kestrel_people_wear.plait)."""
+    n, m = 16, 22
+    a = 2 * math.pi * np.arange(m) / m
+    coats = [wear.BVHTree.FromPolygons(g.bind.tolist(), g.tris.tolist()) for g in over]
+    rows = []
+    for i, y in enumerate(np.linspace(1.625, low, n)):
+        t = i / (n - 1)
+        half = wide * (0.80 + 0.30 * math.sin(math.pi * min(t * 1.25, 1.0))) * (1 - 0.55 * float(soft_step(0.72, 1.0, t)))
+        thick = 0.0150 * (1 - 0.5 * t)
+        x = half * np.cos(a)
+        back = np.array([wear._behind(model, float(k), float(y)) for k in x])
+        for coat in coats:  # over collar, jacket and hood, not through them
+            for j, k in enumerate(x):
+                at = coat.ray_cast((float(k), float(y), -0.5), (0, 0, 1.0), 0.5)[0]
+                back[j] = min(back[j], at[2]) if at is not None else back[j]
+        lift = 0.010 + 0.014 * float(soft_step(1.60, 1.50, y))
+        rows.append(np.stack([x + 0.004 * math.sin(3.1 * t), np.full(m, y) + 0.006 * np.cos(3 * a) * t, _round(back, 6) - lift - thick * np.sin(a)], 1))
+    grid = np.array(rows)
+    for _ in range(3):  # it hangs, and spans what lies below it
+        grid[1:-1, :, 2] = np.minimum((grid[:-2, :, 2] + grid[2:, :, 2]) / 2, grid[1:-1, :, 2] + 0.002)
+    p, f = rings(grid, ends=True)
+    p = p + (0.0022 * np.sin(p[:, 0] / 0.0085 + 9 * p[:, 1]))[:, None] * [0, 0, 1]
+    down = soft_step(1.520, 1.430, p[:, 1])
+    w = np.zeros((len(p), len(JOINT_NAMES)))
+    w[:, INDEX["Head"]] = 1 - down
+    trunk = [INDEX[j] for j in ("Hips", "Spine", "Chest", "Neck")]
+    skin = model.rest
+    for i in np.nonzero(down > 0)[0]:
+        near = int(np.argmin(((skin.bind - p[i]) ** 2).sum(1)))
+        share = skin.weights[near][trunk]
+        w[i, trunk] += down[i] * share / max(share.sum(), 1e-6) if share.sum() > 1e-6 else down[i] * np.array([0, 0, 1.0, 0])
+    return Garment(wear.skin(p, w, wear.FIT), outward(p, f), w, p)
+
+
 # --- cloth ---------------------------------------------------------------------------------------------------------------
 def nylon(c: np.ndarray, b: np.ndarray, seed: int = 0):
     """Thin proofed nylon over wadding: a weave too fine to see, crackled by many small sharp wrinkles, with a soft shine."""
@@ -241,7 +287,7 @@ def collar_nylon(tx, look):
     return Coat(color * (tone * (1 - 0.22 * row))[:, None], rough + 0.12 * inside[:, 0], h - 0.0009 * row)
 
 
-def padded_trousers(tx, look, foot=0.262, waist=1.055):
+def padded_trousers(tx, look, foot=0.228, waist=1.055):
     """Padded trousers of 1990: a darker stripe down the outer side, knees in the second colour, bunched at the hem."""
     c, b, f = tx.cloth, tx.bind, tx.fields
     x, y, z = b.T
@@ -273,6 +319,22 @@ def padded_trousers(tx, look, foot=0.262, waist=1.055):
     snow = step(0.60, 0.84, paint.grain(b, 0.013, 443) + 0.55 * step(foot + 0.06, foot, y) - 0.10) * step(foot + 0.12, foot + 0.01, y)
     color = color * tone[:, None] * (1 - 0.45 * snow)[:, None] + srgb("#e4e9f0") * (0.45 * snow)[:, None]
     return Coat(color, rough + 0.25 * snow, h)
+
+
+def folded_nylon(tx, look, key="jacket", matt=0.0):
+    """A folded collar or a hood of the jacket's own cloth."""
+    h, tone, rough = nylon(tx.cloth, tx.bind, 425)
+    row = ridge(tx.fields["edge"] - 0.0070, 0.0013)
+    return Coat(look[key] * (tone * (1 - 0.18 * row))[:, None], rough + matt, (1 - matt) * h - 0.0004 * row)
+
+
+def loose_hair(tx, look):
+    """Long straight hair: strands that run down, paler where the sun has bleached the ends."""
+    x, y, _ = tx.bind.T
+    lie = np.stack([x + 0.003 * paint.noise(np.stack([x, y * 0.4], 1), 0.03, 541), y * 0.05], 1)
+    strand, lock = 0.6 * paint.noise(lie, 0.0024, 543) + 0.4 * paint.noise(lie, 0.0050, 544), paint.noise(lie, 0.012, 545)
+    tone = (0.84 + 0.30 * strand + 0.22 * lock) * (1 + 0.20 * step(1.50, 1.38, y))
+    return Coat(np.maximum(look["hair"] * np.maximum(tone, 0.12)[:, None], 0.003), 0.78 + 0.05 * strand, 0.0006 * strand + 0.0008 * lock)
 
 
 def fleece_band(tx, look):
@@ -438,10 +500,25 @@ BAND = (17.0, 0.024, 0.078)  # a broad fleece band over hairline and ears: tilt,
 
 def permed(m):
     """Curls to the collar with much air in them, held off the brow by a band."""
-    hair = wear.hairdo(m, length=1.0, volume=0.0400, wave=0.0052, seed=6, band=BAND, curl=0.0150)
+    hair = wear.hairdo(m, length=1.0, volume=0.0540, wave=0.0060, seed=6, band=BAND, curl=0.0190)
     s = strands.Strips(wear.Dome(m, [hair], tuck=True), 6, hair)
     strands.waves(s, BAND)
     return hair, wear.head_band(m, hair, wide=BAND[2], tilt=BAND[0], height=BAND[1]), s
+
+
+def nineties_cut(f: Figurine) -> tuple[Garment, Garment]:
+    """Padded trousers bunched above the boot, and a jacket wide at shoulder and sleeve, drawn in at the waist so that the cloth hangs over it."""
+    m, foot = f.model, 0.228
+    tr = draped(wear.trousers, m, [(0.16, 0.022), (0.228, 0.026), (0.27, 0.042), (0.34, 0.050), (0.55, 0.045), (0.75, 0.042), (0.92, 0.036), (1.02, 0.020), (1.10, 0.012)],
+                [(0.228, 1), (0.34, 1), (0.45, 0.8), (0.55, 0.9), (0.70, 0.55), (0.85, 0.45), (1.0, 0.1)], foot=foot, bend=1.1)
+    tr = turned_in(over_boots(tr, 1990), foot)
+    f.say("trousers draped")
+    ja = draped(wear.jacket, m, [(0.84, 0.036), (0.90, 0.036), (0.96, 0.038), (1.00, 0.028), (1.03, 0.022), (1.065, 0.040), (1.13, 0.056), (1.28, 0.054), (1.38, 0.044), (1.44, 0.028), (1.48, 0.016)],
+                [(0.87, 0.011), (0.90, 0.012), (0.925, 0.034), (1.00, 0.046), (1.12, 0.048), (1.32, 0.052), (1.40, 0.046), (1.44, 0.036)],
+                [(0.88, 0.05), (0.97, 0.07), (1.03, 0.05), (1.08, 0.22), (1.18, 0.20), (1.30, 0.12), (1.42, 0.06)], 0.22, hem=0.885, waist=1.03, hem_hold=0.5, bend=0.8, under=[(tr.points, tr.tris)])
+    ja = wear.easy(ja)
+    f.say("jacket draped")
+    return tr, ja
 
 
 def calypso() -> Figurine:
@@ -454,34 +531,206 @@ def calypso() -> Figurine:
                 lips=np.array([0.86, 0.46, 0.50]), lip_calm=0.16, brow=0.98, brow_width=0.0050, brow_lift=0.0)
     f = dressed("Calypso", woman, base, CALYPSO, ("jacket", "second", "third", "band", "trousers", "stripe", "sweater"))
     m = f.model
-    boot = kit.plastic_boot(1990)["cuff"]
-    foot = 0.262
-    tr = draped(wear.trousers, m, [(0.16, 0.020), (0.262, 0.024), (0.30, 0.040), (0.36, 0.050), (0.55, 0.045), (0.75, 0.042), (0.92, 0.036), (1.02, 0.020), (1.10, 0.012)],
-                [(0.262, 1), (0.36, 1), (0.45, 0.8), (0.55, 0.9), (0.70, 0.55), (0.85, 0.45), (1.0, 0.1)], foot=foot, bend=1.1)
-    tr = turned_in(over_boots(tr, boot), foot)
-    f.say("trousers draped")
-    ja = draped(wear.jacket, m, [(0.84, 0.036), (0.90, 0.036), (0.96, 0.038), (1.00, 0.028), (1.03, 0.022), (1.065, 0.040), (1.13, 0.056), (1.28, 0.054), (1.38, 0.044), (1.44, 0.028), (1.48, 0.016)],
-                [(0.87, 0.011), (0.90, 0.012), (0.925, 0.034), (1.00, 0.046), (1.12, 0.048), (1.32, 0.052), (1.40, 0.046), (1.44, 0.036)],
-                [(0.88, 0.05), (0.97, 0.07), (1.03, 0.05), (1.08, 0.22), (1.18, 0.20), (1.30, 0.12), (1.42, 0.06)], 0.22, hem=0.885, waist=1.03, hem_hold=0.5, bend=0.8, under=[(tr.points, tr.tris)])
-    ja = wear.easy(ja)
-    f.say("jacket draped")
+    tr, ja = nineties_cut(f)
     folds = dict(bend=1.30, fold=0.18, seams=0.022)
     f.add(Part("jacket", "Outfit", ja, (1500, 760, 380), jacket_panels, colour_block_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
-    f.add(Part("collar", "Outfit", open_collar(ja), (300, 110, 44), lambda c, n, p: np.where((n * (c * [1, 0, 1] - [0, 0, 0.004])).sum(1) > 0, 0, 1), collar_nylon, reach=0.010))
+    f.add(Part("collar", "Outfit", open_collar(ja), (300, 110, 44), collar_faces, collar_nylon, reach=0.010))
     roll = wear.roll_neck(m, low=1.440, high=1.530)
     f.add(Part("roll", "Outfit", roll, (120, 58, 32), front_back, paint.roll_collar, fields=neck_axis))
     waist = wear.belt(m, ja, height=1.03, wide=0.036)
     f.add(Part("belt", "Outfit", waist["belt"], (140, 68, 34), front_back, webbing, share={"all": 0.8}, reach=0.010))
-    f.add(Part("clip", "Outfit", waist["buckle"], (40, 20, 12), lambda c, n, p: np.zeros(len(c), int), black_clip, share={"all": 1.0}, reach=0.006, subdivide=0))
+    f.add(Part("clip", "Outfit", waist["buckle"], (40, 20, 12), all_one, black_clip, share={"all": 1.0}, reach=0.006, subdivide=0))
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.940, lambda p: 0.024 * step(0.860, 0.905, p[:, 1])), (900, 460, 230), legs, padded_trousers, both_sides=(0, 1), keep=crotch, **folds))
     hair, band, f.strips = permed(m)
     f.add(Part("hairband", "Outfit", band, (320, 110, 44), quarters((0, 1.66, 0), (0, 0.95, -0.31)), fleece_band, fields=around_head(BAND[0])))
     f.add(Part("hair", "Head", hair, (900, 390, 160), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.014, fold=0.35))
     f.lips = 0.80
     dress_head(f, hair=0.0, counts=(1420, 640, 310), tuck=0.15, under=[hair, band], collar=above(1.504))
-    kit.dress(f, "Nineties", "first", goggles=[band, hair], tilt=BAND[0], height=BAND[1])
+    kit.dress(f, "Nineties", "first", goggles=[band, hair], tilt=BAND[0], height=BAND[1] - 0.007)
     return f
 
 
-OUTFITS = {"Calypso": calypso}
-WORN = ("Nineties",)  # the kits the people above wear: only their sheets are made
+# --- people and their clothes in the other years -------------------------------------------------------------------------------
+FOLDS = dict(bend=1.25, fold=0.18, seams=0.022)
+WOMAN, MAN = "young_caucasian_female/young_lightskinned_female_diffuse.png", "young_caucasian_male/young_lightskinned_male_diffuse.png"
+
+
+def all_one(c, n, part):
+    return np.zeros(len(c), int)
+
+
+def put_on(f: Figurine, tr: Garment, ja: Garment, coat, legs_paint, cut: float = 0.930, hidden=(0.850, 0.895), counts=((1500, 760, 380), (820, 430, 220))) -> None:
+    """Jacket and trousers as parts; of the trousers only what the jacket leaves to be seen."""
+    f.add(Part("jacket", "Outfit", ja, counts[0], jacket_panels, coat, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **FOLDS))
+    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < cut, lambda p: 0.024 * step(*hidden, p[:, 1])), counts[1], legs, legs_paint, both_sides=(0, 1), keep=crotch, **FOLDS))
+
+
+def striped_cap(f: Figurine, **cut) -> wear.Cap:
+    """The knitted cap of the 1970s: higher than the ones before, in rings of three colours."""
+    cap = knitted(f, **{"pompom": 0.026, "air": 0.056, "cuff": 0.044, "slouch": 0.010, **cut})
+    next(p for p in f.parts if p.name == "crown").paint = striped_crown
+    return cap
+
+
+BOLERO = {
+    # name: jacket, its yoke and sleeves, piping and pullers, trousers, their stripe, roll-neck, cap, its band, bobble
+    "": ("#22315c", "#b52a26", "#2a9aa0", "#22315c", "#161f3c", "#d9d4c6", "#7a1f35", "#d9d4c6", "#7a1f35"),
+}
+
+
+def bolero() -> Figurine:
+    """A man of 1990: the padded jacket in navy and red, padded navy trousers, red boots, a bobble cap with goggles on it."""
+    man = people.Person("Bolero", 1.0, age=0.22, muscle=0.55, weight=0.56, stature=1.735,
+                        head_scale=1.0, face=(("head/head-oval", 0.30), ("head/head-rectangular", 0.20), ("nose/nose-scale-depth-incr", 0.20), ("nose/nose-hump-incr", 0.10), ("mouth/mouth-scale-horiz-incr", 0.35), *both("cheek/#-cheek-bones-incr", 0.25), *JAW, *GRIN), skin=MAN, eye="brown")
+    base = dict(eyes=srgb("#54452f"), hair=srgb("#2e2118"), stubble=0.42, skin_tint=np.array([0.70, 0.55, 0.43]), cold=0.80, tan_line=0.55, lines=0.40, brow_lift=-0.0020, brow_arch=0.0030, brow_width=0.0058)
+    f = dressed("Bolero", man, base, BOLERO, ("jacket", "second", "third", "trousers", "stripe", "sweater", "cap", "band", "pompom"))
+    m = f.model
+    tr, ja = nineties_cut(f)
+    put_on(f, tr, ja, colour_block_jacket, padded_trousers, cut=0.940, hidden=(0.860, 0.905))
+    f.add(Part("collar", "Outfit", open_collar(ja), (300, 110, 44), collar_faces, collar_nylon, reach=0.010))
+    f.add(Part("roll", "Outfit", wear.roll_neck(m), (112, 56, 30), front_back, paint.roll_collar, fields=neck_axis))
+    cap = knitted(f, seed=3, pompom=0.032, cuff=0.050)
+    dress_head(f, cap=cap, collar=above(1.506))
+    f.strips = short(m)[1]
+    kit.dress(f, "NinetiesRed", "second", goggles=[cap.parts["band"], cap.parts["crown"]], tilt=13.0, height=cap.low + 0.050)
+    return f
+
+
+def seventies_cut(f: Figurine, wide: float = 0.0) -> tuple[Garment, Garment]:
+    """Trousers close at hip and thigh that widen from the knee and fall over the boot, and a short fitted padded jacket on a knitted waistband."""
+    m, foot = f.model, 0.150
+    tr = draped(wear.trousers, m, [(0.10, 0.058), (0.15, 0.060), (0.24, 0.054), (0.32, 0.044), (0.45, 0.024), (0.55, 0.015), (0.75, 0.012), (0.92, 0.012), (1.02, 0.010), (1.10, 0.008)],
+                [(0.15, 0.3), (0.30, 0.3), (0.45, 0.4), (0.55, 0.6), (0.70, 0.3), (0.85, 0.25), (1.0, 0.1)], foot=foot, bend=2.0)
+    tr = turned_in(over_boots(tr, 1975, 0.004), foot)
+    f.say("trousers draped")
+    ja = draped(wear.jacket, m, [(0.88, 0.016), (0.93, 0.018), (0.97, 0.026), (1.03, 0.024 + wide), (1.09, 0.020 + wide), (1.18, 0.026 + wide), (1.32, 0.028), (1.42, 0.022), (1.48, 0.013)], [(0.87, 0.007), (0.90, 0.009), (0.93, 0.024), (1.12, 0.027), (1.35, 0.028), (1.42, 0.023)],
+                [(0.91, 0.02), (1.0, 0.07), (1.2, 0.05), (1.4, 0.03)], 0.09, hem=0.905, waist=None, hem_hold=0.8, bend=2.2, under=[(tr.points, tr.tris)])
+    ja = wear.easy(ja)
+    f.say("jacket draped")
+    return tr, ja
+
+
+MARIGOLD = {
+    # name: jacket, its yoke, waistband, two rings in it, trousers, roll-neck, cap (first of its three rings)
+    "": ("#5d50a0", "#5d50a0", "#d9a12c", "#8a2f1c", "#c8641f", "#5d50a0", "#a8321f", "#d9a12c"),
+}
+
+
+def marigold() -> Figurine:
+    """A woman of 1975: a violet stitched jacket and flared trousers of one cloth, orange and brown rings at the waist and on the cap, long hair in the wind."""
+    woman = people.Person("Marigold", 0.0, muscle=0.32, weight=0.38, cup=0.42, stature=1.705,
+                          head_scale=0.98, face=(("head/head-oval", 0.65), ("nose/nose-scale-vert-incr", 0.15), ("nose/nose-curve-concave", 0.25), ("mouth/mouth-scale-horiz-incr", 0.35), ("mouth/mouth-lowerlip-volume-incr", 0.45), ("mouth/mouth-upperlip-volume-incr", 0.40),
+                                                 *both("eyes/#-eye-scale-incr", 0.30), *GRACE, *WARMTH), skin=WOMAN)
+    base = dict(eyes=srgb("#5a6b52"), hair=srgb("#5b3a20"), stubble=0.0, lines=0.12, freckles=0.45, tan_line=0.35, cold=0.85, skin_tint=np.array([0.74, 0.58, 0.46]),
+                lips=np.array([0.86, 0.60, 0.58]), lip_calm=0.30, brow=0.92, brow_width=0.0038, brow_lift=0.0)
+    f = dressed("Marigold", woman, base, MARIGOLD, ("jacket", "yoke", "rib", "band", "pompom", "trousers", "sweater", "cap"))
+    m = f.model
+    tr, ja = seventies_cut(f)
+    put_on(f, tr, ja, tube_jacket, flared_trousers, cut=0.950, hidden=(0.875, 0.915))
+    roll = wear.roll_neck(m, low=1.440, high=1.522)
+    f.add(Part("collar", "Outfit", wear.fold_collar(m, ja, roll=roll, fall=0.058, point=0.034), (400, 124, 48), collar_sides, folded_nylon, share={0: 1.0, 1: 0.6}, reach=0.012))
+    f.add(Part("roll", "Outfit", roll, (120, 58, 32), front_back, paint.roll_collar, fields=neck_axis))
+    cap = striped_cap(f, seed=4)
+    f.add(Part("hair", "Head", long_hair(m, ja), (420, 180, 70), front_back, loose_hair, share={"all": 0.6}, reach=0.010, fold=0.3))
+    f.lips = 0.78
+    dress_head(f, hair=0.004, counts=(1420, 640, 310), cap=cap, collar=above(1.496))
+    kit.dress(f, "Seventies", "third", goggles=[cap.parts["band"], cap.parts["crown"]], tilt=13.0, height=cap.low + 0.048)
+    return f
+
+
+RALLY = {
+    # name: jacket, its yoke, waistband, two rings in it, trousers, roll-neck
+    "": ("#1f2a4a", "#d9a92c", "#1f2a4a", "#d9a92c", "#e4dfd0", "#2a57a5", "#e4dfd0"),
+}
+
+
+def rally() -> Figurine:
+    """A man of 1975: a short navy jacket with a yellow yoke, blue flared trousers, full hair and nothing on it."""
+    man = people.Person("Rally", 1.0, muscle=0.52, weight=0.44, stature=1.730,
+                        head_scale=1.0, face=(("head/head-oval", 0.40), ("nose/nose-scale-vert-incr", 0.15), ("nose/nose-point-up", 0.20), ("mouth/mouth-scale-horiz-incr", 0.40), ("mouth/mouth-lowerlip-volume-incr", 0.25), *both("cheek/#-cheek-volume-decr", 0.20), *JAW, *GRIN), skin=MAN, eye="brown")
+    base = dict(eyes=srgb("#4f4230"), hair=srgb("#35241a"), stubble=0.22, skin_tint=np.array([0.74, 0.58, 0.46]), cold=0.90, tan_line=0.20, lines=0.22, brow_lift=-0.0012, brow_arch=0.0034, brow_width=0.0060)
+    f = dressed("Rally", man, base, RALLY, ("jacket", "yoke", "rib", "band", "pompom", "trousers", "sweater"))
+    m = f.model
+    tr, ja = seventies_cut(f, 0.004)
+    put_on(f, tr, ja, tube_jacket, flared_trousers, cut=0.950, hidden=(0.875, 0.915))
+    roll = wear.roll_neck(m, high=1.522)
+    f.add(Part("collar", "Outfit", wear.fold_collar(m, ja, roll=roll, fall=0.066, point=0.044), (400, 124, 48), collar_sides, partial(folded_nylon, key="yoke"), share={0: 1.0, 1: 0.6}, reach=0.012))
+    f.add(Part("roll", "Outfit", roll, (120, 58, 32), front_back, paint.roll_collar, fields=neck_axis))
+    hair = wear.hairdo(m, length=0.10, volume=0.0210, wave=0.0030, part_side=0.45, seed=8)  # over the ears and down to the collar
+    f.strips = strands.Strips(wear.Dome(m, [hair], tuck=True), 8, hair)
+    strands.parted(f.strips)
+    f.add(Part("hair", "Head", hair, (760, 330, 140), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.012, fold=0.35))
+    dress_head(f, hair=0.0, tuck=0.30, under=[hair], collar=above(1.496))
+    kit.dress(f, "Seventies", "first")
+    return f
+
+
+def teens_cut(f: Figurine, slim: float = 0.0) -> tuple[Garment, Garment]:
+    """A smooth jacket down over the seat and straight trousers that fall over the boot to the instep."""
+    m, foot = f.model, 0.135
+    tr = draped(wear.trousers, m, [(0.10, 0.048), (0.16, 0.050), (0.24, 0.048), (0.34, 0.040), (0.55, 0.030), (0.75, 0.030), (0.92, 0.026), (1.02, 0.014), (1.10, 0.010)],
+                [(0.14, 0.4), (0.30, 0.6), (0.45, 0.6), (0.55, 0.8), (0.70, 0.45), (0.85, 0.35), (1.0, 0.1)], foot=foot, bend=2.6)
+    tr = turned_in(over_boots(tr, 2015, 0.004), foot)
+    f.say("trousers draped")
+    ja = draped(wear.jacket, m, [(0.80, 0.036), (0.90, 0.036), (0.97, 0.034), (1.03, 0.034 - slim), (1.09, 0.032 - slim), (1.18, 0.036 - 0.5 * slim), (1.32, 0.034), (1.42, 0.022), (1.48, 0.013)], [(0.87, 0.012), (0.90, 0.016), (0.93, 0.026), (1.12, 0.032), (1.35, 0.032), (1.42, 0.025)],
+                [(0.84, 0.03), (1.0, 0.06), (1.2, 0.06), (1.4, 0.03)], 0.11, hem=0.830, waist=None, bend=3.0, under=[(tr.points, tr.tris)])
+    ja = wear.easy(ja)
+    f.say("jacket draped")
+    return tr, ja
+
+
+def teens_head(f: Figurine, ja: Garment, design: str, tresses: bool) -> None:
+    """Hood on the back, high zipped collar, helmet with goggles on it, chin strap, and long hair below it."""
+    m = f.model
+    hood = wear.hood_down(m, ja)
+    f.add(Part("hood", "Outfit", hood, (300, 124, 48), lambda c, n, p: (n[:, 1] < -0.15).astype(int), partial(folded_nylon, matt=0.30), share={1: 0.5}, **FOLDS))
+    f.add(Part("collar", "Outfit", wear.neck_band(m, ja, high=0.046, wide=0.0060, lean=0.014), (240, 84, 32), front_back, partial(folded_nylon, matt=0.30), reach=0.010))
+    shell = helmet(m)
+    f.add(Part("helmet", "Outfit", shell, (640, 260, 104), quarters((0, 1.655, 0.0)), helmet_paint, share={"all": 0.9}, reach=0.010, subdivide=1))
+    if tresses:
+        f.add(Part("hair", "Head", long_hair(m, ja, hood, low=1.360, wide=0.062), (380, 170, 66), front_back, loose_hair, share={"all": 0.6}, reach=0.010, fold=0.3))
+    dress_head(f, hair=0.002, counts=(1420, 640, 310), tuck=0.15, under=[shell])
+    kit.dress(f, "Teens", design, goggles=[shell], tilt=10.0)
+    for k in range(3):
+        kit.chin_strap(m, f.bits[k], k)
+
+
+TEENS = ("jacket", "lower", "zip", "trousers", "helmet", "pads", "accent")
+FROST = {
+    # name: jacket, its lower half (where there is one), zips, trousers, helmet, its pads, its line
+    "": ("#e2e4e6", "#e2e4e6", "#c9287a", "#1f2024", "#e8e9ea", "#2a2b30", "#c9287a"),
+}
+EMBER = {
+    "": ("#d9541e", "#d9541e", "#1c1d21", "#3a3d42", "#1e1f23", "#2a2b30", "#8f9399"),
+}
+
+
+def frost() -> Figurine:
+    """A woman of 2015: a white jacket with pink zips, black trousers, a white helmet, fair hair down her back, short wide skis."""
+    woman = people.Person("Frost", 0.0, muscle=0.36, weight=0.42, cup=0.45, stature=1.715,
+                          head_scale=0.98, face=(("head/head-oval", 0.35), ("head/head-diamond", 0.25), ("nose/nose-point-up", 0.35), ("mouth/mouth-scale-horiz-incr", 0.35), ("mouth/mouth-lowerlip-volume-incr", 0.55), ("mouth/mouth-upperlip-volume-incr", 0.50),
+                                                 *both("cheek/#-cheek-bones-incr", 0.15), *both("eyes/#-eye-scale-incr", 0.30), *GRACE, *WARMTH), skin=WOMAN)
+    base = dict(eyes=srgb("#4d6f86"), hair=srgb("#a88250"), stubble=0.0, lines=0.10, freckles=0.25, tan_line=0.30, cold=0.90, skin_tint=np.array([0.78, 0.62, 0.51]),
+                lips=np.array([0.86, 0.54, 0.54]), lip_calm=0.24, brow=0.92, brow_width=0.0044, brow_lift=0.0)
+    f = dressed("Frost", woman, base, FROST, TEENS)
+    tr, ja = teens_cut(f, 0.008)
+    put_on(f, tr, ja, shell_jacket, shell_trousers, cut=0.900, hidden=(0.815, 0.860))
+    f.lips = 0.80
+    teens_head(f, ja, "third", True)
+    return f
+
+
+def ember() -> Figurine:
+    """A man of 2015: an orange jacket, dark grey trousers, a black helmet, short wide skis."""
+    man = people.Person("Ember", 1.0, age=0.10, muscle=0.58, weight=0.52, stature=1.740,
+                        head_scale=1.0, face=(("head/head-rectangular", 0.25), ("head/head-oval", 0.25), ("nose/nose-scale-depth-incr", 0.15), ("mouth/mouth-scale-horiz-incr", 0.35), ("chin/chin-width-incr", 0.15), *both("cheek/#-cheek-bones-incr", 0.20), *JAW, *EASE), skin=MAN)
+    base = dict(eyes=srgb("#56707c"), hair=srgb("#4a3420"), stubble=0.55, skin_tint=np.array([0.75, 0.60, 0.48]), cold=0.90, tan_line=0.40, lines=0.28, brow_lift=-0.0020, brow_arch=0.0028, brow_width=0.0056)
+    f = dressed("Ember", man, base, EMBER, TEENS)
+    tr, ja = teens_cut(f)
+    put_on(f, tr, ja, shell_jacket, shell_trousers, cut=0.900, hidden=(0.815, 0.860))
+    teens_head(f, ja, "first", False)
+    return f
+
+
+OUTFITS = {"Calypso": calypso, "Bolero": bolero, "Marigold": marigold, "Rally": rally, "Frost": frost, "Ember": ember}
+WORN = ("Nineties", "NinetiesRed", "Seventies", "Teens")  # the kits the people above wear: only their sheets are made
