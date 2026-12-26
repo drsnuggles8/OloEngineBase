@@ -1307,6 +1307,22 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(verifyView(startView, startOff, 100u));
         ASSERT_NO_FATAL_FAILURE(verifyView(highZoom, highZoomOff, 0u));
 
+        // The play area ends at x = 5000 m, right of the middle in both (#2265). The pictures are
+        // for the eye; Forest.TheForestGoesOnAcrossTheBorderOfThePlayArea measures the maps.
+        for (const StrategyPose& border : { StrategyPose{ "Border6km", { 3545.0f, 5658.0f, 637.0f }, 0.0f, 55.0f },
+                                            StrategyPose{ "Border2500m", { 4500.0f, 3300.0f, 637.0f }, 0.0f, 55.0f } })
+        {
+            foliage.m_Enabled = false;
+            look(border, 8);
+            std::vector<u8> off;
+            ASSERT_NO_FATAL_FAILURE(SaveFrame(border.Name, off, true));
+            foliage.m_Enabled = true;
+            look(border, 8);
+            std::vector<u8> frame;
+            ASSERT_NO_FATAL_FAILURE(SaveFrame(border.Name, frame));
+            EXPECT_GT(ChangedPixels(frame, off), 1000u) << border.Name;
+        }
+
         auto verifyUpscale = [&](UpscaleMode mode, const char* suffix)
         {
             Renderer3D::GetPostProcessSettings().Upscale = mode;
