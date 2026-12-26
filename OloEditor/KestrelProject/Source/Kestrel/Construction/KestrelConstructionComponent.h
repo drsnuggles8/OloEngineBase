@@ -10,6 +10,11 @@
 #include <memory>
 #include <optional>
 
+namespace Kestrel::Arrival
+{
+    struct Valley;
+}
+
 namespace Kestrel::Construction
 {
     struct GroundCache;
@@ -164,6 +169,7 @@ namespace Kestrel::Construction
     {
         u64 Renderer = 0;
         u32 Resolution = 0;
+        bool Valley = false; // with the start valley's road (#2209)
         auto operator==(const TrailProjection&) const -> bool = default;
     };
 
@@ -183,6 +189,7 @@ namespace Kestrel::Construction
     {
         u64 Field = 0;
         u64 Stamp = 0;
+        bool Valley = false; // with the start valley's road (#2209)
         auto operator==(const ForestProjection&) const -> bool = default;
     };
 
@@ -347,5 +354,9 @@ namespace Kestrel
         Construction::ParcelRootPosition TerrainRoot;
         OLO_SERIALIZE(Skip)
         std::shared_ptr<Construction::GroundCache> Ground = Construction::CreateGroundCache();
+        // Where people walk in the start valley (Arrival::Prepare): a function of the authored
+        // terrain alone, so not state, and shared by copies of the world.
+        OLO_SERIALIZE(Skip)
+        std::shared_ptr<const Arrival::Valley> Walks;
     };
 } // namespace Kestrel

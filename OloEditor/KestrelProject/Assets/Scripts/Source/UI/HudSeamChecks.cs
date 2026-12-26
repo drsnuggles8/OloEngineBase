@@ -143,7 +143,7 @@ namespace Kestrel.UI
             Expect(gutterHover.X >= 0 && gutterHover.X + 250 + KestrelStyle.PanelGap <= 1280 - 432, "run name clears the legend from the right gutter");
             var resort = new NativeResort();
             resort.Refresh();
-            Expect(InternalCalls.Construction_GetBase(out Vector2 center, out float radius) && radius > 0, "playable base");
+            Expect(InternalCalls.Construction_GetBase(out Vector2 center, out Vector2 stop) && ValleyWalk.NoGuests(center.X, center.Y).Length == 0, "guests walk from the coach to the playable base");
             var tow = resort.FindBuilding(1);
             var piste = resort.FindBuilding(2);
             ExpectEqual("Larch Meadow", piste?.Name, "selected named return");
@@ -895,6 +895,13 @@ namespace Kestrel.UI
             view.PisteIds.Remove(8);
             view.Says.Remove(run);
             ExpectEqual("Lift #3 is out of guests' reach.", Nobody(Row(ProblemLevel.Note, ProblemList.NoAccess, lift, "Lift #3 is out of guests' reach", "Start a lift where guests arrive."))?.Why, "too far away");
+            // Finance says so too (#2209), only while no open lift is within reach.
+            IReadOnlyList<ResortProblem> listed = view.Wrong;
+            view.Wrong = Array.Empty<ResortProblem>();
+            Expect(!ProblemList.NobodyReachesALift(view), "guests get to the lift");
+            view.Wrong = new[] { new ResortProblem(ProblemLevel.Note, "Lift #3 is out of guests' reach", "Why.", "", -1, lift, -1, ProblemList.NoAccess, new[] { lift }) };
+            Expect(ProblemList.NobodyReachesALift(view), "no guest gets to the only open lift");
+            view.Wrong = listed;
             Expect(Nobody() == null, "in the first hours they may be on their way");
             view.NowSeconds = 51 * day + 13 * hour;
             Expect(Nobody()?.Why.Contains("this morning") == true, "after them the day is lost");
@@ -1136,9 +1143,14 @@ namespace Kestrel.UI
             ExpectEqual(BadgeTone.Alert, InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Tone, "closed is red");
             ExpectEqual("Testing   60 sim s left", InfoPanel.TestStatus(60), "the clock owns the countdown");
             ExpectEqual("Test complete   Ctrl+G open", InfoPanel.TestStatus(0), "open only when ready");
-            ExpectEqual("No guests here: they arrive 230 m away and walk at most 45 m. Start the first lift there.", LiftTool.ArrivalLine(228, 45, false), "the first lift, too far away");
-            ExpectEqual("Guests arrive 230 m away. From the lift there, a piste has to bring them here.", LiftTool.ArrivalLine(228, 45, true), "a later lift can stand anywhere");
-            ExpectEqual("no guests: they arrive 50 m from the bottom station", LiftTool.ArrivalNote(46), "never a distance they would walk");
+            ExpectEqual("", ValleyWalk.Text(ValleyWalk.Way.NoCoach, 0), "no coach, no minutes");
+            ExpectEqual("1 min on foot from the coach", ValleyWalk.Text(ValleyWalk.Way.OnFoot, 12), "a short walk is a minute");
+            ExpectEqual("5 min on foot from the coach", ValleyWalk.Text(ValleyWalk.Way.OnFoot, 241), "minutes round up");
+            ExpectEqual("16 min on foot from the coach: too far. Guests come here only by a run.", ValleyWalk.Text(ValleyWalk.Way.TooFar, 901), "too far to walk");
+            ExpectEqual("Nobody walks up here. Guests come only by a run.", ValleyWalk.Text(ValleyWalk.Way.None, 0), "no way on foot");
+            ExpectEqual("", ValleyWalk.NoGuests(ValleyWalk.Way.OnFoot, 900), "guests walk there");
+            ExpectEqual("No guests: 16 min on foot from the coach, too far to walk", ValleyWalk.NoGuests(ValleyWalk.Way.TooFar, 901), "the first lift, too far away");
+            ExpectEqual("No guests: nobody walks up here from the coach", ValleyWalk.NoGuests(ValleyWalk.Way.None, 0), "the first lift, on a slope");
             // A camera that looks along +Z, half a metre to each side and up at one metre: 90 degrees wide.
             var ahead = new Vector3(0, 0, 1);
             var edge = new Vector3(0.70710678f, 0, 0.70710678f);

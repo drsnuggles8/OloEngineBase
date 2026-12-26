@@ -291,7 +291,7 @@ namespace Kestrel::Tests
                 ASSERT_TRUE(run.Points.size() >= 2 && run.Points.size() <= C::kMaxShapePoints) << *other;
             }
             // Only a station there is a way home; everybody else is gone after their first ride.
-            ASSERT_TRUE(FirstDescent::InBase(Clicked(run.Points.back()))) << "the run ends outside the base area";
+            ASSERT_LE(glm::distance(run.Points.back(), FirstDescent::Metres(FirstDescent::kBase)), 45.0f) << "the run ends outside the base area";
             const std::string from = Env::Get("OLO_RUN_FILM_FROM").value_or("close");
             const auto distance = std::ranges::find(kDistances, std::string_view(from), &Distance::Key);
             ASSERT_NE(distance, kDistances.end()) << from;
