@@ -118,6 +118,7 @@ namespace Kestrel.UI
         private readonly UITextComponent m_Text;
         private readonly ButtonClick m_Click;
         private string m_Input;
+        private bool m_HeldUnseen;
 
         /// <summary>Whether digits are being typed, so that no key means anything else.</summary>
         public static bool HasKeyboard => s_Typing != null || s_Release > 0;
@@ -172,11 +173,15 @@ namespace Kestrel.UI
                 Input.GetTypedText(); // what was typed before belongs to nobody
                 return null;
             }
-            // Nobody sees what they would type (#2347): the field waits as it is.
-            if (!IsTyping || InterfaceState.Hidden)
+            if (!IsTyping)
+                return null;
+            // Nobody sees what they would type (#2347): the field waits as it is, and a mouse button that is still
+            // down when it is seen again is no click beside it.
+            m_HeldUnseen = Input.IsMouseButtonDown(0) && (m_HeldUnseen || InterfaceState.Hidden);
+            if (InterfaceState.Hidden)
                 return null;
             m_Input = Apply(m_Input, Input.GetTypedText(), out char finish);
-            bool elsewhere = Input.IsMouseButtonDown(0) && m_Button != null && m_Button.State != 1 && m_Button.State != 2;
+            bool elsewhere = Input.IsMouseButtonDown(0) && !m_HeldUnseen && m_Button != null && m_Button.State != 1 && m_Button.State != 2;
             if (finish == '\u001b')
             {
                 Leave();
