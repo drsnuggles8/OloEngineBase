@@ -54,6 +54,20 @@ struct OloSnowGround
     float Canopy;
 };
 
+// Where on a slope the snow stays (issue #2173), for the simulation knows a depth per cell
+// and no rib or gully. It spreads that depth and never adds to a bare place.
+struct OloSnowPlace
+{
+    vec3 Footing; // the finest normal there is of the ground: snow slides off by it
+    float Drift;  // 0 blown bare, 0.5 as much as fell, 1 filled
+    float Stand;  // how far turf, heath, stones and blocks stand out of the ground, in metres
+};
+
+// Doublings of the depth from a bare rib to a full gully. Python twin: snow_cover in
+// tools/kestrel-terrain/preview_form.py, for this and the next.
+const float OLO_SNOW_DRIFT_DOUBLINGS = 4.6;
+const float OLO_SNOW_STAND_SHARE = 0.8; // of its height that hides a thing by half
+
 struct OloSnowSurface
 {
     float Weight;
@@ -159,7 +173,7 @@ float oloSnowCoverage(float depth, float halfCover, float noise01)
 
 // `geoN` is the height map's normal, `layerN` the ground material's on top of it.
 // `canopy` is how much of the pixel the far forest's crowns cover.
-OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 geoN, vec3 layerN, float layerAO, float canopy)
+OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 geoN, OloSnowPlace place, vec3 layerN, float layerAO, float canopy)
 {
     OloSnowSurface result = OloSnowSurface(0.0, vec3(0.9), 0.8, layerN, 0.0, 0.0);
     vec2 uv = oloSnowMapUV(absPos.xz, u_SnowMapU, u_SnowMapV);
@@ -167,6 +181,9 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     result.Canopy = ground.Canopy;
     if (ground.Depth <= 0.0)
         return result;
+    // A machine spreads what the wind piled up: on a groomed run lies what the simulation says.
+    ground.Depth *= exp2(OLO_SNOW_DRIFT_DOUBLINGS * (place.Drift - 0.5) * (1.0 - smoothstep(0.23, 0.46, ground.Groomed)));
+    float halfCover = u_SnowSurfaceShape.z + OLO_SNOW_STAND_SHARE * place.Stand;
 
     vec2 p = absPos.xz;
     vec2 dx = posDx.xz;
@@ -184,7 +201,7 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     float roughGround = 0.5 + 0.9 * swell + 1.3 * wide - 0.35 * (1.0 - layerAO);
     // Along the edge itself, a hand's breadth of the same noise: tufts and stones.
     vec4 fine = oloSnowReliefScattered(0.0, OLO_SNOW_TILE_SOFT * 0.13, p, dx, dy, vec2(0.51, -0.86), soft.z);
-    if (ground.Depth < 4.0 * u_SnowSurfaceShape.z)
+    if (ground.Depth < 4.0 * halfCover)
         roughGround += 0.5 * (fine.z - 0.5);
     // Never at the ends of its range: snow as deep as the clamped end asks for would lie
     // over the ground as one even grey film.
@@ -195,13 +212,13 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     footing = 0.5 + footing / (1.0 + 2.0 * abs(footing)); // inside (0, 1)
     float holds = mix(u_SnowSurfaceShape.y, u_SnowSurfaceShape.x, footing);
     float outline = min(0.012 + 0.03 * smoothstep(0.3, 3.0, footprint), 0.25 * max(u_SnowSurfaceShape.x - u_SnowSurfaceShape.y, 0.0) + 1e-4);
-    float shed = smoothstep(holds - outline, holds + outline, geoN.y);
+    float shed = smoothstep(holds - outline, holds + outline, place.Footing.y);
     // From kilometres away a rock face is more ledges than a pixel can show, and they hold
     // snow. Bare it is a black speckled hole in a white mountain. By the size of a pixel at this
     // distance, never by derivatives: they depend on the angle, and explode at a silhouette.
     float pixel = distance(absPos, u_CameraPosition + u_RenderOrigin) * u_SnowMapInfo.y;
     shed = max(shed, 0.5 * smoothstep(0.8, 2.5, pixel));
-    result.Weight = oloSnowCoverage(ground.Depth, u_SnowSurfaceShape.z, roughGround) * shed * (1.0 - canopy);
+    result.Weight = oloSnowCoverage(ground.Depth, halfCover, roughGround) * shed * (1.0 - canopy);
     if (result.Weight <= 0.0)
         return result;
 

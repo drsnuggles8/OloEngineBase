@@ -60,7 +60,8 @@ namespace OloEngine
         const f32 fromFogDensity = from.FogEnabled ? from.FogDensity : 0.0f;
         const f32 toFogDensity = to.FogEnabled ? to.FogDensity : 0.0f;
         blended.FogDensity = Lerp(fromFogDensity, toFogDensity, t);
-        blended.FogEnabled = blended.FogDensity > 1.0e-5f;
+        // A clear day over kilometres is 1e-5 to 2e-5 per metre: only nothing at all is off.
+        blended.FogEnabled = blended.FogDensity > 1.0e-7f;
         if (from.FogEnabled && to.FogEnabled)
             blended.FogColor = Lerp(from.FogColor, to.FogColor, t);
         else if (to.FogEnabled)
@@ -195,6 +196,8 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
+        // Without a director the authored share holds; ApplyBlended says otherwise.
+        Renderer3D::SetFogAirLeft(1.0f);
         auto view = scene.GetAllEntitiesWith<WeatherStateComponent>();
         for (auto entity : view)
         {
@@ -221,6 +224,7 @@ namespace OloEngine
 
     void WeatherSystem::ApplyImmediate(Scene& scene)
     {
+        Renderer3D::SetFogAirLeft(1.0f); // as in Tick
         auto view = scene.GetAllEntitiesWith<WeatherStateComponent>();
         for (auto entity : view)
         {
@@ -232,6 +236,13 @@ namespace OloEngine
             ApplyBlended(scene, weather);
             return;
         }
+    }
+
+    f32 WeatherSystem::CleanAirLeft(const WeatherPreset& clear, f32 density)
+    {
+        if (!clear.FogEnabled || !(clear.FogDensity > 0.0f) || !(density > clear.FogDensity))
+            return 1.0f;
+        return clear.FogDensity / density;
     }
 
     void WeatherSystem::ApplyBlended(Scene& scene, WeatherStateComponent& component)
@@ -295,6 +306,8 @@ namespace OloEngine
         // closes the standalone-runtime gap where nothing ever synced them.
         Renderer3D::GetWindSettings() = wind;
         Renderer3D::GetFogSettings() = fog;
+        // Published beside the settings, not in them: a save keeps the authored share.
+        Renderer3D::SetFogAirLeft(CleanAirLeft(component.m_PresetClear, fog.Density));
         Renderer3D::GetPrecipitationSettings() = precip;
         Renderer3D::GetSnowAccumulationSettings() = snowAcc;
     }

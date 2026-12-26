@@ -333,15 +333,13 @@ namespace OloEngine::Tests
         std::cout << "[ KESTREL ] wrote " << r.Heightmap.generic_string() << "\n";
     }
 
-    TEST(KestrelSliceTerrain, ImportsTheHorizonFromBothSources)
+    TEST(KestrelSliceTerrain, TheHorizonStandsWhereGlo30HasIt)
     {
         const char* westFile = std::getenv("OLO_KESTREL_TERRAIN_SOURCE");
         const char* eastFile = std::getenv("OLO_KESTREL_TERRAIN_EAST");
         const char* mode = std::getenv("OLO_KESTREL_TERRAIN_CROP");
         if (!westFile || !eastFile || !mode)
             GTEST_SKIP() << "run tools/kestrel-terrain/build_terrain.py with both verified GLO-30 sources";
-        const bool write = std::string_view(mode) == "write";
-        ASSERT_TRUE(write || std::string_view(mode) == "check");
         const Recipe r = LoadRecipe();
         std::ifstream in(TerrainDir() / "SliceValley.terrain.json");
         const auto horizon = nlohmann::json::parse(in).at("Crops").at("Horizon");
@@ -369,8 +367,10 @@ namespace OloEngine::Tests
         }
         std::cout << "[ KESTREL ] curved horizon " << field.Resolution << "^2, " << field.MinMetres << " .. "
                   << field.MaxMetres << " m\n";
-        if (write)
-            fs::create_directories(folder);
+        // The tiles are the finer survey's (build_form.py), which has no forest on it.
+        // Two independent sources, projected by two programs: a mountain in the wrong
+        // place or upside down cannot agree like this.
+        std::vector<f32> differences;
         for (i32 z = -radius; z <= radius; ++z)
             for (i32 x = -radius; x <= radius; ++x)
             {
@@ -385,17 +385,19 @@ namespace OloEngine::Tests
                                                heights, error))
                     << error.ToView();
                 const auto file = folder / std::format("tile_{}_{}.png", x, z);
-                if (write)
-                {
-                    ASSERT_TRUE(WriteHeightmapPng16(file, resolution, heights, error)) << error.ToView();
-                }
                 TArray<f32> decoded;
                 u32 actual = 0;
                 ASSERT_TRUE(TerrainData::DecodeHeightmapFile(file.string(), decoded, actual)) << file;
                 ASSERT_EQ(actual, resolution);
                 for (i32 i = 0; i < heights.Num(); ++i)
-                    ASSERT_NEAR(decoded[i], heights[i], 1.0f / 65535.0f) << file << " post " << i;
+                    differences.push_back(std::abs(decoded[i] - heights[i]) * 4.0f * r.HeightScaleMetres);
             }
+        std::ranges::sort(differences);
+        const f32 middle = differences[differences.size() / 2];
+        const f32 most = differences[differences.size() * 99 / 100];
+        std::cout << "[ KESTREL ] horizon against GLO-30: median " << middle << " m, 99th percentile " << most << " m\n";
+        EXPECT_LT(middle, 12.0f);
+        EXPECT_LT(most, 60.0f);
     }
 
     TEST(KestrelSliceTerrain, CommittedHeightmapIsTheImportOfTheCommittedCrop)
@@ -613,6 +615,36 @@ namespace OloEngine::Tests
         EXPECT_LT(r.HeightScaleMetres, std::stof(m[1].str())) << "the summit would be above the strategy camera's terrain ray";
     }
 
+    // The form's rock, scree and open ground go to layers by name (#2173). A renamed
+    // layer is only an error in the log, and the mountain silently looks as before.
+    TEST(KestrelSliceTerrain, EverySceneOnTheValleyHasTheLayersItsFormNames)
+    {
+        const auto recipe = TerrainRecipe::Read(TerrainDir() / "SliceValley.terrain.json");
+        ASSERT_TRUE(recipe && recipe->Form && recipe->Form->Ground);
+        u32 valleys = 0;
+        for (const char* folder : { "Assets/Scenes", "Benchmarks" })
+        {
+            for (const auto& file : fs::directory_iterator(ProjectDir() / folder))
+            {
+                if (file.path().extension() != ".olo")
+                    continue;
+                for (const auto& entity : YAML::LoadFile(file.path().string())["Entities"])
+                {
+                    const YAML::Node terrain = entity["TerrainComponent"];
+                    if (!terrain || !terrain["HeightmapPath"].as<std::string>("").ends_with("SliceValley.terrain.json"))
+                        continue;
+                    ++valleys;
+                    std::vector<std::string> layers;
+                    for (const auto& layer : terrain["Layers"])
+                        layers.push_back(layer["Name"].as<std::string>());
+                    for (const std::string& name : { recipe->Form->RockLayer, recipe->Form->ScreeLayer, recipe->Form->Ground->TurfLayer })
+                        EXPECT_EQ(std::ranges::count(layers, name), 1) << file.path() << " has no ground layer named '" << name << "'";
+                }
+            }
+        }
+        EXPECT_GE(valleys, 4u) << "the start, the stress and the two benchmark scenes";
+    }
+
     TEST(KestrelSliceTerrain, StartSceneTerrainRoundTripsAndDecodesHeadless)
     {
         const Recipe r = LoadRecipe();
@@ -754,12 +786,7 @@ namespace OloEngine::Tests
                 const u32 sample = (z == 0 ? i : row) * (last + 1) + (x == 0 ? i : col);
                 EXPECT_TRUE(Math::BitwiseEqual(edge[i], data->GetHeightData()[sample] * tile.HeightScale));
             }
-            TerrainChunk chunk;
-            chunk.BuildGeometry(*tile.GetTerrainData(), 0, 0, 1, 1, 10000, 8000, tile.HeightScale);
-            const u32 original = chunk.GetIndexCount();
-            chunk.RefineHorizonEdge({ x, z }, edge);
-            EXPECT_EQ(chunk.GetIndexCount(), original + (last - 64) * 3);
-            EXPECT_GE(chunk.GetBounds().Max.y, edge[post]);
+            // TerrainHorizonMesh.TheRimCarriesEveryPostOfThePlayableSquare follows the edge into the mesh.
         }
     }
 
@@ -865,7 +892,17 @@ namespace OloEngine::Tests
                     continue;
                 const auto file = packaged->HorizonDirectory / TerrainRecipe::TileName(x, z);
                 EXPECT_TRUE(fs::is_regular_file(file)) << file;
+                const auto form = packaged->HorizonDirectory / TerrainRecipe::FormName(x, z);
+                EXPECT_TRUE(!packaged->HorizonForm || fs::is_regular_file(form)) << form;
+                const auto cover = packaged->HorizonDirectory / TerrainRecipe::CoverName(x, z);
+                EXPECT_TRUE(fs::is_regular_file(cover)) << cover;
             }
+        ASSERT_TRUE(packaged->Form && packaged->HorizonForm);
+        EXPECT_TRUE(fs::is_regular_file(packaged->Form->Relief)) << packaged->Form->Relief;
+        EXPECT_TRUE(fs::is_regular_file(packaged->Form->Shares)) << packaged->Form->Shares;
+        ASSERT_TRUE(packaged->Form->Ground);
+        for (const auto* file : { &packaged->Form->Ground->Cover, &packaged->Form->Ground->Fields, &packaged->Form->Ground->Slopes })
+            EXPECT_TRUE(fs::is_regular_file(*file)) << *file;
         ASSERT_EQ(fromPackage.Num(), fromProject.Num());
         EXPECT_EQ(std::memcmp(fromPackage.GetData(), fromProject.GetData(), static_cast<sizet>(fromPackage.Num()) * sizeof(f32)), 0)
             << "the packaged height map is not the project's";

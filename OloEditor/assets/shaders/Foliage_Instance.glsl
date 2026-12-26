@@ -121,6 +121,7 @@ layout(location = 9) flat in vec3 v_PlantPivot; // the plant's foot (issue #2165
 // the directional light; a forward foliage shader that only knew about CSM
 // would disagree with it in exactly the frames VSM is on.
 #include "include/VirtualShadowSampling.glsl"
+#include "include/AtmosphereShading.glsl"
 // Screen-space AO for the ambient term (issues #1452, #1474). Foliage is in the
 // forward depth-normal prepass (FoliagePrepassPass), so the AO buffer at a
 // leaf's pixel is the leaf's own occlusion.
@@ -308,6 +309,7 @@ void main()
     OloSurfaceLighting Lo = oloSurfaceLightingZero();
     vec3 transmitted = vec3(0.0);
 
+    float sunVisibility = atmosphereSunVisibility(v_WorldPos);
     int lightCount = min(u_LightCount, MAX_LIGHTS);
     // The reflected lobe's per-pixel terms, once, before the loop (issue #997).
     ClosureV2Surface closureSurface = closureV2PrepareSurface(leaf.Normal, V, leaf.Albedo, metallic, leaf.Roughness);
@@ -329,7 +331,9 @@ void main()
         // wrong normal to offset a backlit leaf's shadow lookup along, and why
         // this is a no-op wherever the reflected lobe is non-zero.
         vec3 Ns = hasDirection ? oloFoliageShadowNormal(leaf.Normal, L) : leaf.Normal;
-        float shadow = 1.0;
+        // Clouds and mountains first (issue #2173): the deferred path takes both from
+        // the lighting pass, so a tree must not stay lit where its slope lies in the shade.
+        float shadow = lightType == DIRECTIONAL_LIGHT ? sunVisibility : 1.0;
 
         // The cascades (and VSM's clip map) are the FIRST directional light's:
         // Scene.cpp builds them for UBO index 0 only. A second directional light
@@ -338,11 +342,11 @@ void main()
         {
             if (VSM_ENABLED != 0)
             {
-                shadow = vsmShadowFactor(v_WorldPos, Ns);
+                shadow *= vsmShadowFactor(v_WorldPos, Ns);
             }
             else
             {
-                shadow = calculateCascadedShadowFactorCSM(
+                shadow *= calculateCascadedShadowFactorCSM(
                     u_ShadowMapCSM, u_ShadowMapCSMRaw, v_WorldPos, Ns, viewDepth,
                     u_DirectionalLightSpaceMatrices, u_CascadePlaneDistances,
                     u_ShadowParams, u_ShadowNormalBiasTexels, u_ShadowMapResolution, u_SoftShadowMode);

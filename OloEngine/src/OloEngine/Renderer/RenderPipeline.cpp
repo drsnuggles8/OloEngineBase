@@ -33,6 +33,7 @@
 #include "OloEngine/Renderer/CameraRelative.h"
 #include "OloEngine/Renderer/CloudNoise.h"
 #include "OloEngine/Renderer/CloudShadowMap.h"
+#include "OloEngine/Renderer/MountainShadeMap.h"
 #include "OloEngine/Renderer/VolumetricShadowMap.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/RenderPipelineBuilder.h"
@@ -2695,7 +2696,10 @@ namespace OloEngine
         {
             const auto& fog = data.Scene.Fog;
             auto& gpu = data.SceneEffectsGPU.FogData;
-            gpu.ColorAndDensity = glm::vec4(fog.Color * data.Scene.FogLightLevel, fog.Density);
+            const f32 density = fog.Density * glm::mix(1.0f, fog.LowSunDensity, data.Scene.FogLowSun);
+            gpu.ColorAndDensity = glm::vec4(fog.Color * data.Scene.FogLightLevel, density);
+            // The froxel volume carries one transmittance for all colours.
+            gpu.AirParams = fog.EnableVolumetric ? glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) : fog.PackAirParams(data.Scene.FogAirLeft);
             gpu.DistanceParams = glm::vec4(fog.Start, fog.End, fog.HeightFalloff, fog.HeightOffset);
             gpu.ScatterParams = glm::vec4(fog.RayleighStrength, fog.MieStrength, fog.MieDirectionality, fog.SunIntensity);
             gpu.RayleighColorAndMaxOpacity = glm::vec4(fog.RayleighColor, fog.MaxOpacity);
@@ -3068,6 +3072,19 @@ namespace OloEngine
                 atmosphere.Params0.z = 1.0f;
                 atmosphere.Params1 = glm::vec4(shadowCenter, shadowWorldSize,
                                                shadowWorldSize > 0.0f ? 1.0f / shadowWorldSize : 0.0f);
+            }
+            // Shade between mountains (issue #2173), for the light that is up: at night
+            // the moon stands behind ridges too.
+            {
+                MountainShadeMap::SetQuality(data.Settings.MountainShade);
+                const f32 elapsed = SampleMockableDt(data.Clock.MountainShadePrevTimeSeconds, 0.5f);
+                MountainShadeMap::Update(-data.Scene.PrimaryDirectionalLightDir, primaryView ? elapsed : 0.0f);
+                const auto lanes = MountainShadeMap::GetLanes(Renderer3D::GetRenderOrigin());
+                atmosphere.MountainShade = lanes.Params;
+                atmosphere.MountainShadeNear = lanes.Near;
+                atmosphere.MountainShadeWide = lanes.Wide;
+                atmosphere.MountainShadeHeight = lanes.Height;
+                CommandDispatch::SetMountainShadeTexture(MountainShadeMap::GetTextureHandle());
             }
             AtmosphereShadingUBO->SetData(&atmosphere, UBOStructures::AtmosphereShadingUBO::GetSize());
             // Re-establish the binding-54 slot every upload — same rationale
