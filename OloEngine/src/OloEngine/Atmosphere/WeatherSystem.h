@@ -70,6 +70,11 @@ namespace OloEngine
         [[nodiscard]] static const WeatherPreset& PresetFor(const WeatherStateComponent& component,
                                                             WeatherStateId id);
 
+        // The part of a clear day's clean air share (FogSettings::AirShare) that is left at a
+        // density: the air stays, what makes the haze thicker is water and takes all colours alike.
+        // 1 where the clear day has no fog to compare with.
+        [[nodiscard]] static f32 CleanAirLeft(const WeatherPreset& clear, f32 density);
+
       private:
         // Transition bookkeeping: detect target edits, snapshot the blend
         // origin, advance progress, recompute m_Blended. dt = 0 recomputes

@@ -11,10 +11,11 @@ Run by the `red-streak` job of .github/workflows/gpu-conformance-amd.yml, after 
 hardware job, on a hosted runner: the self-hosted job keeps its read-only token.
 The `red-streak` job of .github/workflows/video-ffmpeg.yml runs it too (#1711), judging
 a weekly run by its two matrix legs. .github/workflows/vulkan-software.yml judges
-its nightly by the Windows lavapipe job (#1939).
+its nightly by every lavapipe shard, through --job-prefix (#1939).
 
     python3 scripts/nightly_red_streak.py --workflow gpu-conformance-amd.yml \\
-        --job "<hardware job name>" [--job "<another>"] --timeout-minutes <its timeout> \\
+        --job "<hardware job name>" [--job "<another>"] | --job-prefix "<matrix job name>" \\
+        --timeout-minutes <its timeout> \\
         --result <needs.X.result> --run-id <this run> [--threshold 2] [--dry-run]
 
 A night is judged by the named jobs' conclusions, never the run's: the run's includes
@@ -98,12 +99,18 @@ def scheduled_runs(repo: str, workflow: str) -> list[dict]:
     return data.get("workflow_runs", [])
 
 
-def run_jobs(repo: str, run_id: int, job_names: list[str]) -> dict[str, dict | None]:
-    """Each named job's record in one run, None for a name the run has no job for. One API
-    read per run, however many names. An API error raises: guessing from the run's own
-    conclusion would let this alert job's result decide the night."""
-    jobs = gh_json("api", f"repos/{repo}/actions/runs/{run_id}/jobs").get("jobs", [])
-    return {name: next((job for job in jobs if job.get("name") == name), None) for name in job_names}
+def run_jobs(repo: str, run_id: int, job_names: list[str], job_prefix: str = "") -> dict[str, dict | None]:
+    """Each named job's record in one run, None for a name the run has no job for, and every
+    job whose name starts with `job_prefix`: the prefix itself maps to None when there is
+    none. A matrix job is judged by its prefix, so a night counts whatever its shard count
+    was. One API read per run, however many names. An API error raises: guessing from the
+    run's own conclusion would let this alert job's result decide the night."""
+    jobs = gh_json("api", f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100").get("jobs", [])
+    records = {name: next((job for job in jobs if job.get("name") == name), None) for name in job_names}
+    if job_prefix:
+        records.update({job["name"]: job for job in jobs if job.get("name", "").startswith(job_prefix)}
+                       or {job_prefix: None})
+    return records
 
 
 def minutes_ran(job: dict) -> float:
@@ -172,30 +179,15 @@ def job_verdict(run: dict, job: dict | None, timeout_minutes: float) -> str:
     return "neutral" if night == "green" else night
 
 
-def night_jobs(records: dict[str, dict | None], job_names: list[str],
-               legacy_names: list[str]) -> list[dict | None]:
-    """The jobs a past night is judged by: the current names, or, for a run from before
-    the jobs were renamed (none of the current names, a legacy one present), the legacy
-    ones. Without that, every night before a rename reads neutral when green and red when
-    red, and the first red night after it counts all the old red ones (#1905)."""
-    current = [records[name] for name in job_names]
-    legacy = [records[name] for name in legacy_names]
-    if all(job is None for job in current) and any(job is not None for job in legacy):
-        return legacy
-    return current
-
-
 def streak(repo: str, runs: list[dict], this_run_id: int, job_names: list[str],
-           timeout_minutes: float, legacy_names: list[str] | None = None) -> tuple[list[dict], dict | None]:
+           timeout_minutes: float, job_prefix: str = "") -> tuple[list[dict], dict | None]:
     """The unbroken run of red nights ending with this (red) run, and the last green one."""
-    legacy_names = legacy_names or []
     red: list[dict] = [{"id": this_run_id, "created_at": "this run", "html_url": None}]
     for run in runs:
         if run["id"] == this_run_id or run.get("status") != "completed":
             continue
-        records = run_jobs(repo, run["id"], job_names + legacy_names)
-        night = combine([job_verdict(run, job, timeout_minutes)
-                         for job in night_jobs(records, job_names, legacy_names)])
+        records = run_jobs(repo, run["id"], job_names, job_prefix)
+        night = combine([job_verdict(run, job, timeout_minutes) for job in records.values()])
         if night == "red":
             red.append(run)
         elif night == "green":
@@ -227,10 +219,10 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--workflow", required=True, help="workflow file name, e.g. gpu-conformance-amd.yml")
-    parser.add_argument("--job", required=True, action="append",
+    parser.add_argument("--job", action="append", default=[],
                         help="display name of a job a night is judged by; repeat it for several")
-    parser.add_argument("--legacy-job", action="append", default=[],
-                        help="a judged job's display name before a rename; judges past runs that have none of --job")
+    parser.add_argument("--job-prefix", default="",
+                        help="judge a night by every job whose display name starts with this, e.g. a matrix's shards")
     parser.add_argument("--result", required=True,
                         help="this run's needs.<job>.result, quoted in the issue; the verdict reads each job's record")
     parser.add_argument("--run-id", type=int, required=True)
@@ -241,16 +233,18 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     if not args.repo:
         parser.error("--repo or GITHUB_REPOSITORY is required")
+    if not args.job and not args.job_prefix:
+        parser.error("name the judged jobs with --job or --job-prefix")
 
     # The jobs have finished by the time this runs (`needs:`), so their records are final.
     # Each is judged by its own record: needs.<job>.result folds a matrix's legs into one
     # word and cannot say which leg ran into its timeout.
-    tonight_jobs = run_jobs(args.repo, args.run_id, args.job)
+    tonight_jobs = run_jobs(args.repo, args.run_id, args.job, args.job_prefix)
     for name, job in tonight_jobs.items():
         if job is None:
-            # This run certainly has the jobs the workflow names, so a miss means --job no
-            # longer matches a display name: every night would be misjudged. Say so.
-            print(f"::error::no job named {name!r} in run {args.run_id} -- update --job in the workflow")
+            # This run certainly has the jobs the workflow names, so a miss means --job or
+            # --job-prefix no longer matches a display name: every night would be misjudged.
+            print(f"::error::no job named {name!r} in run {args.run_id} -- update the judged jobs in the workflow")
             return 1
     tonight_verdict = combine([verdict(job.get("conclusion"), job, args.timeout_minutes)
                                for job in tonight_jobs.values()])
@@ -280,7 +274,7 @@ def main(argv: list[str]) -> int:
         return 0
 
     red, last_green = streak(args.repo, scheduled_runs(args.repo, args.workflow), args.run_id, args.job,
-                             args.timeout_minutes, args.legacy_job)
+                             args.timeout_minutes, args.job_prefix)
     since = last_green["created_at"] if last_green else "before the oldest of the 60 scheduled runs listed"
     print(f"{args.workflow}: this run {args.result}; {len(red)} red scheduled run(s) in a row; "
           f"last green scheduled run: {since}")

@@ -262,6 +262,7 @@ namespace OloEngine
         out << YAML::Key << "GroomDetailBias" << YAML::Value << qt.GroomDetailBias;
         out << YAML::Key << "SnowDetail" << YAML::Value << qt.SnowDetail;
         out << YAML::Key << "MaterialAnisotropy" << YAML::Value << qt.MaterialAnisotropy;
+        out << YAML::Key << "MountainShade" << YAML::Value << static_cast<i32>(qt.MountainShade);
         out << YAML::EndMap;
     }
 
@@ -339,6 +340,9 @@ namespace OloEngine
         readInt("SnowDetail", qt.SnowDetail, 0, 2);
         if (auto n = node["MaterialAnisotropy"]; n && n.IsScalar())
             qt.MaterialAnisotropy = SanitizeMaterialAnisotropy(n.as<u32>(qt.MaterialAnisotropy));
+        i32 mountainShade = static_cast<i32>(qt.MountainShade);
+        readInt("MountainShade", mountainShade, static_cast<i32>(MountainShadeQuality::Off), static_cast<i32>(MountainShadeQuality::High));
+        qt.MountainShade = static_cast<MountainShadeQuality>(mountainShade);
     }
 
     ProjectSerializer::ProjectSerializer(Ref<Project> project)

@@ -57,6 +57,35 @@ namespace OloEngine
             f32 dt);
 
         /**
+         * @brief All the particles of one layer at once, as they are after it has long been
+         *        falling: every age, each as far on its way as its age. For weather that is to
+         *        be seen while it stands still, where none would come in from above.
+         */
+        static std::vector<GPUParticle> GenerateStanding(
+            const glm::vec3& cameraPos,
+            const PrecipitationSettings& settings,
+            f32 intensity,
+            PrecipitationLayer layer,
+            const glm::vec3& windDir,
+            f32 windSpeed);
+
+        /// The velocity at which gravity, drag and wind balance (Particle_Simulate.comp).
+        [[nodiscard]] static glm::vec3 SteadyVelocity(const PrecipitationSettings& settings, const glm::vec3& windDir, f32 windSpeed);
+
+        /**
+         * @brief The box round the camera that holds a layer's particles wherever they are on
+         *        their way: the spawn volume, extended as far as they fall and drift.
+         *
+         * @return {AABBMin, AABBMax} pair.
+         */
+        [[nodiscard]] static std::pair<glm::vec3, glm::vec3> ComputeOccupiedVolume(
+            const glm::vec3& cameraPos,
+            const PrecipitationSettings& settings,
+            PrecipitationLayer layer,
+            const glm::vec3& windDir,
+            f32 windSpeed);
+
+        /**
          * @brief Calculate effective emission rate for a given intensity.
          *
          * Uses quadratic scaling for perceptual linearity:
@@ -94,6 +123,16 @@ namespace OloEngine
             f32 windSpeed);
 
       private:
+        // `count` new particles in the spawn volume, spread along the camera's last movement.
+        static std::vector<GPUParticle> Spawn(
+            u32 count,
+            const glm::vec3& cameraPos,
+            const glm::vec3& cameraDelta,
+            const PrecipitationSettings& settings,
+            PrecipitationLayer layer,
+            const glm::vec3& windDir,
+            f32 windSpeed);
+
         static FastRandom<PCG32Algorithm> s_Rng;
     };
 } // namespace OloEngine

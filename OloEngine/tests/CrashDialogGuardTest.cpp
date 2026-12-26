@@ -11,11 +11,13 @@
 #ifdef _WIN32
 
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Debug/CrashReporterPlatform.h"
 #include "TestProcessLaunch.h"
 
 #include <gtest/gtest.h>
 
 #include <crtdbg.h>
+#include <malloc.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -68,6 +70,25 @@ namespace
 #pragma warning(pop)
 #endif
 
+    // More than an overflow leaves without KeepStackForCrashHandler (11 to 12 KiB on
+    // an i7-14700KF), less than it leaves with it.
+    constexpr std::size_t kHandlerStackUsed = 24 * 1024;
+    static_assert(kHandlerStackUsed < OloEngine::CrashReporterPlatform::kCrashHandlerStackBytes / 2);
+    LPTOP_LEVEL_EXCEPTION_FILTER s_RealFilter = nullptr;
+
+    // A machine on which Windows or another handler takes more of that stack before
+    // the guard's filter runs.
+    LONG WINAPI HungryFilter(EXCEPTION_POINTERS* exception)
+    {
+        // Sized at run time: clang shrinks a constant array to the bytes it sees touched.
+        static volatile std::size_t s_Size = kHandlerStackUsed;
+        const std::size_t size = s_Size;
+        auto* const used = static_cast<volatile char*>(_alloca(size));
+        for (std::size_t i = size; i > 0; i -= 1024)
+            used[i - 1] = 1;
+        return s_RealFilter(exception);
+    }
+
     void RunProbe(std::string_view probe)
     {
         if (probe == "abort")
@@ -92,7 +113,9 @@ namespace
             std::thread([]
                         { *static_cast<volatile int*>(nullptr) = 1; })
                 .join();
-        if (probe == "overflow")
+        if (probe == "overflow-hungry")
+            s_RealFilter = ::SetUnhandledExceptionFilter(HungryFilter);
+        if (probe == "overflow" || probe == "overflow-hungry")
             std::thread([]
                         { (void)Recurse(1); })
                 .join();
@@ -395,6 +418,26 @@ TEST(CrashDialogGuard, AFaultInAWorkerThreadOpensNoWindow)
 #else
     ExpectSilentFailure("fault", EXCEPTION_ACCESS_VIOLATION);
     ExpectSilentFailure("overflow", EXCEPTION_STACK_OVERFLOW);
+#endif
+}
+
+// #2255: an overflowed thread had too little stack left to start the dump, on some
+// machines and not on others, and the process ended without a dump or a word.
+TEST(CrashDialogGuard, AStackOverflowLeavesTheCrashHandlerRoom)
+{
+    const auto kept = []
+    {
+        ULONG bytes = 0; // zero reads the value
+        return ::SetThreadStackGuarantee(&bytes) != FALSE ? bytes : 0;
+    };
+    EXPECT_GE(kept(), OloEngine::CrashReporterPlatform::kCrashHandlerStackBytes) << "the main thread";
+    ULONG inWorker = 0;
+    std::thread([&]
+                { inWorker = kept(); })
+        .join();
+    EXPECT_GE(inWorker, OloEngine::CrashReporterPlatform::kCrashHandlerStackBytes) << "a worker thread";
+#ifndef OLO_CRASH_PROBE_ASAN
+    ExpectSilentFailure("overflow-hungry", EXCEPTION_STACK_OVERFLOW);
 #endif
 }
 

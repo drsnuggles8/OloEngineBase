@@ -2985,8 +2985,8 @@ namespace Kestrel::GuestCrowd
         const f64 passed = state.Displayed < 0.0 ? 0.0 : displayed - state.Displayed;
         state.Displayed = displayed;
 
-        // At the watch speed nobody waits for the end of a tick (#2182).
-        state.World.Watching = clock && Clock::IsWatching(*clock);
+        // Where a tick takes seconds nobody waits for its end (#2182, #2283).
+        state.World.Watching = clock && Clock::LooksAhead(*clock);
         if (state.World.Watching)
             LookAhead::Refresh(scene, state.World.Ahead);
         else
@@ -3046,6 +3046,25 @@ namespace Kestrel::GuestCrowd
         if (roots.begin() == roots.end())
             return nullptr;
         return &roots.get<CrowdState>(*roots.begin()).World.Cableways;
+    }
+
+    const Guests::Guest* GuestShown(const Scene& scene, u64 id)
+    {
+        const auto* guests = Guests::Find(scene);
+        const auto* shown = guests ? Guests::FindGuest(*guests, id) : nullptr;
+        const auto roots = scene.GetAllEntitiesWith<CrowdState>();
+        if (roots.begin() == roots.end())
+            return shown;
+        const auto& state = roots.get<CrowdState>(*roots.begin());
+        if (!state.World.Watching)
+            return shown;
+        // As BuildMembers chooses it: the last act that has happened by the instant shown.
+        const auto known = state.World.Ahead.Known();
+        for (auto act = std::ranges::lower_bound(known, id, {}, [](const LookAhead::Act& each)
+                                                 { return each.After.Id; });
+             act != known.end() && act->After.Id == id && static_cast<f64>(act->At) <= state.Displayed; ++act)
+            shown = &act->After;
+        return shown;
     }
 
     const Signs::World* SignFrame(const Scene& scene)

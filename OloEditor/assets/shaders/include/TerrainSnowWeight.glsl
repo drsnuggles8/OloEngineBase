@@ -52,10 +52,10 @@ float oloTerrainSnowWeight(vec3 worldPosAbs, vec3 vertexNormal, vec4 snowClip, b
 
 // The whole snow step of a terrain pixel, for both programs: raises the
 // material to snow and turns `N` from the ground's normal into the FILLED one.
-// Returns the weight, and in `crownSnow` the load in the trees here. `geoN` is the height map's normal, `canopy` the far
+// Returns the weight, and in `crownSnow` the load in the trees here. `geoN` is the ground's normal, `place` where on a slope the snow stays, `canopy` the far
 // forest's cover at this pixel (oloTerrainApplyMacroMap), and the derivatives
 // are of the render-relative position, taken before any branch.
-float oloTerrainApplySnow(vec3 worldPosAbs, vec3 posDx, vec3 posDy, vec3 vertexNormal, vec3 geoN, float canopy, vec4 snowClip,
+float oloTerrainApplySnow(vec3 worldPosAbs, vec3 posDx, vec3 posDy, vec3 vertexNormal, vec3 geoN, OloSnowPlace place, float canopy, vec4 snowClip,
                           bool accumulating, inout vec3 albedo, inout float metallic, inout float roughness, inout float ao,
                           inout vec3 N, out float crownSnow)
 {
@@ -68,7 +68,7 @@ float oloTerrainApplySnow(vec3 worldPosAbs, vec3 posDx, vec3 posDy, vec3 vertexN
         N = oloSnowLayerFilledNormal(N, weight);
         return weight;
     }
-    OloSnowSurface snow = oloSnowSurfaceEvaluate(worldPosAbs, posDx, posDy, geoN, N, ao, canopy);
+    OloSnowSurface snow = oloSnowSurfaceEvaluate(worldPosAbs, posDx, posDy, geoN, place, N, ao, canopy);
     crownSnow = snow.Canopy * u_SnowTreeSnow.a;
     // The far forest is a colour on this ground: its crowns whiten as the trees do.
     // Not all alike: each tree differs, while a pixel can show one, and stands differ a little.

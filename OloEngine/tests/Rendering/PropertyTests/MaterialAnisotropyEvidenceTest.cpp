@@ -389,11 +389,15 @@ namespace OloEngine::Tests
         ExpectSharperWithTheDegree("Static");
     }
 
-    TEST_P(MaterialAnisotropyEvidence, VirtualGeometryIsFilteredLikeAPlainMesh)
+    // Virtual geometry draws on the Deferred path only, so its case has no Forward arms: a
+    // case that always skips fails the lavapipe job, which requires every case to run.
+    class MaterialAnisotropyVirtualEvidence : public MaterialAnisotropyEvidence
+    {
+    };
+
+    TEST_P(MaterialAnisotropyVirtualEvidence, VirtualGeometryIsFilteredLikeAPlainMesh)
     {
         OLO_ENSURE_GPU_OR_SKIP();
-        if (GetParam() != RenderingPath::Deferred)
-            GTEST_SKIP() << "virtual geometry draws on the Deferred path only";
         AddCorridor(true, true);
         VirtualMeshRegistry::Get().SetSwRasterMode(VirtualSwRasterMode::Disabled);
         ASSERT_NO_FATAL_FAILURE(ExpectSharperWithTheDegree("VirtualHardware"));
@@ -485,6 +489,9 @@ namespace OloEngine::Tests
     INSTANTIATE_TEST_SUITE_P(AllPaths, MaterialAnisotropyEvidence,
                              ::testing::Values(RenderingPath::Forward, RenderingPath::ForwardPlus,
                                                RenderingPath::Deferred),
+                             [](const ::testing::TestParamInfo<RenderingPath>& info)
+                             { return std::string(PathName(info.param)); });
+    INSTANTIATE_TEST_SUITE_P(DeferredOnly, MaterialAnisotropyVirtualEvidence, ::testing::Values(RenderingPath::Deferred),
                              [](const ::testing::TestParamInfo<RenderingPath>& info)
                              { return std::string(PathName(info.param)); });
 } // namespace OloEngine::Tests

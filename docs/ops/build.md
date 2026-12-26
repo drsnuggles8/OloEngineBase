@@ -361,7 +361,8 @@ target as Windows CI does before building the C++ hosts.
 Each project compiles every `.cs` under its source folder, so a new script file needs no
 build-file edit. References come from the Mono class libraries in `OloEditor/mono/lib/mono/4.5`,
 the ones the embedded runtime loads, so no .NET Framework targeting pack is needed. You can
-also open or build a `.csproj` from an IDE with plain `dotnet build`. Build `OloEngine-ScriptCore`
+also open or build a `.csproj` from an IDE with plain `dotnet build`; an agent builds the
+`OloProjectScripts` target through `build-lock.ps1`, for a quick check too. Build `OloEngine-ScriptCore`
 before any project script assembly, which references the built DLL. The static Mono libraries are
 bundled under `OloEngine/mono/lib/`.
 

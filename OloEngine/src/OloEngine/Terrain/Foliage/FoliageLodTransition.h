@@ -69,44 +69,16 @@ namespace OloEngine::FoliageLod
     // a thinned plant would vanish whole.
     inline constexpr f32 kMinSolidFadeWidth = 0.02f;
 
-    // @brief Deterministic per-instance draw in [0, 1) from a plant's
-    // terrain-local position.
-    //
-    // Keyed on POSITION because a plant's compacted slot can change as other
-    // plants enter or leave the frustum, even with stable order. Its position
-    // is the plant's identity everywhere else in the foliage stack (wind phase,
-    // previous-frame deformation), and it is what makes this hash stable
-    // across a cull, a leave-and-return and a backend switch.
-    //
-    // An integer avalanche over the quantised position, for the reason
-    // FoliagePlacement::HashCell is one: a bit-reinterpreting float hash that
-    // finishes with a single multiply-and-shift collapsed an 80x80 grid onto 32
-    // distinct values (#1254). A thinning mask built on 32 values deletes
-    // plants in diagonal stripes.
-    [[nodiscard]] inline f32 InstanceHash(glm::vec3 terrainLocalPos)
-    {
-        // Quantise to a millimetre so the value is stable against the last
-        // bits of a position that has been through a terrain transform.
-        const auto qx = static_cast<u32>(static_cast<i32>(std::floor(terrainLocalPos.x * 1000.0f)));
-        const auto qy = static_cast<u32>(static_cast<i32>(std::floor(terrainLocalPos.y * 1000.0f)));
-        const auto qz = static_cast<u32>(static_cast<i32>(std::floor(terrainLocalPos.z * 1000.0f)));
-
-        u32 h = qx * 0x8DA6B343u ^ qy * 0xD8163841u ^ qz * 0xCB1AB31Fu;
-        h ^= h >> 16;
-        h *= 0x7FEB352Du;
-        h ^= h >> 15;
-        h *= 0x846CA68Bu;
-        h ^= h >> 16;
-        // 24 bits into [0, 1): exactly representable in f32, and the low bits
-        // of an avalanche hash are the ones worth keeping.
-        return static_cast<f32>(h >> 8) * (1.0f / 16777216.0f);
-    }
+    // The per-instance draw in [0, 1) every function here takes comes from the tree table
+    // (FoliageTreeTable::Hash): an integer hash of the plant's packed position, so the cull,
+    // every vertex stage and the CPU get the same number for the same plant whatever their
+    // float arithmetic does.
 
     // @brief This instance's own distance for a transition whose authored
     // threshold is `nominal`.
     //
     // @param nominal    the authored threshold, in world units
-    // @param offset01   this instance's InstanceHash
+    // @param offset01   this instance's own draw in [0, 1)
     // @param spread     world units the per-instance offsets spread over; 0
     //                   restores the pre-#1237 behaviour exactly (every plant
     //                   on the authored number)
@@ -290,6 +262,61 @@ namespace OloEngine::FoliageLod
                             TransitionDistance(bandEnd, offset01, spread, shift));
     }
 
+    // The three levels a layer can draw (#2093), as FoliageUBO::MeshParams.x carries them.
+    // Anything above 0.5 is a mesh to the shaders that only ask that.
+    inline constexpr f32 kPictureLevel = 0.0f; // the card or the impostor
+    inline constexpr f32 kNearLevel = 1.0f;
+    inline constexpr f32 kMiddleLevel = 2.0f;
+
+    // @brief How a plant's pixels are shared between the levels: `Near` go to the near
+    // mesh, `Mesh` to either mesh, the rest to the picture. Twin of foliageMeshShares.
+    //
+    // Inside the near-to-middle band the picture gets nothing whatever the far band says,
+    // so the three never need one dither value twice and the shares always add up to one.
+    // Without a middle level (`middleEnd` 0) the near mesh has all of the mesh's share.
+    struct MeshShares
+    {
+        f32 Near = 0.0f;
+        f32 Mesh = 0.0f;
+    };
+    [[nodiscard]] inline MeshShares SharesAt(f32 dist, f32 prevDist, f32 middleStart, f32 middleEnd, f32 meshStart,
+                                             f32 meshEnd, f32 offset01, f32 spread, f32 hysteresis)
+    {
+        const f32 mesh = MeshCoverageLod(dist, prevDist, meshStart, meshEnd, offset01, spread, hysteresis);
+        // A zero mesh band is a draw without meshes, whatever the layer has: a cards-only shadow
+        // view (#1580) gives every plant to the picture.
+        if (!(middleEnd > 0.0f) || !(meshEnd > 0.0f))
+            return { mesh, mesh };
+        const f32 nearShare = MeshCoverageLod(dist, prevDist, middleStart, middleEnd, offset01, spread, hysteresis);
+        return { nearShare, nearShare > 0.0f ? 1.0f : mesh };
+    }
+
+    // @brief What a draw of `level` carries to its fragments as v_MeshCoverage. Twin of
+    // foliageLevelShare: the near mesh its own share, the picture the meshes' share it
+    // leaves out, and the middle mesh 1 + the near share while there is one ("keep what
+    // the near mesh drops"), else the meshes' share.
+    [[nodiscard]] inline f32 LevelShare(f32 level, const MeshShares& shares)
+    {
+        if (level < 0.5f)
+            return shares.Mesh;
+        if (level < 1.5f)
+            return shares.Near;
+        return shares.Near > 0.0f ? 1.0f + shares.Near : shares.Mesh;
+    }
+
+    // @brief Does a draw keep the pixel whose dither value is `dither`? Twin of
+    // foliageLodKeep over the value LevelShare returns.
+    [[nodiscard]] inline bool LevelKeeps(bool isMesh, f32 share, f32 dither)
+    {
+        if (share > 1.0f)
+            return dither >= share - 1.0f;
+        if (share <= 0.0f)
+            return !isMesh;
+        if (share >= 1.0f)
+            return isMesh;
+        return isMesh ? dither < share : dither >= share;
+    }
+
     // ── The solid fade (issue #2204) ─────────────────────────────────────────
     //
     // A stochastic fade drops a share of a plant's PIXELS and leaves a temporal
@@ -347,9 +374,23 @@ namespace OloEngine::FoliageLod
         return 0.5f + glm::mix(-kSweepReach, kSweepReach, meshShare) - coordinate;
     }
 
+    // What a middle mesh inside the near-to-middle band adds to its margin (#2093): it is on
+    // the far side of that band's line, where the near mesh is not.
+    inline constexpr f32 kSweepFarSide = 1000.0f;
+
+    // @brief What a draw of a SOLID layer carries as v_MeshCoverage, from the share LevelShare gave
+    // it and its vertex's height on the plane. Twin of foliageHandover.
+    [[nodiscard]] inline f32 SolidHandover(f32 levelShare, f32 coordinate)
+    {
+        const f32 margin = glm::clamp(SweepMargin(levelShare > 1.0f ? levelShare - 1.0f : levelShare, coordinate), -100.0f, 100.0f);
+        return levelShare > 1.0f ? kSweepFarSide + margin : margin;
+    }
+
     // @brief Does this draw keep the pixel whose margin it carries?
     [[nodiscard]] inline bool SweepKeep(bool isAuthoredMesh, f32 margin)
     {
+        if (margin > 0.5f * kSweepFarSide)
+            return margin - kSweepFarSide <= 0.5f + kSweepOverlap;
         return isAuthoredMesh ? margin >= 0.5f - kSweepOverlap : margin <= 0.5f + kSweepOverlap;
     }
 
@@ -369,9 +410,9 @@ namespace OloEngine::FoliageLod
     // authored-mesh coverage (#1533): MeshCoverageLod's far edge at its largest,
     // with the plant's spread offset at the top of its range and the receding
     // hysteresis shift. FoliageGPUCuller admits exactly the plants inside it into
-    // the mesh region, so a plant the region leaves out is one every mesh draw
-    // would have collapsed. Padded because the two sides measure in different
-    // spaces: terrain-local in the cull, render-relative in the vertex stage.
+    // a mesh level, so a plant the level leaves out is one every mesh draw
+    // would have collapsed. Padded because the two sides round differently: the cull
+    // measures from the terrain-local eye, the vertex stage render-relative.
     // 0 for a layer with no mesh band.
     [[nodiscard]] inline f32 MeshRegionReach(f32 bandStart, f32 bandEnd, f32 spread, f32 hysteresis)
     {
@@ -380,6 +421,19 @@ namespace OloEngine::FoliageLod
         const f32 end = glm::max(bandEnd, bandStart + 1e-3f);
         const f32 reach = end + (0.5f * glm::max(spread, 0.0f)) + (glm::max(bandStart, 0.0f) * glm::max(hysteresis, 0.0f));
         return (reach * 1.001f) + 0.05f;
+    }
+
+    // @brief The nearest a plant's root can be to the viewer and still have a pixel on the FAR
+    // side of a hand-over (#2092): the band's near edge with the spread at the bottom of its
+    // range and the approaching hysteresis shift, padded like MeshRegionReach. The cull
+    // leaves a plant nearer than this out of the coarser level's draw.
+    [[nodiscard]] inline f32 MeshRegionStart(f32 bandStart, f32 bandEnd, f32 spread, f32 hysteresis)
+    {
+        if (!(bandEnd > 0.0f))
+            return 0.0f;
+        const f32 start = glm::max(bandStart, 0.0f);
+        const f32 nearest = start - (0.5f * glm::max(spread, 0.0f)) - (start * glm::max(hysteresis, 0.0f));
+        return glm::max((nearest * 0.999f) - 0.05f, 0.0f);
     }
 
     // @brief Every authored density-LOD number, sanitised once so the shader
@@ -445,6 +499,30 @@ namespace OloEngine::FoliageLod
         return out;
     }
 
+    // @brief How much of a plant is drawn as it shrinks on the screen (#2093): 1 until it is
+    // within kScreenFade of the least height it is drawn at, 0 from there on. Twin of
+    // foliageScreenSizeAlpha.
+    //
+    // `reach` is how many metres away a plant one metre tall reaches that height, from
+    // ScreenReach; 0 = no limit. It multiplies the thinning alpha, so a plant that has shrunk away
+    // is dropped by the cull and dissolved by the draws exactly as a thinned one is. Under a solid
+    // fade it is a factor on the plant's size instead (foliagePlantFadeAt).
+    inline constexpr f32 kScreenFade = 0.7f;
+    [[nodiscard]] inline f32 ScreenSizeAlpha(f32 dist, f32 plantHeight, f32 reach)
+    {
+        if (!(reach > 0.0f))
+            return 1.0f;
+        const f32 gone = glm::max(reach * plantHeight, 1e-3f);
+        return 1.0f - glm::smoothstep(kScreenFade * gone, gone, dist);
+    }
+
+    // @brief `pixelScale` is how many pixels an object one metre tall covers one metre away
+    // (Renderer3D::GetCullPixelScale), 0 for a view where size does not depend on distance.
+    [[nodiscard]] inline f32 ScreenReach(f32 pixelScale, f32 minScreenHeight)
+    {
+        return pixelScale > 0.0f && minScreenHeight > 0.0f && std::isfinite(pixelScale) ? pixelScale / minScreenHeight : 0.0f;
+    }
+
     // @brief The per-instance density result at one distance: what to multiply
     // the plant's alpha by, and what to multiply its size by.
     struct InstanceDensity
@@ -459,7 +537,7 @@ namespace OloEngine::FoliageLod
     };
 
     // @brief Evaluate the density LOD for one plant. THE function both the
-    // vertex stages and FoliageInstanceCull.comp call — the cull drops a row
+    // vertex stages and FoliagePlantMark.comp call — the cull drops a row
     // exactly when this says Alpha is 0, so a plant the cull removed is one
     // the draw would have drawn fully transparent and never one that was still
     // visible.
@@ -493,5 +571,47 @@ namespace OloEngine::FoliageLod
         const f32 keep = params.Enabled ? DensityKeepFraction(dist, params.Start, params.End, params.MinFraction) : 1.0f;
         const f32 farShare = SolidFarShare(dist, fadeStart, viewDistance);
         return DensityInstanceAlpha(hash01, keep * farShare - width * (1.0f - farShare), width);
+    }
+
+    // @brief The share of a layer's ground cover its drawn plants still give at `dist`: thinning with
+    // its growth, the fade at the end of the layer, and the plants too small to draw. The
+    // canopy layer takes the rest (ForestCanopy::Parameters).
+    [[nodiscard]] inline f32 DrawnCover(const Params& lod, f32 fadeStart, f32 viewDistance, f32 minHeight, f32 maxHeight,
+                                        f32 reach, f32 dist)
+    {
+        f32 cover = 1.0f;
+        if (lod.SolidFade)
+        {
+            // The mean of size * size over the layer's hashes, times the growth, as SolidShare shrinks them.
+            constexpr i32 kHashes = 32;
+            f32 sum = 0.0f;
+            for (i32 i = 0; i < kHashes; ++i)
+            {
+                const f32 share = SolidShare(lod, (static_cast<f32>(i) + 0.5f) / static_cast<f32>(kHashes), dist, fadeStart, viewDistance);
+                sum += share * share;
+            }
+            const f32 grown = EvaluateDensity(lod, 0.0f, dist).ScaleCompensation;
+            cover = glm::min(sum / static_cast<f32>(kHashes) * grown * grown, 1.0f);
+        }
+        else if (lod.Enabled)
+        {
+            const f32 keep = DensityKeepFraction(dist, lod.Start, lod.End, lod.MinFraction);
+            const f32 grown = CoverageCompensation(keep, lod.FadeFraction, lod.MaxScale);
+            cover = glm::min(EffectiveKeepFraction(keep, lod.FadeFraction) * grown * grown, 1.0f);
+        }
+        if (!lod.SolidFade)
+            cover *= viewDistance > fadeStart ? 1.0f - glm::smoothstep(fadeStart, viewDistance, dist) : (dist < viewDistance ? 1.0f : 0.0f);
+        // Heights are uniform between the two, and a plant covers ground with the square of its own.
+        constexpr i32 kSteps = 6;
+        f32 drawn = 0.0f;
+        f32 all = 0.0f;
+        for (i32 i = 0; i < kSteps; ++i)
+        {
+            const f32 height = glm::mix(minHeight, maxHeight, (static_cast<f32>(i) + 0.5f) / static_cast<f32>(kSteps));
+            const f32 shown = ScreenSizeAlpha(dist, height, reach);
+            drawn += height * height * (lod.SolidFade ? shown * shown : shown);
+            all += height * height;
+        }
+        return all > 0.0f ? cover * drawn / all : cover;
     }
 } // namespace OloEngine::FoliageLod

@@ -44,6 +44,23 @@ Short optional playable onboarding, contextual advice and searchable in-game enc
 
 The tutorial, advisors and encyclopedia ([U-10](#u-10), [U-12](#u-12)) stay as optional help; a feature must not depend on them to be understood. Provenance: [owner decisions of 2026-12-22 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7948610341), item 3.
 
+## The goals of a new game
+
+A new game shows goals instead of a text about its first steps ([#2285](https://github.com/drsnuggles8/OloEngineBase/issues/2285), the owner's order of 2026-12-25). They say what to reach, never where to click, and one step opens after the other:
+
+| Step | Goals | Done when |
+|---|---|---|
+| 1 | Build a lift 0/1 | a lift stands |
+| 2 | Build a piste and open it 0/1, Test the lift and open it 0/1 | a piste and a lift are open |
+| 3 | Build a ticket office 0/1 | an office stands. Its work comes with the [lift tickets](../gameplay/ticket-types.md); until then it is a lesson in building |
+| 4 | Advance to the start of the season | the first ski season has begun |
+| 5 | Give your guests something to eat 0/1 (owner, 2026-12-26) | guests come past an open hut or restaurant and get home |
+
+- Nothing is locked. What was built before its step counts when the step opens.
+- Undoing, demolishing or closing sets a count back while its step lasts. A step that is over stays over, with one exception: without a lift there is nothing to test, so step 2 without a lift is step 1 again.
+- The title folds the list up and shows it again. A world that begins in its ski season has no goals.
+- `Kestrel::Goals` (`Source/Kestrel/Goals/`) keeps the step and whether the list is folded. Both are saved and neither is digested: no rule reads them. The card is `GoalsCard` ([game UI](../../../../docs/guides/kestrel-game-ui.md)).
+
 ## Validation and acceptance (proposed test focus)
 
 Test first-session comprehension, conflicting advisor priorities, warning suppression, override explanations and documentation consistency.

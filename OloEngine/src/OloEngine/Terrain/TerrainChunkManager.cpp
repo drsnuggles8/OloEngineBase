@@ -5,6 +5,7 @@
 #include "OloEngine/Renderer/Frustum.h"
 #include "OloEngine/Renderer/IndexBuffer.h"
 #include "OloEngine/Renderer/VertexBuffer.h"
+#include "OloEngine/Terrain/TerrainHorizonMesh.h"
 #include "OloEngine/Terrain/TerrainShadowLod.h"
 #include "OloEngine/Terrain/TerrainVertex.h"
 #include "OloEngine/Task/ParallelFor.h"
@@ -58,8 +59,8 @@ namespace OloEngine
         TessellationEnabled = false;
         m_NumChunksX = m_NumChunksZ = 1;
         m_Chunks.SetNum(1);
-        m_Chunks[0].BuildGeometry(data, 0, 0, 1, 1, extent.x, extent.y, heightScale);
-        m_Chunks[0].RefineHorizonEdge(tile, edgeMetres);
+        m_Chunks[0].SetHorizonMesh(TerrainHorizonMesh::Build(data, extent, heightScale, tile, edgeMetres,
+                                                             TerrainHorizonMesh::AllowedErrorMetres(tile, extent.x)));
         m_Chunks[0].UploadToGPU();
     }
 

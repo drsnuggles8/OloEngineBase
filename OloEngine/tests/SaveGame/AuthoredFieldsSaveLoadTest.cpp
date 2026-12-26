@@ -199,6 +199,7 @@ namespace OloEngine::Tests
         void Seed(FoliageComponent& c, int)
         {
             c.m_Layers.Emplace();
+            c.m_Layers.Last().Kinds.Emplace();
         }
 
         void Seed(IKTargetComponent& c, int)

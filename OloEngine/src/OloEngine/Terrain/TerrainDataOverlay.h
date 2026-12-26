@@ -7,6 +7,7 @@
 
 #include <glm/glm.hpp>
 
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -224,6 +225,9 @@ namespace OloEngine
     void HideTerrainOverlay(Scene& scene, Entity terrain);
 
     [[nodiscard]] bool IsTerrainOverlayShown(const Scene& scene, Entity terrain);
+
+    // The terrain `entity` is the overlay of, or nothing for any other entity.
+    [[nodiscard]] std::optional<Entity> TerrainOfOverlay(Scene& scene, Entity entity);
 
     // Keeps every shown overlay's projection box over its terrain's surface: when the
     // terrain's known height range leaves the box (heights that arrive after a placement

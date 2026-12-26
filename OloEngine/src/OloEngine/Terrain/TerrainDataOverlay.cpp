@@ -663,18 +663,23 @@ namespace OloEngine
         return FindOverlay(scene, terrain).has_value();
     }
 
+    std::optional<Entity> TerrainOfOverlay(Scene& scene, Entity entity)
+    {
+        if (!entity || entity.GetScene() != &scene || !entity.HasComponent<DecalComponent>() || !entity.HasComponent<TagComponent>() ||
+            entity.GetComponent<TagComponent>().Tag != kOverlayTag || !scene.IsRuntimeOwned(entity))
+            return std::nullopt;
+        const auto terrain = scene.TryGetEntityWithUUID(entity.GetParentUUID());
+        return terrain && terrain->HasComponent<TerrainComponent>() ? terrain : std::nullopt;
+    }
+
     void RefreshTerrainOverlays(Scene& scene)
     {
         auto overlays = scene.GetAllEntitiesWith<DecalComponent, TagComponent>();
         for (const auto handle : overlays)
         {
-            if (overlays.get<TagComponent>(handle).Tag != kOverlayTag)
-                continue;
             Entity overlay{ handle, &scene };
-            if (!scene.IsRuntimeOwned(overlay))
-                continue;
-            const auto terrain = scene.TryGetEntityWithUUID(overlay.GetParentUUID());
-            if (!terrain || !terrain->HasComponent<TerrainComponent>())
+            const auto terrain = TerrainOfOverlay(scene, overlay);
+            if (!terrain)
                 continue;
             const Ref<TerrainData>& data = terrain->GetComponent<TerrainComponent>().m_TerrainData;
             const f32 scale = terrain->GetComponent<TerrainComponent>().m_HeightScale;

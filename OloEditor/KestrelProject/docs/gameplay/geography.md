@@ -68,11 +68,43 @@ The far-field terrain of #1733 includes the horizon beyond the 10 km box, not on
 
 ### D-28
 
-**Disposition:** Accepted (owner decision, 2026-12-23).
+**Disposition:** Accepted (owner decision, 2026-12-23). The place is replaced by [D-32](#d-32) once #2301 is built; until then the game starts here.
 
 A new game starts higher up the mountain, where the first run opens in most winters, not on the valley floor. The start area is a level shelf at 1,543 m around (3545, −2805) metres, with a gentle first slope behind it and 300 m of mountain above. The climate and the [snow a run needs](snowpack.md#runs-need-snow) stay as they are. The exact spot, the clearing in the forest around it and the opening view, which looks out over the slope and down the valley, are proposals, judged at a playtest.
 
 Delivered by #2169 ([the first winter](../validation/first-winter.md)). Provenance: owner decision of 2026-12-23 in the #2169 work session, on the finding that a run on the valley floor never opens in 38% of winters.
+
+<a id="d-30"></a>
+
+### D-30
+
+**Disposition:** Accepted as a direction (owner decision, 2026-12-25). Growth is a later feature ([#2299](https://github.com/drsnuggles8/OloEngineBase/issues/2299)).
+
+**The village beside the resort.** The player builds everything in the resort, wherever they want: lifts, tickets, rental, ski school, restaurants, workshop. The village is not the player's. Guests on foot come from it. It grows by itself when the resort does well and can shrink after bad years. It may have wishes and complaints, such as noise and traffic. Villages stand where they really are on each map; today's houses are a guide for growth, not a rule.
+
+<a id="d-31"></a>
+
+### D-31
+
+**Disposition:** Accepted as a direction (owner decision, 2026-12-25). Later feature ([#2298](https://github.com/drsnuggles8/OloEngineBase/issues/2298)).
+
+**More arrival places.** Every map has roads in places that make sense, from real map data where possible. The player can unlock another arrival place. It needs a road connection, a road that is not too steep, and a height below about 1,650 m in the start valley. A second place brings new guests and can draw guests from another one. A place with nothing near it gets nobody. Kinds: coach stop, car park, later a railway station. Pointing at one shows a small box with limited information.
+
+<a id="d-32"></a>
+
+### D-32
+
+**Disposition:** Accepted (owner decision, 2026-12-25). Replaces the place in [D-28](#d-28); the snow problem behind D-28 stays and is solved through the first winter ([#2301](https://github.com/drsnuggles8/OloEngineBase/issues/2301)).
+
+**The start is where it is realistic.** A new game starts at the real main village on the valley floor, at about 1,000 m. If needed, the first winter is colder than usual, so the first run can open. Later winters are left to chance.
+
+<a id="d-33"></a>
+
+### D-33
+
+**Disposition:** Accepted as a direction (owner decision, 2026-12-25). Later feature ([#2302](https://github.com/drsnuggles8/OloEngineBase/issues/2302)).
+
+**Regions and valleys.** The player picks a region, then one of several valleys that play differently. The choice shows a short text and star ratings. Climate belongs to the valley. Mountains, villages and roads have their real names; the player names the resort, and no real resort name is suggested. In free play every valley is open from the start; scenarios are extra challenges in the same valleys. A playable valley at any spot in the mountains is a long-term goal.
 
 ## Validation and acceptance (proposed test focus)
 

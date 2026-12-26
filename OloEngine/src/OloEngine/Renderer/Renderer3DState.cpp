@@ -597,6 +597,15 @@ namespace OloEngine
         return s_Data.View.LODView;
     }
 
+    f32 Renderer3D::GetCullPixelScale()
+    {
+        const auto& view = s_Data.View;
+        if (std::abs(view.CullProjectionMatrix[3][3] - 1.0f) < 1e-5f)
+            return 0.0f;
+        const f32 scale = 0.5f * static_cast<f32>(view.LODView.ScreenHeight) / view.LODView.TanHalfFovY;
+        return std::isfinite(scale) ? scale : 0.0f;
+    }
+
     const glm::mat4& Renderer3D::GetCullProjectionMatrix()
     {
         return s_Data.View.CullProjectionMatrix;

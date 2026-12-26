@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>1 Enamel signs</title>
+<link rel="stylesheet" href="shared/base.css">
+<style>
+@font-face { font-family: Sign; font-weight: 500; src: url(fonts/barlow-semi-condensed/BarlowSemiCondensed-Medium.ttf); }
+@font-face { font-family: Sign; font-weight: 600; src: url(fonts/barlow-semi-condensed/BarlowSemiCondensed-SemiBold.ttf); }
+@font-face { font-family: Sign; font-weight: 700; src: url(fonts/barlow-semi-condensed/BarlowSemiCondensed-Bold.ttf); }
+:root { --blue: #123d78; --blue-up: #1c57a4; --blue-down: #0c2a55; --white: #f6f2e6; --ink: #12171d; --soft: #444c55; --red: #ae1f19; --yellow: #f2bb13; --green: #14603c; --off: #d3d0c4; --off-ink: #45494c; }
+#stage { font: 500 1.0625rem/1.28 Sign, sans-serif; color: var(--ink); }
+b, h1, h2, h3 { font-weight: 700; }
+small, .small { font-size: .95rem; }
+svg.ic { stroke-width: 2.3; }
+
+/* What a sign is painted with. A state changes the paint, never the shape alone. */
+.blue { --fill: var(--blue); --rim: #0a2447; --line: var(--white); color: var(--white); }
+.white { --fill: var(--white); --rim: var(--blue); --line: transparent; color: var(--ink); }
+.yellow { --fill: var(--yellow); --rim: #171310; --line: transparent; color: #171310; }
+.red { --fill: var(--red); --rim: #6e100c; --line: var(--white); color: #fff; }
+.green { --fill: var(--green); --rim: #0b3a24; --line: var(--white); color: #fff; }
+button.blue:hover, button.blue.hover { --fill: var(--blue-up); }
+button.white:hover, button.white.hover { --fill: #fff; --rim: var(--blue-up); --line: var(--blue-up); }
+button.yellow:hover, button.yellow.hover { --fill: #ffd34a; }
+button.blue:active, button.blue.press { --fill: var(--blue-down); }
+button.white:active, button.white.press { --fill: #dcd6c2; }
+button.yellow:active, button.yellow.press { --fill: #cf9c05; }
+button:active, .press { transform: translateY(2px); --drop: 1; }
+.cannot, button.cannot:hover { --fill: var(--off); --rim: #8b8d8c; --line: transparent; color: var(--off-ink); transform: none; }
+
+/* The top edge */
+.top { position: absolute; left: 20px; top: 16px; right: 20px; display: flex; align-items: flex-start; gap: 12px 10px; }
+.left { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; flex: 1 1 auto; }
+.clock { width: 88px; height: 88px; margin-right: -34px; z-index: 2; flex: none; }
+.when { padding: 10px 24px 11px 46px; display: flex; gap: 6px 26px; flex-wrap: wrap; align-items: center; }
+.when b { font-size: 1.3rem; line-height: 1.15; display: block; }
+.figure { padding: 9px 20px 10px; min-width: 6.4rem; }
+.figure small { color: var(--blue); font-weight: 600; display: block; line-height: 1.1; }
+.figure b { font-size: 1.55rem; line-height: 1.1; display: block; }
+.stars { display: flex; gap: 2px; align-items: center; }
+.stars svg { width: 1.15rem; height: 1.15rem; }
+.right { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; flex: none; }
+.speed { display: flex; align-items: center; gap: 5px; }
+.disc { width: 2.6rem; height: 2.6rem; display: grid; place-items: center; font-weight: 700; font-size: 1.2rem; flex: none; }
+.disc.on { width: 3.2rem; height: 3.2rem; font-size: 1.5rem; }
+.disc svg.ic { width: 1.2rem; height: 1.2rem; stroke-width: 3.4; }
+.advance { padding: 8px 30px 9px 16px; font-weight: 600; margin-left: 6px; }
+.alarm { display: flex; align-items: center; gap: 0; }
+.alarm .tri { width: 3.7rem; height: 3.3rem; display: grid; place-items: end center; font-weight: 700; font-size: 1.25rem; padding-bottom: .18rem; z-index: 1; margin-right: -14px; }
+.alarm .txt { padding: 7px 16px 8px 24px; font-weight: 600; }
+
+/* The signpost on the left edge */
+.post { position: absolute; left: 20px; top: var(--top); display: flex; flex-direction: column; gap: 7px; align-items: flex-start; }
+.post::before { content: ""; position: absolute; left: 17px; top: -22px; bottom: -30px; width: 13px; border-radius: 6px 6px 0 0; background: linear-gradient(90deg, #59636b, #dbe2e6 35%, #8c979f 70%, #4c555c); box-shadow: 2px 4px 7px #0005; }
+.arm { display: flex; align-items: center; gap: 9px; padding: 6px 28px 7px 12px; font-weight: 600; min-width: 8.6rem; transition: margin .12s; }
+.arm:hover, .arm.hover { margin-left: 8px; }
+.arm.on { margin-left: 14px; padding-right: 48px; }
+.arm svg.ic { width: 1.55rem; height: 1.55rem; }
+.post hr { border: 0; height: 9px; }
+
+/* Panels */
+.panel { padding: 0; }
+.board > .body { padding: 14px 20px 8px; }
+.board > .foot { padding: 6px 20px 22px; display: flex; gap: 12px; flex-wrap: wrap; justify-content: space-between; }
+.title { display: flex; align-items: center; gap: 14px; padding: 12px 16px 13px 20px; margin: 0 -14px; }
+.title h1 { font-size: 1.75rem; line-height: 1.05; }
+.title.high { padding-top: 26px; margin-top: -14px; }
+.title .badge { width: 3.3rem; height: 3.3rem; display: grid; place-items: center; color: var(--blue); flex: none; }
+.title .badge svg.ic { width: 2.1rem; height: 2.1rem; }
+.x { width: 2.3rem; height: 2.3rem; display: grid; place-items: center; flex: none; margin-left: auto; }
+.x svg.ic { width: 1.1rem; height: 1.1rem; stroke-width: 3; }
+.btn { padding: 8px 18px 9px; font-weight: 600; display: inline-flex; gap: 8px; align-items: center; }
+.btn svg.ic { width: 1.2rem; height: 1.2rem; }
+h2 { font-size: 1.2rem; line-height: 1.2; }
+.more { font-weight: 600; font-size: .95rem; }
+.rule { height: 3px; background: var(--blue); margin: 12px 0; }
+
+.lift { right: 34px; top: calc(var(--top) + 6px); width: 30rem; --max-w: 880px; }
+.lift .title { padding-left: 40px; margin-left: -34px; }
+.states { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.states > button { display: grid; justify-items: center; text-align: center; gap: 1px; padding: 0 2px; line-height: 1.15; }
+.states .sign { width: 3.5rem; height: 3.5rem; display: grid; place-items: center; margin-bottom: 4px; }
+.states .sign svg.ic { width: 1.8rem; height: 1.8rem; }
+.states button:not(.cannot):hover .sign { filter: brightness(1.18); }
+.states .now .sign { width: 4.1rem; height: 4.1rem; margin-top: -5px; margin-bottom: 1px; }
+.states .cannot { color: var(--soft); }
+.big { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 18px; font-size: 1.15rem; }
+.big b { font-size: 2.5rem; line-height: 1; }
+.big .late { color: var(--red); display: inline-flex; align-items: baseline; gap: 6px; }
+.crowd { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 0; margin: 8px 0 5px; }
+.crowd svg.man { width: .8rem; height: 1.9rem; }
+.crowd .limit { display: inline-flex; flex-direction: column; align-items: center; margin: 0 .3rem; }
+.crowd .limit > span { padding: 2px 9px 3px; font-weight: 700; font-size: .95rem; white-space: nowrap; }
+.crowd .limit i { width: 4px; height: .7rem; background: #59636b; }
+.mix { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; }
+.mix span { display: inline-flex; align-items: center; gap: 7px; }
+.mix i { width: 1.55rem; height: 1.55rem; border-radius: 50%; border: 2.5px solid #fff; outline: 2px solid currentColor; display: grid; place-items: center; font: 700 .9rem/1 Sign; }
+.why { margin: 12px 0 0; display: grid; gap: 9px; }
+.why p:first-child { padding-left: 2px; }
+.tip { padding: 9px 40px 10px 16px; line-height: 1.22; }
+.facts { display: flex; flex-wrap: wrap; gap: 10px 26px; margin-top: 13px; padding-top: 11px; border-top: 3px solid var(--blue); }
+.facts div small { display: block; color: var(--soft); line-height: 1.1; }
+.facts div b { font-size: 1.2rem; }
+
+.buildp { left: var(--side); top: calc(var(--top) + 4px); width: 30.5rem; --max-w: 700px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 14px; margin: 14px 0 -3px; }
+.tab { padding: 7px 16px 8px; font-weight: 600; }
+.tab.on { padding-bottom: 12px; margin-top: -4px; }
+.items { display: grid; gap: 10px; }
+.item { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 12px; align-items: center; padding: 10px 40px 11px 13px; width: 100%; }
+.item .pic { width: 3.1rem; height: 3.1rem; display: grid; place-items: center; }
+.item .pic svg.ic { width: 2rem; height: 2rem; }
+.item h2 { line-height: 1.1; }
+.item .cost { text-align: right; line-height: 1.15; }
+.item .cost b { font-size: 1.35rem; display: block; line-height: 1.1; }
+.item .no { display: flex; gap: 7px; align-items: center; font-weight: 700; color: #8d1610; }
+.item .no svg.ic { width: 1.2rem; height: 1.2rem; }
+.t-200 .item { grid-template-columns: auto 1fr; } .t-200 .item .cost { grid-column: 2; text-align: left; }
+.call { position: absolute; right: 26px; top: 41%; width: 25rem; max-width: calc(100% - var(--free) - 46px); padding: 13px 20px 14px 46px; }
+.call h2 { display: flex; gap: 8px; align-items: center; }
+.meas { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; flex-wrap: wrap; gap: 4px 26px; padding: 11px 26px 12px; width: max-content; max-width: calc(100% - var(--free) - 46px); }
+.build-foot { left: calc(var(--free) + (100% - var(--free)) / 2); }
+.meas small { display: block; line-height: 1.05; opacity: .92; } .meas b { font-size: 1.25rem; line-height: 1.15; }
+
+.fin { left: var(--side); top: calc(var(--top) + 4px); width: 66rem; --max-w: calc(100% - var(--side) - 30px); }
+.cols { display: flex; flex-wrap: wrap; gap: 16px 30px; align-items: flex-start; }
+.cols > div:first-child { flex: 1 1 33rem; } .cols > div:last-child { flex: 1 1 22rem; display: grid; gap: 13px; }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: right; font-weight: 600; color: var(--blue); padding: 0 0 4px 14px; vertical-align: bottom; } th:first-child { text-align: left; padding-left: 0; }
+td { text-align: right; padding: 3px 0 3px 14px; } td:first-child { text-align: left; padding-left: 0; }
+tr.sum td { font-weight: 700; border-top: 2px solid var(--ink); padding-bottom: 9px; }
+tr.sum:last-child td { padding-bottom: 2px; }
+.coins { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; }
+.coins .c { display: flex; flex-wrap: wrap; gap: 2px; } .coins .c i { width: .82rem; height: .82rem; border-radius: 50%; }
+.coins .in i { background: var(--green); } .coins .out i { border: .17rem solid var(--red); }
+.bars { display: flex; align-items: flex-end; gap: 3px; height: 108px; }
+.bars i { flex: 1; position: relative; display: block; background: var(--green); }
+.bars i.minus { background: none; border: 3px solid var(--red); }
+.ticket { padding: 11px 34px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.ticket .price { font-size: 2.6rem; font-weight: 700; line-height: 1; }
+.step { width: 2.5rem; height: 2.5rem; display: grid; place-items: center; } .step svg.ic { width: 1.3rem; height: 1.3rem; stroke-width: 3.4; }
+
+.probs { right: 34px; top: calc(var(--top) + 6px); width: 36rem; --max-w: 940px; }
+.prob { display: grid; grid-template-columns: 3.5rem 1fr auto; gap: 2px 13px; align-items: center; padding: 10px 0; border-top: 2px solid #b9b5a5; }
+.prob:first-child { border-top: 0; padding-top: 2px; }
+.prob .lvl { display: grid; justify-items: center; font-size: .92rem; font-weight: 600; line-height: 1.1; }
+.prob .lvl span { width: 2.7rem; height: 2.5rem; display: grid; place-items: center; font-weight: 700; font-size: 1.15rem; } .prob .lvl span.tri { place-items: end center; padding-bottom: .1rem; }
+.prob p { line-height: 1.22; } .prob p b { font-weight: 600; }
+.t-200 .prob { grid-template-columns: 3.7rem 1fr; } .t-200 .prob .go { grid-column: 2; justify-self: start; }
+.go { padding: 7px 26px 8px 14px; font-weight: 600; }
+
+.dim { position: absolute; inset: 0; z-index: 5; background: #0a121cb0; }
+.saves, .sheet { z-index: 6; }
+.saves { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 58rem; --max-w: calc(100% - 80px); max-height: calc(100% - 50px); }
+.field { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: center; margin-bottom: 7px; }
+.field label { font-weight: 700; font-size: 1.15rem; }
+.field input { flex: 1 1 20rem; min-width: 0; font: 600 1.15rem Sign; padding: 9px 13px 10px; border: 3px solid var(--blue); background: #fff; color: var(--ink); border-radius: 0; outline: 0; }
+.field input:focus { box-shadow: 0 0 0 3px var(--yellow); } .field input::selection { background: #bcd3f2; color: var(--ink); }
+.stub { display: grid; grid-template-columns: auto 1fr auto; align-items: stretch; margin-top: 9px; }
+.stub .main { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 9px 22px 10px 34px; }
+.stub img { width: 6.4rem; height: 3.6rem; object-fit: cover; border: 2px solid var(--ink); }
+.stub .del { padding: 0 28px 0 20px; display: grid; place-items: center; font-weight: 600; }
+.stub .void { color: #8d1610; font-weight: 600; }
+.t-200 .stub img { display: none; }
+
+.sheet { left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 26px 40px 34px; width: max-content; }
+.sheet .grid { display: grid; grid-template-columns: repeat(7, auto); gap: 22px 30px; align-items: center; justify-items: center; }
+.sheet .grid > b { justify-self: start; } .sheet .post { position: static; } .sheet .post::before { display: none; } .t-200 .sheet { zoom: .62; }
+.mark { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; }
+.mark .plate { padding: 6px 16px 7px; font-weight: 600; white-space: nowrap; line-height: 1.15; text-align: center; } .mark .plate b { display: block; }
+.mark .pole { width: 5px; height: 40px; background: linear-gradient(90deg, #cfd6da, #5a646c); }
+</style>
+<link rel="stylesheet" href="sketches.css">
+<script src="shared/data.js"></script>
+<script src="shared/icons.js"></script>
+<script src="shared/shapes.js"></script>
+<script src="sketches.js"></script>
+<script>
+(() => {
+  const D = window.DATA, S = window.SHAPES;
+  let id = 0, seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+  // Vitreous enamel on pressed steel: a shadow, the colour, a dark rim where the glaze thins, a
+  // painted line, and the light of the sky along the raised edge.
+  function enamel(shape, w, h, { rim = 3.5, line = 7, lineW = 2, screws = [], extra = "", shade = 0.17 } = {}) {
+    const k = `e${++id}`, d = shape(0);
+    const screw = ([x, y]) => `<g transform="translate(${x} ${y}) rotate(${Math.round(rnd() * 160)})"><circle r="5.4" fill="#0006"/><circle r="4.4" fill="#aeb6ba"/><circle r="3.2" cx="-.6" cy="-.8" fill="#dfe5e7"/><path d="M-3.6 0H3.6" stroke="#3c454b" stroke-width="1.5"/></g>`;
+    return `<defs><clipPath id="${k}"><path d="${d}"/></clipPath><linearGradient id="${k}g" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".34"/><stop offset=".2" stop-color="#fff" stop-opacity=".05"/><stop offset=".62" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="${shade}"/></linearGradient></defs>
+      <path d="${d}" fill="#081019" opacity=".42" style="transform:translate(1px,6px);filter:blur(5px)"/><path d="${d}" fill="#0b0f13" style="transform:translate(0,2px)"/>
+      <g clip-path="url(#${k})"><path d="${d}" style="fill:var(--fill)"/>${extra}
+      <path d="${d}" fill="none" stroke-width="${rim * 2}" style="stroke:var(--rim)"/>
+      ${line ? `<path d="${shape(line)}" fill="none" stroke-width="${lineW}" style="stroke:var(--line)"/>` : ""}
+      <path d="${d}" fill="url(#${k}g)"/><path d="${shape(1.2)}" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.3" stroke-dasharray="${w * 1.3} ${(w + h) * 4}"/></g>${screws.map(screw).join("")}`;
+  }
+  const corners = (w, h, m) => [[m, m], [w - m, m], [m, h - m], [w - m, h - m]];
+  const tip = (h) => Math.min(h * 0.42, 34);
+  // The red and white mark of a waymarked path, painted on the tip of the chosen arm.
+  const stripes = (w, h) => { const t = tip(h); return `<path d="M${w - t - 20} 0h9l${t} ${h / 2}-${t} ${h / 2}h-9l${t}-${h / 2}z" fill="#fff"/><path d="M${w - t - 11} 0h11l${t} ${h / 2}-${t} ${h / 2}h-11l${t}-${h / 2}z" fill="#b8231c"/>`; };
+
+  const frames = {
+    station: (w, h) => enamel(S.notched(w, h, 13), w, h, { line: 7 }),
+    plate: (w, h) => enamel(S.notched(w, h, 9), w, h, { line: 6.5 }),
+    board: (w, h) => enamel(S.notched(w, h, 28), w, h, { rim: 5, line: 0, shade: 0.06, screws: corners(w, h, 30).slice(2).map(([x, y]) => [x + (x < w / 2 ? 4 : -4), y + 9]) }),
+    titleLeft: (w, h) => enamel(S.arrowLeft(w, h, 30, 3), w, h, { line: 6.5, }),
+    arm: (w, h, el) => enamel(S.arrow(w, h, tip(h)), w, h, { rim: 2.6, line: 0, extra: el.classList.contains("on") ? stripes(w, h) : "" }),
+    item: (w, h, el) => enamel(S.arrow(w, h, 26), w, h, { rim: 3, line: 6, extra: el.classList.contains("on") ? stripes(w, h) : "" }),
+    tipsign: (w, h) => enamel(S.arrow(w, h, Math.min(28, h * 0.4)), w, h, { rim: 2.6, line: 0 }),
+    calls2: (w, h) => enamel(S.arrowLeft(w, h, 0.01, 4), w, h, { rim: 3, line: 5.5, lineW: 1.8 }),
+    calls: (w, h) => enamel(S.arrowLeft(w, h, 30, 3), w, h, { rim: 4, line: 0, screws: [[w - 14, 14], [w - 14, h - 14]] }),
+    disc: (w, h) => enamel(S.disc(w, h), w, h, { rim: 3, line: 5.5, lineW: 1.6 }),
+    ring: (w, h) => enamel(S.disc(w, h), w, h, { rim: 4, line: 0 }),
+    diamond: (w, h) => enamel(S.diamond(w, h, 5), w, h, { rim: 3.4, line: 0 }),
+    stop: (w, h) => enamel(S.disc(w, h), w, h, { rim: 1.5, line: 4.5, lineW: 1.8 }),
+    tri: (w, h) => enamel(S.triangle(w, h, 8), w, h, { rim: h > 46 ? 6 : 3, line: 0 }),
+    small: (w, h) => enamel(S.box(w, h, 4), w, h, { rim: 1.5, line: 0 }),
+    archtitle: (w, h) => enamel(S.arched(w, h, 14, 3), w, h, { line: 6.5 }),
+    btn: (w, h) => enamel(S.notched(w, h, 7), w, h, { rim: 2.8, line: 5, lineW: 1.4 }),
+    tab: (w, h) => enamel((i) => `M${i} ${h}V${16 + i * 0.4}A${16 - i * 0.6} ${16 - i * 0.6} 0 0 1 ${16 + i * 0.4} ${i}H${w - 16 - i * 0.4}A${16 - i * 0.6} ${16 - i * 0.6} 0 0 1 ${w - i} ${16 + i * 0.4}V${h}Z`, w, h, { rim: 3, line: 0 }),
+    // A pass as it comes off the roll: perforated ends, a line to tear along and the punched hole.
+    ticket: (w, h, el) => {
+      const r = 5, step = h / Math.max(3, Math.round(h / 15)), tear = +el.dataset.tear || 0;
+      let left = "", right = "";
+      for (let y = 0; y < h - 1; y += step) { right += `V${y + step / 2 - r}a${r} ${r} 0 0 0 0 ${2 * r}V${y + step}`; }
+      for (let y = h; y > 1; y -= step) left += `V${y - step / 2 + r}a${r} ${r} 0 0 0 0 ${-2 * r}V${y - step}`;
+      const d = `M0 0H${w}${right}H0${left}Z`;
+      const k = `t${++id}`;
+      return `<defs><mask id="${k}"><rect x="-20" y="-20" width="${w + 40}" height="${h + 50}" fill="#fff"/><circle cx="19" cy="${h / 2}" r="6.5" fill="#000"/></mask></defs>
+        <g mask="url(#${k})"><path d="${d}" fill="#081019" opacity=".35" style="transform:translate(1px,4px);filter:blur(3px)"/><path d="${d}" style="fill:var(--fill)"/>
+        <path d="${d}" fill="none" stroke="#0003"/><rect x="12" y="6" width="${w - 24}" height="${h - 12}" fill="none" stroke-width="1.6" style="stroke:var(--rim)"/>
+        ${tear ? `<path d="M${w - tear} 4V${h - 4}" stroke-width="2" stroke-dasharray="2 5" style="stroke:var(--rim)"/>` : ""}</g>`;
+    },
+    clock: (w) => {
+      const c = w / 2, hand = (a, l, t, b = 0.18) => `<path d="M0 ${l * b}V${-l}" stroke="#12171d" stroke-width="${t}" transform="translate(${c} ${c}) rotate(${a})"/>`;
+      const ticks = Array.from({ length: 60 }, (_, i) => `<path d="M0 ${-c + 9}v${i % 5 ? 3 : 8}" stroke="#12171d" stroke-width="${i % 5 ? 1.2 : 3.4}" transform="translate(${c} ${c}) rotate(${i * 6})"/>`).join("");
+      return `<g style="--fill:var(--white);--rim:var(--blue)">${enamel(S.disc(w, w), w, w, { rim: 5, line: 0 })}</g>${ticks}${hand((D.hour % 12) * 30 + D.minute / 2, c * 0.5, 6)}${hand(D.minute * 6, c * 0.74, 4.2)}<circle cx="${c}" cy="${c}" r="4.5" fill="#ae1f19"/>`;
+    },
+  };
+
+  const man = (red) => `<svg class="man" viewBox="0 0 14 30" fill="${red ? "#ae1f19" : "#12171d"}"><circle cx="7" cy="4" r="3.2"/><path d="M3.300 8.500h7.400l1.500 8.500-1.600.4-1-5V26H7.700v-7H6.300v7H4.400V12.400l-1 5L1.800 17z"/><path d="M.8 27h12.400v1.800H.8z"/></svg>`;
+  const star = (part) => `<svg viewBox="0 0 24 24"><defs><linearGradient id="s${Math.round(part * 100)}"><stop offset="${part}" stop-color="#123d78"/><stop offset="${part}" stop-color="#fff"/></linearGradient></defs><path d="${iconPath("star")}" fill="url(#s${Math.round(part * 100)})" stroke="#123d78" stroke-width="1.8"/></svg>`;
+
+  const hud = (screen) => `
+    <header class="top"><div class="left">
+      <div class="clock" data-f="clock"></div>
+      <div class="when blue" data-f="station" data-box="date and weather"><div><b class="num">${D.time}</b>${D.date}</div>
+        <div class="row" style="gap:11px">${icon(D.weather.kind.toLowerCase())}<div><div>${D.weather.kind} ${D.weather.degrees} °C, snow ${D.weather.snow} cm</div><div class="small">${D.weather.tomorrow}</div></div></div></div>
+      <button class="figure white" data-f="plate" data-go="finance" data-box="funds"><small>Funds</small><b class="num">${D.funds}<span class="trend">+1,340 today</span></b></button>
+      <button class="figure white" data-f="plate" data-box="guests"><small>Guests</small><b class="num">${D.guests}</b></button>
+      <button class="figure white" data-f="plate" data-box="rating"><small>Rating ${D.rating} / 5</small><span class="stars" style="margin-top:5px">${[0, 1, 2, 3, 4].map((i) => star(Math.max(0, Math.min(1, D.rating - i)))).join("")}</span></button>
+    </div><div class="right">
+      <div class="speed" data-box="speed"><button class="disc white" data-f="ring" title="Pause">${icon("pause")}</button>${[1, 2, 3, 4, 5].map((n) => `<button class="disc ${n === D.speed ? "blue on" : "white"}" data-f="${n === D.speed ? "disc" : "ring"}">${n}</button>`).join("")}<button class="advance white" data-f="tipsign">Advance</button></div>
+      ${screen === "problems" ? "" : `<button class="alarm" data-go="problems" data-box="problem sign"><span class="tri white" data-f="tri" style="--rim:var(--red)">${D.problems.length}</span><span class="txt white" data-f="plate">Problems</span></button>`}
+    </div></header>
+    <nav class="post" data-box="signpost">${D.tools.map((t) => `<button class="arm ${screen === t.id || (screen === "draw" && t.id === "build") ? "blue on" : "white"}" data-f="arm" data-go="${t.id === "build" ? "build" : "normal"}">${icon(t.icon)}${t.name}</button>`).join("")}<hr>${D.maps.map((t) => `<button class="arm yellow" data-f="arm">${icon(t.icon)}${t.name}</button>`).join("")}</nav>`;
+
+  const mark = (x, y, name, line, paint) => `<div class="mark" style="left:${(x / 19.2).toFixed(2)}%;top:${(y / 10.8).toFixed(2)}%"><div class="plate ${paint}" data-f="plate"><b>${name}</b>${line}</div><div class="pole"></div></div>`;
+  const close = `<button class="x white" data-f="ring" data-go="normal" title="Close (Esc)">${icon("close")}</button>`;
+
+  const screens = {
+    normal: () => mark(877, 505, "Lift #3", "! 112 waiting, 15 min", "red"),
+    lift: () => { const L = D.lift; return mark(1216, 700, L.name, "! 112 waiting, 15 min", "red") + `
+      <section class="panel board lift white" data-f="board" data-box="lift panel"><div class="head title blue" data-f="titleLeft"><span class="badge white" data-f="ring">${icon("chair")}</span><div><h1>${L.name}</h1>${L.type}</div>${close}</div>
+      <div class="body"><div class="states">${L.states.map((s) => `<button class="${s.state}" ${s.state === "cannot" ? "disabled" : ""}><span class="sign ${s.state === "cannot" ? "cannot" : s.id === "close" ? "red" : "green"}" data-f="${s.id === "test" ? "diamond" : "stop"}">${icon(s.icon)}</span><b>${s.name}</b><span class="small">${s.key || s.note}</span></button>`).join("")}</div>
+        <div class="rule"></div>
+        <div class="big"><span><b class="num">${L.waiting}</b> waiting</span><span class="late"><b class="num">${L.wait}</b> min, too long</span></div>
+        <div class="crowd">${man().repeat(L.atLimit / 4)}<span class="limit"><span class="blue" data-f="small">10 min</span><i></i></span>${man(1).repeat((L.waiting - L.atLimit) / 4)}</div>
+        <div class="small">One figure is 4 guests. Guests accept a wait of up to ${L.limit} min.</div>
+        <div class="mix">${L.skills.map(([n, c], i) => `<span><i style="background:${["#1553a8", "#ae1f19", "#12171d"][i]};color:${["#1553a8", "#ae1f19", "#12171d"][i]}"><em style="color:#fff;font-style:normal">${["B", "I", "E"][i]}</em></i>${c} ${n.toLowerCase()}</span>`).join("")}</div>
+        <div class="why"><p><b>Why:</b> ${L.why}</p><p class="tip yellow" data-f="tipsign"><b>Helps:</b> ${L.helps}</p></div>
+        <div class="facts"><div><small>Riders an hour</small><b class="num">${L.riders} of ${L.rated}</b></div><div><small>On their way</small><b class="num">${L.onWay}</b></div><div><small>Line</small><b class="num">${L.length} m, ${L.rise} m up</b></div></div></div>
+      <div class="foot"><button class="btn white" data-f="btn">Show details</button><button class="btn white" data-f="btn" style="--rim:var(--red);color:var(--red)">${icon("trash")}Demolish</button></div></section>`; },
+    build: (s) => { const B = D.build, V = s.valid ? B.good : B.bad; return `
+      <section class="panel board buildp white" data-f="board" data-box="build panel"><div class="head"><div class="title high blue" data-f="archtitle"><h1>Build</h1><span>Funds ${D.funds}</span>${close}</div>
+        <div class="tabs">${B.tabs.map((t, i) => `<button class="tab ${i ? "white" : "blue on"}" data-f="tab">${t}</button>`).join("")}</div><div class="rule" style="margin:0 14px"></div></div>
+      <div class="body"><div class="items">${B.rows.map((r) => `<button class="item ${r.cannot ? "cannot" : r.selected ? "blue on" : "white"}${r.id === "rope" ? " hover" : ""}" data-f="item" ${r.cannot ? "disabled" : ""}><span class="pic ${r.cannot ? "cannot" : "white"}" data-f="ring">${icon(r.icon)}</span><span><h2>${r.name}</h2>${r.cannot ? `<span class="no">${icon("no")}${r.cannot}</span>` : `<span class="small">${r.facts}</span>`}</span><span class="cost"><b class="num">${r.price}</b><span class="small">${r.rates}</span></span></button>`).join("")}</div></div>
+      <div class="foot" style="padding:10px 40px 22px"><span class="small">Choose, then click the bottom station on the map.</span></div></section>
+      <div class="call ${s.valid ? "white" : "white bad"}" data-f="calls" data-box="map sign" style="${s.valid ? "--rim:var(--green)" : "--rim:var(--red)"}"><h2 style="color:${s.valid ? "var(--green)" : "var(--red)"}">${icon(s.valid ? "check" : "warn")}${V.title}</h2>${s.valid ? "Steepest ground 48 %, a T-bar takes up to 60 %." : `${V.why} <b>${V.helps}</b>`}</div>
+      <div class="meas build-foot blue" data-f="station" data-box="measures">${[["Lift", "T-bar"], ...V.figures].map(([a, b]) => `<div><small>${a}</small><b class="num">${b}</b></div>`).join("")}</div>`; },
+    finance: () => { const F = D.finance, coin = (n) => "<i></i>".repeat(Math.round(n / 1000)), top = Math.max(...F.days); return `
+      <section class="panel board fin white" data-f="board" data-box="finance panel"><div class="head"><div class="title high blue" data-f="archtitle"><h1>Finance</h1>${close}</div>
+        <div class="tabs">${F.tabs.map((t, i) => `<button class="tab ${i ? "white" : "blue on"}" data-f="tab">${t}</button>`).join("")}</div><div class="rule" style="margin:0 14px"></div></div>
+      <div class="body" style="padding-bottom:24px"><h2 style="font-size:1.4rem">${F.headline}</h2><p style="margin:3px 0 14px">${F.text.join("<br>")}</p>
+        <div class="cols"><div><table><tr><th></th>${F.columns.map((c) => `<th>${c}</th>`).join("")}</tr>${F.lines.map((l) => `<tr class="${l[4] || ""}">${l.slice(0, 4).map((c, i) => `<td class="${i ? "num" : ""}">${c}</td>`).join("")}</tr>`).join("")}</table></div>
+        <div><div><h3>This month</h3><div class="coins"><span>Income</span><span class="c in">${coin(F.income)}</span><b class="num">35,080</b><span>Costs</span><span class="c out">${coin(F.costs)}</span><b class="num">-16,320</b></div><div class="small" style="margin-top:5px">One coin is 1,000.</div></div>
+          <div><h3>Result per day, 1 to 14 January</h3><div class="bars" style="margin-top:6px">${F.days.map((d, i) => `<i class="${d < 0 ? "minus" : ""}" style="height:${Math.max(5, (Math.abs(d) / top) * 76)}px;margin-bottom:${d < 0 ? 4 : 24}px" title="${i + 1} January: ${d}"></i>`).join("")}</div><div class="small">Below the line: 11 January, -640, a storm day.</div></div>
+          <div class="ticket white" data-f="ticket" style="--fill:#ffe9a8;--rim:#7a5200"><div><b>${F.pass.name}</b><div class="small">${F.pass.usual}<br>${F.pass.sold}</div></div><span class="row" style="gap:12px;margin-left:auto"><button class="step white" data-f="ring">${icon("minus")}</button><span class="price num">${F.pass.price}</span><button class="step white" data-f="ring">${icon("plus")}</button></span></div></div></div></div></section>`; },
+    problems: () => mark(905, 905, "3", "Lift #3", "yellow") + mark(1130, 420, "4", "Panorama", "yellow") + mark(1010, 660, "1", "Larch Meadow", "red") + `
+      <section class="panel board probs white" data-f="board" data-box="problem list"><div class="head title high blue" data-f="archtitle"><span class="tri white" data-f="tri" style="--rim:var(--red);width:3.5rem;height:3.1rem;display:grid;place-items:end center;font-weight:700;font-size:1.2rem;color:var(--ink)">${D.problems.length}</span><div><h1>Problems</h1>The worst first</div>${close}</div>
+      <div class="body" style="padding-bottom:22px">${D.problems.map((p, i) => `<div class="prob"><div class="lvl"><span class="${p.level === 3 ? "tri red" : p.level === 2 ? "yellow" : "white"}" data-f="${["", "ring", "diamond", "tri"][p.level]}" ${p.level === 3 ? 'style="--rim:#6e100c"' : ""}>${i + 1}</span>${D.levels[p.level]}</div><div><h2>${p.what}</h2><p>${p.why}</p><p><b>Helps:</b> ${p.helps}</p></div><button class="go ${i === 2 ? "blue hover" : "white"}" data-f="tipsign" ${i === 2 ? 'data-go="lift"' : ""}>Show</button></div>`).join("")}</div></section>`,
+    save: () => { const V = D.save; return `<div class="dim"></div>
+      <section class="panel board saves white" data-f="board" data-box="save panel"><div class="head title high blue" data-f="archtitle"><h1>Save and load</h1>${close}</div>
+      <div class="body" style="padding-bottom:24px"><div class="field"><label for="n">Name</label><input id="n" value="${V.name}"><button class="btn blue" data-f="btn">${icon("save")}Save</button></div><p class="small">${V.note}</p>
+        ${V.groups.map((g) => `<h2 style="margin-top:14px">${g.resort}</h2>${g.saves.map((x, i) => `<div class="stub ${x.bad ? "cannot" : ""}"><div class="main white" data-f="ticket" style="grid-column:1/3;${x.bad ? "--fill:var(--off);--rim:#777" : "--fill:#fffdf5"}"><img src="img/bg-${x.img}.jpg" alt=""><div><h2>${x.label}</h2>${x.detail}${x.bad ? `<div class="void">${x.bad}</div>` : ""}</div>${x.bad ? "" : `<button class="btn ${i === 1 ? "blue hover" : "white"}" data-f="btn">Load</button>`}</div><button class="del white" data-f="ticket" style="--rim:var(--red);color:var(--red);cursor:pointer">Delete</button></div>`).join("")}`).join("")}</div></section>`; },
+    states: () => { const cols = [["Normal", ""], ["Pointed at", "hover"], ["Pressed", "press"], ["Chosen", "on"], ["Not possible", "cannot"], ["Warning", "warnst"]];
+      const row = (n, f) => `<b>${n}</b>` + cols.map(([, c]) => `<span>${f(c)}</span>`).join("");
+      const paint = (c, base) => (c === "on" ? "blue on" : c === "cannot" ? "cannot" : c === "warnst" ? "red" : `${base} ${c}`);
+      return `<div class="dim" style="background:#0a121c70"></div><section class="panel sheet white" data-f="board"><div class="grid"><span></span>${cols.map(([n]) => `<b>${n}</b>`).join("")}
+        ${row("Tool", (c) => `<button class="arm ${paint(c, "white")}" data-f="arm">${icon(c === "warnst" ? "warn" : c === "cannot" ? "no" : "build")}Build</button>`)}
+        ${row("Map", (c) => `<button class="arm ${paint(c, "yellow")}" data-f="arm">${icon(c === "warnst" ? "warn" : c === "cannot" ? "no" : "slope")}Slope</button>`)}
+        ${row("Button", (c) => `<button class="btn ${paint(c, "white")}" data-f="btn">${c === "warnst" ? icon("warn") : ""}${c === "cannot" ? icon("no") : ""}Open</button>`)}
+        ${row("Main button", (c) => `<button class="btn ${paint(c, "blue")}" data-f="btn">${c === "warnst" ? icon("warn") : ""}${c === "cannot" ? icon("no") : ""}Save</button>`)}
+        ${row("Speed", (c) => `<button class="disc ${paint(c, "white")}" data-f="${c === "on" ? "disc" : c === "warnst" ? "stop" : "ring"}" style="margin:auto">${c === "warnst" ? icon("pause") : "3"}</button>`)}
+        </div></section>`; },
+  };
+  const K = window.SKETCH({ D, mark, close, S });
+  Object.assign(screens, K.screens);
+  const backs = { ...K.backs, normal: "offices", lift: "line", build: "slope", finance: "ticket", problems: "strategy", save: "ticket", states: "snow" };
+
+  window.DESIGN = {
+    more: `<span class="yellow" data-f="small" style="display:block;padding:4px 14px 5px">More below</span>`,
+    fonts: ["500 16px Sign", "600 16px Sign", "700 16px Sign"], frames,
+    render: (s) => `<img class="bg" src="img/${s.screen === "map" ? "panorama" : "bg-" + backs[s.screen]}.jpg" alt=""><svg class="world" viewBox="0 0 1920 1080"></svg>${s.screen === "states" || s.screen === "map" ? "" : s.screen === "advance" ? hud(s.screen).replace("Sat 14 Jan 1956", "Wed 1 Nov 1950").replace("Clear -6 °C, snow 84 cm", "Cloudy 3 °C, no snow").replace("Tomorrow 57 % wet, -13 to -2 °C", "Tomorrow dry, 0 to 7 °C").replace(`<span class="trend">+1,340 today`, `<span class="trend" style="color:var(--red)">-40 today`).replace(">742<", ">0<") : hud(s.screen)}${screens[s.screen](s)}`,
+    after(s) {
+      const q = (x) => document.querySelector(x), stage = q("#stage"), top = q(".top"), post = q(".post");
+      if (K.world[s.screen]) q("svg.world").innerHTML = K.world[s.screen]();
+      if (!top) return;
+      const below = Math.max(q(".left").offsetHeight, q(".right").offsetHeight) + 16;
+      const set = (k, v) => { if (stage.style.getPropertyValue(k) !== v) { stage.style.setProperty(k, v); return true; } return false; };
+      const changed = [set("--top", `${below + 24}px`), set("--side", `${post.offsetWidth + 20 + 18}px`), set("--max-h", `${stage.offsetHeight - below - 24 - 26}px`)];
+      const panel = q(".buildp");
+      if (panel && set("--free", `${panel.offsetLeft + panel.offsetWidth}px`)) changed.push(true);
+      if (changed.some(Boolean)) { requestAnimationFrame(() => window.dispatchEvent(new Event("frames"))); return; }
+      if (s.screen === "build") {
+        const good = s.valid, c = good ? "#14603c" : "#ae1f19", at = [1262, 556], call = q(".call"), k = 1920 / stage.offsetWidth;
+        const tower = (f) => { const x = 1100 + 315 * f, y = 890 - 645 * f; return `<path d="M${x - 9} ${y}h18M${x} ${y}v-14" stroke="#fff" stroke-width="7"/><path d="M${x - 9} ${y}h18M${x} ${y}v-14" stroke="#12171d" stroke-width="3"/>`; };
+        q("svg.world").innerHTML = `<path d="M1100 890L1415 245" stroke="#fff" stroke-width="11"/><path d="M1100 890L1415 245" stroke="${good ? c : "#12171d"}" stroke-width="5" ${good ? "" : 'stroke-dasharray="16 9"'}/>${good ? "" : `<path d="M1231 621L1295 490" stroke="#fff" stroke-width="19"/><path d="M1231 621L1295 490" stroke="${c}" stroke-width="12"/>`}
+          ${[0.17, 0.34, 0.5, 0.67, 0.84].map(tower).join("")}<circle cx="1100" cy="890" r="15" fill="#fff" stroke="#12171d" stroke-width="5"/><circle cx="1415" cy="245" r="15" fill="#fff" stroke="#12171d" stroke-width="5"/>
+          <path d="M${at[0] + 14} ${at[1]}L${(call.offsetLeft + 6) * k} ${(call.offsetTop + call.offsetHeight / 2) * k}" stroke="#fff" stroke-width="8"/><path d="M${at[0] + 14} ${at[1]}L${(call.offsetLeft + 6) * k} ${(call.offsetTop + call.offsetHeight / 2) * k}" stroke="${c}" stroke-width="4"/>`;
+      }
+    },
+  };
+})();
+</script>
+<script src="shared/stage.js"></script>
+</head>
+<body></body>
+</html>
