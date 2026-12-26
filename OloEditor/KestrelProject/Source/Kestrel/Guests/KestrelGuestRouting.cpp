@@ -162,20 +162,32 @@ namespace Kestrel::Guests
             return state;
         }
 
-        // The node an open restaurant or hut stands for: its nearest open one.
+        // The nodes within walking distance that `open` admits, the nearest first. Ties use the first node ID.
         template<typename IsOpen>
-        std::optional<u64> StopOf(const Scene& scene, const PisteNetwork::Network& network, const Construction::Record& record, IsOpen&& open)
+        std::vector<std::pair<u64, f64>> StopsAround(const PisteNetwork::Network& network, f64 x, f64 z, IsOpen&& open)
         {
-            if (!record.Present || record.Kind != Construction::Kind::Building || !ServesFood(record.Definition.ToView()))
-                return std::nullopt;
-            if (const auto gate = Construction::QueryAvailability(scene, record.Id); !gate || !gate->AllowsPassengerRevenue())
-                return std::nullopt;
-            const auto nearest = NearestStop(network, record.Center.x, record.Center.z, open);
-            return nearest ? std::optional(nearest->first) : std::nullopt;
+            std::vector<std::pair<u64, f64>> stops;
+            for (const auto& [id, node] : network.GetNodes())
+            {
+                if (const f64 distance = SquaredMetres(node, x, z); distance <= kSquaredWalk && open(PisteNetwork::ElementKind::Node, id))
+                    stops.emplace_back(id, distance);
+            }
+            std::ranges::sort(stops, [](const auto& a, const auto& b)
+                              { return a.second != b.second ? a.second < b.second : a.first < b.first; });
+            return stops;
         }
 
-        // Associate a green facility with its nearest open network node. Ties use the first node ID.
-        // Several can share a node: guests take a seat in the first that has one (#2318).
+        bool IsOpenKitchen(const Scene& scene, const Construction::Record& record)
+        {
+            if (!record.Present || record.Kind != Construction::Kind::Building || !ServesFood(record.Definition.ToView()))
+                return false;
+            const auto gate = Construction::QueryAvailability(scene, record.Id);
+            return gate && gate->AllowsPassengerRevenue();
+        }
+
+        // A green facility serves every open network node within walking distance: two lifts side by
+        // side share the hut between them. Several can share a node, too: guests take a seat in the
+        // first that has one (#2318).
         template<typename IsOpen>
         void LocateServices(const Scene& scene, const PisteNetwork::Network& network, RoutingCache& cache, IsOpen&& open)
         {
@@ -183,23 +195,27 @@ namespace Kestrel::Guests
             if (!site)
                 return;
             const auto content = Content::ForScene(scene);
+            const i32 nodes = cache.NodeIds.Num();
             for (const auto& record : site->Records)
             {
-                const auto node = StopOf(scene, network, record, open);
-                const u32 stop = node ? NodeIndex(cache, *node) : kUnreachable;
-                if (stop == kUnreachable)
+                if (!IsOpenKitchen(scene, record))
                     continue;
                 const auto* definition = content ? content->Find(record.Definition.ToView()) : nullptr;
                 const auto seats = [&](std::string_view field)
                 { return static_cast<u32>(definition ? definition->GetInteger(field).value_or(0) : 0); };
-                cache.SeatStops.Add({ record.Id, stop, seats("SeatsInside"), seats("SeatsTerrace") });
-                const i32 nodes = cache.NodeIds.Num();
-                if (cache.Service.IsEmpty())
-                    cache.Service.SetNum(nodes * static_cast<i32>(kTiers));
-                for (i32 i = static_cast<i32>(stop); i < nodes * static_cast<i32>(kTiers); i += nodes)
+                for (const auto& [id, distance] : StopsAround(network, record.Center.x, record.Center.z, open))
                 {
-                    if (cache.Service[i].Building == 0)
-                        cache.Service[i] = { record.Id, stop, 0, kUnreachable };
+                    const u32 stop = NodeIndex(cache, id);
+                    if (stop == kUnreachable)
+                        continue;
+                    cache.SeatStops.Add({ record.Id, stop, seats("SeatsInside"), seats("SeatsTerrace") });
+                    if (cache.Service.IsEmpty())
+                        cache.Service.SetNum(nodes * static_cast<i32>(kTiers));
+                    for (i32 i = static_cast<i32>(stop); i < nodes * static_cast<i32>(kTiers); i += nodes)
+                    {
+                        if (cache.Service[i].Building == 0)
+                            cache.Service[i] = { record.Id, stop, 0, kUnreachable };
+                    }
                 }
             }
         }
@@ -674,15 +690,23 @@ namespace Kestrel::Guests
         const auto availability = PisteNetwork::MakeAvailabilitySnapshot(scene, *network);
         const auto isOpen = [&](PisteNetwork::ElementKind kind, u64 id)
         { return availability(kind, id).State == PisteNetwork::Availability::Open; };
-        const auto open = NearestStop(*network, x, z, isOpen);
-        const auto stop = open ? open : NearestStop(*network, x, z, [](PisteNetwork::ElementKind, u64)
-                                                    { return true; });
-        if (!stop)
-            return {};
-        // A building serves its nearest open stop only (LocateServices), so another
-        // stop with a way home does not help one whose nearest is a dead end.
-        const FoodStopState state = open ? WaysAt(scene, *network, stop->first, isOpen) : FoodStopState::Closed;
-        return { stop->first, state, static_cast<f32>(std::sqrt(stop->second)) };
+        const auto answer = [](u64 node, FoodStopState state, f64 squared)
+        { return FoodStop{ node, state, static_cast<f32>(std::sqrt(squared)) }; };
+        // A building serves every open stop around it (LocateServices): one that works is enough.
+        std::optional<FoodStop> nearest;
+        for (const auto& [node, squared] : StopsAround(*network, x, z, isOpen))
+        {
+            const FoodStop stop = answer(node, WaysAt(scene, *network, node, isOpen), squared);
+            if (stop.State == FoodStopState::Open)
+                return stop;
+            if (!nearest)
+                nearest = stop;
+        }
+        if (nearest)
+            return *nearest;
+        const auto closed = NearestStop(*network, x, z, [](PisteNetwork::ElementKind, u64)
+                                        { return true; });
+        return closed ? answer(closed->first, FoodStopState::Closed, closed->second) : FoodStop{};
     }
 
     std::string Describe(FoodStopState state, f32 metres)
