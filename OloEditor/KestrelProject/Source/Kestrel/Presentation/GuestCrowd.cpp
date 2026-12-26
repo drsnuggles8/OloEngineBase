@@ -601,11 +601,12 @@ namespace Kestrel::GuestCrowd
         // Standing about while it decides, with something to do now and then, in real time.
         // At the watch speed that is the world's own time, and nothing is begun that it could
         // not finish before it sets off.
-        void PassTheTime(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out)
+        // Watched, nothing is begun before `from` or that would not be over by `until`.
+        void PassTheTime(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, f64 from, f64 until, Proxy& out)
         {
             LiftBoarding::Moment moment;
             if (world.Watching)
-                LiftBoarding::PassTheTime(guest.Id, now, moment, static_cast<f64>(guest.Since), static_cast<f64>(guest.WakeAt));
+                LiftBoarding::PassTheTime(guest.Id, now, moment, from, until);
             else
                 LiftBoarding::PassTheTime(guest.Id, animation, moment);
             Pose(moment, animation, guest.Id, out);
@@ -2696,13 +2697,14 @@ namespace Kestrel::GuestCrowd
                         return true;
                     }
                 }
+                f64 from = static_cast<f64>(guest.Since), until = static_cast<f64>(guest.WakeAt);
                 // Watched, a run ends and begins within reach of the node (WithinReach). Whoever stops for longer
                 // goes on from there to its own place, and is back when it sets off: else they all stand in a ring.
                 if (world.Watching && (guest.Day.Standing == Guests::Halt::Looking || guest.Day.Standing == Guests::Halt::Queue))
                 {
                     constexpr f64 kAsideSpeed = 1.5; // metres a second
                     const Stand edge = WithinReach(world, guest.Where, *stand);
-                    const f64 since = static_cast<f64>(guest.Since), until = static_cast<f64>(guest.WakeAt);
+                    const f64 since = from;
                     const f64 takes = std::min(static_cast<f64>(glm::distance(edge.Position, stand->Position)) / kAsideSpeed, 0.4 * (until - since));
                     const bool byRun = passage.From != LookAhead::Came::Lift && passage.From != LookAhead::Came::Other && passage.From != LookAhead::Came::Walked;
                     if (takes > 0.0 && until - now < takes)
@@ -2715,10 +2717,13 @@ namespace Kestrel::GuestCrowd
                         Glide(SnowBy(world, guest.Where), edge, *stand, static_cast<f32>(std::max(now - since, 0.0) / takes), animation, guest.Id, out);
                         return true;
                     }
+                    from += passage.From == LookAhead::Came::Lift ? static_cast<f64>(LiftBoarding::kSettleSeconds) : byRun ? takes
+                                                                                                                           : 0.0;
+                    until -= takes;
                 }
                 Standing(stand->Position, stand->Yaw, animation, guest.Id, out);
                 OnSnow(SnowBy(world, guest.Where).Normal(out.Position), out);
-                PassTheTime(guest, world, now, animation, out);
+                PassTheTime(guest, world, now, animation, from, until, out);
                 return true;
             }
             case Guests::Activity::Skiing:
