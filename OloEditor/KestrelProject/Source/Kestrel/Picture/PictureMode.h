@@ -13,6 +13,7 @@
 
 #include "Kestrel/Picture/PictureCamera.h"
 #include "Kestrel/Picture/PictureFiles.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Containers/String.h"
@@ -26,6 +27,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace OloEngine
@@ -58,6 +60,10 @@ namespace Kestrel::Picture
         Count
     };
     [[nodiscard]] const char* SubjectLabel(Subject subject);
+
+    // The names of what the game draws on the mountain to work with: the map overlay and the build
+    // tools' marks. No picture shows them, and nothing does while the interface is hidden (#2347).
+    [[nodiscard]] std::span<const std::string_view> WorkingMarks();
 
     // Someone or something the camera can follow, as it is drawn this frame.
     struct Target
@@ -102,6 +108,8 @@ namespace Kestrel::Picture
         // ends, so a recording has a clean beginning and end.
         static constexpr f32 kHoldSeconds = 3.0f;
         static constexpr i32 kMaxFlightPoints = 32;
+        // A frame longer than this (a window dragged, a view created) moves the camera no further.
+        static constexpr f32 kLongestMove = 0.1f;
 
         struct Folders
         {
@@ -126,7 +134,8 @@ namespace Kestrel::Picture
             return m_Scene != nullptr;
         }
 
-        // Once after every drawn frame, with the real seconds since the last one.
+        // Once after every drawn frame, with the real seconds since the last one. A film goes by
+        // them, however slowly the frames come; what the player moves goes by kLongestMove at most.
         void Update(const CameraInput& input, f32 seconds);
         // The frame hook (GuestCrowd's), after the skiers and chairs of this frame are placed and
         // before it is drawn: a camera that follows one is exactly at it.
@@ -234,9 +243,13 @@ namespace Kestrel::Picture
         void FollowTarget();
         void WriteFinishedPicture();
         void PollWriting();
-        [[nodiscard]] bool SubmitSpeed(u32 speed) const;
+        [[nodiscard]] bool BorrowSpeed(u32 speed) const;
         void RestoreSpeed();
-        void WritePlacesFile();
+        // The places in the file. False when there are none: no file, or one that cannot be read,
+        // which is set aside.
+        [[nodiscard]] bool ReadPlacesFile(OloEngine::TArray<SavedPlace>& out, u32& outSkipped);
+        // False when a new place found no room.
+        bool EditPlaces(const PlaceEdit& edit);
         [[nodiscard]] OloEngine::TArray<i32> PlacesOfThisMap() const;
 
         OloEngine::Scene* m_Scene = nullptr;
@@ -255,7 +268,7 @@ namespace Kestrel::Picture
         bool m_Running = false;
         bool m_SpeedChanged = false;
         u32 m_SpeedBefore = 0;
-        u32 m_LastRunningBefore = 0;
+        ClockStopReport m_StopBefore; // the clock's last stop when the speed was borrowed
 
         Shot m_Shot = Shot::None;
         f32 m_ShotSeconds = 0.0f;
@@ -273,5 +286,8 @@ namespace Kestrel::Picture
         OloEngine::Tasks::TTask<void> m_WriteTask;
 
         OloEngine::TArray<SavedPlace> m_Places; // of every map
+        // What is not in the file yet, because it could not be written, and the file it is for.
+        OloEngine::TArray<PlaceEdit> m_UnwrittenEdits;
+        std::filesystem::path m_UnwrittenFor;
     };
 } // namespace Kestrel::Picture

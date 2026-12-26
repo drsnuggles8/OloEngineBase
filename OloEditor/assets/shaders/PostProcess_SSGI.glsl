@@ -279,7 +279,8 @@ void main()
 
     // An UNLIT pixel (grid, light billboards) took no ambient in the lighting
     // pass, so there is no ladder here for the trace to replace (issue #1336).
-    if (oloGBufferFlagsAreUnlit(oloDecodeGBufferFlags(texelFetch(u_GBufferEmissive, centerTexel, 0).a)))
+    int gbFlags = oloDecodeGBufferFlags(texelFetch(u_GBufferEmissive, centerTexel, 0).a);
+    if (oloGBufferFlagsAreUnlit(gbFlags))
     {
         o_Color = vec4(0.0, 0.0, 0.0, viewDepth);
         return;
@@ -306,7 +307,7 @@ void main()
     // The surface DeferredLighting shaded: roughness floored as it is read,
     // then the weather wetness on albedo and roughness, in that order.
     float roughness = max(gN.z, MIN_ROUGHNESS);
-    atmosphereApplyWetness(albedo, roughness, Nworld);
+    atmosphereApplyWetness(albedo, roughness, Nworld, oloGBufferFlagsWetShine(gbFlags));
     float screenAO = 1.0;
     if (u_ScreenAOParams.x > 0.5)
         screenAO = oloScreenSpaceAOVisibility(

@@ -143,7 +143,8 @@ namespace OloEngine
         }
     } // namespace
 
-    bool WritePng(const std::filesystem::path& file, const u32 width, const u32 height, const std::span<const u8> rgb, std::string& outReason)
+    bool WritePng(const std::filesystem::path& file, const u32 width, const u32 height, const std::span<const u8> rgb, std::string& outReason,
+                  const PngExisting existing)
     {
         const sizet rowBytes = static_cast<sizet>(width) * kPngPixelBytes;
         if (width == 0 || height == 0 || width > kPngMaxWidth || height > 0x7FFF'FFFFu || rgb.size() != rowBytes * height)
@@ -153,6 +154,7 @@ namespace OloEngine
         }
         AtomicWriteOptions options;
         options.CreateParentDirectories = true;
+        options.KeepExisting = existing == PngExisting::Keep;
         bool compressed = true;
         const auto write = [&](std::ostream& out)
         {

@@ -176,6 +176,15 @@ namespace Kestrel.UI
             hud.LookAt(new Vector3(x, y, z), distance);
         }
 
+        /// <summary>Plans a rope tow (0) or a single chairlift (1) between two absolute places after the stage is set.</summary>
+        public static void PlanLift(int chair, float bottomX, float bottomZ, float topX, float topZ)
+        {
+            KestrelHud hud = new SceneLookup().Find("Kestrel HUD")?.As<KestrelHud>();
+            if (hud == null)
+                throw new InvalidOperationException("Kestrel HUD script not found");
+            hud.PlanLift(chair != 0 ? "kestrel.lift.single_chair" : "kestrel.lift.rope_tow", new Vector2(bottomX, bottomZ), new Vector2(topX, topZ));
+        }
+
         /// <summary>Helper invoked by the visual evidence test after the stage settled: throws when the
         /// open panels are not the ones the stage asked for.</summary>
         public static void AssertVisualStageReady(int stage)
@@ -218,7 +227,8 @@ namespace Kestrel.UI
                 36 => "menu=True lift=False research=False finance=False resort=False advance=False overlay=None",
                 37 => "menu=False lift=True research=False finance=False resort=False advance=False overlay=None",
                 38 => "menu=False lift=False research=False finance=False resort=False problems=True advance=False overlay=None",
-                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-26 and 30-39; the pause menu is the app shell's (#1759)")
+                int season when season == 27 || season == 28 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None season",
+                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-28 and 30-39; the pause menu is the app shell's (#1759)")
             };
             if (stage == 4 && !hud.ShowsGroomingOrder())
                 throw new InvalidOperationException("The selected piste has no grooming control or shift report");

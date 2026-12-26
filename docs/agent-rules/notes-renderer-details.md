@@ -1230,9 +1230,11 @@ Found on #1231 (skin material kind + profile).
 ## The G-Buffer flags lane
 
 RT2 alpha is an integer carried in RGBA16F. Bit 0 marks unlit, bits 1–2 select the kind,
-and bits 3–6 hold the profile slot. Clamp kind and slot before encoding. All current
-combinations fit exactly in half precision. `GBufferFlagsLaneTest` checks every pair
-through fp16 storage. An MSAA resolve chooses one sample's flags and averages emissive RGB.
+and bits 3–6 hold the profile slot. Bits 7–10 say what a wet surface soaks up (#2266), for
+every kind: 0, what a writer that knows nothing of it leaves, is a sealed surface that takes
+the whole gloss. Encode and decode it through `include/WetShine.glsl`. Clamp kind and slot
+before encoding. All current combinations fit exactly in half precision, up to 2047: the lane
+is full. `GBufferFlagsLaneTest` and `WetSurfaceTest` check it through fp16 storage. An MSAA resolve chooses one sample's flags and averages emissive RGB.
 There is no per-material closure index. The skin and foliage tables interpret the slot
 according to the kind.
 

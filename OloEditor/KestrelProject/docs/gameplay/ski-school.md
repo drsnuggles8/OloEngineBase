@@ -37,7 +37,7 @@ At every decision a guest who is staying (not hungry, cold or tired) asks, witho
 
 A guest who wants a lesson skis to the nearest ski school by runs that are open to it (with a
 [ski patrol](patrol.md#opening-sweeps), swept ones) and that it may ski, the way a hungry one goes to lunch
-([guests](guests.md#needs-and-breaks)), and pays when it starts. A school serves the nearest open node
+([guests](guests.md#needs-and-breaks)), and pays when it starts. A school serves every open node
 within 80 m. A shut school, one without an instructor and one on bare ground say so on the board, so nobody sets off for
 them, and they hide no school farther away; nor does one the guest would not get home from in time. Whether a place is
 free shows only at the school. **A guest who finds every place taken skis on**, and joins a class later only at a
@@ -114,8 +114,12 @@ practise in groups of eight on the gentlest ground beside or behind the school, 
 in a line across the slope, snowplough 14 m down one after another, then side-step back up together. The place a
 pupil holds fixes its lane for the whole lesson, so nobody jumps when others come and go. The clips run in real time
 like the rest of the [crowd](guests.md#on-screen). The building is `kestrel.building.ski_school`'s stand-in model
-([asset catalogue](../content/asset-catalogue.md)). No instructor is drawn: the crowd draws guests, and the
-instructor's figure is in the catalogue. The lesson has no sound yet (#1756 brings the resort's sounds).
+([asset catalogue](../content/asset-catalogue.md)).
+
+Every class with pupils in it has its instructor (`GuestCrowd::MapInstructor`): the
+[Instructor body](../../Assets/Models/People/README.md) stands beside the outermost lane, skis across the slope, shows the plough, points
+at a pupil and waves them on (`Instruct`), then watches for a while. One stands there for as many pupils as `GroupSize` gives an
+instructor, but never two beside the same eight lanes, whatever the group size. A school without a class in progress shows nobody. Pointed at, they read `Ski instructor`, `Teaches a class` (`PeopleAt`). The lesson has no sound yet (#1756 brings the resort's sounds).
 
 ## Evidence
 

@@ -57,6 +57,8 @@ namespace Kestrel
             Choice Choose = Choice::None;
             // Picture mode, over the paused game (#2183).
             bool OpenPictureMode = false;
+            // The game runs on and everything over it goes (#2347).
+            bool HideInterface = false;
         };
 
         void Start(const OloEngine::GameAppShellLaunch& launch);
@@ -66,6 +68,13 @@ namespace Kestrel
         {
             m_Resort = &resort;
             m_Notice = &notice;
+        }
+        // Whether leaving the game (Return to main menu, Quit, the window's close button) autosaves
+        // what changed since the last save (#2164). The shell turns it off with autosaves, for
+        // benchmarks and for scripted checks.
+        void SetAutosaveOnLeave(bool enabled)
+        {
+            m_AutosaveOnLeave = enabled;
         }
         // From the shell's SceneChanged: `started` is the new running scene.
         void SceneStarted(OloEngine::Scene& started, bool onShell, bool onGame);
@@ -125,6 +134,7 @@ namespace Kestrel
             Save,
             Settings,
             Picture,
+            HideInterface,
             MainMenu,
             Quit
         };
@@ -139,6 +149,7 @@ namespace Kestrel
             // The keys and what the mouse does.
             Keys
         };
+        void AutosaveBeforeLeaving(OloEngine::Scene& running);
         void DrawSavePage(Menu::Ui& ui);
         void DrawReplacePage(Menu::Ui& ui);
         void DrawKeysPage(Menu::Ui& ui);
@@ -155,6 +166,11 @@ namespace Kestrel
         bool m_Paused = false;
         // The scene Pause paused; it lives at least until it resumes or the main menu opens.
         OloEngine::Scene* m_PausedScene = nullptr;
+        // The running game; null on any other scene.
+        OloEngine::Scene* m_GameScene = nullptr;
+        bool m_AutosaveOnLeave = false;
+        // A game autosaves on leaving once: a failed one is shown, and the next try to leave goes.
+        bool m_LeaveAutosaveTried = false;
         bool m_ClosesAfterSave = false;
         Page m_Page = Page::Menu;
         std::string m_Name;

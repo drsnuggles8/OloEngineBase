@@ -106,6 +106,25 @@ Shadow maps end a kilometre or two from the eye. In low sun a whole valley side 
   simulated heights and hours of your own choosing, never what the picture shows: that lags by a fade.
 - The slot number is also the fluid composite's. A pass that lights surfaces calls `MountainShadeMap::BindForShading` itself.
 
+## Rain on the ground
+
+Rain darkens every surface, turf and plants a little less, and glosses only what does not soak it up (issue #2266). `atmosphereApplyWetness` takes that as a
+shine from 0 to 1, and `include/WetShine.glsl` holds the values:
+
+| Surface | Shine |
+|---|---|
+| meshes: roads, roofs, machines | 1 |
+| meshes of gravel: a material the model's `.oloimport` lists under `StonyMaterials` | 0.45 |
+| meshes of snow: one listed under `SoakingMaterials` | 0.07 |
+| rock: the shares' rock and half of their scree, voxel terrain, foliage layers that do not follow the forest | 0.45, falling to a third of that where a pixel is wider than some decimetres and holds many slopes |
+| turf, forest floor, plants, snow on anything | 0.07 |
+
+- **A terrain without a form has its rock where it is steep**, as its fallback material does. Its layers' names are not read: a layer of
+  asphalt soaks like turf. Lay a road as a mesh.
+- On the deferred path the shine travels in the G-Buffer's flags lane, so the lighting pass, SSGI and the ray tiers see the same one.
+- Tests: `WetSurfaceTest.*` on the function, `AllPaths/WetGroundEvidence.*` on turf, asphalt and snow. KESTREL's rain:
+  `KestrelMountainInGame.*` with `OLO_KESTREL_MOUNTAIN_SHOTS=5_FirstView_Noon_Rain,12_Road_Noon_Rain,13_Roof_Noon_Rain`.
+
 ## Haze over kilometres
 
 `FogSettings` in the scene, on top of each weather's density:

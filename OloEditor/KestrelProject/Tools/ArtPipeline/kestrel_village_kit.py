@@ -1340,3 +1340,23 @@ def milk_can(b: Builder, x: float, y: float, z: float, size: float = 1.0, snow: 
     b.pipe([(x - 0.045 * size, y + 0.555 * size, z), (x - 0.045 * size, y + 0.60 * size, z), (x + 0.045 * size, y + 0.60 * size, z), (x + 0.045 * size, y + 0.555 * size, z)], 0.006 * size, "TrimJoinery:iron", sides=5, bend=0.015, steps=2)
     if snow:
         kit.snow_disc(b, x, y + 0.545 * size, z, 0.098 * size, snow, x * 3.0 + z, over=0.006, sides=14)
+
+
+def stove_pipe(b: Builder, roof: kit.Roof, x: float, z: float) -> None:
+    """The stove's iron pipe with its cowl and a guy wire."""
+    y = roof.y(x)
+    b.lathe((x, y - 0.05, z), (0, 1, 0), [(0.20, 0.0), (0.17, 0.10), (0.078, 0.17), (0.078, 0.98), (0.086, 0.98), (0.086, 1.02), (0.0, 1.02)], "TrimJoinery:zinc", segments=12)
+    b.lathe((x, y + 1.06, z), (0, 1, 0), [(0.15, 0.0), (0.0, 0.09)], "TrimVillage:rust", segments=12)
+    b.lathe((x, y + 1.06, z), (0, 1, 0), [(0.0, 0.002), (0.15, 0.0)], "TrimVillage:rust", segments=12)
+    for k in range(3):
+        a = 2.094 * k
+        b.tube((x + 0.082 * math.cos(a), y + 0.94, z + 0.082 * math.sin(a)), (x + 0.10 * math.cos(a), y + 1.07, z + 0.10 * math.sin(a)), 0.006, "TrimJoinery:iron", sides=4, caps=False)
+
+
+def alarm_bell(b: Builder, x: float, y: float) -> None:
+    """The alarm bell on its bracket, with a cord to ring it by."""
+    b.box((x, y + 0.02, 0.010), (0.075, 0.24, 0.014), "TrimJoinery:iron", bevel=0.003)
+    b.pipe([(x, y + 0.08, 0.01), (x, y + 0.10, 0.22), (x, y + 0.055, 0.22)], 0.010, "TrimJoinery:iron", sides=6, bend=0.03, steps=2)
+    b.lathe((x, y + 0.055, 0.22), (0, -1, 0), [(0.0, -0.008), (0.028, 0.0), (0.040, 0.030), (0.047, 0.090), (0.066, 0.135), (0.074, 0.146), (0.066, 0.150), (0.040, 0.10), (0.0, 0.05)], "TrimJoinery:brass", segments=14)
+    b.tube((x, y - 0.06, 0.22), (x, y - 0.42, 0.215), 0.005, "TrimTimber:grey0", sides=5)
+    b.lathe((x, y - 0.42, 0.215), (0, -1, 0), [(0.0, 0.0), (0.014, 0.008), (0.014, 0.030), (0.0, 0.042)], "TrimTimber:grey0", segments=7)

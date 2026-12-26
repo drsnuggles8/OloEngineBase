@@ -4,6 +4,9 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Economy/KestrelEconomyComponent.h"
+#include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/OverlayPlacement.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -236,6 +239,7 @@ namespace Kestrel::GuestFlow
             row.Construction = lift.ConstructionObject;
             row.State = status.State;
             row.Cause = status.Cause;
+            row.WindKmh = status.WindKmh;
             if (status.Cause == Lifts::StopCause::TemporaryClosure)
             {
                 if (const auto record = Construction::QueryAvailability(scene, lift.ConstructionObject))
@@ -243,11 +247,14 @@ namespace Kestrel::GuestFlow
             }
             row.Waiting = lift.QueueLength();
             row.Skills = lift.Queued;
-            row.WaitSeconds = Lifts::QueueWaitSeconds(scene, lift, status.State);
+            row.WaitSeconds = Lifts::QueueWaitSeconds(scene, lift, status);
             ReadTrend(lift, Clock::Now(scene), row);
             row.RatedPerHour = Lifts::RatedPerHour(scene, lift);
             row.ActualPerHour = Lifts::ActualPerHour(lift, Clock::Now(scene));
             row.MissedPercent = Lifts::QueueMissedPercent(scene, lift);
+            const auto* economy = Economy::Find(scene);
+            if (economy && economy->Ahead.BottleneckLift == lift.Id && (status.State != Lifts::LiftState::Stopped || status.Cause == Lifts::StopCause::AfterHours))
+                row.BottleneckSeconds = economy->Ahead.BottleneckWaitSeconds;
             return row;
         }
 
@@ -260,21 +267,21 @@ namespace Kestrel::GuestFlow
 
         // As the lift panel and the feed name it: by construction number, or by type
         // and line for a lift registered without a construction record.
-        std::string LiftName(const ContentDatabase* content, const LiftFlow& lift)
+        std::string LiftName(const Scene& scene, const ContentDatabase* content, const LiftFlow& lift)
         {
-            if (lift.Construction != 0)
-                return std::format("Lift #{}", lift.Construction);
+            if (const auto name = Names::Of(scene, lift.Construction); !name.empty())
+                return name;
             const auto* type = content ? content->Find(ContentRef{ lift.Type }) : nullptr;
             const auto name = type ? type->GetString("Name") : std::nullopt;
             return std::format("{} {}", name ? std::string(*name) : std::string("Lift"), lift.Id);
         }
 
-        std::string RunName(const PisteNetwork::Network& network, u64 segment)
+        std::string RunName(const Scene& scene, const PisteNetwork::Network& network, u64 segment)
         {
             for (const auto& [key, piste] : network.GetPistes())
             {
                 if (std::ranges::find(piste.Segments, segment) != piste.Segments.end())
-                    return piste.Name.IsEmpty() ? std::format("Run {}", key) : std::string(std::string_view(piste.Name));
+                    return Names::Of(scene, piste);
             }
             return "Unnamed run";
         }
@@ -495,8 +502,32 @@ namespace Kestrel::GuestFlow
         return lift.MissedPercent >= kSlowLoadingPercent ? QueueReason::Loading : QueueReason::Full;
     }
 
+    bool QueueStaysLong(const LiftFlow& lift)
+    {
+        const QueueReason reason = ReasonOf(lift);
+        return reason == QueueReason::Full || reason == QueueReason::Loading;
+    }
+
+    bool HeldEverythingUp(const LiftFlow& lift)
+    {
+        return lift.BottleneckSeconds != 0 && lift.State == Lifts::LiftState::Stopped && lift.Cause == Lifts::StopCause::AfterHours;
+    }
+
+    std::string AverageWaitLine(const LiftFlow& lift)
+    {
+        return std::format("guests waited {} min on average", (lift.BottleneckSeconds + 30) / 60);
+    }
+
     std::string DescribeQueue(const LiftFlow& lift)
     {
+        if (HeldEverythingUp(lift))
+            return std::format("It held everything up today: {}.", AverageWaitLine(lift));
+        if (lift.BottleneckSeconds != 0)
+        {
+            LiftFlow now = lift;
+            now.BottleneckSeconds = 0;
+            return std::format("{} It holds everything up today: {}.", DescribeQueue(now), AverageWaitLine(lift));
+        }
         // Those who joined and have boarded since are not counted, so a queue that joined whole
         // had at least this many.
         const auto trend = [&lift]
@@ -518,26 +549,17 @@ namespace Kestrel::GuestFlow
             case QueueReason::Clearing:
                 return "Getting shorter: " + trend();
             case QueueReason::NotServing:
-                return Lifts::Describe({ lift.State, lift.Cause }, lift.Closures);
+                return Lifts::Describe({ lift.State, lift.Cause, lift.WindKmh }, lift.Closures);
         }
         return {};
     }
 
     std::string DescribeRemedy(const LiftFlow& lift)
     {
-        switch (ReasonOf(lift))
-        {
-            case QueueReason::Full:
-                return "A second lift here, a type that carries more, or a run to another lift.";
-            case QueueReason::Loading:
-                return "A second lift here, or a type less skilled riders load more easily.";
-            case QueueReason::None:
-            case QueueReason::Accepted:
-            case QueueReason::Clearing:
-            case QueueReason::NotServing:
-                break;
-        }
-        return {};
+        if (!QueueStaysLong(lift) && lift.BottleneckSeconds == 0)
+            return {};
+        return lift.MissedPercent >= kSlowLoadingPercent ? "A second lift here, or a type less skilled riders load more easily."
+                                                         : "A second lift here, a type that carries more, or a run to another lift.";
     }
 
     std::string QueueLine(u32 waiting, u32 waitSeconds, bool serving)
@@ -567,7 +589,7 @@ namespace Kestrel::GuestFlow
         for (i32 i = 0; i < std::min(queues.Num(), kNamed); ++i)
         {
             const LiftFlow& lift = queues[i];
-            std::string note = std::format("{}: {}. {}", LiftName(content.Raw(), lift), QueueLine(lift), DescribeQueue(lift));
+            std::string note = std::format("{}: {}. {}", LiftName(scene, content.Raw(), lift), QueueLine(lift), DescribeQueue(lift));
             // The longest wait first, and what helps only for it: the notes keep to one page.
             if (const std::string remedy = i == 0 ? DescribeRemedy(lift) : std::string(); !remedy.empty())
                 note += " Helps: " + remedy;
@@ -674,7 +696,7 @@ namespace Kestrel::GuestFlow
             if (!lift || !Stands(*lift))
                 return {};
             const auto content = Content::ForScene(scene);
-            const std::string first = std::format("{}: {}", LiftName(content.Raw(), *lift), QueueLine(*lift));
+            const std::string first = std::format("{}: {}", LiftName(scene, content.Raw(), *lift), QueueLine(*lift));
             if (!Lifts::ServesQueue(lift->State))
                 return first + '\n' + Lifts::Describe({ lift->State, lift->Cause }, lift->Closures);
             return std::format("{}\n{} of {} riders an hour up, {} on their way", first, lift->ActualPerHour, lift->RatedPerHour, lift->OnTheirWay);
@@ -685,7 +707,7 @@ namespace Kestrel::GuestFlow
             const auto run = std::ranges::find(now.Runs, drawn.Run->Segment, &RunFlow::Segment);
             if (run == now.Runs.end())
                 return {};
-            const std::string first = std::format("{}: {} {}", RunName(*PisteNetwork::Find(scene), run->Segment), run->Skiers, run->Skiers == 1 ? "skier" : "skiers");
+            const std::string first = std::format("{}: {} {}", RunName(scene, *PisteNetwork::Find(scene), run->Segment), run->Skiers, run->Skiers == 1 ? "skier" : "skiers");
             if (run->Capacity == 0)
                 return std::format("{}\n{} an hour down", first, run->PerHour);
             return std::format("{}\n{} % full, {} an hour down{}", first, 100ull * run->Skiers / run->Capacity, run->PerHour,

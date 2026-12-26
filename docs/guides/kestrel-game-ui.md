@@ -7,9 +7,10 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | Element | What it shows | Input |
 | --- | --- | --- |
 | HUD bar, top left | A clock icon with the date and the time in the accent, a weather icon with the forecast, then `FUNDS`, `GUESTS` and `RATING` in small caps over their values; the bar grows with its readouts. A value the simulation has not published reads `unavailable` (`Funds unavailable`), never a default such as 0 . Beside the funds stands today's result so far, green or red with its sign (`+1,340 today`): the Result of Finance's row *Today* (`Kestrel.BusinessDays`), without what building costs | Rest the pointer on the funds for today's income and costs. Each indicator switches off with the `ShowDate` … `ShowRating` fields on the script |
-| **Resort** button and panel, top bar (beside **Research**) | How today is going: the satisfaction of today's guests, what they complained about with each number's reason (`12 about the weather, 3 about queues`), the meals sold and how the lifts run (`Lifts 3 of 4 running, 2,140 riders/h …`). States stand here, never in the feed (#2207) | Click **Resort** to open or close; **x** or Esc closes |
+| **Resort** button and panel, top bar (beside **Research**) | How today is going: the satisfaction of today's guests, what they complained about with each number's reason (`12 about the weather, 3 about queues`), the meals sold, how the lifts run (`Lifts 3 of 4 running, 2,140 riders/h …`) and how many guests to expect tomorrow and on the next Saturday (`about 100 to 300 guests`, #2293). States stand here, never in the feed (#2207) | Click **Resort** to open or close; **x** or Esc closes |
 | Speed controls, top right | A segmented track of pause, `W` (watch, #2182) and speeds 1–5 with the running one filled and underlined. Beside it, only while the buttons cannot tell: a lamp and why the game stopped by itself (`Stopped: <reason>`), or that it advances | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it); `-` and `=` (or keypad `-` `+`) step a running clock and do nothing while it is paused or stopped |
 | **Advance** button on the speed panel; its panel (#2288) | Where to go, each with the day it leads to: **Tomorrow morning**, **Start of the season**, **First piste opens** with what it lacks, **Until I have** an amount with the likely day, or a date. **Stop earlier if** something serious happens, money falls below an amount, or a month ends. Morning is when the lifts open. A choice that is not possible is grey and says why; the button that starts it names the plan (`Go to 15 Dec`) | **Advance** opens and closes it. Click an amount to type it: Enter or a click elsewhere keeps it, Esc brings the old one back. Hold **-** or **+** and the date runs. **Go** starts at the maximum rate; **Cancel**, **x** or Esc closes. The clock names the stop's cause (`Stopped: money fell below 2,000`) |
+| **Winter 1950/51**, the page at the season's end (#2179) | Opens by itself once, when the last skiing day is over and the clock has stopped. Earned, spent and the result in large figures; guests, the best and the worst day, the rating, what was built. **Until next winter**: the money there is, the loan until the opening and what is left for building, in the warning colour with what helps when that is below zero | A line with an arrow opens the panel that says more: **Earned**, **Spent** and **Result** Finance, **Rating** the rating, the loan the loans; closing it leads back to the page. **Advance to 1 November**, **Advance to the first snow** or **Go on without advancing**: with too little money none of them stands out; **x** or Esc closes, and it goes when the clock goes on. **How the last season went** in the resort's panel opens it again |
 | Messages, upper left under the readouts | What happened, one short line each, the newest on top, at most five: a wait past what guests accept, a lift that stops, something built, a test passed, a refused speed or advance. Nothing that is merely so. The icon says what it is about; its shape and colour say how serious it is: a green ring for good news, a blue one for a note, a yellow diamond for a warning, a red triangle with an exclamation mark for what does not work at all. One from today shows its time, any other its date too (`1 Nov 08:32`). Good news leaves after 20 seconds; guests who go home hungry or cold are told once a day each, for a minute; any other warning or problem stays until it is opened or five newer ones push it out ([below](#messages)) | Rest the pointer on a line to open it: why, what helps, and **Show**. Click it, or **Show**, to select its place and turn the camera there, for one about several things once for each. The **bell** has the older ones, ten at a time, and **Newest** goes back. **N** goes to the newest |
 | **Goals**, top right under the speeds and the problems sign | What a new game is after next, one or two lines with a count (`Build a lift 0/1`), until its guests find something to eat ([which and when](../../OloEditor/KestrelProject/docs/experience/advisors-and-onboarding.md#the-goals-of-a-new-game)). A panel that opens at the right edge, or an overlay's legend that leaves too little room, leaves them their title, which cannot be clicked meanwhile | Click its title to fold it up, which leaves the title and how many are reached, and again to show it |
 | **Undo** and **Redo**, lower left | Two small buttons, dimmed while there is nothing to undo or redo | Click, or Ctrl+Z and Ctrl+Y |
@@ -21,7 +22,7 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | Build menu, beside the rails | `CONSTRUCTION` over the **Build** title, the funds, a tab strip (**Lifts**, **Pistes**, **Buildings**, **Built**), then one card per row: an icon tile, the name (a `SELECTED` pill on the chosen tool), the price with its rates under it, and in the alert ink what an unaffordable row needs ([below](#build-menu-and-map-overlays)) | Click a tab; click a row to choose its tool, then click the map to place it; the close icon or Esc closes |
 | **Problems** sign and list | How many things in the resort do not work, on a sign: under the speeds in the themes with signs, under the maps in Glacier Instrument. The list says for each what, why and, where the game knows it, what helps, the worst first, with a triangle, a diamond or a disc and its word for how bad it is ([below](#what-does-not-work)) | Click the sign to open or close; **Show** selects the thing and turns the camera to it; **x** or Esc closes |
 | Overlay legend, bottom right | The active overlay's classes, each a swatch in its colour and pattern as the map draws them, its label and the pattern in words, and the overlay's notes, eleven lines a page: `More 1/3` steps through the pages, so every run's explanation stays readable. With a lift or building selected the notes take the room its panel leaves; the panel scrolls to leave it the least height, and where both cannot have theirs (large text) the legend waits until the panel closes | Shown while an overlay is on |
-| Info panel, top right | A small-caps kind line (`LIFT`, `PISTE`, `BUILDING`), the name and subtitle. A lift or building has **Closed**, **Test** and **Open** tiles under `OPERATING STATE`, each a lamp, the state word and its shortcut, the current state filled in its colour and an unavailable one dashed. A status card in the state's colour holds the lifecycle in words and, during a test run, a segmented progress bar. A lift's line adds **Riders**, **Queue** and **Line** cards and the [queue section](#the-lift-queue). The footer holds **Show details**, which expands the selection's details in place (it then reads **Hide details**), and **Demolish** (or **Undo build** before the first opening). Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
+| Info panel, top right | A small-caps kind line (`LIFT`, `PISTE`, `BUILDING`), the name and subtitle. A lift or building has **Closed**, **Test** and **Open** tiles under `OPERATING STATE`, each a lamp, the state word and its shortcut, the current state filled in its colour and an unavailable one dashed. A status card in the state's colour holds the lifecycle in words and, during a test run, a segmented progress bar. A lift's line adds **Riders**, **Queue** and **Line** cards and the [queue section](#the-lift-queue). The footer holds **Show details**, which expands the selection's details in place (it then reads **Hide details**), and **Demolish** (or **Undo build** before the first opening). Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. Click the name or its pencil to [give it another](#names). A click on bare ground, **x**, or Esc closes the panel |
 | Panel of a piste (#2288), same place | First its state in words with a sign: `Open` and how many ski there, `Waits for snow` with when it usually opens, how much it has and needs, and what helps, `Waits for the patrol`, or `Closed`. **Today**: the snow at the thinnest place, the guests there now, how much of the surface is smooth, bumpy, icy, wet or bare, and the switches for grooming and the patrol. **Facts**: the difficulty on the signs and the measured one, the piste from the side with its steepest part, length, height, width and costs (`PisteReport`, `PistePanel`) | **Open piste** / **Close piste**; the two tabs; the switches, their boxes *before the other pistes*, and the patrol's crew. **Edit piste** needs a closed one. **Demolish** is **Undo build** until it first opens |
 
 Choose a named run on **Built** to see its Piste panel. It shows the lifecycle, construction date, cost and commands. The first opening ends the refund period.
@@ -76,6 +77,12 @@ A key whose control is on the screen also stands in that control's tooltip (`Hud
 key to both: `KestrelKeysScript.EveryKeyIsOnTheKeysPageAndInTheTooltipOfItsControl` compares the lists,
 and names the keys that have no control, such as the camera's.
 
+**Autosave** in **Settings > Interface** is `UserSettings` `Interface.AutosaveMinutes`: Off, or every 5, 10
+(the default) or 20 minutes on a game, paused or not; only a world that changed since its last save
+is saved. The shell counts the time (`ResortSaves::AutoSaveTimer::Due`) and
+`MenuFlow` autosaves on leaving the game; which files they go to and what the player is told:
+[save-and-resume.md](../../OloEditor/KestrelProject/docs/validation/save-and-resume.md#which-file-a-save-goes-to).
+
 **The frame rate** (`FrameRateCounter`) is averaged over half a second, so its text changes twice a second and
 costs one string. The choice is `UserSettings` `Interface.FrameRate`. Until the player makes one the build
 decides: shown in a playtest build, hidden in a release (`-DKESTREL_PLAYTEST_BUILD=OFF`). A benchmark never
@@ -102,14 +109,31 @@ What each screen offers and where settings are kept:
 
 [Picture mode](kestrel-picture-mode.md) (**F9**, or its entry in the pause menu) is the shell's too. It
 draws its panel with the same kit, at the top right (`Menu::Ui::Place::TopRight`), and holds the game's
-input until the player leaves it.
+input until the player leaves it. **F10** hides everything over the running game
+([recording the running game](kestrel-picture-mode.md#recording-the-running-game)); the HUD's scripts run on
+meanwhile and ask `InterfaceState.Hidden` before they act on a key or a click.
 
 Esc is layered. A HUD panel or build tool that acts on Esc consumes the press
 (`Input.ConsumeKeyPress(KeyCode.Escape)`, [input-action-maps.md](input-action-maps.md)); the pause
 menu opens only on an Esc that nothing consumed. `KestrelHud` consumes it when it closes the build
-menu, research, the resort's panel, the rating, the advance dialog or the selection's panel, one per press, and `StrategyBuildMode`
-when a tool or the piste name field was active at the start of the step. A new panel that closes on
+menu, the page at the season's end, research, the resort's panel, the rating, the advance dialog or the selection's panel, one per press, and `StrategyBuildMode`
+when a tool or a field that takes typing was active at the start of the step. A new panel that closes on
 Esc must consume it too. The pause menu is the shell's alone; the HUD has none of its own.
+
+## Names
+
+The player names lifts, pistes and buildings in the title of the selection's panel (`NameField`, #2286). A click on
+the name or on its pencil takes the keyboard. Enter or a click elsewhere keeps what was typed, Esc the old name, and
+so does an empty field. The old name stays there, faint, until something is typed; Backspace takes it up to change it.
+A name has at most 32 characters. While one is typed no key means anything else (`HudKeyboard.IsTaken`): a new
+shortcut asks that first. While the interface is hidden (#2347) the field takes no key and no click, and what is half
+typed waits until it is seen again.
+
+`Kestrel.Rename` stores the name outside the state digest (`Kestrel/Names/KestrelNames.h`). Native code that shows a
+name asks `Names::Of`, scripts ask `GivenNames.Of`, and whatever caches one watches `Names::Revision`. Messages in the
+feed follow the new name. Ctrl+Z takes back a renaming that is newer than the last thing built, or the selected
+thing's own; Ctrl+Y gives it again. A piste that was renamed keeps its name when its line is edited, unless F2 in the
+sketch gives it another.
 
 ## The mouse pointer
 
@@ -180,7 +204,8 @@ A selected lift's panel explains its queue (#1861). **Queue** gives the length a
 throughput of the last hour against the rating. Under them, **Who is waiting** splits the queue into
 beginners, intermediates and experts, as a bar and as numbers with percentages, beside the guests
 who chose this lift and are still on their way. Then one sentence says why the queue is what it is and,
-when the wait is past what guests accept and the queue is not already getting shorter, one says what helps. Past that limit
+when the wait is past what guests accept and the queue is not already getting shorter, one says what helps. The lift that holds everything up today
+says that too, with the day's average wait and what helps, whatever its queue is like now (#2293). Past that limit
 the symbol over the valley station shows people, at any distance.
 
 The words come from the module (`GuestFlow::DescribeQueue`, `DescribeRemedy`), so the panel, the
@@ -244,6 +269,7 @@ column buffers and advances its revision when the visible state changes.
 | Date and time | `Kestrel.Clock` columns `Year`, `Month`, `Day`, `SecondOfDay` |
 | Calendar | `Kestrel.Clock` columns `Now`, `StartYear`, `StartMonth`, `StartDay`, `LiftsOpenSecond`. `ResortCalendar` turns a simulated second into a date and back exactly as `Calendar::DateOf`/`SecondsOf` do, for build dates and advance targets |
 | Advance | `Kestrel.Clock` columns `DefaultStopMask`, of which the panel takes what it shows, and `SeasonOpenMonth` to `SeasonCloseDay` for the dates. **Go** submits `Kestrel.AdvanceTo` (target second, stop mask, speed 0). **Start of the season** and **First piste opens** add the clock's own events to the mask, and several commands follow each other (`AdvanceDialog.Follow`). The clock knows neither money nor problems, so an advance that watches them goes from evening to evening (18:00) and looks at both: it ends on the same evening at every speed. **Until I have** never runs past the end of the season. The clock refuses a target that is not in the future; the HUD itself refuses a chosen date whose morning has passed, and says so |
+| Season's end | `Kestrel.SeasonSummary`, one row once a season is over: every figure of the page, in hundredths, seconds and thousandths of five stars. The page opens on the `SkiSeasonClose` stop, which every speed and every advance across it asks for ([contract](../../OloEditor/KestrelProject/docs/validation/simulation-clock.md#the-seasons-end)) |
 | Speed and resume | `Kestrel.Clock` columns `Speed`, `Advancing`, `AdvanceSpeed`, `LastRunningSpeed`, `MaxSpeed`. Pause, resume and numbered buttons submit `Kestrel.SetSimulationSpeed`. The HUD surfaces refusals from both submission and the queued outcome. |
 | Stop reason | `Kestrel.Clock` columns `StopReason` and `StopClass`, for a target stop or the class of event that interrupted the advance |
 | Funds | Cash of the book `Kestrel.ConstructionSite` names (`ResortId`, `OwnerId`), from `Kestrel.LedgerBalances`. Read only while `Kestrel.LedgerPublish` holds one serial before and after the read; without a site row, a complete publish or that book, funds are unavailable |

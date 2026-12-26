@@ -66,6 +66,7 @@ namespace Kestrel.UI
                 new HudTooltip("Route Test", "Run it without guests first   Ctrl+T", "Ctrl+T").In("Lift Panel", "Lift Panel Body"),
                 new HudTooltip("Route Open", "Let guests in   Ctrl+G", "Ctrl+G").In("Lift Panel", "Lift Panel Body"),
                 new HudTooltip("Route Remove", "Take it away   Ctrl+Delete", "Ctrl+Delete").In("Lift Panel", "Lift Panel Body"),
+                new HudTooltip("Lift Rename", "Give it another name\nEnter keeps it   Esc keeps the old one", "Enter", "Esc").In("Lift Panel"),
                 new HudTooltip("Piste Toggle", "Ctrl+G opens it   Ctrl+L closes it", "Ctrl+G", "Ctrl+L").In("Lift Panel", "Lift Panel Body"),
                 new HudTooltip("Piste Demolish", "Take it away   Ctrl+Delete", "Ctrl+Delete").In("Lift Panel")
             };

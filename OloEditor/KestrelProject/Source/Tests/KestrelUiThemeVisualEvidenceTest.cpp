@@ -4,10 +4,15 @@
 // Run in its own process with OLO_KESTREL_THEME_VISUAL=gl or OLO_KESTREL_THEME_VISUAL=vulkan.
 // OLO_KESTREL_THEME_4K=1 writes them at 3840x2160 instead (a "_4K" in the name).
 // OLO_KESTREL_THEME_ARRIVAL=1 stops after the pictures of a first lift being planned (#2209); "snow" takes them in
-// midwinter (a "_Snow" in the name); "play" takes the panels on a sunny day with snow and guests.
+// midwinter (a "_Snow" in the name); "play" takes the panels on a sunny day with snow and guests;
+// "hut" a hut's panel at lunch on such a day and the list of problems when it is full (#2318).
 // OLO_KESTREL_THEME_GOALS=1 takes only the first view of a new game on 1 November and its goals (#2285);
 // "brief" those that show most, in two themes.
+// OLO_KESTREL_THEME_HIDDEN=1 takes only pictures before, while and after everything over the mountain is hidden (#2347),
+// KestrelHidden_<Backend>_<Theme>_<Stage>_<Before|Hidden|After>.png, and compares them.
 // OLO_KESTREL_THEME_PROBLEMS=1 takes only the pictures of what does not work, in two themes (#2177).
+// OLO_KESTREL_THEME_NAMES=1 takes only the panels of a lift, a piste and a building while their name is typed and
+// afterwards (#2286).
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/: fifteen stages per theme
 // (the normal view, the list of problems, the mockup view with the Build menu and a testing lift, Research with an overlay
 // legend, the resort's panel, the feed with events, the same with a tool's line, the snow depth map, the Advance dialog and a night shift, then, twelve days
@@ -29,6 +34,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Playtest/HiddenInterface.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
@@ -40,6 +46,7 @@
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Core/Input.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
@@ -56,11 +63,14 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <format>
+#include <functional>
 #include <iostream>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -182,9 +192,17 @@ namespace Kestrel::Tests
             scene->OnViewportResize(width, height);
             Renderer3D::OnWindowResize(width, height);
             scene->PinGameContent();
+            // What the pictures of names show costs more than a new game has.
+            const bool namesOnly = Env::Get("OLO_KESTREL_THEME_NAMES") == "1";
+            if (namesOnly)
+            {
+                for (const auto entity : scene->GetAllEntitiesWith<KestrelConstructionComponent>())
+                    Entity{ entity, scene.Raw() }.GetComponent<KestrelConstructionComponent>().OpeningCapital = 100'000;
+            }
             const auto arrival = Env::Get("OLO_KESTREL_THEME_ARRIVAL");
             // "play": the panels as a player sees them, on a sunny winter day with guests on an open piste.
-            const bool inPlay = arrival == "play", onSnow = arrival == "snow" || inPlay;
+            // "season": the same day with the page of the season's end alone (#2179).
+            const bool hutOnly = arrival == "hut", seasonOnly = arrival == "season", inPlay = arrival == "play" || hutOnly || seasonOnly, onSnow = arrival == "snow" || inPlay;
             const auto goalsMode = Env::Get("OLO_KESTREL_THEME_GOALS");
             const bool goalsBrief = goalsMode == "brief", goalsOnly = goalsBrief || goalsMode == "1";
             scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : goalsOnly ? GameNewWorldParams{}
@@ -237,7 +255,7 @@ namespace Kestrel::Tests
                 const char* Name;
             };
             // The pause menu is the app shell's (#1759): KestrelMenuVisualEvidenceTest captures it.
-            constexpr std::array<StageCase, 22> kStages = { {
+            constexpr std::array<StageCase, 23> kStages = { {
                 { 14, "Normal" },
                 { 15, "Events" },
                 { 16, "EventsAndTool" },
@@ -248,6 +266,7 @@ namespace Kestrel::Tests
                 { 1, "ResearchAndLegend" },
                 { 2, "Resort" },
                 { 3, "AdvanceDialog" },
+                { 27, "SeasonEnd" },
                 { 4, "PisteToday" },
                 { 26, "PisteFacts" },
                 { 30, "GoalsLift" },
@@ -275,7 +294,7 @@ namespace Kestrel::Tests
             std::array<f64, 4> toolLineContrast{};
 
             // Puts the HUD in a stage under a theme and reads the frame a player would see.
-            const auto capture = [&](const ThemeCase& themeCase, const StageCase& stage, u64 idArg, f32 textScale = 1.0f) -> std::vector<u8>
+            const auto capture = [&](const ThemeCase& themeCase, const StageCase& stage, u64 idArg, f32 textScale = 1.0f, const std::function<void()>& then = {}) -> std::vector<u8>
             {
                 auto accessibility = Accessibility::Get();
                 accessibility.UITextScale = textScale;
@@ -296,6 +315,9 @@ namespace Kestrel::Tests
                     (void)themeChecks.InvokeMethod(nullptr, assertStageReady, readyArgs, &readyThrew);
                     EXPECT_FALSE(readyThrew) << "panel state diverged for " << themeCase.Name << " " << stage.Name;
                 }
+
+                if (then)
+                    then();
 
                 scene->SetRenderingEnabled(true);
                 for (int warmup = 0; warmup < (inPlay ? 90 : onSnow ? 30
@@ -331,7 +353,7 @@ namespace Kestrel::Tests
             }
             const bool problemsOnly = Env::Get("OLO_KESTREL_THEME_PROBLEMS") == "1";
             // Before anything stands: the first lift is planned 200 m from where guests arrive (#2209).
-            for (const ThemeCase& themeCase : problemsOnly || goalsOnly || inPlay ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
+            for (const ThemeCase& themeCase : problemsOnly || namesOnly || goalsOnly || inPlay ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
                 for (const f32 textScale : { 1.0f, 2.0f })
                     for (const StageCase& stage : { StageCase{ 21, "FirstLift" }, StageCase{ 22, "FirstLiftPrice" }, StageCase{ 23, "FirstLiftElsewhere" } })
                         (void)capture(themeCase, stage, 0, textScale);
@@ -389,6 +411,19 @@ namespace Kestrel::Tests
                 };
                 ASSERT_NO_FATAL_FAILURE(advanceTo((Clock::Now(*scene) / 60 + 1) * 60 + Construction::Find(*scene)->TestDurationSeconds));
                 ASSERT_NO_FATAL_FAILURE(submit(Construction::kOpen, Construction::ObjectCommand{ liftId }));
+                // What the guest numbers say (#2293): everybody knows the resort, so its only lift holds everything up.
+                const bool guestNumbers = Env::Get("OLO_KESTREL_THEME_GUEST_NUMBERS") == "1";
+                if (guestNumbers)
+                    Economy::Ensure(*scene).KnownBasisPoints = 10'000;
+                u64 hut = 0;
+                if (hutOnly)
+                {
+                    ASSERT_NO_FATAL_FAILURE(submit(Construction::kPlace, FirstDescent::Restaurant(*scene, "kestrel.building.hut")));
+                    hut = Construction::Find(*scene)->Records.Last().Id;
+                    ASSERT_NO_FATAL_FAILURE(submit(Construction::kTest, Construction::ObjectCommand{ hut }));
+                    ASSERT_NO_FATAL_FAILURE(advanceTo((Clock::Now(*scene) / 60 + 1) * 60 + Construction::Find(*scene)->TestDurationSeconds));
+                    ASSERT_NO_FATAL_FAILURE(submit(Construction::kOpen, Construction::ObjectCommand{ hut }));
+                }
                 // The first day at half past eleven with a clear sky and guests on the snow, after a week that filled the rating.
                 const auto skiers = [&]
                 {
@@ -401,10 +436,56 @@ namespace Kestrel::Tests
                     ASSERT_NO_FATAL_FAILURE(advanceTo(day * kSecondsPerDay + 11 * 3'600 + 1'800));
                     const auto weather = Weather::Sample(*scene, { 0.0f, 800.0f, 0.0f });
                     ASSERT_TRUE(weather);
-                    sunny = weather->CloudFraction < 0.25f && weather->PrecipitationMm < 0.01f && skiers() > 50;
+                    sunny = weather->CloudFraction < 0.25f && weather->PrecipitationMm < 0.01f && skiers() > 50 &&
+                            (!guestNumbers || Economy::Find(*scene)->Ahead.BottleneckLift != 0);
                 }
                 ASSERT_TRUE(sunny) << "no clear day with guests in the winter";
                 std::cout << "[KestrelUiTheme] in play on day " << Clock::Now(*scene) / kSecondsPerDay << " with " << skiers() << " guests\n";
+                if (guestNumbers)
+                {
+                    for (const ThemeCase& themeCase : kThemes)
+                        for (const StageCase& stage : { StageCase{ 2, "ResortForecast" }, StageCase{ 8, "LiftHoldsUp" }, StageCase{ 13, "ProblemsHoldsUp" } })
+                            (void)capture(themeCase, stage, liftId);
+                    // In the evening nobody waits, and the list still names it.
+                    ASSERT_NO_FATAL_FAILURE(advanceTo(Clock::Now(*scene) / kSecondsPerDay * kSecondsPerDay + 20 * 3'600));
+                    for (int frame = 0; frame < 70; ++frame) // the HUD reads the list about once a second
+                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                    for (const ThemeCase& themeCase : kThemes)
+                        (void)capture(themeCase, { 13, "ProblemsHoldsUpEvening" }, liftId);
+                    return;
+                }
+                if (hutOnly)
+                {
+                    ASSERT_NO_FATAL_FAILURE(advanceTo(Clock::Now(*scene) + 3'600));
+                    const auto seats = Guests::SeatingOf(*scene, hut);
+                    ASSERT_TRUE(seats);
+                    std::cout << "[KestrelUiTheme] the hut: " << seats->InsideTaken << " inside, " << seats->TerraceTaken << " outside, terrace " << static_cast<u32>(seats->Outdoors) << '\n';
+                    EXPECT_GT(seats->InsideTaken + seats->TerraceTaken, 0u) << "nobody has lunch";
+                    for (const ThemeCase& themeCase : kThemes)
+                        (void)capture(themeCase, { 8, "Hut" }, hut);
+                    // Staged: a day on which many found it full.
+                    auto& places = Guests::Ensure(*scene).FoodPlaces;
+                    const auto place = std::ranges::find(places, hut, &Guests::FoodPlace::Building);
+                    ASSERT_NE(place, places.end());
+                    place->Missed = 23;
+                    place->AtNoon = 20;
+                    for (int frame = 0; frame < 70; ++frame) // the HUD reads the list about once a second
+                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                    for (const ThemeCase& themeCase : kThemes)
+                        for (const StageCase& stage : { StageCase{ 8, "HutFull" }, StageCase{ 13, "HutFullProblems" } })
+                            (void)capture(themeCase, stage, hut);
+                    return;
+                }
+                if (seasonOnly)
+                {
+                    for (const ThemeCase& themeCase : kThemes)
+                    {
+                        (void)capture(themeCase, { 27, "SeasonEnd" }, liftId);
+                        (void)capture(themeCase, { 28, "SeasonEndPoor" }, liftId);
+                        (void)capture(themeCase, { 28, "SeasonEndPoor" }, liftId, 2.0f);
+                    }
+                    return;
+                }
                 for (const ThemeCase& themeCase : kThemes)
                 {
                     // The camera of stage 20 stays: it looks at the lift from the opening distance.
@@ -415,6 +496,77 @@ namespace Kestrel::Tests
                 }
                 return;
             }
+
+            // Everything over the mountain hidden (#2347): what is left has no trace of the look, the panels, the map
+            // overlay or the tool, so all of these pictures are the same one.
+            if (Env::Get("OLO_KESTREL_THEME_HIDDEN") == "1")
+            {
+                ASSERT_TRUE(scene->GetGameState().Commands.Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 }).Accepted);
+                const auto differs = [](const std::vector<u8>& a, const std::vector<u8>& b)
+                {
+                    if (a.empty() || a.size() != b.size())
+                        return 1.0;
+                    u64 count = 0;
+                    for (sizet pixel = 0; pixel < a.size(); pixel += 4)
+                    {
+                        int most = 0;
+                        for (sizet c = 0; c < 3; ++c)
+                            most = std::max(most, std::abs(static_cast<int>(a[pixel + c]) - static_cast<int>(b[pixel + c])));
+                        count += most > 12 ? 1u : 0u;
+                    }
+                    return static_cast<f64>(count) / (static_cast<f64>(a.size()) / 4.0);
+                };
+                const auto shoot = [&](const std::string& name)
+                {
+                    scene->SetRenderingEnabled(true);
+                    for (int warmup = 0; warmup < 30; ++warmup)
+                        device.Frame([&]()
+                                     { scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
+                    scene->SetRenderingEnabled(false);
+                    return CaptureUIComposite(outDir / ("KestrelHidden_" + backendName + "_" + name + ".png"), width, height);
+                };
+                // Fog, exposure and the sun come to rest first: until then every picture is another one.
+                {
+                    auto last = shoot("Settling");
+                    u32 still = 0;
+                    for (u32 i = 0; i < 40 && still < 2; ++i)
+                    {
+                        auto next = shoot("Settling");
+                        still = differs(last, next) < 0.0005 ? still + 1 : 0;
+                        last = std::move(next);
+                    }
+                    ASSERT_EQ(still, 2u) << "the view never came to rest";
+                }
+                std::vector<u8> world;
+                for (const ThemeCase& themeCase : kThemes)
+                {
+                    for (const StageCase& stage : { StageCase{ 0, "BuildAndLift" }, StageCase{ 16, "EventsAndTool" }, StageCase{ 17, "SnowDepth" }, StageCase{ 13, "Problems" },
+                                                    StageCase{ 1, "ResearchAndLegend" }, StageCase{ 2, "Resort" }, StageCase{ 3, "AdvanceDialog" }, StageCase{ 36, "GoalsAndBuildMenu" } })
+                    {
+                        // Each look with the four that show most, the first look with every panel.
+                        if (themeCase.Id != 0 && (stage.Id < 4 ? stage.Id != 0 : stage.Id == 36))
+                            continue;
+                        (void)capture(themeCase, stage, liftId);
+                        const std::string name = std::string(themeCase.Name) + "_" + stage.Name;
+                        const auto before = shoot(name + "_Before");
+                        HiddenInterface hidden;
+                        ASSERT_TRUE(hidden.Hide(*scene));
+                        const auto bare = shoot(name + "_Hidden");
+                        hidden.Show();
+                        const auto after = shoot(name + "_After");
+                        if (world.empty())
+                            world = bare;
+                        const f64 gone = differs(before, bare), left = differs(world, bare), back = differs(before, after);
+                        std::cout << std::format("[KestrelHidden] {} {}: hiding changes {:.2f} %, against the first hidden picture {:.3f} %, back again {:.3f} % of the pixels\n",
+                                                 backendName, name, 100.0 * gone, 100.0 * left, 100.0 * back);
+                        EXPECT_GT(gone, 0.05) << name;
+                        EXPECT_LT(left, 0.002) << name << " leaves something over the mountain";
+                        EXPECT_LT(back, 0.002) << name << " is not what it was";
+                    }
+                }
+                return;
+            }
+
             if (goalsOnly)
             {
                 // Every step in the default look, and the two that need the most room in each.
@@ -435,6 +587,61 @@ namespace Kestrel::Tests
                             (void)capture(themeCase, stage, liftId, 2.0f);
                     }
                 }
+                return;
+            }
+
+            if (namesOnly)
+            {
+                const auto placedKitchen = scene->GetGameState().Commands.Submit(*scene, Construction::kPlace, FirstDescent::Restaurant(*scene));
+                ASSERT_TRUE(placedKitchen.Accepted) << placedKitchen.Reason;
+                const auto frames = [&](int count)
+                {
+                    for (int i = 0; i < count; ++i)
+                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                };
+                frames(2);
+                struct Named
+                {
+                    const char* Thing;
+                    u64 Id;
+                    i32 Stage;
+                    std::u32string_view Name;
+                };
+                const std::array<Named, 3> named{ { { "Lift", liftId, 8, U"Übungslift Süd" },
+                                                    { "Piste", pisteId, 4, U"Großglockner Westgipfel Nordbahn" },
+                                                    { "Building", Construction::Find(*scene)->Records.Last().Id, 8, U"Zur schönen Aussicht" } } };
+                const auto press = [&](KeyCode key)
+                {
+                    Input::OnKeyAction(key, true);
+                    Input::OnKeyAction(key, false);
+                    frames(4);
+                };
+                for (const ThemeCase& themeCase : kThemes)
+                {
+                    for (const Named& one : named)
+                    {
+                        for (const f32 textScale : { 1.0f, 2.0f })
+                        {
+                            const std::string typing = std::string("Name") + one.Thing + "Typing", done = std::string("Name") + one.Thing + "Done";
+                            (void)capture(themeCase, { one.Stage, typing.c_str() }, one.Id, textScale, [&]
+                                          {
+                                              auto& button = scene->FindEntityByName("Lift Rename").GetComponent<UIButtonComponent>();
+                                              for (const auto state : { UIButtonState::Pressed, UIButtonState::Hovered, UIButtonState::Normal })
+                                              {
+                                                  button.m_State = state;
+                                                  frames(1);
+                                              }
+                                              for (const char32_t letter : one.Name)
+                                                  Input::OnCharTyped(static_cast<u32>(letter));
+                                              frames(4);
+                                              EXPECT_TRUE(scene->FindEntityByName("Lift Title").GetComponent<UITextComponent>().m_Text.ends_with('_')) << "the field takes what is typed"; });
+                            (void)capture(themeCase, { one.Stage, done.c_str() }, one.Id, textScale, [&]
+                                          { press(Key::Enter); });
+                            EXPECT_FALSE(scene->FindEntityByName("Lift Title").GetComponent<UITextComponent>().m_Text.ends_with('_'));
+                        }
+                    }
+                }
+                Accessibility::Reset();
                 return;
             }
 

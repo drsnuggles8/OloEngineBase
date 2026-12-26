@@ -6,6 +6,7 @@
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/GuestFlow.h"
@@ -269,10 +270,9 @@ namespace Kestrel::Overlays
             return false;
         }
 
-        std::string DescribeRun(const PisteNetwork::NamedPiste& piste, const RunAssessment& run, const TArray<Grade>& grades)
+        std::string DescribeRun(const Scene& scene, const PisteNetwork::NamedPiste& piste, const RunAssessment& run, const TArray<Grade>& grades)
         {
-            const std::string name = piste.Name.IsEmpty() ? std::format("Run {}", piste.Key) : std::string(std::string_view(piste.Name));
-            std::string line = std::format("{}: advertised {}, assessed {}", name, GradeName(grades, std::string_view(piste.Advertised)),
+            std::string line = std::format("{}: advertised {}, assessed {}", Names::Of(scene, piste), GradeName(grades, std::string_view(piste.Advertised)),
                                            GradeName(grades, std::string_view(piste.Assessed)));
             if (!piste.Current.IsEmpty() && std::string_view(piste.Current) != std::string_view(piste.Assessed))
                 line += std::format(", today {}", GradeName(grades, std::string_view(piste.Current)));
@@ -525,8 +525,8 @@ namespace Kestrel::Overlays
                 {
                     const RunAssessment run = Assess(*network, piste, grades, content);
                     if (run.WidthUnchecked)
-                        unchecked.push_back(piste.Name.IsEmpty() ? std::format("Run {}", piste.Key) : std::string(std::string_view(piste.Name)));
-                    out.Notes.Add(FString(DescribeRun(piste, run, grades)));
+                        unchecked.push_back(Names::Of(scene, piste));
+                    out.Notes.Add(FString(DescribeRun(scene, piste, run, grades)));
                 }
             }
             if (out.Notes.IsEmpty())
@@ -673,15 +673,17 @@ namespace Kestrel::Overlays
         }
 
         // Why the lift's queue is what it is, a line break, and what shortens it (empty
-        // when nothing needs to). Null for a lift that is not operated.
-        MonoString* ScriptDescribeQueue(u64 lift, u32* onTheirWay)
+        // when nothing needs to). `tooLong`: the queue is, now. Null for a lift that is not operated.
+        MonoString* ScriptDescribeQueue(u64 lift, u32* onTheirWay, u32* tooLong)
         {
             *onTheirWay = 0;
+            *tooLong = 0;
             const Scene* scene = ScriptEngine::GetSceneContext();
             const auto flow = scene ? GuestFlow::ReadLift(*scene, lift) : std::nullopt;
             if (!flow)
                 return nullptr;
             *onTheirWay = flow->OnTheirWay;
+            *tooLong = GuestFlow::QueueStaysLong(*flow) ? 1 : 0;
             return ToMono(GuestFlow::DescribeQueue(*flow) + '\n' + GuestFlow::DescribeRemedy(*flow));
         }
 #endif
@@ -763,6 +765,8 @@ namespace Kestrel::Overlays
         }
         if (const auto content = Content::ForScene(scene))
             hash.WriteU64(content->GetFingerprint().Value);
+        // The notes name lifts and pistes.
+        hash.WriteU64(Names::Revision(scene));
         if (const auto* site = Construction::Find(scene))
         {
             // Which terrain: another one with the same geometry still needs the overlay moved.

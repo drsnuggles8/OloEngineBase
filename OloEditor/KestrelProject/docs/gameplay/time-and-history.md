@@ -184,6 +184,16 @@ Delivered by #2169 ([the start of a world](../validation/simulation-clock.md#the
 
 Whether prices rise is open.
 
+<a id="d-38"></a>
+
+### D-38
+
+**Disposition:** Accepted (owner decision, 2026-12-26).
+
+On the last day of the winter season the game stops once and shows one page with the season's result. From there the player advances to 1 November, as in a new game, or to the first snow, or simply goes on. No spring, summer or autumn content is built for its own sake: summer becomes worth stopping for once there is something real to run in it, starting with chairlifts, which then earn a little by themselves. This settles for now the question T-03 left open, whether the months without skiing are skipped.
+
+The first snow is the first morning on which it snows in the valley, looked for from 1 October on. The page says before the player goes on what the months until then cost. Delivered by #2179 ([the season's end](../validation/simulation-clock.md#the-seasons-end)), without summer income. Provenance: the owner's decision and answers of 2026-12-26 [on #2179](https://github.com/drsnuggles8/OloEngineBase/issues/2179).
+
 ## Validation and acceptance (proposed test focus)
 
 Compare normal-day durations, fast-forward throughput, season pacing and visual motion; verify seed/action equivalence and absence of skipped expenses or RNG changes.

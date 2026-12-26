@@ -39,6 +39,9 @@
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Playtest/MenuFlow.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
+#ifdef OLO_PLATFORM_WINDOWS // the shell and its saves are built only there
+#include "Kestrel/Playtest/ResortSaves.h"
+#endif
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
@@ -71,6 +74,7 @@
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Task/NamedThreads.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 
@@ -78,6 +82,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
@@ -92,6 +97,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -2071,6 +2077,141 @@ namespace Kestrel::Tests
         resumed->OnRuntimeStop();
     }
 
+#ifdef OLO_PLATFORM_WINDOWS // ResortSaves is built only there, like the shell
+    // The autosave's minutes run in a pause (#2164), and a paused world is saved only once something
+    // was built, changed or paid since its last save.
+    class KestrelPausedAutosave : public ::testing::Test
+    {
+      protected:
+        void SetUp() override
+        {
+            m_World = PrepareGameFixtureScene(FoundationFixture(), FoundationConfiguration(), kSeed);
+            m_World->OnRuntimeStart();
+            auto* clock = Clock::Find(*m_World);
+            clock->StepBudgetMicroseconds = 8000;
+            ASSERT_EQ(Ledger::ContributeCapital(*Ledger::Find(*m_World), Construction::kBook, { 1950, 1 }, 10'000'000), Ledger::PostingError::None);
+            Submit(*m_World, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
+            Frames(20);
+            clock->Pacing.Speed = 0; // the player pauses
+            Frames(5);
+            m_Resort.StartNew();
+            m_Resort.Loaded(*m_World); // as it was last saved
+        }
+        void TearDown() override
+        {
+            m_World->OnRuntimeStop();
+        }
+        void Frames(const u32 count)
+        {
+            for (u32 i = 0; i < count; ++i, ++m_Frame)
+                EditorFrame(*m_World, m_Frame);
+        }
+        Ref<Scene> m_World;
+        u32 m_Frame = 0;
+        ResortSaves::CurrentResort m_Resort;
+        ResortSaves::AutoSaveTimer m_Timer;
+    };
+
+    TEST_F(KestrelPausedAutosave, AnUntouchedPauseIsNotSaved)
+    {
+        const u64 now = Clock::Now(*m_World);
+        Frames(60);
+        ASSERT_EQ(Clock::Now(*m_World), now) << "the pause let the clock run";
+        EXPECT_FALSE(m_Resort.ChangedSinceSave(*m_World));
+        EXPECT_FALSE(m_Timer.Due(600.0, m_Resort.ChangedSinceSave(*m_World))) << "an untouched pause was saved";
+        EXPECT_FALSE(m_Timer.Due(1.0, m_Resort.ChangedSinceSave(*m_World)));
+    }
+
+    TEST_F(KestrelPausedAutosave, BuildingInAPauseIsSavedAfterTheMinutes)
+    {
+        Submit(*m_World, Construction::kPlace, Hut(60.0f, 30.0f));
+        Frames(20);
+        ASSERT_EQ(Construction::Find(*m_World)->Records.Num(), 1) << "the hut was not built in the pause";
+        EXPECT_TRUE(m_Resort.ChangedSinceSave(*m_World));
+        EXPECT_FALSE(m_Timer.Due(599.0, m_Resort.ChangedSinceSave(*m_World)));
+        EXPECT_TRUE(m_Timer.Due(1.0, m_Resort.ChangedSinceSave(*m_World))) << "what was built in the pause is not autosaved";
+    }
+
+    // An autosave in a running game (#2164) only reads the world: the world it was taken from runs on
+    // through the same commands to the digests of a twin that was never saved.
+    TEST(KestrelSaveResume, AnAutosaveLeavesTheWorldAsAnUnsavedTwinRunsOn)
+    {
+        const auto fixture = FoundationFixture();
+        const auto configuration = FoundationConfiguration();
+        std::array<Ref<Scene>, 2> worlds{ PrepareGameFixtureScene(fixture, configuration, kSeed),
+                                          PrepareGameFixtureScene(fixture, configuration, kSeed) };
+        Scene& saved = *worlds[0];
+        Scene& unsaved = *worlds[1];
+        u32 frame = 0;
+        const auto both = [&](const u32 count)
+        {
+            for (u32 i = 0; i < count; ++i, ++frame)
+            {
+                EditorFrame(saved, frame);
+                EditorFrame(unsaved, frame);
+            }
+        };
+        const auto submit = [&](const auto& kind, const auto& command)
+        {
+            for (auto& world : worlds)
+                Submit(*world, kind, command);
+        };
+        for (auto& world : worlds)
+        {
+            world->OnRuntimeStart();
+            Clock::Find(*world)->StepBudgetMicroseconds = 8000;
+            ASSERT_EQ(Ledger::ContributeCapital(*Ledger::Find(*world), Construction::kBook, { 1950, 1 }, 10'000'000), Ledger::PostingError::None);
+        }
+        submit(Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
+        both(20);
+        submit(Construction::kPlace, Hut(60.0f, 30.0f));
+        both(20);
+        const auto beforeTheSave = StateDigest::Compute(saved);
+        ASSERT_EQ(StateDigest::Compute(unsaved), beforeTheSave);
+
+        // Written as the game writes it, into a folder of the test's own.
+        {
+            const Ref<Project> project = Project::GetActive();
+            const Ref<AssetManagerBase> assets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
+            ProjectConfig config;
+            config.Name = "kestrel-autosave-digest";
+            config.AssetDirectory = "Assets";
+            Project::NewInMemory(FreshTempDir("KestrelSaveResume.Autosave"), config);
+            std::filesystem::create_directories(SaveGameManager::GetSaveDirectory());
+            ResortSaves::CurrentResort resort;
+            resort.StartNew();
+            ResortSaves::Notice notice;
+            ResortSaves::AutoSave(saved, resort, notice);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+            while (notice.Saving() && std::chrono::steady_clock::now() < deadline)
+            {
+                Tasks::FNamedThreadManager::Get().GetQueue(Tasks::ENamedThread::GameThread).ProcessAll(true);
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            const auto written = SaveGameManager::EnumerateSaves();
+            const bool unchanged = !resort.ChangedSinceSave(saved);
+            Project::RestoreActive(project, assets);
+            ASSERT_FALSE(notice.Saving()) << "the autosave never reported back";
+            EXPECT_EQ(notice.Text(), "Autosaved.");
+            ASSERT_EQ(written.size(), 1u);
+            EXPECT_EQ(written[0].FilePath.stem().string(), "autosave_resort-1_0");
+            EXPECT_EQ(written[0].Metadata.SlotType, SaveSlotType::AutoSave);
+            EXPECT_TRUE(unchanged) << "the resort does not know that its world is saved";
+        }
+        EXPECT_EQ(StateDigest::Compute(saved), beforeTheSave) << "the autosave changed the world it saved";
+
+        submit(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
+        for (u32 step = 0; step < 6; ++step)
+        {
+            both(10);
+            ASSERT_EQ(StateDigest::Compute(saved), StateDigest::Compute(unsaved)) << "after " << frame << " frames";
+        }
+        EXPECT_NE(StateDigest::Compute(saved), beforeTheSave) << "the worlds did not run on, so they prove nothing";
+        for (auto& world : worlds)
+            world->OnRuntimeStop();
+    }
+#endif
+
     // Continue in the game (#2163): the start valley, played, saved and loaded over a fresh copy of its
     // scene. The simulated snow is in the digest; what the ground is drawn with is not, and it was lost:
     // the resort came back green. So the two worlds are also compared as scene files.
@@ -2285,15 +2426,19 @@ namespace Kestrel::Tests
         // v17 adds each run's snow to snowpack 4 (#2169).
         // v19 adds goals 1 (#2285); v20 the guests' way in and out to guests 3 (#2209).
         // v21 adds a guest's breaks to guests 4 and word of mouth to economy 3 (#2293).
+        // v22 adds the seats in restaurants and huts to guests 5 (#2318).
+        // v23 adds a lift's speed in wind and when its riders got on to lifts 4 (#1864).
+        // v25 adds names 1 (#2286); 24 is another branch's.
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 9 },
             { "KestrelEconomyComponent", 3 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGoalsComponent", 1 },
-            { "KestrelGuestsComponent", 4 },
+            { "KestrelGuestsComponent", 5 },
             { "KestrelLedgerComponent", 4 },
-            { "KestrelLiftsComponent", 3 },
+            { "KestrelLiftsComponent", 4 },
+            { "KestrelNamesComponent", 1 },
             { "KestrelPatrolComponent", 1 },
             { "KestrelPisteNetworkComponent", 2 },
             { "KestrelProbeComponent", 2 },
@@ -2305,7 +2450,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 4 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 21u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 25u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

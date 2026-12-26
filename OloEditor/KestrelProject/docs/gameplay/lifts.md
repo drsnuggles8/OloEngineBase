@@ -5,8 +5,8 @@ Status: technical contract of the native module (#1743), implemented 2026-12-11.
 disruption is toggleable), [AUD-21](guests-and-networks.md#aud-21) (scale evidence from the first lift
 work), [G-17](guests-and-networks.md#g-17) (camera, rendering and speed never change it) and the
 construction lifecycle of [construction transactions](construction-transactions.md#lifecycle). Every
-number in the lift content is a placeholder tunable; nothing here is human-playtested. Wind holds,
-breakdowns and repair are #1864's; [guests](guests.md) are #1745's; staff are #1750's; lift construction is the
+number in the lift content is a placeholder tunable; nothing here is human-playtested. Strong wind
+slows and stops lifts ([below](#wind), #1864); breakdowns and repair are the open part of #1864; [guests](guests.md) are #1745's; staff are #1750's; lift construction is the
 [lift tool](lift-tool.md)'s (#1741).
 
 **A lift is a machine with a queue at its bottom station: carriers pass the loading point at a fixed
@@ -15,7 +15,7 @@ loading share has added up to a whole seat.** Code: `Source/Kestrel/Lifts/` (`Ke
 
 ## The machine
 
-A `LiftType` definition (schema 3, [content definitions](../validation/content-definitions.md#lifttype))
+A `LiftType` definition (schema 6, [content definitions](../validation/content-definitions.md#lifttype))
 describes the machine. In integers only:
 
 | quantity | rule |
@@ -67,6 +67,7 @@ A lift runs when every gate is open. The first shut one, in this order, is its `
 | `TemporaryClosure` | the object has no daily, weather or safety closure |
 | `NoOperators` | the staffing policy is satisfied |
 | `OutOfSeason`, `AfterHours` | the clock is in the operating day of the ski season |
+| `Wind` | the gusts across its line are below the type's `WindStopKmh` ([wind](#wind)) |
 
 **Operator coverage (#1750).** A new game hires one operator per eligible lift automatically.
 A lift qualifies when its machine resolves, its line matches the construction record and the
@@ -102,6 +103,44 @@ shut gate, the lift turns its queue away and unloads its line at once. Operating
 the tick grid: a tick is run in parts at the opening, the closing and midnight, and the lift wakes for
 the tick that holds its opening.
 
+## Wind
+
+**Strong wind slows a lift, then stops it, and it starts again by itself** (owner, 2026-12-25, #1864). It makes an open
+ridge a risk to build on; there is nothing to click during the day. Code: `KestrelLiftWind.h`.
+
+| question | rule |
+|---|---|
+| which wind | the day's strongest gust from the game's weather (`Climate::SampleLocal`), at the ground every 100 m along the line: more of it higher up, on a ridge and on a slope that faces the wind. The most exposed place decides for the whole lift |
+| which direction | wind from the side counts in full, wind along the line half |
+| when | gusts change every ten minutes. They grow to one peak at some hour of the day and drop again, down to about half (`LiftWind::GustShare`). The hour follows from the day's weather, with no random draw |
+| slower | from `WindSlowKmh` the lift runs at `WindSlowPercent` of its speed. Whoever is on it keeps their place, and the rest of the ride takes longer |
+| stopped | from `WindStopKmh` nobody boards, and the queue is turned away as at any shut gate. The riders on the line are brought to the top (state `Closing`), then the lift stands still (`Stopped`) and costs nothing |
+| again | the lift goes by the strongest gust of the last hour, so a stop lasts an hour at least and does not flicker |
+
+First guesses, fields of the lift type: chairlifts slow at 50 km/h and stop at 65; T-bars at 65 and 80; rope tows at 75
+and 95, because their riders stand on the ground. All run at half speed when slowed.
+
+The wind is worked out from the day's weather and the time, never stored: a save made during a stop goes on the same, and
+neither speed nor tick length changes it. Trees give no shelter, because the wind field does not know them. The game's
+daily forecast does not name the wind, so the guests expected tomorrow do not count on a stop.
+
+**While placing** a lift the tool says on about how many days a winter the wind would stop it. It counts them in 40
+winters drawn from the same climate, not in the player's own weather to come (`LiftWind::EstimateStopDays`).
+`KestrelLiftWind.ARidgeLosesDaysAShelteredTowDoesNotAndTheEstimateSaysSo` holds that number against 60 other winters and
+prints this table: days a winter with a stop, in the start valley's season of 15 December to 15 April (measured 2026-12-26).
+
+| line | type | average of 60 winters | calmest to windiest winter | days slower |
+|---|---|---|---|---|
+| first slope | rope tow | 0.0 | 0 to 0 | 0.3 |
+| first slope | T-bar | 0.1 | 0 to 1 | 1.2 |
+| first slope | single chairlift | 1.2 | 0 to 5 | 6.6 |
+| open ridge, 2071 m | rope tow | 0.6 | 0 to 5 | 3.6 |
+| open ridge, 2071 m | T-bar | 2.6 | 0 to 9 | 6.8 |
+| open ridge, 2071 m | single chairlift | 6.8 | 2 to 14 | 14.3 |
+
+The tool names the windiest of its winters too when that is three days or more above the average. A stop is one message
+in the feed; running slower is none, only a line in the lift's panel.
+
 ## Riders
 
 A rider is an ID, a skill and a time: when it joined (in the queue) or when it arrives at the top
@@ -109,7 +148,8 @@ A rider is an ID, a skill and a time: when it joined (in the queue) or when it a
 [guests](guests.md) join through, at their decision second, the one the lifts have run to; it is refused, with
 the cause, unless the lift is `Running` at that second. A rider whose ID has `Lifts::kGuestRiderBit` set is a guest: the lift hands it
 back (`KestrelLiftsComponent::GuestHandoffs`) when it is clear of the top station, or at the bottom when a
-shut gate turns its queue away; riders put off a stopped line are handed back at the top at once. The
+shut gate turns its queue away; riders put off a stopped line are handed back at the top at once. The hand-off names the
+second the guest got on, where its wait ended. The
 guests' clock listener takes every hand-off at the second it is made, so the buffer is
 neither saved nor digested. `HandoffKind::Fell` is reserved for #2015.
 
@@ -153,7 +193,8 @@ queue: the next carrier, then the seats the queue ahead needs at its loading sha
 counted), `OnLine`,
 `LengthMetres`, `RiseMetres`, `RideSeconds`, and today's `BoardedToday`, `TurnedAwayToday`,
 `SeatsOfferedToday`, `SeatsMissedToday`, `AverageWaitSecondsToday` and `CostToday`, with `CostPerHour` and
-`PowerWatts`, `Staff` (0 or 1 assigned) and `GuestsADay` ([about how many guests](guests.md#lifts) it keeps moving in a day without a long queue, #2293).
+`PowerWatts`, `Staff` (0 or 1 assigned) and `GuestsADay` ([about how many guests](guests.md#lifts) it keeps moving in a day without a long queue, #2293),
+and `WindKmh`, the last hour's strongest gust across the line while that slows or stops the lift (else 0).
 `Kestrel.LiftPolicy` publishes `Staffing`, `OperatorLimit`, `Hired`, `OnDuty` (currently paid),
 `HourlyWage`, `UnpostedWages`, `LoadingDisruption` and `UnpostedCost` (machine costs only). The day's figures
 reset at midnight. The [Guests overlay and the panel's queue section](guests.md#flow-overlay) (#1861) show the same figures.
@@ -161,18 +202,19 @@ reset at midnight. The [Guests overlay and the panel's queue section](guests.md#
 The resort's panel in the HUD reads them: lifts running, riders an hour against capacity, and the longest
 queue with its wait. The lift panel gives the queue's skill mix, the guests on their way, the cause in
 words (at its limit, or the share of seats the less skilled riders in the queue miss when it is 5 % or
-more, or getting shorter, each with the riders who joined and boarded in the last five minutes) and what
-shortens it. Condition (#1864) remains unavailable.
+more, or getting shorter, each with the riders who joined and boarded in the last five minutes), whether it is the lift
+that [holds everything up today](problems.md#the-lift-that-holds-everything-up), and what helps. Condition (#1864) remains unavailable.
 The lift has no revenue line because passes are sold for the domain (#1751).
 
 ## Save and digest
 
-Block format 3 stores the policies, wage remainder and unpaid wages, and per lift the seat its front rider missed
+Block format 4 stores the policies, wage remainder and unpaid wages, and per lift its speed in the wind, the second each
+rider on its line got on (#1864), and the seat its front rider missed
 (`FrontOfferedMs`, `FrontOfferedSeat`: when its carrier passed and which one it was), so that a loaded game shows that guest
 by the mark ([at the lifts](guests.md#at-the-lifts)). Operator slots and counts
 are rebuilt from the eligible lift IDs, policy and pinned definitions. Each lift keeps its demand, accumulators,
 queue, line, remainders, today's figures and the last hour's boardings. A save from another format, or
-one this module could not have written (out of order, a line not in arrival order, an accumulator out of
+one this module could not have written (out of order, a line not in arrival order, an accumulator or a speed out of
 range, a skill outside the enum, a rise above the length), refuses the whole load with an error. The
 [digest section](../validation/deterministic-core.md#the-state-digest) `Kestrel.Lifts` (added in digest version 13)
 covers the same fields. `KestrelReplayTest`'s `Lifts` scenario replays lift commands to the same

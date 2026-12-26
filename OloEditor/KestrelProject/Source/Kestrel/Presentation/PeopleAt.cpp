@@ -231,10 +231,12 @@ namespace Kestrel::PeopleAt
                 return {};
             return words("Ski patroller", Doing(patrol->Crew[static_cast<i32>(index)]));
         }
+        if ((member & GuestCrowd::kInstructorIds) == GuestCrowd::kInstructorIds)
+            return words("Ski instructor", "Teaches a class");
         const auto* lifts = Lifts::Find(scene);
         const u64 post = member & ~GuestCrowd::kAttendantIds;
         const bool attends = lifts && std::ranges::any_of(lifts->Operated, [&](const Lifts::Lift& lift)
-                                                          { return (lift.Id & ((1ull << 61) - 1)) == post; });
+                                                          { return (lift.Id & GuestCrowd::kStaffSerial) == post; });
         return attends ? words("Lift attendant", "Helps people onto the lift") : words("Staff", "At work here");
     }
 

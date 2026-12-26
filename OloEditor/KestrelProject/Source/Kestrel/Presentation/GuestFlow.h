@@ -91,6 +91,7 @@ namespace Kestrel::GuestFlow
         Lifts::LiftState State = Lifts::LiftState::Stopped;
         Lifts::StopCause Cause = Lifts::StopCause::None;
         u32 Closures = 0; // Construction::Closure bits of its record
+        u32 WindKmh = 0;  // Lifts::Status
         u32 Waiting = 0;
         std::array<u32, Lifts::kSkillCount> Skills{}; // of those waiting
         u32 WaitSeconds = 0;                          // Lifts::QueueWaitSeconds
@@ -102,6 +103,10 @@ namespace Kestrel::GuestFlow
         u32 ActualPerHour = 0;
         u32 MissedPercent = 0; // of the seats those waiting are offered (Lifts::QueueMissedPercent)
         u32 OnTheirWay = 0;
+        // Today's average wait here, if this is the lift that holds everything up (Economy::Outlook, read
+        // again each hour, so it does not come and go with the queue); else 0. Not of a lift that stands
+        // still for another reason than the hour: that reason comes first.
+        u32 BottleneckSeconds = 0;
     };
 
     struct Reading
@@ -125,11 +130,17 @@ namespace Kestrel::GuestFlow
     // 0 without a queue, else 1 to 7: how big the queue's mark is.
     [[nodiscard]] u32 QueueLevel(u32 waiting);
     [[nodiscard]] QueueReason ReasonOf(const LiftFlow& lift);
+    // The queue is too long now, and not getting shorter by itself.
+    [[nodiscard]] bool QueueStaysLong(const LiftFlow& lift);
+    // It held everything up today, and the day is over for it.
+    [[nodiscard]] bool HeldEverythingUp(const LiftFlow& lift);
 
-    // In words: why the queue is what it is, and what shortens it (empty when
-    // nothing needs to).
+    // In words: why the queue is what it is, and whether the lift holds everything up today; and what
+    // helps against either (empty when nothing needs to).
     [[nodiscard]] std::string DescribeQueue(const LiftFlow& lift);
     [[nodiscard]] std::string DescribeRemedy(const LiftFlow& lift);
+    // "guests waited 12 min on average", for the lift that holds everything up.
+    [[nodiscard]] std::string AverageWaitLine(const LiftFlow& lift);
     // "120 waiting, 14 min"; without the wait for a lift that serves nobody. The words
     // of every place that names a queue.
     [[nodiscard]] std::string QueueLine(u32 waiting, u32 waitSeconds, bool serving);

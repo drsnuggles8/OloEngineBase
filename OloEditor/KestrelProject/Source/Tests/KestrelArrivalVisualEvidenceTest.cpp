@@ -6,7 +6,9 @@
 // Run in its own process with OLO_KESTREL_ARRIVAL=vulkan or gl. Nothing is shown on screen.
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/arrival/.
 // OLO_KESTREL_ARRIVAL_FILM=morning or afternoon writes numbered frames of one coach at the stop
-// instead, 15 a second: "far" four times as fast as the watch speed, about 70 s, "near" its doors twice as fast; "gathering" only the people at the stop, 17 s.
+// instead, 15 a second: "far" four times as fast as the watch speed, about 70 s, "near" its doors twice as fast; "gathering" only the people at the stop, 17 s;
+// "evening" the way home in four scenes, about 37 s. With OLO_KESTREL_ARRIVAL=dry it is played without a card and without
+// pictures: who is in view, and that nobody jumps.
 
 #include "OloEnginePCH.h"
 
@@ -17,8 +19,10 @@
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
+#include "Kestrel/Presentation/LookAhead.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 
 #include "OloEngine/Core/Environment.h"
@@ -31,10 +35,13 @@
 #include <glm/gtc/quaternion.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <iostream>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -73,13 +80,18 @@ namespace Kestrel::Tests
         const auto mode = Env::Get("OLO_KESTREL_ARRIVAL");
         if (!mode || mode->empty())
             GTEST_SKIP() << "Set OLO_KESTREL_ARRIVAL=vulkan or gl to capture the arrival in the start valley";
-        ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
-        const bool vulkan = *mode == "vulkan";
+        ASSERT_TRUE(*mode == "vulkan" || *mode == "gl" || *mode == "dry") << *mode;
+        const bool vulkan = *mode == "vulkan", dry = *mode == "dry";
         const auto film = Env::Get("OLO_KESTREL_ARRIVAL_FILM").value_or("");
-        ASSERT_TRUE(film.empty() || film == "morning" || film == "afternoon" || film == "gathering") << film;
+        ASSERT_TRUE(film.empty() || film == "morning" || film == "afternoon" || film == "gathering" || film == "evening") << film;
+
+        ASSERT_TRUE(!dry || film == "evening");
+        // A new game as it begins, on 1 November, and the same views once snow lies.
+        const bool autumn = Env::Get("OLO_KESTREL_ARRIVAL_ONLY").value_or("") == "autumn";
 
         VisualCaptureDevice device;
-        ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL arrival in the start valley"));
+        if (!dry)
+            ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL arrival in the start valley"));
 
         auto scene = Scene::Create();
         scene->SetRenderingEnabled(false);
@@ -92,54 +104,60 @@ namespace Kestrel::Tests
             scene->DestroyEntity(canvas);
         scene->PinGameContent();
         auto& start = Clock::Ensure(*scene);
-        start.StartYear = 1960;
-        start.StartMonth = 1;
-        start.StartDay = 6;
+        start.StartYear = autumn ? 1950 : 1960;
+        start.StartMonth = autumn ? 11 : 1;
+        start.StartDay = autumn ? 1 : 6;
         scene->PrepareNewGameWorld({});
         auto& clock = Clock::Ensure(*scene);
         clock.Pacing.Speed = 0;
         clock.StepBudgetMicroseconds = 0;
         scene->OnUpdateRuntime(Timestep{ 0.0f });
 
-        ASSERT_NO_FATAL_FAILURE(Apply(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kMorning, 0));
-        ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
-        const auto* site = C::Find(*scene);
-        const auto built = LiftTool::FindBuilt(*scene, site->Records.Last().Id);
-        ASSERT_TRUE(built);
-        ASSERT_NO_FATAL_FAILURE(Apply(*scene, PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *built)));
-        const u64 piste = site->Records.Last().Id;
-        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ built->Record }));
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + site->TestDurationSeconds, 0));
-        for (const u64 id : { built->Record, piste })
-            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ id }));
-
-        // A clear day, seen at 11:17 while a coach stands at the stop.
         u64 today = 0;
-        for (u64 day = kFirstDay; day < kFirstDay + 40 && today == 0; ++day)
+        if (!autumn)
         {
-            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, day * kDay + 11 * 3'600, 0));
-            const auto sky = Weather::Sample(*scene, { FirstDescent::Metres(FirstDescent::kBase).x, 0.0f, FirstDescent::Metres(FirstDescent::kBase).y });
-            ASSERT_TRUE(sky);
-            if (sky->CloudFraction < 0.2f && Climate::Kind(*sky) == Climate::Precipitation::None)
-                today = day * kDay;
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kMorning, 0));
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+            const auto* site = C::Find(*scene);
+            const auto built = LiftTool::FindBuilt(*scene, site->Records.Last().Id);
+            ASSERT_TRUE(built);
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *built)));
+            const u64 piste = site->Records.Last().Id;
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ built->Record }));
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + site->TestDurationSeconds, 0));
+            for (const u64 id : { built->Record, piste })
+                ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ id }));
+
+            // A clear day, seen at 11:17 while a coach stands at the stop.
+            for (u64 day = kFirstDay; day < kFirstDay + 40 && today == 0; ++day)
+            {
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, day * kDay + 11 * 3'600, 0));
+                const auto sky = Weather::Sample(*scene, { FirstDescent::Metres(FirstDescent::kBase).x, 0.0f, FirstDescent::Metres(FirstDescent::kBase).y });
+                ASSERT_TRUE(sky);
+                if (sky->CloudFraction < 0.2f && Climate::Kind(*sky) == Climate::Precipitation::None)
+                    today = day * kDay;
+            }
+            ASSERT_NE(today, 0u) << "no clear morning in 40 days";
         }
-        ASSERT_NE(today, 0u) << "no clear morning in 40 days";
 
         scene->SetGridVisible(false);
         scene->SetWorldAxisHelperVisible(false);
         scene->SetLightGizmosVisible(false);
         scene->SetIs3DModeEnabled(true);
         scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
-        Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
-        SceneTransition::ApplySceneRenderSettings(*scene);
+        if (!dry)
+        {
+            Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
+            SceneTransition::ApplySceneRenderSettings(*scene);
+        }
         // Time passes, and orders are given, without a picture: what a step draws or bakes outside
         // the device's frame is lost on Vulkan (the far trees' atlas came out empty).
         const auto unseen = [&](const auto& what)
         {
             scene->SetRenderingEnabled(false);
             what();
-            scene->SetRenderingEnabled(true);
+            scene->SetRenderingEnabled(!dry);
         };
         const auto advance = [&](u64 when)
         { unseen([&]
@@ -147,7 +165,7 @@ namespace Kestrel::Tests
         const auto order = [&](std::string_view command, const auto& payload)
         { unseen([&]
                  { ASSERT_NO_FATAL_FAILURE(Apply(*scene, command, payload)); }); };
-        scene->SetRenderingEnabled(true);
+        scene->SetRenderingEnabled(!dry);
 
         Entity camera = scene->GetPrimaryCameraEntity();
         ASSERT_TRUE(camera);
@@ -203,6 +221,126 @@ namespace Kestrel::Tests
         { return View{ std::move(name), focus + distance * glm::vec3(0.0f, std::sin(0.7f), std::cos(0.7f)), focus }; };
 
         const glm::vec3 stop = onGround(Metres(A::Places::kStop));
+        if (film == "evening")
+        {
+            // Skis off at the lift, home to a house of the village, into the coach, and the coaches leave. When and where
+            // somebody does it is asked of the game, a minute or two ahead.
+            constexpr f32 kStep = 2.0f / 15.0f;
+            u32 number = 0;
+            const auto watch = [&](u64 minute)
+            {
+                ASSERT_NO_FATAL_FAILURE(order(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 }));
+                ASSERT_NO_FATAL_FAILURE(advance(minute));
+                ASSERT_NO_FATAL_FAILURE(order(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
+            };
+            const auto take = [&](const View& view, f64 from, f64 to)
+            {
+                const u32 first = number;
+                std::map<u64, glm::vec3> before;
+                std::set<u64> inView;
+                f32 longest = 0.0f;
+                for (u32 i = 0; i < 2'000 && GuestCrowd::PresentationSeconds(*scene) < to; ++i)
+                {
+                    const bool kept = GuestCrowd::PresentationSeconds(*scene) >= from;
+                    // The picture settles over two seconds; the time before that passes unseen.
+                    if (dry || GuestCrowd::PresentationSeconds(*scene) < from - 2.0)
+                        unseen([&]
+                               { frame(view, kStep); });
+                    else
+                        ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                             { frame(view, kStep); }));
+                    // Within the picture: 60 degrees high, a little less than what the camera shows across.
+                    std::map<u64, glm::vec3> now;
+                    for (const auto& body : GuestCrowd::Members(*scene))
+                    {
+                        for (const auto& member : body)
+                            now.emplace(member.StableID, scene->RebasedToAbsolute(glm::vec3(member.Transform[3])));
+                    }
+                    for (const auto& [id, at] : now)
+                    {
+                        const auto was = before.find(id);
+                        const glm::vec3 to = at - view.Eye;
+                        if (!kept || glm::dot(glm::normalize(to), glm::normalize(view.Target - view.Eye)) < 0.85f || glm::length(to) > 90.0f)
+                            continue;
+                        inView.insert(id);
+                        if (was != before.end())
+                            longest = std::max(longest, glm::distance(at, was->second));
+                    }
+                    before = std::move(now);
+                    if (kept && !dry)
+                        ASSERT_FALSE(CaptureUIComposite(directory / film / std::format("{:05}.png", number)).empty());
+                    number += kept ? 1 : 0;
+                }
+                std::cout << "[Arrival] " << view.Name << ": frames " << first << " to " << number << ", from second " << from << ", " << inView.size() << " people in view, the longest step " << longest << " m\n";
+                EXPECT_LT(longest, GuestCrowd::kWatchMetresPerSecond * kStep) << "somebody jumps in " << view.Name;
+                EXPECT_GT(number, first + 60) << view.Name;
+            };
+            struct Moment
+            {
+                f64 At = 0.0;
+                u64 Place = 0;
+            };
+            // The next moment `wanted` names: at once if two of them are close together, else the first one after ten minutes.
+            const auto seek = [&](u64 from, const auto& wanted) -> std::optional<Moment>
+            {
+                for (u64 minute = from; minute < from + 40 * 60; minute += 60)
+                {
+                    watch(minute);
+                    LookAhead::State ahead;
+                    unseen([&]
+                           { LookAhead::Refresh(*scene, ahead); });
+                    std::vector<Moment> moments;
+                    for (const auto& guest : Guests::Find(*scene)->Present)
+                        wanted(guest, false, moments);
+                    for (const auto& act : ahead.Known())
+                        wanted(act.After, true, moments);
+                    std::erase_if(moments, [&](const Moment& moment)
+                                  { return moment.At < static_cast<f64>(minute + 10) || moment.At > static_cast<f64>(minute + 100); });
+                    std::ranges::sort(moments, {}, &Moment::At);
+                    for (sizet i = 0; i < moments.size(); ++i)
+                    {
+                        const bool company = i + 1 < moments.size() && moments[i + 1].Place == moments[i].Place && moments[i + 1].At < moments[i].At + 12.0;
+                        if (company || minute >= from + 10 * 60)
+                            return moments[i];
+                    }
+                }
+                return std::nullopt;
+            };
+            const auto isHouse = [](u64 place)
+            { return std::ranges::find(A::Places::kHouses, A::Unpack(place), &A::Places::House::At) != A::Places::kHouses.end(); };
+            // The last coaches wait for everybody after the lifts have closed.
+            const auto last = A::RunAt(today + (16 * 60 + 35) * 60, Clock::ConfigOf(clock));
+            ASSERT_TRUE(last) << "the coaches of the evening";
+            const u64 run = last->At;
+
+            const auto sets = seek(today + (16 * 60 + 5) * 60, [&](const Guests::Guest& guest, bool coming, std::vector<Moment>& out)
+                                   {
+                if (coming && guest.Act == Guests::Activity::Walking && guest.About == Guests::Errand::Home && !isHouse(guest.Where))
+                    out.push_back({ static_cast<f64>(guest.Since), guest.Where }); });
+            ASSERT_TRUE(sets) << "nobody sets off home from the lift";
+            const glm::vec3 lift = onGround(Metres(A::Unpack(sets->Place)));
+            ASSERT_NO_FATAL_FAILURE(take(strategy("Lift", lift, 20.0f), sets->At - 1.5, sets->At + 15.0));
+
+            const auto gets = seek(Clock::Now(*scene) / 60 * 60 + 60, [&](const Guests::Guest& guest, bool, std::vector<Moment>& out)
+                                   {
+                if (guest.Act == Guests::Activity::Walking && guest.About == Guests::Errand::Home && isHouse(guest.Destination))
+                    out.push_back({ static_cast<f64>(guest.WakeAt), guest.Destination }); });
+            ASSERT_TRUE(gets) << "nobody comes home to the village";
+            const auto& house = *std::ranges::find(A::Places::kHouses, A::Unpack(gets->Place), &A::Places::House::At);
+            const f32 yaw = static_cast<f32>(house.Yaw) * 0.001f;
+            const glm::vec3 out(std::sin(yaw), 0.0f, std::cos(yaw)), side(out.z, 0.0f, -out.x), home = onGround(Metres(house.At));
+            const glm::vec3 eye = home + 27.0f * out + 9.0f * side;
+            ASSERT_NO_FATAL_FAILURE(take({ "House", glm::vec3(eye.x, std::max(groundAt({ eye.x, eye.z }), home.y) + 9.0f, eye.z), home + 8.0f * out + glm::vec3(0.0f, 1.0f, 0.0f) },
+                                         gets->At - 14.0, gets->At + 0.5));
+
+            ASSERT_LT(Clock::Now(*scene), run) << "too late for the coach";
+            ASSERT_NO_FATAL_FAILURE(watch(run + 60));
+            ASSERT_NO_FATAL_FAILURE(take(strategy("Coach", onGround(Metres(A::Places::kStop) + kDoorsFrom), 25.0f), static_cast<f64>(run + 100), static_cast<f64>(run + 127)));
+            ASSERT_LT(Clock::Now(*scene), last->Leaves - 60) << "too late to see it leave";
+            ASSERT_NO_FATAL_FAILURE(watch(last->Leaves / 60 * 60 - 60));
+            ASSERT_NO_FATAL_FAILURE(take(strategy("Leaving", stop, 60.0f), static_cast<f64>(last->Leaves) - 3.0, static_cast<f64>(last->Leaves) + 15.0));
+            return;
+        }
         if (!film.empty())
         {
             // One coach from the forest's edge to the last of its passengers, and how it leaves; then its
@@ -245,6 +383,53 @@ namespace Kestrel::Tests
             return;
         }
 
+        // Only the people who wait in the evening, from above and from the ground, and the yard at the village road's end.
+        if (Env::Get("OLO_KESTREL_ARRIVAL_ONLY").value_or("") == "waiting")
+        {
+            ASSERT_NO_FATAL_FAILURE(advance(today + (16 * 60 + 36) * 60));
+            const glm::vec3 waiting = onGround(Metres(A::Places::kStop) + 1.9f * kDoorsFrom);
+            ASSERT_NO_FATAL_FAILURE(shoot(strategy("Waiting_Above", onGround(Metres(A::Places::kStop) + kDoorsFrom), 25.0f), ""));
+            ASSERT_NO_FATAL_FAILURE(shoot(standing("Waiting_EyeHeight", waiting, { -1.0f, 0.5f }, 17.0f), ""));
+            const auto& street = A::Places::kRoad;
+            const glm::vec3 yard = onGround(Metres(street.back()));
+            ASSERT_NO_FATAL_FAILURE(shoot(strategy("Yard_Above", yard, 24.0f), ""));
+            // The house by the yard, from where the evening's film sees it.
+            const auto& house = *std::ranges::min_element(A::Places::kHouses, {}, [&](const auto& one)
+                                                          { return glm::distance(Metres(one.At), Metres(street.back())); });
+            const f32 yaw = static_cast<f32>(house.Yaw) * 0.001f;
+            const glm::vec3 out(std::sin(yaw), 0.0f, std::cos(yaw)), side(out.z, 0.0f, -out.x), home = onGround(Metres(house.At));
+            const glm::vec3 eye = home + 27.0f * out + 9.0f * side;
+            ASSERT_NO_FATAL_FAILURE(shoot({ "Yard_House", glm::vec3(eye.x, std::max(onGround({ eye.x, eye.z }).y, home.y) + 9.0f, eye.z), home + 8.0f * out + glm::vec3(0.0f, 1.0f, 0.0f) }, ""));
+            ASSERT_NO_FATAL_FAILURE(shoot(standing("Yard_EyeHeight", yard, Metres(street[street.size() - 4]) - Metres(street.back()), 14.0f), ""));
+            return;
+        }
+
+        if (autumn)
+        {
+            const auto look = [&](const std::string& suffix)
+            {
+                const glm::vec3 village = onGround(Metres(A::Places::kGate));
+                const auto& street = A::Places::kRoad;
+                ASSERT_NO_FATAL_FAILURE(shoot({ "Start_Opening", FirstDescent::kOverlook, FirstDescent::OverlookTarget() }, suffix));
+                ASSERT_NO_FATAL_FAILURE(shoot(strategy("Start_Stop35m", stop, 35.0f), suffix));
+                ASSERT_NO_FATAL_FAILURE(shoot(strategy("Start_Village220m", village, 220.0f), suffix));
+                ASSERT_NO_FATAL_FAILURE(shoot(standing("Start_VillageEyeHeight", village, Metres(street[street.size() - 6]) - Metres(A::Places::kGate), 34.0f), suffix));
+            };
+            const auto lies = [&]
+            { return Snow::DepthAt(*scene, Metres(A::Places::kStop)); };
+            ASSERT_NO_FATAL_FAILURE(advance(11 * 3'600));
+            std::cout << "[Arrival] 1 November: " << lies() << " m of snow at the stop\n";
+            EXPECT_LT(lies(), 0.02f) << "a green meadow";
+            ASSERT_NO_FATAL_FAILURE(look("_November"));
+            u64 day = 1;
+            for (; day < 110 && lies() < 0.15f; ++day)
+                ASSERT_NO_FATAL_FAILURE(advance(day * kDay + 11 * 3'600));
+            std::cout << "[Arrival] " << day << " days later: " << lies() << " m of snow at the stop\n";
+            ASSERT_GE(lies(), 0.15f);
+            ASSERT_NO_FATAL_FAILURE(look("_Snow"));
+            return;
+        }
+
         ASSERT_NO_FATAL_FAILURE(advance(today + (11 * 60 + 17) * 60));
         std::vector<View> views;
         views.push_back({ "Opening", FirstDescent::kOverlook, FirstDescent::OverlookTarget() });
@@ -277,8 +462,48 @@ namespace Kestrel::Tests
         scene->SetRenderingPath(authored);
         SceneTransition::ApplySceneRenderSettings(*scene);
 
-        // Somebody falls; the patrol brings them down the run, and a sled goes on to the stop.
         const auto& guests = *Guests::Find(*scene);
+        const auto minute = [&]
+        { ASSERT_NO_FATAL_FAILURE(advance(Clock::Now(*scene) / 60 * 60 + 60)); };
+        // As the crowd draws them now, or nothing.
+        const auto drawn = [&](u64 guest) -> std::optional<glm::mat4>
+        {
+            for (const auto& body : GuestCrowd::Members(*scene))
+            {
+                for (const auto& member : body)
+                {
+                    if (member.StableID == (guest & ~Lifts::kGuestRiderBit))
+                        return member.Transform;
+                }
+            }
+            return std::nullopt;
+        };
+
+        // Somebody on the way to the lift with the skis, close by: from ahead and from the side the skis are on (#2292).
+        std::optional<glm::mat4> carries;
+        for (u32 i = 0; i < 180 && !carries; ++i)
+        {
+            ASSERT_NO_FATAL_FAILURE(minute());
+            ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                 { frame(views[1], 1.0f / 60.0f); }));
+            for (const auto& guest : guests.Present)
+            {
+                // On the way for a while, and not at its end, where they put the skis on.
+                const u64 now = Clock::Now(*scene);
+                if (!carries && guest.Act == Guests::Activity::Walking && guest.About == Guests::Errand::Station && guest.Since + 5 < now && guest.WakeAt > now + 15)
+                    carries = drawn(guest.Id);
+            }
+        }
+        ASSERT_TRUE(carries) << "nobody walks to the lift";
+        {
+            const glm::vec3 at = scene->RebasedToAbsolute(glm::vec3((*carries)[3]));
+            const glm::vec2 ahead = glm::normalize(glm::vec2((*carries)[2].x, (*carries)[2].z));
+            const glm::vec2 right(-ahead.y, ahead.x);
+            ASSERT_NO_FATAL_FAILURE(shoot(standing("Carrying_Ahead", at - glm::vec3(0.0f, 0.4f, 0.0f), ahead + 0.35f * right, 3.4f), ""));
+            ASSERT_NO_FATAL_FAILURE(shoot(standing("Carrying_Side", at - glm::vec3(0.0f, 0.4f, 0.0f), right + 0.2f * ahead, 3.4f), ""));
+        }
+
+        // Somebody falls; the patrol brings them down the run, and a sled goes on to the stop.
         const auto skier = [&]() -> u64
         {
             for (const auto& guest : guests.Present)
@@ -288,8 +513,6 @@ namespace Kestrel::Tests
             }
             return 0;
         };
-        const auto minute = [&]
-        { ASSERT_NO_FATAL_FAILURE(advance(Clock::Now(*scene) / 60 * 60 + 60)); };
         for (u32 i = 0; i < 120 && skier() == 0; ++i)
             ASSERT_NO_FATAL_FAILURE(minute());
         ASSERT_NE(skier(), 0u);
@@ -309,18 +532,10 @@ namespace Kestrel::Tests
         for (int i = 0; i < 4; ++i)
             ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                  { frame(views[1], 1.0f / 60.0f); }));
-        std::optional<glm::vec3> sled;
-        const u64 serial = brought()->Id & ~Lifts::kGuestRiderBit;
-        for (const auto& body : GuestCrowd::Members(*scene))
-        {
-            for (const auto& member : body)
-            {
-                if (member.StableID == serial)
-                    sled = scene->RebasedToAbsolute(glm::vec3(member.Transform[3]));
-            }
-        }
-        ASSERT_TRUE(sled) << "whoever is on the sled is drawn";
-        ASSERT_NO_FATAL_FAILURE(shoot(strategy("Sled_Strategy25m", *sled, 25.0f), ""));
-        ASSERT_NO_FATAL_FAILURE(shoot(standing("Sled_EyeHeight", *sled, { 1.0f, 0.5f }, 6.0f), ""));
+        const auto rider = drawn(brought()->Id);
+        ASSERT_TRUE(rider) << "whoever is on the sled is drawn";
+        const glm::vec3 sled = scene->RebasedToAbsolute(glm::vec3((*rider)[3]));
+        ASSERT_NO_FATAL_FAILURE(shoot(strategy("Sled_Strategy25m", sled, 25.0f), ""));
+        ASSERT_NO_FATAL_FAILURE(shoot(standing("Sled_EyeHeight", sled, { 1.0f, 0.5f }, 6.0f), ""));
     }
 } // namespace Kestrel::Tests

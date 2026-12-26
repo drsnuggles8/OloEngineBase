@@ -62,6 +62,8 @@ add_executable(OloEngine-Tests
 		# docs/agent-rules/shared-temp-dir-test-isolation.md (issue #789).
 		TestTempDir.cpp
 		TestTempDirTest.cpp
+		# Large source assets staged per case as hard links to one copy per process.
+		TestStagedFiles.cpp
 		# The absolute paths of the asset root and the binaries tests launch; the one
 		# file compiled with paths that name this worktree.
 		TestPaths.cpp
@@ -1149,6 +1151,7 @@ add_executable(OloEngine-Tests
 		# #1565: the brush and snow-clipmap lanes the terrain colour programs now
 		# take as flat varyings, each A/B'd on Forward, Forward+ and Deferred.
 		Rendering/PropertyTests/TerrainColourConstantsEvidenceTest.cpp
+		Rendering/PropertyTests/WetGroundEvidenceTest.cpp
 		Rendering/PropertyTests/AssetPreviewRendererTest.cpp
 		Rendering/PropertyTests/MaterialAssetRoundTripTest.cpp
 		Rendering/PropertyTests/RendererAttachedTest.cpp

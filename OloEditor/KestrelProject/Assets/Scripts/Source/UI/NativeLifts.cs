@@ -27,17 +27,22 @@ namespace Kestrel.UI
         OutOfSeason,
         AfterHours,
         UnknownType,
-        LineRebound
+        LineRebound,
+        Wind
     }
 
     public static class LiftCauses
     {
         /// <summary>Why, in the module's words (Lifts::Describe), or null for a lift that runs.</summary>
-        public static string Describe(LiftCause cause) => cause == LiftCause.None ? null : ProblemList.Describe(ProblemText.Lift, (uint)cause);
+        public static string Describe(LiftCause cause) => Describe(cause, 0);
 
-        /// <summary>The same for a lift at work: one that closes says so.</summary>
-        internal static string Describe(LiftOperation operation, LiftCause cause) =>
-            operation == LiftOperation.Closing ? ProblemList.Describe(ProblemText.LiftClosing, (uint)cause) : Describe(cause);
+        // The wind in km/h while it slows or stops the lift (#1864), else 0.
+        private static string Describe(LiftCause cause, uint wind) =>
+            cause == LiftCause.None && wind == 0 ? null : ProblemList.Describe(ProblemText.Lift, (uint)cause, wind);
+
+        /// <summary>The same for a lift at work: one that closes says so, and so does one the wind slows.</summary>
+        internal static string Describe(LiftOperation operation, LiftCause cause, uint wind = 0) =>
+            operation == LiftOperation.Closing ? ProblemList.Describe(ProblemText.LiftClosing, (uint)cause) : Describe(cause, wind);
 
         /// <summary>The HUD's four statuses: running, stopped (a gate the operator or
         /// the game will reopen) or closed (not built, or not its hours).</summary>
@@ -45,7 +50,7 @@ namespace Kestrel.UI
         {
             if (operation == LiftOperation.Running || operation == LiftOperation.Closing)
                 return LiftStatus.Running;
-            return cause == LiftCause.TestRun || cause == LiftCause.TemporaryClosure || cause == LiftCause.NoOperators
+            return cause == LiftCause.TestRun || cause == LiftCause.TemporaryClosure || cause == LiftCause.NoOperators || cause == LiftCause.Wind
                 ? LiftStatus.Stopped
                 : LiftStatus.Closed;
         }
@@ -102,22 +107,24 @@ namespace Kestrel.UI
             public int Intermediates { get; set; }
             public int Experts => QueueLength - Beginners - Intermediates;
 
-            // Read when a panel asks, once per published row: only the lift on screen needs it.
-            private (string Cause, string Remedy, int OnTheirWay)? m_Queue;
-            private (string Cause, string Remedy, int OnTheirWay) Queue
+            // Read when a panel asks, once per published row or outlook: only the lift on screen needs it.
+            private (string Cause, string Remedy, int OnTheirWay, bool TooLong)? m_Queue;
+            private (string Cause, string Remedy, int OnTheirWay, bool TooLong) Queue
             {
                 get
                 {
                     if (!m_Queue.HasValue)
                     {
-                        string[] parts = (InternalCalls.Overlay_GetQueue(LineId, out uint coming) ?? "").Split('\n');
-                        m_Queue = (parts[0], parts.Length > 1 ? parts[1] : "", (int)Math.Min(coming, (uint)int.MaxValue));
+                        string[] parts = (InternalCalls.Overlay_GetQueue(LineId, out uint coming, out uint tooLong) ?? "").Split('\n');
+                        m_Queue = (parts[0], parts.Length > 1 ? parts[1] : "", (int)Math.Min(coming, (uint)int.MaxValue), tooLong != 0);
                     }
                     return m_Queue.Value;
                 }
             }
+            public void ForgetQueue() => m_Queue = null;
             public string QueueCause => Queue.Cause;
             public string QueueRemedy => Queue.Remedy;
+            public bool QueueTooLong => Queue.TooLong;
             public int OnTheirWay => Queue.OnTheirWay;
         }
 
@@ -129,7 +136,7 @@ namespace Kestrel.UI
         private uint[] m_Built = new uint[0];
         private uint[] m_Kinds = new uint[0], m_States = new uint[0], m_Causes = new uint[0], m_Rated = new uint[0], m_Actual = new uint[0],
                        m_Queue = new uint[0], m_Wait = new uint[0], m_Length = new uint[0], m_Rise = new uint[0], m_Power = new uint[0],
-                       m_Beginners = new uint[0], m_Intermediates = new uint[0];
+                       m_Beginners = new uint[0], m_Intermediates = new uint[0], m_Wind = new uint[0];
         private long[] m_Cost = new long[0];
         private readonly Dictionary<ulong, string> m_TypeNames = new Dictionary<ulong, string>();
         // The HUD selects lifts by int; native lift IDs are u64 segment IDs. Each
@@ -137,7 +144,7 @@ namespace Kestrel.UI
         // left out and a selection survives refreshes.
         private readonly Dictionary<ulong, int> m_HudIds = new Dictionary<ulong, int>();
         private ulong m_ContentRevision = ulong.MaxValue;
-        private ulong m_Version;
+        private ulong m_Version, m_GivenNames;
         private ResortCalendar? m_Calendar;
 
         public List<ILiftView> Rows { get; } = new List<ILiftView>();
@@ -147,14 +154,22 @@ namespace Kestrel.UI
         /// <summary>False until the module publishes the view.</summary>
         public bool Available { get; private set; }
 
+        /// <summary>Asks the module for the queues' words again.</summary>
+        public void ForgetQueues()
+        {
+            foreach (ILiftView lift in Rows)
+                ((Row)lift).ForgetQueue();
+        }
+
         /// <returns>True when the rows changed.</returns>
         public bool Refresh(ResortCalendar? calendar)
         {
-            ulong version = GameState.GetVersion(View);
+            ulong version = GameState.GetVersion(View), given = GivenNames.Revision;
             bool calendarChanged = !Nullable.Equals(calendar, m_Calendar);
-            if (version == m_Version && !calendarChanged && GameContent.Revision == m_ContentRevision)
+            if (version == m_Version && given == m_GivenNames && !calendarChanged && GameContent.Revision == m_ContentRevision)
                 return false;
             m_Version = version;
+            m_GivenNames = given;
             m_Calendar = calendar;
             RefreshTypeNames();
             Rows.Clear();
@@ -189,6 +204,7 @@ namespace Kestrel.UI
             count = Math.Min(count, GameState.ReadColumn(View, "QueueIntermediates", ref m_Intermediates));
             count = Math.Min(count, GameState.ReadColumn(View, "CostToday", ref m_Cost));
             count = Math.Min(count, GameState.ReadColumn(View, "PowerWatts", ref m_Power));
+            count = Math.Min(count, GameState.ReadColumn(View, "WindKmh", ref m_Wind));
             for (int i = 0; i < count; ++i)
             {
                 if (!m_HudIds.TryGetValue(m_Ids[i], out int hudId))
@@ -212,14 +228,14 @@ namespace Kestrel.UI
                     TypeName = typeName,
                     // As the construction panel and the map name it; by type and line for a lift
                     // registered without a construction record.
-                    Name = m_Objects[i] != 0 ? $"Lift #{m_Objects[i]}" : $"{typeName ?? "Lift"} {m_Ids[i]}",
+                    Name = m_Objects[i] != 0 ? GivenNames.Of(m_Objects[i], $"Lift #{m_Objects[i]}") : $"{typeName ?? "Lift"} {m_Ids[i]}",
                     Kind = m_Kinds[i] == 1 ? LiftKind.Chairlift : LiftKind.SurfaceLift,
                     CapacityPerHour = (int)m_Rated[i],
                     LengthM = (int)m_Length[i],
                     VerticalM = (int)m_Rise[i],
                     BuiltYear = m_Built[i] != 0 && calendar is ResortCalendar known ? known.DateOf(m_BuiltAt[i]).Year : (int?)null,
                     Status = LiftCauses.Status(operation, cause),
-                    StatusCause = LiftCauses.Describe(operation, cause),
+                    StatusCause = LiftCauses.Describe(operation, cause, m_Wind[i]),
                     RidersPerHour = (int)m_Actual[i],
                     QueueLength = (int)m_Queue[i],
                     WaitMinutes = (int)(((ulong)m_Wait[i] + 30) / 60), // to the nearest minute

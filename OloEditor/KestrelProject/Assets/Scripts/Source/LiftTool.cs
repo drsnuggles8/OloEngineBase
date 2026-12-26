@@ -16,6 +16,9 @@ namespace Kestrel
                                                                 out ulong terrainSource, out ulong forestSource);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern int Construction_GetLiftGuestsADay(ulong type, float lengthMetres);
+        // Days a winter on which the wind would stop it, or -1 where there is no weather, and in the windiest winter.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern float Construction_GetLiftWindDays(ulong type, float bottomX, float bottomZ, float topX, float topZ, out int most);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern bool Construction_GetLiftPreviewSupport(int index, out Vector3 pivot, out float height, out float heading);
     }
@@ -90,8 +93,8 @@ namespace Kestrel
         {
             public string Refusal;
             public long Cost, Earthworks, Clearing;
-            public float HalfWidth, Length, Rise, Least;
-            public int Capacity, Towers, Kind;
+            public float HalfWidth, Length, Rise, Least, WindDays;
+            public int Capacity, Towers, Kind, WindMost;
             public ulong Terrain, Forest;
         }
         private Quote m_Quote;
@@ -297,11 +300,26 @@ namespace Kestrel
                            // On a line of its own: with the earthworks and the clearing it is as long as the rest.
                            (engineered && cost > 0 ? ConstructionCommands.PriceText(cost, quote.Earthworks, quote.Clearing) : "Cost -");
             string walk = ValleyWalk.Note(m_Bottom.X, m_Bottom.Z);
+            string wind = WindNote(quote.WindDays, quote.WindMost);
             if (walk.Length > 0)
                 stats += $"\n{walk}";
+            // The last line is the one that always shows; the rest is under the pointer.
             if (refusal == null)
-                return $"{stats}\nClick to build it for {KestrelMoney.FormatMoney(cost)}   ·   {length:0} m, {rise:0} m up, {capacity}/h";
-            return $"{stats}\n{refusal}";
+                return $"{stats}\nClick to build it for {KestrelMoney.FormatMoney(cost)}   ·   {length:0} m, {rise:0} m up, {capacity}/h{(wind.Length > 0 ? "   ·   " : "")}{wind}";
+            return $"{stats}{(wind.Length > 0 ? "\n" : "")}{wind}\n{refusal}";
+        }
+
+        /// <summary>How exposed the line is (#1864), from many winters of this climate; empty for none.</summary>
+        internal static string WindNote(float days, int most = 0)
+        {
+            if (days < 0)
+                return "";
+            if (days < 0.5f)
+                return "Sheltered: the wind hardly ever stops it";
+            int whole = (int)(days + 0.5f);
+            // A winter's own number only where it is far from the usual one.
+            string windy = most >= whole + 3 ? $", up to {most} in a windy one" : "";
+            return $"The wind stops it on about {whole} {(whole == 1 ? "day" : "days")} a winter{windy}";
         }
 
         private Quote QuoteLine(LiftTypeDefinition type, Vector3 top, Vector3 worldOrigin, bool fresh)
@@ -317,6 +335,7 @@ namespace Kestrel
                                                                     pins[2], pins[3], m_Pins.Count, out quote.Cost, out quote.Earthworks, out quote.Clearing, out quote.HalfWidth,
                                                                     out quote.Length, out quote.Rise, out quote.Capacity, out quote.Towers,
                                                                     out quote.Least, out quote.Kind, out quote.Terrain, out quote.Forest);
+            quote.WindDays = InternalCalls.Construction_GetLiftWindDays(type.Reference, m_Bottom.X, m_Bottom.Z, top.X, top.Z, out quote.WindMost);
             m_Quote = quote;
             m_QuotedFor = key;
             m_FramesSinceQuote = 0;

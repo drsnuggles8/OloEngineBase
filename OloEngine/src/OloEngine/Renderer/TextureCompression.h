@@ -79,6 +79,13 @@ namespace OloEngine
         }
     };
 
+    // Its members are plain values, a TArray of TArrays and an FString: none points into itself.
+    template<>
+    struct TIsTriviallyRelocatable<CompressedTextureImage>
+    {
+        static constexpr bool Value = TIsTriviallyRelocatable_V<FString> && TIsTriviallyRelocatable_V<TArray<TArray64<u8>>>;
+    };
+
     namespace TextureCompression
     {
         // Filename -> "is this a colour (sRGB) texture?" heuristic. Single source of
@@ -115,6 +122,10 @@ namespace OloEngine
         // caller decides; CompressImageFile measures it (AlphaCoverageMips::IsCutoutAlpha).
         [[nodiscard]] CompressedTextureImage EncodeBC7(const u8* pixels, u32 width, u32 height, u32 channels, bool srgb, bool generateMips,
                                                        bool preserveAlphaCoverage = false);
+        // BC7 for an image made while the game runs: linear RGBA8, more than ten times faster
+        // than EncodeBC7 and split over the workers. Within 1 dB of EncodeBC7 where the four channels of a
+        // block rise and fall together, such as a colour stored times its cover. Not for a cook.
+        [[nodiscard]] CompressedTextureImage EncodeBC7Quick(TArray64<u8> rgba, u32 width, u32 height, bool generateMips);
         [[nodiscard]] CompressedTextureImage EncodeBC5(const u8* pixels, u32 width, u32 height, u32 channels, bool generateMips);
 
         // Encode channel 0 (R) of the source to BC4 — 8 bytes per block, half of BC7.

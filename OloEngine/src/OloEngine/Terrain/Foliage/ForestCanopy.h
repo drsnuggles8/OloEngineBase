@@ -3,6 +3,7 @@
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/Texture.h"
+#include "OloEngine/Renderer/TextureCompression.h"
 #include "OloEngine/Terrain/Foliage/Forest.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 
@@ -39,6 +40,51 @@ namespace OloEngine
                                                      const TArray<FoliageLayer>& layers,
                                                      const ForestMask& mask,
                                                      std::span<const ForestCorridor> clearings);
+    };
+
+    // The play area and the tiles around it as the forest's maps see them: squares of one size,
+    // named by their place in the grid, the play area (0, 0). One generator and one mask place
+    // the trees of all of them, so the forest goes on across every line between two squares.
+    // Borrows what it is given. No GPU.
+    class ForestLand
+    {
+      public:
+        ForestLand(const TerrainData& terrain, glm::vec3 dimensions, const TArray<FoliageLayer>& layers,
+                   const ForestPlacements& trees, const TArray<Ref<TerrainTile>>& tiles);
+
+        // Texels a side of a square's map.
+        [[nodiscard]] static u32 MapSize(glm::ivec2 square);
+        // Whether the map shows single crowns. Farther out it holds the mean of the same rule.
+        [[nodiscard]] static bool ShowsCrowns(glm::ivec2 square);
+        [[nodiscard]] glm::ivec2 SquareOf(const TerrainTile& tile) const;
+        // Changes when the ground a tile's map is painted from does: its own heights, or which tiles
+        // lie around it when their crowns reach in. Not when the heights of those change: that
+        // moves a crown or two on the line, and a grade there would paint five maps instead of one.
+        [[nodiscard]] u64 StampOf(const TerrainTile& tile) const;
+        // The trees outside a square whose crowns can reach into it, in the square's own metres.
+        // Without them the crowns end on the line, and it shows as a pale seam.
+        [[nodiscard]] ForestPlacements TreesBeyond(glm::ivec2 square) const;
+        // The map of a square. `crownColors` is parallel to the layers; without it the layers'
+        // textures are read from disk.
+        [[nodiscard]] ForestImage Bake(glm::ivec2 square, const TArray<glm::vec4>& crownColors = {}) const;
+        // The maps of several tiles, packed as BC7 with their mips. They are made side by side, so
+        // one tile's slowest part does not hold up the next. Each takes about 40 MiB while it is made.
+        [[nodiscard]] TArray<CompressedTextureImage> Pack(std::span<const glm::ivec2> squares, const TArray<glm::vec4>& crownColors) const;
+
+      private:
+        [[nodiscard]] FoliagePlacement::MaskSnapshot MasksOf(glm::ivec2 square, const TerrainData& ground) const;
+        // The trees a square's ground has in a window, all in the square's own metres.
+        [[nodiscard]] ForestPlacements Place(const TerrainData& ground, const FoliagePlacement::MaskSnapshot& masks, glm::vec2 low,
+                                             glm::vec2 high) const;
+
+        const TerrainData& m_Terrain;
+        glm::vec3 m_Dimensions;
+        const TArray<FoliageLayer>& m_Layers;
+        const ForestPlacements& m_Trees;
+        const TArray<Ref<TerrainTile>>& m_Tiles;
+        ForestMask m_Mask;
+        f32 m_Reach = 0.0f;     // metres, the longest crown
+        ForestPlacements m_Rim; // the play area's trees within that of its border
     };
 
     // Per-layer texture revision source passed from FoliageRenderer to
@@ -88,6 +134,8 @@ namespace OloEngine
         // which is painted from the habitat, or when anything but the clearings changed.
         [[nodiscard]] bool CanRepaint(const TerrainData& terrain, glm::vec3 dimensions) const;
         // The farthest a crown of these layers paints from its tree, in metres.
+        // A tree this close to the border, in the play area, can also stand in the map of the tile
+        // beyond it. An edit inside the play area leaves that sliver of crown.
         [[nodiscard]] static f32 CrownReach(const TArray<FoliageLayer>& layers);
         // `squares` is CrownReach in squares of `change`, rounded up. `trees` holds, in the
         // generator's order, every tree within twice that of a mark.
@@ -173,6 +221,8 @@ namespace OloEngine
 
       private:
         std::unordered_map<u64, Ref<Texture2D>> m_Maps;
+        std::unordered_map<u64, u64> m_TileStamps; // ForestLand::StampOf, for each tile's map
+        ForestPlacements m_Beyond;                 // ForestLand::TreesBeyond of the play area, for Repaint
         TArray<FoliageLayer> m_Layers;
         TArray<glm::vec4> m_ResolvedTextureMeans;
         TArray<u8> m_ResolvedTextureValid;

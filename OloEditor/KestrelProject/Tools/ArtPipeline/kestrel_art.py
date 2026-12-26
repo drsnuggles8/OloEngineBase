@@ -201,6 +201,14 @@ class Builder:
             a, c, e = (noise.noise(q + Vector((seed * 5.1 + k * 17.3, k * 3.7, seed))) for k in range(3))
             v.co = to_blender(p + Vector((a * amount, c * amount * 0.75, e * amount)) * (2.0 * up))
 
+    def move(self, by) -> None:
+        """Move all there is so far, with the ways `approach` keeps clear. For a finished part whose pivot is not in its middle: a frame
+        round everything would change what a place decides, such as the room a window shows."""
+        for v in self.bm.verts:
+            v.co += to_blender(by)
+        for _, _, origin, _, _ in self._approaches:
+            origin += Vector(by)
+
     def world(self, p) -> Vector:
         rot, origin = self._stack[-1]
         return origin + rot @ Vector(p)
@@ -1002,6 +1010,17 @@ def export(obj, stage: Path, destination: Path, finish: bool = False) -> Path:
 MESH_IMPORT_SETTINGS = "MeshImportSettings:\n  Version: 1\n  AutoLOD:\n    PruneIslands: true\n"
 
 
+def rain_settings(descriptor: Path) -> str:
+    """The rest of the import settings: what rain does to the model's materials (Material.rain)."""
+    names = [m["name"] for m in json.loads(descriptor.read_text(encoding="utf-8")).get("materials", [])]
+    text = ""
+    for rain in ("Soaking", "Stony"):
+        listed = [name for name in names if name in LIBRARY and LIBRARY[name].rain == rain]
+        if listed:
+            text += f"  {rain}Materials: [{', '.join(listed)}]\n"
+    return text
+
+
 def run(generator: str, parts: dict[str, Builder]) -> None:
     """Stage every part, export, print the budget report, then publish next to the generator.
 
@@ -1023,7 +1042,7 @@ def run(generator: str, parts: dict[str, Builder]) -> None:
             obj = builder.to_object(name)
             path = export(obj, stage, destination, builder.finish)
             # Saved import settings: kit-built models need island pruning to get an LOD chain.
-            (stage / (path.name + ".oloimport")).write_text(MESH_IMPORT_SETTINGS, encoding="utf-8", newline="\n")
+            (stage / (path.name + ".oloimport")).write_text(MESH_IMPORT_SETTINGS + rain_settings(path), encoding="utf-8", newline="\n")
             names += [path.name, path.with_suffix(".bin").name, path.name + ".oloimport"]
             report.append(
                 f"  {name}: {tris} triangles, {len(builder.materials)} materials, "

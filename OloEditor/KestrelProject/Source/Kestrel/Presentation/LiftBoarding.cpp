@@ -33,7 +33,7 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kCornerRadius = 0.6f;
         // The row moves up over kShuffleSeconds, each place a moment after the one ahead.
         constexpr f32 kShuffleSeconds = 1.2f;
-        constexpr f32 kWavePerPlace = 0.12f;
+        constexpr f32 kWavePerPlace = 0.2f;
         constexpr f32 kWaveMost = 2.6f;  // no more: ForgottenAfterSeconds
         constexpr f32 kWalkSpeed = 1.1f; // metres a second, on skis among others
         // Before the carrier passes the wheel: at the place beside the mark, stepping
@@ -44,7 +44,7 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kReadyAt = 0.2f;
         // The second of two leaves a moment after the first.
         constexpr f32 kSecondLater = 0.7f;
-        constexpr f32 kAbreast = 0.3f;
+        constexpr f32 kAbreast = 0.42f; // arms and poles of two who step along need it
         constexpr f32 kBesideSpread = 0.45f;
         constexpr f32 kLastSteps = 1.2f;
         // Fidgets: half a waiting clip, which may linger, then nothing for a moment.
@@ -61,10 +61,33 @@ namespace Kestrel::LiftBoarding
         // Two talk once they have stood side by side for this long: the queue shows somebody
         // who joined up to a tick (60 s) late, and the first talk must not cut a scene short.
         constexpr f32 kTalkAfter = 80.0f;
-        // The attendant's hand is on the carrier for this long around the take.
+        // The attendant's help at a chair or a tow: from this long before rider and carrier meet.
         constexpr f32 kHelpBefore = 1.4f;
         constexpr f32 kHelpSeconds = 3.0f;
-        constexpr f32 kBarDownMetres = 1.6f;
+        // AttendantBar and the way of the bar in it, as in skier_motion.py: made for a rope of 3 m/s, held by
+        // the metres the bar has come, so the hand is on it at any speed.
+        constexpr f32 kBarClipSeconds = 3.0f;
+        constexpr f32 kBarClipSpeed = 3.0f;
+        constexpr f32 kBarPasses = 0.6867f; // seconds into the clip when the bar passes the wheel
+        constexpr f32 kBarTaken = 1.06f;
+        constexpr f32 kBarGiven = 1.41f;
+        constexpr f32 kBarFrom = 1.90f; // the wheel to the attendant's left, the bar's end ahead
+        constexpr f32 kBarAway = 0.43f;
+        constexpr f32 kBarHome = 2.014f; // the end's height, wound in and behind its riders
+        constexpr f32 kBarHips = 0.814f;
+        constexpr f32 kBarDownMetres = 2.3f;
+        // A scene of the attendant between two carriers, the shortest one is played in, and how long after
+        // the last carrier the scenes go by the clock instead: that carrier's rider is on the lift longer.
+        constexpr f64 kDutySeconds = 4.0;
+        constexpr f64 kShortDuty = 2.5;
+        constexpr f64 kNobodySeconds = 20.0;
+        // Two on the mark stand this much further out until their inner arms are off the poles and by the hip.
+        constexpr f32 kArmsRoom = 0.14f;
+        // At the top their arms open: they slide apart to this far from the middle, in so many seconds.
+        constexpr f32 kApartOut = 0.46f;
+        constexpr f32 kApartSeconds = 0.55f;
+        // Off a chair they get up as they go: slower, or the skis swing round at once.
+        constexpr f32 kChairApartSeconds = 0.7f;
         // People waiting by a station stand in this ring, or in the narrower one by a plain junction.
         constexpr f32 kRingInner = 5.0f;
         constexpr f32 kRingOuter = 13.0f;
@@ -170,7 +193,7 @@ namespace Kestrel::LiftBoarding
 
     void Way::Add(const Waypoint& point)
     {
-        OLO_CORE_ASSERT(Count < Points.size(), "A way has at most eight points");
+        OLO_CORE_ASSERT(Count < Points.size(), "A way has at most ten points");
         if (Count >= Points.size())
             return;
         Along[Count] = Count ? Along[Count - 1] + glm::distance(Points[Count - 1].At, point.At) : 0.0f;
@@ -190,8 +213,15 @@ namespace Kestrel::LiftBoarding
         out.Floor = 0.5f * (back.Floor + front.Floor);
         const f32 step = std::max(reach, 0.05f);
         const glm::vec3 heading = OnLine(*this, distance + step).At - OnLine(*this, distance - step).At;
-        if (glm::length(glm::vec2(heading.x, heading.z)) > 1e-4f)
+        const glm::vec2 level(heading.x, heading.z);
+        if (const f32 run = glm::length(level); run > 1e-4f)
+        {
             out.Yaw = std::atan2(heading.x, heading.z);
+            // By the way gone: in a bend the line across it is shorter, and would make the ramp steeper than it is.
+            const f32 gone = std::min(distance + step, length) - std::max(distance - step, 0.0f);
+            const f32 flat = std::sqrt(std::max(gone * gone - heading.y * heading.y, 1e-6f));
+            out.Slope = level * (heading.y / (run * flat));
+        }
         return out;
     }
 
@@ -244,27 +274,31 @@ namespace Kestrel::LiftBoarding
                 plan.TakeSeconds = 0.8f;
                 if (plan.Seats > 1)
                 {
-                    // In at the side door, up the steps to the deck, out through the open front.
+                    // In at the side door, up a ramp of packed snow to the deck (#2332: guests keep their skis on, so there
+                    // are no steps), out through the open front.
                     plan.Mark = { g, 1.06f, 2.3f };
                     plan.MarkFloor = 1.0f;
-                    plan.Queue.Add(Snow(4.9f, 0.4f));
+                    // A ski's length before the ramp, or the tips of who waits there are in it.
                     plan.Queue.Add(Snow(5.3f, -1.6f));
                     plan.Queue.Add(Snow(6.4f, -5.0f));
                     plan.Queue.Add(Snow(6.4f, -400.0f));
-                    plan.Path.Add(Snow(4.9f, 0.4f));
-                    plan.Path.Add(Snow(4.2f, 0.73f));
-                    plan.Path.Add(Built(3.4f, 0.46f, 0.73f));
-                    plan.Path.Add(Built(2.6f, 0.46f, 0.80f));
-                    plan.Path.Add(Built(2.6f, 1.06f, 1.50f));
+                    plan.Path.Add(Snow(5.3f, -1.6f));
+                    plan.Path.Add(Snow(5.05f, -0.55f));
+                    plan.Path.Add(Built(4.85f, 0.20f, 0.5f));
+                    plan.Path.Add(Built(4.2f, 0.38f, 0.73f));
+                    plan.Path.Add(Built(3.4f, 0.59f, 0.73f));
+                    plan.Path.Add(Built(2.6f, 0.80f, 0.80f));
+                    plan.Path.Add(Built(2.6f, 0.99f, 1.50f));
                     plan.Path.Add(Built(2.75f, 1.06f, 2.10f));
                     plan.Attendant = { 1.25f, 1.06f, 3.0f };
                     plan.AttendantFloor = 1.0f;
                     plan.AttendantYaw = 0.5f * std::numbers::pi_v<f32>;
                     plan.Footprint = { -3.8f, -3.8f, 4.3f, 3.8f };
+                    plan.Ramp = { 4.3f, -0.2f, 5.7f, 2.1f };
                 }
                 else
                 {
-                    // Round to the front edge and up its two steps.
+                    // Round to the front edge, up a ramp of packed snow.
                     plan.Mark = { g, 0.62f, 2.5f };
                     plan.MarkFloor = 1.0f;
                     plan.Queue.Add(Snow(3.3f, 5.0f));
@@ -272,13 +306,15 @@ namespace Kestrel::LiftBoarding
                     plan.Queue.Add(Snow(4.4f, -3.0f));
                     plan.Queue.Add(Snow(4.4f, -400.0f));
                     plan.Path.Add(Snow(3.3f, 5.0f));
-                    plan.Path.Add(Snow(1.9f, 5.2f));
-                    plan.Path.Add(Built(1.75f, 0.62f, 4.1f));
+                    plan.Path.Add(Snow(2.8f, 5.07f)); // level as far as the skis of those in the queue reach
+                    plan.Path.Add(Built(1.9f, 0.30f, 5.2f));
+                    plan.Path.Add(Built(1.75f, 0.60f, 4.1f));
                     plan.Path.Add(Built(1.85f, 0.62f, 2.7f));
                     plan.Attendant = { 0.45f, 0.62f, 3.3f };
                     plan.AttendantFloor = 1.0f;
                     plan.AttendantYaw = 0.5f * std::numbers::pi_v<f32>;
                     plan.Footprint = { -6.4f, -2.9f, 2.4f, 4.9f };
+                    plan.Ramp = { 0.2f, 4.1f, 2.65f, 6.6f };
                 }
                 break;
         }
@@ -330,6 +366,14 @@ namespace Kestrel::LiftBoarding
         if (kind == Kind::RopeTow)
             return 0.29f;
         return seats > 1 ? (seat == 0 ? -0.28f : 0.28f) : 0.0f;
+    }
+
+    // Where a rider stands on the mark, across the carrier's middle, `share` of BoardBar into it.
+    static f32 AcrossOnMark(const Valley& plan, u32 seat, f32 share)
+    {
+        const f32 across = SeatAcross(plan.Type, plan.Seats, seat);
+        const f32 room = plan.Seats > 1 ? kArmsRoom * (1.0f - Ease(2.0f * share)) : 0.0f;
+        return across + std::copysign(room, across);
     }
 
     f32 LeadSeconds(const Valley& plan, u32 slot)
@@ -653,7 +697,7 @@ namespace Kestrel::LiftBoarding
         // From its place to the one beside the mark.
         const f32 left = Ahead(departures, index, own->Leave);
         const Stance from = QueuePlace(plan, ordinal, left, look);
-        const f32 across = SeatAcross(plan.Type, plan.Seats, own->Seat);
+        const f32 across = AcrossOnMark(plan, own->Seat, 0.0f);
         // Two abreast all the way, each on the side its file in the queue has, and
         // one a little ahead of the other beside the mark. By its number, not its
         // seat: one who missed a seat is still there when the next in line comes,
@@ -683,6 +727,8 @@ namespace Kestrel::LiftBoarding
             // Turn out of the row at the start and to the line at the end.
             out.Place.Yaw = MixAngle(from.Yaw, out.Place.Yaw, Ease(gone / 0.6f));
             out.Place.Yaw = MixAngle(out.Place.Yaw, 0.0f, Ease((gone - length + 0.7f) / 0.7f));
+            // Onto the ramp from the level, and off it onto the deck.
+            out.Place.Slope *= Ease(gone / 0.6f) * Ease((length - gone) / 0.7f);
             // Whole steps, and the first goes on from the shuffle it was in.
             const f32 begun = StepPhase(left);
             const f32 strides = std::max(std::round(2.0f * (begun + length / kStride)), std::floor(2.0f * begun) + 1.0f) * 0.5f;
@@ -697,6 +743,9 @@ namespace Kestrel::LiftBoarding
         const f32 step = static_cast<f32>((time - stepIn) / (kStepInFrom - kStepInTo));
         const f32 share = Steadily(step);
         out.Place.At = glm::mix(beside, plan.Mark + glm::vec3(across, 0.0f, 0.0f), share);
+        // Level with each other only at the end: after a missed seat the two change sides, one before the other.
+        // Not before the one who crosses behind the other is nearly across, or their arms meet.
+        out.Place.At.z = glm::mix(beside.z, plan.Mark.z, Ease((share - 0.7f) / 0.3f));
         out.Place.Floor = glm::mix(besideFloor, plan.MarkFloor, share);
         if (step > 0.0f && step < 1.0f)
         {
@@ -725,7 +774,6 @@ namespace Kestrel::LiftBoarding
         // one reach before it arrives and has its speed when they meet, one
         // reach past the mark: the gap closes without a step in place or speed.
         const f32 s = std::clamp((carried - (plan.Mark.z - reach)) / (2.0f * reach), 0.0f, 1.0f);
-        out.Place.At = plan.Mark + glm::vec3(SeatAcross(plan.Type, plan.Seats, seat), 0.0f, reach * s * s);
         out.Place.Floor = plan.MarkFloor;
         out.Carried = s;
         out.Look = plan.Type == Kind::Chair ? Pose::BoardChair : Pose::BoardBar;
@@ -734,34 +782,57 @@ namespace Kestrel::LiftBoarding
         const f64 ready = plan.Type == Kind::Chair ? (plan.Mark.z - reach - plan.CarrierForward) / plan.RopeSpeed - kReadyAt : -kReadyAt;
         const f64 takes = plan.Type == Kind::Chair ? 1.0 - kReadyAt : kStepInTo - kReadyAt;
         out.Share = s > 0.0f ? 0.5f + 0.5f * s : 0.5f * std::clamp(static_cast<f32>((since - ready + takes) / takes), 0.0f, 1.0f);
+        out.Place.At = plan.Mark + glm::vec3(AcrossOnMark(plan, seat, out.Share), 0.0f, reach * s * s);
         return out;
     }
 
-    f32 AttendantShare(const Valley& plan, f64 since, f64 until, f64 time)
+    Duty AttendantDuty(const Valley& plan, f64 since, f64 until, f64 time, u64 round)
     {
-        // The rider and the carrier meet this long after it passed the wheel; the
-        // hand goes up a little before.
-        const f64 meet = (plan.Mark.z - plan.CarrierForward) / plan.RopeSpeed;
-        const f64 up = meet - kHelpBefore;
+        // The help, in seconds from its carrier passing the wheel: around the moment rider and carrier meet.
+        const bool bar = plan.Type == Kind::TBar;
+        const f64 slower = static_cast<f64>(kBarClipSpeed) / plan.RopeSpeed;
+        const f64 begins = bar ? -kBarPasses * slower : (plan.Mark.z - plan.CarrierForward) / plan.RopeSpeed - kHelpBefore;
+        const f64 lasts = bar ? kBarClipSeconds * slower : kHelpSeconds;
         for (const f64 passed : { since, -until })
         {
-            const f64 help = (passed - up) / kHelpSeconds;
+            const f64 help = (passed - begins) / lasts;
             if (help > 0.0 && help < 1.0)
-                return 0.5f + 0.5f * static_cast<f32>(help);
+                return { bar ? Duty::Work::HandsBar : Duty::Work::Helps, static_cast<f32>(help) };
         }
-        // Otherwise a look round, begun only where it can be finished: right
-        // after helping, or by the clock while nobody comes.
-        const f64 rested = since - up - kHelpSeconds;
-        const f64 left = until + up;
-        const auto look = [&](f64 begun) -> f32
+        // Between two of them, `rested` seconds after the last and `left` before the next.
+        const f64 rested = since - begins - lasts;
+        const f64 left = until + begins;
+        const auto scene = [&](f64 begun, f64 whole, u64 which) -> Duty
         {
-            const bool fits = begun >= 0.0 && begun < kFidgetSeconds && left + begun >= kFidgetSeconds;
-            return fits ? 0.5f * static_cast<f32>(begun / kFidgetSeconds) : 0.0f;
+            if (begun < 0.0 || begun >= whole || whole < kShortDuty)
+                return {};
+            return { Duty::Work::Waits, (static_cast<f32>(which % kDutyScenes) + static_cast<f32>(begun / whole)) / static_cast<f32>(kDutyScenes) };
         };
-        if (rested < kFidgetSeconds)
-            return look(rested);
-        const f64 begun = std::fmod(time, static_cast<f64>(kFidgetEvery));
-        return rested - begun >= kFidgetSeconds ? look(begun) : 0.0f;
+        // Scenes from the last help on, and by the clock once nobody has come for a while.
+        // The last scene before that lasts until the clock's first one.
+        const bool nobody = rested + left >= kNobodySeconds + kDutySeconds;
+        const f64 joins = kDutySeconds * std::ceil((time - rested + kNobodySeconds) / kDutySeconds) - (time - rested);
+        const bool clock = nobody && rested >= joins;
+        if (constexpr f64 last = kNobodySeconds - kDutySeconds; nobody && !clock && rested >= last)
+            return scene(rested - last, joins - last, static_cast<u64>(last / kDutySeconds) + round);
+        const f64 cell = std::floor((clock ? time : rested) / kDutySeconds);
+        f64 begun = (clock ? time : rested) - cell * kDutySeconds;
+        auto which = static_cast<u64>(std::max(cell, 0.0)) + (clock ? 0 : round);
+        // What is left before the next help goes to the last scene that fits.
+        if (begun + left < kDutySeconds && cell > 0.0 && (!clock || rested - begun - kDutySeconds >= joins - 0.001))
+        {
+            begun += kDutySeconds;
+            --which;
+        }
+        return scene(begun, begun + left < 2.0 * kDutySeconds ? begun + left : kDutySeconds, which);
+    }
+
+    BarHold BarInHand(f32 share)
+    {
+        const f32 seconds = kBarClipSeconds * share;
+        const f32 along = kBarClipSpeed * (seconds - kBarPasses);
+        return { { kBarFrom - along, glm::mix(kBarHome, kBarHips, BarDrawn(along)), kBarAway },
+                 Ease((seconds - kBarTaken + 0.25f) / 0.25f) * (1.0f - Ease((seconds - kBarGiven) / 0.3f)) };
     }
 
     f32 BarDrawn(f32 along)
@@ -847,8 +918,16 @@ namespace Kestrel::LiftBoarding
         const f32 gone = plan.RopeSpeed * (t - 0.5f * slowing * slowing / std::max(stop - straight, 0.01f));
         out.Place = plan.Path.At(gone);
         // The way starts on the rope's own line, where the rope tow's rider already stands beside it.
-        const f32 apart = plan.Type == Kind::RopeTow ? 0.0f : SeatAcross(plan.Type, seats, seat);
+        const f32 seated = plan.Type == Kind::RopeTow ? 0.0f : SeatAcross(plan.Type, seats, seat);
+        const f32 further = seats > 1 ? std::copysign(kApartOut - std::abs(seated), seated) : 0.0f;
+        // Off at once, as the arms open, and gently into the end: the skis follow, and a sudden end to their
+        // turn, added to the way's first bend, whirled the rider round.
+        const f32 apartSeconds = plan.Type == Kind::Chair ? kChairApartSeconds : kApartSeconds;
+        const f32 gives = std::min(t / apartSeconds, 1.0f);
+        const f32 apart = seated + further * gives * gives * (6.0f - 8.0f * gives + 3.0f * gives * gives);
         const f32 heading = out.Place.Yaw;
+        // The skis go where the rider goes.
+        out.Place.Yaw += std::atan(further * 12.0f * gives * (1.0f - gives) * (1.0f - gives) / apartSeconds / plan.RopeSpeed);
         out.Place.At.x += apart * std::cos(heading);
         out.Place.At.z -= apart * std::sin(heading);
         if (t < kGetOffSeconds)
@@ -877,16 +956,19 @@ namespace Kestrel::LiftBoarding
     Way WayToQueue(const Valley& plan, glm::vec2 from, glm::vec2 to)
     {
         const glm::vec4& built = plan.Footprint;
+        const bool ramp = plan.Ramp.z > plan.Ramp.x;
         const glm::vec2 place = to;
-        constexpr f32 clear = 0.3f;   // nobody brushes the wall
-        constexpr f32 corner = 1.0f;  // and corners are taken this wide
+        constexpr f32 clear = 0.3f;     // nobody brushes the wall
+        constexpr f32 corner = 1.0f;    // and corners are taken this wide
+        constexpr f32 rampClear = 0.1f; // a ramp's bank is low at its edge, and the queue's head stands beside it
+        constexpr f32 rampCorner = 0.5f;
         constexpr f32 inFront = 8.0f; // metres of detour that are better than crossing the line
-        const auto blocked = [&](glm::vec2 a, glm::vec2 b)
+        const auto through = [](const glm::vec4& box, f32 room, glm::vec2 a, glm::vec2 b)
         {
             f32 enter = 0.0f, leave = 1.0f;
             for (i32 axis = 0; axis < 2; ++axis)
             {
-                const f32 low = built[axis] - clear, high = built[axis + 2] + clear;
+                const f32 low = box[axis] - room, high = box[axis + 2] + room;
                 const f32 way = b[axis] - a[axis];
                 if (std::abs(way) < 1e-6f)
                 {
@@ -900,50 +982,75 @@ namespace Kestrel::LiftBoarding
             }
             return enter < leave;
         };
+        const auto blocked = [&](glm::vec2 a, glm::vec2 b)
+        { return through(built, clear, a, b) || (ramp && through(plan.Ramp, rampClear, a, b)); };
+        const auto holds = [](const glm::vec4& box, f32 room, glm::vec2 at)
+        { return at.x > box.x - room && at.y > box.y - room && at.x < box.z + room && at.y < box.w + room; };
         const auto within = [&](glm::vec2 at)
-        { return at.x > built.x - clear && at.y > built.y - clear && at.x < built.z + clear && at.y < built.w + clear; };
+        { return holds(built, clear, at) || (ramp && holds(plan.Ramp, rampClear, at)); };
         for (f32 back = 0.0f; within(to) && back < 20.0f; back += 0.25f)
         {
             const auto gate = plan.Queue.At(back).At;
             if (!within({ gate.x, gate.z }))
                 to = { gate.x, gate.z };
         }
-        // Clockwise from behind on the left; the last two are in front.
-        const std::array<glm::vec2, 4> corners{ glm::vec2(built.x - corner, built.y - corner), glm::vec2(built.z + corner, built.y - corner),
-                                                glm::vec2(built.z + corner, built.w + corner), glm::vec2(built.x - corner, built.w + corner) };
-        const auto price = [&](sizet at)
-        { return at < 2 ? 0.0f : inFront; };
-        f32 best = std::numeric_limits<f32>::max();
-        std::array<sizet, 2> chosen{ 4, 4 };
-        if (blocked(from, to))
+        // Round each of them clockwise from behind on the left; the last two are in front.
+        std::array<glm::vec2, 8> corners{};
+        const auto round = [&corners](sizet first, const glm::vec4& box, f32 wide)
         {
-            for (sizet one = 0; one < 4; ++one)
+            corners[first] = { box.x - wide, box.y - wide };
+            corners[first + 1] = { box.z + wide, box.y - wide };
+            corners[first + 2] = { box.z + wide, box.w + wide };
+            corners[first + 3] = { box.x - wide, box.w + wide };
+        };
+        round(0, built, corner);
+        if (ramp)
+            round(4, plan.Ramp, rampCorner);
+        const sizet known = ramp ? 8 : 4;
+        // The shortest way over at most so many corners: by[n][at] is the shortest to corner `at` over n others.
+        constexpr sizet most = 4;
+        const sizet turns = ramp ? most : 2;
+        constexpr f32 never = std::numeric_limits<f32>::max();
+        std::array<std::array<f32, 8>, most> by{};
+        std::array<std::array<sizet, 8>, most> before{};
+        f32 best = never;
+        std::array<sizet, most> chosen{};
+        sizet used = 0;
+        for (sizet n = 0; n < turns && blocked(from, to); ++n)
+        {
+            for (sizet at = 0; at < known; ++at)
             {
-                if (blocked(from, corners[one]))
+                const f32 price = at % 4 < 2 ? 0.0f : inFront;
+                by[n][at] = never;
+                if (n == 0 && !blocked(from, corners[at]))
+                    by[n][at] = glm::distance(from, corners[at]) + price;
+                for (sizet last = 0; n > 0 && last < known; ++last)
+                {
+                    if (last == at || by[n - 1][last] >= best)
+                        continue;
+                    const f32 length = by[n - 1][last] + glm::distance(corners[last], corners[at]) + price;
+                    if (length < by[n][at] && !blocked(corners[last], corners[at]))
+                    {
+                        by[n][at] = length;
+                        before[n][at] = last;
+                    }
+                }
+                if (by[n][at] >= best)
                     continue;
-                if (const f32 length = glm::distance(from, corners[one]) + glm::distance(corners[one], to) + price(one); !blocked(corners[one], to) && length < best)
+                if (const f32 length = by[n][at] + glm::distance(corners[at], to); length < best && !blocked(corners[at], to))
                 {
                     best = length;
-                    chosen = { one, 4 };
-                }
-                for (const sizet two : { (one + 1) % 4, (one + 3) % 4 })
-                {
-                    const f32 length = glm::distance(from, corners[one]) + glm::distance(corners[one], corners[two]) + glm::distance(corners[two], to) + price(one) + price(two);
-                    if (!blocked(corners[two], to) && length < best)
-                    {
-                        best = length;
-                        chosen = { one, two };
-                    }
+                    used = n + 1;
+                    chosen[n] = at;
+                    for (sizet back = n; back > 0; --back)
+                        chosen[back - 1] = before[back][chosen[back]];
                 }
             }
         }
         Way way;
         way.Add(Snow(from.x, from.y));
-        for (const sizet at : chosen)
-        {
-            if (at < corners.size())
-                way.Add(Snow(corners[at].x, corners[at].y));
-        }
+        for (sizet i = 0; i < used; ++i)
+            way.Add(Snow(corners[chosen[i]].x, corners[chosen[i]].y));
         way.Add(Snow(to.x, to.y));
         if (glm::distance(place, to) > 0.0f)
             way.Add(Snow(place.x, place.y));
@@ -963,6 +1070,8 @@ namespace Kestrel::LiftBoarding
         constexpr f32 room = 0.8f;
         const f32 g = plan.HalfGauge;
         areas.Add({ origin, forward, { plan.Footprint.x - room, plan.Footprint.y - room, plan.Footprint.z + room, plan.Footprint.w + room } });
+        if (plan.Ramp.z > plan.Ramp.x)
+            areas.Add({ origin, forward, { plan.Ramp.x - room, plan.Ramp.y - room, plan.Ramp.z + room, plan.Ramp.w + room } });
         // The queue's four files along its way, and the line going up.
         f32 low = plan.Queue.Points[0].At.x;
         f32 high = low;

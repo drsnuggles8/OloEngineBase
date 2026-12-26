@@ -89,7 +89,7 @@ the sets. Another set is another folder with these fields:
 | `clips` | the set's own name for a clip, where it differs from the game's (`ClipNames()` in `GuestMotion.cpp`). The rare falls play the common ones here until the clip store of #1928 is in: every clip costs each body graphics memory. Empty `STAND_INS` in `build_skier.py` to see them in the game |
 | `fromSkill`, `steepGrade`, `turns` | the skill each of the four abilities begins at, the fall from which a run is steep, and length and width of the eight lines |
 | `staff` | bodies like those, for who works in the resort: no guest wears one. Optional |
-| `liftAttendant` | in the first set only: the body that works at the lifts |
+| `liftAttendant`, `patroller`, `skiInstructor` | in the first set only: which body does that work |
 
 **Every change of clip needs a pose both have**, because the crowd blends nothing. A turning
 clip is left and entered at `TURN_JOINT` (0.5), through `JoinGentle` or `JoinSteep`: at
@@ -115,8 +115,9 @@ nothing in it is copied.
 Right turns towards +X, the skier's own left.
 
 **Two scenes in a clip.** `Wait`, `WaitCold`, `WaitTalk`, `Stand`, `Talk`, `SitTalk`,
-`Eat`, `Instruct` and `Attendant` have two halves that both begin and end in the same
-pose (`Queue`, `Stand` or `Sit`), so the game can play one of them. In the talking
+`Eat` and `Instruct` have two halves that both begin and end in the same
+pose (`Queue`, `Stand` or `Sit`), so the game can play one of them. `Attendant` has four,
+a quarter each. In the talking
 clips the first half speaks to the left, the second listens to the right: two
 neighbours play one each. On foot, also stand them turned towards each other by
 about 25 degrees.
@@ -156,6 +157,20 @@ clip. `lingering()` gives the phase; `LiftBoarding::PassTheTime` does the same i
 | `SitDown` | `Stand` | `Sit`; backwards to get up. The root stays at the feet |
 | `OnSled` | on the back in a rescue sled, whose floor is the height 0; the skis and poles are strapped to its sides (`STOWED`); looks ahead once | the same |
 | `StopSignal` | `Attendant` | `Attendant` |
+| `Attendant` | four ways to pass the time between two carriers, a quarter each: along the queue, hands behind the back, pulling up a mitten, back to the wheel. Between them the weight goes from leg to leg. `ON_DUTY` is where each begins and ends: on one leg, a thumb in the waistcoat | |
+| `AttendantHelp` | `Attendant`; helps somebody into a chair or to a tow's handle | `Attendant` |
+| `AttendantBar` | `Attendant`; hands out a T-bar, see below | `Attendant` |
+
+**A hand on something that moves.** `AttendantBar` goes with the end of a T-bar: `bar_end` says where that is,
+second by second, in the attendant's own frame, and from `BAR_TAKEN` to `BAR_GIVEN` the fist is on it. Three
+places have the same numbers: `bar_end`, `PlanValley` (where the attendant stands) and `BarInHand` in
+`LiftBoarding.cpp`. The game holds the clip by the metres the bar has come, so the rope's speed does not matter,
+and it steers the bar into the hand, which takes up what the snow and the wind change from station to station.
+For another tool that is handed over, do the same: a function for its way, the hand on it, a test of both.
+
+**Two side by side** stand and ride 0.56 m apart. Nobody's arm reaches past the middle (x 0.28), but for the hand
+on the T-bar's stem, one above the other. `test_two_side_by_side_keep_their_arms_to_themselves` checks the clips, and
+`KestrelLiftTool.NobodysArmsAreInANeighbours` the people in the queue and at the mark.
 
 **Falling.** Each fall has a cause of its own. Who falls slides on, slower and slower, for the seconds in
 `GuestCrowd.cpp` (`kFalls`, `kFastFalls`); the lost ski of `FallLoseSki` lies still in the snow where the slide is

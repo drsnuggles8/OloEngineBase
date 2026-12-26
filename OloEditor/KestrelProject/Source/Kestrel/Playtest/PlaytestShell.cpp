@@ -4,6 +4,7 @@
 #include "PlaytestFeedback.h"
 #include "Kestrel/Playtest/FrameRateCounter.h"
 #include "Kestrel/Playtest/FrameTrace.h"
+#include "Kestrel/Playtest/HiddenInterface.h"
 #include "Kestrel/Playtest/MenuBackdrop.h"
 #include "Kestrel/Playtest/MenuFiles.h"
 #include "Kestrel/Playtest/MenuFlow.h"
@@ -1025,9 +1026,13 @@ namespace Kestrel
             std::unique_ptr<FeedbackPanel> Feedback;
             // Picture mode (#2183), over the running or the paused game.
             PictureScreen Pictures;
+            // The running game with nothing over it (#2347).
+            HiddenInterface Hidden;
             // Whose slots F5 saves to, and what it did (#2163).
             ResortSaves::CurrentResort Resort;
             ResortSaves::Notice SaveNotice;
+            // When the next autosave is due (#2164).
+            ResortSaves::AutoSaveTimer AutoSaves;
             FrameRateCounter FrameRate;
             // --playtest-frame-trace and --playtest-speed-tour (#2281).
             std::optional<FrameTrace> Trace;
@@ -1172,7 +1177,10 @@ namespace Kestrel
             s_Session->Opening = false;
             s_Session->Shell.SceneStarted(started, IsScene(scene, PlaytestShell::GameScene));
             if (started)
+            {
                 s_Session->Pictures.SceneEnded();
+                s_Session->Hidden.SceneEnded();
+            }
             if (!started)
             {
                 // Only a scene the launcher asked for is reported refused.
@@ -1209,6 +1217,14 @@ namespace Kestrel
             else
                 s_Session->Shell.LeftLauncher();
             s_Session->Menu.SceneStarted(*started, s_Session->OnShell, s_Session->OnGame);
+            if (s_Session->OnGame)
+            {
+                // A game starts with a full interval before its first autosave, and a continued one
+                // holds nothing that is not in its save yet.
+                s_Session->AutoSaves.Restart();
+                if (s_Session->OpeningSave)
+                    s_Session->Resort.Loaded(*started);
+            }
         }
 
         GameAppShellRequest NextRequest(Scene& running)
@@ -1227,10 +1243,25 @@ namespace Kestrel
                 session.Shell.SavesChanged();
             auto choice = std::exchange(session.LastChoice, Choice::None);
             // The benchmark's runs are not the player's, and neither is the time in the pause menu or
-            // with the mountain stopped for a picture.
-            const bool stopped = session.Menu.IsPaused() || (session.Pictures.IsActive() && !session.Pictures.Mode().IsRunning());
-            if (session.OnGame && !session.Shell.BenchmarkActive() && !stopped)
-                session.Resort.AddPlayed(std::min(session.Shell.FrameSeconds(), kLongestPlayedFrame));
+            // with the mountain stopped for a picture. The autosave's minutes run in those stops too, as
+            // many build while paused, but only a world that changed since its last save is saved.
+            session.AutoSaves.SetMinutes(UserSettings::Get().Interface.AutosaveMinutes);
+            const bool benchmarking = session.Benchmark || session.Shell.BenchmarkActive();
+            session.Menu.SetAutosaveOnLeave(session.AutoSaves.Enabled() && !benchmarking);
+            if (session.OnGame && !benchmarking)
+            {
+                const f64 played = std::min(session.Shell.FrameSeconds(), kLongestPlayedFrame);
+                const bool stopped = session.Menu.IsPaused() || (session.Pictures.IsActive() && !session.Pictures.Mode().IsRunning());
+                if (!stopped)
+                    session.Resort.AddPlayed(played);
+                // Never while a scene opens, nor in a scripted check, which counts its own saves.
+                if (session.AutoSaves.Due(played, session.Resort.ChangedSinceSave(running)) && !session.Opening && !session.Menu.IsScripted() &&
+                    !session.SaveNotice.Saving())
+                {
+                    session.AutoSaves.Restart();
+                    ResortSaves::AutoSave(running, session.Resort, session.SaveNotice);
+                }
+            }
             // An Esc pressed while a scene opens is dropped by MenuFlow::SceneStarted, so it never
             // pauses the scene that opens.
             if (session.Opening)
@@ -1277,6 +1308,10 @@ namespace Kestrel
                 session.Opening = true;
                 return GameAppShellRequest::Open(PlaytestShell::ShellScene);
             }
+            session.Hidden.Frame(running, static_cast<f32>(session.Shell.FrameSeconds()), { session.SaveNotice.Finished(), session.SaveNotice.Failed() });
+            // A failed save that could not be read, before the interface went or meanwhile, is said now.
+            if (session.Hidden.TakeCameBack())
+                (void)session.SaveNotice.ShowUnseenFailure();
             // Picture mode has the game to itself: the pause menu under it waits.
             if (session.Pictures.IsActive())
             {
@@ -1303,6 +1338,8 @@ namespace Kestrel
                     (void)session.Pictures.Enter(running);
                 return {};
             }
+            if (menu.HideInterface && !session.NewGame.IsPending())
+                (void)session.Hidden.Hide(running, session.SaveNotice.Finished());
             if (menu.Choose == MenuFlow::Choice::NewGame)
                 choice = Choice::NewGame;
             else if (menu.Choose == MenuFlow::Choice::Continue)
@@ -1383,6 +1420,7 @@ namespace Kestrel
         {
             // What the player may have to read or answer is on the menus, not on a picture.
             session.Pictures.Leave();
+            session.Hidden.Show();
             const auto answer = session.Menu.AskToClose(session.Screens, session.OnGame, session.Shell.Settings());
             if (answer == MenuFlow::CloseAnswer::Stay)
             {
@@ -1397,13 +1435,17 @@ namespace Kestrel
 
         bool PlaytestKeyPressed(KeyCode key, Scene& running);
 
-        // A gamepad on a screen with controls. Every frame, so a button held from before the screen
-        // opened never reads as a press on it. Unlike keys, a gamepad reaches a window without focus.
+        // A gamepad on a screen with controls, in picture mode and while the interface is hidden. Every
+        // frame, so a button held from before the screen opened never reads as a press on it.
         void TakeGamepad(PlaytestSession& session, Scene& running)
         {
             const auto keys = session.Pad.Press(Kestrel::Menu::PadKeys::Read(), session.Shell.FrameSeconds());
             auto* window = static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow());
-            if (!session.Screens.WantsInput() || session.Feedback->IsOpen() || !window || glfwGetWindowAttrib(window, GLFW_FOCUSED) != GLFW_TRUE)
+            if (!Kestrel::Menu::PadKeys::HasListener({ .Controls = session.Screens.WantsInput(),
+                                                       .PictureMode = session.Pictures.IsActive(),
+                                                       .HiddenInterface = session.Hidden.IsActive(),
+                                                       .Feedback = session.Feedback->IsOpen(),
+                                                       .Focused = window && glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE }))
                 return;
             for (const KeyCode key : keys)
                 (void)PlaytestKeyPressed(key, running);
@@ -1499,6 +1541,7 @@ namespace Kestrel
             const bool input = !session.Feedback->IsOpen();
             // No notice over a picture or a film: it counts as unread and shows again afterwards.
             const bool picture = session.Pictures.IsActive();
+            const bool hidden = session.Hidden.IsActive();
             // While the mouse turns the picture mode's camera it points at nothing.
             const glm::vec2 cursor = session.Pictures.IsLooking() ? glm::vec2(-1.0f) : CursorPosition();
             // The main menu has its own style and the evening behind it; Settings and Credits stand on
@@ -1515,7 +1558,9 @@ namespace Kestrel
             if (session.Screens.WantsInput() || session.OnShell || !input || picture)
                 GamePointer::Show(static_cast<u32>(Pointers::Shape::Select));
             DrawScreens(session);
-            if (!picture)
+            if (hidden)
+                session.Screens.Toast(session.Hidden.Hint(), false);
+            else if (!picture)
             {
                 if (session.Menu.ClosesAfterSave())
                     session.Screens.Toast("Saving... KESTREL closes when the save is written.", false);
@@ -1523,13 +1568,13 @@ namespace Kestrel
                     session.Screens.Toast(session.SaveNotice.Text(), session.SaveNotice.Failed());
             }
             // The feedback form can cover the notice, so what is shown under it counts as unread.
-            if (session.Feedback->IsOpen() || picture)
+            if (session.Feedback->IsOpen() || picture || hidden)
                 session.SaveNotice.Covered();
             else
                 session.SaveNotice.Drawn();
-            // Not in a benchmark, whose report and pictures are its own, nor over a picture or a film.
+            // Not in a benchmark, whose report and pictures are its own, nor over a picture, a film or a recording.
             session.FrameRate.Add(session.Shell.FrameMs());
-            if (!session.Shell.BenchmarkActive() && !picture)
+            if (!session.Shell.BenchmarkActive() && !picture && !hidden)
                 session.Screens.Corner(session.FrameRate.Text(FrameRateCounter::Shown(UserSettings::Get().Interface.FrameRate)));
             session.Screens.End();
             // Held while a screen with controls is up, the feedback form open over it included: a
@@ -1618,6 +1663,8 @@ namespace Kestrel
                 s_Session->Pictures.KeyPressed(key, s_Session->Screens);
                 return true;
             }
+            if (s_Session && s_Session->Hidden.KeyPressed(key))
+                return true;
             // The engine's rebind panel edits input actions, which KESTREL does not read until
             // #2083: opening it would offer keys that change nothing.
             if (s_Session && key == Key::F1)
@@ -1634,6 +1681,13 @@ namespace Kestrel
                 // Not in the first frames of a new game, while its night is still being run.
                 if (!s_Session->NewGame.IsPending())
                     (void)s_Session->Pictures.Enter(running);
+                return true;
+            }
+            // From the pause menu it is the menu's own entry (MenuFlow::KeyPressed).
+            if (s_Session && key == Key::F10 && s_Session->OnGame && !s_Session->Menu.IsPaused())
+            {
+                if (!s_Session->NewGame.IsPending())
+                    (void)s_Session->Hidden.Hide(running, s_Session->SaveNotice.Finished());
                 return true;
             }
             if (s_Session && key == Key::F3)
@@ -1659,6 +1713,8 @@ namespace Kestrel
             // One save at a time: the notice on screen says the last one is still being written.
             if (s_Session->SaveNotice.Saving())
                 return true;
+            // A quick save is as fresh as an autosave: the next one is due a full interval later.
+            s_Session->AutoSaves.Restart();
             ResortSaves::QuickSave(running, s_Session->Resort, s_Session->SaveNotice);
             return true;
         }
@@ -1669,6 +1725,7 @@ namespace Kestrel
                 return;
             s_Session->ScreenCapture.reset();
             s_Session->Pictures.SceneEnded();
+            s_Session->Hidden.SceneEnded();
             Pointers::Clear();
             if (!s_Session->Benchmark)
                 s_Session->Shell.Finish();

@@ -54,6 +54,13 @@ namespace Kestrel.UI
         private static readonly string[] s_Weekdays = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
         private static readonly string[] s_Months = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
+        private static readonly string[] s_LongMonths = { "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
+
+        public static string MonthName(int month) => month >= 1 && month <= 12 ? s_LongMonths[month - 1] : "?";
+
+        /// <summary>"17 October": for a sentence.</summary>
+        public static string LongDay(ResortDate date) => $"{date.Day} {MonthName(date.Month)}";
+
         public static string Number(long value) => value.ToString("N0", s_Culture);
 
         public static string Time(ResortDate date) =>
@@ -76,6 +83,29 @@ namespace Kestrel.UI
         /// <summary>"1 Nov": for a message or an estimate of this year.</summary>
         public static string DayAndMonth(ResortDate date) =>
             $"{date.Day} {(date.Month >= 1 && date.Month <= 12 ? s_Months[date.Month - 1] : "?")}";
+
+        /// <summary>How many guests to expect tomorrow and on the next Saturday, a line each; one line when tomorrow is
+        /// a Saturday. <paramref name="today"/> is the date both count from.</summary>
+        internal static string GuestsToExpect(ResortDate today, (ulong Low, ulong High) tomorrow, (ulong Low, ulong High) saturday)
+        {
+            const int saturdayIndex = 5; // of s_Weekdays
+            long next = ResortDate.DayIndex(today.Year, today.Month, today.Day) + 1;
+            long wait = ((saturdayIndex - next % 7) % 7 + 7) % 7;
+            if (wait == 0)
+                return $"Tomorrow, Saturday: {GuestRange(tomorrow.Low, tomorrow.High)}";
+            ResortDate.FromDayIndex(next + wait, out int year, out int month, out int day);
+            return $"Tomorrow: {GuestRange(tomorrow.Low, tomorrow.High)}\nSaturday {DayAndMonth(new ResortDate(year, month, day, 0))}: {GuestRange(saturday.Low, saturday.High)}";
+        }
+
+        // The forecast is a rough range; 0 to 0 means that nobody can come.
+        private static string GuestRange(ulong low, ulong high)
+        {
+            if (high == 0)
+                return "nobody can come";
+            return low == 0 ? $"up to about {Number((long)high)} guests"
+                : low == high ? $"about {Number((long)high)} guests"
+                : $"about {Number((long)low)} to {Number((long)high)} guests";
+        }
 
         public static string WeatherName(WeatherKind kind) => kind switch
         {
@@ -306,13 +336,14 @@ namespace Kestrel.UI
         internal const uint TooFarForGuests = 2;
 
         /// <param name="about">What the lift or piste does not do now, in the module's words (#2177).</param>
-        internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, IReadOnlyList<ResortProblem> about, ulong remaining, long testCost, ILiftView line)
+        /// <param name="slower">Why a lift that runs goes slower than it could (#1864), or null.</param>
+        internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, IReadOnlyList<ResortProblem> about, ulong remaining, long testCost, ILiftView line, string slower = null)
         {
             StatusBadge badge = RouteBadge(row, about, lift ? "Open, but stopped" : null);
             string state = row.Lifecycle == BuildingLifecycle.TestRun ? TestStatus(remaining) : badge.Label;
             string action = row.Lifecycle == BuildingLifecycle.Closed ? $"A test costs {KestrelMoney.FormatMoney(testCost)}"
                 : row.Lifecycle == BuildingLifecycle.TestRun ? "It takes no guests during the test" : null;
-            string service = ProblemList.PanelCause(about) ?? (lift ? "Guests can ride it and get back" : "Guests can ski on it and get back");
+            string service = ProblemList.PanelCause(about) ?? slower ?? (lift ? "Guests can ride it and get back" : "Guests can ski on it and get back");
             string queue = line == null ? null : $"{HudFormat.Number(line.QueueLength)} waiting, {line.WaitMinutes} min   {line.RidersPerHour} of {line.CapacityPerHour} riders an hour";
             string summary = ProblemList.PanelSummary($"{state}\n{service}", about, queue == null ? action : action == null ? queue : queue + "\n" + action);
             badge = ProblemList.PanelBadge(badge, about);

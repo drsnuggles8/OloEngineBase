@@ -1307,6 +1307,22 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(verifyView(startView, startOff, 100u));
         ASSERT_NO_FATAL_FAILURE(verifyView(highZoom, highZoomOff, 0u));
 
+        // The play area ends at x = 5000 m, right of the middle in both (#2265). The pictures are
+        // for the eye; Forest.TheForestGoesOnAcrossTheBorderOfThePlayArea measures the maps.
+        for (const StrategyPose& border : { StrategyPose{ "Border6km", { 3545.0f, 5658.0f, 637.0f }, 0.0f, 55.0f },
+                                            StrategyPose{ "Border2500m", { 4500.0f, 3300.0f, 637.0f }, 0.0f, 55.0f } })
+        {
+            foliage.m_Enabled = false;
+            look(border, 8);
+            std::vector<u8> off;
+            ASSERT_NO_FATAL_FAILURE(SaveFrame(border.Name, off, true));
+            foliage.m_Enabled = true;
+            look(border, 8);
+            std::vector<u8> frame;
+            ASSERT_NO_FATAL_FAILURE(SaveFrame(border.Name, frame));
+            EXPECT_GT(ChangedPixels(frame, off), 1000u) << border.Name;
+        }
+
         auto verifyUpscale = [&](UpscaleMode mode, const char* suffix)
         {
             Renderer3D::GetPostProcessSettings().Upscale = mode;
@@ -1841,6 +1857,32 @@ namespace OloEngine::Tests
             }
             return pixels[offset];
         }
+
+        // A texel under a tree near the middle of a map: the tiles beside the
+        // terrain show single crowns, so a fixed texel can lie between two.
+        std::optional<glm::uvec2> CrownNearMiddle(const Ref<Texture2D>& texture)
+        {
+            TArray64<u8> pixels;
+            if (!texture || !texture->GetData(pixels) ||
+                pixels.Num() < static_cast<i64>(texture->GetWidth()) * texture->GetHeight() * 4)
+            {
+                ADD_FAILURE() << "Cannot read a canopy map";
+                return std::nullopt;
+            }
+            const glm::uvec2 middle(texture->GetWidth() / 2u, texture->GetHeight() / 2u);
+            std::optional<glm::uvec2> best;
+            u8 most = 0u;
+            for (u32 y = middle.y - middle.y / 8u; y < middle.y + middle.y / 8u; ++y)
+                for (u32 x = middle.x - middle.x / 8u; x < middle.x + middle.x / 8u; ++x)
+                    if (const u8 cover = pixels[(static_cast<i64>(y) * texture->GetWidth() + x) * 4 + 3]; cover > most)
+                    {
+                        most = cover;
+                        best = glm::uvec2(x, y);
+                    }
+            if (!best)
+                ADD_FAILURE() << "No tree near the middle of the canopy map";
+            return best;
+        }
     } // namespace
 
     class ForestContract : public RendererAttachedTest
@@ -1905,6 +1947,57 @@ namespace OloEngine::Tests
                        EXPECT_TRUE(canopy.Find(tileB->GetTerrainData().get())); });
     }
 
+    // Grading a piste used to paint the forest of every tile around the play area again.
+    TEST_F(ForestContract, AGradeInThePlayAreaKeepsTheMapsAroundIt)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto centre = MakeContractRecipeTerrain(TempDir("canopy-grade"));
+        ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
+        constexpr glm::vec3 dimensions{ 128.0f, 128.0f, 1500.0f };
+        TArray<FoliageLayer> layers;
+        layers.Add(MakeContractSpecies());
+        const auto trees = PlaceContractForest(*centre, layers, dimensions);
+        TArray<Ref<TerrainTile>> tiles;
+        for (const f32 x : { -128.0f, 128.0f })
+        {
+            auto tile = Ref<TerrainTile>::Create();
+            tile->WorldOrigin = { x, 0.0f, 0.0f };
+            tile->CreateFlat(65u, 0.5f);
+            tiles.Add(tile);
+        }
+        const auto west = tiles[0]->GetTerrainData();
+        auto east = tiles[1]->GetTerrainData();
+
+        ForestCanopy canopy;
+        RunInFrame([&]()
+                   {
+                       ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, trees, tiles, false));
+                       const auto own = canopy.Find(centre.get());
+                       const auto westMap = canopy.Find(west.get());
+                       const auto eastMap = canopy.Find(east.get());
+                       ASSERT_TRUE(own && westMap && eastMap);
+
+                       TArray<f32> level;
+                       level.Init(0.5f, 20 * 20);
+                       ASSERT_TRUE(centre->ReplaceRegion(100, 100, 20, 20, { level.GetData(), static_cast<sizet>(level.Num()) }));
+                       // The streamer moves the shared posts of a tile and uploads it.
+                       east->UploadToGPU();
+                       ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, trees, tiles, false));
+                       EXPECT_NE(canopy.Find(centre.get()), own);
+                       EXPECT_EQ(canopy.Find(west.get()), westMap);
+                       EXPECT_NE(canopy.Find(east.get()), eastMap);
+
+                       // A tile that arrives beside another has crowns that reach into it.
+                       auto corner = Ref<TerrainTile>::Create();
+                       corner->WorldOrigin = { -128.0f, 0.0f, 128.0f };
+                       corner->CreateFlat(65u, 0.5f);
+                       tiles.Add(corner);
+                       const auto eastAgain = canopy.Find(east.get());
+                       ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, trees, tiles, false));
+                       EXPECT_NE(canopy.Find(west.get()), westMap);
+                       EXPECT_EQ(canopy.Find(east.get()), eastAgain); });
+    }
+
     TEST_F(ForestContract, ReusedTerrainDataAddressGetsDistinctCanopyAndSourceIdentity)
     {
         OLO_ENSURE_GPU_OR_SKIP();
@@ -1937,7 +2030,9 @@ namespace OloEngine::Tests
                        ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, trees, firstSet, false));
                        const auto firstTexture = canopy.Find(firstTileData.get());
                        ASSERT_TRUE(firstTexture);
-                       const auto firstAlpha = ReadTextureAlpha(firstTexture, 128u, 128u);
+                       const auto crown = CrownNearMiddle(firstTexture);
+                       ASSERT_TRUE(crown.has_value());
+                       const auto firstAlpha = ReadTextureAlpha(firstTexture, crown->x, crown->y);
                        ASSERT_TRUE(firstAlpha.has_value());
                        EXPECT_GT(*firstAlpha, 0u);
 
@@ -1962,7 +2057,7 @@ namespace OloEngine::Tests
                        const auto secondTexture = canopy.Find(secondTileData.get());
                        ASSERT_TRUE(secondTexture);
                        EXPECT_NE(secondTexture, firstTexture);
-                       const auto secondAlpha = ReadTextureAlpha(secondTexture, 128u, 128u);
+                       const auto secondAlpha = ReadTextureAlpha(secondTexture, crown->x, crown->y);
                        ASSERT_TRUE(secondAlpha.has_value());
                        EXPECT_EQ(*secondAlpha, 0u);
 
@@ -2018,7 +2113,9 @@ namespace OloEngine::Tests
                        ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, initialTrees, tiles, false));
                        const auto horizonBefore = canopy.Find(tile->GetTerrainData().get());
                        ASSERT_TRUE(horizonBefore);
-                       const auto beforeAlpha = ReadTextureAlpha(horizonBefore, 128u, 128u);
+                       const auto crown = CrownNearMiddle(horizonBefore);
+                       ASSERT_TRUE(crown.has_value());
+                       const auto beforeAlpha = ReadTextureAlpha(horizonBefore, crown->x, crown->y);
                        ASSERT_TRUE(beforeAlpha.has_value());
                        EXPECT_GT(*beforeAlpha, 0u);
 
@@ -2041,7 +2138,7 @@ namespace OloEngine::Tests
                        const auto horizonAfter = canopy.Find(tile->GetTerrainData().get());
                        ASSERT_TRUE(horizonAfter);
                        EXPECT_NE(horizonAfter, horizonBefore);
-                       const auto afterAlpha = ReadTextureAlpha(horizonAfter, 128u, 128u);
+                       const auto afterAlpha = ReadTextureAlpha(horizonAfter, crown->x, crown->y);
                        ASSERT_TRUE(afterAlpha.has_value());
                        EXPECT_EQ(*afterAlpha, 0u); });
     }
@@ -2104,7 +2201,9 @@ namespace OloEngine::Tests
                        ASSERT_TRUE(canopy.Prepare(*centre, dimensions, layers, trees, tiles, false));
                        const auto horizonGreen = canopy.Find(tile->GetTerrainData().get());
                        ASSERT_TRUE(horizonGreen);
-                       const auto greenPx = readPixel(horizonGreen, 128u, 128u);
+                       const auto crown = CrownNearMiddle(horizonGreen);
+                       ASSERT_TRUE(crown.has_value());
+                       const auto greenPx = readPixel(horizonGreen, crown->x, crown->y);
                        EXPECT_GT(greenPx[3], 0u);
                        EXPECT_GT(greenPx[1], greenPx[2] + 30u);
 
@@ -2126,7 +2225,7 @@ namespace OloEngine::Tests
                        const auto horizonBlue = canopy.Find(tile->GetTerrainData().get());
                        ASSERT_TRUE(horizonBlue);
                        EXPECT_NE(horizonBlue, horizonGreen);
-                       const auto bluePx = readPixel(horizonBlue, 128u, 128u);
+                       const auto bluePx = readPixel(horizonBlue, crown->x, crown->y);
                        EXPECT_GT(bluePx[3], 0u);
                        EXPECT_GT(bluePx[2], bluePx[1] + 30u); });
     }
@@ -4306,7 +4405,10 @@ namespace OloEngine::Tests
         const auto horizonAfter = renderer->GetCanopy().Find(horizonTile->GetTerrainData().get());
         ASSERT_TRUE(horizonAfter);
         RunInFrame([&]()
-                   { EXPECT_TRUE(VerifyHorizonTexelCleared(horizonBefore, horizonAfter, 128u, 128u)); });
+                   {
+                       const auto crown = CrownNearMiddle(horizonBefore);
+                       ASSERT_TRUE(crown.has_value());
+                       EXPECT_TRUE(VerifyHorizonTexelCleared(horizonBefore, horizonAfter, crown->x, crown->y)); });
         {
             const auto history = findTaaHistory();
             ASSERT_TRUE(history.has_value());

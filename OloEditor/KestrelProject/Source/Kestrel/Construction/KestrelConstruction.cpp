@@ -11,6 +11,7 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -506,7 +507,7 @@ namespace Kestrel::Construction
                 if (broken)
                     return Verdict::Refuse(std::format("This would move the ground under another lift: {}. Build farther away from it.", *broken));
                 if (!fits.Accepted)
-                    return Verdict::Refuse(std::format("This would change the ground of the piste {}. {}", record.Trail.Name.ToView(), fits.Reason));
+                    return Verdict::Refuse(std::format("This would change the ground of the piste {}. {}", Names::Of(scene, record), fits.Reason));
                 if (record.Trail.Piste)
                     around.Pistes.Add(std::move(fit));
             }
@@ -571,7 +572,7 @@ namespace Kestrel::Construction
                 const auto type = definition ? LiftLine::GeometryOf(*definition) : std::nullopt;
                 if (!type || record.Supports.Num() < 2)
                     return refuse(LiftLine::Refusal::Crossing,
-                                  std::format("Lift #{} is of a kind this resort does not know. Remove it before you build another lift.", record.Id));
+                                  std::format("{} is of a kind this resort does not know. Remove it before you build another lift.", Names::Of(scene, record)));
                 rows.Add(&record);
                 types.Add(*type);
                 lines.Add(StoredLine(record));
@@ -612,7 +613,7 @@ namespace Kestrel::Construction
                 const LiftLine::CrossingLine line{ &result.Line, &*geometry, quote.Shape.HalfWidth };
                 for (i32 i = 0; i < rows.Num() && !crossing; ++i)
                 {
-                    const std::string name = std::format("Lift #{}", rows[i]->Id);
+                    const std::string name = Names::Of(scene, *rows[i]);
                     const LiftLine::CrossingLine existing{ &lines[i], &types[i], rows[i]->Shape.HalfWidth };
                     crossing = LiftLine::CheckCrossing(line, existing, name, ground, cells);
                 }
@@ -623,7 +624,7 @@ namespace Kestrel::Construction
                     if (!trail.Present || !trail.Trail.Piste)
                         continue;
                     if (const auto problem = PisteNetwork::CheckTrailCrossing(trail, line, cells, ceiling); problem.Found())
-                        crossing = PisteNetwork::DescribeUnderLift(problem.Conflict, *geometry, trail.Trail.Name.ToView());
+                        crossing = PisteNetwork::DescribeUnderLift(problem.Conflict, *geometry, Names::Of(scene, trail));
                 } }, change);
             if (!read.Accepted)
                 return refuse(LiftLine::Refusal::Land, read.Reason);
@@ -1307,6 +1308,7 @@ namespace Kestrel::Construction
             DropRedo(transaction.Draft);
             transaction.Around = std::move(quote.Around);
             transaction.Commit();
+            Names::DropRedo(scene);
             return Verdict::Accept();
         }
 
@@ -1473,6 +1475,8 @@ namespace Kestrel::Construction
                 PisteNetwork::CommitTrail(scene, std::move(network->State));
             }
             transaction.Commit();
+            if (action == Action::Undo || action == Action::Redo)
+                Names::Follow(scene, id);
             return Verdict::Accept();
         }
 
@@ -2062,7 +2066,8 @@ namespace Kestrel::Construction
             return verdict;
         Transaction transaction(scene, *FindWritable(scene), *Ledger::Find(scene));
         Record record;
-        record.Id = transaction.Draft.NextId++;
+        const u64 id = transaction.Draft.NextId++;
+        record.Id = id;
         if (const auto verdict = DraftPlacement(transaction, record, quote, command.Uses, Month(scene), Clock::Now(scene), failure); !verdict.Accepted)
             return verdict;
         DropRedo(transaction.Draft);
@@ -2070,6 +2075,8 @@ namespace Kestrel::Construction
         transaction.Draft.Records.Add(std::move(record));
         transaction.Around = std::move(quote.Around);
         transaction.Commit();
+        Names::DropRedo(scene);
+        Names::Follow(scene, id);
         return Verdict::Accept();
     }
 
@@ -2136,7 +2143,12 @@ namespace Kestrel::Construction
                 row.Closures = old->Closures;
                 row.Trail.Piste = old->Trail.Piste;
             }
-            row.Trail.Name = FString(std::string_view(command.Name.data(), static_cast<sizet>(end - command.Name.begin())));
+            const std::string_view name(command.Name.data(), static_cast<sizet>(end - command.Name.begin()));
+            row.Trail.Name = FString(name);
+            // The sketch of a renamed piste shows the name the player gave it (#2286). That one
+            // stays a label, so that the piste is built as it would be without it.
+            if (const auto given = command.Edit ? Names::GivenTo(scene, command.Edit) : std::string_view{}; !given.empty() && given == name)
+                row.Trail.Name = FindPresent(*site, command.Edit)->Trail.Name;
             row.Trail.Advertised = rating->Id;
             row.Trail.From = command.From;
             row.Trail.To = command.To;
@@ -2214,9 +2226,21 @@ namespace Kestrel::Construction
             transaction.Draft.ProjectedTrails = {};
             PisteNetwork::CommitTrail(scene, std::move(draft.Network.State));
             transaction.Commit();
+            Names::DropRedo(scene);
+            if (!command.Edit)
+                Names::Follow(scene, Find(scene)->Undo.Last());
+            // Named again in its sketch: that name takes the place of the one from the panel.
+            if (const auto given = command.Edit ? Names::GivenTo(scene, command.Edit) : std::string_view{}; !given.empty() && given != std::string_view(command.Name.data()))
+                Names::Forget(scene, command.Edit);
             return Verdict::Accept();
         }
     } // namespace
+
+    u64 NextUndoable(const Scene& scene)
+    {
+        const auto* site = Find(scene);
+        return site ? ActionTarget(scene, *site, Action::Undo, 0) : 0;
+    }
 
     PisteNetwork::TrailQuote GetTrailPreview(const Scene& scene, const PisteNetwork::TrailCommand& command)
     {

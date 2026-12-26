@@ -19,6 +19,7 @@
 // =============================================================================
 
 #include "SnowSurfaceMap.glsl"
+#include "WetShine.glsl"
 
 float oloFoliageSnowHash(ivec3 p)
 {
@@ -66,6 +67,12 @@ float oloFoliageSnowLump(vec3 plantPos, vec2 foot)
 bool oloFoliageSnowOnStone()
 {
     return u_ImpostorAnchor.w > 0.5;
+}
+
+// What rain makes shine here (issue #2266): a rock, hardly a plant, and not the snow on either.
+float oloFoliageWetShine(float snowCover)
+{
+    return oloWetShineUnderSnow(oloFoliageSnowOnStone() ? OLO_WET_SHINE_ROCK : OLO_WET_SHINE_SOAKED, snowCover);
 }
 
 // Load in [0, 1] at a plant whose foot is at absolute world `absXZ`. 0 when no

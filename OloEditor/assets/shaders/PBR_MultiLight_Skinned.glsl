@@ -173,7 +173,7 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
     int u_EnableLightProbes;    // Enable light probe indirect diffuse
     float u_IBLIntensity;       // Runtime IBL strength multiplier
     int u_AlphaMode;            // 0=Opaque, 1=Mask, 2=Blend
-    int _pbrClosurePad;
+    int u_WetSurface; // OLO_WET_SURFACE_* (include/WetShine.glsl)
     // Physical transmission / IOR / volume (issue #970). MUST mirror the
     // matching scalars in PBRMaterialUBO, which sit BEFORE the heap-offset
     // lanes so those stay last. Declared unconditionally -- unlike the heap
@@ -512,7 +512,7 @@ void main()
     // PBR_MultiLight.glsl: wetness before any lighting reads
     // albedo/roughness; cloud shadow applied per directional light below.
     float snowRoughness = roughness; // what decides the glints, before the rain
-    atmosphereApplyWetness(albedo, roughness, N);
+    atmosphereApplyWetness(albedo, roughness, N, oloMeshWetShine(u_WetSurface, snowWeight));
 
     // THE VARIANCE FILTER (issue #1243). HERE, and the position is load-bearing
     // in both directions: AFTER the normal map and the detail band, because the

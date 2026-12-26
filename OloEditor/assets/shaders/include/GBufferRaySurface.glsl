@@ -75,7 +75,8 @@ vec3 OloGBufferViewPosFromDepth(vec2 uv, float depth)
 // surface offsets its own ray origin along the mapped normal, which is the same
 // compromise RayTracedShadow.glsl and every other G-Buffer ray consumer makes,
 // and it is why each tier's RayOriginNormalBias exists as a tunable.
-OloGBufferSurface OloLoadGBufferSurface(vec2 uv, float depth, vec4 packedNormal, vec4 packedAlbedo)
+// `gbFlags` is the decoded flags lane: it says how much this surface shines when wet.
+OloGBufferSurface OloLoadGBufferSurface(vec2 uv, float depth, vec4 packedNormal, vec4 packedAlbedo, int gbFlags)
 {
     OloGBufferSurface s;
     s.Valid = true;
@@ -92,7 +93,7 @@ OloGBufferSurface OloLoadGBufferSurface(vec2 uv, float depth, vec4 packedNormal,
     // floor shade differently the moment the tier engages.
     s.Roughness = max(packedNormal.z, OLO_GBUFFER_RAY_SURFACE_MIN_ROUGHNESS);
     s.Albedo = packedAlbedo.rgb;
-    atmosphereApplyWetness(s.Albedo, s.Roughness, s.ShadingNormal);
+    atmosphereApplyWetness(s.Albedo, s.Roughness, s.ShadingNormal, oloGBufferFlagsWetShine(gbFlags));
     s.Metallic = packedAlbedo.a;
 
     return s;
