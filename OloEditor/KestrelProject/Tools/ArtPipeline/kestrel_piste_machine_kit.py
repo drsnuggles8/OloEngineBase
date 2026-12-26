@@ -174,7 +174,7 @@ def drive_wheel(b: Builder):
 
 def idler(b: Builder):
     """The two front wheels of one track on their shaft. The pivot is in the middle of the track."""
-    b.tube((-0.70, 0, 0), (-0.10, 0, 0), 0.045, FRAME, sides=12)
+    b.tube((-0.70, 0, 0), (0.05, 0, 0), 0.045, FRAME, sides=12)  # past the track's middle, where its pivot is
     for x in LANES:
         b.push((x, 0, 0))
         wheel(b)
@@ -726,7 +726,8 @@ def shaft(b: Builder):
             for turn in (0, 1):
                 a = math.radians(k * 41 + 180 * turn) * sx
                 c, s = math.cos(a), math.sin(a)
-                b.beam((x, axis[0] + (r - 0.01) * s, axis[1] + (r - 0.01) * c), (x + sx * 0.012, axis[0] + 0.205 * s, axis[1] + 0.205 * c), 0.050, 0.010, CAST, up=(0.25, c, -s))
+                reach = 0.205 if (k + turn) % 2 else 0.190  # long and short by turns: coarser levels then lose the short ones first
+                b.beam((x, axis[0] + (r - 0.01) * s, axis[1] + (r - 0.01) * c), (x + sx * 0.012, axis[0] + reach * s, axis[1] + reach * c), 0.050, 0.010, STEEL, up=(0.25, c, -s))  # bare steel, as the shaft: one group of faces, which the coarser levels need
     b.lathe((0, *axis), (1, 0, 0), [(0.0, -0.050), (0.095, -0.050), (0.095, 0.050), (0.0, 0.050)], RUBBER, segments=16)
 
 

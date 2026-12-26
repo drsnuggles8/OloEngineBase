@@ -77,6 +77,13 @@ def moving() -> dict:
     }
 
 
+def import_settings(name: str) -> str:
+    """How coarser levels are made. The cars' limit (0.01) ended the machine's chain at 35,000 triangles; at 0.25 it goes down to 9,700 in five levels, and its panels move by no
+    more than 13 to 19 cm in the first two. Tools and turning parts have nothing behind them and go on as far as they can."""
+    whole = name in ("PisteMachine", "PisteMachineSnow", "PisteMachineBody", "PisteMachineBodySnow")
+    return art.MESH_IMPORT_SETTINGS + ("    MaxStepError: 0.25\n" if whole else "")
+
+
 if __name__ == "__main__":
     import json
 
@@ -99,4 +106,4 @@ if __name__ == "__main__":
         "PisteMachineTillerShaft": made(piste.shaft),
         "PisteMachineRamBarrel": made(piste.ram_barrel),
         "PisteMachineRamRod": made(piste.ram_rod),
-    }, {})
+    }, {}, import_settings)
