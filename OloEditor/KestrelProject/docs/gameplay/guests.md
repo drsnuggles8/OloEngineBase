@@ -164,6 +164,22 @@ Cold, exhaustion, crowding and crashes never set the price or unlock a meal. She
 are free, even with no money. Sales go to the [resort book](ledger.md#rules) as direct
 `FoodAndBeverage` revenue. A refused posting stays in `UnpostedFood` for retry, separately from passes.
 
+<a id="d-36"></a>
+
+### D-36
+
+**Disposition:** Accepted (owner decision, 2026-12-26). Not built yet: seats, terrace and extension are [#2318](https://github.com/drsnuggles8/OloEngineBase/issues/2318), supplies are [#2334](https://github.com/drsnuggles8/OloEngineBase/issues/2334).
+
+**Huts and restaurants have a limited number of seats, and the place decides how good they are.**
+
+1. A hut seats 30 inside and 40 on its terrace, a restaurant 120 and 120. When one is full, guests go on to the next one, or home hungry.
+2. The terrace only counts with sun, little wind and no snowfall.
+3. Before building, the preview shows hours of sun, the view and how many guests pass.
+4. Supplies come by themselves and cost more with height and distance. A goods ropeway makes them cheap; a restaurant far from any road needs one.
+5. A hut can be extended to about 60 seats inside.
+
+Left out: menus, food prices, opening hours for each hut, leasing.
+
 ## Lessons
 
 A guest who wants a lesson and thinks it is worth the price goes to a [ski school](ski-school.md) (#1859), at most once a

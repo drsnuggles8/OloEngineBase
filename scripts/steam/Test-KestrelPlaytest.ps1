@@ -86,7 +86,7 @@ if ($SoftwareOpenGLDirectory) {
 
 $required = @(
     'KESTREL.exe', 'game.manifest', 'Assets/AssetPack.olopack',
-    'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo', 'Scenes/Scenes/KestrelStress.olo', 'Assets/Audio/ResortSound.yaml', 'Assets/Audio/Beds/Wind.wav', 'Assets/Credits/Credits.yaml',
+    'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo', 'Scenes/Scenes/KestrelStress.olo', 'Assets/Audio/ResortSound.yaml', 'Assets/Credits/Credits.yaml',
     'Resources/Scripts/OloEngine-ScriptCore.dll', 'Resources/Scripts/Kestrel-Scripting.dll',
     'mono/lib/mono/4.5/mscorlib.dll', 'msvcp140.dll', 'vcruntime140.dll',
     'shaderc_shared.dll', 'shaderc_shared.dll.LICENSE.txt', 'assets/shaders/Basic3D.glsl'
@@ -102,6 +102,58 @@ if ($archive) {
     if ((Get-Content -LiteralPath "$isolated/README.txt" -Raw) -notmatch 'KESTREL\.exe --rhi=vulkan') {
         throw 'The README does not say how to start on Vulkan.'
     }
+}
+# The `Clip` of every bed, as the game's YAML reader takes it. PowerShell has no such reader, so this walks
+# through the text: a quoted value may hold any character, a plain one ends at a comment and, inside braces,
+# at a comma or a brace. YAML that the bed file does not use (anchors, tags, values over several lines) stops
+# the check instead of giving a wrong name.
+function Get-BedClips([string]$Text) {
+    $clips = @()
+    $names = 0
+    $key = $null
+    $depth = 0
+    $at = 0
+    while ($at -lt $Text.Length) {
+        $end = if ($depth -gt 0) { '\r\n,{}\[\]' } else { '\r\n' }
+        $token = [regex]::new('\G(?:\s+|(?<=^|\s)#[^\r\n]*|---(?=\s|\z)|(?<mark>[{}\[\],]|-(?=\s|\z))' +
+            '|"(?<double>(?:[^"\\\r\n]|\\[\\"/])*)"|''(?<single>(?:[^''\r\n]|'''')*)''' +
+            '|(?<plain>[^\s,{}\[\]"''|>&*!%@`#' + "$end][^$end]*?(?=\s+#|[ \t]*:(?:\s|\z)|\s*(?:[$end]|\z))))").Match($Text, $at)
+        if (-not $token.Success) { throw "Assets/Audio/ResortSound.yaml: this check cannot read it from character $at on." }
+        $at += $token.Length
+        if ($token.Groups['mark'].Success) {
+            if ($token.Value -in '{', '[') { ++$depth }
+            if ($token.Value -in '}', ']') { --$depth }
+            if ($depth -lt 0 -or ($key -cin 'Clip', 'Name' -and $token.Value -in '{', '[', '-')) {
+                throw "Assets/Audio/ResortSound.yaml: this check did not expect $token before character $at."
+            }
+            $key = $null
+            continue
+        }
+        $quoted = $token.Groups['double'].Success -or $token.Groups['single'].Success
+        if (-not $quoted -and -not $token.Groups['plain'].Success) { continue }
+        $value = if ($token.Groups['double'].Success) { $token.Groups['double'].Value -replace '\\(.)', '$1' }
+        elseif ($token.Groups['single'].Success) { $token.Groups['single'].Value.Replace("''", "'") }
+        else { $token.Value }
+        $colon = [regex]::new($(if ($quoted -and $depth -gt 0) { '\G[ \t]*:' } else { '\G[ \t]*:(?=\s|\z)' })).Match($Text, $at)
+        if ($colon.Success) {
+            $key = $value
+            $at += $colon.Length
+            continue
+        }
+        if ($null -eq $key) { throw "Assets/Audio/ResortSound.yaml: this check does not know what '$value' belongs to." }
+        if ($key -ceq 'Clip') { $clips += $value }
+        if ($key -ceq 'Name') { ++$names }
+        $key = $null
+    }
+    if ($depth -ne 0 -or $clips.Count -eq 0 -or $clips.Count -ne $names) {
+        throw "Assets/Audio/ResortSound.yaml names $($clips.Count) clips, not one for every bed."
+    }
+    return $clips
+}
+$bedFile = Join-Path $isolated 'Assets/Audio/ResortSound.yaml'
+if (Test-Path -LiteralPath $bedFile -PathType Leaf) {
+    # Any clip can be replaced by a recording, so none is named here.
+    $required += Get-BedClips (Get-Content -LiteralPath $bedFile -Raw -Encoding UTF8) | ForEach-Object { "Assets/$_" }
 }
 foreach ($file in $required) {
     $path = Join-Path $isolated $file
