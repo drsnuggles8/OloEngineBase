@@ -8,7 +8,7 @@ namespace Kestrel.UI
     // The HUD's state view over the native module (#1976, #1989): every value comes
     // from a published state view, and a value no view holds is null, never a
     // default the game did not produce. Commands are the only way out.
-    internal sealed class NativeResort : IResortStateView, IResortCommands, IResortProblems, IDemandView
+    internal sealed class NativeResort : IResortStateView, IResortCommands, IResortProblems, IDemandView, IBusinessToday
     {
         private const string ClockView = "Kestrel.Clock";
         private const string WeatherStateView = "Kestrel.Weather";
@@ -186,6 +186,11 @@ namespace Kestrel.UI
         private ulong m_ProblemsAt;
         private long m_ProblemsOf = -1;
 
+        /// <summary>Whether the list read up to a second ago still stands for this one: never a day's list for the next
+        /// day, nor for a clock that went back.</summary>
+        internal static bool MayWait(ulong looked, ulong now, float age) =>
+            now >= looked && age < ProblemSeconds && now / ResortCalendar.SecondsPerDay == looked / ResortCalendar.SecondsPerDay;
+
         /// <summary>Once per frame, after Refresh, by whoever shows the list. It is read about once a second: it waits for
         /// the player and need not follow every tick of a fast clock. At once when something was built, opened or closed,
         /// at midnight, when the day's guests are counted from nothing (the feed tells a trouble once a day), and when the
@@ -194,8 +199,7 @@ namespace Kestrel.UI
         internal bool RefreshProblems(float dt)
         {
             m_ProblemAge += dt;
-            bool wait = m_Problems.List != null && Now >= m_ProblemsAt && m_ProblemsOf == m_ConstructionVersion && m_ProblemAge < ProblemSeconds &&
-                        Now / ResortCalendar.SecondsPerDay == m_ProblemsAt / ResortCalendar.SecondsPerDay;
+            bool wait = m_Problems.List != null && m_ProblemsOf == m_ConstructionVersion && MayWait(m_ProblemsAt, Now, m_ProblemAge);
             (m_ProblemsAt, m_ProblemsOf) = (Now, m_ConstructionVersion);
             if (wait)
                 return false;
@@ -210,6 +214,45 @@ namespace Kestrel.UI
         /// <summary>Whether the player has opened a piste, and whether one of those has the snow it needs, as of this frame's
         /// Refresh. The build mode's own copy is a frame older when its script runs after the HUD's.</summary>
         internal (bool Opened, bool Snow) Runs => m_Construction.Snow.Runs(m_Buildings);
+        /// <summary>What the Advance panel says about where it leads: when the next piste usually opens and what it
+        /// lacks, and what a day brought lately.</summary>
+        internal AdvanceOutlook Outlook()
+        {
+            (bool opened, bool snow) = Runs;
+            int? days = null, lacks = null;
+            foreach (IBuildingView row in m_Buildings)
+            {
+                if (row.Lifecycle != BuildingLifecycle.Open || !(m_Construction.Snow.PisteOf(row.Id) is PisteService piste) || !piste.IsMeasured || !m_Construction.Snow.IsClosedForSnow(row))
+                    continue;
+                int need = Math.Max(1, (piste.OpensAt - piste.Millimetres + 9) / 10);
+                // The one that opens first; one that rarely does this season comes last.
+                bool sooner = lacks == null || (piste.OpensInDays > 0 && (days == null || piste.OpensInDays < days));
+                if (!sooner)
+                    continue;
+                lacks = need;
+                days = piste.OpensInDays > 0 ? piste.OpensInDays : (int?)null;
+            }
+            long sum = 0;
+            int closed = 0;
+            m_Days.RefreshIfStale();
+            for (int i = m_Days.Count - 1; i >= 0 && closed < AdvanceOutlook.Days; --i)
+            {
+                if (!m_Days.Row(i).Closed)
+                    continue;
+                sum += m_Days.Row(i).Result;
+                ++closed;
+            }
+            return new AdvanceOutlook(opened, snow, days, lacks, closed == 0 ? (long?)null : sum / closed);
+        }
+
+        /// <summary>The list as it is now, not as it was up to a second ago.</summary>
+        internal IReadOnlyList<ResortProblem> ProblemsNow()
+        {
+            m_ProblemAge = ProblemSeconds;
+            RefreshProblems(0);
+            return ProblemList.Collect(this);
+        }
+
         /// <summary>The best of the open pistes with enough snow. Asked of the module: the patrol's own view learns of
         /// a piste a tick after it opened.</summary>
         internal FirstRun BestRun
@@ -221,16 +264,19 @@ namespace Kestrel.UI
                 {
                     if (!m_Construction.Snow.HasOpenRun(row))
                         continue;
-                    IReadOnlyList<ResortProblem> about = About(row.Id);
-                    if (ProblemList.IsCutOff(about))
-                        continue;
-                    if (!ProblemList.IsHeld(about))
-                        return FirstRun.Open;
-                    best = FirstRun.Held;
+                    FirstRun run = StateOf(About(row.Id));
+                    if (run == FirstRun.Open)
+                        return run;
+                    if (run > best)
+                        best = run;
                 }
                 return best;
             }
         }
+
+        /// <summary>What keeps guests off a run that has its snow.</summary>
+        internal static FirstRun StateOf(IReadOnlyList<ResortProblem> about) =>
+            ProblemList.IsCutOff(about) ? FirstRun.Snow : ProblemList.IsHeld(about) ? FirstRun.Held : ProblemList.IsWayHeld(about) ? FirstRun.WayHeld : FirstRun.Open;
         /// <summary>The book the construction site publishes, once the funds have been read.</summary>
         internal (ulong Resort, ulong Owner)? Book => m_Book;
 
@@ -319,6 +365,7 @@ namespace Kestrel.UI
                 ++Revision;
             }
 
+            RefreshBusinessDay();
             if (Reputation.RefreshIfStale())
             {
                 uint? score = Reputation.Rated ? Reputation.Score : (uint?)null;
@@ -341,6 +388,22 @@ namespace Kestrel.UI
                 m_ConstructionVersion = m_Construction.Version;
                 ++Revision;
             }
+        }
+
+        private readonly KestrelBusinessDays m_Days = new KestrelBusinessDays();
+        public BusinessDay? BusinessToday { get; private set; }
+
+        // The day in progress is the last row of the view.
+        private void RefreshBusinessDay()
+        {
+            if (GameState.GetVersion(KestrelBusinessDays.View) == m_Days.Version)
+                return;
+            m_Days.Refresh();
+            BusinessDay? today = m_Days.Count > 0 && !m_Days.Row(m_Days.Count - 1).Closed ? m_Days.Row(m_Days.Count - 1) : (BusinessDay?)null;
+            if (today?.Income == BusinessToday?.Income && today?.Costs == BusinessToday?.Costs && today?.Result == BusinessToday?.Result)
+                return;
+            BusinessToday = today;
+            ++Revision;
         }
 
         // Cash of the book the construction site publishes. Null without a site, a
@@ -424,7 +487,8 @@ namespace Kestrel.UI
             GameState.ReadColumn(ClockView, "Year", ref m_SignedColumn);
             var date = new ResortDate(m_SignedColumn[0], (int)Read("Month"), (int)Read("Day"), (int)Read("SecondOfDay") / 60);
             GameState.ReadColumn(ClockView, "StartYear", ref m_SignedColumn);
-            var calendar = new ResortCalendar(m_SignedColumn[0], (int)Read("StartMonth"), (int)Read("StartDay"), (int)Read("LiftsOpenSecond"));
+            var calendar = new ResortCalendar(m_SignedColumn[0], (int)Read("StartMonth"), (int)Read("StartDay"), (int)Read("LiftsOpenSecond"),
+                                              (int)Read("SeasonOpenMonth"), (int)Read("SeasonOpenDay"), (int)Read("SeasonCloseMonth"), (int)Read("SeasonCloseDay"));
             GameState.ReadColumn(ClockView, "Now", ref m_WideColumn);
             ulong now = m_WideColumn[0];
             bool advancing = Read("Advancing") != 0;

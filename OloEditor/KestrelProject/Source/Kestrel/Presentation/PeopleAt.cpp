@@ -69,6 +69,8 @@ namespace Kestrel::PeopleAt
                     return "On the way home: the lifts are closing";
                 case Guests::Departure::NoTerrain:
                     return "On the way home: no open piste to ski";
+                case Guests::Departure::Queue:
+                    return "On the way home: the queue was too long";
                 default:
                     return "On the way home";
             }
@@ -91,8 +93,37 @@ namespace Kestrel::PeopleAt
             return "Hurt, waits for help";
         }
 
+        // On the way into the valley or out of it (#2209).
+        [[nodiscard]] std::string_view OnTheWay(const Guests::Guest& guest)
+        {
+            using Guests::Errand;
+            switch (guest.About)
+            {
+                case Errand::Skis:
+                    return guest.Act == Guests::Activity::Travelling ? "Comes by coach" : "Just arrived, takes the skis from the coach";
+                case Errand::Office:
+                    return "Walks to the ticket office";
+                case Errand::Paying:
+                    return "Buys a ticket";
+                case Errand::Station:
+                    return "Walks to the lift";
+                case Errand::Opening:
+                    return "Waits for the lift to open";
+                case Errand::Home:
+                    return guest.Leaving != Guests::Departure::None ? GoesHome(guest.Leaving) : "On the way home";
+                case Errand::Coach:
+                    return guest.Act == Guests::Activity::Travelling ? "Goes home by coach" : "Waits for the coach";
+                case Errand::None:
+                case Errand::Count:
+                    break;
+            }
+            return "On the way";
+        }
+
         [[nodiscard]] std::string_view Doing(const Scene& scene, const Guests::Guest& guest)
         {
+            if (guest.Act == Guests::Activity::Brought)
+                return guest.Leaving == Guests::Departure::Recovered ? "Is brought down to the coach" : "Hurt, is brought to the coach";
             if (guest.Day.Injured == Guests::kDown)
                 return Hurt(scene, guest);
             switch (guest.Act)
@@ -102,16 +133,32 @@ namespace Kestrel::PeopleAt
                 case Guests::Activity::Learning:
                     return "In a ski lesson";
                 case Guests::Activity::Resting:
-                    return "Takes a break";
+                    return guest.Day.Standing == Guests::Halt::Queue ? "Takes a break until the queue is shorter" : "Takes a break";
                 case Guests::Activity::Departed:
                     return "Goes home";
+                case Guests::Activity::Travelling:
+                case Guests::Activity::Walking:
+                case Guests::Activity::Waiting:
+                case Guests::Activity::Brought:
+                    return OnTheWay(guest);
                 case Guests::Activity::Skiing:
                 case Guests::Activity::Deciding:
                     break;
             }
             if (guest.Leaving != Guests::Departure::None)
                 return GoesHome(guest.Leaving);
-            return guest.Act == Guests::Activity::Skiing ? "Skis down" : "Decides where to go next";
+            if (guest.Act == Guests::Activity::Skiing)
+                return "Skis down";
+            // Why it stands there (#2293).
+            switch (guest.Day.Standing)
+            {
+                case Guests::Halt::Looking:
+                    return "Catches their breath and looks around";
+                case Guests::Halt::Queue:
+                    return "Waits for the queue to get shorter";
+                default:
+                    return "Decides where to go next";
+            }
         }
 
         [[nodiscard]] std::string_view SkillOf(u32 skill)
@@ -167,6 +214,8 @@ namespace Kestrel::PeopleAt
             return guest ? words(SkillOf(guest->Skill), Doing(scene, *guest)) : std::string();
         }
         const auto* patrol = Patrol::Find(scene);
+        if ((member & GuestCrowd::kHelperMember) == GuestCrowd::kHelperMember)
+            return words("Rescuer", "Leads the sled to the coach");
         if ((member & GuestCrowd::kRescuerMember) == GuestCrowd::kRescuerMember)
         {
             const auto* task = patrol ? Patrol::FindTask(*patrol, member & ~GuestCrowd::kRescuerMember) : nullptr;

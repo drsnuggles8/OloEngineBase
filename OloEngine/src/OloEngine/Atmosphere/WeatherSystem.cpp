@@ -93,6 +93,7 @@ namespace OloEngine
 
         // Lighting / surface.
         blended.SunDimming = Lerp(from.SunDimming, to.SunDimming, t);
+        blended.Haze = Lerp(from.Haze, to.Haze, t);
         blended.WetnessTarget = Lerp(from.WetnessTarget, to.WetnessTarget, t);
 
         return blended;
@@ -190,6 +191,17 @@ namespace OloEngine
         weather.m_TransitionFrom = weather.m_Blended;
         weather.m_TransitionProgress = 0.0f;
         weather.m_PrevTargetSeen = weather.m_TargetState;
+    }
+
+    const WeatherStateComponent* WeatherSystem::FindActive(Scene& scene)
+    {
+        auto view = scene.GetAllEntitiesWith<WeatherStateComponent>();
+        for (auto entity : view)
+        {
+            if (const auto& weather = view.get<WeatherStateComponent>(entity); weather.m_Enabled)
+                return weather.m_BlendedValid ? &weather : nullptr;
+        }
+        return nullptr;
     }
 
     void WeatherSystem::Tick(Scene& scene, Timestep ts)

@@ -67,7 +67,7 @@ namespace Kestrel.UI
             bool loading = learn || (m_AwaitsBuildings && appeared > 0);
             m_AwaitsBuildings = learn && appeared == 0;
             if (appeared == 1 && !loading && IsNew(view, added))
-                Add(view.Date, NotificationKind.Info, $"{added.Name} built", building: added.Id);
+                Add(view.Date, NotificationKind.Good, $"{added.Name} built", building: added.Id, topic: MessageText.TopicOf(added.Id, view));
 
             m_Looked.Clear();
             foreach (ResortProblem problem in problems ?? Array.Empty<ResortProblem>())
@@ -79,6 +79,7 @@ namespace Kestrel.UI
                 // the first of them can change while nothing new happened.
                 bool isNew = false;
                 ulong which = 0; // the first new one of the row
+                List<ulong> others = null; // and the rest of the new ones
                 if (problem.Things.Length == 0)
                     isNew = Raise(problem.Level, problem.Cause, 0, daily, view.Now);
                 foreach (ulong thing in problem.Things)
@@ -86,7 +87,10 @@ namespace Kestrel.UI
                     if (!Raise(problem.Level, problem.Cause, thing, daily, view.Now))
                         continue;
                     isNew = true;
-                    which = which != 0 ? which : thing;
+                    if (which == 0)
+                        which = thing;
+                    else
+                        (others ??= new List<ulong>()).Add(thing);
                 }
                 // A day nobody comes for want of snow stands for the snow's own row: that is not news when it is back at midnight.
                 if (problem.Cause == NobodyComes.Cause)
@@ -100,26 +104,27 @@ namespace Kestrel.UI
                     if (m_LastOf.TryGetValue(problem.Cause, out int yesterday))
                         m_All.RemoveAll(old => old.Id == yesterday);
                     m_LastOf[problem.Cause] = m_NextId;
-                    Add(view.Date, NotificationKind.Warning, problem.DailyEvent, problem.Lift, problem.Building, passes: true);
+                    Add(view.Date, NotificationKind.Warning, problem.DailyEvent, problem.Lift, problem.Building, passes: true, topic: MessageText.TopicOf(problem, view));
                 }
                 else
                 {
-                    // What comes by itself is said with it, and the entry goes after a minute. With snow guns the forecast is part of what helps.
-                    string forecast = problem.Outlook.Length > 0 ? problem.Outlook : problem.Cause == ProblemList.NoSnow ? problem.Helps : "";
+                    // What comes by itself is said with it, and the entry goes after a minute.
+                    string forecast = problem.Outlook;
                     Add(view.Date, problem.Level == ProblemLevel.Serious ? NotificationKind.Problem : NotificationKind.Warning,
                         forecast.Length > 0 ? $"{problem.What}. {forecast}" : problem.What,
                         // A click goes to the one it is about, which need not be the first of its row.
-                        which == 0 || which == problem.Building ? problem.Lift : -1, which != 0 ? which : problem.Building, passes: forecast.Length > 0);
+                        which == 0 || which == problem.Building ? problem.Lift : -1, which != 0 ? which : problem.Building, passes: forecast.Length > 0, others: others,
+                        topic: MessageText.TopicOf(problem, view), more: problem.Advice.Length > 0 ? $"{problem.Why}\n{problem.Advice}" : problem.Why);
                 }
             }
             if (ForgottenThings.InSeason(view, problems) is (string text, ulong forgotten) && Raise(ProblemLevel.Note, ForgottenThings.Cause, 0, false, view.Now) && !loading)
-                Add(view.Date, NotificationKind.Warning, text, building: forgotten, passes: true);
+                Add(view.Date, NotificationKind.Warning, text, building: forgotten, passes: true, topic: MessageText.TopicOf(forgotten, view));
             (m_Standing, m_Looked) = (m_Looked, m_Standing);
 
             // What the simulation itself reports, once it does (#1864).
             foreach (ResortNotification notification in view.Notifications ?? Array.Empty<ResortNotification>())
                 if (m_Seen.Add(notification.Id) && !learn)
-                    Add(notification.When, notification.Kind, notification.Text, notification.SubjectLiftId, notification.SubjectBuilding);
+                    Add(notification.When, notification.Kind, notification.Text, notification.SubjectLiftId, notification.SubjectBuilding, topic: notification.Topic, more: notification.More);
 
             Refused(view.Date, HudFormat.SpeedRefusal(view), ref m_SpeedRefusal, learn);
             Refused(view.Date, HudFormat.AdvanceRefusal(view), ref m_AdvanceRefusal, learn);
@@ -148,13 +153,14 @@ namespace Kestrel.UI
         private void Refused(ResortDate when, string refusal, ref string last, bool learn)
         {
             if (refusal != null && refusal != last && !learn)
-                Add(when, NotificationKind.Warning, refusal);
+                Add(when, NotificationKind.Warning, refusal, topic: MessageTopic.Clock);
             last = refusal;
         }
 
-        public void Add(ResortDate when, NotificationKind kind, string text, int lift = -1, ulong building = 0, bool passes = false)
+        public void Add(ResortDate when, NotificationKind kind, string text, int lift = -1, ulong building = 0, bool passes = false,
+                        MessageTopic topic = MessageTopic.Lift, string more = null, IReadOnlyList<ulong> others = null)
         {
-            m_All.Add(new ResortNotification(m_NextId++, kind, text, when, lift, building) { Passes = passes });
+            m_All.Add(new ResortNotification(m_NextId++, kind, text, when, lift, building, topic, more) { Passes = passes, Others = others ?? Array.Empty<ulong>() });
             if (m_All.Count > Kept)
                 m_All.RemoveRange(0, m_All.Count - Kept);
         }

@@ -12,12 +12,14 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Playtest/HiddenInterface.h"
 #include "Kestrel/Playtest/KestrelStress.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Presentation/PeopleAt.h"
+#include "Kestrel/Presentation/PisteReport.h"
 #include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Presentation/ResortSound.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
@@ -74,11 +76,14 @@ namespace OloEngine
         Kestrel::Overlays::Register(registry);
         // What does not work, why and what helps (#2177): the same, for the HUD.
         Kestrel::Problems::Register(registry);
+        Kestrel::PisteReport::Register(registry);
         Kestrel::GuestCrowd::Register(registry);
         Kestrel::PeopleAt::Register(registry);
         Kestrel::LiftVisuals::Register(registry);
         Kestrel::Signs::Register(registry);
         Kestrel::ResortSound::Register(registry);
+        // Whether the player hid the interface (#2347), for the HUD's scripts.
+        Kestrel::HiddenInterface::Register(registry);
         registry.SetFramePresentation([](Scene& scene, f32 frameSeconds)
                                       {
                                           Kestrel::GuestCrowd::PresentFrame(scene, frameSeconds);

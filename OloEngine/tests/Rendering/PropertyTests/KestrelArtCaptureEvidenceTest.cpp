@@ -97,7 +97,9 @@ namespace OloEngine::Tests
             for (sizet i = 0; i + 3 < frame.size() && i + 3 < reference.size(); i += 4)
             {
                 const int d = std::abs(frame[i] - reference[i]) + std::abs(frame[i + 1] - reference[i + 1]) + std::abs(frame[i + 2] - reference[i + 2]);
-                if (d > 24)
+                // Whether it is drawn, not how it stands out: a pole a pixel wide on snow differs by 22 in one light and
+                // 30 in another. A part that is missing gives none: where the asset is not, the frames differ by 2 at most.
+                if (d > 12)
                     ++count;
             }
             return count;
@@ -232,6 +234,9 @@ namespace OloEngine::Tests
             // no material reads as what it is.
             auto& sky = sun.AddComponent<ProceduralSkyComponent>();
             sky.m_SunDirection = -dl.m_Direction;
+            sky.m_SunStrength = 3.2f; // the light's 2.6 over what the air leaves of it
+            sky.m_GroundBrightness = 0.6f;
+            sky.m_AltitudeMetres = 800.0f;
             sky.m_EnableSkybox = true;
             sky.m_EnableIBL = true;
             sky.m_CubemapResolution = 128;

@@ -1008,6 +1008,9 @@ namespace OloEngine
         {
             data.View.PrevViewProjectionMatrix = data.View.ViewProjectionMatrix;
             data.View.PrevJitterUV = data.View.CurrJitterUV;
+            // Foliage scales, turns and fades its previous position by the
+            // previous eye: that is this frame's too.
+            data.View.HasPreviousViewPosition = false;
             data.View.MotionHistoryResetPending = false;
         }
         const glm::mat4 relativePrevViewProjection = MakeViewProjectionRelative(data.View.PrevViewProjectionMatrix, renderOrigin);
@@ -2152,7 +2155,8 @@ namespace OloEngine
                                           1.0f);
                 cloudUBO.SunDirection = glm::vec4(cloud.SunDirection, cloud.NightBlend);
                 cloudUBO.SunColor = glm::vec4(cloud.SunColor, data.PostProcess.CloudGroundFade);
-                cloudUBO.Ambient = glm::vec4(cloud.AmbientColor, 0.0f);
+                cloudUBO.Ambient = glm::vec4(cloud.AmbientColor, cloud.CoverAtHorizon);
+                cloudUBO.Cover = cloud.Cover;
                 PostProcessPasses.Cloudscape->SetUBOData(cloudUBO);
             }
         }
@@ -2700,12 +2704,9 @@ namespace OloEngine
         {
             const auto& fog = data.Scene.Fog;
             auto& gpu = data.SceneEffectsGPU.FogData;
-            const f32 density = fog.Density * glm::mix(1.0f, fog.LowSunDensity, data.Scene.FogLowSun);
-            gpu.ColorAndDensity = glm::vec4(fog.Color * data.Scene.FogLightLevel, density);
             // The froxel volume carries one transmittance for all colours.
             gpu.AirParams = fog.EnableVolumetric ? glm::vec4(1.0f, 1.0f, 1.0f, 0.0f) : fog.PackAirParams(data.Scene.FogAirLeft);
             gpu.DistanceParams = glm::vec4(fog.Start, fog.End, fog.HeightFalloff, fog.HeightOffset);
-            gpu.ScatterParams = glm::vec4(fog.RayleighStrength, fog.MieStrength, fog.MieDirectionality, fog.SunIntensity);
             gpu.RayleighColorAndMaxOpacity = glm::vec4(fog.RayleighColor, fog.MaxOpacity);
             // Derive sun direction from the scene's primary directional light
             // Guard against zero-length direction to prevent NaN from normalize
@@ -2719,8 +2720,10 @@ namespace OloEngine
             gpu.SunDirection = glm::vec4(sunDir, static_cast<f32>(data.ViewClock.FogFrameIndex));
             data.ViewClock.FogFrameIndex = (data.ViewClock.FogFrameIndex + 1u) & 0x3FFu;
             gpu.Flags = glm::vec4(1.0f, static_cast<f32>(std::to_underlying(fog.Mode)),
-                                  fog.EnableScattering ? 1.0f : 0.0f,
+                                  0.0f, // PackColour
                                   fog.EnableVolumetric ? 1.0f : 0.0f);
+            // The colour: the computed sky's, or the authored one without it.
+            gpu.PackColour(fog, data.Scene.Sky, data.Scene.FogLowSun);
 
             // Accumulate time for noise animation. Mockable dt (issue #974) —
             // a fog golden holds still / steps exactly with a mocked clock.
@@ -2791,18 +2794,21 @@ namespace OloEngine
             PostProcessPasses.VolumetricFog->UploadDisabledUBO();
         }
 
-        // Update wind system (regenerate 3D wind field, upload wind UBO)
+        // The systems the frame's wind blows through
         {
-            // Mockable dt (issue #974) — the wind field, and with it foliage
-            // sway plus the snow / ejecta / precipitation updates below which
-            // all ride this dt, freezes or steps exactly with a mocked clock.
-            // See SampleMockableDt.
+            // Mockable dt (issue #974) — the snow / ejecta / precipitation
+            // updates below all ride it, so they freeze or step exactly with a
+            // mocked clock. See SampleMockableDt. The wind itself is on the
+            // scene's clock, the one the foliage sways on.
             const f32 dt = primaryView ? SampleMockableDt(data.Clock.WindPrevTimeSeconds, 0.1f) : 0.0f;
             // What lies, floats or was thrown up stands in a weather pause with what falls (#2281).
             const f32 weatherDt = data.WeatherPaused ? 0.0f : dt;
 
-            if (primaryView)
-                WindSystem::Update(data.Scene.Wind, data.View.ViewPos, Timestep(data.WindPaused ? 0.0f : dt));
+            // A scene published the frame's wind before anything read it
+            // (Renderer3D::PublishWind). Only a caller that draws without a
+            // scene has not, and it has no clock for the wind to move on.
+            if (primaryView && !std::exchange(data.Clock.WindPublished, false))
+                WindSystem::Update(data.Scene.Wind, data.View.ViewPos, data.Clock.WindTime, data.Clock.WindTime);
             WindSystem::BindWindTexture();
 
             // Publish disabled state too, so receivers and depth casters stop
@@ -2875,10 +2881,13 @@ namespace OloEngine
 
             // Update precipitation system (always run so disabled particles can drain)
             {
-                glm::vec3 windXZ = glm::vec3(data.Scene.Wind.Direction.x, 0.0f, data.Scene.Wind.Direction.z);
+                // The frame's one wind, which has no speed while it is switched off.
+                const auto published = WindSystem::GetGPUData();
+                const glm::vec4 wind = published.TimeAndFlags.y > 0.5f ? published.DirectionAndSpeed : glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+                glm::vec3 windXZ = glm::vec3(wind.x, 0.0f, wind.z);
                 f32 windXZLen = glm::length(windXZ);
                 glm::vec3 windDir = (windXZLen > 1e-6f) ? (windXZ / windXZLen) : glm::vec3(1.0f, 0.0f, 0.0f);
-                f32 windSpeed = data.Scene.Wind.Speed;
+                f32 windSpeed = wind.w;
                 if (primaryView)
                     PrecipitationSystem::Update(data.Scene.Precipitation, data.View.ViewPos, windDir, windSpeed, Timestep(dt), data.WeatherPaused);
 
@@ -2945,11 +2954,16 @@ namespace OloEngine
                 {
                     const f32 cloudPassed = SampleMockableDt(data.Clock.CloudPrevTimeSeconds, 0.1f);
                     const f32 cloudDt = data.WeatherPaused ? 0.0f : cloudPassed;
-                    const glm::vec2 cloudWindXZ(data.Scene.Wind.Direction.x, data.Scene.Wind.Direction.z);
+                    // The frame's one wind; the clouds drift at the authored
+                    // speed even while the wind near the ground is switched off.
+                    const auto published = WindSystem::GetGPUData();
+                    const glm::vec4 cloudWind = published.TimeAndFlags.y > 0.5f ? published.DirectionAndSpeed
+                                                                                : glm::vec4(data.Scene.Wind.Direction, data.Scene.Wind.Speed);
+                    const glm::vec2 cloudWindXZ(cloudWind.x, cloudWind.z);
                     if (const f32 cloudWindLen = glm::length(cloudWindXZ); cloudWindLen > 1e-6f)
                     {
                         data.Clock.CloudWindOffset += (cloudWindXZ / cloudWindLen) *
-                                                      (data.Scene.Wind.Speed * cloudState.WindAnimationScale * cloudDt);
+                                                      (cloudWind.w * cloudState.WindAnimationScale * cloudDt);
                     }
                     data.Clock.CloudTime += cloudDt;
                 }

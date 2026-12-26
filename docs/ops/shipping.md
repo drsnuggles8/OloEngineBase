@@ -322,9 +322,12 @@ script does not build them. Run all of this in the folder the candidate was buil
 one, after the candidate script has configured it. A commit from before `gtest_sweep.py` needs that script's full path in this checkout.
 
 ```powershell
+& {  # one block, so a build that fails or stands down ends all of it: the sweeps would test an older binary
 foreach ($target in 'Kestrel-Tests', 'OloEngine-Tests') {
     pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command `
-        "cmake --build build-cached --target $target --config Release --parallel 6"
+        "cmake --build build-cached --target $target --config Release --parallel 6" | Tee-Object -Variable said
+    if ($LASTEXITCODE -ne 0) { throw "$target was not built: exit code $LASTEXITCODE." }
+    if ($said -match '^\[build-lock\] superseded') { throw "$target was not built: a newer build is queued for this folder." }
 }
 $tests = 'build-cached/OloEngine/tests/Release/OloEngine-Tests.exe'
 python scripts/gtest_sweep.py build-cached/GameModule/KestrelProject/Release/Kestrel-Tests.exe --out build-cached/sweep/kestrel
@@ -333,6 +336,7 @@ python scripts/gtest_sweep.py $tests --cwd OloEditor --out build-cached/sweep/vk
 python scripts/gtest_sweep.py $tests --cwd OloEditor --out build-cached/sweep/gl --single 'Vulkan|GpuPathTracerDevice' `
     --last 'Dog|Groom|Breed|Fox|Hair|Fur|Skin|Drift'
 python scripts/gtest_sweep.py $tests --cwd OloEditor --out build-cached/sweep/again --workers 1 --failed build-cached/sweep/gl/results.json --repeat 3
+}
 ```
 
 A process that ends badly outside a case, for example in a suite's teardown, fails the sweep too. `--failed` cannot
@@ -452,7 +456,7 @@ save. A window the player resized by hand keeps its size until another size or m
 choose the window mode for one session.
 
 **Esc** in the game closes the open panel or cancels the tool first. With nothing open it pauses the
-game, simulation and clock included, on a menu with **Resume**, **Save**, **Settings**, **Picture mode**,
+game, simulation and clock included, on a menu with **Resume**, **Save**, **Settings**, **Picture mode**, **Hide the interface**,
 **Keys and mouse**, **Return to main menu** and **Quit to desktop**. Returning to the main menu releases the
 game's scene, so the next game starts from its file without a restart; if the main menu cannot be opened, the game stays
 paused behind the menu with the error on it. **Credits** displays every entry of
@@ -464,7 +468,8 @@ running world; the log carries the same fingerprint on its `[GameContent]` and
 
 **F9** in the game, or the entry in the pause menu, opens
 [picture mode](../guides/kestrel-picture-mode.md). Its pictures go to a `KESTREL` folder in the player's
-own Pictures.
+own Pictures. **F10** hides everything over the running game, for a recording with another program; **F10** or
+**Esc** brings it back.
 
 Choose **Feedback (F8)** in the launcher or press **F8** in the game. The
 [playtest feedback guide](../guides/playtest-feedback.md) covers attachment review, local queueing

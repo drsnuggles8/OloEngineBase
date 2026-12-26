@@ -97,13 +97,36 @@ namespace Kestrel.UI
             Add("Finance Button", "funds", null, false);
             Add("Research Button", "research", null, false);
             Add("Resort Button", "resort", null, false);
-            foreach (string map in new[] { "Slope", "Runs", "Depth", "Quality", "Guests" })
+            foreach (var (map, _, _) in s_Maps)
                 Add("Dock " + map, map.ToLowerInvariant(), m_Maps, true);
             m_Problems = find("Problems Button");
             m_ProblemsBadge = find("Problems Badge");
             m_ProblemsIcon = find("Problems Button Icon");
             m_ProblemsLabel = find("Problems Button Label")?.GetComponent<UITextComponent>();
             m_ProblemsCount = find("Problems Count")?.GetComponent<UITextComponent>();
+        }
+
+        // The maps in the scene's order: the widget, the name, and the shorter one for large text.
+        private static readonly (string Widget, string Name, string Short)[] s_Maps =
+        {
+            ("Slope", "Steepness", "Steepness"), ("Runs", "Pistes", "Pistes"), ("Depth", "Snow depth", "Depth"), ("Quality", "Snow quality", "Quality"), ("Guests", "Guests", "Guests")
+        };
+
+        // Above this text size the full names would take the messages and the panels their room.
+        private const float MostGrowthForNames = 1.3f;
+
+        private void NameMaps()
+        {
+            int map = 0;
+            foreach (Item item in m_Items)
+            {
+                if (!item.IsMap)
+                    continue;
+                var (_, name, brief) = s_Maps[map++];
+                string words = UiText.Growth > MostGrowthForNames ? brief : name;
+                if (item.Label != null && item.Label.Text != words)
+                    item.Label.Text = words;
+            }
         }
 
         /// <summary>Lays the edge out when something it depends on changed. <paramref name="barRight"/> and
@@ -118,6 +141,7 @@ namespace Kestrel.UI
                          Math.Abs(signTop - m_SignTop) > 0.25f;
             if (m_IsLaid && !moved && state.Equals(m_Laid))
                 return;
+            NameMaps();
             m_Edges = edges;
             m_SignTop = signTop;
             bool form = KestrelChrome.HasForm, board = KestrelStyle.Form == KestrelForm.Boards;

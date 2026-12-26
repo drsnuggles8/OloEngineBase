@@ -366,8 +366,12 @@ namespace Kestrel::Tests
             const auto* guests = Guests::Find(*scene);
             if (!guests)
                 continue;
+            // They decide to come before the lifts open, and are on their way until then (#2209).
             if (Clock::Now(*scene) <= 8 * 3600 + 30 * 60)
-                EXPECT_EQ(guests->ArrivedToday, 0u);
+            {
+                const auto census = Guests::CensusOf(*guests);
+                EXPECT_EQ(census.Present, census.OnTheWay);
+            }
             for (u32 i = tow->QueueHead; i < static_cast<u32>(tow->Queue.Num()); ++i)
             {
                 const auto id = tow->Queue[static_cast<i32>(i)].Id;
@@ -455,7 +459,7 @@ namespace Kestrel::Tests
                 EXPECT_TRUE(std::ranges::none_of(about, [](const Problems::Problem& problem)
                                                  { return problem.Cause == Problems::Cause::ReturnClosed || problem.Cause == Problems::Cause::NoReturn; }));
             }
-            const std::string expected(about.IsEmpty() ? std::string_view("Connected   Morning arrivals") : about[0].Why.ToView());
+            const std::string expected(about.IsEmpty() ? std::string_view("Guests can ski on it and get back") : about[0].Why.ToView());
             ScriptClass resort("Kestrel.UI", "NativeResort");
             ScriptClass hud("Kestrel.UI", "KestrelHud");
             ASSERT_NE(resort.GetMonoClass(), nullptr);

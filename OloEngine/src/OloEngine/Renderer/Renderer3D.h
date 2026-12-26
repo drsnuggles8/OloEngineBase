@@ -670,11 +670,11 @@ namespace OloEngine
         // start where seed 0 does, and the call asserts. The TAA jitter has
         // eight phases, so seeds 8..15 also shift it by a seed-dependent
         // toroidal offset: seed k and k+8 do not repeat each other's jitter.
-        // It also restarts the renderer's clocks (cloud advection, fog noise,
-        // wind gusts) and makes the next frame its own motion history: camera,
+        // It also restarts the renderer's clocks (cloud advection, fog noise)
+        // and makes the next frame its own motion history: camera,
         // entity and GPU Scene instance velocity are zero on it, as on a fresh
-        // renderer's first frame. Scene-held state (animation clocks, bone
-        // palettes, simulation) is the caller's to replay.
+        // renderer's first frame. Scene-held state (animation clocks, the wind's
+        // among them, bone palettes, simulation) is the caller's to replay.
         static constexpr u32 kSequenceSeedStride = 1u << 16u;
         static void ResetFrameSequences(u32 sequenceSeed = 0);
 
@@ -1759,7 +1759,8 @@ namespace OloEngine
 
         static void AddMeshShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                         RHI::ResourceHandle shadowVaoID = {}, const BoundingBox& worldBounds = NoBounds,
-                                        bool twoSided = false, u8 cascadeMask = 0xFFu, bool deforming = false, u32 drawLink = GPUSceneDrawLinkNone);
+                                        bool twoSided = false, u8 cascadeMask = 0xFFu, bool deforming = false, u32 drawLink = GPUSceneDrawLinkNone,
+                                        bool cascadesOnly = false);
 
         static void AddSkinnedShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                            u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds = NoBounds,
@@ -2054,10 +2055,10 @@ namespace OloEngine
         {
             s_Data.Scene.EnvironmentContentChanged = true;
         }
-        // The time of day's scale on the fog colour; see RendererSceneState::FogLightLevel.
-        static void SetFogLightLevel(f32 level)
+        // What a computed sky sheds on fog and clouds; see RendererSceneState::Sky.
+        static void SetSkyLight(const SkyLightState& light)
         {
-            s_Data.Scene.FogLightLevel = std::isfinite(level) ? std::clamp(level, 0.0f, 1.0f) : 1.0f;
+            s_Data.Scene.Sky = light;
         }
         // How low the sun stands, for the haze; see RendererSceneState::FogLowSun.
         static void SetFogLowSun(f32 share)
@@ -2073,9 +2074,9 @@ namespace OloEngine
         {
             return s_Data.Scene.FogAirLeft;
         }
-        [[nodiscard]] static f32 GetFogLightLevel()
+        [[nodiscard]] static const SkyLightState& GetSkyLight()
         {
-            return s_Data.Scene.FogLightLevel;
+            return s_Data.Scene.Sky;
         }
 
         static void UploadFogVolumes(const FogVolumesUBOData& data);
@@ -2368,10 +2369,20 @@ namespace OloEngine
             const BoundingBox& bounds,
             i32 entityID = -1);
 
-        static void SetWindPaused(bool paused)
-        {
-            s_Data.WindPaused = paused;
-        }
+        /// Publish the frame's one wind from GetWindSettings(), before anything
+        /// of the frame reads it: particle simulation, a game module's frame
+        /// presentation and the ray-traced foliage all run ahead of the render
+        /// graph. Scene::BeginDisplayedFrame calls it. `eye` centres the
+        /// turbulence volume; the instants are the scene's animation clock,
+        /// which stops while it is paused.
+        static void PublishWind(const glm::vec3& eye, f32 time, f32 previousTime);
+
+        /// Pixels one metre covers at one metre from the active view's eye, at
+        /// render resolution. 0 for an orthographic view, where a size on
+        /// screen does not depend on the distance, and before the first frame.
+        [[nodiscard]] static f32 GetViewPixelsPerMetre();
+        /// The same for the active view's previous frame.
+        [[nodiscard]] static f32 GetPreviousViewPixelsPerMetre();
 
         // Clouds, their shadows, drifting fog, precipitation, the snow cover, and wakes, foam and
         // spray stand still in the frames submitted from now on; the camera may still move
@@ -3087,6 +3098,7 @@ namespace OloEngine
             Frustum ViewFrustum;
             glm::vec3 ViewPos{ 0.0f };
             glm::vec3 PreviousViewPos{ 0.0f };
+            f32 PreviousPixelsPerMetre = 0.0f; // GetPreviousViewPixelsPerMetre
             bool HasPreviousViewPosition = false;
             f32 CameraNearClip = 0.1f;
             f32 CameraFarClip = 1000.0f;
@@ -3224,10 +3236,10 @@ namespace OloEngine
             // diffuses the separated diffuse half through an authored profile.
             SkinDiffusionSettings SkinDiffusion;
             FogSettings Fog;
-            // The time of day's scale on the fog colour (issue #1993): a fog
-            // colour is authored for daylight; TimeOfDaySystem::Apply darkens
-            // it at night through Ephemeris::FogLightFactor. 1 without a clock.
-            f32 FogLightLevel = 1.0f;
+            // The light of a computed sky (issue #2190), published each frame by
+            // Scene::LoadAndRenderSkybox. While there is one, fog takes its colour
+            // from it, by day and by night, and FogSettings::Color stands aside.
+            SkyLightState Sky;
             // Share of FogSettings::LowSunDensity in force, 0 while the sun is high and 1
             // while it is low or down (Ephemeris::LowSunShare). 0 without a clock.
             f32 FogLowSun = 0.0f;
@@ -3343,6 +3355,10 @@ namespace OloEngine
             f32 FogPrevTimeSeconds = 0.0f;
             f32 MountainShadePrevTimeSeconds = 0.0f;
             f32 WindPrevTimeSeconds = 0.0f;
+            // The instant of the last published wind, and whether it was
+            // published ahead of the frame now being built (PublishWind).
+            f32 WindTime = 0.0f;
+            bool WindPublished = false;
             f32 FogTime = 0.0f;
             // Previous Time::GetTime() sample for the wake field's dt — the same
             // mockable-clock trick CloudPrevTimeSeconds uses, so
@@ -3873,8 +3889,6 @@ namespace OloEngine
             // post-process stack is the view's configuration
             // (RendererViewResident).
             Ref<UniformBuffer> UnderwaterFogBuffer;
-            // The editor's wind pause toggle: the user's, not the scene's.
-            bool WindPaused = false;
             bool WeatherPaused = false;
 
             // Skin profile identity table (issue #1231).

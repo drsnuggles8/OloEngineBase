@@ -8,12 +8,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdlib>
 #include <numbers>
 
-// The Slice Valley base area. A valley station here doubles as the access
-// node itself. Guests need no fictitious downhill path from a car park and
-// their way home is the exact station the player joined, even after a save.
+// The Slice Valley site: its parcel, and where the guided first lift stands. A lift may
+// start anywhere; which valley stations guests come to on foot is Arrival's to say (#2209).
 namespace Kestrel::FirstDescent
 {
     inline constexpr u64 kMorning = (8 * 60 + 25) * 60;
@@ -23,7 +21,6 @@ namespace Kestrel::FirstDescent
     // A level shelf at 1,543 m, with 300 m of mountain above it (D-28).
     inline constexpr PisteNetwork::Point kBase{ 354'500, -280'500 };
     inline constexpr f32 kBaseAltitudeMetres = 1'543.0f;
-    inline constexpr i32 kRadius = 4'500;
     // The sketch of the lab: the tow's top, then the piste beside the tow back to the base.
     inline constexpr PisteNetwork::Point kTowTop{ 354'500, -305'900 };
     inline constexpr std::array<PisteNetwork::Point, 4> kRun{ kTowTop, { 349'500, -306'000 }, { 348'300, -280'400 }, kBase };
@@ -43,16 +40,10 @@ namespace Kestrel::FirstDescent
         return kOverlook + 100.0f * glm::vec3(0.0f, -std::sin(kOverlookPitch), std::cos(kOverlookPitch));
     }
 
-    inline bool InBase(PisteNetwork::Point point)
+    // The lower station of a built lift.
+    inline bool IsValleyStation(const PisteNetwork::Network& network, const PisteNetwork::Node& node)
     {
-        const i64 dx = static_cast<i64>(point.X) - kBase.X;
-        const i64 dz = static_cast<i64>(point.Z) - kBase.Z;
-        return std::abs(dx) <= kRadius && std::abs(dz) <= kRadius && dx * dx + dz * dz <= kRadius * kRadius;
-    }
-
-    inline bool HasAccess(const PisteNetwork::Network& network, const PisteNetwork::Node& node)
-    {
-        if (node.Kind != PisteNetwork::NodeKind::LiftStation || !node.ConstructionObject || !InBase(node.Position))
+        if (node.Kind != PisteNetwork::NodeKind::LiftStation || !node.ConstructionObject)
             return false;
         const auto& graph = network.GetGraph();
         return std::ranges::any_of(graph.Nodes.at(node.Key).Outgoing, [&](u64 id)

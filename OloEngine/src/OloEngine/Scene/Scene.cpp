@@ -72,7 +72,6 @@
 #include "OloEngine/Renderer/AtmosphereSky.h"
 #include "OloEngine/Renderer/TimeOfDaySky.h"
 #include "OloEngine/Core/MonotonicTime.h"
-#include "OloEngine/Renderer/ProceduralSky.h"
 #include "OloEngine/Renderer/StarNestSky.h"
 #include "OloEngine/Renderer/TextureCubemap.h"
 #include "OloEngine/Renderer/WaterSurface.h"
@@ -375,11 +374,16 @@ namespace OloEngine
     // A singular (zero-scale) or non-finite transform has no usable axis, and normalizing a
     // zero/NaN vector yields NaN — which would poison the 3D spatializer's lookAt/length math
     // (issue #424). Fall back to the canonical axis (what an identity transform yields).
+    // Any other scale, however small, only shortens the axis and keeps its direction.
     static glm::vec3 SafeAudioBasis(const glm::vec3& basis, const glm::vec3& fallback)
     {
-        if (std::isfinite(basis.x) && std::isfinite(basis.y) && std::isfinite(basis.z) && glm::length(basis) > 1e-4f)
-            return glm::normalize(basis);
-        return fallback;
+        if (!std::isfinite(basis.x) || !std::isfinite(basis.y) || !std::isfinite(basis.z))
+            return fallback;
+        // By the largest component first: squaring a very small or large one would leave the float range.
+        const f32 largest = std::max({ std::abs(basis.x), std::abs(basis.y), std::abs(basis.z) });
+        if (!(largest > 0.0f))
+            return fallback;
+        return glm::normalize(basis / largest);
     }
 
     static void DrawTextWithShadow(const TextComponent& text, const glm::mat4& worldTransform, int entityID)
@@ -4367,15 +4371,20 @@ namespace OloEngine
             // states the paused frames left are reset here, not only held from the next input.
             // The click detection's last-frame snapshot is reset with them: a Pressed left there
             // would read the first Hovered after the hold as a click.
-            for (const auto view = GetAllEntitiesWith<UIButtonComponent>(); const auto entity : view)
-            {
-                if (auto& button = view.get<UIButtonComponent>(entity); button.m_Interactable)
-                    button.m_State = UIButtonState::Normal;
-            }
-            m_UINavigation->ForgetButtonPresses();
-            m_UIButtonHold = UIButtonHold::UntilStepAndMouseUp;
+            LetGoOfUIButtons();
         }
         m_IsPaused = paused;
+    }
+
+    void Scene::LetGoOfUIButtons()
+    {
+        for (const auto view = GetAllEntitiesWith<UIButtonComponent>(); const auto entity : view)
+        {
+            if (auto& button = view.get<UIButtonComponent>(entity); button.m_Interactable)
+                button.m_State = UIButtonState::Normal;
+        }
+        m_UINavigation->ForgetButtonPresses();
+        m_UIButtonHold = UIButtonHold::UntilStepAndMouseUp;
     }
 
     bool Scene::SetPresentationOverride(std::optional<ScenePresentationOverride> presentation)
@@ -4386,7 +4395,12 @@ namespace OloEngine
             return false;
         }
         // Between the game's camera and the picture's there is no motion to reproject.
-        const bool cut = presentation.has_value() != m_PresentationOverride.has_value();
+        const auto ownView = [](const auto& shown)
+        { return shown && shown->OwnView; };
+        const bool cut = ownView(presentation) != ownView(m_PresentationOverride);
+        // A button held down while the interface goes would complete its click when it is back.
+        if (presentation && presentation->HideUI && !(m_PresentationOverride && m_PresentationOverride->HideUI))
+            LetGoOfUIButtons();
         m_PresentationOverride = std::move(presentation);
         if (cut)
             Renderer3D::ResetFrameCamera();
@@ -4474,7 +4488,10 @@ namespace OloEngine
         // spending last frame's allocation, which is invisible in every test.
         ScheduleAnimalPopulationForFrame(ts);
 
+        // After the origin rebase in there, before the first tick.
         UpdateStreaming();
+        if (const auto eye = DisplayedEye())
+            BeginDisplayedFrame(*eye);
 
         // Advance the gameplay simulation by exactly `ts`. This single-step
         // contract is relied on by the Functional-test harness, the headless
@@ -4500,6 +4517,7 @@ namespace OloEngine
         }
 
         RenderRuntime(ts);
+        m_DisplayedInstantStepped = false; // a tick that destroyed the camera drew nothing
     }
 
     void Scene::UpdateRuntimeFixedTick(Timestep const frameTs, f32 const fixedDt)
@@ -4549,7 +4567,10 @@ namespace OloEngine
         // one of these.
         ScheduleAnimalPopulationForFrame(frameTs);
 
+        // After the origin rebase in there, before the first tick.
         UpdateStreaming();
+        if (const auto eye = DisplayedEye())
+            BeginDisplayedFrame(*eye);
 
         // Sanitize the incoming frame delta before it ever reaches the
         // accumulator. A non-finite (NaN/Inf) or negative value must not get in:
@@ -4659,6 +4680,7 @@ namespace OloEngine
         }
 
         RenderRuntime(safeFrameTs);
+        m_DisplayedInstantStepped = false; // a tick that destroyed the camera drew nothing
     }
 
     void Scene::CaptureLocalTransforms(std::unordered_map<u32, InterpTransform>& out)
@@ -4730,6 +4752,72 @@ namespace OloEngine
         return glm::mat4(1.0f);
     }
 
+    glm::vec3 Scene::PrimaryCameraPosition() const
+    {
+        const Entity camera = GetPrimaryCameraEntity();
+        return camera ? glm::vec3(GetWorldTransform(static_cast<entt::entity>(camera))[3]) : glm::vec3(0.0f);
+    }
+
+    std::optional<glm::vec3> Scene::DisplayedEye() const
+    {
+        if (m_PresentationOverride && m_ViewportWidth > 0 && m_ViewportHeight > 0)
+            return glm::vec3(m_PresentationOverride->CameraTransform(*this)[3]);
+        if (!GetPrimaryCameraEntity())
+            return std::nullopt;
+        return PrimaryCameraPosition();
+    }
+
+    void Scene::BeginDisplayedFrame(const glm::vec3& eye)
+    {
+        if (m_RenderingEnabled && m_Is3DModeEnabled && Renderer3D::HasInitialized())
+            StepDisplayedInstant(eye);
+    }
+
+    void Scene::StepDisplayedInstant(const glm::vec3& eye)
+    {
+        Renderer3D::CountSceneAdvance(Renderer3D::SceneAdvanceStep::SceneClock);
+        // Time::GetTime() is the WALL clock and keeps running while the scene
+        // is paused, so a paused scene still had drifting Gerstner waves and
+        // swaying foliage (found play-testing #943). Accumulate a scene clock
+        // that simply does not advance while paused.
+        //
+        // Seeded FROM the wall clock rather than from 0 on purpose: the golden
+        // evidence tests pin determinism with Time::SetMockTime(kCaptureTime),
+        // and under a frozen mock clock every per-frame delta here is 0 — so
+        // the value stays at the seed and those captures render the exact wave
+        // phase they always did. Starting at 0 would have silently rephased
+        // every water golden.
+        //
+        // The delta is clamped because a stop/start, an asset load or a stalled
+        // editor frame would otherwise hand the surface the whole gap at once
+        // and jump the wave phase visibly.
+        const f32 wallNow = Time::GetTime();
+        if (m_AnimationClockWall < 0.0f)
+        {
+            m_AnimationClock = wallNow;
+        }
+        else if (!m_IsPaused && !m_WeatherPaused)
+        {
+            m_AnimationClock += std::clamp(wallNow - m_AnimationClockWall, 0.0f, 0.1f);
+        }
+        m_AnimationClockWall = wallNow;
+        m_FramePrevAnimationTime = (m_LastAnimationTime < 0.0f) ? m_AnimationClock : m_LastAnimationTime;
+        m_DisplayedInstantStepped = true;
+
+        // One wind for the whole frame. The settings have two copies: scripts,
+        // the weather and a loaded save edit the scene's, the editor's panel the
+        // renderer's. An edited scene copy goes to the renderer, and whatever the
+        // renderer then holds is what every reader of the frame takes.
+        auto& drawn = Renderer3D::GetWindSettings();
+        if (m_WindSettings != m_PublishedWindSettings)
+        {
+            drawn = m_WindSettings;
+            m_PublishedWindSettings = m_WindSettings;
+        }
+        Renderer3D::PublishWind(eye, m_AnimationClock, m_FramePrevAnimationTime);
+        m_FrameWind = WindField::From(drawn, m_AnimationClock);
+    }
+
     void Scene::UpdateStreaming()
     {
         // Refresh LocalizedTextComponent → TextComponent.TextString if the
@@ -4743,16 +4831,12 @@ namespace OloEngine
         // is unchanged. GetWorldTransform falls back to the local transform when
         // the propagation pass hasn't run yet (first frame), matching the prior
         // behaviour. Missing camera → (0,0,0), same as before.
-        glm::vec3 cameraWorldPos{ 0.0f };
-        bool haveCamera = false;
+        //
         // The game's camera even while a presentation override draws from another one: a rebase
         // moves every stored position and the streamer adds and removes entities, and a save
         // holds both. A picture must not change either.
-        if (auto cam = GetPrimaryCameraEntity(); cam)
-        {
-            cameraWorldPos = glm::vec3(GetWorldTransform(static_cast<entt::entity>(cam))[3]);
-            haveCamera = true;
-        }
+        glm::vec3 cameraWorldPos = PrimaryCameraPosition();
+        const bool haveCamera = static_cast<bool>(GetPrimaryCameraEntity());
 
         // Floating-origin rebase (issue #429): before streaming, keep stored f32
         // world coordinates small by shifting the whole world back toward origin
@@ -4766,10 +4850,7 @@ namespace OloEngine
             MaybeRebaseOrigin(cameraWorldPos);
             // A rebase shifts the camera too (and re-propagates world matrices),
             // so re-read its world position for the streamer below.
-            if (auto cam = GetPrimaryCameraEntity(); cam)
-            {
-                cameraWorldPos = glm::vec3(GetWorldTransform(static_cast<entt::entity>(cam))[3]);
-            }
+            cameraWorldPos = PrimaryCameraPosition();
         }
 
         // Scene streaming update (runs even when paused to finish pending loads).
@@ -6374,19 +6455,11 @@ namespace OloEngine
         }
         // The scene's surface wetness (WeatherSystem::Tick integrated it this
         // tick); the coat takes its soak's share of it. Selected exactly as the
-        // renderer selects the SurfaceWetness the ground draws with -- the first
-        // weather entity, enabled and blended -- so a disabled director rains
-        // on neither the ground nor the coat.
+        // renderer selects the SurfaceWetness the ground draws with, so a
+        // disabled director rains on neither the ground nor the coat.
         f32 weatherWetness = 0.0f;
-        auto weatherView = m_Registry.view<WeatherStateComponent>();
-        if (auto weatherIt = weatherView.begin(); weatherIt != weatherView.end())
-        {
-            if (const auto& weather = m_Registry.get<WeatherStateComponent>(*weatherIt);
-                weather.m_Enabled && weather.m_BlendedValid && std::isfinite(weather.m_Wetness))
-            {
-                weatherWetness = std::clamp(weather.m_Wetness, 0.0f, 1.0f);
-            }
-        }
+        if (const WeatherStateComponent* weather = WeatherSystem::FindActive(*this); weather && std::isfinite(weather->m_Wetness))
+            weatherWetness = std::clamp(weather->m_Wetness, 0.0f, 1.0f);
         // The water: the surface buoyancy floats bodies on (WaterProbe), waves
         // and FFT ocean included, so a coat is wet exactly as deep as a boat
         // beside it sits.
@@ -7680,7 +7753,7 @@ namespace OloEngine
         auto pose = GetAudioSourceWorldPose(ears);
         pose.Orientation = -pose.Orientation; // an entity looks along -Z
         listener->SetPosition(pose.Position);
-        listener->SetDirection(pose.Orientation);
+        listener->SetOrientation(pose.Orientation, pose.Up);
         Audio::VoiceManager::Get().SetListenerPosition(pose.Position);
         // The 3D spatializer's listener too, so SoundGraph voices pan and attenuate
         // relative to the live pose (issue #424).
@@ -7873,7 +7946,8 @@ namespace OloEngine
         if (m_PresentationOverride && m_ViewportWidth > 0 && m_ViewportHeight > 0)
         {
             presentation.emplace(*this, *m_PresentationOverride, m_ViewportHeight);
-            pictureCamera.emplace(m_PresentationOverride->Projection(static_cast<f32>(m_ViewportWidth) / static_cast<f32>(m_ViewportHeight)));
+            if (m_PresentationOverride->OwnView)
+                pictureCamera.emplace(m_PresentationOverride->Projection(static_cast<f32>(m_ViewportWidth) / static_cast<f32>(m_ViewportHeight)));
         }
 
         // Find the primary camera
@@ -8051,7 +8125,7 @@ namespace OloEngine
 
         // What the picture leaves out goes far below the world, where no view sees it, and comes
         // back with the interpolated poses.
-        if (pictureCamera && !m_PresentationOverride->HiddenEntities.IsEmpty())
+        if (presentation && !m_PresentationOverride->HiddenEntities.IsEmpty())
         {
             constexpr f32 kOutOfSightMetres = 1.0e6f;
             const i32 interpolated = restorePoses.Num();
@@ -8144,6 +8218,11 @@ namespace OloEngine
                 m_UIData->LastSample.UpdateMs = updateTimer.ElapsedMillis();
                 m_UIData->LastSample.Refreshed = refreshed;
             }
+        }
+        else if (!m_UIData->Enabled)
+        {
+            // A button held since the interface went is no new press when it is back.
+            m_PreviousMouseButtonDown = Input::IsMouseButtonPressed(Mouse::ButtonLeft);
         }
 
         if (mainCamera && m_RenderingEnabled)
@@ -8242,7 +8321,7 @@ namespace OloEngine
             // reported zero velocity, and the foliage ray-tracing plan read a
             // clock that never moved (#1354). Nothing needs it: the animation
             // clock advances only on rendered frames and by at most 0.1 s per
-            // frame (ProcessScene3DSharedLogic), so the step a resumed frame
+            // frame (StepDisplayedInstant), so the step a resumed frame
             // sees is bounded already.
         }
 
@@ -8405,6 +8484,8 @@ namespace OloEngine
         // spending last frame's allocation, which is invisible in every test.
         ScheduleAnimalPopulationForFrame(ts);
 
+        BeginDisplayedFrame(camera.GetPosition());
+
         const bool stepped = !m_IsPaused || m_StepFrames-- > 0;
         if (stepped)
         {
@@ -8471,7 +8552,7 @@ namespace OloEngine
             // reported zero velocity, and the foliage ray-tracing plan read a
             // clock that never moved (#1354). Nothing needs it: the animation
             // clock advances only on rendered frames and by at most 0.1 s per
-            // frame (ProcessScene3DSharedLogic), so the step a resumed frame
+            // frame (StepDisplayedInstant), so the step a resumed frame
             // sees is bounded already.
         }
     }
@@ -8523,6 +8604,10 @@ namespace OloEngine
             ++m_StreamingFrameCounter;
             m_SceneStreamer->Update(camera.GetPosition(), m_StreamingFrameCounter);
         }
+
+        // After the weather preview above has set the wind, before the first
+        // emitter blows in it.
+        BeginDisplayedFrame(camera.GetPosition());
 
         // Update particle systems so they preview in the editor
         {
@@ -8714,7 +8799,7 @@ namespace OloEngine
             // reported zero velocity, and the foliage ray-tracing plan read a
             // clock that never moved (#1354). Nothing needs it: the animation
             // clock advances only on rendered frames and by at most 0.1 s per
-            // frame (ProcessScene3DSharedLogic), so the step a resumed frame
+            // frame (StepDisplayedInstant), so the step a resumed frame
             // sees is bounded already.
         }
     }
@@ -10979,13 +11064,120 @@ namespace OloEngine
         s_DefaultMaterial.Reset();
     }
 
-    void Scene::LoadAndRenderSkybox()
+    namespace
+    {
+        // The computed sky at a continuous game hour, (day of year - 1) * 24 + hour
+        // of day, under a clock: what the picture, the ambient light, the fog and
+        // the clouds of this frame are made from. `sky` is null when the scene has
+        // a clock but shows another sky; its own defaults light the fog then.
+        [[nodiscard]] AtmosphereSkyParameters ClockSkyParameters(const TimeOfDayComponent& tod, const ProceduralSkyComponent* sky,
+                                                                 const AtmosphereSkyParameters& weather, f64 hours)
+        {
+            const f64 dayIndex = std::floor(hours / 24.0);
+            EphemerisInputs ephemerisIn;
+            ephemerisIn.TimeOfDayHours = static_cast<f32>(hours - dayIndex * 24.0);
+            ephemerisIn.DayOfYear = static_cast<i32>(std::fmod(std::fmod(dayIndex, 365.0) + 365.0, 365.0)) + 1;
+            ephemerisIn.LatitudeDegrees = tod.m_LatitudeDegrees;
+            ephemerisIn.NorthOffsetDegrees = tod.m_NorthOffsetDegrees;
+            ephemerisIn.MoonPhase = tod.m_MoonPhase;
+            ephemerisIn.MirrorAzimuth = tod.m_MirrorAzimuth;
+            const SunMoonState state = Ephemeris::ComputeSunMoon(ephemerisIn);
+
+            // `weather` carries the air, the cloud cover and the cloud pattern of now.
+            AtmosphereSkyParameters ap = weather;
+            ap.SunDirection = state.SunDirection;
+            ap.SunStrength = TimeOfDaySystem::SunStrength(tod.m_SunIntensityMax, state.SunElevationRadians);
+            if (sky)
+            {
+                ap.SunDiskLight = sky->m_SunIntensity;
+                ap.SunDiskSize = sky->m_SunDiskSize;
+                ap.ShowSunDisk = sky->m_ShowSunDisk;
+            }
+            ap.MoonDirection = state.MoonDirection;
+            ap.MoonDiskSize = tod.m_MoonDiskSize;
+            ap.MoonIlluminatedFraction = state.MoonIlluminatedFraction;
+            ap.MoonIntensity = 1.0f;
+            ap.StarIntensity = tod.m_StarIntensity;
+            ap.NightBlendFactor = Ephemeris::NightBlend(state.SunElevationRadians);
+            ap.NightBrightness = tod.m_SkyExposureNight;
+            // Sidereal-ish: the star dome rotates once per game day.
+            ap.StarRotationRadians = ephemerisIn.TimeOfDayHours / 24.0f * 2.0f * glm::pi<f32>();
+            return ap;
+        }
+
+        // Hands the fog and the clouds the light of the sky this frame shows.
+        void PublishSkyLight(const AtmosphereSkyUBO& sky, f32 sunShare)
+        {
+            SkyLightState light;
+            light.Active = true;
+            static_assert(AtmosphereSky::kFogLightSteps == SkyLightState::kFogSteps);
+            light.Fog = AtmosphereSky::FogLight(sky);
+            light.TowardSun = glm::vec3(sky.SunDirection);
+            light.MeanLight = glm::vec3(sky.MeanLight);
+            light.Cover = AtmosphereSky::ClosedCover(sky);
+            light.CoverAtHorizon = AtmosphereSky::CoverAtHorizon(sky);
+            light.SunShare = sunShare;
+            Renderer3D::SetSkyLight(light);
+        }
+    } // namespace
+
+    void Scene::LoadAndRenderSkybox(const glm::vec3& cameraPosition)
     {
         OLO_PROFILE_FUNCTION();
 
         // Clear stale global IBL from previous scenes — only the current
         // scene's EnvironmentMap (if any) should provide IBL textures.
         Renderer3D::ClearGlobalIBL();
+        // The same for the sky's light on fog and clouds: a scene without a
+        // computed sky keeps its authored colours.
+        Renderer3D::SetSkyLight({});
+
+        // The scene's TimeOfDayComponent, when enabled, is the single source of the
+        // sun (issue #633): TimeOfDaySystem::Apply drove the directional light from
+        // it BEFORE this runs, through the same air as the sky below (issue #2190).
+        const TimeOfDayComponent* timeOfDay = nullptr;
+        for (auto todEntity : m_Registry.view<TimeOfDayComponent>())
+        {
+            if (const auto& tod = m_Registry.get<TimeOfDayComponent>(todEntity); tod.m_Enabled)
+            {
+                timeOfDay = &tod;
+                break;
+            }
+        }
+
+        // What the weather and the viewer do to a clock-driven sky. The pattern of
+        // clouds painted into it (for ambient light and reflections) comes from the
+        // weather director's blend when one is enabled, else from the cloudscape's
+        // authored value. Only the first cloudscape is consulted (one drives the scene).
+        AtmosphereSkyParameters weatherNow;
+        f64 clockHours = 0.0;
+        if (timeOfDay)
+        {
+            weatherNow.Air = TimeOfDaySystem::GatherAir(*this, SkyViewerHeight(cameraPosition));
+            weatherNow.CloudCover = TimeOfDaySystem::GatherCloudCover(*this);
+            const WeatherStateComponent* weather = WeatherSystem::FindActive(*this);
+            auto cloudView = m_Registry.view<CloudscapeComponent>();
+            if (auto cloudIt = cloudView.begin(); cloudIt != cloudView.end())
+            {
+                if (const auto& clouds = m_Registry.get<CloudscapeComponent>(*cloudIt); clouds.m_Enabled && clouds.m_AffectIBL)
+                    weatherNow.CloudCoverage = weather ? weather->m_Blended.CloudCoverage : clouds.m_Coverage;
+            }
+            if (weather)
+                weatherNow.CloudWetness = weather->m_Blended.CloudWetness;
+
+            // The hour wrapped as Ephemeris wraps it (24 is 0 of the same day, as
+            // TimeOfDaySystem lights it), so the sky and the light never fall on
+            // different days.
+            const f64 storedHour = std::isfinite(timeOfDay->m_TimeOfDayHours) ? static_cast<f64>(timeOfDay->m_TimeOfDayHours) : 12.0;
+            clockHours = static_cast<f64>(std::max(timeOfDay->m_DayOfYear, 1) - 1) * 24.0 + (storedHour - 24.0 * std::floor(storedHour / 24.0));
+
+            // A clock lights the fog and the clouds whatever sky is shown.
+            if (m_Registry.view<ProceduralSkyComponent>().empty() || !m_Registry.view<StarNestSkyComponent>().empty())
+            {
+                const AtmosphereSkyParameters now = ClockSkyParameters(*timeOfDay, nullptr, weatherNow, clockHours);
+                PublishSkyLight(AtmosphereSky::ComputeUBO(now, 64u), AtmosphereSky::SunShare(now, timeOfDay->m_SunIntensityMax));
+            }
+        }
 
         // StarNestSkyComponent has the highest precedence: the explicit
         // raymarched nebula (issue #292) bakes its own cubemap and routes
@@ -11066,178 +11258,75 @@ namespace OloEngine
         // the procedural sky so the loops can't both fire.
         if (auto procView = m_Registry.view<ProceduralSkyComponent>(); procView.begin() != procView.end())
         {
-            // The scene's TimeOfDayComponent (when enabled) switches the
-            // procedural sky to the combined day/night AtmosphereSky bake and
-            // becomes the single authoritative sun source (issue #633). The
-            // old m_LinkSunToDirectionalLight pull and the ephemeral MCP sun
-            // override (#316) are retired: TimeOfDaySystem::Apply
-            // drives the directional light BEFORE this runs, and the MCP
-            // tools now write the TimeOfDayComponent's real clock instead.
-            TimeOfDayComponent* timeOfDay = nullptr;
-            for (auto todEntity : m_Registry.view<TimeOfDayComponent>())
-            {
-                if (auto& tod = m_Registry.get<TimeOfDayComponent>(todEntity); tod.m_Enabled)
-                {
-                    timeOfDay = &tod;
-                    break;
-                }
-            }
-
+            // One presenter for both kinds (TimeOfDaySky): under a clock the sky moves
+            // and its picture and ambient light follow it; without one it stands still
+            // with the authored sun and is baked once, until an authored input changes.
             for (auto entity : procView)
             {
                 auto& sky = procView.get<ProceduralSkyComponent>(entity);
 
-                u64 hash = 0;
-                Ref<EnvironmentMap> baked;
-                bool bakeAttempted = false;
+                TimeOfDaySky::Frame frame;
+                frame.PhysicalFrame = Renderer3D::GetPhysicalFrameSerial();
+                // A double clock: the f32 seconds-since-start loses
+                // milliseconds within a day of uptime. A mocked clock
+                // (deterministic captures) is taken as it is.
+                frame.RealSeconds = Time::HasMockTime() ? static_cast<f64>(Time::GetTime())
+                                                        : FMonotonicTimePoint::Now().ToSeconds();
+                frame.Resolution = sky.m_CubemapResolution;
 
+                AtmosphereSkyParameters still;
+                TimeOfDaySky::ParametersAt parametersAt;
+                // The authored inputs: a change shows at once, with a whole bake. The
+                // weather and the viewer's height are left out under a clock (neutral
+                // ones stand for them), since the sky follows those smoothly.
+                u64 inputsHash = 0;
                 if (timeOfDay)
                 {
-                    // Bake inputs other than the clock: the weather's cloud tint
-                    // for IBL/reflections (bucketed so it hash-gates cleanly),
-                    // from the weather director's blend when one is enabled,
-                    // else the cloudscape's authored value. Only the first
-                    // cloudscape / weather entity is consulted (one cloudscape
-                    // drives the scene).
-                    f32 cloudCoverage = 0.0f;
-                    f32 cloudWetness = 0.0f;
-                    {
-                        auto cloudView = m_Registry.view<CloudscapeComponent>();
-                        if (auto cloudIt = cloudView.begin(); cloudIt != cloudView.end())
-                        {
-                            if (const auto& clouds = m_Registry.get<CloudscapeComponent>(*cloudIt);
-                                clouds.m_Enabled && clouds.m_AffectIBL)
-                            {
-                                f32 coverage = clouds.m_Coverage;
-                                f32 wetness = 0.0f;
-                                auto weatherView = m_Registry.view<WeatherStateComponent>();
-                                if (auto weatherIt = weatherView.begin(); weatherIt != weatherView.end())
-                                {
-                                    if (const auto& weather = m_Registry.get<WeatherStateComponent>(*weatherIt);
-                                        weather.m_Enabled && weather.m_BlendedValid)
-                                    {
-                                        coverage = weather.m_Blended.CloudCoverage;
-                                        wetness = weather.m_Blended.CloudWetness;
-                                    }
-                                }
-                                cloudCoverage = std::round(std::clamp(coverage, 0.0f, 1.0f) * 20.0f) / 20.0f;
-                                cloudWetness = std::round(std::clamp(wetness, 0.0f, 1.0f) * 10.0f) / 10.0f;
-                            }
-                        }
-                    }
+                    parametersAt = [timeOfDay, &sky, &weatherNow](f64 hours)
+                    { return ClockSkyParameters(*timeOfDay, &sky, weatherNow, hours); };
+                    frame.ClockHours = clockHours;
+                    frame.MinSpanHours = static_cast<f64>(timeOfDay->m_RebakeQuantumGameMinutes) / 60.0;
 
-                    // The sky at a continuous game hour: (day of year - 1) * 24
-                    // + hour of day. The keyframes ahead of the clock may fall on
-                    // the next day.
-                    const TimeOfDayComponent& tod = *timeOfDay;
-                    const auto parametersAt = [&tod, &sky, cloudCoverage, cloudWetness](f64 hours)
-                    {
-                        const f64 dayIndex = std::floor(hours / 24.0);
-                        EphemerisInputs ephemerisIn;
-                        ephemerisIn.TimeOfDayHours = static_cast<f32>(hours - dayIndex * 24.0);
-                        ephemerisIn.DayOfYear = static_cast<i32>(std::fmod(std::fmod(dayIndex, 365.0) + 365.0, 365.0)) + 1;
-                        ephemerisIn.LatitudeDegrees = tod.m_LatitudeDegrees;
-                        ephemerisIn.NorthOffsetDegrees = tod.m_NorthOffsetDegrees;
-                        ephemerisIn.MoonPhase = tod.m_MoonPhase;
-                        ephemerisIn.MirrorAzimuth = tod.m_MirrorAzimuth;
-                        const SunMoonState state = Ephemeris::ComputeSunMoon(ephemerisIn);
-
-                        AtmosphereSkyParameters ap;
-                        ap.Day.SunDirection = state.SunDirection;
-                        ap.Day.Turbidity = sky.m_Turbidity;
-                        ap.Day.Exposure = tod.m_SkyExposureDay;
-                        ap.Day.SunIntensity = sky.m_SunIntensity;
-                        ap.Day.SunDiskSize = sky.m_SunDiskSize;
-                        ap.Day.ShowSunDisk = sky.m_ShowSunDisk;
-                        ap.MoonDirection = state.MoonDirection;
-                        ap.MoonDiskSize = tod.m_MoonDiskSize;
-                        ap.MoonIlluminatedFraction = state.MoonIlluminatedFraction;
-                        ap.MoonIntensity = 1.0f;
-                        ap.StarIntensity = tod.m_StarIntensity;
-                        ap.NightBlendFactor = Ephemeris::NightBlend(state.SunElevationRadians);
-                        ap.NightBrightness = tod.m_SkyExposureNight;
-                        // Sidereal-ish: the star dome rotates once per game day.
-                        ap.StarRotationRadians = ephemerisIn.TimeOfDayHours / 24.0f * 2.0f * glm::pi<f32>();
-                        ap.CloudCoverage = cloudCoverage;
-                        ap.CloudWetness = cloudWetness;
-                        return ap;
-                    };
-
-                    // Everything the bakes read besides the clock: the sky at a
-                    // fixed reference hour carries the authored sky, exposure,
-                    // cloud and resolution inputs, and the frame's own fields
-                    // follow. A change restarts the keyframes.
-                    u64 inputsHash = AtmosphereSky::HashParameters(parametersAt(0.0), sky.m_CubemapResolution);
-                    for (const f32 value : { tod.m_LatitudeDegrees, tod.m_NorthOffsetDegrees, tod.m_MoonPhase,
-                                             tod.m_MirrorAzimuth ? 1.0f : 0.0f })
+                    AtmosphereSkyParameters authored;
+                    authored.Air.Haze = sky.m_Turbidity;
+                    authored.Air.HeightKm = sky.m_AltitudeMetres;
+                    authored.Air.GroundBrightness = sky.m_GroundBrightness;
+                    // At a fixed hour the clock's own fields count, not the time.
+                    authored = ClockSkyParameters(*timeOfDay, &sky, authored, 12.0);
+                    inputsHash = AtmosphereSky::HashParameters(authored, sky.m_CubemapResolution);
+                    for (const f32 value : { timeOfDay->m_LatitudeDegrees, timeOfDay->m_NorthOffsetDegrees, timeOfDay->m_MoonPhase,
+                                             timeOfDay->m_SunIntensityMax, timeOfDay->m_MirrorAzimuth ? 1.0f : 0.0f })
                     {
                         u32 bits = 0;
                         std::memcpy(&bits, &value, sizeof(bits));
                         inputsHash = (inputsHash ^ bits) * 1099511628211ULL;
                     }
-                    inputsHash = inputsHash == 0 ? 1 : inputsHash; // 0 is the editor's "force a rebake"
-
-                    // The inspector's Force Rebake and a resolution change zero
-                    // the hash: drop the keyframes so the next frame bakes anew.
-                    TimeOfDaySky& timeline = sky.m_TimeOfDaySky.Get();
-                    if (sky.m_LastBakeHash == 0)
-                        timeline.Reset();
-
-                    TimeOfDaySky::Frame frame;
-                    // The hour wrapped as Ephemeris wraps it (24 is 0 of the same
-                    // day, as TimeOfDaySystem lights it), so the sky and the
-                    // light never fall on different days.
-                    const f64 storedHour = std::isfinite(tod.m_TimeOfDayHours) ? static_cast<f64>(tod.m_TimeOfDayHours) : 12.0;
-                    const f64 hourOfDay = storedHour - 24.0 * std::floor(storedHour / 24.0);
-                    frame.ClockHours = static_cast<f64>(std::max(tod.m_DayOfYear, 1) - 1) * 24.0 + hourOfDay;
-                    frame.PhysicalFrame = Renderer3D::GetPhysicalFrameSerial();
-                    // A double clock: the f32 seconds-since-start loses
-                    // milliseconds within a day of uptime. A mocked clock
-                    // (deterministic captures) is taken as it is.
-                    frame.RealSeconds = Time::HasMockTime() ? static_cast<f64>(Time::GetTime())
-                                                            : FMonotonicTimePoint::Now().ToSeconds();
-                    frame.MinSpanHours = static_cast<f64>(tod.m_RebakeQuantumGameMinutes) / 60.0;
-                    frame.InputsHash = inputsHash;
-                    frame.Resolution = sky.m_CubemapResolution;
-                    sky.m_EnvironmentMap = timeline.Present(frame, parametersAt);
-                    sky.m_LastBakeHash = inputsHash;
                 }
                 else
                 {
-                    // No time-of-day driver: the classic authored Preetham bake.
-                    // A clock that was turned off leaves no keyframes resident.
-                    sky.m_TimeOfDaySky.Release();
-                    PreethamParameters params;
-                    params.SunDirection = sky.m_SunDirection;
-                    params.Turbidity = sky.m_Turbidity;
-                    params.Exposure = sky.m_Exposure;
-                    params.SunIntensity = sky.m_SunIntensity;
-                    params.SunDiskSize = sky.m_SunDiskSize;
-                    params.ShowSunDisk = sky.m_ShowSunDisk;
-
-                    hash = ProceduralSky::HashParameters(params, sky.m_CubemapResolution);
-                    if (!sky.m_EnvironmentMap || hash != sky.m_LastBakeHash)
-                    {
-                        baked = ProceduralSky::Generate(params, sky.m_CubemapResolution);
-                        bakeAttempted = true;
-                    }
+                    still.SunDirection = sky.m_SunDirection;
+                    still.Air.Haze = ClearAir::HazeFromTurbidity(sky.m_Turbidity);
+                    still.Air.HeightKm = sky.m_AltitudeMetres * 0.001f;
+                    still.Air.GroundBrightness = sky.m_GroundBrightness;
+                    still.SunStrength = sky.m_SunStrength;
+                    still.SunDiskLight = sky.m_SunIntensity;
+                    still.SunDiskSize = sky.m_SunDiskSize;
+                    still.ShowSunDisk = sky.m_ShowSunDisk;
+                    parametersAt = [&still](f64)
+                    { return still; };
+                    inputsHash = AtmosphereSky::HashParameters(still, sky.m_CubemapResolution);
                 }
+                inputsHash = inputsHash == 0 ? 1 : inputsHash; // 0 is the editor's "force a rebake"
+                frame.InputsHash = inputsHash;
 
-                if (bakeAttempted)
-                {
-                    if (baked)
-                        sky.m_EnvironmentMap = baked;
-                    else
-                        sky.m_EnvironmentMap.Reset(); // drop the stale bake so the cache matches the (failed) current params
-
-                    // Record the attempt regardless of outcome (StarNest
-                    // policy): a persistent bake failure must not re-run the
-                    // expensive Generate — and re-log its error — every frame.
-                    // A real parameter/time-quantum change moves the hash and
-                    // retries; the editor "Force Rebake" resets m_LastBakeHash
-                    // to 0 to force a retry on demand.
-                    sky.m_LastBakeHash = hash;
-                }
+                // The inspector's Force Rebake and a resolution change zero the
+                // hash: drop the keyframes so this frame bakes anew.
+                TimeOfDaySky& timeline = sky.m_TimeOfDaySky.Get();
+                if (sky.m_LastBakeHash == 0)
+                    timeline.Reset();
+                sky.m_EnvironmentMap = timeline.Present(frame, parametersAt);
+                sky.m_LastBakeHash = inputsHash;
+                PublishSkyLight(timeline.GetLiveSky(), AtmosphereSky::SunShare(parametersAt(clockHours), timeOfDay ? timeOfDay->m_SunIntensityMax : sky.m_SunStrength));
 
                 if (!sky.m_EnvironmentMap)
                     continue;
@@ -11339,6 +11428,20 @@ namespace OloEngine
 
             return; // Only use first environment map
         }
+    }
+
+    f32 Scene::SkyViewerHeight(const glm::vec3& cameraPosition)
+    {
+        // The sun and the sky are the world's, not a view's: the first view of a
+        // physical frame says how high the viewer stands, for all of them.
+        const u64 frame = Renderer3D::GetPhysicalFrameSerial();
+        if (!m_HasSkyViewer || frame != m_SkyViewerFrame)
+        {
+            m_HasSkyViewer = true;
+            m_SkyViewerFrame = frame;
+            m_SkyViewerHeight = RebasedToAbsolute(cameraPosition).y;
+        }
+        return m_SkyViewerHeight;
     }
 
     void Scene::ApplyReflectionProbeOverride(const glm::vec3& cameraPosition)
@@ -11676,6 +11779,27 @@ namespace OloEngine
                                                materialKey, linkRequest, animatedSurface);
     }
 
+    // The geometries a rigid mesh casts its directional shadow with, one per cascade at most
+    // (#2196). The mesh itself, for every view, while no directional light casts or the virtual
+    // shadow map owns it: its page cache keys a caster by its place in the list and does not see
+    // a level change, and its finest pages need the closest level anyway.
+    [[nodiscard]] static ShadowCasterLevels SelectCasterLevels(const Ref<MeshSource>& meshSource, const glm::mat4& worldTransform,
+                                                               const LODGroup* lodGroup)
+    {
+        const ShadowMap& shadowMap = Renderer3D::GetShadowMap();
+        if (lodGroup == nullptr || !shadowMap.IsDirectionalShadowRequested() || shadowMap.IsVirtualShadowMapActive())
+        {
+            return {};
+        }
+        static_assert(ShadowCasterLevels::kMaxCascades == ShadowMap::MAX_CSM_CASCADES);
+        std::array<f32, ShadowMap::MAX_CSM_CASCADES> texels{};
+        for (u32 cascade = 0; cascade < ShadowMap::MAX_CSM_CASCADES; ++cascade)
+        {
+            texels[cascade] = shadowMap.GetCascadeTexelWorldSize(cascade);
+        }
+        return SelectShadowCasterLevels(meshSource, worldTransform, lodGroup, texels, shadowMap.GetCachedCascadeMask());
+    }
+
     // Called from TWO places, and deliberately shared rather than copied: the MeshComponent
     // loop, and the VirtualMeshComponent loop's fallback when virtual geometry is globally
     // disabled (RendererSettings::VirtualGeometryEnabled). The entire point of that toggle is
@@ -11747,6 +11871,12 @@ namespace OloEngine
         // inside it. Without the latch this path reported canonical INSTANCES
         // with zero ENTITIES, which breaks the census's own stated invariant.
         bool countedCanonicalEntity = false;
+
+        // A mesh whose vertices a morph rewrites casts what the morph wrote, and no level has that.
+        const ShadowCasterLevels casterLevels =
+            (meshHasActiveShadows && boneMatrices.empty() && !MorphDeforms(meshSource.Raw(), morph))
+                ? SelectCasterLevels(meshSource, worldTransform, lodGroup)
+                : ShadowCasterLevels{};
 
         for (i32 i = 0; i < meshSource->GetSubmeshes().Num(); ++i)
         {
@@ -11892,12 +12022,32 @@ namespace OloEngine
                     // vertex buffer: padded bounds, and never a static caster
                     // (#2091).
                     const bool morphed = MorphDeforms(meshSource.Raw(), morph);
-                    Renderer3D::AddMeshShadowCaster(
-                        va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(), worldTransform,
-                        GetShadowVaoID(submesh),
+                    const BoundingBox casterBounds =
                         MorphPaddedBounds(submesh->GetShadowBoundingBox(), MorphDisplacementOf(meshSource.Raw(), morph))
-                            .Transform(worldTransform),
-                        material.GetFlag(MaterialFlag::TwoSided), 0xFFu, morphed, gpuSceneDrawLink);
+                            .Transform(worldTransform);
+                    const bool twoSided = material.GetFlag(MaterialFlag::TwoSided);
+                    u8 baseCascades = casterLevels.Entries[0].CascadeMask;
+                    // The coarser cascades first (#2196). A level's vertices are the submesh's own,
+                    // so the submesh's box holds them.
+                    for (u32 entry = 1; entry < casterLevels.Count; ++entry)
+                    {
+                        const ShadowCasterLevels::Entry& caster = casterLevels.Entries[entry];
+                        const Ref<Mesh> level = caster.Level->GetSubmeshIndex() == static_cast<u32>(i)
+                                                    ? caster.Level
+                                                    : caster.Level->GetSubmeshView(static_cast<u32>(i));
+                        Ref<VertexArray> levelVa = level ? level->GetVertexArray() : Ref<VertexArray>();
+                        if (!levelVa || level->GetIndexCount() == 0)
+                        {
+                            baseCascades |= caster.CascadeMask; // nothing to cast with: the submesh does
+                            continue;
+                        }
+                        Renderer3D::AddMeshShadowCaster(levelVa->GetRHIHandle(), level->GetIndexCount(), level->GetBaseIndex(),
+                                                        worldTransform, GetShadowVaoID(level), casterBounds, twoSided,
+                                                        caster.CascadeMask, false, gpuSceneDrawLink, /*cascadesOnly*/ true);
+                    }
+                    Renderer3D::AddMeshShadowCaster(va->GetRHIHandle(), submesh->GetIndexCount(), submesh->GetBaseIndex(),
+                                                    worldTransform, GetShadowVaoID(submesh), casterBounds, twoSided, baseCascades,
+                                                    morphed, gpuSceneDrawLink);
                 }
             }
 
@@ -14714,16 +14864,23 @@ namespace OloEngine
             // not — EnTT yields the newest entity first — and then nothing cast
             // at all: a sun created before its rim light threw no shadow. With
             // no casting light the order is the view's, as it always was.
-            entt::entity cascadeOwner = entt::null;
-            f32 cascadeOwnerIntensity = 0.0f;
-            for (auto entity : dirLightView)
+            //
+            // Under a clock it is the light the clock drives: the fog, the clouds
+            // and the sky have one sun, and that light's brightness, which changes
+            // with the hour, must not decide.
+            entt::entity cascadeOwner = TimeOfDaySystem::FindClockLight(*this);
+            if (cascadeOwner == entt::null)
             {
-                const auto& dirLight = dirLightView.get<DirectionalLightComponent>(entity);
-                if (dirLight.m_CastShadows &&
-                    (cascadeOwner == entt::null || dirLight.m_Intensity > cascadeOwnerIntensity))
+                f32 cascadeOwnerIntensity = 0.0f;
+                for (auto entity : dirLightView)
                 {
-                    cascadeOwner = entity;
-                    cascadeOwnerIntensity = dirLight.m_Intensity;
+                    const auto& dirLight = dirLightView.get<DirectionalLightComponent>(entity);
+                    if (dirLight.m_CastShadows &&
+                        (cascadeOwner == entt::null || dirLight.m_Intensity > cascadeOwnerIntensity))
+                    {
+                        cascadeOwner = entity;
+                        cascadeOwnerIntensity = dirLight.m_Intensity;
+                    }
                 }
             }
             TArray<entt::entity> directionalOrder;
@@ -15301,8 +15458,11 @@ namespace OloEngine
 
             // Publish the primary directional light direction for the
             // fog / atmospheric sun-direction derivation (previously carried by
-            // the now-retired single-light SceneLight).
-            Renderer3D::SetPrimaryDirectionalLightDirection(directionalLightDir);
+            // the now-retired single-light SceneLight). In a scene without one the
+            // computed sky's sun still has a place, and its glow in the fog goes there.
+            const SkyLightState& skyLight = Renderer3D::GetSkyLight();
+            const bool onlyTheSkysSun = directionalLightCount == 0 && skyLight.Active;
+            Renderer3D::SetPrimaryDirectionalLightDirection(onlyTheSkysSun ? -skyLight.TowardSun : directionalLightDir);
             // ...and its radiance, from the same slot the direction came from.
             // Lights[0] IS that light: directional lights are packed at the
             // start of the array, and the direction above was captured at
@@ -15320,19 +15480,9 @@ namespace OloEngine
             {
                 CloudscapeRenderState cloudState; // defaults = everything off
 
-                // Weather signals apply with or without a cloud layer. Only the
-                // first weather / cloudscape entity is consulted (one of each
-                // drives the scene), so these are single lookups, not loops.
-                const WeatherStateComponent* weather = nullptr;
-                auto weatherView = m_Registry.view<WeatherStateComponent>();
-                if (auto weatherIt = weatherView.begin(); weatherIt != weatherView.end())
-                {
-                    if (const auto& w = m_Registry.get<WeatherStateComponent>(*weatherIt);
-                        w.m_Enabled && w.m_BlendedValid)
-                    {
-                        weather = &w;
-                    }
-                }
+                // Weather signals apply with or without a cloud layer. One
+                // director and one cloudscape (the first entity) drive the scene.
+                const WeatherStateComponent* weather = WeatherSystem::FindActive(*this);
                 if (weather)
                     cloudState.SurfaceWetness = std::clamp(weather->m_Wetness, 0.0f, 1.0f);
 
@@ -15416,22 +15566,32 @@ namespace OloEngine
                         const auto& primary = multiLightData.Lights[0];
                         cloudState.SunColor = glm::vec3(primary.Color) * primary.Color.w;
                     }
-
-                    // Ambient estimate + night blend from the time-of-day clock
-                    // when present; a plain day sky estimate otherwise. Only the
-                    // first clock is consulted, matching TimeOfDaySystem.
-                    auto todView = m_Registry.view<TimeOfDayComponent>();
-                    if (auto todIt = todView.begin();
-                        todIt != todView.end() && m_Registry.get<TimeOfDayComponent>(*todIt).m_Enabled)
+                    else if (onlyTheSkysSun)
                     {
-                        const auto& tod = m_Registry.get<TimeOfDayComponent>(*todIt);
-                        const f32 night = Ephemeris::NightBlend(glm::radians(tod.m_SunElevationDegrees));
-                        cloudState.NightBlend = night;
-                        const glm::vec3 dayAmbient = glm::vec3(0.42f, 0.52f, 0.72f) *
-                                                     (0.25f + 0.75f * Ephemeris::SunIntensityFactor(
-                                                                          glm::radians(tod.m_SunElevationDegrees)));
-                        const glm::vec3 nightAmbient = glm::vec3(0.02f, 0.025f, 0.04f);
-                        cloudState.AmbientColor = glm::mix(dayAmbient, nightAmbient, night);
+                        // Nothing stands for that sun, so it lights the clouds no more
+                        // than it lights the ground.
+                        cloudState.SunDirection = skyLight.TowardSun;
+                        cloudState.SunColor = glm::vec3(0.0f);
+                    }
+
+                    // The sky's mean light by day and by night, from the same computed
+                    // sky the frame shows (issue #2190); a plain day sky estimate
+                    // without one.
+                    if (skyLight.Active)
+                    {
+                        cloudState.AmbientColor = skyLight.MeanLight;
+                        cloudState.Cover = skyLight.Cover;
+                        cloudState.CoverAtHorizon = skyLight.CoverAtHorizon;
+                    }
+                    // The first enabled clock, the one TimeOfDaySystem runs.
+                    auto todView = m_Registry.view<TimeOfDayComponent>();
+                    for (auto todEntity : todView)
+                    {
+                        const auto& tod = m_Registry.get<TimeOfDayComponent>(todEntity);
+                        if (!tod.m_Enabled)
+                            continue;
+                        cloudState.NightBlend = Ephemeris::NightBlend(glm::radians(tod.m_SunElevationDegrees));
+                        break;
                     }
                 }
 
@@ -16312,21 +16472,7 @@ namespace OloEngine
             // Track previous-frame animation time so water/foliage/wind shaders can
             // reproject their on-surface displacement (Gerstner waves, wind sway) for
             // accurate per-fragment velocity output.
-            // Time::GetTime() is the WALL clock and keeps running while the scene
-            // is paused, so a paused scene still had drifting Gerstner waves and
-            // swaying foliage (found play-testing #943). Accumulate a scene clock
-            // that simply does not advance while paused.
-            //
-            // Seeded FROM the wall clock rather than from 0 on purpose: the golden
-            // evidence tests pin determinism with Time::SetMockTime(kCaptureTime),
-            // and under a frozen mock clock every per-frame delta here is 0 — so
-            // the value stays at the seed and those captures render the exact wave
-            // phase they always did. Starting at 0 would have silently rephased
-            // every water golden.
-            //
-            // The delta is clamped because a stop/start, an asset load or a stalled
-            // editor frame would otherwise hand the surface the whole gap at once
-            // and jump the wave phase visibly.
+            // The clock itself: StepDisplayedInstant.
             //
             // The clock steps once per physical frame, in its primary view (ADR
             // 0026). A later view of the frame draws the same instant and
@@ -16337,18 +16483,12 @@ namespace OloEngine
             const bool advancesWorld = Renderer3D::IsPrimaryViewFrame() || m_AnimationClockWall < 0.0f;
             if (advancesWorld)
             {
-                Renderer3D::CountSceneAdvance(Renderer3D::SceneAdvanceStep::SceneClock);
-                const f32 wallNow = Time::GetTime();
-                if (m_AnimationClockWall < 0.0f)
-                {
-                    m_AnimationClock = wallNow;
-                }
-                else if (!m_IsPaused && !m_WeatherPaused)
-                {
-                    m_AnimationClock += std::clamp(wallNow - m_AnimationClockWall, 0.0f, 0.1f);
-                }
-                m_AnimationClockWall = wallNow;
-                m_FramePrevAnimationTime = (m_LastAnimationTime < 0.0f) ? m_AnimationClock : m_LastAnimationTime;
+                // Normally the update that asked for this frame has stepped the
+                // instant (BeginDisplayedFrame). A render without an update, a
+                // probe capture for one, steps its own.
+                if (!m_DisplayedInstantStepped)
+                    StepDisplayedInstant(cameraPosition);
+                m_DisplayedInstantStepped = false;
                 m_LastAnimationTime = m_AnimationClock;
             }
 
@@ -19873,7 +20013,6 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        Renderer3D::SetWindPaused(m_IsPaused || m_WeatherPaused);
         Renderer3D::SetWeatherPaused(m_IsPaused || m_WeatherPaused);
         // Before BeginScene: that is where the frame's jitter is decided (#1429).
         Renderer3D::RequestSceneTemporalResolve(CountGroomsNeedingTemporalResolve());
@@ -19885,10 +20024,10 @@ namespace OloEngine
         // ProcessScene3DSharedLogic, so light, sky, fog sun and shadows all
         // agree within the frame. Runs in edit mode too — scrubbing the
         // inspector's time slider moves the sun live.
-        TimeOfDaySystem::Apply(*this);
+        TimeOfDaySystem::Apply(*this, SkyViewerHeight(camera.GetPosition()));
 
         // Render skybox from EnvironmentMapComponent (first one found)
-        LoadAndRenderSkybox();
+        LoadAndRenderSkybox(camera.GetPosition());
         ApplyReflectionProbeOverride(camera.GetPosition());
 
         ProcessScene3DSharedLogic(
@@ -20458,7 +20597,6 @@ namespace OloEngine
                                                   ParticleBatchRenderer::EndBatch(); });
 
         Renderer3D::EndScene();
-        Renderer3D::SetWindPaused(false);
         Renderer3D::SetWeatherPaused(false);
     }
 
@@ -20494,7 +20632,6 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
-        Renderer3D::SetWindPaused(m_IsPaused || m_WeatherPaused);
         Renderer3D::SetWeatherPaused(m_IsPaused || m_WeatherPaused);
         {
             OLO_PERF_SCOPE_AUTO("Renderer3D::BeginScene");
@@ -20512,13 +20649,13 @@ namespace OloEngine
             OLO_PERF_SCOPE_AUTO("TimeOfDaySystem::Apply");
             // Time-of-day drive (issue #633): ephemeris → directional light before
             // the sky bake + light gather (see the editor-path overload above).
-            TimeOfDaySystem::Apply(*this);
+            TimeOfDaySystem::Apply(*this, SkyViewerHeight(cameraPosition));
         }
 
         {
             OLO_PERF_SCOPE_AUTO("Scene::Skybox");
             // Render skybox from EnvironmentMapComponent (first one found)
-            LoadAndRenderSkybox();
+            LoadAndRenderSkybox(cameraPosition);
             ApplyReflectionProbeOverride(cameraPosition);
         }
 
@@ -20548,7 +20685,6 @@ namespace OloEngine
                                                   ParticleBatchRenderer::EndBatch(); });
 
         Renderer3D::EndScene();
-        Renderer3D::SetWindPaused(false);
         Renderer3D::SetWeatherPaused(false);
     }
 

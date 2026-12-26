@@ -57,6 +57,8 @@ namespace Kestrel
             Choice Choose = Choice::None;
             // Picture mode, over the paused game (#2183).
             bool OpenPictureMode = false;
+            // The game runs on and everything over it goes (#2347).
+            bool HideInterface = false;
         };
 
         void Start(const OloEngine::GameAppShellLaunch& launch);
@@ -125,6 +127,7 @@ namespace Kestrel
             Save,
             Settings,
             Picture,
+            HideInterface,
             MainMenu,
             Quit
         };

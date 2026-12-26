@@ -23,10 +23,12 @@ Failure mode: green-but-wrong and intermittent. A test writes a file and the wri
 ## Commands and checks
 
 ```
-rm -rf /tmp/OloEngineTests-*
+bash scripts/ci-host/sweep-test-temp.sh
 ```
 
-Sweeps leftover per-process test roots.
+Sweeps the per-process test roots that killed runs left behind (Linux), and keeps those of a
+running test. The CI box runs it around every job
+([host hygiene §7](../ops/self-hosted-host-hygiene.md#7-killed-test-runs-must-not-fill-the-root-disk)).
 
 ---
 

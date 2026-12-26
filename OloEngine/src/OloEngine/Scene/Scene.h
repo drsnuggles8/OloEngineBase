@@ -22,6 +22,7 @@
 #include "OloEngine/Scene/SceneLightmap.h"
 #include "OloEngine/Scene/SpatialAcceleration.h"
 #include "OloEngine/Dialogue/DialogueVariables.h"
+#include "OloEngine/Wind/WindField.h"
 #include "OloEngine/Navigation/NavMesh.h"
 #include "OloEngine/Navigation/NavMeshQuery.h"
 #include "OloEngine/Navigation/CrowdManager.h"
@@ -1098,6 +1099,17 @@ namespace OloEngine
         {
             return m_WindSettings;
         }
+        /// The wind the scene is drawn with, for anything that sways beside the
+        /// trees and the snow (issue #2094): the one snapshot of the displayed
+        /// frame, already this frame's in a game module's frame presentation.
+        /// An edit of GetWindSettings() during a frame reaches every reader with
+        /// the next one. A scene that has drawn nothing yet answers with its
+        /// settings. Presentation only: a simulation reads GetWindSettings()
+        /// with GetSimulationTime().
+        [[nodiscard]] WindField GetWindField() const
+        {
+            return m_FrameWind ? *m_FrameWind : WindField::From(m_WindSettings, m_AnimationClock);
+        }
 
         void SetSnowAccumulationSettings(const SnowAccumulationSettings& settings)
         {
@@ -1682,7 +1694,10 @@ namespace OloEngine
         void ProcessScene3DSharedLogic(const glm::mat4& viewMatrix, const glm::mat4& projectionMatrix,
                                        const glm::vec3& cameraPosition,
                                        f32 cameraNearClip, f32 cameraFarClip);
-        void LoadAndRenderSkybox();
+        void LoadAndRenderSkybox(const glm::vec3& cameraPosition);
+        // The camera's height over the world's y = 0, the same for every view of a
+        // physical frame: how much air the clock's sun and sky are seen through.
+        [[nodiscard]] f32 SkyViewerHeight(const glm::vec3& cameraPosition);
         // Override the global IBL when a baked reflection probe contains the
         // camera. Falls through (no-op) when no probe applies, leaving the
         // EnvironmentMapComponent IBL set by LoadAndRenderSkybox in place.
@@ -1732,6 +1747,19 @@ namespace OloEngine
         void UpdateStreaming();
         void SimulateRuntimeStep(Timestep ts);
         void RenderRuntime(Timestep ts);
+
+        // Step the animation clock and publish the wind for the frame about to
+        // be displayed (issue #2094). Every OnUpdate* calls it before the
+        // frame's first reader: GPU emitters simulate, a game module presents
+        // and foliage is queued for ray tracing before the frame is rendered.
+        // `eye` is the camera, for the turbulence volume. Nothing happens in a
+        // frame that draws no 3D: its GPU emitters keep the last drawn wind.
+        // The eye the next OnUpdateRuntime draws from: a presentation override's camera, else the
+        // primary one. Nothing without either: that frame draws nothing.
+        [[nodiscard]] std::optional<glm::vec3> DisplayedEye() const;
+        void BeginDisplayedFrame(const glm::vec3& eye);
+        void StepDisplayedInstant(const glm::vec3& eye);
+        [[nodiscard]] glm::vec3 PrimaryCameraPosition() const; // world space; the origin without a camera
 
         // ── Render interpolation snapshots (issue #502) ─────────────────────
         // A per-entity local-transform pose captured at a fixed-tick boundary.
@@ -1947,6 +1975,10 @@ namespace OloEngine
         FString m_PendingSceneLoadSaveSlot;
         int m_StepFrames = 0;
         u64 m_TerrainFrameCounter = 0;
+        // SkyViewerHeight: this physical frame's viewer.
+        bool m_HasSkyViewer = false;
+        u64 m_SkyViewerFrame = 0;
+        f32 m_SkyViewerHeight = 0.0f;
         u64 m_StreamingFrameCounter = 0;
         // Fixed-timestep accumulator for OnUpdateRuntimeFixed: leftover real
         // time (< fixedDt) carried into the next frame. Tick counter increments
@@ -1998,6 +2030,9 @@ namespace OloEngine
         // while the scene is paused. See ProcessScene3DSharedLogic.
         f32 m_AnimationClock = 0.0f;
         f32 m_AnimationClockWall = -1.0f;       // last wall-clock sample, -1 = unseeded
+        bool m_DisplayedInstantStepped = false; // stepped for a frame that is not rendered yet
+        std::optional<WindField> m_FrameWind;   // see GetWindField
+        WindSettings m_PublishedWindSettings;   // m_WindSettings as the renderer last took them
         bool m_PreviousMouseButtonDown = false; // Track mouse state for UI input
         // See SetPaused: a resume holds the buttons until a step has run and the mouse has been
         // up; the two may come in either order.
@@ -2009,6 +2044,8 @@ namespace OloEngine
             UntilMouseUp // a step has run since the resume
         };
         UIButtonHold m_UIButtonHold = UIButtonHold::None;
+        // No press from before now becomes a click later: for a resume, and for an interface that goes.
+        void LetGoOfUIButtons();
         bool m_UILayoutResolvedThisFrame = false;               // Guard against double ResolveLayout per frame
         glm::vec2 m_RuntimeCameraLastMouse{ 0.0f, 0.0f };       // FPS fly-camera mouse tracking
         SkeletonVisualizationSettings m_SkeletonVisualization;  // Editor skeleton visualization

@@ -854,6 +854,37 @@ TEST(GameBuildPipelineTest, ModuleContentFollowsItsJsonFiles)
             << gone;
 }
 
+// The same for YAML (KESTREL's sound beds): a clip replaced in the file ships without a new build,
+// and the one it replaced does not.
+TEST(GameBuildPipelineTest, ModuleContentFollowsItsYamlFiles)
+{
+    namespace fs = std::filesystem;
+    const auto project = OloEngine::Tests::TempDir("module-yaml-project");
+    const auto engine = OloEngine::Tests::TempDir("module-yaml-engine");
+    const auto output = OloEngine::Tests::TempDir("module-yaml-out");
+    fs::create_directories(project / "Assets/Scenes");
+    fs::create_directories(project / "Assets/Audio/Beds");
+    std::ofstream(project / "Assets/Audio/Sound.yaml")
+        << "Beds:\n  - {Name: Wind, Clip: Audio/Beds/WindRecorded.wav, GainDb: -4}\n  - {Name: Rain, Clip: Audio/Beds/Gone.wav}\n";
+    std::ofstream(project / "Assets/Audio/Beds/WindRecorded.wav") << "recorded";
+    std::ofstream(project / "Assets/Audio/Beds/Wind.wav") << "generated";
+    const fs::path scene = project / "Assets/Scenes/Empty.olo";
+    std::ofstream(scene) << "Scene: Empty.olo\nEntities: []\n";
+
+    const std::vector<std::string> moduleContent{ "Audio/Sound.yaml" };
+    sizet copiedCount = 0;
+    std::vector<std::string> unresolved;
+    std::string errorMessage;
+    ASSERT_TRUE(StageSceneReferencedContent({ scene }, project, "Assets", engine, output, copiedCount, unresolved, errorMessage,
+                                            moduleContent))
+        << errorMessage;
+    EXPECT_TRUE(fs::exists(output / "Assets/Audio/Sound.yaml"));
+    EXPECT_TRUE(fs::exists(output / "Assets/Audio/Beds/WindRecorded.wav"));
+    EXPECT_FALSE(fs::exists(output / "Assets/Audio/Beds/Wind.wav")) << "control: only what is named";
+    ASSERT_EQ(unresolved.size(), 1u);
+    EXPECT_NE(unresolved[0].find("Audio/Beds/Gone.wav"), std::string::npos) << unresolved[0];
+}
+
 // A module names its content explicitly, so a path with no slash or dot (an
 // extensionless file at the asset root) still ships: the scene-text heuristic
 // is for scene scalars, not for the module's list.

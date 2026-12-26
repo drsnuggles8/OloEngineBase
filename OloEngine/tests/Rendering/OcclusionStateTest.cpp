@@ -337,11 +337,14 @@ namespace
         OcclusionQueryState Query;
         BoundingBox Viewer = kFarViewer;
         u32 Latency = 1;
+        // Mesa's radeonsi: the answer is available once the query's buffer is idle, and
+        // a draw gated on the query uses that buffer. The latency counts from the last use.
+        bool GateHoldsTheAnswer = false;
         u32 Tests = 0;
 
         OcclusionVerdict Step(u32 frame, bool hidden, const BoundingBox& bounds = kBox)
         {
-            if (Query.InFlight && frame - Query.InFlightFrame >= Latency)
+            if (Query.InFlight && frame - m_LastUse >= Latency)
             {
                 Query.InFlight = false;
                 Query.HasResult = true;
@@ -350,6 +353,8 @@ namespace
                 Query.TestedBounds = Query.InFlightBounds;
             }
             const OcclusionVerdict verdict = ResolveOcclusion(State, frame, Query, bounds, Viewer);
+            if (verdict.GateOnGPU && GateHoldsTheAnswer)
+                m_LastUse = frame;
             if (verdict.QueueTest && CanTestOcclusion(kPadded, Viewer)) // as OcclusionCuller::CloseQueue
             {
                 ++Tests;
@@ -357,6 +362,7 @@ namespace
                 Query.InFlight = true;
                 Query.InFlightFrame = frame;
                 Query.InFlightBounds = kPadded;
+                m_LastUse = frame;
                 m_InFlightHidden = hidden;
             }
             return verdict;
@@ -364,6 +370,7 @@ namespace
 
       private:
         bool m_InFlightHidden = false;
+        u32 m_LastUse = 0;
     };
 } // namespace
 
@@ -408,6 +415,41 @@ TEST(ResolveOcclusionRule, AnObjectComesBackWithinOneReTestAndTheLatency)
         }
         ASSERT_NE(back, 0u);
         EXPECT_LE(back, kShown + (2u * kOcclusionRetestInterval) + latency);
+    }
+}
+
+// On radeonsi a query that every frame's draw was gated on never got its answer:
+// a hidden model was never culled (#2106). Nothing here needs that driver.
+TEST(ResolveOcclusionRule, AGatedDrawDoesNotHoldItsAnswerBackForGood)
+{
+    for (const u32 latency : { 1u, 2u, 3u })
+    {
+        SCOPED_TRACE("latency " + std::to_string(latency));
+        OcclusionRig rig;
+        rig.Latency = latency;
+        rig.GateHoldsTheAnswer = true;
+        u32 gated = 0;
+        u32 hiddenAt = 0;
+        for (u32 frame = 1; frame <= 20; ++frame)
+        {
+            const OcclusionVerdict verdict = rig.Step(frame, true);
+            gated += verdict.GateOnGPU ? 1u : 0u;
+            if (verdict.Culled && hiddenAt == 0)
+                hiddenAt = frame;
+        }
+        EXPECT_NE(hiddenAt, 0u) << "no answer in 20 frames";
+        EXPECT_LE(hiddenAt, 2u + latency) << "the gate may cost one frame, not more";
+        // At latency 1 the answer is there before a draw could be gated on it.
+        EXPECT_EQ(gated > 0u, latency > 1u) << "the premise: a draw was gated on the query in flight";
+
+        u32 back = 0;
+        for (u32 frame = 21; frame <= 60 && back == 0; ++frame)
+        {
+            if (!rig.Step(frame, false).Culled)
+                back = frame;
+        }
+        ASSERT_NE(back, 0u);
+        EXPECT_LE(back, 21u + (2u * kOcclusionRetestInterval) + latency);
     }
 }
 

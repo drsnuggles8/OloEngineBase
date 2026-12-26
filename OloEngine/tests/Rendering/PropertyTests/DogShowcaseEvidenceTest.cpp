@@ -762,6 +762,7 @@ namespace OloEngine::Tests
                 auto& ps = sky.AddComponent<ProceduralSkyComponent>();
                 ps.m_SunDirection = -keyTravels;
                 ps.m_Turbidity = 3.0f;
+                ps.m_SunStrength = 11.0f; // the key's 6 over the 0.54 the air leaves of this sun
                 ps.m_EnableIBL = true;
                 ps.m_IBLIntensity = 0.3f;
             }

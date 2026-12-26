@@ -47,8 +47,15 @@ namespace OloEngine
     // everything back before that call returns, so a simulation step, a script, a save and a
     // state digest never see any of it, and clearing it leaves no trace. It is not copied or
     // saved with the scene. The game's own camera entity keeps its place meanwhile.
+    //
+    // With OwnView off the game is shown as it always is, only without its interface: for a player
+    // who records it with a program of their own.
     struct ScenePresentationOverride
     {
+        // False: the game's own camera, light and lens. Only "What is left out" below applies, and
+        // nothing between here and there is read.
+        bool OwnView = true;
+
         // ── Camera ──────────────────────────────────────────────────────
         // Absolute world metres (Scene::RebasedToAbsolute), so a floating-origin rebase does not
         // move it. The world stays streamed and rebased around the game's camera: both change
@@ -62,8 +69,8 @@ namespace OloEngine
         // ── Light ───────────────────────────────────────────────────────
         // The sun's hour, 0 to 24, on the scene's own day of the year. Unset: the scene's.
         std::optional<f32> TimeOfDayHours;
-        // A sky of the picture's own, at once instead of blended in. The wind stays the world's
-        // when the game supplies it, and no snow is accumulated by it. Unset: the scene's
+        // A sky of the picture's own, at once instead of blended in. The wind that is
+        // drawn stays the world's, and no snow is accumulated by it. Unset: the scene's
         // weather. Needs a WeatherStateComponent.
         std::optional<PictureSky> Weather;
         // Brightness in stops over the scene's own exposure, automatic or fixed.

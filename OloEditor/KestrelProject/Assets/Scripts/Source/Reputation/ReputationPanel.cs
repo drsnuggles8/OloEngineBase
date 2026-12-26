@@ -128,7 +128,8 @@ namespace Kestrel
         private void StyleOpenButton()
         {
             var button = m_OpenButton?.GetComponent<UIButtonComponent>();
-            KestrelChrome.Toggle(button, null, IsOpen, pill: true);
+            // A form fills what is chosen, and the readout's own inks do not read on that.
+            KestrelChrome.Toggle(button, null, IsOpen && !KestrelChrome.HasForm, pill: true);
         }
 
         /// <summary>Puts the button under the readout the top bar has just laid out.</summary>

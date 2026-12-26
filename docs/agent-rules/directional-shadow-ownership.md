@@ -13,10 +13,17 @@ directional light that looks wrong.
    packed first. `u_DirectionalShadowEnabled` means "light 0 casts", not "this light casts". A
    second directional light has no map, so it is unshadowed. It never borrows light 0's map.
 
-2. **Light 0 is the cascades' owner: the brightest directional light that CASTS, packed first by
+2. **Without a clock, light 0 is the cascades' owner: the brightest directional light that CASTS, packed first by
    `Scene.cpp`.** Never "whichever light the view yields first". EnTT yields the newest entity
    first, so that rule handed the cascades to a non-casting fill light created after the sun. The
    sun then cast nothing, anywhere. With no casting light, the view order stands.
+
+3. **Under a clock, light 0 is the light the clock drives: `TimeOfDaySystem::FindClockLight`, asked
+   by both.** Light 0 also lights the fog and the clouds, so with two answers the sky follows one sun
+   and the clouds another. The brightness cannot decide there, because the clock writes it. A light
+   that casts is preferred; among several the lowest UUID counts. Pinned by
+   `WeatherTimeOfDayDirectorTest.TheClockDrivesTheLightThatOwnsTheShadows` and
+   `ComputedSkyScene.TheClocksLightIsTheOneThatLightsFogAndClouds`.
 
 ## What it cost
 

@@ -1,5 +1,5 @@
 Scene: SponzaDeferred.olo
-Version: 2
+Version: 3
 RenderingPath: Deferred
 # NOTE: SponzaDeferred.olo is the deferred-path companion to SponzaCSM.olo —
 # similar geometry, but NOT byte-for-byte identical. Differences to keep in

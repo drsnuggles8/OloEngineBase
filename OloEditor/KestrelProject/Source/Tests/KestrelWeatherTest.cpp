@@ -20,6 +20,7 @@
 #include "OloEngine/Atmosphere/WeatherSystem.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Renderer/AtmosphereSky.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/ScenePresentationOverride.h"
 #include "OloEngine/Scene/SceneSerializer.h"
@@ -282,7 +283,7 @@ namespace Kestrel::Tests
         ASSERT_NE(weather, nullptr);
         ASSERT_EQ(weather->DayStart, target);
         const auto digest = StateDigest::Compute(*m_Scene).ToString();
-        EXPECT_EQ(digest, "kestrel-state-v28@659be8b9ef8433bf:567445c371480ba1");
+        EXPECT_EQ(digest, "kestrel-state-v31@eb549e539ba7fc77:3b7f271490018ab8");
         RecordProperty("weather_digest", digest);
     }
 
@@ -493,7 +494,22 @@ namespace Kestrel::Tests
         const f32 worldWind = m_Scene->GetWindSettings().Speed;
         const f32 worldGust = m_Scene->GetWindSettings().GustStrength;
         const f32 worldTurbulence = m_Scene->GetWindSettings().TurbulenceIntensity;
-        EXPECT_FLOAT_EQ(worldGust, director.m_PresetRain.WindGustStrength);
+        // The drawn wind is the simulated one (#2094): what a lift reads on the
+        // valley floor is what the trees there bend to, gusts included.
+        const auto frame = GeoReference::Find(*m_Scene);
+        ASSERT_TRUE(frame);
+        glm::vec3 valleyFloor = m_Scene->AbsoluteToRebased(glm::vec3(0.0f));
+        valleyFloor.y = frame->AltitudeToWorldY(Weather::kValleyFloorMetres);
+        const auto valleyWind = Weather::WindAt(*m_Scene, valleyFloor);
+        ASSERT_TRUE(valleyWind);
+        const auto drawn = m_Scene->GetWindField();
+        EXPECT_NEAR(drawn.Speed, valleyWind->Speed, 1e-4f);
+        EXPECT_NEAR(drawn.PeakSpeed(), valleyWind->Gust, 1e-3f);
+        EXPECT_GT(drawn.PeakSpeed(), 2.0f * drawn.Speed);
+        EXPECT_NEAR(glm::dot(glm::vec2(drawn.Direction.x, drawn.Direction.z), valleyWind->Direction), 1.0f, 1e-4f);
+        const auto ridgeWind = Weather::WindAt(*m_Scene, { valleyFloor.x, valleyFloor.y + 1000.0f, valleyFloor.z });
+        ASSERT_TRUE(ridgeWind);
+        EXPECT_GT(ridgeWind->Gust, valleyWind->Gust) << "a lift high up asks for its own wind";
         EXPECT_FLOAT_EQ(worldTurbulence, director.m_PresetRain.WindTurbulence);
         const auto beforeCameraMove = StateDigest::Compute(*m_Scene);
         {
@@ -605,8 +621,13 @@ namespace Kestrel::Tests
         const auto& cloud = entity->GetComponent<CloudscapeComponent>();
         EXPECT_FLOAT_EQ(geo->WorldYToAltitude(cloud.m_LayerBottom), 2600.0f);
         EXPECT_FLOAT_EQ(geo->WorldYToAltitude(cloud.m_LayerTop), 3700.0f);
+        // The sky is seen through the air above the resort (#2190).
+        auto& sky = entity->HasComponent<ProceduralSkyComponent>() ? entity->GetComponent<ProceduralSkyComponent>() : entity->AddComponent<ProceduralSkyComponent>();
+        RunFrames(1, 0.0f);
+        EXPECT_FLOAT_EQ(sky.m_AltitudeMetres, 800.0f);
         entity->GetComponent<KestrelGeoReferenceComponent>().BaseElevationMetres = 900.0f;
         RunFrames(1, 0.0f);
+        EXPECT_FLOAT_EQ(sky.m_AltitudeMetres, 900.0f);
         EXPECT_FLOAT_EQ(cloud.m_LayerBottom, 1700.0f);
         EXPECT_FLOAT_EQ(cloud.m_LayerTop, 2800.0f);
         entity->GetComponent<KestrelWeatherComponent>().CloudTopAltitudeMetres = 2650.0f;
@@ -973,17 +994,15 @@ namespace Kestrel::Tests
             const auto& fog = each->GetFogSettings();
             EXPECT_EQ(fog.Mode, FogMode::Linear);
             EXPECT_GT(fog.Start, 60'000.0f) << "haze by distance alone hides the valley from high above";
-            EXPECT_NEAR(fog.AirShare, 0.55f, 1e-6f);
+            EXPECT_NEAR(fog.AirShare, 0.35f, 1e-6f);
             EXPECT_NEAR(fog.HeightOffset, 700.0f, 1e-3f);
-            EXPECT_LT(glm::distance(clear.FogColor, glm::vec3(0.50f, 0.62f, 0.80f)), 1e-5f);
             // Half of what they first had (owner, 2026-12-25).
             EXPECT_NEAR(weatherOf(each).m_PresetOvercast.FogDensity, 0.000035f, 1e-9f);
             EXPECT_NEAR(weatherOf(each).m_PresetRain.FogDensity, 0.000075f, 1e-9f);
             EXPECT_NEAR(weatherOf(each).m_PresetSnow.FogDensity, 0.00011f, 1e-9f);
-            // Blue haze is a clear day's. In bad weather the light comes from grey cloud (2026-12-25).
+            // Clean air's blue is a clear day's; what bad weather adds is grey (2026-12-25).
             for (const auto* preset : { &weatherOf(each).m_PresetOvercast, &weatherOf(each).m_PresetRain, &weatherOf(each).m_PresetSnow })
             {
-                EXPECT_LT(preset->FogColor.b, 1.10f * preset->FogColor.r);
                 EXPECT_LT(fog.AirShare * WeatherSystem::CleanAirLeft(clear, preset->FogDensity), 0.3f);
             }
         }
@@ -1017,23 +1036,68 @@ namespace Kestrel::Tests
         EXPECT_GT(share(weather.m_PresetSnow, 1'000.0f, 700.0f, 6'000.0f), inRain) << "snowfall hides more than rain";
         EXPECT_LT(share(weather.m_PresetSnow, 1'000.0f, 700.0f, 6'000.0f), 0.50f) << "snowfall hides the other side of the valley";
 
-        // What it adds to a black mountain 6 km away.
-        const auto added = [&share](const WeatherPreset& preset)
-        { return preset.FogColor * share(preset, 1'000.0f, 700.0f, 6'000.0f); };
-        EXPECT_GT(added(weather.m_PresetClear).b, 0.03f) << "a clear day's mountains are not black";
+        // What it adds to a black mountain 6 km away. Its colour is the computed sky's behind the mountain, not
+        // the preset's (#2190): here for a winter noon at 1,600 m, with the scene's own sun and air, by the angle
+        // to the sun. Each colour is covered by its own share, as fogColourTransmittance has it.
+        auto suns = loaded->GetAllEntitiesWith<TimeOfDayComponent, ProceduralSkyComponent>();
+        ASSERT_NE(suns.begin(), suns.end());
+        const auto& day = suns.get<TimeOfDayComponent>(*suns.begin());
+        const auto& sky = suns.get<ProceduralSkyComponent>(*suns.begin());
+        using Haze = std::array<glm::vec3, AtmosphereSky::kFogLightSteps>;
+        const auto added = [&](const WeatherPreset& preset)
+        {
+            const f32 sunHeight = glm::radians(31.0f);
+            AtmosphereSkyParameters now;
+            now.SunDirection = { std::cos(sunHeight), std::sin(sunHeight), 0.0f };
+            now.Air = { ClearAir::HazeFromTurbidity(sky.m_Turbidity) * preset.Haze, 1.6f, sky.m_GroundBrightness };
+            now.SunStrength = TimeOfDaySystem::SunStrength(day.m_SunIntensityMax, sunHeight);
+            now.CloudCover = preset.SunDimming;
+            now.CloudWetness = preset.CloudWetness;
+            Haze haze = AtmosphereSky::FogLight(AtmosphereSky::ComputeUBO(now, 64u));
+            const glm::vec3 air(loaded->GetFogSettings().PackAirParams(WeatherSystem::CleanAirLeft(weather.m_PresetClear, preset.FogDensity)));
+            const f32 kept = 1.0f - share(preset, 1'000.0f, 700.0f, 6'000.0f);
+            for (glm::vec3& light : haze)
+                light *= glm::vec3(1.0f) - glm::max(glm::pow(glm::vec3(kept), air), glm::vec3(1.0f - preset.FogMaxOpacity));
+            return haze;
+        };
+        const auto furthest = [](const Haze& a, const Haze& b)
+        {
+            f32 most = 0.0f;
+            for (sizet i = 0; i < a.size(); ++i)
+                most = std::max(most, glm::distance(a[i], b[i]));
+            return most;
+        };
+        for (const glm::vec3& light : added(weather.m_PresetClear))
+            EXPECT_GT(light.b, 0.03f) << "a clear day's mountains are not black";
+        // Blue haze is a clear day's (owner, 2026-12-25). What comes through cloud is close to white, and most of
+        // what bad weather adds is water, so its haze has far less blue over red: by the angle where a clear day is
+        // bluest, away from the sun.
+        const auto blueness = [&added](const WeatherPreset& preset)
+        {
+            const glm::vec3 aside = added(preset)[AtmosphereSky::kFogLightSteps - 4];
+            return aside.b / aside.r;
+        };
+        const f32 clearBlue = blueness(weather.m_PresetClear);
+        const f32 cloudBlue = blueness(weather.m_PresetOvercast);
+        const f32 rainBlue = blueness(weather.m_PresetRain);
+        const f32 snowBlue = blueness(weather.m_PresetSnow);
+        std::cout << std::format("[KestrelWeather] haze, blue over red: clear {:.2f}, cloud {:.2f}, rain {:.2f}, snowfall {:.2f}\n", clearBlue, cloudBlue, rainBlue, snowBlue);
+        EXPECT_LT(cloudBlue, 0.5f * clearBlue);
+        EXPECT_LT(rainBlue, cloudBlue);
+        EXPECT_LT(snowBlue, 1.5f);
         const int frames = static_cast<int>(std::lround(weather.m_TransitionDuration * 60.0f));
         ASSERT_GT(frames, 60);
         for (const auto& [from, to] : { std::pair{ &weather.m_PresetClear, &weather.m_PresetOvercast }, std::pair{ &weather.m_PresetOvercast, &weather.m_PresetClear } })
         {
-            glm::vec3 shown = added(*from);
+            Haze shown = added(*from);
             for (int frame = 1; frame <= frames; ++frame)
             {
                 const f32 t = WeatherSystem::EaseSmoothstep(static_cast<f32>(frame) / static_cast<f32>(frames));
-                const glm::vec3 next = added(WeatherSystem::BlendPresets(*from, *to, t));
-                EXPECT_LT(glm::distance(shown, next), 0.01f) << "frame " << frame;
+                const Haze next = added(WeatherSystem::BlendPresets(*from, *to, t));
+                EXPECT_LT(furthest(shown, next), 0.01f) << "frame " << frame;
                 shown = next;
             }
-            EXPECT_LT(glm::distance(shown, added(*to)), 1e-4f);
+            EXPECT_LT(furthest(shown, added(*to)), 1e-4f);
         }
     }
 } // namespace Kestrel::Tests

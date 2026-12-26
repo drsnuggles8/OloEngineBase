@@ -9,6 +9,7 @@ layout(location = 3) in vec2 v_LodSeedFade; // (instance draw, thinning fade) â€
 layout(location = 4) in float v_AlphaCutoff;
 layout(location = 5) in float v_Rotation;
 layout(location = 7) in float v_Radius;
+layout(location = 10) in vec3 v_CardSway;
 #include "FoliageParams.glsl"
 // Match the colour pass's atlas view, regardless of which light casts this map.
 #define OLO_FOLIAGE_SHADOW 1

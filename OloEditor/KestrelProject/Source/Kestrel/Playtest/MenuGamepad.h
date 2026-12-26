@@ -33,15 +33,16 @@ namespace Kestrel::Menu
         // What is on the screen, for HasListener.
         struct Listeners
         {
-            bool Controls = false;    // a screen with controls
-            bool PictureMode = false; // with its panel or without: Back is the way out of a hidden one
-            bool Feedback = false;    // the feedback form, which takes no gamepad
-            bool Focused = false;     // unlike keys, a gamepad reaches a window without focus
+            bool Controls = false;        // a screen with controls
+            bool PictureMode = false;     // with its panel or without: Back is the way out of a hidden one
+            bool HiddenInterface = false; // Back brings it back (#2347)
+            bool Feedback = false;        // the feedback form, which takes no gamepad
+            bool Focused = false;         // unlike keys, a gamepad reaches a window without focus
         };
         // Whether anything takes the keys of this frame.
         [[nodiscard]] static bool HasListener(const Listeners& shown)
         {
-            return (shown.Controls || shown.PictureMode) && !shown.Feedback && shown.Focused;
+            return (shown.Controls || shown.PictureMode || shown.HiddenInterface) && !shown.Feedback && shown.Focused;
         }
 
         static constexpr f64 kFirstRepeat = 0.40;
