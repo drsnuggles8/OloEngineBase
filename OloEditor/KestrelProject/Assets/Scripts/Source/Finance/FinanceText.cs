@@ -217,6 +217,17 @@ namespace Kestrel
             }
         }
 
+        /// <summary>Beside the funds (#2288): the Result of the table's row "Today", with its sign.</summary>
+        public static string Trend(BusinessDay today)
+        {
+            string result = Money(today.Result);
+            return result.TrimStart('-') == "0" ? "0 today" : $"{(today.Result > 0 ? "+" : "")}{result} today";
+        }
+
+        /// <summary>What makes it up, while the pointer is on the funds.</summary>
+        public static string TrendDetail(BusinessDay today) =>
+            $"Today so far   {Trend(today).Replace(" today", "")}\nIncome {Money(today.Income)}   Costs {Money(today.Costs)}\nWithout what you pay for building and loans. More in Finance.";
+
         // "Sat 14 Jan": the year is the panel's.
         private static string ShortDay(ResortDate date)
         {

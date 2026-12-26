@@ -277,7 +277,7 @@ namespace Kestrel.UI
 
         private void Notify(NotificationKind kind, string text, int liftId)
         {
-            m_Notifications.Add(new ResortNotification(m_NextNotificationId++, kind, text, Date, liftId));
+            m_Notifications.Add(new ResortNotification(m_NextNotificationId++, kind, text, Date, liftId, topic: MessageTopic.Lift));
         }
 
         private void AddLift(int id, string name, LiftKind kind, int capacity, int length, int vertical, int built,
