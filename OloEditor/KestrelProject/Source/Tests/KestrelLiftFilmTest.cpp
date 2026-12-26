@@ -19,6 +19,8 @@
 //
 //     ffmpeg -framerate 10 -i valley_%04d.jpg -pix_fmt yuv420p valley.mp4
 //
+// A clip goes to <lift>_<backend>_clip and plays at -framerate 30.
+//
 // Of the attendant (#1748) it films 48 seconds instead: four views of whoever works at the valley station,
 // attendant_NNNN.jpg, and from each view two stills at full size, attendant_<view>_<n>.png.
 
@@ -103,7 +105,7 @@ namespace Kestrel::Tests
             ASSERT_TRUE(of == "station" || of == "attendant") << of;
             const bool portrait = of == "attendant";
             const auto clip = Env::GetInt("OLO_LIFT_FILM_CLIP");
-            ASSERT_TRUE(!clip || (*clip > 0 && *clip <= 60)) << *clip;
+            ASSERT_TRUE(!clip || (!portrait && *clip > 0 && *clip <= 60)) << *clip << " s, of the station only";
             const f32 step = clip ? 1.0f / 30.0f : kStep;
             ASSERT_TRUE(!portrait || end == 0) << "the attendant works at the valley station";
 
@@ -150,7 +152,7 @@ namespace Kestrel::Tests
             Entity camera = scene->GetPrimaryCameraEntity();
             ASSERT_TRUE(camera);
 
-            const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/liftfilm" / std::format("{}_{}", kind->Key, *mode);
+            const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/liftfilm" / std::format("{}_{}{}", kind->Key, *mode, clip ? "_clip" : "");
             std::filesystem::create_directories(directory);
 
             GuestCrowd::Present(*scene, 0.0f, true);

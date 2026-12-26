@@ -895,6 +895,10 @@ namespace Kestrel::Tests
         tow.RopeSpeedMm = 2'500;
         const auto summit = LB::PlanSummit(tow, 0.9f);
         EXPECT_LT(summit.Release, *summit.Notice - 1.9f) << "1 m cannot be seen (#2284)";
+        EXPECT_LT(LB::Leaving(summit, 1, 0, LB::kHandOpenSeconds).Place.Yaw, glm::radians(3.0f)) << "turns while the hand still holds on";
+        // The machine hands the rider over UnloadSeconds after the top (LiftTypes.olocontent). An uneven
+        // slope's longer rope brings them to the top a little after that is counted from.
+        EXPECT_LT(summit.ExitSeconds(), 3.0f - summit.Release / summit.RopeSpeed - 0.75f) << "handed over while still sliding";
         constexpr f32 wheel = 0.99f, tips = 1.1f, tails = -0.85f;       // build_rope_tow.py; the skis from the boots
         constexpr glm::vec2 cord(1.72f, -0.80f), board(1.625f, 2.375f); // the cord's outer post; the notice from side to side
         for (f32 since = 0.0f; since < summit.ExitSeconds() + 1.0f; since += 0.02f)
@@ -906,7 +910,7 @@ namespace Kestrel::Tests
                 ASSERT_GT(glm::length(ski), wheel + 1.5f) << since << " s after letting go";
                 ASSERT_TRUE(ski.y < cord.y - 0.35f || ski.x > cord.x + 0.35f) << "in the cord " << since << " s after letting go, at x " << ski.x;
                 // The notice's post stands in the snow in the middle of its board.
-                ASSERT_GT(glm::distance(ski, glm::vec2(0.5f * (board.x + board.y), *summit.Notice)), 0.3f) << "a ski at the notice's post";
+                ASSERT_GT(glm::distance(ski, glm::vec2(0.5f * (board.x + board.y), *summit.Notice)), 0.4f) << "a ski at the notice's post";
             }
             // The board hangs at the height of the head.
             EXPECT_GT(glm::distance(glm::vec2(place.At.x, place.At.z), glm::vec2(std::clamp(place.At.x, board.x, board.y), *summit.Notice)), 0.4f) << "a shoulder in the notice";
@@ -995,6 +999,14 @@ namespace Kestrel::Tests
                                                   { return area.Contains(node + place.Offset); });
                 }
                 EXPECT_LE(inside, 4u) << (top ? "top" : "valley");
+                for (f32 at = 0.0f; top && at <= summit.Path.Length(); at += 0.1f)
+                {
+                    const auto place = summit.Path.At(at).At;
+                    const glm::vec2 world = node + place.x * glm::vec2(forward.y, -forward.x) + place.z * forward;
+                    EXPECT_TRUE(std::ranges::any_of(kept, [&](const LB::Area& area)
+                                                    { return area.Contains(world); }))
+                        << "somebody may wait on the way out, at " << place.x << ", " << place.z;
+                }
             }
             // The attendant is not in the way of the people it helps.
             EXPECT_GT(Flat(valley.Attendant, valley.Mark), 0.6f);

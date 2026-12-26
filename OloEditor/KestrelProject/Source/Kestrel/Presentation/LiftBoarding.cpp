@@ -790,15 +790,15 @@ namespace Kestrel::LiftBoarding
                 plan.Footprint = { -3.2f, -3.4f, 3.2f, 4.5f };
                 break;
             case Kind::RopeTow:
-                // Let go two metres before the notice, turn out in front of it and glide past it and the machine
-                // on the outside (#2284): between the notice and the wheel it looked too late.
+                // Let go well before the notice, turn out in front of it once the hand is open and glide past it
+                // to the machine's side (#2284): between the notice and the wheel it looked too late.
                 plan.Notice = -2.53f;
-                plan.Release = -4.55f;
+                plan.Release = -5.1f;
                 plan.Path.Add(Snow(g + 0.29f, plan.Release));
-                plan.Path.Add(Snow(g + 0.29f, -3.4f));
-                plan.Path.Add(Snow(g + 2.1f, -2.85f));
-                plan.Path.Add(Snow(g + 3.0f, 0.0f));
-                plan.Straight = 1.1f;
+                plan.Path.Add(Snow(g + 0.29f, -3.7f));
+                plan.Path.Add(Snow(g + 2.1f, -3.0f));
+                plan.Path.Add(Snow(g + 3.0f, -0.8f));
+                plan.Straight = 1.35f;
                 plan.Footprint = { -1.8f, -2.8f, 2.4f, 4.1f };
                 break;
             case Kind::Chair:

@@ -274,7 +274,7 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 | going to the carrier | 8 to 13 s before it: past the wheel (up a ramp or steps to a chair's deck) to a place beside the boarding mark, and onto the mark once the riders before have gone |
 | a missed seat (G-07) | the guest is beside the mark, its carrier goes by without it, and it waits there for the next one. An empty T-bar stays wound in, so it shows on the line too |
 | getting on | knees bent, looking back; the carrier comes up from behind and they meet at the rope's speed |
-| getting off | shortly before the notice of the station (T-bar, rope tow), so that the hand is open where the notice stands (`Summit::Notice`), or as soon as the deck is under the skis (chairs, which have no notice): up while they go straight on, then out to one side, at the rope tow two metres before the notice, in front of it and past the machine on the outside, on bent knees, slower, upright at the end, and over to its own place once the lift has handed it back |
+| getting off | shortly before the notice of the station (T-bar, rope tow), so that the hand is open where the notice stands (`Summit::Notice`), or as soon as the deck is under the skis (chairs, which have no notice): up while they go straight on, then out to one side, at the rope tow in front of the notice, well away from the wheel, on bent knees, slower, upright at the end, and over to its own place once the lift has handed it back |
 | the attendant | beside the mark; reaches for each carrier somebody boards, looks round otherwise |
 
 ### At the watch speed
@@ -309,7 +309,7 @@ renderer does not blend two clips of a member. The crowd bakes a clip for a body
 
 Beyond 400 m from the camera a guest stands in its place in the queue until its carrier has it; nothing else changes.
 
-`KestrelLiftFilm.*` in `Kestrel-Tests` (opt-in) films one station of one lift type at eye height, at the watch speed; `OLO_LIFT_FILM_OF=attendant` films who works there from close by, `OLO_LIFT_FILM_CLIP=20` only so many seconds, at 30 pictures a second. A film needs more than 20 GB of memory that can still be reserved.
+`KestrelLiftFilm.*` in `Kestrel-Tests` (opt-in) films one station of one lift type at eye height, at the watch speed; `OLO_LIFT_FILM_OF=attendant` films who works there from close by, `OLO_LIFT_FILM_CLIP=20` only so many seconds of the station, at 30 pictures a second. A film needs more than 20 GB of memory that can still be reserved.
 `KestrelRunFilm.*` (opt-in) films skiers of every ability on a gentle and a steep run: steep, flat, a bend, a junction
 and the end at the lift, and one skier from the top to the lift, from close, normal and far.
 `LiftVisualBenchmark.TwentyThousandGuestsAtBuiltStations` (opt-in) measures what all this costs. `LiftBoarding.*` and `KestrelLiftTool.*` check the motion by numbers.
