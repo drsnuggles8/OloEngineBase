@@ -1,0 +1,75 @@
+"""The measures of the gondola with cabins for eight of 1986 (#2353), in one place and without Blender: the kit builds from them, `draw_gondola_1986.py` draws
+the sheet of proportions from them, and Assets/Models/Lifts/Gondola1986/README.md tells the game about them. Metres, seconds; sources in
+docs/content/reference/gondola-1986.md.
+"""
+
+import math
+
+GAUGE = 5.20  # rope to rope: 4.2 m (1980), 4.5 m, 5.5 m (1981) for six seats, 6.1 m for eight in 2005
+HALF = GAUGE / 2
+ROPE_SPEED, SLOW = 5.0, 0.30  # on the line; past the platform
+HOURLY = 2400
+EVERY = 8 * 3600 / HOURLY  # seconds from cabin to cabin
+SPACING = ROPE_SPEED * EVERY
+
+# --- the cabin, in its own frame: the rope in the grip is the origin, it travels towards -Z, hangs on -X and opens on -X -------------------------------
+FOOT, TALL = -3.85, 2.05  # its lowest edge under the rope; foot to crown
+HX, HZ, CORNER = 1.00, 0.975, 0.24  # half its width (guests side by side) and length at the waist; the radius of its upright edges
+# How far the wall stands back from the waist, by height over the foot: tucked in below, leaning in above.
+PROFILE = ((0.00, 0.285), (0.05, 0.250), (0.30, 0.130), (0.52, 0.045), (0.72, 0.004), (0.86, 0.0), (1.15, 0.012), (1.45, 0.046), (1.70, 0.092), (1.95, 0.155), (2.05, 0.19))
+ENDS = 0.80  # the ends stand back less than the sides
+FLOOR, SEAT = 0.10, 0.54  # over the foot
+SILL, HEAD, EAVE = 0.80, 1.83, 1.94
+PLACES = (-0.69, -0.23, 0.23, 0.69)  # x of four guests on a bench; the other four look at them
+SEAT_FRONT, SEAT_BACK = 0.50, 0.90  # |z| of a bench
+LEAF, OPENED = 0.405, 0.385  # a door leaf's width, and how far it slides: 0.77 m clear
+PUSHED = 0.085  # and how far it comes out before it slides: past the fender
+SKI_TOP = 0.47  # the ski boxes' rim over the foot
+RAIL_OUT, RAIL_TOP, PLATE = 0.165, -0.022, 0.095  # the grip's rollers and friction plate, as on the fast chairlift
+
+# --- the station, in its own frame: the wheel's axis at z = 0, the line towards +Z (at the top: -Z) -----------------------------------------------------
+ROPE = 4.00  # over the ground
+PLATFORM = 0.12  # what guests stand on; the cabin's floor is 0.13 m higher
+TURN = -5.0  # the middle of the bend behind the wheel
+SLOW_TO = 4.0  # the chain's part ends here
+TYRES_TO = 14.4  # 5 to 0.3 m/s at 1.2 m/s2
+COUPLE_TO = 15.8
+GUIDE = 16.5
+HALL_BACK, HALL_FRONT, HALL_SIDE = -11.2, 5.2, 6.45  # the walls' outer faces
+EDGE = HALF + HX + 0.26  # where the platform begins
+WALL, PITCH = 5.65, 17.0  # the eaves, the roof's slope in degrees
+HOOD_SIDE = 3.62
+COLUMNS = (8.6, 14.7)  # under the hood; in the hall the wheel's and the bend's own
+
+TOWER_ROPE = 14.0
+
+
+def slowing() -> float:
+    return (ROPE_SPEED**2 - SLOW**2) / (2 * (TYRES_TO - SLOW_TO))
+
+
+def on_chain() -> float:
+    """Metres of the chain's way: both sides and the bend."""
+    return 2 * (SLOW_TO - TURN) + math.pi * HALF
+
+
+def inset(y: float) -> float:
+    """How far the cabin's side wall stands back from the waist at `y` over the foot: a smooth curve through PROFILE."""
+    p = PROFILE
+    if y <= p[0][0]:
+        return p[0][1]
+    for k in range(len(p) - 1):
+        (y0, v0), (y1, v1) = p[k], p[k + 1]
+        if y <= y1:
+            m0 = (v1 - p[max(0, k - 1)][1]) / (y1 - p[max(0, k - 1)][0])
+            m1 = (p[min(len(p) - 1, k + 2)][1] - v0) / (p[min(len(p) - 1, k + 2)][0] - y0)
+            d, t = y1 - y0, (y - y0) / (y1 - y0)
+            return v0 * (1 + 2 * t) * (1 - t) ** 2 + d * m0 * t * (1 - t) ** 2 + v1 * t * t * (3 - 2 * t) + d * m1 * t * t * (t - 1)
+    return p[-1][1]
+
+
+if __name__ == "__main__":
+    pitch = SLOW * EVERY
+    inner = 2 * (HALF - HX) * math.sin(pitch / HALF / 2)
+    print(f"a cabin every {EVERY:.1f} s, {SPACING:.0f} m apart on the rope, {pitch:.1f} m on the chain (cabin {2 * HZ:.2f} m; {inner:.2f} m between middles of the inner walls in the bend)")
+    print(f"slows by {slowing():.2f} m/s2 for {(ROPE_SPEED - SLOW) / slowing():.1f} s; {on_chain():.1f} m of chain in {on_chain() / SLOW:.0f} s, {on_chain() / pitch:.1f} cabins on it")
