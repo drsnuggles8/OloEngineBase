@@ -48,7 +48,7 @@ namespace Kestrel::Tests
         // What has no control on the screen to rest the pointer on: moving the camera, the keys that work in
         // every screen, and the operators' limit, which a lift's details spell out. The Keys page names them.
         const std::set<std::string, std::less<>> kPageOnly{ "Right mouse drag", "Mouse wheel", "Middle mouse drag", "W A S D / arrow keys, screen edge",
-                                                            "Q / E, Page Up / Page Down", "Home", "F3", "F5", "F8" };
+                                                            "Q / E, Page Up / Page Down", "Home", "F3", "F5", "F8", "F9" };
     } // namespace
 
     TEST(KestrelKeys, TheKeysPageNamesEachKeyOnce)

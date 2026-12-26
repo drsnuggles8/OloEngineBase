@@ -1,6 +1,6 @@
 # KESTREL economy definitions (issue #1751): pass products (E-03), loan
 # products (E-08, AUD-11) and daily demand / distress parameters (G-03, AUD-11).
-# Schemas: PassProduct v1, LoanProduct v1, EconomyModel v2,
+# Schemas: PassProduct v1, LoanProduct v1, EconomyModel v3,
 # OloEditor/KestrelProject/docs/validation/content-definitions.md.
 #
 # Money amounts are authored in whole 1950s currency units and scaled x100 into
@@ -66,17 +66,18 @@ Definitions:
   # Demand and distress model (G-03, AUD-11; EXP-05, EXP-07, EXP-10 proposals).
   - Type: EconomyModel
     Id: kestrel.economy.slice_1950s
-    SchemaVersion: 2
+    SchemaVersion: 3
     OperatorHourlyWage: 5
     Name: Slice Valley 1950s demand and distress
     BaseDailyCandidates: 480
-    SeasonPassCandidates: 36
+    SeasonPassCandidates: 12
     BeginnerSharePercent: 35
     IntermediateSharePercent: 40
     NoVisitUtility: 12
-    BaseVisitUtility: 18
+    BaseVisitUtility: 2
     MatchedTerrainUtility: 10
-    CapacityReferenceRidersPerHour: 600
+    # A small tow is a small attraction (#2293): the full points need three of them.
+    CapacityReferenceRidersPerHour: 1800
     CapacityUtilityMax: 16
     DailyNoisePoints: 2
     SatisfiedReturnThreshold: 650
@@ -94,8 +95,8 @@ Definitions:
     RainTemperatureCelsius: 2.0
     BadWeatherPenalty: 10
     ClearWeatherBonus: 5
-    WeekdayDemandBp: 7500
-    FridayDemandBp: 10000
+    WeekdayDemandBp: 10000
+    FridayDemandBp: 11500
     SaturdayDemandBp: 16500
     SundayDemandBp: 15000
     EarlySeasonDemandBp: 8500
@@ -105,3 +106,12 @@ Definitions:
     IlliquidityCashThreshold: 2000
     SoftDistressCreditLimit: 15000
     DistressGraceMonths: 2
+    # Word of mouth (#2293). The share of the region that thinks of coming moves by one
+    # WordOfMouthDays-th a day towards what the day's guests tell: everybody at
+    # WordGoodSatisfaction (0 to 1000), KnownLeastBasisPoints at WordPoorSatisfaction. Fewer
+    # than WordOfMouthGuests guests tell fewer people.
+    KnownLeastBasisPoints: 1500
+    WordPoorSatisfaction: 200
+    WordGoodSatisfaction: 700
+    WordOfMouthDays: 20
+    WordOfMouthGuests: 50

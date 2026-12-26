@@ -87,6 +87,29 @@ namespace Kestrel::Economy
         [[nodiscard]] auto operator==(const BusinessDay&) const -> bool = default;
     };
 
+    // About how many guests to expect on a day: nothing when nobody can come.
+    struct GuestForecast
+    {
+        u64 Low = 0;
+        u64 High = 0;
+
+        [[nodiscard]] auto operator==(const GuestForecast&) const -> bool = default;
+    };
+
+    // What the player can plan by (#2293): tomorrow, the next Saturday, and how many guests
+    // the open lifts keep moving in a day without a long queue.
+    struct Outlook
+    {
+        GuestForecast Tomorrow;
+        GuestForecast Saturday;
+        u64 GuestsADay = 0;
+        // The lift with the longest average wait today, once that is more than guests put up with.
+        u64 BottleneckLift = 0;
+        u32 BottleneckWaitSeconds = 0;
+
+        [[nodiscard]] auto operator==(const Outlook&) const -> bool = default;
+    };
+
     // A little over one financial year of days is kept.
     inline constexpr i32 kMaxBusinessDays = 400;
     inline constexpr u64 kNoBusinessDay = ~0ull;
@@ -147,10 +170,25 @@ namespace Kestrel
         OLO_SERIALIZE(Clamp, Min = 0, Max = 100000)
         u32 MarketPercent = 100;
 
+        // The share of that market which has heard enough good of the resort to think of
+        // coming (#2293). A scene says how known its resort is at the start, a new one little.
+        // From then on what each day's guests tell at home moves it.
+        OLO_PROPERTY()
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 10000)
+        u32 KnownBasisPoints = 10'000;
+
         // ── Authoritative runtime state (saved & digested) ──────────────────
 
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<Economy::PassPriceRecord> Passes;
+
+        // What the last day's guests told: the share KnownBasisPoints is on its way to, and how
+        // far it went that midnight.
+        OLO_SERIALIZE(Skip)
+        u32 ToldBasisPoints = 0;
+
+        OLO_SERIALIZE(Skip)
+        i32 KnownChange = 0;
 
         OLO_SERIALIZE(Skip)
         u64 NextLoanId = 1;
@@ -293,6 +331,17 @@ namespace Kestrel
 
         OLO_SERIALIZE(Skip)
         Guests::RoutingCache Routing;
+
+        // The outlook, with the tables of the morning it is read at, and what it was read
+        // from: worked out again every hour and when something it reads changes.
+        OLO_SERIALIZE(Skip)
+        Economy::Outlook Ahead;
+
+        OLO_SERIALIZE(Skip)
+        Guests::RoutingCache AheadRouting;
+
+        OLO_SERIALIZE(Skip)
+        std::array<u64, 7> AheadKey{ ~0ull, ~0ull, ~0ull, ~0ull, ~0ull, ~0ull, ~0ull };
 
         OLO_SERIALIZE(Skip)
         u64 Revision = 0;

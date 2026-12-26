@@ -264,16 +264,19 @@ namespace Kestrel.UI
                 {
                     if (!m_Construction.Snow.HasOpenRun(row))
                         continue;
-                    IReadOnlyList<ResortProblem> about = About(row.Id);
-                    if (ProblemList.IsCutOff(about))
-                        continue;
-                    if (!ProblemList.IsHeld(about) && !ProblemList.IsWayHeld(about))
-                        return FirstRun.Open;
-                    best = FirstRun.Held;
+                    FirstRun run = StateOf(About(row.Id));
+                    if (run == FirstRun.Open)
+                        return run;
+                    if (run > best)
+                        best = run;
                 }
                 return best;
             }
         }
+
+        /// <summary>What keeps guests off a run that has its snow.</summary>
+        internal static FirstRun StateOf(IReadOnlyList<ResortProblem> about) =>
+            ProblemList.IsCutOff(about) ? FirstRun.Snow : ProblemList.IsHeld(about) ? FirstRun.Held : ProblemList.IsWayHeld(about) ? FirstRun.WayHeld : FirstRun.Open;
         /// <summary>The book the construction site publishes, once the funds have been read.</summary>
         internal (ulong Resort, ulong Owner)? Book => m_Book;
 

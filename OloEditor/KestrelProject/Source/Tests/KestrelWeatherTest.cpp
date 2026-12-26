@@ -22,6 +22,7 @@
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Renderer/AtmosphereSky.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Scene/ScenePresentationOverride.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/Terrain/Import/ElevationImport.h"
@@ -282,7 +283,7 @@ namespace Kestrel::Tests
         ASSERT_NE(weather, nullptr);
         ASSERT_EQ(weather->DayStart, target);
         const auto digest = StateDigest::Compute(*m_Scene).ToString();
-        EXPECT_EQ(digest, "kestrel-state-v29@7318826925e8a99f:f762f421d484cd12");
+        EXPECT_EQ(digest, "kestrel-state-v31@eb549e539ba7fc77:3b7f271490018ab8");
         RecordProperty("weather_digest", digest);
     }
 
@@ -493,9 +494,38 @@ namespace Kestrel::Tests
         const f32 worldWind = m_Scene->GetWindSettings().Speed;
         const f32 worldGust = m_Scene->GetWindSettings().GustStrength;
         const f32 worldTurbulence = m_Scene->GetWindSettings().TurbulenceIntensity;
-        EXPECT_FLOAT_EQ(worldGust, director.m_PresetRain.WindGustStrength);
+        // The drawn wind is the simulated one (#2094): what a lift reads on the
+        // valley floor is what the trees there bend to, gusts included.
+        const auto frame = GeoReference::Find(*m_Scene);
+        ASSERT_TRUE(frame);
+        glm::vec3 valleyFloor = m_Scene->AbsoluteToRebased(glm::vec3(0.0f));
+        valleyFloor.y = frame->AltitudeToWorldY(Weather::kValleyFloorMetres);
+        const auto valleyWind = Weather::WindAt(*m_Scene, valleyFloor);
+        ASSERT_TRUE(valleyWind);
+        const auto drawn = m_Scene->GetWindField();
+        EXPECT_NEAR(drawn.Speed, valleyWind->Speed, 1e-4f);
+        EXPECT_NEAR(drawn.PeakSpeed(), valleyWind->Gust, 1e-3f);
+        EXPECT_GT(drawn.PeakSpeed(), 2.0f * drawn.Speed);
+        EXPECT_NEAR(glm::dot(glm::vec2(drawn.Direction.x, drawn.Direction.z), valleyWind->Direction), 1.0f, 1e-4f);
+        const auto ridgeWind = Weather::WindAt(*m_Scene, { valleyFloor.x, valleyFloor.y + 1000.0f, valleyFloor.z });
+        ASSERT_TRUE(ridgeWind);
+        EXPECT_GT(ridgeWind->Gust, valleyWind->Gust) << "a lift high up asks for its own wind";
         EXPECT_FLOAT_EQ(worldTurbulence, director.m_PresetRain.WindTurbulence);
         const auto beforeCameraMove = StateDigest::Compute(*m_Scene);
+        {
+            // Picture mode's camera looks where the game's camera looks next (#2183). What the
+            // director shows is in a save, so a picture must not change it.
+            RunFrames(1, 0.0f);
+            const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+            ScenePresentationOverride picture;
+            picture.Position = { 900.0f, 900.0f, 1.0f };
+            picture.Orientation = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+            ASSERT_TRUE(m_Scene->SetPresentationOverride(picture));
+            RunFrames(2, 0.0f);
+            EXPECT_EQ(director.m_TargetState, WeatherStateId::Rain);
+            ASSERT_TRUE(m_Scene->SetPresentationOverride(std::nullopt));
+            EXPECT_EQ(SaveGameSerializer::CaptureSceneState(*m_Scene), saved);
+        }
         transform.Translation = { 900.0f, 900.0f, 1.0f };
         RunFrames(2, 0.0f);
         EXPECT_EQ(director.m_TargetState, WeatherStateId::Snow);

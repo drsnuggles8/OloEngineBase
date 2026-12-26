@@ -353,7 +353,7 @@ Entities:
           UseAuthoredMesh: true
           MeshViewDistance: 120
           MeshFadeStartDistance: 85
-          WindStrength: 0.12
+          WindStrength: 2.1
           WindStiffness: 0.85
           BaseColor: [0.64, 0.84, 0.70]
           Roughness: 1.0
@@ -400,7 +400,7 @@ Entities:
           UseAuthoredMesh: true
           MeshViewDistance: 120
           MeshFadeStartDistance: 85
-          WindStrength: 0.12
+          WindStrength: 2.625
           WindStiffness: 0.85
           BaseColor: [0.64, 0.84, 0.70]
           Roughness: 1.0
@@ -447,7 +447,7 @@ Entities:
           UseAuthoredMesh: true
           MeshViewDistance: 120
           MeshFadeStartDistance: 85
-          WindStrength: 0.12
+          WindStrength: 0.875
           WindStiffness: 0.85
           BaseColor: [0.64, 0.84, 0.70]
           Roughness: 1.0
@@ -494,7 +494,7 @@ Entities:
           UseAuthoredMesh: true
           MeshViewDistance: 120
           MeshFadeStartDistance: 85
-          WindStrength: 0.12
+          WindStrength: 0.875
           WindStiffness: 0.85
           BaseColor: [0.64, 0.84, 0.70]
           Roughness: 1.0
@@ -721,6 +721,7 @@ Entities:
       Tag: Resort Economy
     KestrelEconomyComponent:
       DistressSetting: 1
+      KnownBasisPoints: 6000
   - Entity: 173000000000004
     TagComponent:
       Tag: Sun

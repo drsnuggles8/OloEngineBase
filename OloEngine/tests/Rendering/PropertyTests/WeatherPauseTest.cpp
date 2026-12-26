@@ -157,6 +157,12 @@ namespace OloEngine::Tests
             EXPECT_FLOAT_EQ(paused.FogTime, held.FogTime);
             EXPECT_FLOAT_EQ(paused.WindTime, held.WindTime);
             EXPECT_FLOAT_EQ(GetScene().GetLastAnimationTime(), trees) << "what sways in the wind stands too";
+            // The one wind of the frame (#2094): what the shaders and a game's cables read.
+            const auto published = WindSystem::GetGPUData();
+            EXPECT_GT(published.TimeAndFlags.y, 0.5f) << "it stands, it is not switched off";
+            EXPECT_FLOAT_EQ(published.TimeAndFlags.x, trees);
+            EXPECT_FLOAT_EQ(published.TimeAndFlags.w, trees) << "nothing that stands has a velocity";
+            EXPECT_FLOAT_EQ(GetScene().GetWindField().Time, trees);
             GetScene().SetPaused(false);
             GetScene().SetWeatherPaused(false);
             Frames(1);
@@ -201,13 +207,11 @@ namespace OloEngine::Tests
             params.DragCoefficient = settings.DragCoefficient;
             RunInFrame([&]()
                        {
-                WindSystem::Update(wind, middle, Timestep(kFrame));
-                WindSystem::BindWindTexture();
+                WindSystem::Update(wind, middle, kFrame, 0.0f);
                 for (u32 i = 0; i < 160; ++i)
                     system.Simulate(params); });
             buffer->GetData(particles.data(), static_cast<u32>(particles.size() * sizeof(GPUParticle)), 0);
             const f32 expected = PrecipitationEmitter::SteadyVelocity(settings, wind.Direction, wind.Speed).x;
-            // The field blows 0.6 to 1.4 times as hard from its bottom to its top.
             EXPECT_NEAR(particles[0].VelocityMaxLifetime.x, expected, 0.15f * expected) << "limit " << limit;
         }
     }

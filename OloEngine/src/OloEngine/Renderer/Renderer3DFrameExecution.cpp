@@ -534,6 +534,7 @@ namespace OloEngine
         s_Data.View.PrevViewProjectionMatrix = s_Data.View.ViewProjectionMatrix;
         s_Data.View.PrevJitterUV = s_Data.View.CurrJitterUV;
         s_Data.View.PreviousViewPos = s_Data.View.ViewPos;
+        s_Data.View.PreviousPixelsPerMetre = GetViewPixelsPerMetre();
         s_Data.View.HasPreviousViewPosition = true;
         // The culling camera's own history rotates only while unfrozen, so it
         // keeps describing the pyramid GenerateOcclusionHZB() last produced
