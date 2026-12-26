@@ -8,17 +8,23 @@
 
 namespace Kestrel::WinterNumber
 {
-    u64 Offer(const std::function<u32()>& roll, const std::function<bool(u64)>& isGood)
+    Offered Offer(const std::function<u32()>& roll, const std::function<bool(u64)>& isGood)
     {
         u64 number = 0;
         for (u32 i = 0; i < kMostRolls; ++i)
         {
             number = 1 + roll() % kLargestOffered;
             if (isGood(number))
-                return number;
+                return { number, true };
         }
         OLO_CORE_WARN("[Kestrel] No good first winter among {} random numbers; winter {} is offered as it is", kMostRolls, number);
-        return number;
+        return { number, false };
+    }
+
+    std::string_view Describe(bool good)
+    {
+        return good ? "The offered number starts with a snowy winter, any other is left to chance. The same number always brings the same weather."
+                    : "The same number always brings the same weather.";
     }
 
     std::optional<u64> Parse(std::string_view typed)
