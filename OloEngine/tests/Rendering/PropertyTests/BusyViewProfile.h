@@ -106,11 +106,15 @@ namespace OloEngine::Tests::BusyView
             {
                 const auto slot = static_cast<FoliageGPUCuller::ViewSlot>(FoliageGPUCuller::ShadowSlot(i));
                 const auto count = trees.m_Renderer->GetLayerCount();
+                FoliageGPUCuller::Readback view;
+                const bool read = trees.m_Renderer->ReadbackCull(slot, view);
                 for (u32 layer = 0; layer < count; ++layer)
                 {
-                    FoliageGPUCuller::Readback rows;
-                    if (trees.m_Renderer->ReadbackCull(layer, slot, rows))
-                        layers.push_back({ { "layer", layer }, { "cards", rows.Submitted }, { "meshes", rows.MeshSubmitted } });
+                    if (read)
+                        layers.push_back({ { "layer", layer },
+                                           { "cards", view.CountOf(layer, FoliageGPUCuller::Level::Picture) },
+                                           { "meshes", view.CountOf(layer, FoliageGPUCuller::Level::Near) +
+                                                           view.CountOf(layer, FoliageGPUCuller::Level::Middle) } });
                     else
                         layers.push_back(nullptr);
                 }

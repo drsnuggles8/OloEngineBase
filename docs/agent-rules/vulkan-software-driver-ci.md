@@ -110,9 +110,17 @@ terrain-shadow suites joined it (#1724) they took ~65 of the step's 90 minutes (
 and the job hit GitHub's 6-hour limit with cases unrun. They moved to the hardware-only ctest entry
 `OloEngine-Tests_VulkanSceneHeavy`, beside `OloEngine-Tests_VulkanPipelineColdSession`. Before adding a
 scene suite to the filter, time it on lavapipe; a suite measured in minutes goes to that entry.
-The scene suite runs in two jobs (#1905): `scripts/vulkan_scene_shards.py` gives each whole suites,
+The scene suite runs in several jobs (#1905): `scripts/vulkan_scene_shards.py` gives each whole suites,
 balanced by the measured seconds in `OloEngine/tests/vulkan_scene_weights.json`, and each job's gate
-checks it listed exactly its own share. A new scene suite gets a weight there.
+checks it listed exactly its own share. **The number of jobs is the length of the `shard` list in
+`vulkan-software.yml` and is written nowhere else.** Add one when a shard's printed estimate passes
+about 24 minutes: the slowest hosted runner seen takes 2.5 times the estimate.
+**A new scene suite gets a weight in the PR that adds it.** Without one the gate fails and names the
+suite and the line to add, from the time it just measured. A weight is seconds on a median hosted
+runner, so never copy a job log's raw seconds: runners differ 5x, and one listed at 269 s took 3,100
+(the 2026-12-25 nightly), because it was timed on a dev box beside two light suites.
+A case that always skips on Vulkan cannot be on the list either: the gate requires every listed case
+to run, so give a path-specific case its own suite with only that path (`DeferredOnly/...`).
 
 The single-view foliage stress test also runs there. It captures two six-frame sequences per
 round, with 40 rounds in each of nine arms. On
