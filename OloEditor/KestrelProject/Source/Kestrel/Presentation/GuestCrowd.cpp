@@ -438,17 +438,23 @@ namespace Kestrel::GuestCrowd
                                                : std::span(found->second.Areas.GetData(), static_cast<sizet>(found->second.Areas.Num()));
         }
 
-        // By a station: where a guest who skis there stops, short of everything built and of the queue, on the side it
-        // comes from (#2377). Nothing by a plain node.
-        [[nodiscard]] std::optional<glm::vec2> StopBefore(const ProxyWorld& world, u64 node, glm::vec2 look)
+        // By a station: where people who ski there stop, short of everything built and of the queue, on the side they
+        // come from (#2377). Nothing by a plain node. A guest of its own stops a little beside the others.
+        [[nodiscard]] std::optional<glm::vec2> StopBefore(const ProxyWorld& world, u64 node, std::optional<u64> guest = std::nullopt)
         {
+            const auto place = world.Places.find(node);
             const auto at = world.Nodes.find(node);
-            const auto areas = AreasBy(world, node);
-            if (at == world.Nodes.end() || areas.empty())
+            if (place == world.Places.end() || !place->second.Stop || at == world.Nodes.end())
                 return std::nullopt;
-            const auto known = world.Aside.find(node);
-            const glm::vec2& forward = areas.front().Forward;
-            return LiftBoarding::StopBefore(areas, { at->second.x, at->second.z }, known == world.Aside.end() ? glm::vec2(forward.y, -forward.x) : known->second, look);
+            const glm::vec2 stop = *place->second.Stop;
+            if (!guest)
+                return stop;
+            const glm::vec2 out = stop - glm::vec2(at->second.x, at->second.z);
+            const glm::vec2 away = glm::length(out) > 1e-3f ? glm::normalize(out) : glm::vec2(0.0f, 1.0f);
+            const glm::vec2 own = stop + 3.0f * (Unit(*guest, 16) - 0.5f) * glm::vec2(away.y, -away.x) + 2.0f * Unit(*guest, 17) * away;
+            const bool clear = std::ranges::none_of(AreasBy(world, node), [&](const LiftBoarding::Area& area)
+                                                    { return area.Contains(own) || (!area.Contains(stop) && area.Crosses(stop, own)); });
+            return clear ? own : stop;
         }
 
         [[nodiscard]] std::optional<Stand> StandBeside(const ProxyWorld& world, u64 node, u64 guest)
@@ -458,7 +464,9 @@ namespace Kestrel::GuestCrowd
                 return std::nullopt;
             const glm::vec3& centre = at->second;
             // In sight of where people stop there: nobody has to go through anything to get to it.
-            const auto place = LiftBoarding::PlaceBeside(guest, { centre.x, centre.z }, AreasBy(world, node), StopBefore(world, node, glm::vec2(0.5f, 0.0f)));
+            const auto stop = StopBefore(world, node), own = StopBefore(world, node, guest);
+            const std::array comes{ stop.value_or(glm::vec2(0.0f)), own.value_or(glm::vec2(0.0f)) };
+            const auto place = LiftBoarding::PlaceBeside(guest, { centre.x, centre.z }, AreasBy(world, node), stop && own ? std::span<const glm::vec2>(comes) : std::span<const glm::vec2>{});
             Stand stand{ centre + glm::vec3(place.Offset.x, 0.0f, place.Offset.y), place.Yaw };
             const SnowField snow = SnowBy(world, node);
             stand.Position.y = snow.Height(stand.Position);
@@ -658,7 +666,7 @@ namespace Kestrel::GuestCrowd
             const auto at = world.Nodes.find(node);
             if (at == world.Nodes.end())
                 return stand;
-            if (const auto stop = StopBefore(world, node, { Unit(guest, 16), Unit(guest, 17) }))
+            if (const auto stop = StopBefore(world, node, guest))
             {
                 Stand edge{ { stop->x, 0.0f, stop->y }, stand.Yaw };
                 const glm::vec3 on = stand.Position - edge.Position;
@@ -1445,7 +1453,7 @@ namespace Kestrel::GuestCrowd
                     if (!line.From)
                     {
                         line.From = StandBeside(world, path.From, guest.Id);
-                        if (line.From)
+                        if (line.From && passage.From != Came::Walked)
                             line.From = WithinReach(world, path.From, guest.Id, *line.From);
                     }
                 }
@@ -2479,18 +2487,34 @@ namespace Kestrel::GuestCrowd
                     }
                     world.Lifts.emplace(lift.Id, std::move(line));
                 }
-                // What people on foot go round there, and where their way ends.
+                // Where people stop there. What those on foot go round, and where their way ends.
+                for (auto& [node, place] : world.Places)
+                {
+                    const auto at = world.Nodes.find(node);
+                    if (at == world.Nodes.end() || place.Areas.IsEmpty())
+                        continue;
+                    const auto known = world.Aside.find(node);
+                    const glm::vec2 forward = place.Areas[0].Forward;
+                    place.Stop = LiftBoarding::StopBefore(AreasBy(world, node), { at->second.x, at->second.z }, known == world.Aside.end() ? glm::vec2(forward.y, -forward.x) : known->second,
+                                                          glm::vec2(0.5f, 0.0f));
+                }
                 world.Valley.Stations.clear();
                 for (const auto& [id, line] : world.Lifts)
                 {
-                    const auto stop = StopBefore(world, line.From, glm::vec2(0.5f, 0.0f));
+                    const auto stop = StopBefore(world, line.From);
+                    const glm::vec2 at(line.Bottom.x, line.Bottom.z), up(line.Top.x - line.Bottom.x, line.Top.z - line.Bottom.z);
                     if (!stop)
                         continue;
+                    // Two lifts can begin at one place.
+                    auto station = std::ranges::find_if(world.Valley.Stations, [&](const auto& other)
+                                                        { return glm::distance(other.At, at) < 0.1f; });
+                    if (station == world.Valley.Stations.end())
+                    {
+                        world.Valley.Stations.push_back({ at, *stop, {} });
+                        station = std::prev(world.Valley.Stations.end());
+                    }
                     const auto drawn = BuiltLine(world, id);
-                    auto& station = world.Valley.Stations.emplace_back();
-                    station.At = { line.Bottom.x, line.Bottom.z };
-                    station.Stop = *stop;
-                    LiftBoarding::AddSolids(drawn ? drawn->Bottom : line.Queue, station.At, AreasBy(world, line.From).front().Forward, station.Solids);
+                    LiftBoarding::AddSolids(drawn ? drawn->Bottom : line.Queue, at, glm::length(up) > 1e-3f ? glm::normalize(up) : glm::vec2(0.0f, 1.0f), station->Solids);
                 }
                 world.Valley.WaysKey = ~0ull;
                 // Where a run ends, guests also set off who came by it.
@@ -2794,6 +2818,16 @@ namespace Kestrel::GuestCrowd
                     from += clear ? static_cast<f64>(LiftBoarding::kSettleSeconds) : byRun ? takes
                                                                                            : 0.0;
                     until -= takes;
+                }
+                else if (world.Watching && !clear && StopBefore(world, guest.Where) && passage.From != LookAhead::Came::Lift && passage.From != LookAhead::Came::Other &&
+                         passage.From != LookAhead::Came::Walked)
+                {
+                    // No time to go anywhere: it stays where its run ended, and goes on from there.
+                    const Stand edge = WithinReach(world, guest.Where, guest.Id, *stand);
+                    Standing(edge.Position, edge.Yaw, animation, guest.Id, out);
+                    OnSnow(SnowBy(world, guest.Where).Normal(out.Position), out);
+                    PassTheTime(guest, world, now, animation, from, until, out);
+                    return true;
                 }
                 Standing(stand->Position, stand->Yaw, animation, guest.Id, out);
                 OnSnow(SnowBy(world, guest.Where).Normal(out.Position), out);

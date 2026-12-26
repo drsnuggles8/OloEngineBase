@@ -118,6 +118,7 @@ namespace Kestrel::GuestCrowd
     struct Surroundings
     {
         OloEngine::TArray<LiftBoarding::Area> Areas; // ground kept free: stations, queues, tracks
+        std::optional<glm::vec2> Stop;               // where people who ski there stop before it (#2377)
         u64 Record = 0;                              // a built line whose station's snow they stand on, or 0
         i32 End = 0;                                 // that station: 0 the valley's, 1 the top one
         // Everybody who sets off from here came up that one lift, so a guest who

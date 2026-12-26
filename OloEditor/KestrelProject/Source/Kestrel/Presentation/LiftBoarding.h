@@ -331,13 +331,13 @@ namespace Kestrel::LiftBoarding
     [[nodiscard]] Way WayToQueue(const Valley& plan, glm::vec2 from, glm::vec2 to);
 
     // A guest's own place by a node: the same whenever it is asked for, and
-    // clear of `areas`. Yaw is a world heading. With `from`, which they come from, nothing lies between the two.
+    // clear of `areas`. Yaw is a world heading. Nothing lies between it and any of the points in `from`, which people come from.
     struct Place
     {
         glm::vec2 Offset{ 0.0f };
         f32 Yaw = 0.0f;
     };
-    [[nodiscard]] Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas, std::optional<glm::vec2> from = std::nullopt);
+    [[nodiscard]] Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas, std::span<const glm::vec2> from = {});
 
     // ── Small helpers the mapping shares ────────────────────────────────────
 

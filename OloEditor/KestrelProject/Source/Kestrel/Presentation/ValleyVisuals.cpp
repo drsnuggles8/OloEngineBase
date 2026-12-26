@@ -1860,10 +1860,13 @@ namespace Kestrel::ValleyVisuals
         const f32 aside = 2.0f * kAbreast * (Unit(guest.Id, 47) - 0.5f);
         const auto place = [&](f32 along)
         {
+            // Side by side there too, not all over one point.
+            const auto atEnd = [&](f32 end)
+            { return track.At(end).Position + LeftOf(track.At(end).Forward) * (0.6f * aside); };
             if (from && along < before)
-                return glm::mix(from->Position, track.Points[0], along / before);
+                return glm::mix(from->Position, atEnd(0.0f), along / before);
             if (to && along > length - after)
-                return glm::mix(to->Position, track.Points.Last(), (length - along) / after);
+                return glm::mix(to->Position, atEnd(track.Length()), (length - along) / after);
             const f32 walked = along - before, whole = track.Length();
             const auto at = track.At(walked);
             // Nobody walks a straight line, and no two the same one.
@@ -1876,7 +1879,7 @@ namespace Kestrel::ValleyVisuals
             const glm::vec3 level(runs.x, 0.0f, runs.z);
             const glm::vec3 left = LeftOf(glm::length(level) > 1e-3f ? glm::normalize(level) : at.Forward);
             const f32 straight = std::min(before > 0.0f ? Ease(walked / 5.0f) : 1.0f, after > 0.0f ? Ease((whole - walked) / 5.0f) : 1.0f);
-            glm::vec3 point = at.Position + left * ((aside + strays) * door * straight);
+            glm::vec3 point = at.Position + left * (glm::mix(0.6f * aside, aside + strays, straight) * door);
             if (from && before <= 0.0f)
                 point = glm::mix(from->Position, point, Ease(along / join));
             if (to && after <= 0.0f)
