@@ -40,7 +40,7 @@ tiller. Axles lie along X, pivots are in the middle of the axle. The right side 
 
 ## Own design and what is reasoned
 
-No maker's form, badge or name (D-009). Proportions and way of building follow the photograph; ours are the face with its white panel and beam, the
+No maker's form, badge or name (D-009). Proportions and way of building follow the photograph; ours are the face with round lamps and upright fins in a white frame, the beam, the
 colours, the lettering, roof lamps, engine cover and deck, the blade with three parts. **Reasoned**, no source shows it: how the wheels hang, the number of teeth, what the cab holds.
 
 ## Rebuild

@@ -309,7 +309,8 @@ CAB_REAR = 0.70
 RUBBER_SEAL = [Leg((-0.0150, 0), (-0.0125, 0.0055), "rubber", (-1, 0.3), (-0.6, 0.8)), Leg((-0.0125, 0.0055), (-0.0045, 0.0080), "rubber", (-0.6, 0.8), (0.1, 1)), Leg((-0.0045, 0.0080), (0.0110, -0.0090), "rubber", (0.1, 1), (0.8, 0.6))]
 SEAL_AT = (-0.0150, 0.0110)
 DOOR = [(1.930, 1.015, 0.050), (0.850, 1.015, 0.050), (0.850, 2.285, 0.090), (1.690, 2.285, 0.120), (1.930, 1.700, 0.300)]
-FACE = (1.165, 1.490)  # the recess in the nose, from y to y
+FACE = (1.150, 1.505)  # the grille's mouth in the nose, from y to y
+LAMP = (0.845, 1.330, 0.112)  # the round headlamps outside it: x, y, radius
 
 
 def form(nose: bool = True) -> Field:
@@ -322,7 +323,7 @@ def form(nose: bool = True) -> Field:
         return Field(cab)
     front = Solid(
         top=Spline((0.6, 1.730), (1.6, 1.728), (2.0, 1.706), (2.2, 1.670), (2.42, 1.610)), waist=flat(1.30), base=flat(0.30), half=Spline((0.6, 1.040), (1.6, 1.090), (2.0, 1.166), (2.42, 1.160)),
-        front=Spline((0.9, 2.318), (1.2, 2.352), (1.5, 2.386), (1.62, 2.392), (1.75, 2.392)), back=flat(1.0), middle=1.75, side=26.0, up=16.0, down=16.0, nose=26.0, blend=0.030)
+        front=Spline((0.9, 2.376), (1.2, 2.386), (1.45, 2.376), (1.62, 2.352), (1.75, 2.325)), back=flat(1.0), middle=1.75, side=22.0, up=12.0, down=16.0, nose=20.0, blend=0.030)
     return Field(cab, front)
 
 
@@ -344,9 +345,10 @@ def skin() -> tuple[kit.BodyShell, Faces]:
     s.curve("door", s.side(DOOR), kit.GAP, *kit.GAP_AT)
     for name, (line, closed, inside) in openings(s).items():
         s.curve(name, line, RUBBER_SEAL, *SEAL_AT, closed=closed, inside=inside, chord=0.0011)
-    # The face: lamps and grille stand in a framed recess.
-    frame = [Leg((-0.0120, 0), (-0.0040, -0.0020), "paint", (0, 1), (0.5, 0.85)), Leg((-0.0040, -0.0020), (0, -0.0100), "paint", (0.5, 0.85), (1, 0.1)), Leg((0, -0.0100), (0.0060, -0.0620), "paint", (1, 0.05), (1, 0.05))]
-    s.curve("face", s.pane("front", *FACE, 1.050, 1.035, 0.035), frame, -0.0120, closed=False, inside=(0, 1.32, 2.4), chord=0.0010)
+    # The face, our own: a mouth that widens downwards in a rolled white frame, a round lamp to each side.
+    frame = [Leg((-0.0340, 0), (-0.0310, 0.0090), "second", (-1, 0.2), (-0.85, 0.5)), Leg((-0.0310, 0.0090), (-0.0200, 0.0160), "second", (-0.85, 0.5), (-0.1, 1)), Leg((-0.0200, 0.0160), (-0.0080, 0.0120), "second", (-0.1, 1), (0.6, 0.8)), Leg((-0.0080, 0.0120), (0, -0.0070), "second", (0.6, 0.8), (1, 0.15)), Leg((0, -0.0070), (0.003, -0.070), "black", (1, 0), (1, 0))]
+    s.curve("face", s.pane("front", *FACE, 0.600, 0.500, 0.075), frame, -0.0340, closed=False, inside=(0, 1.32, 2.4), chord=0.0009)
+    kit.lamp_hole(s, LAMP[:2], LAMP[2])
     s.curve("lid", s.lift("top", rounded([(0.0, 2.315), (0.900, 2.305, 0.050), (0.900, 2.105, 0.050), (0.0, 2.115)], closed=False)), kit.GAP, *kit.GAP_AT, closed=False, inside=(0, 1.7, 2.2), chord=0.0010)
     for view, at, token, out in (("side", (0.78, 1.40), "paint", 0), ("side", (1.40, 1.35), "paint", 0), ("top", (0.1, 1.35), "second", 0), ("top", (0.1, 2.21), "paint", 0), ("side", (1.30, 1.95), "glass", kit.GLASS_IN), ("front", (0.5, 2.03), "glass", kit.GLASS_IN), ("rear", (0.1, 2.0), "glass", kit.GLASS_IN)):
         s.seed(view, at, token, out)
@@ -421,29 +423,26 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     left, once = Faces(), Faces()
     # --- the face
     lo, hi = FACE
-    z = 2.302
-    once.extend(block((-1.06, (lo + hi) / 2, z - 0.010), (1.06, (lo + hi) / 2, z - 0.010), hi - lo + 0.04, 0.020, 0.002, "second"))
-    once.extend(kit.plate([(-0.555, lo + 0.040, z + 0.004), (0.555, lo + 0.040, z + 0.004), (0.555, hi - 0.040, z + 0.004), (-0.555, hi - 0.040, z + 0.004)], "mesh", (0, 0, 1)))
-    left.extend(box_lamp((0.790, (lo + hi) / 2, z + 0.030), 0.300, 0.200, 0.045))
-    for k in range(3):  # broad flat bars before the mesh, in a frame
-        y = lo + 0.103 + 0.061 * k
-        once.extend(bar((-0.585, y, z + 0.032), (0.585, y, z + 0.032), (0, 1, 0), 0.020, 0.020, "aluminium", 0.003))
-    for x in (0.0, 0.295, 0.590):
-        for side in ((1,) if x == 0 else (1, -1)):
-            once.extend(bar((side * x, lo + 0.045, z + 0.026), (side * x, hi - 0.040, z + 0.026), (1, 0, 0), 0.022, 0.026, "aluminium", 0.003))
-    for y in (lo + 0.042, hi - 0.037):
-        once.extend(bar((-0.601, y, z + 0.026), (0.601, y, z + 0.026), (0, 1, 0), 0.022, 0.030, "aluminium", 0.003))
+    z = 2.312
+    once.extend(kit.plate([(-0.640, lo - 0.02, z), (0.640, lo - 0.02, z), (0.640, hi + 0.02, z), (-0.640, hi + 0.02, z)], "mesh", (0, 0, 1)))
+    for k in range(15):  # upright fins before the mesh, held by one rail behind them
+        x = -0.525 + 0.075 * k
+        top = hi - 0.004 if abs(x) < 0.49 else hi - 0.004 - (abs(x) - 0.49) * 3.4
+        once.extend(bar((x, lo + 0.004, z + 0.044), (x, top, z + 0.044), (0, 0, 1), 0.046, 0.011, "aluminium", 0.0025))
+    once.extend(bar((-0.590, (lo + hi) / 2, z + 0.022), (0.590, (lo + hi) / 2, z + 0.022), (0, 1, 0), 0.030, 0.014, "black", 0.003))
+    p, m = s.place("front", *LAMP[:2])
+    left.extend(kit.headlamp(p - (0, 0, 0.018), (0.0, 0.0, 1.0), LAMP[2], stand=0.022, segments=40, painted=False))
     # --- a white beam under it, with a rubber strip, bent back at its ends
     x = np.linspace(-1.115, 1.115, 25)
-    q = np.stack([x, np.full(25, 1.040), 2.372 - 0.060 * (np.abs(x) / 1.115) ** 10], -1)
+    q = np.stack([x, np.full(25, 1.040), 2.394 - 0.060 * (np.abs(x) / 1.115) ** 10], -1)
     ahead = np.broadcast_to((0.0, 0.0, 1.0), q.shape)
     once.extend(kit.swept(q, ahead, (0, 1, 0), [(-0.040, -0.062), (0.022, -0.062), (0.034, -0.050), (0.034, 0.030), (0.022, 0.042), (-0.040, 0.042)], "second"))
     once.extend(kit.swept(q[1:-1], ahead[1:-1], (0, 1, 0), [(0.030, -0.030), (0.044, -0.022), (0.044, 0.002), (0.030, 0.010)], "rubber"))
     for xx in (0.62,):  # towing eyes
         left.extend(bar((xx, 0.935, 2.30), (xx, 0.935, 2.420), (0, 1, 0), 0.070, 0.026, "black", 0.006))
         left.extend(kit.turned((xx - 0.0145, 0.935, 2.395), (1, 0, 0), [("steel", [(0.022, 0.0), (0.022, 0.029), (0.0, 0.029)])], 12))
-    p, m = s.place("front", 0.0, 1.555)
-    once.extend(kit.badge(p, m, 0.024))
+    p, m = s.place("top", 0.0, 2.345)
+    once.extend(kit.badge(p, m, 0.022))
     # --- flank: indicator, handle, hinges, grab rail, the machine's name and number
     p, m = s.place("side", 2.215, 1.480)
     left.extend(kit.small_lamp(p, m, 0.040, "amber", stretch=(0.75, 1.5), stand=0.030, segments=20))
