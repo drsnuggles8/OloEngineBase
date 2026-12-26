@@ -103,8 +103,8 @@ namespace Kestrel::Tests
             { "13_Roof", { -17.0f, 14.0f, -18.0f }, { kRoad.x + 15.0f, 0.0f, kRoad.y + 12.0f }, true },
         };
 
-        // A level strip of asphalt with a ticket office and the car park beside it.
-        void BuildSealedGround(Scene& scene, EditorAssetManager& assets)
+        // A level strip of asphalt with a ticket office and the car park beside it, in winter both under snow.
+        void BuildSealedGround(Scene& scene, EditorAssetManager& assets, bool winter)
         {
             const auto at = [&](f32 x, f32 z)
             {
@@ -113,8 +113,8 @@ namespace Kestrel::Tests
                 return glm::vec3(kRoad.x + x, height.value_or(0.0f), kRoad.y + z);
             };
             const std::string buildings = "Assets/Models/Buildings/";
-            ASSERT_NO_FATAL_FAILURE(PlaceModel(scene, assets, buildings + "TicketOffice/TicketOffice.gltf", at(15.0f, 12.0f), 0.0f));
-            ASSERT_NO_FATAL_FAILURE(PlaceModel(scene, assets, buildings + "Parking/Parking.gltf", at(-24.0f, 6.0f), 0.0f));
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(scene, assets, buildings + (winter ? "TicketOffice/TicketOfficeSnow.gltf" : "TicketOffice/TicketOffice.gltf"), at(15.0f, 12.0f), 0.0f));
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(scene, assets, buildings + (winter ? "Parking/ParkingSnow.gltf" : "Parking/Parking.gltf"), at(-24.0f, 6.0f), 0.0f));
             auto road = scene.CreateEntity("Asphalt");
             auto& transform = road.GetComponent<TransformComponent>();
             transform.Translation = scene.AbsoluteToRebased(at(0.0f, 0.0f) + glm::vec3(0.0f, 0.1f, 0.0f));
@@ -245,7 +245,7 @@ namespace Kestrel::Tests
                     ASSERT_NO_FATAL_FAILURE(advance((day + later) * kDay));
                 const bool rain = days[later].front() == "Rain";
                 if (rain)
-                    ASSERT_NO_FATAL_FAILURE(BuildSealedGround(*scene, *device.Assets));
+                    ASSERT_NO_FATAL_FAILURE(BuildSealedGround(*scene, *device.Assets, day != 6));
                 const bool falls = rain || days[later].front() == "Snowfall";
                 const bool overcast = falls || days[later].front() == "Overcast";
                 auto& today = Weather::Find(*scene)->Today;
