@@ -32,9 +32,9 @@ def block(b: Builder, x: float, z: float, top: float, width: float, depth: float
     lift.cast(b, (x, (top - DEEP) / 2, z), (width, top + DEEP, depth), bevel)
 
 
-def fence(b: Builder, points, rng: random.Random, side: int = 1, snow: float = 0.0):
+def fence(b: Builder, points, rng: random.Random, side: int = 1, snow: float = 0.0, step: float = 0.060):
     """The queue's plank fence, on posts that reach as deep as the station does."""
-    plank_fence(b, points, rng, below=DEEP, side=side, snow=snow, planks=PLANKS, post=kit.GREY[0], iron="TrimJoinery:iron")
+    plank_fence(b, points, rng, below=DEEP, side=side, snow=snow, planks=PLANKS, post=kit.GREY[0], iron="TrimJoinery:iron", step=step)
 
 
 def anchor_bolts(b: Builder, x: float, y: float, z: float, wide: float, deep: float, size: float = 0.016):

@@ -1,0 +1,360 @@
+"""A whole surface or chair lift standing on a slope, for judging it beside a photograph (#2147). Blender on the processor; not the game.
+
+    blender -b --factory-startup --offline-mode -t 4 --python preview_line.py -- job.json
+
+job: {"lift": "Platter", "snow": false, "out": folder, "samples": 48, "size": [1600, 1000], "sun": [elevation, azimuth], "trees": 60,
+      "shots": [{"name": ..., "eye": [x, y, z], "target": [x, y, z], "fov": 30, "from": "valley" | "tower2" | "top", "sun": [e, a]}]}
+
+A shot's `from` names the part whose own frame its numbers are in (metres, +Y up, +Z up the line). Which parts a lift has, where its ropes run and how
+its carriers hang stands in LINES below; a new lift adds its entry.
+"""
+
+import json
+import math
+import random
+import sys
+from pathlib import Path
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kestrel_process import stay_in_background  # noqa: E402
+
+stay_in_background()
+MODELS = Path(__file__).resolve().parents[2] / "Assets" / "Models"
+job = json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text(encoding="utf-8"))
+SNOW = "Snow" if job.get("snow") else ""
+
+# Towers and stations along the line, the ropes through them in the stations' own frames (up: the riders' side, +X; back: the returning side), and the
+# carrier: `cut` is where it lengthens, `reach` the middle of what the rider sits against, both below the grip.
+FALL = math.radians(7.0)
+LINES = {
+    "Platter": {
+        "folder": "Lifts/Platter", "towers": [17.0, 44.0, 72.0], "top": 101.0, "gauge": 2.4, "up": 4.75, "back": 5.95,
+        "valley": 5.00, "tilt": FALL, "pulleys": {"up": (4.75, 0.46), "back": (1.24, 0.34)}, "summit": 5.20,
+        "carrier": "PlatterPole.gltf", "cut": 1.42, "out": 0.105, "reach": 3.72, "riders": [26.0, 37.5, 52.0, 63.0, 80.0], "empty": [9.0, 22.0, 35.0, 50.0, 65.0, 83.0, 94.0],
+    },
+}
+line = LINES[job["lift"]]
+SHOTS = job["shots"]
+
+
+def smooth(t):
+    t = np.clip(t, 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def noise(x, y, seed):
+    gx, gy = np.floor(x), np.floor(y)
+    fx, fy = x - gx, y - gy
+    fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+
+    def h(a, b):
+        v = np.sin(a * 127.1 + b * 311.7 + seed * 74.7) * 43758.5453
+        return (v - np.floor(v)) * 2 - 1
+
+    return (h(gx, gy) * (1 - fx) + h(gx + 1, gy) * fx) * (1 - fy) + (h(gx, gy + 1) * (1 - fx) + h(gx + 1, gy + 1) * fx) * fy
+
+
+def profile(z):
+    """The run under the line: level round the valley station, up to about 17 degrees, level again at the top."""
+    z = np.asarray(z, float)
+    top = line["top"]
+    a = np.clip(z - 8.0, 0.0, top - 16.0)
+    k = 0.30
+    return k * (np.sqrt(a * a + 40.0) - math.sqrt(40.0)) + 0.9 * np.sin(a / 11.0) * smooth(a / 25.0) * smooth((top - 22.0 - a) / 20.0) + 0.05 * np.clip(z - top + 8.0, 0, None)
+
+
+def level(x, z):
+    """The ground without its fine relief: the pads under towers and stations are level."""
+    x, z = np.asarray(x, float), np.asarray(z, float)
+    h = profile(z) + 0.85 * noise(x / 16.0, z / 19.0, 3) * smooth((np.abs(x) - 5.0) / 8.0) + 0.0012 * np.clip(np.abs(x) - 12, 0, None) ** 2
+    for at in line["towers"]:
+        near = smooth(1.0 - (np.hypot(x, (z - at)) - 1.3) / 3.0)
+        h = h * (1 - near) + profile(at) * near
+    return h
+
+
+def relief(x, z):
+    h = 0.028 * noise(x / 2.7, z / 2.7, 1) + 0.011 * noise(x / 0.71, z / 0.71, 2) + 0.004 * noise(x / 0.19, z / 0.19, 3)
+    rut = np.exp(-(((np.abs(x - line["gauge"] / 2 - 0.05 - 0.05 * np.sin(z * 0.7)) - 0.14) / 0.075) ** 4)) * smooth((z - 4.0) / 2.0) * smooth((line["top"] - 3.0 - z) / 2.0)
+    wide = np.exp(-(((x - line["gauge"] / 2) / 0.75) ** 4)) * smooth((z - 3.0) / 3.0) * smooth((line["top"] - 3.0 - z) / 3.0)
+    return h * (1 - 0.7 * wide) - 0.045 * wide - 0.03 * rut
+
+
+def engine(p):
+    return Vector((p[0], -p[2], p[1]))
+
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+
+
+def mesh_grid(name, xs, zs, height, material):
+    x, z = np.meshgrid(xs, zs)
+    h = height(x, z)
+    n, m = len(zs), len(xs)
+    index = np.arange(n * m).reshape(n, m)
+    quads = np.stack([index[:-1, :-1], index[1:, :-1], index[1:, 1:], index[:-1, 1:]], -1).reshape(-1, 4)
+    mesh = bpy.data.meshes.new(name)
+    mesh.vertices.add(n * m)
+    mesh.vertices.foreach_set("co", np.stack([x, -z, h], -1).astype(np.float32).ravel())
+    mesh.loops.add(quads.size)
+    mesh.loops.foreach_set("vertex_index", quads.astype(np.int32).ravel())
+    mesh.polygons.add(len(quads))
+    mesh.polygons.foreach_set("loop_start", np.arange(0, quads.size, 4, dtype=np.int32))
+    mesh.update(calc_edges=True)
+    mesh.shade_smooth()
+    mesh.materials.append(material)
+    scene.collection.objects.link(bpy.data.objects.new(name, mesh))
+
+
+def snow_material():
+    made = bpy.data.materials.new("ground snow")
+    made.use_nodes = True
+    nodes, links = made.node_tree.nodes, made.node_tree.links
+    s = nodes["Principled BSDF"]
+    s.inputs["Base Color"].default_value, s.inputs["Roughness"].default_value = (0.86, 0.885, 0.915, 1), 0.55
+    at, bump = nodes.new("ShaderNodeTexCoord"), nodes.new("ShaderNodeBump")
+    total = None
+    for scale, detail, gain in ((420, 2, 0.6), (60, 4, 1.0), (9, 4, 2.6)):
+        n, g = nodes.new("ShaderNodeTexNoise"), nodes.new("ShaderNodeMath")
+        n.inputs["Scale"].default_value, n.inputs["Detail"].default_value = scale, detail
+        g.operation, g.inputs[1].default_value, g.inputs[2].default_value = "MULTIPLY_ADD", gain, 0.0
+        links.new(at.outputs["Object"], n.inputs["Vector"])
+        links.new(n.outputs["Fac"], g.inputs[0])
+        if total:
+            links.new(total, g.inputs[2])
+        total = g.outputs[0]
+    bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = 0.6, 0.004
+    links.new(total, bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], s.inputs["Normal"])
+    return made
+
+
+white = snow_material()
+xs = np.concatenate([np.arange(-70, -9, 0.6), np.arange(-9, 9, 0.07), np.arange(9, 70.1, 0.6)])
+mesh_grid("near", xs, np.concatenate([np.arange(-60, -12, 0.6), np.arange(-12, line["top"] + 14, 0.09), np.arange(line["top"] + 14, line["top"] + 90, 0.8)]), lambda x, z: level(x, z) + relief(x, z), white)
+
+
+def mountains(x, z):
+    r = np.hypot(x, z - 40)
+    ridge = sum(a * (1 - np.abs(noise(x / s + 11, z / s - 7, k))) for k, (s, a) in enumerate(((620, 1.0), (260, 0.45), (110, 0.20), (45, 0.09), (19, 0.04))))
+    return -9.0 + profile(np.clip(z, -60, 180)) * np.exp(-((x / 260) ** 2)) + 330 * np.clip(ridge - 0.62, 0, None) * smooth((r - 170) / 900)
+
+
+rock = snow_material()
+nodes, links = rock.node_tree.nodes, rock.node_tree.links
+steep, ramp, geo = nodes.new("ShaderNodeSeparateXYZ"), nodes.new("ShaderNodeValToRGB"), nodes.new("ShaderNodeNewGeometry")
+ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = 0.70, 0.80
+ramp.color_ramp.elements[0].color, ramp.color_ramp.elements[1].color = (0.30, 0.34, 0.41, 1), (0.80, 0.84, 0.90, 1)
+links.new(geo.outputs["Normal"], steep.inputs[0])
+links.new(steep.outputs["Z"], ramp.inputs[0])
+links.new(ramp.outputs[0], nodes["Principled BSDF"].inputs["Base Color"])
+mesh_grid("far", np.arange(-1700, 1701, 9.0), np.arange(-1700, 1701, 9.0), lambda x, z: np.where((np.abs(x) < 60) & (z > -50) & (z < line["top"] + 80), -30.0, mountains(x, z)), rock)
+
+
+loaded = {}
+
+
+def model(path):
+    """A model's meshes, joined into (mesh, matrix) pairs in Blender's space; loaded once."""
+    if path not in loaded:
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=str(path))
+        new = [o for o in bpy.data.objects if o not in before]
+        loaded[path] = [(o.data, o.matrix_world.copy()) for o in new if o.type == "MESH"]
+        for o in new:
+            bpy.data.objects.remove(o)
+    return loaded[path]
+
+
+def put(path, place, meshes=None):
+    for mesh, own in meshes or model(path):
+        thing = bpy.data.objects.new(mesh.name, mesh)
+        scene.collection.objects.link(thing)
+        thing.matrix_world = place @ own
+
+
+def at(x, y, z, yaw=0.0):
+    return Matrix.Translation(engine((x, y, z))) @ Matrix.Rotation(yaw, 4, "Z")
+
+
+folder, name = MODELS / line["folder"], job["lift"]
+base = {"valley": (0.0, float(profile(0)), 0.0), "top": (0.0, float(profile(line["top"])), line["top"])}
+put(folder / f"{name}ValleyStation{SNOW}.gltf", at(*base["valley"]))
+put(folder / f"{name}TopStation{SNOW}.gltf", at(*base["top"]))
+for k, z in enumerate(line["towers"]):
+    base[f"tower{k}"] = (0.0, float(profile(z)), z)
+    put(folder / f"{name}Tower{SNOW}.gltf", at(*base[f"tower{k}"]))
+
+# --- the ropes ---------------------------------------------------------------------------------
+R, half = line["gauge"] / 2, line["gauge"] / 2
+
+
+def on_fall(z, up=0.0):
+    a = line["tilt"]
+    return base["valley"][1] + line["valley"] + up * math.cos(a) - z * math.sin(a), up * math.sin(a) + z * math.cos(a)
+
+
+def side_path(kind):
+    """(z, y) from the valley wheel to the top wheel on one side: round the station's pulley, over the towers, with a little slack in each span."""
+    where, r = line["pulleys"][kind]
+    points = [on_fall(0.0)[::-1], on_fall(where)[::-1]]
+    cy, cz = on_fall(where, r)
+    tops = [(z, base[f"tower{k}"][1] + line[kind]) for k, z in enumerate(line["towers"])] + [(line["top"], base["top"][1] + line["summit"])]
+    a = -line["tilt"]  # the rope's direction while it lies round the pulley's lower side
+    while a < math.atan2(tops[0][1] - points[-1][1], tops[0][0] - points[-1][0]):
+        a += 0.05
+        points.append((cz + r * math.sin(a), cy - r * math.cos(a)))
+    for z, y in tops:
+        z0, y0 = points[-1]
+        n = max(6, int((z - z0) / 1.0))
+        slack = 0.0045 * (z - z0) ** 2 / 8
+        points += [(z0 + (z - z0) * t, y0 + (y - y0) * t - slack * 4 * t * (1 - t)) for t in (np.arange(1, n + 1) / n)]
+    return np.array(points)
+
+
+paths = {kind: side_path(kind) for kind in ("up", "back")}
+
+
+def rope_at(kind, z):
+    p = paths[kind]
+    return float(np.interp(z, p[:, 0], p[:, 1]))
+
+
+a = line["tilt"]
+wheel = [(R * math.cos(t), *(lambda q: q)(on_fall(-R * math.sin(t)))) for t in np.linspace(0, math.pi, 40)]
+top_wheel = [(R * math.cos(t), base["top"][1] + line["summit"], line["top"] + R * math.sin(t)) for t in np.linspace(math.pi, 0, 40)]
+loop = [(half, y, z) for z, y in paths["up"][::-1]] + wheel + [(-half, y, z) for z, y in paths["back"]] + top_wheel
+curve = bpy.data.curves.new("rope", "CURVE")
+curve.dimensions, curve.bevel_depth, curve.bevel_resolution = "3D", 0.0105, 3
+spline = curve.splines.new("POLY")
+spline.points.add(len(loop) - 1)
+for point, p in zip(spline.points, loop):
+    point.co = (*engine(p), 1)
+steel = bpy.data.materials.new("rope steel")
+steel.use_nodes = True
+steel.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.055, 0.055, 0.06, 1)
+steel.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = 0.6
+steel.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.45
+curve.materials.append(steel)
+scene.collection.objects.link(bpy.data.objects.new("rope", curve))
+
+
+# --- carriers and riders -----------------------------------------------------------------------
+def longer(metres):
+    out = []
+    for mesh, own in model(folder / line["carrier"]):
+        twin = mesh.copy()
+        points = np.empty(len(twin.vertices) * 3, np.float32)
+        twin.vertices.foreach_get("co", points)
+        points = points.reshape(-1, 3)
+        up = np.array(own.to_3x3())[2, 2]
+        height = points[:, 2] * up
+        points[height < -line["cut"], 2] -= metres / up
+        twin.vertices.foreach_set("co", points.ravel())
+        twin.update()
+        out.append((twin, own))
+    return out
+
+
+for z in line["empty"]:
+    put(folder / line["carrier"], at(-half, rope_at("back", z), z, 0.0))
+people = [("LodenRust", 0.2), ("GarnetIvory", 0.5), ("LodenSand", 0.8), ("SlateGrey", 0.3), ("LodenGentian", 0.6)]
+known = {p.name[: -len("LOD0.gltf")] for p in (MODELS / "People").glob("*LOD0.gltf")}
+people = [(n if n in known else sorted(known)[k * 3 % len(known)], t) for k, (n, t) in enumerate(people)]
+for (who, moment), z in zip(people, line["riders"] if job.get("people", True) else []):
+    before, actions = set(bpy.data.objects), set(bpy.data.actions)
+    bpy.ops.import_scene.gltf(filepath=str(MODELS / "People" / f"{who}LOD0.gltf"))
+    new = [o for o in bpy.data.objects if o not in before]
+    rig = next(o for o in new if o.type == "ARMATURE")
+    action = next(q for q in bpy.data.actions if q not in actions and q.name.split("_")[0].split(".")[0] == job.get("clip", "TBar"))
+    rig.animation_data_clear()
+    rig.animation_data_create().action = action
+    if getattr(action, "slots", None):
+        rig.animation_data.action_slot = action.slots[0]
+    scene.frame_set(int(action.frame_range[0] + moment * (action.frame_range[1] - action.frame_range[0])))
+    bpy.context.view_layer.update()
+    graph = bpy.context.evaluated_depsgraph_get()
+    shapes = [(bpy.data.meshes.new_from_object(o.evaluated_get(graph)), o.matrix_world.copy()) for o in new if o.type == "MESH" and not o.name.startswith("Icosphere")]
+    for o in new:
+        bpy.data.objects.remove(o)
+    rise = float(level(half, z + 0.8) - level(half, z - 0.8)) / 1.6
+    tilt = math.atan(rise)
+    foot = float(level(half, z)) - 0.045
+    put(None, at(half + line["out"], foot, z) @ Matrix.Rotation(-tilt, 4, "X").inverted(), shapes)
+    # The pole goes from the rope ahead of the rider to behind the thighs; its spring gives until it does.
+    seat = (foot + 0.66, z - 0.15)
+    ahead = 2.35
+    grip = (rope_at("up", z + ahead), z + ahead)
+    want = math.hypot(grip[0] - seat[0], grip[1] - seat[1])
+    lean = math.atan2(grip[1] - seat[1], grip[0] - seat[0])
+    put(None, at(half, grip[0], grip[1], math.pi) @ Matrix.Rotation(-lean, 4, "X"), longer(max(0.0, want - line["reach"])))
+
+# --- trees ---------------------------------------------------------------------------------------
+rng = random.Random(7)
+kinds = [MODELS / "Conifers" / "Spruce" / f"{n}.gltf" for n in ("SpruceEdge", "SpruceStand", "SpruceYoung")]
+for _ in range(job.get("trees", 60)):
+    x, z = rng.choice((-1, 1)) * (13 + 45 * rng.random() ** 0.8), rng.uniform(-25, line["top"] + 40)
+    path = rng.choice(kinds)
+    size = rng.uniform(9, 19) if "Young" not in path.name else rng.uniform(3, 6)
+    put(path, at(x, float(level(x, z)) - 0.2, z, rng.uniform(0, math.tau)) @ Matrix.Scale(size, 4))
+if SNOW:  # what lies on the branches: the sides that look up turn white
+    for material in {m for p in kinds for mesh, _ in loaded.get(p, ()) for m in mesh.materials}:
+        nodes, links = material.node_tree.nodes, material.node_tree.links
+        s = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+        geo, cut, mix, spots = nodes.new("ShaderNodeNewGeometry"), nodes.new("ShaderNodeMapRange"), nodes.new("ShaderNodeMix"), nodes.new("ShaderNodeTexNoise")
+        up, both = nodes.new("ShaderNodeSeparateXYZ"), nodes.new("ShaderNodeMath")
+        spots.inputs["Scale"].default_value = 0.9
+        links.new(geo.outputs["Position"], spots.inputs["Vector"])
+        links.new(geo.outputs["Normal"], up.inputs[0])
+        both.operation = "MULTIPLY_ADD"
+        both.inputs[1].default_value = 0.9
+        links.new(up.outputs["Z"], both.inputs[0])
+        links.new(spots.outputs["Fac"], both.inputs[2])
+        cut.inputs["From Min"].default_value, cut.inputs["From Max"].default_value = 0.62, 0.95
+        links.new(both.outputs[0], cut.inputs["Value"])
+        mix.data_type = "RGBA"
+        mix.inputs[7].default_value = (0.86, 0.89, 0.93, 1)
+        if s.inputs["Base Color"].links:
+            links.new(s.inputs["Base Color"].links[0].from_socket, mix.inputs[6])
+        links.new(cut.outputs[0], mix.inputs[0])
+        links.new(mix.outputs[2], s.inputs["Base Color"])
+
+# --- light, camera -------------------------------------------------------------------------------
+world = bpy.data.worlds.new("sky")
+scene.world = world
+world.use_nodes = True
+sky = world.node_tree.nodes.new("ShaderNodeTexSky")
+sky.sun_disc, sky.altitude = False, 1400
+world.node_tree.links.new(sky.outputs["Color"], world.node_tree.nodes["Background"].inputs["Color"])
+world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.10
+sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
+scene.collection.objects.link(sun)
+sun.data.energy, sun.data.angle, sun.data.color = 4.2, math.radians(0.8), (1.0, 0.94, 0.86)
+camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
+scene.collection.objects.link(camera)
+scene.camera = camera
+camera.data.sensor_fit, camera.data.clip_start, camera.data.clip_end = "VERTICAL", 0.05, 5000
+scene.render.engine = "CYCLES"
+c = scene.cycles
+c.device, c.samples, c.use_denoising, c.denoiser, c.max_bounces, c.transparent_max_bounces = "CPU", job.get("samples", 48), True, "OPENIMAGEDENOISE", 5, 24
+scene.render.use_persistent_data = True
+scene.view_settings.view_transform, scene.view_settings.look = "AgX", "AgX - Medium High Contrast"
+out = Path(job["out"])
+out.mkdir(parents=True, exist_ok=True)
+for shot in SHOTS:
+    scene.render.resolution_x, scene.render.resolution_y = shot.get("size", job.get("size", [1600, 1000]))
+    elevation, azimuth = shot.get("sun", job.get("sun", [32, -40]))
+    sky.sun_elevation, sky.sun_rotation = math.radians(elevation), math.radians(azimuth + 180)
+    sun.rotation_euler = (math.radians(90 - elevation), 0, math.radians(azimuth))
+    origin = base[shot.get("from", "valley")]
+    eye, target = (engine([p + o for p, o in zip(shot[k], origin)]) for k in ("eye", "target"))
+    camera.location = eye
+    camera.rotation_euler = (target - eye).to_track_quat("-Z", "Y").to_euler()
+    camera.data.angle_y = math.radians(shot.get("fov", 35))
+    scene.render.filepath = str(out / f"{shot['name']}.png")
+    bpy.ops.render.render(write_still=True)

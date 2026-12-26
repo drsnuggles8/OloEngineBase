@@ -148,11 +148,12 @@ def nail(b: Builder, at, normal, size: float = 0.007, material: str = IRON):
     b._stack.pop()
 
 
-def plank_fence(b: Builder, points, rng: random.Random, rails=(0.42, 0.86), board: float = 0.15, height: float = 1.05, side: int = 1, radius: float = 0.058, below: float = PROP_FOUNDATION, snow: float = 0.0, planks=PLANKS, post: str = POLE, iron: str = IRON):
+def plank_fence(b: Builder, points, rng: random.Random, rails=(0.42, 0.86), board: float = 0.15, height: float = 1.05, side: int = 1, radius: float = 0.058, below: float = PROP_FOUNDATION, snow: float = 0.0, planks=PLANKS, post: str = POLE, iron: str = IRON, step: float = 0.060):
     """Round posts with sawn planks nailed to one side of them, as beside every lift queue of the period.
 
     `points` are (x, z) or (x, z, ground); `side` is +1 for planks on the left of the way from point to point. A station
-    passes TrimTimber's boards, so that it does not load a sheet for a few metres of fence.
+    passes TrimTimber's boards, so that it does not load a sheet for a few metres of fence. `step` is `snow_ridge`'s, coarser for a station with
+    many fences; past 0.1 the caps on the posts get plainer too.
     """
     posts = [(p[0], p[1], p[2] if len(p) > 2 else 0.0) for p in points]
     heads = []
@@ -179,10 +180,10 @@ def plank_fence(b: Builder, points, rng: random.Random, rails=(0.42, 0.86), boar
                 for up in (-0.03, 0.03):
                     nail(b, (p[0] + nx * 0.012, p[1] + up, p[2] + nz * 0.012), (nx, 0, nz), material=iron)
             if snow > 0 and r == len(rails) - 1:
-                snow_line(b, (a[0], a[1] + wide / 2, a[2]), (c[0], c[1] + wide / 2, c[2]), 0.044, snow, k + r)
+                snow_line(b, (a[0], a[1] + wide / 2, a[2]), (c[0], c[1] + wide / 2, c[2]), 0.044, snow, k + r, step=step)
     if snow > 0:
         for k, ((x, z, ground), head) in enumerate(zip(posts, heads)):
-            snow_ball(b, x, ground + head, z, radius * 1.15, snow * 0.8, k)
+            snow_ball(b, x, ground + head, z, radius * 1.15, snow * 0.8, k, sides=14 if step < 0.1 else 9)
 
 
 def sag(a, c, drop: float, n: int = 10):
@@ -277,7 +278,7 @@ def stone(b: Builder, center, radius: float, seed: int, squash=(1.0, 0.65, 1.0))
 # --- snow -----------------------------------------------------------------------------------------
 
 
-def snow_line(b: Builder, a, c, width: float, depth: float, seed: float, n: int = 6):
+def snow_line(b: Builder, a, c, width: float, depth: float, seed: float, n: int = 6, step: float = 0.060):
     """The snow that stayed on a rail or a beam from a to c, `width` wide: kestrel_snow.snow_cap along any direction, sloping or not."""
     along = tuple(q - p for p, q in zip(a, c))
     length = math.dist(a, c)
@@ -285,16 +286,16 @@ def snow_line(b: Builder, a, c, width: float, depth: float, seed: float, n: int 
     up = (-along[0] * along[1] / (flat * length), flat / length, -along[2] * along[1] / (flat * length))
     b.push_axes(a, tuple(v / length for v in along), up)
     if width < 0.10:
-        snow_ridge(b, length, width, depth, seed)
+        snow_ridge(b, length, width, depth, seed, step)
     else:
         snow_cap(b, 0.0, length, -width / 2, width / 2, 0.0, depth, seed, n=n)
     b.pop()
 
 
-def snow_ridge(b: Builder, length: float, width: float, depth: float, seed: float):
+def snow_ridge(b: Builder, length: float, width: float, depth: float, seed: float, step: float = 0.060):
     """What stays on a rail or a plate's edge: a low back that swells and shrinks along the way, runs out thin at its ends and is missing where it fell off."""
     across = [(-0.30, None), (-0.50, 0.20), (-0.36, 0.72), (-0.02, 1.0), (0.34, 0.80), (0.50, 0.24), (0.30, None)]
-    count = max(6, min(48, math.ceil(length / 0.060) + 2))
+    count = max(6, min(48, math.ceil(length / step) + 2))
     deep = []
     for i in range(count + 1):
         d = length * i / count

@@ -20,7 +20,7 @@ to be, with three reference assets and the budgets' reasons, in the
 | UI materials, fonts | `Tools/ArtPipeline/build_ui_textures.py`, `build_fonts.py` → `Assets/Materials/UI/`, `OloEditor/assets/fonts/` | what the HUD themes are made of and lettered in ([kestrel-game-ui.md](kestrel-game-ui.md#style-and-layout)) |
 | part kits | `kestrel_alpine_kit.py`, `kestrel_lift_kit.py`, `kestrel_ski_kit.py` | walls, roofs, joinery, snow; towers, sheaves, bullwheels, chairs; skis, bindings, poles |
 | vehicles | `kestrel_shell.py`, `kestrel_vehicle_kit.py`, `kestrel_load_kit.py`, `kestrel_vehicle_sheets.py`, `build_vehicle_sheets.py` | smooth bodies cut into panels, with exact normals; wheels, lamps, glass, seats, snow; boards, barrels, crates, churns, sacks, chains; paints that share one mesh ([Vehicles/README.md](../../OloEditor/KestrelProject/Assets/Models/Vehicles/README.md)) |
-| more kits | `kestrel_village_kit.py`, `kestrel_station_kit.py`, `kestrel_slope_kit.py`, `kestrel_machine_kit.py`, `kestrel_prop_kit.py` | village buildings; lift halls, drives, tension gear; poles, planks, signs, flags, snow on the ground; valves and hoses; canvas, porcelain, horns |
+| more kits | `kestrel_platter_kit.py` (the platter lift's pole, brackets and hut), `kestrel_village_kit.py`, `kestrel_station_kit.py`, `kestrel_slope_kit.py`, `kestrel_machine_kit.py`, `kestrel_prop_kit.py` | village buildings; lift halls, drives, tension gear; poles, planks, signs, flags, snow on the ground; valves and hoses; canvas, porcelain, horns |
 | import settings | `<map>.png.oloimport`, `<model>.gltf.oloimport` | BC7/BC5 and colour space per map; auto-LOD settings per model |
 | validate | `OloEngine/src/OloEngine/Asset/Validation/` | `AssetValidation::Validate` against `Tools/ArtPipeline/ArtPipeline.yaml` |
 | capture | `KestrelArtCaptureEvidenceTest`, `contact_sheet.py` | close-up, turntable and strategy-distance frames on both backends, laid out per part |
@@ -61,7 +61,7 @@ to be, with three reference assets and the budgets' reasons, in the
 4. Validate: `OloEngine-Tests --gtest_filter=KestrelArtPipeline*` (headless, about a second per
    asset). For the look, `Tools/ArtPipeline/preview.py` renders a Blender preview (`--shot=` takes a
    close-up's seven numbers) with Cycles on the processor, so it needs no GPU claim. Give Blender `-t 12` to leave
-   cores to other sessions; the tools themselves run below normal priority (`kestrel_process.py`). For the pictures that get approved, one command validates, captures on
+   cores to other sessions; the tools themselves run below normal priority (`kestrel_process.py`). `preview_line.py` sets a whole lift on a slope, with ropes, poles and riders. For the pictures that get approved, one command validates, captures on
    both backends and lays out a contact sheet per part in `OloEditor/assets/tests/visual/sheets/`:
 
    ```powershell

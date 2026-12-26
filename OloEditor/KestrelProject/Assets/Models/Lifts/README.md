@@ -1,7 +1,8 @@
 # KESTREL 1950s lifts
 
 Production art for the slice's lifts (#1930): [SingleChair](SingleChair/README.md),
-[DoubleChair](DoubleChair/README.md), [TBar](TBar/README.md) and [RopeTow](RopeTow/README.md).
+[DoubleChair](DoubleChair/README.md), [TBar](TBar/README.md) and [RopeTow](RopeTow/README.md);
+and the [platter lift](Platter/README.md) (#2147), whose rope and wheel differ from what is written here and which the game does not know yet.
 Each is a set of static parts; placing them along a line and running the rope and carriers is
 #1744 (functional lift visuals) and #1741 (the lift tool). This is the interface they consume.
 

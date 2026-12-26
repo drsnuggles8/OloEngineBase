@@ -447,6 +447,8 @@ Assets:
     Notice: Models/Conifers/Spruce/NOTICE.txt
   - Path: Models/Lifts/DoubleChair/
     Licence: KESTREL-Proprietary
+  - Path: Models/Lifts/Platter/
+    Licence: KESTREL-Proprietary
   - Path: Models/Lifts/README.md
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/RopeTow/
