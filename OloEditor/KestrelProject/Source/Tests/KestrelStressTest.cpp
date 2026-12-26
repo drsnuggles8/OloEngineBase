@@ -549,6 +549,8 @@ namespace Kestrel::Tests
     {
         for (const u32 speed : { 1u, 5u })
         {
+            // Two simulated seconds a step at speed 1, a tick at speed 5.
+            const f32 step = speed == 1 ? 0.2f : Stress::FixedStep;
             auto world = Stress::BusyWorld(speed);
             const auto target = Stress::Observe(*world).Second + 60;
             auto* clock = Clock::Find(*world);
@@ -562,7 +564,7 @@ namespace Kestrel::Tests
                 for (u32 i = 0; i < 120 && Clock::Now(*world) < target; ++i)
                 {
                     ring.BeginFrame(CpuScopeRing::NowNs());
-                    world->OnUpdateRuntimeFixed(Timestep(Stress::FixedStep), Stress::FixedStep);
+                    world->OnUpdateRuntimeFixed(Timestep(step), step);
                     ring.EndFrame(CpuScopeRing::NowNs(), {});
                     profiler.EndFrame();
                 }
@@ -580,7 +582,7 @@ namespace Kestrel::Tests
             ASSERT_NE(controlClock, nullptr);
             controlClock->Rate.DriveLimit = target;
             for (u32 i = 0; i < 120 && Clock::Now(*control) < target; ++i)
-                control->OnUpdateRuntimeFixed(Timestep(Stress::FixedStep), Stress::FixedStep);
+                control->OnUpdateRuntimeFixed(Timestep(step), step);
             ASSERT_EQ(Clock::Now(*control), target);
             EXPECT_EQ(StateDigest::Compute(*control).ToString(), digest);
         }
@@ -605,7 +607,8 @@ namespace Kestrel::Tests
             (void)Clock::Schedule(clock->State, start.Second + 73, ClockEventClass::Scheduled, 1757);
             const auto target = start.Second + 120;
             clock->Rate.DriveLimit = target;
-            const f32 step = speed == 1 ? 1.0f / 60 : 1.0f / 30;
+            const f32 step = speed == 1 ? 0.2f : speed <= 3 ? 0.1f
+                                                            : 1.0f / 30;
             for (u32 i = 0; i < 180 && Clock::Now(*world) < target; ++i)
                 world->OnUpdateRuntimeFixed(Timestep(step), step);
             const auto end = Stress::Observe(*world);

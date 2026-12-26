@@ -204,6 +204,17 @@ namespace OloEngine::Tests
                         }
                     }
 
+                    // OpenGL drivers offer no more, and its default route has one unit for each
+                    // sampler: a program above it does not link, and the surface is gone.
+                    // This harness compiles that route (neither OLO_VULKAN nor OLO_BINDLESS).
+                    constexpr sizet kTexturesPerStage = 32;
+                    if (const sizet count = refl.get_shader_resources(refl.get_active_interface_variables()).sampled_images.size();
+                        count > kTexturesPerStage)
+                    {
+                        failures.push_back({ path.generic_string(), "one stage reads " + std::to_string(count) + " textures, OpenGL links " +
+                                                                        std::to_string(kTexturesPerStage) });
+                    }
+
                     // --- Sampled images (textures) ----------------------------
                     for (const auto& res : resources.sampled_images)
                     {

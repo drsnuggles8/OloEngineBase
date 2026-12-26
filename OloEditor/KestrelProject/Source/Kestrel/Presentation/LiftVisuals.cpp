@@ -1616,6 +1616,7 @@ namespace Kestrel::LiftVisuals
             case Lifts::StopCause::NoOperators:
             case Lifts::StopCause::UnknownType:
             case Lifts::StopCause::LineRebound:
+            case Lifts::StopCause::Count:
                 break;
         }
         return Attention::Fault;

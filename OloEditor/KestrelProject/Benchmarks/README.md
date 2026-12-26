@@ -42,10 +42,11 @@ clients. Reject any shared capture.
 
 From the repository root, run the Release test executable with
 `--gtest_filter=AllPaths/MountainTerrainEvidence.*`, then repeat with
-`--olo-rhi=vulkan`. Pass `--olo-mountain-zoom` for 241 consecutive Forward frames
-from 50 m to 8 km, logarithmic in distance. The camera pitch rises from 60° to
-84.693°. Inspect `Mountain_*_Zoom000.png` through `Zoom240.png` in
-`OloEditor/assets/tests/visual/`. The same suite captures the ridge with and
+`--olo-rhi=vulkan`. For 241 consecutive Forward frames from 50 m to 8 km, logarithmic
+in distance, with the camera pitch rising from 60° to 84.693°, run
+`python scripts/film/film.py run mountain-zoom` and inspect the numbered pictures and the
+contact sheet it names ([play-and-film.md](../../../docs/guides/play-and-film.md)).
+The same suite captures the ridge with and
 without the horizon and checks the overlay at native and 60% render scale plus
 4× MSAA on Deferred. Forward paths have no MSAA control. See the
 [terrain guide](../../../docs/guides/terrain-at-scale.md) for the sampling and

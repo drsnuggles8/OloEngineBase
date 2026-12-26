@@ -34,6 +34,7 @@
 // root, which the module target has on its include path.
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Economy/KestrelEconomyComponent.h"
+#include "Kestrel/Goals/KestrelGoalsComponent.h"
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Lifts/KestrelLiftsComponent.h"
@@ -85,6 +86,14 @@ namespace OloEngine
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelGeoReferenceComponent>(Entity, ::Kestrel::KestrelGeoReferenceComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelGoalsComponent>(Entity, ::Kestrel::KestrelGoalsComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelGoalsComponent>(Entity, ::Kestrel::KestrelGoalsComponent&)
     {
     }
     template<>
@@ -373,6 +382,25 @@ namespace OloEngine
                 if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["NorthOffsetDegrees"], v))
                     comp.NorthOffsetDegrees = std::clamp(v, static_cast<f32>(-180.0f), static_cast<f32>(180.0f));
                 comp.MirrorAzimuth = node["MirrorAzimuth"].as<bool>(comp.MirrorAzimuth);
+            }
+        }
+
+        // ── KestrelGoalsComponent ──
+
+        void SerializeYaml_KestrelGoalsComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelGoalsComponent>())
+                return;
+            out << YAML::Key << "KestrelGoalsComponent";
+            out << YAML::BeginMap; // KestrelGoalsComponent
+            out << YAML::EndMap; // KestrelGoalsComponent
+        }
+
+        void DeserializeYaml_KestrelGoalsComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelGoalsComponent"]; node)
+            {
+                deserializedEntity.AddComponent<::Kestrel::KestrelGoalsComponent>();
             }
         }
 
@@ -1187,6 +1215,13 @@ namespace OloEngine
                 field.ReadOnly = false;
                 info.Fields.push_back(std::move(field));
             }
+            registry.AddComponent(std::move(info));
+        }
+        {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelGoalsComponent>("KestrelGoalsComponent", "Kestrel Goals");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelGoalsComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelGoalsComponent;
             registry.AddComponent(std::move(info));
         }
         {

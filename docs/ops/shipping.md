@@ -497,7 +497,9 @@ sections. Each has 12 warm-up frames, 300 measured frames, its own frame-time
 percentiles and a separate VRAM peak. Only the busiest view runs the stress fixture.
 The scripted benchmark writes just that file. Frame times are wall-clock render-frame intervals.
 The report names the build and the computer (`machine`: processor, logical processors, physical
-RAM and Windows version). It records the last observed framebuffer resolution, preset and `vsync`, the
+RAM and Windows version). `slowStretches` holds one line for every stretch of a second or more under 30
+frames a second: how long, the speed state, the steps, the camera, the weather, the open tool and panels, and where the
+processor time went. The log has the same lines (`[Playtest] Slow:`). It records the last observed framebuffer resolution, preset and `vsync`, the
 renderer-tracked peak VRAM (an allocation estimate on OpenGL), and
 `peakProcessLifetimeRamBytes`, the maximum RAM working set since process startup.
 Unavailable readings are

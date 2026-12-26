@@ -75,12 +75,23 @@ namespace Kestrel.UI
             _ => "clock event"
         };
 
-        /// <summary>The snow's alert that guests can ski (Snow::kFirstRunOpenAlertCode).</summary>
+        /// <summary>The snow's alert that a first run opens (Snow::kFirstRunOpenAlertCode).</summary>
         public const uint FirstRunOpen = 2169;
 
         /// <summary>The same, where an alert's own code says more.</summary>
         public static string Cause(uint eventClass, uint code) =>
             (ClockEvent)eventClass == ClockEvent.Alert && code == FirstRunOpen ? "a run has enough snow" : Cause(eventClass);
+    }
+
+    /// <summary>How far the open pistes with enough snow are, the best of them.</summary>
+    internal enum FirstRun : uint
+    {
+        /// <summary>Guests do not get there or back yet.</summary>
+        Snow = 0,
+        /// <summary>The patrol keeps guests off until it has swept it (Patrol::HoldsRun).</summary>
+        Held = 1,
+        /// <summary>Guests can ski on it.</summary>
+        Open = 2
     }
 
     /// <summary>The advance dialog's state: the target, the chosen date and the
@@ -230,7 +241,7 @@ namespace Kestrel.UI
                     }
                     if (runHasSnow && view.InSkiSeason)
                     {
-                        Problem = "a piste is open already";
+                        Problem = "a piste has enough snow already";
                         ++Revision;
                         return null;
                     }
@@ -291,7 +302,7 @@ namespace Kestrel.UI
                 return null;
             }
             ClockEvent by = view.StoppedBy.Value;
-            // Only the snow's own alert says that guests can ski: a run can have its snow at night or before the
+            // Only the snow's own alert says that a run opens by day: a run can have its snow at night or before the
             // season. Another alert ends the way there for a player who stops for alerts.
             bool opened = target == AdvanceTarget.FirstRun && by == ClockEvent.Alert && view.StopCode == ClockEvents.FirstRunOpen;
             bool onwards = target == AdvanceTarget.SeasonOpening ? by == ClockEvent.SkiSeasonOpen
@@ -305,6 +316,14 @@ namespace Kestrel.UI
             ++Revision;
             return by == ClockEvent.LiftsOpen || opened ? target : (AdvanceTarget?)null;
         }
+
+        /// <summary>What the feed says at the end of the way to the first run.</summary>
+        internal static string FirstRunNews(FirstRun run) => run switch
+        {
+            FirstRun.Open => "A run has enough snow and is open",
+            FirstRun.Held => "A run has enough snow: it opens once the patrol has swept it",
+            _ => "A run has enough snow" // the list of problems says what it still lacks
+        };
 
         /// <summary>Send the planned request; true when a command went out.</summary>
         public bool Submit(IResortStateView view, IResortCommands commands, bool runOpened = true, bool runHasSnow = false)
