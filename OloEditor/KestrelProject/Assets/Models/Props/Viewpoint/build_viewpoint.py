@@ -70,7 +70,15 @@ def viewpoint(snow: float = 0.0) -> art.Builder:
     b.pop()
     if snow:
         s = snow * 0.30
-        slope.snow_on(b, -HALF + 0.02, HALF - 0.02, BACK + 0.03, FRONT - 0.05, FLOOR + 0.004, s, 5.0, bare=0.02, foot=lambda x, z: max(0.0, 1 - math.hypot(x / 2.2, (z + 0.9) / 0.6)) - 0.75 * math.exp(-((x / 1.5) ** 2) - ((z - 0.05) / 0.40) ** 2), cell=0.085)
+
+        def deep(u, v):  # it follows the gravel: deep behind the bench, trodden thin before it, blown off in a few places
+            x, z = -HALF + 2 * HALF * u, BACK + (FRONT - BACK) * v
+            behind = max(0.0, 1 - math.hypot(x / 2.4, (z + 0.95) / 0.65))
+            worn = math.exp(-((x / 1.35) ** 2) - ((z - SEAT - 0.55) / 0.40) ** 2)
+            lie = 0.62 + 0.50 * wild(x * 1.1, z * 1.3, 5.0) + 0.16 * wild(x * 3.7, z * 3.7, 6.0) + 0.7 * behind - 0.62 * worn
+            return s * lie + 0.010 * wild(x * 9, z * 9, 7.0) * (0.4 + worn)
+
+        slope.snow_field(b, lambda u, v: (ground(u, v), (0.0, 1.0, 0.0)), deep, 72, 42, sink=0.020)
         for (xa, za), (xc, zc) in zip(posts, posts[1:]):
             dx, dz = xc - xa, zc - za
             n = math.hypot(dx, dz)
