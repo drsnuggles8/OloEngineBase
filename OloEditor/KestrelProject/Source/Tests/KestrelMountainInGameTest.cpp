@@ -89,7 +89,13 @@ namespace Kestrel::Tests
             { "9_6km", { 3545.0f, 5658.0f, 637.0f }, { 3545.0f, 743.0f, -2805.0f } },
         };
 
-        // takes these pictures alone. OLO_KESTREL_MOUNTAIN_SCENE=<file> takes them of a changed copy of KestrelStart.olo.
+        // The forest by the first lift from 600 m and 2,600 m, 57 degrees down, and half past ten: only by name
+        // in OLO_KESTREL_MOUNTAIN_SHOTS. What the haze does to near trees and to far ridges at once.
+        const View kNamedViews[] = {
+            { "10_Forest600m", { 0.0f, 504.9f, 324.2f }, { 341.0f, 0.0f, -1791.0f }, true },
+            { "11_Forest2600m", { 0.0f, 2187.8f, 1404.8f }, { 341.0f, 0.0f, -1791.0f }, true },
+        };
+
         // On the valley floor, out of every other view, on the day of rain.
         constexpr glm::vec2 kRoad{ 363.0f, -1774.0f };
         const View kSealedViews[] = {
