@@ -29,9 +29,16 @@ namespace Kestrel.UI
         internal readonly long Weight;
         /// <summary>What the feed says of it, once a day, or null: then it says <see cref="What"/> whenever it comes back.</summary>
         internal readonly string DailyEvent;
+        /// <summary>What the feed says of it when it begins, for a minute, instead of <see cref="What"/>; a note is told only with one.</summary>
+        internal readonly string Told;
+        /// <summary>One subject for the feed, though the row's place and words change with the days.</summary>
+        internal readonly string Topic;
 
-        public ResortProblem(ProblemLevel level, string what, string why, string helps, int lift = -1, ulong building = 0, long weight = 0, string dailyEvent = null)
+        public ResortProblem(ProblemLevel level, string what, string why, string helps, int lift = -1, ulong building = 0, long weight = 0, string dailyEvent = null,
+                             string told = null, string topic = null)
         {
+            Told = told;
+            Topic = topic;
             Level = level;
             What = what;
             Why = why;
@@ -41,6 +48,10 @@ namespace Kestrel.UI
             Weight = weight;
             DailyEvent = dailyEvent;
         }
+
+        /// <summary>The same row with another text for the feed, or none.</summary>
+        internal ResortProblem ToldAs(string text) => new ResortProblem(Level, What, Why, Helps, Lift, Building, Weight, DailyEvent, text, Topic);
+        internal ResortProblem Quietly() => ToldAs(null);
 
         public bool HasPlace => Lift >= 0 || Building != 0;
     }
@@ -70,8 +81,9 @@ namespace Kestrel.UI
     ///
     /// Covered: lifts that do not run and why, open lifts no guest can get to (#2209), queues past the wait guests accept, buildings and pistes
     /// that are closed for now, money below zero, a hurt skier nobody has reached (#1857), guests
-    /// who find nowhere to eat or warm up. Not covered, because no view publishes it yet: pistes
-    /// that lack snow, idle crews, what else makes guests unhappy (the rating's panel names what costs stars, #1860), a loan that was declined,
+    /// who find nowhere to eat or warm up, and what is built but serves nobody (<see cref="ResortNeeds"/>): runs
+    /// without snow, a day nobody comes and why, things never opened. Not covered, because no view publishes it
+    /// yet: idle crews, what else makes guests unhappy (the rating's panel names what costs stars, #1860), a loan that was declined,
     /// and why a building cannot stand where it was placed.</summary>
     public static class ProblemList
     {
@@ -125,6 +137,8 @@ namespace Kestrel.UI
                 StatusBadge badge = InfoPanel.BuildingBadge(building.Lifecycle, closures);
                 problems.Add(new ResortProblem(ProblemLevel.Warning, building.Name, badge.Label + ".", "", building: building.Id));
             }
+            if (view is IReadinessView ready)
+                ResortNeeds.Add(problems, view, ready);
             // Stable: equal problems keep the resort's own order.
             var order = new List<(ResortProblem Problem, int Index)>();
             for (int i = 0; i < problems.Count; ++i)

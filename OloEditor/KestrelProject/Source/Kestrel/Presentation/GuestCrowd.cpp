@@ -2108,21 +2108,21 @@ namespace Kestrel::GuestCrowd
             }
         }
 
-        // Once per displayed frame (GameModuleRegistry::SetFramePresentation, which
-        // takes one callback per module: this is the whole module's).
-        void PresentFrame(Scene& scene, f32 frameSeconds)
-        {
-            // The module's one frame hook, so what the camera must not enter goes out from here too.
-            CameraObstacles::Present(scene);
-            const Application* app = Application::TryGet();
-            if (!app || app->IsHeadless())
-                return;
-            WinterLook::Present(scene, frameSeconds);
-            OLO_PERF_SCOPE_AUTO("Kestrel.GuestCrowd");
-            if (!Stress::Preview(scene, frameSeconds))
-                Present(scene, -1.0f, true);
-        }
     } // namespace
+
+    // Once per displayed frame (called from KestrelModule's GameModuleRegistry::SetFramePresentation).
+    void PresentFrame(Scene& scene, f32 frameSeconds)
+    {
+        // The module's one frame hook, so what the camera must not enter goes out from here too.
+        CameraObstacles::Present(scene);
+        const Application* app = Application::TryGet();
+        if (!app || app->IsHeadless())
+            return;
+        WinterLook::Present(scene, frameSeconds);
+        OLO_PERF_SCOPE_AUTO("Kestrel.GuestCrowd");
+        if (!Stress::Preview(scene, frameSeconds))
+            Present(scene, -1.0f, true);
+    }
 
     u32 BodyCount()
     {
@@ -3287,7 +3287,6 @@ namespace Kestrel::GuestCrowd
 
     void Register(GameModuleRegistry& registry)
     {
-        registry.SetFramePresentation(&PresentFrame);
         ValleyVisuals::Register(registry);
         // No scene names the bodies: the module opens them, so Build Game ships them.
         // It follows the list to its sets and from there to the bodies.

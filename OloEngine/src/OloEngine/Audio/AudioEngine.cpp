@@ -2,6 +2,7 @@
 #include "AudioEngine.h"
 #include "OloEngine/Audio/DSP/Reverb.h"
 #include "OloEngine/Audio/DSP/Spatializer/Spatializer.h"
+#include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Task/NamedThreads.h"
 #include "OloEngine/Debug/Profiler.h"
 
@@ -15,17 +16,55 @@
 #include <miniaudio.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <thread>
+
+// Before 0.11.26 a smoothed volume was written on the game thread into state the mixer was
+// using, and a ramp longer than one block ran past its target (see kVolumeRampFrames).
+static_assert(MA_VERSION_MAJOR > 0 || MA_VERSION_MINOR > 11 || (MA_VERSION_MINOR == 11 && MA_VERSION_REVISION >= 26),
+              "miniaudio 0.11.26 or later is required: reconfigure so that vcpkg installs the pinned version");
 
 namespace OloEngine
 {
+    // Volume changes ramp over this many frames (21 ms at 48 kHz), just over one frame at
+    // 60 fps, so a volume driven once per frame moves continuously. miniaudio's default is
+    // no ramp, which steps the waveform and clicks. A sound's first volume applies at once.
+    static constexpr u32 kVolumeRampFrames = 1024;
+
+    // The listener cone on its way from the game thread to the mixer.
+    struct ListenerCone
+    {
+        std::atomic_flag Busy;
+        bool Pending = false; // this and the values below: only while holding Busy
+        f32 InnerAngle = 0.0f;
+        f32 OuterAngle = 0.0f;
+        f32 OuterGain = 0.0f;
+    };
+    static ListenerCone s_ListenerCone;
+
+    // Called by miniaudio on the mixing thread after every block. It never waits.
+    static void ApplyListenerCone(void* engine, float* /*frames*/, ma_uint64 /*frameCount*/)
+    {
+        if (s_ListenerCone.Busy.test_and_set(std::memory_order_acquire))
+            return; // being written: the next block takes it
+        if (s_ListenerCone.Pending)
+        {
+            ::ma_engine_listener_set_cone(static_cast<ma_engine*>(engine), 0, s_ListenerCone.InnerAngle, s_ListenerCone.OuterAngle, s_ListenerCone.OuterGain);
+            s_ListenerCone.Pending = false;
+        }
+        s_ListenerCone.Busy.clear(std::memory_order_release);
+    }
+
     ma_engine* AudioEngine::s_Engine = nullptr;
+    bool AudioEngine::s_Offline = false;
+    ma_context* AudioEngine::s_SilentContext = nullptr;
     FThread AudioEngine::s_AudioThread;
     std::atomic<bool> AudioEngine::s_AudioThreadRunning{ false };
     Audio::DSP::Reverb* AudioEngine::s_MasterReverb = nullptr;
     Audio::DSP::Spatializer* AudioEngine::s_Spatializer = nullptr;
 
-    bool AudioEngine::Init()
+    bool AudioEngine::Init(const AudioEngineConfig& engineConfig)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -38,12 +77,43 @@ namespace OloEngine
         OLO_CORE_TRACE("[AudioEngine] Initializing.");
         ma_engine_config config = ::ma_engine_config_init();
         config.listenerCount = 1;
+        config.defaultVolumeSmoothTimeInPCMFrames = kVolumeRampFrames;
+        if (engineConfig.Offline)
+        {
+            config.noDevice = MA_TRUE;
+            config.channels = engineConfig.Channels;
+            config.sampleRate = engineConfig.SampleRate;
+        }
+        else if (Levers::AudioSilent())
+        {
+            const ma_backend backend = ma_backend_null;
+            s_SilentContext = new ::ma_context();
+            if (::ma_context_init(&backend, 1, nullptr, s_SilentContext) == MA_SUCCESS)
+            {
+                config.pContext = s_SilentContext;
+                OLO_CORE_INFO("[AudioEngine] OLO_AUDIO_SILENT is set: playing to a silent device");
+            }
+            else
+            {
+                // Never open the speakers when silence was asked for.
+                OLO_CORE_ERROR("[AudioEngine] The silent device could not be opened: the mix is not rendered at all");
+                delete s_SilentContext;
+                s_SilentContext = nullptr;
+                config.noDevice = MA_TRUE;
+                config.channels = engineConfig.Channels;
+                config.sampleRate = engineConfig.SampleRate;
+            }
+        }
 
         s_Engine = new ::ma_engine();
+        s_ListenerCone.Pending = false; // no mixer yet; one left by an earlier engine is not ours
+        config.onProcess = &ApplyListenerCone;
+        config.pProcessUserData = s_Engine;
         ma_result result = ::ma_engine_init(&config, s_Engine);
 
         if (result == MA_SUCCESS)
         {
+            s_Offline = engineConfig.Offline;
             OLO_CORE_TRACE("[AudioEngine] Initialized successfully with sample rate {}", ::ma_engine_get_sample_rate(s_Engine));
 
             // Start dedicated audio thread with TimeCritical priority
@@ -91,9 +161,19 @@ namespace OloEngine
             OLO_CORE_ERROR("[AudioEngine] Failed to initialize audio engine! Error code: {}", static_cast<i32>(result));
             delete s_Engine;
             s_Engine = nullptr;
+            CloseSilentContext();
             OLO_CORE_ASSERT(false, "Failed to initialize audio engine!");
             return false;
         }
+    }
+
+    void AudioEngine::CloseSilentContext()
+    {
+        if (!s_SilentContext)
+            return;
+        ::ma_context_uninit(s_SilentContext);
+        delete s_SilentContext;
+        s_SilentContext = nullptr;
     }
 
     void AudioEngine::Shutdown()
@@ -141,6 +221,8 @@ namespace OloEngine
             ::ma_engine_uninit(s_Engine);
             delete s_Engine;
             s_Engine = nullptr;
+            s_Offline = false;
+            CloseSilentContext();
         }
 
         OLO_CORE_TRACE("[AudioEngine] Shutdown complete.");
@@ -149,6 +231,24 @@ namespace OloEngine
     [[nodiscard("Store this!")]] AudioEngineInternal AudioEngine::GetEngine()
     {
         return s_Engine;
+    }
+
+    bool AudioEngine::RenderOffline(const std::span<f32> interleaved)
+    {
+        if (!s_Engine || !s_Offline)
+        {
+            OLO_CORE_ERROR("[AudioEngine] RenderOffline needs an engine initialised offline");
+            return false;
+        }
+        const u32 channels = ::ma_engine_get_channels(s_Engine);
+        if (interleaved.size() % channels != 0)
+        {
+            OLO_CORE_ERROR("[AudioEngine] RenderOffline: {} samples are not whole frames of {} channels", interleaved.size(), channels);
+            return false;
+        }
+        const ma_uint64 frames = interleaved.size() / channels;
+        ma_uint64 read = 0;
+        return ::ma_engine_read_pcm_frames(s_Engine, interleaved.data(), frames, &read) == MA_SUCCESS && read == frames;
     }
 
     void AudioEngine::SetMasterVolume(const f32 volume)
@@ -187,6 +287,48 @@ namespace OloEngine
             return s_MasterReverb->GetParameter(parameter);
         }
         return std::nullopt;
+    }
+
+    void AudioEngine::SetListenerCone(const f32 innerAngle, const f32 outerAngle, const f32 outerGain)
+    {
+        if (!s_Engine)
+            return;
+        while (s_ListenerCone.Busy.test_and_set(std::memory_order_acquire))
+            std::this_thread::yield();
+        s_ListenerCone.InnerAngle = innerAngle;
+        s_ListenerCone.OuterAngle = outerAngle;
+        s_ListenerCone.OuterGain = outerGain;
+        s_ListenerCone.Pending = true;
+        s_ListenerCone.Busy.clear(std::memory_order_release);
+    }
+
+    f32 AudioEngine::GetPlacementGain(const glm::vec3& direction, const f32 focus)
+    {
+        if (!s_Engine)
+            return 1.0f;
+        // ma_spatializer_process_pcm_frames gives a speaker in direction s the gain
+        // (1 + mix(1, direction.s, focus)) / 2, no less than 0.2 (its minSpatializationChannelGain).
+        // One without a direction, such as the only speaker of a mono device, keeps gain 1.
+        constexpr f32 kMinSpeakerGain = 0.2f;
+        const auto& ears = s_Engine->listeners[0].config;
+        f32 speakers = 0.0f;
+        f32 power = 0.0f;
+        for (u32 c = 0; c < ears.channelsOut; ++c)
+        {
+            const ma_channel channel = ::ma_channel_map_get_channel(ears.pChannelMapOut, ears.channelsOut, c);
+            if (channel == MA_CHANNEL_NONE)
+                continue; // plays nothing
+            f32 gain = 1.0f;
+            if (::ma_is_spatial_channel_position(channel))
+            {
+                const ma_vec3f speaker = ::ma_get_channel_direction(channel);
+                const f32 facing = direction.x * speaker.x + direction.y * speaker.y + direction.z * speaker.z;
+                gain = std::max(1.0f + 0.5f * focus * (facing - 1.0f), kMinSpeakerGain);
+            }
+            speakers += 1.0f;
+            power += gain * gain;
+        }
+        return power > 0.0f ? std::sqrt(speakers / power) : 1.0f;
     }
 
     Audio::DSP::Spatializer* AudioEngine::GetSpatializer()

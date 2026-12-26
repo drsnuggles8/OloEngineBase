@@ -8,7 +8,7 @@ namespace Kestrel.UI
     // The HUD's state view over the native module (#1976, #1989): every value comes
     // from a published state view, and a value no view holds is null, never a
     // default the game did not produce. Commands are the only way out.
-    internal sealed class NativeResort : IResortStateView, IResortCommands, IRescueView, IGuestDayView, IReachView
+    internal sealed class NativeResort : IResortStateView, IResortCommands, IRescueView, IGuestDayView, IReachView, IReadinessView
     {
         private const string ClockView = "Kestrel.Clock";
         private const string WeatherStateView = "Kestrel.Weather";
@@ -111,6 +111,77 @@ namespace Kestrel.UI
         private readonly HashSet<ulong> m_OutOfReach = new HashSet<ulong>();
         public bool GuestsReach(ulong lift) => !m_OutOfReach.Contains(lift);
         public bool NobodyReachesALift { get; private set; }
+
+        // What the lifts and pistes still need (ResortNeeds). The graph is asked again only when something was built,
+        // opened or closed, by the player, the snow or the patrol; the test's end is a moment, so it needs no asking.
+        private readonly KestrelDemand m_Demand = new KestrelDemand();
+        private readonly KestrelPassProducts m_Passes = new KestrelPassProducts();
+        private readonly Dictionary<ulong, (Readiness Is, ulong TestEnds)> m_Readiness = new Dictionary<ulong, (Readiness, ulong)>();
+        private readonly Dictionary<ulong, ulong> m_ClosedReturns = new Dictionary<ulong, ulong>();
+        private (long Construction, ulong Patrol) m_ReadinessKey;
+        DemandToday? IReadinessView.Demand => m_DemandToday;
+        private DemandToday? m_DemandToday;
+        bool IReadinessView.HasPatrollers => Patrol.HasPatrollers;
+
+        private void ForgetReadiness()
+        {
+            if (m_ReadinessKey == (m_ConstructionVersion, Patrol.Version))
+                return;
+            m_ReadinessKey = (m_ConstructionVersion, Patrol.Version);
+            m_Readiness.Clear();
+            m_ClosedReturns.Clear();
+        }
+
+        Readiness? IReadinessView.ReadinessOf(ulong id)
+        {
+            ForgetReadiness();
+            if (!m_Readiness.TryGetValue(id, out var known))
+            {
+                bool lift = m_Construction.IsLift(id);
+                if (!m_Construction.HasActions(id))
+                    return null;
+                known.Is.Kind = lift ? BuiltKind.Lift : m_Construction.IsNamedTrail(id) ? BuiltKind.Piste : BuiltKind.Building;
+                known.Is.Link = InternalCalls.Construction_GetOperation(id, out ulong remaining, out _, out uint opened, out _);
+                known.Is.EverOpened = opened != 0;
+                known.Is.Snow = m_Construction.Snow.Need(id);
+                known.Is.AwaitsPatrol = known.Is.Kind == BuiltKind.Piste && Patrol.Holds(id);
+                known.TestEnds = Now + remaining;
+                m_Readiness[id] = known;
+            }
+            Readiness it = known.Is;
+            it.TestDone = Now >= known.TestEnds;
+            return it;
+        }
+
+        ulong IReadinessView.ClosedReturnOf(ulong lift)
+        {
+            ForgetReadiness();
+            if (!m_ClosedReturns.TryGetValue(lift, out ulong next))
+                m_ClosedReturns[lift] = next = InternalCalls.Construction_GetClosedReturn(lift);
+            return next;
+        }
+
+        private void RefreshDemand()
+        {
+            m_Demand.RefreshIfStale();
+            m_Passes.RefreshIfStale();
+            long price = 0, usual = 0;
+            for (int i = 0; i < m_Passes.Count; ++i)
+            {
+                PassProductViewRow pass = m_Passes.Row(i);
+                if (pass.Kind != KestrelPassKind.Day)
+                    continue;
+                (price, usual) = (pass.EffectivePrice, pass.ReferencePrice);
+                break;
+            }
+            DemandToday? today = m_Demand.Current is DemandViewSnapshot d && d.Present ? new DemandToday(d.CandidatesToday, d.VisitingToday, price, usual) : (DemandToday?)null;
+            // The counts rise all morning; what the HUD says changes only here.
+            bool changed = (today?.NobodyComes == true) != (m_DemandToday?.NobodyComes == true) || today?.Price != m_DemandToday?.Price;
+            m_DemandToday = today;
+            if (changed)
+                ++Revision;
+        }
+
         /// <summary>Meals sold today and what they brought in, at every kitchen; null without guests.</summary>
         internal ulong? MealsToday { get; private set; }
         internal long? FoodIncomeToday { get; private set; }
@@ -230,6 +301,7 @@ namespace Kestrel.UI
                 }
             }
 
+            RefreshDemand();
             m_Names.RefreshIfStale();
             m_Construction.Refresh(m_Names);
             if (m_Construction.Version != m_ConstructionVersion)
