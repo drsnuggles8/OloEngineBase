@@ -8,6 +8,8 @@
 // OLO_KESTREL_THEME_GOALS=1 takes only the first view of a new game on 1 November and its goals (#2285);
 // "brief" those that show most, in two themes.
 // OLO_KESTREL_THEME_PROBLEMS=1 takes only the pictures of what does not work, in two themes (#2177).
+// OLO_KESTREL_THEME_NAMES=1 takes only the panels of a lift, a piste and a building while their name is typed and
+// afterwards (#2286).
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/: fifteen stages per theme
 // (the normal view, the list of problems, the mockup view with the Build menu and a testing lift, Research with an overlay
 // legend, the resort's panel, the feed with events, the same with a tool's line, the snow depth map, the Advance dialog and a night shift, then, twelve days
@@ -40,6 +42,7 @@
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Core/Input.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
@@ -56,6 +59,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <iostream>
 #include <optional>
 #include <span>
@@ -275,7 +279,7 @@ namespace Kestrel::Tests
             std::array<f64, 4> toolLineContrast{};
 
             // Puts the HUD in a stage under a theme and reads the frame a player would see.
-            const auto capture = [&](const ThemeCase& themeCase, const StageCase& stage, u64 idArg, f32 textScale = 1.0f) -> std::vector<u8>
+            const auto capture = [&](const ThemeCase& themeCase, const StageCase& stage, u64 idArg, f32 textScale = 1.0f, const std::function<void()>& then = {}) -> std::vector<u8>
             {
                 auto accessibility = Accessibility::Get();
                 accessibility.UITextScale = textScale;
@@ -296,6 +300,9 @@ namespace Kestrel::Tests
                     (void)themeChecks.InvokeMethod(nullptr, assertStageReady, readyArgs, &readyThrew);
                     EXPECT_FALSE(readyThrew) << "panel state diverged for " << themeCase.Name << " " << stage.Name;
                 }
+
+                if (then)
+                    then();
 
                 scene->SetRenderingEnabled(true);
                 for (int warmup = 0; warmup < (inPlay ? 90 : onSnow ? 30
@@ -329,9 +336,9 @@ namespace Kestrel::Tests
                     if (!goalsBrief || themeCase.Id == 1)
                         (void)capture(themeCase, { 14, "NewGame" }, 0);
             }
-            const bool problemsOnly = Env::Get("OLO_KESTREL_THEME_PROBLEMS") == "1";
+            const bool problemsOnly = Env::Get("OLO_KESTREL_THEME_PROBLEMS") == "1", namesOnly = Env::Get("OLO_KESTREL_THEME_NAMES") == "1";
             // Before anything stands: the first lift is planned 200 m from where guests arrive (#2209).
-            for (const ThemeCase& themeCase : problemsOnly || goalsOnly || inPlay ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
+            for (const ThemeCase& themeCase : problemsOnly || namesOnly || goalsOnly || inPlay ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
                 for (const f32 textScale : { 1.0f, 2.0f })
                     for (const StageCase& stage : { StageCase{ 21, "FirstLift" }, StageCase{ 22, "FirstLiftPrice" }, StageCase{ 23, "FirstLiftElsewhere" } })
                         (void)capture(themeCase, stage, 0, textScale);
@@ -435,6 +442,61 @@ namespace Kestrel::Tests
                             (void)capture(themeCase, stage, liftId, 2.0f);
                     }
                 }
+                return;
+            }
+
+            if (namesOnly)
+            {
+                const auto placedKitchen = scene->GetGameState().Commands.Submit(*scene, Construction::kPlace, FirstDescent::Restaurant(*scene));
+                ASSERT_TRUE(placedKitchen.Accepted) << placedKitchen.Reason;
+                const auto frames = [&](int count)
+                {
+                    for (int i = 0; i < count; ++i)
+                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                };
+                frames(2);
+                struct Named
+                {
+                    const char* Thing;
+                    u64 Id;
+                    i32 Stage;
+                    std::u32string_view Name;
+                };
+                const std::array<Named, 3> named{ { { "Lift", liftId, 8, U"Übungslift Süd" },
+                                                    { "Piste", pisteId, 4, U"Großglockner Westgipfel Nordbahn" },
+                                                    { "Building", Construction::Find(*scene)->Records.Last().Id, 8, U"Zur schönen Aussicht" } } };
+                const auto press = [&](KeyCode key)
+                {
+                    Input::OnKeyAction(key, true);
+                    Input::OnKeyAction(key, false);
+                    frames(4);
+                };
+                for (const ThemeCase& themeCase : kThemes)
+                {
+                    for (const Named& one : named)
+                    {
+                        for (const f32 textScale : { 1.0f, 2.0f })
+                        {
+                            const std::string typing = std::string("Name") + one.Thing + "Typing", done = std::string("Name") + one.Thing + "Done";
+                            (void)capture(themeCase, { one.Stage, typing.c_str() }, one.Id, textScale, [&]
+                                          {
+                                              auto& button = scene->FindEntityByName("Lift Rename").GetComponent<UIButtonComponent>();
+                                              for (const auto state : { UIButtonState::Pressed, UIButtonState::Hovered, UIButtonState::Normal })
+                                              {
+                                                  button.m_State = state;
+                                                  frames(1);
+                                              }
+                                              for (const char32_t letter : one.Name)
+                                                  Input::OnCharTyped(static_cast<u32>(letter));
+                                              frames(4);
+                                              EXPECT_TRUE(scene->FindEntityByName("Lift Title").GetComponent<UITextComponent>().m_Text.ends_with('_')) << "the field takes what is typed"; });
+                            (void)capture(themeCase, { one.Stage, done.c_str() }, one.Id, textScale, [&]
+                                          { press(Key::Enter); });
+                            EXPECT_FALSE(scene->FindEntityByName("Lift Title").GetComponent<UITextComponent>().m_Text.ends_with('_'));
+                        }
+                    }
+                }
+                Accessibility::Reset();
                 return;
             }
 
