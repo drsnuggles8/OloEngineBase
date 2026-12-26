@@ -164,6 +164,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | VehicleDoor | 1,500 | 1024 | 8 MiB | 1 | 0.8–2.2 m | BaseAnchor |
 | VehicleLoad | 8,000 | 1024 | 8 MiB | 2 | 0.2–2.2 m | BaseAnchor |
 | Wheel | 8,500 | 1024 | 8 MiB | 2 | 0.2–0.8 m | BaseAnchor |
+| TrackLink | 320 | 1024 | 8 MiB | 1 | 0.05–0.15 m | BaseAnchor |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 | AnchoredProp | 15,000 | 1024 | 8 MiB | 2 | 0.8–6 m | BaseAnchor |
 | Stake | 80 | 1024 | 8 MiB | 1 | 0.8–3 m | BaseAnchor |
@@ -171,8 +172,8 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | WallProp | 2,500 | 1024 | 8 MiB | 1 | 0.2–1.5 m | BaseAnchor, on the wall's face |
 | SignBoard | 600 | 1024 | 8 MiB | 1 | 0.05–0.5 m | BaseAnchor, in the post's middle |
 | WireSpan | 1,000 | 1024 | 8 MiB | 1 | 0.1–3 m | BaseAnchor, where the wires leave a pole |
-| Vehicle | 60,000 | 1024 | 8 MiB | 3 | 1–4 m | BaseCentre |
-| Drag | 14,000 | 1024 | 8 MiB | 3 | 0.2–1 m | BaseAnchor |
+| Vehicle | 95,000 | 1024 | 8 MiB | 3 | 1–4 m | BaseCentre |
+| Drag | 14,000 | 1024 | 8 MiB | 3 | 0.2–1.3 m | BaseAnchor |
 | Hose | 5,400 | 1024 | 8 MiB | 2 | 0.05–0.5 m | BaseCentre |
 | Tree | 13,000 | 2048 | 12 MiB | 1 (the middle level is its own mesh) | unit height | BaseAnchor |
 | Rock | 15,000 | 4096 | 48 MiB, shared by all rock | 3 | 0.8–16 m | BaseAnchor |

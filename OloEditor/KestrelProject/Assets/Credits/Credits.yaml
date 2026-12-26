@@ -375,6 +375,8 @@ Assets:
   - {Path: Materials/Library/CarPaintNormal.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintORM.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintORM.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintPisteColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintPisteColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintPostColor.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintPostColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintReedColor.png, Licence: KESTREL-Proprietary}

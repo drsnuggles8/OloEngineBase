@@ -80,6 +80,8 @@ WORK = {
         (("R 14.902", BLACK, WHITE), ("TALFRACHT", (0.155, 0.255, 0.290), WHITE), ("HOLZ", (0.155, 0.255, 0.290), WHITE), ("3,5 T", (0.155, 0.255, 0.290), WHITE))),
     "Farm": (((0.470, 0.085, 0.045), (0.560, 0.500, 0.340), (0.300, 0.200, 0.130)),
         (("R 877", BLACK, WHITE), ("R 877", BLACK, WHITE), ("16 PS", (0.470, 0.085, 0.045), WHITE), ("R 877", BLACK, WHITE))),
+    "Piste": (((0.880, 0.285, 0.030), (0.850, 0.845, 0.810), (0.075, 0.072, 0.070)),  # the piste machines' orange with a white roof
+        (("PISTENDIENST", (0.880, 0.285, 0.030), WHITE), ("3", (0.880, 0.285, 0.030), WHITE), ("", BLACK, WHITE), ("", BLACK, WHITE))),
 }
 COLOURS = {**PAINTS, **{name: livery for name, (livery, _) in WORK.items()}}
 CELLS = {**{name: tuple((text, BLACK, WHITE) for text in numbers) for name, numbers in PLATES.items()}, **{name: cells for name, (_, cells) in WORK.items()}}
@@ -93,6 +95,11 @@ for _name in COLOURS:
 # It is written as a thin dark metal: a blended surface shows only `alpha` of its reflection, and as glass proper (4 %) that is nothing.
 # 0.34 x 0.24 gives the 8 % that the two faces of a pane throw back, and takes a third of the light from what is behind.
 LIBRARY["CarGlass"] = _m("CarGlass", "Car window glass, seen through", color=(0.235, 0.250, 0.245), metallic=1.0, roughness=0.02)
+# Rolled aluminium as it leaves the works: bright and matt. No maps, so no memory; what is made of it is small or narrow.
+LIBRARY["Aluminium"] = _m("Aluminium", "Rolled aluminium, bright and matt", color=(0.790, 0.800, 0.810), metallic=0.80, roughness=0.40)
+# Clean gloss enamel for machines, the piste machines' two colours: for turned and bent parts, whose surface would run through a paint map's road dirt.
+LIBRARY["EnamelOrange"] = _m("EnamelOrange", "Gloss enamel, orange", color=(0.750, 0.066, 0.0025), metallic=0.0, roughness=0.16)
+LIBRARY["EnamelWhite"] = _m("EnamelWhite", "Gloss enamel, warm white", color=(0.690, 0.680, 0.620), metallic=0.0, roughness=0.20)
 # The ribbed glass before a headlamp's reflector: TrimVehicle's own maps, so no memory of its own, but blended.
 scans.TRIMS["CarLens"] = TRIMS["TrimVehicle"]
 LIBRARY["CarLens"] = _m("CarLens", "Ribbed lamp glass, seen through", repeat=SHEET_METRES, size=SHEET * MAP_SCALE, maps="TrimVehicle", scanned=True, sheet=True)

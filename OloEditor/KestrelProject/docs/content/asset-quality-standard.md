@@ -159,9 +159,10 @@ LOD 0 triangles, memory of a part's own maps and LOD levels per kind, in
 | AnchoredProp, Mast | 15,000; 9,000 | 14,300 (SnowGunIced); 8,418 (FloodlightMastSnow) | 8 MiB | 36 MiB | 2 | new (#2147 part 2): stands on its pivot, not round it |
 | Stake | 80 | 42 (edge pole) | 8 MiB | 12 MiB | 1 | new: hundreds in one view, too few triangles for a chain |
 | WallProp, WireSpan, SignBoard | 2,500; 1,000; 600 | 2,044; 864; 478 | 8 MiB | 36; 12; 24 MiB | 1 | new: hangs on a wall, between two poles, or goes through a post |
-| Vehicle, Drag, Hose | 60,000; 14,000; 5,400 | 48,200, snow 59,200; 13,900; 5,200 | 8 MiB | 24; 36; 24 MiB | 3; 3; 2 | new: groomer (twenty tyres and ninety track bars seen up close), what it pulls, what lies on the snow |
+| Vehicle, Drag, Hose | 95,000; 14,000; 5,400 | groomer of 1962 48,200, snow 59,200; piste machine of 1979 86,400, snow 90,600; 13,900; 5,200 | 8 MiB | 24; 36; 24 MiB | 3; 3; 2 | new: groomer (twenty tyres and ninety track bars seen up close), what it pulls, what lies on the snow |
 | Car, HeavyVehicle | 36,000; 60,000 | 35,006, snow 35,410; coach 57,474, snow 59,946 | 8 MiB | 15; with snow 27 MiB | 3 | new (#2147 part 2): 200 parked cars, one to four coaches, lorries and tractors |
 | VehicleDoor, VehicleLoad, Wheel | 1,500; 8,000; 8,500 | 1,012; 7,965; 8,206 (tractor, with its snow chain) | 8 MiB | 12 to 24 MiB | 1; 2; 2 | new: what is taken off a vehicle, by itself |
+| TrackLink | 320 | 292 | 8 MiB | 12 MiB | 1 | new (#2353): 130 to one groomer, too few triangles for a chain |
 
 **The library's maps are counted once, for all parts together:** at most 270 MiB for everything in `Materials/Library`, 4.4 % of a
 6 GB card (240 until 2026-12-23, when the vehicles came to it). It holds 255 MiB: the eighteen scan-based sets with 216, the vehicles' ten paints with 14 and the older

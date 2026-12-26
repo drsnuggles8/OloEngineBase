@@ -6,28 +6,42 @@ The machine that made the ribbed pistes: a blade in front, a tiller behind. **Mo
 
 | Part | What it is |
 |---|---|
-| `PisteMachine`, `…Snow` | tracks with 61 light-alloy bars a side, ten tyres, engine under a flat nose, a square cab one can look into, a deck |
-| `PisteMachineBlade`, `…Snow` | a hollow blade with two wings turned forward, its pushing frame, rams and hoses |
+| `PisteMachine`, `…Snow` | a low, wide cab of pressed sheet far forward, a short nose, a deck with drop sides; tracks of 65 aluminium profiles a side on five belts |
+| `PisteMachineBlade`, `…Snow` | a hollow blade on a thick box, two wings turned forward on hinges, arms, head with king pin, five rams, hoses; with snow a roll before it |
 | `PisteMachineTiller`, `…Snow` | two shafts with 176 teeth, hood, motors, an apron in three pieces, the comb |
+
+**To drive it**, take the same machine in pieces, as with the [cars](../../Vehicles/README.md):
+
+| Part | Turns |
+|---|---|
+| `PisteMachineBody`, `…Snow` | the machine without everything below |
+| `PisteMachineTrackLink` | one bar with its piece of belt, 65 to a side. Move all of them along the line by one bar's length and it starts again |
+| `PisteMachineWheel` | 16 road wheels |
+| `PisteMachineDriveWheel`, `PisteMachineIdler` | one of each to a side, behind and in front |
+| `PisteMachineRamBarrel`, `PisteMachineRamRod` | the lifting rams, two at the blade and two at the tiller, **always needed**: put the barrel on the machine's pin and point its +Z at the tool's pin, put the rod on the tool's pin and point its -Z back at the machine |
+| `PisteMachineTillerBody`, `…Snow`, `PisteMachineTillerShaft` | the tiller without its shaft, and the shaft; it cuts against the direction of travel or with it |
+
+Every place is in [`piste_machine_moving.json`](piste_machine_moving.json), written by the build script: the links' line with its outward direction, axles and radii, the joints of blade and
+tiller. Axles lie along X, pivots are in the middle of the axle. The right side (-X) takes link, drive wheel and idler turned by half a turn about +Y.
 
 ## For whoever puts it into the game
 
 | | |
 |---|---|
 | Direction and pivot | drives towards +Z; the ground under the middle of the tracks |
-| Blade | set at z = +1.95, on the ground; it lifts about (y 0.52) at that place, up to 24 degrees: tested, touches nothing |
-| Tiller | set at z = -2.05, on the ground; it lifts about (y 0.98) at that place, up to 36 degrees: tested, touches nothing |
+| Blade | set at z = +2.36, on the ground; it lifts about (y 0.36) at that place, up to 24 degrees: tested, only its hoses touch the frame |
+| Tiller | set at z = -2.05, on the ground; it lifts about (y 0.86) at that place, up to 36 degrees: tested, touches nothing |
 | Tilting sideways | the tiller about its middle, (y 0.66, z -0.83 behind its joint) |
 | What it leaves | 4.36 m wide, ribs 4.6 cm apart; the tiller wipes out the tracks' prints |
-| Track | 3.90 m wide outside, 0.94 m between the tracks; a bar every 15 cm. Bars and tyres do not move yet |
-| Lamps | two in the nose, four on the roof to the front, two to the back, a beacon; they do not light |
+| Track | 3.90 m wide outside, 0.90 m between the tracks; a bar every 12.5 cm |
+| Lamps | two in the nose, two on the roof to the front, two to the back, a beacon; they do not light |
 
-**No textures of its own:** it uses TrimModern and TrimMachine from the shared library.
+**Textures:** a paint of its own, `CarPaintPiste` (1.3 MiB: orange, white roof, seats, lettering); all else from TrimVehicle, TrimModern and two plain materials without maps.
 
 ## Own design and what is reasoned
 
-No maker's form, badge or name (D-009). Ours: cab, nose, the resort's white and orange, all proportions. **Reasoned**, no source shows it: how the wheels hang, the oil cooler's place, the
-number of teeth, the hoses' way, what the cab holds.
+No maker's form, badge or name (D-009). Proportions and way of building follow the photograph; ours are the face with its white panel and beam, the
+colours, the lettering, roof lamps, engine cover and deck, the blade with three parts. **Reasoned**, no source shows it: how the wheels hang, the number of teeth, what the cab holds.
 
 ## Rebuild
 

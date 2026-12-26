@@ -19,7 +19,7 @@ ArtPipeline:
   Library:
     Root: Materials/Library/
     # A sheet takes 12 MiB: 2048-pixel colour and relief, 1024-pixel ORM. Every map in the folder counts, used or not: 255 MiB, 229 of them
-    # for buildings and slopes, 26 for the vehicles (TrimVehicle 12, ten paints with one relief and one ORM 14) (#2147). 270 is 4.4 % of a 6 GB card.
+    # for buildings and slopes, 26 for the vehicles (TrimVehicle 12, eleven paints with one relief and one ORM 15) (#2147, #2353). 270 is 4.4 % of a 6 GB card.
     MaxTextureSize: 2048
     MaxTextureMiB: 270
   Kinds:
@@ -136,9 +136,10 @@ ArtPipeline:
     # A tracked machine shows twenty tyres and ninety track bars at arm's length: at 25,000 its wheels had corners. The levels behind
     # the first are as cheap as before (owner's quality pass, 2026-12-22).
     # Up close one sees ninety track bars, twenty tyres, a cab from inside, and in the snow version what is packed between the bars. A resort has two
-    # to eight of them, rarely more than one within the closest level's reach.
+    # to eight of them, rarely more than one within the closest level's reach. 60,000 until the machine of 1979 (#2353): its 130 bars each have a blade,
+    # clips and bolts one sees in rows from the side, and its cab is a pressed body with exact reflections like the cars': 90,568 with snow.
     - Kind: Vehicle
-      MaxTriangles: 60000
+      MaxTriangles: 95000
       MaxTextureSize: 1024
       MaxTextureMiB: 8
       MinLodLevels: 3
@@ -156,13 +157,13 @@ ArtPipeline:
       MaxBelowGround: 0.45
       Pivot: BaseCentre
       RequireFootprint: true
-    # What a groomer pulls: wide, long and low.
+    # What a groomer pulls or pushes: wide, long and low. A blade's marker rods and a tiller's arms reach over a metre.
     - Kind: Drag
       MaxTriangles: 14000
       MaxTextureSize: 1024
       MaxTextureMiB: 8
       MinLodLevels: 3
-      Height: [0.2, 1]
+      Height: [0.2, 1.3]
       MaxBelowGround: 0.10
       Pivot: BaseAnchor
       RequireFootprint: true
@@ -251,6 +252,16 @@ ArtPipeline:
       MinLodLevels: 2
       Height: [0.2, 0.8]
       MaxBelowGround: 0.8
+      Pivot: BaseAnchor
+      RequireFootprint: true
+    # One bar's length of a groomer's track, over a hundred to a machine: the pivot is the belt's inner face, guides reach below it.
+    - Kind: TrackLink
+      MaxTriangles: 320
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 1
+      Height: [0.05, 0.15]
+      MaxBelowGround: 0.10
       Pivot: BaseAnchor
       RequireFootprint: true
     # A foliage layer scales the mesh by the tree's height, so trees are written at unit height (#2166).

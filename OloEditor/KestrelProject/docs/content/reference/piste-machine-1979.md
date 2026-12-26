@@ -21,15 +21,29 @@ proportions are ours, and no maker's form, badge or name is taken over (D-009).
 
 ## Measures
 
-| What | Size | From |
-|---|---|---|
-| Engine | 145 hp diesel | plate on a machine of 1973, photograph 1 |
-| Width over the tracks | 2.5 to 3.1 m for a small machine of today; ours 3.90 m, measured on photograph 1 against its door and lamps | [a maker's data sheet](https://www.pistenbully.com/_Resources/Persistent/9/1/a/6/91a6703f5e820d8e73013731150abdc2af15f667/PistenBully_100_Datenblatt_EN.pdf) |
-| Tiller against tracks | the tiller is 0.1 to 0.3 m wider, so that it wipes out the prints | the same |
-| Blade | with its wings turned out about as wide as the tiller | the same |
-| Cab, height, blade's height | measured on photograph 1 | |
+**Measured on photograph 1:** the camera's place and lens were solved from 23 points of the picture together with the machine's own measures; the body's corners fit to about 10 pixels
+in 2,380. The scale is set by 3.90 m over both tracks, which is itself an estimate from the door and the lamps, so every size below may be wrong by the same few per cent.
 
-**We build:** 3.90 m over the tracks, 4.1 m of tiller and 4.4 m of comb, a blade of 2.8 m with wings of 0.8 m, 2.8 m high with its beacon, 7.4 m long with both tools.
+| What | On the photograph | Ours |
+|---|---|---|
+| Over both tracks | 3.90 m (sets the scale) | 3.90 m |
+| Track: length, height of the loop | 3.95 m; 0.84 m | 3.9 m; 0.81 m |
+| Between the tracks | 0.86 m | 0.90 m |
+| Body: width, lower edge | 2.38 m; 0.95 m, a hand over the track | 2.36 m; 0.965 m |
+| From the cab's rear wall to the tip of the nose | 1.65 m: the cab stands at the very front | 1.69 m |
+| Windscreen: foot, top | 1.68 m; 2.33 m, leaning back 0.25 m | 1.77 m; 2.29 m |
+| Roof | 2.40 m, half a metre wider than high windows | 2.48 m; with beacon 2.66 m |
+| Deck behind the cab | 2.2 m long, ends before the tracks do | 2.2 m |
+| Engine | 145 hp diesel, from the plate | |
+
+| Else | Size | From |
+|---|---|---|
+| Tiller against tracks | the tiller is 0.1 to 0.3 m wider, so that it wipes out the prints | [a maker's data sheet](https://www.pistenbully.com/_Resources/Persistent/9/1/a/6/91a6703f5e820d8e73013731150abdc2af15f667/PistenBully_100_Datenblatt_EN.pdf) of today |
+| Blade | with its wings turned out about as wide as the tiller | the same |
+
+**What the photograph shows of the way it is built:** pressed sheet with folded edges; large panes in black rubber, a sliding window in each door; tyres deep inside the track, near the hull, the
+outer half of the track free; five rubber belts, across them outside an aluminium profile with a broad slanting blade, inside flat steel with rows of bolts and upright guides; the belt resting
+on every tyre on its way back; between nose and blade a frame of thick black plates, two lifting rams, two that swing the blade, one that tilts it, hoses in bows.
 
 ## Photographs
 

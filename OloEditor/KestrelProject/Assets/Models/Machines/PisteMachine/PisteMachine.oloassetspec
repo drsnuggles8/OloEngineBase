@@ -1,0 +1,160 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2353).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# What the parts follow: docs/content/reference/piste-machine-1979.md.
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: PisteMachine.gltf
+      Kind: Vehicle
+      Size: [3.9, 2.66, 4.57]
+      Footprint: [-2, -1.75, 2, 1.75]
+      CloseUps:
+        - [-5.6, 1.9, 5.6, 0, 1.1, 0.2, 40]
+        - [-4.8, 2.6, -5.2, 0, 1.1, -0.3, 42]
+        - [-3.2, 1.0, 1.4, -1.3, 0.45, 0.2, 48]
+        - [-3.4, 2.1, 4.6, -0.2, 1.5, 1.6, 40]
+      Notes:
+        Good: >-
+          Proportions measured on a photograph of a machine of 1973: a low, wide cab far forward, close over long tracks. Pressed sheet with exact reflections, large panes in rubber, doors with gaps and hinges; aluminium profiles on five belts, the tyres deep inside; a dense blade linkage. Face, colours and lettering are the resort's own.
+        Not there yet: >-
+          This one stands still; to drive, the machine is put together from its Body and the turning parts. No lamp lights. How the wheels hang and what the cab holds are reasoned.
+        Made in: >-
+          about three hours of agent session for all parts, 2026-12-26, with one complete rebuild.
+    - Mesh: PisteMachineSnow.gltf
+      Kind: Vehicle
+      Size: [3.9, 2.66, 4.57]
+      Footprint: [-2, -1.75, 2, 1.75]
+      CloseUps:
+        - [-5.6, 1.9, 5.6, 0, 1.1, 0.2, 40]
+        - [-4.8, 2.6, -5.2, 0, 1.1, -0.3, 42]
+        - [-3.2, 1.0, 1.4, -1.3, 0.45, 0.2, 48]
+        - [-3.4, 2.1, 4.6, -0.2, 1.5, 1.6, 40]
+      Notes:
+        Good: >-
+          After a night's work: snow on roof, deck and steps and wedged between the bars.
+        Not there yet: >-
+          As the clean one. The game cannot switch to a snow variant yet.
+        Made in: >-
+          about three hours of agent session for all parts, 2026-12-26, with one complete rebuild.
+    - Mesh: PisteMachineBlade.gltf
+      Kind: Drag
+      Size: [4.19, 1.23, 2.03]
+      Footprint: [-2.05, 1.35, 2.05, 1.9]
+      CloseUps:
+        - [2.6, 1.5, 3.2, 0.1, 0.45, 0.8, 48]
+        - [-2.4, 1.7, -1.5, 0.1, 0.45, 0.8, 52]
+      Notes:
+        Good: >-
+          A hollow blade on a thick box with a bolted wearing edge, two wings on long hinge pins, each with its ram; arms, king pin, rams that swing and tilt it, hoses in bows.
+        Not there yet: >-
+          The wings stand still. The hoses' way is reasoned.
+        Made in: >-
+          about three hours of agent session for all parts, 2026-12-26, with one complete rebuild.
+    - Mesh: PisteMachineBladeSnow.gltf
+      Kind: Drag
+      Size: [4.19, 1.23, 2.5]
+      Footprint: [-2.05, 1.35, 2.05, 2.35]
+      CloseUps:
+        - [2.6, 1.5, 3.2, 0.1, 0.45, 0.8, 48]
+        - [-2.4, 1.7, -1.5, 0.1, 0.45, 0.8, 52]
+      Notes:
+        Good: >-
+          A roll of snow as wide as blade and wings, highest in the middle, lying against the steel; a rim of snow on top.
+        Not there yet: >-
+          The roll is a fixed shape; in the game it should grow and shrink.
+        Made in: >-
+          about three hours of agent session for all parts, 2026-12-26, with one complete rebuild.
+    - Mesh: PisteMachineTiller.gltf
+      Kind: Drag
+      Size: [4.54, 0.92, 1.97]
+      Footprint: [-2.3, -1.95, 2.3, -0.4]
+      CloseUps:
+        - [3.2, 1.6, -3.7, 0.4, 0.3, -1.1, 46]
+        - [2.6, 0.9, 1.6, 0.6, 0.35, -0.9, 48]
+      Notes:
+        Good: >-
+          After the drawings of a patent of 1980: two shafts with 176 teeth and a coupling between them, a motor at each end, a ribbed hood, an apron in three pieces that lies on the snow, a comb with a tooth every 4.6 cm.
+        Not there yet: >-
+          Its middle joint does not bend; the shaft turns only as a part of its own. The number of teeth is reasoned.
+        Made in: >-
+          about three hours of agent session for all parts, 2026-12-26, with one complete rebuild.
+    - Mesh: PisteMachineTillerSnow.gltf
+      Kind: Drag
+      Size: [4.54, 0.92, 2.8]
+      Footprint: [-2.3, -2.8, 2.3, 0.05]
+      CloseUps:
+        - [3.2, 1.6, -3.7, 0.4, 0.3, -1.1, 46]
+        - [2.6, 0.9, 1.6, 0.6, 0.35, -0.9, 48]
+      Notes:
+        Good: >-
+          Snow on the hood, crumbs behind the comb.
+        Not there yet: >-
+          As the clean one.
+        Made in: >-
+          about three hours of agent session for all parts, 2026-12-26, with one complete rebuild.
+    - Mesh: PisteMachineWheel.gltf
+      Kind: Wheel
+      Size: [0.18, 0.3, 0.6]
+      Footprint: [-0.1, -0.35, 0.1, 0.35]
+      CloseUps:
+        - [0.75, 0.25, 0.65, 0, 0, 0, 45]
+      Notes:
+        Good: >-
+          Tyre, pressed disc and nuts; sixteen to a machine and two in each idler.
+        Not there yet: >-
+          No tread: the tyre runs inside the track.
+        Made in: >-
+          part of the machine's session.
+    - Mesh: PisteMachineDriveWheel.gltf
+      Kind: Wheel
+      Size: [0.96, 0.3, 0.59]
+      Footprint: [-0.7, -0.3, 0.3, 0.3]
+      CloseUps:
+        - [1.3, 0.5, 1.1, 0, 0, 0, 45]
+      Notes:
+        Good: >-
+          Three toothed discs on a shaft, in the middle of the track.
+        Not there yet: >-
+          The teeth do not mesh with the bars exactly.
+        Made in: >-
+          part of the machine's session.
+    - Mesh: PisteMachineIdler.gltf
+      Kind: Wheel
+      Size: [0.6, 0.3, 0.6]
+      Footprint: [-0.7, -0.35, -0.1, 0.35]
+      CloseUps:
+        - [1.3, 0.5, 1.1, 0, 0, 0, 45]
+      Notes:
+        Good: >-
+          The two front wheels of one track on their shaft.
+        Not there yet: >-
+          Reasoned.
+        Made in: >-
+          part of the machine's session.
+    - Mesh: PisteMachineTillerShaft.gltf
+      Kind: Wheel
+      Size: [3.97, 0.21, 0.41]
+      Footprint: [-2, -0.25, 2, 0.25]
+      CloseUps:
+        - [2.4, 0.8, 1.6, 0.4, 0, 0, 50]
+      Notes:
+        Good: >-
+          Two shaft halves with 176 teeth in a double screw, a coupling between them.
+        Not there yet: >-
+          The number of teeth is reasoned.
+        Made in: >-
+          part of the machine's session.
+    - Mesh: PisteMachineTrackLink.gltf
+      Kind: TrackLink
+      Size: [1.5, 0.1, 0.13]
+      Footprint: [-0.75, -0.1, 0.75, 0.1]
+      CloseUps:
+        - [1.0, 0.5, 0.8, 0.1, 0, 0, 48]
+      Notes:
+        Good: >-
+          One light-alloy bar across five belts, with the guides that keep the wheels in their lanes.
+        Not there yet: >-
+          A flat piece: round the drive wheel the belts have small edges.
+        Made in: >-
+          part of the machine's session.

@@ -94,6 +94,8 @@ def named(token: str, paint: str) -> str:
         return "CarLens:headlamp"
     if token == "snow":
         return "SnowSettled"
+    if token == "aluminium":
+        return "Aluminium"
     if token == "paint":
         return f"CarPaint{paint}:body"
     if token == "night":  # wings and bumpers of a working vehicle: the darkest of the cars' paints, whatever the body wears
@@ -105,7 +107,7 @@ def named(token: str, paint: str) -> str:
 
 def rect(token: str) -> tuple[float, float, float, float]:
     """A strip's or cell's (u0, v0, u1, v1), a pixel inside its edges."""
-    token = "headlamp" if token == "lens" else token
+    token = "headlamp" if token == "lens" else "steel" if token == "aluminium" else token
     b = sheets.PAINT_TRIM["body" if token in ("paint", "night") else token] if token in sheets.PAINT_TRIM or token in ("paint", "night") else sheets.TRIMS["TrimVehicle"][token]
     x0, x1 = b.cell or (0, SHEET)
     e = 1.5 / SHEET
