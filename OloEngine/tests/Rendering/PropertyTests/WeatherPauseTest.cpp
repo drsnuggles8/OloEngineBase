@@ -1,6 +1,6 @@
 // OLO_TEST_LAYER: L8
 // Scene::SetWeatherPaused (#2281): clouds, drifting fog, precipitation and wind hold still while the scene
-// goes on, resume without a jump, and precipitation neither runs out nor stays behind when the
+// goes on, and so do the snow cover and a wake; they resume without a jump, and precipitation neither runs out nor stays behind when the
 // camera moves through the pause.
 
 #include "OloEnginePCH.h"
@@ -12,15 +12,20 @@
 #include "OloEngine/Precipitation/PrecipitationEmitter.h"
 #include "OloEngine/Precipitation/PrecipitationSystem.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/StorageBuffer.h"
+#include "OloEngine/Renderer/Water/WaterDisturbanceField.h"
+#include "OloEngine/Renderer/Water/WaterDisturbanceSystem.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Snow/SnowAccumulationSystem.h"
 #include "OloEngine/Utils/PlatformUtils.h"
 #include "OloEngine/Wind/WindSystem.h"
 
 #include <gtest/gtest.h>
 #include <glm/glm.hpp>
+#include <glm/gtc/packing.hpp>
 
 #include <vector>
 
@@ -83,6 +88,7 @@ namespace OloEngine::Tests
             Renderer3D::GetWindSettings() = GetScene().GetWindSettings();
             Renderer3D::GetFogSettings() = GetScene().GetFogSettings();
             Renderer3D::GetPrecipitationSettings() = GetScene().GetPrecipitationSettings();
+            Renderer3D::GetSnowAccumulationSettings() = GetScene().GetSnowAccumulationSettings();
         }
 
         void Frames(u32 count)
@@ -94,6 +100,22 @@ namespace OloEngine::Tests
                 Publish();
                 RunFrames(1);
             }
+        }
+
+        static void ReadSnowDepth(f32& depth)
+        {
+            const auto middle = static_cast<i32>(SnowAccumulationSystem::GetTextureResolution() / 2);
+            ASSERT_TRUE(RenderCommand::ReadTextureSubImage(SnowAccumulationSystem::GetSnowDepthTextureHandle(), 0, middle, middle, 0,
+                                                           1, 1, 1, RHI::Format::R32Float, sizeof(depth), &depth));
+        }
+
+        static void ReadWake(f32& wake)
+        {
+            const glm::ivec2 texel = WaterDisturbance::StorageForLattice(WaterDisturbance::LatticeForWorld(glm::vec2(0.0f)));
+            u64 packed = 0;
+            ASSERT_TRUE(RenderCommand::ReadTextureSubImage(WaterDisturbanceSystem::GetFieldTextureHandle(), 0, texel.x, texel.y, 0,
+                                                           1, 1, 1, RHI::Format::RGBA16Float, sizeof(packed), &packed));
+            wake = glm::unpackHalf4x16(packed).x;
         }
 
         [[nodiscard]] static u32 InTheAir()
@@ -216,5 +238,55 @@ namespace OloEngine::Tests
         EXPECT_GT(filled, held) << "and where it does the air is full, not empty until time goes on";
         Frames(30);
         EXPECT_EQ(InTheAir(), filled) << "it is put there once";
+
+        // A weather that is on and has faded to nothing is no snowfall either.
+        GetScene().GetPrecipitationSettings().Intensity = 0.0f;
+        Frames(1);
+        EXPECT_EQ(InTheAir(), 0u);
+        GetScene().GetPrecipitationSettings().Intensity = 0.8f;
+        Frames(1);
+        EXPECT_GT(InTheAir(), 0u);
+    }
+
+    TEST_F(WeatherPauseTest, TheSnowCoverAndAWakeStandToo)
+    {
+        auto& cover = GetScene().GetSnowAccumulationSettings();
+        cover.Enabled = true;
+        cover.AccumulationRate = 0.3f;
+        cover.MaxDepth = 10.0f;
+        GetScene().CreateEntity("Sea").AddComponent<WaterComponent>().m_WakeFoamEnabled = true;
+        Frames(2);
+        WaterDisturbanceSplat splat;
+        splat.m_Radius = 5.0f;
+        ASSERT_TRUE(WaterDisturbanceSystem::SubmitSplat(splat));
+        Frames(1);
+
+        f32 depth = 0.0f;
+        f32 wake = 0.0f;
+        const auto after = [&](u32 frames, f32& depthNow, f32& wakeNow)
+        {
+            Frames(frames);
+            ReadSnowDepth(depthNow);
+            ReadWake(wakeNow);
+        };
+        after(1, depth, wake);
+        f32 depthThen = 0.0f;
+        f32 wakeThen = 0.0f;
+        after(20, depthThen, wakeThen);
+        ASSERT_GT(depthThen, depth) << "control: the cover grows";
+        ASSERT_LT(wakeThen, wake) << "control: the wake fades";
+        ASSERT_GT(wakeThen, 0.0f);
+
+        GetScene().SetWeatherPaused(true);
+        after(60, depth, wake);
+        EXPECT_FLOAT_EQ(depth, depthThen);
+        EXPECT_FLOAT_EQ(wake, wakeThen);
+
+        GetScene().SetWeatherPaused(false);
+        after(1, depth, wake);
+        EXPECT_GT(depth, depthThen);
+        EXPECT_LT(depth - depthThen, 2.0f * kFrame * cover.AccumulationRate) << "the pause is not owed afterwards";
+        SnowAccumulationSystem::Reset();
+        WaterDisturbanceSystem::Reset();
     }
 } // namespace OloEngine::Tests

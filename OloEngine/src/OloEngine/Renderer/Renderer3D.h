@@ -2329,8 +2329,9 @@ namespace OloEngine
             s_Data.WindPaused = paused;
         }
 
-        // Clouds, their shadows, drifting fog and precipitation stand still in the frames
-        // submitted from now on; the camera may still move through them (#2281).
+        // Clouds, their shadows, drifting fog, precipitation, the snow cover, and wakes, foam and
+        // spray stand still in the frames submitted from now on; the camera may still move
+        // through them (#2281).
         static void SetWeatherPaused(bool paused)
         {
             s_Data.WeatherPaused = paused;

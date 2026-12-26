@@ -573,8 +573,9 @@ namespace OloEngine
         void SetPaused(bool paused);
         // A game whose own clock stands while the scene runs (the player pauses time but still
         // builds) holds the weather's picture too: clouds and their shadows, drifting fog,
-        // precipitation, and what the wind moves (trees, grass, water). Presentation only, not
-        // saved; a paused scene holds it anyway (#2281).
+        // precipitation, the depth of the snow cover and its tracks, wakes, foam and spray, thrown-up
+        // snow, and what the wind moves (trees, grass, water). Presentation only, not saved; a
+        // paused scene holds it anyway (#2281).
         void SetWeatherPaused(bool paused)
         {
             m_WeatherPaused = paused;

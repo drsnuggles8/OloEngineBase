@@ -1087,6 +1087,7 @@ namespace OloEngine
             SanitizeFloat(ps.FarFieldParticleSize, 0.001f, 0.3f, 0.015f);
             SanitizeFloat(ps.GravityScale, 0.0f, 5.0f, 0.3f);
             SanitizeFloat(ps.WindInfluence, 0.0f, 2.0f, 0.7f);
+            SanitizeFloat(ps.WindDriftLimit, 0.0f, 20.0f, 0.0f);
             SanitizeFloat(ps.DragCoefficient, 0.0f, 10.0f, 1.5f);
             SanitizeFloat(ps.TurbulenceStrength, 0.0f, 5.0f, 0.4f);
             SanitizeFloat(ps.TurbulenceFrequency, 0.0f, 20.0f, 1.2f);

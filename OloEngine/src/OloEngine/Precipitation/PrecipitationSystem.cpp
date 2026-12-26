@@ -469,16 +469,17 @@ namespace OloEngine
     void PrecipitationSystem::Stand(const PrecipitationSettings& settings, const glm::vec3& cameraPos, const glm::vec3& windDir, f32 windSpeed)
     {
         const bool inTheAir = s_Data.m_CurrentIntensity > 0.001f || s_Data.m_DrainTimeRemaining > 0.0f;
+        const bool falls = settings.Enabled && settings.Intensity > 0.001f;
         // Flying over a paused mountain leads from rain into snow and out of it.
-        const bool renew = settings.Enabled ? s_Data.m_CurrentIntensity <= 0.001f || s_Data.m_FallingType != settings.Type : inTheAir;
+        const bool renew = falls ? s_Data.m_CurrentIntensity <= 0.001f || s_Data.m_FallingType != settings.Type : inTheAir;
         if (renew)
         {
-            s_Data.m_CurrentIntensity = settings.Enabled ? settings.Intensity : 0.0f;
+            s_Data.m_CurrentIntensity = falls ? settings.Intensity : 0.0f;
             s_Data.m_TargetIntensity = s_Data.m_CurrentIntensity;
             s_Data.m_FallingType = settings.Type;
             s_Data.m_DrainTimeRemaining = 0.0f;
         }
-        else if (!settings.Enabled)
+        else if (!falls)
         {
             s_Data.m_LastCameraPos = cameraPos;
             s_Data.m_LastAccumulationFeedCount = 0;
