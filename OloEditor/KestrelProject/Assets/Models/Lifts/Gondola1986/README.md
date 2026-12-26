@@ -7,8 +7,8 @@ How the real thing works, with sources and measures: [gondola-1986.md](../../../
 |---|---|
 | `Gondola1986Cabin`, `…Open`, `…Snow` | the cabin on its arm and grip: doors shut; doors apart, as along the platform; snow on the roof |
 | `Gondola1986Tower`, `…Snow` | a round galvanised mast, box beam, eight wheels a side in pairs, gratings one reaches from the ladder, the portal the rope is lifted from |
-| `Gondola1986ValleyStation`, `…Snow` | the drive: a boarded hall over the bend, wheel with gearbox and motor in a cage, rail, chain and tyres, the hood towards the line; wide entrance behind |
-| `Gondola1986TopStation`, `…Snow` | the return: the same, turned round, a hydraulic ram in place of the drive, windows in place of the entrance behind |
+| `Gondola1986ValleyStation`, `…Snow` | the drive: a boarded hall over the bend, wheel with gearbox and motor in a cage, rail, chain and tyres, the hood towards the line, its edges rolled; wide entrance behind; a low room for the ticket desk beside the hall, x 6.45 to 9.15, z -10.9 to -6.5 |
+| `Gondola1986TopStation`, `…Snow` | the return: the same, turned round, a hydraulic ram in place of the drive, windows in place of the entrance behind, no side room |
 
 The shared interface (pivots, line axis): [../README.md](../README.md). The parts are `kestrel_gondola_1986_kit.py`'s; every number below is in `gondola_1986_numbers.py`.
 
@@ -41,14 +41,14 @@ A cabin's way through a station, in the station's own frame (at the top z and x 
 A cabin was sent through the station every 1.4 m with `touching.py` (`cabins(s)` in the stations' script): it touches nothing but the rail it rolls on.
 Past a tower it is free hanging plumb and swung 6 degrees inwards (`past_tower(z, swing)` in the cabin's script); at 11 degrees the arm meets the wheels' rockers, so the game must not swing it further than 6.
 
-**What moves and is still part of the model:** door leaves with their ski boxes, wheel, tyres, chain. The cabin has six materials (two sheets, glass, and three plain colours without maps: red, white, seat cloth), seven under snow; the game draws carriers in batches of one, as the
+**What moves and is still part of the model:** door leaves with their ski boxes, wheel, tyres, chain. The cabin has seven materials (two sheets, glass, and four plain colours without maps: red, white, grey, seat cloth), eight under snow; the game draws carriers in batches of one, as the
 hooded chair of 1981 already asks it to change.
 
 ## Own design and what is reasoned
 
-No maker's form, badge or name (D-009). Ours: the body's curve, red with a white band and roof, one fender all round, the hall, all lettering.
+No maker's form, badge or name (D-009). Ours: the body's curve (every face bulges, by 3 cm on the sides and 5.5 cm at the ends), red with a white band and roof, one fender all round, the hall, all lettering.
 **Reasoned**, no source shows it: the cabin's exact size for 1986 (between the six-seater of 1984 and an eight-seater of 2005), 0.3 m/s and the 3.6 m between cabins (so that they pass each other in the bend), 5.2 m from rope
-to rope, the wheel's 2.42 m, all sizes of doorway, box, bench and columns (measured on photographs against the people in them), the ram's place, the attendant's cabin inside the hall (the fast chairlift's).
+to rope, the wheel's 2.42 m, all sizes of doorway, box, bench and columns (measured on photographs against the people in them), the ram's place, the side room and the small roofs over the doorways, the attendant's cabin inside the hall (the fast chairlift's).
 
 ## Rebuild
 

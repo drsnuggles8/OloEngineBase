@@ -34,7 +34,7 @@ ArtPipeline:
       RequireFootprint: true
     # A tower with eight wheels a side for a gondola's heavy cabins (#2353): each of its sixteen wheels has a rim, a web and a hub of its own.
     - Kind: LargeLiftTower
-      MaxTriangles: 17000
+      MaxTriangles: 21000
       MaxTextureSize: 1024
       MaxTextureMiB: 12
       MinLodLevels: 3
@@ -62,7 +62,7 @@ ArtPipeline:
     # A closed cabin for eight (#2353): it is a room with doors, benches and glass on four sides, and guests stand at arm's length from it on the platform. A lift has
     # 40 to 100, seven of them in a station; the levels behind the closest are as cheap as a chair's.
     - Kind: Cabin
-      MaxTriangles: 11000
+      MaxTriangles: 14000
       MaxTextureSize: 1024
       MaxTextureMiB: 12
       MinLodLevels: 3
@@ -72,6 +72,16 @@ ArtPipeline:
     # snow. Only the closest level got dearer; a resort shows two to six stations at once.
     - Kind: LiftStation
       MaxTriangles: 48000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 24
+      MinLodLevels: 3
+      Height: [1.5, 16]
+      MaxBelowGround: 2.15
+      Pivot: BaseAnchor
+      RequireFootprint: true
+    # A gondola's hall (#2353): the whole way of its cabins stands open to view, with chain, tyres and wheel, and a room, canopies and rafters break up the building. Two to a lift.
+    - Kind: LargeLiftStation
+      MaxTriangles: 56000
       MaxTextureSize: 1024
       MaxTextureMiB: 24
       MinLodLevels: 3
