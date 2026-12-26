@@ -83,7 +83,7 @@ A longer way is what an advance is for. At speed 1 a tick takes six real seconds
 wait that long: numbers and the clock. People do not: they are shown from the [look ahead](../gameplay/guests.md#at-the-watch-speed)
 at speed 1 too.
 
-The rates, the start speed, the tick and the step budgets are developer configuration on `KestrelClockComponent` (T-10). The player chooses only a speed, with the command `Kestrel.SetSimulationSpeed` (`Speed` 0 to 5). One real hour per simulated year ([T-02](../gameplay/time-and-history.md#t-02)) remains a playtest hypothesis, not a pacing decision. What is measured is throughput: with 20 000 synthetic agents waking every 1 to 31 minutes, the clock and its scheduler sustained about 300 000 simulated seconds per real second (Release, i7-14700KF, 2026-12-06, [#1960](https://github.com/drsnuggles8/OloEngineBase/pull/1960)). One hour per year needs 8 760. That figure is the scheduler alone: the systems that will run on it (skiers, lifts) are not in it.
+The rates, the start speed, the tick and the step budgets are developer configuration on `KestrelClockComponent` (T-10). The player chooses only a speed, with the command `Kestrel.SetSimulationSpeed` (`Speed` 0 to 5, or 6 to watch; `StopMask`, [the season's end](#the-seasons-end)). One real hour per simulated year ([T-02](../gameplay/time-and-history.md#t-02)) remains a playtest hypothesis, not a pacing decision. What is measured is throughput: with 20 000 synthetic agents waking every 1 to 31 minutes, the clock and its scheduler sustained about 300 000 simulated seconds per real second (Release, i7-14700KF, 2026-12-06, [#1960](https://github.com/drsnuggles8/OloEngineBase/pull/1960)). One hour per year needs 8 760. That figure is the scheduler alone: the systems that will run on it (skiers, lifts) are not in it.
 
 **In a pause the weather's picture stands still** (owner decision of 2026-12-25, #2281): clouds, their shadows, drifting
 fog, snowfall, the snow cover, trees and water. The clock's presentation says so with `Scene::SetWeatherPaused`. Flakes hang where they are, and the
@@ -116,6 +116,16 @@ amount, therefore goes from evening to evening (18:00, `AdvanceDialog.EveningSec
 speed. A problem counts when it is serious and was not there at the start, funds when they fall below the amount, not when they started below it.
 **Until I have** ends with the season at the latest. Before a season the panel offers its opening first, and a new game's [goals](../experience/advisors-and-onboarding.md#the-goals-of-a-new-game) say what to build until then.
 `KestrelNovemberStart.WhatIsBuiltInNovemberIsOpenOnTheOpeningDayAFewSecondsLater` measures how long that takes.
+
+## The season's end
+
+When the last skiing day is over, at the midnight of `SkiSeasonClose`, the player's clock stops once and the HUD shows how the season went ([D-38](../gameplay/time-and-history.md#d-38), #2179). A speed command says so itself: `StopMask` may name `SkiSeasonClose` (`Clock::kSpeedStops`) and nothing else. The HUD and a new game always name it; a lab, a fixture or a trace that does not runs on, and so does a clock a host drives. An advance of the HUD names the event when its way crosses it. A stop happens after the instant is delivered, so the clock goes on from there and does not stop again.
+
+`SeasonEnd::Summarize` reads what the game keeps anyway, so nothing about the page is saved: guests, income, costs and the best and the worst day from the business days, interest from the ledger's months, the rating before the season and at its end from the rated days, and what was built since the season before ended from the construction records that still stand. A new resort has no rating on its first opening day; the page then names the first one the season brought. `Kestrel.SeasonSummary` publishes it in one row, from the end of a season until the next one ends. A save of a build that kept fewer days can hold only a part of the season: every total is then of that part, and the page says how many days it is of. The state digest holds the newest 400 business days and 60 rated days, however many are kept.
+
+**What the months until the next season cost** is part of it. Lifts, patrol and ski school cost nothing outside the season, so that is what loans take: `Economy::LoanPaymentsUntil` runs the month closes ahead, until 1 November and until the next opening. The page shows the money there is, the loan until the opening and what is left. Snow guns and groomers work whenever the weather lets them, and have a line there if there are any.
+
+Two ways lead on (`AdvanceDialog.Go`). **1 November** is one target, the morning a new game starts on. **The first snow** goes to 1 October and from there from morning to morning until it snows in the valley (`Kestrel.Weather`, `Kind`), or until the next season opens. Both watch what the Advance panel watches, over the summer on one evening a week. `KestrelSeasonEnd` plays two winters and checks the page against the ledger, and both ways in a loaded game.
 
 ## Achieved rate and saturation
 
