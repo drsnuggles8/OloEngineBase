@@ -341,6 +341,12 @@ Assets:
   - {Path: Materials/Library/TrimModernNormal.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/TrimModernORM.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/TrimModernORM.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimSkiSeventiesColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimSkiSeventiesColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimSkiSeventiesNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimSkiSeventiesNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimSkiSeventiesORM.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimSkiSeventiesORM.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/TrimPropsColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimPropsColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimPropsNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
@@ -381,6 +387,8 @@ Assets:
   - {Path: Materials/Library/CarPaintPostColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintReedColor.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintReedColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintSkibusColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintSkibusColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintWineColor.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintWineColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/TrimVehicleColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
@@ -560,6 +568,8 @@ Assets:
   - Path: Models/Vehicles/README.md
     Licence: KESTREL-Proprietary
   - Path: Models/Vehicles/RoundSaloon/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/SkiBus/
     Licence: KESTREL-Proprietary
   - Path: Scenes/
     Licence: KESTREL-Proprietary

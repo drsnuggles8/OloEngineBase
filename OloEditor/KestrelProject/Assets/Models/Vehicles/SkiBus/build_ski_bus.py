@@ -407,7 +407,7 @@ TRAY, BAR = 0.415, 1.285  # what the skis stand on, and the bar with fingers the
 
 
 # Where the load stands in the bus: README.md repeats it.
-LOAD = np.array([0.0, TRAY + 0.014, 0.0])
+LOAD = np.array([-1.370, TRAY + 0.014, 0.100])  # inside what it carries, as the engine wants a pivot
 
 
 def rack_places(s: kit.BodyShell):
@@ -442,7 +442,7 @@ def rack(s: kit.BodyShell) -> Faces:
 
 
 def rack_load(s: kit.BodyShell) -> kit.VehicleBuilder:
-    """Skis and poles of a full bus in the rack, a part of its own: its pivot is LOAD, in the middle of the bus at the height of the tray. Put in by many hands: they
+    """Skis and poles of a full bus in the rack, a part of its own: its pivot is LOAD, in the middle of the rack at the height of the tray. Put in by many hands: they
     lean against the bar, most of them backwards like the first ones, some the other way, long and short, one pair shoved up on the lip."""
     import kestrel_seventies_ski_kit as skis
 
@@ -463,12 +463,12 @@ def rack_load(s: kit.BodyShell) -> kit.VehicleBuilder:
         inwards = 0.036 + rng.uniform(-0.006, 0.010)
         for side in (-1, 1):
             slip = rng.uniform(0.0, 0.028)
-            base = (-(p[0] + 0.022 + side * 0.0085), p[1] - LOAD[1] + up + slip, foot)
+            base = (-(p[0] + 0.022 + side * 0.0085) - LOAD[0], p[1] - LOAD[1] + up + slip, foot - LOAD[2])
             with b.push_axes(base, (0, -lean * side, side), (inwards, 1, lean)):
                 skis.ski(b, length, order[k], binding=side > 0 or k % 4 == 0)
         tall = rng.choice((1.15, 1.20, 1.25, 1.30))
         way = lean + rng.uniform(-0.03, 0.05)
-        with b.push_axes((-(p[0] + 0.052), p[1] - LOAD[1], p[2] + 0.050 - way * reach), (0, -way, 1), (inwards + 0.012, 1, way)):
+        with b.push_axes((-(p[0] + 0.052) - LOAD[0], p[1] - LOAD[1], p[2] + 0.050 - way * reach - LOAD[2]), (0, -way, 1), (inwards + 0.012, 1, way)):
             skis.poles(b, tall, shafts[(k * 2) % 5])
     return b
 
