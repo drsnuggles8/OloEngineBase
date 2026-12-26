@@ -114,7 +114,7 @@ namespace Kestrel::Tests
         const auto* chairlift = GameModuleHost::GetActiveContent()->Database->Find("kestrel.tech.chairlift");
         ASSERT_NE(chairlift, nullptr);
         ASSERT_NO_FATAL_FAILURE(apply(Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(chairlift->Id.ToView()),
-                                                                                            chairlift->GetInteger("ResearchCost").value_or(0) }));
+                                                                                             chairlift->GetInteger("ResearchCost").value_or(0) }));
         ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
         const u64 liftId = Construction::Find(*scene)->Records[0].Id;
         const auto built = LiftTool::FindBuilt(*scene, liftId);

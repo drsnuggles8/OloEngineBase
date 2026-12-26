@@ -833,6 +833,28 @@ namespace Kestrel::LiftVisuals
             }
         }
 
+        // A chair passes the wheels of a tower a hand's width from it: measured on the models, a single chair
+        // touches them two degrees towards the tower, a double chair three. So beside a tower the wind moves it
+        // that way one degree at most, and all it likes away from it.
+        f32 ClearOfTowers(const Line& line, const glm::mat4& frame, f32 roll)
+        {
+            constexpr f32 kBeside = 0.0175f;
+            constexpr f32 kNear = 3.0f; // metres along the line from the tower
+            constexpr f32 kFree = 12.0f;
+            const glm::vec3 grip(frame[3]);
+            const f64 along = glm::dot(glm::dvec2(grip.x, grip.z) - line.Layout.Bottom, line.Layout.Direction());
+            f64 nearest = kFree;
+            for (i32 i = 1; i + 1 < line.Layout.Supports.Num(); ++i)
+                nearest = std::min(nearest, std::abs(line.Layout.Supports[i].Distance - along));
+            if (nearest >= kFree)
+                return roll;
+            // The towers stand between the two ropes. A positive roll takes the chair, which hangs, along +X.
+            const auto middle = line.Layout.PointAt(along);
+            const f32 inwards = glm::dot(glm::vec3(static_cast<f32>(middle.x) - grip.x, 0.0f, static_cast<f32>(middle.y) - grip.z), glm::vec3(frame[0])) < 0.0f ? -1.0f : 1.0f;
+            const f32 bound = glm::mix(kBeside, 0.1f, glm::smoothstep(kNear, kFree, static_cast<f32>(nearest)));
+            return inwards * std::min(inwards * roll, bound);
+        }
+
         // Metres of rope between two carriers: the same at every speed, and so is their number.
         f64 PitchOf(const Line& line)
         {
@@ -919,7 +941,7 @@ namespace Kestrel::LiftVisuals
                 // ambient crosswind. Never decide to close the lift here.
                 if (line.SwingLimit > 0.0f && !stopped)
                 {
-                    frame = glm::rotate(frame, GripRoll(line, id, frame, displayed, wind), glm::vec3(0, 0, 1));
+                    frame = glm::rotate(frame, ClearOfTowers(line, frame, GripRoll(line, id, frame, displayed, wind)), glm::vec3(0, 0, 1));
                 }
                 line.Grips[id] = frame;
             }

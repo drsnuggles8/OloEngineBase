@@ -241,9 +241,9 @@ namespace Kestrel::LiftWind
         for (const Winters::Day& day : winters.Days)
         {
             stopped[static_cast<i32>(day.Winter)] += std::ranges::any_of(shares[day.Direction % 8], [&](const glm::vec2& share)
-                                           { return share.x * day.ValleyGust + share.y * day.SummitGust >= limit; })
-                           ? 1
-                           : 0;
+                                                                         { return share.x * day.ValleyGust + share.y * day.SummitGust >= limit; })
+                                                         ? 1
+                                                         : 0;
         }
         Stops stops;
         u32 sum = 0;
