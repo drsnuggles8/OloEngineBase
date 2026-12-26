@@ -11,9 +11,9 @@ that says what keeps the shape from being anybody's real vehicle.
 | [PostCoach](PostCoach/README.md) | `PostCoach`: bonneted mountain coach with a door of its own | 8.25 m | 57,500 |
 | [DeliveryLorry](DeliveryLorry/README.md) | `DeliveryLorry`: bonneted lorry with a timber platform | 6.10 m | 39,000 |
 | [FarmTractor](FarmTractor/README.md) | `FarmTractor`: small tractor in snow chains | 2.72 m | 39,800 |
-| [AngularSaloon](AngularSaloon/README.md) | `AngularSaloon`: two-door saloon of about 1975 | 4.25 m | 29,700 |
-| [WedgeEstate](WedgeEstate/README.md) | `WedgeEstate`: five-door estate of about 1990 | 4.45 m | 26,300 |
-| [TallTourer](TallTourer/README.md) | `TallTourer`: tall five-door car of about 2015 | 4.44 m | 28,000 |
+| [AngularSaloon](AngularSaloon/README.md) | `AngularSaloon`: two-door saloon of about 1975 | 4.25 m | 31,600 |
+| [WedgeEstate](WedgeEstate/README.md) | `WedgeEstate`: five-door estate of about 1990 | 4.51 m | 32,400 |
+| [TallTourer](TallTourer/README.md) | `TallTourer`: tall five-door car of about 2015 | 4.43 m | 30,600 |
 
 These are the closest level's figures.
 
@@ -59,6 +59,8 @@ Few, so that 200 cars need few draw calls:
 - `TrimVehicle`: chrome, rubber, tyres, black, cloth, wood, lamps, instruments. One sheet for the vehicles of all decades.
 - `CarGlass`: windows, see-through, no maps. The cabin behind them is modelled.
 - `CarLens`: the ribbed glass of the headlamps, see-through, on TrimVehicle's maps. Behind it are a bowl and a bulb.
+- `CarPlastic`, `LampRed`, `LampAmber`, `CarAlloy`, `CarGlassDark`: plain colours without maps, on the three cars after 1965 only (`kestrel_modern_car_kit.py`). `CarGlassDark` is
+  the tinted glass behind the front doors of the car of 2015.
 - `SnowSettled` or `TrimSki` for the two states. The coach's and the lorry's wings and bumpers wear `CarPaintNight`.
 
 They are painted by `Tools/ArtPipeline/kestrel_vehicle_sheets.py`; rebuild them with `build_vehicle_sheets.py` (`--check` compares).

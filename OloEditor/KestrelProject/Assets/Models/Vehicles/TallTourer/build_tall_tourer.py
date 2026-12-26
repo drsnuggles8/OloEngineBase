@@ -123,7 +123,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     left.extend(modern.lamp_box(s, modern.outline(HEAD), "front", 0.085, ((0.565, 0.866, 0.030), (0.655, 0.879, 0.030)), "plastic"))
     line = s.lift("front", kit.rounded([(0.492, 0.892), (0.452, 0.818, 0.020), (0.764, 0.836, 0.020), (0.781, 0.930)], closed=False)[::3])
     left.extend(kit.swept(line - (0, 0, 0.014), unit(np.cross(unit(np.gradient(line, axis=0)), (0, 0, 1.0))), (0, 0, 1), [(-0.0085, -0.004), (-0.0065, 0.002), (0.0065, 0.002), (0.0085, -0.004)], "silver"))  # the bright line that lights by day
-    # Grille: a frame of three broad bars; the lower intake with two.
+    # Grille: five bars, the middle one bright; the lower intake with two.
     for half, y0, y1, bars, drop in (((0.342, 0.430), 0.685, 0.911, (0.728, 0.763, 0.798, 0.833, 0.868), 0.034), ((0.542, 0.499), 0.426, 0.520, (0.458, 0.490), 0.024)):
         back = float(s.lift("front", [(max(half), (y0 + y1) / 2)])[0][2]) - 0.090
         sides, box = modern.tray(s, half, y0, y1, back)

@@ -1,15 +1,15 @@
 # KESTREL estate of about 1990
 
-`WedgeEstate`: a five-door estate shaped like a wedge, 4.45 m long, 1.69 m wide, 1.45 m high without its rails.
+`WedgeEstate`: a five-door estate shaped like a wedge, 4.51 m long over its bumpers, 1.69 m wide, 1.45 m high, 1.49 m with its rails.
 
-What makes it its own shape: a bonnet that runs on into the windscreen almost without a bend; indicators as large as half a head lamp; bumpers of black plastic up to the lamps; a tailgate that is narrow between the upright lamps and wide above them; three windows in a row with equal pillars.
+What makes it its own shape: a soft shoulder that runs from the lamps along the whole flank and climbs a little to the rear; upright square lamps with large indicators beside them; bumpers of black plastic with a broad rib and two thin ones, up to the lamps; a tailgate that is narrow between the upright lamps and wide above them; three windows in a row with equal pillars.
 
 Sources, measures and the photographs looked at: [cars-1975-1990-2015.md](../../../../docs/content/reference/cars-1975-1990-2015.md).
 
 - **States:** bare, `Snow`, `Skis`, `Body` without wheels, and `WedgeEstateWheel`, as for [all vehicles](../README.md#names).
 - **Paints:** `Mandarin`, `Marine`, `Silver`. Each shape has a number plate of its own in each paint.
 - **Axles:** z = 1.335, -1.285; half track 0.722 m; axle height 0.277 m; wheel radius 0.305 m.
-- **Own materials:** none with maps. Plastic, tail lamps, indicators and light alloy are four plain colours (`kestrel_modern_car_kit.py`), so the car costs no texture memory beside its paint.
+- **Own materials:** none with maps. Plastic, tail lamps, indicators and light alloy are plain colours (`kestrel_modern_car_kit.py`), so the car costs no texture memory beside its paint.
 
 Rebuild from this directory (Blender 5.3), then validate:
 

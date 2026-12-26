@@ -9,7 +9,7 @@ Sources, measures and the photographs looked at: [cars-1975-1990-2015.md](../../
 - **States:** bare, `Snow`, `Skis`, `Body` without wheels, and `AngularSaloonWheel`, as for [all vehicles](../README.md#names).
 - **Paints:** `Mandarin`, `Marine`, `Silver`. Each shape has a number plate of its own in each paint.
 - **Axles:** z = 1.235, -1.185; half track 0.668 m; axle height 0.264 m; wheel radius 0.292 m.
-- **Own materials:** none with maps. Plastic, tail lamps, indicators and light alloy are four plain colours (`kestrel_modern_car_kit.py`), so the car costs no texture memory beside its paint.
+- **Own materials:** none with maps. Plastic, tail lamps, indicators and light alloy are plain colours (`kestrel_modern_car_kit.py`), so the car costs no texture memory beside its paint.
 
 Rebuild from this directory (Blender 5.3), then validate:
 
