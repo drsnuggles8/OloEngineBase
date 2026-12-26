@@ -31,11 +31,11 @@ are open below.
 
 | What | How it is | Source |
 |---|---|---|
-| Shape | **one deep shell with closed sides**, evenly curved, open only below; it stands inside the frame and stays under its upper tube. No ribs | photographs 3; [AT 396 095](https://patents.google.com/patent/AT396095B/de), figures 1 and 2 |
+| Shape | **one low shell with closed sides and a flat top**, open only below, hardly higher than the heads need; it stands inside the frame and stays under its upper tube. No ribs | photographs 3; [AT 396 095](https://patents.google.com/patent/AT396095B/de), figures 1 and 2 |
 | Rim | a thick black rubber profile all the way round, nearly in one plane, which runs through the hinges | photographs 3 |
 | Hinge | one on each side, low, at the guests' elbows, on the frame's side tube | the same patent, joint 6; photographs 3 |
 | Shut | from below the knees over the heads to behind them; the footrests stay outside | the same; [US 4,784,065](https://patents.google.com/patent/US4784065A/en), figures 2 and 3 |
-| **Open** | **turned up and over to the back by a good 100 degrees: it lies round the backrest, its front edge above the heads** | photographs 3; AT 396 095, arrow 7 |
+| **Open** | **turned up and over to the back by 100 degrees and more: it lies round the backrest, its front edge above the heads** | photographs 3; AT 396 095, arrow 7 |
 | What moves it | the guests' hands; for empty chairs a rod at the side with a roller on top, which a slanting rail in the station pushes | AT 396 095; photographs 3 show rod and roller |
 | Order | hood up before the bar goes up; bar down before the hood comes down | US 4,784,065, figures 4 to 7; ours crosses the bar's rods otherwise |
 

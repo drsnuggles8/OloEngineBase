@@ -115,7 +115,7 @@ def chair_side(v):
     by, bz = q.BAR_PIVOT
     v.line([(bz, by), (-0.26, seat + 0.40), (-0.42, seat - 0.45)], "#444", 2.0)
     a0, a1, turn = q.HOOD_FROM, q.HOOD_TO, q.HOOD_TURN
-    arc = lambda by: [(pz, py), *[(pz - q.HOOD_RADIUS * math.cos(math.radians(a0 + (a1 - a0) * k / 24 + by)), py + q.HOOD_RADIUS * math.sin(math.radians(a0 + (a1 - a0) * k / 24 + by))) for k in range(25)], (pz, py)]  # noqa: E731
+    arc = lambda by: [(pz, py), *[(pz - q.hood_reach(a0 + (a1 - a0) * k / 24) * math.cos(math.radians(a0 + (a1 - a0) * k / 24 + by)), py + q.hood_reach(a0 + (a1 - a0) * k / 24) * math.sin(math.radians(a0 + (a1 - a0) * k / 24 + by))) for k in range(25)], (pz, py)]  # noqa: E731
     v.line(arc(0), "#2b6f9a", 2.4)
     v.line(arc(turn), "#2b6f9a", 1.4, dash="5 4")
     v.ring(pz, py, 0.05, "#2b6f9a", 2)

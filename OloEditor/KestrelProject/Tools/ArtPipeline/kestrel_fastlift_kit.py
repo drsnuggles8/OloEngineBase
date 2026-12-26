@@ -143,12 +143,12 @@ def bar(b: Builder, up: float = 0.0, hooded: bool = False):
 def hood_path(angle: float, inner: float = 0.0):
     """The shell cut at one angle about the hinges, from one hinge to the other: (x, distance from the hinge line). Up the closed side, round the corner,
     across with a slight bulge, and down again: the same curve on both sides."""
-    ease = max(0.0, (angle - 95.0) / (q.HOOD_TO - 95.0))
-    r = q.HOOD_RADIUS - 0.075 * ease * ease * (3 - 2 * ease)  # drawn in a little at the back
-    w, c = q.HOOD_HALF, 0.300
-    side = [(w, 0.060), (w + 0.002, 0.30), (w - 0.006, 0.55), (w - 0.028, r - c)]
-    corner = [(w - 0.030 - c * (1 - math.cos(a)), r - c + (c - 0.016) * math.sin(a)) for a in (math.radians(d) for d in (22, 45, 68, 90))]
-    flat = [(x, r - 0.016 * (x / 0.70) ** 2) for x in (0.42, 0.0)]
+    r = q.hood_reach(angle)
+    w, c = q.HOOD_HALF, 0.215 - 0.075 * smooth01((angle - 90.0) / 30.0)  # tighter corners at the back: there the open shell passes the backrest
+    base = r - c
+    side = [(w, 0.060), (w + 0.002, 0.060 + (base - 0.060) * 0.40), (w - 0.004, 0.060 + (base - 0.060) * 0.75), (w - 0.016, base)]
+    corner = [(w - 0.018 - c * (1 - math.cos(a)), base + (c - 0.012) * math.sin(a)) for a in (math.radians(d) for d in (22, 45, 68, 90))]
+    flat = [(x, r - 0.012 * (x / 0.75) ** 2) for x in (0.42, 0.0)]
     half = side + corner + flat
     if inner:
         half = [(x - inner if k < 5 else x, d - (inner if k > 5 else inner * 0.5 if k > 3 else 0.0)) for k, (x, d) in enumerate(half)]
@@ -159,7 +159,7 @@ def hood(b: Builder, back: float = 0.0):
     """The weather hood, turned `back` degrees from shut: after the Austrian patent AT 396 095 and photographs of such lifts, in a form of our own. One shell of acrylic glass,
     a rubber profile round its whole rim, a flat steel arm along the rim on each side from the hinge, and the rod that a rail in the station pushes."""
     py, pz = q.HOOD_PIVOT
-    steps = 20
+    steps = 26
 
     def place(x: float, d: float, angle: float):
         a = math.radians(angle + back)
@@ -184,7 +184,7 @@ def hood(b: Builder, back: float = 0.0):
         b.lathe((sx * (q.HOOD_HALF + 0.003), py, pz), (sx, 0, 0), [(0.0, 0.0), (0.066, 0.0), (0.060, 0.010), (0.026, 0.012), (0.026, 0.080), (0.036, 0.082), (0.036, 0.094), (0.0, 0.096)], CAST, segments=20)
     # The rod on the outer side: a crank on the hinge pin, the rod through an eye on the frame's shoulder, a roller on top.
     x = -(q.FRAME + 0.052)
-    a = math.radians(150.0 + back)  # it points to the back and goes from up to down
+    a = math.radians(125.0 + back)  # it points to the back and goes from up to down
     pin = (x, py + 0.115 * math.sin(a), pz - 0.115 * math.cos(a))
     b.beam((x, py, pz), pin, 0.036, 0.010, GALV, up=(1, 0, 0))
     head = (x, pin[1] + 1.36, 0.130)

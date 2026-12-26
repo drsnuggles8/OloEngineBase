@@ -33,14 +33,26 @@ BAR_PIVOT = (-2.16, 0.36)  # (y, z)
 # The weather hood: one deep shell with closed sides, inside the frame, on a hinge at each side at elbow height. An angle is measured at the hinge from straight
 # ahead (0) over the top (90) to the back (180). Shut, the shell reaches from HOOD_FROM to HOOD_TO; open, both are HOOD_TURN further back.
 HOOD_PIVOT = (-2.28, 0.26)
-HOOD_RADIUS = 1.03  # it has to pass under the frame's upper tube, 1.12 m from the hinge
 HOOD_HALF = 1.015  # half its width at the hinge; the frame's tubes begin at 1.058
-HOOD_FROM, HOOD_TO, HOOD_TURN = -37.5, 135.0, 108.0
+HOOD_FROM, HOOD_TO, HOOD_TURN = -37.5, 120.0, 121.0
+# Its outline, low and flat (the owner, 26 December): (angle, distance from the hinge). The tallest head in the sitting clip ends 1.98 m under the rope, hat included; the
+# shell's inside is at 1.79 m there, 0.19 m higher: room for a guest 0.10 m taller, with a helmet. Knees reach 0.76 m from the hinge, hands and bar 0.59 m.
+HOOD_OUTLINE = ((-37.5, 0.856), (-20.0, 0.705), (0.0, 0.638), (12.0, 0.636), (25.0, 0.637), (38.0, 0.618), (52.0, 0.580), (70.0, 0.527), (90.0, 0.505), (110.0, 0.526), (120.0, 0.548))
 RAIL_OUT = 0.165  # the grip's rollers: outside the rope
 RAIL_TOP = -0.022
 PLATE = 0.095  # the friction plate the tyres press on: over the rope. The validator lets nothing of a hanging part stand more than 0.1 m over its pivot
 
 TOWER_ROPE = 12.0
+
+
+def hood_reach(angle: float) -> float:
+    """The shell's distance from the hinge line at an angle, shut: a smooth curve through HOOD_OUTLINE."""
+    t = HOOD_OUTLINE
+    k = max(0, min(len(t) - 2, max((i for i in range(len(t)) if t[i][0] <= angle), default=0)))
+    (x0, y0), (x1, y1) = t[k], t[k + 1]
+    slope = lambda i: (t[min(len(t) - 1, i + 1)][1] - t[max(0, i - 1)][1]) / (t[min(len(t) - 1, i + 1)][0] - t[max(0, i - 1)][0])  # noqa: E731
+    h, u = x1 - x0, (angle - x0) / (x1 - x0)
+    return y0 * (1 + 2 * u) * (1 - u) ** 2 + slope(k) * h * u * (1 - u) ** 2 + y1 * u * u * (3 - 2 * u) + slope(k + 1) * h * u * u * (u - 1)
 
 
 def slowing() -> float:
