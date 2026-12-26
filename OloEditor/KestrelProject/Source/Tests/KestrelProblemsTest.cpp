@@ -394,6 +394,16 @@ namespace Kestrel::Tests
         ExpectNamed(Problems::OfGoingHome(Cold, 40, 350, true), "cold beside a kitchen");
     }
 
+    TEST(KestrelProblemStates, AFullHutIsAProblemWhenManyFoundNoSeat)
+    {
+        EXPECT_FALSE(Problems::OfSeats(9));
+        const auto full = Problems::OfSeats(23);
+        ExpectNamed(full, "full");
+        EXPECT_EQ(full->What.ToView(), "is full at noon");
+        EXPECT_EQ(full->Why.ToView(), "23 guests found no free seat today.");
+        EXPECT_TRUE(full->Helps.ToView().contains("second hut") && full->Helps.ToView().contains("restaurant"));
+    }
+
     TEST(KestrelProblemStates, EveryIdleBuildingIsNamed)
     {
         WalkThrough<SkiSchool::Status>("ski school", { SkiSchool::Status::Teaching }, [](SkiSchool::Status status)

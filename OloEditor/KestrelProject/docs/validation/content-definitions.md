@@ -22,6 +22,7 @@ IDs `kestrel.building.*`. `Buildings.olocontent` defines the tools' names, sizes
 | `MenuOrder` | integer 1–99 | key order, lowest first, ties by ID; gameplay, since it decides which key (and how many presses) reaches each building |
 | `Size` | vec3, each 0.1–500 | width, height, depth in metres: the footprint and height placement checks |
 | `Cost` | integer ≥ 0 | whole currency units charged on placement |
+| `SeatsInside`, `SeatsTerrace` | integer 0–10,000 | optional, default 0; how many guests a restaurant or hut seats at once ([seats](../gameplay/guests.md#seats)) |
 | `Color` | vec4, each 0–1 | presentation; optional, default grey `[0.5, 0.5, 0.5, 1]`; tints the build box of a building drawn without a model |
 | `Mesh` | string | presentation; optional, default `"0"` (no model: the tinted build box, so a mod can add a building before its art): the building's model as its decimal `MeshSource` asset handle, drawn base-down across `Size` ([art pipeline](../../../../docs/guides/kestrel-art-pipeline.md)); a handle that does not load logs an error and draws the box |
 | `SnowMesh` | string | presentation; optional, default `"0"` (the building looks the same all year): the same building with snow on its roof, drawn while snow lies where it stands ([winter look](../experience/winter-look.md#buildings)). One that does not load is an error in the log and the bare model is drawn |

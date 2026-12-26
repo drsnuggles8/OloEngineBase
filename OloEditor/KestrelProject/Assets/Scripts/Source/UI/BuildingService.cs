@@ -8,7 +8,9 @@ namespace Kestrel
     internal static partial class InternalCalls
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern uint Guests_GetFoodStop(float x, float z, ulong building, out float metres, out uint walk);
+        internal static extern uint Guests_GetFoodStop(float x, float z, out float metres, out uint walk);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern bool Guests_GetSeating(ulong building, out uint insideTaken, out uint inside, out uint terraceTaken, out uint terrace, out uint outdoors);
     }
 }
 
@@ -25,8 +27,7 @@ namespace Kestrel.UI
             Open,
             Closed,
             NoWayThere,
-            NoWayHome,
-            Served
+            NoWayHome
         }
 
         public readonly Reach State;
@@ -41,11 +42,61 @@ namespace Kestrel.UI
             Walk = walk;
         }
 
-        /// <param name="building">The placed building that asks, or 0 for a site nothing stands on yet.</param>
-        public static FoodStop At(Vector3 absolute, ulong building = 0)
+        public static FoodStop At(Vector3 absolute)
         {
-            uint state = InternalCalls.Guests_GetFoodStop(absolute.X, absolute.Z, building, out float metres, out uint walk);
+            uint state = InternalCalls.Guests_GetFoodStop(absolute.X, absolute.Z, out float metres, out uint walk);
             return new FoodStop((Reach)state, metres, walk);
+        }
+    }
+
+    /// <summary>Whether guests sit outside now, or what keeps them in: Kestrel::Guests::TerraceState value for value.</summary>
+    internal enum TerraceState : uint
+    {
+        Open,
+        Wet,
+        Windy,
+        Cold,
+        NoSun
+    }
+
+    /// <summary>The seats of a restaurant or hut and how many are taken now (Kestrel::Guests::SeatingOf).</summary>
+    internal readonly struct Seating
+    {
+        public readonly uint InsideTaken, Inside, TerraceTaken, Terrace;
+        public readonly TerraceState Outdoors;
+
+        public Seating(uint insideTaken, uint inside, uint terraceTaken, uint terrace, TerraceState outdoors)
+        {
+            InsideTaken = insideTaken;
+            Inside = inside;
+            TerraceTaken = terraceTaken;
+            Terrace = terrace;
+            Outdoors = outdoors;
+        }
+
+        /// <summary>Null for a building that has no seats.</summary>
+        public static Seating? Of(ulong building) =>
+            InternalCalls.Guests_GetSeating(building, out uint insideTaken, out uint inside, out uint terraceTaken, out uint terrace, out uint outdoors)
+                ? new Seating(insideTaken, inside, terraceTaken, terrace, (TerraceState)outdoors)
+                : (Seating?)null;
+
+        /// <summary>One line inside, one for the terrace.</summary>
+        public string Lines()
+        {
+            string inside = $"Inside: {InsideTaken} of {Inside} seats taken";
+            if (Terrace == 0)
+                return inside;
+            string why = Outdoors switch
+            {
+                TerraceState.Wet => "snow or rain",
+                TerraceState.Windy => "too windy",
+                TerraceState.Cold => "too cold",
+                TerraceState.NoSun => "no sun",
+                _ => null
+            };
+            // Whoever sat down before the weather turned finishes the meal.
+            string outside = why == null || TerraceTaken > 0 ? $"{TerraceTaken} of {Terrace} seats taken" : $"{Terrace} seats, empty";
+            return $"{inside}\nTerrace: {outside}{(why == null ? "" : ", " + why)}";
         }
     }
 
@@ -69,7 +120,7 @@ namespace Kestrel.UI
         /// <summary>The panel of a building that is neither a lift, a piste nor snow plant.
         /// <paramref name="stop"/> is null for a building that serves no food.</summary>
         public static InfoPanelContent Describe(IBuildingView building, InfoPanelContent original, ulong remaining, long testCost,
-                                                FoodStop? stop, ulong? meals, long? income)
+                                                FoodStop? stop, ulong? meals, long? income, Seating? seating = null)
         {
             string state = building.Lifecycle switch
             {
@@ -83,8 +134,10 @@ namespace Kestrel.UI
             string trade = building.Lifecycle == BuildingLifecycle.Open && meals is ulong served && income is long taken
                 ? $"Meals in the resort today {HudFormat.Number((long)served)}, income {KestrelMoney.FormatMoney(taken)}"
                 : "Lunch and shelter from the cold";
+            if (building.Lifecycle == BuildingLifecycle.Open && seating is Seating seats)
+                state = seats.Lines();
             return new InfoPanelContent(original.Title, $"Food and shelter   {cost}", original.Badge, $"{state}\n{Reach(reach)}\n{trade}",
-                                        "Guests look for lunch after three hours outside.\nCold or tired guests rest for free.\nFirst opening ends the refund.");
+                                        "Guests look for lunch after three hours outside.\nThey sit outside in the sun, not in wind or snow.\nCold or tired guests rest for free.\nFirst opening ends the refund.");
         }
     }
 }

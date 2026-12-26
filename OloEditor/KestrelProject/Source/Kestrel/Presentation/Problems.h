@@ -63,6 +63,8 @@ namespace Kestrel::Problems
         // kOneInMany of the day's: a few miss a kitchen that serves the rest (owner, 2026-12-24).
         inline constexpr u64 kManyGuests = 20;
         inline constexpr u64 kOneInMany = 20;
+        // A restaurant or hut is full when so many looked for a seat in vain today (#2318).
+        inline constexpr u32 kManyWithoutSeat = 10;
     } // namespace Tuning
 
     // How bad it is. Mirrored by ProblemLevel in Assets/Scripts/Source/UI/ProblemList.cs.
@@ -105,6 +107,7 @@ namespace Kestrel::Problems
         GuestsHungry,
         GuestsCold,
         WayHeld, // a piste behind another one the patrol has not swept
+        NoSeats, // a restaurant or hut with more hungry guests than seats
         Count
     };
 
@@ -150,6 +153,8 @@ namespace Kestrel::Problems
     [[nodiscard]] std::optional<Problem> Of(Snow::Outcome outcome, bool piste);
     [[nodiscard]] std::optional<Problem> Of(SkiSchool::Status status, bool guns);
     [[nodiscard]] std::optional<Problem> Of(Guests::FoodStopState state, f32 metres);
+    // `missed`: how many guests looked for a seat today when this restaurant or hut was full.
+    [[nodiscard]] std::optional<Problem> OfSeats(u32 missed);
     // `held`: guests are kept off until it is swept; `crewless`: the player hires nobody.
     [[nodiscard]] std::optional<Problem> Of(Patrol::SweepState state, bool held, bool crewless, bool liftsOpen);
     // Cause::Hunger or Cause::Cold: `count` of the day's `arrived` guests gave up for it. Some are still on

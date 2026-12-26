@@ -53,9 +53,9 @@ namespace Kestrel.UI
             else if (operable)
             {
                 InternalCalls.Construction_GetOperation(building.Id, out ulong left, out _, out _, out long testCost);
-                content = school ? m_BuildMode.Construction.SkiSchool.Describe(building, content, left, testCost, FoodStop.At(building.Center, building.Id))
-                    : BuildingService.Describe(building, content, left, testCost, food ? FoodStop.At(building.Center, building.Id) : (FoodStop?)null,
-                                               m_Resort.MealsToday, m_Resort.FoodIncomeToday);
+                content = school ? m_BuildMode.Construction.SkiSchool.Describe(building, content, left, testCost, FoodStop.At(building.Center))
+                    : BuildingService.Describe(building, content, left, testCost, food ? FoodStop.At(building.Center) : (FoodStop?)null,
+                                               m_Resort.MealsToday, m_Resort.FoodIncomeToday, food ? Seating.Of(building.Id) : null);
             }
             // A lift or piste has it from RoutePanel.
             if (building != null && !route)

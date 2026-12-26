@@ -174,20 +174,25 @@ namespace Kestrel::Guests
             return nearest ? std::optional(nearest->first) : std::nullopt;
         }
 
-        // Associate a green facility with its nearest open network node.
-        // Ties use the first node ID and then the first construction ID.
+        // Associate a green facility with its nearest open network node. Ties use the first node ID.
+        // Several can share a node: guests take a seat in the first that has one (#2318).
         template<typename IsOpen>
         void LocateServices(const Scene& scene, const PisteNetwork::Network& network, RoutingCache& cache, IsOpen&& open)
         {
             const auto* site = Construction::Find(scene);
             if (!site)
                 return;
+            const auto content = Content::ForScene(scene);
             for (const auto& record : site->Records)
             {
                 const auto node = StopOf(scene, network, record, open);
                 const u32 stop = node ? NodeIndex(cache, *node) : kUnreachable;
                 if (stop == kUnreachable)
                     continue;
+                const auto* definition = content ? content->Find(record.Definition.ToView()) : nullptr;
+                const auto seats = [&](std::string_view field)
+                { return static_cast<u32>(definition ? definition->GetInteger(field).value_or(0) : 0); };
+                cache.SeatStops.Add({ record.Id, stop, seats("SeatsInside"), seats("SeatsTerrace") });
                 const i32 nodes = cache.NodeIds.Num();
                 if (cache.Service.IsEmpty())
                     cache.Service.SetNum(nodes * static_cast<i32>(kTiers));
@@ -344,6 +349,7 @@ namespace Kestrel::Guests
             cache.Segments.Reset();
             cache.Lifts.Reset();
             cache.Homes.Reset();
+            cache.SeatStops.Reset();
             cache.Service.Reset();
             cache.LessonStops.Reset();
             cache.Lesson.Reset();
@@ -660,7 +666,7 @@ namespace Kestrel::Guests
         return definition == "kestrel.building.restaurant" || definition == "kestrel.building.hut";
     }
 
-    FoodStop FindFoodStop(const Scene& scene, f32 x, f32 z, u64 building)
+    FoodStop FindFoodStop(const Scene& scene, f32 x, f32 z)
     {
         const auto* network = PisteNetwork::Find(scene);
         if (!network)
@@ -675,23 +681,7 @@ namespace Kestrel::Guests
             return {};
         // A building serves its nearest open stop only (LocateServices), so another
         // stop with a way home does not help one whose nearest is a dead end.
-        FoodStopState state = open ? WaysAt(scene, *network, stop->first, isOpen) : FoodStopState::Closed;
-        // Guests at a stop go to the first open building recorded there (LocateServices).
-        if (const auto* site = Construction::Find(scene); site && state == FoodStopState::Open)
-        {
-            const auto& node = network->GetNodes().at(stop->first);
-            for (const auto& record : site->Records)
-            {
-                if (record.Id == building)
-                    break;
-                // Only a building within the walk can serve it: this runs every frame while one is placed.
-                if (SquaredMetres(node, record.Center.x, record.Center.z) <= kSquaredWalk && StopOf(scene, *network, record, isOpen) == stop->first)
-                {
-                    state = FoodStopState::Served;
-                    break;
-                }
-            }
-        }
+        const FoodStopState state = open ? WaysAt(scene, *network, stop->first, isOpen) : FoodStopState::Closed;
         return { stop->first, state, static_cast<f32>(std::sqrt(stop->second)) };
     }
 
@@ -710,8 +700,6 @@ namespace Kestrel::Guests
                 return std::format("No open way leads to the stop {} m away.", away);
             case FoodStopState::NoWayHome:
                 return std::format("No open way leads home from the stop {} m away.", away);
-            case FoodStopState::Served:
-                return std::format("An older building already serves the stop {} m away.", away);
             case FoodStopState::Count:
                 break;
         }

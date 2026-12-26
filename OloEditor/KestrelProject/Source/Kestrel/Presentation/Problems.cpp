@@ -106,6 +106,8 @@ namespace Kestrel::Problems
                     return { "guests go home cold", "guests go home cold" };
                 case Cause::WayHeld:
                     return { "cannot be reached before the patrol's sweep", "cannot be reached before the patrol's sweep" };
+                case Cause::NoSeats:
+                    return { "is full at noon", "are full at noon" };
                 case Cause::Count:
                     break;
             }
@@ -583,14 +585,12 @@ namespace Kestrel::Problems
             const bool school = definition == SkiSchool::kBuilding;
             if (school || Guests::ServesFood(definition))
             {
-                const auto stop = Guests::FindFoodStop(reading.World, building.Center.x, building.Center.z, building.Id);
-                // A stop another kitchen serves still brings pupils.
-                if (!school || stop.State != Guests::FoodStopState::Served)
-                {
-                    // Out of season nobody comes to any building.
-                    auto idle = Of(stop.State, stop.Metres);
-                    Add(out, reading.Phase == OperatingPhase::OffSeason ? Quietly(std::move(idle)) : std::move(idle));
-                }
+                const auto stop = Guests::FindFoodStop(reading.World, building.Center.x, building.Center.z);
+                // Out of season nobody comes to any building.
+                auto idle = Of(stop.State, stop.Metres);
+                Add(out, reading.Phase == OperatingPhase::OffSeason ? Quietly(std::move(idle)) : std::move(idle));
+                if (const auto seating = Guests::SeatingOf(reading.World, building.Id))
+                    Add(out, OfSeats(seating->Missed));
             }
             if (school)
                 OfSchool(reading, building, out);
@@ -983,12 +983,20 @@ namespace Kestrel::Problems
                 return problem("An open lift, or an open piste with snow, has to lead there.");
             case Guests::FoodStopState::NoWayHome:
                 return problem("An open lift, or an open piste with snow, has to lead on to the base.");
-            case Guests::FoodStopState::Served:
-                return problem("Build it at another stop instead.");
             case Guests::FoodStopState::Count:
                 break;
         }
         return Unnamed();
+    }
+
+    std::optional<Problem> OfSeats(u32 missed)
+    {
+        if (missed < Tuning::kManyWithoutSeat)
+            return std::nullopt;
+        Problem full = Make(Cause::NoSeats, Level::Warning, std::format("{} guests found no free seat today.", Grouped(missed)),
+                            "Build a second hut where they pass, or a restaurant.");
+        full.Weight = std::min<u64>(missed, 1'000);
+        return full;
     }
 
     std::optional<Problem> Of(Patrol::SweepState state, bool held, bool crewless, bool liftsOpen)
