@@ -312,6 +312,7 @@ add_executable(OloEngine-Tests
 		Rendering/TerrainGPUPickerLayoutTest.cpp
 		Rendering/LODTest.cpp
 		Rendering/FarFieldHLODTest.cpp
+		Rendering/LODVisibleErrorTest.cpp
 		Rendering/MeshOptimizationTest.cpp
 		Rendering/SubmeshMaterialResolveTest.cpp
 		Rendering/VirtualSkinnedBoundsTest.cpp

@@ -148,6 +148,11 @@ A new heavy or long test goes into `OLO_HEAVY_TESTS` by suite pattern; a new lig
 test needs nothing. The CI `--exclude-regex` lists are `^Suite\.` shaped and match
 both a per-case entry (`Suite.Case`) and a suite entry (`Suite.*`).
 
+A suite whose cases each take minutes under a sanitizer goes into `SLOW_SUITES`
+(`cmake/OloSuiteDiscovery.cmake`) instead of the heavy set: it is sharded past 10 cases, and each entry keeps its own 1,800 s. A case of the heavy set has only the
+job's `ctest --timeout`: 600 s in the Linux sanitizer jobs, 120 s in the Windows one. `KestrelArtPipeline` is there (#2196): it imports every committed
+model, so it grows with the art, and took 1,508 s in one entry.
+
 ### The discovery run must not pass stderr to MSBuild
 
 With the Visual Studio generator, keep the three `gtest_discover_tests` calls on

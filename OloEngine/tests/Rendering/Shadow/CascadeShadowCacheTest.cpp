@@ -392,6 +392,61 @@ TEST(CascadeShadowCacheTest, AChangedStaticThresholdForgetsTheStaticSetAndAsksFo
     EXPECT_FALSE(empty.BeginFrame(9u));
 }
 
+// A cascade that changes size gives a resting caster another level (#2196): another geometry in the same
+// place. It must be static in that frame, not after the threshold again.
+TEST(CascadeShadowCacheTest, ACasterThatChangesItsLevelInPlaceStaysStatic)
+{
+    constexpr u32 kAfter = 4u;
+    const BoundingBox box(glm::vec3(0.0f), glm::vec3(1.0f));
+    const BoundingBox elsewhere(glm::vec3(2.0f), glm::vec3(3.0f));
+    struct Frame
+    {
+        bool Static = false;
+        bool Entered = false;
+        u32 Left = 0;
+    };
+    const auto run = [](CSC::StaticCasterTracker& tracker, const u64 identity, const BoundingBox& bounds, const bool levelsMayChange)
+    {
+        Frame frame;
+        EXPECT_FALSE(tracker.BeginFrame(kAfter, levelsMayChange));
+        frame.Static = tracker.Observe(identity, bounds, kAfter, frame.Entered);
+        tracker.EndFrame(kAfter, [&](const BoundingBox&)
+                         { ++frame.Left; });
+        return frame;
+    };
+    const auto rest = [&](CSC::StaticCasterTracker& tracker, const BoundingBox& bounds, const u32 frames)
+    {
+        for (u32 i = 0; i < frames; ++i)
+            (void)run(tracker, 1u, bounds, false);
+    };
+
+    // Both changes of the static set fall into the frame of the change, and none after it.
+    CSC::StaticCasterTracker tracker;
+    rest(tracker, box, kAfter);
+    const Frame change = run(tracker, 2u, box, true);
+    EXPECT_TRUE(change.Static);
+    EXPECT_TRUE(change.Entered);
+    EXPECT_EQ(change.Left, 1u);
+    const Frame after = run(tracker, 2u, box, false);
+    EXPECT_TRUE(after.Static);
+    EXPECT_FALSE(after.Entered);
+    EXPECT_EQ(after.Left, 0u);
+
+    // Without a cascade that changed, a new geometry in a place ages in like any other.
+    EXPECT_FALSE(run(tracker, 3u, box, false).Static);
+
+    // Nor does one take over that moved, whose predecessor still moved, or whose place is unknown.
+    CSC::StaticCasterTracker moved;
+    rest(moved, box, kAfter);
+    EXPECT_FALSE(run(moved, 2u, elsewhere, true).Static);
+    CSC::StaticCasterTracker young;
+    rest(young, box, kAfter - 1u);
+    EXPECT_FALSE(run(young, 2u, box, true).Static);
+    CSC::StaticCasterTracker unbounded;
+    rest(unbounded, NoBounds, kAfter);
+    EXPECT_FALSE(run(unbounded, 2u, NoBounds, true).Static);
+}
+
 TEST(CascadeShadowCacheTest, MeshCasterIdentitySeesEveryDrawInput)
 {
     const glm::mat4 transform = glm::translate(glm::mat4(1.0f), glm::vec3(1, 2, 3));
