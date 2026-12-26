@@ -11,6 +11,9 @@
 //   Panel_<Theme>_<Tab>.png
 //   Flight_00.png ...     a flight, twelve frames: that the mode flies it. How it moves is judged
 //                         in the film of the same views, scripts/film/plans/kestrel-picture-flight.json
+//   FullLift_Game.png, FullLift_Picture.png
+//                         the film's valley at its first lift with guests waiting: the game shows its
+//                         sign over the station, the picture of the same view does not
 //
 // Asserts what a number can: sizes, that a picture is the view, that the panel is on the screen
 // and not in the picture, that the four-times picture made small is the picture, and that the
@@ -32,6 +35,7 @@
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Project/GameModule/GameFixture.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Components.h"
@@ -39,6 +43,7 @@
 #include "OloEngine/Scene/SceneTransition.h"
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 #include <stb_image/stb_image.h>
 
 #include <algorithm>
@@ -133,6 +138,16 @@ namespace Kestrel::Tests
             return count == 0 ? 255.0 : static_cast<f64>(sum) / static_cast<f64>(count);
         }
 
+        // Pixels of the lifts' waiting sign's yellow (1.0, 0.76, 0.28): the snow is white, the
+        // forest green and dark.
+        u64 SignYellow(const std::vector<u8>& rgba)
+        {
+            u64 count = 0;
+            for (sizet i = 0; i + 3 < rgba.size(); i += 4)
+                count += rgba[i] > 215 && rgba[i + 1] > 150 && rgba[i + 1] < 225 && rgba[i + 2] < 120 && rgba[i] - rgba[i + 2] > 110 ? 1u : 0u;
+            return count;
+        }
+
         f64 MeanDifference(const std::vector<u8>& a, const std::vector<u8>& b)
         {
             if (a.size() != b.size() || a.empty())
@@ -143,6 +158,126 @@ namespace Kestrel::Tests
             return static_cast<f64>(sum) / (static_cast<f64>(a.size()) * 0.75);
         }
     } // namespace
+
+    // No sign of the game in a picture (#2183): the film's valley with guests waiting at its first
+    // lift, which the game marks with a yellow sign over the station.
+    TEST(KestrelPictureVisualEvidence, APictureAtTheFullLiftHasNoSignOfTheGame)
+    {
+        const auto wanted = Env::Get("OLO_KESTREL_PICTURE_VISUAL");
+        if (!wanted || wanted->empty())
+            GTEST_SKIP() << "Set OLO_KESTREL_PICTURE_VISUAL=gl or vulkan to take picture mode's pictures";
+        const bool vulkan = *wanted == "vulkan";
+        const std::string backend = vulkan ? "Vulkan" : "OpenGL";
+        const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
+        struct RestoreCwd
+        {
+            std::filesystem::path Path = std::filesystem::current_path();
+            ~RestoreCwd()
+            {
+                std::error_code ignored;
+                std::filesystem::current_path(Path, ignored);
+            }
+        } restoreCwd;
+        std::filesystem::current_path(editorRoot);
+        const auto out = editorRoot / "assets" / "tests" / "visual" / ("KestrelPicture_" + backend);
+        const auto pictures = out / "FullLift";
+        std::error_code ignored;
+        std::filesystem::remove_all(pictures, ignored);
+        std::filesystem::create_directories(pictures);
+
+        VisualCaptureDevice device;
+        ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL picture at the full lift"));
+        const auto fixtures = ProjectDirectory() / "Fixtures";
+        const auto document = [&fixtures](const char* name)
+        {
+            std::ifstream input(fixtures / name);
+            return nlohmann::json::parse(input);
+        };
+        nlohmann::json configuration;
+        for (const auto& entry : document("cp1-first-descent-speeds.json").at("configurations"))
+            if (entry.value("id", "") == "first-descent-speed1")
+                configuration = entry;
+        ASSERT_FALSE(configuration.is_null());
+        const GameModuleHost::ScopedFixedHostTime fixedTime;
+        auto scene = PrepareGameFixtureScene(document("cp1-first-descent.json"), configuration, 42);
+        struct StopOnExit
+        {
+            Scene& Target;
+            ~StopOnExit()
+            {
+                Target.OnRuntimeStop();
+            }
+        } stopOnExit{ *scene };
+        // The HUD's scripts do not run here, so its panels would stand empty over the valley: they
+        // go, and the signs the game puts over the world are all of its interface that is left.
+        TArray<Entity> panels;
+        for (const auto entity : scene->GetAllEntitiesWith<UICanvasComponent>())
+            panels.Add(Entity{ entity, scene.Raw() });
+        for (Entity panel : panels)
+            panel.RemoveComponent<UICanvasComponent>();
+        scene->SetIs3DModeEnabled(true);
+        scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
+        Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
+        SceneTransition::ApplySceneRenderSettings(*scene);
+        scene->SetRenderingEnabled(true);
+        Clock::Find(*scene)->StepBudgetMicroseconds = 0;
+
+        // Over the bottom station of the first lift (3545, -2805), looking down at it.
+        const auto over = [&scene](const f32 x, const f32 metres, const f32 z)
+        {
+            const auto ground = Construction::GroundHeight(*scene, { x, z });
+            EXPECT_TRUE(ground) << x << ", " << z << " is off the map";
+            return glm::vec3(x, ground.value_or(0.0f) + metres, z);
+        };
+        Entity eye = scene->GetPrimaryCameraEntity();
+        ASSERT_TRUE(eye);
+        const auto view = CameraPath::LookingAt(over(3'600.0f, 90.0f, -2'690.0f), over(3'545.0f, 0.0f, -2'805.0f));
+        const auto place = [&]
+        {
+            eye.GetComponent<TransformComponent>().Translation = scene->AbsoluteToRebased(view.Position);
+            eye.GetComponent<TransformComponent>().SetRotation(CameraPath::Orientation(view));
+        };
+        place();
+        PictureScreen screen;
+        auto& mode = screen.Mode();
+        const auto frames = [&](const u32 count)
+        {
+            for (u32 i = 0; i < count; ++i)
+            {
+                device.Frame([&]
+                             { scene->OnUpdateRuntimeFixed(Timestep{ 1.0f / 60.0f }, 1.0f / 60.0f); });
+                if (screen.IsActive())
+                {
+                    mode.Update({}, 1.0f / 60.0f);
+                    if (mode.NeedsBetweenFrames())
+                        mode.BetweenFrames();
+                }
+                else
+                    place();
+            }
+        };
+        // The guests come and wait, and the trees and the light settle.
+        frames(400);
+        const auto game = CaptureUIComposite(pictures / "FullLift_Game.png");
+        ASSERT_TRUE(screen.Enter(*scene, { pictures, pictures / "places.json" }));
+        frames(20);
+        mode.TakePicture();
+        for (u32 i = 0; i < 4'000 && mode.IsTakingPicture(); ++i)
+            frames(1);
+        ASSERT_FALSE(mode.IsTakingPicture());
+        mode.FinishWriting();
+        ASSERT_FALSE(mode.LastMessage().Caution) << mode.LastMessage().Text.ToView();
+        const auto picture = Load(pictures / "KESTREL-0001.png");
+        ASSERT_EQ(picture.Width, kCaptureWidth);
+        std::filesystem::copy_file(pictures / "KESTREL-0001.png", pictures / "FullLift_Picture.png", std::filesystem::copy_options::overwrite_existing, ignored);
+        screen.Leave();
+
+        const u64 inTheGame = SignYellow(game);
+        const u64 inThePicture = SignYellow(picture.Rgba);
+        std::cout << std::format("[KestrelPicture] {} full lift: sign yellow {} pixels in the game, {} in the picture\n", backend, inTheGame, inThePicture);
+        EXPECT_GE(inTheGame, 40u) << "the control: the game shows its sign over the full lift";
+        EXPECT_LE(inThePicture, inTheGame / 10) << "the sign is in the picture";
+    }
 
     TEST(KestrelPictureVisualEvidence, PicturesPanelAndFlightOfTheValley)
     {
