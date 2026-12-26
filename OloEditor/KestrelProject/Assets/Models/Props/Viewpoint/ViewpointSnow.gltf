@@ -411,11 +411,11 @@
   {
    "bufferView": 20,
    "componentType": 5126,
-   "count": 10365,
+   "count": 7467,
    "max": [
     3.8390886783599854,
     1.5808418989181519,
-    1.6176633834838867
+    1.6112526655197144
    ],
    "min": [
     -3.8390886783599854,
@@ -427,19 +427,19 @@
   {
    "bufferView": 21,
    "componentType": 5126,
-   "count": 10365,
+   "count": 7467,
    "type": "VEC3"
   },
   {
    "bufferView": 22,
    "componentType": 5126,
-   "count": 10365,
+   "count": 7467,
    "type": "VEC2"
   },
   {
    "bufferView": 23,
    "componentType": 5123,
-   "count": 51438,
+   "count": 35256,
    "type": "SCALAR"
   }
  ],
@@ -566,32 +566,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 124380,
+   "byteLength": 89604,
    "byteOffset": 368960,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 124380,
-   "byteOffset": 493340,
+   "byteLength": 89604,
+   "byteOffset": 458564,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 82920,
-   "byteOffset": 617720,
+   "byteLength": 59736,
+   "byteOffset": 548168,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 102876,
-   "byteOffset": 700640,
+   "byteLength": 70512,
+   "byteOffset": 607904,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 803516,
+   "byteLength": 678416,
    "uri": "ViewpointSnow.bin"
   }
  ],

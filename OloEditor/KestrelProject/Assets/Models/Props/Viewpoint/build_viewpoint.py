@@ -55,7 +55,7 @@ def collar(b: art.Builder, x: float, z: float, radius: float, high: float, seed:
         y = high * (1 - v) ** 1.5 * (1 + 0.4 * wild(c * 1.7, n * 1.7, seed + 3)) if radius else high * math.sqrt(max(0.0, 1 - v * v))
         return x + r * c, y - (0.012 * v if radius else 0.030 * v ** 4), z + r * n
 
-    b.sheet(at, 20, 7, slope.SNOW, facing=(0, 1, 0))
+    b.sheet(at, 14, 5, slope.SNOW, facing=(0, 1, 0))
 
 
 def grown(k: float):
@@ -124,7 +124,7 @@ def viewpoint(snow: float = 0.0) -> art.Builder:
             low = min(1.0, rim / 0.09)  # and round over them, so that it ends inside the log
             return s * lie * (1 - 0.88 * worn) * low + 0.050 * max(0.12, 0.75 + 1.5 * wild(x * 1.1 + 3.0, z * 1.1, 8.0)) * wall * wall * (3 - 2 * wall) * low ** 0.5 + 0.006 * wild(x * 7, z * 7, 7.0) + 0.004 + tread  # nowhere bare
 
-        slope.snow_field(b, lambda u, v: (ground(u, v), (0.0, 1.0, 0.0)), deep, 96, 54, sink=0.020)
+        slope.snow_field(b, lambda u, v: (ground(u, v), (0.0, 1.0, 0.0)), deep, 74, 42, sink=0.020)
         for k, (x, z) in enumerate(posts):  # a collar round every post, and a cap on some
             with b.push((0, FLOOR + 0.020, 0)):
                 collar(b, x, z, 0.062, s * (0.62 + 0.4 * wild(k * 1.9, 4.0, 3.0)), 40.0 + k)
