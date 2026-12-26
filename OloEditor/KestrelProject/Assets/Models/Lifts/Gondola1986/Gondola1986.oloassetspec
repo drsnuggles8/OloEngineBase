@@ -3,7 +3,7 @@ AssetSpec:
   Parts:
     - Mesh: Gondola1986Cabin.gltf
       Kind: LargeCarrier
-      Size: [2.24, 4.44, 2.05]
+      Size: [2.26, 4.44, 2.05]
       CloseUps:
         - [-3.4, -2.6, -3.4, 0, -2.6, 0, 50]
         - [-2.1, -2.7, -1.3, -0.9, -3.7, -0.3, 50]
@@ -15,7 +15,7 @@ AssetSpec:
           The doors are no part of their own yet, so the game cannot move them; no photograph beside it has a free licence.
     - Mesh: Gondola1986CabinOpen.gltf
       Kind: LargeCarrier
-      Size: [2.33, 4.44, 2.05]
+      Size: [2.34, 4.44, 2.06]
       CloseUps:
         - [-3.4, -2.6, -3.4, 0, -2.6, 0, 50]
         - [-2.1, -2.7, -1.3, -0.9, -3.7, -0.3, 50]
@@ -27,7 +27,7 @@ AssetSpec:
           As the shut one.
     - Mesh: Gondola1986CabinSnow.gltf
       Kind: LargeCarrier
-      Size: [2.24, 4.44, 2.05]
+      Size: [2.26, 4.44, 2.05]
       CloseUps:
         - [-3.4, -2.6, -3.4, 0, -2.6, 0, 50]
         - [-2.1, -2.7, -1.3, -0.9, -3.7, -0.3, 50]
@@ -39,7 +39,7 @@ AssetSpec:
           Only with the doors shut.
     - Mesh: Gondola1986Tower.gltf
       Kind: LiftTower
-      Size: [5.64, 15.24, 3.93]
+      Size: [5.64, 15.24, 4.46]
       Footprint: [-0.95, -0.95, 0.95, 0.95]
       CloseUps:
         - [7, 8.5, 8, 0, 13, 0, 46]
@@ -51,7 +51,7 @@ AssetSpec:
           Wheels do not turn; every tower carries the same number.
     - Mesh: Gondola1986TowerSnow.gltf
       Kind: LiftTower
-      Size: [5.64, 15.24, 4.37]
+      Size: [5.64, 15.24, 4.46]
       Footprint: [-2.35, -2.2, 2.35, 2.2]
       CloseUps:
         - [7, 8.5, 8, 0, 13, 0, 46]

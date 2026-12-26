@@ -232,12 +232,13 @@ def leaf(b: Builder, way: int, opened: float):
     for d in (a + 0.12, c - 0.12):  # its two hangers on the rail under the roof's lip
         x, y, z = Body.at((DOOR, d), LEAF_TOP + 0.008, 0.000)
         b.box((x + move[0], y, z + move[1]), (0.012, 0.050, 0.050), GALV)
-    ski_box(b, way * (q.LEAF / 2 + 0.002) + move[1], move[0])
+    ski_box(b, way * SKI_AT + move[1], move[0])
 
 
-SKI_BOX = (0.540, 0.245)  # long, deep
+SKI_AT = 0.325  # the box's middle from the cabin's when shut: it reaches out over the leaf's outer edge
+SKI_BOX = (0.620, 0.260)  # long, deep
 SKI_BACK = -(q.HX - 0.055)  # its inner wall: against the leaf at the rim; below, the leaf curves in behind it
-SKI_CELLS = (-0.192, -0.064, 0.064, 0.192)  # one pair of skis in each
+SKI_CELLS = (-0.222, -0.074, 0.074, 0.222)  # one pair of skis in each
 
 
 def ski_box(b: Builder, z: float, dx: float):
@@ -255,6 +256,9 @@ def ski_box(b: Builder, z: float, dx: float):
     line.append(((x1, z + long / 2), (0.0, 1.0)))
     wall = line + [line[0]]
     fast.sweep(b, wall[:-1], [(0.0, y0), (0.0, y1 - 0.012), (-0.010, y1 - 0.012), (-0.010, y0)], ALU)
+    fast.sweep(b, line, [(0.004, y0), (0.004, y0 + 0.022), (-0.004, y0 + 0.022), (-0.004, y0)], ALU)  # its foot rim, and the joints of the panels it is bent from
+    for k in (-0.16, 0.0, 0.16):
+        b.box((x0 - 0.002, (y0 + y1) / 2, z + k), (0.006, y1 - y0 - 0.05, 0.016), GALV)
     b.box((x1 - 0.004, (y0 + y1) / 2 - 0.006, z), (0.010, y1 - y0 - 0.012, long), ALU)
     for y, way, name in ((y0 + 0.045, 1, FLOORING), (y0 + 0.012, -1, ALU)):
         turn_to(b, b.poly([(x, y, zz) for (x, zz), _ in line], name), (0, way, 0))
@@ -263,14 +267,14 @@ def ski_box(b: Builder, z: float, dx: float):
     b.box((x1 - 0.012, y1 - 0.012, z), (0.026, 0.024, long), VINYL)
     for x in (x0 + 0.052, x1 - 0.062):  # a long slot in front and behind for a wide board, four wells between
         b.box((x, y1 - 0.012, z), (0.022, 0.024, long - (0.10 if x < x1 - 0.1 else 0.02)), VINYL)
-    for k in (-0.128, 0.0, 0.128):
+    for k in (-0.148, 0.0, 0.148):
         b.box(((x0 + x1) / 2 - 0.005, y1 - 0.012, z + k), (deep - 0.114, 0.024, 0.024), VINYL)
-    for zz in (-0.17, 0.17):  # brackets to the leaf, which curves in behind the box
+    for zz in (-0.20, 0.12) if z > 0 else (-0.12, 0.20):  # brackets to the leaf, which curves in behind the box
         for y in (0.12, 0.27):
             back = -(q.HX - q.inset(y)) + dx
             b.box(((x1 + back) / 2, FOOT + y, z + zz), (back - x1 + 0.02, 0.030, 0.040), GALV)
     x, y, _ = Body.at((DOOR, 0.0), 0.66, 0.010)  # what the skis lean on
-    b.box((x + dx - 0.004, FOOT + 0.655, z), (0.022, 0.034, long - 0.02), VINYL)
+    b.box((x + dx - 0.004, FOOT + 0.655, z - math.copysign(SKI_AT - q.LEAF / 2, z)), (0.022, 0.034, 0.500), VINYL)
 
 
 def inside(b: Builder):
@@ -296,7 +300,7 @@ def inside(b: Builder):
         b.pipe([Body.at((DOOR, s * (GAP + 0.022)), 1.02, -0.034), (x, FOOT + 1.05, z), (x, FOOT + 1.58, z), Body.at((DOOR, s * (GAP + 0.022)), 1.62, -0.034)], 0.0125, ALU, sides=6, bend=0.03, steps=2)
 
 
-HANG = -0.520  # how far out the arm passes the towers' wheels and the girder of the station's rail
+HANG = -0.270  # where the arm meets the grip: past the towers' wheels and rope catchers, inside the girder of the station's rail
 
 
 def _curve(p0, p1, p2, p3, n: int):
@@ -320,17 +324,18 @@ def hanger(b: Builder):
     b.box((0, roof + 0.115, 0), (1.14, 0.060, 0.105), ALU, bevel=0.006)
     b.lathe((0, top, 0), (0, 0, 1), [(0.0, -0.105), (0.024, -0.105), (0.030, -0.085), (0.052, -0.080), (0.052, 0.080), (0.030, 0.085), (0.024, 0.105), (0.0, 0.105)], GALV, segments=14)
     # The arm: out past the wheels of the towers and back in under the rope; thick below, slender above.
-    path = [(0.0, top - 0.02), *_curve((-0.05, top + 0.02), (HANG + 0.02, top + 0.22), (HANG, top + 0.52), (HANG - 0.012, top + 0.98), 9), *_curve((HANG - 0.012, -0.66), (HANG, -0.36), (HANG + 0.02, -0.135), (-0.270, -0.135), 6), (-0.080, -0.128)]
+    path = [(0.0, top - 0.02), *_curve((-0.05, top + 0.02), (HANG - 0.16, top + 0.12), (HANG - 0.21, top + 0.42), (HANG - 0.175, top + 0.82), 9), *_curve((HANG - 0.150, top + 0.96), (HANG - 0.09, -0.70), (HANG - 0.03, -0.45), (HANG, -0.115), 5)]
     rings = []
     for k, (x, y) in enumerate(path):
         (xa, ya), (xb, yb) = path[max(0, k - 1)], path[min(len(path) - 1, k + 1)]
         d = math.hypot(xb - xa, yb - ya)
         nx, ny = -(yb - ya) / d, (xb - xa) / d
         share = min(1.0, max(0.0, (y - top) / 1.3))
-        w, t = 0.072 - 0.038 * share, 0.050 - 0.016 * share
-        rings.append([(x + nx * w * i, y + ny * w * i, j * t) for i, j in ((-1, -0.7), (-0.75, -1), (0.75, -1), (1, -0.7), (1, 0.7), (0.75, 1), (-0.75, 1), (-1, 0.7))])
+        w, t = 0.086 - 0.030 * share, 0.052 - 0.010 * share  # a flat-sided box, deep in the plane of its bend
+        rings.append([(x + nx * w * i, y + ny * w * i, j * t) for i, j in ((-1, -0.72), (-0.84, -1), (0.84, -1), (1, -0.72), (1, 0.72), (0.84, 1), (-0.84, 1), (-1, 0.72))])
     lift._loft(b, rings, ALU)
-    b.box((-0.095, -0.092, 0), (0.090, 0.104, 0.130), CAST, bevel=0.012)
+    b.beam((HANG - 0.052, -0.66, 0), (HANG - 0.026, -0.40, 0), 0.150, 0.110, ALU, up=(1, 0, 0), bevel=0.008)  # the sleeve in which its two lengths meet
+    b.box((-0.204, -0.116, 0), (0.252, 0.104, 0.150), CAST, bevel=0.016)  # the head: from the arm in under the rope
     # On the roof over the doors: the crank that turns with a roller in the station's rail, and the rods to both leaves.
     y = FOOT + 1.975
     b.lathe((-0.660, y - 0.02, 0), (0, 1, 0), [(0.0, 0.0), (0.046, 0.0), (0.046, 0.030), (0.020, 0.034), (0.020, 0.105), (0.0, 0.106)], CAST, segments=12)
@@ -342,15 +347,16 @@ def grip(b: Builder):
     """Two pairs of jaws under one friction plate: a cabin with eight weighs twice what a chair does. Rollers, plate and lever are where the fast chair has them."""
     for z in (-0.205, 0.205):
         b.box((-0.008, -0.012, z), (0.060, 0.074, 0.190), CAST, bevel=0.014)
-        b.box((-0.080, 0.012, z), (0.090, 0.104, 0.170), CAST, bevel=0.014)
-        b.tube((-0.105, -0.046, z - 0.075), (-0.105, -0.046, z + 0.075), 0.027, BLUE, sides=10)  # the spring in its sleeve
+        b.box((-0.092, 0.012, z), (0.078, 0.120, 0.190), CAST, bevel=0.014)
+        b.lathe((-0.100, 0.026, z * 1.02), (0, 0, 1), [(0.0, -0.125), (0.034, -0.125), (0.050, -0.110), (0.050, 0.110), (0.034, 0.125), (0.0, 0.125)], [CAST, CAST, BLUE, CAST, CAST], segments=12)  # the springs in their housing
         b.beam((0, 0.0, z * 1.30), (0, 0.004, z * 1.98), 0.056, 0.044, CAST)
         b.box((-0.075, 0.070, z), (0.026, 0.040, 0.034), CAST)
         y = q.RAIL_TOP + 0.055
         zz = z * 1.46
         b.tube((-0.100, y, zz), (-q.RAIL_OUT - 0.030, y, zz), 0.014, GALV, sides=8)
-        b.lathe((-q.RAIL_OUT, y, zz), (1, 0, 0), [(0.0, -0.020), (0.042, -0.020), (0.055, -0.016), (0.055, 0.016), (0.042, 0.020), (0.0, 0.020)], [CAST, TYRE, TYRE, TYRE, CAST], segments=14)
-    b.box((-0.095, 0.0, 0), (0.080, 0.074, 0.30), CAST, bevel=0.010)
+        b.lathe((-q.RAIL_OUT, y, zz), (1, 0, 0), [(0.0, -0.026), (0.040, -0.026), (0.055, -0.022), (0.055, 0.022), (0.040, 0.026), (0.0, 0.026)], [CAST, TYRE, TYRE, TYRE, CAST], segments=14)
+    b.box((-0.098, 0.005, 0), (0.080, 0.100, 0.30), CAST, bevel=0.010)
+    b.box((-0.105, -0.055, 0), (0.084, 0.060, 0.150), CAST, bevel=0.008)  # the neck: everything below the rope stays outside the towers' wheels
     b.box((-0.060, q.PLATE - 0.007, 0), (0.115, 0.014, 0.88), GALV)
     for s in (-1, 1):
         b.beam((-0.060, q.PLATE - 0.007, s * 0.435), (-0.060, q.PLATE - 0.035, s * 0.520), 0.014, 0.115, GALV, up=(0, 1, 0))
@@ -424,33 +430,35 @@ def disc_wheel(b: Builder, x: float, y: float, z: float, radius: float = 0.215):
 
 
 def rocker(b: Builder, x: float, a, c, pin, gap: float, deep: float):
-    """Two side plates on a pin with a wheel's axle or a smaller rocker's pin at each end: points are (z, y)."""
+    """Two slender side plates that bend down to a pin, with a wheel's axle or a smaller rocker's pin at each end: points are (z, y)."""
+    e = 0.036
     for side in (-1, 1):
-        ring = [(a[0] - 0.045, a[1] + 0.035), (a[0] - 0.045, a[1] - 0.040), (pin[0] - 0.08, pin[1] - deep), (pin[0] + 0.08, pin[1] - deep), (c[0] + 0.045, c[1] - 0.040), (c[0] + 0.045, c[1] + 0.035), (pin[0] + 0.05, max(a[1], pin[1]) + 0.045), (pin[0] - 0.05, max(a[1], pin[1]) + 0.045)]
+        ring = [(a[0] - e, a[1] + e), (a[0] - e, a[1] - e), (pin[0] - 0.05, pin[1] - deep), (pin[0] + 0.05, pin[1] - deep), (c[0] + e, c[1] - e), (c[0] + e, c[1] + e), (pin[0] + 0.05, pin[1] + deep), (pin[0] - 0.05, pin[1] + deep)]
         b.plate([(x + side * gap, y, z) for z, y in ring], (side, 0, 0), 0.010, ZINC)
     for z, y in (a, c, pin):
         b.tube((x - gap - 0.026, y, z), (x + gap + 0.026, y, z), 0.021, lift.STEEL, sides=6)
 
 
-def eight_wheels(b: Builder, x: float, rope_y: float, pin_y: float, pitch: float = 0.49, radius: float = 0.215):
+def eight_wheels(b: Builder, x: float, rope_y: float, pin_y: float, pitch: float = 0.57, radius: float = 0.215):
     """Eight wheels a side: pairs on short rockers, two of those on a longer one, both on the main beam, so that each carries an eighth of the load."""
     axle, out = rope_y - radius, math.copysign(1, x)
-    pair, four = axle - 0.075, axle - 0.215
+    pair, four = axle - 0.105, axle - 0.300
     for sz in (-1, 1):
         for m in (1.0, 3.0):
             z = sz * m * pitch
             for k in (-0.5, 0.5):
                 disc_wheel(b, x, axle, z + k * pitch)
-            rocker(b, x, (z - pitch / 2, axle), (z + pitch / 2, axle), (z, pair), 0.062, 0.050)
-        rocker(b, x, (sz * 2 * pitch - pitch, pair), (sz * 2 * pitch + pitch, pair), (sz * 2 * pitch, four), 0.090, 0.060)
-        lift.rope_catcher(b, x, rope_y, axle, sz * 2 * pitch, out, 0.150, 1.9 * pitch)
-    rocker(b, x, (-2 * pitch, four), (2 * pitch, four), (0.0, pin_y), 0.118, 0.090)
+            rocker(b, x, (z - pitch / 2, axle), (z + pitch / 2, axle), (z, pair), 0.062, 0.042)
+        rocker(b, x, (sz * 2 * pitch - pitch, pair), (sz * 2 * pitch + pitch, pair), (sz * 2 * pitch, four), 0.084, 0.055)
+        mid, low = sz * 2 * pitch, rope_y - 0.205  # a bar below the grips' way that catches a rope which jumps the flange
+        b.pipe([(x + out * 0.07, axle - 0.05, mid - 0.10), (x + out * 0.135, axle - 0.05, mid - 0.10), (x + out * 0.135, low, mid - 0.32), (x + out * 0.135, low, mid + 0.32), (x + out * 0.135, axle - 0.05, mid + 0.10), (x + out * 0.07, axle - 0.05, mid + 0.10)], 0.012, ZINC, sides=5, bend=0.04, steps=1)
+    rocker(b, x, (-2 * pitch, four), (2 * pitch, four), (0.0, pin_y), 0.106, 0.080)
 
 
 def tower(b: Builder, snow: float = 0.0):
     """A round mast with a box beam across, eight wheels a side, gratings one reaches from the ladder, and the portal above from which the rope is lifted."""
     rope, h = q.TOWER_ROPE, q.HALF
-    pin = rope - 0.62
+    pin = rope - 0.86
     lift.cast(b, (0, (0.28 - lift.TOWER_FOUNDATION) / 2, 0), (1.90, 0.28 + lift.TOWER_FOUNDATION, 1.90), 0.04)
     fast.mast(b, 0.28, pin - 0.14, 0.47, 0.330)
     b.box((0, pin - 0.130, 0), (0.92, 0.03, 0.72), ZINC, bevel=0.004)
@@ -463,16 +471,16 @@ def tower(b: Builder, snow: float = 0.0):
         for y in (-0.15, 0.15):
             for z in (-0.15, 0.15):
                 lift.bolt(b, (sx * (reach + 0.012), pin + y, z), (sx, 0, 0), 0.020)
-        b.tube((sx * (reach - 0.05), pin, 0), (sx * (h + 0.14), pin, 0), 0.046, lift.STEEL, sides=12)
+        b.tube((sx * (reach - 0.05), pin, 0), (sx * (h + 0.128), pin, 0), 0.046, lift.STEEL, sides=12)
         eight_wheels(b, sx * h, rope, pin)
         # The gratings: one beside the wheels as long as their row, on struts from the beam; one along the beam that joins both to the ladder.
         x = sx * (h - 0.50)
-        grating(b, x - 0.24, x + 0.24, -1.95, 1.95, pin + 0.185)
+        grating(b, x - 0.24, x + 0.24, -2.20, 2.20, pin + 0.185)
         for s in (-1, 1):
-            b.beam((x, pin - 0.05, s * 0.14), (x, pin + 0.13, s * 1.55), 0.060, 0.050, ZINC)
+            b.beam((x, pin - 0.05, s * 0.14), (x, pin + 0.13, s * 1.75), 0.060, 0.050, ZINC)
             rail = x - sx * 0.23
-            b.pipe([(rail, pin + 0.19, s * 0.75), (rail, pin + 1.24, s * 0.75), (rail, pin + 1.24, s * 1.92), (rail, pin + 0.19, s * 1.92)], 0.0160, ZINC, sides=5, bend=0.12, steps=2)
-            b.tube((rail, pin + 0.72, s * 0.75), (rail, pin + 0.72, s * 1.92), 0.0130, ZINC, sides=5)
+            b.pipe([(rail, pin + 0.19, s * 0.75), (rail, pin + 1.24, s * 0.75), (rail, pin + 1.24, s * 2.17), (rail, pin + 0.19, s * 2.17)], 0.0160, ZINC, sides=5, bend=0.12, steps=2)
+            b.tube((rail, pin + 0.72, s * 0.75), (rail, pin + 0.72, s * 2.17), 0.0130, ZINC, sides=5)
         # The lifting portal: a leg on each side, a beam over both ropes with an eye for the hoist above each.
         b.section((sx * 1.36, pin + 0.14, 0), (sx * 1.92, rope + 1.10, 0), lift.i_beam(0.15, 0.13, 0.008, 0.011), ZINC, up=(0, 0, 1))
         b.beam((sx * 0.62, pin + 0.13, 0), (sx * 1.66, rope + 0.42, 0), 0.055, 0.055, ZINC)
@@ -487,7 +495,7 @@ def tower(b: Builder, snow: float = 0.0):
     if snow:
         slope.snow_line(b, (-1.2, pin + 0.153, 0), (1.2, pin + 0.153, 0), 0.24, snow * 0.5, 3.0, n=4, step=0.24)
         for sx in (-1, 1):
-            slope.snow_pad(b, sx * (h - 0.50) - 0.18, sx * (h - 0.50) + 0.20, -1.85, 1.85, pin + 0.200, snow * 0.4, 7.0 + sx, n=3)
+            slope.snow_pad(b, sx * (h - 0.50) - 0.18, sx * (h - 0.50) + 0.20, -2.10, 2.10, pin + 0.200, snow * 0.4, 7.0 + sx, n=3)
         slope.snow_mound(b, 0.0, 0.0, 1.75, 1.65, 0.34, 5.0, below=1.2, rings=7, sides=18)
 
 
@@ -581,18 +589,16 @@ def tyres(b: Builder):
 
 
 def chain(b: Builder):
-    """The chain past the platform and round the bend: its guide a little inside the rope, a finger every 0.40 m, as on every chain of those years."""
-    line = loop(-0.120, q.SLOW_TO)
-    y = ROPE + 0.255
-    fast.sweep(b, line, [(-0.034, y - 0.034), (0.034, y - 0.034), (0.034, y + 0.055), (-0.034, y + 0.055)], BLUE)
-    fast.sweep(b, [((x + nx * 0.042, z + nz * 0.042), (nx, nz)) for (x, z), (nx, nz) in line], [(-0.008, y - 0.018), (0.008, y - 0.018), (0.008, y + 0.018), (-0.008, y + 0.018)], TYRE)
+    """The chain past the platform and round the bend: it runs under the girder, beside the cabins' arms, and pushes them with a finger every 0.20 m."""
+    line = loop(CARRIER, q.SLOW_TO)
+    y = ROPE + q.RAIL_TOP - 0.045
+    fast.sweep(b, line, [(-0.050, y - 0.012), (0.050, y - 0.012), (0.050, y), (-0.050, y)], GALV)
+    fast.sweep(b, line, [(-0.022, y - 0.052), (0.022, y - 0.052), (0.022, y - 0.012), (-0.022, y - 0.012)], TYRE)
     total = length(line)
-    for k in range(int((total - 0.4) / 0.40)):
-        (x, z), (nx, nz) = along(line, 0.3 + 0.40 * k)
-        b.beam((x + nx * 0.03, y - 0.004, z + nz * 0.03), (x + nx * 0.135, y - 0.045, z + nz * 0.135), 0.046, 0.026, CAST if k % 9 else fast.ORANGE)
-    for k in range(13):
-        (x, z), (nx, nz) = along(line, 0.6 + (total - 1.2) * k / 12)
-        b.box((x - nx * 0.020, (y + 0.05 + ROPE + 0.66) / 2, z - nz * 0.020), (0.050, ROPE + 0.61 - y, 0.014), GALV, yaw=math.degrees(math.atan2(-nz, nx)))
+    for k in range(int((total - 0.2) / 0.20)):
+        (x, z), (nx, nz) = along(line, 0.1 + 0.20 * k)
+        tx, tz = nz, -nx
+        b.beam((x - nx * 0.010, y - 0.034, z - nz * 0.010), (x - nx * 0.092 + tx * 0.045, y - 0.060, z - nz * 0.092 + tz * 0.045), 0.040, 0.026, TYRE if k % 14 else fast.ORANGE)
 
 
 def plated_wheel(b: Builder):
@@ -618,15 +624,18 @@ def wheel(b: Builder, driven: bool):
     b.box((0, top - 0.03, 0), (1.36, 0.06, 1.05), GALV, bevel=0.006)
     b.lathe((0, top - 0.06, 0), (0, -1, 0), [(0.0, 0.0), (0.33, 0.0), (0.33, 0.032), (0.235, 0.055), (0.220, 0.330), (0.165, 0.365), (0.165, top - 0.06 - ROPE - 0.16), (0.0, top - 0.06 - ROPE - 0.16)], CAST, segments=26)
     if driven:
-        b.tube((0, ROPE - 0.20, 0), (0, 1.72, 0), 0.070, lift.STEEL, sides=14)
-        for y in (3.20, 1.96):
-            b.lathe((0, y, 0), (0, 1, 0), [(0.07, -0.10), (0.130, -0.095), (0.130, -0.03), (0.10, 0.0), (0.130, 0.03), (0.130, 0.095), (0.07, 0.10)], CAST, segments=16)
+        # The gearbox stands upright under the wheel, as thick as a barrel: two housings bolted together, the motor's bevel gear in its foot.
+        b.lathe((0, 0, 0), (0, 1, 0), [(0.0, 1.60), (0.44, 1.60), (0.44, 2.14), (0.52, 2.16), (0.52, 2.26), (0.46, 2.28), (0.46, 3.06), (0.52, 3.08), (0.52, 3.18), (0.40, 3.24), (0.36, 3.66), (0.27, 3.74), (0.27, ROPE - 0.19), (0.0, ROPE - 0.19)], BLUE, segments=28)
+        for y in (2.15, 3.07):
+            for k in range(14):
+                a = math.tau * k / 14
+                lift.bolt(b, (math.cos(a) * 0.49, y + 0.115, math.sin(a) * 0.49), (0, 1, 0), 0.020)
         st.block(b, 0, 0.30, 0.24, 1.70, 2.40)
         for sx in (-1, 1):
             b.section((sx * 0.45, 0.45, -0.70), (sx * 0.45, 0.45, 1.40), lift.i_beam(0.42, 0.19, 0.012, 0.018), BLUE)
         st.gearbox(b, (0, 1.14, 0), (1.00, 0.96, 0.94), flange_top=True)
         st.motor(b, (0, 1.06, 0.54), length=0.98, radius=0.30, axis=(0, 0, 1), box_side=(1, 0, 0))
-        cage(b, 1.02, -0.95, 1.72, 2.20)
+        cage(b, 1.02, -0.95, 1.72, 2.30)
     else:
         b.tube((0, top + 0.06, 0.50), (0, top + 0.06, 1.75), 0.085, BLUE, sides=14)
         b.tube((0, top + 0.06, 1.70), (0, top + 0.06, 2.85), 0.050, lift.STEEL, sides=12)
@@ -761,7 +770,7 @@ def wall(b: Builder, rng: random.Random, name: str, length_: float, windows, doo
         if c - a > 0.02:
             lift.cast(b, ((a + c) / 2, (SILL_Y - st.DEEP) / 2, -t / 2), (c - a, SILL_Y + st.DEEP, t), 0.02)
             b.box(((a + c) / 2, SILL_Y + 0.014, -t / 2 + 0.030), (c - a, 0.030, t + 0.05), GALV, bevel=0.003)
-    head = 2.55
+    head = 2.70
     openings = [(a, SILL_Y, c, GLASS_Y) for a, c in windows] + [(a, 0.0, c, head) for a, c in cuts]
     for a, c in runs:
         inner = [(x0 - a, y0, x1 - a, y1) for x0, y0, x1, y1 in openings if y0 > 0.5 and x0 >= a - 0.01 and x1 <= c + 0.01]
@@ -861,7 +870,7 @@ def _unit(a, c):
     return (c[0] - a[0]) / d, (c[1] - a[1]) / d
 
 
-DOORS = {"out": (-3.4, -0.8), "in": (-3.4, -0.8)}  # z of the doorways in the side walls
+DOORS = {"out": (-3.35, -0.05), "in": (-3.35, -0.05)}  # z of the doorways in the side walls
 
 
 def hall(b: Builder, rng: random.Random, driven: bool, snow: float):
@@ -877,7 +886,7 @@ def hall(b: Builder, rng: random.Random, driven: bool, snow: float):
         wall(b, rng, "left", depth, [(0.8, da - z0 - 0.55), (dc - z0 + 0.55, depth - 1.0)], [(da - z0, dc - z0)], eave, snow)
     with b.push((s, 0, z0), 180):
         back = [(1.0, 4.2), (8.7, 11.9)] if driven else [(1.0, 6.0), (6.9, 11.9)]
-        wall(b, rng, "back", 2 * s, back, [(4.75, 8.15)] if driven else [], gable, snow)
+        wall(b, rng, "back", 2 * s, back, [(4.45, 8.45)] if driven else [], gable, snow)
     # Towards the line: a gable of boards over the opening, a post and a piece of wall beside it.
     low = ROPE + 1.35
     with b.push((-s, 0, z1), 0):
@@ -1059,8 +1068,8 @@ def station(b: Builder, driven: bool, snow: float = 0.0):
     for side, way in ((-1, "out"), (1, "in")):
         threshold(b, side, way)
     fast.booth(b, 5.02, 3.62, 270, rng)
-    hung(b, 5.0, -2.1, 90, "TrimRopeway:einstieg", 1.05, 0.467, 3.35)
-    hung(b, -5.0, -2.1, 90, "TrimRopeway:ausstieg", 1.05, 0.467, 3.35)
+    hung(b, 5.0, -1.7, 90, "TrimRopeway:einstieg", 1.05, 0.467, 3.35)
+    hung(b, -5.0, -1.7, 90, "TrimRopeway:ausstieg", 1.05, 0.467, 3.35)
     s = q.HALL_SIDE
     for yaw, x, z in ((90, s, -7.6), (270, -s, -7.6)):
         with b.push((x, 0, z), yaw):
@@ -1068,7 +1077,7 @@ def station(b: Builder, driven: bool, snow: float = 0.0):
     if driven:
         with b.push((0, 0, q.HALL_BACK), 180):
             lettering(b, "GONDELBAHN", 0.0, 4.55, 0.03, 0.82, RED)
-        picture(b, 2.05, q.HALL_BACK, 180, "TrimRopeway:kasse", 1.04, 0.48, 3.28)
+        picture(b, 2.05, q.HALL_BACK, 180, "TrimRopeway:kasse", 1.04, 0.48, 3.36)
     for z in (-7.4, -3.6, 0.2):  # lamps on the trusses' ties
         for x in (-4.6, 4.6):
             b.tube((x, q.WALL + 0.14, z), (x, q.WALL - 0.12, z), 0.010, GALV, sides=6)
