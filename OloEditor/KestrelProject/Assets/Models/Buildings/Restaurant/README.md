@@ -12,6 +12,18 @@ on the ground reaches 4.1 m below the pivot, enough for the 18 degree slopes the
 `Buildings.olocontent` names `Restaurant` by asset handle (`Mesh:`), and the construction system draws it with the
 auto-LOD chain its `.gltf.oloimport` asks for. Nothing in the game swaps to the other versions yet.
 
+## The door that opens
+
+`…Open` and `…OpenSnow` are the same house without the leaf of its door and with a short dark hall behind the opening; `…Door` is that leaf, with and without snow the
+same. Shut, the house stays the whole model. While somebody goes through, the game shows `…Open` and hangs the leaf at the place below (metres from the house's pivot, not
+turned). There it covers the opening exactly as in the whole model, so nothing jumps. **It turns about +Y, inwards; 0° is shut, the angle in the table fully open.**
+
+| Leaf | Hinge, x, y, z | Fully open | Leaf | Middle of the threshold |
+|---|---|---|---|---|
+| `RestaurantDoor` | -4.075, 0.600, 1.232 | +100° | 0.95 × 2.11 m | -3.60, 0.60, 1.23 |
+
+A guest fits through upright; skis are carried in the hand, upright beside the body. The numbers for the game: [doors.json](../doors.json) (#2377).
+
 Built to the [quality standard](../../../../docs/content/asset-quality-standard.md) from the kits
 `kestrel_alpine_kit.py` and `kestrel_village_kit.py` in `Tools/ArtPipeline/` (#2147). References: [guests on a terrace
 at Igls, January 1960](../../../../docs/content/reference/hotel-terrace-igls-1960.jpg), [chalet with balconies,

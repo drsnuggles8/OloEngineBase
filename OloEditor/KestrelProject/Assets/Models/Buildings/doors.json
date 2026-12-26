@@ -1,0 +1,125 @@
+{
+  "about": "Doors that open (#2377). Metres in the house's own space. The leaf hangs at `hinge` without a turn and is shut at 0 degrees; it turns about +Y by `angle` to stand fully open, inwards. `outward` points out of the house, `threshold` is the middle of the opening at floor height, `inside` a place in the hall where somebody can vanish. With snow: the house and `open` take the suffix Snow, the leaf stays the same. Written from the generators' output.",
+  "doors": [
+    {
+      "house": "FarmhouseLog",
+      "open": "FarmhouseLogOpen",
+      "leaf": "FarmhouseLogDoor",
+      "hinge": [3.995, 0.799, 2.573],
+      "outward": [1, 0, 0],
+      "angle": 85,
+      "width": 0.789,
+      "height": 2.139,
+      "threshold": [3.995, 0.799, 2.178],
+      "inside": [2.795, 0.799, 2.178]
+    },
+    {
+      "house": "FarmhouseRendered",
+      "open": "FarmhouseRenderedOpen",
+      "leaf": "FarmhouseRenderedDoor",
+      "hinge": [-3.276, 0.318, 4.283],
+      "outward": [0, 0, 1],
+      "angle": 100,
+      "width": 0.894,
+      "height": 2.13,
+      "threshold": [-2.829, 0.318, 4.283],
+      "inside": [-2.829, 0.318, 3.083]
+    },
+    {
+      "house": "FarmhouseBarn",
+      "open": "FarmhouseBarnOpen",
+      "leaf": "FarmhouseBarnDoor",
+      "hinge": [-1.874, 0.299, 6.332],
+      "outward": [0, 0, 1],
+      "angle": 100,
+      "width": 0.84,
+      "height": 2.016,
+      "threshold": [-1.454, 0.299, 6.332],
+      "inside": [-1.454, 0.299, 5.132]
+    },
+    {
+      "house": "Gasthof",
+      "open": "GasthofOpen",
+      "leaf": "GasthofDoor",
+      "hinge": [0.936, 0.382, 4.729],
+      "outward": [0, 0, 1],
+      "angle": -85,
+      "width": 0.933,
+      "height": 1.833,
+      "threshold": [0.469, 0.382, 4.729],
+      "inside": [0.469, 0.382, 3.529]
+    },
+    {
+      "house": "Hut",
+      "open": "HutOpen",
+      "leaf": "HutDoor",
+      "hinge": [-1.857, 0.454, 2.075],
+      "outward": [0, 0, 1],
+      "angle": 100,
+      "width": 0.766,
+      "height": 1.856,
+      "threshold": [-1.474, 0.454, 2.075],
+      "inside": [-1.474, 0.454, 0.875]
+    },
+    {
+      "house": "HutStone",
+      "open": "HutStoneOpen",
+      "leaf": "HutStoneDoor",
+      "hinge": [-1.859, 0.454, 1.978],
+      "outward": [0, 0, 1],
+      "angle": 100,
+      "width": 0.756,
+      "height": 1.857,
+      "threshold": [-1.481, 0.454, 1.978],
+      "inside": [-1.481, 0.454, 0.778]
+    },
+    {
+      "house": "Restaurant",
+      "open": "RestaurantOpen",
+      "leaf": "RestaurantDoor",
+      "hinge": [-4.075, 0.6, 1.232],
+      "outward": [0, 0, 1],
+      "angle": 100,
+      "width": 0.948,
+      "height": 2.105,
+      "threshold": [-3.601, 0.6, 1.232],
+      "inside": [-3.601, 0.6, 0.032]
+    },
+    {
+      "house": "SkiSchool",
+      "open": "SkiSchoolOpen",
+      "leaf": "SkiSchoolDoor",
+      "hinge": [-4.272, 0.449, 3.413],
+      "outward": [0, 0, 1],
+      "angle": 100,
+      "width": 0.896,
+      "height": 1.999,
+      "threshold": [-3.824, 0.449, 3.413],
+      "inside": [-3.824, 0.449, 2.213]
+    },
+    {
+      "house": "TicketOffice",
+      "open": "TicketOfficeOpen",
+      "leaf": "TicketOfficeDoor",
+      "hinge": [-3.302, 0.449, 2.231],
+      "outward": [0, 0, 1],
+      "angle": 100,
+      "width": 0.852,
+      "height": 1.976,
+      "threshold": [-2.876, 0.449, 2.231],
+      "inside": [-2.876, 0.449, 1.031]
+    },
+    {
+      "house": "FirstAidHut",
+      "open": "FirstAidHutOpen",
+      "leaf": "FirstAidHutDoor",
+      "hinge": [-0.453, 0.398, 1.651],
+      "outward": [0, 0, 1],
+      "angle": 100,
+      "width": 0.855,
+      "height": 1.947,
+      "threshold": [-0.025, 0.398, 1.651],
+      "inside": [-0.025, 0.398, 0.451]
+    }
+  ]
+}

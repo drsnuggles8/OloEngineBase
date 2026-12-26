@@ -83,3 +83,123 @@ AssetSpec:
           The iron roof is bare along the ridge.
         Not there yet: >-
           One fixed depth of snow.
+    - Mesh: FarmhouseLogOpen.gltf
+      Kind: Building
+      Size: [10.47, 7.7, 9.4]
+      Footprint: [-4.6, -4, 5.4, 3.8]
+      CloseUps:
+        - [7.39, 2.3, 1.38, 3.6, 1.85, 2.18, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `FarmhouseLogDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: FarmhouseLogOpenSnow.gltf
+      Kind: Building
+      Size: [11.58, 7.81, 9.96]
+      Footprint: [-5.3, -5, 6.35, 5]
+      CloseUps:
+        - [7.39, 2.3, 1.38, 3.6, 1.85, 2.18, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `FarmhouseLogDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: FarmhouseLogDoor.gltf
+      Kind: HouseDoor
+      Size: [0.17, 2.14, 0.79]
+      Footprint: [-0.05, -0.8, 0.05, 0]
+      CloseUps:
+        - [2.2, 1.4, -0.9, 0.0, 1.0, -0.4, 52]
+        - [-2.2, 1.4, -0.9, 0.0, 1.0, -0.4, 52]
+      Notes:
+        Good: >-
+          The leaf of the house's door by itself, both faces, its hinge line on the Y axis. It belongs into `FarmhouseLogOpen`.
+        Not there yet: >-
+          No game code opens it yet (#2377).
+        Made in: >-
+          part of the house.
+    - Mesh: FarmhouseRenderedOpen.gltf
+      Kind: Building
+      Size: [11.29, 7.94, 12.9]
+      Footprint: [-5, -5.9, 4.85, 6.3]
+      CloseUps:
+        - [-2.03, 1.82, 7.68, -2.83, 1.37, 3.88, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `FarmhouseRenderedDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: FarmhouseRenderedOpenSnow.gltf
+      Kind: Building
+      Size: [11.46, 8.02, 14.28]
+      Footprint: [-5.75, -7, 5.75, 7.35]
+      CloseUps:
+        - [-2.03, 1.82, 7.68, -2.83, 1.37, 3.88, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `FarmhouseRenderedDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: FarmhouseRenderedDoor.gltf
+      Kind: HouseDoor
+      Size: [0.89, 2.13, 0.16]
+      Footprint: [0, 0, 0.9, 0.05]
+      CloseUps:
+        - [0.9, 1.4, 2.2, 0.4, 1.0, 0.0, 52]
+        - [0.9, 1.4, -2.2, 0.4, 1.0, 0.0, 52]
+      Notes:
+        Good: >-
+          The leaf of the house's door by itself, both faces, its hinge line on the Y axis. It belongs into `FarmhouseRenderedOpen`.
+        Not there yet: >-
+          No game code opens it yet (#2377).
+        Made in: >-
+          part of the house.
+    - Mesh: FarmhouseBarnOpen.gltf
+      Kind: Building
+      Size: [11.9, 7.22, 15.33]
+      Footprint: [-4.85, -7.2, 6.6, 7.35]
+      CloseUps:
+        - [-0.65, 1.8, 9.73, -1.45, 1.35, 5.93, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `FarmhouseBarnDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: FarmhouseBarnOpenSnow.gltf
+      Kind: Building
+      Size: [12.1, 7.33, 17.33]
+      Footprint: [-5.55, -8, 6.6, 9.4]
+      CloseUps:
+        - [-0.65, 1.8, 9.73, -1.45, 1.35, 5.93, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `FarmhouseBarnDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: FarmhouseBarnDoor.gltf
+      Kind: HouseDoor
+      Size: [0.84, 2.02, 0.16]
+      Footprint: [0, 0, 0.85, 0.05]
+      CloseUps:
+        - [0.9, 1.4, 2.2, 0.4, 1.0, 0.0, 52]
+        - [0.9, 1.4, -2.2, 0.4, 1.0, 0.0, 52]
+      Notes:
+        Good: >-
+          The leaf of the house's door by itself, both faces, its hinge line on the Y axis. It belongs into `FarmhouseBarnOpen`.
+        Not there yet: >-
+          No game code opens it yet (#2377).
+        Made in: >-
+          part of the house.

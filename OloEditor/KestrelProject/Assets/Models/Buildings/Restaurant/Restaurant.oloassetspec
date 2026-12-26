@@ -36,3 +36,43 @@ AssetSpec:
         Not there yet: >-
           One fixed depth of snow. On a steep slope the bank below the terrace falls like a wall; levelled
           ground (#2157) avoids it.
+    - Mesh: RestaurantOpen.gltf
+      Kind: Building
+      Size: [19.67, 8.09, 15.86]
+      Footprint: [-9.7, -7.85, 9.65, 7.95]
+      CloseUps:
+        - [-2.8, 2.1, 4.63, -3.6, 1.65, 0.83, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `RestaurantDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: RestaurantOpenSnow.gltf
+      Kind: Building
+      Size: [20.06, 8.22, 16.03]
+      Footprint: [-10, -8, 10, 8]
+      CloseUps:
+        - [-2.8, 2.1, 4.63, -3.6, 1.65, 0.83, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `RestaurantDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: RestaurantDoor.gltf
+      Kind: HouseDoor
+      Size: [0.95, 2.11, 0.16]
+      Footprint: [0, 0, 0.95, 0.05]
+      CloseUps:
+        - [0.9, 1.4, 2.2, 0.4, 1.0, 0.0, 52]
+        - [0.9, 1.4, -2.2, 0.4, 1.0, 0.0, 52]
+      Notes:
+        Good: >-
+          The leaf of the house's door by itself, both faces, its hinge line on the Y axis. It belongs into `RestaurantOpen`.
+        Not there yet: >-
+          No game code opens it yet (#2377).
+        Made in: >-
+          part of the house.

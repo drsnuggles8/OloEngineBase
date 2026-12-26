@@ -34,3 +34,43 @@ AssetSpec:
           Snow on roof, sills and bench; the door, the bench and the sledge are kept clear.
         Not there yet: >-
           One fixed depth of snow.
+    - Mesh: FirstAidHutOpen.gltf
+      Kind: Building
+      Size: [6.04, 4.07, 5.92]
+      Footprint: [-2.75, -2.85, 2.8, 2.5]
+      CloseUps:
+        - [0.78, 1.9, 5.05, -0.03, 1.45, 1.25, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `FirstAidHutDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: FirstAidHutOpenSnow.gltf
+      Kind: Building
+      Size: [6.19, 4.16, 6.05]
+      Footprint: [-3, -3, 3, 3]
+      CloseUps:
+        - [0.78, 1.9, 5.05, -0.03, 1.45, 1.25, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `FirstAidHutDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: FirstAidHutDoor.gltf
+      Kind: HouseDoor
+      Size: [0.86, 1.95, 0.16]
+      Footprint: [0, -0.05, 0.85, 0.05]
+      CloseUps:
+        - [0.9, 1.4, 2.2, 0.4, 1.0, 0.0, 52]
+        - [0.9, 1.4, -2.2, 0.4, 1.0, 0.0, 52]
+      Notes:
+        Good: >-
+          The leaf of the house's door by itself, both faces, its hinge line on the Y axis. It belongs into `FirstAidHutOpen`.
+        Not there yet: >-
+          No game code opens it yet (#2377).
+        Made in: >-
+          part of the house.

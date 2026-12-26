@@ -574,17 +574,22 @@ def leaf_back(b: Builder, x0: float, x1: float, y0: float, y1: float, back: floa
         w = (x1 - x0) / n
         for k in range(n):
             a, c = x0 + w * k + (0.002 if k else 0), x0 + w * (k + 1) - (0.002 if k < n - 1 else 0)
-            for low, high in ((y0, light[1]), (light[3], y1)) if light and 0 < k < n - 1 else ((y0, y1),):
+            for low, high in ((y0, light[1]), *(((light[1], light[3]),) if k in (0, n - 1) else ()), (light[3], y1)) if light else ((y0, y1),):  # in three pieces, to follow a leaf that has settled
                 _facing(b, [(a, low, back), (c, low, back), (c, high, back), (a, high, back)], inwards, (zero, one)[k % 2])
-        _facing(b, [(x0, y0, back + 0.004), (x1, y0, back + 0.004), (x1, light[1] if light else y1, back + 0.004), (x0, light[1] if light else y1, back + 0.004)], inwards, DARK[2])  # behind the joints
-        for a, low, c, high in ((x0, y0, x1, light[1]), (x0, light[3], x1, y1), (x0, light[1], light[0], light[3]), (light[2], light[1], x1, light[3])) if light else ((x0, y0, x1, y1),):
-            _facing(b, [(a, low, back + 0.008), (c, low, back + 0.008), (c, high, back + 0.008), (a, high, back + 0.008)], (0, 0, 1), DARK[2])  # and from outside
+        hole = (light[0] - 0.008, light[1] - 0.008, light[2] + 0.008, light[3] + 0.008) if light else None  # clear of the pane
+        for a, low, c, high in ((x0, y0, x1, hole[1]), (x0, hole[3], x1, y1), (x0, hole[1], hole[0], hole[3]), (hole[2], hole[1], x1, hole[3])) if light else ((x0, y0, x1, y1),):
+            _facing(b, [(a, low, back + 0.004), (c, low, back + 0.004), (c, high, back + 0.004), (a, high, back + 0.004)], (0, 0, 1), DARK[2])  # behind the joints, seen from outside and from within
+            _facing(b, [(a, low, back + 0.002), (c, low, back + 0.002), (c, high, back + 0.002), (a, high, back + 0.002)], inwards, DARK[2])
         if light:
             lx0, ly0, lx1, ly1 = light
             for toward, (xa, ya), (xb, yb) in (((1, 0, 0), (lx0, ly0), (lx0, ly1)), ((-1, 0, 0), (lx1, ly0), (lx1, ly1)), ((0, 1, 0), (lx0, ly0), (lx1, ly0)), ((0, -1, 0), (lx0, ly1), (lx1, ly1))):
                 _facing(b, [(xa, ya, back), (xb, yb, back), (xb, yb, front - 0.004), (xa, ya, front - 0.004)], toward, zero)
-            b.card([(lx1, ly0, back + 0.007), (lx0, ly0, back + 0.007), (lx0, ly1, back + 0.007), (lx1, ly1, back + 0.007)], "TrimJoinery:glassLace")
-            b.box(((lx0 + lx1) / 2, (ly0 + ly1) / 2, back + 0.001), (0.022, ly1 - ly0, 0.010), zero)
+            b.card([(lx1 - 0.005, ly0 + 0.005, back + 0.001), (lx0 + 0.005, ly0 + 0.005, back + 0.001), (lx0 + 0.005, ly1 - 0.005, back + 0.001), (lx1 - 0.005, ly1 - 0.005, back + 0.001)], "TrimJoinery:glassLace")
+            m = (lx0 + lx1) / 2
+            _facing(b, [(m - 0.011, ly0, back - 0.006), (m + 0.011, ly0, back - 0.006), (m + 0.011, ly1, back - 0.006), (m - 0.011, ly1, back - 0.006)], inwards, zero)
+            for side in (-1, 1):
+                x = m + side * 0.011
+                _facing(b, [(x, ly0, back - 0.006), (x, ly1, back - 0.006), (x, ly1, back + 0.001), (x, ly0, back + 0.001)], (side, 0, 0), zero)
         rails = (y0 + 0.20, y0 + (y1 - y0) * 0.50, y1 - 0.16)
         for y in rails:
             b.box(((x0 + x1) / 2, y, back - 0.010), (x1 - x0 - 0.09, 0.11, 0.020), one, bevel=0.004)

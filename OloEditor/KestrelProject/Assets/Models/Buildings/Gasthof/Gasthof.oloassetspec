@@ -39,3 +39,43 @@ AssetSpec:
           and steps; the snow is thin round the chimneys.
         Not there yet: >-
           One fixed depth of snow.
+    - Mesh: GasthofOpen.gltf
+      Kind: Building
+      Size: [16.45, 13.26, 13.52]
+      Footprint: [-7.85, -6.85, 7.35, 6.25]
+      CloseUps:
+        - [-0.33, 1.88, 8.13, 0.47, 1.43, 4.33, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `GasthofDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: GasthofOpenSnow.gltf
+      Kind: Building
+      Size: [17.76, 13.38, 15.58]
+      Footprint: [-8.9, -7.7, 8.9, 7.9]
+      CloseUps:
+        - [-0.33, 1.88, 8.13, 0.47, 1.43, 4.33, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `GasthofDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: GasthofDoor.gltf
+      Kind: HouseDoor
+      Size: [0.93, 1.83, 0.18]
+      Footprint: [-0.95, -0.05, 0, 0.1]
+      CloseUps:
+        - [-0.9, 1.4, 2.2, -0.4, 1.0, 0.0, 52]
+        - [-0.9, 1.4, -2.2, -0.4, 1.0, 0.0, 52]
+      Notes:
+        Good: >-
+          The leaf of the house's door by itself, both faces, its hinge line on the Y axis. It belongs into `GasthofOpen`.
+        Not there yet: >-
+          No game code opens it yet (#2377).
+        Made in: >-
+          part of the house.

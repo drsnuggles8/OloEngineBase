@@ -17,6 +17,18 @@ parts are `Tools/ArtPipeline/kestrel_alpine_kit.py`, the kit further buildings u
 [timber front with notice boards](../../../../docs/content/reference/timber-hut-notices-thurner-1973.jpg),
 [snow on a hut roof, 1961](../../../../docs/content/reference/ski-hut-engelberg-1961.jpg).
 
+## The door that opens
+
+`…Open` and `…OpenSnow` are the same house without the leaf of its door and with a short dark hall behind the opening; `…Door` is that leaf, with and without snow the
+same. Shut, the house stays the whole model. While somebody goes through, the game shows `…Open` and hangs the leaf at the place below (metres from the house's pivot, not
+turned). There it covers the opening exactly as in the whole model, so nothing jumps. **It turns about +Y, inwards; 0° is shut, the angle in the table fully open.**
+
+| Leaf | Hinge, x, y, z | Fully open | Leaf | Middle of the threshold |
+|---|---|---|---|---|
+| `TicketOfficeDoor` | -3.302, 0.449, 2.231 | +100° | 0.85 × 1.98 m | -2.88, 0.45, 2.23 |
+
+A guest fits through upright; skis are carried in the hand, upright beside the body. The numbers for the game: [doors.json](../doors.json) (#2377).
+
 Rebuild from this directory (Blender 5.3), then validate:
 
 ```powershell

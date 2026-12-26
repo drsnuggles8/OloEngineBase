@@ -22,6 +22,9 @@ class Loop:
     def __getitem__(s, k):
         return s.d.setdefault(k, types.SimpleNamespace(uv=(0, 0)))
 
+    def __setitem__(s, k, a):
+        s.d[k] = a
+
 
 class Edge:
 
@@ -90,7 +93,7 @@ class Elements(list):
 
     def __init__(s, make):
         s.make = make
-        s.layers = types.SimpleNamespace(int=Layers(), uv=Layers())
+        s.layers = types.SimpleNamespace(int=Layers(), uv=Layers(), float_vector=Layers())
 
     def new(s, a=(0, 0, 0)):
         x = s.make(a)
@@ -126,7 +129,7 @@ class Mesh:
             g = new.faces.new([twin[id(v)] for v in f.verts])
             g.d, g.material_index, g.smooth = dict(f.d), f.material_index, f.smooth
             for a, b in zip(g.loops, f.loops):
-                a.d = {k: types.SimpleNamespace(uv=q.uv) for k, q in b.d.items()}
+                a.d = {k: types.SimpleNamespace(uv=q.uv) if hasattr(q, 'uv') else q for k, q in b.d.items()}
         return new
 
 new = Mesh

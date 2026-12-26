@@ -35,3 +35,43 @@ AssetSpec:
           Snow on roof, balcony rail, benches and the sign's little roof; the yard in front is trodden.
         Not there yet: >-
           One fixed depth of snow.
+    - Mesh: SkiSchoolOpen.gltf
+      Kind: Building
+      Size: [15.05, 6.96, 10.87]
+      Footprint: [-7.4, -5.15, 6.3, 5.4]
+      CloseUps:
+        - [-3.02, 1.95, 6.81, -3.82, 1.5, 3.01, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `SkiSchoolDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: SkiSchoolOpenSnow.gltf
+      Kind: Building
+      Size: [15.14, 7.18, 11.03]
+      Footprint: [-7.55, -5.5, 7.5, 5.5]
+      CloseUps:
+        - [-3.02, 1.95, 6.81, -3.82, 1.5, 3.01, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `SkiSchoolDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: SkiSchoolDoor.gltf
+      Kind: HouseDoor
+      Size: [0.9, 2, 0.16]
+      Footprint: [0, -0.05, 0.9, 0.05]
+      CloseUps:
+        - [0.9, 1.4, 2.2, 0.4, 1.0, 0.0, 52]
+        - [0.9, 1.4, -2.2, 0.4, 1.0, 0.0, 52]
+      Notes:
+        Good: >-
+          The leaf of the house's door by itself, both faces, its hinge line on the Y axis. It belongs into `SkiSchoolOpen`.
+        Not there yet: >-
+          No game code opens it yet (#2377).
+        Made in: >-
+          part of the house.

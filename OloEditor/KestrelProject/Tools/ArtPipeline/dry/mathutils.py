@@ -112,3 +112,16 @@ noise = types.ModuleType('mathutils.noise')
 noise.noise = _noise
 noise.random = lambda: 0.5
 sys.modules['mathutils.noise'] = noise
+
+
+class _Geometry(types.ModuleType):
+    """`mathutils.geometry`: scipy is needed only by those who ask for a triangulation."""
+
+    def __getattr__(s, n):
+        if n == 'delaunay_2d_cdt':
+            from cdt import delaunay_2d_cdt
+            return delaunay_2d_cdt
+        raise AttributeError(n)
+
+
+sys.modules['mathutils.geometry'] = _Geometry('mathutils.geometry')

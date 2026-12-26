@@ -61,3 +61,83 @@ AssetSpec:
           As the log hut under snow.
         Not there yet: >-
           One fixed depth of snow.
+    - Mesh: HutOpen.gltf
+      Kind: Building
+      Size: [7.04, 4.09, 6.9]
+      Footprint: [-3.15, -3.2, 3.3, 2.9]
+      CloseUps:
+        - [-0.67, 1.95, 5.47, -1.47, 1.5, 1.68, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `HutDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: HutOpenSnow.gltf
+      Kind: Building
+      Size: [7.22, 4.23, 7.02]
+      Footprint: [-3.5, -3.5, 3.5, 3.5]
+      CloseUps:
+        - [-0.67, 1.95, 5.47, -1.47, 1.5, 1.68, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `HutDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: HutDoor.gltf
+      Kind: HouseDoor
+      Size: [0.77, 1.86, 0.16]
+      Footprint: [0, -0.05, 0.75, 0.05]
+      CloseUps:
+        - [0.9, 1.4, 2.2, 0.4, 1.0, 0.0, 52]
+        - [0.9, 1.4, -2.2, 0.4, 1.0, 0.0, 52]
+      Notes:
+        Good: >-
+          The leaf of the house's door by itself, both faces, its hinge line on the Y axis. It belongs into `HutOpen`.
+        Not there yet: >-
+          No game code opens it yet (#2377).
+        Made in: >-
+          part of the house.
+    - Mesh: HutStoneOpen.gltf
+      Kind: Building
+      Size: [7.03, 4.09, 6.9]
+      Footprint: [-3.15, -3, 3.3, 2.9]
+      CloseUps:
+        - [-0.68, 1.95, 5.38, -1.48, 1.5, 1.58, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `HutStoneDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: HutStoneOpenSnow.gltf
+      Kind: Building
+      Size: [7.22, 4.23, 7.02]
+      Footprint: [-3.5, -3.5, 3.5, 3.5]
+      CloseUps:
+        - [-0.68, 1.95, 5.38, -1.48, 1.5, 1.58, 46]
+      Notes:
+        Good: >-
+          The same house without the leaf of its door: behind the opening a short dark hall with a coat rail and the closed door of a room. `HutStoneDoor` hangs in it.
+        Not there yet: >-
+          The hall is a box of boards; nothing hangs on the rail.
+        Made in: >-
+          part of the house.
+    - Mesh: HutStoneDoor.gltf
+      Kind: HouseDoor
+      Size: [0.76, 1.86, 0.16]
+      Footprint: [0, -0.05, 0.75, 0.05]
+      CloseUps:
+        - [0.9, 1.4, 2.2, 0.4, 1.0, 0.0, 52]
+        - [0.9, 1.4, -2.2, 0.4, 1.0, 0.0, 52]
+      Notes:
+        Good: >-
+          The leaf of the house's door by itself, both faces, its hinge line on the Y axis. It belongs into `HutStoneOpen`.
+        Not there yet: >-
+          No game code opens it yet (#2377).
+        Made in: >-
+          part of the house.
