@@ -12,6 +12,9 @@ HERE = Path(__file__).resolve().parent
 RECORD = "shared_sheets.json"
 
 
+LATER = ("Nineties",)  # kits of the guests after 1965 (kestrel_people_later_gear)
+
+
 def _text(name: str) -> str:
     return (HERE / name).read_text(encoding="utf-8")
 
@@ -20,6 +23,8 @@ def digest(sheet: str) -> str:
     """The digest of the code a shared sheet is made with: `HairStrands`, or `SkierGear` with the name of a kit."""
     if sheet == "HairStrands":
         text = _text("kestrel_people_hair.py").split("# --- the strips")[0]
+    elif sheet.removeprefix("SkierGear") in LATER:
+        text = "".join(_text(name) for name in ("kestrel_people_later_gear.py", "kestrel_people.py", "kestrel_people_bake.py", "kestrel_people_paint.py", "kestrel_people_wear.py"))
     else:
         recipes = _text("kestrel_people_outfits.py")
         start = recipes.index("KITS = {")
