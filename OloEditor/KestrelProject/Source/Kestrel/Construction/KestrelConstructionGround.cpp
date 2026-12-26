@@ -1869,7 +1869,7 @@ namespace Kestrel::Construction
         return WithParcel(scene, site, TerrainRead::VerifySource, [&](const Parcel& parcel, GroundCache&)
                           {
             const EffectSet untouched{};
-            const Overlay overlay{ &untouched };
+            const Overlay overlay{ &untouched, {}, true }; // changed: not the composed ground, which has the gradings
             body([&](glm::vec2 point) -> std::optional<f32>
                  {
                 if (!parcel.Uv(point))

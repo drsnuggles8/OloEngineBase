@@ -36,6 +36,7 @@ namespace Kestrel::LookAhead
         Run,     // skiing: it goes on without stopping
         Lift,    // off a lift, at its top
         Other,   // out of a building, turned away by a lift, or just arrived
+        Walked,  // on foot to its own place by the station (#2209), in the picture all the way
     };
 
     // The trail tool lays runs a metre long, before a station and after it, and the clock gives each a

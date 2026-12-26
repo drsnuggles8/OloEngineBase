@@ -1272,7 +1272,7 @@ namespace Kestrel::GuestCrowd
                 }
             }
             // Watched, it skis on from the run it came by.
-            const bool through = world.Watching && !offLift && passage.From != Came::Other;
+            const bool through = world.Watching && !offLift && passage.From != Came::Other && passage.From != Came::Walked;
             // It set off inside a tick, and that is known only since the tick's end.
             // It leaves then, not part-way down the run, and still arrives in its
             // own second: a little faster than it is simulated, never twice as fast.
@@ -1817,7 +1817,7 @@ namespace Kestrel::GuestCrowd
                     if (!stand)
                         stand = StandBeside(world, line.From, guest.Id);
                 }
-                else if (world.Watching && passage.From != Came::Other)
+                else if (world.Watching && passage.From != Came::Other && passage.From != Came::Walked)
                 {
                     if (passage.By.Rest != 0)
                         stand = RestAt(world, passage.By.Rest, guest.Id);
@@ -1920,14 +1920,12 @@ namespace Kestrel::GuestCrowd
         // The sled's floor is this far above the snow.
         constexpr f32 kSledHeight = 0.08f;
 
-        // Steps on foot: the Shuffle clip until there is a walking one. At the watch speed a
-        // step is as long as the way it covers.
+        // Steps on skis to a shelter and back. At the watch speed a step is as long as the way it covers.
         void Step(f32 walked, bool watching, f32 animation, u64 id, Proxy& out)
         {
-            constexpr f32 kStride = 0.55f;
             out.Pose = Clip::Shuffle;
             if (watching)
-                out.Hold = std::min(walked / kStride - std::floor(walked / kStride), kLastPhase);
+                out.Hold = std::min(walked / kStepMetres - std::floor(walked / kStepMetres), kLastPhase);
             else
                 out.Seconds = animation + 10.0f * Unit(id, 3);
         }
