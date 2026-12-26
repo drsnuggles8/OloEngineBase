@@ -4,6 +4,7 @@
 
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Renderer/PngWriter.h"
 
 #include <nlohmann/json.hpp>
 
@@ -113,6 +114,21 @@ namespace Kestrel::Picture
             if (!std::filesystem::exists(file, error))
                 return file;
         }
+    }
+
+    bool WriteNewPicture(std::filesystem::path& file, const u32 width, const u32 height, const std::span<const u8> rgb, std::string& outReason)
+    {
+        // Each round another KESTREL was faster, so there is an end to it.
+        for (u32 round = 0; round < 20; ++round)
+        {
+            if (WritePng(file, width, height, rgb, outReason, PngExisting::Keep))
+                return true;
+            // The name was free when it was chosen: a file there now is somebody's picture.
+            if (std::error_code error; !std::filesystem::exists(file, error))
+                return false;
+            file = NextPictureFile(file.parent_path());
+        }
+        return false;
     }
 
     std::filesystem::path PlacesFile()

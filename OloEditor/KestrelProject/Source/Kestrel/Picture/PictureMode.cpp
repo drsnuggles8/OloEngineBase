@@ -444,18 +444,20 @@ namespace Kestrel::Picture
 
     void Mode::WriteFinishedPicture()
     {
-        const auto file = NextPictureFile(m_Folders.Pictures);
+        auto file = NextPictureFile(m_Folders.Pictures);
         m_Writing = std::make_shared<Writing>();
         m_Writing->Name = FString(file.filename().string());
         m_Writing->Reduced = m_Capture.WasReduced();
         Say(std::format("Saving {}...", m_Writing->Name.ToView()));
         m_WriteTask = Tasks::Launch(
-            "KestrelPicture", [file, width = m_Capture.Tiles().Width, height = m_Capture.Tiles().Height, pixels = m_Capture.Take(), state = m_Writing]
+            "KestrelPicture", [file = std::move(file), width = m_Capture.Tiles().Width, height = m_Capture.Tiles().Height, pixels = m_Capture.Take(), state = m_Writing]() mutable
             {
                 // The reason names the file's whole path, which can hold the player's name: it
                 // goes to the log, not to a screen that may be recorded.
                 std::string reason;
-                const bool written = WritePng(file, width, height, std::span<const u8>(pixels.GetData(), static_cast<sizet>(pixels.Num())), reason);
+                const bool written = WriteNewPicture(file, width, height, std::span<const u8>(pixels.GetData(), static_cast<sizet>(pixels.Num())), reason);
+                // Read again only once Done says so.
+                state->Name = FString(file.filename().string());
                 if (!written)
                     OLO_CORE_ERROR("[Picture] {} could not be saved: {}", state->Name.ToView(), reason);
                 state->Failed = !written;

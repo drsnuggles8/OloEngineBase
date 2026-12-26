@@ -10,6 +10,7 @@
 #include "OloEngine/Renderer/Camera/CameraPath.h"
 
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -20,6 +21,11 @@ namespace Kestrel::Picture
     // "KESTREL-0001.png": one more than the highest number in `folder`, and never a file that is
     // there, whatever the case of its name. Does not create anything.
     [[nodiscard]] std::filesystem::path NextPictureFile(const std::filesystem::path& folder);
+
+    // Writes a new picture to `file`, and never over one: when another KESTREL has put a picture
+    // there since the name was chosen, the next free one is taken, and `file` names it. False with
+    // the reason otherwise. Any thread.
+    [[nodiscard]] bool WriteNewPicture(std::filesystem::path& file, u32 width, u32 height, std::span<const u8> rgb, std::string& outReason);
 
     // A place the player saved to come back to, on one map (the construction parcel's ID).
     struct SavedPlace

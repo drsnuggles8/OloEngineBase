@@ -294,6 +294,25 @@ namespace Kestrel::Tests
         EXPECT_FALSE(std::filesystem::exists(P::NextPictureFile(renamed)));
     }
 
+    TEST(KestrelPictureFiles, APictureNeverReplacesOneAnotherKestrelJustTook)
+    {
+        const auto folder = FreshTempDir("PictureTwoGames");
+        // Both games chose the number 1 while the folder was empty; the other one was faster.
+        auto file = P::NextPictureFile(folder);
+        std::ofstream(file) << "the other game's picture";
+        const std::array<u8, 12> pixels{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+        std::string reason;
+        ASSERT_TRUE(P::WriteNewPicture(file, 2, 2, pixels, reason)) << reason;
+        EXPECT_EQ(file.filename().string(), "KESTREL-0002.png") << "and the player is told this name";
+        std::ifstream first(folder / "KESTREL-0001.png");
+        EXPECT_EQ(std::string(std::istreambuf_iterator<char>(first), {}), "the other game's picture");
+        EXPECT_GT(std::filesystem::file_size(file), 12u);
+        // A folder that cannot be written is no other game: it gives up with a reason.
+        file = folder / "KESTREL-0001.png" / "KESTREL-0001.png";
+        EXPECT_FALSE(P::WriteNewPicture(file, 2, 2, pixels, reason));
+        EXPECT_FALSE(reason.empty());
+    }
+
     TEST(KestrelPictureFiles, PlacesComeBackAsTheyWereAndWhatIsNoPlaceIsLeftOut)
     {
         TArray<P::SavedPlace> places;
