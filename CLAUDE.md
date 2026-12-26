@@ -100,7 +100,7 @@ pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command `
 **Every build goes through [build-lock.ps1](.claude/skills/run-oloengine/build-lock.ps1).** It
 bounds concurrent builds across every worktree, sets the job count from free memory (so
 `--parallel 6` is a hint it rewrites), and kills its build if the launching session dies. A
-`PreToolUse` hook blocks a `cmake --build` / `ninja` / `msbuild` call that skips it. Two markers
+`PreToolUse` hook blocks a `cmake --build` / `ninja` / `msbuild` / `dotnet build` call that skips it. Two markers
 opt out and are not interchangeable: `OLO_NOT_A_BUILD` for a command that only mentions a build
 tool, `OLO_BUILD_LOCK_OVERRIDE` for a real unlocked build, which needs the user's permission for
 that build and is audited. Why, and what it does not protect against:
