@@ -57,6 +57,7 @@
 #include "ProcessRendererInit.h"
 
 #include <gtest/gtest.h>
+#include "TestPaths.h"
 #include "TestTempDir.h"
 
 #include "OloEngine/Asset/AssetManager.h"
@@ -759,13 +760,17 @@ namespace OloEngine::Tests
         EXPECT_FALSE(Texture2D::Create(CompressedTextureImage{}));
         EXPECT_FALSE(Texture3D::Create(Texture3DSpecification{}));
         EXPECT_FALSE(TextureCubemap::Create(CubemapSpecification{}));
-        EXPECT_FALSE(Shader::Create("assets/shaders/PBR_MultiLight.glsl"));
+        // A shader that is there: it must fail for want of a device, not of the file.
+        const auto shader = std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "assets/shaders/PBR_MultiLight.glsl";
+        ASSERT_TRUE(std::filesystem::is_regular_file(shader)) << shader.string();
+        EXPECT_FALSE(Shader::Create(shader.string()));
         const RuntimeAssetManager manager(/*autoLoadDefaultPack=*/false);
         for (const auto type : { AssetType::Texture2D, AssetType::Material })
         {
             const auto empty = PlaceholderAssetManager::GetPlaceholderAsset(type);
             ASSERT_TRUE(empty);
             EXPECT_NE(empty, PlaceholderAssetManager::GetPlaceholderAsset(type)) << "an empty one is not kept for the time a device is there";
+            EXPECT_FALSE(PlaceholderAssetManager::MayKeepPlaceholder(type)) << "nor by an asset manager's own cache";
         }
 
         // Heights stay readable and wait for the first rendered frame.

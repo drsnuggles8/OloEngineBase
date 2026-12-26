@@ -219,12 +219,17 @@ class Runs(Case):
             code, text = self.main("run", self.plan_file, "--exe", self.exe, "--no-sheet", "--backend", "opengl")
         self.assertEqual(code, 1)
         self.assertIn("picture 1: digest", text)
+        # The files say so too: complete only means every picture was taken.
+        saved = film.read_json(self.root / film.OUTPUT / "t/opengl_Deferred/film.json")
+        self.assertFalse(saved["validation"]["passed"])
+        self.assertEqual(saved["validation"]["problems"][0]["check"], "capture")
         with self.player([row(0), row(1), row(2)]):
             code, text = self.main("run", self.plan_file, "--exe", self.exe, "--no-sheet")
         self.assertEqual((code, self.played), (0, [None, "opengl", "vulkan"]))
         self.assertIn("Nobody has looked", text)
         self.assertNotIn("pass", text.lower())
         self.assertEqual(text.count("state digests included"), 2)
+        self.assertTrue(film.read_json(self.root / film.OUTPUT / "t/vulkan_Deferred/film.json")["validation"]["passed"])
 
     def test_a_world_with_no_digest_is_never_reported_as_compared(self):
         bare = [row(i, digest=None) for i in range(3)]
@@ -301,6 +306,8 @@ class Live(Case):
             self.shots = None
             self.drawn_while_posing = 0  # frames the editor publishes between the two moves of a pose
             self.screenshot_frames = 8
+            self.settle_timed_out = False
+            self.instance = "1"  # the active scene object; a test changes it mid-film
 
         def named(self, name):
             return [arguments for called, arguments in self.calls if called == name]
@@ -321,7 +328,9 @@ class Live(Case):
                 fields = [] if primary is None else [{"component": "CameraComponent", "fields": [{"field": "Primary", "value": primary}]}]
                 return {"components": fields}
             if name == "olo_scene_summary":
-                return {"hasActiveScene": True, "isPlaying": True, "projectFile": str(self.project), "worldOrigin": self.origin}
+                # The editor names its project file only when asked (it is an absolute path).
+                named = {"projectFile": str(self.project)} if arguments.get("includeProjectFile") else {}
+                return {"hasActiveScene": True, "isPlaying": True, **named, "worldOrigin": self.origin, "sceneInstance": self.instance}
             if name == "olo_editor_pause":
                 return {"paused": True}
             if name == "olo_scene_open":
@@ -336,7 +345,7 @@ class Live(Case):
                 self.frames += self.screenshot_frames
                 shot = self.shots / f"{len(self.named(name))}.png"
                 shot.write_text("")
-                return {"path": str(shot)}
+                return {"path": str(shot), "settleTimedOut": self.settle_timed_out}
             if name == "olo_perf_snapshot":
                 self.frames += 1
                 return {"renderFrameNumber": self.frames - 1, "drawCalls": self.frames - 1, "triangles": 6, "crowdMembersSubmitted": 7, "cpuMs": 1.0, "gpuMs": None}
@@ -409,6 +418,30 @@ class Live(Case):
         self.assertEqual(len(rows), 3)
         self.assertEqual(code, 2)
         self.assertIn("attached to the entity 99", text)
+
+    def test_every_camera_write_names_the_scene_and_a_changed_scene_stops_the_film(self):
+        code, text, _, _ = self.film_live()
+        self.assertEqual(code, 0, text)
+        writes = self.client.named("olo_entity_set_field")
+        self.assertTrue(writes and all(w.get("expectSceneInstance") == "1" for w in writes))
+        original = self.client.tool
+
+        def switch_after_first_pose(name, **arguments):
+            if name == "olo_entity_set_field" and arguments["field"] == "Rotation":
+                self.client.instance = "2"  # Play restarted: another scene object under the same name
+            return original(name, **arguments)
+
+        self.client.tool = switch_after_first_pose
+        code, text, _, _ = self.film_live()
+        self.assertEqual(code, 2)
+        self.assertIn("scene changed during the film", text)
+
+    def test_a_picture_whose_fresh_frames_timed_out_is_refused(self):
+        # The editor says so in a text block too, which the client drops when a structured result exists.
+        self.client.settle_timed_out = True
+        code, text, _, _ = self.film_live()
+        self.assertEqual(code, 2)
+        self.assertIn("did not draw fresh frames", text)
 
     def test_a_live_row_has_the_clock_the_state_and_the_frame(self):
         code, text, rows, _ = self.film_live()

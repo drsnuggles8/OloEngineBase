@@ -225,7 +225,11 @@ TEST(McpAutomationRegistry, TheSceneSummaryNamesTheProjectFileNotOnlyItsFolder)
     AutomationRegistry registry;
     OloEngine::MCP::RegisterBuiltinCommands(registry);
     HeadlessHost host;
-    const AutomationInvocation outcome = registry.Invoke(host, "olo_scene_summary", Json::object());
+    // Only on request: the absolute path names the machine's folders, and scripts copy whole summaries.
+    const AutomationInvocation plain = registry.Invoke(host, "olo_scene_summary", Json::object());
+    ASSERT_TRUE(plain.Ran()) << plain.Message;
+    EXPECT_FALSE(plain.Result.StructuredContent.contains("projectFile"));
+    const AutomationInvocation outcome = registry.Invoke(host, "olo_scene_summary", Json{ { "includeProjectFile", true } });
     ASSERT_TRUE(outcome.Ran()) << outcome.Message;
     const std::filesystem::path named = outcome.Result.StructuredContent.at("projectFile").get<std::string>();
     EXPECT_TRUE(named.is_absolute());
