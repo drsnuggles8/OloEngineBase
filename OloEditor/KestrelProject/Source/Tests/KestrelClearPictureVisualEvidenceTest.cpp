@@ -517,7 +517,14 @@ namespace Kestrel::Tests
                 const f64 before = range.Speckles[1] / range.Frames[1];
                 std::cout << std::format("[ClearPicture] {} trees, {} ({:.0f} to {:.0f} m): {:.3f} % single-pixel holes and grains, {:.3f} % with the dither\n",
                                          backend, range.Name, range.From, range.To, 100.0 * after, 100.0 * before);
-                EXPECT_LT(after, 0.6 * before) << range.Name << ": the trees are still see-through";
+                // Where the old fade left almost no holes either, there is nothing to halve. In the thinning
+                // the few plants fading out at any distance are a few pixels across, so both films show only
+                // grain there (0.03 % of the pixels, the dither's included). Such a range must stay that solid.
+                constexpr f64 kSolid = 0.001;
+                if (before < kSolid)
+                    EXPECT_LT(after, kSolid) << range.Name << ": holes where the old fade had none";
+                else
+                    EXPECT_LT(after, 0.6 * before) << range.Name << ": the trees are still see-through";
             }
             setClear(true);
         }
@@ -549,10 +556,12 @@ namespace Kestrel::Tests
             sky.m_MoonIntensityMax = moon;
             return pixels;
         };
-        // How much of the ground in view the mountains really shade, from the height map alone.
-        const auto trulyShaded = [&]
+        // How much of the ground in view the mountains really shade from the light that lit the frame
+        // (the sun, or the moon at night), from the height map alone. The light is read before the
+        // unlit frame: with no sun and no moon, the time of day points the light at the sun again.
+        const auto trulyShaded = [&](const glm::vec3& lightDirection)
         {
-            const glm::vec3 toLight = -glm::normalize(light.m_Direction);
+            const glm::vec3 toLight = -glm::normalize(lightDirection);
             if (toLight.y <= 0.0f)
                 return 1.0f;
             u32 shaded = 0;
@@ -595,13 +604,17 @@ namespace Kestrel::Tests
             render(24);
             const auto name = std::format("Blotches_{:05.2f}h", hour);
             const auto frame = shoot(name);
+            const glm::vec3 litDirection = light.m_Direction;
+            const f32 litStrength = light.m_Intensity;
+            // The time of day points the light away from the sun or the moon, whichever gives more.
+            const bool moonLit = glm::length(litDirection + sky.m_SunDirection) > 1.0e-3f;
             const auto unlit = shootUnlit();
             ASSERT_FALSE(frame.empty() || unlit.empty());
             const f64 lit = DirectlyLit(frame, unlit);
-            const f32 shaded = trulyShaded();
-            std::cout << std::format("[ClearPicture] {} {:05.2f} h: sun {:.1f} degrees high, light strength {:.3f}; the mountains shade {:.0f} % of the ground, "
+            const f32 shaded = trulyShaded(litDirection);
+            std::cout << std::format("[ClearPicture] {} {:05.2f} h: sun {:.1f} degrees high, {} light strength {:.3f}; the mountains shade {:.0f} % of the ground, "
                                      "direct light reaches {:.0f} % of the picture\n",
-                                     backend, hour, sky.m_SunElevationDegrees, light.m_Intensity, 100.0f * shaded, 100.0 * lit);
+                                     backend, hour, sky.m_SunElevationDegrees, moonLit ? "moon" : "sun", litStrength, 100.0f * shaded, 100.0 * lit);
             if (shaded > 0.99f)
             {
                 ++evenlyShaded;
