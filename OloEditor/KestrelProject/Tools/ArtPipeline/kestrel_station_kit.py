@@ -256,10 +256,11 @@ def lane_of(queue, half: float):
     return free
 
 
-def snow_ramp(b: Builder, way, rect, half: float, seed: float, below: float = 1.2, step: float = 0.115, lane=None):
+def snow_ramp(b: Builder, way, rect, half: float, seed: float, below: float = 1.2, step: float = 0.115, lane=None, sunk: float = 0.0):
     """A ramp of packed snow out of doors, under a way whose heights rise: level across for `half` to either side, then a bank down to the ground.
     `rect` (x0, z0, x1, z1) cuts it off where a wall or a deck takes over. Guests come on their skis, so there are no steps.
-    `lane` (lane_of) is the queue beside it, which keeps the level snow."""
+    `lane` (lane_of) is the queue beside it, which keeps the level snow.
+    `sunk` metres the snow lies under the way, up to 0.45 m high: a stiff ski dips into a ramp that bends."""
     height = heights_of(way)
 
     def surface(x: float, z: float):
@@ -280,7 +281,7 @@ def snow_ramp(b: Builder, way, rect, half: float, seed: float, below: float = 1.
             return y
         # Where it is hardly higher than the ground it goes under it: a sheet that lies almost flat on the snow shows as a jagged, darker patch.
         h, d = height(x, z)
-        y -= 0.045 * (1 - smooth01(h / 0.10)) + 0.03 * smooth01((d - half) / (0.30 + 1.45 * h))
+        y -= 0.045 * (1 - smooth01(h / 0.10)) + 0.03 * smooth01((d - half) / (0.30 + 1.45 * h)) + sunk * (1 - smooth01((h - 0.45) / 0.13))
         if lane is None:
             return y
         free = lane(x, z)
