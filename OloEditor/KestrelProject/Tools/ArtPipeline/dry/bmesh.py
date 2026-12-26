@@ -22,6 +22,9 @@ class Loop:
     def __getitem__(s, k):
         return s.d.setdefault(k, types.SimpleNamespace(uv=(0, 0)))
 
+    def __setitem__(s, k, a):
+        s.d[k] = a
+
 
 class Edge:
 
@@ -81,7 +84,7 @@ class Elements(list):
 
     def __init__(s, make):
         s.make = make
-        s.layers = types.SimpleNamespace(int=types.SimpleNamespace(new=lambda n: n), uv=types.SimpleNamespace(new=lambda n: n))
+        s.layers = types.SimpleNamespace(int=types.SimpleNamespace(new=lambda n: n), uv=types.SimpleNamespace(new=lambda n: n), float_vector=types.SimpleNamespace(new=lambda n: n))
 
     def new(s, a=(0, 0, 0)):
         x = s.make(a)

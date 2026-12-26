@@ -109,3 +109,22 @@ noise = types.ModuleType('mathutils.noise')
 noise.noise = _noise
 noise.random = lambda: 0.5
 sys.modules['mathutils.noise'] = noise
+
+
+def _geometry():
+    """mathutils.geometry, made when somebody asks for it: only car bodies do, and it needs scipy."""
+    import sys
+    import types
+
+    module = types.ModuleType('mathutils.geometry')
+
+    def later(*a, **k):
+        from triangulation import delaunay_2d_cdt
+        return delaunay_2d_cdt(*a, **k)
+
+    module.delaunay_2d_cdt = later
+    sys.modules['mathutils.geometry'] = module
+    return module
+
+
+geometry = _geometry()

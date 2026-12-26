@@ -163,7 +163,7 @@ LOD 0 triangles, memory of a part's own maps and LOD levels per kind, in
 | Car, HeavyVehicle | 36,000; 60,000 | 35,006, snow 35,410; coach 57,474, snow 59,946 | 8 MiB | 15; with snow 27 MiB | 3 | new (#2147 part 2): 200 parked cars, one to four coaches, lorries and tractors |
 | VehicleDoor, VehicleLoad, Wheel | 1,500; 8,000; 8,500 | 1,012; 7,965; 8,206 (tractor, with its snow chain) | 8 MiB | 12 to 24 MiB | 1; 2; 2 | new: what is taken off a vehicle, by itself |
 
-**The library's maps are counted once, for all parts together:** at most 270 MiB for everything in `Materials/Library`, 4.4 % of a
+**The library's maps are counted once, for all parts together:** at most 285 MiB for everything in `Materials/Library`, 4.6 % of a
 6 GB card (240 until 2026-12-23, when the vehicles came to it). It holds 255 MiB: the eighteen scan-based sets with 216, the vehicles' ten paints with 14 and the older
 sets with 25. That is what the packed game holds; runs from
 loose files load more ([why](../../../../docs/guides/kestrel-art-pipeline.md#budgets)). A new asset that needs a new set has to say why the existing ones will not do. The seven
