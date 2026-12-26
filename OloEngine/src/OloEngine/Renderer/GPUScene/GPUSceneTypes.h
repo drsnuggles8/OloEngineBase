@@ -191,7 +191,7 @@ namespace OloEngine
         GPUSceneMaterialFlagNormalMap = 1u << 10,
         GPUSceneMaterialFlagOcclusionMap = 1u << 11,
         GPUSceneMaterialFlagEmissiveMap = 1u << 12,
-        GPUSceneMaterialFlagSoaksRain = 1u << 13, // WetSurface::Soaking
+        GPUSceneMaterialFlagSoaksRain = 1u << 13,    // WetSurface::Soaking
         GPUSceneMaterialFlagTransmission = 1u << 14, // authored transport unsupported by the restricted PT tier
         // The map has ONE mip level, so a raster draw samples it isotropically
         // (issue #2168). In the order of the *Map bits above, seven higher:
