@@ -258,6 +258,13 @@ namespace Kestrel.UI
             PisteStatus trouble = PisteStatus.Of(row, new[] { stuck }, 12, null);
             Expect(trouble.Sign == PisteSign.Trouble && trouble.Level == ProblemLevel.Serious && trouble.Head == "Open" && trouble.Why == stuck.Why, "open, and something is wrong with it");
 
+            PisteStatus both = PisteStatus.Of(row, new[] { stuck, bare }, 0, null);
+            Expect(both.WaitsForSnow && both.Level == ProblemLevel.Serious && both.Why == "Somebody is hurt. Usually opens around New Year", $"something serious beside the snow keeps the red sign and is said: '{both.Why}'");
+            Expect(waits.Level == ProblemLevel.Warning, "for want of snow alone it is a warning");
+            var way = new ResortProblem(ProblemLevel.Expected, "Larch Meadow cannot be reached before the patrol's sweep", "A piste on the way waits for the patrol's sweep.", "", -1, 7, 0, ProblemList.WayHeld, new[] { 7UL });
+            PisteStatus behind = PisteStatus.Of(row, new[] { way }, 0, null);
+            Expect(behind.Sign == PisteSign.Waits && behind.Topic == MessageTopic.Patrol && behind.Why == way.Why, "nobody can get to it yet, so it is not called open");
+
             row.Lifecycle = BuildingLifecycle.Closed;
             var never = new ResortProblem(ProblemLevel.Note, "Larch Meadow is not open", "It is not open.", "Open it: a piste needs no test.", -1, 7, 0, ProblemList.NotOpen, new[] { 7UL });
             var again = new ResortProblem(ProblemLevel.Expected, "Larch Meadow is not open", "It is not open.", "Open it: a piste needs no test.", -1, 7, 0, ProblemList.NotOpen, new[] { 7UL });
@@ -326,7 +333,7 @@ namespace Kestrel.UI
         {
             const string rows = "3\t5\t301\t12 14\t2\tLift #12 and Lift #14 do not run\tIt has no operator.\tHire more operators in its details, or as many as needed.\t\t\n" +
                                 "2\t15\t0\t7\t0\tA\\tB \\\\ C lacks snow\tIt has 0 of 30 cm of packed snow where it is thinnest.\t\tIt usually opens in about 20 days.\t\n" +
-                                "2\t24\t0\t\t120\t330 guests went home hungry\tThey had nowhere to eat.\tBuild a hut or restaurant where they pass.\t\tGuests go home hungry.";
+                                "2\t24\t0\t\t120\t330 guests go home hungry\tThey had nowhere to eat.\tBuild a hut or restaurant where they pass.\t\tGuests go home hungry.";
             List<ResortProblem> problems = ProblemList.Parse(rows, line => line == 301 ? 4 : -1);
             ExpectEqual(3, problems.Count, "one problem a row");
             ExpectEqual("Lift #12 and Lift #14 do not run", problems[0].What, "what does not work");
@@ -435,6 +442,20 @@ namespace Kestrel.UI
             ExpectEqual(1, After(600, Of(ProblemLevel.Serious, 5, 3)), "the first of a row is repaired: nothing began");
             ExpectEqual(1, After(600, both), "and it comes back within the hour");
             ExpectEqual(2, After(600, both, Of(ProblemLevel.Serious, 9, 1)), "another cause at the same lift is news");
+            events.All[1].Visit(out bool last);
+            Expect(last, "one place, one click");
+            ExpectEqual(3, After(600, both, Of(ProblemLevel.Serious, 9, 1, 7, 8)), "two lifts at once are one row");
+            var visits = new List<(int, ulong)>();
+            do
+                visits.Add(events.All[2].Visit(out last));
+            while (!last);
+            Expect(visits.Count == 2 && visits[0] == (-1, 7UL) && visits[1] == (-1, 8UL), "and the row goes once to each of them, not to the one already told");
+
+            // The list is read about once a second, but never carries a day's guests over midnight.
+            const ulong day = ResortCalendar.SecondsPerDay;
+            Expect(NativeResort.MayWait(day - 60, day - 1, 0.1f) && !NativeResort.MayWait(day - 60, day - 1, 1.5f), "about once a second");
+            Expect(!NativeResort.MayWait(day - 1, day, 0.1f), "at once at midnight: yesterday's hungry guests are not today's");
+            Expect(!NativeResort.MayWait(day, day - 1, 0.1f), "and at once for an earlier save");
         }
 
         public static void ChangeGrooming()
@@ -768,7 +789,7 @@ namespace Kestrel.UI
             const string hungryEvent = "Guests go home hungry. Build a hut or restaurant where they pass.", coldEvent = "Guests go home cold. A hut or restaurant on the way warms them up.";
             var queue = new ResortProblem(ProblemLevel.Warning, "Lift #1: 317 waiting, 38 min", "At its limit.", "A second lift here.", 1, 5, 633, 7, new[] { 5UL });
             ResortProblem Home(uint cause, ulong count, string how, string daily) =>
-                new ResortProblem(ProblemLevel.Warning, $"{count} guests went home {how}", "They had nowhere to go.", "Build a hut.", cause: cause, dailyEvent: daily);
+                new ResortProblem(ProblemLevel.Warning, $"{count} guests go home {how}", "They had nowhere to go.", "Build a hut.", cause: cause, dailyEvent: daily);
             var view = new ClockOnly { NowSeconds = 9 * hour };
             var events = new ResortEvents();
             int Told(string text)
@@ -982,6 +1003,16 @@ namespace Kestrel.UI
             view.Placed.Add(new PlacedThing { Id = 6, Name = "Lift #6" });
             view.LiftIds.Add(6);
             Expect(Nobody(noOperator)?.Why.Contains("this morning") == true, "and does not speak for one that runs");
+            // A round over both lifts: the one that runs serves nobody, for the reason the other one gives.
+            view.PisteIds.Add(run);
+            view.Says[run] = new[] { Row(ProblemLevel.Expected, ProblemList.LiftStopped, run, "Larch Meadow has no running lift", "") };
+            Expect(Nobody(noOperator) == null, "unless its round needs the other one");
+            // Swept itself, behind a piste that is not: the one that waits is the reason.
+            view.Says[run] = new[] { Row(ProblemLevel.Expected, ProblemList.WayHeld, run, "Larch Meadow cannot be reached before the patrol's sweep", "") };
+            view.Placed.Add(new PlacedThing { Id = 10, Name = "Upper Run" });
+            view.PisteIds.Add(10);
+            view.Says[10] = new[] { Row(ProblemLevel.Note, ProblemList.SweepPending, 10, "Upper Run waits for the patrol", "Sweep it first, or hire another patroller.") };
+            ExpectEqual("Upper Run waits for the patrol.", Nobody()?.Why, "a piste behind one that is held is not free");
         }
 
         private static void TheResortsPanelSaysWhatIsCounted()

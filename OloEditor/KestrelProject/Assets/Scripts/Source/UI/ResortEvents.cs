@@ -79,6 +79,7 @@ namespace Kestrel.UI
                 // the first of them can change while nothing new happened.
                 bool isNew = false;
                 ulong which = 0; // the first new one of the row
+                List<ulong> others = null; // and the rest of the new ones
                 if (problem.Things.Length == 0)
                     isNew = Raise(problem.Level, problem.Cause, 0, daily, view.Now);
                 foreach (ulong thing in problem.Things)
@@ -86,7 +87,10 @@ namespace Kestrel.UI
                     if (!Raise(problem.Level, problem.Cause, thing, daily, view.Now))
                         continue;
                     isNew = true;
-                    which = which != 0 ? which : thing;
+                    if (which == 0)
+                        which = thing;
+                    else
+                        (others ??= new List<ulong>()).Add(thing);
                 }
                 // A day nobody comes for want of snow stands for the snow's own row: that is not news when it is back at midnight.
                 if (problem.Cause == NobodyComes.Cause)
@@ -109,7 +113,7 @@ namespace Kestrel.UI
                     Add(view.Date, problem.Level == ProblemLevel.Serious ? NotificationKind.Problem : NotificationKind.Warning,
                         forecast.Length > 0 ? $"{problem.What}. {forecast}" : problem.What,
                         // A click goes to the one it is about, which need not be the first of its row.
-                        which == 0 || which == problem.Building ? problem.Lift : -1, which != 0 ? which : problem.Building, passes: forecast.Length > 0,
+                        which == 0 || which == problem.Building ? problem.Lift : -1, which != 0 ? which : problem.Building, passes: forecast.Length > 0, others: others,
                         topic: MessageText.TopicOf(problem, view), more: problem.Advice.Length > 0 ? $"{problem.Why}\n{problem.Advice}" : problem.Why);
                 }
             }
@@ -154,9 +158,9 @@ namespace Kestrel.UI
         }
 
         public void Add(ResortDate when, NotificationKind kind, string text, int lift = -1, ulong building = 0, bool passes = false,
-                        MessageTopic topic = MessageTopic.Lift, string more = null)
+                        MessageTopic topic = MessageTopic.Lift, string more = null, IReadOnlyList<ulong> others = null)
         {
-            m_All.Add(new ResortNotification(m_NextId++, kind, text, when, lift, building, topic, more) { Passes = passes });
+            m_All.Add(new ResortNotification(m_NextId++, kind, text, when, lift, building, topic, more) { Passes = passes, Others = others ?? Array.Empty<ulong>() });
             if (m_All.Count > Kept)
                 m_All.RemoveRange(0, m_All.Count - Kept);
         }

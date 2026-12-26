@@ -91,6 +91,7 @@ namespace Kestrel.UI
                 case ProblemList.NoSnowMade:
                     return MessageTopic.Snow;
                 case ProblemList.SweepPending:
+                case ProblemList.WayHeld:
                 case ProblemList.Unswept:
                 case ProblemList.SkierHurt:
                     return MessageTopic.Patrol;
