@@ -400,7 +400,7 @@ def collar_nylon(tx, look):
     return Coat(color * (tone * (1 - 0.22 * row))[:, None], rough + 0.12 * inside[:, 0], h - 0.0009 * row)
 
 
-def padded_trousers(tx, look, foot=0.228, waist=1.055):
+def padded_trousers(tx, look, foot=0.215, waist=1.055):
     """Padded trousers of 1990: a darker stripe down the outer side, knees in the second colour, bunched at the hem."""
     c, b, f = tx.cloth, tx.bind, tx.fields
     x, y, z = b.T
@@ -408,14 +408,14 @@ def padded_trousers(tx, look, foot=0.228, waist=1.055):
     n = f["bind_normal"]
     outer = n[:, 0] * np.sign(x)
     beside = np.abs(np.arctan2(z - np.interp(y, [0.24, 0.55, 0.80, 1.05], [-0.010, 0.0, 0.004, 0.012]), np.abs(x) - 0.095))  # by where it is on the leg: by where the cloth looks, every fold behind is streaked
-    stripe = step(0.62, 0.56, beside) * step(foot + 0.10, foot + 0.12, y)
+    stripe = step(0.37, 0.32, beside) * step(foot + 0.10, foot + 0.12, y)
     front = step(-0.01, 0.02, n[:, 2])
     leg = np.abs(x) - 0.1
     knee = front * step(0.0012, -0.0012, np.maximum(np.abs(leg + 0.026 + 0.12 * (y - 0.56)) - 0.046 - 0.16 * (y - 0.56), np.abs(y - 0.560 - 0.25 * leg) - 0.072))
     knee = knee * (1 - stripe) * step(0.030, 0.036, np.abs(x))  # not where the other leg begins
     color = look["trousers"] * (1 - stripe)[:, None] + look["stripe"] * stripe[:, None]
     color = color * (1 - knee)[:, None] + look["second"] * knee[:, None]
-    border = ridge(beside - 0.59, 0.035) * step(foot + 0.10, foot + 0.12, y)
+    border = ridge(beside - 0.345, 0.030) * step(foot + 0.10, foot + 0.12, y)
     rim = front * ridge(np.maximum(np.abs(leg + 0.026 + 0.12 * (y - 0.56)) - 0.046 - 0.16 * (y - 0.56), np.abs(y - 0.560 - 0.25 * leg) - 0.072), 0.0020)
     h = h - 0.0009 * border - 0.0011 * rim
     tone = tone * (1 - 0.22 * border - 0.30 * rim)
@@ -654,19 +654,19 @@ def permed(m):
 
 def nineties_cut(f: Figurine) -> tuple[Garment, Garment]:
     """Padded trousers bunched above the boot, and a jacket wide at shoulder and sleeve, drawn in at the waist so that the cloth hangs over it."""
-    m, foot = f.model, 0.228
-    tr = draped(wear.trousers, m, [(0.16, 0.017), (0.228, 0.018), (0.27, 0.038), (0.34, 0.050), (0.55, 0.045), (0.75, 0.042), (0.92, 0.036), (1.02, 0.020), (1.10, 0.012)],
-                [(0.228, 1), (0.34, 1), (0.45, 0.8), (0.55, 0.9), (0.70, 0.55), (0.85, 0.45), (1.0, 0.1)], foot=foot, bend=1.1)
-    tr = stuffed(tr, m, [(0.228, 0.010), (0.250, 0.022), (0.285, 0.046), (0.36, 0.054), (0.58, 0.053), (0.75, 0.048), (0.86, 0.034), (0.94, 0.014), (1.00, 0.008)], rolls=0.30, roll=0.072, hang=((False, 0.232, 0.10, 0.022),), most=1.25)
+    m, foot = f.model, 0.215
+    tr = draped(wear.trousers, m, [(0.16, 0.019), (0.215, 0.020), (0.26, 0.038), (0.34, 0.046), (0.55, 0.045), (0.75, 0.034), (0.92, 0.018), (1.02, 0.010), (1.10, 0.008)],
+                [(0.215, 1), (0.34, 1), (0.45, 0.8), (0.55, 0.9), (0.70, 0.55), (0.85, 0.45), (1.0, 0.1)], foot=foot, bend=1.1)
+    tr = stuffed(tr, m, [(0.215, 0.012), (0.240, 0.026), (0.280, 0.042), (0.36, 0.045), (0.46, 0.050), (0.58, 0.054), (0.70, 0.040), (0.82, 0.024), (0.94, 0.007), (1.00, 0.005)], rolls=0.24, roll=0.072, hang=((False, 0.219, 0.10, 0.022),), most=1.25)
     tr = turned_in(soft_joints(over_boots(tr, 1990, 0.007)), foot)
     f.say("trousers draped")
     room = [(0.84, 0.036), (0.90, 0.036), (0.96, 0.038), (1.00, 0.028), (1.03, 0.022), (1.065, 0.040), (1.13, 0.056), (1.28, 0.054), (1.38, 0.044), (1.44, 0.028), (1.48, 0.016)]
     if m.person.sex < 0.5:  # wide and boxy: hardly narrower at the belt than above and below it
-        room = straight(m, [(0.90, 0.392), (0.95, 0.392), (0.99, 0.372), (1.02, 0.358), (1.06, 0.415), (1.14, 0.425), (1.22, 0.395), (1.30, 0.400)], [(1.38, 0.046), (1.44, 0.028), (1.48, 0.016)])
+        room = straight(m, [(0.90, 0.420), (0.95, 0.420), (0.99, 0.400), (1.02, 0.385), (1.06, 0.450), (1.14, 0.460), (1.22, 0.445), (1.30, 0.435)], [(1.38, 0.046), (1.44, 0.028), (1.48, 0.016)])
     ja = draped(wear.jacket, m, room,
                 [(0.87, 0.009), (0.918, 0.010), (0.946, 0.036), (1.00, 0.046), (1.12, 0.048), (1.32, 0.052), (1.40, 0.046), (1.44, 0.036)],
                 [(0.88, 0.05), (0.97, 0.07), (1.03, 0.05), (1.08, 0.22), (1.18, 0.20), (1.30, 0.12), (1.42, 0.06)], 0.22, hem=0.945, waist=1.02, hem_hold=1.0, bend=0.8, under=[(tr.points, tr.tris)])
-    ja = stuffed(ja, m, [(h, k * float(np.interp(h, [1.03, 1.05, 1.16, 1.22, 1.32, 1.40], [0.55, 0.90, 0.90, 0.45, 0.45, 0.90]))) for h, k in room], [(0.885, 0.004), (0.922, 0.008), (0.948, 0.038), (1.00, 0.046), (1.12, 0.045), (1.30, 0.052), (1.40, 0.046), (1.45, 0.026)], rolls=0.17,
+    ja = stuffed(ja, m, [(h, k * float(np.interp(h, [1.03, 1.05, 1.16, 1.22, 1.32, 1.40], [0.70, 0.95, 0.95, 0.70, 0.60, 0.90]))) for h, k in room], [(0.885, 0.004), (0.922, 0.008), (0.948, 0.038), (1.00, 0.046), (1.12, 0.045), (1.30, 0.052), (1.40, 0.046), (1.45, 0.026)], rolls=0.17,
                  hang=((False, 1.022, 0.14, 0.046), (True, 0.935, 0.09, 0.010)))
     ja = hangs_free(ja, 1.045, 1.360)
     ja = soft_joints(wear.easy(ja))

@@ -43,7 +43,7 @@ KITS = {
     "Teens": dict(year=2015, shell=srgb("#d9dadb"), front=srgb("#2a2c30"), sole=srgb("#1d1e21"), dot=srgb("#6b6f75"), glove=srgb("#1e1f23"), palm=srgb("#2b2c31"), patch=srgb("#8f9399"), cuff=srgb("#1e1f23"),
                   skis=(("#e8e9ea", "#1c1d20", "#1f8fd0"), ("#1c1d20", "#8fd02c", "#e8e9ea"), ("#e8e9ea", "#d0287e", "#1c1d20"), ("#26282d", "#e0641e", "#b8bcc2")),
                   shaft=("#2a2c30", "#d9dadb"), binding="#1c1d20", frame="#e6e7e8", lens=("#d98a2a", "#3f6fb8"), elastic="#1e1f23"),
-    "Nineties": dict(year=1990, shell=srgb("#dcdcd6"), front=srgb("#3b3e45"), sole=srgb("#25262a"), dot=srgb("#d43a6e"), glove=srgb("#c9d22c"), palm=srgb("#24252b"), patch=srgb("#e6e6e0"), cuff=srgb("#5b2f8f"),
+    "Nineties": dict(year=1990, shell=srgb("#dcdcd6"), front=srgb("#26282d"), sole=srgb("#25262a"), dot=srgb("#d43a6e"), glove=srgb("#c9d22c"), palm=srgb("#24252b"), patch=srgb("#e6e6e0"), cuff=srgb("#5b2f8f"),
                      skis=(("#e9e9e6", "#d9402c", "#2b9aa8"), ("#22242c", "#e24a86", "#d8d23a"), ("#e9e9e6", "#5b2f8f", "#e07a2a"), ("#e2c62e", "#22242c", "#2b9aa8")),
                      shaft=("#c9ccd0", "#d23a2c"), binding="#2a3f9e", frame="#ecece8", lens=("#e0762a", "#7a2f86"), elastic="#e24a86"),
 }
@@ -62,7 +62,7 @@ def _slice(y: float, back: float, front: float, half: float, m: int, square: flo
     return np.stack([0.1 + x, np.full(m, y), (back + front) / 2 + z * (front - back) / 2], 1)
 
 
-SHAFT_TOP = {1975: 0.262, 1990: 0.300, 2015: 0.310}  # where the boot's cuff ends, inside the trousers
+SHAFT_TOP = {1975: 0.205, 1990: 0.248, 2015: 0.190}  # where the boot's cuff ends: a little inside the trousers. Going on, it would come through them when a knee bends
 
 
 def plastic_boot(year: int = 1990) -> dict[str, Garment]:
@@ -83,9 +83,9 @@ def plastic_boot(year: int = 1990) -> dict[str, Garment]:
     for k, off in ((0.0, 0.0010), (0.012, 0.0072), (0.12, 0.0078), (0.30, 0.0064), (0.50, 0.0058), (0.72, 0.0074), (0.90, 0.0092), (0.985, 0.0096), (1.0, 0.0072), (0.96, 0.0020)):
         low = 0.118 + 0.034 * soft_step(-0.2, 1.0, ahead) - 0.010 * soft_step(0.2, 1.0, -ahead)
         y = low + (SHAFT_TOP[year] - 0.010 * ahead - low) * k
-        half = np.interp(y, [0.10, 0.15, 0.20, 0.26, 0.31], [0.0480, 0.0465, 0.0470, 0.0520, 0.0560]) + off
-        back = np.interp(y, [0.10, 0.15, 0.20, 0.26, 0.31], [-0.0920, -0.0825, -0.0790, -0.0840, -0.0880]) - off
-        front = np.interp(y, [0.10, 0.15, 0.17, 0.20, 0.26, 0.31], [0.142, 0.0880, 0.0790, 0.0740, 0.0720, 0.0720]) + off
+        half = np.interp(y, [0.10, 0.15, 0.20, 0.26, 0.31], [0.0480, 0.0500, 0.0550, 0.0590, 0.0610]) + off
+        back = np.interp(y, [0.10, 0.15, 0.20, 0.26, 0.31], [-0.0920, -0.0860, -0.0860, -0.0900, -0.0930]) - off
+        front = np.interp(y, [0.10, 0.15, 0.17, 0.20, 0.26, 0.31], [0.142, 0.0960, 0.0890, 0.0850, 0.0840, 0.0840]) + off
         c = _slice(0.0, -1.0, 1.0, 1.0, m, 2.3, 0.0)
         rows.append(np.stack([0.1 + (c[:, 0] - 0.1) * half, y, (back + front) / 2 + c[:, 2] * (front - back) / 2], 1))
     p, f = rings(np.array(rows))
@@ -103,12 +103,12 @@ def plastic_boot(year: int = 1990) -> dict[str, Garment]:
 
 
 def buckles(bits: Bits, year: int, detail: int = 0) -> None:
-    """The metal buckles on the outer side of a shell that closes in front: two over the instep, two on the shin. Trouser legs cover the upper two."""
+    """The metal buckles on the outer side of a shell that closes in front: two over the instep. Those on the shin are under the trousers."""
     if year == 1990 or detail > 1:
         return
     for s in (1, -1):
         name = "Left" if s > 0 else "Right"
-        for joint, a, b in (("Foot", (0.147, 0.086, 0.110), (0.119, 0.114, 0.124)), ("Foot", (0.148, 0.106, 0.068), (0.120, 0.140, 0.092)), ("Leg", (0.149, 0.178, 0.040), (0.120, 0.186, 0.076)), ("Leg", (0.152, 0.226, 0.036), (0.120, 0.234, 0.074))):
+        for joint, a, b in (("Foot", (0.147, 0.086, 0.110), (0.119, 0.114, 0.124)), ("Foot", (0.148, 0.106, 0.068), (0.120, 0.140, 0.092))):
             a, b = np.array(a) * [s, 1, 1], np.array(b) * [s, 1, 1]
             out = np.array([s * 0.0030, 0.0030, 0.0030])
             bits.rod([a + out, (a + b) / 2 + out * 1.8, b + out], (0.0085, 0.0075, 0.0060), CELLS["metal"], name + joint, sides=4 if detail == 0 else 3, flat=0.5)
@@ -194,7 +194,7 @@ def cuff_paint(tx, look):
         color = color * (1 - disc)[:, None] + srgb("#a3a6aa") * disc[:, None]
         return Coat(color, rough, h + 0.0010 * disc, 0.8 * disc)
     ahead = z - np.interp(y, [0.12, 0.18, 0.30], [0.022, 0.006, 0.014])
-    front = step(-0.0012, 0.0012, ahead) * step(-0.0012, 0.0012, y - 0.172 - 0.10 * z)  # below it the shell's colour goes on: dark down to the instep, it reads as a sock
+    front = step(-0.0012, 0.0012, ahead)
     color, rough, h = _plastic(b, 311, look["shell"] * (1 - front)[:, None] + look["front"] * front[:, None])
     h = h + 0.0018 * front - 0.0010 * paint.ridge(ahead, 0.0016)
     color = color * (1 - 0.45 * paint.ridge(ahead, 0.0018))[:, None]
@@ -207,6 +207,15 @@ def cuff_paint(tx, look):
     h = h + 0.0022 * lever
     ribs = front * step(0.022, 0.018, np.abs(x - 0.1)) * step(0.165, 0.175, y)
     h = h + 0.0012 * ribs  # a raised tongue down the shin
+    # What makes it a boot and no sock: a pale rim along its edges, a clasp across the shin and a second bolt.
+    low = 0.118 + 0.034 * step(-0.2, 1.0, np.clip(z / 0.085, -1, 1))
+    rim = front * np.maximum(paint.ridge(ahead - 0.0045, 0.0016), paint.ridge(y - low - 0.0060, 0.0018))
+    clasp = front * step(0.0085, 0.0074, np.abs(y - 0.192 - 0.12 * (z - 0.05)))
+    plate = clasp * step(0.017, 0.015, np.abs(x - 0.128)) * step(0.02, 0.03, z)
+    color = color * (1 - rim)[:, None] + srgb("#b9bbbd") * rim[:, None]
+    color = color * (1 - clasp)[:, None] + srgb("#4a4d54") * clasp[:, None]
+    color = color * (1 - plate)[:, None] + srgb("#a9acb0") * plate[:, None]
+    h = h + 0.0024 * clasp + 0.0012 * plate
     return Coat(color, rough + 0.10 * front, h, 0.8 * disc)
 
 
