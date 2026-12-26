@@ -1,14 +1,0 @@
-Definitions:
-  - {Type: zz.node44444444444de.root2, SchemaVersion: 0}
-  - Type: Thing
-    IdDefinitions:
-  - {Type: Node, Id:oot, SchemaVersion: 1, After: [fuzz.'node.b]}
-Definitions:
-  - {Type: Node, Id: fuzz.node.b 1, After: [fuz0.Sode.root], NullNext: fu-zz.node.b}
-  - {Type: Thing, Id: fuzznt/ 20006, Needs: [fuzuzze1, As,ing]}
-
-  - Type: Thing
-    Iduzme: Lamp
-    Coun:
-  - - {Type::::::::ÿ=:::::::~ÿÿÿÿ444444}
-  - {Type: Thing, I::::::~ÿÿÿÿÿÿê:::200Id:"fuzz.t0, Needs: [fue.missing, fuzz.node, Couing]}
