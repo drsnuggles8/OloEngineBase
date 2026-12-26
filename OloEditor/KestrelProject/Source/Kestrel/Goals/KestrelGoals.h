@@ -1,8 +1,8 @@
 #pragma once
 
 // The goals a new game shows instead of a text about the first steps (#2285): build a
-// lift; open it and a piste; build a ticket office; advance to the season. They say what
-// to reach, open one after another and count whatever the player did before. Nothing is
+// lift; open it and a piste; build a ticket office; advance to the season; give the guests
+// something to eat. They say what to reach, open one after another and count whatever the player did before. Nothing is
 // locked: they only read the world.
 
 #include "Kestrel/Goals/KestrelGoalsComponent.h"
@@ -37,9 +37,12 @@ namespace Kestrel::Goals
         bool PisteOpen = false;
         bool OfficeStands = false;
         bool SeasonBegan = false; // the first ski season, now or before
+        bool FoodInReach = false; // guests come past an open hut or restaurant; only from HasFoodInReach
     };
 
+    // All but FoodInReach, which asks for the ways on the mountain.
     [[nodiscard]] Reached Read(const OloEngine::Scene& scene);
+    [[nodiscard]] bool HasFoodInReach(const OloEngine::Scene& scene);
     // The step after `step`, past every one that is reached already. A step that is over
     // stays over, but for one: with no lift left to test, the next thing is a lift again.
     [[nodiscard]] Step Next(Step step, const Reached& reached);

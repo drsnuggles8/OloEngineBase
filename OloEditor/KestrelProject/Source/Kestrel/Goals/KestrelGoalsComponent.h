@@ -13,6 +13,7 @@ namespace Kestrel::Goals
         OpenLiftAndPiste,
         TicketOffice,
         SeasonStart,
+        FeedGuests, // owner decision of 2026-12-26
         Done,
         Count
     };
@@ -30,5 +31,11 @@ namespace Kestrel
         // The player folded the list up to its title.
         OLO_SERIALIZE(Skip)
         bool Folded = false;
+        // When the way to food was last looked for: once a tick and after a change to what
+        // stands. Not saved.
+        OLO_SERIALIZE(Skip)
+        u64 FoodLookedAt = ~0ull;
+        OLO_SERIALIZE(Skip)
+        u64 FoodLookedRevision = ~0ull;
     };
 } // namespace Kestrel

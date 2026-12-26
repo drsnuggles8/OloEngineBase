@@ -68,7 +68,7 @@ namespace Kestrel::Tests
             const char* Panel; // the panel it opens, or null
         };
         // KestrelHud.SetVisualStage's numbers.
-        constexpr std::array<Stage, 22> kStages{ {
+        constexpr std::array<Stage, 23> kStages{ {
             { 14, "Normal", nullptr },
             { 15, "Events", nullptr },
             { 16, "Events and a tool", nullptr },
@@ -85,7 +85,8 @@ namespace Kestrel::Tests
             { 18, "Rating", "Reputation Panel" },
             { 30, "First goal", nullptr },
             { 31, "Two goals", nullptr },
-            { 33, "Last goal", nullptr },
+            { 33, "Season goal", nullptr },
+            { 39, "Last goal", nullptr },
             { 34, "Goals folded up", nullptr },
             { 35, "Goals, events and a tool", nullptr },
             { 36, "Goals beside the build menu", "Build Menu" },

@@ -54,6 +54,7 @@ A new game shows goals instead of a text about its first steps ([#2285](https://
 | 2 | Build a piste and open it 0/1, Test the lift and open it 0/1 | a piste and a lift are open |
 | 3 | Build a ticket office 0/1 | an office stands. Its work comes with the [lift tickets](../gameplay/ticket-types.md); until then it is a lesson in building |
 | 4 | Advance to the start of the season | the first ski season has begun |
+| 5 | Give your guests something to eat 0/1 (owner, 2026-12-26) | guests come past an open hut or restaurant and get home |
 
 - Nothing is locked. What was built before its step counts when the step opens.
 - Undoing, demolishing or closing sets a count back while its step lasts. A step that is over stays over, with one exception: without a lift there is nothing to test, so step 2 without a lift is step 1 again.

@@ -41,7 +41,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(Next(Step::OpenLiftAndPiste, { .LiftStands = true, .LiftOpen = true }), Step::OpenLiftAndPiste) << "no piste is open yet";
         EXPECT_EQ(Next(Step::OpenLiftAndPiste, { .LiftStands = true, .LiftOpen = true, .PisteOpen = true }), Step::TicketOffice);
         EXPECT_EQ(Next(Step::TicketOffice, { .LiftStands = true, .LiftOpen = true, .PisteOpen = true, .OfficeStands = true }), Step::SeasonStart);
-        EXPECT_EQ(Next(Step::SeasonStart, { .SeasonBegan = true }), Step::Done);
+        EXPECT_EQ(Next(Step::SeasonStart, { .SeasonBegan = true }), Step::FeedGuests);
+        EXPECT_EQ(Next(Step::FeedGuests, { .SeasonBegan = true, .FoodInReach = true }), Step::Done);
 
         // What was built early counts at once, and nothing else is skipped with it.
         EXPECT_EQ(Next(Step::BuildLift, { .LiftStands = true, .LiftOpen = true, .PisteOpen = true, .OfficeStands = true }), Step::SeasonStart);
@@ -51,6 +52,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(Next(Step::OpenLiftAndPiste, { .PisteOpen = true }), Step::BuildLift);
         EXPECT_EQ(Next(Step::TicketOffice, {}), Step::TicketOffice);
         EXPECT_EQ(Next(Step::SeasonStart, {}), Step::SeasonStart);
+        EXPECT_EQ(Next(Step::FeedGuests, {}), Step::FeedGuests);
         EXPECT_EQ(Next(Step::Done, {}), Step::Done);
     }
 
@@ -149,6 +151,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(StepOf(*scene), Step::SeasonStart);
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kClose, C::ObjectCommand{ piste }));
         EXPECT_EQ(StepOf(*scene), Step::SeasonStart) << "a step that is over stays over";
+        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ piste }));
 
         // Folded up is saved with the step, and neither is a rule's business.
         const auto digest = StateDigest::Compute(*scene);
@@ -162,6 +165,19 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ 0, ClockEventBit(ClockEventClass::SkiSeasonOpen), 0 }));
         for (u32 i = 0; i < 20'000 && Clock::Find(*scene)->Pacing.Advancing; ++i)
             scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+        EXPECT_EQ(StepOf(*scene), Step::FeedGuests);
+
+        // A restaurant counts once it is open and guests get to it: the piste needs its snow.
+        ASSERT_NO_FATAL_FAILURE(CoverWithSnow(*scene));
+        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, FirstDescent::Restaurant(*scene)));
+        const u64 kitchen = site->Records.Last().Id;
+        EXPECT_EQ(StepOf(*scene), Step::FeedGuests) << "built and closed";
+        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ kitchen }));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (Clock::Now(*scene) + site->TestDurationSeconds + 59) / 60 * 60));
+        EXPECT_EQ(StepOf(*scene), Step::FeedGuests) << "tested and not open";
+        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ kitchen }));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (Clock::Now(*scene) / 3'600 + 2) * 3'600));
+        EXPECT_TRUE(Goals::HasFoodInReach(*scene));
         EXPECT_EQ(StepOf(*scene), Step::Done);
         EXPECT_FALSE(Submit(*scene, Goals::kFoldCommand, Goals::FoldCommand{ 0, 0 }).Accepted) << "there is nothing left to show";
     }

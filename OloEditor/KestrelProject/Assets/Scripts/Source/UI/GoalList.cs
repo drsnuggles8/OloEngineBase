@@ -23,6 +23,7 @@ namespace Kestrel.UI
         OpenLiftAndPiste,
         TicketOffice,
         SeasonStart,
+        FeedGuests,
         Done
     }
 
@@ -80,6 +81,7 @@ namespace Kestrel.UI
             GoalStep.OpenLiftAndPiste => new[] { new Goal("Build a piste and open it", PisteOpen), new Goal("Test the lift and open it", LiftOpen) },
             GoalStep.TicketOffice => new[] { new Goal("Build a ticket office", false) },
             GoalStep.SeasonStart => new[] { new Goal("Advance to the start of the season", false, counted: false) },
+            GoalStep.FeedGuests => new[] { new Goal("Give your guests something to eat", false) },
             _ => Array.Empty<Goal>()
         };
 

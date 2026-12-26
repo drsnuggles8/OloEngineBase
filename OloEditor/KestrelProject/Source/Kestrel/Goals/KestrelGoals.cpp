@@ -3,6 +3,7 @@
 #include "Kestrel/Goals/KestrelGoals.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -83,7 +84,7 @@ namespace Kestrel::Goals
         {
             if (!Construction::Find(scene) || !Clock::Find(scene))
                 return;
-            const Reached reached = Read(scene);
+            Reached reached = Read(scene);
             auto* goals = FindIn<Component>(scene);
             if (!goals)
             {
@@ -92,6 +93,15 @@ namespace Kestrel::Goals
                 if (reached.SeasonBegan)
                     goals->Step = Step::Done;
             }
+            goals->Step = Next(goals->Step, reached);
+            if (goals->Step != Step::FeedGuests)
+                return;
+            const u64 now = Clock::Now(scene), revision = Construction::Find(scene)->Revision;
+            if (goals->FoodLookedAt == now && goals->FoodLookedRevision == revision)
+                return;
+            goals->FoodLookedAt = now;
+            goals->FoodLookedRevision = revision;
+            reached.FoodInReach = HasFoodInReach(scene);
             goals->Step = Next(goals->Step, reached);
         }
 
@@ -153,6 +163,21 @@ namespace Kestrel::Goals
         return reached;
     }
 
+    bool HasFoodInReach(const Scene& scene)
+    {
+        const auto* site = Construction::Find(scene);
+        if (!site)
+            return false;
+        for (const auto& record : site->Records)
+        {
+            if (record.Present && record.Kind == Construction::Kind::Building && record.Status == Construction::Lifecycle::Green &&
+                Guests::ServesFood(record.Definition.ToView()) &&
+                Guests::FindFoodStop(scene, record.Center.x, record.Center.z, record.Id).State == Guests::FoodStopState::Open)
+                return true;
+        }
+        return false;
+    }
+
     Step Next(Step step, const Reached& reached)
     {
         if (step == Step::OpenLiftAndPiste && !reached.LiftStands)
@@ -164,6 +189,8 @@ namespace Kestrel::Goals
         if (step == Step::TicketOffice && reached.OfficeStands)
             step = Step::SeasonStart;
         if (step == Step::SeasonStart && reached.SeasonBegan)
+            step = Step::FeedGuests;
+        if (step == Step::FeedGuests && reached.FoodInReach)
             step = Step::Done;
         return step;
     }

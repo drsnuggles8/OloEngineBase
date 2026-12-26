@@ -687,7 +687,7 @@ namespace Kestrel.UI
         /// (#2209), 22 its top station and price, 23 the same place out of the picture, 24 a busy, frosty first day in the feed,
         /// 25 the card at the pointer over the selected building (#2177),
         /// 30 to 33 the goals of a new game step by step (#2285), 34 the same folded up, 35 beside events and a tool, 36 beside the build menu,
-        /// 37 over the selected lift's panel, 38 over the list of problems.
+        /// 37 over the selected lift's panel, 38 over the list of problems, 39 the last goal.
         /// The pause menu is the app shell's (#1759). Presentation only.</summary>
         internal void SetVisualStage(int stage, ulong liftConstruction)
         {
@@ -806,6 +806,9 @@ namespace Kestrel.UI
                     m_StagedGoals = new GoalsState(GoalStep.OpenLiftAndPiste);
                     m_Dock?.SelectTab(BuildMenuTab.Lifts);
                     m_Dock?.SetMenuOpen(true);
+                    break;
+                case 39:
+                    m_StagedGoals = new GoalsState(GoalStep.FeedGuests);
                     break;
                 case 37:
                 case 38:

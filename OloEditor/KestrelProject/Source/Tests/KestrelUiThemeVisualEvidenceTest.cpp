@@ -233,7 +233,7 @@ namespace Kestrel::Tests
                 const char* Name;
             };
             // The pause menu is the app shell's (#1759): KestrelMenuVisualEvidenceTest captures it.
-            constexpr std::array<StageCase, 20> kStages = { {
+            constexpr std::array<StageCase, 21> kStages = { {
                 { 14, "Normal" },
                 { 15, "Events" },
                 { 16, "EventsAndTool" },
@@ -254,6 +254,7 @@ namespace Kestrel::Tests
                 { 36, "GoalsAndBuildMenu" },
                 { 37, "GoalsAndLift" },
                 { 38, "GoalsAndProblems" },
+                { 39, "GoalsFood" },
             } };
             // These need days to show (#1866).
             constexpr std::array<StageCase, 5> kBusinessStages = { {
