@@ -262,6 +262,61 @@ TEST(TextureCompression, EncodeBC7RoundTripWithinTolerance)
     EXPECT_GT(psnr, 35.0) << "BC7 gradient round-trip PSNR too low: " << psnr << " dB";
 }
 
+// The forest maps (#2265): a colour times its cover, packed while the game loads.
+TEST(TextureCompression, EncodeBC7QuickKeepsAColourTimesItsCover)
+{
+    constexpr u32 kSize = 256;
+    std::vector<u8> source(static_cast<sizet>(kSize) * kSize * 4, 0);
+    // Crowns three texels wide in tints that differ; the last quarter stays open ground.
+    for (u32 y = 0; y < kSize; ++y)
+        for (u32 x = 0; x < kSize * 3 / 4; ++x)
+        {
+            const u32 crown = (x / 3 * 7919u + y / 3 * 104729u) % 97u;
+            const f32 dx = static_cast<f32>(x % 3) - 1.0f;
+            const f32 dy = static_cast<f32>(y % 3) - 1.0f;
+            const f32 cover = crown < 60u ? 1.0f - 0.35f * std::sqrt(dx * dx + dy * dy) : 0.0f;
+            const f32 tint = 0.7f + 0.005f * static_cast<f32>(crown);
+            u8* texel = &source[(static_cast<sizet>(y) * kSize + x) * 4];
+            texel[0] = static_cast<u8>(255.0f * 0.10f * tint * cover);
+            texel[1] = static_cast<u8>(255.0f * 0.17f * tint * cover);
+            texel[2] = static_cast<u8>(255.0f * 0.07f * tint * cover);
+            texel[3] = static_cast<u8>(255.0f * cover);
+        }
+    TArray64<u8> pixels;
+    pixels.Append(source.data(), static_cast<i64>(source.size()));
+    const CompressedTextureImage quick = TextureCompression::EncodeBC7Quick(pixels, kSize, kSize, true);
+    const CompressedTextureImage full = TextureCompression::EncodeBC7(source.data(), kSize, kSize, 4, false, true);
+    ASSERT_TRUE(quick.IsValid());
+    ASSERT_EQ(quick.MipLevels(), full.MipLevels());
+    EXPECT_TRUE(quick.HasAlpha);
+
+    const auto decode = [](const CompressedTextureImage& image, u32 mip)
+    {
+        TArray64<u8> decoded;
+        u32 width = 0;
+        u32 height = 0;
+        EXPECT_TRUE(TextureCompression::DecodeToRGBA8(image, mip, decoded, width, height));
+        EXPECT_EQ(width, std::max(kSize >> mip, 1u));
+        return decoded;
+    };
+    const TArray64<u8> closest = decode(quick, 0);
+    const f64 quickPsnr = ComputePSNR(source, closest, 4, 4);
+    const f64 fullPsnr = ComputePSNR(source, decode(full, 0), 4, 4);
+    EXPECT_GT(quickPsnr, 40.0);
+    EXPECT_GT(quickPsnr, fullPsnr - 0.75);
+    // Open ground stays exactly open.
+    for (u32 y = 0; y < kSize; ++y)
+        for (u32 x = kSize * 3 / 4; x < kSize; ++x)
+            ASSERT_EQ(closest[(static_cast<i64>(y) * kSize + x) * 4 + 3], 0) << x << ' ' << y;
+    // The smallest mip is the mean of the whole.
+    const TArray64<u8> smallest = decode(quick, quick.MipLevels() - 1u);
+    const TArray64<u8> expected = decode(full, full.MipLevels() - 1u);
+    for (i64 channel = 0; channel < 4; ++channel)
+        EXPECT_NEAR(smallest[channel], expected[channel], 2) << channel;
+
+    EXPECT_FALSE(TextureCompression::EncodeBC7Quick(pixels, kSize, kSize / 2, true).IsValid());
+}
+
 TEST(TextureCompression, EncodeBC5RoundTripWithinTolerance)
 {
     constexpr u32 kW = 64;
