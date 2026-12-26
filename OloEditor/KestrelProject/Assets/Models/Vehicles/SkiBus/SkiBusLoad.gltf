@@ -21,7 +21,7 @@
  "materials": [
   {
    "doubleSided": true,
-   "name": "TrimSki",
+   "name": "TrimSkiSeventies",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -44,32 +44,6 @@
    "occlusionTexture": {
     "index": 1
    }
-  },
-  {
-   "doubleSided": true,
-   "name": "TrimVehicle",
-   "pbrMetallicRoughness": {
-    "metallicFactor": 1.0,
-    "roughnessFactor": 1.0,
-    "baseColorFactor": [
-     1.0,
-     1.0,
-     1.0,
-     1.0
-    ],
-    "baseColorTexture": {
-     "index": 3
-    },
-    "metallicRoughnessTexture": {
-     "index": 4
-    }
-   },
-   "normalTexture": {
-    "index": 5
-   },
-   "occlusionTexture": {
-    "index": 4
-   }
   }
  ],
  "meshes": [
@@ -84,15 +58,6 @@
      },
      "indices": 3,
      "material": 0
-    },
-    {
-     "attributes": {
-      "POSITION": 4,
-      "NORMAL": 5,
-      "TEXCOORD_0": 6
-     },
-     "indices": 7,
-     "material": 1
     }
    ]
   }
@@ -101,146 +66,79 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 7644,
+   "count": 20610,
    "max": [
-    -1.0951582193374634,
-    2.0029029846191406,
-    1.7509915828704834
+    -1.1775860786437988,
+    2.0649685859680176,
+    1.8857855796813965
    ],
    "min": [
-    -1.464476227760315,
-    -0.00017230253433808684,
-    -1.6507527828216553
+    -1.4272778034210205,
+    -0.0021658455953001976,
+    -1.6845824718475342
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 7644,
+   "count": 20610,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 7644,
+   "count": 20610,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 20412,
-   "type": "SCALAR"
-  },
-  {
-   "bufferView": 4,
-   "componentType": 5126,
-   "count": 3113,
-   "max": [
-    -1.2970587015151978,
-    1.3302230834960938,
-    1.8070263862609863
-   ],
-   "min": [
-    -1.4296488761901855,
-    -0.00011665046622511,
-    -1.6029597520828247
-   ],
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 5,
-   "componentType": 5126,
-   "count": 3113,
-   "type": "VEC3"
-  },
-  {
-   "bufferView": 6,
-   "componentType": 5126,
-   "count": 3113,
-   "type": "VEC2"
-  },
-  {
-   "bufferView": 7,
-   "componentType": 5123,
-   "count": 7056,
+   "count": 34614,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 91728,
+   "byteLength": 247320,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 91728,
-   "byteOffset": 91728,
+   "byteLength": 247320,
+   "byteOffset": 247320,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 61152,
-   "byteOffset": 183456,
+   "byteLength": 164880,
+   "byteOffset": 494640,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 40824,
-   "byteOffset": 244608,
-   "target": 34963
-  },
-  {
-   "buffer": 0,
-   "byteLength": 37356,
-   "byteOffset": 285432,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 37356,
-   "byteOffset": 322788,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 24904,
-   "byteOffset": 360144,
-   "target": 34962
-  },
-  {
-   "buffer": 0,
-   "byteLength": 14112,
-   "byteOffset": 385048,
+   "byteLength": 69228,
+   "byteOffset": 659520,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 399160,
+   "byteLength": 728748,
    "uri": "SkiBusLoad.bin"
   }
  ],
  "images": [
   {
-   "uri": "../../../Materials/Library/TrimSkiColor.png"
+   "uri": "../../../Materials/Library/TrimSkiSeventiesColor.png"
   },
   {
-   "uri": "../../../Materials/Library/TrimSkiORM.png"
+   "uri": "../../../Materials/Library/TrimSkiSeventiesORM.png"
   },
   {
-   "uri": "../../../Materials/Library/TrimSkiNormal.png"
-  },
-  {
-   "uri": "../../../Materials/Library/TrimVehicleColor.png"
-  },
-  {
-   "uri": "../../../Materials/Library/TrimVehicleORM.png"
-  },
-  {
-   "uri": "../../../Materials/Library/TrimVehicleNormal.png"
+   "uri": "../../../Materials/Library/TrimSkiSeventiesNormal.png"
   }
  ],
  "textures": [
@@ -254,18 +152,6 @@
   },
   {
    "source": 2,
-   "sampler": 0
-  },
-  {
-   "source": 3,
-   "sampler": 0
-  },
-  {
-   "source": 4,
-   "sampler": 0
-  },
-  {
-   "source": 5,
    "sampler": 0
   }
  ],

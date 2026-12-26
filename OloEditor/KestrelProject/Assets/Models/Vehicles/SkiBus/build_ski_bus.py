@@ -6,6 +6,7 @@ An invented body in the period's proportions; README.md beside this file says wh
 """
 
 import math
+import random
 import sys
 from pathlib import Path
 
@@ -42,7 +43,7 @@ def box() -> Field:
         half=Spline((-5.25, 1.165), (-4.6, 1.225), (-2.0, 1.245), (2.0, 1.245), (4.0, 1.232), (4.6, 1.195), (5.10, 1.130)),
         front=Spline((0.3, 4.900), (0.8, 4.950), (1.2, 4.945), (1.6, 4.880), (2.1, 4.760), (2.55, 4.640), (2.80, 4.560), (3.05, 4.460)),
         back=Spline((0.3, -5.050), (0.8, -5.105), (1.4, -5.105), (2.0, -5.060), (2.5, -4.985), (2.80, -4.910), (3.05, -4.820)),
-        middle=-0.3, side=11.0, up=8.0, down=7.0, nose=17.0, tail=17.0, taper=0.035, tuck=0.020))
+        middle=-0.3, side=11.0, up=8.0, down=7.0, nose=17.0, tail=17.0, taper=0.035, tuck=0.020), reach=2.6)
 
 
 def level(p: np.ndarray) -> np.ndarray:
@@ -161,10 +162,10 @@ def skin(way: str) -> tuple[kit.BodyShell, Faces]:
         s.seed(view, at, "glass", kit.GLASS_IN)
     for height, _ in STRIPES:
         s.guide(stripe_line(s, height), clear=0.0085, longest=0.12)
-    for y, end in ((2.560, -4.62), (2.680, -4.52), (2.765, -4.38), (2.835, -4.05)):  # along the turn of the roof, so that it bends in one clean line
-        s.guide(s.lift("side", [(z, y) for z in np.linspace(4.15 if y < 2.8 else 3.90, end, 230)]), clear=0.012, longest=0.40)
-    for x in (0.800,):
-        s.guide(s.lift("top", [(x, z) for z in np.linspace(3.95, -4.35, 230)]), clear=0.012, longest=0.40)
+    for y, end in ((2.600, -4.62), (2.730, -4.50), (2.810, -4.40), (2.865, -4.10)):  # along the turn of the roof, so that it bends in one clean line
+        s.guide(s.lift("side", [(z, y) for z in np.linspace(4.15 if y < 2.8 else 3.80, end, 230)]), clear=0.012, longest=0.40)
+    for x in (0.960, 0.780):
+        s.guide(s.lift("top", [(x, z) for z in np.linspace(3.80, -4.20, 230)]), clear=0.012, longest=0.40)
     return s, striped(s.build())
 
 
@@ -364,32 +365,35 @@ def rack(s: kit.BodyShell) -> Faces:
 
 
 def rack_load(s: kit.BodyShell) -> kit.VehicleBuilder:
-    """Skis and poles of a full bus in the rack, a part of its own: its pivot is LOAD, in the middle of the bus at the height of the tray."""
-    import kestrel_ski_kit as skis
+    """Skis and poles of a full bus in the rack, a part of its own: its pivot is LOAD, in the middle of the bus at the height of the tray. Put in by many hands: they
+    lean against the bar, most of them backwards like the first ones, some the other way, long and short, one pair shoved up on the lip."""
+    import kestrel_seventies_ski_kit as skis
 
     b = kit.VehicleBuilder()
-    colours = ("redLacquer", "blueLacquer", "blackLacquer", "honey", "redLacquer", "blackLacquer", "blueLacquer")
-    faces = Faces()
+    rng = random.Random(1974)
+    order = ("schuss", "slalom", "pulver", "firn", "grat", "wedel", "sturm", "schuss", "gipfel", "slalom", "firn", "grat", "pulver", "schuss", "wedel", "sturm", "slalom", "grat", "firn", "schuss", "gipfel", "pulver", "wedel")
+    shafts = (skis.RED, skis.ALLOY, skis.BLACK, skis.YELLOW, skis.ALLOY)
+    reach = BAR - TRAY
+    drift = -0.085
     for k, p in enumerate(rack_places(s)):
+        drift = 0.72 * drift + 0.28 * rng.choice((-0.150, -0.110, -0.060, 0.050))
         if k in (6, 15):  # two places are free
+            drift = 0.02
             continue
-        length = (1.95, 1.80, 2.00, 1.70, 1.90, 1.85)[(k * 5 + 1) % 6]
-        lean = 0.030 * math.sin(k * 2.3)
+        length = rng.choice((1.75, 1.80, 1.85, 1.90, 1.95, 2.00, 2.05))
+        lean = drift + rng.uniform(-0.025, 0.025)
+        foot, up = p[2] + rng.uniform(-0.010, 0.010) - lean * reach, 0.050 if k in (4, 18) else rng.uniform(0.0, 0.006)
+        inwards = 0.036 + rng.uniform(-0.006, 0.010)
         for side in (-1, 1):
-            with b.push_axes((-(p[0] + side * 0.012), p[1] - LOAD[1], p[2]), (0, 0, side), (0.020, 1, lean)):
-                skis.ski(b, length, colours[(k * 3 + k // 5) % len(colours)], line=False, binding=side > 0, plain=True)
-        z = float(p[2]) + 0.052
-        for w in (0.0, 0.022):
-            q = np.array([(-(p[0] + 0.030 + w), p[1], z), (-(p[0] + 0.022 + w), p[1] + 1.20, z + 0.02)])
-            faces.extend(kit.rod(q, 0.0070, "steel", 4, caps=False))
-            faces.extend(kit.rod([q[1], q[1] + (0.0, 0.13, 0.002)], 0.0145, "bakelite", 5))
-            faces.extend(kit.turned(q[0] + (0, 0.082, 0), up_axis(q), [("bakelite", [(0.007, 0.004), (0.050, 0.002), (0.007, -0.004)])], 8))
-    b.put(faces.moved(-LOAD), "Skibus")
+            slip = rng.uniform(0.0, 0.028)
+            base = (-(p[0] + 0.022 + side * 0.0085), p[1] - LOAD[1] + up + slip, foot)
+            with b.push_axes(base, (0, -lean * side, side), (inwards, 1, lean)):
+                skis.ski(b, length, order[k], binding=side > 0 or k % 4 == 0)
+        tall = rng.choice((1.15, 1.20, 1.25, 1.30))
+        way = lean + rng.uniform(-0.03, 0.05)
+        with b.push_axes((-(p[0] + 0.052), p[1] - LOAD[1], p[2] + 0.050 - way * reach), (0, -way, 1), (inwards + 0.012, 1, way)):
+            skis.poles(b, tall, shafts[(k * 2) % 5])
     return b
-
-
-def up_axis(q: np.ndarray) -> np.ndarray:
-    return unit(q[1] - q[0])
 
 
 def saloon() -> tuple[Faces, Faces, Faces]:
@@ -475,14 +479,28 @@ def wheels() -> tuple[Faces, Faces, Faces]:
     return one, two, kit.set_of_wheels((FRONT,), (TRACK_FRONT,), AXLE, one).extend(kit.set_of_wheels((REAR,), (TRACK_REAR,), AXLE, two))
 
 
+def night_of_snow(s: kit.BodyShell, r: kit.BodyShell) -> kit.Snow:
+    """The kit's, for a body whose two sides differ: each window's ledge lies on its own side only."""
+    out = kit.snow_caps(box(), CHART, ((0.0, -0.080), (0.985, 4.420), 0.110, 7.0, ((3, 0.006, 0.4), (7, 0.005, 2.0), (13, 0.004, 1.0))))
+    for shell, side in ((s, 1), (r, -1)):
+        for curve in shell.curves:
+            if curve.legs is not kit.SEAL or (side < 0 and not curve.closed):
+                continue  # screen and rear window lie across the middle: once is enough
+            for points, normals, uvs, token in zip(*(getattr(kit.window_ledge(shell, curve), k) for k in ("points", "normals", "uvs", "materials"))):
+                if not curve.closed or float(np.mean(np.asarray(points)[:, 0])) * side > 0:
+                    out.add(points, normals, uvs, token)
+    for path, front, height in s.bumpers:
+        out.extend(kit.bumper_ledge(path, front, height))
+    return out
+
+
 def build() -> None:
     s, r, whole = body()
     one, two, rolling = wheels()
-    roof = kit.night_of_snow(box(), CHART, s, ((0.0, -0.100), (1.120, 4.600), 0.120, 6.0, ((3, 0.008, 0.4), (7, 0.006, 2.0), (13, 0.005, 1.0))))
-    under = kit.uncovered(whole, roof)
+    roof = night_of_snow(s, r)
     print("triangles: body", whole.triangles(), "wheels", rolling.triangles(), "snow", roof.triangles())
     kit.run(__file__, {
-        "SkiBus": of(whole, rolling), "SkiBusSnow": of(under, rolling, roof), "SkiBusLoad": rack_load(r), "SkiBusBody": of(whole), "SkiBusWheelFront": of(one), "SkiBusWheelRear": of(two)}, {})
+        "SkiBus": of(whole, rolling), "SkiBusSnow": of(whole, rolling, roof), "SkiBusLoad": rack_load(r), "SkiBusBody": of(whole), "SkiBusWheelFront": of(one), "SkiBusWheelRear": of(two)}, {})
 
 
 if __name__ == "__main__":

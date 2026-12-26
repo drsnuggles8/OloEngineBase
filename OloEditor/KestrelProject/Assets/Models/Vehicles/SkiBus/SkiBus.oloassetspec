@@ -23,7 +23,7 @@ AssetSpec:
           about two hours of agent session for the whole bus.
     - Mesh: SkiBusSnow.gltf
       Kind: HeavyVehicle
-      Size: [2.81, 3.08, 10.14]
+      Size: [2.81, 3.11, 10.14]
       Footprint: [-1.2, -2.8, 1.2, 2.9]
       CloseUps:
         - [-7.6, 2.6, 7.2, -0.4, 1.5, 1.0, 36]
@@ -36,15 +36,15 @@ AssetSpec:
           about two hours of agent session for the whole bus.
     - Mesh: SkiBusLoad.gltf
       Kind: VehicleLoad
-      Size: [0.37, 2, 3.46]
-      Footprint: [-1.45, -1.65, -1.25, 1.85]
+      Size: [0.25, 2.06, 3.57]
+      Footprint: [-1.45, -1.65, -1.3, 1.9]
       CloseUps:
         - [-4.2, 1.7, 2.6, -1.35, 1.3, 0.1, 44]
       Notes:
         Good: >-
-          21 pairs of skis with their poles, upright in the rack, by itself, so that the same bus drives empty and full.
+          21 pairs of printed skis of the 1970s with their poles, leaning every which way, by itself, so that the same bus drives empty and full.
         Not there yet: >-
-          Full or not there; the skis are of the project's one kind.
+          Full or not there.
         Made in: >-
           about two hours of agent session for the whole bus.
     - Mesh: SkiBusWheelFront.gltf

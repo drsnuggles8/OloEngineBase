@@ -143,13 +143,15 @@ def _melt(a, b, k: float):
 class Field:
     """A body: solids melted together, plus `features`: functions (points) -> metres outward, for swage lines, flares or lying snow."""
 
-    def __init__(self, *solids: Solid, features=(), creases=()):
-        """`creases` are features with an edge in them: each needs a `Shell.guide` along it."""
+    def __init__(self, *solids: Solid, features=(), creases=(), reach: float = 2.0):
+        """`creases` are features with an edge in them: each needs a `Shell.guide` along it. `reach`: how far from the chart's axis the
+        body is looked for, looking back from there. All of it has to lie within: a bus's upper corner is 2.2 m away."""
+        self.reach = reach
         self.solids, self.features, self.creases = solids, list(features), list(creases)
 
     def smooth(self) -> "Field":
         """The body without its creases: how far it bends between them, which is what decides the triangles' size."""
-        return Field(*self.solids, features=self.features) if self.creases else self
+        return Field(*self.solids, features=self.features, reach=self.reach) if self.creases else self
 
     def __call__(self, p: np.ndarray) -> np.ndarray:
         p = np.atleast_2d(np.asarray(p, float))
@@ -162,7 +164,7 @@ class Field:
 
     def grown(self, *features) -> "Field":
         """The same body with more on it, or less: `lambda p: -0.03` is the surface 3 cm further in."""
-        return Field(*self.solids, features=[*self.features, *[f if callable(f) else (lambda p, d=f: np.full(len(p), d)) for f in features]], creases=self.creases)
+        return Field(*self.solids, features=[*self.features, *[f if callable(f) else (lambda p, d=f: np.full(len(p), d)) for f in features]], creases=self.creases, reach=self.reach)
 
     def normal(self, p: np.ndarray, e: float = 1.5e-3) -> np.ndarray:
         p = np.atleast_2d(np.asarray(p, float))
@@ -179,9 +181,12 @@ class Field:
             p = p - m * self(p)[:, None]
         return p
 
-    def trace(self, origin: np.ndarray, direction: np.ndarray, reach: float = 2.0) -> np.ndarray:
+    def trace(self, origin: np.ndarray, direction: np.ndarray, reach: float | None = None) -> np.ndarray:
         """The outermost surface point on each ray origin + t * direction, 0 <= t <= reach, looking back from its far end."""
+        reach = reach or self.reach
         t = np.full(len(origin), reach)
+        if reach == self.reach and (self(origin + direction * reach) < 0).any():
+            raise ValueError(f"the body reaches further than {reach} m from the chart's axis: give its Field a longer `reach`")
         near, d_near = t.copy(), np.ones(len(origin))
         d_in = -np.ones(len(origin))
         found = np.zeros(len(origin), bool)
