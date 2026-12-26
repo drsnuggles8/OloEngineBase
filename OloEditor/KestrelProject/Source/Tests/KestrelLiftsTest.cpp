@@ -1011,7 +1011,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(Published<u32>(*m_Scene, 160, "State"), static_cast<u32>(L::LiftState::Closing));
         EXPECT_EQ(Published<u32>(*m_Scene, 160, "Cause"), static_cast<u32>(L::StopCause::Wind));
 
-        RunUntil(*m_Scene, day.Stops + 2 * fullRide + 120);
+        RunUntil(*m_Scene, day.Stops + (2 * fullRide + 180) / 60 * 60); // on the clock's minutes
         ASSERT_LT(Clock::Now(*m_Scene), day.Starts) << "a stop lasts an hour at least";
         EXPECT_EQ(chair.OnLine(), 0u);
         EXPECT_EQ(chair.DeliveredToday, boarded) << "nobody boarded since, and nobody was put off";
