@@ -175,7 +175,7 @@ TEST(UpscaleSettingsSceneYAMLRoundTripTest, TheWindDriftLimitIsReadBackAndNeverL
     {
         Ref<Scene> scene = Scene::Create();
         scene->SetRenderingEnabled(false);
-        EXPECT_TRUE(SceneSerializer(scene).DeserializeFromYAML("Scene: Drift\nVersion: 2\nPrecipitationSettings: { WindDriftLimit: " + value + " }\nEntities: []\n")) << value;
+        EXPECT_TRUE(SceneSerializer(scene).DeserializeFromYAML("Scene: Drift\nVersion: 3\nPrecipitationSettings: { WindDriftLimit: " + value + " }\nEntities: []\n")) << value;
         Ref<Scene> reopened = Scene::Create();
         reopened->SetRenderingEnabled(false);
         EXPECT_TRUE(SceneSerializer(reopened).DeserializeFromYAML(SceneSerializer(scene).SerializeToYAML())) << value;
