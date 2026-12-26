@@ -340,6 +340,29 @@ TEST(AudioSourceListenerRelative, AListenersConeDoesNotMuteABed)
     EXPECT_NEAR(audio.Loudness(audio.Render(4800)), 0.125 / std::numbers::sqrt2, 1e-3);
 }
 
+// What the caller sets is heard in the very next offline read, not one buffer later.
+TEST(AudioEngineOffline, ANewListenerConeIsHeardInTheNextRead)
+{
+    const auto path = WriteSine("cone.wav", 480, 0.5f);
+    const auto firstRead = [&path](bool narrow)
+    {
+        const OfflineAudio audio;
+        auto source = Ref<AudioSource>::Create(path.string().c_str());
+        AudioSourceConfig config;
+        config.Looping = true;
+        config.Spatialization = true;
+        config.MinDistance = 5.0f;
+        source->SetConfig(config);
+        source->SetPosition({ 0.0f, 0.0f, 5.0f }); // behind the listener
+        source->Play();
+        if (narrow)
+            AudioEngine::SetListenerCone(1.0f, 1.0f, 0.0f);
+        return audio.Loudness(audio.Render(4800));
+    };
+    EXPECT_GT(firstRead(false), 0.05) << "control: heard without a cone";
+    EXPECT_LT(firstRead(true), 1e-4);
+}
+
 // ── AmbientBeds ─────────────────────────────────────────────────────────────
 
 TEST(AmbientBeds, ABedFileIsReadWholeOrRefusedWithTheReason)

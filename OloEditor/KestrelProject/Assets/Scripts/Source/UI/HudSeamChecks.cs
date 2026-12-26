@@ -1352,6 +1352,28 @@ namespace Kestrel.UI
                    AdvanceDialog.FirstRunNews(FirstRun.Snow).EndsWith("enough snow"),
                    "the feed calls no run open that the patrol still keeps shut");
             ExpectEqual("a run has enough snow", ClockEvents.Cause((uint)ClockEvent.Alert, ClockEvents.FirstRunOpen), "and says why");
+
+            // The box as it stood when the search began decides, not one changed since without a new Go.
+            view.StopCode = 1751;
+            foreach (bool stopForAlerts in new[] { true, false })
+            {
+                dialog.Open(view);
+                if (dialog.IsStopTicked(ClockEvent.Alert) != stopForAlerts)
+                    dialog.Toggle(ClockEvent.Alert);
+                commands.Advances.Clear();
+                Expect(dialog.Submit(view, commands), "the search begins");
+                dialog.Open(view);
+                dialog.Toggle(ClockEvent.Alert);
+                dialog.Toggle(ClockEvent.Month);
+                dialog.Close();
+                Stop(view.NowSeconds + 3600, ClockEvent.Alert);
+                ExpectEqual(null, dialog.Follow(view, commands, false), "an alert that opens no run");
+                ExpectEqual(!stopForAlerts, dialog.IsUnderWay, "it ends the search only if the player had asked for that");
+                ExpectEqual(stopForAlerts ? 1 : 2, commands.Advances.Count, "and else goes on");
+                if (!stopForAlerts)
+                    ExpectEqual(commands.Advances[0].StopMask, commands.Advances[1].StopMask, "with the same stop conditions");
+                dialog.Toggle(ClockEvent.Month);
+            }
             ExpectEqual("resort alert", ClockEvents.Cause((uint)ClockEvent.Alert, 1751), "another alert keeps its name");
         }
 
