@@ -122,6 +122,35 @@ def open_collar(under: Garment, high: float = 0.058, gap: float = 0.24, spread: 
     return Garment(wear.skin(p, w, wear.FIT), out, w, p, {"inside": np.concatenate(inside), "level": np.concatenate(up)})
 
 
+def helmet(model: wear.Model, air: float = 0.0290) -> Garment:
+    """A ski helmet of the 2010s: a smooth hard shell from the brow to the nape, soft pads over the ears.
+
+    Fields: `up` is the elevation in degrees, `edge_up` that of the edge below, `inside` 1 where it turns in."""
+    dome = wear.Dome(model, tuck=True)
+    n, m = 22, 64
+    turn = 2 * math.pi * np.arange(m) / m
+    ahead = np.sin(turn)
+    low = np.interp(ahead, [-1.0, -0.60, -0.28, 0.02, 0.26, 0.42, 0.58, 0.78, 1.0], [-35, -40, -50, -52, -44, -22, -4, 5, 7])
+    share = np.linspace(0, 1, n)[:, None]
+    polar = np.radians(90 + (low - 90)[None] * share**0.95)
+    d = np.stack([np.cos(polar) * np.cos(turn), np.sin(polar), np.cos(polar) * np.sin(turn)], -1)
+    r = dome.radius(d)
+    r[0] = r[0].mean()
+    for _ in range(26):  # a hard shell knows nothing of ears and temples
+        flow = np.vstack([r[:1], r, r[-1:]])
+        r = np.maximum((flow[:-2] + flow[2:] + 2 * r + np.roll(r, 1, 1) + np.roll(r, -1, 1)) / 6, r - 0.0010)
+    r = r + air + 0.0050 * soft_step(20, 70, np.degrees(polar)) - 0.0125 * soft_step(-12, -34, np.degrees(polar))  # the pads lie closer than the shell
+    # Its edge: rounded, then in to the head.
+    rows = np.concatenate([dome.centre + d * r[..., None], [dome.centre + d[-1] * (r[-1] - k)[:, None] - np.array([0, drop, 0]) for k, drop in ((0.0035, 0.0045), (0.0160, 0.0055), (0.0300, 0.0010))]])
+    p, f = rings(rows[1:])
+    p = np.concatenate([p, [rows[0].mean(0)]])
+    f += [[len(p) - 1, j, (j + 1) % m] for j in range(m)]
+    count = len(rows) - 1
+    up = np.append(np.concatenate([np.degrees(polar)[1:], np.tile(low, (3, 1))]).ravel(), 90.0)
+    inside = np.append(np.repeat(np.concatenate([np.zeros(n - 1), [0.2, 1.0, 1.0]]), m), 0.0)
+    return wear.rigid(p, outward(p, f, dome.centre), "Head", {"up": up, "inside": inside, "edge_up": np.append(np.tile(low, count), 0.0)})
+
+
 # --- cloth ---------------------------------------------------------------------------------------------------------------
 def nylon(c: np.ndarray, b: np.ndarray, seed: int = 0):
     """Thin proofed nylon over wadding: a weave too fine to see, crackled by many small sharp wrinkles, with a soft shine."""
@@ -268,6 +297,136 @@ def black_clip(tx, look):
     return Coat(srgb("#1c1d20") * (1 + 0.10 * paint.grain(tx.bind, 0.005, 461))[:, None], np.full(len(tx.rows), 0.38), np.zeros(len(tx.rows)))
 
 
+def helmet_paint(tx, look):
+    """Lacquered shell with a few slots for air, dark pads over the ears and a dark rubber edge."""
+    f, b = tx.fields, tx.bind
+    x, y, z = b.T
+    up, ahead = f["up"], (z - 0.010) / np.maximum(np.hypot(x, z - 0.010), 1e-6)  # not from `turn`, which jumps by a full circle at the left ear
+    pad = step(1.2, -1.2, up + 17 + 16 * step(-0.20, -0.65, ahead) + 26 * step(0.40, 0.65, ahead))
+    edge = np.maximum(step(3.4, 2.4, up - f["edge_up"]), step(0.1, 0.4, f["inside"]))
+    slot = np.zeros(len(x))
+    for at, high, long in ((0.024, 1.722, 0.030), (0.052, 1.708, 0.026)):  # two pairs above the brow, one behind
+        slot = np.maximum(slot, step(0.0055, 0.0040, np.hypot(np.maximum(np.abs(np.abs(x) - at) - 0.004, 0), np.maximum(np.abs(y - high) - long / 4, 0))) * step(0.02, 0.04, z))
+    slot = np.maximum(slot, step(0.0055, 0.0040, np.hypot(np.maximum(np.abs(np.abs(x) - 0.030) - 0.003, 0), np.maximum(np.abs(y - 1.715) - 0.012, 0))) * step(-0.05, -0.07, z))
+    dark = np.maximum(edge, slot)
+    color = look["helmet"] * (1 - pad)[:, None] + look["pads"] * pad[:, None]
+    line = ridge(up - 38 - 6 * ahead, 1.6) * (1 - pad)
+    color = color * (1 - 0.8 * line)[:, None] + look["accent"] * (0.8 * line)[:, None]
+    color = color * (1 - dark)[:, None] + srgb("#17181b") * dark[:, None]
+    soft = np.maximum(pad, edge)
+    return Coat(color * (1 + 0.04 * paint.grain(b, 0.02, 471))[:, None], 0.24 * (1 - soft) + 0.80 * soft, -0.0030 * slot - 0.0014 * ridge(pad - 0.5, 0.25) + 0.0003 * pad * paint.noise(b, 0.004, 473))
+
+
+def striped_crown(tx, look):
+    """A knitted cap in rings of three colours, as of the 1970s."""
+    h, tone, rough = paint.rib_knit(tx.fields["turn_m"], tx.fields["rise_m"], 0.0100, 0.0064, 3)
+    ring = (tx.fields["rise_m"] / 0.022) % 3
+    color = np.where((ring < 1)[:, None], look["cap"], np.where((ring < 2)[:, None], look["band"], look["pompom"]))
+    return Coat(color * (tone * (1 + 0.08 * paint.grain(tx.bind, 0.026, 4)))[:, None], rough, h)
+
+
+def tube_jacket(tx, look, hem=0.905, cuff=0.885, pitch=0.052):
+    """The fitted padded jacket of 1975: stitched across in tubes, a plain yoke, a zip, and a striped knitted band at waist and wrist."""
+    b, f = tx.bind, tx.fields
+    x, y, z = b.T
+    arm = f["arm"]
+    front = (1 - step(0.3, 0.6, arm)) * step(-0.01, 0.015, f["bind_normal"][:, 2])
+    trunk = 1 - step(0.35, 0.6, arm)
+    h, tone, rough = nylon(tx.cloth, b, 501)
+    yoke = 1.335 + 0.10 * np.abs(x)
+    plain = trunk * step(-0.001, 0.001, y - yoke) * look.get("yoked", 1.0)
+    k = ((y - hem - 0.058) / pitch) % 1
+    away = np.minimum(k, 1 - k) * pitch
+    puff = np.sqrt(np.clip(1 - (1 - np.clip(away / (pitch / 2), 0, 1)) ** 2, 0, 1)) * (1 - plain)
+    line = ridge(away, 0.0020) * (1 - plain)
+    pucker = np.exp(-away / 0.010) * np.sin(2 * np.pi * (np.arctan2(x, z) * 0.17 * trunk + tx.cloth[:, 0] * (1 - trunk)) / 0.014 + 2 * paint.noise(b, 0.03, 503)) * (1 - plain)
+    h = 0.45 * h + 0.0058 * puff + 0.0009 * pucker
+    tone = tone * (0.90 + 0.12 * puff - 0.26 * line + 0.05 * pucker) * (1 - 0.30 * trunk * ridge(y - yoke, 0.0018))
+    color = look["jacket"] * (1 - plain)[:, None] + look["yoke"] * plain[:, None]
+    for d, on in ((_side(f, z, y), trunk), ((arm - 0.50) * 0.055, step(1.18, 1.24, y))):
+        sh, st = seam(d, y + z, stitch_at=None)
+        h, tone = h + on * sh, tone * (1 - on * (1 - st))
+    zh, metal, zt = paint._zip(x, y, front, 1.440, hem + 0.004)
+    h, tone = h + zh, tone * zt
+    u, _ = paint._round_the_body(tx)
+    ribs = np.maximum(step(hem + 0.058, hem + 0.055, y) * (arm < 0.5), step(cuff + 0.046, cuff + 0.043, y) * (arm >= 0.5))
+    rh, rt, _ = paint.rib_knit(u, y, 0.0085, 0.0062, 7)
+    ring = np.floor(np.where(arm > 0.5, y - cuff, y - hem) / 0.0115).astype(int)
+    knit = np.where(((ring == 1) | (ring == 3))[:, None], look["band"], np.where((ring == 2)[:, None], look["pompom"], look["rib"]))
+    color = (color * tone[:, None]) * (1 - ribs)[:, None] + knit * (rt * ribs)[:, None]
+    color = color * (1 - metal)[:, None] + srgb("#9a9da0") * metal[:, None]
+    return Coat(color, rough * (1 - ribs) + 0.94 * ribs - 0.15 * metal, h * (1 - ribs) + rh * ribs, 0.8 * metal)
+
+
+def flared_trousers(tx, look, foot=0.150):
+    """Trousers of 1975: smooth over hip and thigh, a sewn crease in front, wide over the boot; no pocket shows."""
+    b, f = tx.bind, tx.fields
+    x, y, z = b.T
+    h, tone, rough = nylon(tx.cloth, b, 511)
+    leg, n = np.abs(x) - 0.1, f["bind_normal"]
+    front = step(-0.01, 0.02, n[:, 2])
+    crease = front * ridge(leg, 0.0022) * step(0.90, 0.80, y)
+    side = np.where(np.abs(n[:, 0]) > 0.6, z - np.interp(y, [0.24, 0.55, 0.80, 1.05], [-0.012, 0.0, 0.002, 0.012]), 1.0)
+    sh, st = seam(side, y, stitch_at=None)
+    row = ridge(y - foot - 0.022, 0.0014)
+    h = 0.6 * h + sh + 0.0011 * crease - 0.0004 * row
+    tone = tone * st * (1 - 0.18 * crease) * (1 - 0.15 * row)
+    wet = step(foot + 0.09, foot, y + 0.02 * paint.grain(b, 0.03, 5))
+    return Coat(look["trousers"] * (tone * (1 - 0.25 * wet))[:, None], rough + 0.10, h)
+
+
+def shell_jacket(tx, look, hem=0.830, cuff=0.885):
+    """The matt waterproof jacket of 2015: hardly a seam, taped zips in a second colour, yoke or lower half in a third if the look has one."""
+    b, f = tx.bind, tx.fields
+    x, y, z = b.T
+    arm = f["arm"]
+    front = (1 - step(0.3, 0.6, arm)) * step(-0.01, 0.015, f["bind_normal"][:, 2])
+    trunk = 1 - step(0.35, 0.6, arm)
+    even = np.stack([np.abs(x), y, z], 1)
+    broad = paint.creases(even, 0.075, 521, (0.7, 1.2, 0.7), 2.0)
+    fine = paint.noise(np.stack([tx.cloth[:, 0], tx.cloth[:, 1]], 1), 0.0045, 523)
+    h = 0.0022 * broad + 0.00004 * fine
+    tone = 1 + 0.07 * (broad - 0.3) + 0.03 * fine + 0.03 * paint.grain(even, 0.12, 525)
+    split = 1.150 + 0.10 * np.abs(x) * front
+    low = trunk * step(0.0008, -0.0008, y - split) * look.get("split", 0.0)
+    color = look["jacket"] * (1 - low)[:, None] + look["lower"] * low[:, None]
+    line = trunk * ridge(y - split, 0.0016) * look.get("split", 0.0)
+    hole = step(1.18, 1.24, y) * ridge((arm - 0.50) * 0.055, 0.0020)
+    side = trunk * ridge(_side(f, z, y), 0.0018)
+    hems = np.maximum(trunk * ridge(y - hem - 0.026, 0.0012), step(0.5, 0.8, arm) * ridge(y - cuff - 0.040, 0.0012))
+    h = h - 0.0006 * (line + hole + side) - 0.0004 * hems
+    tone = tone * (1 - 0.30 * np.clip(line + hole + side, 0, 1) - 0.16 * hems)
+    zips = front * step(0.0042, 0.0032, np.abs(x)) * step(hem + 0.002, hem + 0.006, y)
+    for s in (-1, 1):
+        for cx, cy, long, lean in ((0.105, 1.000, 0.072, 0.20),) + (((0.078, 1.270, 0.058, 0.06),) if s > 0 else ()):  # two pockets at the hip, one on the chest
+            p, q = s * x - cx, y - cy
+            along, off = p * lean + q, p - q * lean
+            zips = np.maximum(zips, front * step(long + 0.002, long - 0.001, np.abs(along)) * step(0.0036, 0.0026, np.abs(off)))
+    color = color * (1 - zips)[:, None] + look["zip"] * zips[:, None]
+    tab = step(0.5, 0.8, arm) * step(0.0012, -0.0012, np.maximum(np.abs(y - cuff - 0.022) - 0.010, np.abs(z - 0.004) - 0.028)) * step(0.0, 0.2, f["bind_normal"][:, 0] * np.sign(x))
+    h, tone = h + 0.0010 * tab + 0.0004 * zips, tone * (1 - 0.14 * tab)
+    return Coat(color * tone[:, None], 0.72 - 0.20 * zips, h)
+
+
+def shell_trousers(tx, look, foot=0.120):
+    """Straight waterproof trousers of 2015: a zip down the outer thigh for air, a dark scuff patch at the inner ankle."""
+    b, f = tx.bind, tx.fields
+    x, y, z = b.T
+    leg, n = np.abs(x) - 0.1, f["bind_normal"]
+    broad = paint.creases(b, 0.070, 531, (0.7, 1.3, 0.7), 2.0)
+    knee = 0.6 * step(0.02, -0.03, z) * ridge(y - 0.55, 0.09)
+    h, tone = 0.0024 * broad * (0.7 + knee), 1 + 0.08 * (broad - 0.3) + 0.03 * paint.grain(b, 0.12, 533)
+    patch = step(0.2, 0.5, -n[:, 0] * np.sign(x)) * step(0.0012, -0.0012, y - foot - 0.150 - 0.4 * z)
+    vent = step(0.75, 0.85, n[:, 0] * np.sign(x)) * step(0.0036, 0.0026, np.abs(z - 0.010)) * step(0.60, 0.61, y) * step(0.90, 0.89, y)
+    inner = ridge(np.where(np.abs(n[:, 0]) > 0.6, z - 0.002, 1.0), 0.0018) * (n[:, 0] * np.sign(x) < 0)
+    row = ridge(y - foot - 0.018, 0.0013)
+    color = look["trousers"] * (1 - patch)[:, None] + srgb("#1c1d21") * patch[:, None]
+    color = color * (1 - vent)[:, None] + look["zip"] * vent[:, None]
+    tone = tone * (1 - 0.25 * inner - 0.14 * row)
+    snow = step(0.62, 0.86, paint.grain(b, 0.013, 535) + 0.50 * step(foot + 0.06, foot, y) - 0.10) * step(foot + 0.14, foot + 0.01, y)
+    return Coat((color * tone[:, None]) * (1 - 0.5 * snow)[:, None] + srgb("#e4e9f0") * (0.5 * snow)[:, None], 0.74 + 0.06 * patch, h - 0.0005 * inner + 0.0004 * vent)
+
+
 # --- 1990 ------------------------------------------------------------------------------------------------------------------
 CALYPSO = {
     # name: jacket, its yoke and sleeves, piping and pullers, headband, trousers, their stripe, roll-neck
@@ -295,7 +454,7 @@ def calypso() -> Figurine:
                 lips=np.array([0.86, 0.46, 0.50]), lip_calm=0.16, brow=0.98, brow_width=0.0050, brow_lift=0.0)
     f = dressed("Calypso", woman, base, CALYPSO, ("jacket", "second", "third", "band", "trousers", "stripe", "sweater"))
     m = f.model
-    boot = kit.rear_entry_boot()["cuff"]
+    boot = kit.plastic_boot(1990)["cuff"]
     foot = 0.262
     tr = draped(wear.trousers, m, [(0.16, 0.020), (0.262, 0.024), (0.30, 0.040), (0.36, 0.050), (0.55, 0.045), (0.75, 0.042), (0.92, 0.036), (1.02, 0.020), (1.10, 0.012)],
                 [(0.262, 1), (0.36, 1), (0.45, 0.8), (0.55, 0.9), (0.70, 0.55), (0.85, 0.45), (1.0, 0.1)], foot=foot, bend=1.1)
@@ -325,3 +484,4 @@ def calypso() -> Figurine:
 
 
 OUTFITS = {"Calypso": calypso}
+WORN = ("Nineties",)  # the kits the people above wear: only their sheets are made

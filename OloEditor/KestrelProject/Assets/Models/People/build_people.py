@@ -65,7 +65,7 @@ def main() -> None:
         # What several people share is made again when the code it came from has changed.
         record = HERE / sheets.RECORD
         made = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {}
-        stale = [s for s in ["HairStrands", *("SkierGear" + kit for kit in (*outfits.KITS, *later_gear.KITS))] if "--gear" in argv or made.get(s) != sheets.digest(s) or not (HERE / f"{s}Color.png").is_file()]
+        stale = [s for s in ["HairStrands", *("SkierGear" + kit for kit in (*outfits.KITS, *later.WORN))] if "--gear" in argv or made.get(s) != sheets.digest(s) or not (HERE / f"{s}Color.png").is_file()]
         for sheet in stale:
             if sheet == "HairStrands":
                 files += people.save(stage, sheet, strands.sheet(), strands.write_png)

@@ -16,6 +16,7 @@ import kestrel_people_paint as paint
 import kestrel_people_wear as wear
 from kestrel_people import FINE, SIZE, Figurine, Part, front_back, sides
 from kestrel_people_body import JOINTS
+from kestrel_people_outfits import crest
 from kestrel_people_paint import Coat, srgb, step
 from kestrel_people_wear import Bits, Garment, _round, outward, rigid, rings, soft_step
 
@@ -36,6 +37,12 @@ SKIS = {
 
 KITS = {
     # What several outfits wear on feet and hands: every kit is one more shared sheet of 1 MiB, however many wear it.
+    "Seventies": dict(year=1975, shell=srgb("#b3261f"), front=srgb("#b3261f"), sole=srgb("#1d1d1f"), dot=srgb("#e8e4d8"), glove=srgb("#4a2d1c"), palm=srgb("#3a2316"), patch=srgb("#4a2d1c"), cuff=srgb("#3a2316"),
+                      skis=(("#1d2b52", "#e8e4d8", "#c8322a"), ("#1c1c1f", "#d8a62a", "#e8e4d8"), ("#b8321f", "#e8e4d8", "#1c1c1f"), ("#d9b02c", "#1c1c1f", "#b8321f")),
+                      shaft=("#b9bcc0", "#1c1c1f"), binding="#a9adb1", frame="#25262a", lens=("#e0a52c", "#c97a1e"), elastic="#25262a"),
+    "Teens": dict(year=2015, shell=srgb("#d9dadb"), front=srgb("#2a2c30"), sole=srgb("#1d1e21"), dot=srgb("#6b6f75"), glove=srgb("#1e1f23"), palm=srgb("#2b2c31"), patch=srgb("#8f9399"), cuff=srgb("#1e1f23"),
+                  skis=(("#e8e9ea", "#1c1d20", "#1f8fd0"), ("#1c1d20", "#8fd02c", "#e8e9ea"), ("#e8e9ea", "#d0287e", "#1c1d20"), ("#26282d", "#e0641e", "#b8bcc2")),
+                  shaft=("#2a2c30", "#d9dadb"), binding="#1c1d20", frame="#e6e7e8", lens=("#d98a2a", "#3f6fb8"), elastic="#1e1f23"),
     "Nineties": dict(year=1990, shell=srgb("#dcdcd6"), front=srgb("#2c2e33"), sole=srgb("#25262a"), dot=srgb("#d43a6e"), glove=srgb("#c9d22c"), palm=srgb("#24252b"), patch=srgb("#e6e6e0"), cuff=srgb("#5b2f8f"),
                      skis=(("#e9e9e6", "#d9402c", "#2b9aa8"), ("#22242c", "#e24a86", "#d8d23a"), ("#e9e9e6", "#5b2f8f", "#e07a2a"), ("#e2c62e", "#22242c", "#2b9aa8")),
                      shaft=("#c9ccd0", "#d23a2c"), binding="#2a3f9e", frame="#ecece8", lens=("#e0762a", "#7a2f86"), elastic="#e24a86"),
@@ -53,11 +60,12 @@ def _slice(y: float, back: float, front: float, half: float, m: int, square: flo
     return np.stack([0.1 + x, np.full(m, y), (back + front) / 2 + z * (front - back) / 2], 1)
 
 
-SHAFT_TOP = 0.300  # where the boot's cuff ends, inside the trousers
+SHAFT_TOP = {1975: 0.262, 1990: 0.300, 2015: 0.310}  # where the boot's cuff ends, inside the trousers
 
 
-def rear_entry_boot() -> dict[str, Garment]:
-    """The left boot of the years round 1990: one smooth shell without buckles in front, and a high cuff that swings back to let the foot in.
+def plastic_boot(year: int = 1990) -> dict[str, Garment]:
+    """The left boot. Round 1990 one smooth shell without buckles in front, and a high cuff that swings back to let the foot in; before and after it shells
+    that close in front with buckles, lower in the 1970s. The shapes are close; `shell_paint` and `cuff_paint` tell them apart, and `buckles` stand out.
 
     The shell goes with the foot and the cuff with the shin. They turn against each other at the ankle, so each overlaps the other there."""
     m = 40
@@ -72,7 +80,7 @@ def rear_entry_boot() -> dict[str, Garment]:
     rows = []
     for k, off in ((0.0, 0.0010), (0.012, 0.0048), (0.12, 0.0056), (0.30, 0.0050), (0.50, 0.0054), (0.72, 0.0074), (0.90, 0.0092), (0.985, 0.0096), (1.0, 0.0072), (0.96, 0.0020)):
         low = 0.118 + 0.034 * soft_step(-0.2, 1.0, ahead) - 0.010 * soft_step(0.2, 1.0, -ahead)
-        y = low + (SHAFT_TOP - 0.010 * ahead - low) * k
+        y = low + (SHAFT_TOP[year] - 0.010 * ahead - low) * k
         half = np.interp(y, [0.10, 0.15, 0.20, 0.26, 0.31], [0.0480, 0.0465, 0.0470, 0.0520, 0.0560]) + off
         back = np.interp(y, [0.10, 0.15, 0.20, 0.26, 0.31], [-0.0920, -0.0825, -0.0790, -0.0840, -0.0880]) - off
         front = np.interp(y, [0.10, 0.15, 0.17, 0.20, 0.26, 0.31], [0.142, 0.0880, 0.0790, 0.0740, 0.0720, 0.0720]) + off
@@ -88,6 +96,27 @@ def rear_entry_boot() -> dict[str, Garment]:
         points.append(q)
     sole = rigid(np.concatenate(points), faces, "LeftFoot")
     return {"shell": shell, "cuff": cuff, "sole": sole}
+
+
+def buckles(bits: Bits, year: int, detail: int = 0) -> None:
+    """The metal buckles on the outer side of a shell that closes in front: two over the instep, two on the shin. Trouser legs cover the upper two."""
+    if year == 1990 or detail > 1:
+        return
+    for s in (1, -1):
+        name = "Left" if s > 0 else "Right"
+        for joint, a, b in (("Foot", (0.147, 0.086, 0.110), (0.119, 0.114, 0.124)), ("Foot", (0.148, 0.106, 0.068), (0.120, 0.140, 0.092)), ("Leg", (0.149, 0.178, 0.040), (0.120, 0.186, 0.076)), ("Leg", (0.152, 0.226, 0.036), (0.120, 0.234, 0.074))):
+            a, b = np.array(a) * [s, 1, 1], np.array(b) * [s, 1, 1]
+            out = np.array([s * 0.0030, 0.0030, 0.0030])
+            bits.rod([a + out, (a + b) / 2 + out * 1.8, b + out], (0.0085, 0.0075, 0.0060), CELLS["metal"], name + joint, sides=4 if detail == 0 else 3, flat=0.5)
+
+
+def padded_glove(model: wear.Model, pad: float = 0.0034) -> Garment:
+    """The left padded glove with fingers: the leather one of the 1960s, stuffed on the back of the hand and at the wrist."""
+    g = wear.glove(model)
+    n = wear.normals(g.bind, g.tris)
+    much = pad * (0.35 + 0.65 * soft_step(0.0, 0.7, n[:, 0])) * (1 + 0.3 * wear.ripple(g.bind, 9, 0.026))
+    p = wear.smooth_field(g.bind + n * much[:, None], wear.edges_of(g.tris), 1)
+    return Garment(wear.skin(p, g.weights, wear.FIT), g.faces, g.weights, p)
 
 
 def padded_mitten(model: wear.Model, pad: float = 0.0050) -> Garment:
@@ -118,9 +147,26 @@ def _plastic(b, seed: int, tone: np.ndarray):
     return tone * (1 - 0.16 * worn)[:, None], 0.30 + 0.30 * worn + 0.05 * paint.grain(b, 0.03, seed + 2), -0.00015 * worn
 
 
+def _overlap(color, h, x, y, on):
+    """Where a shell that closes in front laps over itself: a step beside the middle of instep and shin."""
+    lap = x - 0.1 - 0.010
+    h = h + on * (0.0016 * step(-0.0010, 0.0010, lap) - 0.0010 * paint.ridge(lap, 0.0016))
+    return color * (1 - 0.42 * on * paint.ridge(lap - 0.0008, 0.0018))[:, None], h
+
+
 def shell_paint(tx, look):
     b, n = tx.bind, tx.fields["bind_normal"]
     x, y, z = b.T
+    if look["year"] != 1990:
+        color, rough, h = _plastic(b, 301, np.tile(look["shell"], (len(b), 1)))
+        color, h = _overlap(color, h, x, y, step(0.080, 0.090, y) * step(0.02, 0.04, z))
+        rib = np.abs(((z - 0.06) / 0.030) % 1 - 0.5) * step(0.070, 0.062, y) * step(0.0, 0.02, z)
+        h = h + 0.0010 * rib
+        if look["year"] == 2015:  # a second, darker plastic round heel and sole
+            dark = step(0.0010, -0.0010, y - np.interp(z, [-0.10, -0.02, 0.06, 0.20], [0.128, 0.092, 0.070, 0.066]))[:, None]
+            color = color * (1 - dark) + look["dot"] * dark * (color / np.maximum(look["shell"], 1e-3))
+        snow = _snow(b, n[:, 1])[:, None]
+        return Coat(color * (1 - 0.88 * snow) + srgb("#e4e9f0") * 0.88 * snow, rough * (1 - snow[:, 0]) + 0.75 * snow[:, 0], h + 0.0014 * snow[:, 0])
     color, rough, h = _plastic(b, 301, np.tile(look["shell"], (len(b), 1)))
     # A raised line parts toe box and heel; a coloured flash on the outer side is all the ornament.
     edge = y - np.interp(z, [-0.10, 0.02, 0.10, 0.20], [0.120, 0.098, 0.080, 0.070])
@@ -136,6 +182,13 @@ def cuff_paint(tx, look):
     """The cuff: the shell's colour behind, a dark half that closes over the shin in front, the hinge at the ankle, one lever behind."""
     b = tx.bind
     x, y, z = b.T
+    if look["year"] != 1990:
+        color, rough, h = _plastic(b, 311, np.tile(look["front"] if look["year"] == 2015 else look["shell"], (len(b), 1)))
+        color, h = _overlap(color, h, x, y, step(0.0, 0.02, z))
+        bolt = np.hypot(y - 0.146, z - 0.006)
+        disc = step(0.0085, 0.0074, bolt) * step(0.0, 0.004, np.abs(x - 0.1) - 0.040)
+        color = color * (1 - disc)[:, None] + srgb("#a3a6aa") * disc[:, None]
+        return Coat(color, rough, h + 0.0010 * disc, 0.8 * disc)
     ahead = z - np.interp(y, [0.12, 0.18, 0.30], [0.022, 0.006, 0.014])
     front = step(-0.0012, 0.0012, ahead)
     color, rough, h = _plastic(b, 311, look["shell"] * (1 - front)[:, None] + look["front"] * front[:, None])
@@ -220,10 +273,21 @@ def later_cells(look):
                     row = (z / 0.115) % 1
                     first = step(0.001, -0.001, np.abs(across) - 0.030 * row) * step(0.16, 0.17, z) * step(0.74, 0.73, z)
                     second = step(0.001, -0.001, np.abs(across) - 0.030 * (1 - row)) * step(1.20, 1.21, z) * step(1.78, 1.77, z)
-                else:  # one colour ends in a zigzag
+                elif design == 3:  # one colour ends in a zigzag
                     saw = 0.030 * np.abs(((across / 0.028) % 1) - 0.5) * 2
                     first = step(0.40, 0.404, z + saw) * step(1.40, 1.396, z - saw)
                     second = (step(0.33, 0.334, z + saw) - step(0.36, 0.364, z + saw)) + (step(1.44, 1.444, z - saw) - step(1.47, 1.474, z - saw))
+                elif design < 8:  # the seventies: stripes lengthwise, a plain field where the boot stands
+                    kind, out = design - 4, step(0.10, 0.12, z) * step(1.86, 1.84, z)
+                    away = step(0.62, 0.60, z) + step(1.22, 1.24, z)
+                    at, wide = ((0.013, 0.0045), (0.0, 0.0090), (0.024, 0.0050), (0.008, 0.0030))[kind]
+                    first = step(wide + 0.0008, wide - 0.0008, np.abs(np.abs(across) - at)) * out * (away if kind != 1 else 1)
+                    second = step(0.0024, 0.0012, np.abs(np.abs(across) - at - wide - 0.0050)) * out * away
+                else:  # after 2010: one large field with a soft wave for an edge, over tip or tail
+                    kind = design - 8
+                    wave = 0.13 * np.sin(across * (38, -46, 30, -34)[kind] + 0.8 * kind)
+                    first = step(0.004, -0.004, z - (0.52, 0.66, 0.40, 0.72)[kind] - wave) + step(-0.004, 0.004, z - (1.46, 1.30, 1.58, 1.24)[kind] - wave)
+                    second = step(0.012, 0.009, np.abs(z - (0.58, 0.72, 0.46, 0.78)[kind] - wave)) + step(0.012, 0.009, np.abs(z - (1.40, 1.24, 1.52, 1.18)[kind] - wave))
                 first, second = np.clip(first, 0, 1)[:, None], np.clip(second, 0, 1)[:, None]
                 color = ground * (1 - first) + one * first
                 color = color * (1 - second) + two * second
@@ -238,7 +302,7 @@ def later_cells(look):
             return coat
 
         for i, (name, tones) in enumerate(zip(("first", "second", "third", "fourth"), look["skis"])):
-            cell(name, ski(i, *tones))
+            cell(name, ski(i + {1990: 0, 1975: 4, 2015: 8}[look["year"]], *tones))
 
         def base(u, v, c):
             """Plastic base between steel edges."""
@@ -307,12 +371,18 @@ def gear_set(kit: str) -> Figurine:
     """Boots and gloves of a kit laid out on its gear sheet, once: everyone in the same kit shares its maps."""
     if kit not in _SETS:
         f = Figurine("Gear" + kit, people.Person("Gear", 1.0, muscle=0.55), KITS[kit])
-        boot = rear_entry_boot()
+        year = KITS[kit]["year"]
+        boot = plastic_boot(year)
         level = lambda c, n, p: np.where(n[:, 1] < -0.6, 0, np.where(n[:, 1] > 0.75, 1, 2 + (c[:, 0] < 0.1)))  # noqa: E731
         f.add(Part("shell", "Gear", boot["shell"], (330, 150, 72), sides, shell_paint, mirror=True, reach=0.008, subdivide=1))
         f.add(Part("cuff", "Gear", boot["cuff"], (230, 104, 44), sides, cuff_paint, mirror=True, reach=0.008, subdivide=1))
         f.add(Part("sole", "Gear", boot["sole"], (120, 56, 28), level, rubber_sole, mirror=True, share={0: 0.35, 1: 0.25}, reach=0.006, subdivide=0))
-        f.add(Part("glove", "Gear", padded_mitten(f.model), (380, 140, 62), front_back, nylon_mitten, mirror=True, reach=0.010))
+        if year == 1975:  # leather, as before
+            f.add(Part("glove", "Gear", wear.mitten(f.model), (380, 140, 62), front_back, paint.leather_glove, mirror=True, reach=0.010, fields=crest))
+        elif year == 1990:
+            f.add(Part("glove", "Gear", padded_mitten(f.model), (380, 140, 62), front_back, nylon_mitten, mirror=True, reach=0.010))
+        else:
+            f.add(Part("glove", "Gear", padded_glove(f.model), (430, 150, 64), front_back, nylon_mitten, mirror=True, reach=0.008))
         f.lay("Gear")
         _SETS[kit] = f
     return _SETS[kit]
@@ -475,6 +545,29 @@ def wide_goggles(model: wear.Model, bits: Bits, over: list, detail: int = 0, til
     bits.grid(np.array(grid if detail == 0 else [grid[0], grid[3]]), CELLS["elastic"], "Head", around=False, centre=s.centre)
 
 
+def chin_strap(model: wear.Model, bits: Bits, detail: int = 0) -> None:
+    """The strap of a helmet: from both ears round the jaw, with a buckle beside the chin."""
+    if detail > 1:
+        return
+    r = model.rest
+    skin = wear.BVHTree.FromPolygons(r.bind.tolist(), wear.triangles(r.quads[(r.group("Head", "Neck") > 0.5)[r.quads].all(1)]).tolist())
+    middle = np.array([0, 1.585, 0.020 + wear._ahead(model)])
+    way = []
+    for t in np.radians(np.linspace(-98, 98, 15 if detail == 0 else 9)):
+        d = np.array([math.sin(t), -math.cos(t), 0.30 * math.cos(t)])
+        d /= np.linalg.norm(d)
+        dist = skin.ray_cast((middle + d * 0.3).tolist(), (-d).tolist(), 0.3)[3]
+        way.append((d, 0.3 - dist if dist is not None else 0.08))
+    far = np.array([k for _, k in way])
+    far = np.max([np.pad(far, 1, mode="edge")[i : i + len(far)] for i in range(3)], 0)  # webbing spans hollows
+    far = np.convolve(np.pad(far, 1, mode="edge"), [0.25, 0.5, 0.25], "valid") + 0.0022
+    mid = middle + np.array([d for d, _ in way]) * far[:, None]
+    over = np.array([0, 0.25, 1.0]) / np.linalg.norm([0, 0.25, 1.0]) * 0.0085
+    bits.grid(np.array([mid - over, mid + over]), CELLS["strap"], "Head", around=False, centre=middle)
+    if detail == 0:
+        bits.box(mid[4] + (mid[4] - middle) * 0.03, (0.010, 0.026, 0.020), CELLS["clip"], "Head")
+
+
 def dress(f: Figurine, kit: str, design: str = "first", goggles: list | None = None, **worn) -> None:
     """Dresses a guest's feet and hands from a shared kit and adds the year's skis and poles; `goggles` names what they lie on."""
     f.shared, f.kit = gear_set(kit).parts, kit
@@ -486,5 +579,6 @@ def dress(f: Figurine, kit: str, design: str = "first", goggles: list | None = N
     for k in range(3):
         skis(f.bits[k], year, design, k)
         poles(f.bits[k], year, k)
+        buckles(f.bits[k], year, k)
         if goggles:
             wide_goggles(f.model, f.bits[k], goggles, k, **worn)

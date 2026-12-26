@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 RECORD = "shared_sheets.json"
 
 
-LATER = ("Nineties",)  # kits of the guests after 1965 (kestrel_people_later_gear)
+LATER = ("Seventies", "Nineties", "Teens")  # kits of the guests after 1965 (kestrel_people_later_gear)
 
 
 def _text(name: str) -> str:
