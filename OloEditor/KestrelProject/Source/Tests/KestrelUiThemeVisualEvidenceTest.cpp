@@ -283,7 +283,9 @@ namespace Kestrel::Tests
                 }
 
                 scene->SetRenderingEnabled(true);
-                for (int warmup = 0; warmup < (inPlay ? 90 : onSnow ? 30 : 2); ++warmup)
+                for (int warmup = 0; warmup < (inPlay ? 90 : onSnow ? 30
+                                                                    : 2);
+                     ++warmup)
                 {
                     device.Frame([&]()
                                  {
