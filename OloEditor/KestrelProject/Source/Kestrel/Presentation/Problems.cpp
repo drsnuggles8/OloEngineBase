@@ -1110,7 +1110,7 @@ namespace Kestrel::Problems
                       static_cast<u32>(Cause::OutOfHours) == 6 && static_cast<u32>(Cause::NoAccess) == 8 && static_cast<u32>(Cause::NoReturn) == 9 && static_cast<u32>(Cause::ReturnClosed) == 10 && static_cast<u32>(Cause::LiftStopped) == 11 && static_cast<u32>(Cause::LongQueue) == 7 &&
                       static_cast<u32>(Cause::SweepPending) == 12 && static_cast<u32>(Cause::Unswept) == 13 && static_cast<u32>(Cause::SkierHurt) == 14 && static_cast<u32>(Cause::NoSnow) == 15 &&
                       static_cast<u32>(Cause::NotGroomed) == 16 && static_cast<u32>(Cause::NoSnowMade) == 17 && static_cast<u32>(Cause::GuestTrouble) == 21 && static_cast<u32>(Cause::Debt) == 22 &&
-                      static_cast<u32>(Cause::MoneyRunsOut) == 23 && static_cast<u32>(Cause::GuestsHungry) == 24 && static_cast<u32>(Cause::GuestsCold) == 25 && static_cast<u32>(Cause::WayHeld) == 26);
+                      static_cast<u32>(Cause::MoneyRunsOut) == 23 && static_cast<u32>(Cause::GuestsHungry) == 24 && static_cast<u32>(Cause::GuestsCold) == 25 && static_cast<u32>(Cause::WayHeld) == 26 && static_cast<u32>(Cause::FullAtNoon) == 28);
 
         // One line a problem: "level\tcause\tlift\tthings\tweight\twhat\twhy\thelps\toutlook\tdaily event", the things
         // separated by spaces. ProblemList.Parse reads it.

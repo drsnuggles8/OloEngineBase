@@ -106,9 +106,9 @@ namespace Kestrel::Problems
         MoneyRunsOut,
         GuestsHungry,
         GuestsCold,
-        WayHeld, // a piste behind another one the patrol has not swept
-        FullAtNoon, // a restaurant or hut with more guests than seats
-        FullToday,  // the same, mostly at another time of the day
+        WayHeld,         // a piste behind another one the patrol has not swept
+        FullAtNoon = 28, // a restaurant or hut with more guests than seats
+        FullToday,       // the same, mostly at another time of the day
         Count
     };
 
