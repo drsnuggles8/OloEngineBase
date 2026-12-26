@@ -57,7 +57,8 @@ namespace OloEngine
         [[nodiscard]] static bool ShowsCrowns(glm::ivec2 square);
         [[nodiscard]] glm::ivec2 SquareOf(const TerrainTile& tile) const;
         // Changes when the ground a tile's map is painted from does: its own heights, or which tiles
-        // lie around it when their crowns reach in.
+        // lie around it when their crowns reach in. Not when the heights of those change: that
+        // moves a crown or two on the line, and a grade there would paint five maps instead of one.
         [[nodiscard]] u64 StampOf(const TerrainTile& tile) const;
         // The trees outside a square whose crowns can reach into it, in the square's own metres.
         // Without them the crowns end on the line, and it shows as a pale seam.

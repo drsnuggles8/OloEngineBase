@@ -795,7 +795,7 @@ namespace OloEngine
             auto texture = Texture2D::Create(image);
             if (!texture || !texture->IsLoaded())
             {
-                OLO_CORE_ERROR("Packed canopy texture upload failed at {} x {}", image.Width, image.Height);
+                OLO_CORE_WARN("Canopy: this device takes no BC7 map of {} x {}; it is uploaded unpacked, at four times the memory", image.Width, image.Height);
                 return {};
             }
             RenderCommand::SetTextureWrap(texture->GetRHIHandle(), RHI::AddressMode::ClampToEdge);
@@ -1020,7 +1020,7 @@ namespace OloEngine
                         {
                             // A forest that follows the terrain has edges finer than
                             // a wide texel: average four places in it.
-                            standCount = mask.FollowsTerrain && dimensions.x > 25.0f * static_cast<f32>(size) ? 4 : 1;
+                            standCount = mask.FollowsTerrain && std::max(dimensions.x, dimensions.y) > 25.0f * static_cast<f32>(size) ? 4 : 1;
                             for (i32 i = 0; i < standCount; ++i)
                             {
                                 const glm::vec2 inTexel = standCount == 1 ? glm::vec2(0.0f) : glm::vec2(i & 1, i >> 1) * 0.5f - 0.25f;
@@ -1590,17 +1590,20 @@ namespace OloEngine
                 CompressedTextureImage packed;
                 RunForestPreparation([&]()
                                      {
-                    const ForestImage around = land.Bake(land.SquareOf(*tile), m_ResolvedCrownColors);
+                    image = land.Bake(land.SquareOf(*tile), m_ResolvedCrownColors);
                     TArray64<u8> texels;
-                    texels.Append(around.Pixels.GetData(), around.Pixels.Num());
-                    packed = TextureCompression::EncodeBC7Quick(std::move(texels), around.Size, around.Size, /*generateMips*/ true); });
+                    texels.Append(image.Pixels.GetData(), image.Pixels.Num());
+                    packed = TextureCompression::EncodeBC7Quick(std::move(texels), image.Size, image.Size, /*generateMips*/ true); });
                 auto map = Upload(packed);
+                const u64 texelBytes = map ? 1u : 4u;
+                if (!map)
+                    map = Upload(std::move(image));
                 if (!map)
                     return false;
                 m_Maps.emplace(data->GetRuntimeId(), std::move(map));
                 m_TileStamps.insert_or_assign(data->GetRuntimeId(), land.StampOf(*tile));
                 ++painted;
-                bytes += static_cast<u64>(packed.Width) * packed.Height * 4u / 3u;
+                bytes += static_cast<u64>(packed.Width) * packed.Height * texelBytes * 4u / 3u;
             }
         }
         if (painted > 0)
