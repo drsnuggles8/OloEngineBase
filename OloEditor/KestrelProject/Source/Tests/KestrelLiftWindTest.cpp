@@ -7,6 +7,7 @@
 
 #include "OloEnginePCH.h"
 
+#include "KestrelOpeningResort.h"
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Content/KestrelContent.h"
@@ -14,6 +15,7 @@
 #include "Kestrel/Lifts/KestrelLiftWind.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Simulation/KestrelRng.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -29,6 +31,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <iostream>
@@ -248,5 +251,92 @@ namespace Kestrel::Tests
         EXPECT_GT(cases[5].Days, 4.0f * cases[2].Days) << "the same lift";
         EXPECT_GE(cases[5].Days, cases[4].Days);
         EXPECT_GE(cases[4].Days, cases[3].Days);
+    }
+
+    // A windy day ends the same however fast the player lets it pass: at speed 1, at speed 5 with one and
+    // with two ticks a frame, and skipped by an advance. The clock hands out the same one-minute ticks every time.
+    TEST(KestrelLiftWind, AWindyDayEndsTheSameAtEverySpeed)
+    {
+        struct Pace
+        {
+            std::string_view Name;
+            u32 Speed; // 0: an advance
+            f32 Frame;
+        };
+        // Speed 1 is 10 s a second and speed 5 an hour a second, so these frames hold a sixth of a tick, one and two.
+        constexpr std::array paces{ Pace{ "speed 1", 1, 1.0f }, Pace{ "speed 5 at 60 frames a second", 5, 1.0f / 60.0f },
+                                    Pace{ "speed 5 at 30 frames a second", 5, 1.0f / 30.0f }, Pace{ "an advance", 0, 0.0f } };
+        const u64 winter = OfferedWinters(1).at(0);
+        std::optional<GameStateDigest> digest;
+        u64 arrived = 0, ran = 0;
+        u32 phase = 0;
+        for (const Pace& pace : paces)
+        {
+            SCOPED_TRACE(pace.Name);
+            OpeningResort resort(winter);
+            resort.AdvanceToFirstOpenDay();
+            Scene& scene = *resort.Valley;
+            const u64 midnight = resort.Day * kSecondsPerDay;
+            const auto& tow = L::Find(scene)->Operated[0];
+            const auto machine = L::MachineOf(*Content::ForScene(scene)->Find(tow.Type.ToView()));
+            ASSERT_TRUE(machine);
+
+            // A storm that stops the tow while guests still come, and lets it start again that day.
+            auto& day = Weather::Find(scene)->Today;
+            u64 stops = 0, starts = 0;
+            for (u32 tries = 0; tries < 4'000 && starts == 0; ++tries)
+            {
+                day.Station.WindDirection = day.Summit.WindDirection = static_cast<u8>(tries % 8);
+                day.Station.GustMetresPerSecond = day.Summit.GustMetresPerSecond = 30.0f + 0.005f * static_cast<f32>(tries);
+                stops = 0;
+                for (u64 at = midnight + 8 * 3'600; at <= midnight + 15 * 3'600; at += W::kStepSeconds)
+                {
+                    const bool held = W::GustAt(scene, tow, at) >= machine->StopWind;
+                    if (held && stops == 0)
+                        stops = at;
+                    else if (!held && stops != 0 && starts == 0)
+                        starts = at;
+                    else if (held && starts != 0)
+                    {
+                        stops = starts = 0;
+                        break;
+                    }
+                }
+                if (stops < midnight + 9 * 3'600 + 1'800 || stops > midnight + 11 * 3'600)
+                    starts = 0;
+            }
+            ASSERT_GT(starts, stops) << "no such storm";
+
+            const u64 before = tow.CostedSeconds;
+            if (pace.Speed != 0)
+            {
+                resort.Apply(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ pace.Speed, 0 });
+                for (u32 frame = 0; frame < 10'000 && Clock::Now(scene) < midnight + 16 * 3'600; ++frame)
+                    scene.OnUpdateRuntime(Timestep{ pace.Frame });
+                ASSERT_GE(Clock::Now(scene), midnight + 16 * 3'600);
+                ASSERT_LT(Clock::Now(scene), midnight + 17 * 3'600);
+                resort.Apply(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 });
+            }
+            resort.AdvanceTo(midnight + 17 * 3'600);
+
+            const auto now = StateDigest::Compute(scene);
+            const u64 guests = resort.Visitors().ArrivedToday;
+            const u64 seconds = tow.CostedSeconds - before;
+            EXPECT_GT(guests, 0u);
+            EXPECT_GT(tow.TurnedAwayToday, 0u) << "it stopped with people in the queue";
+            EXPECT_LE(seconds, 9 * 3'600 - (starts - stops)) << "and stood still";
+            if (!digest)
+            {
+                digest = now;
+                arrived = guests;
+                ran = seconds;
+                phase = tow.CarrierPhaseMs;
+                continue;
+            }
+            EXPECT_EQ(guests, arrived);
+            EXPECT_EQ(seconds, ran);
+            EXPECT_EQ(tow.CarrierPhaseMs, phase) << "the carriers stand at the same place";
+            EXPECT_EQ(now, *digest);
+        }
     }
 } // namespace Kestrel::Tests

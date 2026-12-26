@@ -930,7 +930,8 @@ namespace Kestrel::Tests
                 for (u64 at = At(8); at <= At(16, 30); at += LiftWind::kStepSeconds)
                 {
                     const u32 gust = LiftWind::GustAt(scene, LiftOf(scene, segment), at);
-                    const u32 level = gust >= machine->StopWind ? 2 : gust >= machine->SlowWind ? 1 : 0;
+                    const u32 level = gust >= machine->StopWind ? 2 : gust >= machine->SlowWind ? 1
+                                                                                                : 0;
                     const auto note = [&](u64& when)
                     {
                         once = once && when == 0;
