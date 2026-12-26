@@ -15,7 +15,7 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 | **Build** in the dock | Open the build menu: choose a building by name and price ([kestrel-game-ui.md](kestrel-game-ui.md#build-menu-and-map-overlays)) |
 | **Slope**, **Runs** in the dock | Show the slope or run-difficulty overlay on the whole mountain |
 | Left click / Esc | Confirm the green preview or cancel the active tool |
-| Ctrl+Z / Ctrl+Y | Undo the selected building, or the newest step that can still be undone; redo the last correction |
+| Ctrl+Z / Ctrl+Y | Undo the selected building, or the newest step that can still be undone; redo the last correction. A [new name](kestrel-game-ui.md#names) is a step too |
 | Space, - / = | Pause or resume, slower or faster ([kestrel-game-ui.md](kestrel-game-ui.md)) |
 | Left click a lift (no tool active) | Open its info panel |
 

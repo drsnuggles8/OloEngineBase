@@ -300,9 +300,10 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Piste, "Großer Bär")));
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Kitchen, "Stüberl")));
         ASSERT_NO_FATAL_FAILURE(Undo());
-        const auto original = m_Scene;
-        m_Scene = loaded(SaveGameSerializer::CaptureSceneState(*original));
-        EXPECT_EQ(StateDigest::Compute(*m_Scene), StateDigest::Compute(*original));
+        const Ref<Scene> kept = m_Scene;
+        Scene& original = *kept;
+        m_Scene = loaded(SaveGameSerializer::CaptureSceneState(original));
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), StateDigest::Compute(original));
         EXPECT_EQ(Names::Of(*m_Scene, m_Lift), "Älplerlift");
         EXPECT_EQ(Names::Of(*m_Scene, m_Piste), "Großer Bär");
         EXPECT_NE(Names::Revision(*m_Scene), 0u);
