@@ -13,7 +13,7 @@ no simulation state, no save, no state digest.
 | `P` | Take the picture |
 | `F` | Focus on the middle of the view. On the sky nothing is blurred |
 | `H` | Hide or show the panel, and the pointer with it: a clean view for a recording program |
-| `Esc` | End the film; then show the panel; then leave. `F9` leaves at once |
+| `Esc`, or B on a gamepad | End the film; then show the panel; then leave. `F9` leaves at once |
 
 The panel has four tabs.
 

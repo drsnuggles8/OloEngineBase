@@ -18,6 +18,11 @@
 #include "Kestrel/Presentation/ShownView.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#ifdef OLO_PLATFORM_WINDOWS
+#include "Kestrel/Playtest/MenuGamepad.h"
+#include "Kestrel/Playtest/PictureScreen.h"
+#include "Kestrel/Playtest/StyledMenu.h"
+#endif
 
 #include "OloEngine/Project/GameModule/GameFixture.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -704,6 +709,44 @@ namespace Kestrel::Tests
         EXPECT_FALSE(mode.IsActive());
         EXPECT_FALSE(mode.View().Ground(0.0f, 0.0f)) << "nor does the camera ask it for its ground any more";
     }
+
+#ifdef OLO_PLATFORM_WINDOWS // the shell and its screens are built only there
+    // With the panel hidden no screen has controls, and a gamepad's B is still the way back.
+    TEST(KestrelPictureMode, AGamepadGetsOutOfAHiddenPanelAndOutOfAFilm)
+    {
+        auto scene = BusyResort();
+        Menu::Ui ui;
+        PictureScreen screen;
+        ASSERT_TRUE(screen.Enter(*scene, TestFolders("PictureGamepad")));
+        Menu::PadKeys pad;
+        const auto back = [&]
+        {
+            // As the shell does it, with what is on the screen then.
+            if (Menu::PadKeys::HasListener({ .Controls = screen.ShowsPanel(), .PictureMode = screen.IsActive(), .Focused = true }))
+            {
+                for (const KeyCode key : pad.Press({ .Back = true }, 0.016))
+                    screen.KeyPressed(key, ui);
+            }
+            (void)pad.Press({}, 0.016);
+        };
+        screen.KeyPressed(Key::H, ui);
+        ASSERT_FALSE(screen.ShowsPanel());
+        back();
+        EXPECT_TRUE(screen.ShowsPanel());
+        const glm::vec3 at = screen.Mode().View().Get().At.Position;
+        screen.Mode().View().Place(Looking(at, at + glm::vec3(1, -10, 0)));
+        ASSERT_TRUE(screen.Mode().StartTurn());
+        ASSERT_FALSE(screen.ShowsPanel());
+        back();
+        EXPECT_EQ(screen.Mode().CurrentShot(), P::Shot::None);
+        EXPECT_TRUE(screen.ShowsPanel());
+        back();
+        EXPECT_FALSE(screen.IsActive());
+        EXPECT_FALSE(Menu::PadKeys::HasListener({ .Focused = true })) << "in the game itself the keys are not the menus'";
+        EXPECT_FALSE(Menu::PadKeys::HasListener({ .PictureMode = true, .Focused = false }));
+        EXPECT_FALSE(Menu::PadKeys::HasListener({ .PictureMode = true, .Feedback = true, .Focused = true }));
+    }
+#endif
 
     TEST(KestrelPictureMode, NeedsACameraAndAMountain)
     {

@@ -30,6 +30,20 @@ namespace Kestrel::Menu
         // the keys no menu wants: a button held since before a menu opened is then not a press on it.
         [[nodiscard]] OloEngine::TArray<OloEngine::KeyCode> Press(const State& held, f64 seconds);
 
+        // What is on the screen, for HasListener.
+        struct Listeners
+        {
+            bool Controls = false;    // a screen with controls
+            bool PictureMode = false; // with its panel or without: Back is the way out of a hidden one
+            bool Feedback = false;    // the feedback form, which takes no gamepad
+            bool Focused = false;     // unlike keys, a gamepad reaches a window without focus
+        };
+        // Whether anything takes the keys of this frame.
+        [[nodiscard]] static bool HasListener(const Listeners& shown)
+        {
+            return (shown.Controls || shown.PictureMode) && !shown.Feedback && shown.Focused;
+        }
+
         static constexpr f64 kFirstRepeat = 0.40;
         static constexpr f64 kNextRepeat = 0.12;
 
