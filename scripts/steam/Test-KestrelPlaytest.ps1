@@ -106,9 +106,25 @@ if ($archive) {
 # The clips are the ones the packaged bed file names: any of them can be replaced by a recording.
 $bedFile = Join-Path $isolated 'Assets/Audio/ResortSound.yaml'
 if (Test-Path -LiteralPath $bedFile -PathType Leaf) {
-    $bedText = (Get-Content -LiteralPath $bedFile -Raw) -replace '(?m)^\s*#.*$', ''
-    $clips = @([regex]::Matches($bedText, '\bClip:\s*["'']?([^"'',}#\r\n]+)') | ForEach-Object { $_.Groups[1].Value.Trim() })
-    if ($clips.Count -eq 0 -or $clips.Count -ne [regex]::Matches($bedText, '\bName:').Count) {
+    # The game reads YAML, and PowerShell has no reader for it. A quoted value may hold any character;
+    # a plain one ends at a comment, and inside braces at a comma or brace too.
+    $quoted = '"(?:[^"\\]|\\.)*"|''(?:[^'']|'''')*'''
+    $bedText = [regex]::Replace((Get-Content -LiteralPath $bedFile -Raw -Encoding UTF8), "($quoted)|(?m:(?:^|(?<=\s))#[^\r\n]*)", '$1')
+    $key = '(?m)(?:^[ \t]*(?:-[ \t]+)?|(?<flow>[{,][ \t]*))KEY:[ \t]+'
+    $clips = @(foreach ($match in [regex]::Matches($bedText, $key.Replace('KEY', 'Clip') + "(?<value>$quoted|[^\r\n]*)")) {
+        $value = $match.Groups['value'].Value
+        if ($value[0] -eq '"') {
+            if ($value -match '\\[^\\"/]') { throw "Assets/Audio/ResortSound.yaml: this check cannot read the escape in $value." }
+            $value.Substring(1, $value.Length - 2) -replace '\\(.)', '$1'
+        } elseif ($value[0] -eq "'") {
+            $value.Substring(1, $value.Length - 2).Replace("''", "'")
+        } elseif ($match.Groups['flow'].Success) {
+            ($value -split '[,}]')[0].Trim()
+        } else {
+            $value.Trim()
+        }
+    })
+    if ($clips.Count -eq 0 -or $clips.Count -ne [regex]::Matches($bedText, $key.Replace('KEY', 'Name')).Count) {
         throw "Assets/Audio/ResortSound.yaml names $($clips.Count) clips, not one for every bed."
     }
     $required += $clips | ForEach-Object { "Assets/$_" }

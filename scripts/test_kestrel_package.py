@@ -465,6 +465,16 @@ Beds:
         self.assertIn("ExpectedaversionedKESTREL", self.check(self.BEDS, ("WindRecorded.wav", "Rain.wav")))
         self.assertIn("Assets/Audio/Beds/WindRecorded.wav", self.check(self.BEDS, ("Wind.wav", "Rain.wav")))
         self.assertIn("Assets/Audio/Beds/Rain.wav", self.check(self.BEDS, ("WindRecorded.wav",)))
+        # What the game's YAML reader takes as the name: quoted values, comments after a value, a comma in block style.
+        for value, clip in (
+            ('{Name: Wind, Clip: "Audio/Beds/Rain#1, new.wav", GainDb: -4}', "Rain#1, new.wav"),
+            ("{Name: Wind, Clip: 'Audio/Beds/Ole''s rain.wav'}  # Clip: Audio/Beds/Old.wav", "Ole's rain.wav"),
+            ("{Clip: Audio/Beds/Rain#2.wav, Name: Wind}", "Rain#2.wav"),
+            ("Name: Wind\n    Clip: Audio/Beds/Rain, new.wav  # Name: old", "Rain, new.wav"),
+        ):
+            with self.subTest(value):
+                self.assertIn("ExpectedaversionedKESTREL", self.check(f"Beds:\n  - {value}\n", (clip,)))
+                self.assertIn(squeezed(f"Missing or empty package file: Assets/Audio/Beds/{clip}"), self.check(f"Beds:\n  - {value}\n", ()))
         self.assertIn("names1clips", self.check("Beds:\n  - {Name: Wind, Clip: Audio/Beds/Wind.wav}\n  - {Name: Rain}\n", ("Wind.wav",)))
 
 
@@ -568,6 +578,16 @@ Set-Content "$Root/out/theirs.zip" 'theirs'
             self.assertIn("Anotherdeliveryinto", squeezed(done.stderr))
             self.assertEqual([p.name for p in (root / "out").iterdir()], ["theirs.zip"])
             self.assertFalse((root / "out.lock").exists(), "a delivery that ended leaves no reservation")
+
+    def test_a_file_in_the_place_of_the_reservation_is_not_deleted(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = self.inputs(folder)
+            (root / "out.lock").write_text("somebody else's")
+            done = powershell(self.PUBLISH, str(root), "page")
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("out.lock", squeezed(done.stderr))
+            self.assertEqual((root / "out.lock").read_text(), "somebody else's")
+            self.assertFalse((root / "out").exists())
 
     @unittest.skipUnless(sys.platform == "win32", "drive letters")
     def test_a_drive_that_does_not_exist_is_refused(self) -> None:
