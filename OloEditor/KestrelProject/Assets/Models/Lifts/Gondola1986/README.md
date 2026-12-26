@@ -48,7 +48,10 @@ hooded chair of 1981 already asks it to change.
 
 No maker's form, badge or name (D-009). Ours: the body's curve (every face bulges, by 3 cm on the sides and 5.5 cm at the ends), red with a white band and roof, one fender all round, the hall, all lettering.
 **Reasoned**, no source shows it: the cabin's exact size for 1986 (between the six-seater of 1984 and an eight-seater of 2005), 0.3 m/s and the 3.6 m between cabins (so that they pass each other in the bend), 5.2 m from rope
-to rope, the wheel's 2.42 m, all sizes of doorway, box, bench and columns (measured on photographs against the people in them), the ram's place, the side room and the small roofs over the doorways, the attendant's cabin inside the hall (the fast chairlift's).
+to rope, the wheel's 2.42 m, all sizes of doorway, box, bench and columns (measured on photographs against the people in them), the ram's place, the attendant's cabin inside the hall (the fast chairlift's).
+
+**The building is our own idea:** the rolled edges of the cover, the side room for the ticket desk and the small roofs over the doorways are on no photograph we have; the photographed cover has
+straight edges. They are there because the first version looked too blocky.
 
 ## Rebuild
 

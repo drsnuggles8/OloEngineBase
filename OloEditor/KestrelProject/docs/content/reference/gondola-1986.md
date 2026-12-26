@@ -1,5 +1,7 @@
 # The gondola with cabins for eight, 1986: how it works, and its measures
 
+The small gondola before it: [gondola-1951.md](gondola-1951.md).
+
 Collected on 26 December 2026 for #2353, before the model. Every number the model uses is in `Tools/ArtPipeline/gondola_1986_numbers.py`. **Own design:** the
 photographs show how such a lift is put together and how large it is. Body, colours, fender, hall and lettering are ours; no maker's form, badge or name is taken over (D-009).
 

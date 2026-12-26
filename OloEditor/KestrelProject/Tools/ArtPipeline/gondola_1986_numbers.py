@@ -18,6 +18,8 @@ HX, HZ, CORNER = 1.00, 0.975, 0.125  # half its width (guests side by side) and 
 # How far the wall stands back from the waist, by height over the foot: tucked in below, leaning in above.
 BOW_SIDE, BOW_END = 0.032, 0.055  # how far a side's and an end's face bulges between its corners
 PROFILE = ((0.00, 0.330), (0.04, 0.262), (0.10, 0.212), (0.30, 0.120), (0.52, 0.042), (0.72, 0.004), (0.86, 0.0), (1.15, 0.012), (1.45, 0.046), (1.70, 0.092), (1.95, 0.155), (2.05, 0.19))
+FACE = 0.85  # about half the length of a face, for the angle at which it runs into its corner
+STRAIGHT = (0.58, 0.58)  # on the sides and at the ends: this far from the middle, a place keeps its distance at every height; beyond, it follows the narrowing corner
 ENDS = 0.74  # the ends stand back less than the sides
 FLOOR, SEAT = 0.10, 0.54  # over the foot
 SILL, HEAD, EAVE = 0.80, 1.83, 1.93
@@ -56,8 +58,12 @@ def on_chain() -> float:
 
 
 def inset(y: float) -> float:
-    """How far the cabin's side wall stands back from the waist at `y` over the foot: a smooth curve through PROFILE."""
-    p = PROFILE
+    """How far the cabin's side wall stands back from the waist at `y` over the foot."""
+    return smooth_through(PROFILE, y)
+
+
+def smooth_through(p, y: float) -> float:
+    """The value at `y` of a smooth curve through the points of `p`, (y, value) in rising order."""
     if y <= p[0][0]:
         return p[0][1]
     for k in range(len(p) - 1):

@@ -44,92 +44,93 @@ FOOT, ROPE = q.FOOT, q.ROPE
 
 DOOR, BACK, FAR, FRONT = range(4)  # its sides in the order one walks round it: -X, +Z, +X, -Z
 OUT = ((-1.0, 0.0), (0.0, 1.0), (1.0, 0.0), (0.0, -1.0))  # where each looks (x, z)
-STRAIGHT = 0.58  # this far from a side's middle, a place keeps its distance at every height; beyond, it follows the narrowing corner
 
 
-class Body:
+class Shape:
     """The cabin's outer surface. A column is (side, metres from the side's middle) or (side, "c", share of the corner after that side)."""
 
-    @staticmethod
-    def half(side: int, y: float) -> float:
+    def __init__(self, numbers):
+        self.n = numbers  # a module with HX, HZ, CORNER, BOW_SIDE, BOW_END, ENDS, FACE, FOOT, STRAIGHT and inset(y)
+
+    def half(self, side: int, y: float) -> float:
         """From the cabin's middle to the middle of a side's face, where it stands out furthest."""
-        return q.HX - q.inset(y) if side in (DOOR, FAR) else q.HZ - q.ENDS * q.inset(y)
+        return self.n.HX - self.n.inset(y) if side in (DOOR, FAR) else self.n.HZ - self.n.ENDS * self.n.inset(y)
 
-    @staticmethod
-    def bow(side: int) -> float:
+    def bow(self, side: int) -> float:
         """How far a side's face has gone back where its corner begins: no wall of a cabin is flat."""
-        return q.BOW_SIDE if side in (DOOR, FAR) else q.BOW_END
+        return self.n.BOW_SIDE if side in (DOOR, FAR) else self.n.BOW_END
 
-    @staticmethod
-    def tilt(side: int) -> float:
-        return math.atan(2 * Body.bow(side) / 0.85)
+    def tilt(self, side: int) -> float:
+        return math.atan(2 * self.bow(side) / self.n.FACE)
 
-    @staticmethod
-    def corner(y: float) -> float:
-        return q.CORNER + 0.05 * q.inset(y)
+    def corner(self, y: float) -> float:
+        return self.n.CORNER + 0.05 * self.n.inset(y)
 
-    @staticmethod
-    def reach(side: int, y: float) -> float:
+    def reach(self, side: int, y: float) -> float:
         """Half the length of a side's face between its corners."""
         other = (side + 1) % 4
-        return Body.half(other, y) - Body.bow(other) - Body.corner(y) * (math.cos(Body.tilt(other)) - math.sin(Body.tilt(side)))
+        return self.half(other, y) - self.bow(other) - self.corner(y) * (math.cos(self.tilt(other)) - math.sin(self.tilt(side)))
 
-    @staticmethod
-    def flat(column, y: float):
+    def flat(self, column, y: float):
         """((x, z), (outward x, z)) of a column at a height over the foot."""
         side = column[0]
         n, t = OUT[side], OUT[(side + 1) % 4]
         if column[1] != "c":
-            d, here = column[1], Body.reach(side, y)
-            if abs(d) > STRAIGHT:
-                wide = Body.reach(side, 0.86)
-                d = math.copysign(STRAIGHT + (abs(d) - STRAIGHT) * (here - STRAIGHT) / (wide - STRAIGHT), d)
-            h, m = Body.half(side, y) - Body.bow(side) * (d / here) ** 2, 2 * Body.bow(side) * d / here**2
+            straight = self.n.STRAIGHT[side % 2]
+            d, here = column[1], self.reach(side, y)
+            if abs(d) > straight:
+                wide = self.reach(side, 0.86)
+                d = math.copysign(straight + (abs(d) - straight) * (here - straight) / (wide - straight), d)
+            h, m = self.half(side, y) - self.bow(side) * (d / here) ** 2, 2 * self.bow(side) * d / here**2
             e = math.hypot(1.0, m)
             return (n[0] * h + t[0] * d, n[1] * h + t[1] * d), ((n[0] + t[0] * m) / e, (n[1] + t[1] * m) / e)
-        other, r = (side + 1) % 4, Body.corner(y)
-        a0, a1 = Body.tilt(side), math.pi / 2 - Body.tilt(other)
+        other, r = (side + 1) % 4, self.corner(y)
+        a0, a1 = self.tilt(side), math.pi / 2 - self.tilt(other)
         a = a0 + (a1 - a0) * column[2]
-        h, d = Body.half(side, y) - Body.bow(side) - r * math.cos(a0), Body.half(other, y) - Body.bow(other) - r * math.sin(a1)
+        h, d = self.half(side, y) - self.bow(side) - r * math.cos(a0), self.half(other, y) - self.bow(other) - r * math.sin(a1)
         c, s = math.cos(a), math.sin(a)
         nx, nz = n[0] * c + t[0] * s, n[1] * c + t[1] * s
         return (n[0] * h + t[0] * d + nx * r, n[1] * h + t[1] * d + nz * r), (nx, nz)
 
-    @staticmethod
-    def at(column, y: float, out: float = 0.0):
+    def at(self, column, y: float, out: float = 0.0):
         """A point `out` metres off the surface, in the carrier's frame."""
-        (x, z), (nx, nz) = Body.flat(column, y)
-        lean = (q.inset(y + 0.01) - q.inset(y - 0.01)) / 0.02 if out else 0.0
+        (x, z), (nx, nz) = self.flat(column, y)
+        lean = (self.n.inset(y + 0.01) - self.n.inset(y - 0.01)) / 0.02 if out else 0.0
         d = math.hypot(1.0, lean)
-        return x + nx * out / d, FOOT + y + out * lean / d, z + nz * out / d
+        return x + nx * out / d, self.n.FOOT + y + out * lean / d, z + nz * out / d
 
 
-def columns(a, c, arc: int = 5):
+Body = Shape(q)
+
+
+def columns(a, c, arc: int = 5, body=None, grid=(-0.425, 0.0, 0.425)):
     """The columns from one place to another, walking door, back, far, front; a corner is cut `arc` times. Places are (side, metres)."""
+    body = body or Body
     out, side = [a], a[0]
     while side != c[0] or (side == a[0] and len(out) == 1 and a[1] > c[1]):
-        out += [(side, Body.reach(side, 0.86)), *((side, "c", k / arc) for k in range(1, arc)), ((side + 1) % 4, -Body.reach((side + 1) % 4, 0.86))]
+        out += [(side, body.reach(side, 0.86)), *((side, "c", k / arc) for k in range(1, arc)), ((side + 1) % 4, -body.reach((side + 1) % 4, 0.86))]
         side = (side + 1) % 4
     out.append(c)
     full = []
     for p, n in zip(out, out[1:]):  # a bowed face needs places between its ends
         full.append(p)
         if p[1] != "c" and n[1] != "c" and p[0] == n[0]:
-            full += [(p[0], d) for d in (-0.425, 0.0, 0.425) if p[1] + 0.05 < d < n[1] - 0.05]
+            full += [(p[0], d) for d in grid if p[1] + 0.05 < d < n[1] - 0.05]
     full.append(out[-1])
     return [p for k, p in enumerate(full) if not k or p != full[k - 1]]
 
 
-def slab(b: Builder, cols, rows, outside: str, inside: str | None = None, out: float = 0.0, thick: float = 0.034, closed: bool = False, move=(0.0, 0.0), span=None, edge: str | None = None):
+def slab(b: Builder, cols, rows, outside: str, inside: str | None = None, out: float = 0.0, thick: float = 0.034, closed: bool = False, move=(0.0, 0.0), span=None, edge: str | None = None, body=None):
     """A piece of the wall: its outer face, its inner one and the edges between. `rows` are heights over the foot. `move` (x, z) shifts it as a door slides.
     `span`: the heights over which the enamel's strip runs, so that its dirt lies at the foot of the whole wall."""
+    body = body or Body
     put = lambda p: b.bm.verts.new(to_blender(b.world((p[0] + move[0], p[1], p[2] + move[1]))))  # noqa: E731
-    outer = [[put(Body.at(c, y, out)) for c in cols] for y in rows]
-    inner = [[put(Body.at(c, y, out - thick)) for c in cols] for y in rows] if inside else None
+    outer = [[put(body.at(c, y, out)) for c in cols] for y in rows]
+    inner = [[put(body.at(c, y, out - thick)) for c in cols] for y in rows] if inside else None
     n = len(cols)
     along = [0.0]
     for c, d in zip(cols, cols[1:]):
-        along.append(along[-1] + math.dist(Body.at(c, 0.86), Body.at(d, 0.86)))
+        along.append(along[-1] + math.dist(body.at(c, 0.86), body.at(d, 0.86)))
     low, high = span or (rows[0], rows[-1])
 
     def skin(grid, name, flip):
@@ -144,7 +145,7 @@ def slab(b: Builder, cols, rows, outside: str, inside: str | None = None, out: f
                 made.append(f)
                 if ":" not in name:
                     continue
-                um = along[m] if m else along[-1] + math.dist(Body.at(cols[-1], 0.86), Body.at(cols[0], 0.86))
+                um = along[m] if m else along[-1] + math.dist(body.at(cols[-1], 0.86), body.at(cols[0], 0.86))
                 v = [v0 + (v1 - v0) * min(0.98, max(0.02, (rows[i] - low) / (high - low))) for i in (j, j + 1)]
                 b._set_uv(f, dict(zip(ring, ((along[k] / SHEET_METRES, v[0]), (um / SHEET_METRES, v[0]), (um / SHEET_METRES, v[1]), (along[k] / SHEET_METRES, v[1])))))
         return made
@@ -162,27 +163,28 @@ def _steps(n: int, closed: bool):
     return [(k, (k + 1) % n) for k in range(n if closed else n - 1)]
 
 
-def pane(b: Builder, a: float, c: float, side: int, y0: float, y1: float, out: float = -0.010, move=(0.0, 0.0), rows: int = 4, seal: bool = True, across: int = 2):
+def pane(b: Builder, a: float, c: float, side: int, y0: float, y1: float, out: float = -0.010, move=(0.0, 0.0), rows: int = 4, seal: bool = True, across: int = 2, body=None, glass: str = "", enamel: str = ""):
     """A window: tinted acrylic bent like the wall, and the rubber profile that holds it."""
+    body = body or Body
     ys = [y0 + (y1 - y0) * k / rows for k in range(rows + 1)]
     cs = [(side, a + (c - a) * k / across) for k in range(across + 1)]
     put = lambda p: b.bm.verts.new(to_blender(b.world((p[0] + move[0], p[1], p[2] + move[1]))))  # noqa: E731
     for off, flip in ((out, False), (out - 0.004, True)):
-        grid = [[put(Body.at(k, y, off)) for k in cs] for y in ys]
+        grid = [[put(body.at(k, y, off)) for k in cs] for y in ys]
         for j in range(rows):
             for k in range(across):
                 ring = [grid[j][k], grid[j][k + 1], grid[j + 1][k + 1], grid[j + 1][k]]
-                b._paint([b.bm.faces.new(ring[::-1] if flip else ring)], SMOKED, True)
+                b._paint([b.bm.faces.new(ring[::-1] if flip else ring)], glass or SMOKED, True)
     if seal:
         g = 0.004
         for d, way in ((a, 1), (c, -1)):  # the wall's rounded corners behind the profile
             for y, up in ((y0, 1), (y1, -1)):
                 ring = [(d, y), (d + way * 0.034, y), (d, y + up * 0.034)]
                 for off, turn in ((out + 0.006, 1), (out - 0.006, -1)):
-                    face = [Body.at((side, m), h, off) for m, h in ring]
-                    b.poly([(x + move[0], h, z + move[1]) for x, h, z in (face if way * up * turn > 0 else face[::-1])], ENAMEL if turn > 0 else VINYL)
+                    face = [body.at((side, m), h, off) for m, h in ring]
+                    b.poly([(x + move[0], h, z + move[1]) for x, h, z in (face if way * up * turn > 0 else face[::-1])], (enamel or ENAMEL) if turn > 0 else VINYL)
         between = [m for _, m in cs[1:-1]] if across > 2 else []
-        ring = [Body.at((side, d), y, out + 0.008) for d, y in (((a + c) / 2, y0 + g), *((m, y0 + g) for m in reversed(between) if m < (a + c) / 2 - 0.01), (a + g, y0 + g), *((a + g, y) for y in ys[1:-1]), (a + g, y1 - g), *((m, y1 - g) for m in between), (c - g, y1 - g), *((c - g, y) for y in reversed(ys[1:-1])), (c - g, y0 + g), *((m, y0 + g) for m in reversed(between) if m > (a + c) / 2 + 0.01), ((a + c) / 2, y0 + g))]
+        ring = [body.at((side, d), y, out + 0.008) for d, y in (((a + c) / 2, y0 + g), *((m, y0 + g) for m in reversed(between) if m < (a + c) / 2 - 0.01), (a + g, y0 + g), *((a + g, y) for y in ys[1:-1]), (a + g, y1 - g), *((m, y1 - g) for m in between), (c - g, y1 - g), *((c - g, y) for y in reversed(ys[1:-1])), (c - g, y0 + g), *((m, y0 + g) for m in reversed(between) if m > (a + c) / 2 + 0.01), ((a + c) / 2, y0 + g))]
         b.pipe([(x + move[0], y, z + move[1]) for x, y, z in ring], 0.0125, VINYL, sides=4, bend=0.048, steps=3, caps=False)
 
 
@@ -252,13 +254,14 @@ def shell(b: Builder):
     b.box((x - 0.012, FOOT + 1.900, 0), (0.050, 0.036, 1.60), ALU)
 
 
-def _drawn_in(column, y: float, by: float):
+def _drawn_in(column, y: float, by: float, body=None, eave: float = 1.94):
     """A point of the roof: the eaves' outline drawn in by `by` metres, at height y over the foot."""
-    (x, z), (nx, nz) = Body.flat(column, 1.94)
-    hx, hz = Body.half(DOOR, 1.94), Body.half(BACK, 1.94)
+    body = body or Body
+    (x, z), (nx, nz) = body.flat(column, eave)
+    hx, hz = body.half(DOOR, eave), body.half(BACK, eave)
     if by <= 0.02:
-        return x - nx * by, FOOT + y, z - nz * by
-    return x * (hx - by) / hx, FOOT + y, z * (hz - by) / hz
+        return x - nx * by, body.n.FOOT + y, z - nz * by
+    return x * (hx - by) / hx, body.n.FOOT + y, z * (hz - by) / hz
 
 
 def leaf(b: Builder, way: int, opened: float):
@@ -1238,6 +1241,7 @@ def side_room(b: Builder, rng: random.Random, snow: float):
     with b.push((s, 0, zc), 0):
         wall(b, rng, deep, [(0.55, deep - 0.55)], [], lambda x: top(s + x), snow)
         b.box((deep / 2, SILL_Y + 0.055, 0.13), (deep - 0.8, 0.045, 0.30), kit.HEWN, bevel=0.006)  # the desk's shelf under its window
+    picture(b, s + 0.80, zc, 0, "TrimRopeway:kasse", 0.70, 0.323, 3.20)
     with b.push((x1, 0, zc), 90):
         wall(b, rng, zc - za, [(0.7, zc - za - 0.7)], [], lambda x: top(x1), snow, between=True)
     with b.push((x1, 0, za), 180):
@@ -1318,7 +1322,6 @@ def station(b: Builder, driven: bool, snow: float = 0.0):
     if driven:
         with b.push((0, 0, q.HALL_BACK), 180):
             lettering(b, "GONDELBAHN", 0.0, 4.55, 0.03, 0.82, PANEL)
-        picture(b, 2.05, q.HALL_BACK, 180, "TrimRopeway:kasse", 1.04, 0.48, 3.62)
         with b.push((0, 0, q.HALL_BACK), 180):
             lean_to(b, -2.35, 2.35, 3.46, 2.98, 1.60, snow, 41.0)
         side_room(b, rng, snow)
