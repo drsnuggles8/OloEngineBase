@@ -148,7 +148,7 @@ def floor(shell, y: float, arch: float, between: float) -> Faces:
     z = edge[:, 2]
     stops = np.unique(np.concatenate([np.linspace(z.min(), z.min() + 0.16, 7), np.linspace(z.max() - 0.16, z.max(), 7), np.linspace(z.min() + 0.16, z.max() - 0.16, 9), *[(w - arch - 0.012, w - arch - 0.010, w + arch + 0.010, w + arch + 0.012) for w in shell.wheels]]))
     order = np.argsort(z)
-    half = np.interp(stops, z[order], edge[order, 0])
+    half = np.maximum(np.interp(stops, z[order], edge[order, 0]), 0.010)  # the ends are edges, not points
     for w in shell.wheels:
         half = np.where(np.abs(stops - w) < arch + 0.011, np.minimum(half, between), half)
     out = Faces()
@@ -180,7 +180,7 @@ def fluted(shell, ring: np.ndarray, deep: float = 0.010, pitch: float = 0.013, r
     closed = np.concatenate([ring, ring[:1]])
     columns = []
     for at in x:
-        cut = [a[1] + (b[1] - a[1]) * (at - a[0]) / (b[0] - a[0]) for a, b in zip(closed, closed[1:]) if (a[0] - at) * (b[0] - at) < 0]
+        cut = [a[1] + (b[1] - a[1]) * (at - a[0]) / (b[0] - a[0]) for a, b in zip(closed, closed[1:]) if (a[0] <= at) != (b[0] <= at)]
         columns.append(np.stack([np.full(rows, at), np.linspace(min(cut), max(cut), rows)], -1))
     front = shell.lift("front", np.concatenate(columns)).reshape(len(x), rows, 3)
     front[:, :, 2] -= deep + np.where(np.arange(len(x)) % 2, 0.0035, 0.0)[:, None]
@@ -252,7 +252,7 @@ def door_mirror(shell, z: float, y: float, size=(0.190, 0.120), reach: float = 0
             if np.cross(q[1] - q[0], q[2] - q[0]) @ qn.sum(0) + np.cross(q[2] - q[0], q[3] - q[0]) @ qn.sum(0) < 0:
                 q, qn, qt = q[::-1], qn[::-1], qt[::-1]
             out.add(q, qn, qt, token)
-    glass = [c + np.array([a * w * 0.44, b * h * 0.42, -0.018 - 0.02 * a * w * 0.9]) for a, b in ((-0.9, -1), (0.9, -1), (1, -0.8), (1, 0.8), (0.9, 1), (-0.9, 1), (-1, 0.8), (-1, -0.8))]
+    glass = [c + np.array([a * w * 0.44, b * h * 0.42, -0.021 - 0.02 * a * 0.88]) for a, b in ((-0.9, -1), (0.9, -1), (1, -0.8), (1, 0.8), (0.9, 1), (-0.9, 1), (-1, 0.8), (-1, -0.8))]
     out.extend(kit.sheet(glass, "silver", (0.1, 0, -1)))
     out.extend(kit.sheet((rows[0] - c) * (0.985, 0.985, 1) + c + (0, 0, 0.012), "black", (0, 0, -1)))
     line = [p - n * 0.004, p + np.array([reach * 0.55, 0.012, 0.0]), c + np.array([-w * 0.42, -0.020, 0.012])]

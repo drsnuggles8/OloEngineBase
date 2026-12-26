@@ -458,7 +458,7 @@
   {
    "bufferView": 20,
    "componentType": 5126,
-   "count": 11237,
+   "count": 11242,
    "max": [
     0.9967906475067139,
     1.6370456218719482,
@@ -474,19 +474,19 @@
   {
    "bufferView": 21,
    "componentType": 5126,
-   "count": 11237,
+   "count": 11242,
    "type": "VEC3"
   },
   {
    "bufferView": 22,
    "componentType": 5126,
-   "count": 11237,
+   "count": 11242,
    "type": "VEC2"
   },
   {
    "bufferView": 23,
    "componentType": 5123,
-   "count": 36732,
+   "count": 36744,
    "type": "SCALAR"
   },
   {
@@ -715,104 +715,104 @@
   },
   {
    "buffer": 0,
-   "byteLength": 134844,
+   "byteLength": 134904,
    "byteOffset": 466004,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 134844,
-   "byteOffset": 600848,
+   "byteLength": 134904,
+   "byteOffset": 600908,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 89896,
-   "byteOffset": 735692,
+   "byteLength": 89936,
+   "byteOffset": 735812,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 73464,
-   "byteOffset": 825588,
+   "byteLength": 73488,
+   "byteOffset": 825748,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 40224,
-   "byteOffset": 899052,
+   "byteOffset": 899236,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 40224,
-   "byteOffset": 939276,
+   "byteOffset": 939460,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 26816,
-   "byteOffset": 979500,
+   "byteOffset": 979684,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 24276,
-   "byteOffset": 1006316,
+   "byteOffset": 1006500,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 960,
-   "byteOffset": 1030592,
+   "byteOffset": 1030776,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 960,
-   "byteOffset": 1031552,
+   "byteOffset": 1031736,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 640,
-   "byteOffset": 1032512,
+   "byteOffset": 1032696,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 612,
-   "byteOffset": 1033152,
+   "byteOffset": 1033336,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 11304,
-   "byteOffset": 1033764,
+   "byteOffset": 1033948,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 11304,
-   "byteOffset": 1045068,
+   "byteOffset": 1045252,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 7536,
-   "byteOffset": 1056372,
+   "byteOffset": 1056556,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 9732,
-   "byteOffset": 1063908,
+   "byteOffset": 1064092,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1073640,
+   "byteLength": 1073824,
    "uri": "TallTourerSnowMandarin.bin"
   }
  ],

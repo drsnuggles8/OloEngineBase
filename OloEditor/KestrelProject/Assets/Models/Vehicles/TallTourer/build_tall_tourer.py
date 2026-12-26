@@ -179,8 +179,9 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     a = s.lift("top", [(0.0, -1.52)])[0]
     ridge = [(0.050, 0.004), (0.010, 0.026), (-0.030, 0.045), (-0.052, 0.046)]  # (z, height) of the fin's upper edge
     for side in (-1, 1):
-        for (z0, y0), (z1, y1) in zip(ridge, ridge[1:]):
-            once.extend(kit.sheet([a + (side * 0.018, -0.006, z0 + 0.012), a + (side * 0.018, -0.006, z1 - 0.004), a + (side * 0.003, y1, z1), a + (side * 0.003, y0, z0)], "plastic", (side, 0.3, 0)))
+        for k, ((z0, y0), (z1, y1)) in enumerate(zip(ridge, ridge[1:])):
+            f0, f1 = z0 + (0.012 if k == 0 else 0.0), z1 - (0.004 if k == len(ridge) - 2 else 0.0)  # its foot is a little longer than its ridge
+            once.extend(kit.sheet([a + (side * 0.018, -0.006, f0), a + (side * 0.018, -0.006, f1), a + (side * 0.003, y1, z1), a + (side * 0.003, y0, z0)], "plastic", (side, 0.3, 0)))
             if side > 0:
                 once.extend(kit.sheet([a + (0.003, y0, z0), a + (0.003, y1, z1), a + (-0.003, y1, z1), a + (-0.003, y0, z0)], "plastic", (0, 1, 0.5)))
     once.extend(kit.sheet([a + (0.018, -0.006, -0.056), a + (-0.018, -0.006, -0.056), a + (-0.003, 0.046, -0.052), a + (0.003, 0.046, -0.052)], "plastic", (0, 0, -1)))

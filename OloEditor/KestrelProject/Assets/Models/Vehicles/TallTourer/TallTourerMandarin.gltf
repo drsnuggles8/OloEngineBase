@@ -423,7 +423,7 @@
   {
    "bufferView": 20,
    "componentType": 5126,
-   "count": 11271,
+   "count": 11277,
    "max": [
     0.9967906475067139,
     1.6370456218719482,
@@ -439,19 +439,19 @@
   {
    "bufferView": 21,
    "componentType": 5126,
-   "count": 11271,
+   "count": 11277,
    "type": "VEC3"
   },
   {
    "bufferView": 22,
    "componentType": 5126,
-   "count": 11271,
+   "count": 11277,
    "type": "VEC2"
   },
   {
    "bufferView": 23,
    "componentType": 5123,
-   "count": 36876,
+   "count": 36888,
    "type": "SCALAR"
   },
   {
@@ -646,80 +646,80 @@
   },
   {
    "buffer": 0,
-   "byteLength": 135252,
+   "byteLength": 135324,
    "byteOffset": 485184,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 135252,
-   "byteOffset": 620436,
+   "byteLength": 135324,
+   "byteOffset": 620508,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 90168,
-   "byteOffset": 755688,
+   "byteLength": 90216,
+   "byteOffset": 755832,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 73752,
-   "byteOffset": 845856,
+   "byteLength": 73776,
+   "byteOffset": 846048,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 40224,
-   "byteOffset": 919608,
+   "byteOffset": 919824,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 40224,
-   "byteOffset": 959832,
+   "byteOffset": 960048,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 26816,
-   "byteOffset": 1000056,
+   "byteOffset": 1000272,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 24276,
-   "byteOffset": 1026872,
+   "byteOffset": 1027088,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 960,
-   "byteOffset": 1051148,
+   "byteOffset": 1051364,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 960,
-   "byteOffset": 1052108,
+   "byteOffset": 1052324,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 640,
-   "byteOffset": 1053068,
+   "byteOffset": 1053284,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 612,
-   "byteOffset": 1053708,
+   "byteOffset": 1053924,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1054320,
+   "byteLength": 1054536,
    "uri": "TallTourerSilver.bin"
   }
  ],

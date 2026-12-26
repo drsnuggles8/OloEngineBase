@@ -387,7 +387,7 @@
   {
    "bufferView": 20,
    "componentType": 5126,
-   "count": 9992,
+   "count": 9997,
    "max": [
     0.9754502177238464,
     1.7430565357208252,
@@ -403,19 +403,19 @@
   {
    "bufferView": 21,
    "componentType": 5126,
-   "count": 9992,
+   "count": 9997,
    "type": "VEC3"
   },
   {
    "bufferView": 22,
    "componentType": 5126,
-   "count": 9992,
+   "count": 9997,
    "type": "VEC2"
   },
   {
    "bufferView": 23,
    "componentType": 5123,
-   "count": 31398,
+   "count": 31410,
    "type": "SCALAR"
   },
   {
@@ -576,56 +576,56 @@
   },
   {
    "buffer": 0,
-   "byteLength": 119904,
+   "byteLength": 119964,
    "byteOffset": 575676,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 119904,
-   "byteOffset": 695580,
+   "byteLength": 119964,
+   "byteOffset": 695640,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 79936,
-   "byteOffset": 815484,
+   "byteLength": 79976,
+   "byteOffset": 815604,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 62796,
-   "byteOffset": 895420,
+   "byteLength": 62820,
+   "byteOffset": 895580,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 47712,
-   "byteOffset": 958216,
+   "byteOffset": 958400,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 47712,
-   "byteOffset": 1005928,
+   "byteOffset": 1006112,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 31808,
-   "byteOffset": 1053640,
+   "byteOffset": 1053824,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 21792,
-   "byteOffset": 1085448,
+   "byteOffset": 1085632,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1107240,
+   "byteLength": 1107424,
    "uri": "WedgeEstateMarine.bin"
   }
  ],
