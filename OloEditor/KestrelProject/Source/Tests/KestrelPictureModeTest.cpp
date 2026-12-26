@@ -515,7 +515,23 @@ namespace Kestrel::Tests
             mode.Update({}, kSlow);
         EXPECT_NEAR(seconds, 5.0f + 2.0f * P::Mode::kHoldSeconds, 2.0f * kSlow);
 
-        const glm::vec3 from = mode.View().Get().At.Position;
+        // Round the middle of the map: at its edge the camera would slide along that instead.
+        glm::vec2 sum(0.0f);
+        u32 found = 0;
+        for (f32 x = -4'000.0f; x <= 4'000.0f; x += 20.0f)
+        {
+            for (f32 z = -4'000.0f; z <= 4'000.0f; z += 20.0f)
+            {
+                if (mode.View().Ground(x, z))
+                {
+                    sum += glm::vec2(x, z);
+                    ++found;
+                }
+            }
+        }
+        ASSERT_GT(found, 25u);
+        const glm::vec2 middle = sum / static_cast<f32>(found);
+        const glm::vec3 from(middle.x, *mode.View().Ground(middle.x, middle.y) + 30.0f, middle.y);
         mode.View().Place(Looking(from, from + glm::vec3(1, -1, 0)));
         mode.Choices().TurnSeconds = 20;
         ASSERT_TRUE(mode.StartTurn());

@@ -130,6 +130,10 @@ namespace OloEngine::Functional
     TEST_F(ScenePresentationOverrideTest, ThePicturesFogTakesNoAirFromTheGames)
     {
         TickFor(0.5f);
+        // Only thicker fog than a clear day's own haze takes air.
+        auto& clear = m_Director.GetComponent<WeatherStateComponent>().m_PresetClear;
+        clear.FogEnabled = true;
+        clear.FogDensity = 1.0e-5f;
         Renderer3D::SetFogAirLeft(0.75f);
         auto look = Everything();
         look.Weather = PictureSky{ WeatherStateId::FogBank, {}, {}, {} };
