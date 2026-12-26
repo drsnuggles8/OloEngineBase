@@ -640,7 +640,7 @@ namespace Kestrel::LiftVisuals
             if (scene.GetViewportWidth() == 0 || scene.GetViewportHeight() == 0)
                 return false;
             // Picture mode's camera (#2183): people move where the player looks at them.
-            if (const auto* picture = scene.GetPresentationOverride())
+            if (const auto* picture = scene.GetPresentationOverride(); picture && picture->OwnView)
             {
                 const f32 aspect = static_cast<f32>(scene.GetViewportWidth()) / static_cast<f32>(scene.GetViewportHeight());
                 outVP = picture->Projection(aspect) * glm::inverse(picture->CameraTransform(scene));
@@ -1418,7 +1418,7 @@ namespace Kestrel::LiftVisuals
         // (the headless tests) or it has no place (an orthographic view).
         std::optional<glm::vec3> CameraPosition(const Scene& scene)
         {
-            if (scene.GetPresentationOverride())
+            if (const auto* picture = scene.GetPresentationOverride(); picture && picture->OwnView)
                 return ShownView::Eye(scene);
             glm::mat4 view(1.0f);
             if (!ResolveCameraViewProjection(scene, view))

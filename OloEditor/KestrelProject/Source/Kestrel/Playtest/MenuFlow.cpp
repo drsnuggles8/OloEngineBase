@@ -184,6 +184,10 @@ namespace Kestrel
             case PauseAction::Picture:
                 step.OpenPictureMode = true;
                 break;
+            case PauseAction::HideInterface:
+                Resume(running);
+                step.HideInterface = true;
+                break;
             case PauseAction::MainMenu:
                 settings.Close();
                 OLO_CORE_INFO("[Menu] Returning to the main menu");
@@ -285,6 +289,8 @@ namespace Kestrel
             m_Requested = PauseAction::Settings;
         if (ui.Button("Picture mode (F9)"))
             m_Requested = PauseAction::Picture;
+        if (ui.Button("Hide the interface (F10)"))
+            m_Requested = PauseAction::HideInterface;
         if (ui.Button("Keys and mouse"))
             m_Page = Page::Keys;
         if (ui.Button("Return to main menu"))
@@ -453,6 +459,9 @@ namespace Kestrel
                 Resume(running);
             return true;
         }
+        // The menu's own entry; a page of it, and Settings, may hold what is not saved yet.
+        if (key == Key::F10 && m_Page == Page::Menu && !settings.IsOpen())
+            m_Requested = PauseAction::HideInterface;
         // Quick save still works while paused; every other key belongs to the menu.
         return key != Key::F5 && key != Key::F8;
     }

@@ -85,7 +85,8 @@ namespace Kestrel
         private bool m_NameInputAtStart;
         // The HUD may poll either side of our update. Keep ownership on
         // the closing tick even after Enter or Escape clears the field.
-        internal bool NamingOwnsTick(int tick) => AmountField.HasKeyboard || (UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming : m_Trail.WantsKeyboard);
+        internal bool NamingOwnsTick(int tick) => !InterfaceState.Hidden && NamingOwnsKeys(tick);
+        private bool NamingOwnsKeys(int tick) => AmountField.HasKeyboard || (UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming : m_Trail.WantsKeyboard);
         internal ulong TrailRating => m_Trail.Rating;
         internal bool DrawingTrail => m_Trail.Active;
         /// <summary>The numbers of the piste being drawn and what is wrong with it, for the card on the map, and the
@@ -474,6 +475,11 @@ namespace Kestrel
             RefreshBuildingsWhenContentChanges(dt);
             m_Construction.Refresh(m_Catalog);
             ToolActiveBeforeInput = IsToolActive;
+            if (InterfaceState.Hidden)
+            {
+                RunHidden();
+                return;
+            }
             m_NameInputAtStart = m_Trail.WantsKeyboard || AmountField.HasKeyboard;
             // An Escape a tool or the piste name field takes is not the pause menu's (#1759).
             if ((ToolActiveBeforeInput || m_NameInputAtStart) && Input.IsKeyJustPressed(KeyCode.Escape))
@@ -546,6 +552,21 @@ namespace Kestrel
             m_Camera.Allow(keyboard: onScreen && !naming && !m_Trail.Naming, pointerOnWorld: overWorld,
                            wheel: onScreen && m_Hud?.TakesWheel(cursor, viewport) != true, zoomKeys: m_Hud?.TakesPageKeys != true);
             Input.ShowPointer((int)PointerChoice.For(m_Camera.Gesture, IsToolActive, overWorld, m_ClickRefused));
+        }
+
+        // Nothing over the mountain is shown (#2347): the camera has the pointer and the keys to itself, and the
+        // tool in hand waits as it is.
+        private void RunHidden()
+        {
+            // Whatever is held down when the interface is back was pressed before and means nothing.
+            m_NameInputAtStart = false;
+            m_LeftWasDown = true;
+            m_PreviousControls = -1;
+            m_Trail.LetGo();
+            Vector2 viewport = Input.GetWindowSize();
+            bool onScreen = viewport.X > 0 && viewport.Y > 0;
+            m_Camera.Allow(keyboard: onScreen, pointerOnWorld: onScreen && StrategyCamera.IsOverViewport(Input.GetMousePosition(), viewport),
+                           wheel: onScreen, zoomKeys: true);
         }
 
         private void UpdateToolAndHistory(bool active)

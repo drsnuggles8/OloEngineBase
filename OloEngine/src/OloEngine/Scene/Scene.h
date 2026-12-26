@@ -2044,6 +2044,9 @@ namespace OloEngine
             UntilMouseUp // a step has run since the resume
         };
         UIButtonHold m_UIButtonHold = UIButtonHold::None;
+        // No press from before now becomes a click later, and no slider follows the pointer without a
+        // new one: for a resume, and for an interface that goes.
+        void LetGoOfWidgets();
         bool m_UILayoutResolvedThisFrame = false;               // Guard against double ResolveLayout per frame
         glm::vec2 m_RuntimeCameraLastMouse{ 0.0f, 0.0f };       // FPS fly-camera mouse tracking
         SkeletonVisualizationSettings m_SkeletonVisualization;  // Editor skeleton visualization
