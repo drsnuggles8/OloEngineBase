@@ -273,7 +273,9 @@ FALLS = {"FallBack": (1.7, .9), "FallForward": (1.7, 1.6), "FallTumble": (2.4, 1
 # ── The lifts: PlanValley, PlanSummit ────────────────────────────────────────
 
 class Way:
-    """A polyline whose corners are rounded and whose ends are exact. Points are (x, y, z, built)."""
+    """A polyline whose corners are rounded and whose ends are exact. Points are (x, y, z, built).
+    A ramp's slope under the skis (Stance::Slope) is not copied: the game bends the legs for it, which a rigid body here cannot.
+    LiftBoarding.SkisLieAlongARampAndNotLevelInIt checks it."""
 
     def __init__(self, points):
         self.p = np.array(points, float)

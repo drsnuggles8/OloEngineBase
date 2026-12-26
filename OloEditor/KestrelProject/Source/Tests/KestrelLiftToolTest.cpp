@@ -1779,7 +1779,9 @@ namespace Kestrel::Tests
                 }
                 EXPECT_GE(boarded.size(), 20u);
                 EXPECT_GE(left.size(), 20u);
-                EXPECT_EQ(steepest > 0.05f, slope) << "whoever is on the snow has the skis on it: " << steepest;
+                // On the level only a chair's snow ramps climb, up to the deck and down from it (#2332).
+                EXPECT_EQ(steepest > 0.05f, slope || type.contains("chair")) << "whoever is on the snow has the skis on it: " << steepest;
+                EXPECT_TRUE(slope || steepest < 0.42f) << "steeper than the steepest ramp, 1.06 m in 2.45: " << steepest;
                 // A ski is stiff: it bridges the edge of a station's levelled ground.
                 // The ground is drawn in triangles (#2241), and with posts a metre apart the platform's edge
                 // folds sharply. Placed on the bent cells instead, 0.16 m of a ski's middle was under them.

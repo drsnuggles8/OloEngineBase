@@ -1446,7 +1446,7 @@ namespace Kestrel::LiftVisuals
     glm::vec3 Station::NormalAt(const LiftBoarding::Stance& stance, f32 yaw) const
     {
         const f32 c = std::cos(yaw), s = std::sin(yaw);
-        const glm::vec2 rise = Ground.RiseAt({ stance.At.x, stance.At.z }) * (1.0f - stance.Floor);
+        const glm::vec2 rise = Ground.RiseAt({ stance.At.x, stance.At.z }) * (1.0f - stance.Floor) + stance.Slope;
         return glm::normalize(glm::vec3(-(rise.x * c + rise.y * s), 1.0f, -(rise.y * c - rise.x * s)));
     }
 

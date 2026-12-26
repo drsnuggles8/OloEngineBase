@@ -48,7 +48,7 @@ def crib(b: art.Builder, level, tones):
 
 
 def valley(snow: float = 0.0) -> art.Builder:
-    """The drive under a boarded timber hall: guests come in at the side, step up to the deck and leave through the open front."""
+    """The drive under a boarded timber hall: guests come in at the side, up a snow ramp to the deck, and leave through the open front."""
     b = art.Builder(finish=True)
     rng = random.Random(1958)
     z0, z1 = -3.32, 3.32

@@ -753,14 +753,14 @@ namespace Kestrel::GuestCrowd
             const auto leaving = LeavingOf(BuiltLine(world, lift));
             if (const u32 index = place ? place->Index : 0; index < leaving.size())
                 ahead = std::clamp(static_cast<f32>(leaving[index].Pass - known) - kJoinSpare, 0.0f, ahead);
-            // Nobody skis up the steps of a station: then to where it stands before them.
+            // Nobody skis up a station's ramp: then to where it stands before it.
             InQueue there = QueueAt(world, line, lift, place, guest, known + ahead, now);
             while (there.Moment.Place.Floor > 0.0f && ahead > 0.0f)
             {
                 ahead = std::max(ahead - 0.5f, 0.0f);
                 there = QueueAt(world, line, lift, place, guest, known + ahead, now);
             }
-            // On its way up them already: to where that way begins.
+            // On its way up already: to where that way begins.
             if (there.Moment.Place.Floor > 0.0f && there.Index < leaving.size())
                 there = QueueAt(world, line, lift, place, guest, leaving[there.Index].Leave, now);
             return { there, ahead };
