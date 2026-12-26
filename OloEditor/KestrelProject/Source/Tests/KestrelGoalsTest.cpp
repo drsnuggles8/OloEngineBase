@@ -175,7 +175,7 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ kitchen }));
         ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (Clock::Now(*scene) + site->TestDurationSeconds + 59) / 60 * 60));
         EXPECT_EQ(StepOf(*scene), Step::FeedGuests) << "tested and not open";
-        // Closed for the weather before it opens, so that no guest gets a meal in between.
+        // Closed for the weather before it opens, so that the goal is not reached before the check.
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kSetClosures, C::ClosuresCommand{ kitchen, C::Weather }));
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ kitchen }));
         ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (Clock::Now(*scene) / 3'600 + 2) * 3'600));
