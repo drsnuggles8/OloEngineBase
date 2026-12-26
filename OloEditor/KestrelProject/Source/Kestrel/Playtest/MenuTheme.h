@@ -94,8 +94,8 @@ namespace Kestrel::Menu
     // Glacier Instrument, Alpine Enamel, Timber & Brass, Map & Notebook, in KestrelThemeId order.
     [[nodiscard]] std::span<const Theme> Themes();
     // The theme a key names, as KestrelThemePresets.TryParseKey reads it (the HUD reads the same
-    // setting): its Key or its KestrelThemeId name, case-insensitive, around spaces. Glacier
-    // Instrument, the default, for an empty or unknown key.
+    // setting): its Key or its KestrelThemeId name, case-insensitive, around spaces. Alpine
+    // Enamel, the default, for an empty or unknown key.
     [[nodiscard]] const Theme& ThemeFor(std::string_view key);
     // The style of the main menu with its New game and Load pages (#2208): light ink on a dark evening
     // picture, in Jost, whatever theme the player chose. It is not one of the themes: nothing in the

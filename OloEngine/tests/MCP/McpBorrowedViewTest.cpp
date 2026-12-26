@@ -497,7 +497,9 @@ TEST_F(McpStaleGolden, ATargetThatNeverTurnsReadyWritesNone)
     m_Editor.UnreadyUntilPoll = std::numeric_limits<int>::max();
     const auto start = Clock::now();
     ExpectRefused(Call("olo_render_compare_golden", { { "goldenPath", "probe.png" }, { "rebase", true }, { "camera", Pose() } }));
-    EXPECT_LT(Clock::now() - start, 10s);
+    // The wait itself ends after 5 s. The rest is room for a starved thread: beside two
+    // builds the call took 27 s.
+    EXPECT_LT(Clock::now() - start, 60s);
     EXPECT_FLOAT_EQ(m_Editor.Yaw, kUserYaw);
 }
 

@@ -80,7 +80,7 @@ Angles are degrees clockwise from twelve o'clock. A needle turns round the middl
 | `Depth` | the plate's thickness under its lower edge; a pressed button sinks by it |
 | `Hatch` | diagonal strokes in `LineColor`, this far apart; negative slants the other way |
 | `Radial` | the gradient runs from the middle to the edge |
-| `TextureTile` (panels) | the background texture repeats every so many units inside the outline, times the background colour |
+| `TextureTile` (panels) | the background texture repeats every so many units inside the outline, right and down from the middle, times the background colour |
 
 ```csharp
 panel.Outline = (int)UIOutline.Notched;

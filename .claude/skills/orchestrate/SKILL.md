@@ -221,6 +221,31 @@ the exclusions are partial).
   The cap is for the 5-hour usage limit; the build lock already limits concurrent builds. The user
   may change the numbers (`fleet.py` `CAPACITY_CAP`, `MODEL_WEIGHTS`). Note their number here when
   they do.
+- **Feature limit** (the owner's rule, 2026-12-25; not the `CAPACITY` cap above, which counts sessions for
+  the usage limit): at most **six features at a time** may need builds or the graphics card. The next one starts
+  when one of them is merged. Fixes for playtest findings and repairs of our own tools and checks come on
+  top. Spare model time goes into work without builds: designs, reviews, issue plans. `fleet.py` does not
+  count this; you do, before each launch.
+- **Merge rounds** (2026-12-25): approved PRs are merged in two rounds a day, around noon and in the evening,
+  because every merge can force long rebuilds in all other branches. After a round, each branch takes in
+  `master` once, just before its final tests. Outside a round, merge only what unblocks another approved PR or
+  causes no rebuilds. Every merge still needs the owner's word (§0).
+- **Trial merge before each round** (2026-12-25): the PRs of a round are tested together first.
+  1. A few hours before, fix the list, the order and each PR's exact commit. A PR that is not ready waits for the
+     next round.
+  2. Merge them in that order in memory (`git merge-tree --write-tree`, then `git commit-tree`): that shows text
+     conflicts in seconds.
+  3. Settle a conflict in the later PR, never in the trial: once the earlier PR is approved and its commit fixed, the
+     later branch merges it. That PR then cannot go in without the earlier one.
+  4. Check the result out as a detached commit in a built worktree nobody needs, build once, and run the suites that
+     need no graphics card. This replaces no check a PR owes on its own.
+  5. If it is red, take the culprit out and repeat.
+  6. Merge in the same order with unchanged commits. Afterwards `git rev-parse origin/master^{tree}` must equal the
+     trial's tree. If `master` moved in between, the trial is out of date.
+- **Build order** (2026-12-25): the builds of a PR the owner approved for merging go first, with
+  `build-lock.ps1 -Priority`. For any other build, `-Priority` stays the owner's decision, build by build.
+- **First look** (2026-12-25): a change the owner will see or hear gets a first picture, short film or sound to
+  the owner before its full tests. Give that short run a card slot early, and stop the tests of a rejected look.
 - **Order**: a hold (`fleet.py hold <slug> --after-pr N …`) records a start condition that a
   `HANDOVER.md` states in prose. Add one when you read such a condition and the ledger lacks it.
 - **Messages**: `SendMessage` reporting success is not receipt. After each message to a worker, run
@@ -241,6 +266,21 @@ blocked on them:
 Do not repeat an item you already notified about unless it changed. When the user talks to this
 session directly, answer from the last `fleet.py status`. Run it again if the tick is older than
 10 min.
+
+**When a planning session runs beside this one**, each question has one address:
+
+| Session | Handles |
+|---|---|
+| Planning | Ideas, design, what to build next, playtest feedback; shows the owner every picture, film and sound |
+| Orchestrator | Worktrees, builds, tests, the graphics card, PRs, CI, priorities, other machines; asks the owner about every merge |
+
+- Workers send Planning only finished pictures, films, sounds and design questions, and tell you that they are
+  ready. Status, times, delays and problems go to you only. Say so in each new handover.
+- Planning passes the owner's answer about a look to the worker and to you, at once if it is a no. That is not
+  a merge approval: you ask for that yourself.
+- When the owner asks the wrong session, that session answers or passes the question on. The owner never
+  repeats anything.
+- A fresh, short-lived session plays the player stories and reports to you.
 
 ## 5. Conventions the fleet runs on
 

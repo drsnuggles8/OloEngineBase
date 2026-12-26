@@ -214,6 +214,14 @@ Code: `Assets/Scripts/Source/Finance/` (`FinancePanel.cs`, and `FinanceText.cs` 
 
 A placed building is tested and opened with buttons on its own panel, as a lift is. A restaurant or hut also says how far guests walk to it, or why none come: no station or piste end is within reach, the nearest one is closed, no open run or lift leads there or home again, or another open restaurant or hut already serves it. The build tool says so before the player pays.
 
+<a id="d-34"></a>
+
+### D-34
+
+**Disposition:** Accepted (owner decision, 2026-12-25), delivered by [#2293](https://github.com/drsnuggles8/OloEngineBase/issues/2293).
+
+**No limit on guests by lift capacity.** How many guests come depends on what guests tell others, on what the resort offers and on price, never on what the lifts can carry. A very good resort can attract more guests than it can serve. Overload makes bad days, and bad days bring fewer guests later. The game shows which lift is the bottleneck.
+
 ## Validation and acceptance (proposed test focus)
 
 Test liquidity versus profit, shared income, seasonal stress, debt, assistance and repeated distress; verify ledger conservation and no refund/transfer arbitrage.

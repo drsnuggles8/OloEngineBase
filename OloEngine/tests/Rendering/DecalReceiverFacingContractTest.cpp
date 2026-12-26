@@ -10,6 +10,8 @@
 
 #include "OloEnginePCH.h"
 
+#include "OloEngine/Renderer/PlantEntityID.h"
+
 #include <gtest/gtest.h>
 
 #include <glm/glm.hpp>
@@ -18,6 +20,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -269,6 +272,34 @@ namespace OloEngine::Tests
             EXPECT_EQ(Count(ReadText(path), "oloDecalCoversReceiver(dpdx, dpdy, worldPos, u_InverseDecalTransform, u_DecalParams.y)"), 1u)
                 << shader << " must test its receiver exactly once";
         }
+    }
+
+    // A transparent decal asks whose pixel it paints before it judges the pixel's direction, which means
+    // nothing in a crown or in a quad that spans a crown and the ground (#2282). The plants' ID
+    // is the C++ side's, and the selection outline reads it back.
+    TEST(DecalReceiverFacing, ATransparentDecalAsksWhosePixelItIsFirst)
+    {
+        for (const i32 id : { -1, 0, 1, 1048574, std::numeric_limits<i32>::max(), std::numeric_limits<i32>::min() })
+            EXPECT_EQ(PlantEntityID(PlantEntityID(id)), id);
+        const auto textOf = [](std::string_view shader)
+        {
+            const fs::path path = FindShader(shader);
+            EXPECT_FALSE(path.empty()) << shader;
+            return path.empty() ? std::string{} : ReadText(path);
+        };
+        EXPECT_EQ(Count(textOf("include/DecalReceiverEntity.glsl"), "entity != -2 - u_DecalReceiver.y"), 1u);
+        EXPECT_EQ(Count(textOf("JumpFlood_Init.glsl"), "isSelected(entityID) || isSelected(-2 - entityID)"), 1u);
+        for (const std::string_view shader : { "Decal.glsl", "Decal_OIT.glsl" })
+        {
+            const std::string text = textOf(shader);
+            const sizet asks = text.find("if (!oloDecalPaintsEntity(entity))"), judges = text.find("else if (!oloDecalCoversReceiver(");
+            ASSERT_NE(asks, std::string::npos) << shader;
+            ASSERT_NE(judges, std::string::npos) << shader << " judges the direction of a pixel beside a plant";
+            EXPECT_LT(asks, judges) << shader;
+            EXPECT_EQ(Count(text, "besidePlants = oloDecalBesidePlants(entity, entityPixel);"), 1u) << shader;
+        }
+        for (const std::string_view shader : { "Foliage_Instance.glsl", "Foliage_Impostor.glsl" })
+            EXPECT_EQ(Count(textOf(shader), "o_EntityID = instances[0].EntityID;"), 1u) << shader << " leaves the entity ID undefined";
     }
 
     // texture() takes its mip level from the UVs of a quad's four lanes. A lane that a

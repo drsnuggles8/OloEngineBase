@@ -19,6 +19,7 @@
 #include "OloEnginePCH.h"
 
 #include "RendererAttachedTest.h"
+#include "RenderPropertyTest.h"
 #include "TestRenderBackend.h"
 #include "../../TestTempDir.h"
 
@@ -28,6 +29,7 @@
 #include "OloEngine/Renderer/RenderGraph.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Renderer/ResourceHandle.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -54,7 +56,11 @@ namespace OloEngine::Tests
         namespace fs = std::filesystem;
 
         constexpr u32 kSize = 256;
-        constexpr u32 kFramesPerCapture = 6;
+        // The scene is still, with no TAA and no auto exposure: every capture here read back
+        // the same bytes after its first frame as after its sixth on lavapipe, in every
+        // path. Two leaves a frame of margin; six cost the software Vulkan job three times
+        // as much (lavapipe-scene-cost-is-cpu-geometry-and-settle-frames.md).
+        constexpr u32 kFramesPerCapture = 2;
         constexpr f32 kWorldSize = 64.0f;
         constexpr f32 kHeightScale = 12.0f;
         constexpr u32 kHeightmapSize = 65;
@@ -158,8 +164,8 @@ namespace OloEngine::Tests
             light.m_Intensity = 2.0f;
             light.m_CastShadows = false;
 
-            Entity ground = GetScene().CreateEntity("Terrain");
-            auto& terrain = ground.AddComponent<TerrainComponent>();
+            m_Ground = GetScene().CreateEntity("Terrain");
+            auto& terrain = m_Ground.AddComponent<TerrainComponent>();
             terrain.m_HeightmapPath = heightmap.generic_string();
             terrain.m_WorldSizeX = kWorldSize;
             terrain.m_WorldSizeZ = kWorldSize;
@@ -178,12 +184,31 @@ namespace OloEngine::Tests
             WriteEvidence(TestRenderBackend::EvidenceName(feature) + PathName(GetParam()) + "_Top", out);
         }
 
+        // The pixel over a place on the flat ground, rows bottom-up.
+        static glm::ivec2 PixelOver(f32 x, f32 z)
+        {
+            const f32 metresPerPixel = 2.0f * 80.0f * std::tan(glm::radians(22.5f)) / static_cast<f32>(kSize);
+            return { static_cast<i32>(std::lround(kSize * 0.5f + (x - kWorldSize * 0.5f) / metresPerPixel)),
+                     static_cast<i32>(kSize) - 1 - static_cast<i32>(std::lround(kSize * 0.5f + (z - kWorldSize * 0.5f) / metresPerPixel)) };
+        }
+
+        // The entity IDs of the last frame's picture, which picking and the selection outline read.
+        static void ReadEntityIDs(std::vector<i32>& out)
+        {
+            const Ref<Framebuffer> scene = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::SceneColor);
+            ASSERT_TRUE(scene);
+            ASSERT_EQ(scene->GetSpecification().Width, kSize);
+            ASSERT_EQ(scene->GetSpecification().Height, kSize);
+            out.assign(static_cast<sizet>(kSize) * kSize, -2);
+            ReadbackR32Int(scene->GetColorAttachmentHandle(1), kSize, kSize, out);
+        }
+
         // Linear mean colour of a few pixels over a place on the flat ground.
         static glm::vec3 Over(const std::vector<u8>& frame, f32 x, f32 z)
         {
-            const f32 metresPerPixel = 2.0f * 80.0f * std::tan(glm::radians(22.5f)) / static_cast<f32>(kSize);
-            const auto px = static_cast<i32>(std::lround(kSize * 0.5f + (x - kWorldSize * 0.5f) / metresPerPixel));
-            const auto py = static_cast<i32>(kSize) - 1 - static_cast<i32>(std::lround(kSize * 0.5f + (z - kWorldSize * 0.5f) / metresPerPixel));
+            const glm::ivec2 centre = PixelOver(x, z);
+            const i32 px = centre.x;
+            const i32 py = centre.y;
             glm::vec3 sum(0.0f);
             for (i32 dy = -1; dy <= 1; ++dy)
                 for (i32 dx = -1; dx <= 1; ++dx)
@@ -238,7 +263,44 @@ namespace OloEngine::Tests
         }
 
         Entity m_Sun;
+        Entity m_Ground;
     };
+
+    // A mark wrote its own ID, so a click on a marked piste selected an entity nobody made (#2244).
+    TEST_P(GroundMarkEvidence, APixelUnderAMarkStillBelongsToTheTerrain)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const auto at = [](const std::vector<i32>& ids, f32 x, f32 z)
+        {
+            const glm::ivec2 pixel = PixelOver(x, z);
+            return ids[static_cast<sizet>(pixel.y) * kSize + static_cast<sizet>(pixel.x)];
+        };
+        const auto idOf = [](Entity entity)
+        { return static_cast<i32>(std::to_underlying(static_cast<entt::entity>(entity))); };
+
+        const UUID band;
+        ASSERT_NO_FATAL_FAILURE(PlaceBand(band, 1));
+        std::vector<u8> frame;
+        std::vector<i32> ids;
+        ASSERT_NO_FATAL_FAILURE(Capture(frame, "GroundMark"));
+        ASSERT_NO_FATAL_FAILURE(ReadEntityIDs(ids));
+        ASSERT_LT(Over(frame, 26.0f, kBandZ).g, 0.6f * Over(frame, 26.0f, kBandZ + 12.0f).g)
+            << "the red dye is not on the green ground, so the ID means nothing";
+        EXPECT_EQ(at(ids, 26.0f, kBandZ + 12.0f), idOf(m_Ground)) << "control: the ground beside the mark";
+        EXPECT_EQ(at(ids, 26.0f, kBandZ), idOf(m_Ground));
+
+        // A decal somebody placed stays an object that can be picked.
+        GetScene().ScriptDestroyEntity(band);
+        Entity ordinary = GetScene().CreateEntity("Decal");
+        ordinary.GetComponent<TransformComponent>().Translation = { 26.0f, 1.0f, kBandZ };
+        auto& decal = ordinary.AddComponent<DecalComponent>();
+        decal.m_Size = { 8.0f, 8.0f, 8.0f };
+        decal.m_FadeDistance = 0.0f;
+        decal.m_Transparent = true;
+        ASSERT_NO_FATAL_FAILURE(Capture(frame, "GroundMarkOrdinary"));
+        ASSERT_NO_FATAL_FAILURE(ReadEntityIDs(ids));
+        EXPECT_EQ(at(ids, 26.0f, kBandZ), idOf(ordinary));
+    }
 
     // A block of 3 m on the line along the band's edge, as somebody in a lift's queue. Its top faces up
     // as the ground does and lies inside the mark's box, so the direction of a face cannot tell them apart.

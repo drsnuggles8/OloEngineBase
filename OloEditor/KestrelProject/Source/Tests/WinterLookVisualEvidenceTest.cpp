@@ -57,7 +57,7 @@ namespace Kestrel::Tests
         {
             const YAML::Node source = YAML::LoadFile((ProjectDirectory() / "Assets/Scenes/KestrelStart.olo").string());
             YAML::Node world;
-            for (const char* key : { "Scene", "Version", "GameModule", "PostProcessSettings", "SnowSettings" })
+            for (const char* key : { "Scene", "Version", "GameModule", "FogSettings", "PostProcessSettings", "SnowSettings" })
                 world[key] = source[key];
             YAML::Node kept(YAML::NodeType::Sequence);
             for (const auto& entity : source["Entities"])

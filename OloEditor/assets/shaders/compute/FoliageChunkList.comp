@@ -1,0 +1,42 @@
+#version 450 core
+
+// Pass 2 of the foliage cull: the visible chunks, in table order, and how many work groups the
+// two per-plant passes need. ONE work group: each lane owns a contiguous range of chunks.
+
+layout(local_size_x = 256) in;
+#define OLO_PREFIX_SUM_GROUP_SIZE 256
+#include "../include/PrefixSum.glsl"
+#include "../include/FoliageCullCommon.glsl"
+#include "../include/GPUReadbackStats.glsl"
+
+void main()
+{
+    uint perLane = (s_ChunkCount - 1u) / gl_WorkGroupSize.x + 1u;
+    uint first = min(gl_LocalInvocationIndex * perLane, s_ChunkCount);
+    uint end = min(first + perLane, s_ChunkCount);
+    uint visible = 0u;
+    for (uint chunk = first; chunk < end; ++chunk)
+        visible += s_Tail[s_FlagOffset + chunk];
+
+    uint total;
+    uint slot = OloPrefixSumExclusive(visible, total);
+    for (uint chunk = first; chunk < end; ++chunk)
+    {
+        if (s_Tail[s_FlagOffset + chunk] == 0u)
+            continue;
+        s_Tail[s_ListOffset + slot] = chunk;
+        ++slot;
+    }
+
+    if (gl_LocalInvocationIndex == 0u)
+    {
+        s_VisibleChunks = total;
+        s_PlantDispatch = uvec4(min(total, kPlantDispatchWidth), (total + kPlantDispatchWidth - 1u) / kPlantDispatchWidth, 1u, 0u);
+        if (s_EmitStats != 0u)
+        {
+            oloStatAdd(OLO_STAT_FoliageCullGenerated, t_Reserved[0].x); // plants, without the rows a clearing left empty
+            oloStatAdd(OLO_STAT_FoliageCullGroupsTested, s_ChunkCount);
+            oloStatAdd(OLO_STAT_FoliageCullGroupsVisible, total);
+        }
+    }
+}

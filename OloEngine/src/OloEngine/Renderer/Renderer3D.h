@@ -61,6 +61,7 @@
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Renderer/RenderView.h"
 #include "OloEngine/Renderer/RendererMemoryBudget.h"
+#include "OloEngine/Renderer/TerrainFormBindings.h"
 #include "OloEngine/Renderer/TerrainVTBindings.h"
 #include "OloEngine/Renderer/Texture2DArray.h"
 #include "OloEngine/Renderer/Texture3D.h"
@@ -736,7 +737,7 @@ namespace OloEngine
         // the frame clock alone.
         static void ResetSceneState();
         // Whether any pass on any view still holds a world cache
-        // (RenderGraphNode::HoldsWorldCache). False right after ResetSceneState.
+        // (RenderGraphNode::HoldsWorldCache), or MountainShadeMap does. False right after ResetSceneState.
         [[nodiscard]] static bool HoldsWorldCache();
         static void ResetGPUScene();
         [[nodiscard]] static const GPUSceneFrameStats& GetGPUSceneStats();
@@ -932,7 +933,9 @@ namespace OloEngine
             const TerrainVTBindings& virtualTexture = {},
             // The terrain's macro map (issue #1721); null for a terrain
             // without one. The caller sets TerrainUBO::MacroParams to match.
-            RHI::ResourceHandle macroMapID = {});
+            RHI::ResourceHandle macroMapID = {},
+            // The terrain's form (issue #2173), with TerrainUBO::ReliefParams and OpenGround.
+            const TerrainFormBindings& form = {});
 
         static CommandPacket* DrawVoxelMesh(
             RHI::ResourceHandle vaoID, u32 indexCount,
@@ -1501,6 +1504,9 @@ namespace OloEngine
         // level at the frame boundary, ahead of the deformation pass that has to
         // write to whichever mesh the renderer will draw (#1227).
         [[nodiscard]] static const LODViewParams& GetLODViewParams();
+        // How many pixels something one metre tall covers one metre in front of the culling
+        // camera. 0 for an orthographic view, where that does not depend on the distance.
+        [[nodiscard]] static f32 GetCullPixelScale();
         [[nodiscard]] static f32 GetCullNearClip();
         [[nodiscard]] static f32 GetCullFarClip();
         // Render-origin-relative forms, for the GPU cull dispatches (which read
@@ -2050,6 +2056,20 @@ namespace OloEngine
         {
             s_Data.Scene.FogLightLevel = std::isfinite(level) ? std::clamp(level, 0.0f, 1.0f) : 1.0f;
         }
+        // How low the sun stands, for the haze; see RendererSceneState::FogLowSun.
+        static void SetFogLowSun(f32 share)
+        {
+            s_Data.Scene.FogLowSun = std::isfinite(share) ? std::clamp(share, 0.0f, 1.0f) : 0.0f;
+        }
+        // How much of FogSettings::AirShare the weather leaves; see RendererSceneState::FogAirLeft.
+        static void SetFogAirLeft(f32 share)
+        {
+            s_Data.Scene.FogAirLeft = std::isfinite(share) ? std::clamp(share, 0.0f, 1.0f) : 1.0f;
+        }
+        [[nodiscard]] static f32 GetFogAirLeft()
+        {
+            return s_Data.Scene.FogAirLeft;
+        }
         [[nodiscard]] static f32 GetFogLightLevel()
         {
             return s_Data.Scene.FogLightLevel;
@@ -2111,6 +2131,9 @@ namespace OloEngine
         // The one entity a transparent decal covers. For a decal that belongs to its ground: the
         // projection box reaches up through everybody who stands there.
         static void SetDecalReceiver(CommandPacket* packet, i32 receiverEntityID);
+        // Leaves out the plants of this terrain, whose crowns stand in the box (#2282). Everything
+        // else stays covered unless the decal has a receiver.
+        static void SetDecalLeavesOutPlants(CommandPacket* packet, i32 terrainEntityID);
 
         // Extended decal rendering — mode picks the G-Buffer channel (0=Albedo,
         // 1=Normal, 2=RMA) and the corresponding shader variant. Pass the matching
@@ -2162,6 +2185,8 @@ namespace OloEngine
             f32 Radius = 1.0f;
             glm::vec3 Center{ 0.0f, 0.5f, 0.0f }; // of the baked box, in the mesh's unit-height space
             f32 ParallaxScale = 0.5f;
+            f32 HalfWidth = 0.0f;  // the plant's, as a share of Radius (#2093); 0 = draw the whole card
+            bool FarLevel = false; // one picture a pixel while the card is small on the screen (#2093)
         };
 
         // The layer's LEAF MATERIAL (issue #1234) — the per-layer half of the
@@ -2207,6 +2232,29 @@ namespace OloEngine
             }
         };
 
+        // Which rung of a foliage layer's ladder a draw is, and where the rungs hand over
+        // (issues #1233, #2093). The bands are the same on every draw of a layer, so
+        // the draws split its pixels between them.
+        struct FoliageLadder
+        {
+            f32 Level = 0.0f; // FoliageLod: 0 = card or impostor, 1 = near mesh, 2 = middle mesh
+            f32 MiddleStart = 0.0f;
+            f32 MiddleEnd = 0.0f; // 0 = no middle mesh
+            f32 MeshStart = 0.0f;
+            f32 MeshEnd = 0.0f; // 0 = no mesh
+            // The far card's normal lane (#1533, FoliageLod::CardNormalLane): 0 for
+            // a legacy card, whose +Y normal and instance yaw are untouched;
+            // otherwise the card is the layer mesh's bake, faced to the eye.
+            f32 CardNormalLane = 0.0f;
+            // How far away a plant one metre tall is still drawn, in metres (#2093); 0 = no limit.
+            f32 ScreenReach = 0.0f;
+
+            [[nodiscard]] bool IsMesh() const noexcept
+            {
+                return Level > 0.5f;
+            }
+        };
+
         // Foliage rendering. This function owns submission as well as packet
         // allocation so the two operations cannot select different streams.
         static void DrawFoliageLayer(
@@ -2228,12 +2276,8 @@ namespace OloEngine
             // The layer's leaf material (issue #1234). Not defaulted, for the
             // same reason `impostor` is not.
             const FoliageLeafMaterial& leaf,
-            // Authored plant mesh (issue #1233): this draw is the layer's real
-            // geometry rather than its flat card, and both carry the SAME
-            // hand-over band so the two partition the pixels between them.
-            bool isAuthoredMesh = false,
-            f32 meshHandoverStart = 0.0f,
-            f32 meshHandoverEnd = 0.0f,
+            // Not defaulted, for the same reason.
+            const FoliageLadder& ladder,
             const glm::vec4& windWeights = glm::vec4(0.0f),
             // The layer's answer to the interaction field (issue #1238).
             // Defaulted to 1 rather than 0 because the feature's off switch is
@@ -2258,11 +2302,8 @@ namespace OloEngine
             // keeps the pre-#1237 ladder.
             const glm::vec4& lodTransition0 = glm::vec4(0.0f, 30.0f, 80.0f, 0.25f),
             const glm::vec4& lodTransition1 = glm::vec4(0.15f, 2.0f, 0.0f, 0.0f),
-            // The far card's normal lane (#1533, FoliageLod::CardNormalLane): 0 for
-            // a legacy card, whose +Y normal and instance yaw are untouched;
-            // otherwise the card is the layer mesh's bake, faced to the eye.
-            f32 cardNormalLane = 0.0f, RHI::ResourceHandle plantParent = {}, RHI::ResourceHandle plantTable = {},
-            // First plant row of a direct draw; an indirect draw reads its own.
+            RHI::ResourceHandle plantParent = {}, RHI::ResourceHandle plantTable = {},
+            // First plant ref of a direct draw; an indirect draw reads its own.
             u32 firstInstance = 0);
 
         // Water rendering parameters (grouped to avoid 25+ parameter function)
@@ -2327,6 +2368,14 @@ namespace OloEngine
         static void SetWindPaused(bool paused)
         {
             s_Data.WindPaused = paused;
+        }
+
+        // Clouds, their shadows, drifting fog, precipitation, the snow cover, and wakes, foam and
+        // spray stand still in the frames submitted from now on; the camera may still move
+        // through them (#2281).
+        static void SetWeatherPaused(bool paused)
+        {
+            s_Data.WeatherPaused = paused;
         }
 
         static WindSettings& GetWindSettings()
@@ -2804,6 +2853,9 @@ namespace OloEngine
             AssetHandle ShaderHandle = 0;
             u16 MaterialDataIndex = INVALID_MATERIAL_DATA_INDEX;
             u16 RenderStateIndex = INVALID_RENDER_STATE_INDEX;
+            // For a mesh whose transform mirrors it (MirrorsWinding). The same index as
+            // above for a material that is not culled.
+            u16 MirroredRenderStateIndex = INVALID_RENDER_STATE_INDEX;
             u32 MaterialID = 0;
             bool Blended = false;
             bool DebugDraw = false;
@@ -3173,6 +3225,13 @@ namespace OloEngine
             // colour is authored for daylight; TimeOfDaySystem::Apply darkens
             // it at night through Ephemeris::FogLightFactor. 1 without a clock.
             f32 FogLightLevel = 1.0f;
+            // Share of FogSettings::LowSunDensity in force, 0 while the sun is high and 1
+            // while it is low or down (Ephemeris::LowSunShare). 0 without a clock.
+            f32 FogLowSun = 0.0f;
+            // Part of FogSettings::AirShare in force. The share is a clear day's: weather adds
+            // drops and flakes, not air, so in thicker haze the same air is a smaller part
+            // (WeatherSystem::CleanAirLeft). 1 without a weather director.
+            f32 FogAirLeft = 1.0f;
             // The scene rewrote the environment's textures in place this frame
             // (a time-of-day sky's live sky and IBL blend, issue #1993): same
             // handles, new content, so the environment record does not change
@@ -3279,6 +3338,7 @@ namespace OloEngine
             // Renderer3DLifecycle's Init/Shutdown reset them and a renderer
             // re-init in one process cannot leak a stale sample.
             f32 FogPrevTimeSeconds = 0.0f;
+            f32 MountainShadePrevTimeSeconds = 0.0f;
             f32 WindPrevTimeSeconds = 0.0f;
             f32 FogTime = 0.0f;
             // Previous Time::GetTime() sample for the wake field's dt — the same
@@ -3812,6 +3872,7 @@ namespace OloEngine
             Ref<UniformBuffer> UnderwaterFogBuffer;
             // The editor's wind pause toggle: the user's, not the scene's.
             bool WindPaused = false;
+            bool WeatherPaused = false;
 
             // Skin profile identity table (issue #1231).
             SkinProfileTable SkinProfiles;

@@ -1,0 +1,19 @@
+# KESTREL's ambience beds (#1756). OloEditor/KestrelProject/docs/experience/resort-sound.md says what drives each one.
+#
+# Every bed is one looping mono clip and at most one voice. To replace a generated clip with a
+# recording, put the file under Audio/, register it in Credits/Credits.yaml and name it here; all
+# generated clips are at -23 dB RMS, so level a recording to that and the gains keep their meaning.
+#
+# GainDb is the bed's level when it is full. Attack and Release are seconds to 63 % of a change.
+# LiftMotor is the quickest: it is how a lift's start or stop is heard within a tenth of a second.
+Beds:
+  - {Name: Wind, Clip: Audio/Beds/Wind.wav, GainDb: -4, AttackSeconds: 0.8, ReleaseSeconds: 1.2, Priority: 0.45}
+  - {Name: Gusts, Clip: Audio/Beds/Gusts.wav, GainDb: -6, AttackSeconds: 1.0, ReleaseSeconds: 1.5, Priority: 0.35}
+  - {Name: Snowfall, Clip: Audio/Beds/Snowfall.wav, GainDb: -20, AttackSeconds: 1.0, ReleaseSeconds: 1.5, Priority: 0.3}
+  - {Name: Rain, Clip: Audio/Beds/Rain.wav, GainDb: -8, AttackSeconds: 1.0, ReleaseSeconds: 1.5, Priority: 0.35}
+  - {Name: Crowd, Clip: Audio/Beds/Crowd.wav, GainDb: -5, AttackSeconds: 0.5, ReleaseSeconds: 0.8, Priority: 0.45}
+  - {Name: Skis, Clip: Audio/Beds/Skis.wav, GainDb: -9, AttackSeconds: 0.4, ReleaseSeconds: 0.7, Priority: 0.4}
+  - {Name: LiftMotor, Clip: Audio/Beds/LiftMotor.wav, GainDb: -5, AttackSeconds: 0.05, ReleaseSeconds: 0.05, Priority: 0.45}
+  - {Name: LiftSheaves, Clip: Audio/Beds/LiftSheaves.wav, GainDb: -8, AttackSeconds: 0.2, ReleaseSeconds: 0.25, Priority: 0.4}
+  - {Name: LiftClatter, Clip: Audio/Beds/LiftClatter.wav, GainDb: -7, AttackSeconds: 0.2, ReleaseSeconds: 0.25, Priority: 0.4}
+  - {Name: Groomer, Clip: Audio/Beds/Groomer.wav, GainDb: -6, AttackSeconds: 0.8, ReleaseSeconds: 1.5, Priority: 0.4}

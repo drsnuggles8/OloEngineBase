@@ -19,6 +19,7 @@ to be, with three reference assets and the budgets' reasons, in the
 | slope sheets | `Tools/ArtPipeline/kestrel_slope_sheets.py`, `build_slope_sheets.py` → the same folder | TrimSlope, TrimSigns, TrimBoards, TrimProps, TrimMachine; importing the module adds them to `TRIMS` and the library |
 | UI materials, fonts | `Tools/ArtPipeline/build_ui_textures.py`, `build_fonts.py` → `Assets/Materials/UI/`, `OloEditor/assets/fonts/` | what the HUD themes are made of and lettered in ([kestrel-game-ui.md](kestrel-game-ui.md#style-and-layout)) |
 | part kits | `kestrel_alpine_kit.py`, `kestrel_lift_kit.py`, `kestrel_ski_kit.py` | walls, roofs, joinery, snow; towers, sheaves, bullwheels, chairs; skis, bindings, poles |
+| vehicles | `kestrel_shell.py`, `kestrel_vehicle_kit.py`, `kestrel_load_kit.py`, `kestrel_vehicle_sheets.py`, `build_vehicle_sheets.py` | smooth bodies cut into panels, with exact normals; wheels, lamps, glass, seats, snow; boards, barrels, crates, churns, sacks, chains; paints that share one mesh ([Vehicles/README.md](../../OloEditor/KestrelProject/Assets/Models/Vehicles/README.md)) |
 | more kits | `kestrel_village_kit.py`, `kestrel_station_kit.py`, `kestrel_slope_kit.py`, `kestrel_machine_kit.py`, `kestrel_prop_kit.py` | village buildings; lift halls, drives, tension gear; poles, planks, signs, flags, snow on the ground; valves and hoses; canvas, porcelain, horns |
 | import settings | `<map>.png.oloimport`, `<model>.gltf.oloimport` | BC7/BC5 and colour space per map; auto-LOD settings per model |
 | validate | `OloEngine/src/OloEngine/Asset/Validation/` | `AssetValidation::Validate` against `Tools/ArtPipeline/ArtPipeline.yaml` |
@@ -87,7 +88,7 @@ to be, with three reference assets and the budgets' reasons, in the
    `Kestrel-Tests --gtest_filter=KestrelPisteSignsEvidence.*` with `OLO_KESTREL_SIGNS=vulkan` or `gl`, into
    `OloEditor/assets/tests/visual/signs/`. `OLO_KESTREL_SIGNS_COST=1` measures a
    thousand markers and 60 signposts instead, with and without all work for signs.
-5. Register the new models, the pictures they name and the library maps, or a packed game finds the pictures only on the PC that packed it. A new file's handle comes from its path, so two branches give it the same one.
+5. Register the new models, the pictures they name, the library maps and the maps of the start valley, or a packed game finds the pictures only on the PC that packed it. A new file's handle comes from its path, so two branches give it the same one.
    Git cannot merge the registry: take one side and join the other with `--merge`.
 
    ```powershell
@@ -155,6 +156,11 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | Building | 80,000 | 1024 | 24 MiB | 3 | 0.3–32 m | BaseCentre |
 | Prop | 16,000 | 1024 | 8 MiB | 3 | 0.2–6 m | BaseCentre |
 | SmallProp | 2,500 | 1024 | 8 MiB | 2 | 0.2–6 m | BaseCentre |
+| Car | 36,000 | 1024 | 8 MiB | 3 | 1.2–2 m | BaseCentre |
+| HeavyVehicle | 60,000 | 1024 | 8 MiB | 3 | 1.6–3.4 m | BaseCentre |
+| VehicleDoor | 1,500 | 1024 | 8 MiB | 1 | 0.8–2.2 m | BaseAnchor |
+| VehicleLoad | 8,000 | 1024 | 8 MiB | 2 | 0.2–2.2 m | BaseAnchor |
+| Wheel | 8,500 | 1024 | 8 MiB | 2 | 0.2–0.8 m | BaseAnchor |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 | AnchoredProp | 15,000 | 1024 | 8 MiB | 2 | 0.8–6 m | BaseAnchor |
 | Stake | 80 | 1024 | 8 MiB | 1 | 0.8–3 m | BaseAnchor |
@@ -173,7 +179,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 A `Prop`'s pivot is the middle of all of it, snow and all. Where the pivot has to be the place it stands (a signpost, a flag, a
 pair of skis in the snow), the part is an `AnchoredProp`; a `Mast` is the same for what is tall and let 1.3 m into the ground.
 
-Library maps have limits of their own: no map larger than 2048, 240 MiB for the whole folder (229 MiB on 2026-12-23).
+Library maps have limits of their own: no map larger than 2048, 270 MiB for the whole folder (255 MiB on 2026-12-24).
 Every library map must be in `AssetRegistry.oar`: the packed game finds a map by its asset handle and loads each handle
 once, so a second building with the same materials costs no texture memory. In a run from loose files (the editor, the
 test binary), models that name one file also share its texture (`Texture2D::CreateShared`), but the maps are uncompressed
@@ -237,7 +243,8 @@ the two cannot disagree:
 - `PerAssetRoots: [Models/]`: below it, no catch-all vouches for a file. Each asset folder (or
   file) has its own entry, so a downloaded model dropped into a new folder fails both checks
   until someone registers it under its real licence.
-- `PerFileRoots: [Materials/]`: the material library is one flat folder of shared maps, so a
+- `PerFileRoots: [Audio/, Materials/]`: a sound is registered file by file, so a downloaded
+  recording fails the check until it is. The material library is one flat folder of shared maps, so a
   folder entry would vouch for any texture dropped into it. Every file there has an entry naming
   it, so a new library map from `build_materials.py` needs its entry in the same commit (the hook
   fails the commit until it has one).

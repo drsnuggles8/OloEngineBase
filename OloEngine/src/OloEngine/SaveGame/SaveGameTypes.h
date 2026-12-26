@@ -87,7 +87,11 @@ namespace OloEngine
     //     and counted icons. An older save would also bring back the precipitation lens
     //     effects its scene now turns off.
     // v67 (#2166): FoliageLayer::FaceDownhill and FollowsForest.
-    static constexpr u32 kSaveGameFormatVersion = 67;
+    // v68 (#2193): the quest journal's item counts, stats, player class and
+    //     faction, LocalizedTextComponent and AudioSoundGraphComponent.
+    // v70 (#2092, #2093): FoliageLayer middle mesh, tree kinds, forest edge width and least height on the screen
+    //     (69 belongs to an open branch, #2190).
+    static constexpr u32 kSaveGameFormatVersion = 70;
     static constexpr u32 kSaveGameHeaderSize = 128;
 
     // Compression flags (stored in Header.Flags)

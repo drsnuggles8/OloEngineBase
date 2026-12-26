@@ -25,8 +25,8 @@
 // to keep the committed PNGs churn-free on normal runs. The cheap CPU math
 // contracts (offset bounds, pattern range, depth fade) live in WaterRenderingTest.cpp.
 //
-// Runs in the normal suite and SKIPs cleanly (not fails) when no GL 4.6 context
-// exists — same RendererAttachedTest mechanism as WaterVisualEvidenceTest.
+// Runs in the normal suite and in the --olo-rhi=vulkan process, and SKIPs cleanly
+// (not fails) when no GL 4.6 context exists — same RendererAttachedTest mechanism as WaterVisualEvidenceTest.
 //
 // Classification: L8 / integration (full GL pipeline + RGBA8 readback + PNG).
 // =============================================================================
@@ -36,6 +36,7 @@
 
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
+#include "TestRenderBackend.h"
 
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
@@ -149,6 +150,11 @@ namespace OloEngine::Tests
     class UnderwaterCausticsVisualTest : public RendererAttachedTest
     {
       protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
         Entity m_Ocean;
         Entity m_Sun;
 
@@ -266,7 +272,7 @@ namespace OloEngine::Tests
                 const fs::path dir = fs::path("assets") / "tests" / "visual";
                 std::error_code ec;
                 fs::create_directories(dir, ec);
-                const std::string path = (dir / ("UnderwaterFx_" + poseName + ".png")).string();
+                const std::string path = (dir / (std::string("UnderwaterFx_") + (TestRenderBackend::IsVulkanProcess() ? "Vulkan_" : "") + poseName + ".png")).string();
                 ::stbi_write_png(path.c_str(), static_cast<int>(kWidth), static_cast<int>(kHeight), 4,
                                  outPixels.data(), static_cast<int>(kWidth) * 4);
             }

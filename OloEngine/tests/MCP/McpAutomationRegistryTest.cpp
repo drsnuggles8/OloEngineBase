@@ -32,7 +32,18 @@
 #include "MCP/McpExposure.h"
 #include "MCP/McpServer.h"
 #include "MCP/McpTools.h"
+#include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameWorld.h"
+#include "OloEngine/Project/Project.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/Scene.h"
+#include "ProjectIsolation.h"
+#include "TestTempDir.h"
 
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <set>
 #include <stdexcept>
@@ -178,6 +189,72 @@ TEST(McpAutomationRegistry, TheProductionCommandSurfaceRegistersAndRunsWithNoSer
     ASSERT_TRUE(outcome.Result.StructuredContent.is_object()) << outcome.Result.Content.dump(2);
     EXPECT_EQ(outcome.Result.StructuredContent["hasActiveScene"], false);
     EXPECT_EQ(outcome.Result.StructuredContent["isPlaying"], false);
+}
+
+// What a caller needs to turn an absolute position into a transform it can write:
+// film.py live placed its camera without the origin and recorded the wrong place.
+TEST(McpAutomationRegistry, TheSceneSummaryReportsTheFloatingOriginAfterARebase)
+{
+    AutomationRegistry registry;
+    OloEngine::MCP::RegisterBuiltinCommands(registry);
+
+    auto scene = OloEngine::Scene::Create();
+    OloEngine::Entity post = scene->CreateEntity("Post");
+    post.GetComponent<OloEngine::TransformComponent>().Translation = { 5000.0f, 10.0f, -200.0f };
+    scene->RebaseOrigin({ -4096.0f, 0.0f, 0.0f });
+
+    EditorMcpContext context;
+    context.GetActiveScene = [scene]()
+    { return scene; };
+    HeadlessHost host(std::move(context));
+    const AutomationInvocation outcome = registry.Invoke(host, "olo_scene_summary", Json::object());
+    ASSERT_TRUE(outcome.Ran()) << outcome.Message;
+    const auto& origin = outcome.Result.StructuredContent.at("worldOrigin");
+    const glm::vec3 stored = post.GetComponent<OloEngine::TransformComponent>().Translation;
+    EXPECT_NEAR(stored.x + origin.at(0).get<f32>(), 5000.0f, 1.0e-3f);
+    EXPECT_NEAR(stored.x, 904.0f, 1.0e-3f) << "the rebase moved the stored transform";
+}
+
+TEST(McpAutomationRegistry, TheSceneSummaryNamesTheProjectFileNotOnlyItsFolder)
+{
+    const auto file = OloEngine::Tests::TempFile("Second.oloproj");
+    std::ofstream(file) << "Project:\n  Name: Second\n  StartScene: \"\"\n  AssetDirectory: \"Assets\"\n  ScriptModulePath: \"\"\n";
+    const OloEngine::Tests::ProjectIsolation::ScopedProjectRestore restore;
+    ASSERT_TRUE(OloEngine::Project::Load(file));
+
+    AutomationRegistry registry;
+    OloEngine::MCP::RegisterBuiltinCommands(registry);
+    HeadlessHost host;
+    // Only on request: the absolute path names the machine's folders, and scripts copy whole summaries.
+    const AutomationInvocation plain = registry.Invoke(host, "olo_scene_summary", Json::object());
+    ASSERT_TRUE(plain.Ran()) << plain.Message;
+    EXPECT_FALSE(plain.Result.StructuredContent.contains("projectFile"));
+    const AutomationInvocation outcome = registry.Invoke(host, "olo_scene_summary", Json{ { "includeProjectFile", true } });
+    ASSERT_TRUE(outcome.Ran()) << outcome.Message;
+    const std::filesystem::path named = outcome.Result.StructuredContent.at("projectFile").get<std::string>();
+    EXPECT_TRUE(named.is_absolute());
+    EXPECT_TRUE(std::filesystem::equivalent(named, file)) << named.string();
+}
+
+TEST(McpAutomationRegistry, TheStateDigestCarriesTheModulesOwnClock)
+{
+    const OloEngine::GameModuleHost::ScopedModuleForTesting module("DigestClockGame", [](OloEngine::GameModuleRegistry& registry)
+                                                                   { registry.SetReplayHooks({ .Instant = [](const OloEngine::Scene&)
+                                                                                               { return u64{ 86400 }; },
+                                                                                               .SetDrive = [](OloEngine::Scene&, const OloEngine::GameReplayDrive&) {} }); });
+    ASSERT_TRUE(module.IsInstalled());
+
+    AutomationRegistry registry;
+    OloEngine::MCP::RegisterBuiltinCommands(registry);
+    const auto scene = OloEngine::Scene::Create();
+    EditorMcpContext context;
+    context.GetActiveScene = [scene]()
+    { return scene; };
+    HeadlessHost host(std::move(context));
+    const AutomationInvocation outcome = registry.Invoke(host, "olo_game_state_digest", Json::object());
+    ASSERT_TRUE(outcome.Ran()) << outcome.Message;
+    EXPECT_EQ(outcome.Result.StructuredContent.at("instant"), "86400");
+    EXPECT_FALSE(outcome.Result.StructuredContent.at("available").get<bool>()) << "this module has a clock and no digest";
 }
 
 TEST(McpAutomationRegistry, AnUnknownCommandIsReportedRatherThanRun)

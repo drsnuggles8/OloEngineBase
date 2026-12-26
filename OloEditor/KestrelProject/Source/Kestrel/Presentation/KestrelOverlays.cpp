@@ -10,6 +10,7 @@
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/GuestFlow.h"
 #include "Kestrel/Presentation/OverlayPlacement.h"
+#include "Kestrel/Presentation/ScriptText.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
@@ -41,6 +42,10 @@
 namespace Kestrel::Overlays
 {
     using namespace OloEngine;
+#if OLO_ENABLE_CSHARP_SCRIPTING
+    using ScriptText::Escape;
+    using ScriptText::ToMono;
+#endif
 
     namespace
     {
@@ -539,39 +544,6 @@ namespace Kestrel::Overlays
         }
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
-        MonoString* ToMono(std::string_view text)
-        {
-            return ScriptEngine::CreateString(std::string(text).c_str());
-        }
-
-        // A label or note goes on one tab-separated line: escape what would split it
-        // (OverlayDescription.Unescape in C# reverses this).
-        std::string Escape(std::string_view text)
-        {
-            std::string out;
-            out.reserve(text.size());
-            for (const char c : text)
-            {
-                switch (c)
-                {
-                    case '\\':
-                        out += "\\\\";
-                        break;
-                    case '\t':
-                        out += "\\t";
-                        break;
-                    case '\n':
-                        out += "\\n";
-                        break;
-                    case '\r':
-                        break;
-                    default:
-                        out += c;
-                }
-            }
-            return out;
-        }
-
         bool ValidKind(u32 kind)
         {
             return kind < static_cast<u32>(Kind::Count);
@@ -675,6 +647,30 @@ namespace Kestrel::Overlays
             const Scene* scene = ScriptEngine::GetSceneContext();
             const auto* lifts = scene ? GuestCrowd::LiftFrame(*scene) : nullptr;
             return lifts ? LiftVisuals::SymbolAt(*lifts, glm::vec2(u * static_cast<f32>(scene->GetViewportWidth()), v * static_cast<f32>(scene->GetViewportHeight()))) : 0;
+        }
+
+        // The construction record of the lift whose stations and towers (`rope` 0) or rope (1) the ray meets
+        // first before `farthest`, and where; or 0. Absolute metres, `direction` of length 1.
+        u64 ScriptGetLiftAlong(const glm::vec3* origin, const glm::vec3* direction, f32 farthest, u32 rope, f32* distance)
+        {
+            *distance = farthest;
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            const auto* site = scene && origin && direction ? Construction::Find(*scene) : nullptr;
+            if (!site)
+                return 0;
+            u64 found = 0;
+            for (const auto& record : site->Records)
+            {
+                if (!record.Present || record.Kind != Construction::Kind::Lift)
+                    continue;
+                const auto line = Construction::LiftLineOf(*scene, record.Id);
+                const auto hit = line ? LiftLine::HitBy(*line, rope != 0 ? LiftLine::Part::Rope : LiftLine::Part::Solid, *origin, *direction, *distance) : std::nullopt;
+                if (!hit)
+                    continue;
+                found = record.Id;
+                *distance = static_cast<f32>(*hit);
+            }
+            return found;
         }
 
         // Why the lift's queue is what it is, a line break, and what shortens it (empty
@@ -821,6 +817,7 @@ namespace Kestrel::Overlays
         registry.AddScriptBinding("Kestrel.InternalCalls::Overlay_GetLiftAt", reinterpret_cast<const void*>(&ScriptGetLiftAt));
         registry.AddScriptBinding("Kestrel.InternalCalls::Overlay_GetQueue", reinterpret_cast<const void*>(&ScriptDescribeQueue));
         registry.AddScriptBinding("Kestrel.InternalCalls::Lift_GetSymbolAt", reinterpret_cast<const void*>(&ScriptGetSymbolAt));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Lift_GetAlong", reinterpret_cast<const void*>(&ScriptGetLiftAlong));
 #endif
     }
 } // namespace Kestrel::Overlays

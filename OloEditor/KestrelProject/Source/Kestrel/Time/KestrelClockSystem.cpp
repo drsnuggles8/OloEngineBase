@@ -18,6 +18,7 @@
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -41,7 +42,8 @@ namespace Kestrel
     {
         constexpr u64 kMicrosPerSecond = 1'000'000;
         // The least cap on how fast the shown sun moves, in game hours per real
-        // second (PresentClockSystem).
+        // second (PresentClockSystem). Its own number: slower speeds (#2283) must not
+        // make the sun take longer to catch up after an advance.
         constexpr f32 kSolarHandoffHoursPerSecond = 6.0f;
 
         [[nodiscard]] u64 SaturatingAdd(u64 a, u64 b) noexcept
@@ -211,7 +213,9 @@ namespace Kestrel
 
             AdvanceRequest request;
             request.MaxInstants = clock.MaxInstantsPerStep;
-            request.WallBudgetMicroseconds = clock.StepBudgetMicroseconds;
+            // The instant limit above still bounds a step; the wall-clock one would
+            // make a filmed step's progress depend on how busy the machine is.
+            request.WallBudgetMicroseconds = GameModuleHost::IsHostTimeFixed() ? 0 : clock.StepBudgetMicroseconds;
             request.ElementaryTicks = clock.ElementaryTicks;
             if (!asFastAsPossible)
             {
@@ -383,6 +387,8 @@ namespace Kestrel
         void PresentClockSystem(Scene& scene, Timestep ts)
         {
             KestrelClockComponent* clock = Clock::Find(scene);
+            // In a pause clouds, their shadows, snowfall and trees stand still (owner, 25 December 2026, #2281).
+            scene.SetWeatherPaused(clock && clock->Pacing.Speed == 0 && !clock->Pacing.Advancing && clock->Rate.DrivePace == kDriveOwnPace);
             if (!clock)
                 return;
             const CalendarConfig config = Clock::ConfigOf(*clock);
@@ -446,8 +452,8 @@ namespace Kestrel
                 auto& timeOfDay = driven.GetComponent<TimeOfDayComponent>();
                 const auto* geo = GeoReference::FindReference(scene);
                 // The shown sun follows the calendar's hour forward, never
-                // faster than a cap: at least speed 5's tempo (six game hours
-                // per real second) and twice the clock's own rate. Every
+                // faster than a cap: at least six game hours per real second,
+                // speed 5's tempo and twice the clock's own rate. Every
                 // numbered speed moves slower than that, so there the sun is
                 // the calendar's own hour, night included (D-13). An advance
                 // as fast as possible jumps days per frame, or ends inside one
@@ -905,13 +911,31 @@ namespace Kestrel
             }
         }
 
+        namespace
+        {
+            // The speed the world is shown at; 0 in an advance.
+            u32 ShownSpeed(const KestrelClockComponent& clock) noexcept
+            {
+                const KestrelClockPacing& pacing = clock.Pacing;
+                // A host that drives the clock decides the pace, in an advance too.
+                if (clock.Rate.DrivePace != kDriveOwnPace)
+                    return clock.Rate.DrivePace == kDriveLevelPace ? clock.Rate.DriveLevel : 0;
+                if (pacing.Advancing)
+                    return 0;
+                return pacing.Speed != 0 ? pacing.Speed : pacing.LastRunningSpeed;
+            }
+        } // namespace
+
         bool IsWatching(const KestrelClockComponent& clock) noexcept
         {
-            const KestrelClockPacing& pacing = clock.Pacing;
-            // A host that drives the clock decides the pace, in an advance too.
-            if (clock.Rate.DrivePace != kDriveOwnPace)
-                return clock.Rate.DrivePace == kDriveLevelPace && clock.Rate.DriveLevel == kWatchSpeed;
-            return !pacing.Advancing && (pacing.Speed == kWatchSpeed || (pacing.Speed == 0 && pacing.LastRunningSpeed == kWatchSpeed));
+            return ShownSpeed(clock) == kWatchSpeed;
+        }
+
+        bool LooksAhead(const KestrelClockComponent& clock) noexcept
+        {
+            constexpr u64 kLongTick = 5; // real seconds
+            const u64 rate = RateOf(clock, ShownSpeed(clock));
+            return rate > 0 && clock.TickSeconds >= kLongTick * rate;
         }
 
         u64 Now(const Scene& scene)

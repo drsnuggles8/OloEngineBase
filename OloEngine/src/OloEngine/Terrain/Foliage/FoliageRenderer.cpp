@@ -12,6 +12,8 @@
 #include "OloEngine/Terrain/Foliage/FoliageInteraction.h"
 #include "OloEngine/Wind/WindSystem.h"
 #include "FoliageRenderer.h"
+#include "OloEngine/Terrain/Foliage/FoliageClearingEdit.h"
+#include "FoliageKinds.h"
 #include "ForestLoading.h"
 #include "FoliageStreamingPayload.h"
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
@@ -800,7 +802,27 @@ namespace OloEngine
             TArray<FoliageLayerDrawPart> Parts;
             TArray<TArray<glm::vec2>> PartSurfaceUVs;
             BoundingBox Box;
+            f32 CrownRadius = 0.0f; // FoliageLayerRenderData::MeshCrownRadius
         };
+
+        [[nodiscard]] f32 MeasureCrownRadius(std::span<const Vertex> vertices, const BoundingBox& box)
+        {
+            const glm::vec3 middle = 0.5f * (box.Min + box.Max);
+            f32 squared = 0.0f;
+            for (const Vertex& vertex : vertices)
+            {
+                const glm::vec2 out(vertex.Position.x - middle.x, vertex.Position.z - middle.z);
+                squared = std::max(squared, glm::dot(out, out));
+            }
+            return std::sqrt(squared);
+        }
+
+        [[nodiscard]] Ref<FFoliageSurfaceSamples> ShareSurface(const TArray<glm::vec2>& uvs)
+        {
+            auto surface = Ref<FFoliageSurfaceSamples>::Create();
+            surface->UVs = uvs;
+            return surface;
+        }
 
         // nullptr on success, otherwise why the model yields nothing drawable.
         [[nodiscard]] const char* ExtractPlantGeometry(const Model& model, PlantGeometry& out,
@@ -906,10 +928,11 @@ namespace OloEngine
             // one per part, sampled here because this is where the CPU vertices
             // are in hand.
             const std::span<const Vertex> vertexSpan(srcVertices.GetData(), static_cast<sizet>(srcVertices.Num()));
-            for (const auto& part : out.Parts)
+            for (auto& part : out.Parts)
             {
                 out.PartSurfaceUVs.Add(FoliageAlphaCoverage::SampleSurfaceUVs(
                     vertexSpan, std::span<const u32>(out.Indices.GetData() + part.BaseIndex, part.IndexCount)));
+                part.Surface = ShareSurface(out.PartSurfaceUVs.Last());
             }
 
             // Measured from the vertices, not from MeshSource::GetBoundingBox():
@@ -928,6 +951,7 @@ namespace OloEngine
                 out.Box.Min = glm::min(out.Box.Min, position);
                 out.Box.Max = glm::max(out.Box.Max, position);
             }
+            out.CrownRadius = MeasureCrownRadius(vertexSpan, out.Box);
             return nullptr;
         }
 
@@ -973,6 +997,9 @@ namespace OloEngine
         data.MeshVBO = nullptr;
         data.MeshIBO = nullptr;
         data.MeshParts.Reset();
+        data.MiddleParts.Reset();
+        data.MiddleVertexCount = 0;
+        data.MiddleIndexCount = 0;
         data.MeshPartSurfaceUVs.Reset();
         data.AlphaCoverageDirty = true;
         data.MeshRayTracingIndices.Reset();
@@ -980,6 +1007,7 @@ namespace OloEngine
         data.MeshVertexCount = 0;
         data.MeshIndexCount = 0;
         data.MeshBounds = BoundingBox{};
+        data.MeshCrownRadius = 0.0f;
         data.MeshGeometryPath.Empty();
         data.GeometryBoundsProfile = FoliageBoundsProfile{};
         data.CardNormalTilt = 0.0f;
@@ -1014,14 +1042,56 @@ namespace OloEngine
         const auto& srcVertices = plant.Source->GetVertices();
         data.MeshParts = std::move(plant.Parts);
         data.MeshPartSurfaceUVs = std::move(plant.PartSurfaceUVs);
-        data.MeshVBO = VertexBuffer::Create(srcVertices.GetData(),
-                                            static_cast<u32>(srcVertices.Num() * sizeof(Vertex)));
+
+        // The middle level (#2093), appended behind the near mesh. It is optional: a
+        // file that will not load leaves the near mesh to the far hand-over and says so.
+        BoundingBox drawnBox = plant.Box;
+        TArray<Vertex> drawnVertices = srcVertices;
+        TArray<u32> drawnIndices = plant.Indices;
+        if (!layer.MiddleMeshPath.IsEmpty())
+        {
+            const std::filesystem::path middleFile = ResolveContentPath(layer.MiddleMeshPath.ToView());
+            Ref<Model> middleModel = middleFile.empty() ? Ref<Model>{} : Ref<Model>::Create(middleFile.generic_string());
+            PlantGeometry middle;
+            const char* failure = !middleModel || middleModel->GetMeshCount() == 0
+                                      ? "it did not load"
+                                      : ExtractPlantGeometry(*middleModel, middle, middleFile.parent_path());
+            if (failure)
+            {
+                OLO_CORE_ERROR("FoliageRenderer: layer '{}' middle mesh '{}': {}. The near mesh is drawn up to the far "
+                               "hand-over instead, at its full triangle count.",
+                               layer.Name.ToView(), layer.MiddleMeshPath.ToView(), failure);
+            }
+            else
+            {
+                const auto& vertices = middle.Source->GetVertices();
+                const auto firstVertex = static_cast<u32>(drawnVertices.Num());
+                const auto firstIndex = static_cast<u32>(drawnIndices.Num());
+                drawnVertices.Append(vertices.GetData(), vertices.Num());
+                drawnIndices.Reserve(drawnIndices.Num() + middle.Indices.Num());
+                for (const u32 vertex : middle.Indices)
+                    drawnIndices.Add(firstVertex + vertex);
+                for (auto& part : middle.Parts)
+                {
+                    part.BaseIndex += firstIndex;
+                    data.MiddleParts.Add(std::move(part));
+                }
+                data.MiddleVertexCount = static_cast<u32>(vertices.Num());
+                data.MiddleIndexCount = static_cast<u32>(middle.Indices.Num());
+                drawnBox = drawnBox.Union(middle.Box);
+            }
+        }
+        ShareLoadedPartAlbedos(data, layer.AlphaCutoff);
+
+        data.MeshVBO = VertexBuffer::Create(drawnVertices.GetData(),
+                                            static_cast<u32>(drawnVertices.Num() * sizeof(Vertex)));
         data.MeshVBO->SetLayout(Vertex::GetLayout());
-        data.MeshIBO = IndexBuffer::Create(plant.Indices.GetData(), static_cast<u32>(plant.Indices.Num()));
+        data.MeshIBO = IndexBuffer::Create(drawnIndices.GetData(), static_cast<u32>(drawnIndices.Num()));
         data.MeshRayTracingIndices = plant.Indices;
         data.MeshVertexCount = static_cast<u32>(srcVertices.Num());
         data.MeshIndexCount = static_cast<u32>(plant.Indices.Num());
         data.MeshBounds = plant.Box;
+        data.MeshCrownRadius = plant.CrownRadius;
         data.MeshModel = model;
         data.MeshGeometryPath = layer.MeshPath;
         data.HasResidentCanopyMean = false;
@@ -1034,8 +1104,9 @@ namespace OloEngine
         // 0.5 and the trunk can start below the origin, and culling against the
         // quad's box pops the tree out at the screen edge. The horizontal
         // half-extent is the largest XZ radius of the source AABB's corners, so
-        // it holds for ANY of the per-instance Y rotations.
-        const BoundingBox& box = plant.Box;
+        // it holds for ANY of the per-instance Y rotations. Both meshes count:
+        // whichever one is drawn has to stay inside.
+        const BoundingBox& box = drawnBox;
 
         const f32 radiusXZ = std::max(std::max(std::abs(box.Min.x), std::abs(box.Max.x)),
                                       std::max(std::abs(box.Min.z), std::abs(box.Max.z)));
@@ -1062,11 +1133,71 @@ namespace OloEngine
                           std::max(box.Max.y - std::min(box.Min.y, 0.0f), 1e-3f));
         }
 
-        OLO_CORE_INFO("FoliageRenderer: layer '{}' authored mesh '{}' ready — {} vertices, {} indices, {} submesh(es), "
-                      "{:.1f} KiB geometry",
+        OLO_CORE_INFO("FoliageRenderer: layer '{}' authored mesh '{}' ready — {} vertices, {} indices, {} submesh(es); "
+                      "middle mesh {} vertices, {} indices; {:.1f} KiB geometry",
                       layer.Name.ToView(), layer.MeshPath.ToView(), data.MeshVertexCount, data.MeshIndexCount, data.MeshParts.Num(),
-                      static_cast<f32>(data.MeshVertexCount * sizeof(Vertex) + data.MeshIndexCount * sizeof(u32)) / 1024.0f);
+                      data.MiddleVertexCount, data.MiddleIndexCount,
+                      static_cast<f32>(drawnVertices.Num() * sizeof(Vertex) + drawnIndices.Num() * sizeof(u32)) / 1024.0f);
         return true;
+    }
+
+    void FoliageRenderer::ShareLoadedPartAlbedos(LayerRenderData& data, f32 alphaCutoff) const
+    {
+        const f32 cutoff = AlphaCoverageMips::SanitizeCutoff(alphaCutoff);
+        const auto sharedFrom = [](const TArray<FoliageLayerDrawPart>& parts, const FoliageLayerDrawPart* end,
+                                   std::string_view path) -> Ref<Texture2D>
+        {
+            for (const auto& part : parts)
+            {
+                if (&part == end)
+                    break;
+                if (part.Albedo && part.Albedo->IsLoaded() && part.Albedo->GetPath() == path)
+                    return part.Albedo;
+            }
+            return {};
+        };
+        for (auto* parts : { &data.MeshParts, &data.MiddleParts })
+        {
+            for (auto& part : *parts)
+            {
+                if (!part.Albedo || std::string_view(part.Albedo->GetPath()).empty())
+                    continue;
+                const std::string path(part.Albedo->GetPath());
+                // This layer's own earlier parts first, near mesh before middle.
+                Ref<Texture2D> shared = sharedFrom(data.MeshParts, &part, path);
+                if (!shared && parts == &data.MiddleParts)
+                    shared = sharedFrom(data.MiddleParts, &part, path);
+                for (i32 i = 0; !shared && i < m_Layers.Num() && data.Family >= 0; ++i)
+                {
+                    const auto& other = m_Layers[i];
+                    if (&other == &data || other.Family != data.Family)
+                        continue;
+                    // The cutoff is part of a texture's mip chain, so only a chain built
+                    // for this one is the same texture.
+                    if (auto found = sharedFrom(other.MeshParts, nullptr, path);
+                        found && Math::BitwiseEqual(found->GetAlphaCoverageCutoff(), cutoff))
+                        shared = std::move(found);
+                }
+                if (shared)
+                    part.Albedo = std::move(shared);
+            }
+        }
+    }
+
+    Ref<Texture2D> FoliageRenderer::FindLoadedLeafMap(const LayerRenderData& data, const FString& path) const
+    {
+        for (const auto& other : m_Layers)
+        {
+            if (&other == &data || other.Family < 0 || other.Family != data.Family)
+                continue;
+            if (other.LeafNormalTexture && other.LoadedNormalPath == path)
+                return other.LeafNormalTexture;
+            if (other.LeafRoughnessTexture && other.LoadedRoughnessPath == path)
+                return other.LeafRoughnessTexture;
+            if (other.LeafThicknessTexture && other.LoadedThicknessPath == path)
+                return other.LeafThicknessTexture;
+        }
+        return {};
     }
 
     namespace
@@ -1095,16 +1226,22 @@ namespace OloEngine
         {
             if (!data.MeshVBO)
                 return 0u;
-            return static_cast<u64>(data.MeshVertexCount) * sizeof(Vertex) + static_cast<u64>(data.MeshIndexCount) * sizeof(u32);
+            return (static_cast<u64>(data.MeshVertexCount) + data.MiddleVertexCount) * sizeof(Vertex) +
+                   (static_cast<u64>(data.MeshIndexCount) + data.MiddleIndexCount) * sizeof(u32);
         }
 
-        [[nodiscard]] u64 LayerMeshPartTextureBytes(const FoliageLayerRenderData& data)
+        // Parts and layers can share a texture object; `counted` makes each count once.
+        using FCountedTextures = std::unordered_set<const Texture2D*>;
+
+        [[nodiscard]] u64 LayerMeshPartTextureBytes(const FoliageLayerRenderData& data, FCountedTextures& counted)
         {
             if (!data.MeshVBO)
                 return 0u;
             u64 bytes = 0u;
-            for (const auto& part : data.MeshParts)
-                bytes += FoliageTextureBytes(part.Albedo);
+            for (const auto* parts : { &data.MeshParts, &data.MiddleParts })
+                for (const auto& part : *parts)
+                    if (part.Albedo && counted.insert(part.Albedo.Raw()).second)
+                        bytes += FoliageTextureBytes(part.Albedo);
             return bytes;
         }
 
@@ -1139,8 +1276,8 @@ namespace OloEngine
                                        // refresh; read live, so a view's first cull shows at once.
                                        const FFoliageMemoryBreakdown memory = GetMemoryBreakdown();
                                        const u64 mainStream = memory.CullStreamBytes[static_cast<u32>(FoliageGPUCuller::ViewSlot::Main)];
-                                       append("Pinned: instance buffers", memory.InstanceBufferBytes, true);
-                                       append("Pinned: GPU cull group tables", memory.CullLayerBytes, true);
+                                       append("Pinned: tree table, plants", memory.InstanceBufferBytes, true);
+                                       append("Pinned: tree table, chunks and layers", memory.CullLayerBytes, true);
                                        append("Pinned: GPU cull streams, main view", mainStream, true);
                                        append("Pinned: GPU cull streams, shadow views", memory.CullStreamTotalBytes() - mainStream, true);
                                        append("Pinned: card geometry", memory.CardGeometryBytes, true);
@@ -1187,20 +1324,24 @@ namespace OloEngine
         // Vertex arrays retain their streams. Drop EVERY view's alias before
         // releasing backing, which the resource classes retire on their queues.
         data.MeshVAO.Reset();
-        for (auto& view : data.CullViews)
-        {
-            view.MeshVAO.Reset();
-            view.Active = false;
-        }
+        for (auto& arrays : data.CulledArrays)
+            arrays.Mesh.Reset();
+        // The slots' commands still name this mesh's draws.
+        for (auto& slot : m_CullSlots)
+            slot.Active = false;
         data.MeshVBO.Reset();
         data.MeshIBO.Reset();
         data.MeshModel.Reset();
         data.MeshParts.Empty();
+        data.MiddleParts.Empty();
+        data.MiddleVertexCount = 0;
+        data.MiddleIndexCount = 0;
         data.MeshRayTracingIndices.Empty();
         data.MeshPartSurfaceUVs.Empty();
         data.MeshVertexCount = 0;
         data.MeshIndexCount = 0;
         data.MeshBounds = BoundingBox{};
+        data.MeshCrownRadius = 0.0f;
         data.AlphaCoverageDirty = true;
         m_ReflectionSplit.Valid = false;
         m_MainViewCulled = false;
@@ -1288,8 +1429,9 @@ namespace OloEngine
                 // too, including a refused or distant adoption.
                 retagBuffer(layer.MeshVBO);
                 retagBuffer(layer.MeshIBO);
-                for (const auto& part : layer.MeshParts)
-                    retagBuffer(part.Albedo);
+                for (const auto* parts : { &layer.MeshParts, &layer.MiddleParts })
+                    for (const auto& part : *parts)
+                        retagBuffer(part.Albedo);
                 if (layer.MeshModel)
                 {
                     for (const auto& mesh : layer.MeshModel->GetMeshes())
@@ -1335,8 +1477,9 @@ namespace OloEngine
         auto payloadOwner = state.Ready.As<FFoliageStreamingPayload>();
         const auto& payload = payloadOwner;
         u64 textureWorkingBytes = 0;
-        for (const auto& part : payload->Parts)
-            textureWorkingBytes = std::max(textureWorkingBytes, part.AlbedoDecodeBytes);
+        for (const auto* parts : { &payload->Parts, &payload->MiddleParts })
+            for (const auto& part : *parts)
+                textureWorkingBytes = std::max(textureWorkingBytes, part.AlbedoDecodeBytes);
         const auto textureStaging = textureWorkingBytes ? FFoliageTextureStaging::Reserve(textureWorkingBytes) : Ref<FFoliageTextureStaging>{};
         if (textureWorkingBytes && !textureStaging)
             return false; // no GPU allocation or decode precedes this admission
@@ -1354,9 +1497,13 @@ namespace OloEngine
         // The legacy upload API takes mutable storage, but both backends copy
         // the source without modifying it. Keep the prepared payload immutable.
         data.MeshIBO = IndexBuffer::Create(const_cast<u32*>(payload->Indices.GetData()), static_cast<u32>(payload->Indices.Num()));
-        data.MeshVertexCount = static_cast<u32>(payload->Vertices.Num());
-        data.MeshIndexCount = static_cast<u32>(payload->Indices.Num());
-        data.MeshRayTracingIndices = payload->Indices;
+        data.MeshVertexCount = payload->NearVertexCount;
+        data.MeshIndexCount = payload->NearIndexCount;
+        data.MiddleVertexCount = static_cast<u32>(payload->Vertices.Num()) - payload->NearVertexCount;
+        data.MiddleIndexCount = static_cast<u32>(payload->Indices.Num()) - payload->NearIndexCount;
+        data.MeshRayTracingIndices.Reset();
+        data.MeshRayTracingIndices.Append(payload->Indices.GetData(), static_cast<i32>(payload->NearIndexCount));
+        data.MiddleParts.Empty();
         data.MeshParts.Empty();
         data.MeshPartSurfaceUVs.Empty();
         u64 uploadedBytes = static_cast<u64>(payload->Vertices.Num()) * sizeof(Vertex) + static_cast<u64>(payload->Indices.Num()) * sizeof(u32);
@@ -1365,6 +1512,40 @@ namespace OloEngine
         bool hasAnyTexturedPart = false;
         bool hasUntexturedPart = false;
         const bool needCanopyMean = layer.UseImpostor || !m_Canopy.IsEmpty();
+        // An image that will not decode refuses the whole detail: the layer stays on its
+        // pinned card rather than drawing a plant with a white crown.
+        const auto refuse = [&]() -> bool
+        {
+            EvictStreamingMesh(data, /*notifyCanopy=*/false);
+            RepresentationStreaming::Get().Release(state.Key);
+            state.UploadFailed = true;
+            state.Ready.Reset();
+            // payload remains alive through this function; release its
+            // reservation only after dropping our local immutable view.
+            m_StreamingStats.UploadedBytes += uploadedBytes;
+            RepresentationStreaming::Get().RecordUpload(uploadedBytes, static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                                                                            std::chrono::steady_clock::now() - uploadStart)
+                                                                                            .count()));
+            return false;
+        };
+        const auto createAlbedo = [&](const FFoliageStreamingPart& source, const FFoliageStreamingImage& image) -> Ref<Texture2D>
+        {
+            TextureSpecification spec;
+            spec.Width = image.Width;
+            spec.Height = image.Height;
+            spec.Format = ImageFormat::RGBA8;
+            spec.SRGB = true;
+            auto texture = Texture2D::Create(spec);
+            // SetData copies to backend staging; it never writes source bytes.
+            texture->SetData(const_cast<u8*>(image.Pixels.GetData()), static_cast<u32>(image.Pixels.Num()));
+            // Configure coverage mips while the decode/upload working-set
+            // lease is held; the later reconcile sees an unchanged cutoff.
+            texture->SetAlphaCoverageCutoff(layer.AlphaCutoff);
+            uploadedBytes += source.AlbedoUploadBytes;
+            if (AlphaCoverageMips::SanitizeCutoff(layer.AlphaCutoff) > 0.0f)
+                uploadedBytes += FoliageTextureBytes(texture); // second base plus CPU-built effective mips
+            return texture;
+        };
         for (const auto& source : payload->Parts)
         {
             FoliageLayerDrawPart part;
@@ -1378,60 +1559,60 @@ namespace OloEngine
             {
                 const auto image = DecodeFoliageStreamingAlbedo(source, textureStaging);
                 if (!image)
-                {
-                    EvictStreamingMesh(data, /*notifyCanopy=*/false);
-                    RepresentationStreaming::Get().Release(state.Key);
-                    state.UploadFailed = true;
-                    state.Ready.Reset();
-                    // payload remains alive through this function; release its
-                    // reservation only after dropping our local immutable view.
-                    m_StreamingStats.UploadedBytes += uploadedBytes;
-                    RepresentationStreaming::Get().RecordUpload(uploadedBytes, static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
-                                                                                                    std::chrono::steady_clock::now() - uploadStart)
-                                                                                                    .count()));
-                    return false;
-                }
+                    return refuse();
                 hasAnyTexturedPart = true;
                 if (needCanopyMean)
                 {
-                    const u64 pixelCount = static_cast<u64>(image->Width) * static_cast<u64>(image->Height);
+                    const std::span<const glm::vec2> surface(surfaceUVs.GetData(), static_cast<sizet>(surfaceUVs.Num()));
                     if (!source.IsBark && !preferredPartMean.has_value())
                     {
-                        const glm::vec4 mean = ForestCanopy::ComputeTextureMeanFromRgba(image->Pixels.GetData(), pixelCount, layer.AlphaCutoff);
+                        const glm::vec4 mean = ForestCanopy::ComputeSurfaceMeanFromRgba(image->Pixels.GetData(), image->Width, image->Height, layer.AlphaCutoff, surface);
                         if (mean.a >= 0.5f)
                             preferredPartMean = mean;
                     }
                     else if (source.IsBark && !fallbackPartMean.has_value())
                     {
-                        const glm::vec4 mean = ForestCanopy::ComputeTextureMeanFromRgba(image->Pixels.GetData(), pixelCount, layer.AlphaCutoff);
+                        const glm::vec4 mean = ForestCanopy::ComputeSurfaceMeanFromRgba(image->Pixels.GetData(), image->Width, image->Height, layer.AlphaCutoff, surface);
                         if (mean.a >= 0.5f)
                             fallbackPartMean = mean;
                     }
                 }
-                TextureSpecification spec;
-                spec.Width = image->Width;
-                spec.Height = image->Height;
-                spec.Format = ImageFormat::RGBA8;
-                spec.SRGB = true;
-                part.Albedo = Texture2D::Create(spec);
-                // SetData copies to backend staging; it never writes source bytes.
-                part.Albedo->SetData(const_cast<u8*>(image->Pixels.GetData()), static_cast<u32>(image->Pixels.Num()));
-                // Configure coverage mips while the decode/upload working-set
-                // lease is held; the later reconcile sees an unchanged cutoff.
-                part.Albedo->SetAlphaCoverageCutoff(layer.AlphaCutoff);
+                part.Albedo = createAlbedo(source, *image);
                 part.AlbedoSourcePath = source.AlbedoPath;
                 for (const auto& uv : surfaceUVs)
                     part.SampledAlphaCoverage.Add(image->AlphaAt(uv));
-                uploadedBytes += source.AlbedoUploadBytes;
-                if (AlphaCoverageMips::SanitizeCutoff(layer.AlphaCutoff) > 0.0f)
-                    uploadedBytes += FoliageTextureBytes(part.Albedo); // second base plus CPU-built effective mips
             }
             else
             {
                 hasUntexturedPart = true;
             }
+            part.Surface = ShareSurface(surfaceUVs);
             data.MeshParts.Add(std::move(part));
             data.MeshPartSurfaceUVs.Add(std::move(surfaceUVs));
+        }
+        // The middle level draws from the near mesh's textures wherever it names the same
+        // file; the payload charged such a part nothing (SharesNearAlbedo).
+        for (const auto& source : payload->MiddleParts)
+        {
+            FoliageLayerDrawPart part;
+            part.BaseIndex = source.BaseIndex;
+            part.IndexCount = source.IndexCount;
+            part.IsBark = source.IsBark;
+            part.AlbedoSourcePath = source.AlbedoPath;
+            if (source.SharesNearAlbedo)
+            {
+                for (const auto& nearPart : data.MeshParts)
+                    if (nearPart.AlbedoSourcePath == source.AlbedoPath)
+                        part.Albedo = nearPart.Albedo;
+            }
+            else if (!source.AlbedoPath.IsEmpty())
+            {
+                const auto image = DecodeFoliageStreamingAlbedo(source, textureStaging);
+                if (!image)
+                    return refuse();
+                part.Albedo = createAlbedo(source, *image);
+            }
+            data.MiddleParts.Add(std::move(part));
         }
         // Compute the decoded mesh canopy mean without any synchronous GPU readback.
         // Returns std::nullopt when the mesh falls back to the pinned card albedo.
@@ -1447,9 +1628,10 @@ namespace OloEngine
         };
         data.CardUsesMeshBake = std::ranges::all_of(data.MeshParts, [](const auto& part)
                                                     { return part.Albedo && part.Albedo->IsLoaded(); });
-        data.CardNormalTilt = MeanFrontFacingNormalElevation(payload->Vertices, payload->Indices);
-        const auto& box = payload->Bounds;
-        data.MeshBounds = box;
+        data.CardNormalTilt = MeanFrontFacingNormalElevation(payload->Vertices, data.MeshRayTracingIndices);
+        data.MeshBounds = payload->Bounds; // the near mesh, which the impostor is baked from
+        data.MeshCrownRadius = MeasureCrownRadius({ payload->Vertices.GetData(), static_cast<sizet>(payload->NearVertexCount) }, payload->Bounds);
+        const BoundingBox box = payload->MiddleParts.IsEmpty() ? payload->Bounds : payload->Bounds.Union(payload->MiddleBounds);
         const f32 radius = std::max({ std::abs(box.Min.x), std::abs(box.Max.x), std::abs(box.Min.z), std::abs(box.Max.z) });
         data.GeometryBoundsProfile.m_HalfExtentXZHeightScaled = std::max(data.GeometryBoundsProfile.m_HalfExtentXZHeightScaled, radius * glm::root_two<f32>());
         data.GeometryBoundsProfile.m_MinY = std::min(data.GeometryBoundsProfile.m_MinY, box.Min.y);
@@ -1537,9 +1719,12 @@ namespace OloEngine
         auto& budget = RepresentationStreaming::Get();
         const f32 cutoff = AlphaCoverageMips::SanitizeCutoff(layer.AlphaCutoff);
         bool changed = false;
-        for (const auto& part : data.MeshParts)
+        TArray<Ref<Texture2D>> albedos;
+        for (const auto* parts : { &data.MeshParts, &data.MiddleParts })
+            for (const auto& part : *parts)
+                albedos.Add(part.Albedo);
+        for (Ref<Texture2D> texture : albedos)
         {
-            Ref<Texture2D> texture = part.Albedo;
             if (!texture || Math::BitwiseEqual(texture->GetAlphaCoverageCutoff(), cutoff))
                 continue;
             const auto& spec = texture->GetSpecification();
@@ -1587,8 +1772,9 @@ namespace OloEngine
         return changed;
     }
 
-    bool FoliageRenderer::UpdateStreamingResidency(const TArray<FoliageLayer>& layers, const glm::vec3& cameraPosition)
+    bool FoliageRenderer::UpdateStreamingResidency(const TArray<FoliageLayer>& authored, const glm::vec3& cameraPosition)
     {
+        const TArray<FoliageLayer>& layers = WithKinds(authored);
         if (IsRebuilding() || (!m_PublishedLayers.IsEmpty() && m_PublishedLayers != layers))
             return false;
         bool changed = std::exchange(m_StreamingModeChanged, false);
@@ -1623,8 +1809,8 @@ namespace OloEngine
             if (active)
                 continue;
             const bool hasPrivateDetail = data.MeshVAO || data.MeshVBO || data.MeshIBO || data.MeshModel || !data.MeshParts.IsEmpty() ||
-                                          std::ranges::any_of(data.CullViews, [](const auto& view)
-                                                              { return static_cast<bool>(view.MeshVAO); });
+                                          std::ranges::any_of(data.CulledArrays, [](const auto& arrays)
+                                                              { return static_cast<bool>(arrays.Mesh); });
             if (!hasPrivateDetail)
                 continue;
             // Eager generation builds detail before placement, so a layer
@@ -1645,7 +1831,8 @@ namespace OloEngine
             if (it->first >= static_cast<u32>(layers.Num()) || it->first >= static_cast<u32>(m_Layers.Num()) ||
                 !layers[static_cast<i32>(it->first)].Enabled || !layers[static_cast<i32>(it->first)].UseAuthoredMesh ||
                 m_Layers[static_cast<i32>(it->first)].InstanceCount == 0 ||
-                it->second.Path != layers[static_cast<i32>(it->first)].MeshPath)
+                it->second.Path != layers[static_cast<i32>(it->first)].MeshPath ||
+                it->second.MiddlePath != layers[static_cast<i32>(it->first)].MiddleMeshPath)
             {
                 if (it->first < static_cast<u32>(m_Layers.Num()))
                     EvictStreamingMesh(m_Layers[static_cast<i32>(it->first)]);
@@ -1667,6 +1854,7 @@ namespace OloEngine
             {
                 state.Key = s_FoliageStreamingKey.fetch_add(1u, std::memory_order_relaxed);
                 state.Path = layer.MeshPath;
+                state.MiddlePath = layer.MiddleMeshPath;
             }
             // Ground cover surrounds the camera and has no groups.
             f32 nearest = layer.CoverRadius > 0.0f ? 0.0f : std::numeric_limits<f32>::max();
@@ -1707,9 +1895,10 @@ namespace OloEngine
                     backingKeys.Add(RHI::HashKey(data.MeshVBO->GetRHIHandle()));
                     if (data.MeshIBO)
                         backingKeys.Add(RHI::HashKey(data.MeshIBO->GetRHIHandle()));
-                    for (const auto& part : data.MeshParts)
-                        if (part.Albedo)
-                            backingKeys.Add(RHI::HashKey(part.Albedo->GetRHIHandle()));
+                    for (const auto* parts : { &data.MeshParts, &data.MiddleParts })
+                        for (const auto& part : *parts)
+                            if (part.Albedo && !backingKeys.Contains(RHI::HashKey(part.Albedo->GetRHIHandle())))
+                                backingKeys.Add(RHI::HashKey(part.Albedo->GetRHIHandle()));
                     const auto physicalBytes = RendererMemoryTracker::GetInstance().GetLiveBackingGpuBytes(
                         std::span<const u64>(backingKeys.GetData(), static_cast<sizet>(backingKeys.Num())));
                     if (physicalBytes)
@@ -1740,15 +1929,22 @@ namespace OloEngine
                 continue;
             const auto file = ResolveContentPath(layer.MeshPath.ToView());
             std::error_code error;
-            const u64 fileBytes = file.empty() ? 0u : std::filesystem::file_size(file, error);
-            if (file.empty() || error || fileBytes > std::numeric_limits<u64>::max() / 16u)
+            u64 fileBytes = file.empty() ? 0u : std::filesystem::file_size(file, error);
+            if (file.empty() || error || fileBytes > std::numeric_limits<u64>::max() / 32u)
                 continue;
+            const auto middleFile = layer.MiddleMeshPath.IsEmpty() ? std::filesystem::path{} : ResolveContentPath(layer.MiddleMeshPath.ToView());
+            if (!middleFile.empty())
+            {
+                std::error_code middleError;
+                const u64 middleBytes = std::filesystem::file_size(middleFile, middleError);
+                fileBytes += middleError ? 0u : std::min(middleBytes, std::numeric_limits<u64>::max() / 32u);
+            }
             // Source size estimates admission. Preparation reports actual OBJ,
             // material and image-probe reads through the payload's IOStats.
             state.Descriptor.DiskBytes = FAssetByteSize::Estimate(fileBytes);
             state.Descriptor.CpuBytes = FAssetByteSize::Estimate(std::max<u64>(1024u * 1024u, fileBytes * 16u));
-            (void)m_StreamingLoads.Request(state.Key, state.Descriptor, [file]() -> Ref<FRepresentationPayload>
-                                           { return LoadFoliageStreamingPayload(file); });
+            (void)m_StreamingLoads.Request(state.Key, state.Descriptor, [file, middleFile]() -> Ref<FRepresentationPayload>
+                                           { return LoadFoliageStreamingPayload(file, middleFile); });
         }
         RefreshStreamingStats();
         return changed;
@@ -1757,33 +1953,37 @@ namespace OloEngine
     FFoliageMemoryBreakdown FoliageRenderer::GetMemoryBreakdown() const
     {
         FFoliageMemoryBreakdown out;
+        FCountedTextures counted;
+        const auto cardBytes = [&counted](const Ref<Texture2D>& texture) -> u64
+        {
+            return texture && counted.insert(texture.Raw()).second ? FoliageTextureBytes(texture) : 0u;
+        };
         if (m_PlantParent)
             out.InstanceBufferBytes += m_PlantParent->GetSize();
+        if (m_Table.IsValid())
+        {
+            out.CullLayerBytes = m_Table.GetChunkBytes();
+            out.InstanceBufferBytes += m_Table.GetGpuBytes() - out.CullLayerBytes;
+        }
+        for (const auto& [index, cover] : m_Cover)
+            out.InstanceBufferBytes += cover.Table.GetGpuBytes();
+        for (u32 slot = 0; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
+        {
+            out.CullStreamBytes[slot] = m_CullSlots[slot].Resources.GetGpuBytes();
+            if (m_CullSlots[slot].Resources.State)
+                out.CullScratchBytes += m_CullSlots[slot].Resources.State->GetSize();
+        }
         for (const auto& data : m_Layers)
         {
-            out.InstanceBufferBytes += static_cast<u64>(data.InstanceCapacity) * sizeof(FoliageInstanceData);
+            if (data.AllRefs)
+                out.InstanceBufferBytes += static_cast<u64>(data.InstanceCount) * sizeof(u32);
             if (data.QuadVBO)
                 out.CardGeometryBytes += 4u * sizeof(Vertex) + 6u * sizeof(u32);
-            out.CardTextureBytes += FoliageTextureBytes(data.AlbedoTexture) + FoliageTextureBytes(data.LeafNormalTexture) +
-                                    FoliageTextureBytes(data.LeafRoughnessTexture) + FoliageTextureBytes(data.LeafThicknessTexture);
+            out.CardTextureBytes += cardBytes(data.AlbedoTexture) + cardBytes(data.LeafNormalTexture) +
+                                    cardBytes(data.LeafRoughnessTexture) + cardBytes(data.LeafThicknessTexture);
             out.ImpostorAtlasBytes += FoliageTextureBytes(data.Impostor.Albedo) + FoliageTextureBytes(data.Impostor.NormalDepth);
-            if (data.CullLayer.LayerBuffer)
-                out.CullLayerBytes += data.CullLayer.LayerBuffer->GetSize();
-            for (u32 slot = 0; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
-            {
-                const auto& view = data.CullViews[slot].Resources;
-                if (view.Compacted)
-                    out.CullStreamBytes[slot] += static_cast<u64>(view.Capacity) * sizeof(FoliageInstanceData);
-                if (view.State)
-                {
-                    out.CullStreamBytes[slot] += view.State->GetSize();
-                    out.CullScratchBytes += FoliageGPUCuller::ScratchBytesFor(view.ScratchRows);
-                }
-                if (view.DrawArgs)
-                    out.CullStreamBytes[slot] += view.DrawArgs->GetSize();
-            }
             out.MeshGeometryBytes += LayerMeshGeometryBytes(data);
-            out.MeshPartTextureBytes += LayerMeshPartTextureBytes(data);
+            out.MeshPartTextureBytes += LayerMeshPartTextureBytes(data, counted);
         }
         return out;
     }
@@ -1801,6 +2001,7 @@ namespace OloEngine
         m_StreamingStats.PreparedCpuBytes = 0;
         const FFoliageMemoryBreakdown breakdown = GetMemoryBreakdown();
         m_StreamingStats.PinnedGpuBytes = breakdown.PinnedBytes();
+        FCountedTextures counted;
         u32 layerIndex = 0;
         for (const auto& data : m_Layers)
         {
@@ -1814,7 +2015,7 @@ namespace OloEngine
                 if (m_StreamingEnabled && streamed != m_StreamingLayers.end() && RepresentationStreaming::Get().IsResident(streamed->second.Key))
                     m_StreamingStats.OptionalGpuBytes += streamed->second.Descriptor.GpuBytes;
                 else
-                    m_StreamingStats.OptionalGpuBytes += LayerMeshGeometryBytes(data) + LayerMeshPartTextureBytes(data);
+                    m_StreamingStats.OptionalGpuBytes += LayerMeshGeometryBytes(data) + LayerMeshPartTextureBytes(data, counted);
             }
             else if (data.MeshRequested && data.InstanceCount > 0)
                 ++m_StreamingStats.FallbackLayers;
@@ -1854,27 +2055,7 @@ namespace OloEngine
 
     void FoliageRenderer::RebuildVertexArrays(LayerRenderData& data) const
     {
-        // The instance stream has to be bound into EVERY vertex array the layer
-        // draws from, and a capacity grow replaces that buffer — so the arrays
-        // are rebuilt from the surviving geometry buffers rather than each call
-        // site remembering to re-add it to both.
-        if (data.QuadVBO && data.IBO)
-        {
-            data.VAO = VertexArray::Create();
-            data.VAO->AddVertexBuffer(data.QuadVBO);
-            data.VAO->SetIndexBuffer(data.IBO);
-            if (data.InstanceVBO)
-                data.VAO->AddInstanceBuffer(data.InstanceVBO);
-        }
-
-        if (data.MeshVBO && data.MeshIBO)
-        {
-            data.MeshVAO = VertexArray::Create();
-            data.MeshVAO->AddVertexBuffer(data.MeshVBO);
-            data.MeshVAO->SetIndexBuffer(data.MeshIBO);
-            if (data.InstanceVBO)
-                data.MeshVAO->AddInstanceBuffer(data.InstanceVBO);
-        }
+        RebuildUncompactedVertexArrays(data);
 
         // The GPU cull's arrays stream the SAME geometry over a different
         // instance buffer, so a geometry change invalidates them too (issue
@@ -1884,74 +2065,76 @@ namespace OloEngine
             RebuildCulledVertexArrays(data, slot);
     }
 
+    void FoliageRenderer::RebuildUncompactedVertexArrays(LayerRenderData& data) const
+    {
+        // The ref stream has to be bound into EVERY vertex array the layer
+        // draws from, so the arrays
+        // are rebuilt from the surviving geometry buffers rather than each call
+        // site remembering to re-add it to both.
+        if (data.QuadVBO && data.IBO)
+        {
+            data.VAO = VertexArray::Create();
+            data.VAO->AddVertexBuffer(data.QuadVBO);
+            data.VAO->SetIndexBuffer(data.IBO);
+            if (data.AllRefs)
+                data.VAO->AddInstanceBuffer(data.AllRefs);
+        }
+
+        if (data.MeshVBO && data.MeshIBO)
+        {
+            data.MeshVAO = VertexArray::Create();
+            data.MeshVAO->AddVertexBuffer(data.MeshVBO);
+            data.MeshVAO->SetIndexBuffer(data.MeshIBO);
+            if (data.AllRefs)
+                data.MeshVAO->AddInstanceBuffer(data.AllRefs);
+        }
+    }
+
     void FoliageRenderer::RebuildCulledVertexArrays(LayerRenderData& data, u32 slot) const
     {
-        auto& view = data.CullViews[slot];
-        view.CardVAO.Reset();
-        view.MeshVAO.Reset();
+        auto& arrays = data.CulledArrays[slot];
+        arrays.Card.Reset();
+        arrays.Mesh.Reset();
 
-        const Ref<VertexBuffer>& compacted = view.Resources.Compacted;
-        if (!compacted)
+        const Ref<VertexBuffer>& stream = m_CullSlots[slot].Resources.Stream;
+        if (!stream)
             return;
 
         if (data.QuadVBO && data.IBO)
         {
-            view.CardVAO = VertexArray::Create();
-            view.CardVAO->AddVertexBuffer(data.QuadVBO);
-            view.CardVAO->SetIndexBuffer(data.IBO);
-            view.CardVAO->AddInstanceBuffer(compacted);
+            arrays.Card = VertexArray::Create();
+            arrays.Card->AddVertexBuffer(data.QuadVBO);
+            arrays.Card->SetIndexBuffer(data.IBO);
+            arrays.Card->AddInstanceBuffer(stream);
         }
         if (data.MeshVBO && data.MeshIBO)
         {
-            view.MeshVAO = VertexArray::Create();
-            view.MeshVAO->AddVertexBuffer(data.MeshVBO);
-            view.MeshVAO->SetIndexBuffer(data.MeshIBO);
-            view.MeshVAO->AddInstanceBuffer(compacted);
+            arrays.Mesh = VertexArray::Create();
+            arrays.Mesh->AddVertexBuffer(data.MeshVBO);
+            arrays.Mesh->SetIndexBuffer(data.MeshIBO);
+            arrays.Mesh->AddInstanceBuffer(stream);
         }
     }
 
-    void FoliageRenderer::UploadInstances(LayerRenderData& data, const TArray<FoliageInstanceData>& instances)
+    void FoliageRenderer::EnsureUncompactedStreams()
     {
-        if (instances.IsEmpty())
-        {
-            data.InstanceCount = 0;
+        if (!m_Table.IsValid())
             return;
-        }
-
-        auto requiredCount = static_cast<u32>(instances.Num());
-        auto dataSize = static_cast<u32>(instances.Num() * sizeof(FoliageInstanceData));
-
-        const bool grew = data.InstanceVBO && data.InstanceCapacity < requiredCount;
-        if (!data.InstanceVBO || grew)
+        TArray<u32> refs;
+        for (i32 i = 0; i < m_Layers.Num(); ++i)
         {
-            if (grew)
-            {
-                OLO_CORE_INFO("FoliageRenderer: instance VBO GROW {} -> {} instances", data.InstanceCapacity,
-                              requiredCount * 2);
-                data.InstanceCapacity = requiredCount * 2;
-            }
-            else
-            {
-                OLO_CORE_INFO("FoliageRenderer: instance VBO create ({} instances)", requiredCount);
-                data.InstanceCapacity = std::max(requiredCount, 256u);
-            }
-
-            u32 allocSize = data.InstanceCapacity * static_cast<u32>(sizeof(FoliageInstanceData));
-            data.InstanceVBO = VertexBuffer::Create(allocSize);
-            data.InstanceVBO->SetLayout({
-                { ShaderDataType::Float4, "a_PositionScale" },
-                { ShaderDataType::Float4, "a_RotationHeight" },
-                { ShaderDataType::Float4, "a_ColorAlpha" },
-            });
-            // A new instance buffer has to reach EVERY vertex array the layer
-            // draws from — the card's and, since #1233, the authored mesh's.
-            // Rebuilding them both also avoids the duplicate attribute bindings
-            // that re-adding an instance buffer to a live array would leave.
-            RebuildVertexArrays(data);
+            auto& layer = m_Layers[i];
+            if (layer.InstanceCount == 0 || layer.AllRefs || m_Cover.contains(i) || i >= m_Table.GetSource()->GetLayers().Num())
+                continue;
+            const RendererMemoryOwnerScope memoryOwner("Foliage pinned representations", MemoryLifetime::Asset);
+            refs.Reset();
+            m_Table.GetSource()->AppendRefs(static_cast<u32>(i), refs);
+            layer.AllRefs = FoliageGPUCuller::CreateRefStream(static_cast<u32>(refs.Num()), refs.GetData());
+            // Only the arrays that stream it. A shadow view gets here after the main view's draws
+            // were submitted, and those name the culled arrays. None names these two: a draw
+            // takes them only once AllRefs exists.
+            RebuildUncompactedVertexArrays(layer);
         }
-
-        data.InstanceVBO->SetData({ instances.GetData(), dataSize });
-        data.InstanceCount = requiredCount;
     }
 
     namespace
@@ -1980,6 +2163,11 @@ namespace OloEngine
         return lod;
     }
 
+    f32 FoliageRenderer::ActiveScreenReach(const LayerRenderData& data) const
+    {
+        return Levers::FoliageNoFarLevels() ? 0.0f : FoliageLod::ScreenReach(m_PixelScale, data.MinScreenHeight);
+    }
+
     void FoliageRenderer::EnumerateLayerDraws(const LayerRenderData& data, TArray<LayerDraw>& out) const
     {
         out.Reset();
@@ -1995,16 +2183,22 @@ namespace OloEngine
         const f32 cardLane = MeshLayerCardLane(data);
         const f32 handoverStart = meshDrawable ? data.MeshFadeStartDistance : 0.0f;
         const f32 handoverEnd = meshDrawable ? data.MeshViewDistance : 0.0f;
+        const bool middleDrawable = meshDrawable && !data.MiddleParts.IsEmpty() && data.MiddleMeshDistance > 0.0f;
+        const f32 middleStart = middleDrawable ? data.MiddleMeshFadeStartDistance : 0.0f;
+        const f32 middleEnd = middleDrawable ? data.MiddleMeshDistance : 0.0f;
         // Every foliage fragment samples diffuse unconditionally. Match the
         // bake and depth fallback instead of inheriting the last draw's atlas.
         const auto albedo = data.AlbedoTexture ? data.AlbedoTexture : Renderer3D::GetWhiteTexture();
 
         // Near field: the authored plant mesh, one draw per submesh so a plant
         // whose bark and leaves are different materials renders as authored
-        // (issue #1233, first criterion).
-        if (meshDrawable)
+        // (issue #1233, first criterion), then its middle level the same way (#2093).
+        for (const f32 level : { FoliageLod::kNearLevel, FoliageLod::kMiddleLevel })
         {
-            for (const auto& part : data.MeshParts)
+            const bool isNear = level < FoliageLod::kMiddleLevel;
+            if (!(isNear ? meshDrawable : middleDrawable))
+                continue;
+            for (const auto& part : isNear ? data.MeshParts : data.MiddleParts)
             {
                 LayerDraw draw;
                 draw.VAO = data.MeshVAO;
@@ -2012,6 +2206,9 @@ namespace OloEngine
                 draw.IndexCount = part.IndexCount;
                 draw.Albedo = part.Albedo ? part.Albedo : albedo;
                 draw.IsAuthoredMesh = true;
+                draw.Level = level;
+                draw.MiddleStart = middleStart;
+                draw.MiddleEnd = middleEnd;
                 draw.HandoverStart = handoverStart;
                 draw.HandoverEnd = handoverEnd;
                 draw.CardNormalLane = cardLane;
@@ -2035,6 +2232,9 @@ namespace OloEngine
             draw.IndexCount = data.IndexCount;
             draw.Albedo = albedo;
             draw.IsAuthoredMesh = false;
+            draw.Level = FoliageLod::kPictureLevel;
+            draw.MiddleStart = middleStart;
+            draw.MiddleEnd = middleEnd;
             draw.HandoverStart = handoverStart;
             draw.HandoverEnd = handoverEnd;
             draw.CardNormalLane = cardLane;
@@ -2066,6 +2266,10 @@ namespace OloEngine
             geometryChanged = true;
         }
 
+        // The layers of one family share the texture files they have in common.
+        if (const auto index = static_cast<i32>(&renderData - m_Layers.GetData()); index >= 0 && index < m_Layers.Num())
+            renderData.Family = layer.KindOf >= 0 ? layer.KindOf : index;
+
         const bool meshRequested = layer.UseAuthoredMesh && !layer.MeshPath.IsEmpty();
         if (!meshRequested)
         {
@@ -2075,12 +2279,17 @@ namespace OloEngine
                 renderData.MeshVBO = nullptr;
                 renderData.MeshIBO = nullptr;
                 renderData.MeshParts.Reset();
+                renderData.MiddleParts.Reset();
+                renderData.MiddleVertexCount = 0;
+                renderData.MiddleIndexCount = 0;
+                renderData.MiddleGeometryPath.Empty();
                 renderData.MeshPartSurfaceUVs.Reset();
                 renderData.AlphaCoverageDirty = true;
                 renderData.MeshModel = nullptr;
                 renderData.MeshVertexCount = 0;
                 renderData.MeshIndexCount = 0;
                 renderData.MeshBounds = BoundingBox{};
+                renderData.MeshCrownRadius = 0.0f;
                 renderData.MeshGeometryPath.Empty();
                 renderData.CardUsesMeshBake = false;
                 renderData.CardNormalTilt = 0.0f;
@@ -2088,7 +2297,7 @@ namespace OloEngine
                 geometryChanged = true;
             }
         }
-        else if (renderData.MeshGeometryPath != layer.MeshPath)
+        else if (renderData.MeshGeometryPath != layer.MeshPath || renderData.MiddleGeometryPath != layer.MiddleMeshPath)
         {
             if (!m_StreamingEnabled)
                 BuildMeshGeometry(renderData, layer);
@@ -2103,6 +2312,7 @@ namespace OloEngine
             // reported once per edit rather than re-imported and re-logged
             // on every regeneration.
             renderData.MeshGeometryPath = layer.MeshPath;
+            renderData.MiddleGeometryPath = layer.MiddleMeshPath;
             geometryChanged = true;
         }
         renderData.MeshRequested = meshRequested;
@@ -2150,6 +2360,7 @@ namespace OloEngine
             authored.TransitionSpread = layer.LodTransitionSpread;
             authored.Hysteresis = layer.LodHysteresis;
             renderData.Lod = FoliageLod::Sanitise(authored);
+            renderData.MinScreenHeight = std::isfinite(layer.MinScreenHeight) ? std::max(layer.MinScreenHeight, 0.0f) : 0.0f;
         }
 
         // Near-field hand-over band (issue #1233). Sanitised here rather
@@ -2171,6 +2382,20 @@ namespace OloEngine
             // No mesh: the card covers everything, exactly as before #1233.
             renderData.MeshViewDistance = 0.0f;
             renderData.MeshFadeStartDistance = 0.0f;
+        }
+
+        // The near-to-middle band (issue #2093). It ends where the far one begins at the
+        // latest, so no plant is in both hand-overs and each stays a two-way dither.
+        renderData.MiddleMeshDistance = 0.0f;
+        renderData.MiddleMeshFadeStartDistance = 0.0f;
+        if (meshDrawable && !renderData.MiddleParts.IsEmpty() && std::isfinite(layer.MiddleMeshDistance) &&
+            layer.MiddleMeshDistance > 0.0f)
+        {
+            renderData.MiddleMeshDistance = std::min(layer.MiddleMeshDistance, renderData.MeshFadeStartDistance);
+            renderData.MiddleMeshFadeStartDistance =
+                std::isfinite(layer.MiddleMeshFadeStartDistance)
+                    ? std::clamp(layer.MiddleMeshFadeStartDistance, 0.0f, renderData.MiddleMeshDistance)
+                    : 0.7f * renderData.MiddleMeshDistance;
         }
 
         // Load the albedo — foliage albedo is authored colour and needs
@@ -2228,13 +2453,16 @@ namespace OloEngine
         // regeneration; editing the cutoff rebuilds the chains.
         if (renderData.AlbedoTexture)
             renderData.AlbedoTexture->SetAlphaCoverageCutoff(layer.AlphaCutoff);
-        for (const auto& part : renderData.MeshParts)
+        for (const auto* parts : { &renderData.MeshParts, &renderData.MiddleParts })
         {
-            // By value: Ref<T> propagates the constness of the handle.
-            if (Ref<Texture2D> partAlbedo = part.Albedo)
+            for (const auto& part : *parts)
             {
-                if (!m_StreamingEnabled)
-                    partAlbedo->SetAlphaCoverageCutoff(layer.AlphaCutoff);
+                // By value: Ref<T> propagates the constness of the handle.
+                if (Ref<Texture2D> partAlbedo = part.Albedo)
+                {
+                    if (!m_StreamingEnabled)
+                        partAlbedo->SetAlphaCoverageCutoff(layer.AlphaCutoff);
+                }
             }
         }
 
@@ -2247,8 +2475,8 @@ namespace OloEngine
         // Keyed on the PATH: a changed path re-opens, an unchanged one does
         // not, and CLEARING the path drops the Ref so the map bitfield goes
         // back to "not authored" instead of leaving the last texture bound.
-        const auto loadLeafMap = [](const FString& path, FString& loadedPath,
-                                    Ref<Texture2D>& texture)
+        const auto loadLeafMap = [this, &renderData](const FString& path, FString& loadedPath,
+                                                     Ref<Texture2D>& texture)
         {
             // The PATH is the cache key, and it is recorded even when the
             // load FAILS — same rule as the authored mesh above, for the
@@ -2259,6 +2487,9 @@ namespace OloEngine
             if (loadedPath == path)
                 return;
             loadedPath = path;
+            texture = path.IsEmpty() ? Ref<Texture2D>{} : FindLoadedLeafMap(renderData, path);
+            if (texture)
+                return;
             const std::filesystem::path file =
                 path.IsEmpty() ? std::filesystem::path{} : ResolveContentPath(path.ToView());
             texture = file.empty() ? nullptr : Texture2D::Create(file.generic_string(), /*srgb=*/false);
@@ -2464,6 +2695,7 @@ namespace OloEngine
             bytes += plane.GetAllocatedSize();
         if (m_Rebuild->Ready)
             bytes += m_Rebuild->Ready->GetCpuBytes();
+        bytes += m_Rebuild->Staged->m_Table.GetStagingBytes();
         return bytes;
     }
 
@@ -2626,12 +2858,12 @@ namespace OloEngine
                     continue;
                 if (!outReadbackFailed)
                 {
-                    const glm::vec4 mean = ForestCanopy::ComputeTextureMeanFromResident(*part.Albedo, alphaCutoff);
+                    const glm::vec4 mean = ForestCanopy::ComputeTextureMeanFromResident(*part.Albedo, alphaCutoff, part.GetSurface());
                     if (mean.a >= 0.5f)
                         return mean;
                     continue;
                 }
-                const auto mean = ForestCanopy::TryComputeTextureMeanFromResident(*part.Albedo, alphaCutoff);
+                const auto mean = ForestCanopy::TryComputeTextureMeanFromResident(*part.Albedo, alphaCutoff, part.GetSurface());
                 if (!mean)
                 {
                     *outReadbackFailed = true;
@@ -3196,7 +3428,19 @@ namespace OloEngine
         return true;
     }
 
-    bool FoliageRenderer::SyncCanopyIfNeeded(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
+    const TArray<FoliageLayer>& FoliageRenderer::WithKinds(const TArray<FoliageLayer>& authored)
+    {
+        if (!FoliageKinds::HasKinds(authored))
+            return authored;
+        if (m_AuthoredLayers != authored)
+        {
+            m_AuthoredLayers = authored;
+            m_ExpandedLayers = FoliageKinds::Expand(authored);
+        }
+        return m_ExpandedLayers;
+    }
+
+    bool FoliageRenderer::SyncCanopyIfNeeded(const TArray<FoliageLayer>& authored, const TerrainData& terrainData,
                                              const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                                              const TerrainStreamer* streamer)
     {
@@ -3210,6 +3454,7 @@ namespace OloEngine
             return false;
         }
 
+        const TArray<FoliageLayer>& layers = WithKinds(authored);
         const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
         // The resync regenerates placements from these inputs: it must be the
         // published trees' own. While RequestRebuild has refused (or not yet
@@ -3250,10 +3495,8 @@ namespace OloEngine
 
         ForestCanopy pending = m_Canopy;
         ForestPlacements forestRows;
-        forestRows.SetNum(layers.Num());
-        for (i32 i = 0, count = layers.Num(); i < count; ++i)
-            FoliagePlacement::GenerateLayer(layers[i], static_cast<u32>(i), heights, terrainData.GetResolution(),
-                                            masks, worldSizeX, worldSizeZ, heightScale, forestRows[i]);
+        FoliageKinds::GenerateLayers(layers, heights, terrainData.GetResolution(), masks, worldSizeX, worldSizeZ, heightScale,
+                                     forestRows);
 
         TArray<Ref<TerrainTile>> tiles;
         if (streamer)
@@ -3295,10 +3538,128 @@ namespace OloEngine
         return surfaceChanged;
     }
 
-    void FoliageRenderer::UpdateGroundCover(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
+    void FoliageRenderer::KeepPublishedMasks(FoliagePlacement::MaskSnapshot& masks)
+    {
+        m_PublishedMasks = std::move(masks);
+        for (auto& plane : m_PublishedMasks.Planes)
+            plane.Empty();
+    }
+
+    bool FoliageRenderer::TryEditClearings(const TArray<FoliageLayer>& authored, const TerrainData& terrainData,
+                                           const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale)
+    {
+        OLO_PROFILE_FUNCTION();
+        // A rebuild on its way was started for the ground as it was; the next request replaces it.
+        if (m_Rebuild || !m_Table.GetSource())
+            return false;
+        const TArray<FoliageLayer>& layers = WithKinds(authored);
+        const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
+        const TerrainSource now(terrainData, material, dimensions, m_ExclusionRevision);
+        TerrainSource published = m_RequestedSource;
+        if (published == now)
+            return false;
+        published.ClearingRevision = now.ClearingRevision;
+        published.ExclusionRevision = now.ExclusionRevision;
+        if (!(published == now) || m_PublishedLayers != layers || m_Layers.Num() != layers.Num())
+            return false;
+
+        const auto started = std::chrono::steady_clock::now();
+        auto masks = FoliagePlacement::SnapshotMasks(material, &terrainData);
+        FoliagePlacement::ApplyExclusion(masks, m_ExclusionChannel, m_ExclusionWeights);
+        const bool paintsCanopy = masks.Forest && !m_Canopy.IsEmpty();
+        if (paintsCanopy && !m_Canopy.CanRepaint(terrainData, dimensions))
+            return false;
+        const glm::vec2 extent(worldSizeX, worldSizeZ);
+        const glm::vec2 square = FoliagePlacement::ClearingChange(extent).GetSquare();
+        const i32 crownSquares = static_cast<i32>(std::ceil(ForestCanopy::CrownReach(layers) / std::min(square.x, square.y)));
+
+        auto edit = FFoliageClearingEdit::Prepare({
+            .Layers = layers,
+            .Heights = terrainData.GetHeightData(),
+            .Resolution = terrainData.GetResolution(),
+            .Extent = extent,
+            .HeightScale = heightScale,
+            .Before = m_PublishedMasks,
+            .After = masks,
+            .Edge = m_PublishedEdge,
+            .Table = *m_Table.GetSource(),
+            .Registry = m_Canonical->Registry,
+            .TreesAround = paintsCanopy ? 2 * crownSquares : -1,
+        });
+        if (!edit)
+            return false;
+
+        const RendererMemoryOwnerScope memoryOwner("Foliage pinned representations", MemoryLifetime::Asset);
+        FenceIdentityReaders();
+        TArray<FoliageBoundsProfile> profiles;
+        for (const auto& layer : m_Layers)
+            profiles.Add(layer.BoundsProfile);
+        Ref<FFoliageTreeTable> source = m_Table.GetSource();
+        edit->Apply(layers, { profiles.GetData(), static_cast<sizet>(profiles.Num()) }, *source, m_Canonical->Registry);
+        if (paintsCanopy)
+            m_Canopy.Repaint(terrainData, edit->GetTrees(), edit->GetChange(), crownSquares);
+        KeepPublishedMasks(masks);
+        RecordTerrainSources(terrainData, material, worldSizeX, worldSizeZ, heightScale);
+        ++m_ClearingEdits;
+        if (edit->GetChunks().IsEmpty())
+            return true;
+
+        const auto& registry = m_Canonical->Registry;
+        for (const FoliageInstanceId id : registry.GetLastDelta().m_Added)
+        {
+            const FoliageInstanceRecord& record = *registry.Find(id);
+            auto& layer = m_Layers[static_cast<i32>(record.m_LayerIndex)];
+            layer.Bounds = layer.Bounds.Union(record.m_LocalBounds);
+            const auto reach = glm::max(record.m_LocalBounds.Max - record.m_Position, record.m_Position - record.m_LocalBounds.Min);
+            layer.PlantReach = std::max({ layer.PlantReach, reach.x, reach.y, reach.z });
+        }
+        for (i32 i = 0; i < m_Layers.Num(); ++i)
+        {
+            auto& layer = m_Layers[i];
+            const i32 growth = edit->GetGrowth()[i];
+            layer.InstanceCount = static_cast<u32>(static_cast<i64>(layer.InstanceCount) + growth);
+            // The streams of all plants name places in the chunks that changed; the next view without a cull
+            // makes them again.
+            if (layer.AllRefs && !m_Cover.contains(i))
+            {
+                layer.AllRefs.Reset();
+                RebuildVertexArrays(layer);
+            }
+        }
+        // A failure leaves no buffer, and the next view writes the whole table.
+        if (m_Table.IsValid())
+            (void)m_Table.WriteChunks({ edit->GetChunks().GetData(), static_cast<sizet>(edit->GetChunks().Num()) });
+        // No slot's refs outlive the plants they were taken from.
+        for (auto& slot : m_CullSlots)
+            slot.Active = false;
+        m_MainViewCulled = false;
+        if (edit->GetAdded() > 0)
+            ResetCullSizing();
+
+        // As after a rebuild that changes what is seen, but every plant stands where it stood, so there is
+        // no earlier pose to move from: the frame is not a publication to StageGPUScene.
+        m_PublishedRebuildSerial = m_NextRebuildSerial++;
+        m_LastStagedPublication = m_PublishedRebuildSerial;
+        m_WindHistory.Reset();
+        m_ReflectionSplit.Valid = false;
+        Renderer3D::InvalidateWorldTemporalHistories();
+        m_RebuildLatencyMs = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - started).count();
+        OLO_CORE_TRACE("Foliage: a construction edit removed {} and gave back {} plants in {} chunks in {:.2f} ms", edit->GetRemoved(),
+                       edit->GetAdded(), edit->GetChunks().Num(), m_RebuildLatencyMs);
+        return true;
+    }
+
+    const FFoliageResidentTable& FoliageRenderer::TableOf(i32 layer) const
+    {
+        const auto cover = m_Cover.find(layer);
+        return cover == m_Cover.end() ? m_Table : cover->second.Table;
+    }
+
+    void FoliageRenderer::UpdateGroundCover(const TArray<FoliageLayer>& authored, const TerrainData& terrainData,
                                             const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                                             const SnowSurfaceMap* snow, const glm::vec3& cameraPosition)
     {
+        const TArray<FoliageLayer>& layers = WithKinds(authored);
         const bool any = std::ranges::any_of(layers, [](const FoliageLayer& layer)
                                              { return layer.Enabled && layer.Density > 0.0f && layer.CoverRadius > 0.0f; });
         // Until a rebuild publishes, the layers on screen are the old ones.
@@ -3309,15 +3670,26 @@ namespace OloEngine
         if (m_CoverSource != source || m_CoverLayers != layers)
         {
             for (const auto& [index, cover] : m_Cover)
-                if (index < m_Layers.Num() && layers[index].CoverRadius > 0.0f)
-                    m_Layers[index].InstanceCount = 0;
+            {
+                if (index >= m_Layers.Num() || !(layers[index].CoverRadius > 0.0f))
+                    continue;
+                m_Layers[index].InstanceCount = 0;
+                m_Layers[index].AllRefs.Reset();
+            }
             m_Cover.clear();
             m_CoverSource = source;
             m_CoverLayers = layers;
         }
         const glm::vec3 camera(glm::inverse(m_TerrainTransform) * glm::vec4(cameraPosition, 1.0f));
+        const auto normalAt = [&](glm::vec2 at)
+        {
+            const glm::vec2 uv = glm::clamp(at / glm::vec2(worldSizeX, worldSizeZ), glm::vec2(0.0f), glm::vec2(1.0f));
+            return TerrainData::SampleNormal(terrainData.GetHeightData(), terrainData.GetResolution(), uv.x, uv.y, worldSizeX, worldSizeZ,
+                                             heightScale);
+        };
         TArray<FoliagePlacement::Placement> placements;
-        TArray<FoliageInstanceData> rows;
+        TArray<FoliagePlacement::Placement> shown;
+        TArray<u32> refs;
         for (i32 index = 0; index < layers.Num(); ++index)
         {
             const auto& layer = layers[index];
@@ -3351,10 +3723,10 @@ namespace OloEngine
                                                     worldSizeX, worldSizeZ, heightScale, { begin, begin + static_cast<u32>(cells) }, placements);
                     auto& plants = cover.Tiles[{ x, z }];
                     plants.Reserve(placements.Num());
-                    for (const auto& placement : placements)
+                    for (auto plant : placements)
                     {
-                        auto row = placement.m_Row;
-                        const u32 hash = FoliagePlacement::HashCell(placement.m_CellX, placement.m_CellZ, static_cast<u32>(index) + 23u);
+                        auto& row = plant.m_Row;
+                        const u32 hash = FoliagePlacement::HashCell(plant.m_CellX, plant.m_CellZ, static_cast<u32>(index) + 23u);
                         // No two tufts are the same green.
                         const f32 tone = static_cast<f32>(hash & 0xFFu) / 255.0f;
                         const f32 warmth = static_cast<f32>((hash >> 8u) & 0xFFu) / 255.0f;
@@ -3362,34 +3734,34 @@ namespace OloEngine
                                                glm::vec3(glm::mix(0.90f, 1.08f, warmth), 1.0f, glm::mix(1.04f, 0.92f, warmth));
                         row.ColorAlpha = glm::vec4(tint, 0.0f);
                         row.RotationHeight.w = FoliageWindPhase(hash);
-                        // The ground's normal, for foliageGroundLitNormal in the vertex stage.
-                        const glm::vec3 normal = TerrainData::SampleNormal(terrainData.GetHeightData(), terrainData.GetResolution(),
-                                                                           row.PositionScale.x / worldSizeX, row.PositionScale.z / worldSizeZ,
-                                                                           worldSizeX, worldSizeZ, heightScale);
-                        const glm::vec2 side = glm::round((glm::vec2(normal.x, normal.z) + 1.0f) * 127.5f);
-                        row.RotationHeight.z = 2.0f + side.x + 256.0f * side.y;
-                        plants.Add(row);
+                        plants.Add(plant);
                     }
                     changed = true;
                 }
             }
             // Another map has another revision, so a replaced one is noticed too.
             const u64 snowRevision = snow ? snow->GetRevision() : 0u;
-            if (!changed && cover.SnowRevision == snowRevision && data.InstanceCount == cover.Shown)
+            // A mesh that streams in makes the plants, and so the squares' boxes, larger than their cards.
+            if (!changed && cover.SnowRevision == snowRevision && data.InstanceCount == cover.Shown &&
+                Math::BitwiseEqual(cover.Profile, data.BoundsProfile) && Math::BitwiseEqual(cover.Transform, m_TerrainTransform))
                 continue;
+            cover.Profile = data.BoundsProfile;
+            cover.Transform = m_TerrainTransform;
+            ++m_CoverRevision;
             cover.SnowRevision = snowRevision;
-            rows.Reset();
+            shown.Reset();
             cover.Squares.Reset();
             glm::vec3 low(std::numeric_limits<f32>::max());
             glm::vec3 high(std::numeric_limits<f32>::lowest());
             f32 reach = 0.0f;
             for (const auto& [key, plants] : cover.Tiles)
             {
-                const u32 firstRow = static_cast<u32>(rows.Num());
+                const u32 firstRef = static_cast<u32>(shown.Num());
                 glm::vec3 squareLow(std::numeric_limits<f32>::max());
                 glm::vec3 squareHigh(std::numeric_limits<f32>::lowest());
-                for (FoliageInstanceData row : plants)
+                for (FoliagePlacement::Placement plant : plants)
                 {
+                    auto& row = plant.m_Row;
                     if (snow)
                     {
                         const glm::vec3 foot(m_TerrainTransform * glm::vec4(glm::vec3(row.PositionScale), 1.0f));
@@ -3401,36 +3773,45 @@ namespace OloEngine
                             continue;
                         row.PositionScale.y -= depth;
                     }
-                    row.ColorAlpha.w = static_cast<f32>(rows.Num());
                     const glm::vec3 root(row.PositionScale);
                     const auto box = FoliageInstanceBounds(root, row.PositionScale.w, row.RotationHeight.y, data.BoundsProfile);
                     squareLow = glm::min(squareLow, box.Min);
                     squareHigh = glm::max(squareHigh, box.Max);
                     const glm::vec3 fromRoot = glm::max(box.Max - root, root - box.Min);
                     reach = std::max({ reach, fromRoot.x, fromRoot.y, fromRoot.z });
-                    rows.Add(row);
+                    shown.Add(plant);
                 }
-                if (const u32 count = static_cast<u32>(rows.Num()) - firstRow; count > 0)
+                if (const u32 count = static_cast<u32>(shown.Num()) - firstRef; count > 0)
                 {
                     low = glm::min(low, squareLow);
                     high = glm::max(high, squareHigh);
-                    cover.Squares.Add({ firstRow, count, BoundingBox(squareLow, squareHigh) });
+                    cover.Squares.Add({ firstRef, count, BoundingBox(squareLow, squareHigh) });
                 }
             }
-            data.Bounds = rows.IsEmpty() ? BoundingBox(glm::vec3(0.0f), glm::vec3(0.0f)) : BoundingBox(low, high);
+            data.Bounds = shown.IsEmpty() ? BoundingBox(glm::vec3(0.0f), glm::vec3(0.0f)) : BoundingBox(low, high);
             data.PlantReach = reach;
             const RendererMemoryOwnerScope memoryOwner("Foliage pinned representations", MemoryLifetime::Asset);
-            UploadInstances(data, rows);
+            auto table = Ref<FFoliageTreeTable>::Create();
+            table->AddCover(shown, spacing, FoliagePlacement::SeedForLayer(static_cast<u32>(index)), data.BoundsProfile, normalAt, refs);
+            data.AllRefs.Reset();
+            data.InstanceCount = 0;
+            // What could not be made was logged; the layer then draws nothing until its ground changes.
+            if (shown.IsEmpty())
+                cover.Table.SetSource({});
+            else if (table->Finish() && cover.Table.CreateWhole(table, Renderer3D::GetPhysicalFrameSerial()))
+                data.AllRefs = FoliageGPUCuller::CreateRefStream(static_cast<u32>(refs.Num()), refs.GetData());
+            if (data.AllRefs)
+                data.InstanceCount = static_cast<u32>(shown.Num());
+            RebuildVertexArrays(data);
             cover.Shown = data.InstanceCount;
-            // No canonical records, so no cull table: the draw reads the rows themselves.
-            m_Culler.BuildLayer(data.CullLayer, m_Canonical->Registry, static_cast<u32>(index), data.InstanceCount, data.BoundsProfile);
         }
     }
 
-    bool FoliageRenderer::RequestRebuild(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
+    bool FoliageRenderer::RequestRebuild(const TArray<FoliageLayer>& authored, const TerrainData& terrainData,
                                          const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                                          const TerrainStreamer* streamer, bool synchronous)
     {
+        const TArray<FoliageLayer>& layers = WithKinds(authored);
         // Back off only the failed projection. A newer construction
         // transaction (including undo) must be tried on its first view.
         const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
@@ -3449,6 +3830,7 @@ namespace OloEngine
         FoliagePlacement::ApplyExclusion(masks, m_ExclusionChannel, m_ExclusionWeights);
         const auto placementStart = std::chrono::steady_clock::now();
         ForestPlacements forestRows;
+        FoliageKinds::ForestEdge forestEdge;
         ForestCanopy pending;
         TArray<CanopyLayerSync> layerSyncs;
         if (masks.Forest)
@@ -3478,12 +3860,10 @@ namespace OloEngine
             // Placement is seeded by layer and cell. Join before publishing
             // the canopy or assigning identities in the original layer order.
             LaunchProgressChannel::Report({ "Placing trees", 0, 2 });
-            forestRows.SetNum(layers.Num());
             const u32 resolution = terrainData.GetResolution();
             RunForestPreparation([&]()
-                                 { ParallelFor("ForestPlacement", static_cast<i32>(layers.Num()), [&](i32 i)
-                                               { FoliagePlacement::GenerateLayer(layers[i], static_cast<u32>(i), heights, resolution,
-                                                                                 masks, worldSizeX, worldSizeZ, heightScale, forestRows[i]); }); });
+                                 { FoliageKinds::GenerateLayers(layers, heights, resolution, masks, worldSizeX, worldSizeZ,
+                                                                heightScale, forestRows, nullptr, &forestEdge); });
             LaunchProgressChannel::Report({ "Building canopy", 1, 2 });
             TArray<Ref<TerrainTile>> tiles;
             if (streamer)
@@ -3558,6 +3938,7 @@ namespace OloEngine
         next.Input->Heights = heights;
         next.Input->Masks = std::move(masks);
         next.Input->ForestRows = std::move(forestRows);
+        next.Input->ForestRowsEdge = std::move(forestEdge);
         // Warm requests remember the source while the worker runs. An
         // immediate replacement records it only after successful publication.
         if (!immediate)
@@ -3583,12 +3964,9 @@ namespace OloEngine
             // Texture aliases may be shared, but an atlas budget claim has one
             // owner. Transfer unchanged claims only at coherent publication.
             data.Impostor.BudgetNode = AtlasAllocator::kInvalidNode;
-            data.InstanceVBO.Reset();
-            data.InstanceCapacity = 0;
+            data.AllRefs.Reset();
             data.InstanceCount = 0;
-            data.CullLayer = {};
-            for (auto& view : data.CullViews)
-                view.Active = false;
+            data.CulledArrays = {};
         }
         next.Staged->m_Layers.SetNum(layers.Num());
         for (i32 index = 0; index < layerSyncs.Num() && index < next.Staged->m_Layers.Num(); ++index)
@@ -3610,9 +3988,8 @@ namespace OloEngine
         while (m_Rebuild)
         {
             const auto& job = *m_Rebuild;
-            const auto layersCount = static_cast<u64>(job.Input->Layers.Num());
-            LaunchProgressChannel::Report({ "Preparing forest layers",
-                                            static_cast<u64>(job.ResourceLayer + job.UploadLayer), 2 * layersCount });
+            LaunchProgressChannel::Report({ "Preparing forest layers", static_cast<u64>(job.ResourceLayer),
+                                            static_cast<u64>(job.Input->Layers.Num()) });
             AdvanceRebuild();
         }
         if (m_PublishedRebuildSerial != requested)
@@ -3644,7 +4021,7 @@ namespace OloEngine
                 {
                     // Alpha mip generation mutates its texture. Give a changed
                     // cutoff private backing, keeping the old canopy untouched.
-                    const auto privatize = [&layer](Ref<Texture2D>& texture)
+                    const auto privatize = [&layer, &next](Ref<Texture2D>& texture)
                     {
                         if (!texture || Math::BitwiseEqual(texture->GetAlphaCoverageCutoff(), AlphaCoverageMips::SanitizeCutoff(layer.AlphaCutoff)))
                             return;
@@ -3654,6 +4031,15 @@ namespace OloEngine
                         const auto format = texture->GetSpecification().Format;
                         if (format != ImageFormat::RGBA8 && !IsCompressedFormat(format))
                             return;
+                        const Texture2D* published = texture.Raw();
+                        if (const auto known = next.PrivateAlbedos.find(published); known != next.PrivateAlbedos.end())
+                        {
+                            if (Math::BitwiseEqual(known->second->GetAlphaCoverageCutoff(), AlphaCoverageMips::SanitizeCutoff(layer.AlphaCutoff)))
+                            {
+                                texture = known->second;
+                                return;
+                            }
+                        }
                         TArray64<u8> pixels;
                         if (!texture->GetData(pixels))
                             throw std::runtime_error("could not snapshot a foliage albedo for a cutoff edit");
@@ -3670,6 +4056,7 @@ namespace OloEngine
                             !replacement->TryReplaceAlphaCoveragePixels(pixels.GetData(), static_cast<u32>(pixels.Num()), layer.AlphaCutoff))
                             throw std::runtime_error("could not upload private foliage albedo pixels and alpha mips");
                         texture = std::move(replacement);
+                        next.PrivateAlbedos.insert_or_assign(published, texture);
                     };
                     const auto alphaStart = std::chrono::steady_clock::now();
                     // A cutoff edit replaces the part textures here, so the resident
@@ -3677,8 +4064,9 @@ namespace OloEngine
                     if (!Math::BitwiseEqual(data.AlphaCutoff, layer.AlphaCutoff))
                         data.HasResidentCanopyMean = false;
                     privatize(data.AlbedoTexture);
-                    for (auto& part : data.MeshParts)
-                        privatize(part.Albedo);
+                    for (auto* parts : { &data.MeshParts, &data.MiddleParts })
+                        for (auto& part : *parts)
+                            privatize(part.Albedo);
                     next.Staged->m_RebuildTimings.AlphaCoverageMs += std::chrono::duration<f64, std::milli>(
                                                                          std::chrono::steady_clock::now() - alphaStart)
                                                                          .count();
@@ -3737,77 +4125,45 @@ namespace OloEngine
                     throw std::runtime_error("foliage CPU preparation produced no replacement");
                 next.Staged->m_Canonical = next.Ready->Canonical;
             }
-            if (next.UploadLayer >= next.Ready->Layers.Num())
-            {
-                PublishRebuild();
-                return;
-            }
-            const i32 index = next.UploadLayer;
-            auto& data = next.Staged->m_Layers[index];
-            const auto& rows = next.Ready->Layers[index];
-            const u64 bytes64 = static_cast<u64>(rows.Instances.Num()) * sizeof(FoliageInstanceData);
-            if (bytes64 > std::numeric_limits<u32>::max())
-                throw std::runtime_error("foliage instance stream exceeds the buffer API range");
-            const auto bytes = static_cast<u32>(bytes64);
+            if (!next.Ready->Table)
+                throw std::runtime_error("the plants could not be put into a tree table");
+            // Fresh backing has no old draw reader. No in-place update waits, and an edit
+            // that is not synchronous transfers at most 2 MiB a frame.
             const auto started = std::chrono::steady_clock::now();
-            if (bytes > 0 && !data.InstanceVBO)
+            const auto& table = next.Ready->Table;
+            auto& staged = next.Staged->m_Table;
+            const bool empty = table->GetHeader().RowCount == 0;
+            if (!empty)
             {
-                data.InstanceCapacity = static_cast<u32>(rows.Instances.Num());
-                data.InstanceVBO = VertexBuffer::Create(bytes);
-                if (!data.InstanceVBO || !data.InstanceVBO->GetRHIHandle().IsValid())
-                    throw std::runtime_error("foliage instance buffer allocation failed");
-                data.InstanceVBO->SetLayout({ { ShaderDataType::Float4, "a_PositionScale" },
-                                              { ShaderDataType::Float4, "a_RotationHeight" },
-                                              { ShaderDataType::Float4, "a_ColorAlpha" } });
+                // Only what the cameras that are looking now can see; the first view adds the rest.
+                const u64 frame = Renderer3D::GetPhysicalFrameSerial();
+                TArray<f32> reaches;
+                LayerReaches(next.Staged->m_Layers, next.Ready->Layers, reaches);
+                const auto eyes = m_Table.GetResidency().GetLiveEyes(frame);
+                if (!staged.IsValid() &&
+                    !staged.Create(table, { reaches.GetData(), static_cast<sizet>(reaches.Num()) },
+                                   { eyes.GetData(), static_cast<sizet>(eyes.Num()) }, frame))
+                    throw std::runtime_error("the tree table allocation failed");
+                constexpr u64 kUploadBytesPerFrame = 2u * 1024u * 1024u;
+                const bool refused = std::exchange(m_RefuseForestLayer, -1) >= 0;
+                if (refused || !staged.Advance(kUploadBytesPerFrame))
+                    throw std::runtime_error("the tree table transfer failed");
             }
-            // Fresh backing has no old draw reader. No in-place update waits;
-            // each frame transfers at most 2 MiB, including the largest layer.
-            constexpr u32 kUploadBytesPerFrame = 2u * 1024u * 1024u;
-            const u32 transfer = std::min(bytes - next.UploadOffset, kUploadBytesPerFrame);
-            if (transfer > 0)
-            {
-                const bool refused = index == m_RefuseForestLayer;
-                if (refused)
-                    m_RefuseForestLayer = -1;
-                if (refused || !RenderCommand::TryUploadBufferSubData(data.InstanceVBO->GetRHIHandle(), next.UploadOffset, transfer,
-                                                                      reinterpret_cast<const u8*>(rows.Instances.GetData()) + next.UploadOffset))
-                    throw std::runtime_error("foliage instance transfer failed");
-            }
-            next.UploadOffset += transfer;
             next.Staged->m_RebuildTimings.InstanceUploadMs += std::chrono::duration<f64, std::milli>(
                                                                   std::chrono::steady_clock::now() - started)
                                                                   .count();
-            if (next.UploadOffset != bytes)
+            if (!empty && !staged.IsWritten())
                 return;
-            const auto cullStart = std::chrono::steady_clock::now();
-            const auto& table = rows.CullTable;
-            // A draw-mode toggle cannot change an in-flight transfer's target.
-            // Prepare the table once so either draw mode is ready at publication.
-            const u32 cullBytes = static_cast<u32>(table.Words.Num() * sizeof(u32));
-            if (cullBytes > 0)
+            for (i32 index = 0; index < next.Ready->Layers.Num(); ++index)
             {
-                if (!data.CullLayer.LayerBuffer && !FoliageGPUCuller::BeginLayerUpload(data.CullLayer, table))
-                    throw std::runtime_error("foliage cull buffer allocation failed");
-                const auto cullTransfer = std::min(cullBytes - next.CullUploadOffset, kUploadBytesPerFrame - transfer);
-                if (cullTransfer > 0 && !RenderCommand::TryUploadBufferSubData(data.CullLayer.LayerBuffer->GetRHIHandle(),
-                                                                               next.CullUploadOffset, cullTransfer,
-                                                                               reinterpret_cast<const u8*>(table.Words.GetData()) + next.CullUploadOffset))
-                    throw std::runtime_error("foliage cull table transfer failed");
-                next.CullUploadOffset += cullTransfer;
-            }
-            next.Staged->m_RebuildTimings.CullPreparationMs += std::chrono::duration<f64, std::milli>(
-                                                                   std::chrono::steady_clock::now() - cullStart)
-                                                                   .count();
-            if (next.CullUploadOffset == cullBytes)
-            {
-                data.InstanceCount = static_cast<u32>(rows.Instances.Num());
-                data.Bounds = rows.Bounds;
-                data.PlantReach = rows.PlantReach;
+                auto& data = next.Staged->m_Layers[index];
+                const auto& generated = next.Ready->Layers[index];
+                data.InstanceCount = generated.InstanceCount;
+                data.Bounds = generated.Bounds;
+                data.PlantReach = generated.PlantReach;
                 next.Staged->RebuildVertexArrays(data);
-                ++next.UploadLayer;
-                next.UploadOffset = 0;
-                next.CullUploadOffset = 0;
             }
+            PublishRebuild();
         }
         catch (const std::exception& error)
         {
@@ -3822,8 +4178,9 @@ namespace OloEngine
         }
     }
 
-    void FoliageRenderer::RefreshStreamingRepresentations(const TArray<FoliageLayer>& layers)
+    void FoliageRenderer::RefreshStreamingRepresentations(const TArray<FoliageLayer>& authored)
     {
+        const TArray<FoliageLayer>& layers = WithKinds(authored);
         FenceIdentityReaders();
         m_Canonical->Registry.BeginMetadataUpdate();
         for (i32 index = 0; index < layers.Num(); ++index)
@@ -3946,22 +4303,43 @@ namespace OloEngine
         }
     }
 
-    void FoliageRenderer::RefreshCullSizing(u32 layerIndex)
+    void FoliageRenderer::ResetCullSizing()
     {
-        auto& layer = m_Layers[static_cast<i32>(layerIndex)];
-        FoliageGPUCuller::CollectSizingGroups(m_Canonical->Registry, layerIndex, layer.SizingGroups);
-        for (auto& slot : layer.CullViews)
+        for (auto& slot : m_CullSlots)
             slot.SizedFor.Reset();
+    }
+
+    void FoliageRenderer::RetireCulledViews()
+    {
+        // A demand in flight was measured on the plants that are gone.
+        m_CullDemand.DiscardInFlight();
+        for (auto& slot : m_CullSlots)
+        {
+            slot.Active = false;
+            slot.Grow = 0;
+        }
+        ResetCullSizing();
+        m_MainViewCulled = false;
     }
 
     u32 FoliageRenderer::GetCullSizingPlantCount(u32 layerIndex) const
     {
-        if (layerIndex >= static_cast<u32>(m_Layers.Num()))
+        const auto& source = m_Table.GetSource();
+        if (!source || layerIndex >= source->GetHeader().LayerCount)
             return 0;
         u32 plants = 0;
-        for (const auto& group : m_Layers[static_cast<i32>(layerIndex)].SizingGroups)
-            plants += group.Members;
+        for (const FFoliageTreeTile& tile : source->GetTiles(layerIndex))
+            plants += tile.Plants;
         return plants;
+    }
+
+    f32 FoliageRenderer::GetPlantSeed(const FoliageInstanceRecord& record) const
+    {
+        const auto& source = m_Table.GetSource();
+        if (!source || record.m_LayerIndex >= source->GetHeader().LayerCount)
+            return 0.0f;
+        const auto& layer = source->GetLayers()[static_cast<i32>(record.m_LayerIndex)];
+        return FoliageTreeTable::SeedOf(record, layer.ChunkSize / static_cast<f32>(FoliageTreeTable::kChunkCells), layer.Salt);
     }
 
     void FoliageRenderer::PublishRebuild()
@@ -3997,15 +4375,15 @@ namespace OloEngine
         // reference across frames; move only the completed backing containers.
         std::swap(m_Canonical->Registry, next.Ready->Canonical->Registry);
         m_Canonical->Registry.SetTerrainTransform(m_TerrainTransform);
-        // The staged layers were copied from the live ones, sizing caches and
-        // all, and their cull tables were uploaded during staging, so the
-        // generation check in CullForView will not see this registry as new.
-        // Re-estimate here, or a camera cut after a density increase would be
-        // sized from the old plants (#1911).
-        for (u32 layerIndex = 0; layerIndex < static_cast<u32>(m_Layers.Num()); ++layerIndex)
-            RefreshCullSizing(layerIndex);
+        m_Table = std::move(next.Staged->m_Table);
         m_ImpostorDepthShader = next.Staged->m_ImpostorDepthShader;
-        m_CullDemand.DiscardInFlight();
+        // The view slots keep their buffers and lose what they were sized for, or a
+        // camera cut after a density increase would be sized from the old plants (#1911). The
+        // staged layers have no vertex arrays over them yet.
+        RetireCulledViews();
+        for (auto& layer : m_Layers)
+            for (u32 slot = 0; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
+                RebuildCulledVertexArrays(layer, slot);
         if (visibleChanged)
         {
             m_WindHistory.Reset();
@@ -4015,7 +4393,6 @@ namespace OloEngine
             Renderer3D::InvalidateWorldTemporalHistories();
         }
         m_ReflectionSplit.Valid = false;
-        m_MainViewCulled = false;
         m_RebuildTimings = next.Staged->m_RebuildTimings;
         m_RebuildTimings.PlacementMs += next.Ready->PlacementMs;
         m_RebuildTimings.RegistryMs = next.Ready->RegistryMs;
@@ -4031,9 +4408,13 @@ namespace OloEngine
             m_PublishedResolution = next.Input->Resolution;
             m_PublishedTerrainSize = { next.Input->WorldSizeX, next.Input->WorldSizeZ, next.Input->HeightScale };
         }
+        if (m_PublishedLayers != next.Input->Layers)
+            m_Cover.clear(); // an index may name another layer now
         m_PublishedLayers = next.Input->Layers;
         m_PublishedRebuildSerial = next.Serial;
-        PreparePlantTables();
+        KeepPublishedMasks(next.Input->Masks);
+        m_PublishedEdge = std::move(next.Ready->Edge);
+        PreparePlantParent();
         m_RebuildLatencyMs = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - next.Started).count();
         // Drop the child's alias before scheduling retirement: otherwise a
         // fast retirement task could leave the child as the last CPU owner.
@@ -4063,19 +4444,8 @@ namespace OloEngine
 
         m_RebuildTimings = {};
         m_RebuildTimings.TerrainSnapshotMs = terrainSnapshotMs;
-        auto stageStart = std::chrono::steady_clock::now();
-        const auto finishStage = [&stageStart](f64& accumulatedMs)
-        {
-            const auto now = std::chrono::steady_clock::now();
-            accumulatedMs += std::chrono::duration<f64, std::milli>(now - stageStart).count();
-            stageStart = now;
-        };
 
         FenceIdentityReaders();
-        auto publishedCanonical = m_Canonical;
-        m_Canonical = Ref<FFoliageCanonicalState>::Create();
-        m_Canonical->Registry.SeedRebuildIdentity(publishedCanonical->Registry);
-        m_Canonical->Registry.SetTerrainTransform(m_TerrainTransform);
 
         // A shrinking layer list drops the trailing LayerRenderData entries
         // below — free their impostor VRAM budget claims first, or resize()
@@ -4084,153 +4454,103 @@ namespace OloEngine
         for (sizet i = layers.Num(); i < m_Layers.Num(); ++i)
             ImpostorBaker::Free(m_Layers[i].Impostor);
         m_Layers.SetNum(layers.Num(), EAllowShrinking::No);
-        // A demand capture in flight indexes the layers as they were; applied to
-        // the rebuilt list it would grow whichever slot now sits at its index.
-        m_CullDemand.DiscardInFlight();
 
-        // Canonical identity (issue #1230). Everything live becomes a candidate
-        // for survival; a placement this pass does not re-emit — because its
-        // layer vanished, was disabled, or its cell stopped qualifying — retires
-        // at EndGeneration and its id is never handed to another plant.
-        m_Canonical->Registry.BeginGeneration(layers);
-        finishStage(m_RebuildTimings.RegistryMs);
-
-        // Heights were already synced in RequestRebuild and accounted in
-        // terrainSnapshotMs; read the cached mirror here.
-        const TArray<f32>& heights = terrainData.GetHeightData();
-        const u32 heightResolution = terrainData.GetResolution();
-
-        TArray<FoliagePlacement::Placement> placements;
-        TArray<FoliageInstanceData> instances;
-
-        for (sizet layerIdx = 0; layerIdx < layers.Num(); ++layerIdx)
+        // What each layer draws decides its plants' bounds, so it comes first.
+        TArray<FFoliageGenerationLayerSpec> specs;
+        specs.SetNum(layers.Num());
+        for (i32 index = 0; index < layers.Num(); ++index)
         {
-            const auto& layer = layers[layerIdx];
-            auto& renderData = m_Layers[layerIdx];
-
-            if (!layer.Enabled || layer.Density <= 0.0f)
+            auto& renderData = m_Layers[index];
+            if (layers[index].Enabled && layers[index].Density > 0.0f)
             {
-                // Draws nothing, so it owns no canonical instances. No
-                // BeginLayer means EndGeneration retires whatever it had;
-                // re-enabling the layer issues FRESH ids rather than reviving
-                // the old ones, which is the deterministic answer and never a
-                // silent reuse.
-                renderData.InstanceCount = 0;
-                // Nor does it draw any texture, so it has no coverage to
-                // report — the inspector would otherwise keep judging the
-                // textures it drew before it was switched off.
-                renderData.AlphaCoverage.Reset();
-                renderData.AlphaCoverageDirty = true;
+                specs[index] = PrepareLayerRenderData(renderData, layers[index]);
                 continue;
             }
-
-            const auto spec = PrepareLayerRenderData(renderData, layer);
-            stageStart = std::chrono::steady_clock::now();
-            FoliagePlacement::GenerateLayer(layer, static_cast<u32>(layerIdx), heights, heightResolution,
-                                            masks, worldSizeX, worldSizeZ, heightScale, placements);
-            finishStage(m_RebuildTimings.PlacementMs);
-
-            m_Canonical->Registry.BeginLayer(static_cast<u32>(layerIdx), layer,
-                                             FoliagePlacement::SeedForLayer(static_cast<u32>(layerIdx)),
-                                             FoliagePlacement::SpacingForDensity(layer.Density),
-                                             worldSizeX, worldSizeZ,
-                                             spec.Representation, spec.VariantUnavailable, spec.BoundsProfile);
-
-            // The buffer row is assigned here and recorded as a PROJECTION of
-            // the record. Identity comes from the placement cell, so a
-            // regeneration that emits the same plants in a different order
-            // leaves every id untouched.
-            instances.Reset();
-            instances.Reserve(placements.Num());
-            for (const auto& placement : placements)
-            {
-                m_Canonical->Registry.AddInstance(placement.m_CellX, placement.m_CellZ, placement.m_Row,
-                                                  static_cast<u32>(instances.Num()));
-                auto row = placement.m_Row;
-                row.RotationHeight.w = FoliageWindPhase(m_Canonical->Registry.GetRecords().Last().m_Id);
-                row.ColorAlpha.w = static_cast<f32>(instances.Num());
-                instances.Add(row);
-            }
-            m_Canonical->Registry.EndLayer();
-            finishStage(m_RebuildTimings.RegistryMs);
-
-            // Compute bounding box from all instance positions (with height expansion)
-            if (!instances.IsEmpty())
-            {
-                glm::vec3 bMin(std::numeric_limits<f32>::max());
-                glm::vec3 bMax(std::numeric_limits<f32>::lowest());
-                f32 reach = 0.0f;
-                for (const auto& inst : instances)
-                {
-                    const glm::vec3 pos(inst.PositionScale.x, inst.PositionScale.y, inst.PositionScale.z);
-                    // ONE bounds rule for the per-layer AABB and the registry's
-                    // per-instance records — the same function, so a mesh that
-                    // widens one cannot leave the other bounding a quad.
-                    const BoundingBox instanceBox = FoliageInstanceBounds(
-                        pos, inst.PositionScale.w, inst.RotationHeight.y, renderData.BoundsProfile);
-                    bMin = glm::min(bMin, instanceBox.Min);
-                    bMax = glm::max(bMax, instanceBox.Max);
-                    const glm::vec3 fromRoot = glm::max(instanceBox.Max - pos, pos - instanceBox.Min);
-                    reach = std::max({ reach, fromRoot.x, fromRoot.y, fromRoot.z });
-                }
-                renderData.Bounds = BoundingBox(bMin, bMax);
-                renderData.PlantReach = reach;
-            }
-            else
-            {
-                renderData.Bounds = BoundingBox(glm::vec3(0.0f), glm::vec3(0.0f));
-                renderData.PlantReach = 0.0f;
-            }
-
-            finishStage(m_RebuildTimings.BoundsMs);
-            UploadInstances(renderData, instances);
-            finishStage(m_RebuildTimings.InstanceUploadMs);
+            // Draws nothing, so the generation gives it no canonical instances:
+            // re-enabling the layer issues FRESH ids rather than reviving
+            // the old ones, which is the deterministic answer and never a
+            // silent reuse. Nor does it draw any texture, so it has no coverage to
+            // report — the inspector would otherwise keep judging the
+            // textures it drew before it was switched off.
+            renderData.AlphaCoverage.Reset();
+            renderData.AlphaCoverageDirty = true;
         }
 
-        m_Canonical->Registry.EndGeneration();
-        // PreparePlantTables publishes this generation before CullForView
-        // can notice the change. Invalidate the old draws and estimates now,
-        // including slots whose camera has not moved since the last rebuild.
-        for (u32 i = 0; i < static_cast<u32>(m_Layers.Num()); ++i)
+        // The worker's own preparation, on this thread: one generator, one identity pass and one
+        // table builder whichever way a rebuild was asked for.
+        auto input = Ref<FFoliageGenerationInput>::Create();
+        input->Layers = layers;
+        input->Heights = terrainData.GetHeightData();
+        input->Masks = masks;
+        input->Specs = std::move(specs);
+        input->Previous = m_Canonical;
+        input->Resolution = terrainData.GetResolution();
+        input->WorldSizeX = worldSizeX;
+        input->WorldSizeZ = worldSizeZ;
+        input->HeightScale = heightScale;
+        auto ready = PrepareFoliageGeneration(input);
+        OLO_CORE_ASSERT(ready, "a generation that nobody cancels has a result");
+        m_RebuildTimings.PlacementMs = ready->PlacementMs;
+        m_RebuildTimings.RegistryMs = ready->RegistryMs;
+        m_RebuildTimings.BoundsMs = ready->BoundsMs;
+        m_RebuildTimings.CullPreparationMs = ready->CullPreparationMs;
+
+        const auto uploadStart = std::chrono::steady_clock::now();
+        for (i32 index = 0; index < m_Layers.Num(); ++index)
         {
-            auto& layer = m_Layers[i];
-            layer.CullLayer = {};
-            for (auto& view : layer.CullViews)
-                view.Active = false;
-            RefreshCullSizing(i);
+            auto& data = m_Layers[index];
+            data.InstanceCount = ready->Table ? ready->Layers[index].InstanceCount : 0u;
+            data.Bounds = ready->Layers[index].Bounds;
+            data.PlantReach = ready->Layers[index].PlantReach;
+            if (data.AllRefs)
+            {
+                data.AllRefs.Reset();
+                RebuildVertexArrays(data);
+            }
         }
-        m_MainViewCulled = false;
-        PreparePlantTables();
+        // EnsureTreeTable below makes the buffer, and with the next view again should that fail.
+        m_Table.SetSource(ready->Table && ready->Table->GetHeader().RowCount > 0 ? ready->Table : Ref<FFoliageTreeTable>{});
+        RetireCulledViews();
+        m_RebuildTimings.InstanceUploadMs = std::chrono::duration<f64, std::milli>(
+                                                std::chrono::steady_clock::now() - uploadStart)
+                                                .count();
+
         const f32 nextCasterDistance = masks.Forest ? masks.Forest->CasterDistance : 0.0f;
         const bool visibleChanged = m_PublishedLayers != layers ||
                                     m_RequestedSource.ClearingRevision != terrainData.GetClearingRevision() ||
                                     !m_Canopy.IsEmpty() ||
                                     !Math::BitwiseEqual(m_CasterDistance, nextCasterDistance) ||
-                                    publishedCanonical->Registry.GetGeneration() != m_Canonical->Registry.GetGeneration();
-        finishStage(m_RebuildTimings.RegistryMs);
+                                    m_Canonical->Registry.GetGeneration() != ready->Canonical->Registry.GetGeneration();
+        // Keep the public registry object stable for callers holding its reference; only
+        // the containers move.
+        std::swap(m_Canonical->Registry, ready->Canonical->Registry);
+        m_Canonical->Registry.SetTerrainTransform(m_TerrainTransform);
+        PreparePlantParent();
         m_RebuildTimings.TotalMs = std::chrono::duration<f64, std::milli>(
                                        std::chrono::steady_clock::now() - requestStarted)
                                        .count();
         m_RebuildLatencyMs = m_RebuildTimings.TotalMs;
-        m_PublishedHeights = heights;
+        m_PublishedHeights = std::move(input->Heights);
+        if (m_PublishedLayers != layers)
+            m_Cover.clear(); // an index may name another layer now
         m_PublishedLayers = layers;
-        m_PublishedResolution = heightResolution;
+        KeepPublishedMasks(input->Masks);
+        m_PublishedEdge = std::move(ready->Edge);
+        m_PublishedResolution = input->Resolution;
         m_PublishedTerrainSize = glm::vec3(worldSizeX, worldSizeZ, heightScale);
         m_PublishedRebuildSerial = m_NextRebuildSerial++;
         m_Canopy = {};
         m_CanopyNeedsResync = false;
         m_CasterDistance = nextCasterDistance;
+        m_ReflectionSplit.Valid = false;
         RecordTerrainSources(terrainData, material, worldSizeX, worldSizeZ, heightScale);
         if (visibleChanged)
         {
             m_WindHistory.Reset();
             Renderer3D::InvalidateWorldTemporalHistories();
         }
-        std::swap(publishedCanonical->Registry, m_Canonical->Registry);
-        auto retiredCanonical = std::move(m_Canonical);
-        m_Canonical = std::move(publishedCanonical);
         if (LowLevelTasks::FScheduler::Get().GetNumWorkers() > 0)
-            (void)Tasks::Launch("RetireSynchronousFoliageGeneration", [retired = std::move(retiredCanonical)]() {}, Tasks::ETaskPriority::BackgroundNormal);
+            (void)Tasks::Launch("RetireSynchronousFoliageGeneration", [input = std::move(input), ready = std::move(ready)]() {}, Tasks::ETaskPriority::BackgroundNormal);
     }
 
     void FoliageRenderer::ClearInstances()
@@ -4277,26 +4597,20 @@ namespace OloEngine
             if (LowLevelTasks::FScheduler::Get().GetNumWorkers() > 0)
                 (void)Tasks::Launch("RetireClearedFoliageGeneration", [retired = std::move(retired)]() {}, Tasks::ETaskPriority::BackgroundNormal);
         }
+        // The table and every view slot's refs name plants that are gone.
+        m_Table.SetSource({});
+        m_Cover.clear();
+        RetireCulledViews();
         for (auto& layer : m_Layers)
         {
             layer.InstanceCount = 0;
-            // The cull's per-layer data describes a generation that no longer
-            // exists, and every view slot's compacted set describes plants that
-            // are gone. Dropping the group/row tables forces a rebuild if the
-            // layer ever repopulates; clearing Active is what stops a slot
-            // replaying a stale compacted draw in the meantime.
-            layer.CullLayer = {};
-            for (auto& view : layer.CullViews)
-            {
-                view.Active = false;
-            }
+            layer.AllRefs.Reset();
         }
-        m_MainViewCulled = false;
         if (m_StreamingEnabled)
             RefreshStreamingStats();
     }
 
-    void FoliageRenderer::PreparePlantTables()
+    void FoliageRenderer::PreparePlantParent()
     {
         if (GetTotalInstanceCount() == 0)
         {
@@ -4312,34 +4626,73 @@ namespace OloEngine
         const auto relative = MakeModelRelative(m_TerrainTransform, Renderer3D::GetRenderOrigin());
         const GPUScenePlantParent parent{ relative, relative, glm::transpose(glm::inverse(relative)), {} };
         m_PlantParent->SetData(&parent, sizeof(parent));
-        EnsurePlantLayerBuffers();
+        (void)EnsureTreeTable();
     }
 
-    void FoliageRenderer::EnsurePlantLayerBuffers()
+    void FoliageRenderer::LayerReaches(const TArray<LayerRenderData>& layers, const TArray<FFoliageGeneratedLayer>& generated,
+                                       TArray<f32>& out)
     {
-        m_MissingPlantTable = false;
-        for (u32 i = 0; i < static_cast<u32>(m_Layers.Num()); ++i)
+        // No view draws a plant farther from the main eye than this, a shadow view included.
+        out.Reset();
+        for (i32 i = 0; i < layers.Num(); ++i)
         {
-            auto& layer = m_Layers[i];
-            if (layer.InstanceCount && !layer.CullLayer.IsValid())
+            const u32 plants = i < generated.Num() ? generated[i].InstanceCount : layers[i].InstanceCount;
+            out.Add(plants > 0 ? std::max(layers[i].ViewDistance, 0.0f) : -1.0f);
+        }
+    }
+
+    bool FoliageRenderer::RequireTreeTiles(const FoliageGPUCuller::ViewInputs& inputs)
+    {
+        LayerReaches(m_Layers, {}, m_LayerReaches);
+        const FFoliageTileResidency::FEye eye{ inputs.DistanceOrigin, inputs.MinStretch };
+        if (m_Table.Require(eye, { m_LayerReaches.GetData(), static_cast<sizet>(m_LayerReaches.Num()) }, Renderer3D::GetPhysicalFrameSerial()))
+            return true;
+        // It said why. EnsureTreeTable starts a new buffer with the next view.
+        return false;
+    }
+
+    bool FoliageRenderer::EnsureTreeTable()
+    {
+        Ref<FFoliageTreeTable> source = m_Table.GetSource();
+        if (!source || source->GetHeader().RowCount == 0)
+            return false;
+        // A transfer that failed is tried again: a temporary allocation failure must not
+        // hide a whole generation.
+        if (!m_Table.IsValid())
+        {
+            const u64 frame = Renderer3D::GetPhysicalFrameSerial();
+            LayerReaches(m_Layers, {}, m_LayerReaches);
+            const auto eyes = m_Table.GetResidency().GetLiveEyes(frame);
+            if (!m_Table.Create(source, { m_LayerReaches.GetData(), static_cast<sizet>(m_LayerReaches.Num()) },
+                                { eyes.GetData(), static_cast<sizet>(eyes.Num()) }, frame))
+                return false;
+            if (!m_Table.Advance(std::numeric_limits<u64>::max()))
             {
-                // A retry after a streaming update can rebuild the layer before
-                // CullForView sees the new bounds.
-                const u64 builtBefore = layer.CullLayer.BuiltGeneration;
-                m_Culler.BuildLayer(layer.CullLayer, m_Canonical->Registry, i, layer.InstanceCount, layer.BoundsProfile);
-                if (layer.CullLayer.BuiltGeneration != builtBefore)
-                    RefreshCullSizing(i);
-                m_MissingPlantTable |= !layer.CullLayer.LayerBuffer;
+                m_Table.DropBuffer();
+                return false;
             }
         }
+        // A mesh going resident, or leaving, changes what a layer's plants occupy. That is one
+        // 64-byte record; the plants and chunks do not depend on it.
+        const auto layers = static_cast<u32>(std::min(m_Layers.Num(), source->GetLayers().Num()));
+        for (u32 i = 0; i < layers; ++i)
+        {
+            const auto& layer = m_Layers[static_cast<i32>(i)];
+            if (layer.InstanceCount == 0 || m_Cover.contains(static_cast<i32>(i)) || !source->SetProfile(i, layer.BoundsProfile))
+                continue;
+            ResetCullSizing();
+            if (!m_Table.WriteLayer(i))
+                return false; // the whole table is written again with the next view
+        }
+        return true;
     }
 
     void FoliageRenderer::StageGPUScene(u64 owner)
     {
         if (!m_PlantParent)
-            PreparePlantTables();
-        else if (m_MissingPlantTable)
-            EnsurePlantLayerBuffers(); // CullForView may be disabled. Preserve the staged parent.
+            PreparePlantParent();
+        else
+            (void)EnsureTreeTable(); // CullForView may be disabled. Preserve the staged parent.
         if (!m_PlantParent)
             return;
         // Later views must use the same local endpoints. A reset, a missing
@@ -4373,7 +4726,8 @@ namespace OloEngine
         shader->Bind();
         m_VisibleInstances = 0;
 
-        PreparePlantTables();
+        PreparePlantParent();
+        EnsureUncompactedStreams();
 
         // The main view's position, made render-relative exactly as
         // CommandDispatch makes it for the camera UBO — the hand-over between a
@@ -4387,10 +4741,11 @@ namespace OloEngine
             if (layer.InstanceCount == 0)
                 continue;
 
-            if (!m_PlantParent || !layer.CullLayer.LayerBuffer)
+            const FFoliageResidentTable& table = TableOf(static_cast<i32>(&layer - m_Layers.GetData()));
+            if (!m_PlantParent || !table.IsValid())
                 continue;
             m_PlantParent->Bind();
-            RenderCommand::BindStorageBuffer(19u, layer.CullLayer.LayerBuffer->GetRHIHandle());
+            RenderCommand::BindStorageBuffer(19u, table.GetHandle());
             EnumerateLayerDraws(layer, draws);
             for (const auto& draw : draws)
             {
@@ -4411,10 +4766,11 @@ namespace OloEngine
                 foliageUBOData.AlphaCutoff = layer.AlphaCutoff;
                 foliageUBOData.PrevTime = m_PrevTime;
                 foliageUBOData.BaseColor = glm::vec4(layer.BaseColor, 0.0f);
-                foliageUBOData.MeshParams = glm::vec4(draw.IsAuthoredMesh ? 1.0f : 0.0f,
+                foliageUBOData.MeshParams = glm::vec4(draw.Level,
                                                       draw.HandoverStart, draw.HandoverEnd, draw.CardNormalLane);
                 foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, draw.FadeStart);
                 foliageUBOData.PrevMeshViewPos.w = draw.ViewDistance;
+                foliageUBOData.MiddleBand = glm::vec4(draw.MiddleStart, draw.MiddleEnd, 0.0f, 0.0f);
                 // The #1237 lanes, from the draw the enumeration packed them on.
                 foliageUBOData.LodTransition0 = draw.LodTransition0;
                 foliageUBOData.LodTransition1 = draw.LodTransition1;
@@ -4422,6 +4778,7 @@ namespace OloEngine
                 // itself, exactly as the wind snapshot above is — the set is
                 // global per frame, so only the layer's response is per draw.
                 ApplyFoliageInteraction(foliageUBOData, layer.InteractionResponse);
+                foliageUBOData.InteractionParams.w = ActiveScreenReach(layer);
 
                 // The leaf material (issue #1234). Filled here so this path
                 // stays coherent: a default-constructed FoliageUBO would upload
@@ -4529,8 +4886,9 @@ namespace OloEngine
         mix(&generation, sizeof(generation));
         mix(&m_CasterDistance, sizeof(m_CasterDistance));
         mix(&m_TerrainTransform, sizeof(m_TerrainTransform));
-        for (const auto& layer : m_Layers)
+        for (i32 index = 0; index < m_Layers.Num(); ++index)
         {
+            const auto& layer = m_Layers[index];
             const FoliageLod::Params lod = ActiveLod(layer);
             const glm::vec4 lod0 = FoliageLodTransition0(lod);
             const glm::vec4 lod1 = FoliageLodTransition1(lod);
@@ -4540,7 +4898,7 @@ namespace OloEngine
             const std::array<u8, 6> flags{ static_cast<u8>(layer.CastShadows), static_cast<u8>(layer.UseImpostor),
                                            static_cast<u8>(layer.MeshVBO != nullptr),
                                            static_cast<u8>(layer.CardUsesMeshBake),
-                                           static_cast<u8>(m_PlantParent && layer.CullLayer.LayerBuffer),
+                                           static_cast<u8>(m_PlantParent && TableOf(index).IsValid()),
                                            static_cast<u8>(layer.Impostor.IsValid()) };
             mix(flags.data(), flags.size());
             mix(&layer.InstanceCount, sizeof(layer.InstanceCount));
@@ -4548,6 +4906,12 @@ namespace OloEngine
             mix(&layer.FadeStartDistance, sizeof(layer.FadeStartDistance));
             mix(&layer.MeshViewDistance, sizeof(layer.MeshViewDistance));
             mix(&layer.MeshFadeStartDistance, sizeof(layer.MeshFadeStartDistance));
+            mix(&layer.MiddleMeshDistance, sizeof(layer.MiddleMeshDistance));
+            mix(&layer.MiddleMeshFadeStartDistance, sizeof(layer.MiddleMeshFadeStartDistance));
+            mix(&layer.MiddleIndexCount, sizeof(layer.MiddleIndexCount));
+            // Ground cover follows the camera and has no part in the registry's generation.
+            if (layer.CastShadows && m_Cover.contains(index))
+                mix(&m_CoverRevision, sizeof(m_CoverRevision));
             mix(&layer.ImpostorStartDistance, sizeof(layer.ImpostorStartDistance));
             mix(&layer.ImpostorTransitionBand, sizeof(layer.ImpostorTransitionBand));
             mix(&layer.AlphaCutoff, sizeof(layer.AlphaCutoff));
@@ -4557,6 +4921,9 @@ namespace OloEngine
             mix(&layer.InteractionResponse, sizeof(layer.InteractionResponse));
             mix(&lod0, sizeof(lod0));
             mix(&lod1, sizeof(lod1));
+            // What the draws and the cull take, so a zoom and the lever count too.
+            const f32 screenReach = ActiveScreenReach(layer);
+            mix(&screenReach, sizeof(screenReach));
             const void* albedo = layer.AlbedoTexture.Raw();
             mix(&albedo, sizeof(albedo));
         }
@@ -4688,6 +5055,18 @@ namespace OloEngine
         m_PreviousInfluenceBoxes = std::move(influenceBoxes);
     }
 
+    namespace
+    {
+        // How far the eye the cull measures from is from the one the vertex stages measure from, in
+        // metres. Zero unless the culling camera is frozen (#726).
+        [[nodiscard]] f32 CullEyeOffset()
+        {
+            return Renderer3D::IsCullingCameraFrozen()
+                       ? glm::distance(Renderer3D::GetCullViewPosition(), CommandDispatch::GetViewPosition())
+                       : 0.0f;
+        }
+    } // namespace
+
     FoliageGPUCuller::ViewInputs FoliageRenderer::MakeVsmClipCullInputs(const glm::mat4& worldViewProjection,
                                                                         const glm::vec3& mainViewWorldPosition,
                                                                         u32 clipLevel, const glm::ivec2& pageOffset,
@@ -4733,22 +5112,31 @@ namespace OloEngine
         const glm::vec3 renderRelativeViewPos =
             MakePositionRelative(CommandDispatch::GetViewPosition(), Renderer3D::GetRenderOrigin());
 
+        // The cull measures a layer's range from the CULLING eye, the depth stages from the drawn
+        // one. With culling frozen (#726) they are apart: by this much longer, no plant the cull
+        // kept is dropped here. An uncompacted view then keeps a few too many.
+        const f32 eyeOffset = CullEyeOffset();
+
+        const CullViewSlot& shadowView = m_CullSlots[shadowSlot];
+        const bool shadowViewCulled = shadowCulled && shadowView.Active && shadowView.Resources.DrawArgs;
         TArray<LayerDraw> draws;
-        for (auto& layer : m_Layers)
+        for (i32 layerIndex = 0; layerIndex < m_Layers.Num(); ++layerIndex)
         {
+            const auto& layer = m_Layers[layerIndex];
             // A layer authored out of the shadow maps (FoliageLayer::CastShadows,
             // #1533) still receives; it only skips this pass.
             if (layer.InstanceCount == 0 || !layer.CastShadows)
                 continue;
 
-            if (!m_PlantParent || !layer.CullLayer.LayerBuffer)
+            const FFoliageResidentTable& table = TableOf(layerIndex);
+            if (!m_PlantParent || !table.IsValid())
                 continue;
             m_PlantParent->Bind();
-            RenderCommand::BindStorageBuffer(19u, layer.CullLayer.LayerBuffer->GetRHIHandle());
+            RenderCommand::BindStorageBuffer(19u, table.GetHandle());
             EnumerateLayerDraws(layer, draws);
             const bool cardsOnly = LayerCastsCards(layer, cardCutover);
-            const auto& shadowView = layer.CullViews[shadowSlot];
-            u32 partIndex = 0;
+            const auto& arrays = layer.CulledArrays[shadowSlot];
+            u32 partIndex = shadowViewCulled && layerIndex < shadowView.FirstPart.Num() ? shadowView.FirstPart[layerIndex] : 0u;
             for (const auto& draw : draws)
             {
                 const u32 part = partIndex++;
@@ -4779,7 +5167,7 @@ namespace OloEngine
                 // A zero band gives every plant no mesh coverage
                 // (foliageMeshCoverageLod), so a cards-only view's card owns
                 // the near plants its mesh would have drawn.
-                foliageUBOData.MeshParams = glm::vec4(draw.IsAuthoredMesh ? 1.0f : 0.0f, cardsOnly ? 0.0f : draw.HandoverStart,
+                foliageUBOData.MeshParams = glm::vec4(draw.Level, cardsOnly ? 0.0f : draw.HandoverStart,
                                                       cardsOnly ? 0.0f : draw.HandoverEnd, draw.CardNormalLane);
                 // The MAIN view's position, not this pass's camera — that one is
                 // the light. Without it the shadow pass would pick the mesh where
@@ -4788,8 +5176,9 @@ namespace OloEngine
                 // The w lanes are the layer's OWN far fade, whatever range casts
                 // here: a solid fade shrinks the plant by it, and its shadow with
                 // it (issue #2204).
-                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, draw.FadeStart);
-                foliageUBOData.PrevMeshViewPos.w = draw.ViewDistance;
+                foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, draw.FadeStart + eyeOffset);
+                foliageUBOData.PrevMeshViewPos.w = draw.ViewDistance + eyeOffset;
+                foliageUBOData.MiddleBand = glm::vec4(draw.MiddleStart, draw.MiddleEnd, 0.0f, 0.0f);
                 // The #1237 lanes, from the draw the enumeration packed them on.
                 foliageUBOData.LodTransition0 = draw.LodTransition0;
                 foliageUBOData.LodTransition1 = draw.LodTransition1;
@@ -4797,14 +5186,14 @@ namespace OloEngine
                 // Without it a plant bends and its shadow does not, which reads
                 // as a detached shadow rather than as a missing feature.
                 ApplyFoliageInteraction(foliageUBOData, layer.InteractionResponse);
-                // Ordinary depth draws have no distance fade by default. A
-                // configured range also applies to the uncompacted fallback.
-                foliageUBOData.ViewDistance = m_CasterDistance;
+                foliageUBOData.InteractionParams.w = ActiveScreenReach(layer);
+                // The range the cull gives this view, for the uncompacted fallback too: past it a plant is
+                // not drawn, so it casts nothing.
+                const bool shorter = m_CasterDistance > 0.0f && m_CasterDistance < draw.ViewDistance;
+                foliageUBOData.ViewDistance = (shorter ? m_CasterDistance : draw.ViewDistance) + eyeOffset;
                 if (impostor)
                 {
-                    const bool shorter = m_CasterDistance > 0.0f && m_CasterDistance < draw.ViewDistance;
-                    foliageUBOData.ViewDistance = shorter ? m_CasterDistance : draw.ViewDistance;
-                    foliageUBOData.FadeStart = shorter ? std::min(draw.FadeStart, 0.8f * m_CasterDistance) : draw.FadeStart;
+                    foliageUBOData.FadeStart = (shorter ? std::min(draw.FadeStart, 0.8f * m_CasterDistance) : draw.FadeStart) + eyeOffset;
                     foliageUBOData.ImpostorParams0 = glm::vec4(layer.Impostor.FramesPerAxis, layer.Impostor.Hemi ? 1.0f : 0.0f, layer.ImpostorStartDistance, layer.ImpostorTransitionBand);
                     foliageUBOData.ImpostorParams1 = glm::vec4(1.0f, layer.Impostor.Radius, 0.5f, 0.0f);
                     foliageUBOData.ImpostorAnchor = glm::vec4(layer.Impostor.Center, layer.SnowBySlope ? 1.0f : 0.0f);
@@ -4827,12 +5216,14 @@ namespace OloEngine
                                                      RHI::HeapSlotLifetime::Persistent);
                 }
 
-                // The compacted stream when this cascade culled, the full one
+                // The view's own plants when this cascade culled, every one
                 // otherwise. Both are correct frames; only the second costs the
                 // vertex work of every plant on the island.
-                const Ref<VertexArray>& culledVAO = draw.IsAuthoredMesh ? shadowView.MeshVAO : shadowView.CardVAO;
-                const bool indirect = shadowCulled && shadowView.Active && culledVAO &&
-                                      shadowView.Resources.DrawArgs && part < shadowView.Resources.PartCount;
+                const Ref<VertexArray>& culledVAO = draw.IsAuthoredMesh ? arrays.Mesh : arrays.Card;
+                // Ground cover is in no cull: its place in FirstPart is the next layer's draw.
+                const bool indirect = shadowViewCulled && culledVAO && part < shadowView.Resources.PartCount && !m_Cover.contains(layerIndex);
+                if (!indirect && !layer.AllRefs)
+                    continue; // DispatchShadowViewCulling makes these before the region records; it logged why it could not
 
                 const Ref<VertexArray>& boundVAO = indirect ? culledVAO : draw.VAO;
                 // BindVertexArrayRaw, not VertexArray::Bind(): the latter is a
@@ -5181,6 +5572,7 @@ namespace OloEngine
             plant.Parts = data.MeshParts;
             plant.PartSurfaceUVs = data.MeshPartSurfaceUVs;
             plant.Box = data.MeshBounds;
+            plant.CrownRadius = data.MeshCrownRadius;
         }
         else if (!data.MeshModel || data.MeshGeometryPath != layer.MeshPath)
         {
@@ -5271,6 +5663,7 @@ namespace OloEngine
             dropBakedParts();
             return;
         }
+        data.Impostor.HalfWidth = plant.CrownRadius;
 
         // What the atlas was baked from, for the alpha-coverage diagnostic.
         // Replaced — and the entries re-measured — only when the parts or
@@ -5356,12 +5749,16 @@ namespace OloEngine
             }
 
             // Same enumeration as Render / RenderShadows — see EnumerateLayerDraws.
-            // Part i of the main view's indirect args block IS draw i of this
-            // list, because CullForView built the args from this same call.
+            // Draw i of this list is command FirstPart[layer] + i of the main view,
+            // because DescribeView built the commands from this same call.
             EnumerateLayerDraws(layer, draws);
-            const auto& mainView = layer.CullViews[static_cast<u32>(FoliageGPUCuller::ViewSlot::Main)];
-            // One draw per unbroken run of ground-cover squares in view.
+            constexpr u32 kMain = static_cast<u32>(FoliageGPUCuller::ViewSlot::Main);
+            const CullViewSlot& mainView = m_CullSlots[kMain];
+            const auto& arrays = layer.CulledArrays[kMain];
+            // One draw per unbroken run of ground-cover squares in view. Ground cover is in no GPU cull.
             const auto cover = m_Cover.find(static_cast<i32>(layerIndex));
+            const bool culled = cover == m_Cover.end() && mainView.Active && mainView.Resources.DrawArgs &&
+                                layerIndex < static_cast<u32>(mainView.FirstPart.Num());
             const bool bySquare = viewProjection && cover != m_Cover.end() && cover->second.Shown == layer.InstanceCount;
             runs.Reset();
             if (bySquare)
@@ -5376,7 +5773,7 @@ namespace OloEngine
                         runs.Add({ square.First, square.Count });
                 }
             }
-            u32 partIndex = 0;
+            u32 partIndex = culled ? mainView.FirstPart[static_cast<i32>(layerIndex)] : 0u;
             for (const auto& draw : draws)
             {
                 const u32 part = partIndex++;
@@ -5385,34 +5782,36 @@ namespace OloEngine
                 info.LayerIndex = layerIndex;
                 if (m_PlantParent)
                     info.PlantParent = m_PlantParent->GetRHIHandle();
-                if (layer.CullLayer.LayerBuffer)
-                    info.PlantTable = layer.CullLayer.LayerBuffer->GetRHIHandle();
+                info.PlantTable = TableOf(static_cast<i32>(layerIndex)).GetHandle();
                 info.VertexArrayID = draw.VAO->GetRHIHandle();
                 info.BaseIndex = draw.BaseIndex;
                 info.IndexCount = draw.IndexCount;
                 info.InstanceCount = layer.InstanceCount;
 
-                // The compacted stream, when this frame's main-view cull
-                // produced one. The vertex array is the slot's own — a draw
-                // whose indirect command counts compacted instances but whose
-                // array still streams the FULL buffer would draw the first N
+                // The view's own plants, when this frame's main-view cull
+                // produced them. The vertex array is the slot's own — a draw
+                // whose indirect command counts visible plants but whose
+                // array still streams ALL of them would draw the first N
                 // generated plants rather than the N visible ones, which looks
                 // almost right and is entirely wrong.
-                if (mainView.Active)
+                const Ref<VertexArray>& culledVAO = draw.IsAuthoredMesh ? arrays.Mesh : arrays.Card;
+                if (culled && culledVAO && part < mainView.Resources.PartCount)
                 {
-                    const Ref<VertexArray>& culledVAO = draw.IsAuthoredMesh ? mainView.MeshVAO : mainView.CardVAO;
-                    if (culledVAO && mainView.Resources.DrawArgs && part < mainView.Resources.PartCount)
-                    {
-                        info.VertexArrayID = culledVAO->GetRHIHandle();
-                        info.IndirectBufferID = mainView.Resources.DrawArgs->GetRHIHandle();
-                        info.IndirectOffsetBytes = FoliageGPUCuller::DrawArgsOffset(part);
-                    }
+                    info.VertexArrayID = culledVAO->GetRHIHandle();
+                    info.IndirectBufferID = mainView.Resources.DrawArgs->GetRHIHandle();
+                    info.IndirectOffsetBytes = FoliageGPUCuller::DrawArgsOffset(part);
                 }
+                else if (!layer.AllRefs)
+                    continue; // nothing says which plants to draw; CullForView logged why
                 info.AlbedoTextureID = draw.Albedo ? draw.Albedo->GetRHIHandle() : RHI::NullResource;
                 info.IsAuthoredMesh = draw.IsAuthoredMesh;
+                info.Level = draw.Level;
+                info.MiddleHandoverStartDistance = draw.MiddleStart;
+                info.MiddleHandoverEndDistance = draw.MiddleEnd;
                 info.MeshHandoverStartDistance = draw.HandoverStart;
                 info.MeshHandoverEndDistance = draw.HandoverEnd;
                 info.CardNormalLane = draw.CardNormalLane;
+                info.ScreenReach = ActiveScreenReach(layer);
                 info.ViewDistance = draw.ViewDistance;
                 info.FadeStartDistance = draw.FadeStart;
                 info.LodTransition0 = draw.LodTransition0;
@@ -5459,6 +5858,11 @@ namespace OloEngine
                     info.ImpostorStartDistance = layer.ImpostorStartDistance;
                     info.ImpostorTransitionBand = layer.ImpostorTransitionBand;
                     info.ImpostorRadius = layer.Impostor.Radius;
+                    // One picture a pixel relies on a temporal resolve to average the choice. A layer with a
+                    // solid fade is one that runs without (#2204), so it keeps all three blended.
+                    const bool farLevels = !Levers::FoliageNoFarLevels();
+                    info.ImpostorFarLevel = farLevels && !layer.Lod.SolidFade;
+                    info.ImpostorHalfWidth = farLevels ? std::clamp(layer.Impostor.HalfWidth / std::max(layer.Impostor.Radius, 1e-4f), 0.0f, 1.0f) : 0.0f;
                     info.ImpostorCenter = layer.Impostor.Center;
                 }
 
@@ -5501,23 +5905,15 @@ namespace OloEngine
     {
         m_Culler.SetDebugOutputCapacity(entries);
     }
-    bool FoliageRenderer::IsCullViewActive(u32 layerIndex, u32 slot) const
+    bool FoliageRenderer::IsCullViewActive(u32 slot) const
     {
-        return layerIndex < static_cast<u32>(m_Layers.Num()) && slot < FoliageGPUCuller::kViewSlotCount &&
-               m_Layers[layerIndex].CullViews[slot].Active;
+        return slot < FoliageGPUCuller::kViewSlotCount && m_CullSlots[slot].Active;
     }
 
-    bool FoliageRenderer::ReadbackCull(u32 layerIndex, FoliageGPUCuller::ViewSlot slot,
-                                       FoliageGPUCuller::Readback& out) const
+    bool FoliageRenderer::ReadbackCull(FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& out) const
     {
-        out = {};
-        if (!IsCullViewActive(layerIndex, static_cast<u32>(slot)))
-            return false;
-
-        const auto& layer = m_Layers[layerIndex];
-        const auto& view = layer.CullViews[static_cast<u32>(slot)];
-
-        return m_Culler.ReadbackResult(layer.CullLayer, view.Resources, out);
+        const auto index = static_cast<u32>(slot);
+        return IsCullViewActive(index) && m_Culler.ReadbackResult(m_CullSlots[index].Resources, out);
     }
 
     FoliageGPUCuller::ViewInputs FoliageRenderer::MakeCullInputs(const glm::mat4& worldViewProjection,
@@ -5534,16 +5930,29 @@ namespace OloEngine
         FoliageGPUCuller::ViewInputs inputs;
         inputs.ViewFrustum = Frustum(MakeObjectLocalViewProjection(worldViewProjection, m_TerrainTransform, origin));
         inputs.DistanceOrigin = MakeObjectLocalCameraPos(mainViewWorldPosition, m_TerrainTransform, origin);
-        // Filled per layer by CullForView -- each layer fades out at its own
-        // ViewDistance, and that authored number is the cutoff.
-        inputs.MaxDistance = 0.0f;
+        // The levels hand over, and a layer ends, by WORLD distance. ||M^-1|| is what the inverse
+        // stretches at most, so its reciprocal is what M stretches at least; the norm is
+        // bounded as in QueueRayTracing, exact for a rotation.
+        inputs.ToWorld = glm::mat3(m_TerrainTransform);
+        const glm::mat3 inverse = glm::inverse(inputs.ToWorld);
+        f32 maxColumn = 0.0f;
+        f32 maxRow = 0.0f;
+        for (i32 axis = 0; axis < 3; ++axis)
+        {
+            maxColumn = std::max(maxColumn, std::abs(inverse[axis][0]) + std::abs(inverse[axis][1]) + std::abs(inverse[axis][2]));
+            maxRow = std::max(maxRow, std::abs(inverse[0][axis]) + std::abs(inverse[1][axis]) + std::abs(inverse[2][axis]));
+        }
+        const f32 stretch = 1.0f / std::sqrt(maxColumn * maxRow);
+        // Slightly below, so rounding never makes a distance too long.
+        inputs.MinStretch = std::isfinite(stretch) ? 0.9999f * stretch : 0.0f;
         return inputs;
     }
 
     void FoliageRenderer::DispatchMainViewCulling(const glm::mat4& worldViewProjection,
-                                                  const glm::vec3& viewWorldPosition)
+                                                  const glm::vec3& viewWorldPosition, f32 pixelScale)
     {
         OLO_PROFILE_FUNCTION();
+        m_PixelScale = pixelScale;
         // Its own GPU bracket (#1391). This dispatch runs at scene submission,
         // outside every render-graph pass, so without one its cost is in the
         // frame's total and in no pass at all. Top-level, because no pass is
@@ -5574,11 +5983,8 @@ namespace OloEngine
 
     void FoliageRenderer::ResetShadowViewCulling()
     {
-        for (auto& layer : m_Layers)
-        {
-            for (u32 i = 0; i < FoliageGPUCuller::kMaxShadowViews; ++i)
-                layer.CullViews[FoliageGPUCuller::ShadowSlot(i)].Active = false;
-        }
+        for (u32 i = 0; i < FoliageGPUCuller::kMaxShadowViews; ++i)
+            m_CullSlots[FoliageGPUCuller::ShadowSlot(i)].Active = false;
     }
 
     void FoliageRenderer::CaptureCullDemand()
@@ -5586,20 +5992,15 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
         if (RenderCommand::IsRecordingParallelItem())
             return; // a copy and a fence from a parallel item are hard errors on Vulkan
-        TArray<RHI::ResourceHandle> states;
-        states.SetNum(m_Layers.Num() * static_cast<i32>(FoliageGPUCuller::kViewSlotCount));
-        for (i32 layer = 0; layer < m_Layers.Num(); ++layer)
+        std::array<RHI::ResourceHandle, FoliageGPUCuller::kViewSlotCount> states{};
+        for (u32 slot = 0; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
         {
-            for (u32 slot = 0; slot < FoliageGPUCuller::kViewSlotCount; ++slot)
-            {
-                const auto& state = m_Layers[layer].CullViews[slot].Resources.State;
-                states[layer * static_cast<i32>(FoliageGPUCuller::kViewSlotCount) + static_cast<i32>(slot)] =
-                    state ? state->GetRHIHandle() : RHI::NullResource;
-            }
+            const auto& state = m_CullSlots[slot].Resources.State;
+            states[slot] = state ? state->GetRHIHandle() : RHI::NullResource;
         }
-        // A skipped capture (ring full) loses nothing: the pairs stay in the
+        // A skipped capture (ring full) loses nothing: the demands stay in the
         // State buffers until their slot grows.
-        if (m_CullDemand.Capture({ states.GetData(), static_cast<sizet>(states.Num()) }))
+        if (m_CullDemand.Capture(states))
             m_CullDemandUncaptured = false;
     }
 
@@ -5607,34 +6008,24 @@ namespace OloEngine
     {
         if (!m_CullDemand.Poll(m_CullDemandRetired))
             return;
-        const auto slotCount = static_cast<i32>(FoliageGPUCuller::kViewSlotCount);
-        for (i32 entry = 0; entry < m_CullDemandRetired.Num(); ++entry)
+        for (i32 slot = 0; slot < std::min(m_CullDemandRetired.Num(), static_cast<i32>(FoliageGPUCuller::kViewSlotCount)); ++slot)
         {
-            const FoliageCullDemand demand = m_CullDemandRetired[entry];
-            const i32 layerIndex = entry / slotCount;
-            if (layerIndex >= m_Layers.Num() || (demand.List == 0u && demand.Mesh == 0u))
-                continue;
-            const auto slot = static_cast<u32>(entry % slotCount);
-            auto& view = m_Layers[layerIndex].CullViews[slot];
+            auto& view = m_CullSlots[static_cast<sizet>(slot)];
             // Compared with the slot's CURRENT capacity (RaisePendingGrow).
             // Every raise of a shadow slot's pending grow is counted: the
             // cached cascades' static foliage redraws on each (#2091), also
             // on one in another slot while an earlier grow still waits.
-            if (RaisePendingGrow(view.GrowList, view.GrowMesh, demand, view.Resources.ListCapacity,
-                                 view.Resources.MeshCapacity) &&
-                slot != static_cast<u32>(FoliageGPUCuller::ViewSlot::Main))
+            if (RaisePendingGrow(view.Grow, m_CullDemandRetired[slot], view.Resources.Capacity) &&
+                slot != static_cast<i32>(FoliageGPUCuller::ViewSlot::Main))
             {
                 ++m_ShadowSlotOverflows;
             }
         }
     }
 
-    FoliageRenderer::CullStreamCapacity FoliageRenderer::GetCullStreamCapacity(u32 layerIndex, u32 slot) const
+    u32 FoliageRenderer::GetCullStreamCapacity(u32 slot) const
     {
-        if (layerIndex >= static_cast<u32>(m_Layers.Num()) || slot >= FoliageGPUCuller::kViewSlotCount)
-            return {};
-        const auto& view = m_Layers[static_cast<i32>(layerIndex)].CullViews[slot].Resources;
-        return { view.ListCapacity, view.MeshCapacity };
+        return slot < FoliageGPUCuller::kViewSlotCount ? m_CullSlots[slot].Resources.Capacity : 0u;
     }
 
     bool FoliageRenderer::DispatchShadowViewCulling(u32 shadowViewIndex, const FoliageGPUCuller::ViewInputs& cullInputs)
@@ -5654,6 +6045,7 @@ namespace OloEngine
                               shadowViewIndex, FoliageGPUCuller::kMaxShadowViews);
                 m_WarnedShadowViewOverflow = true;
             }
+            EnsureUncompactedStreams();
             return false;
         }
         return CullForView(FoliageGPUCuller::ShadowSlot(shadowViewIndex), cullInputs);
@@ -5664,12 +6056,12 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         // Cleared FIRST and unconditionally. A slot that is not re-culled this
-        // frame must not keep claiming last frame's compacted set -- that is the
+        // frame must not keep claiming last frame's plants -- that is the
         // latched-flag failure TerrainGPUQuadtree::HasDispatched documents, and
         // here it would draw the plants that were visible from a camera position
         // the viewer has already left.
-        for (auto& layer : m_Layers)
-            layer.CullViews[slotIndex].Active = false;
+        CullViewSlot& slot = m_CullSlots[slotIndex];
+        slot.Active = false;
 
         // Which of the views sharing this slot this is (#1911): the caller's
         // stable id when it gives one, else the cull's position within the
@@ -5685,8 +6077,20 @@ namespace OloEngine
         const u32 sizingSlot = std::min(inputs.SizingViewId != FoliageGPUCuller::kNoSizingViewId ? inputs.SizingViewId : cullOrdinal,
                                         FoliageGPUCuller::kMaxSizingViewsPerSlot - 1u);
 
-        if (!IsGPUCullingEnabled())
+        // Per-slot buffers are allocated here,
+        // outside the rebuild's scope. They are part of the pinned floor (PinnedGpuBytes counts
+        // them there), so they are booked to its owner: the main view's would
+        // otherwise be unattributed and the shadow views' booked as
+        // ShadowPass's own (#1391).
+        const RendererMemoryOwnerScope memoryOwner("Foliage pinned representations", MemoryLifetime::Asset);
+        if (!EnsureTreeTable() || !RequireTreeTiles(inputs))
             return false;
+
+        if (!IsGPUCullingEnabled())
+        {
+            EnsureUncompactedStreams();
+            return false;
+        }
 
         m_Culler.EnsureInitialised();
         if (!m_Culler.IsAvailable())
@@ -5697,233 +6101,183 @@ namespace OloEngine
                                "submitted instead. The frame is correct and slower, not empty.");
                 m_WarnedCullUnavailable = true;
             }
+            EnsureUncompactedStreams();
             return false;
         }
-
-        // Per-slot streams and any late group rebuilds are allocated here,
-        // outside GenerateInstances' scope. They are part of the pinned floor (PinnedGpuBytes counts
-        // them there), so they are booked to its owner: the main view's would
-        // otherwise be unattributed and the shadow views' booked as
-        // ShadowPass's own (#1391).
-        const RendererMemoryOwnerScope memoryOwner("Foliage pinned representations", MemoryLifetime::Asset);
 
         // Overflows the GPU has already reported mark their slots to grow
         // before this cull uses them (#1581). A poll, never a wait.
         PollCullDemand();
 
-        bool any = false;
-        TArray<LayerDraw> draws;
+        TArray<FoliageGPUCuller::LayerView> layers;
         TArray<FoliageGPUCuller::Part> parts;
+        DescribeView(slotIndex, inputs, layers, parts, slot.FirstPart);
+        if (parts.IsEmpty())
+            return false;
+        const FFoliageTreeTable& table = *m_Table.GetSource();
+        const std::span<const FoliageGPUCuller::LayerView> layerSpan(layers.GetData(), static_cast<sizet>(layers.Num()));
+        const u32 most = FoliageGPUCuller::MostRefs(table.GetHeader().RowCount);
 
-        for (u32 layerIndex = 0; layerIndex < static_cast<u32>(m_Layers.Num()); ++layerIndex)
+        // SIZED FROM THIS VIEW (#1581, #1911). Every cull compares its view with the one this slot
+        // was last estimated for at the same ordinal and, when it moved (a camera
+        // cut, a turn, a step, a new slot, a mesh going resident), counts
+        // what the new view can need and grows the slot BEFORE culling
+        // if that no longer fits. A slot whose view still overflowed it
+        // grows from the demand that came back.
+        u32 wanted = 0;
+        u32 estimate = 0;
+        bool estimated = false;
+        const FoliageGPUCuller::SizingView sizingView = FoliageGPUCuller::MakeSizingView(inputs, layerSpan);
+        const auto sizingIndex = static_cast<i32>(sizingSlot);
+        if (slot.SizedFor.Num() <= sizingIndex)
+            slot.SizedFor.SetNum(sizingIndex + 1);
+        if (!slot.Resources.Stream ||
+            (m_DebugPreemptiveCullSizing && FoliageGPUCuller::SizingViewMoved(slot.SizedFor[sizingIndex], sizingView)))
         {
-            auto& layer = m_Layers[layerIndex];
-            if (layer.InstanceCount == 0 || !layer.InstanceVBO)
-                continue;
-
-            const auto layerStart = std::chrono::steady_clock::now();
-            const u64 builtBefore = layer.CullLayer.BuiltGeneration;
-            const bool layerBuilt = m_Culler.BuildLayer(layer.CullLayer, m_Canonical->Registry, layerIndex, layer.InstanceCount,
-                                                        layer.BoundsProfile);
-            if (layer.CullLayer.BuiltGeneration != builtBefore)
+            const auto estimateStart = std::chrono::steady_clock::now();
+            estimate = FoliageGPUCuller::EstimateRefs(table, inputs, layerSpan);
+            m_CullSizingEstimateMicroseconds += static_cast<u64>(
+                std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - estimateStart).count());
+            estimated = true;
+            if (!slot.Resources.Stream)
+                wanted = FoliageGPUCuller::StreamCapacityFor(estimate, most);
+            else
             {
-                m_RebuildTimings.CullPreparationMs += std::chrono::duration<f64, std::milli>(
-                                                          std::chrono::steady_clock::now() - layerStart)
-                                                          .count();
-                // A regeneration changes what every view can survive: each
-                // slot's next cull re-estimates, whatever its view did (#1911).
-                RefreshCullSizing(layerIndex);
+                wanted = FoliageGPUCuller::PreemptiveCapacityFor(estimate, slot.Resources.Capacity, most);
+                if (wanted != 0u)
+                {
+                    ++m_CullStreamPreemptiveGrows;
+                    // Grow-only and geometric, so a handful per session; a
+                    // reallocation is worth one line. Not an overflow: no
+                    // plant was dropped.
+                    OLO_CORE_INFO("FoliageRenderer: cull slot {} view {} can need {} plant refs and holds {}; growing it to {} "
+                                  "before the cull.",
+                                  slotIndex, sizingSlot, estimate, slot.Resources.Capacity, wanted);
+                }
             }
-            if (!layerBuilt)
-                continue;
+        }
+        const bool overflowGrow = slot.Grow != 0u;
+        if (overflowGrow)
+        {
+            wanted = std::max(wanted, FoliageGPUCuller::StreamCapacityFor(slot.Grow, most));
+            // Loud, once per grow: an overflow is a frame that drew short.
+            OLO_CORE_INFO("FoliageRenderer: cull slot {} overflowed (wanted {} plant refs, held {}); growing it to {}. That "
+                          "frame's dropped plants were counted in FoliageCullDropped.",
+                          slotIndex, slot.Grow, slot.Resources.Capacity, std::max(wanted, slot.Resources.Capacity));
+            slot.Grow = 0;
+            ++m_CullStreamGrows;
+            // A shadow slot is shared by every shadow view and learns of an
+            // overflow only through the fenced readback, so the frames before
+            // this grow drew it short -- and a virtual shadow map's coarse
+            // levels keep such pages. Redraw every level once.
+            // (The cached cascades' static layers redrew when the
+            // overflow was read back: m_ShadowSlotOverflows, #2091.)
+            if (slotIndex != static_cast<u32>(FoliageGPUCuller::ViewSlot::Main))
+                m_VsmRefreshAfterShadowGrow = true;
+        }
+        const auto capacityStart = std::chrono::steady_clock::now();
+        const auto stateBefore = slot.Resources.State ? slot.Resources.State->GetRHIHandle() : RHI::ResourceHandle{};
+        const bool recreated = m_Culler.EnsureViewCapacity(slot.Resources, wanted, table, static_cast<u32>(parts.Num()));
+        // The view is recorded as sized only once the slot really holds its
+        // estimate: a grow that failed to allocate leaves the record as it
+        // was, so the next cull tries again rather than trusting it.
+        if (estimated)
+            slot.SizedFor[sizingIndex] = slot.Resources.Capacity >= std::min(estimate, most) ? sizingView : FoliageGPUCuller::SizingView{};
+        const auto stateAfter = slot.Resources.State ? slot.Resources.State->GetRHIHandle() : RHI::ResourceHandle{};
+        // A shadow slot's State buffer replaced by anything but an overflow
+        // grow (counted when it was read back) takes with it a demand
+        // an earlier cull may have written and no readback has captured
+        // yet: a preemptive grow (#1911) for the next view culled into the
+        // slot, after a cached cascade's static layer overflowed it. So it
+        // counts as an overflow too, and the static foliage redraws (#2091).
+        if (!overflowGrow && slotIndex != static_cast<u32>(FoliageGPUCuller::ViewSlot::Main) &&
+            stateBefore.IsValid() && stateBefore != stateAfter)
+        {
+            ++m_ShadowSlotOverflows;
+        }
+        for (auto& layer : m_Layers)
+        {
+            const auto& arrays = layer.CulledArrays[slotIndex];
+            if (layer.InstanceCount > 0 && (recreated || !arrays.Card || (layer.MeshVBO && !arrays.Mesh)))
+                RebuildCulledVertexArrays(layer, slotIndex);
+        }
+        if (recreated || stateBefore != stateAfter)
+            m_RebuildTimings.CullPreparationMs += std::chrono::duration<f64, std::milli>(
+                                                      std::chrono::steady_clock::now() - capacityStart)
+                                                      .count();
 
-            // THE list, the same one the beauty and shadow paths walk. Part i of
-            // the indirect args block is draw i here, so the two cannot disagree
-            // about which index range a command describes.
+        m_CullDemandUncaptured = true;
+        slot.Active = m_Culler.Cull(m_Table, slot.Resources, { parts.GetData(), static_cast<sizet>(parts.Num()) }, layerSpan, inputs,
+                                    slotIndex == static_cast<u32>(FoliageGPUCuller::ViewSlot::Main));
+        if (!slot.Active)
+        {
+            // An allocation this cull needs failed and said so. Draw every plant meanwhile.
+            EnsureUncompactedStreams();
+        }
+        return slot.Active;
+    }
+
+    void FoliageRenderer::DescribeView(u32 slotIndex, const FoliageGPUCuller::ViewInputs& inputs,
+                                       TArray<FoliageGPUCuller::LayerView>& layers, TArray<FoliageGPUCuller::Part>& parts,
+                                       TArray<u32>& firstPart) const
+    {
+        const bool mainView = slotIndex == static_cast<u32>(FoliageGPUCuller::ViewSlot::Main);
+        const auto tableLayers = static_cast<i32>(m_Table.GetSource()->GetHeader().LayerCount);
+        layers.Reset();
+        layers.SetNum(tableLayers);
+        parts.Reset();
+        firstPart.Init(0u, m_Layers.Num());
+        // The vertex stages pick a plant's level from the drawn eye, so a frozen cull has to list it
+        // for every level that eye can give it.
+        const f32 eyeOffset = CullEyeOffset();
+        TArray<LayerDraw> draws;
+        for (i32 i = 0; i < std::min(tableLayers, m_Layers.Num()); ++i)
+        {
+            const auto& layer = m_Layers[i];
+            firstPart[i] = static_cast<u32>(parts.Num());
+            // A layer authored out of the shadow maps takes no part in a shadow view, and ground cover,
+            // which draws its squares directly, in none.
+            if (layer.InstanceCount == 0 || m_Cover.contains(i) || (!mainView && !layer.CastShadows))
+                continue;
             EnumerateLayerDraws(layer, draws);
             if (draws.IsEmpty())
                 continue;
-            if (draws.Num() > FoliageGPUCuller::kMaxParts)
-            {
-                // Latched. This runs per layer per view slot per frame, so an
-                // unlatched warning about a condition that does not change is
-                // five identical lines every frame forever.
-                if (!m_WarnedTooManyParts)
-                {
-                    OLO_CORE_WARN("FoliageRenderer: layer {} emits {} draws, more than the {} an indirect args "
-                                  "block holds — this layer keeps the uncompacted path. Further layers not "
-                                  "logged.",
-                                  layerIndex, draws.Num(), FoliageGPUCuller::kMaxParts);
-                    m_WarnedTooManyParts = true;
-                }
-                continue;
-            }
 
-            parts.Reset();
-            parts.Reserve(draws.Num());
-            bool hasMeshPart = false;
-            for (const auto& draw : draws)
-            {
-                parts.Add(FoliageGPUCuller::Part{ draw.IndexCount, draw.BaseIndex, draw.IsAuthoredMesh });
-                hasMeshPart = hasMeshPart || draw.IsAuthoredMesh;
-            }
-
-            FoliageGPUCuller::ViewInputs layerInputs = inputs;
-            layerInputs.MaxDistance = layer.ViewDistance;
-            if (slotIndex != static_cast<u32>(FoliageGPUCuller::ViewSlot::Main) && m_CasterDistance > 0.0f)
-                layerInputs.MaxDistance = std::min(layerInputs.MaxDistance, m_CasterDistance);
-
-            // Every draw of a layer carries the same hand-over band.
-            // A cards-only view (#1580) needs no mesh region: its mesh parts are
-            // never drawn, so they are left to count every survivor.
-            const f32 meshReach = (hasMeshPart && !LayerCastsCards(layer, inputs.CardCutover))
-                                      ? FoliageLod::MeshRegionReach(draws[0].HandoverStart, draws[0].HandoverEnd,
-                                                                    layer.Lod.TransitionSpread, layer.Lod.Hysteresis)
-                                      : 0.0f;
-
-            // SIZED FROM THIS VIEW (#1581, #1911), see FoliageGPUCuller::ViewResources.
-            // Every cull compares its view with the one this slot was last
-            // estimated for at the same ordinal and, when it moved (a camera
-            // cut, a turn, a step, a new slot, a mesh going resident), counts
-            // what the new view can survive and grows the slot BEFORE culling
-            // if that no longer fits. A slot whose view still overflowed it
-            // grows from the demand that came back, as before.
-            auto& view = layer.CullViews[slotIndex];
-            u32 listWanted = 0;
-            u32 meshWanted = 0;
-            const FoliageGPUCuller::SizingView sizingView = FoliageGPUCuller::MakeSizingView(layerInputs, meshReach);
-            const i32 sizingIndex = static_cast<i32>(sizingSlot);
-            if (view.SizedFor.Num() <= sizingIndex)
-                view.SizedFor.SetNum(sizingIndex + 1);
-            const bool meshRegionMissing = hasMeshPart && view.Resources.MeshCapacity == 0u;
-            const bool viewMoved = m_DebugPreemptiveCullSizing &&
-                                   FoliageGPUCuller::SizingViewMoved(view.SizedFor[sizingIndex], sizingView);
-            u32 estimatedList = 0;
-            u32 estimatedMesh = 0;
-            bool estimated = false;
-            if (!view.Resources.Compacted || meshRegionMissing || viewMoved)
-            {
-                const auto estimateStart = std::chrono::steady_clock::now();
-                const auto estimate = FoliageGPUCuller::EstimateSurvivors(
-                    std::span(layer.SizingGroups.GetData(), static_cast<sizet>(layer.SizingGroups.Num())), layerInputs, meshReach);
-                m_CullSizingEstimateMicroseconds += static_cast<u64>(
-                    std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - estimateStart).count());
-                estimatedList = estimate.List;
-                estimatedMesh = hasMeshPart ? estimate.Mesh : 0u;
-                estimated = true;
-                if (!view.Resources.Compacted)
-                {
-                    listWanted = FoliageGPUCuller::StreamCapacityFor(estimate.List, layer.InstanceCount);
-                    meshWanted = hasMeshPart ? FoliageGPUCuller::StreamCapacityFor(estimate.Mesh, layer.InstanceCount) : 0u;
-                }
-                else
-                {
-                    listWanted = FoliageGPUCuller::PreemptiveCapacityFor(estimate.List, view.Resources.ListCapacity,
-                                                                         layer.InstanceCount);
-                    meshWanted = hasMeshPart
-                                     ? (meshRegionMissing
-                                            ? FoliageGPUCuller::StreamCapacityFor(estimate.Mesh, layer.InstanceCount)
-                                            : FoliageGPUCuller::PreemptiveCapacityFor(
-                                                  estimate.Mesh, view.Resources.MeshCapacity, layer.InstanceCount))
-                                     : 0u;
-                    if (listWanted != 0u || (meshWanted != 0u && !meshRegionMissing))
-                    {
-                        ++m_CullStreamPreemptiveGrows;
-                        // Grow-only and geometric, so a handful per session; a
-                        // reallocation is worth one line. Not an overflow: no
-                        // plant was dropped.
-                        OLO_CORE_INFO("FoliageRenderer: layer {} cull slot {} view {} can survive {} list / {} mesh "
-                                      "entries, held {} / {}; growing it to {} / {} before the cull.",
-                                      layerIndex, slotIndex, sizingSlot, estimate.List, estimate.Mesh,
-                                      view.Resources.ListCapacity, view.Resources.MeshCapacity,
-                                      std::max(listWanted, view.Resources.ListCapacity),
-                                      std::max(meshWanted, view.Resources.MeshCapacity));
-                    }
-                }
-            }
-            const bool overflowGrow = view.GrowList != 0u || view.GrowMesh != 0u;
-            if (overflowGrow)
-            {
-                listWanted = std::max(listWanted, FoliageGPUCuller::StreamCapacityFor(view.GrowList, layer.InstanceCount));
-                if (hasMeshPart)
-                    meshWanted = std::max(meshWanted, FoliageGPUCuller::StreamCapacityFor(view.GrowMesh, layer.InstanceCount));
-                // Loud, once per grow: an overflow is a frame that drew short.
-                OLO_CORE_INFO("FoliageRenderer: layer {} cull slot {} overflowed (wanted {} list / {} mesh entries, held "
-                              "{} / {}); growing it to {} / {}. That frame's dropped plants were counted in "
-                              "FoliageCullDropped.",
-                              layerIndex, slotIndex, view.GrowList, view.GrowMesh, view.Resources.ListCapacity,
-                              view.Resources.MeshCapacity, std::max(listWanted, view.Resources.ListCapacity),
-                              std::max(meshWanted, view.Resources.MeshCapacity));
-                view.GrowList = 0;
-                view.GrowMesh = 0;
-                ++m_CullStreamGrows;
-                // A shadow slot is shared by every shadow view and learns of an
-                // overflow only through the fenced readback, so the frames before
-                // this grow drew it short -- and a virtual shadow map's coarse
-                // levels keep such pages. Redraw every level once.
-                if (slotIndex != static_cast<u32>(FoliageGPUCuller::ViewSlot::Main))
-                {
-                    // (The cached cascades' static layers redrew when the
-                    // overflow was read back: m_ShadowSlotOverflows, #2091.)
-                    m_VsmRefreshAfterShadowGrow = true;
-                }
-            }
-            const auto capacityStart = std::chrono::steady_clock::now();
-            const auto stateBefore = view.Resources.State ? view.Resources.State->GetRHIHandle() : RHI::ResourceHandle{};
-            const auto argsBefore = view.Resources.DrawArgs ? view.Resources.DrawArgs->GetRHIHandle() : RHI::ResourceHandle{};
-            const bool recreated = m_Culler.EnsureViewCapacity(view.Resources, listWanted, meshWanted,
-                                                               layer.CullLayer.GroupCount, layer.CullLayer.InstanceCount);
-            // The view is recorded as sized only once the slot really holds its
-            // estimate: a grow that failed to allocate leaves the record as it
-            // was, so the next cull tries again rather than trusting it.
-            if (estimated)
-            {
-                const bool holds = view.Resources.ListCapacity >= std::min(estimatedList, layer.InstanceCount) &&
-                                   view.Resources.MeshCapacity >= std::min(estimatedMesh, layer.InstanceCount);
-                view.SizedFor[sizingIndex] = holds ? sizingView : FoliageGPUCuller::SizingView{};
-            }
-            const auto stateAfter = view.Resources.State ? view.Resources.State->GetRHIHandle() : RHI::ResourceHandle{};
-            const auto argsAfter = view.Resources.DrawArgs ? view.Resources.DrawArgs->GetRHIHandle() : RHI::ResourceHandle{};
-            // A shadow slot's State buffer replaced by any grow but an overflow
-            // one (counted when it was read back) takes with it a demand pair
-            // an earlier cull may have written and no readback has captured
-            // yet: a preemptive grow (#1911) for the next view culled into the
-            // slot, after a cached cascade's static layer overflowed it. So it
-            // counts as an overflow too, and the static foliage redraws (#2091).
-            if (!overflowGrow && slotIndex != static_cast<u32>(FoliageGPUCuller::ViewSlot::Main) &&
-                stateBefore.IsValid() && stateBefore != stateAfter)
-            {
-                ++m_ShadowSlotOverflows;
-            }
-            const bool rebuildArrays = recreated || (!view.CardVAO && !view.MeshVAO);
-            if (rebuildArrays)
-                RebuildCulledVertexArrays(layer, slotIndex);
-            if (rebuildArrays || stateBefore != stateAfter || argsBefore != argsAfter)
-                m_RebuildTimings.CullPreparationMs += std::chrono::duration<f64, std::milli>(
-                                                          std::chrono::steady_clock::now() - capacityStart)
-                                                          .count();
-
-            // Only the MAIN view publishes the ratio counters — see the
-            // s_EmitStats comment in FoliageCullCommon.glsl.
-            const bool emitStats = slotIndex == static_cast<u32>(FoliageGPUCuller::ViewSlot::Main);
-            // The SAME packed lanes every one of this layer's draws carries
-            // (issue #1237), so the main view and all four cascades thin the
-            // same plants — a cascade that kept a thinned-out plant would cast
-            // a shadow with nothing above it.
-            FoliageGPUCuller::LodInputs lodInputs;
+            auto& view = layers[i];
+            view.MaxDistance = std::max(layer.ViewDistance, 0.0f);
+            if (!mainView && m_CasterDistance > 0.0f)
+                view.MaxDistance = std::min(view.MaxDistance, m_CasterDistance);
             const FoliageLod::Params lod = ActiveLod(layer);
-            lodInputs.Transition0 = FoliageLodTransition0(lod);
-            lodInputs.Transition1 = FoliageLodTransition1(lod);
-            lodInputs.MeshReach = meshReach;
-            m_CullDemandUncaptured = true;
-            if (m_Culler.Cull(layer.CullLayer, view.Resources, layer.InstanceVBO->GetRHIHandle(), std::span(parts.GetData(), static_cast<sizet>(parts.Num())), layerInputs,
-                              emitStats, lodInputs))
+            view.Transition0 = FoliageLodTransition0(lod);
+            view.Transition1 = FoliageLodTransition1(lod);
+            view.ScreenReach = ActiveScreenReach(layer);
+
+            // Every draw of a layer carries the same bands. A cards-only view (#1580) gives every
+            // plant to the picture.
+            const LayerDraw& bands = draws[0];
+            const auto reach = [&layer](f32 start, f32 end)
+            { return FoliageLod::MeshRegionReach(start, end, layer.Lod.TransitionSpread, layer.Lod.Hysteresis); };
+            const auto from = [&layer](f32 start, f32 end)
+            { return FoliageLod::MeshRegionStart(start, end, layer.Lod.TransitionSpread, layer.Lod.Hysteresis); };
+            if (bands.HandoverEnd > 0.0f && !LayerCastsCards(layer, inputs.CardCutover))
             {
-                view.Active = true;
-                any = true;
+                view.PictureFrom = from(bands.HandoverStart, bands.HandoverEnd);
+                view.NearTo = reach(bands.HandoverStart, bands.HandoverEnd);
+                if (bands.MiddleEnd > 0.0f)
+                {
+                    view.MiddleTo = view.NearTo;
+                    view.MiddleFrom = from(bands.MiddleStart, bands.MiddleEnd);
+                    view.NearTo = reach(bands.MiddleStart, bands.MiddleEnd);
+                }
+                view.WidenBands(eyeOffset);
+            }
+            for (const LayerDraw& draw : draws)
+            {
+                parts.Add({ draw.IndexCount, draw.BaseIndex, static_cast<u32>(i),
+                            !draw.IsAuthoredMesh                    ? FoliageGPUCuller::Level::Picture
+                            : draw.Level < FoliageLod::kMiddleLevel ? FoliageGPUCuller::Level::Near
+                                                                    : FoliageGPUCuller::Level::Middle });
             }
         }
-
-        return any;
     }
 } // namespace OloEngine

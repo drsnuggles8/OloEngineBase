@@ -23,13 +23,13 @@ Attributions:
     SourceUrl: "https://doi.org/10.48677/5f1a1cd9-1690-4b48-87ba-81016ce006fd"
     Licence: "Creative Commons Attribution 4.0 International"
     LicenceUrl: "https://creativecommons.org/licenses/by/4.0/"
-    Data: Assets/Menu/NOTICE.txt
+    Data: Assets/Terrain/SliceValley/NOTICE.txt
   - Subject: Alpine turf (the grain of open ground)
     Notice: "Data source: Bundesamt für Eich- und Vermessungswesen (BEV), Digitales Orthophoto Farbe und Infrarot (DOP RGBI), Operat 2024260, flown 30 July 2024, CC BY 4.0. KESTREL took the brightness of eight patches of turf from it, evened it out and joined the pieces into a repeating tile."
     SourceUrl: "https://doi.org/10.48677/01499a91-34b3-4a14-a728-89a0bd397529"
     Licence: "Creative Commons Attribution 4.0 International"
     LicenceUrl: "https://creativecommons.org/licenses/by/4.0/"
-    Data: Assets/Menu/NOTICE.txt
+    Data: Assets/Terrain/SliceValley/NOTICE.txt
   - Subject: Monthly climate inputs (Zell am See and Schmittenhöhe)
     Notice: "Data source: GeoSphere Austria, CC BY 4.0. KESTREL aggregated the 1961–1990 monthly observations and converted humidity to a fraction."
     SourceUrl: "https://doi.org/10.60669/923n-p390"
@@ -125,8 +125,21 @@ Licences:
 # until someone registers it with its real licence. Materials/ is one flat folder of shared
 # maps, so there every file has its own entry (PerFileRoots).
 PerAssetRoots: [Models/]
-PerFileRoots: [Materials/]
+PerFileRoots: [Audio/, Materials/]
 Assets:
+  # Audio/ is a per-file root like Materials/: a recording dropped into it fails the check until
+  # it is registered. The beds are synthesised by Tools/SoundPipeline/build_sounds.py.
+  - {Path: Audio/ResortSound.yaml, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/Crowd.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/Groomer.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/Gusts.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/LiftClatter.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/LiftMotor.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/LiftSheaves.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/Rain.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/Skis.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/Snowfall.wav, Licence: KESTREL-Proprietary}
+  - {Path: Audio/Beds/Wind.wav, Licence: KESTREL-Proprietary}
   - Path: Benchmarks/
     Licence: KESTREL-Proprietary
   - Path: Content/
@@ -137,6 +150,10 @@ Assets:
     Credit:
       - "Monthly climate inputs (Zell am See and Schmittenhöhe)"
       - "Daily climate calibration (Zell am See and Schmittenhöhe)"
+  - Path: Content/SliceValleyHistory.bin
+    Licence: CC-BY-4.0
+    Notice: Content/NOTICE.txt
+    Credit: "Daily climate calibration (Zell am See and Schmittenhöhe)"
   - Path: Content/NOTICE.txt
     Licence: CC-BY-4.0
     Notice: Content/NOTICE.txt
@@ -336,6 +353,34 @@ Assets:
   - {Path: Materials/Library/TrimSlopeNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimSlopeORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimSlopeORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/CarPaintDoveColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintDoveColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintFarmColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintFarmColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintFawnColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintFawnColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintIvoryColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintIvoryColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintLorryColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintLorryColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintNightColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintNightColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintORM.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintORM.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintPostColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintPostColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintReedColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintReedColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintWineColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintWineColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimVehicleColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVehicleColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVehicleNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVehicleNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVehicleORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimVehicleORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - Path: Models/Buildings/Church/
     Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Farmhouse/
@@ -484,6 +529,20 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Skier/
     Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/BubbleCar/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/DeliveryLorry/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/FamilyCar/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/FarmTractor/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/PostCoach/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/README.md
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/RoundSaloon/
+    Licence: KESTREL-Proprietary
   - Path: Scenes/
     Licence: KESTREL-Proprietary
   - Path: Scripts/
@@ -495,6 +554,30 @@ Assets:
     Licence: Copernicus-DEM-GLO-30
     Notice: Terrain/SliceValley/NOTICE.txt
     Credit: ["Terrain elevation (the vertical-slice valley)"]
+  # Made from both elevation sources: tools/kestrel-terrain/build_form.py.
+  - Path: Terrain/SliceValley/Horizon/
+    Licence: CC-BY-4.0
+    Notice: Terrain/SliceValley/NOTICE.txt
+    Credit: ["Mountain form (ridges, rock faces and the mountains around the valley)", "Terrain elevation (the vertical-slice valley)"]
+  - Path: Terrain/SliceValley/SliceValley_Relief.png
+    Licence: CC-BY-4.0
+    Notice: Terrain/SliceValley/NOTICE.txt
+    Credit: ["Mountain form (ridges, rock faces and the mountains around the valley)", "Terrain elevation (the vertical-slice valley)"]
+  - Path: Terrain/SliceValley/SliceValley_Form.png
+    Licence: CC-BY-4.0
+    Notice: Terrain/SliceValley/NOTICE.txt
+    Credit: ["Mountain form (ridges, rock faces and the mountains around the valley)"]
+  - Path: Terrain/SliceValley/SliceValley_Cover.png
+    Licence: CC-BY-4.0
+    Notice: Terrain/SliceValley/NOTICE.txt
+    Credit: ["Mountain form (ridges, rock faces and the mountains around the valley)"]
+  # The turf in it is a photograph: tools/kestrel-terrain/build_ground_detail.py.
+  - Path: Terrain/SliceValley/Ground_Fields.png
+    Licence: CC-BY-4.0
+    Notice: Terrain/SliceValley/NOTICE.txt
+    Credit: ["Alpine turf (the grain of open ground)"]
+  - Path: Terrain/SliceValley/Ground_Slopes.png
+    Licence: KESTREL-Proprietary
   - Path: Terrain/SliceValley/README.md
     Licence: KESTREL-Proprietary
   - Path: Terrain/SliceValley/SliceValley.terrain.json

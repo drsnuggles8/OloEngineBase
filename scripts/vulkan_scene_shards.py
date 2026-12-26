@@ -11,8 +11,10 @@ OloEngine/tests/amd_suite_weights.json). This script decides which suites each o
         -> prints the shard's gtest filter
 
     python scripts/vulkan_scene_shards.py --listing full_cases.txt --weights ... \\
-        --shards 2 --shard 1 --check shard_cases.txt
-        -> exits non-zero unless the shard's own listing is exactly its suites' cases
+        --shards 2 --shard 1 --check shard_cases.txt --report vulkan_scene.xml
+        -> exits non-zero unless the shard's own listing is exactly its suites' cases and
+           every suite has a weight; for one without, it prints the line to add, with the
+           seconds this shard's report measured
 
 A suite is never split: its cases run in one process, in their order. Suites the weights
 file lists `together` share a shard, as one unbroken run of the listing: the groom suite
@@ -31,6 +33,7 @@ import argparse
 import json
 import math
 import sys
+import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 from vulkan_ray_query_coverage import _CASE_LINE, _SUITE_LINE
@@ -155,6 +158,34 @@ def partition(suites, weights, shards, groups=(), overhead=None, default=DEFAULT
     return members, loads
 
 
+def report_seconds(report):
+    """{suite: seconds} from a gtest XML report; empty when the run died before writing one."""
+    if report is None or not Path(report).is_file():
+        return {}
+    try:
+        root = ElementTree.parse(report).getroot()
+    except ElementTree.ParseError:
+        return {}
+    return {suite.get('name'): float(suite.get('time', 0)) for suite in root.iter('testsuite')}
+
+
+def missing_weight_message(suite, weights_path, shard_of, shard, shards, measured, weights):
+    """What to add for a suite with no weight. The weights are seconds on a median hosted
+    runner and runners differ about 5x, so a measurement counts relative to the suites
+    beside it that have a weight."""
+    head = f'{weights_path} has no weight for {suite}'
+    if shard_of != shard:
+        return f'{head}: shard {shard_of}/{shards} runs it, and its log names the seconds to add'
+    known = [name for name in measured if weights.get(name, 0) > 0]
+    if suite not in measured or not known:
+        return f'{head}, and this run has no time for it: time it on lavapipe and add it to secondsPerSuite'
+    speed = sum(measured[name] for name in known) / sum(weights[name] for name in known)
+    if speed <= 0:
+        return f'{head}, and this run has no time for it: time it on lavapipe and add it to secondsPerSuite'
+    return (f'{head}. It took {measured[suite]:.1f} s on this runner, which needs {speed:.2f}x the weights: '
+            f'add "{suite}": {max(1, round(measured[suite] / speed))} to secondsPerSuite')
+
+
 def shard_filter(full_filter, excluded_suites):
     """The full filter with `excluded_suites` added to its negative patterns."""
     exclusions = ':'.join(f'{suite}.*' for suite in sorted(excluded_suites))
@@ -175,6 +206,7 @@ def main(argv=None):
     parser.add_argument('--shard', type=int, required=True, help='1-based')
     parser.add_argument('--filter', help='the full gtest filter; prints this shard\'s filter')
     parser.add_argument('--check', help='--gtest_list_tests output for this shard\'s filter')
+    parser.add_argument('--report', help='with --check: this shard\'s gtest XML, to time a suite with no weight')
     args = parser.parse_args(argv)
     if not 1 <= args.shard <= args.shards:
         parser.error(f'--shard {args.shard} is not in 1..{args.shards}')
@@ -219,11 +251,16 @@ def main(argv=None):
               f'weights\' runner speed{"  <- this job" if index == args.shard else ""}', file=sys.stderr)
     # With a `defaultSeconds` the file says that it lists only the heavy suites.
     unweighted = sorted(suite for suite in suites if suite not in weights) if default is None else []
-    if unweighted:
+    if unweighted and args.check is None:
         # The run goes ahead with a default, so the suite still runs; the gate fails.
-        level = 'error' if args.check is not None else 'warning'
-        print(f'::{level}::no measured weight in {args.weights} for {", ".join(unweighted)}: counted as '
-              f'{DEFAULT_SECONDS:.0f} s each. Time it on lavapipe and add it.', file=sys.stderr)
+        print(f'::warning::no weight in {args.weights} for {", ".join(unweighted)}: counted as '
+              f'{DEFAULT_SECONDS:.0f} s each. The gate after the run fails and names the seconds to add.', file=sys.stderr)
+    elif unweighted:
+        measured = report_seconds(args.report)
+        for suite in unweighted:
+            shard_of = next(index for index, names in enumerate(members, start=1) if suite in names)
+            message = missing_weight_message(suite, args.weights, shard_of, args.shard, args.shards, measured, weights)
+            print(f'::error::{message}', file=sys.stderr)
 
     if args.filter is not None:
         others = [suite for suite in suites if suite not in mine]

@@ -7,6 +7,7 @@
 #include "OloEngine/Renderer/Impostor/ImpostorBaker.h"
 #include "OloEngine/Terrain/Foliage/FoliageAlphaCoverage.h"
 #include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
+#include "OloEngine/Terrain/Foliage/FoliageTreeTable.h"
 #include "OloEngine/Terrain/Foliage/FoliageLodTransition.h"
 #include "OloEngine/Terrain/Foliage/FoliageGeneration.h"
 #include "OloEngine/Terrain/Foliage/ForestCanopy.h"
@@ -25,6 +26,7 @@
 #include <functional>
 #include <string>
 #include <map>
+#include <unordered_map>
 #include <unordered_set>
 #include "OloEngine/Containers/Array.h"
 
@@ -68,7 +70,7 @@ namespace OloEngine
         // the census report, and because it is exactly what the draw falls back
         // to when culling is unavailable.
         u32 InstanceCount = 0;
-        // First plant row of a direct draw: a ground-cover layer draws only the squares in view.
+        // First plant ref of a direct draw: a ground-cover layer draws only the squares in view.
         u32 FirstInstance = 0;
         // GPU cull result (issue #1235). When valid, VertexArrayID above is the
         // vertex array over the COMPACTED instance stream and the dispatcher
@@ -84,6 +86,13 @@ namespace OloEngine
         // height * scale, matching the impostor so the silhouette does not jump
         // at the hand-over.
         bool IsAuthoredMesh = false;
+        // Which level (issue #2093): FoliageLod::kPictureLevel for the card or impostor,
+        // kNearLevel or kMiddleLevel for the meshes. FoliageUBO::MeshParams.x.
+        f32 Level = 0.0f;
+        // The near-to-middle hand-over band, on every draw of the layer. Zero end =
+        // the layer has no middle level.
+        f32 MiddleHandoverStartDistance = 0.0f;
+        f32 MiddleHandoverEndDistance = 0.0f;
         // The mesh-to-card hand-over band, IDENTICAL on both of a layer's
         // entries — that is what lets the two draws partition the pixels
         // exactly (see the FoliageMeshLod.glsl include) instead of each running
@@ -96,6 +105,8 @@ namespace OloEngine
         // legacy card; otherwise the card is the layer mesh's bake, which the
         // vertex stage faces to the eye with the normal this lane carries.
         f32 CardNormalLane = 0.0f;
+        // How far away a plant one metre tall is still drawn (#2093, FoliageLod::ScreenReach), 0 = no limit.
+        f32 ScreenReach = 0.0f;
         f32 ViewDistance = 100.0f;
         f32 FadeStartDistance = 80.0f;
         f32 WindStrength = 0.3f;
@@ -144,6 +155,10 @@ namespace OloEngine
         f32 ImpostorStartDistance = 40.0f;
         f32 ImpostorTransitionBand = 15.0f;
         f32 ImpostorRadius = 1.0f;
+        // Half the width of the plant as a share of ImpostorRadius (#2093); 0 = not known, draw the whole card.
+        f32 ImpostorHalfWidth = 0.0f;
+        // Small on the screen, one of the atlas's pictures a pixel instead of three blended (#2093).
+        bool ImpostorFarLevel = true;
         glm::vec3 ImpostorCenter{ 0.0f, 0.5f, 0.0f };
 
         // LOD transitions + coverage-preserving density (issue #1237), already
@@ -159,6 +174,14 @@ namespace OloEngine
     // Manages foliage instance generation, culling, and instanced rendering.
     // Generates instances on the CPU from terrain data + foliage layer config,
     // uploads to a per-layer instance VBO, and draws with DrawIndexedInstanced.
+    // Points spread evenly over the surface of a mesh part, by their UVs (#1399). Shared between the
+    // copies of the part that wait for a measurement.
+    class FFoliageSurfaceSamples final : public RefCounted
+    {
+      public:
+        TArray<glm::vec2> UVs;
+    };
+
     struct FoliageLayerDrawPart
     {
         u32 BaseIndex = 0;
@@ -169,6 +192,13 @@ namespace OloEngine
         FString AlbedoSourcePath; // immutable streaming decode has no texture file constructor
         bool IsBark = false;
         FoliageAlphaCoverage::Histogram SampledAlphaCoverage;
+        // What the canopy's colour weighs the albedo by (#2093). Null on a middle mesh.
+        Ref<FFoliageSurfaceSamples> Surface;
+
+        [[nodiscard]] std::span<const glm::vec2> GetSurface() const
+        {
+            return Surface ? std::span<const glm::vec2>(Surface->UVs.GetData(), static_cast<sizet>(Surface->UVs.Num())) : std::span<const glm::vec2>{};
+        }
     };
 
     // An external texture Ref and scalar index range; no self-address escapes.
@@ -180,14 +210,17 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::Albedo)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::AlbedoSourcePath)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::IsBark)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::SampledAlphaCoverage)>::Value;
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::SampledAlphaCoverage)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerDrawPart::Surface)>::Value;
     };
 
     struct FoliageLayerRenderData
     {
         Ref<VertexArray> VAO;
-        Ref<VertexBuffer> QuadVBO;     // Geometry (unit quad)
-        Ref<VertexBuffer> InstanceVBO; // Per-instance data
+        Ref<VertexBuffer> QuadVBO; // Geometry (unit quad)
+        // The refs of ALL this layer's plants, which VAO and MeshVAO stream. Built only when a
+        // draw is not culled (EnsureUncompactedStreams); a culled view streams its own.
+        Ref<VertexBuffer> AllRefs;
         Ref<IndexBuffer> IBO;
 
         // Authored plant mesh (issue #1233), drawn up close. A SEPARATE
@@ -200,6 +233,23 @@ namespace OloEngine
         Ref<IndexBuffer> MeshIBO;
         TArray<FoliageLayerDrawPart> MeshParts;
         TArray<u32> MeshRayTracingIndices;
+        // The middle level (issue #2093), behind the near mesh in the SAME vertex
+        // and index buffers, so one vertex array and one residency decision cover
+        // both. Its parts are listed apart because everything but the draw list
+        // (ray tracing, the impostor bake, the canopy colour, the coverage
+        // diagnostic) is about the near mesh. MeshVertexCount and MeshIndexCount
+        // count the near mesh; these two what follows it.
+        TArray<FoliageLayerDrawPart> MiddleParts;
+        u32 MiddleVertexCount = 0;
+        u32 MiddleIndexCount = 0;
+        FString MiddleGeometryPath; // What MiddleParts were built from
+        // The near-to-middle band, sanitised. End 0 = no middle level drawn.
+        f32 MiddleMeshDistance = 0.0f;
+        f32 MiddleMeshFadeStartDistance = 0.0f;
+        // The authored layer this one is, or is a kind of (issue #2092). Layers of
+        // one family were authored with the same texture settings, so they share the
+        // texture files they have in common.
+        i32 Family = -1;
         // Keeps the imported materials' textures alive for as long as the
         // parts reference them.
         Ref<Model> MeshModel;
@@ -207,6 +257,9 @@ namespace OloEngine
         bool MeshRequested = false; // UseAuthoredMesh && !MeshPath.empty()
         u32 MeshVertexCount = 0;
         u32 MeshIndexCount = 0;
+        // The farthest a vertex of the near mesh is from the upright axis through the middle of its bounds:
+        // how wide its picture can be from any side (#2093).
+        f32 MeshCrownRadius = 0.0f;
         BoundingBox MeshBounds{}; // Exact optional geometry bounds used for resident impostor rebakes
         // The pinned card/mesh shape before density compensation. Preserved
         // through optional-detail eviction, then composed afresh per generation.
@@ -223,44 +276,16 @@ namespace OloEngine
         bool CardUsesMeshBake = false;
 
         u32 InstanceCount = 0;
-        u32 InstanceCapacity = 0;
         u32 IndexCount = 0;
 
-        // ── GPU cull state (issue #1235) ─────────────────────────────
-        // Group bounds + the row -> group table, rebuilt only when the
-        // registry generation moves.
-        FoliageGPUCuller::LayerResources CullLayer;
-        // This layer's groups for the survivor estimate (#1911), rebuilt with
-        // CullLayer when the registry generation moves.
-        TArray<FoliageGPUCuller::SizingGroup> SizingGroups;
-        // One set per view slot: the compacted stream, its state and
-        // indirect buffers, and the vertex arrays that stream it. The
-        // arrays are per slot because each slot compacts into its OWN
-        // buffer, and a vertex array names the buffer it streams.
-        struct CullViewSlot
+        // The vertex arrays over each view slot's plant refs (issue #1235). Per slot because a
+        // vertex array names the buffer it streams, and per layer because it names the geometry.
+        struct ViewArrays
         {
-            FoliageGPUCuller::ViewResources Resources;
-            Ref<VertexArray> CardVAO;
-            Ref<VertexArray> MeshVAO;
-            // The cull this frame produced something drawable. Cleared
-            // before every dispatch, so a slot that fell back reports it
-            // rather than replaying the last successful frame's set --
-            // the latched-flag bug TerrainGPUQuadtree::HasDispatched
-            // documents.
-            bool Active = false;
-            // What the slot's last read-back demand pair asked for beyond its
-            // capacity (#1581), applied by the next cull into it. 0 = no grow.
-            u32 GrowList = 0;
-            u32 GrowMesh = 0;
-            // The views this slot's capacity was last estimated for (#1911),
-            // one per view sharing the slot: a shadow slot serves every
-            // virtual-shadow-map clip level and local light, indexed by the
-            // ViewInputs::SizingViewId ShadowRenderPass gives each, or by the
-            // cull's position in the frame when a caller gives none. Each cull
-            // re-estimates only when ITS view moved.
-            TArray<FoliageGPUCuller::SizingView> SizedFor;
+            Ref<VertexArray> Card;
+            Ref<VertexArray> Mesh;
         };
-        std::array<CullViewSlot, FoliageGPUCuller::kViewSlotCount> CullViews;
+        std::array<ViewArrays, FoliageGPUCuller::kViewSlotCount> CulledArrays;
         f32 ViewDistance = 100.0f;
         f32 FadeStartDistance = 80.0f;
         f32 WindStrength = 0.3f;
@@ -326,6 +351,7 @@ namespace OloEngine
         // identity default is what a layer that did not author the feature
         // keeps.
         FoliageLod::Params Lod{};
+        f32 MinScreenHeight = 0.0f; // pixels (#2093)
 
         // ── Alpha coverage diagnostic (issue #1399) ──────────────────────
         // How much of each texture this layer draws survives its cutoff —
@@ -378,38 +404,41 @@ namespace OloEngine
         bool CanopyUsesBakedTint = false;
     };
 
-    // Owns TArrays, FStrings and intrusive Refs; cull resources and impostor hold external GPU objects. Bounds and remaining state are values.
+    // Two intrusive handles.
     template<>
-    struct TIsTriviallyRelocatable<FoliageLayerRenderData::CullViewSlot>
+    struct TIsTriviallyRelocatable<FoliageLayerRenderData::ViewArrays>
     {
-        static constexpr bool Value = TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViewSlot::Resources)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViewSlot::CardVAO)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViewSlot::MeshVAO)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViewSlot::Active)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViewSlot::GrowList)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViewSlot::GrowMesh)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViewSlot::SizedFor)>::Value;
+        static constexpr bool Value = TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::ViewArrays::Card)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::ViewArrays::Mesh)>::Value;
     };
 
     // std::array has only inline element storage; this concrete array follows its audited slot type.
     template<>
-    struct TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViews)>
+    struct TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CulledArrays)>
     {
-        static constexpr bool Value = TIsTriviallyRelocatable<typename decltype(FoliageLayerRenderData::CullViews)::value_type>::Value;
+        static constexpr bool Value = TIsTriviallyRelocatable<typename decltype(FoliageLayerRenderData::CulledArrays)::value_type>::Value;
     };
 
+    // Owns TArrays, FStrings and intrusive Refs; the impostor holds external GPU objects. Bounds and remaining state are values.
     template<>
     struct TIsTriviallyRelocatable<FoliageLayerRenderData>
     {
         static constexpr bool Value = TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::VAO)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::QuadVBO)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::InstanceVBO)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::AllRefs)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::IBO)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MeshVAO)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MeshVBO)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MeshIBO)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MeshParts)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MeshRayTracingIndices)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MiddleParts)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MiddleVertexCount)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MiddleIndexCount)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MiddleGeometryPath)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MiddleMeshDistance)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MiddleMeshFadeStartDistance)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::Family)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MeshModel)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MeshGeometryPath)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::MeshRequested)>::Value &&
@@ -423,11 +452,8 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CardNormalTilt)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CardUsesMeshBake)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::InstanceCount)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::InstanceCapacity)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::IndexCount)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullLayer)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::SizingGroups)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViews)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CulledArrays)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::ViewDistance)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::FadeStartDistance)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::WindStrength)>::Value &&
@@ -498,6 +524,11 @@ namespace OloEngine
         u32 IndexCount = 0;
         Ref<Texture2D> Albedo;
         bool IsAuthoredMesh = false;
+        // FoliageLod::kPictureLevel, kNearLevel or kMiddleLevel, and the band the two
+        // meshes hand over in (issue #2093). Zero end = no middle level.
+        f32 Level = 0.0f;
+        f32 MiddleStart = 0.0f;
+        f32 MiddleEnd = 0.0f;
         // The layer's mesh-to-card hand-over band, the SAME values on every
         // draw of the layer. Each draw derives the mesh's coverage fraction
         // from it and keeps the pixels the other one does not, so the two
@@ -527,6 +558,9 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDraw::IndexCount)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDraw::Albedo)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDraw::IsAuthoredMesh)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerDraw::Level)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerDraw::MiddleStart)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerDraw::MiddleEnd)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDraw::HandoverStart)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDraw::HandoverEnd)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerDraw::CardNormalLane)>::Value &&
@@ -562,15 +596,15 @@ namespace OloEngine
     struct FFoliageMemoryBreakdown
     {
         // Pinned: the drawable floor every layer keeps.
-        u64 InstanceBufferBytes = 0; // the per-instance stream each layer draws from
-        u64 CullLayerBytes = 0;      // the cull's group bounds + row -> group table
+        u64 InstanceBufferBytes = 0; // the tree table's 16 bytes a plant, and the refs of uncompacted draws
+        u64 CullLayerBytes = 0;      // the tree table's chunks and layers
         u64 CardGeometryBytes = 0;   // the unit quad and its indices
         u64 CardTextureBytes = 0;    // albedo and the three leaf maps
         u64 ImpostorAtlasBytes = 0;  // albedo + normal-depth, at the baked resolution
         // One entry per cull view slot (FoliageGPUCuller::ViewSlot): the
-        // compacted stream, its state header and its indirect args.
+        // plant refs, the cull's state and the draw commands.
         std::array<u64, FoliageGPUCuller::kViewSlotCount> CullStreamBytes{};
-        u64 CullScratchBytes = 0; // included in CullStreamBytes
+        u64 CullScratchBytes = 0; // the states' share of CullStreamBytes
         // Optional: the authored near-field plant, while it is resident.
         u64 MeshGeometryBytes = 0;    // the layer's private vertex/index copy
         u64 MeshPartTextureBytes = 0; // the textures its submeshes draw with
@@ -627,6 +661,10 @@ namespace OloEngine
         FoliageRenderer(FoliageRenderer&&) = delete;
         FoliageRenderer& operator=(FoliageRenderer&&) = delete;
 
+        // Every call that takes the component's layers takes the AUTHORED list. Inside, each
+        // tree kind is a layer of its own behind the authored ones, so a layer index below
+        // the authored count means the same layer everywhere (FoliageKinds.h).
+        //
         // Regenerate all instances for the given layers from terrain data.
         // Call when terrain changes (erosion, sculpting) or layer settings change.
         void GenerateInstances(
@@ -634,6 +672,18 @@ namespace OloEngine
             const TerrainData& terrainData,
             const TerrainMaterial* material,
             f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
+
+        // Brings the published forest up to date after a construction edit, in this frame: a trail
+        // cut or taken back, or a terrain clearing (#2092). Only the chunks and the canopy texels it touches
+        // are written. False, with nothing changed, when that is not all that differs from what is
+        // published or the edit is not a small one; RequestRebuild does it then.
+        [[nodiscard]] bool TryEditClearings(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
+                                            const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
+        // How many edits TryEditClearings has made since creation.
+        [[nodiscard]] u64 GetClearingEditCount() const
+        {
+            return m_ClearingEdits;
+        }
 
         // Warm authored edits retain the complete published generation until
         // CPU preparation and staged uploads finish. Cold/source-height changes
@@ -820,22 +870,16 @@ namespace OloEngine
         // other light could see.
         void ResetShadowViewCulling();
 
-        // Copy every slot's demand pair out for the non-stalling overflow
+        // Copy every slot's demand out for the non-stalling overflow
         // readback (#1581). ShadowRenderPass calls it once its culls for the
         // frame are done, so the fence covers them; the main-view cull calls it
         // too when no shadow pass did, for the frame before. Never from inside
         // a parallel recording item.
         void CaptureCullDemand();
 
-        // The compacted stream a (layer, slot) holds, in instances: the
-        // all-survivor list and the mesh region (#1581). {0, 0} when the slot
-        // has none.
-        struct CullStreamCapacity
-        {
-            u32 List = 0;
-            u32 Mesh = 0;
-        };
-        [[nodiscard]] CullStreamCapacity GetCullStreamCapacity(u32 layerIndex, u32 slot) const;
+        // The plant refs a view slot holds room for (#1581), over every layer; 0 when it has no
+        // stream yet.
+        [[nodiscard]] u32 GetCullStreamCapacity(u32 slot) const;
 
         // How many times a slot has grown because its view overflowed it
         // (#1581). Every grow is also one log line.
@@ -844,9 +888,8 @@ namespace OloEngine
             return m_CullStreamGrows;
         }
 
-        // Plants the layer's survivor-estimate table covers (#1911): equal to
-        // the layer's registry records once a build or a published rebuild has
-        // refreshed it, stale (or 0) if one did not.
+        // Plants the layer's sizing cells cover (#1911): equal to the layer's plants once a
+        // build has been published.
         [[nodiscard]] u32 GetCullSizingPlantCount(u32 layerIndex) const;
 
         // How many times a slot grew BEFORE a cull because its view moved past
@@ -857,7 +900,7 @@ namespace OloEngine
             return m_CullStreamPreemptiveGrows;
         }
 
-        // Wall time the survivor re-estimates have taken this session (#1911),
+        // Wall time the re-estimates have taken this session (#1911),
         // in microseconds: the CPU cost of sizing ahead of the cull. The
         // benchmark capture records it per frame.
         [[nodiscard]] u64 GetCullSizingEstimateMicroseconds() const
@@ -865,8 +908,8 @@ namespace OloEngine
             return m_CullSizingEstimateMicroseconds;
         }
 
-        // Off = a slot is estimated only when it is created or its mesh region
-        // appears, as before #1911, so a view change overflows and grows the
+        // Off = a slot is estimated only when it is created,
+        // as before #1911, so a view change overflows and grows the
         // #1581 way. For tests that must drive a real overflow and the grow
         // after it; production never turns it off.
         void SetDebugPreemptiveCullSizing(bool enabled)
@@ -884,7 +927,10 @@ namespace OloEngine
         // is the cutoff, because that is the distance its shaders fade it out
         // at, and a second authored number would be a second thing to keep in
         // step.
-        void DispatchMainViewCulling(const glm::mat4& worldViewProjection, const glm::vec3& viewWorldPosition);
+        //
+        // `pixelScale` is Renderer3D::GetCullPixelScale of the view, for the layers that stop at a height
+        // in pixels (#2093); the shadow views that follow use the same one.
+        void DispatchMainViewCulling(const glm::mat4& worldViewProjection, const glm::vec3& viewWorldPosition, f32 pixelScale = 0.0f);
 
         // Terrain-local cull inputs for a view given its WORLD view-projection
         // and the MAIN view's world position. Exposed because ShadowRenderPass
@@ -906,9 +952,8 @@ namespace OloEngine
         // by faking the flag.
         void SetDebugCullCapacity(u32 entries);
 
-        // True when the last main-view dispatch produced a compacted draw for at
-        // least one layer. Deliberately not latched: a frame that fell back must
-        // report that it fell back.
+        // True when the last main-view dispatch produced compacted draws. Deliberately not
+        // latched: a frame that fell back must report that it fell back.
         [[nodiscard]] bool WasMainViewCulled() const
         {
             return m_MainViewCulled;
@@ -921,11 +966,10 @@ namespace OloEngine
             return static_cast<u32>(m_Layers.Num());
         }
 
-        // Read one layer's cull result back to the CPU. STALLS -- see
+        // Read a view slot's cull back to the CPU. STALLS -- see
         // FoliageGPUCuller::Readback. False when that slot has no live cull.
-        [[nodiscard]] bool IsCullViewActive(u32 layerIndex, u32 slot) const;
-        [[nodiscard]] bool ReadbackCull(u32 layerIndex, FoliageGPUCuller::ViewSlot slot,
-                                        FoliageGPUCuller::Readback& out) const;
+        [[nodiscard]] bool IsCullViewActive(u32 slot) const;
+        [[nodiscard]] bool ReadbackCull(FoliageGPUCuller::ViewSlot slot, FoliageGPUCuller::Readback& out) const;
 
         // The owning terrain entity's world transform. GenerateInstances emits
         // instance positions in TERRAIN-LOCAL space (x/z in [0, WorldSize], y
@@ -957,8 +1001,8 @@ namespace OloEngine
         void StageGPUScene(u64 owner);
 
         // Canonical per-instance identity, spatial groups and the
-        // represented-vs-unsupported census (issue #1230). The instance VBO is
-        // a PROJECTION of these records; nothing may key state on a buffer row.
+        // represented-vs-unsupported census (issue #1230). The tree table is
+        // a PROJECTION of these records; nothing may key state on a row of it.
         [[nodiscard]] const FoliageInstanceRegistry& GetInstanceRegistry() const
         {
             return m_Canonical->Registry;
@@ -1005,6 +1049,13 @@ namespace OloEngine
                                f32 worldSizeX, f32 worldSizeZ, f32 heightScale, const SnowSurfaceMap* snow,
                                const glm::vec3& cameraPosition);
         [[nodiscard]] bool UpdateStreamingResidency(const TArray<FoliageLayer>& layers, const glm::vec3& cameraPosition);
+        // The record's own draw in [0, 1), the one the shaders thin it and hand it over by.
+        [[nodiscard]] f32 GetPlantSeed(const FoliageInstanceRecord& record) const;
+        // The plants of every layer as the GPU has them, or null before the first build.
+        [[nodiscard]] const FFoliageTreeTable* GetTreeTable() const
+        {
+            return m_Table.GetSource().Raw();
+        }
         [[nodiscard]] const FFoliageStreamingStats& GetStreamingStats() const
         {
             return m_StreamingStats;
@@ -1034,7 +1085,7 @@ namespace OloEngine
         // null while it has none. Renderer3D::AddFoliageShadowCaster notes it
         // for the shadow pass's pipelines (#1669).
         // The compute kernels the shadow views' culls bind (#2091).
-        [[nodiscard]] std::array<const ComputeShader*, 4> GetShadowCullPrograms() const
+        [[nodiscard]] std::array<const ComputeShader*, 5> GetShadowCullPrograms() const
         {
             return m_Culler.GetViewCullPrograms();
         }
@@ -1072,18 +1123,35 @@ namespace OloEngine
         // accessor, so the cull can never drop a plant the draw still thins
         // to alpha zero by a different rule.
         [[nodiscard]] static FoliageLod::Params ActiveLod(const LayerRenderData& data);
+        // FoliageLod::ScreenReach of a layer in the current main view.
+        [[nodiscard]] f32 ActiveScreenReach(const LayerRenderData& data) const;
         // u_MeshParams.w of the layer's far card (#1533): FoliageLod::CardNormalLane
         // when the card is the mesh's bake, 0 for the legacy tuft. See the
         // definition for when a card counts as a bake.
         [[nodiscard]] static f32 MeshLayerCardLane(const LayerRenderData& data);
 
-        // Run one view's cull over every layer. Returns true when at least one
-        // layer produced a compacted draw.
+        // Run one view's cull. Returns true when the slot holds compacted draws.
         bool CullForView(u32 slotIndex, const FoliageGPUCuller::ViewInputs& inputs);
+        // How every layer is drawn in a view, and its draws in EnumerateLayerDraws' order.
+        // `firstPart` says where a layer's draws start in the command buffer.
+        void DescribeView(u32 slotIndex, const FoliageGPUCuller::ViewInputs& inputs, TArray<FoliageGPUCuller::LayerView>& layers,
+                          TArray<FoliageGPUCuller::Part>& parts, TArray<u32>& firstPart) const;
+        // Give every layer the refs of all its plants, for a view that draws without a cull. Not
+        // from a parallel recording item: it allocates.
+        void EnsureUncompactedStreams();
+        // Put the tree table on the GPU if it is not there, and the layers' current bounds
+        // into it. False when there is nothing to draw or the upload failed.
+        bool EnsureTreeTable();
+        // How far from the main eye each layer is drawn, in world metres; below 0 for one without
+        // plants. `generated` stands in for the layers' own plant counts while they are staged.
+        static void LayerReaches(const TArray<LayerRenderData>& layers, const TArray<FFoliageGeneratedLayer>& generated,
+                                 TArray<f32>& out);
+        // Puts the plants this view can draw on the GPU (#2092). False when a transfer failed.
+        bool RequireTreeTiles(const FoliageGPUCuller::ViewInputs& inputs);
         // Retire every demand capture the GPU has finished and mark each slot
         // that overflowed to grow at its next cull (#1581).
         void PollCullDemand();
-        // (Re)create the vertex arrays that stream `slot`'s compacted buffer.
+        // (Re)create the layer's vertex arrays over `slot`'s plant refs.
         void RebuildCulledVertexArrays(LayerRenderData& data, u32 slot) const;
 
         void BuildQuadGeometry(LayerRenderData& data) const;
@@ -1092,12 +1160,20 @@ namespace OloEngine
         // then draws its card everywhere, which is the pre-#1233 look, and the
         // registry counts the variant as unavailable. Never a silent fallback.
         bool BuildMeshGeometry(LayerRenderData& data, const FoliageLayer& layer) const;
+        // Give a layer's mesh parts the texture objects another part, or another layer of
+        // its family, already loaded from the same file (#2092): eight meshes of one
+        // species draw from one atlas, not eight copies of it.
+        void ShareLoadedPartAlbedos(LayerRenderData& data, f32 alphaCutoff) const;
+        // The leaf map a layer of the same family already loaded from `path`, or null.
+        [[nodiscard]] Ref<Texture2D> FindLoadedLeafMap(const LayerRenderData& data, const FString& path) const;
         // (Re)creates the vertex arrays over whatever geometry and instance
         // buffers the layer currently holds. Split out because the instance VBO
         // has to be bound into EVERY vertex array the layer draws from, and a
         // capacity grow replaces it.
         void RebuildVertexArrays(LayerRenderData& data) const;
-        void UploadInstances(LayerRenderData& data, const TArray<FoliageInstanceData>& instances);
+        // Only VAO and MeshVAO, the two over AllRefs. The views' culled arrays, which submitted
+        // draws may name, stay.
+        void RebuildUncompactedVertexArrays(LayerRenderData& data) const;
         FFoliageRebuildTimings m_RebuildTimings;
         FFoliageGenerationLayerSpec PrepareLayerRenderData(LayerRenderData& data, const FoliageLayer& layer);
         using FRebuildLoads = TCancellableLoadSet<u64, Ref<FFoliageGenerationPayload>, Ref<FFoliageGenerationInput>>;
@@ -1108,11 +1184,11 @@ namespace OloEngine
             Ref<FFoliageGenerationInput> Input;
             Ref<FFoliageGenerationPayload> Ready;
             TArray<u32> BorrowedAtlasNodes;
+            // The private copy each published albedo got for a cutoff edit, by the
+            // published texture: parts that shared one keep sharing.
+            std::unordered_map<const Texture2D*, Ref<Texture2D>> PrivateAlbedos;
             u64 Serial = 0;
             i32 ResourceLayer = 0;
-            i32 UploadLayer = 0;
-            u32 UploadOffset = 0;
-            u32 CullUploadOffset = 0;
             bool Launched = false;
             bool Synchronous = false;
             bool ClearingChanged = false;
@@ -1129,30 +1205,45 @@ namespace OloEngine
         // One ground-cover layer's plants, by square of the layer's own cells.
         struct FCoverLayer
         {
-            // The rows one square uploaded, and the box around them in terrain space.
+            // The refs of one square, and the box around them in terrain space.
             struct FSquare
             {
                 u32 First = 0;
                 u32 Count = 0;
                 BoundingBox Bounds;
             };
-            TArray<FSquare> Squares; // in row order
-            std::map<std::pair<i32, i32>, TArray<FoliageInstanceData>> Tiles;
+            TArray<FSquare> Squares; // in the order of their refs
+            std::map<std::pair<i32, i32>, TArray<FoliagePlacement::Placement>> Tiles;
             u64 SnowRevision = ~0ull;
-            u32 Shown = 0; // rows uploaded; the layer holds fewer once a rebuild replaced it
+            FoliageBoundsProfile Profile; // what the squares' boxes were made with
+            glm::mat4 Transform{ 1.0f };  // what the snow was read through
+            u32 Shown = 0;                // plants uploaded; the layer holds fewer once a rebuild replaced it
+            // The plants of this layer alone, replaced as a whole. Its draws are direct, with the
+            // refs in FoliageLayerRenderData::AllRefs square by square.
+            FFoliageResidentTable Table;
         };
-        std::map<i32, FCoverLayer> m_Cover;
+        std::map<i32, FCoverLayer> m_Cover; // by layer index; every other layer is in m_Table
+        u64 m_CoverRevision = 0;            // counts what m_Cover uploaded
+        [[nodiscard]] const FFoliageResidentTable& TableOf(i32 layer) const;
         TArray<FoliageLayer> m_CoverLayers; // what m_Cover was grown from
         u32 m_PublishedResolution = 0;
         glm::vec3 m_PublishedTerrainSize{ 0.0f };
+        // What was built when the published forest was placed, and what chose its kinds; the
+        // next construction edit is compared with them. The painted planes are not kept.
+        FoliagePlacement::MaskSnapshot m_PublishedMasks;
+        FoliageKinds::ForestEdge m_PublishedEdge;
+        void KeepPublishedMasks(FoliagePlacement::MaskSnapshot& masks);
+        u64 m_ClearingEdits = 0;
         void CancelRebuild();
         void FenceIdentityReaders();
         void ShutdownRebuilds();
         void PublishRebuild();
-        // Rebuilds a layer's survivor-estimate table from the current registry
-        // and forgets every view its slots were sized for (#1911), so the next
+        // Forgets every view the slots were sized for (#1911), so the next
         // cull of each view re-estimates against the plants that exist now.
-        void RefreshCullSizing(u32 layerIndex);
+        void ResetCullSizing();
+        // Another publication's table, or none: every slot's draws and sizing are of plants that
+        // are gone.
+        void RetireCulledViews();
         static void RetireRebuildRecords(TArray<FRebuildLoadRecord> records);
 
         // Bakes (or re-bakes) the layer's octahedral impostor atlas if UseImpostor
@@ -1242,9 +1333,35 @@ namespace OloEngine
         TArray<LayerRenderData> m_Layers;
         Ref<FFoliageCanonicalState> m_Canonical = Ref<FFoliageCanonicalState>::Create();
         FoliageGPUCuller m_Culler;
-        // The overflow readback (#1581): entry layer * kViewSlotCount + slot.
+        // The plants on the GPU, one table for every layer (#2092).
+        FFoliageResidentTable m_Table;
+        TArray<f32> m_LayerReaches; // scratch
+        struct CullViewSlot
+        {
+            FoliageGPUCuller::ViewResources Resources;
+            // Where each layer's draws start in Resources.DrawArgs.
+            TArray<u32> FirstPart;
+            // The cull this frame produced something drawable. Cleared
+            // before every dispatch, so a slot that fell back reports it
+            // rather than replaying the last successful frame's set --
+            // the latched-flag bug TerrainGPUQuadtree::HasDispatched
+            // documents.
+            bool Active = false;
+            // What the last read-back demand asked for beyond the
+            // capacity (#1581), applied by the next cull into it. 0 = no grow.
+            u32 Grow = 0;
+            // The views this slot's capacity was last estimated for (#1911),
+            // one per view sharing the slot: a shadow slot serves every
+            // virtual-shadow-map clip level and local light, indexed by the
+            // ViewInputs::SizingViewId ShadowRenderPass gives each, or by the
+            // cull's position in the frame when a caller gives none. Each cull
+            // re-estimates only when ITS view moved.
+            TArray<FoliageGPUCuller::SizingView> SizedFor;
+        };
+        std::array<CullViewSlot, FoliageGPUCuller::kViewSlotCount> m_CullSlots;
+        // The overflow readback (#1581), one entry a slot.
         FoliageCullDemandReadback m_CullDemand;
-        TArray<FoliageCullDemand> m_CullDemandRetired;
+        TArray<u32> m_CullDemandRetired;
         // A cull ran since the last capture, so there is demand to copy out.
         bool m_CullDemandUncaptured = false;
         u32 m_CullStreamGrows = 0;
@@ -1260,7 +1377,7 @@ namespace OloEngine
         std::array<u32, FoliageGPUCuller::kViewSlotCount> m_SlotCullOrdinal{};
         std::array<u64, FoliageGPUCuller::kViewSlotCount> m_SlotCullOrdinalFrame{};
         bool m_MainViewCulled = false;
-        // Warn-once latches: a capability failure or a per-layer refusal must
+        // Warn-once latches: a capability failure must
         // say so, but a renderer that says it every frame at 60 Hz is the same
         // as saying nothing (35k lines in one session -- see the GLStateGuard
         // note in docs/agent-rules).
@@ -1269,16 +1386,13 @@ namespace OloEngine
         u64 m_ShadowViewsPastCullSlots = 0;
         // Per layer, UpdateVsmCardCutover's result for this frame.
         TArray<u32> m_LayerFirstCardLevels;
-        bool m_WarnedTooManyParts = false;
         bool m_WarnedCullBracketSkipped = false;
         Ref<StorageBuffer> m_PlantParent;
-        bool m_MissingPlantTable = false;
-        void EnsurePlantLayerBuffers();
         u64 m_LastStagedPublication = 0;
         u64 m_FirstPublicationFrame = ~0ull;
         u64 m_LastStagedFrame = ~0ull;
         u64 m_PoseResetGeneration = ~0ull;
-        void PreparePlantTables();
+        void PreparePlantParent();
         glm::mat4 m_TerrainTransform{ 1.0f };
         // The retry gate must compare exactly the inputs that dirty placement.
         // TerrainData is keyed by its process-unique runtime ID; Material is a non-owning identity token.
@@ -1304,6 +1418,12 @@ namespace OloEngine
         TArray<u8> m_ExclusionWeights;
         u64 m_ExclusionRevision = 0;
         TArray<FoliageLayer> m_RetryLayers;
+        // The list this renderer works on: `authored` itself, or with one more layer per
+        // tree kind behind it (FoliageKinds::Expand, #2092). Rebuilt only when `authored`
+        // changed, so the reference holds until a call with another list.
+        [[nodiscard]] const TArray<FoliageLayer>& WithKinds(const TArray<FoliageLayer>& authored);
+        TArray<FoliageLayer> m_AuthoredLayers;
+        TArray<FoliageLayer> m_ExpandedLayers;
         void GeneratePreparedInstances(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
                                        const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                                        const FoliagePlacement::MaskSnapshot& masks,
@@ -1339,12 +1459,14 @@ namespace OloEngine
         Ref<Shader> m_ImpostorDepthShader;
         FoliageWindHistory m_WindHistory;
         f32 m_Time = 0.0f;
+        f32 m_PixelScale = 0.0f; // of the main view being drawn, DispatchMainViewCulling
         f32 m_PrevTime = 0.0f;
 
         struct FStreamingLayer
         {
             u64 Key = 0;
             FString Path;
+            FString MiddlePath;
             FRepresentationDescriptor Descriptor;
             Ref<FRepresentationPayload> Ready;
             u64 StagingTicket = 0;

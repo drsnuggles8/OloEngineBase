@@ -21,12 +21,13 @@ inputs:
   jobs:
     description: >
       Display names of the job(s) a run is judged by, one per line. A run is red when
-      any of them is red and green only when all of them are green.
-    required: true
-  legacy-jobs:
+      any of them is red and green only when all of them are green. Give this or `job-prefix`.
+    required: false
+    default: ''
+  job-prefix:
     description: >
-      Display names the judged jobs had before a rename, one per line. A past run that has
-      none of `jobs` is judged by these, so the nights before a rename still count.
+      Judge a run by every job whose display name starts with this: a matrix's shards,
+      however many the run had.
     required: false
     default: ''
   result:
@@ -56,7 +57,7 @@ runs:
         GH_TOKEN: ${{ inputs['github-token'] }}
         OLO_STREAK_WORKFLOW: ${{ inputs.workflow }}
         OLO_STREAK_JOBS: ${{ inputs.jobs }}
-        OLO_STREAK_LEGACY_JOBS: ${{ inputs['legacy-jobs'] }}
+        OLO_STREAK_JOB_PREFIX: ${{ inputs['job-prefix'] }}
         OLO_STREAK_RESULT: ${{ inputs.result }}
         OLO_STREAK_TIMEOUT: ${{ inputs['timeout-minutes'] }}
         OLO_STREAK_THRESHOLD: ${{ inputs.threshold }}
@@ -66,9 +67,7 @@ runs:
         while IFS= read -r name; do
           if [ -n "$name" ]; then job_args+=(--job "$name"); fi
         done <<< "$OLO_STREAK_JOBS"
-        while IFS= read -r name; do
-          if [ -n "$name" ]; then job_args+=(--legacy-job "$name"); fi
-        done <<< "$OLO_STREAK_LEGACY_JOBS"
+        if [ -n "$OLO_STREAK_JOB_PREFIX" ]; then job_args+=(--job-prefix "$OLO_STREAK_JOB_PREFIX"); fi
         python3 scripts/nightly_red_streak.py \
           --workflow "$OLO_STREAK_WORKFLOW" \
           "${job_args[@]}" \

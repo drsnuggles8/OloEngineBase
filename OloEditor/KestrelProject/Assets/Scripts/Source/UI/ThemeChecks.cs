@@ -145,7 +145,8 @@ namespace Kestrel.UI
 
         /// <summary>Helper invoked by the visual evidence test: applies a theme and puts the HUD in one
         /// of its stages (KestrelHud.SetVisualStage: 0 mockup view, 1 Research + legend, 2 Resort, 3 Advance,
-        /// 13 the problems, 14 nothing open, 15 events, 16 events and a tool, 17 snow depth, 18 the rating, 19 and 20 a building's card near and far).</summary>
+        /// 13 the problems, 14 nothing open, 15 events, 16 events and a tool, 17 snow depth, 18 the rating, 19 and 20 a building's card near and far,
+        /// 25 the card at the pointer over a building).</summary>
         public static void PrepareVisualStage(ulong liftConstructionId, int themeId, int stage)
         {
             KestrelStyle.SetTheme((KestrelThemeId)themeId);
@@ -154,6 +155,15 @@ namespace Kestrel.UI
             if (hud == null)
                 throw new InvalidOperationException("Kestrel HUD script not found");
             hud.SetVisualStage(stage, liftConstructionId);
+        }
+
+        /// <summary>The running game's HUD advances to a target of its dialog.</summary>
+        public static void AdvanceHud(int target)
+        {
+            KestrelHud hud = new SceneLookup().Find("Kestrel HUD")?.As<KestrelHud>();
+            if (hud == null)
+                throw new InvalidOperationException("Kestrel HUD script not found");
+            hud.AdvanceTo((AdvanceTarget)target);
         }
 
         /// <summary>Points the camera at a place (absolute metres) after the stage is set.</summary>
@@ -202,7 +212,12 @@ namespace Kestrel.UI
                 22 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
                 23 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
                 24 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
-                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-24; the pause menu is the app shell's (#1759)")
+                25 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
+                int goals when (goals >= 30 && goals <= 35) || goals == 39 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
+                36 => "menu=True lift=False research=False finance=False resort=False advance=False overlay=None",
+                37 => "menu=False lift=True research=False finance=False resort=False advance=False overlay=None",
+                38 => "menu=False lift=False research=False finance=False resort=False problems=True advance=False overlay=None",
+                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-25 and 30-39; the pause menu is the app shell's (#1759)")
             };
             if (stage == 4 && !hud.ShowsGroomingOrder())
                 throw new InvalidOperationException("The selected piste has no grooming control or shift report");
@@ -334,7 +349,7 @@ namespace Kestrel.UI
 
         private static void EveryPresetDefinesEveryToken()
         {
-            ExpectEqual(KestrelThemeId.GlacierInstrument, KestrelThemePresets.Default.Id, "Glacier Instrument is the default theme");
+            ExpectEqual(KestrelThemeId.AlpineEnamel, KestrelThemePresets.Default.Id, "Alpine Enamel is the default theme");
             ExpectEqual(4, KestrelThemePresets.All.Count, "every approved theme exists as a preset");
 
             var ids = new HashSet<KestrelThemeId>();

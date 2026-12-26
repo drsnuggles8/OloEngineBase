@@ -63,7 +63,9 @@ a PR that builds nothing. The builds run under `!cancelled()`, so a failed `lfs-
 them red at the artifact download rather than skipped (a skipped check reads as green).
 On `push` the master warm runs only the ASan Windows build, so `lfs-objects` is skipped and that
 build restores, fetches on a miss and saves the entry itself: one fetch, even when the save fails.
-Windows.yml and vulkan-software.yml have one fetching job per run and were already single-flight.
+Windows.yml has one fetching job per run and was already single-flight. vulkan-software.yml was too,
+until its scene suite was split into shards that each build (#1905); it now has the same
+`lfs-objects` job, whose artifact is `lavapipe-lfs`.
 A PR push that finds no master entry now costs one pull per workflow that runs: Windows,
 Sanitizers and lavapipe, three at most.
 

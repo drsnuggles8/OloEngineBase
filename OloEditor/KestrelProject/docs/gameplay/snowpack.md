@@ -147,11 +147,13 @@ enough snow closes by itself, says why, and opens again by itself. `KestrelRunSn
   packing a run never closes it. The depth map shows the depth of today, which differs.
 - **Opens** at any hour once the thinnest place holds `OpenSnowCm` of its advertised
   [PisteRule](../validation/content-definitions.md#pisterule).
+- **The first one stops an advance.** A run that gets its snow while the lifts are open, when no other run is open, raises
+  a clock alert. So does one that the player opens, or that is no longer closed for the weather, while an advance runs. Every advance stops for alerts unless the player unticks them.
 - **Closes** below `CloseSnowCm`, but only between midnight and the lifts' opening, when nobody is on the mountain.
 - **Closes at any hour** below 3 cm, so guests never ski on grass.
 - **The player's own open or closed state does not change.** Routes, demand and guests treat the run as closed
   (`Snow::IsRunClosedForSnow` in `PisteNetwork::MakeAvailabilitySnapshot`), and grooming and snow guns go on working on it.
-- **The estimate** on the run's panel ("Usually opens in about 3 weeks") comes from the region's average weather at the
+- **The estimate** on the run's panel ("It usually opens in about 20 days, or sooner with snow guns.", `Snow::DescribeOpening`; the guns only once they are researched) comes from the region's average weather at the
   thinnest cell's altitude. It draws from no random stream and does not know the coming weather.
 
 A scene without a snow field, such as a flat fixture, has no such closures. The view publishes `Cover`, `SnowMm`,
@@ -161,7 +163,8 @@ A scene without a snow field, such as a flat fixture, has no such closures. The 
 
 The simulated depth is the only source of snow in the picture (#2165). Ground materials carry no
 white, the procedural height-and-slope cover and the camera's accumulation clipmap stay off in the start
-scene, and a zero depth means zero snow weight. Never combine another mask with the simulated cover by
+scene, and a zero depth means zero snow weight, except
+where snow [passes over from the next tile](../experience/winter-look.md#between-the-tiles). Never combine another mask with the simulated cover by
 its maximum. How a column becomes a look: [Winter look](../experience/winter-look.md). The two inspection maps
 are independent of it.
 

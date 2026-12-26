@@ -40,20 +40,25 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Ski patrol: opening sweeps, crash response and avalanche duties](gameplay/patrol.md) — technical contract of the native module (#1857).
 - [Reputation and the star rating: what counts, the switch, views, the panel and save](gameplay/reputation.md) — technical contract of the native module (#1860).
 - [Ski school: lessons, instructors, prices and skill](gameplay/ski-school.md) — technical contract of the native module (#1859).
+- [Problems: what does not work, why, and what helps](gameplay/problems.md) — one source of causes for the list, the panels and the pointer (#2177).
 - [User experience and interaction](experience/UX.md)
+- [Sketches for pistes, messages, Advance, research and the resort map](experience/mockups/2026-12-piste-ui/README.md) — approved as the starting point (#2287, #2288, #2294 to #2296), not built.
 - [Camera and mouse pointer: how they behave](experience/camera-and-pointer.md) — for the owner's trial (#2205).
 - [Advisors, automation and onboarding](experience/advisors-and-onboarding.md)
 - [Art direction, animation and audio](experience/art-direction.md)
+- [Resort sound](experience/resort-sound.md): what drives each ambience bed, where the sounds come from and what a person must still judge (#1756).
 - [Winter look](experience/winter-look.md)
 - [Modding, content integrity and sharing](content/modding-and-sharing.md)
 - [Regional and historical data](content/regional-and-historical-data.md)
 - [Environment quality standard: trees, rock and ground](content/environment-quality-standard.md) — what they must look like at each distance (#2166).
 - [Human playtesting and findings](validation/playtesting.md)
+- [Player stories](validation/player-stories.md) — ten short games a session plays in the packaged build before the owner gets it, and what every playtest finding answers.
 - [Automated balancing, replay and acceptance](validation/automated-balancing.md)
 - [Deterministic core: random-number domains and the state digest](validation/deterministic-core.md) — technical contract of the native module (#1841).
 - [CP0 headless fixture and population ladder](validation/headless-fixture.md) — run the same simulation core in repeated and paired seed batches and record its synthetic scale (#1848).
 - [Content definitions: schemas, IDs and the content fingerprint](validation/content-definitions.md) — technical contract of the native module (#1843).
 - [Slice Valley weather](validation/climate-weather.md) — climate provenance, local queries, forecasts and verification (#1735).
+- [Measured winters of the start valley](validation/weather-history.md) — source, licence, gaps and import of the daily weather of 1950–2025, and the simulated snow depth against the measured one (#2184).
 - [The first winter of a new sandbox](validation/first-winter.md) — how often the first run opens after a start on 1 November, and what that does to the money (#2169).
 - [Simulation clock and calendar](validation/simulation-clock.md) — technical contract of the native module (#1842): the tick model, the calendar, speeds, stop conditions and rate reporting.
 - [Save and resume: the versioned KESTREL save](validation/save-and-resume.md) — technical contract of the native module (#1755): what a save holds, the save version, refusal, backup and the message.
@@ -61,6 +66,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Integrated checkpoints and roadmap reconciliation](validation/production-checkpoints.md)
 - [Scenario catalogue](content/scenario-catalogue.md) — candidate scenarios.
 - [Asset catalogue](content/asset-catalogue.md) and [asset quality standard](content/asset-quality-standard.md) — what the slice needs through about 1965, how good it has to be, and the three reference assets (#2147, proposed); [reference photographs](content/reference/NOTICE.md).
+- [Mountain quality standard](content/mountain-quality-standard.md) — what ridges, faces and the horizon must look like at 500 m, 2.5 km, 10 km and beyond, and how the shape is added without moving the ground (#2173, direction approved 2026-12-22); [reference photographs](content/reference/mountain/NOTICE.md).
 - [Gameplay feature acceptance template](validation/acceptance-template.md) — the design-acceptance block for gameplay plans and PRs.
 
 ## Archive

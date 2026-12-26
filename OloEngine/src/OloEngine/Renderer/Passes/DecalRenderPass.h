@@ -4,6 +4,7 @@
 #include "OloEngine/Renderer/Passes/CommandBufferRenderPass.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
 #include "OloEngine/Renderer/Shader.h"
+#include "OloEngine/Renderer/Texture.h"
 
 #include <functional>
 #include <utility>
@@ -33,7 +34,7 @@ namespace OloEngine
         {
             key.Add(HasSubmittedCommands());
             key.Add(m_OITEnabled);
-            key.Add(HasReceiverDecal());
+            key.Add(AsksWhosePixel());
         }
         void Execute(RGCommandContext& context) override;
         [[nodiscard]] Ref<Framebuffer> GetTarget() const override;
@@ -79,14 +80,18 @@ namespace OloEngine
         }
 
       private:
-        // Whether a decal of this frame covers one entity alone (ground marks).
-        // Only then is the picture's entity ID image copied for it.
-        [[nodiscard]] bool HasReceiverDecal() const;
+        // Whether a decal of this frame covers one entity alone (ground marks) or leaves out a
+        // terrain's plants (marks, terrain data overlays). Only then is the picture's entity ID
+        // image copied for it.
+        [[nodiscard]] bool AsksWhosePixel() const;
 
         Ref<Framebuffer> m_SceneFramebuffer;
         RGFramebufferHandle m_SelectedOITFramebuffer;
         RGTextureHandle m_SelectedSceneDepthTexture;
         RGTextureHandle m_SelectedSceneEntityTexture{};
+
+        // One texel of -1 (nobody), for a frame in which no decal asks for the entity IDs.
+        Ref<Texture2D> m_NoEntities;
 
         Ref<Shader> m_OITShader;
         bool m_OITEnabled = false;

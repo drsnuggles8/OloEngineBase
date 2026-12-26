@@ -885,7 +885,6 @@ jobs:
             --olo-perf-machine=selfhosted-amd-navi10-linux \
             ${{ inputs.golden_rebase && '--olo-golden-rebase' || '' }} \
             ${{ inputs.perf_rebase && '--olo-perf-rebase' || '' }} \
-            ${{ inputs.mountain_benchmark && '--olo-mountain-zoom' || '' }} \
             --gtest_catch_exceptions=1 \
             --olo-rss-report=../test_results/gpu_amd_rss.tsv \
             --gtest_filter="$FILTER" \
@@ -1002,6 +1001,14 @@ jobs:
           python3 ../scripts/perf/report-mountain.py ../test_results/mountain > ../test_results/mountain/report.md
           cat ../test_results/mountain/report.md >> "$GITHUB_STEP_SUMMARY"
 
+      # Every frame of the zoom, for a person to look at (issue #2161). No contact
+      # sheet: this box's Python has no Pillow.
+      - name: Film the mountain zoom
+        if: github.event_name == 'workflow_dispatch' && inputs.mountain_benchmark
+        env:
+          MESA_LOADER_DRIVER_OVERRIDE: radeonsi
+        run: python3 scripts/film/film.py run mountain-zoom --backend opengl --no-sheet --exe build/OloEngine/tests/OloEngine-Tests
+
       - name: Upload mountain captures and render-node traces
         if: always() && github.event_name == 'workflow_dispatch' && (inputs.mountain_benchmark || inputs.forest_benchmark)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1010,6 +1017,7 @@ jobs:
           path: |
             test_results/mountain/
             OloEditor/assets/tests/visual/Mountain_*.png
+            OloEditor/assets/tests/visual/films/
             OloEditor/assets/tests/visual/Forest*.png
             test_results/gpu_amd.log
           if-no-files-found: error

@@ -5,6 +5,7 @@
 #include "OloEngine/Renderer/Frustum.h"
 #include "OloEngine/Renderer/IndexBuffer.h"
 #include "OloEngine/Renderer/VertexBuffer.h"
+#include "OloEngine/Terrain/TerrainHorizonMesh.h"
 #include "OloEngine/Terrain/TerrainShadowLod.h"
 #include "OloEngine/Terrain/TerrainVertex.h"
 #include "OloEngine/Task/ParallelFor.h"
@@ -58,8 +59,8 @@ namespace OloEngine
         TessellationEnabled = false;
         m_NumChunksX = m_NumChunksZ = 1;
         m_Chunks.SetNum(1);
-        m_Chunks[0].BuildGeometry(data, 0, 0, 1, 1, extent.x, extent.y, heightScale);
-        m_Chunks[0].RefineHorizonEdge(tile, edgeMetres);
+        m_Chunks[0].SetHorizonMesh(TerrainHorizonMesh::Build(data, extent, heightScale, tile, edgeMetres,
+                                                             TerrainHorizonMesh::AllowedErrorMetres(tile, extent.x)));
         m_Chunks[0].UploadToGPU();
     }
 
@@ -118,14 +119,7 @@ namespace OloEngine
 
     void TerrainChunkManager::QueueHeightEdit(glm::uvec4 bounds)
     {
-        if (m_HeightEdits)
-        {
-            bounds.x = std::min(bounds.x, m_HeightEdits->x);
-            bounds.y = std::min(bounds.y, m_HeightEdits->y);
-            bounds.z = std::max(bounds.z, m_HeightEdits->z);
-            bounds.w = std::max(bounds.w, m_HeightEdits->w);
-        }
-        m_HeightEdits = bounds;
+        m_HeightEdits = UniteHeightRegions(m_HeightEdits, bounds);
     }
 
     std::optional<glm::uvec4> TerrainChunkManager::RefreshEditedChunks(const TerrainData& data, glm::vec2 extent, f32 heightScale)

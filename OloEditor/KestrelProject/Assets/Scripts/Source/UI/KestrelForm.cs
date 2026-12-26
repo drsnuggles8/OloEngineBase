@@ -391,7 +391,9 @@ namespace Kestrel.UI
                     return new PartPaint(card, crayon, worn, red, none, theme.StateClosedText);
                 case UiPart.Alarm:
                 case UiPart.Disc:
-                    if (paint == UiPaint.Main || paint == UiPaint.Stop || paint == UiPaint.Trial)
+                    if (paint == UiPaint.Trial)
+                        return new PartPaint(paper, crayon, worn, theme.StateTest, none, theme.StateTestText);
+                    if (paint == UiPaint.Main || paint == UiPaint.Stop)
                         return new PartPaint(paper, crayon, worn, red, none, paint == UiPaint.Main ? theme.Text : theme.StateClosedText);
                     if (paint == UiPaint.Go)
                         return new PartPaint(paper, crayon, worn, green, none, theme.StateOpenText);

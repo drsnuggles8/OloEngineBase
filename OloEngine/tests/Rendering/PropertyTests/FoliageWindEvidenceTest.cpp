@@ -418,6 +418,7 @@ namespace OloEngine::Tests
             // The GPU cull is exercised by FoliageGPUCullEvidenceTest; here an
             // unculled draw is the control the wind assertions were written
             // against (issue #1235).
+            foliage.m_Renderer->DispatchShadowViewCulling(FoliageGPUCuller::kMaxShadowViews, {});
             foliage.m_Renderer->RenderShadows(shader, 0.0f, FoliageGPUCuller::kMaxShadowViews);
             std::vector<f32> depths(256 * 256);
             glGetTextureImage(target->GetDepthAttachmentRendererID(), 0, GL_DEPTH_COMPONENT, GL_FLOAT,

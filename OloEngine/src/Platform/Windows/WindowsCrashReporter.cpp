@@ -159,8 +159,8 @@ namespace OloEngine::CrashReporterPlatform
 
             if (code == EXCEPTION_STACK_OVERFLOW)
             {
-                // This thread has a page or two of stack left, less than formatting one
-                // string takes: the report would fault again and be lost. Another thread
+                // This thread has only kCrashHandlerStackBytes left, and the crash callback
+                // may need more: the report would fault again and be lost. Another thread
                 // writes it. The wait is bounded, because that thread needs the loader
                 // lock to start and this one may hold it; interactively it also covers
                 // the crash dialog, which the user closes.
@@ -226,7 +226,21 @@ namespace OloEngine::CrashReporterPlatform
             }
             std::abort();
         }
+
+        // Runs in every thread before its entry point, whoever created it, and in the
+        // main thread before the first static initialiser.
+        void NTAPI OnThreadStart(void*, DWORD reason, void*)
+        {
+            if (reason == DLL_PROCESS_ATTACH || reason == DLL_THREAD_ATTACH)
+                (void)KeepStackForCrashHandler();
+        }
     } // namespace
+
+    bool KeepStackForCrashHandler()
+    {
+        ULONG bytes = kCrashHandlerStackBytes;
+        return SetThreadStackGuarantee(&bytes) != FALSE;
+    }
 
     void InstallHandlers(WriteCrashReportFn callback)
     {
@@ -378,5 +392,13 @@ namespace OloEngine::CrashReporterPlatform
     }
 
 } // namespace OloEngine::CrashReporterPlatform
+
+// The linker collects .CRT$XL* into the program's TLS callbacks. The two symbols are
+// named to the linker because nothing in the program refers to them.
+#pragma comment(linker, "/INCLUDE:_tls_used")
+#pragma comment(linker, "/INCLUDE:OloCrashHandlerStackTlsCallback")
+#pragma section(".CRT$XLO", long, read)
+extern "C" __declspec(allocate(".CRT$XLO")) const PIMAGE_TLS_CALLBACK OloCrashHandlerStackTlsCallback =
+    OloEngine::CrashReporterPlatform::OnThreadStart;
 
 #endif // OLO_PLATFORM_WINDOWS

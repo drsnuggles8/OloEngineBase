@@ -13,11 +13,16 @@
 
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Playtest/FrameRateCounter.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Project/GameModule/GameFixture.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/UI/UILayoutSystem.h"
@@ -31,6 +36,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <format>
 #include <fstream>
@@ -62,7 +68,7 @@ namespace Kestrel::Tests
             const char* Panel; // the panel it opens, or null
         };
         // KestrelHud.SetVisualStage's numbers.
-        constexpr std::array<Stage, 14> kStages{ {
+        constexpr std::array<Stage, 23> kStages{ {
             { 14, "Normal", nullptr },
             { 15, "Events", nullptr },
             { 16, "Events and a tool", nullptr },
@@ -77,6 +83,15 @@ namespace Kestrel::Tests
             { 6, "Finance prices", "Finance Panel" },
             { 13, "Problems", "Problems Panel" },
             { 18, "Rating", "Reputation Panel" },
+            { 30, "First goal", nullptr },
+            { 31, "Two goals", nullptr },
+            { 33, "Season goal", nullptr },
+            { 39, "Last goal", nullptr },
+            { 34, "Goals folded up", nullptr },
+            { 35, "Goals, events and a tool", nullptr },
+            { 36, "Goals beside the build menu", "Build Menu" },
+            { 37, "Goals over a lift's panel", "Lift Panel" },
+            { 38, "Goals over the problems", "Problems Panel" },
         } };
 
         struct Box
@@ -140,6 +155,18 @@ namespace Kestrel::Tests
                 for (int i = 0; i < 4; ++i)
                     m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
                 UILayoutSystem::ResolveLayout(*m_Scene, kWidth, kHeight);
+            }
+
+            // The clock as an advance leaves it at its target, or running again.
+            void Stop(const bool stopped)
+            {
+                auto& pacing = Clock::Ensure(*m_Scene).Pacing;
+                if (stopped)
+                    m_Speed = pacing.Speed;
+                pacing.Speed = stopped ? 0 : m_Speed.value_or(pacing.Speed);
+                pacing.LastStop = {};
+                if (stopped)
+                    pacing.LastStop.Reason = ClockStopReason::Target;
             }
 
             void SetTextSize(const f32 scale, const f32 minimum = 0.0f)
@@ -260,6 +287,7 @@ namespace Kestrel::Tests
             Ref<Scene> m_Scene;
             std::optional<SceneSession> m_Session;
             AccessibilitySettings m_Accessibility;
+            std::optional<u32> m_Speed;
         };
 
         // Not at 300 %: with the seventh speed (#2182) and the undo buttons (#2207) the tools reach the lower edge in
@@ -272,6 +300,8 @@ namespace Kestrel::Tests
                 for (const f32 scale : { 1.0f, 2.0f })
                 {
                     SetTextSize(scale);
+                    // At 200 % the game has stopped by itself, so the speeds say why beside their buttons.
+                    Stop(scale > 1.5f);
                     for (const Stage& stage : kStages)
                     {
                         SCOPED_TRACE(std::format("theme {} at {} %, {}", theme, static_cast<int>(scale * 100), stage.Name));
@@ -283,9 +313,12 @@ namespace Kestrel::Tests
                         // and the problems sign beside the dial, inside the speed controls' own rect.
                         const bool boards = theme == 2;
                         if (boards)
-                            names.insert(names.end(), { "Speed Dial", "Speed Track", "Advance Button" });
+                            names.insert(names.end(), { "Speed Dial", "Advance Button" });
                         else
                             names.push_back("HUD Speed");
+                        if (boards && scale > 1.5f)
+                            names.push_back("Speed Track");
+                        EXPECT_EQ(BoxOf("HUD Clock").has_value(), scale > 1.5f) << "the clock's state in words, only while it is news";
                         for (const char* name : names)
                         {
                             auto box = BoxOf(name);
@@ -310,12 +343,34 @@ namespace Kestrel::Tests
                         const auto lower = LowerEdge();
                         const bool tool = BoxOf("Build Readout").has_value(), events = BoxOf("Feed Row 0").has_value();
                         ASSERT_TRUE(BoxOf("Undo Button") && BoxOf("Redo Button"));
-                        EXPECT_EQ(tool, stage.Id == 16) << "the box at the lower left is there only while a tool is active (#2207)";
+                        EXPECT_EQ(tool, stage.Id == 16 || stage.Id == 35) << "the box at the lower left is there only while a tool is active (#2207)";
                         // The clock runs, and a queue that grows is an event at any stage.
                         EXPECT_TRUE(events || (stage.Id != 15 && stage.Id != 16)) << "the feed is there when something happened";
-                        // The cold, the hungry and the queue, one below the other; the first hint may have to wait.
+                        // The cold, the hungry and the queue, one below the other.
                         for (const char* row : { "Feed Row 0", "Feed Row 1", "Feed Row 2" })
                             EXPECT_TRUE(stage.Id != 24 || BoxOf(row)) << row << " tells its own problem";
+                        // The goals stand at the right edge; a panel that opens there leaves them their title (#2285).
+                        const auto goals = BoxOf("HUD Goals");
+                        EXPECT_TRUE(goals || stage.Id < 30) << "the goals are shown";
+                        EXPECT_TRUE(!goals || stage.Id >= 30) << "a world in its season has no goals";
+                        EXPECT_EQ(BoxOf("Goal Text 1").has_value(), stage.Id == 31 || stage.Id == 35 || stage.Id == 36) << "only the second step has two, folded up over a panel";
+                        // An image without an icon is a filled square, so what has nothing to show is away.
+                        EXPECT_EQ(BoxOf("Goals Fold").has_value(), stage.Id >= 30 && stage.Id != 37 && stage.Id != 38);
+                        EXPECT_EQ(BoxOf("Goal Check 0").has_value(), stage.Id == 31);
+                        EXPECT_FALSE(BoxOf("Goal Check 1"));
+                        // The figures on the dial are bare: what a disc has beside its fill would cover them.
+                        const auto& figure = m_Scene->FindEntityByName("Speed Button 3").GetComponent<UIButtonComponent>();
+                        EXPECT_TRUE(!boards || (figure.m_Depth == 0.0f && !figure.m_Radial));
+                        if (goals)
+                        {
+                            ExpectOnScreen(*goals);
+                            for (const Box& edge : edges)
+                                ExpectApart(*goals, edge);
+                            for (const Box& box : lower)
+                                ExpectApart(*goals, box);
+                            if (stage.Panel)
+                                ExpectApart(*goals, *BoxOf(stage.Panel));
+                        }
                         const Box corner = FrameRateCorner();
                         for (const Box& edge : edges)
                         {
@@ -349,8 +404,84 @@ namespace Kestrel::Tests
             }
         }
 
+        // The card at the pointer says why a thing does not work (#2177): whole and on the screen.
+        TEST_F(KestrelHudLayout, TheCardAtThePointerShowsAllOfItsWords)
+        {
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const f32 scale : { 1.0f, 2.0f, 3.0f })
+                {
+                    SCOPED_TRACE(std::format("theme {} at {} %", theme, static_cast<int>(scale * 100)));
+                    SetTextSize(scale);
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 25));
+                    const auto card = BoxOf("Run Hover");
+                    ASSERT_TRUE(card);
+                    ExpectOnScreen(*card);
+                    const auto& text = m_Scene->FindEntityByName("Run Hover Text").GetComponent<UITextComponent>();
+                    const auto& room = m_Scene->FindEntityByName("Run Hover Text").GetComponent<UIResolvedRectComponent>();
+                    EXPECT_NE(text.m_Text.find('\n'), std::string::npos) << "its name, then what it does: " << text.m_Text;
+                    const glm::vec2 need = UITextLayout::Measure(text, text.m_WordWrap ? room.m_Size.x : 0.0f);
+                    EXPECT_LE(need.x, room.m_Size.x + 1.5f) << text.m_Text;
+                    EXPECT_LE(need.y, room.m_Size.y + 1.5f) << text.m_Text;
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 14));
+                    EXPECT_FALSE(BoxOf("Run Hover")) << "gone with the pointer";
+                }
+            }
+        }
+
         // Advance stands where the selection's panel does in a theme with a form, so opening it lets go of
         // the selection; in Glacier Instrument at 100 % the two stand side by side.
+        // A serious problem on top of the list, in every theme. Drawing its sign threw in the one a new game has, and
+        // the rows below kept the words of the list before.
+        TEST_F(KestrelHudLayout, TheRowsBelowASeriousProblemSayWhatIsWrongNow)
+        {
+            auto& ledger = *Ledger::Find(*m_Scene);
+            const auto date = Calendar::DateOf(Clock::Now(*m_Scene), Clock::ConfigOf(*Clock::Find(*m_Scene)));
+            const Ledger::Money cash = Ledger::Balance(*Ledger::FindBook(ledger, Construction::kBook), Ledger::Account::Cash);
+            ASSERT_EQ(Ledger::RecordExpense(ledger, Construction::kBook, { date.Year, date.Month }, Ledger::ExpenseCategory::Administration, cash + Ledger::ToMinorUnits(5'000)),
+                      Ledger::PostingError::None);
+            const auto& records = Construction::Find(*m_Scene)->Records;
+            const auto lift = std::ranges::find(records, Construction::Kind::Lift, &Construction::Record::Kind);
+            const auto trail = std::ranges::find(records, Construction::Kind::Trail, &Construction::Record::Kind);
+            ASSERT_TRUE(lift != records.end() && trail != records.end());
+            const std::array<std::pair<u64, std::string>, 2> things{ { { lift->Id, std::format("Lift #{}", lift->Id) }, { trail->Id, std::string(trail->Trail.Name.ToView()) } } };
+            const auto close = [&](u64 id, u32 mask)
+            {
+                auto& queue = m_Scene->GetGameState().Commands;
+                const auto receipt = queue.Submit(*m_Scene, Construction::kSetClosures, Construction::ClosuresCommand{ id, mask });
+                ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+                Steps(1);
+                ASSERT_EQ(queue.GetOutcome(receipt.Id).Status, GameCommandStatus::Applied);
+            };
+            const auto rows = [&]
+            {
+                std::vector<std::string> words;
+                for (i32 i = 0; Entity row = m_Scene->FindEntityByName(std::format("Problem What {}", i)); ++i)
+                {
+                    if (row.GetComponent<UIResolvedRectComponent>().IsVisible())
+                        words.push_back(row.GetComponent<UITextComponent>().m_Text);
+                }
+                return words;
+            };
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const sizet closed : { sizet{ 0 }, sizet{ 1 } })
+                {
+                    SCOPED_TRACE(std::format("theme {}, {} is closed", theme, things[closed].second));
+                    ASSERT_NO_FATAL_FAILURE(close(things[closed].first, 2)); // for the weather
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 13));
+                    const auto words = rows();
+                    ASSERT_GE(words.size(), 2u);
+                    EXPECT_EQ(std::ranges::count(words, "The resort owes money"), 1);
+                    // The other one can have a row for what this closure does to it, but not the one it had before.
+                    EXPECT_EQ(std::ranges::count(words, things[closed].second + " is closed for now"), 1);
+                    EXPECT_EQ(std::ranges::count(words, things[1 - closed].second + " is closed for now"), 0) << "a row of the list before";
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 14));
+                    ASSERT_NO_FATAL_FAILURE(close(things[closed].first, 0));
+                }
+            }
+        }
+
         TEST_F(KestrelHudLayout, OfTwoPanelsInOnePlaceTheOneOpenedLastStays)
         {
             for (i32 theme = 0; theme < 4; ++theme)
@@ -411,11 +542,34 @@ namespace Kestrel::Tests
             }
         }
 
+        // Where an overlay's legend leaves the goals too little room only their title is there. That is not the
+        // player's choice, so there is no sign to click: a click would save them as folded up (#2285). The legend
+        // has no rows in this world, so the stage says how much room it leaves.
+        TEST_F(KestrelHudLayout, GoalsFoldedForALegendCannotBeClicked)
+        {
+            const auto interactable = [&]
+            { return m_Scene->FindEntityByName("Goals Button").GetComponent<UIButtonComponent>().m_Interactable; };
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                SCOPED_TRACE(std::format("theme {}", theme));
+                ASSERT_NO_FATAL_FAILURE(Show(theme, 40));
+                EXPECT_TRUE(BoxOf("HUD Goals")) << "the title stays";
+                EXPECT_FALSE(BoxOf("Goal Text 0"));
+                EXPECT_FALSE(BoxOf("Goals Fold"));
+                EXPECT_FALSE(interactable());
+                ASSERT_NO_FATAL_FAILURE(Show(theme, 31));
+                EXPECT_TRUE(BoxOf("Goal Text 0")) << "the goals are back with the room";
+                EXPECT_TRUE(BoxOf("Goals Fold"));
+                EXPECT_TRUE(interactable());
+            }
+        }
+
         // The engine's largest minimum font size draws the words nine times as large at 100 % scale. No
         // layout shows all of that, but the readouts and the speeds still stand clear of each other.
         TEST_F(KestrelHudLayout, TheLargestMinimumFontSizeKeepsTheSpeedsOffTheReadouts)
         {
             SetTextSize(1.0f, kMaxMinimumFontSize);
+            Stop(true);
             for (i32 theme = 0; theme < 4; ++theme)
             {
                 SCOPED_TRACE(std::format("theme {}", theme));

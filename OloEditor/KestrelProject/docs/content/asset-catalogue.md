@@ -141,10 +141,11 @@ It is what makes a slope read as a piste rather than a white field. The game pla
 
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | Effort | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
-| Small cars of the 1950s (4 shapes) | parking fills with arrivals, **P** | 1950 | P1 | CP2 | 40–200 | station | 6 paints, snow on the roof, chains | wheels (P3) | buy or kit, own shapes | 10,000 | L for four | none |
-| Post coach | **P**, how most guests arrived | 1950 | P1 | CP2 | 1–4 | close | snow, lit | wheels, door | buy or kit, own shape | 18,000 | L | none |
-| Delivery lorry | **P** | 1950 | P2 | CP5 | 1–4 | station | — | wheels | buy or kit | 12,000 | M | none |
-| Farm tractor, horse sledge | **P** | 1950 | P3 | CP5 | 1–5 | station | — | — | buy | 12,000 | M | none |
+| [Small cars of the 1950s](../../Assets/Models/Vehicles/README.md) (4 shapes: round saloon, bubble car, family saloon, estate) | parking fills with arrivals, **P** | 1950 | P1 | CP2 | 40–200 | station | 6 paints, snow, skis on the roof; no chains yet | wheels (P3) | kit, own shapes | 36,000 | L for four | made (#2147), accepted by the owner on 2026-12-23 |
+| [Post coach](../../Assets/Models/Vehicles/PostCoach/README.md) | **P**, how most guests arrived | 1950 | P1 | CP2 | 1–4 | close | snow; roof rack empty or full (a part of its own); not lit yet | wheels, door, load (separate parts, nothing moves them yet) | kit, own shape | 60,000 | L | made (#2147), accepted by the owner on 2026-12-23 |
+| [Delivery lorry](../../Assets/Models/Vehicles/DeliveryLorry/README.md) | **P** | 1950 | P2 | CP5 | 1–4 | station | snow; bed empty or full (a part of its own) | wheels, load (separate parts, nothing moves them yet) | kit, own shape | 60,000 | M | made (#2147), not yet judged by the owner |
+| [Farm tractor](../../Assets/Models/Vehicles/FarmTractor/README.md) | **P** | 1950 | P3 | CP5 | 1–5 | station | snow; always in chains | wheels (separate parts, nothing moves them yet) | kit, own shape | 60,000 | M | made (#2147), not yet judged by the owner |
+| Horse sledge | **P** | 1950 | P3 | CP5 | 1–5 | station | — | — | buy | 12,000 | M | none: it needs an animated horse |
 
 No vehicle copies a real maker's body or badge: those shapes are protected ([D-009](../VISION.md#d-009) leaves licensed branding
 undecided), so each needs an invented body in period proportions.
@@ -171,8 +172,8 @@ say what the slice needs from them. Budgets are LOD 0 triangles for the body wit
 
 | Asset | Basis | From | Prio | Needed by | Count | Distance | Variants | Animation | Source | Budget | State |
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|
-| Day skiers, women and men (6 outfits) | [U-15](../experience/art-direction.md#u-15) | 1950 | P0 | CP1 | 20,000 | close | 5+ colours; 1950s wool and gabardine, a sleeker 1960s cut | straight run, snowplough, parallel turn, carve, fall, get up, queue, ride chair and T-bar, walk in boots (#1748's list) | kit: [`Models/People`](../../Assets/Models/People/README.md), body from MakeHuman's CC0 data | 9,000 + crowd tiers | first version of all six, not in the game: the owner judges the first one; the crowd still draws the 3 stand-ins; all of these clips exist |
-| Lift attendant, patroller, instructor, groomer crew | #1750, #1857, #1859, #1738 | 1950; crew 1952 | P1 | CP2 attendant, CP4, CP5 instructor | 20–80 | close | winter, rain cape | the skier's; plus help a guest on, stop signal, pull the rescue sled, show an exercise, pull the roller | kit: the skier's body and rig, new clothes and clips | 9,000 | none |
+| Day skiers, women and men (6 outfits) | [U-15](../experience/art-direction.md#u-15) | 1950 | P0 | CP1 | 20,000 | close | 5+ colours; 1950s wool and gabardine, a sleeker 1960s cut | straight run, snowplough, parallel turn, carve, fall, get up, queue, ride chair and T-bar, walk in boots (#1748's list) | kit: [`Models/People`](../../Assets/Models/People/README.md), body from MakeHuman's CC0 data | 9,000 + crowd tiers | all six in the game since 2026-12-24; all of these clips exist |
+| Lift attendant, patroller, instructor, groomer crew | #1750, #1857, #1859, #1738 | 1950; crew 1952 | P1 | CP2 attendant, CP4, CP5 instructor | 20–80 | close | winter, rain cape | the skier's; plus help a guest on, stop signal, pull the rescue sled, show an exercise, pull the roller | kit: the skier's body and rig, new clothes and clips | 9,000 | the lift attendant is made and waits for the owner's word; the others follow it |
 | Seated and standing visitors on foot | restaurant terrace, **P** | 1950 | P1 | CP2 | 50–200 | close | sun, winter coat | sit, eat and drink, talk, stand, walk in shoes | kit: as above, without skis | 6,000 | none |
 | Children | **P** | 1950 | P2 | CP5 | 1,000s | station | 3 outfits | the skier's clips fitted to a shorter body; sledding | kit: as above, own proportions | 6,000 | none |
 
@@ -201,13 +202,13 @@ All of them pass the validator; that is a different question. Part 2 of #2147 re
 | Restaurant | replaced | New at the bar (#2147 part 2). |
 | Ski school | replaced | New at the bar (#2147 part 2). |
 | First-aid hut | replaced | New at the bar (#2147 part 2). |
-| Parking | replaced | New at the bar (#2147 part 2). The vehicles it needs are still missing. |
+| Parking | replaced | New at the bar (#2147 part 2). Its vehicles are made and in no scene yet. |
 | Ticket office | replaced | Now a reference. |
 | Single chair | replaced | Now a reference. The old chair's pole went through the rider's place. |
 | Double chair, T-bar | replaced | Towers and carriers come from the lift kit (#2150), the stations are new (#2147 part 2). |
 | Rope tow | replaced | New at the bar (#2147 part 2). The game still draws the handle as three boxes. |
 | Conifers | far | One of each species, no snow. Good enough at 250 m, not at 50 m. |
-| Skier | far, still drawn | A jointed mannequin; faceless, no folds, no hair or gloves. Its successors are in `Models/People` (#1748) and wait for the owner's approval. |
+| Skier | replaced | A jointed mannequin; faceless, no folds, no hair or gloves. Its successors in `Models/People` (#1748) took its place in the crowd. |
 
 Beyond the models, one thing in the game itself keeps lifts from looking finished (#1744): towers and chairs have no
 levels of detail and cast no shadows. The stations are drawn with their models since #2175.

@@ -4,7 +4,7 @@ using Kestrel.UI;
 namespace Kestrel
 {
     /// <summary>The ski school panel's sentences and buttons (#1859), run by Kestrel-Tests through
-    /// Mono. Pure: no game module and no scene. Throws on the first broken expectation.</summary>
+    /// Mono. No scene; the causes' words are the module's. Throws on the first broken expectation.</summary>
     public static class SkiSchoolChecks
     {
         private static void Require(bool good, string description)
@@ -49,7 +49,7 @@ namespace Kestrel
             // Why it teaches nobody, each in its own words.
             foreach (var (state, words) in new[]
                      {
-                         (SkiSchoolView.Status.NoInstructors, "No instructors"), (SkiSchoolView.Status.NoSnow, "No snow here"),
+                         (SkiSchoolView.Status.NoInstructors, "It has no instructors"), (SkiSchoolView.Status.NoSnow, "There is no snow here"),
                          (SkiSchoolView.Status.AfterHours, "when the lifts open")
                      })
             {
@@ -57,7 +57,7 @@ namespace Kestrel
                 Require(Summary(row, stop).Contains(words), Summary(row, stop));
             }
             var far = new FoodStop(FoodStop.Reach.None, 0, 80);
-            Require(Summary(row, far).Contains("No station or piste end within 80 m"), "a school out of reach says so");
+            Require(Summary(row, far).Contains("No station or piste end is within 80 m."), "a school out of reach says so");
             building.Lifecycle = BuildingLifecycle.Closed;
             Require(Summary(row, stop).Contains("Test for 10, then open"), "an untested school says what to do first");
 

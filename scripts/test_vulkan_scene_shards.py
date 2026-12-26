@@ -110,14 +110,46 @@ class ShardFilesTest(unittest.TestCase):
         code, out, err = self.run_main('--shard', '2', '--filter', FULL_FILTER)
         self.assertEqual(code, 0)
         self.assertNotIn('::', out, 'an annotation on stdout would become part of the filter')
-        self.assertIn('::warning::no measured weight', err)
+        self.assertIn('::warning::no weight in', err)
         self.assertIn('EmptyScene', err)
         suites = parse_listing(LISTING)
         members, _ = partition(suites, {'MultiViewFoliage': 400}, 2)
         (self.root / 'shard.txt').write_text(self.shard_listing(members[1]), encoding='utf-8')
         code, _, err = self.run_main('--shard', '2', '--check', str(self.root / 'shard.txt'))
         self.assertEqual(code, 1)
-        self.assertIn('::error::no measured weight', err)
+        # One line per suite, so an annotation names each.
+        for suite in ('AllPaths/HullFoamEvidenceTest', 'EmptyScene', 'FoliageStableOrder'):
+            self.assertRegex(err, rf'(?m)^::error::.*weights\.json has no weight for {suite}\b')
+
+    def test_the_gate_names_the_weight_to_add_from_the_shards_own_report(self):
+        weights = {name: seconds for name, seconds in WEIGHTS.items() if name != 'EmptyScene'}
+        (self.root / 'weights.json').write_text(json.dumps({'secondsPerSuite': weights}), encoding='utf-8')
+        members, _ = partition(parse_listing(LISTING), weights, 2)
+        runs_it = next(index for index, names in enumerate(members, start=1) if 'EmptyScene' in names)
+        # A runner twice as slow as the weights: the new suite's 30 s are 15.
+        rows = ''.join(f'<testsuite name="{name}" time="{30 if name == "EmptyScene" else 2 * weights[name]}"/>'
+                       for name in members[runs_it - 1])
+        report = self.root / 'report.xml'
+        report.write_text(f'<testsuites>{rows}</testsuites>', encoding='utf-8')
+        (self.root / 'shard.txt').write_text(self.shard_listing(members[runs_it - 1]), encoding='utf-8')
+        check = ('--check', str(self.root / 'shard.txt'), '--report')
+        code, _, err = self.run_main('--shard', str(runs_it), *check, str(report))
+        self.assertEqual(code, 1)
+        self.assertIn('add "EmptyScene": 15 to secondsPerSuite', err)
+
+        # The other shard points at the one that measured it.
+        code, _, err = self.run_main('--shard', str(3 - runs_it), *check, str(report))
+        self.assertEqual(code, 1)
+        self.assertIn(f'no weight for EmptyScene: shard {runs_it}/2 runs it', err)
+
+        # The step was stopped before gtest wrote its report, or in the middle of it.
+        for text in (None, '<testsuites>'):
+            report.unlink(missing_ok=True)
+            if text is not None:
+                report.write_text(text, encoding='utf-8')
+            code, _, err = self.run_main('--shard', str(runs_it), *check, str(report))
+            self.assertEqual(code, 1)
+            self.assertIn('this run has no time for it', err)
 
     def test_a_default_weight_counts_the_suites_the_file_leaves_out(self):
         doc = {'secondsPerSuite': {'MultiViewFoliage': 400}, 'defaultSeconds': 0.5}
@@ -242,9 +274,13 @@ class ShardFilesTest(unittest.TestCase):
         weights_doc = json.loads((repo_root / 'OloEngine/tests/vulkan_scene_weights.json').read_text(encoding='utf-8'))
         workflow = (repo_root / '.github/workflows/vulkan-software.yml').read_text(encoding='utf-8')
 
-        shards_match = re.search(r"OLO_SCENE_SHARDS:\s*'(\d+)'", workflow)
-        self.assertIsNotNone(shards_match, 'OLO_SCENE_SHARDS not found in vulkan-software.yml')
-        shards = int(shards_match.group(1))
+        # The matrix list is the one place the count is written; the rest reads its length.
+        matrix_match = re.search(r'\n\s+shard: \[([\d, ]+)\]', workflow)
+        self.assertIsNotNone(matrix_match, 'the shard matrix was not found in vulkan-software.yml')
+        listed = [int(number) for number in matrix_match.group(1).split(',')]
+        shards = len(listed)
+        self.assertEqual(listed, list(range(1, shards + 1)))
+        self.assertRegex(workflow, r'OLO_SCENE_SHARDS:\s*\$\{\{ strategy\.job-total \}\}')
 
         _, weight_problems = check_weights(weights_doc.get('secondsPerSuite'))
         self.assertEqual(weight_problems, [])
@@ -266,6 +302,26 @@ class ShardFilesTest(unittest.TestCase):
             gated_shards.add(int(match.group(1)))
 
         self.assertEqual(set(overhead), gated_shards)
+
+    def test_shards_take_the_lfs_objects_of_one_fetching_job(self):
+        # Every shard restoring for itself is one full LFS pull per shard on a cache miss.
+        repo_root = Path(__file__).resolve().parent.parent
+        workflow = (repo_root / '.github/workflows/vulkan-software.yml').read_text(encoding='utf-8')
+        parts = re.split(r'\n  ([\w-]+):\n', workflow.split('\njobs:', 1)[1])
+        jobs = dict(zip(parts[1::2], parts[2::2]))
+        action = 'uses: ./.github/actions/restore-lfs-assets\n'
+        users = {name: body for name, body in jobs.items() if action in body}
+        self.assertEqual(set(users), {'lfs-objects', 'lavapipe'})
+        self.assertNotIn('matrix:', users['lfs-objects'])
+        self.assertRegex(users['lfs-objects'], action + r' +with:\n +artifact-name: lavapipe-lfs\n')
+        self.assertNotIn('restore-artifact:', users['lfs-objects'])
+        self.assertRegex(
+            users['lavapipe'],
+            action + r" +with:\n +artifact-name: lavapipe-lfs\n +restore-artifact: 'true'\n",
+        )
+        # A failed fetch must turn the shards red, not skip them.
+        self.assertRegex(users['lavapipe'], r'(?m)^    needs: lfs-objects$')
+        self.assertRegex(users['lavapipe'], r'(?m)^    if: \$\{\{ !cancelled\(\) \}\}$')
 
 
 if __name__ == '__main__':
