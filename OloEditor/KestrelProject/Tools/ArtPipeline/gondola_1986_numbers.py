@@ -16,6 +16,7 @@ SPACING = ROPE_SPEED * EVERY
 FOOT, TALL = -4.25, 2.05  # its lowest edge under the rope; foot to crown
 HX, HZ, CORNER = 1.00, 0.975, 0.125  # half its width (guests side by side) and length at the waist; the radius of its upright edges
 # How far the wall stands back from the waist, by height over the foot: tucked in below, leaning in above.
+CORNER_GROWS = 0.05  # and by how much more for every metre the wall stands back
 BOW_SIDE, BOW_END = 0.032, 0.055  # how far a side's and an end's face bulges between its corners
 PROFILE = ((0.00, 0.330), (0.04, 0.262), (0.10, 0.212), (0.30, 0.120), (0.52, 0.042), (0.72, 0.004), (0.86, 0.0), (1.15, 0.012), (1.45, 0.046), (1.70, 0.092), (1.95, 0.155), (2.05, 0.19))
 FACE = 0.85  # about half the length of a face, for the angle at which it runs into its corner

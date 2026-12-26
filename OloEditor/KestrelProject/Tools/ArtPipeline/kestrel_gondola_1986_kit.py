@@ -50,7 +50,7 @@ class Shape:
     """The cabin's outer surface. A column is (side, metres from the side's middle) or (side, "c", share of the corner after that side)."""
 
     def __init__(self, numbers):
-        self.n = numbers  # a module with HX, HZ, CORNER, BOW_SIDE, BOW_END, ENDS, FACE, FOOT, STRAIGHT and inset(y)
+        self.n = numbers  # a module with HX, HZ, CORNER, CORNER_GROWS, BOW_SIDE, BOW_END, ENDS, FACE, FOOT, STRAIGHT and inset(y)
 
     def half(self, side: int, y: float) -> float:
         """From the cabin's middle to the middle of a side's face, where it stands out furthest."""
@@ -64,7 +64,7 @@ class Shape:
         return math.atan(2 * self.bow(side) / self.n.FACE)
 
     def corner(self, y: float) -> float:
-        return self.n.CORNER + 0.05 * self.n.inset(y)
+        return self.n.CORNER + self.n.CORNER_GROWS * self.n.inset(y)
 
     def reach(self, side: int, y: float) -> float:
         """Half the length of a side's face between its corners."""

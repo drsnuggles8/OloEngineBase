@@ -11,6 +11,7 @@ ROPE_SPEED = 3.0
 # --- the cabin, in its own frame: the rope in the grip is the origin, it travels towards -Z, hangs on -X and opens on -X
 FOOT, TALL = -2.95, 1.70  # its lowest edge under the rope; foot to crown
 HX, HZ, CORNER = 0.60, 0.80, 0.11  # half its width and length at the waist, the radius of its upright edges
+CORNER_GROWS = 0.05  # and by how much more for every metre the wall stands back
 BOW_SIDE, BOW_END = 0.014, 0.020  # how far a face bulges between its corners
 # How far the wall stands back from the waist by height over the foot. Bent sheet metal, no egg: a straight slope below, an upright wall, a straight slope up to a narrow
 # roof, each bend a hand's breadth round.

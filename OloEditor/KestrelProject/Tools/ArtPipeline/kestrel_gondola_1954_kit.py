@@ -305,7 +305,8 @@ def _lime(b: Builder, corners, us, facing):
     verts = [b.bm.verts.new(to_blender(b.world(c))) for c in corners]
     f = b.bm.faces.new(verts)
     b._paint([f], LIME)
-    b._set_uv(f, {v: (u / 2.0, kit.lime_v(max(0.0, c[1]))) for v, u, c in zip(verts, us, corners)})
+    level = max(c[1] for c in corners) - min(c[1] for c in corners) < 1e-6  # the top of an opening: its depth stands in for the height
+    b._set_uv(f, {v: (c[0] / 2.0, 0.45 - c[2] / 3.0) if level else (u / 2.0, kit.lime_v(max(0.0, c[1]))) for v, u, c in zip(verts, us, corners)})
     big.turn_to(b, f, facing)
 
 
