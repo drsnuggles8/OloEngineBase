@@ -77,11 +77,12 @@ namespace Kestrel::LookAhead
                 case Activity::WithLift:
                 case Activity::Deciding: // handed back at a tick's own second
                     return after.Rides > before->Rides || before->Act == Activity::Deciding ? Came::Lift : Came::Other;
+                case Activity::Walking:
+                case Activity::Waiting:
+                    return Came::Walked;
                 case Activity::Resting:
                 case Activity::Learning:
                 case Activity::Travelling:
-                case Activity::Walking:
-                case Activity::Waiting:
                 case Activity::Brought:
                 case Activity::Departed:
                     break;

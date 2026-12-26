@@ -1272,7 +1272,7 @@ namespace Kestrel::GuestCrowd
                 }
             }
             // Watched, it skis on from the run it came by.
-            const bool through = world.Watching && !offLift && passage.From != Came::Other && passage.From != Came::Stood;
+            const bool through = world.Watching && !offLift && passage.From != Came::Other && passage.From != Came::Stood && passage.From != Came::Walked;
             // It set off inside a tick, and that is known only since the tick's end.
             // It leaves then, not part-way down the run, and still arrives in its
             // own second: a little faster than it is simulated, never twice as fast.
@@ -1817,7 +1817,7 @@ namespace Kestrel::GuestCrowd
                     if (!stand)
                         stand = StandBeside(world, line.From, guest.Id);
                 }
-                else if (world.Watching && passage.From != Came::Other && passage.From != Came::Stood)
+                else if (world.Watching && passage.From != Came::Other && passage.From != Came::Stood && passage.From != Came::Walked)
                 {
                     if (passage.By.Rest != 0)
                         stand = RestAt(world, passage.By.Rest, guest.Id);

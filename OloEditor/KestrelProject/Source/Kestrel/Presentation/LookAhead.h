@@ -37,6 +37,7 @@ namespace Kestrel::LookAhead
         Lift,    // off a lift, at its top
         Other,   // out of a building, turned away by a lift, or just arrived
         Stood,   // from its own place at the node, where it stood about (#2293)
+        Walked,  // on foot to its own place by the station (#2209), in the picture all the way
     };
 
     // The trail tool lays runs a metre long, before a station and after it, and the clock gives each a
