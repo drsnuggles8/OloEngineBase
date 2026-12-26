@@ -36,6 +36,8 @@ above all **the stations**, and says what we build. Two cabins go up and down in
 
 - **Own face:** corners cut at 45 degrees with a narrow pane in each, a roof edge that stands out like a hat's brim; **bottle green** below and cream above. Red is taken by the gondola of 1986.
 - **The stations' own sign:** shutters in the lift's green, a clock in the gable, boarding over the hall's opening.
+- **Colour:** decided by Planning on 26 December 2026; the owner judges the finished model. The cabin's paint gets a map of its own surface with the mask of #2389, so that another colour is a setting, once that is in.
+- **Taken from the lift of 1928:** proportions and how it is built, nothing else. Its house, name, lettering and signs are not copied.
 - **Room for later:** hall, tracks and towers fit a cabin for 40 people, 4.0 x 2.2 m, as such lifts got from about 1960.
 - **Parts to move:** both doors, carriage and cabin apart (the cabin hangs plumb), the ropes' wheel in the top station. States: bare and after a night's snow; skis stand in the cabin with their people, so there is no rack.
 - **Budget:** cabin 10,000 triangles, tower 12,000, each station 48,000, as for the gondola.
