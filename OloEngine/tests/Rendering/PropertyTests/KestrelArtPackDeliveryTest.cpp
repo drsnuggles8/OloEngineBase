@@ -133,7 +133,7 @@ namespace OloEngine::Tests
             }
             const fs::path library = "Materials/Library";
             StageFiles(kestrel / "Assets" / library, root / "Assets" / library, [&](const fs::path& file)
-                       { return maps.contains(library / (file.extension() == ".oloimport" ? file.stem() : file)); });
+                       { return maps.contains(library / (file.extension() == ".oloimport" ? fs::path(file).replace_extension() : file)); });
             struct Part
             {
                 fs::path File;
