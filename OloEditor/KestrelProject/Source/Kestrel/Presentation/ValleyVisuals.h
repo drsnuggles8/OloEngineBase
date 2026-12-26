@@ -29,6 +29,7 @@
 #include <optional>
 #include <span>
 #include <utility>
+#include <vector>
 
 namespace OloEngine
 {
@@ -103,12 +104,13 @@ namespace Kestrel::ValleyVisuals
         Track Drive;       // a coach's way: in on the right, round the circle, out on the right
         f32 StandsAt = 0;  // along Drive, at the stop
         glm::vec3 Circle{ 0.0f };
-        Spot Platform;                   // the middle of the people waiting, looking at the coach
-        glm::vec2 PlatformGrade{ 0.0f }; // its ground's rise per metre along world X and Z
-        OloEngine::TArray<glm::vec3> Spots;   // where people can stand there; the first WideSpots with room for skis
+        Spot Platform;                      // the middle of the people waiting, looking at the coach
+        glm::vec2 PlatformGrade{ 0.0f };    // its ground's rise per metre along world X and Z
+        OloEngine::TArray<glm::vec3> Spots; // where people can stand there; the first WideSpots with room for skis
         i32 WideSpots = 0;
         std::map<u64, i32> StandsOn; // who has which of them (GiveSpots)
-        bool Built = false;              // what stands there, on the ground as it is now
+        std::vector<u64> Here;       // its scratch
+        bool Built = false;          // what stands there, on the ground as it is now
 
         // The ways guests are on, by the places they join (Arrival::Pack).
         std::map<std::pair<u64, u64>, Track> Ways;

@@ -1852,10 +1852,14 @@ namespace Kestrel::ValleyVisuals
 
     void GiveSpots(World& world, const KestrelGuestsComponent* guests, std::span<const LookAhead::Act> ahead)
     {
-        std::vector<u64> here;
+        auto& here = world.Here; // every frame: its memory stays
+        here.clear();
         const auto note = [&](const Guests::Guest& guest)
         {
             using Guests::Errand;
+            // Not who sits in a coach or has left with one: such records stay for the day, with their errand.
+            if (guest.Act != Guests::Activity::Waiting && guest.Act != Guests::Activity::Walking && guest.Act != Guests::Activity::Brought)
+                return;
             // From the coach to the end of the way from the stop, and from the beginning of the way there into the coach.
             const bool walks = guest.Act == Guests::Activity::Walking || guest.Act == Guests::Activity::Brought;
             if (guest.About == Errand::Skis || guest.About == Errand::Coach || guest.Act == Guests::Activity::Brought ||

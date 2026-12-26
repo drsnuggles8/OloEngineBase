@@ -737,7 +737,9 @@ namespace Kestrel::Tests
         ASSERT_EQ(many.size(), 348u);
         EXPECT_GT(closest(many), 0.8f);
 
-        guests.Present.Reset();
+        // Who left with a coach, or is still on the road in one, has none; the records stay for the day.
+        for (i32 i = 0; i < guests.Present.Num(); ++i)
+            guests.Present[i].Act = i % 2 ? G::Activity::Departed : G::Activity::Travelling;
         stand();
         EXPECT_TRUE(world.Valley.StandsOn.empty());
     }
