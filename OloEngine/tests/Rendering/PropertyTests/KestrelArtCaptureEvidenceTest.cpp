@@ -98,7 +98,7 @@ namespace OloEngine::Tests
             {
                 const int d = std::abs(frame[i] - reference[i]) + std::abs(frame[i + 1] - reference[i + 1]) + std::abs(frame[i + 2] - reference[i + 2]);
                 // Whether it is drawn, not how it stands out: a pole a pixel wide on snow differs by 22 in one light and
-                // 30 in another. Where the asset is not, the two frames are equal to the bit.
+                // 30 in another. A part that is missing gives none: where the asset is not, the two frames are equal to the bit.
                 if (d > 12)
                     ++count;
             }
