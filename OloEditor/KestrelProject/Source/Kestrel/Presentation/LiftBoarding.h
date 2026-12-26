@@ -285,9 +285,10 @@ namespace Kestrel::LiftBoarding
     inline constexpr f32 kSettleSeconds = 6.0f;
     // Seconds it takes to get up from the carrier, and to stand up straight at the end.
     inline constexpr f32 kGetOffSeconds = 0.5f;
-    // The hand that held on is open this long after letting go began: get_off in skier_motion.py opens the arms
-    // after the body, by ease((u - .25) / .75) of kGetOffSeconds, two thirds open at 0.35 s.
-    inline constexpr f32 kHandOpenSeconds = 0.35f;
+    // The hand that held on is off the rope or bar this long after letting go began. get_off in skier_motion.py
+    // opens the arms after the body, by ease((u - .25) / .75) of kGetOffSeconds: the hand leaves at 0.125 s and
+    // the arm is near half way back by now.
+    inline constexpr f32 kHandOpenSeconds = 0.3f;
     inline constexpr f32 kSettleUpSeconds = 1.2f;
 
     // ── Beside a station ────────────────────────────────────────────────────
