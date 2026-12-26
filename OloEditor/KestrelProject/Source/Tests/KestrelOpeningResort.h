@@ -141,9 +141,10 @@ namespace Kestrel::Tests
             }
         }
 
-        void OpenRestaurant()
+        // Beside the bottom station.
+        void OpenRestaurant(std::string_view building = "kestrel.building.restaurant")
         {
-            Apply(Construction::kPlace, FirstDescent::Restaurant(*Valley));
+            Apply(Construction::kPlace, FirstDescent::Restaurant(*Valley, building));
             const u64 kitchen = NewestRecord();
             Apply(Construction::kTest, Construction::ObjectCommand{ kitchen });
             AdvanceTo(Clock::Now(*Valley) + Construction::Find(*Valley)->TestDurationSeconds);

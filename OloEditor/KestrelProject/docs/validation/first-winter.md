@@ -55,8 +55,18 @@ Before #2293 the first open Friday brought 347 guests and a wait of 38 minutes a
 | Word of mouth: worst, best | satisfaction 200, 700 | about what a day on ice without food and a good day come to |
 | Stops at the top | 2 to 7 minutes on average | the same tow keeps more guests moving |
 
-Without a restaurant most guests go home hungry or cold in the afternoon, and word of mouth falls: from 60 % to about half of the region in
-the first four weeks. With one it rises to about 70 %, and then the queue at a single tow is what holds it there.
+Food decides how that goes on. A hut beside the bottom station can be paid on the first morning (1,390 are left), and serves guests as a
+restaurant does:
+
+| One tow | No food | A hut |
+|---|---|---|
+| Guests who go home hungry or cold, first three days | nearly all | about 5 in 100 |
+| Word of mouth after four weeks | about 46 % | about 69 % |
+| Guests inside at once, first three days | none | 20 to 35 |
+
+Over a whole season with one tow and no food word of mouth settles at about 41 % of the region. A resort known to everybody that builds nothing
+falls to about half in six weeks, while 200 to 380 guests a day still come; one with a bad name (15 %), two tows and a restaurant is back at
+45 % after four weeks.
 
 ## The first game
 

@@ -139,7 +139,7 @@ namespace Kestrel::Economy
     // runs that are open now: the least in bad weather, the most in good, each wider by
     // kForecastSpreadPercent and rounded outwards. Research may narrow it later. `scratch` keeps
     // that morning's routing tables between calls.
-    inline constexpr u32 kForecastSpreadPercent = 30;
+    inline constexpr u32 kForecastSpreadPercent = 10;
     [[nodiscard]] GuestForecast ForecastGuests(const OloEngine::Scene& scene, u64 dayStart, Guests::RoutingCache& scratch, u64* guestsADay = nullptr);
 
     // The resort book's operating accounts, each as its running total.

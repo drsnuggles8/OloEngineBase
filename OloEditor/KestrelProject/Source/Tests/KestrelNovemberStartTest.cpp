@@ -650,7 +650,8 @@ namespace Kestrel::Tests
 
     // Prints what a player's first open days are like, hour by hour: who comes, who waits and how long.
     // OLO_KESTREL_OPENING_DAYS lists the runs to play as winters:lifts:market:restaurant, for example "3:1:100:0,1:2:50:0".
-    // The restaurant beside the bottom station: 0 none, 1 before the opening, 2 bought on the first evening.
+    // The restaurant beside the bottom station: 0 none, 1 before the opening, 2 bought on the first evening; 3 a hut before the
+    // opening, out of the opening money.
     TEST(KestrelNovemberStart, OpeningDaysHourByHour)
     {
         const auto wanted = Env::Get("OLO_KESTREL_OPENING_DAYS");
@@ -659,19 +660,19 @@ namespace Kestrel::Tests
         const auto play = [&](u64 number, u32 lifts, u32 market, u32 restaurant)
         {
             // Money for what the entry builds beside the tow; the cash of a plain one is the player's.
-            OpeningResort resort(number, lifts, lifts > 1 || restaurant != 0 ? 4'000'000 : 0);
+            OpeningResort resort(number, lifts, lifts > 1 || restaurant == 1 || restaurant == 2 ? 4'000'000 : 0);
             Ref<Scene> scene = resort.Valley;
             resort.Business().MarketPercent = market;
             const auto cash = [&]
             { return resort.Cash(); };
             const auto openRestaurant = [&]
             {
-                resort.OpenRestaurant();
+                resort.OpenRestaurant(restaurant == 3 ? "kestrel.building.hut" : "kestrel.building.restaurant");
                 std::cout << "[Opening] a restaurant opens, " << cash() << " left\n";
             };
             std::cout << "[Opening] winter " << number << ", lifts " << lifts << ", market " << market << " %, restaurant " << restaurant << ": " << cash()
                       << " left after building; a second tow costs " << resort.SecondTow().QuotedCost << "\n";
-            if (restaurant == 1)
+            if (restaurant == 1 || restaurant == 3)
                 openRestaurant();
             resort.AdvanceToFirstOpenDay();
             u64& day = resort.Day;
@@ -682,8 +683,14 @@ namespace Kestrel::Tests
                 static constexpr std::array<const char*, 7> kWeek{ "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
                 std::cout << std::format("[Opening] {} {}-{:02}-{:02}\n[Opening] hour present waiting queue_min posted_min mood arrived rides/guest left_tired unhappy closing queue other\n",
                                          kWeek[static_cast<sizet>((Calendar::DaysFromCivil(date.Year, date.Month, date.Day) % 7 + 11) % 7)], date.Year, date.Month, date.Day);
+                u32 inside = 0;
                 for (u64 hour = 9; hour <= 17; ++hour)
                 {
+                    for (u64 minutes = 60; minutes >= 5; minutes -= 5)
+                    {
+                        resort.AdvanceTo(day * kSecondsPerDay + hour * 3'600 - minutes * 60);
+                        inside = std::max(inside, Guests::CensusOf(resort.Visitors()).Resting);
+                    }
                     ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, day * kSecondsPerDay + hour * 3'600));
                     u64 waiting = 0;
                     u32 longest = 0, posted = 0;
@@ -711,7 +718,7 @@ namespace Kestrel::Tests
                 constexpr u32 kBoth = 1u << static_cast<u32>(Guests::Reason::Hunger) | 1u << static_cast<u32>(Guests::Reason::Cold);
                 const auto both = std::ranges::count_if(Guests::Find(*scene)->Present, [](const Guests::Guest& guest)
                                                         { return (guest.Day.Complaints & kBoth) == kBoth; });
-                std::cout << "[Opening] meals sold: " << Guests::Find(*scene)->Day.Meals << ", hungry: " << told(Guests::Reason::Hunger)
+                std::cout << "[Opening] inside at once: " << inside << "\n[Opening] meals sold: " << Guests::Find(*scene)->Day.Meals << ", hungry: " << told(Guests::Reason::Hunger)
                           << ", cold: " << told(Guests::Reason::Cold) << ", both: " << both << ", queue: " << told(Guests::Reason::Queue) << ", run: " << told(Guests::Reason::Run)
                           << ", crowded: " << told(Guests::Reason::Crowding) << ", crash: " << told(Guests::Reason::Crash)
                           << ", weather: " << told(Guests::Reason::Weather) << ", price: " << told(Guests::Reason::Price) << '\n';

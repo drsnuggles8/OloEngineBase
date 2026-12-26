@@ -127,6 +127,7 @@ namespace Kestrel::Tests
     TEST(KestrelGuestNumbers, AFamousResortDrawsMoreThanItsTowCarriesAndLosesItsNameIfNothingIsBuilt)
     {
         std::vector<u32> known;
+        u32 named = 0;
         for (const u64 winter : OfferedWinters(3))
         {
             SCOPED_TRACE(winter);
@@ -148,7 +149,11 @@ namespace Kestrel::Tests
             EXPECT_LE(longest, G::Tuning::kQueueLimitMax + 60) << "nobody joins a longer queue";
             EXPECT_GT(guests.QueueBreaksToday, 0u);
             EXPECT_GT(guests.LeftToday[static_cast<sizet>(G::Departure::Queue)], 0u);
-            EXPECT_EQ(resort.Business().Ahead.BottleneckLift, Lifts::Find(*resort.Valley)->Operated[0].Id);
+            // The lift is named as the bottleneck once its average wait is one that guests mind: in a storm many leave early.
+            const auto& tow = Lifts::Find(*resort.Valley)->Operated[0];
+            const bool minded = Lifts::AverageWaitSecondsToday(tow) > G::Tuning::kToleratedWaitSeconds;
+            EXPECT_EQ(resort.Business().Ahead.BottleneckLift, minded ? tow.Id : 0u);
+            named += minded ? 1u : 0u;
             // Whoever waits for the queue to get shorter says so.
             EXPECT_TRUE(std::ranges::all_of(guests.Present, [](const G::Guest& guest)
                                             { return guest.Day.Standing != G::Halt::Queue || guest.Day.QueueLift != 0; }));
@@ -164,6 +169,7 @@ namespace Kestrel::Tests
             EXPECT_GT(resort.Business().VisitingToday, 50u) << "never for good";
         }
         EXPECT_LT(Median(known), 8'000u);
+        EXPECT_GT(named, 0u);
     }
 
     // A resort with a bad name, whatever gave it that, wins it back when its guests are content.
