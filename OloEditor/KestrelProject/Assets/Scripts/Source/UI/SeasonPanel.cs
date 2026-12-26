@@ -319,7 +319,7 @@ namespace Kestrel.UI
             m_Visibility.SetShown(m_FootRule, m_CanSkip);
             m_Visibility.SetShown(m_NextTitle?.Entity, m_CanSkip);
             m_Visibility.SetShown(m_Help?.Entity, helps != null);
-            float titled = UiText.Line(m_NextTitle), words = 0, row = UiText.Line(m_NextName[0]) + KestrelChrome.Px(3), nextLeft = 0, nextRight = 0;
+            float titled = UiText.Line(m_NextTitle), words = 0, nextLeft = 0, nextRight = 0;
             for (int i = 0; i < NextRows; ++i)
             {
                 bool shown = i < next.Count;
@@ -350,17 +350,18 @@ namespace Kestrel.UI
                     m_NextOpens[i].Place(SeasonDetail.None, 0, 0, 0, 0, 0, 0);
                     continue;
                 }
-                float line = UiText.Line(m_NextName[i]), arrow = OpeningLine.ArrowSize;
+                float line = UiText.Line(m_NextName[i]), arrow = OpeningLine.ArrowSize, room = Math.Min(nextRight, inner - column - arrow), tallest = Math.Max(line, UiText.Wrap(m_NextText[i], room));
                 m_Visibility.Place(m_NextName[i]?.Entity, new Vector2(pad, y), new Vector2(nextLeft, line));
-                m_Visibility.Place(m_NextText[i]?.Entity, new Vector2(pad + column, y), new Vector2(nextRight, line));
-                m_NextOpens[i].Place(next[i].Opens, pad, y, inner, line, inner - arrow, (line - arrow) * 0.5f);
-                y += row;
+                m_Visibility.Place(m_NextText[i]?.Entity, new Vector2(pad + column, y), new Vector2(room, tallest));
+                m_NextOpens[i].Place(next[i].Opens, pad, y, inner, tallest, inner - arrow, (line - arrow) * 0.5f);
+                y += tallest + KestrelChrome.Px(3);
             }
             float foot = gap;
             if (helps != null)
             {
                 SetText(m_Help, helps);
-                m_Help.Color = Warning;
+                if (m_Help != null)
+                    m_Help.Color = Warning;
                 words = UiText.Wrap(m_Help, inner);
                 foot += words + gap;
             }

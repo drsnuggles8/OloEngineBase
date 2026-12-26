@@ -1021,6 +1021,9 @@ namespace Kestrel.UI
         // One contextual panel at a time.
         private void CloseAllBut(object panel)
         {
+            // The way back to the season's page is over once the player goes on to something else.
+            if (panel != m_Finance && panel != m_Reputation)
+                m_SeasonBack = false;
             if (panel != m_Problems)
                 m_Problems.Close();
             if (panel != m_AdvancePanel && m_Advance.IsOpen)
@@ -1054,11 +1057,16 @@ namespace Kestrel.UI
                     m_Reputation.Open();
                 else
                     m_Finance.Open(detail == SeasonDetail.Loans ? FinancePanel.Tab.Loans : FinancePanel.Tab.Results);
+                // Laid out in this frame, not in the next.
+                m_Finance.Update();
+                m_Reputation.Update();
                 m_PanelIsNewer = true;
                 m_SeasonBack = true;
             }
+            if (m_SeasonByItself && !stands)
+                m_SeasonBack = false;
             bool back = m_SeasonBack && !m_Finance.IsOpen && !m_Reputation.IsOpen;
-            if (back || (m_SeasonByItself && !stands))
+            if (back)
                 m_SeasonBack = false;
             // Not over something else the player has opened meanwhile.
             back &= m_Dock?.IsMenuOpen != true && !m_Research.IsOpen && !m_ResortPanel.IsOpen && !m_Problems.IsOpen && !m_Advance.IsOpen && m_SelectedLift < 0 && m_SelectedBuilding == 0;

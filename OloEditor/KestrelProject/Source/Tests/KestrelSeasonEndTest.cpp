@@ -481,6 +481,17 @@ namespace Kestrel::Tests
                 EXPECT_FALSE(IsShown(*scene, panel));
                 EXPECT_TRUE(IsShown(*scene, "Season Panel"));
             }
+            // Going on to something else instead of closing it is no way back.
+            Click(*scene, "Season Figure Line 0");
+            Click(*scene, "Dock Build");
+            Frames(*scene, 2);
+            EXPECT_FALSE(IsShown(*scene, "Finance Panel"));
+            Click(*scene, "Dock Build");
+            Frames(*scene, 2);
+            EXPECT_FALSE(IsShown(*scene, "Season Panel")) << "the build menu closed, not Finance";
+            Click(*scene, "Resort Button");
+            Click(*scene, "Resort Season");
+            ASSERT_TRUE(IsShown(*scene, "Season Panel"));
             EXPECT_FALSE(IsShown(*scene, "Season Line 0")) << "the guests have no page of their own yet, and no arrow says so";
             EXPECT_TRUE(IsShown(*scene, "Season Way 0") && IsShown(*scene, "Season Way 1"));
             atTheEnd = SaveGameSerializer::CaptureSceneState(*scene);
