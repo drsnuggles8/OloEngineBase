@@ -475,8 +475,8 @@ def pack_strap(under: Garment, wide: float = 0.034, off: float = 0.0052) -> Garm
 
 
 def whistle(bits: wear.Bits, under: Garment, detail: int) -> None:
-    """A steel whistle on a cord round the neck. Too small to see further away than the finest level."""
-    if detail:
+    """A steel whistle on a cord round the neck. Only the farthest level goes without: it stands 2 cm off the jacket, more than anything else the middle level gives up."""
+    if detail > 1:
         return
     tree, _ = _trunk(under)
 
@@ -487,7 +487,7 @@ def whistle(bits: wear.Bits, under: Garment, detail: int) -> None:
     cord = [lies(x, y, 0.0050) for x, y in ((0.074, 1.452), (0.066, 1.428), (0.056, 1.400), (0.044, 1.365), (0.024, 1.310), (0.004, 1.262), (-0.004, 1.262), (-0.024, 1.310), (-0.044, 1.365), (-0.056, 1.400), (-0.066, 1.428), (-0.074, 1.452))]
     bits.rod(cord, 0.0024, CELLS["cord"], "Chest", sides=3)
     hang = lies(0.0, 1.240, 0.0095)
-    bits.rod([hang + [0, 0.022, 0], hang + [0, 0.010, 0], hang + [0, -0.018, 0]], (0.0040, 0.0078, 0.0078), CELLS["steel"], "Chest", sides=6)
+    bits.rod([hang + [0, 0.022, 0], hang + [0, 0.010, 0], hang + [0, -0.018, 0]], (0.0040, 0.0078, 0.0078), CELLS["steel"], "Chest", sides=(6, 4)[detail])
 
 
 def ear_flap(model: wear.Model) -> Garment:

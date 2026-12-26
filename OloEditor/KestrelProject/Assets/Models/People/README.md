@@ -13,7 +13,7 @@ draws them: [Movement.json](../Skier/README.md) names the bodies guests wear and
 | `Alpine` | woman of the 1960s, quilted jacket, stretch trousers, wide knitted band, hair in a bun | 8,982 / 4,399 / 1,910 | Alpine, Glacier, Tangerine, Fir, Violet, Chalk |
 | `Attendant` | staff, at the lifts: older man, ochre wool waistcoat over a ribbed navy jumper, soft peaked cap, moustache, ticket bag | 8,981 / 4,355 / 1,886 | Attendant |
 | `Patroller` | staff, the ski patrol: man, belted ochre jacket with a navy yoke, goggles on the cap, a rucksack with a blanket and a coil of rope | 8,972 / 4,427 / 1,978 | Patroller |
-| `Instructor` | staff, the ski schools: woman, short ochre jacket with navy hoops, brown hair in a knot under a knitted band, a whistle | 8,889 / 4,359 / 1,903 | Instructor |
+| `Instructor` | staff, the ski schools: woman, short ochre jacket with navy hoops, brown hair in a knot under a knitted band, a whistle | 8,889 / 4,455 / 1,903 | Instructor |
 | `Groomer` | staff, the crew that grooms the pistes, on foot: older man, long ochre work jacket with leather shoulders, cap with sheepskin ear flaps, tools at the belt | 8,828 / 3,919 / 1,773 | Groomer |
 
 A colour is a descriptor of its own, `<Body><Colour>LOD<k>.gltf`, over the same buffer and relief maps; the first has no
