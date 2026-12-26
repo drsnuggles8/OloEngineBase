@@ -107,19 +107,6 @@ namespace Kestrel
         /// <summary>The top station stays where it is, wherever the pointer goes.</summary>
         internal bool TopIsFixed => m_HasTop;
 
-        // Until guests arrive by road (#2209) they come to one place and walk no further than its edge. The
-        // distance falls as the pointer comes closer, so the player finds the place.
-        /// <summary>Why a station so many metres from where guests arrive brings nobody, while it is being placed.</summary>
-        internal static string ArrivalLine(float metres, float reach, bool served) =>
-            served ? $"Guests arrive {Tens(metres)} m away. From the lift there, a piste has to bring them here."
-                   : $"No guests here: they arrive {Tens(metres)} m away and walk at most {reach:0} m. Start the first lift there.";
-
-        /// <summary>The same in a few words, behind the price of the line and in the message once it is built.</summary>
-        internal static string ArrivalNote(float metres) => $"no guests: they arrive {Tens(metres)} m from the bottom station";
-
-        // Rounded up: never a distance they would walk.
-        private static string Tens(float metres) => (Math.Ceiling(metres / 10) * 10).ToString("0");
-
         /// <summary>The line under the pointer cannot be built, so a click there would do nothing.</summary>
         internal bool ClickRefused { get; private set; }
         public bool IsActive => m_Selected >= 0 && m_Selected < m_Types.Length;
@@ -248,7 +235,8 @@ namespace Kestrel
                     m_HasBottom = true;
                     m_Pins.Clear();
                 }
-                return $"{type.Name}{margin}\n{type.Name}: click where the bottom station stands";
+                string there = hit.HasValue ? ValleyWalk.Note(hit.Value.X, hit.Value.Z) : "";
+                return $"{type.Name}{margin}\n{type.Name}: click where the bottom station stands" + (there.Length > 0 ? $"   ·   {there}" : "");
             }
             if (!m_HasTop && !hit.HasValue)
             {
@@ -306,6 +294,9 @@ namespace Kestrel
                            (engineered ? $"Towers {towers}   Clearance {least:0.0} m" : "Towers -   Clearance -") + $"{margin}{pinsNote}\n" +
                            // On a line of its own: with the earthworks and the clearing it is as long as the rest.
                            (engineered && cost > 0 ? ConstructionCommands.PriceText(cost, quote.Earthworks, quote.Clearing) : "Cost -");
+            string walk = ValleyWalk.Note(m_Bottom.X, m_Bottom.Z);
+            if (walk.Length > 0)
+                stats += $"\n{walk}";
             if (refusal == null)
                 return $"{stats}\nClick to build it for {KestrelMoney.FormatMoney(cost)}   ·   {length:0} m, {rise:0} m up, {capacity}/h";
             return $"{stats}\n{refusal}";

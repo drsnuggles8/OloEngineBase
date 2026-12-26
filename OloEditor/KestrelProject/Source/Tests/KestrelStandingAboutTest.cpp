@@ -10,6 +10,7 @@
 
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
@@ -195,8 +196,9 @@ namespace Kestrel::Tests
             std::cout << "[Standing about] " << (id < GuestCrowd::kAttendantIds ? "guest " : "staff ") << std::hex << id << std::dec << ": "
                       << person.Longest / 60 << " min, " << away << " m from the lift's top: " << person.Words.substr(0, person.Words.find('\n')) << " / "
                       << person.Words.substr(person.Words.find('\n') + 1) << '\n';
-            // Whoever is hurt lies on the piste until the patrol has treated them.
-            if (id < GuestCrowd::kAttendantIds && person.Words.find("\nHurt, ") == std::string::npos)
+            // Whoever is hurt lies on the piste until the patrol has treated them. Coaches come every 20 minutes (#2209).
+            const bool coach = person.Words.ends_with("\nWaits for the coach") && person.Longest <= Arrival::Tuning::kEverySeconds;
+            if (id < GuestCrowd::kAttendantIds && !coach && person.Words.find("\nHurt, ") == std::string::npos)
                 ADD_FAILURE() << "a guest stood still for " << person.Longest / 60 << " minutes";
             else if ((id & GuestCrowd::kRescuerMember) == GuestCrowd::kPatrolMember)
             {

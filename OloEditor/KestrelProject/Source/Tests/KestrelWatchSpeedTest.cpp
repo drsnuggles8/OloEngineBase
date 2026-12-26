@@ -454,8 +454,19 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(run(1));
         EXPECT_EQ(Clock::Now(scene), instant) << "still inside the same tick";
         EXPECT_EQ(GC::LookAheadRuns(scene), looked + 1);
-        EXPECT_EQ(drawn(before), 0) << "turned away where they came in, they go home: at once, not at the end of the minute";
-        ASSERT_NO_FATAL_FAILURE(run(2 * 60 * 60));
+        EXPECT_EQ(drawn(before), std::ssize(waiting)) << "turned away, they set off home on foot: nobody vanishes (#2209)";
+        const auto stood = before;
+        ASSERT_NO_FATAL_FAILURE(run(50));
+        const auto walks = std::ranges::count_if(waiting, [&](u64 id)
+                                                 { return before.contains(id) && glm::distance(before.at(id), stood.at(id)) > 1.0f; });
+        EXPECT_EQ(Clock::Now(scene), instant);
+        EXPECT_EQ(walks, std::ssize(waiting)) << "at once, not at the end of the minute";
+        ASSERT_NO_FATAL_FAILURE(run(2 * 60 * 60 - 50));
+        for (const u64 id : waiting)
+        {
+            const auto* guest = Guests::FindGuest(*Guests::Find(scene), Lifts::kGuestRiderBit | id);
+            EXPECT_TRUE(!guest || (guest->Act != Guests::Activity::WithLift && guest->Leaving != Guests::Departure::None)) << "guest " << id;
+        }
 
         ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*unseen.World, instant));
         ASSERT_NO_FATAL_FAILURE(ApplyNow(*unseen.World, Construction::kSetClosures, Construction::ClosuresCommand{ unseen.Record, Construction::Safety }));
@@ -540,7 +551,12 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kSetClosures, Construction::ClosuresCommand{ resort.Record, Construction::Safety }));
         ASSERT_NO_FATAL_FAILURE(run(60, still));
         EXPECT_EQ(GC::LookAheadRuns(scene), looked + 1) << "the order was seen";
-        EXPECT_FALSE(Places(scene, GC::Members(scene)).contains(astray)) << "and turned the queue away";
+        EXPECT_TRUE(Places(scene, GC::Members(scene)).contains(astray)) << "turned away, it sets off on foot when the clock runs (#2209)";
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, pause(false)));
+        ASSERT_NO_FATAL_FAILURE(run(120, [](u32) {}));
+        const auto after = Places(scene, GC::Members(scene));
+        ASSERT_TRUE(after.contains(astray));
+        EXPECT_GT(glm::distance(after.at(astray), held.at(astray)), 1.0f) << "and does";
     }
 
     // A standing clock looks ahead once and never again, however many frames pass: the ticks

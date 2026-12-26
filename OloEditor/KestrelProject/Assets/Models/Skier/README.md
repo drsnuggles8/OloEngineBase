@@ -154,6 +154,7 @@ clip. `lingering()` gives the phase; `LiftBoarding::PassTheTime` does the same i
 | `StepBackIn`, `GetUpFront` | beside the lost ski; face down | `Queue` |
 | `ShakeOff` | `Queue` | `Queue` |
 | `SitDown` | `Stand` | `Sit`; backwards to get up. The root stays at the feet |
+| `OnSled` | on the back in a rescue sled, whose floor is the height 0; the skis and poles are strapped to its sides (`STOWED`); looks ahead once | the same |
 | `StopSignal` | `Attendant` | `Attendant` |
 
 **Falling.** Each fall has a cause of its own. Who falls slides on, slower and slower, for the seconds in
@@ -167,8 +168,13 @@ shoulders, arms that swing further back than forward. `WALK_LENGTH` and `SKIS_LE
 of two steps: play a clip at the speed of the person's own way, or the feet skate. The yardstick is a walk past the
 camera in *Health: Your Posture* (Centron, 1953, public domain, Internet Archive `HealthYo1953`, frames
 6640 to 6733), looked at and not copied. `Walk` has the skis on the shoulder, `WalkUnderArm` and
-`WalkUpright` as their names say, both poles in the left hand. `PutOnSkis` begins with the skis on the
+`WalkInHand` as their names say, both poles in the left hand. `StandWithSkis` waits with them on
+the shoulder, and `PutOnSkis` begins with the skis on the
 shoulder and ends as `Queue`; backwards it takes them off.
+
+`TakeSkis` takes a pair down from the back of a coach that stands .62 m ahead: the skis lean there upright, from 1.15 m to 3.06 m
+above the snow (`RACKED`). It begins as `Stand` and ends as `StandWithSkis`; backwards it puts them up. `OnFoot` and
+`StandOnFoot` are `WalkShoes` and `Stand` for a body that has skis but none with it now: they are 6 m below the ground (`BURIED`).
 
 Clips on foot (`WalkShoes`, `Stand`, `Talk`, `SitDown`, `Sit`, `SitTalk`, `Eat`, `PullRoller`,
 `Shovel`) are for bodies without skis and poles. A tool can hang on a pole joint
