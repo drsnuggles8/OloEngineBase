@@ -31,8 +31,8 @@ AssetSpec:
       Kind: LiftCarrier
       Size: [0.31, 3.95, 0.3]
       CloseUps:
-        - [-0.48, -0.31, -0.38, -0.1, -0.32, 0, 42]
-        - [-0.85, -3.22, -0.65, -0.1, -3.35, 0, 42]
+        - [-0.40, -0.31, -0.30, -0.1, -0.32, 0, 42]
+        - [-0.73, -3.24, -0.55, -0.1, -3.35, 0, 42]
       Notes:
         Good: >-
           Sleeve, cranked arm and lever as in photographs of real ones, a coil spring over the rod, the tube's curve and the rubber disc. It comes apart at the rod, where it lengthens.
