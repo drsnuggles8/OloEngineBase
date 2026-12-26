@@ -303,6 +303,9 @@ namespace Kestrel::Tests
         const f32 running = Gain(RS::Bed::LiftMotor);
         const f32 sheaves = Gain(RS::Bed::LiftSheaves);
         ASSERT_GT(running, 0.05f);
+        const auto* beds = RS::Beds(*m_Scene);
+        // A faster type of lift hums higher.
+        const f32 pitch = beds->GetState(beds->Find("LiftMotor")).TargetPitch;
 
         auto& lifts = Lifts::Ensure(*m_Scene);
         const auto operators = [&lifts](Lifts::StaffingPolicy policy, u32 limit)
@@ -319,8 +322,7 @@ namespace Kestrel::Tests
         const f32 stopping = Gain(RS::Bed::LiftMotor);
         EXPECT_LT(stopping, 0.85f * running) << "within a tenth of a second";
         EXPECT_GT(Gain(RS::Bed::LiftSheaves), 0.8f * sheaves) << "the rope coasts";
-        const auto* beds = RS::Beds(*m_Scene);
-        EXPECT_LT(beds->GetState(beds->Find("LiftMotor")).TargetPitch, 0.98f) << "and it slows down";
+        EXPECT_LT(beds->GetState(beds->Find("LiftMotor")).TargetPitch, 0.98f * pitch) << "and it slows down";
         const auto rundown = Hold(listener, 12.0f);
         mix.insert(mix.end(), rundown.begin(), rundown.end());
         EXPECT_EQ(Gain(RS::Bed::LiftMotor), 0.0f) << "a stopped lift is silent";

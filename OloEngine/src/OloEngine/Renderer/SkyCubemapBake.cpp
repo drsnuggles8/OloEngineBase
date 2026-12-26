@@ -16,6 +16,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <utility>
 
 namespace OloEngine::SkyBake
@@ -64,11 +65,21 @@ namespace OloEngine::SkyBake
                             Ref<UniformBuffer> skyUBO,
                             RenderTargets& targets)
     {
+        return RenderSkyFaces(std::move(cubemap), std::move(shader), std::move(cameraUBO), std::move(skyUBO), targets, 0u, 6u, true);
+    }
+
+    bool RenderSkyFaces(Ref<TextureCubemap> cubemap,
+                        Ref<Shader> shader,
+                        Ref<UniformBuffer> cameraUBO,
+                        Ref<UniformBuffer> skyUBO,
+                        RenderTargets& targets,
+                        u32 firstFace, u32 faceCount, bool buildMips)
+    {
         OLO_PROFILE_FUNCTION();
 
         if (!cubemap || !shader || !cameraUBO || !skyUBO)
         {
-            OLO_CORE_ERROR("SkyBake::RenderSkyToCubemap: null argument");
+            OLO_CORE_ERROR("SkyBake::RenderSkyFaces: null argument");
             return false;
         }
 
@@ -103,7 +114,7 @@ namespace OloEngine::SkyBake
         Ref<Framebuffer> framebuffer = targets.FaceTarget;
         if (!framebuffer)
         {
-            OLO_CORE_ERROR("SkyBake::RenderSkyToCubemap: failed to allocate framebuffer");
+            OLO_CORE_ERROR("SkyBake::RenderSkyFaces: failed to allocate framebuffer");
             if (wasStencilEnabled)
                 RenderCommand::EnableStencilTest();
             return false;
@@ -124,15 +135,16 @@ namespace OloEngine::SkyBake
         // (matches ReflectionProbeBaker::CaptureSceneCubemap).
         const RHI::ResourceHandle fbColor = framebuffer->GetColorAttachmentHandle(0);
 
-        for (u32 i = 0; i < 6; ++i)
+        const u32 endFace = std::min(firstFace + faceCount, 6u);
+        for (u32 i = std::min(firstFace, 6u); i < endFace; ++i)
         {
             OLO_PROFILE_SCOPE("SkyBake::Face");
 
             // Update CameraUBO with this face's view/projection. The shader's
             // vertex stage picks up u_ViewProjection just like every other
             // skybox-style shader, turning the cube vertex into a sample dir.
-            // A8 seam, CAPTURE flavour (z remap, no y flip) — covers the three
-            // procedural sky bakes (Atmosphere/Preetham/StarNest) that route
+            // A8 seam, CAPTURE flavour (z remap, no y flip) — covers the two
+            // procedural sky bakes (Atmosphere/StarNest) that route
             // through this one face loop. These faces are addressed by
             // DIRECTION, not screen uv, so the y flip would only store each
             // face row-mirrored relative to the GL bake while direction->texel
@@ -184,9 +196,10 @@ namespace OloEngine::SkyBake
         // level ask for it explicitly (IBLPrefilter.glsl); the skybox draw is
         // unaffected because it samples with no gradient spread.
         //
-        // No-op for a cubemap created with GenerateMips = false, so the three
+        // No-op for a cubemap created with GenerateMips = false, so the
         // sky bakes that route through here opt in via their own spec.
-        cubemap->GenerateMipmaps();
+        if (buildMips)
+            cubemap->GenerateMipmaps();
 
         if (wasStencilEnabled)
             RenderCommand::EnableStencilTest();

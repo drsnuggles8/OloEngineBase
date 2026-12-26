@@ -96,7 +96,21 @@ namespace OloEngine
             m_InputsHash = inputsHash;
             m_EarlierHours = clockHours;
             m_LaterHours = clockHours;
+            m_Retargeting = false;
             return { Action::Restart, clockHours };
+        }
+        if (m_Retargeting)
+        {
+            // A wall clock that was set back starts the blend anew, or it would hang.
+            m_RetargetStart = std::min(m_RetargetStart, m_LastRealSeconds);
+            if (BlendFactor() < 1.0f)
+                return {};
+            m_Retargeting = false;
+            // The keyframe was baked for where the clock was expected now. It stands
+            // for where the clock is: a hair behind it would ask for a keyframe back in time.
+            m_EarlierHours = clockHours;
+            m_LaterHours = clockHours;
+            return { Action::Settle, clockHours };
         }
         if (clockHours > m_LaterHours)
         {
@@ -119,8 +133,22 @@ namespace OloEngine
         return {};
     }
 
+    void SkyKeyframeSchedule::Retarget(f64 targetHours, f64 realSeconds)
+    {
+        if (!m_Valid)
+            return;
+        m_EarlierHours = m_ClockHours;
+        m_LaterHours = std::isfinite(targetHours) ? targetHours : m_ClockHours;
+        m_Retargeting = true;
+        // The caller's frame has been sampled: a wall clock that is not a number
+        // starts the blend at the last good one.
+        m_RetargetStart = std::isfinite(realSeconds) ? realSeconds : m_LastRealSeconds;
+    }
+
     f32 SkyKeyframeSchedule::BlendFactor() const
     {
+        if (m_Retargeting)
+            return static_cast<f32>(std::clamp((m_LastRealSeconds - m_RetargetStart) / kDriftSeconds, 0.0, 1.0));
         const f64 width = m_LaterHours - m_EarlierHours;
         if (!m_Valid || width <= 0.0)
             return 0.0f;

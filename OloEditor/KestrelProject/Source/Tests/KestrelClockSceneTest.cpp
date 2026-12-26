@@ -1146,8 +1146,8 @@ namespace Kestrel::Tests
         probe->SetFieldValue<i32>("Request", static_cast<i32>(Clock::kWatchSpeed) + 1);
         RunFrames(2);
         EXPECT_TRUE(probe->GetFieldValue<bool>("Refused"));
-        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.ends_with("  Speed refused: the speed is 0 (paused) to 5, or 6 to watch, and 7 is not"))
-            << feed.GetComponent<UITextComponent>().m_Text; // after its time
+        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text == "Speed refused: the speed is 0 (paused) to 5, or 6 to watch, and 7 is not")
+            << feed.GetComponent<UITextComponent>().m_Text;
         EXPECT_EQ(clock.Pacing.Speed, 4u);
 
         // Range validation for this command is state-independent. Feed the
@@ -1343,8 +1343,8 @@ namespace Kestrel::Tests
         ASSERT_EQ(clock.State.Now, 0u);
         const u32 commandsBefore = static_cast<u32>(m_Scene->GetGameState().Commands.GetPendingCount());
 
-        probe->SetFieldValue<i32>("AdvanceTargetChoice", 1); // In a week
-        probe->SetFieldValue<i32>("AdvanceToggleBits", static_cast<i32>(clock.DefaultStopMask ^ kHudAdvanceStopMask));
+        probe->SetFieldValue<i32>("AdvanceDays", 6); // after tomorrow: a date in a week
+        probe->SetFieldValue<i32>("AdvanceStopBits", static_cast<i32>(kHudAdvanceStopMask));
         probe->SetFieldValue<bool>("AdvanceGo", true);
         RunFrames(1);
         EXPECT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), commandsBefore + 1u) << "Go sends one command";
@@ -1358,7 +1358,7 @@ namespace Kestrel::Tests
         clock.ElementaryTicks = false;
         clock.MaxInstantsPerStep = budget;
         ASSERT_TRUE(clock.Pacing.Advancing);
-        EXPECT_EQ(clock.Pacing.AdvanceTarget, kHudAdvanceTarget) << "In a week is the morning seven days on";
+        EXPECT_EQ(clock.Pacing.AdvanceTarget, kHudAdvanceTarget) << "the morning seven days on";
         EXPECT_EQ(clock.Pacing.AdvanceStopMask, kHudAdvanceStopMask) << "exactly the ticked stop conditions";
         EXPECT_EQ(clock.Pacing.AdvanceSpeed, 0u);
         ASSERT_TRUE(RunUntilStopped(*m_Scene, k60Hz));
@@ -1386,7 +1386,7 @@ namespace Kestrel::Tests
         // A request the clock refuses comes back with the clock's own reason.
         probe->SetFieldValue<bool>("AdvanceToNow", true);
         RunFrames(2);
-        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.starts_with("16:30  Advance refused: the target, simulated second 59400, is not in the future"))
+        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.starts_with("Advance refused: the target, simulated second 59400, is not in the future"))
             << feed.GetComponent<UITextComponent>().m_Text;
         EXPECT_FALSE(clock.Pacing.Advancing);
     }

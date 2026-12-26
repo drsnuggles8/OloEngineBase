@@ -683,7 +683,7 @@ namespace OloEngine
 
     namespace
     {
-        // KESTREL's conifers: thinned from 550 m, gone at 1400 m.
+        // A forest layer that thins from 550 m and is gone at 1400 m. ForestTest has KESTREL's own numbers.
         [[nodiscard]] FoliageLod::Params ConiferLod()
         {
             FoliageLod::Params p;

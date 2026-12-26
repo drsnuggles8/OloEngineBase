@@ -2,8 +2,8 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
-#include "OloEngine/Core/Timestep.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Wind/WindField.h"
 #include <glm/glm.hpp>
 
 namespace OloEngine
@@ -13,24 +13,17 @@ namespace OloEngine
     class UniformBuffer;
 
     /**
-     * @brief Engine-wide wind simulation system.
+     * @brief The renderer's copy of the frame's wind (docs/guides/wind-field.md).
      *
-     * Generates a 3D vector-field (128³ RGBA16F texture) on the GPU via a
-     * compute shader every frame.  The field encodes wind velocity at each
-     * voxel and is consumed by:
-     *   - GPU particle simulation  (trilinear sample in Particle_Simulate.comp)
-     *   - Foliage animation        (sample at blade root world pos)
-     *   - Snow coverage drift      (sample in SnowCommon.glsl)
+     * Update() publishes one snapshot per frame: direction, speed, gusts and
+     * the instant they are evaluated at, all from the scene (WindField). Every
+     * GPU reader evaluates the same gust formula from it (WindField.glsl):
+     *   - foliage, through its own UBO (ApplyFoliageWind)
+     *   - GPU particles, snow included, through WindUBO (WindSampling.glsl)
      *
-     * The grid is axis-aligned and centered on the camera position each frame.
-     *
-     * Usage:
-     *   WindSystem::Init();
-     *   ...
-     *   WindSystem::Update(settings, cameraPosition, dt);
-     *   WindSystem::BindWindTexture();   // before any consumer dispatch
-     *   ...
-     *   WindSystem::Shutdown();
+     * Particles add turbulence from a camera-centred RGBA16F volume. It is
+     * generated on demand, by the first PrepareTurbulence() after an Update():
+     * a frame without a wind-driven particle dispatches no wind work at all.
      */
     class WindSystem
     {
@@ -45,31 +38,42 @@ namespace OloEngine
         [[nodiscard]] static bool IsInitialized();
 
         /**
-         * @brief Regenerate the wind field for this frame.
+         * @brief Publish this frame's wind.
          *
-         * Dispatches the Wind_Generate compute shader which writes wind
-         * velocity into every voxel of the 3D texture, then uploads the
-         * WindUBOData so that consumers can locate and sample the field.
+         * Uploads WindUBOData and marks the turbulence volume out of date. The
+         * clock is the caller's: the scene's animation clock, the one foliage
+         * and Scene::GetWindField() use.
          *
          * @param settings   Current scene-level wind parameters.
          * @param cameraPos  Camera world position (grid is re-centered here).
-         * @param dt         Frame delta time (for gust phase accumulation).
+         * @param time       The instant this frame shows, seconds.
+         * @param prevTime   The instant the previous frame showed.
          */
-        static void Update(const WindSettings& settings, const glm::vec3& cameraPos, Timestep dt);
+        static void Update(const WindSettings& settings, const glm::vec3& cameraPos, f32 time, f32 prevTime);
 
-        /// Bind the 3D wind-field texture to TEX_WIND_FIELD (slot 29).
+        /// Generate the turbulence volume if this frame's is still missing and
+        /// bind it. GPUParticleSystem::Simulate calls it for a wind-driven
+        /// system; call it before any other pass that includes WindSampling.glsl.
+        static void PrepareTurbulence();
+
+        /// How often the volume was generated since Init.
+        [[nodiscard]] static u64 GetTurbulenceGenerations()
+        {
+            return s_Data.m_TurbulenceGenerations;
+        }
+
+        /// Bind the turbulence volume to TEX_WIND_FIELD (slot 29).
         static void BindWindTexture();
 
-        // The gust clock, restarted by Renderer3D::ResetFrameSequences so a
-        // replayed run sways from the same phase whatever ran before (#1348).
+        // Forget the last published instant. The clock itself is the scene's,
+        // which publishes its own on the next Update.
         static void ResetClock()
         {
-            s_Data.m_AccumulatedTime = 0.0f;
-            s_Data.m_PrevAccumulatedTime = 0.0f;
+            s_Data.m_Time = 0.0f;
         }
-        [[nodiscard]] static f32 GetAccumulatedTime()
+        [[nodiscard]] static f32 GetTime()
         {
-            return s_Data.m_AccumulatedTime;
+            return s_Data.m_Time;
         }
 
         [[nodiscard]] static bool HasStableParameters()
@@ -83,17 +87,16 @@ namespace OloEngine
         }
 
         /**
-         * @brief CPU-side wind query (approximate).
+         * @brief The gusting wind at a point, for a caller with its own clock.
          *
-         * Returns the base directional wind + gust at the given point.
-         * Does NOT read back from the GPU texture — uses the analytical
-         * model only (direction × speed + gust sine). Suitable for
-         * audio, gameplay, or scripting queries where precision is secondary.
+         * WindField::VelocityAt, without the turbulence only GPU particles
+         * add. Physics (sails, cloth) passes the deterministic
+         * Scene::GetSimulationTime(); anything drawn beside the trees reads
+         * Scene::GetWindField() instead, which is on their clock.
          *
          * @param settings  Current wind parameters.
-         * @param worldPos  Query position.
-         * @param time      Current elapsed time.
-         * @return Approximate wind velocity vector at worldPos.
+         * @param worldPos  Query position, scene world space.
+         * @param time      The caller's instant, seconds.
          */
         [[nodiscard]] static glm::vec3 GetWindAtPoint(const WindSettings& settings,
                                                       const glm::vec3& worldPos,
@@ -103,11 +106,11 @@ namespace OloEngine
         struct WindSystemData
         {
             Ref<ComputeShader> m_GenerateShader;
-            Ref<Texture3D> m_WindField;   // 128³ RGBA16F
+            Ref<Texture3D> m_WindField;   // turbulence, 128³ RGBA16F
             Ref<UniformBuffer> m_WindUBO; // binding 15
             // Wind_Generate.comp's former bare uniforms (issue #691),
             // at UBO_WIND_GENERATE. Distinct from m_WindUBO above: that one is
-            // what every wind CONSUMER samples; this is the generator's own
+            // what every wind CONSUMER reads; this is the generator's own
             // grid/turbulence description. C++ twin:
             // UBOStructures::WindGenerateUBO.
             Ref<UniformBuffer> m_GenerateUBO;
@@ -115,8 +118,10 @@ namespace OloEngine
             bool m_FoliageHistoryValid = false;
             bool m_HasPreviousUpdate = false;
 
-            f32 m_AccumulatedTime = 0.0f;
-            f32 m_PrevAccumulatedTime = 0.0f;
+            bool m_TurbulenceStale = false; // this frame's volume is still to be generated
+            u64 m_TurbulenceGenerations = 0;
+
+            f32 m_Time = 0.0f;
             bool m_Initialized = false;
         };
 

@@ -3,9 +3,11 @@
 
 #include "KestrelConstructionTestSupport.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Presentation/PisteReport.h"
 #include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
 #include "Kestrel/Weather/KestrelMicroclimate.h"
@@ -161,14 +163,14 @@ namespace Kestrel::Tests
                     if (problem.Cause == Problems::Cause::NoSnow)
                     {
                         EXPECT_EQ(problem.Helps.IsEmpty(), !Snow::HasGunResearch(*scene)) << "waiting is no help";
-                        EXPECT_NE(problem.Helps.IsEmpty(), problem.Outlook.IsEmpty());
+                        EXPECT_FALSE(problem.Outlook.IsEmpty()) << "when it opens by itself, with guns or without";
                         helps.push_back(problem.Helps.ToStdString() + problem.Outlook.ToStdString());
                     }
             for (const auto& problem : Problems::Collect(*scene))
                 if (problem.Cause == Problems::Cause::NoSnow)
                 {
                     EXPECT_EQ(problem.Helps.IsEmpty(), !Snow::HasGunResearch(*scene)) << "waiting is no help";
-                    EXPECT_NE(problem.Helps.IsEmpty(), problem.Outlook.IsEmpty());
+                    EXPECT_FALSE(problem.Outlook.IsEmpty()) << "when it opens by itself, with guns or without";
                     helps.push_back(problem.Helps.ToStdString() + problem.Outlook.ToStdString());
                 }
             EXPECT_EQ(helps.size(), 3u);
@@ -315,6 +317,49 @@ namespace Kestrel::Tests
         Snow::Groom(scene, field, CalendarConfig{}, 16 * 3600 + 1800);
         ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kOpen, C::ObjectCommand{ 1 }));
         checkShift(Snow::Outcome::Closed, 0);
+    }
+
+    // The piste's panel (#2288): the cells of the run by what a guest feels, and nothing changes by asking.
+    TEST_F(KestrelSnowOperations, ThePanelCountsTheRunsOwnSnowBySurface)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene));
+        auto& scene = *m_Scene;
+        auto run = Ridge();
+        run.QuotedCost = C::GetTrailPreview(scene, run).Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(scene, PisteNetwork::kBuildTrail, run));
+        EXPECT_FALSE(PisteReport::SurfaceOf(scene, 99));
+        ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kOpen, C::ObjectCommand{ 1 }));
+        auto& field = Mountain(scene);
+        ASSERT_EQ(field.Runs.Num(), 1) << "opening it measures it";
+        const auto cells = field.Runs[0].Addresses;
+        ASSERT_GE(cells.Num(), 5);
+        constexpr i32 side = Snowpack::Grid::kSide;
+        for (const i32 cell : cells)
+            field.Refine(cell / Snow::kResolution / side * Snow::kTiles + cell % Snow::kResolution / side);
+        // One cell of each surface, and the rest smooth.
+        for (i32 i = 0; i < cells.Num(); ++i)
+        {
+            const i32 index = field.Grid.Index(cells[i] % Snow::kResolution, cells[i] / Snow::kResolution);
+            field.Grid[index].Snow = i == 0 ? Snowpack::Column{} : Snowpack::Column{ .Fresh = 60'000, .FreshDensity = 450 };
+            field.Wear[index] = i == 1 ? 300 : 0;
+            if (i == 2)
+                field.Grid[index].Snow = { .Old = 60'000, .Crust = 600, .OldDensity = 450 };
+            if (i == 3)
+                field.Grid[index].Snow.Liquid = 100;
+        }
+        const auto before = StateDigest::Compute(scene);
+        const auto surface = PisteReport::SurfaceOf(scene, 1);
+        ASSERT_TRUE(surface);
+        EXPECT_EQ(surface->Bare, 1u);
+        EXPECT_EQ(surface->Bumpy, 1u);
+        EXPECT_EQ(surface->Icy, 1u);
+        EXPECT_EQ(surface->Wet, 1u);
+        EXPECT_EQ(surface->Smooth, static_cast<u32>(cells.Num() - 4));
+        EXPECT_FALSE(surface->Groomed) << "no shift has been here";
+        EXPECT_EQ(StateDigest::Compute(scene), before);
+        Snow::Groom(scene, field, CalendarConfig{}, 16 * 3600 + 1800);
+        EXPECT_TRUE(PisteReport::SurfaceOf(scene, 1)->Groomed);
+        EXPECT_EQ(PisteReport::SurfaceOf(scene, 1)->Bumpy, 0u);
     }
 
     TEST_F(KestrelSnowOperations, ShiftPacksTheOutsideOfABendOnceWithoutLeavingTheTaper)
@@ -658,7 +703,7 @@ namespace Kestrel::Tests
             auto* method = checks.GetMethod("CheckRuns", 3);
             ASSERT_NE(method, nullptr);
             // No patrol and no network here: a run with snow is open.
-            u32 best = snow != 0 ? 2u : 0u;
+            u32 best = snow != 0 ? 3u : 0u;
             void* parameters[] = { &opened, &snow, &best };
             bool threw = false;
             (void)checks.InvokeMethod(nullptr, method, parameters, &threw);

@@ -7,7 +7,7 @@ Applies to every `RendererAttachedTest` suite that runs in `OloEngine-Tests --ol
 
 1. **Issue every draw, clear, dispatch, blit and bake inside `RunInFrame`,** in `BuildScene` as
    much as in the test body. That includes an environment made with
-   `EnvironmentMap::CreateFromCubemap`, a sky from `ProceduralSky::Generate`, an impostor atlas and a
+   `EnvironmentMap::CreateFromCubemap`, a sky from `AtmosphereSky::Generate`, an impostor atlas and a
    probe bake. OpenGL runs such a call at once; the Vulkan backend has no frame to record it into
    and drops it.
 2. **A dropped call leaves its target unwritten, and unwritten is not black.** The texture keeps

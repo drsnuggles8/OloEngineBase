@@ -1,5 +1,5 @@
 Scene: soundtest.olo
-Version: 2
+Version: 3
 Entities:
   - Entity: 3351491715015009777
     TagComponent:

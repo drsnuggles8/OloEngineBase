@@ -18,7 +18,6 @@ namespace OloEngine
 {
     namespace
     {
-        constexpr std::string_view kMarkTag = "Ground Mark";
 
         glm::vec2 Across(glm::vec2 v)
         {
@@ -390,7 +389,7 @@ namespace OloEngine
         return placement;
     }
 
-    bool SetGroundMark(Scene& scene, UUID id, const Ref<Texture2D>& texture, const GroundMarkPlacement& placement)
+    bool SetGroundMark(Scene& scene, UUID id, const Ref<Texture2D>& texture, const GroundMarkPlacement& placement, const std::string_view name)
     {
         if (static_cast<u64>(id) == 0 || !placement.IsValid())
         {
@@ -414,7 +413,7 @@ namespace OloEngine
                 OLO_CORE_ERROR("SetGroundMark: a new mark needs a texture");
                 return false;
             }
-            mark = scene.CreateEntityWithUUID(id, std::string(kMarkTag));
+            mark = scene.CreateEntityWithUUID(id, std::string(name));
             scene.MarkRuntimeOwned(mark);
             auto& decal = mark.AddComponent<DecalComponent>();
             decal.m_FadeDistance = 0.0f;

@@ -656,8 +656,8 @@ def command_live(args) -> int:
     named = re.search(r"\[RHI\] Backend: (\w+)", log.read_text(encoding="utf-8", errors="replace")) if log.is_file() else None
     notes = ["the lens (fov, near, far) is the game camera's own",
              "frame and timing are of a frame of the same held view, not of the very frame in the picture"]
-    if plan.get("hide") or plan.get("picture"):
-        notes.append("hide and picture settings are the editor's own")
+    if plan.get("hide") or plan.get("picture") or plan.get("interface") is False:
+        notes.append("hide, interface and picture settings are the editor's own")
     if plan.get("entities"):
         notes.append("the rows do not say where the plan's entities are")
     if not plan.get("project"):

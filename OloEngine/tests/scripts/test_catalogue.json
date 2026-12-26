@@ -107,7 +107,6 @@
     "OloEngine/tests/Rendering/GPUFrustumCullParityTest.cpp": "shaderpipe",
     "OloEngine/tests/Rendering/ScatterBrushMathTest.cpp": "shaderpipe",
     "OloEngine/tests/Rendering/SphereAreaLightMathTest.cpp": "shaderpipe",
-    "OloEngine/tests/Rendering/ProceduralSkyMathTest.cpp": "shaderpipe",
     "OloEngine/tests/Rendering/StarNestSkyMathTest.cpp": "shaderpipe",
     "OloEngine/tests/Rendering/AutoExposureMathTest.cpp": "shaderpipe",
     "OloEngine/tests/Rendering/ScreenSpaceReflectionMathTest.cpp": "shaderpipe",

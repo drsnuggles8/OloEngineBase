@@ -323,10 +323,16 @@ namespace OloEngine
                                                                                { if (IsFiniteVec3(v)) s.m_SunDirection = v; }),
                                                  "turbidity", sol::property([](const ProceduralSkyComponent& s)
                                                                             { return s.m_Turbidity; }, [](ProceduralSkyComponent& s, f32 v)
-                                                                            { if (std::isfinite(v) && v > 0.0f) s.m_Turbidity = v; }),
-                                                 "exposure", sol::property([](const ProceduralSkyComponent& s)
-                                                                           { return s.m_Exposure; }, [](ProceduralSkyComponent& s, f32 v)
-                                                                           { if (std::isfinite(v) && v >= 0.0f) s.m_Exposure = v; }),
+                                                                            { if (std::isfinite(v) && v >= 1.0f) s.m_Turbidity = v; }),
+                                                 "sunStrength", sol::property([](const ProceduralSkyComponent& s)
+                                                                              { return s.m_SunStrength; }, [](ProceduralSkyComponent& s, f32 v)
+                                                                              { if (std::isfinite(v) && v >= 0.0f) s.m_SunStrength = v; }),
+                                                 "groundBrightness", sol::property([](const ProceduralSkyComponent& s)
+                                                                                   { return s.m_GroundBrightness; }, [](ProceduralSkyComponent& s, f32 v)
+                                                                                   { if (std::isfinite(v)) s.m_GroundBrightness = std::clamp(v, 0.0f, 1.0f); }),
+                                                 "altitudeMetres", sol::property([](const ProceduralSkyComponent& s)
+                                                                                 { return s.m_AltitudeMetres; }, [](ProceduralSkyComponent& s, f32 v)
+                                                                                 { if (std::isfinite(v)) s.m_AltitudeMetres = v; }),
                                                  "sunIntensity", sol::property([](const ProceduralSkyComponent& s)
                                                                                { return s.m_SunIntensity; }, [](ProceduralSkyComponent& s, f32 v)
                                                                                { if (std::isfinite(v) && v >= 0.0f) s.m_SunIntensity = v; }),

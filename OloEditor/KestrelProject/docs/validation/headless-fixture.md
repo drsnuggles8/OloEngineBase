@@ -49,7 +49,7 @@ The verification driver also reads the placement command bytes recorded by
 and the same final digest.
 
 It then replays the HUD's advance (#1995, D-14). `KestrelFixture.EditorRecordsAdvanceBytesForOloServer`
-records the `Kestrel.AdvanceTo` bytes the HUD sends for "In a week" with only "Lifts close" ticked,
+records the `Kestrel.AdvanceTo` bytes the HUD sends for the morning seven days on that stops when the lifts close,
 and checks that the fixture's step path stops at 16:30 on the first day at speeds 0, 1 and 5. The
 driver runs them as a fixture command at simulated second 0, and requires OloServer's report to stop
 on the same simulated second with the same event class (`advance_stop_at`, `advance_stop_class`,

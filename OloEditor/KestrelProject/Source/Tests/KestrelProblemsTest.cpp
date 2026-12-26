@@ -74,9 +74,9 @@ namespace Kestrel::Tests
             EXPECT_LT(problem->Level, Level::Count);
             if (problem->Level == Level::Expected)
                 return;
-            EXPECT_NE(problem->Helps.IsEmpty(), problem->Outlook.IsEmpty()) << why << " What helps, or else what comes by itself?";
-            const auto advice = problem->Helps.IsEmpty() ? problem->Outlook.ToView() : problem->Helps.ToView();
-            EXPECT_TRUE(advice.ends_with('.')) << advice;
+            EXPECT_FALSE(problem->Helps.IsEmpty() && problem->Outlook.IsEmpty()) << why << " What helps, or else what comes by itself?";
+            for (const auto advice : { problem->Helps.ToView(), problem->Outlook.ToView() })
+                EXPECT_TRUE(advice.empty() || advice.ends_with('.')) << advice;
         }
 
         // Every value of a state: the ones in `works` have no problem, every other one is named.
@@ -322,17 +322,25 @@ namespace Kestrel::Tests
         EXPECT_EQ(Problems::Of(P::SweepState::Pending, true, false, true)->Level, Level::Note) << "the crew gets there by itself";
     }
 
+    constexpr CalendarDate kDecember{ 1950, 12, 15, 349, 0 };
+
     TEST(KestrelProblemStates, ARunSaysWhatSnowItNeedsAndWhenItUsuallyOpens)
     {
         WalkThrough<Snow::RunCover>("run cover", { Snow::RunCover::Open }, [](Snow::RunCover cover)
-                                    { return Problems::OfCover(cover, 125, 200, 20, true); });
-        const auto thin = Problems::OfCover(Snow::RunCover::Thin, 125, 200, 20, true);
+                                    { return Problems::OfCover(cover, 125, 200, 20, true, kDecember); });
+        const auto thin = Problems::OfCover(Snow::RunCover::Thin, 125, 200, 20, true, kDecember);
         EXPECT_EQ(thin->Why.ToView(), "It has 12 of 20 cm of packed snow where it is thinnest.");
-        EXPECT_EQ(thin->Helps.ToView(), "It usually opens in about 20 days, or sooner with snow guns.");
-        EXPECT_GT(Problems::OfCover(Snow::RunCover::Thin, 0, 200, 20, true)->Weight, thin->Weight) << "the barest first";
-        EXPECT_EQ(Snow::DescribeOpening(0, true), "It rarely opens this season without snow guns.");
-        EXPECT_EQ(Snow::DescribeOpening(3, true), "It usually opens in a few days, or sooner with snow guns.");
-        EXPECT_EQ(Snow::DescribeOpening(10, true), "It usually opens in about 10 days, or sooner with snow guns.");
+        EXPECT_EQ(thin->Outlook.ToView(), "It usually opens around New Year.");
+        EXPECT_EQ(thin->Helps.ToView(), "Snow guns beside it, once it is cold enough.");
+        EXPECT_GT(Problems::OfCover(Snow::RunCover::Thin, 0, 200, 20, true, kDecember)->Weight, thin->Weight) << "the barest first";
+        EXPECT_EQ(Snow::DescribeOpening(0, kDecember), "It rarely opens this season.");
+        EXPECT_EQ(Snow::DescribeOpening(3, kDecember), "It usually opens in a few days.");
+        EXPECT_EQ(Snow::DescribeOpening(10, kDecember), "It usually opens around Christmas.");
+        // The owner's playtest of 2026-12-25: a message of 1 November and the list of 15 December spoke of the same day, "in
+        // about 60 days" and "in about 20 days".
+        EXPECT_EQ(Snow::DescribeOpening(60, { 1950, 11, 1, 305, 0 }), Snow::DescribeOpening(16, kDecember)) << "the same day, whenever it is said";
+        for (const auto& [days, words] : { std::pair{ 6, "around Christmas" }, { 13, "around New Year" }, { 20, "around New Year" }, { 21, "in early January" }, { 27, "in mid-January" }, { 37, "in late January" }, { 48, "in early February" } })
+            EXPECT_EQ(Snow::DescribeOpening(days, kDecember), std::format("It usually opens {}.", words)) << days << " days after 15 December";
     }
 
     // Planning, 2026-12-25: advice to use snow guns before their research cannot be followed.
@@ -345,10 +353,10 @@ namespace Kestrel::Tests
                 Problems::Of(World::Link::Closed, false, true, guns),
                 Problems::OfWayThere(true, guns),
                 Problems::OfWayHome(World::Link::Closed, true, guns),
-                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 0, guns),
-                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 3, guns),
-                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 10, guns),
-                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 20, guns),
+                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 0, guns, kDecember),
+                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 3, guns, kDecember),
+                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 10, guns, kDecember),
+                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 20, guns, kDecember),
                 Problems::Of(SkiSchool::Status::NoSnow, guns),
             };
             for (const auto& problem : told)
@@ -358,13 +366,14 @@ namespace Kestrel::Tests
                 const std::string_view helps = problem->Helps.ToView();
                 EXPECT_EQ(helps.contains("guns") || helps.contains("Make snow"), guns) << helps;
                 EXPECT_EQ(helps.empty(), !guns) << helps;
-                EXPECT_EQ(problem->Outlook.IsEmpty(), guns) << problem->Outlook.ToView();
+                // When a piste opens by itself is worth knowing with guns, too.
+                EXPECT_TRUE(guns || !problem->Outlook.IsEmpty()) << helps;
                 EXPECT_FALSE(problem->Outlook.ToView().contains("guns") || problem->Outlook.ToView().contains("Make snow")) << problem->Outlook.ToView();
             }
             EXPECT_EQ(Reputation::Describe(Reputation::Cause::BareRuns, guns).Helps.contains("Make snow"), guns);
         }
-        EXPECT_EQ(Snow::DescribeOpening(20, false), "It usually opens in about 20 days.");
-        EXPECT_EQ(Snow::DescribeOpening(0, false), "It rarely opens this season.");
+        EXPECT_EQ(Snow::DescribeOpening(20, kDecember), "It usually opens around New Year.");
+        EXPECT_EQ(Snow::DescribeOpening(0, kDecember), "It rarely opens this season.");
     }
 
     // The owner, 2026-12-24: hungry guests and cold guests are two problems, each told once a day.
