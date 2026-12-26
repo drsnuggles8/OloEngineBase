@@ -277,8 +277,46 @@ namespace Kestrel::Tests
         scene->SetRenderingPath(authored);
         SceneTransition::ApplySceneRenderSettings(*scene);
 
-        // Somebody falls; the patrol brings them down the run, and a sled goes on to the stop.
         const auto& guests = *Guests::Find(*scene);
+        const auto minute = [&]
+        { ASSERT_NO_FATAL_FAILURE(advance(Clock::Now(*scene) / 60 * 60 + 60)); };
+        // As the crowd draws them now, or nothing.
+        const auto drawn = [&](u64 guest) -> std::optional<glm::mat4>
+        {
+            for (const auto& body : GuestCrowd::Members(*scene))
+            {
+                for (const auto& member : body)
+                {
+                    if (member.StableID == (guest & ~Lifts::kGuestRiderBit))
+                        return member.Transform;
+                }
+            }
+            return std::nullopt;
+        };
+
+        // Somebody on the way to the lift with the skis, close by: from ahead and from the side the skis are on (#2292).
+        std::optional<glm::mat4> carries;
+        for (u32 i = 0; i < 180 && !carries; ++i)
+        {
+            ASSERT_NO_FATAL_FAILURE(minute());
+            ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                 { frame(views[1], 1.0f / 60.0f); }));
+            for (const auto& guest : guests.Present)
+            {
+                if (!carries && guest.Act == Guests::Activity::Walking && guest.About == Guests::Errand::Station)
+                    carries = drawn(guest.Id);
+            }
+        }
+        ASSERT_TRUE(carries) << "nobody walks to the lift";
+        {
+            const glm::vec3 at = scene->RebasedToAbsolute(glm::vec3((*carries)[3]));
+            const glm::vec2 ahead = glm::normalize(glm::vec2((*carries)[2].x, (*carries)[2].z));
+            const glm::vec2 right(-ahead.y, ahead.x);
+            ASSERT_NO_FATAL_FAILURE(shoot(standing("Carrying_Ahead", at - glm::vec3(0.0f, 0.4f, 0.0f), ahead + 0.35f * right, 3.4f), ""));
+            ASSERT_NO_FATAL_FAILURE(shoot(standing("Carrying_Side", at - glm::vec3(0.0f, 0.4f, 0.0f), right + 0.2f * ahead, 3.4f), ""));
+        }
+
+        // Somebody falls; the patrol brings them down the run, and a sled goes on to the stop.
         const auto skier = [&]() -> u64
         {
             for (const auto& guest : guests.Present)
@@ -288,8 +326,6 @@ namespace Kestrel::Tests
             }
             return 0;
         };
-        const auto minute = [&]
-        { ASSERT_NO_FATAL_FAILURE(advance(Clock::Now(*scene) / 60 * 60 + 60)); };
         for (u32 i = 0; i < 120 && skier() == 0; ++i)
             ASSERT_NO_FATAL_FAILURE(minute());
         ASSERT_NE(skier(), 0u);
@@ -309,18 +345,10 @@ namespace Kestrel::Tests
         for (int i = 0; i < 4; ++i)
             ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
                                                  { frame(views[1], 1.0f / 60.0f); }));
-        std::optional<glm::vec3> sled;
-        const u64 serial = brought()->Id & ~Lifts::kGuestRiderBit;
-        for (const auto& body : GuestCrowd::Members(*scene))
-        {
-            for (const auto& member : body)
-            {
-                if (member.StableID == serial)
-                    sled = scene->RebasedToAbsolute(glm::vec3(member.Transform[3]));
-            }
-        }
-        ASSERT_TRUE(sled) << "whoever is on the sled is drawn";
-        ASSERT_NO_FATAL_FAILURE(shoot(strategy("Sled_Strategy25m", *sled, 25.0f), ""));
-        ASSERT_NO_FATAL_FAILURE(shoot(standing("Sled_EyeHeight", *sled, { 1.0f, 0.5f }, 6.0f), ""));
+        const auto rider = drawn(brought()->Id);
+        ASSERT_TRUE(rider) << "whoever is on the sled is drawn";
+        const glm::vec3 sled = scene->RebasedToAbsolute(glm::vec3((*rider)[3]));
+        ASSERT_NO_FATAL_FAILURE(shoot(strategy("Sled_Strategy25m", sled, 25.0f), ""));
+        ASSERT_NO_FATAL_FAILURE(shoot(standing("Sled_EyeHeight", sled, { 1.0f, 0.5f }, 6.0f), ""));
     }
 } // namespace Kestrel::Tests
