@@ -42,6 +42,8 @@ namespace Kestrel::Content
             schema.Fields.Add(F::Vec3("Size").Range(0.1, 500.0));
             schema.Fields.Add(Price("Cost"));
             schema.Fields.Add(F::Vec4("Color").Range(0.0, 1.0).Presentation().Optional(ContentValue::MakeVec4(0.5, 0.5, 0.5, 1.0)));
+            // Whether the build menu lists it. False for one that has no effect in the game yet; the commands still take it.
+            schema.Fields.Add(F::Bool("Offered").Presentation().Optional(ContentValue::MakeBool(true)));
             // The building's model (#1930): its MeshSource asset handle in decimal, drawn
             // base-down and Size across (KestrelArtPipelineTest holds the model's spec to Size).
             // "0" (the default) is no model: the tinted build box, which is how a mod adds a
@@ -216,6 +218,11 @@ namespace Kestrel::Content
             schema.Version = 2;
             schema.IdPrefix = "kestrel.tech.";
             schema.Fields.Add(F::String("Name").Presentation());
+            // For the Research page: the row it stands in, in the order the rows are first named, and what it brings, one or two sentences.
+            schema.Fields.Add(F::String("Branch").Presentation().Optional(ContentValue::MakeString("Other")));
+            schema.Fields.Add(F::String("About").Presentation().Optional(ContentValue::MakeString("Nobody has described it yet.")));
+            // Whether the Research page lists it. False while nothing it unlocks has an effect in the game.
+            schema.Fields.Add(F::Bool("Offered").Presentation().Optional(ContentValue::MakeBool(true)));
             // The first year the node can be researched.
             schema.Fields.Add(F::Integer("Year").Range(i64{ 1900 }, i64{ 2100 }));
             schema.Fields.Add(Price("ResearchCost"));
@@ -262,7 +269,7 @@ namespace Kestrel::Content
         {
             ContentTypeSchema schema;
             schema.Type = FString(kEconomyModel);
-            schema.Version = 2;
+            schema.Version = 3;
             schema.Fields.Add(F::Integer("OperatorHourlyWage").Range(i64{ 1 }, kMaxOperatorWage / Ledger::kMinorUnitsPerWhole).ScaleIntegerBy(Ledger::kMinorUnitsPerWhole));
             schema.IdPrefix = "kestrel.economy.";
             schema.Fields.Add(F::String("Name").Presentation());
@@ -302,6 +309,12 @@ namespace Kestrel::Content
             schema.Fields.Add(Price("IlliquidityCashThreshold"));
             schema.Fields.Add(Price("SoftDistressCreditLimit"));
             schema.Fields.Add(F::Integer("DistressGraceMonths").Range(i64{ 1 }, i64{ 120 }));
+            // Word of mouth (#2293).
+            schema.Fields.Add(F::Integer("KnownLeastBasisPoints").Range(i64{ 0 }, i64{ 10'000 }));
+            schema.Fields.Add(F::Integer("WordPoorSatisfaction").Range(i64{ 0 }, i64{ 999 }));
+            schema.Fields.Add(F::Integer("WordGoodSatisfaction").Range(i64{ 1 }, i64{ 1'000 }));
+            schema.Fields.Add(F::Integer("WordOfMouthDays").Range(i64{ 1 }, i64{ 1'000 }));
+            schema.Fields.Add(F::Integer("WordOfMouthGuests").Range(i64{ 1 }, i64{ 1'000'000 }));
             return schema;
         }
 

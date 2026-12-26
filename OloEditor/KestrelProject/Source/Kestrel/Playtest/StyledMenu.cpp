@@ -172,6 +172,12 @@ namespace Kestrel::Menu
         return true;
     }
 
+    bool Ui::IsOverWindow(const glm::vec2 at) const
+    {
+        return std::ranges::any_of(m_LastWindows, [at](const Rect& window)
+                                   { return window.Contains(at); });
+    }
+
     bool Ui::OnKey(const KeyCode key)
     {
         if (!m_WasInteractive)
@@ -336,6 +342,7 @@ namespace Kestrel::Menu
             m_Events.RemoveAt(0, taken);
 
         m_Recording.clear();
+        m_Windows.Reset();
         m_ClipStack.Reset();
         m_IdUses.clear();
         m_InWindow = false;
@@ -363,6 +370,7 @@ namespace Kestrel::Menu
             m_Active = 0;
         m_FocusScreen = m_FirstWindow;
         std::swap(m_LastFocusOrder, m_FocusOrder);
+        std::swap(m_LastWindows, m_Windows);
         m_WasInteractive = m_Interactive;
         m_LastTextField = m_TextField;
         m_Typed.Reset();
@@ -718,7 +726,7 @@ namespace Kestrel::Menu
 
     // ---- Windows ---------------------------------------------------------------------
 
-    void Ui::BeginWindow(const std::string_view id, const f32 width, const bool fillHeight, const bool dim)
+    void Ui::BeginWindow(const std::string_view id, const f32 width, const bool fillHeight, const bool dim, const Place place)
     {
         OLO_CORE_ASSERT(!m_InWindow, "[Menu] windows do not nest");
         m_InWindow = true;
@@ -766,13 +774,15 @@ namespace Kestrel::Menu
         f32 pixelHeight = m_Screen.y - 2.0f * margin;
         if (!fillHeight)
             pixelHeight = measured != m_WindowHeights.end() ? std::min(Px(measured->second), pixelHeight) : pixelHeight * 0.6f;
-        const glm::vec2 min{ (m_Screen.x - pixelWidth) * 0.5f, (m_Screen.y - pixelHeight) * 0.5f };
+        const glm::vec2 min = place == Place::TopRight ? glm::vec2(m_Screen.x - margin - pixelWidth, margin)
+                                                       : glm::vec2((m_Screen.x - pixelWidth) * 0.5f, (m_Screen.y - pixelHeight) * 0.5f);
         m_Window.Area = { min, min + glm::vec2(pixelWidth, pixelHeight) };
         const f32 padding = Px(m_Theme->PanelPadding * 2.0f);
         m_Window.Content = { m_Window.Area.Min + glm::vec2(padding), m_Window.Area.Max - glm::vec2(padding) };
         m_Window.CursorY = m_Window.Content.Min.y;
         m_Window.Panel = static_cast<u32>(m_Recording.size());
         AddPanel(m_Window.Area, Card());
+        m_Windows.Add(m_Window.Area);
     }
 
     void Ui::EndWindow()
@@ -1074,13 +1084,28 @@ namespace Kestrel::Menu
 
     bool Ui::Slider(const std::string_view label, i32& value, const i32 min, const i32 max, const std::string_view suffix)
     {
+        return DrawSlider(label, value, min, max, std::format("{}{}", max, suffix), [suffix](const i32 now)
+                          { return std::format("{}{}", now, suffix); });
+    }
+
+    bool Ui::Slider(const std::string_view label, i32& value, const i32 min, const i32 max, const std::string_view shown,
+                    const std::string_view widest)
+    {
+        // The text of the value the frame began with: one frame behind a drag.
+        return DrawSlider(label, value, min, max, widest, [shown](i32)
+                          { return std::string(shown); });
+    }
+
+    bool Ui::DrawSlider(const std::string_view label, i32& value, const i32 min, const i32 max, const std::string_view widest,
+                        const std::function<std::string(i32)>& text)
+    {
         const u64 id = NextId(label);
         const Rect row = Allocate(ControlHeight());
         const f32 size = BodySize();
         const f32 split = row.Min.x + row.Size().x * 0.40f;
         AddText({ row.Min, { split, row.Max.y } }, label, Font::Body, size, m_Theme->Text, UITextAlignment::MiddleLeft, 0.0f, /*fit=*/true);
         // Room for the widest readout at the drawn text size, so it never runs into the track.
-        const f32 readout = TextWidth(std::format("{}{}", max, suffix), Font::Body, size) + Px(m_Theme->PanelPadding);
+        const f32 readout = TextWidth(widest, Font::Body, size) + Px(m_Theme->PanelPadding);
         const Rect track{ { split, row.Min.y + row.Size().y * 0.3f }, { row.Max.x - readout, row.Max.y - row.Size().y * 0.3f } };
         // The hit area is the row's height, so the thin track is easy to grab.
         const Rect hit{ { track.Min.x, row.Min.y }, { track.Max.x, row.Max.y } };
@@ -1120,7 +1145,7 @@ namespace Kestrel::Menu
             fill.m_Pill = true;
             AddPanel({ track.Min, { track.Min.x + track.Size().x * fraction, track.Max.y } }, fill);
         }
-        AddText({ { track.Max.x, row.Min.y }, row.Max }, std::format("{}{}", value, suffix), Font::Body, size, m_Theme->Text,
+        AddText({ { track.Max.x, row.Min.y }, row.Max }, text(value), Font::Body, size, m_Theme->Text,
                 UITextAlignment::MiddleRight);
         Advance(row.Size().y);
         return value != entry;

@@ -116,7 +116,8 @@ namespace Kestrel::ResortSound
     // Hears the scene from `listener` and moves the beds on by `realSeconds`,
     // opening them on first use. Does nothing without an audio engine.
     void Present(OloEngine::Scene& scene, const OloEngine::Audio::AmbientListener& listener, f32 realSeconds);
-    // Once per displayed frame, from the camera.
+    // Once per displayed frame, from the camera. Moves on by the real time since the last call,
+    // which covers the frames the render throttle skipped; `frameSeconds` counts for the first.
     void PresentFrame(OloEngine::Scene& scene, f32 frameSeconds);
 
     // The beds of this scene; null before the first Present.

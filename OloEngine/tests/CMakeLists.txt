@@ -90,6 +90,7 @@ add_executable(OloEngine-Tests
 		ContainerTest.cpp
 		SnowSettingsTest.cpp
 		SnowpackTest.cpp
+		WindFieldTest.cpp
 		SnowSurfaceTest.cpp
 		WindSettingsTest.cpp
 		PrecipitationSettingsTest.cpp
@@ -303,7 +304,9 @@ add_executable(OloEngine-Tests
 		Rendering/ProbeSceneCaptureRowsTest.cpp
 		Rendering/PlanarReflectionMathTest.cpp
 		Rendering/EditorCameraPoseTest.cpp
+		Rendering/CameraPathTest.cpp
 		Rendering/CameraRelativeTest.cpp
+		Rendering/PictureFileTest.cpp
 		Rendering/Renderer2DCameraRelativeTest.cpp
 		Rendering/Renderer2DFlushOrderTest.cpp
 		Rendering/TerrainCameraRelativeLODTest.cpp
@@ -311,6 +314,7 @@ add_executable(OloEngine-Tests
 		Rendering/TerrainGPUPickerLayoutTest.cpp
 		Rendering/LODTest.cpp
 		Rendering/FarFieldHLODTest.cpp
+		Rendering/LODVisibleErrorTest.cpp
 		Rendering/MeshOptimizationTest.cpp
 		Rendering/SubmeshMaterialResolveTest.cpp
 		Rendering/VirtualSkinnedBoundsTest.cpp
@@ -767,6 +771,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/MaterialAnisotropyEvidenceTest.cpp
 		Rendering/PropertyTests/MaterialSamplerContractTest.cpp
 		Rendering/PropertyTests/MultiViewRenderingTest.cpp
+		Rendering/PropertyTests/ScenePictureCaptureTest.cpp
 		Rendering/PropertyTests/LightProbeRasterBakeTest.cpp
 		Rendering/PropertyTests/ProbeBakeVisualEvidenceTest.cpp
 		Rendering/PropertyTests/ShadowMapWithoutCastersTest.cpp
@@ -1047,6 +1052,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/FoliageLeafMaterialTest.cpp
 		Rendering/PropertyTests/FoliageLeafTransmissionTest.cpp
         Rendering/PropertyTests/FoliageWindShaderTest.cpp
+        Rendering/PropertyTests/WindFrameOrderTest.cpp
 		Rendering/PropertyTests/FoliageInteractionShaderTest.cpp
 		Rendering/PropertyTests/FoliageInteractionEvidenceTest.cpp
 		Rendering/PropertyTests/FoliageLeafTransmissionEvidenceTest.cpp
@@ -2045,6 +2051,7 @@ add_executable(OloEngine-Tests
 		Functional/Asset/AssetManagerImportsStagedAssetTest.cpp
 		Functional/Gameplay/TimedQuestFailsAfterDeadlineTest.cpp
 		Functional/Gameplay/AbilityCooldownTicksDownViaSceneTickTest.cpp
+		Functional/Atmosphere/ScenePresentationOverrideTest.cpp
 		Functional/Atmosphere/WeatherTimeOfDayDirectorTest.cpp
 		Functional/Atmosphere/DriftLegWeatherAndSeaStateTest.cpp
 		Functional/Scripting/LuaScriptSetsRigidbody2DVelocityTest.cpp

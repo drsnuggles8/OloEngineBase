@@ -57,10 +57,10 @@ namespace Kestrel
         private UITextComponent m_Status;
         private int m_StyledVersion = -1;
         private Vector2 m_Base;
-        private float m_AccessRadius;
+        private Vector2 m_Stop;
         private bool m_Valley;
         private readonly ArrivalMarker m_Arrival = new ArrivalMarker();
-        private float? m_BaseHeight;
+        private float? m_StopHeight;
         private int m_PreviousControls;
         private bool m_LeftWasDown;
         // The tool would do nothing at the pointer; the pointer says so.
@@ -85,7 +85,7 @@ namespace Kestrel
         private bool m_NameInputAtStart;
         // The HUD may poll either side of our update. Keep ownership on
         // the closing tick even after Enter or Escape clears the field.
-        internal bool NamingOwnsTick(int tick) => UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming : m_Trail.WantsKeyboard;
+        internal bool NamingOwnsTick(int tick) => AmountField.HasKeyboard || (UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming : m_Trail.WantsKeyboard);
         internal ulong TrailRating => m_Trail.Rating;
         internal bool DrawingTrail => m_Trail.Active;
         /// <summary>The numbers of the piste being drawn and what is wrong with it, for the card on the map, and the
@@ -115,10 +115,6 @@ namespace Kestrel
                 return;
             switch (action)
             {
-                case "Groom":
-                    if (m_Construction.Snow.HasOrder(id))
-                        Track(m_Construction.Snow.Cycle(id), "Grooming priority changed", id);
-                    break;
                 case "LessonPrice":
                     if (m_Construction.SkiSchool.Has(id))
                         Track(m_Construction.SkiSchool.StepPrice(), "Lesson price changed", id);
@@ -266,7 +262,7 @@ namespace Kestrel
         private Vector3? m_PointAt;
 
         /// <summary>For a visual evidence stage: the first lift being planned, its bottom station so many metres from
-        /// where guests arrive, and the top station's place once that is given too.</summary>
+        /// the place it is best started at, and the top station's place once that is given too.</summary>
         internal void PlanLift(string type, Vector2 bottom, Vector2? top)
         {
             Vector3 origin = ConstructionCommands.WorldOrigin;
@@ -310,7 +306,7 @@ namespace Kestrel
         private void OnCreate()
         {
             m_Terrain = FindEntityByName("Prototype Massif");
-            m_Valley = InternalCalls.Construction_GetBase(out m_Base, out m_AccessRadius);
+            m_Valley = InternalCalls.Construction_GetBase(out m_Base, out m_Stop);
             var focus = m_Valley ? new Vector2(m_Base.X, m_Base.Y + 60) : Vector2.Zero;
             float height = TryTerrainRay(new Vector3(focus.X, GroundTop, focus.Y), s_Down, GroundTop - GroundBottom,
                                          out RaycastHit start) ? start.Position.Y : 150;
@@ -412,10 +408,10 @@ namespace Kestrel
             float top = HudLayout.StripTop, right = HudLayout.StripRight;
             if (shown)
             {
-                float pad = KestrelChrome.HasForm ? 14 : 12, bottom = HudLayout.CornerBand;
+                float pad = KestrelChrome.HasForm ? 18 : 12, rim = KestrelChrome.HasForm ? KestrelChrome.Px(8) : 0, bottom = HudLayout.CornerBand;
                 float left = System.Math.Max(HudLayout.StripRight, HudLayout.RailRight) + KestrelStyle.PanelGap;
                 float width = System.Math.Max(120, System.Math.Min(UiText.Width(m_Status) + 2 * pad, HudLayout.FreeRight - left));
-                float words = UiText.Wrap(m_Status, width - 2 * pad), height = System.Math.Max(KestrelStyle.UndoButton * UiText.Growth, words + 8);
+                float words = UiText.Wrap(m_Status, width - 2 * pad), height = System.Math.Max(KestrelStyle.UndoButton * UiText.Growth, words + 8 + rim);
                 m_Visibility.Place(m_Readout?.Entity, new Vector2(left, -bottom), new Vector2(width, height));
                 m_Visibility.Place(m_Status?.Entity, new Vector2(left + pad, -bottom - 4), new Vector2(width - 2 * pad, height - 8));
                 top = System.Math.Min(top, HudLayout.Canvas.Y - bottom - height);
@@ -478,7 +474,7 @@ namespace Kestrel
             RefreshBuildingsWhenContentChanges(dt);
             m_Construction.Refresh(m_Catalog);
             ToolActiveBeforeInput = IsToolActive;
-            m_NameInputAtStart = m_Trail.WantsKeyboard;
+            m_NameInputAtStart = m_Trail.WantsKeyboard || AmountField.HasKeyboard;
             // An Escape a tool or the piste name field takes is not the pause menu's (#1759).
             if ((ToolActiveBeforeInput || m_NameInputAtStart) && Input.IsKeyJustPressed(KeyCode.Escape))
                 Input.ConsumeKeyPress(KeyCode.Escape);
@@ -779,27 +775,20 @@ namespace Kestrel
                 hit = terrain.Position + worldOrigin;
             hit = m_PointAt ?? hit;
             bool placing = m_Lifts.NeedsBottom;
-            float away = 0;
-            if (m_Valley && (m_Lifts.Bottom ?? hit) is Vector3 start)
-            {
-                float dx = start.X - m_Base.X, dz = start.Z - m_Base.Y;
-                away = (float)System.Math.Sqrt(dx * dx + dz * dz);
-            }
-            bool outside = away > m_AccessRadius;
-            bool served = outside && ALiftStartsWhereGuestsArrive();
+            // Where guests do not come on foot, and no lift yet that brings any up.
+            string note = (m_Lifts.Bottom ?? hit) is Vector3 start ? ValleyWalk.NoGuests(start.X, start.Z) : "";
+            bool nobody = note.Length > 0 && !ALiftStartsWhereGuestsArrive();
             bool shift = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
             string status = m_Lifts.Update(hit, worldOrigin, confirm, shift, m_Request.IsPending, out CommandReceipt? receipt, out string completion);
             m_ClickRefused = !hit.HasValue || m_Lifts.ClickRefused;
-            // A lift away from there is no mistake once another one brings guests up.
-            bool nobody = outside && !served && !placing;
             if (receipt.HasValue)
-                Track(receipt.Value, nobody ? $"{completion}   ·   {LiftTool.ArrivalNote(away)}" : completion);
-            if (outside && placing)
-                return LiftTool.ArrivalLine(away, m_AccessRadius, served);
-            return nobody && !m_Lifts.ClickRefused && (hit.HasValue || m_Lifts.TopIsFixed) ? $"{status}   ·   {LiftTool.ArrivalNote(away)}" : status;
+                Track(receipt.Value, nobody && !placing ? $"{completion}   ·   {note}" : completion);
+            if (nobody && placing)
+                return $"{note}. Start the first lift where they can walk to.";
+            return nobody && !m_Lifts.ClickRefused && (hit.HasValue || m_Lifts.TopIsFixed) ? $"{status}   ·   {note}" : status;
         }
 
-        // Over the place itself while the first lift is planned: the tool's line only says how far away it is.
+        // The bus over the coach stop while the first lift is planned: the tool's line only says how far away it is.
         private void ShowArrival()
         {
             if (!m_Lifts.IsActive)
@@ -810,10 +799,10 @@ namespace Kestrel
                 return;
             }
             Vector3 origin = ConstructionCommands.WorldOrigin;
-            var above = new Vector3(m_Base.X - origin.X, GroundTop, m_Base.Y - origin.Z);
-            if (m_BaseHeight == null && TryTerrainRay(above, s_Down, GroundTop - GroundBottom, out RaycastHit ground))
-                m_BaseHeight = ground.Position.Y + origin.Y;
-            if (m_BaseHeight is float height)
+            var above = new Vector3(m_Stop.X - origin.X, GroundTop, m_Stop.Y - origin.Z);
+            if (m_StopHeight == null && TryTerrainRay(above, s_Down, GroundTop - GroundBottom, out RaycastHit ground))
+                m_StopHeight = ground.Position.Y + origin.Y;
+            if (m_StopHeight is float height)
                 m_Arrival.Show(new Vector3(above.X, height - origin.Y, above.Z));
             else
                 m_Arrival.Hide();

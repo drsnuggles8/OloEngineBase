@@ -39,7 +39,7 @@ pass-owned cache built from the scene's content (issues #1689, #1665;
 | `SnowSettings` | scene activation; editor panel and MCP as the edit buffer of the open scene | scene publication | Authored per scene, stored in the `.olo`. |
 | `SkinDiffusionSettings` | scene activation; panel, MCP, benchmark | scene publication | Authored per scene since #1689's first half (format 50). |
 | `FogSettings` | scene activation; `WeatherSystem` every tick; panel, MCP | scene publication | Authored per scene and driven by a scene component. |
-| `WindSettings` | scene activation; `WeatherSystem` every tick; panel | scene publication | As fog. `WindPaused` stays configuration (the editor's pause toggle). |
+| `WindSettings` | scene activation; `WeatherSystem` every tick; panel | scene publication | As fog. The renderer has no pause of its own for it: the scene stops the clock it is published with. |
 | `SnowAccumulationSettings` | scene activation; `WeatherSystem` every tick; panel | scene publication | As fog. |
 | `SnowEjectaSettings` | scene activation; panel | scene publication | Authored per scene. |
 | `PrecipitationSettings` | scene activation; `WeatherSystem` every tick; panel | scene publication | As fog. |

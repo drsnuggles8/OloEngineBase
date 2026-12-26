@@ -25,7 +25,9 @@
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
+#include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -72,9 +74,9 @@ namespace Kestrel::Tests
             EXPECT_LT(problem->Level, Level::Count);
             if (problem->Level == Level::Expected)
                 return;
-            EXPECT_NE(problem->Helps.IsEmpty(), problem->Outlook.IsEmpty()) << why << " What helps, or else what comes by itself?";
-            const auto advice = problem->Helps.IsEmpty() ? problem->Outlook.ToView() : problem->Helps.ToView();
-            EXPECT_TRUE(advice.ends_with('.')) << advice;
+            EXPECT_FALSE(problem->Helps.IsEmpty() && problem->Outlook.IsEmpty()) << why << " What helps, or else what comes by itself?";
+            for (const auto advice : { problem->Helps.ToView(), problem->Outlook.ToView() })
+                EXPECT_TRUE(advice.empty() || advice.ends_with('.')) << advice;
         }
 
         // Every value of a state: the ones in `works` have no problem, every other one is named.
@@ -131,7 +133,11 @@ namespace Kestrel::Tests
         // with operators from the test fixture.
         void StartWorld(Scene& scene, u64 parcel = kTerrainId)
         {
-            auto& ground = scene.CreateEntityWithUUID(UUID(parcel), "Ground").AddComponent<TerrainComponent>();
+            Entity terrain = scene.CreateEntityWithUUID(UUID(parcel), "Ground");
+            // The valley's coach stop is on it too: guests walk from there (#2209).
+            if (parcel == FirstDescent::kParcel)
+                terrain.GetComponent<TransformComponent>().Translation = glm::vec3(-4'096.0f, 0.0f, -4'096.0f);
+            auto& ground = terrain.AddComponent<TerrainComponent>();
             ground.m_WorldSizeX = ground.m_WorldSizeZ = 8192.0f;
             auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Site").AddComponent<KestrelConstructionComponent>();
             site.Parcel = parcel;
@@ -316,17 +322,25 @@ namespace Kestrel::Tests
         EXPECT_EQ(Problems::Of(P::SweepState::Pending, true, false, true)->Level, Level::Note) << "the crew gets there by itself";
     }
 
+    constexpr CalendarDate kDecember{ 1950, 12, 15, 349, 0 };
+
     TEST(KestrelProblemStates, ARunSaysWhatSnowItNeedsAndWhenItUsuallyOpens)
     {
         WalkThrough<Snow::RunCover>("run cover", { Snow::RunCover::Open }, [](Snow::RunCover cover)
-                                    { return Problems::OfCover(cover, 125, 200, 20, true); });
-        const auto thin = Problems::OfCover(Snow::RunCover::Thin, 125, 200, 20, true);
+                                    { return Problems::OfCover(cover, 125, 200, 20, true, kDecember); });
+        const auto thin = Problems::OfCover(Snow::RunCover::Thin, 125, 200, 20, true, kDecember);
         EXPECT_EQ(thin->Why.ToView(), "It has 12 of 20 cm of packed snow where it is thinnest.");
-        EXPECT_EQ(thin->Helps.ToView(), "It usually opens in about 20 days, or sooner with snow guns.");
-        EXPECT_GT(Problems::OfCover(Snow::RunCover::Thin, 0, 200, 20, true)->Weight, thin->Weight) << "the barest first";
-        EXPECT_EQ(Snow::DescribeOpening(0, true), "It rarely opens this season without snow guns.");
-        EXPECT_EQ(Snow::DescribeOpening(3, true), "It usually opens in a few days, or sooner with snow guns.");
-        EXPECT_EQ(Snow::DescribeOpening(10, true), "It usually opens in about 10 days, or sooner with snow guns.");
+        EXPECT_EQ(thin->Outlook.ToView(), "It usually opens around New Year.");
+        EXPECT_EQ(thin->Helps.ToView(), "Snow guns beside it, once it is cold enough.");
+        EXPECT_GT(Problems::OfCover(Snow::RunCover::Thin, 0, 200, 20, true, kDecember)->Weight, thin->Weight) << "the barest first";
+        EXPECT_EQ(Snow::DescribeOpening(0, kDecember), "It rarely opens this season.");
+        EXPECT_EQ(Snow::DescribeOpening(3, kDecember), "It usually opens in a few days.");
+        EXPECT_EQ(Snow::DescribeOpening(10, kDecember), "It usually opens around Christmas.");
+        // The owner's playtest of 2026-12-25: a message of 1 November and the list of 15 December spoke of the same day, "in
+        // about 60 days" and "in about 20 days".
+        EXPECT_EQ(Snow::DescribeOpening(60, { 1950, 11, 1, 305, 0 }), Snow::DescribeOpening(16, kDecember)) << "the same day, whenever it is said";
+        for (const auto& [days, words] : { std::pair{ 6, "around Christmas" }, { 13, "around New Year" }, { 20, "around New Year" }, { 21, "in early January" }, { 27, "in mid-January" }, { 37, "in late January" }, { 48, "in early February" } })
+            EXPECT_EQ(Snow::DescribeOpening(days, kDecember), std::format("It usually opens {}.", words)) << days << " days after 15 December";
     }
 
     // Planning, 2026-12-25: advice to use snow guns before their research cannot be followed.
@@ -339,10 +353,10 @@ namespace Kestrel::Tests
                 Problems::Of(World::Link::Closed, false, true, guns),
                 Problems::OfWayThere(true, guns),
                 Problems::OfWayHome(World::Link::Closed, true, guns),
-                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 0, guns),
-                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 3, guns),
-                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 10, guns),
-                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 20, guns),
+                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 0, guns, kDecember),
+                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 3, guns, kDecember),
+                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 10, guns, kDecember),
+                Problems::OfCover(Snow::RunCover::Thin, 125, 200, 20, guns, kDecember),
                 Problems::Of(SkiSchool::Status::NoSnow, guns),
             };
             for (const auto& problem : told)
@@ -352,31 +366,32 @@ namespace Kestrel::Tests
                 const std::string_view helps = problem->Helps.ToView();
                 EXPECT_EQ(helps.contains("guns") || helps.contains("Make snow"), guns) << helps;
                 EXPECT_EQ(helps.empty(), !guns) << helps;
-                EXPECT_EQ(problem->Outlook.IsEmpty(), guns) << problem->Outlook.ToView();
+                // When a piste opens by itself is worth knowing with guns, too.
+                EXPECT_TRUE(guns || !problem->Outlook.IsEmpty()) << helps;
                 EXPECT_FALSE(problem->Outlook.ToView().contains("guns") || problem->Outlook.ToView().contains("Make snow")) << problem->Outlook.ToView();
             }
             EXPECT_EQ(Reputation::Describe(Reputation::Cause::BareRuns, guns).Helps.contains("Make snow"), guns);
         }
-        EXPECT_EQ(Snow::DescribeOpening(20, false), "It usually opens in about 20 days.");
-        EXPECT_EQ(Snow::DescribeOpening(0, false), "It rarely opens this season.");
+        EXPECT_EQ(Snow::DescribeOpening(20, kDecember), "It usually opens around New Year.");
+        EXPECT_EQ(Snow::DescribeOpening(0, kDecember), "It rarely opens this season.");
     }
 
     // The owner, 2026-12-24: hungry guests and cold guests are two problems, each told once a day.
     TEST(KestrelProblemStates, HungryAndColdGuestsAreProblemsOfTheirOwnWhenTheyAreMany)
     {
         using enum Reputation::Cause;
-        EXPECT_FALSE(Problems::OfGoneHome(Cold, 19, 350, false)) << "nineteen are not many";
-        EXPECT_FALSE(Problems::OfGoneHome(Hunger, 25, 543, true)) << "with a restaurant a few still miss it";
-        EXPECT_FALSE(Problems::OfGoneHome(Fatigue, 300, 350, false)) << "only these two";
-        const auto hungry = Problems::OfGoneHome(Hunger, 1'330, 1'500, false), cold = Problems::OfGoneHome(Cold, 20, 350, false);
+        EXPECT_FALSE(Problems::OfGoingHome(Cold, 19, 350, false)) << "nineteen are not many";
+        EXPECT_FALSE(Problems::OfGoingHome(Hunger, 25, 543, true)) << "with a restaurant a few still miss it";
+        EXPECT_FALSE(Problems::OfGoingHome(Fatigue, 300, 350, false)) << "only these two";
+        const auto hungry = Problems::OfGoingHome(Hunger, 1'330, 1'500, false), cold = Problems::OfGoingHome(Cold, 20, 350, false);
         ExpectNamed(hungry, "hungry");
         ExpectNamed(cold, "cold");
-        EXPECT_EQ(hungry->What.ToView(), "1,330 guests went home hungry");
-        EXPECT_EQ(cold->What.ToView(), "20 guests went home cold");
+        EXPECT_EQ(hungry->What.ToView(), "1,330 guests go home hungry");
+        EXPECT_EQ(cold->What.ToView(), "20 guests go home cold") << "some of them are still on the mountain";
         EXPECT_EQ(hungry->DailyEvent.ToView(), "Guests go home hungry. Build a hut or restaurant where they pass.");
         EXPECT_EQ(cold->DailyEvent.ToView(), "Guests go home cold. A hut or restaurant on the way warms them up.");
-        EXPECT_TRUE(Problems::OfGoneHome(Hunger, 40, 350, true)->Why.ToView().ends_with("in time.")) << "there is a kitchen, too far or too late";
-        ExpectNamed(Problems::OfGoneHome(Cold, 40, 350, true), "cold beside a kitchen");
+        EXPECT_TRUE(Problems::OfGoingHome(Hunger, 40, 350, true)->Why.ToView().ends_with("in time.")) << "there is a kitchen, too far or too late";
+        ExpectNamed(Problems::OfGoingHome(Cold, 40, 350, true), "cold beside a kitchen");
     }
 
     TEST(KestrelProblemStates, EveryIdleBuildingIsNamed)
@@ -599,12 +614,12 @@ namespace Kestrel::Tests
         const auto up = [&](i32 metres)
         { return N::Point{ base.X, base.Z - metres * 100 }; };
         ApplyNow(scene, N::kEditNode, N::Node{ 10, base, N::NodeKind::LiftStation, tow });
-        ApplyNow(scene, N::kEditNode, N::Node{ 11, up(600), N::NodeKind::LiftStation, tow });
-        ApplyNow(scene, N::kEditNode, N::Node{ 20, up(550), N::NodeKind::LiftStation, upper });
-        ApplyNow(scene, N::kEditNode, N::Node{ 21, up(1'200), N::NodeKind::LiftStation, upper });
+        ApplyNow(scene, N::kEditNode, N::Node{ 11, up(1'250), N::NodeKind::LiftStation, tow });
+        ApplyNow(scene, N::kEditNode, N::Node{ 20, up(1'200), N::NodeKind::LiftStation, upper });
+        ApplyNow(scene, N::kEditNode, N::Node{ 21, up(1'290), N::NodeKind::LiftStation, upper });
         ApplyNow(scene, N::kEditLift, N::Link{ 101, 10, 11, 300, 200, tow });
         ApplyNow(scene, N::kEditLift, N::Link{ 102, 20, 21, 300, 200, upper });
-        EXPECT_NE(FindCause(Problems::About(scene, upper), Cause::NoAccess), nullptr) << "nobody gets to it";
+        EXPECT_NE(FindCause(Problems::About(scene, upper), Cause::NoAccess), nullptr) << "nobody gets to it: more than 15 minutes on foot";
         AddPiste(scene, 201, 11, 20, across);
         const auto stranded = Problems::About(scene, upper);
         EXPECT_EQ(FindCause(stranded, Cause::NoAccess), nullptr) << "the tow and a piste lead there";
@@ -673,8 +688,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(FindCause(Problems::About(scene, tow), Cause::ReturnClosed), nullptr);
     }
 
-    // Two lifts where guests arrive: they go home to the station they came in by, and cannot ski to a closed one.
-    TEST_F(KestrelProblems, HomeIsTheStationGuestsCameInBy)
+    // Two lifts near the coach stop: guests go home from any station they walk to (#2209), and cannot ski to a closed one.
+    TEST_F(KestrelProblems, HomeIsAnyStationGuestsWalkTo)
     {
         Scene& scene = *m_Scene;
         ASSERT_NO_FATAL_FAILURE(StartWorld(scene, FirstDescent::kParcel));
@@ -693,8 +708,9 @@ namespace Kestrel::Tests
         RunUntil(scene, At(9));
         for (const u64 thing : { first, second, run })
             ApplyNow(scene, C::kOpen, C::ObjectCommand{ thing });
-        for (const u64 thing : { first, second, run })
-            EXPECT_NE(FindCause(Problems::About(scene, thing), Cause::NoReturn), nullptr) << thing << ": it ends at another lift's station";
+        for (const u64 thing : { first, run })
+            EXPECT_EQ(FindCause(Problems::About(scene, thing), Cause::NoReturn), nullptr) << thing << ": the other lift's station is as near to the coach";
+        EXPECT_NE(FindCause(Problems::About(scene, second), Cause::NoReturn), nullptr) << "nothing leads down from its top";
 
         // On by that lift and down again to the first station: a round.
         const u64 back = Place(scene, C::Kind::Trail, "kestrel.work.trail", 125.0f);
@@ -711,11 +727,134 @@ namespace Kestrel::Tests
         ApplyNow(scene, C::kSetClosures, C::ClosuresCommand{ second, C::Weather });
         for (const u64 thing : { first, run })
             EXPECT_NE(FindCause(Problems::About(scene, thing), Cause::ReturnClosed), nullptr) << thing;
-        EXPECT_NE(FindCause(Problems::About(scene, back), Cause::NoAccess), nullptr);
+        EXPECT_TRUE(FindCause(Problems::About(scene, second), Cause::ClosedForNow)) << "the lift says it for the piste beside it";
+        EXPECT_EQ(FindCause(Problems::About(scene, back), Cause::NoReturn), nullptr) << "the piste itself leads home";
         // Closed for the night as the player set it: nothing is missing.
         ApplyNow(scene, C::kSetClosures, C::ClosuresCommand{ second, C::Daily });
         for (const u64 thing : { first, run, back })
             EXPECT_FALSE(FindCause(Problems::About(scene, thing), Cause::ReturnClosed) || FindCause(Problems::About(scene, thing), Cause::NoAccess)) << thing;
+    }
+
+    // A round that is built and open serves nobody while a lift on it stands still or the patrol holds a piste on it.
+    TEST_F(KestrelProblems, APisteSaysWhenTheRoundItIsOnDoesNotWorkNow)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene, FirstDescent::kParcel));
+        const u64 first = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 50.0f), second = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 100.0f), third = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 250.0f);
+        const auto base = FirstDescent::kBase;
+        ApplyNow(scene, N::kEditNode, N::Node{ 10, base, N::NodeKind::LiftStation, first });
+        ApplyNow(scene, N::kEditNode, N::Node{ 11, { base.X, base.Z - 60'000 }, N::NodeKind::LiftStation, first });
+        ApplyNow(scene, N::kEditNode, N::Node{ 30, { base.X + 3'000, base.Z }, N::NodeKind::LiftStation, second });
+        ApplyNow(scene, N::kEditNode, N::Node{ 31, { base.X + 3'000, base.Z - 60'000 }, N::NodeKind::LiftStation, second });
+        ApplyNow(scene, N::kEditNode, N::Node{ 50, { base.X - 3'000, base.Z }, N::NodeKind::LiftStation, third });
+        ApplyNow(scene, N::kEditNode, N::Node{ 51, { base.X - 3'000, base.Z - 60'000 }, N::NodeKind::LiftStation, third });
+        ApplyNow(scene, N::kEditLift, N::Link{ 101, 10, 11, 300, 200, first });
+        ApplyNow(scene, N::kEditLift, N::Link{ 102, 30, 31, 300, 200, second });
+        ApplyNow(scene, N::kEditLift, N::Link{ 103, 50, 51, 300, 200, third });
+        for (const u64 lift : { first, second, third })
+            ApplyNow(scene, C::kTest, C::ObjectCommand{ lift });
+        RunUntil(scene, At(9));
+        const auto piste = [&](f32 x, N::Id id, N::Id from, N::Id to)
+        {
+            const u64 record = Place(scene, C::Kind::Trail, "kestrel.work.trail", x);
+            AddPiste(scene, id, from, to, record);
+            ApplyNow(scene, C::kOpen, C::ObjectCommand{ record });
+            return record;
+        };
+        for (const u64 lift : { first, second, third })
+            ApplyNow(scene, C::kOpen, C::ObjectCommand{ lift });
+        const u64 run = piste(125.0f, 201, 11, 30), back = piste(150.0f, 202, 31, 10);
+        const auto operate = [&](N::Id line, u64 record)
+        { ApplyNow(scene, L::kRegisterCommand, L::RegisterLiftCommand{ line, ContentRef::FromId("kestrel.lift.t_bar"), record, 600, 0 }); };
+        // `why` is empty for a piste that guests can take now.
+        const auto expect = [&](u64 thing, Cause cause, std::string_view why)
+        {
+            SCOPED_TRACE(why);
+            const auto about = Problems::About(scene, thing);
+            for (const Cause missing : { Cause::NoAccess, Cause::NoReturn, Cause::ReturnClosed, Cause::LiftStopped, Cause::SweepPending, Cause::WayHeld })
+            {
+                const auto* said = FindCause(about, missing);
+                ASSERT_EQ(said != nullptr, !why.empty() && missing == cause) << static_cast<u32>(missing);
+                if (said)
+                {
+                    EXPECT_EQ(said->Why.ToView(), why);
+                }
+            }
+        };
+
+        // The first lift runs, the second one has nobody and nothing to run it.
+        operate(101, first);
+        ASSERT_EQ(L::StatusOf(scene, *L::FindLift(*L::Find(scene), 101)).Cause, L::StopCause::None);
+        expect(run, Cause::LiftStopped, ""); // down to the next lift's station, from where guests walk home (#2209)
+        expect(back, Cause::LiftStopped, "Its lift does not run.");
+        EXPECT_EQ(FindCause(Problems::Collect(scene), Cause::LiftStopped), nullptr) << "the lift itself is in the list";
+
+        // The second lift's own piste, and a round by the first lift alone that takes in the same piste.
+        const u64 direct = piste(175.0f, 203, 31, 30);
+        expect(direct, Cause::LiftStopped, "Its lift does not run.");
+        const u64 across = piste(200.0f, 204, 11, 31), home = piste(225.0f, 205, 30, 10);
+        for (const u64 thing : { run, back, direct, across, home })
+            expect(thing, Cause::LiftStopped, "");
+
+        // Swept itself, and only to be reached over one that is not.
+        ApplyNow(scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 1, 0, static_cast<u32>(P::SweepPolicy::Automatic), 0 });
+        RunUntil(scene, At(9, 1));
+        auto& patrol = *P::Find(scene);
+        ASSERT_TRUE(patrol.Started);
+        const auto sweep = [&](N::Id waits)
+        {
+            for (auto& swept : patrol.Runs)
+                swept.State = swept.Segment == waits ? P::SweepState::Pending : P::SweepState::Swept;
+        };
+        sweep(204);
+        ASSERT_TRUE(P::HoldsRun(patrol, 204));
+        expect(across, Cause::SweepPending, P::Describe(P::SweepState::Pending, true));
+        for (const u64 thing : { direct, back })
+            expect(thing, Cause::WayHeld, "A piste on the way waits for the patrol's sweep.");
+        for (const u64 thing : { run, home })
+            expect(thing, Cause::WayHeld, "");
+        // With the second lift running there is another way up there.
+        operate(102, second);
+        for (const u64 thing : { run, back, direct, home })
+            expect(thing, Cause::WayHeld, "");
+        sweep(0);
+        for (const u64 thing : { run, back, direct, across, home })
+            expect(thing, Cause::WayHeld, "");
+
+        // The third lift stands still. Its piste is cut off with it, until a round over the two that run takes it in.
+        ApplyNow(scene, C::kClose, C::ObjectCommand{ across });
+        const u64 own = piste(275.0f, 206, 51, 50);
+        RunUntil(scene, At(9, 2)); // the patrol takes note of it
+        sweep(0);
+        expect(own, Cause::LiftStopped, "Its lift does not run.");
+        (void)piste(300.0f, 207, 31, 51);
+        (void)piste(325.0f, 208, 50, 10);
+        RunUntil(scene, At(9, 3));
+        sweep(0);
+        expect(own, Cause::LiftStopped, "");
+    }
+
+    // Without snow and out of reach it says both: snow alone brings nobody there.
+    TEST_F(KestrelProblems, APisteWithoutSnowSaysThatNobodyGetsToIt)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene, FirstDescent::kParcel));
+        const u64 lift = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 50.0f), run = Place(scene, C::Kind::Trail, "kestrel.work.trail", 75.0f);
+        const auto base = FirstDescent::kBase;
+        ApplyNow(scene, N::kEditNode, N::Node{ 20, { base.X, base.Z - 120'000 }, N::NodeKind::LiftStation, lift });
+        ApplyNow(scene, N::kEditNode, N::Node{ 21, { base.X, base.Z - 129'000 }, N::NodeKind::LiftStation, lift });
+        ApplyNow(scene, N::kEditLift, N::Link{ 101, 20, 21, 300, 200, lift });
+        AddPiste(scene, 201, 21, 20, run);
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ run });
+        const auto& record = *std::ranges::find(C::Find(scene)->Records, run, &C::Record::Id);
+        Simulation::WorldEntity(scene).AddOrReplaceComponent<KestrelSnowpackComponent>().Mountain.Operations.Add(
+            { .Id = run, .Asset = record.Asset, .Kind = Snow::Service::Piste, .Cover = Snow::RunCover::Thin, .SnowMm = 50 });
+        const auto about = Problems::About(scene, run);
+        ASSERT_FALSE(about.IsEmpty());
+        EXPECT_EQ(about[0].Cause, Cause::NoSnow) << "the snow first";
+        const auto* reach = FindCause(about, Cause::NoAccess);
+        ASSERT_NE(reach, nullptr);
+        EXPECT_EQ(reach->Level, Level::Expected) << "said at the piste: the list has its snow";
     }
 
     // A descent of two pistes: the lower one says that the upper one is closed.

@@ -149,6 +149,9 @@ namespace Kestrel::LiftVisuals
 
         OloEngine::RopePath Rope;
         LiftLine::Layout Layout;
+        // What the drawn rope hangs from: Layout with the first and last support at
+        // their station's guide wheels, up to which the rope runs level from the wheel.
+        LiftLine::Layout Hung;
         Lifts::Machine Machine;
         Lifts::Status Status;
         u64 Fingerprint = 0;
@@ -169,6 +172,12 @@ namespace Kestrel::LiftVisuals
         f64 Started = -1.0;
         OloEngine::TArray<glm::mat4> Grips;
         OloEngine::TArray<f32> HeldRoll;
+        // How far the cable hangs aside in the wind, metres to the uphill rope's
+        // side per metre of sag, by the support its span ends at. The span's
+        // chairs hang from the same place. Nothing moves at the towers
+        // and between a station's wheel and its guide wheels.
+        OloEngine::TArray<f32> Sway;
+        OloEngine::TArray<f32> HeldSway;
         std::unordered_map<u64, Boarding> Delayed; // only when FIFO order obscures a projected pass
         OloEngine::TArray<f64> Arcs;
         OloEngine::TArray<f32> Ground;       // under the rope going up
@@ -189,6 +198,9 @@ namespace Kestrel::LiftVisuals
         OloEngine::TArray<f32> Loaded;                      // per grip: 0 an empty chair, 1 with somebody in it
         f64 LastBoarded = 1.0e9;                            // drive seconds since a carrier passed the wheel for somebody
         OloEngine::TArray<u64> Owners;
+        // Owners[0, Cables): the cable round the wheels, then span by span. One
+        // piece in all on a line whose cable does not sway.
+        i32 Cables = 0;
         u64 Moving = 0;
         i32 FirstCarrier = 0;
         std::array<u64, 2> Drawn{}; // a T-bar's cable and its T, at the same slots as Moving
@@ -234,6 +246,9 @@ namespace Kestrel::LiftVisuals
     // The same CPU path is used by the headless contract tests. loadModels
     // controls only asset and GPU access, never the pose or simulation.
     void Present(OloEngine::Scene& scene, World& world, f64 displayed, bool loadModels);
+    // The cable's chords (RopePath::Strands) by the piece they are drawn in,
+    // Line::Cables of them.
+    [[nodiscard]] OloEngine::TArray<OloEngine::TArray<OloEngine::InstanceData>> CablePieces(const Line& line);
     [[nodiscard]] Attention AttentionOf(const Line& line);
     // The construction record of the lift whose symbol is drawn at a pixel of the view, or 0.
     [[nodiscard]] u64 SymbolAt(const World& world, glm::vec2 pixel);

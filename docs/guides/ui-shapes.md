@@ -153,7 +153,8 @@ artwork. The atlas contains `lift`, `piste`, `building`, `slope`, `runs`, `depth
 `save`, `load`, `left`, `right`, `down`, `star`, `figure`, `coin`, `clear`, `cloudy`,
 `rain`, `fog`, `storm`, `chair`, `tbar`, `rope`, `undo`, `redo`, `resort`, and the patterns of a
 [terrain data overlay](terrain-data-overlay.md) for its legend: `diagonal`, `antidiagonal`,
-`crosshatch`, `dots`, `horizontal` and `vertical`. An unknown name falls back to the image's ordinary texture or colour.
+`crosshatch`, `dots`, `horizontal` and `vertical`; then `bell`, `cross`, `flag`, `money`, `groom`, `pencil`, `eye` and
+`advance`. An unknown name falls back to the image's ordinary texture or colour.
 The build embeds the sheet's absolute M and L paths. Renderer startup creates a
 signed distance atlas from the round strokes. Cooked games need no loose SVG.
 

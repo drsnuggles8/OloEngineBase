@@ -18,9 +18,11 @@
 #include "OloEngine/Scene/Streaming/StreamingSettings.h"
 #include "OloEngine/Scene/SceneViewDriver.h"
 #include "OloEngine/Scene/WorldOriginSettings.h"
+#include "OloEngine/Scene/ScenePresentationOverride.h"
 #include "OloEngine/Scene/SceneLightmap.h"
 #include "OloEngine/Scene/SpatialAcceleration.h"
 #include "OloEngine/Dialogue/DialogueVariables.h"
+#include "OloEngine/Wind/WindField.h"
 #include "OloEngine/Navigation/NavMesh.h"
 #include "OloEngine/Navigation/NavMeshQuery.h"
 #include "OloEngine/Navigation/CrowdManager.h"
@@ -491,6 +493,15 @@ namespace OloEngine
             return m_UIOverlay;
         }
 
+        // Draw the running scene as `presentation` says until this is called again with nothing
+        // (ScenePresentationOverride.h). For OnUpdateRuntime and OnUpdateRuntimeFixed. False,
+        // changing nothing, for one that cannot be drawn.
+        bool SetPresentationOverride(std::optional<ScenePresentationOverride> presentation);
+        [[nodiscard]] const ScenePresentationOverride* GetPresentationOverride() const
+        {
+            return m_PresentationOverride ? &*m_PresentationOverride : nullptr;
+        }
+
         [[nodiscard]] Entity DuplicateEntity(Entity entity);
 
         [[nodiscard("Store this!")]] Entity FindEntityByName(std::string_view name);
@@ -881,6 +892,10 @@ namespace OloEngine
             /// primary view: the one whose camera anchors the frame's render
             /// origin and the camera-following simulation windows.
             bool BeforeMainView = false;
+            /// The frustum the sun's shadow cascades are fitted to, when it is not
+            /// the view's own: a picture's tile fits them to the whole picture, so
+            /// every tile draws the same shadows and no edge steps at a seam.
+            std::optional<glm::mat4> ShadowFitProjection;
         };
         void RequestAdditionalView(const SceneViewRequest& request);
         [[nodiscard]] u32 GetPendingAdditionalViewCount() const
@@ -1083,6 +1098,17 @@ namespace OloEngine
         [[nodiscard]] WindSettings& GetWindSettings()
         {
             return m_WindSettings;
+        }
+        /// The wind the scene is drawn with, for anything that sways beside the
+        /// trees and the snow (issue #2094): the one snapshot of the displayed
+        /// frame, already this frame's in a game module's frame presentation.
+        /// An edit of GetWindSettings() during a frame reaches every reader with
+        /// the next one. A scene that has drawn nothing yet answers with its
+        /// settings. Presentation only: a simulation reads GetWindSettings()
+        /// with GetSimulationTime().
+        [[nodiscard]] WindField GetWindField() const
+        {
+            return m_FrameWind ? *m_FrameWind : WindField::From(m_WindSettings, m_AnimationClock);
         }
 
         void SetSnowAccumulationSettings(const SnowAccumulationSettings& settings)
@@ -1722,6 +1748,19 @@ namespace OloEngine
         void SimulateRuntimeStep(Timestep ts);
         void RenderRuntime(Timestep ts);
 
+        // Step the animation clock and publish the wind for the frame about to
+        // be displayed (issue #2094). Every OnUpdate* calls it before the
+        // frame's first reader: GPU emitters simulate, a game module presents
+        // and foliage is queued for ray tracing before the frame is rendered.
+        // `eye` is the camera, for the turbulence volume. Nothing happens in a
+        // frame that draws no 3D: its GPU emitters keep the last drawn wind.
+        // The eye the next OnUpdateRuntime draws from: a presentation override's camera, else the
+        // primary one. Nothing without either: that frame draws nothing.
+        [[nodiscard]] std::optional<glm::vec3> DisplayedEye() const;
+        void BeginDisplayedFrame(const glm::vec3& eye);
+        void StepDisplayedInstant(const glm::vec3& eye);
+        [[nodiscard]] glm::vec3 PrimaryCameraPosition() const; // world space; the origin without a camera
+
         // ── Render interpolation snapshots (issue #502) ─────────────────────
         // A per-entity local-transform pose captured at a fixed-tick boundary.
         // Deliberately NOT named *Component so it never gets swept into the
@@ -1895,6 +1934,7 @@ namespace OloEngine
         u32 m_ViewportHeight = 0;
         glm::vec2 m_ViewportOffset{ 0.0f, 0.0f };
         UIOverlayFn m_UIOverlay = nullptr;
+        std::optional<ScenePresentationOverride> m_PresentationOverride;
         glm::mat4 m_CameraViewProjection{ 1.0f }; // Cached for UI world-anchor projection
         struct RuntimeCameraView
         {
@@ -1985,10 +2025,14 @@ namespace OloEngine
         // does not read the first view's "now" as its "previous".
         f32 m_FramePrevAnimationTime = -1.0f;
         TArray<SceneViewRequest> m_AdditionalViewRequests; // see RequestAdditionalView
+        std::optional<glm::mat4> m_ShadowFitProjection;    // the drawing additional view's, see SceneViewRequest
         // Animation clock for water/foliage/wind. NOT the wall clock: it stops
         // while the scene is paused. See ProcessScene3DSharedLogic.
         f32 m_AnimationClock = 0.0f;
         f32 m_AnimationClockWall = -1.0f;       // last wall-clock sample, -1 = unseeded
+        bool m_DisplayedInstantStepped = false; // stepped for a frame that is not rendered yet
+        std::optional<WindField> m_FrameWind;   // see GetWindField
+        WindSettings m_PublishedWindSettings;   // m_WindSettings as the renderer last took them
         bool m_PreviousMouseButtonDown = false; // Track mouse state for UI input
         // See SetPaused: a resume holds the buttons until a step has run and the mouse has been
         // up; the two may come in either order.

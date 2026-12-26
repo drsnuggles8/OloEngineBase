@@ -35,7 +35,9 @@ namespace Kestrel::LookAhead
         Unknown, // before anyone looked (a loaded save): GuestCrowd's rule decides
         Run,     // skiing: it goes on without stopping
         Lift,    // off a lift, at its top
-        Other,   // out of a building, turned away by a lift, or just arrived
+        Other,   // from a lesson, turned away by a lift, or just arrived
+        Stood,   // from its own place at the node, where it stood about (#2293)
+        Walked,  // on foot to its own place by the station (#2209) or back from a hut, in the picture all the way
     };
 
     // The trail tool lays runs a metre long, before a station and after it, and the clock gives each a
@@ -65,6 +67,8 @@ namespace Kestrel::LookAhead
         u64 From = 0;
         u64 Until = 0;
         OloEngine::TArray<Act> Acts;
+        // Coaches of runs in flight or entering within the look-ahead window.
+        OloEngine::TArray<Guests::CoachRun> Coaches;
         // Who joins which lift's queue, in the order they join.
         std::unordered_map<u64, OloEngine::TArray<LiftBoarding::Joiner>> Joining;
 
@@ -86,6 +90,7 @@ namespace Kestrel::LookAhead
             u64 Epoch = 0;
             u64 Guests = 0;
             u64 Lifts = 0;
+            bool Valley = false; // its ground can be read a moment after a load
             [[nodiscard]] bool operator==(const Key&) const = default;
         };
         Key Seen;

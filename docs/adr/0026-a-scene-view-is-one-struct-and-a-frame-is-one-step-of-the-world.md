@@ -152,7 +152,8 @@ served whichever view happened to render first.
   writes the main view's path and post-process stack; another view keeps what its owner gave it. The
   world's settings (fog, snow, wind, precipitation, skin diffusion) are shared by every view.
 - **No editor surface.** Nothing in the editor creates a second view. The API is
-  `Renderer3D::CreateView` and `Scene::RequestAdditionalView`.
+  `Renderer3D::CreateView` and `Scene::RequestAdditionalView`. `ScenePictureCapture` uses it for pictures
+  larger than the window (#2183).
 
 ## 7. Tests that pin it
 

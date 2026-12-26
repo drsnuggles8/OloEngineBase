@@ -55,6 +55,7 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/gltf-material-extensions.md](guides/gltf-material-extensions.md) — what the glTF transmission / IOR / volume extensions import and render, and where that stops.
 - [guides/skin-material-profiles.md](guides/skin-material-profiles.md) — what a `.oloskin` profile holds, in which units and colour space, how a skin material names one, and how to look at the four outputs a skin surface exposes.
 - [guides/foliage-leaf-material.md](guides/foliage-leaf-material.md) — the vegetation material: which fields a foliage layer's leaf material has, why its transmission is split into a shadowed direct half and an environment half, what the distant impostor keeps and what it loses, and how to look at the transmission term on its own.
+- [guides/wind-field.md](guides/wind-field.md) — the one wind trees, particles and game code read: the formula, its clock, the on-demand turbulence volume, and where far trees stop.
 - [guides/foliage-hierarchical-wind.md](guides/foliage-hierarchical-wind.md) — authoring grass and woody plants with stiffness, branch and leaf-flutter wind weights, and what zero weights keep from the legacy sway.
 - [guides/cached-shadow-cascades.md](guides/cached-shadow-cascades.md) — the directional cascades' static cache: which casters are static, what redraws a static layer, the stable matrices it needs, its memory, and the levers that A/B it.
 - [guides/foliage-tree-kinds-and-levels.md](guides/foliage-tree-kinds-and-levels.md) — several kinds of tree in one foliage layer, chosen by the distance to the forest's edge, and the middle mesh between the near mesh and the far picture.
@@ -95,6 +96,7 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/command-traces.md](guides/command-traces.md) — record a game module's commands as a versioned trace and replay it to the same digests at the same simulated instants, in the editor, the console or OloServer (#1849).
 - [guides/playtest-feedback.md](guides/playtest-feedback.md) — use the KESTREL feedback form and verify delivery against the private local HTTPS fixture (#1852).
 - [guides/strategy-build-tools.md](guides/strategy-build-tools.md) — KESTREL controls and the strategy camera and build command APIs for new tools.
+- [guides/kestrel-picture-mode.md](guides/kestrel-picture-mode.md) — KESTREL's picture mode (#2183): the player's controls, the engine's presentation override, offscreen pictures at two and four times the screen, and the shared camera flight.
 - [guides/kestrel-game-ui.md](guides/kestrel-game-ui.md) — KESTREL HUD, lift info panel, notification feed, build menu and map overlays: the read-only state seam they read and where the style lives.
 - [guides/procedural-terrain.md](guides/procedural-terrain.md) — procedural terrain generation.
 - [guides/terrain-at-scale.md](guides/terrain-at-scale.md) — resident gameplay heights, grading, strategy-camera LOD and streamed horizons.

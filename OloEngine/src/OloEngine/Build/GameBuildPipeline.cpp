@@ -861,14 +861,19 @@ namespace OloEngine
         for (const auto& sceneFile : sceneFiles)
             readScalars(sceneFile, "scene", consider);
 
-        // A JSON file the module opens names what it opens next: its content follows it,
-        // through as many files as there are.
+        // A JSON or YAML file the module opens names what it opens next: its content follows
+        // it, through as many files as there are.
+        const auto isDocument = [](const std::filesystem::path& path)
+        {
+            const auto extension = path.extension();
+            return extension == ".json" || extension == ".yaml" || extension == ".yml";
+        };
         std::unordered_set<std::string> followed;
         std::vector<std::string> documents(moduleContent.begin(), moduleContent.end());
         for (sizet i = 0; i < documents.size(); ++i)
         {
             const std::filesystem::path stored = std::filesystem::path(documents[i]).lexically_normal();
-            if (stored.extension() != ".json" || !followed.insert(stored.generic_string()).second)
+            if (!isDocument(stored) || !followed.insert(stored.generic_string()).second)
                 continue;
             const auto relative = StartsWithComponents(stored, assetDirectoryName) ? stored : assetDirectoryName / stored;
             std::error_code ec;
@@ -877,7 +882,7 @@ namespace OloEngine
             readScalars(projectDir / relative, "module's file", [&](const std::string& scalar, const std::string& name)
                         {
                             consider(scalar, name);
-                            if (scalar.ends_with(".json"))
+                            if (isDocument(scalar))
                                 documents.push_back(scalar);
                             // A file it names and nobody has would be missed only in the game.
                             // consider() reports the two rooted spellings itself.

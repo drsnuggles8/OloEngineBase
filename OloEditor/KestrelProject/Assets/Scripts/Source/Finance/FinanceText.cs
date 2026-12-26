@@ -128,17 +128,20 @@ namespace Kestrel
 
         /// <summary>Who considered a visit today and what decided it (G-03: staying at home is always an option).
         /// <paramref name="asked"/> is the day pass price they were asked and <paramref name="usual"/> the one the
-        /// region is used to; the price is no reason when either is unknown.</summary>
-        public static string Demand(DemandViewSnapshot? demand, long? asked, long? usual)
+        /// region is used to; the price is no reason when either is unknown. <paramref name="nobodyReaches"/>:
+        /// no open lift can be reached from the coach stop, which decides it whatever else speaks for a visit.</summary>
+        public static string Demand(DemandViewSnapshot? demand, long? asked, long? usual, bool nobodyReaches = false)
         {
             if (!(demand is DemandViewSnapshot d) || !d.Present)
                 return "Demand is unavailable: this world has no resort economy.";
             if (d.SeasonBasisPoints == 0)
                 return "It is not ski season. Nobody considers a visit until the season opens.";
             string count = d.CandidatesToday == 0
-                ? "Nobody has decided about today yet. People set out in the first three hours after the lifts open."
+                ? "Nobody has decided about today yet. People set out in the morning, until three hours after the lifts open."
                 : $"Today {HudFormat.Number((long)d.CandidatesToday)} considered a visit: {HudFormat.Number((long)d.VisitingToday)} came, " +
                   $"{HudFormat.Number((long)d.ChoseNotToVisitToday)} stayed at home.";
+            if (nobodyReaches)
+                return $"{count}\nNo open lift can be reached from the coach stop, so nobody {(d.VisitingToday > 0 ? "else " : "")}comes. Start a lift near the stop.";
             var draws = new List<string>();
             var deters = new List<string>();
             void Weigh(long points, string good, string bad)
@@ -170,6 +173,20 @@ namespace Kestrel
                 : pass.EffectivePrice > pass.ReferencePrice ? $"Above the usual {Money(pass.ReferencePrice)}: fewer buy"
                 : $"Below the usual {Money(pass.ReferencePrice)}: more buy";
             return $"{usual}\nSold today {HudFormat.Number((long)pass.SoldToday)}, {Money(pass.RevenueToday)}";
+        }
+
+        /// <summary>Word of mouth in one sentence (#2293): how many of the region think of coming, whether
+        /// that rises or falls since the last day with guests, and what most of them complained about.
+        /// <paramref name="told"/> is how many guests that day had: before the first there is no direction.</summary>
+        public static string WordOfMouth(uint known, int change, ulong told, GuestComplaint complaint, ulong complained)
+        {
+            string share = $"{(known + 50) / 100} % of the region think of coming";
+            if (told == 0)
+                return $"Word of mouth: {share}. Content guests bring more.";
+            string way = change > 0 ? "is rising" : change < 0 ? "is falling" : "holds";
+            // Named when it is why the word is not better: a quarter of the guests at least.
+            string why = complained * 4 >= told && Complaint(complaint) is string cause ? $" The last guests complained most about {cause}." : "";
+            return $"Word of mouth {way}: {share}.{why}";
         }
 
         public static readonly string[] DayColumns = { "Day", "Came", "At home", "Day pass", "Income", "Costs", "Result", "Mood and news" };
@@ -213,6 +230,17 @@ namespace Kestrel
                     return mood == null ? rest ?? "No guests" : rest == null ? mood : $"{mood}  {rest}";
             }
         }
+
+        /// <summary>Beside the funds (#2288): the Result of the table's row "Today", with its sign.</summary>
+        public static string Trend(BusinessDay today)
+        {
+            string result = Money(today.Result);
+            return result.TrimStart('-') == "0" ? "0 today" : $"{(today.Result > 0 ? "+" : "")}{result} today";
+        }
+
+        /// <summary>What makes it up, while the pointer is on the funds.</summary>
+        public static string TrendDetail(BusinessDay today) =>
+            $"Today so far   {Trend(today).Replace(" today", "")}\nIncome {Money(today.Income)}   Costs {Money(today.Costs)}\nWithout what you pay for building and loans. More in Finance.";
 
         // "Sat 14 Jan": the year is the panel's.
         private static string ShortDay(ResortDate date)

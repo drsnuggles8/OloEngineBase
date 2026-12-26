@@ -265,12 +265,27 @@ CLIPS = (
 
 def finish(x: np.ndarray) -> np.ndarray:
     """No DC, TARGET_DB loud, and peaks rounded off (not cut) under PEAK_LIMIT_DB."""
-    x = unit(x - np.mean(x)) * 10 ** (TARGET_DB / 20)
+    x = unit(x - np.mean(x))
+    target = 10 ** (TARGET_DB / 20)
+    gain = target
+    # Rounding the peaks off takes loudness away, so the gain is raised until the result has it.
+    for _ in range(100):
+        out = rounded(x * gain)
+        level = float(np.sqrt(np.mean(out * out)))
+        if abs(level / target - 1) < 1e-5:
+            return out
+        gain *= target / level
+    raise ValueError(f"{TARGET_DB} dB RMS cannot be reached with peaks under {PEAK_LIMIT_DB} dB")
+
+
+def rounded(x: np.ndarray) -> np.ndarray:
+    """Peaks above a knee bent under PEAK_LIMIT_DB; everything below the knee unchanged."""
     limit = 10 ** (PEAK_LIMIT_DB / 20)
     knee = 0.6 * limit
     over = np.abs(x) > knee
-    x[over] = np.sign(x[over]) * (knee + (limit - knee) * np.tanh((np.abs(x[over]) - knee) / (limit - knee)))
-    return x
+    out = x.copy()
+    out[over] = np.sign(x[over]) * (knee + (limit - knee) * np.tanh((np.abs(x[over]) - knee) / (limit - knee)))
+    return out
 
 
 def decibels(value: float) -> float:
