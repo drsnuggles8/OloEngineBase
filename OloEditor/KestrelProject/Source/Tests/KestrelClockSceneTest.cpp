@@ -639,10 +639,12 @@ namespace Kestrel::Tests
                 Kestrel::SetWallClockForTesting([]
                                                 {
                                                     static u64 now = 0;
-                                                    return now += 1000;
-                                                });
+                                                    return now += 1000; });
             }
-            ~FastWallClock() { Kestrel::SetWallClockForTesting(nullptr); }
+            ~FastWallClock()
+            {
+                Kestrel::SetWallClockForTesting(nullptr);
+            }
         };
         u64 before = clock.State.Now;
         {
