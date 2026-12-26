@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Rebuild KESTREL's slice-valley terrain from its recipe: fetch the raw GLO-30 tile and check its
-SHA-256, then let the engine crop it and import the crop into the terrain height map.
+"""Rebuild the ground KESTREL is played on from its recipe: fetch the raw GLO-30 tile and check its
+SHA-256, then let the engine crop it and import the crop into the terrain height map. What is only
+drawn, the mountains around included, comes from build_form.py.
 
     python tools/kestrel-terrain/build_terrain.py                # fetch, crop, import, check
     python tools/kestrel-terrain/build_terrain.py --crop-only    # fetch and crop only
@@ -29,7 +30,7 @@ RECIPE = REPO / "OloEditor/KestrelProject/Assets/Terrain/SliceValley/SliceValley
 START_SCENE = REPO / "OloEditor/KestrelProject/Assets/Scenes/KestrelStart.olo"
 DEFAULT_TESTS = REPO / "build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe"
 CROP_TEST = "KestrelSliceTerrain.CropsTheSourceTile"
-HORIZON_TEST = "KestrelSliceTerrain.ImportsTheHorizonFromBothSources"
+HORIZON_TEST = "KestrelSliceTerrain.TheHorizonStandsWhereGlo30HasIt"
 EXPORT_TEST = "KestrelSliceTerrain.ExportsTheHeightmapFromTheCommittedCrop"
 CHECK_TESTS = "KestrelSliceTerrain.*"
 # What --check establishes: each must run and pass, not just some test of the suite (an older

@@ -313,6 +313,11 @@ void main()
 #type fragment
 #version 460 core
 
+// OpenGL without its descriptor heap: 32 textures are all a fragment stage gets, and this one
+// reads 32 only because the shadows are compared from the raw arrays (issue #2173).
+#if !defined(OLO_VULKAN) && !defined(OLO_BINDLESS)
+#define OLO_SHADOW_COMPARE_FROM_RAW
+#endif
 #include "include/PBRCommon.glsl"
 #include "include/AtmosphereShading.glsl"
 // The shared camera block (include/CameraCommon.glsl), identical in every
@@ -378,11 +383,14 @@ layout(binding = 30) uniform sampler2D u_SnowDepthMapFS;
 #ifdef OLO_BINDLESS
 #define u_ShadowMapCSM OLO_HEAP_TEX_2D_ARRAY_SHADOW(8)  // TEX_SHADOW
 #define u_ShadowAtlas OLO_HEAP_TEX_2D_ARRAY_SHADOW(13)  // TEX_SHADOW_ATLAS
+#elif defined(OLO_SHADOW_COMPARE_FROM_RAW)
+#define u_ShadowMapCSM u_ShadowMapCSMRaw
+#define u_ShadowAtlas u_ShadowAtlasRaw
 #else
 layout(binding = 8) uniform sampler2DArrayShadow u_ShadowMapCSM;
 layout(binding = 13) uniform sampler2DArrayShadow u_ShadowAtlas;
 #endif
-// Comparison-OFF raw-depth views of the textures above for the PCSS blocker search.
+// Comparison-OFF raw-depth views of the same textures for the PCSS blocker search.
 #ifdef OLO_BINDLESS
 #define u_ShadowMapCSMRaw OLO_HEAP_TEX_2D_ARRAY(33)  // TEX_SHADOW_CSM_RAW
 #define u_ShadowAtlasRaw OLO_HEAP_TEX_2D_ARRAY(34)  // TEX_SHADOW_ATLAS_RAW
@@ -428,6 +436,10 @@ layout(binding = 12) uniform sampler2D u_BRDFLutMap;
 #define u_TerrainARMArray OLO_HEAP_TEX_2D_ARRAY(27)  // TEX_TERRAIN_ARM_ARRAY
 #define u_TerrainSplatmap1 OLO_HEAP_TEX_2D(28)  // Layers 4-7 weights — TEX_TERRAIN_SPLATMAP_1
 #define u_TerrainMacroMap OLO_HEAP_TEX_2D(0)  // TEX_DIFFUSE, see below
+#define u_TerrainSharesMap OLO_HEAP_TEX_2D(1)  // TEX_SPECULAR, see below
+#define u_TerrainReliefMap OLO_HEAP_TEX_2D(2)  // TEX_NORMAL, see below
+#define u_TerrainCoverMap OLO_HEAP_TEX_2D(6)  // TEX_ROUGHNESS, see below
+#define u_TerrainGroundDetail OLO_HEAP_TEX_2D_ARRAY(7)  // TEX_METALLIC, see below
 #define u_TerrainHeightmap OLO_HEAP_TEX_2D(23)  // TEX_TERRAIN_HEIGHTMAP, for the per-pixel normal
 #else
 layout(binding = 23) uniform sampler2D u_TerrainHeightmap;     // for the per-pixel normal
@@ -437,11 +449,17 @@ layout(binding = 26) uniform sampler2DArray u_TerrainNormalArray;
 layout(binding = 27) uniform sampler2DArray u_TerrainARMArray;
 layout(binding = 28) uniform sampler2D u_TerrainSplatmap1;     // Layers 4-7 weights
 layout(binding = 0) uniform sampler2D u_TerrainMacroMap;
+layout(binding = 1) uniform sampler2D u_TerrainSharesMap;
+layout(binding = 2) uniform sampler2D u_TerrainReliefMap;
+layout(binding = 6) uniform sampler2D u_TerrainCoverMap;
+layout(binding = 7) uniform sampler2DArray u_TerrainGroundDetail;
 #endif
 // The macro map (issue #1721) sits on TEX_DIFFUSE: terrain is not drawn
 // through the material system, so no material texture can occupy that slot
 // under it — the same reasoning that puts the foliage leaf-thickness map on
-// TEX_METALLIC — and it costs no new engine texture slot.
+// TEX_METALLIC — and it costs no new engine texture slot. The form's maps
+// (issue #2173) sit on 1, 2, 6 and 7 for the same reason; the snow surface has
+// 3 to 5.
 
 // =============================================================================
 // INPUT/OUTPUT
@@ -497,6 +515,8 @@ vec2 octEncode(vec3 n)
 #include "include/TerrainLayerSampling.glsl"
 #include "include/TerrainLedges.glsl"
 #include "include/TerrainPixelNormal.glsl"
+#include "include/TerrainRelief.glsl"
+#include "include/TerrainOpenGround.glsl"
 
 // =============================================================================
 // MAIN FRAGMENT SHADER
@@ -521,8 +541,17 @@ void main()
     // The geometric normal, from the height map at this pixel's own scale
     // rather than the vertex stage's (include/TerrainPixelNormal.glsl).
     mat3 terrainNormalMatrix = mat3(v_NormalMatrixX, v_NormalMatrixY, v_NormalMatrixZ);
-    vec3 N = normalize(terrainNormalMatrix *
-                       oloTerrainPixelNormalLocal(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy));
+    vec3 heightNormal = oloTerrainPixelNormalLocal(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy);
+    // The layers are projected by the height map's own normal, as the virtual
+    // texture's tiles are baked. The light and the snow see the surveyed slope
+    // (include/TerrainRelief.glsl).
+    vec3 layerN = normalize(terrainNormalMatrix * heightNormal);
+    vec3 surveyedNormal = oloTerrainReliefNormalLocal(heightNormal, v_TexCoord, layerCoords.TopDx, layerCoords.TopDy,
+                                                      distance(u_CameraPosition, v_WorldPos));
+    vec3 N = normalize(terrainNormalMatrix * surveyedNormal);
+    // For the open ground's pattern, which lies in the world and not in a tile.
+    vec2 placeDx = dFdx(v_WorldPos.xz);
+    vec2 placeDy = dFdy(v_WorldPos.xz);
 
     // For the snow (issue #2165): the ground's normal without its material's, and
     // the position's derivatives, taken before any per-pixel branch.
@@ -532,6 +561,9 @@ void main()
 
     // Determine if we should use splatmap or procedural fallback
     bool useSplatmap = (layerCount > 0);
+    // Where open ground stands alone (issue #2173) nothing of the layers would be left:
+    // they are not read. The virtual texture still is, which keeps its pages ready.
+    bool layersSeen = oloTerrainLayersSeen(distance(u_CameraPosition, v_WorldPos));
 
     vec3 albedo;
     float metallic;
@@ -560,20 +592,28 @@ void main()
         vtResolved = oloVTResolveSurface(vtParams, u_TerrainVTSectors[2 * vtSectorIdx],
                                          u_TerrainVTSectors[2 * vtSectorIdx + 1], v_TexCoord, gl_FragCoord.xy,
                                          albedo, ao, normalMap, roughness, metallic, vtFiner);
-        if (vtResolved)
+        // Projected by layerN, as the tiles were baked.
+        if (vtResolved && layersSeen)
         {
-            oloTerrainBlendLayersNear(vtFiner, layerCoords, N, distance(u_CameraPosition, v_WorldPos), layerCount,
+            oloTerrainBlendLayersNear(vtFiner, layerCoords, layerN, distance(u_CameraPosition, v_WorldPos), layerCount,
                                       triplanarSharpness, albedo, ao, normalMap, roughness, metallic);
-            oloTerrainApplyFarDetail(layerCoords, N, distance(u_CameraPosition, v_WorldPos), layerCount, triplanarSharpness,
+            oloTerrainApplyFarDetail(layerCoords, layerN, distance(u_CameraPosition, v_WorldPos), layerCount, triplanarSharpness,
                                      albedo, normalMap);
         }
     }
 
-    if (!vtResolved && useSplatmap)
+    if (!vtResolved && useSplatmap && !layersSeen)
+    {
+        albedo = vec3(0.0);
+        metallic = 0.0;
+        roughness = 1.0;
+        ao = 1.0;
+    }
+    else if (!vtResolved && useSplatmap)
     {
         // The splat blend. Both positions are camera-relative, so their
         // distance is the view distance the two-scale sampling fades on.
-        oloTerrainBlendLayers(layerCoords, N, distance(u_CameraPosition, v_WorldPos), layerCount, triplanarSharpness,
+        oloTerrainBlendLayers(layerCoords, layerN, distance(u_CameraPosition, v_WorldPos), layerCount, triplanarSharpness,
                               albedo, ao, normalMap, roughness, metallic);
     }
     else if (!vtResolved)
@@ -591,25 +631,39 @@ void main()
     // Apply tangent-space normal mapping (when splatmap is active). The frame
     // is the one the layer blend expressed normalMap in (terrain-specific:
     // T always ~X, B always ~-Z).
-    if (useSplatmap)
+    if (useSplatmap && layersSeen)
     {
         N = normalize(oloTerrainTangentFrame(N) * normalMap);
         oloTerrainApplyLedges(layerCoords, worldPosAbs - v_LedgeOffset, max(length(positionDx), length(positionDy)), geometricN, layerCount,
                               albedo, N, ao);
     }
 
+    // Where on a slope the snow stays; open ground adds its own small shapes to it.
+    OloSnowPlace snowPlace = OloSnowPlace(geometricN, oloTerrainSnowDrift(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy), 0.0);
+    // Past a hundred metres the open ground takes the layers' place (issue #2173),
+    // whichever way they were resolved. The forest and the snow lie on top of it.
+    oloTerrainApplyOpenGround(worldPosAbs, placeDx, placeDy, v_TexCoord, layerCoords.TopDx, layerCoords.TopDy,
+                              distance(u_CameraPosition, v_WorldPos), surveyedNormal, terrainNormalMatrix, albedo, N,
+                              roughness, metallic, ao, snowPlace.Footing, snowPlace.Stand);
+
     // The macro map (issue #1721): after the layer blend or the virtual-texture
     // resolve, before snow and weather.
     float viewDistance = distance(u_CameraPosition, v_WorldPos);
     float canopyCover = oloTerrainApplyMacroMap(layerCoords, viewDistance, normalize(u_CameraPosition - v_WorldPos), terrainNormalMatrix, albedo, N, roughness, ao);
+    // The ridges around a place take its sky away (issue #2173). Before the snow,
+    // which settles in the hollows this marks, and once more after it: snow fills
+    // small crevices, not a gully.
+    float openSky = oloTerrainOpenSky(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy);
+    ao *= openSky;
 
     // THE SNOW LAYER (issue #1451) — include/SnowLayer.glsl, the same calls
     // Terrain_GBuffer makes. The material is blended toward snow before any
     // light is evaluated, the FILLED normal is what attachment 2 stores, and
     // the SHADING normal derived from it lights the surface.
     float crownSnow;
-    float snowWeight = oloTerrainApplySnow(worldPosAbs, positionDx, positionDy, v_Normal, geometricN, canopyCover, v_SnowClip,
+    float snowWeight = oloTerrainApplySnow(worldPosAbs, positionDx, positionDy, v_Normal, geometricN, snowPlace, canopyCover, v_SnowClip,
                                            v_SnowAccumulation > 0.5, albedo, metallic, roughness, ao, N, crownSnow);
+    ao = min(ao, openSky);
     oloTerrainApplyStandShade(layerCoords, viewDistance, canopyCover, crownSnow, albedo, ao);
     float matte = oloTerrainMatte(canopyCover, crownSnow, snowWeight);
     float sparkleRoughness = roughness;
@@ -628,7 +682,7 @@ void main()
     // PBR_MultiLight.glsl. Terrain is mostly up-facing, so it carries the
     // strongest rain-wet darkening and the clearest cloud shadows.
     atmosphereApplyWetness(albedo, roughness, N);
-    float cloudShadow = atmosphereCloudShadow(v_WorldPos);
+    float sunVisibility = atmosphereSunVisibility(v_WorldPos);
 
     // Calculate direct lighting from all lights. `LoDiffuse` is the diffuse
     // half of the same sum, for the snow hand-off (issue #1451); `Lo` keeps
@@ -681,8 +735,8 @@ void main()
         }
         if (lightType == DIRECTIONAL_LIGHT)
         {
-            lightContrib *= cloudShadow;
-            lightVisibility *= cloudShadow;
+            lightContrib *= sunVisibility;
+            lightVisibility *= sunVisibility;
         }
         // The cascades (and VSM's clip map) are the FIRST directional light's:
         // Scene.cpp builds them for UBO index 0 only. A second directional light

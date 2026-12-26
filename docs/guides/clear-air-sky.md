@@ -29,6 +29,8 @@ and gets more from the sky, so its own ratio is lower:
 
 `FogSettings::Color` and the weather presets' `FogColor` are used only in a scene that has neither a
 clock nor a `ProceduralSkyComponent`. Otherwise the fog takes the sky's colour.
+How much of a place the fog covers stays with `FogSettings` and the preset: `AirShare` covers blue sooner than red, and
+`LowSunDensity` thickens it while the sun is low.
 
 ## The model
 

@@ -38,6 +38,7 @@ SnowSettings:
     GroomerWidth: 5.5
     TreeSnow: 1
     TreeAlbedo: [0.90, 0.92, 0.94]
+FogSettings: { Mode: 0, Start: 100000, End: 200000, AirShare: 0.55, LowSunDensity: 2.2, HeightOffset: 700 }
 PrecipitationSettings: { ScreenStreaksEnabled: false, LensImpactsEnabled: false }
 Entities:
   - Entity: 184600000000001

@@ -1650,6 +1650,27 @@ namespace OloEngine
         // seam. Fog volumes reaching further still widen it, up to 4x.
         f32 VolumetricSelfShadowExtent = 300.0f;
 
+        // Haze over kilometres (issue #2173). Clean air scatters blue four times as much
+        // as red, dust and mist all colours alike. 0 = mist only, one veil for every
+        // colour; 1 = clean air only. The far mountains turn blue by it while the near
+        // ones keep their colours. Not for the froxel path, which has one transmittance. With a
+        // weather director it is a clear day's share: rain and snow add grey haze to the same air.
+        f32 AirShare = 0.0f;
+        // How much thicker the fog is with the sun low or down than at noon. 1 = the same.
+        // Needs a clock (TimeOfDayComponent).
+        f32 LowSunDensity = 1.0f;
+
+        // Rayleigh extinction at 650, 550 and 450 nm over that at 550: wavelength^-4.
+        static constexpr glm::vec3 kAirExtinction{ 0.51f, 1.0f, 2.23f };
+
+        // FogUBOData::AirParams: each colour's density over Density, and whether they differ.
+        // `left` is the part of AirShare the weather leaves (RendererSceneState::FogAirLeft).
+        [[nodiscard]] glm::vec4 PackAirParams(f32 left = 1.0f) const
+        {
+            const f32 share = AirShare * left;
+            return glm::vec4(glm::mix(glm::vec3(1.0f), kAirExtinction, share), share > 0.0f ? 1.0f : 0.0f);
+        }
+
         bool operator==(const FogSettings&) const = default;
     };
 
@@ -1702,14 +1723,19 @@ namespace OloEngine
             return white;
         }();
 
+        // vec4(density of red, green and blue over Density, 1 if they differ)
+        glm::vec4 AirParams = glm::vec4(1.0f, 1.0f, 1.0f, 0.0f);
+
         // Colour, density and the sun's authored glow, from the settings and the light
         // of a computed sky. Under one the sky says what the fog looks like from here
         // to the horizon, its glow round the sun included; the authored glow is left
         // only to the froxel path, which shadows it, over the sky's light from aside.
-        void PackColour(const FogSettings& fog, const SkyLightState& sky)
+        // `lowSun` is RendererSceneState::FogLowSun.
+        void PackColour(const FogSettings& fog, const SkyLightState& sky, f32 lowSun = 0.0f)
         {
             const bool authoredGlow = fog.EnableScattering && (!sky.Active || fog.EnableVolumetric);
-            ColorAndDensity = glm::vec4(sky.Active ? glm::vec3(1.0f) : fog.Color, fog.Density);
+            ColorAndDensity = glm::vec4(sky.Active ? glm::vec3(1.0f) : fog.Color,
+                                        fog.Density * glm::mix(1.0f, fog.LowSunDensity, lowSun));
             ScatterParams = glm::vec4(fog.RayleighStrength, fog.MieStrength, fog.MieDirectionality,
                                       fog.SunIntensity * (sky.Active ? sky.SunShare : 1.0f));
             Flags.z = authoredGlow ? 1.0f : 0.0f;

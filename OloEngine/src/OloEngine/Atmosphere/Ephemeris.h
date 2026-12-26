@@ -83,6 +83,12 @@ namespace OloEngine
         // sky cross-fade and the sun↔moon light swap.
         [[nodiscard]] static f32 NightBlend(f32 sunElevationRadians);
 
+        // 0 with the sun well up, 1 with it low or down: morning and evening air is
+        // calmer, moister and thicker than noon's. FogSettings::LowSunDensity says by how much.
+        static constexpr f32 kHighSunDegrees = 25.0f;
+        static constexpr f32 kLowSunDegrees = 4.0f;
+        [[nodiscard]] static f32 LowSunShare(f32 sunElevationRadians);
+
         // Cool moonlight tint (constant; the moon doesn't redden much in-game).
         [[nodiscard]] static glm::vec3 MoonColor();
 

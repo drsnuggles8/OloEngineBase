@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include "OloEngine/Atmosphere/WeatherSystem.h"
+#include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Scene/Components.h"
 
 #include <cmath>
@@ -109,6 +110,18 @@ namespace OloEngine::Tests
         EXPECT_NEAR(none.FogDensity, 0.0f, 1e-6f);
     }
 
+    // A clear day over kilometres has 1e-5 to 2e-5 of haze per metre. Fading to a weather
+    // without fog it must thin out, not vanish on the way (issue #2173).
+    TEST(WeatherBlend, KilometreHazeFadesInsteadOfVanishing)
+    {
+        WeatherPreset haze = ClearPreset();
+        haze.FogEnabled = true;
+        haze.FogDensity = 0.0000175f;
+        const WeatherPreset late = WeatherSystem::BlendPresets(haze, ClearPreset(), 0.8f);
+        EXPECT_TRUE(late.FogEnabled);
+        EXPECT_NEAR(late.FogDensity, 0.0000035f, 1e-9f);
+    }
+
     TEST(WeatherBlend, PrecipitationKindSwitchesAtTheMidpoint)
     {
         WeatherPreset rain = MakeDefaultWeatherPreset(WeatherStateId::Rain);
@@ -195,6 +208,36 @@ namespace OloEngine::Tests
         // Unknown id falls back to Clear instead of reading out of bounds.
         EXPECT_FLOAT_EQ(WeatherSystem::PresetFor(comp, static_cast<WeatherStateId>(42)).WindSpeed,
                         comp.m_PresetClear.WindSpeed);
+    }
+
+    // ---------- Haze ----------
+
+    TEST(WeatherBlend, BadWeatherAddsGreyHazeToTheSameCleanAir)
+    {
+        WeatherPreset clear;
+        clear.FogEnabled = true;
+        clear.FogDensity = 0.00002f;
+        EXPECT_FLOAT_EQ(WeatherSystem::CleanAirLeft(clear, 0.00002f), 1.0f);
+        EXPECT_FLOAT_EQ(WeatherSystem::CleanAirLeft(clear, 0.00001f), 1.0f) << "a share is never more than authored";
+        EXPECT_FLOAT_EQ(WeatherSystem::CleanAirLeft(clear, 0.00008f), 0.25f);
+
+        // What the air itself takes of blue is the same in any weather.
+        FogSettings fog;
+        fog.AirShare = 0.5f;
+        const auto ofAir = [&](f32 density)
+        {
+            const glm::vec4 params = fog.PackAirParams(WeatherSystem::CleanAirLeft(clear, density));
+            return density * (params.b - 1.0f);
+        };
+        EXPECT_NEAR(ofAir(0.00008f), ofAir(0.00002f), 1e-10f);
+        EXPECT_GT(ofAir(0.00002f), 1e-6f);
+
+        // Nothing to compare with: the authored share stays.
+        clear.FogDensity = 0.0f;
+        EXPECT_FLOAT_EQ(WeatherSystem::CleanAirLeft(clear, 0.00008f), 1.0f);
+        clear.FogDensity = 0.00002f;
+        clear.FogEnabled = false;
+        EXPECT_FLOAT_EQ(WeatherSystem::CleanAirLeft(clear, 0.00008f), 1.0f);
     }
 
     // ---------- Component defaults sanity ----------

@@ -172,6 +172,12 @@ namespace OloEngine
         return 1.0f - SmoothStep01(-10.0f, 2.0f, elevDeg);
     }
 
+    f32 Ephemeris::LowSunShare(f32 sunElevationRadians)
+    {
+        const f32 sun = std::isfinite(sunElevationRadians) ? sunElevationRadians / kDegToRad : kHighSunDegrees;
+        return 1.0f - SmoothStep01(kLowSunDegrees, kHighSunDegrees, sun);
+    }
+
     glm::vec3 Ephemeris::MoonColor()
     {
         return { 0.62f, 0.72f, 0.90f };

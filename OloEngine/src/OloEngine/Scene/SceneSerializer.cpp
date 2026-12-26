@@ -663,6 +663,8 @@ namespace OloEngine
         out << YAML::Key << "EnableVolumetricSelfShadow" << YAML::Value << fog.EnableVolumetricSelfShadow;
         out << YAML::Key << "VolumetricSelfShadowStrength" << YAML::Value << fog.VolumetricSelfShadowStrength;
         out << YAML::Key << "VolumetricSelfShadowExtent" << YAML::Value << fog.VolumetricSelfShadowExtent;
+        out << YAML::Key << "AirShare" << YAML::Value << fog.AirShare;
+        out << YAML::Key << "LowSunDensity" << YAML::Value << fog.LowSunDensity;
         out << YAML::EndMap;
     }
 
@@ -702,6 +704,8 @@ namespace OloEngine
             TrySet(fog.EnableVolumetricSelfShadow, fogNode["EnableVolumetricSelfShadow"]);
             TrySet(fog.VolumetricSelfShadowStrength, fogNode["VolumetricSelfShadowStrength"]);
             TrySet(fog.VolumetricSelfShadowExtent, fogNode["VolumetricSelfShadowExtent"]);
+            TrySet(fog.AirShare, fogNode["AirShare"]);
+            TrySet(fog.LowSunDensity, fogNode["LowSunDensity"]);
 
             // Validate and sanitize deserialized fog parameters
             SanitizeFloat(fog.Density, 0.0f, 10.0f, 0.02f);
@@ -725,6 +729,8 @@ namespace OloEngine
             SanitizeFloat(fog.LightShaftIntensity, 0.0f, 100.0f, 1.0f);
             SanitizeFloat(fog.VolumetricSelfShadowStrength, 0.0f, 1.0f, 1.0f);
             SanitizeFloat(fog.VolumetricSelfShadowExtent, 4.0f, 20000.0f, 300.0f);
+            SanitizeFloat(fog.AirShare, 0.0f, 1.0f, 0.0f);
+            SanitizeFloat(fog.LowSunDensity, 0.0f, 100.0f, 1.0f);
             fog.VolumetricSamples = std::clamp(fog.VolumetricSamples, 4, 128);
             SanitizeVec3(fog.Color, glm::vec3(0.5f, 0.6f, 0.7f));
             SanitizeVec3(fog.RayleighColor, glm::vec3(0.27f, 0.51f, 0.83f));

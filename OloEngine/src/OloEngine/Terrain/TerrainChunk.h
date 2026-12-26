@@ -8,13 +8,13 @@
 #include "OloEngine/Terrain/TerrainVertex.h"
 
 #include <algorithm>
-#include <span>
 #include <glm/glm.hpp>
 #include "OloEngine/Containers/Array.h"
 
 namespace OloEngine
 {
     class TerrainData;
+    struct TerrainHorizonMesh;
 
     // A 64×64 quad chunk of terrain mesh, built from a heightmap region
     class TerrainChunk
@@ -40,9 +40,9 @@ namespace OloEngine
         // Upload staged geometry to GPU (must be called on main/GL thread)
         void UploadToGPU();
 
-        // Split just the triangles touching the playable field, preserving
-        // its complete, ordered border without refining a whole horizon tile.
-        void RefineHorizonEdge(glm::ivec2 tile, std::span<const f32> metres);
+        // A mountain tile outside the playable square: one mesh of its own
+        // shape instead of the grid, shadow levels included.
+        void SetHorizonMesh(TerrainHorizonMesh mesh);
 
         [[nodiscard]] const Ref<VertexArray>& GetVertexArray() const
         {

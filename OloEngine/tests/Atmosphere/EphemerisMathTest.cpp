@@ -227,8 +227,6 @@ namespace OloEngine::Tests
 
     // ---------- Lighting-drive curves ----------
 
-    // Issue #1993: the fog's daylight colour falls to the night's through
-    // twilight, on the same curve as the sky's night blend.
     // The factor is the 0.4th power of what the light loses below 25 degrees, for
     // clear air at 1500 m over snow. Computed here again from the air itself.
     TEST(EphemerisMath, TheEyeOpensByTheFourTenthsPowerOfTheLightLost)
@@ -258,6 +256,22 @@ namespace OloEngine::Tests
             EXPECT_LT(seen, brighter) << degrees << " degrees";
             brighter = seen;
         }
+    }
+
+    // Issue #2173: the haze thickens as the sun sinks, and stays thick through the night.
+    TEST(EphemerisMath, LowSunShareIsNoneAtNoonAndWholeFromDuskToDawn)
+    {
+        EXPECT_FLOAT_EQ(Ephemeris::LowSunShare(glm::radians(30.0f)), 0.0f);
+        EXPECT_FLOAT_EQ(Ephemeris::LowSunShare(glm::radians(3.0f)), 1.0f);
+        EXPECT_FLOAT_EQ(Ephemeris::LowSunShare(glm::radians(-40.0f)), 1.0f);
+        f32 previous = 0.0f;
+        for (f32 elevation = 30.0f; elevation >= -5.0f; elevation -= 1.0f)
+        {
+            const f32 share = Ephemeris::LowSunShare(glm::radians(elevation));
+            EXPECT_GE(share, previous) << elevation << " deg";
+            previous = share;
+        }
+        EXPECT_FLOAT_EQ(Ephemeris::LowSunShare(std::numeric_limits<f32>::quiet_NaN()), 0.0f);
     }
 
     TEST(EphemerisMath, NightBlendIsZeroByDayOneByNightAndMonotonic)

@@ -141,6 +141,10 @@ namespace OloEngine
     void TimeOfDaySystem::Apply(Scene& scene, f32 viewerHeightMetres)
     {
         OLO_PROFILE_FUNCTION();
+        // A scene without an enabled clock has its fog's density as authored. Apply
+        // runs on the render path in Edit and Play alike, so this also clears what a
+        // clock left behind when it is disabled or removed.
+        Renderer3D::SetFogLowSun(0.0f);
 
         auto view = scene.GetAllEntitiesWith<TimeOfDayComponent>();
         for (auto entity : view)
@@ -163,6 +167,7 @@ namespace OloEngine
             tod.m_MoonDirection = state.MoonDirection;
             tod.m_SunElevationDegrees = state.SunElevationRadians * kRadToDeg;
             tod.m_IsNight = Ephemeris::NightBlend(state.SunElevationRadians) > 0.5f;
+            Renderer3D::SetFogLowSun(Ephemeris::LowSunShare(state.SunElevationRadians));
 
             // Weather director's global sun dimming (cloud cover), if present.
             const f32 dimFactor = 1.0f - GatherCloudCover(scene);

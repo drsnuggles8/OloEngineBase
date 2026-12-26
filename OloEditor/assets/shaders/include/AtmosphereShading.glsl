@@ -2,7 +2,8 @@
 // AtmosphereShading.glsl — the shared MEDIA-OCCLUSION block (issues #633, #723)
 //
 // The weather director's global wetness signal, the cloudscape's ground
-// shadow, and the two volumetric-shadow cascade transforms — shared by every
+// shadow, the shade between mountains (issue #2173), and the two
+// volumetric-shadow cascade transforms — shared by every
 // surface-lighting consumer (PBR forward/deferred, terrain, and — because this
 // include is deliberately self-contained, no PBRCommon dependency — the froxel
 // fog scatter compute, the cloud raymarch, and the volumetric-shadow
@@ -46,9 +47,18 @@ layout(std140, binding = 54) uniform AtmosphereShadingData {
     vec4 u_AtmoParams1;                         // xy = shadow map center (world xz), z = world size, w = 1/world size
     vec4 u_VsmParams[VSM_CASCADE_COUNT];        // x = enabled, y = strength, z = march step length (m), w = unused
     vec4 u_VsmVolume;                           // x = slices per cascade, y = cascade count, z = 1/(slices*cascades), w = XY texels
+    // Shade between mountains (issue #2173). CPU twin: MountainShadeMap::Lanes.
+    vec4 u_MountainShade;                       // x = enabled, y = share of the newer state, z = its slot, w = the older's slot
+    vec4 u_MountainShadeNear;                   // xy = the terrain's middle (render-relative xz), z = 1/extent, w = half a texel
+    vec4 u_MountainShadeWide;                   // the same for the ground around it, z = 0 without
+    vec4 u_MountainShadeHeight;                 // x = height a stored 0 stands for (render-relative y)
 };
 
 layout(binding = 62) uniform sampler2D u_CloudShadowMap;
+// TEX_MOUNTAIN_SHADE: rg = how high the shade reaches over a place. Below r the whole
+// sun is behind a ridge, above g none of it. The terrain lies in the left half, the
+// ground around it in the right one; three states of the sun lie below each other.
+layout(binding = 55) uniform sampler2D u_MountainShadeMap;
 
 // Cloud shadow factor for a world position: 1 = fully lit. Applies to the
 // DIRECTIONAL light only (the body the clouds occlude), independent of the
@@ -70,6 +80,54 @@ float atmosphereCloudShadow(vec3 worldPos)
     vec2 edge = min(uv, 1.0 - uv);
     float edgeFade = smoothstep(0.0, 0.05, min(edge.x, edge.y));
     return mix(1.0, transmittance, clamp(u_AtmoParams0.y, 0.0, 1.0) * edgeFade);
+}
+
+// C++ twins: TerrainSunVisibility::kReceiverBiasMetres and kNarrowestEdgeMetres.
+#define MOUNTAIN_SHADE_BIAS 8.0
+#define MOUNTAIN_SHADE_EDGE 6.0
+
+float atmosphereMountainShadeState(vec2 uv, float slot, float height)
+{
+    // Only one mip exists, and this runs inside branches: no derivative.
+    vec2 ceilings = textureLod(u_MountainShadeMap, vec2(uv.x, (uv.y + slot) / 3.0), 0.0).rg;
+    return smoothstep(ceilings.r, max(ceilings.g, ceilings.r + MOUNTAIN_SHADE_EDGE), height);
+}
+
+// The share of the sun's disc a place sees past the ridges around it: 1 = all of it.
+// The shadow maps end a kilometre or two from the eye; this has no such end. Whatever
+// stands above the ground leaves the shade earlier, by its own height. Multiplied into
+// the DIRECTIONAL light like the cloud shadow, so it is there with shadow maps off.
+// `worldPos` is render-relative. C++ twin: TerrainSunVisibility::ShareAt.
+float atmosphereMountainShade(vec3 worldPos)
+{
+    if (u_MountainShade.x < 0.5)
+        return 1.0;
+    float side = 0.0;
+    vec4 field = u_MountainShadeNear;
+    vec2 uv = (worldPos.xz - field.xy) * field.z + 0.5;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
+    {
+        side = 1.0;
+        field = u_MountainShadeWide;
+        uv = (worldPos.xz - field.xy) * field.z + 0.5;
+        if (field.z <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))
+            return 1.0;
+    }
+    // Half a texel off the rim, or the neighbour in the texture would show.
+    uv = clamp(uv, vec2(field.w), vec2(1.0 - field.w));
+    uv.x = 0.5 * (uv.x + side);
+    float height = worldPos.y - u_MountainShadeHeight.x + MOUNTAIN_SHADE_BIAS;
+    float share = atmosphereMountainShadeState(uv, u_MountainShade.z, height);
+    if (u_MountainShade.y < 1.0)
+        share = mix(atmosphereMountainShadeState(uv, u_MountainShade.w, height), share, u_MountainShade.y);
+    return share;
+}
+
+// What clouds and mountains leave of the sun at a place. Every shader that lights a
+// surface multiplies the directional light by it.
+float atmosphereSunVisibility(vec3 worldPos)
+{
+    return atmosphereCloudShadow(worldPos) * atmosphereMountainShade(worldPos);
 }
 
 // Surface wetness response: darker, glossier up-facing surfaces while the
