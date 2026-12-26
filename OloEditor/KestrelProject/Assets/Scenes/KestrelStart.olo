@@ -7128,7 +7128,7 @@ Entities:
         - 209500000000080
         - 209500000000081
         - 209500000000082
-        - 217900000000042
+        - 217900000000075
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -23709,13 +23709,12 @@ Entities:
         - 217900000000010
         - 217900000000011
         - 217900000000013
-        - 217900000000031
-        - 217900000000032
-        - 217900000000034
-        - 217900000000035
-        - 217900000000036
-        - 217900000000038
-        - 217900000000040
+        - 217900000000065
+        - 217900000000066
+        - 217900000000068
+        - 217900000000069
+        - 217900000000071
+        - 217900000000073
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -23915,6 +23914,40 @@ Entities:
         - 217900000000028
         - 217900000000029
         - 217900000000030
+        - 217900000000031
+        - 217900000000032
+        - 217900000000033
+        - 217900000000034
+        - 217900000000035
+        - 217900000000036
+        - 217900000000037
+        - 217900000000038
+        - 217900000000039
+        - 217900000000040
+        - 217900000000041
+        - 217900000000042
+        - 217900000000043
+        - 217900000000044
+        - 217900000000045
+        - 217900000000046
+        - 217900000000047
+        - 217900000000048
+        - 217900000000049
+        - 217900000000050
+        - 217900000000051
+        - 217900000000052
+        - 217900000000053
+        - 217900000000054
+        - 217900000000055
+        - 217900000000056
+        - 217900000000057
+        - 217900000000058
+        - 217900000000059
+        - 217900000000060
+        - 217900000000061
+        - 217900000000062
+        - 217900000000063
+        - 217900000000064
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -23932,7 +23965,7 @@ Entities:
       ScrollbarTrackColor: [0, 0, 0, 0]
   - Entity: 217900000000014
     TagComponent:
-      Tag: Season Figure Name 0
+      Tag: Season Figure Line 0
     RelationshipComponent:
       ParentHandle: 217900000000013
       Children: []
@@ -23942,14 +23975,15 @@ Entities:
       AnchoredPosition: [0, 0]
       SizeDelta: [10, 10]
       Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 3
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
   - Entity: 217900000000015
     TagComponent:
-      Tag: Season Figure 0
+      Tag: Season Figure Name 0
     RelationshipComponent:
       ParentHandle: 217900000000013
       Children: []
@@ -23966,7 +24000,7 @@ Entities:
       Alignment: 3
   - Entity: 217900000000016
     TagComponent:
-      Tag: Season Figure Name 1
+      Tag: Season Figure 0
     RelationshipComponent:
       ParentHandle: 217900000000013
       Children: []
@@ -23983,7 +24017,7 @@ Entities:
       Alignment: 3
   - Entity: 217900000000017
     TagComponent:
-      Tag: Season Figure 1
+      Tag: Season Figure Line 0 Arrow
     RelationshipComponent:
       ParentHandle: 217900000000013
       Children: []
@@ -23993,14 +24027,12 @@ Entities:
       AnchoredPosition: [0, 0]
       SizeDelta: [10, 10]
       Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 3
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
   - Entity: 217900000000018
     TagComponent:
-      Tag: Season Figure Name 2
+      Tag: Season Figure Line 1
     RelationshipComponent:
       ParentHandle: 217900000000013
       Children: []
@@ -24010,14 +24042,15 @@ Entities:
       AnchoredPosition: [0, 0]
       SizeDelta: [10, 10]
       Pivot: [0, 0]
-    UITextComponent:
-      Text: ""
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 3
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
   - Entity: 217900000000019
     TagComponent:
-      Tag: Season Figure 2
+      Tag: Season Figure Name 1
     RelationshipComponent:
       ParentHandle: 217900000000013
       Children: []
@@ -24034,6 +24067,105 @@ Entities:
       Alignment: 3
   - Entity: 217900000000020
     TagComponent:
+      Tag: Season Figure 1
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 217900000000021
+    TagComponent:
+      Tag: Season Figure Line 1 Arrow
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 217900000000022
+    TagComponent:
+      Tag: Season Figure Line 2
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 217900000000023
+    TagComponent:
+      Tag: Season Figure Name 2
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 217900000000024
+    TagComponent:
+      Tag: Season Figure 2
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 217900000000025
+    TagComponent:
+      Tag: Season Figure Line 2 Arrow
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 217900000000026
+    TagComponent:
       Tag: Season Rule
     RelationshipComponent:
       ParentHandle: 217900000000013
@@ -24046,7 +24178,25 @@ Entities:
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0, 0, 0, 0]
-  - Entity: 217900000000021
+  - Entity: 217900000000027
+    TagComponent:
+      Tag: Season Line 0
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 217900000000028
     TagComponent:
       Tag: Season Name 0
     RelationshipComponent:
@@ -24063,7 +24213,7 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 217900000000022
+  - Entity: 217900000000029
     TagComponent:
       Tag: Season Text 0
     RelationshipComponent:
@@ -24080,7 +24230,40 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 217900000000023
+  - Entity: 217900000000030
+    TagComponent:
+      Tag: Season Line 0 Arrow
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 217900000000031
+    TagComponent:
+      Tag: Season Line 1
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 217900000000032
     TagComponent:
       Tag: Season Name 1
     RelationshipComponent:
@@ -24097,7 +24280,7 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 217900000000024
+  - Entity: 217900000000033
     TagComponent:
       Tag: Season Text 1
     RelationshipComponent:
@@ -24114,7 +24297,40 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 217900000000025
+  - Entity: 217900000000034
+    TagComponent:
+      Tag: Season Line 1 Arrow
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 217900000000035
+    TagComponent:
+      Tag: Season Line 2
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 217900000000036
     TagComponent:
       Tag: Season Name 2
     RelationshipComponent:
@@ -24131,7 +24347,7 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 217900000000026
+  - Entity: 217900000000037
     TagComponent:
       Tag: Season Text 2
     RelationshipComponent:
@@ -24148,7 +24364,40 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 217900000000027
+  - Entity: 217900000000038
+    TagComponent:
+      Tag: Season Line 2 Arrow
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 217900000000039
+    TagComponent:
+      Tag: Season Line 3
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 217900000000040
     TagComponent:
       Tag: Season Name 3
     RelationshipComponent:
@@ -24165,7 +24414,7 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 217900000000028
+  - Entity: 217900000000041
     TagComponent:
       Tag: Season Text 3
     RelationshipComponent:
@@ -24182,7 +24431,40 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 217900000000029
+  - Entity: 217900000000042
+    TagComponent:
+      Tag: Season Line 3 Arrow
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 217900000000043
+    TagComponent:
+      Tag: Season Line 4
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 217900000000044
     TagComponent:
       Tag: Season Name 4
     RelationshipComponent:
@@ -24199,7 +24481,7 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 217900000000030
+  - Entity: 217900000000045
     TagComponent:
       Tag: Season Text 4
     RelationshipComponent:
@@ -24216,7 +24498,321 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 217900000000031
+  - Entity: 217900000000046
+    TagComponent:
+      Tag: Season Line 4 Arrow
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 217900000000047
+    TagComponent:
+      Tag: Season Foot Rule
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 217900000000048
+    TagComponent:
+      Tag: Season Next Title
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 217900000000049
+    TagComponent:
+      Tag: Season Next Line 0
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 217900000000050
+    TagComponent:
+      Tag: Season Next Name 0
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 217900000000051
+    TagComponent:
+      Tag: Season Next Text 0
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 2
+  - Entity: 217900000000052
+    TagComponent:
+      Tag: Season Next Line 0 Arrow
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 217900000000053
+    TagComponent:
+      Tag: Season Next Line 1
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 217900000000054
+    TagComponent:
+      Tag: Season Next Name 1
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 217900000000055
+    TagComponent:
+      Tag: Season Next Text 1
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 2
+  - Entity: 217900000000056
+    TagComponent:
+      Tag: Season Next Line 1 Arrow
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 217900000000057
+    TagComponent:
+      Tag: Season Next Line 2
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 217900000000058
+    TagComponent:
+      Tag: Season Next Name 2
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 217900000000059
+    TagComponent:
+      Tag: Season Next Text 2
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 2
+  - Entity: 217900000000060
+    TagComponent:
+      Tag: Season Next Line 2 Arrow
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 217900000000061
+    TagComponent:
+      Tag: Season Next Line 3
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0, 0, 0, 0]
+      PressedColor: [0, 0, 0, 0]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 217900000000062
+    TagComponent:
+      Tag: Season Next Name 3
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 217900000000063
+    TagComponent:
+      Tag: Season Next Text 3
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 2
+  - Entity: 217900000000064
+    TagComponent:
+      Tag: Season Next Line 3 Arrow
+    RelationshipComponent:
+      ParentHandle: 217900000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 217900000000065
     TagComponent:
       Tag: Season Panel Fade
     RelationshipComponent:
@@ -24230,13 +24826,13 @@ Entities:
       Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0, 0, 0, 0]
-  - Entity: 217900000000032
+  - Entity: 217900000000066
     TagComponent:
       Tag: Season Panel More
     RelationshipComponent:
       ParentHandle: 217900000000001
       Children:
-        - 217900000000033
+        - 217900000000067
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -24249,11 +24845,11 @@ Entities:
       PressedColor: [0, 0, 0, 0]
       DisabledColor: [0, 0, 0, 0]
       Interactable: true
-  - Entity: 217900000000033
+  - Entity: 217900000000067
     TagComponent:
       Tag: Season Panel More Label
     RelationshipComponent:
-      ParentHandle: 217900000000032
+      ParentHandle: 217900000000066
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -24266,23 +24862,9 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
-  - Entity: 217900000000034
+  - Entity: 217900000000068
     TagComponent:
-      Tag: Season Foot Rule
-    RelationshipComponent:
-      ParentHandle: 217900000000001
-      Children: []
-    UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [10, 10]
-      Pivot: [0, 0]
-    UIPanelComponent:
-      BackgroundColor: [0, 0, 0, 0]
-  - Entity: 217900000000035
-    TagComponent:
-      Tag: Season Costs
+      Tag: Season Help
     RelationshipComponent:
       ParentHandle: 217900000000001
       Children: []
@@ -24297,13 +24879,13 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 217900000000036
+  - Entity: 217900000000069
     TagComponent:
       Tag: Season Way 0
     RelationshipComponent:
       ParentHandle: 217900000000001
       Children:
-        - 217900000000037
+        - 217900000000070
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -24316,11 +24898,11 @@ Entities:
       PressedColor: [0.26, 0.32, 0.36, 0.98]
       DisabledColor: [0.06, 0.07, 0.08, 0.55]
       Interactable: true
-  - Entity: 217900000000037
+  - Entity: 217900000000070
     TagComponent:
       Tag: Season Way Label 0
     RelationshipComponent:
-      ParentHandle: 217900000000036
+      ParentHandle: 217900000000069
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -24333,13 +24915,13 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
-  - Entity: 217900000000038
+  - Entity: 217900000000071
     TagComponent:
       Tag: Season Way 1
     RelationshipComponent:
       ParentHandle: 217900000000001
       Children:
-        - 217900000000039
+        - 217900000000072
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -24352,11 +24934,11 @@ Entities:
       PressedColor: [0.26, 0.32, 0.36, 0.98]
       DisabledColor: [0.06, 0.07, 0.08, 0.55]
       Interactable: true
-  - Entity: 217900000000039
+  - Entity: 217900000000072
     TagComponent:
       Tag: Season Way Label 1
     RelationshipComponent:
-      ParentHandle: 217900000000038
+      ParentHandle: 217900000000071
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -24369,13 +24951,13 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
-  - Entity: 217900000000040
+  - Entity: 217900000000073
     TagComponent:
       Tag: Season Way 2
     RelationshipComponent:
       ParentHandle: 217900000000001
       Children:
-        - 217900000000041
+        - 217900000000074
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -24388,11 +24970,11 @@ Entities:
       PressedColor: [0.26, 0.32, 0.36, 0.98]
       DisabledColor: [0.06, 0.07, 0.08, 0.55]
       Interactable: true
-  - Entity: 217900000000041
+  - Entity: 217900000000074
     TagComponent:
       Tag: Season Way Label 2
     RelationshipComponent:
-      ParentHandle: 217900000000040
+      ParentHandle: 217900000000073
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -24405,13 +24987,13 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
-  - Entity: 217900000000042
+  - Entity: 217900000000075
     TagComponent:
       Tag: Resort Season
     RelationshipComponent:
       ParentHandle: 173000000001302
       Children:
-        - 217900000000043
+        - 217900000000076
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -24424,11 +25006,11 @@ Entities:
       PressedColor: [0.26, 0.32, 0.36, 0.98]
       DisabledColor: [0.06, 0.07, 0.08, 0.55]
       Interactable: true
-  - Entity: 217900000000043
+  - Entity: 217900000000076
     TagComponent:
       Tag: Resort Season Label
     RelationshipComponent:
-      ParentHandle: 217900000000042
+      ParentHandle: 217900000000075
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]

@@ -1775,21 +1775,24 @@ namespace Kestrel.UI
             SeasonReport good = SeasonReport.Sample(calendar, false), poor = SeasonReport.Sample(calendar, true);
             ExpectEqual("Winter 1950/51", good.Title(calendar), "which winter");
             ExpectEqual("15 December to 14 April", good.Subtitle(calendar), "its first and its last day");
-            List<(string Name, string Text)> lines = good.Lines(calendar);
+            List<SeasonLine> lines = good.Lines(calendar);
             ExpectEqual("Guests|Best day|Worst day|Rating|Built", string.Join("|", lines.ConvertAll(line => line.Name)), "what it counts");
             ExpectEqual("18,460|+1,312 on 17 February|-418 on 9 January|3.4 (first rating 2.9 on 20 December)|2 lifts, 3 pistes, 1 building for 84,050",
                         string.Join("|", lines.ConvertAll(line => line.Text)), "and what it says");
             ExpectEqual("2.1 (2.9 before the season)", poor.Lines(calendar)[3].Text, "a later winter begins with a rating");
-            ExpectEqual("No wages and no lift costs until 15 December. Loan: 1,240 due before 1 November, 1,560 before 15 December.",
-                        good.CostsUntilThen(calendar, 5_000_000, out bool worry), "what the summer costs");
-            Expect(!worry, "and the money is there");
-            ExpectEqual("No wages and no lift costs until 15 December. Snow guns and groomers cost money when they work. Loan: 21,240 due before 1 November. You have 3,000: that is not enough.",
-                        poor.CostsUntilThen(calendar, 300_000, out worry), "a loan it cannot pay is said before the player goes on");
-            Expect(worry, "as a warning");
-            poor.LoansUntilAutumn = poor.LoansUntilOpening = 0;
+            ExpectEqual("None|None|None|Rating|None", string.Join("|", lines.ConvertAll(line => line.Opens.ToString())), "only a line that has more to show opens");
+            string Table(SeasonReport report, long? money, out string helps) =>
+                string.Join("|", report.UntilNextWinter(calendar, money, out helps).ConvertAll(line => $"{line.Name}: {line.Text}"));
+            ExpectEqual("Money now: 11,736|Loan until 15 December: -1,560|Left for building: 10,176", Table(good, 1_173_600, out string helps), "what the summer leaves");
+            Expect(helps == null, "and nothing to warn of");
+            ExpectEqual(SeasonDetail.Loans, good.UntilNextWinter(calendar, 0, out _)[1].Opens, "the loan leads to the loans");
+            ExpectEqual("Money now: 3,000|Loan until 15 December: -21,240|Snow guns and groomers: when they work|Left for building: -18,240", Table(poor, 300_000, out helps), "a loan it cannot pay is seen before the player goes on");
+            ExpectEqual("Helps: a new loan before you advance.", helps, "with what helps");
+            poor.LoansUntilOpening = 0;
             poor.SnowWork = false;
-            ExpectEqual("No wages and no lift costs until 15 December.", poor.CostsUntilThen(calendar, -100, out worry), "without a loan nothing is due");
-            Expect(!worry, "and there is nothing to warn of");
+            ExpectEqual("Money now: 100|Loan until 15 December: none|Left for building: 100", Table(poor, 10_000, out helps), "without a loan nothing is due");
+            Expect(helps == null, "and there is nothing to warn of");
+            ExpectEqual("Money now: unavailable|Loan until 15 December: none", Table(poor, null, out helps), "no figure is made up");
             poor.Days = 81;
             ExpectEqual("15 December to 14 April. Only its last 81 days are known", poor.Subtitle(calendar), "totals of a part say that they are");
             poor.Rating = null;

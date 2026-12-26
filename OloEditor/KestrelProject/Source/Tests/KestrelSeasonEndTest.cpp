@@ -460,7 +460,28 @@ namespace Kestrel::Tests
             { return scene->FindEntityByName(name).GetComponent<UITextComponent>().m_Text; };
             EXPECT_EQ(text("Season Title"), "Winter 1950/51");
             EXPECT_EQ(text("Season Subtitle"), "15 December to 14 April");
-            EXPECT_TRUE(text("Season Costs").starts_with("No wages and no lift costs until 15 December. Loan: ")) << text("Season Costs");
+            EXPECT_EQ(text("Season Next Name 1"), "Loan until 15 December");
+            EXPECT_TRUE(text("Season Next Text 1").starts_with("-")) << text("Season Next Text 1");
+            EXPECT_EQ(text("Season Next Name 2"), "Left for building");
+            // A line with an arrow opens the panel that says more, and closing that leads back.
+            struct Opens
+            {
+                const char* Line;
+                const char* Panel;
+                const char* Close;
+            };
+            for (const auto& [line, panel, close] : { Opens{ "Season Figure Line 0", "Finance Panel", "Finance Close" }, Opens{ "Season Line 3", "Reputation Panel", "Reputation Close" },
+                                                      Opens{ "Season Next Line 1", "Finance Panel", "Finance Close" } })
+            {
+                SCOPED_TRACE(line);
+                Click(*scene, line);
+                EXPECT_TRUE(IsShown(*scene, panel));
+                EXPECT_FALSE(IsShown(*scene, "Season Panel"));
+                Click(*scene, close);
+                EXPECT_FALSE(IsShown(*scene, panel));
+                EXPECT_TRUE(IsShown(*scene, "Season Panel"));
+            }
+            EXPECT_FALSE(IsShown(*scene, "Season Line 0")) << "the guests have no page of their own yet, and no arrow says so";
             EXPECT_TRUE(IsShown(*scene, "Season Way 0") && IsShown(*scene, "Season Way 1"));
             atTheEnd = SaveGameSerializer::CaptureSceneState(*scene);
 

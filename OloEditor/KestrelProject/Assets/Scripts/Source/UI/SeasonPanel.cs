@@ -5,17 +5,20 @@ using OloEngine;
 namespace Kestrel.UI
 {
     /// <summary>The page at the season's end (#2179): earned, spent and the result in large figures, a few smaller lines,
-    /// what the months until the next season cost, and the ways on. The Resort panel opens it again.</summary>
+    /// what is left until the next winter, and the ways on. A line with an arrow opens the panel that says more. The Resort panel opens it again.</summary>
     internal sealed class SeasonPanel
     {
-        private const int Figures = 3, Rows = 5, Ways = 3;
+        private const int Figures = 3, Rows = 5, NextRows = 4, Ways = 3;
         private static readonly string[] s_Figures = { "Earned", "Spent", "Result" };
         private static readonly AdvanceTarget[] s_Targets = { AdvanceTarget.Autumn, AdvanceTarget.FirstSnow };
 
         private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
         private readonly Entity m_Close, m_Rule, m_FootRule;
         private readonly UIImageComponent m_CloseIcon;
-        private readonly UITextComponent m_Title, m_Subtitle, m_Costs;
+        private readonly UITextComponent m_Title, m_Subtitle, m_NextTitle, m_Help;
+        private readonly OpeningLine[] m_FigureOpens = new OpeningLine[Figures], m_RowOpens = new OpeningLine[Rows], m_NextOpens = new OpeningLine[NextRows];
+        private readonly UITextComponent[] m_NextName = new UITextComponent[NextRows], m_NextText = new UITextComponent[NextRows];
+        private SeasonDetail m_Asked;
         private readonly UITextComponent[] m_FigureName = new UITextComponent[Figures], m_Figure = new UITextComponent[Figures];
         private readonly UITextComponent[] m_Name = new UITextComponent[Rows], m_Text = new UITextComponent[Rows], m_WayLabel = new UITextComponent[Ways];
         private readonly Entity[] m_Way = new Entity[Ways];
@@ -27,6 +30,48 @@ namespace Kestrel.UI
         private bool m_Sample;
         private (long Revision, int Style, int Layout, float Growth) m_Shown;
 
+        /// <summary>The surface of a line that opens something: a tint under the pointer and an arrow at its end.</summary>
+        private sealed class OpeningLine
+        {
+            private readonly WidgetVisibility m_Visibility;
+            private readonly Entity m_Surface;
+            private readonly UIImageComponent m_Arrow;
+            private readonly ButtonClick m_Click;
+            private SeasonDetail m_Opens;
+
+            public OpeningLine(Func<string, Entity> find, WidgetVisibility visibility, string name)
+            {
+                m_Visibility = visibility;
+                m_Surface = find($"Season {name}");
+                m_Arrow = find($"Season {name} Arrow")?.GetComponent<UIImageComponent>();
+                m_Click = new ButtonClick(m_Surface);
+            }
+
+            public SeasonDetail Poll() => m_Click.Poll() ? m_Opens : SeasonDetail.None;
+
+            public void ApplyStyle()
+            {
+                KestrelChrome.Bare(m_Surface?.GetComponent<UIButtonComponent>());
+                KestrelChrome.Icon(m_Arrow, "right", KestrelStyle.TextMuted);
+            }
+
+            public static float ArrowSize => KestrelChrome.RenderedFontSize(KestrelChrome.BodyType) * 0.9f;
+
+            /// <summary>Lays it behind a line; <paramref name="arrowX"/> is measured from the line's start.</summary>
+            public void Place(SeasonDetail opens, float x, float y, float width, float height, float arrowX, float arrowY)
+            {
+                m_Opens = opens;
+                bool shown = opens != SeasonDetail.None;
+                m_Visibility.SetShown(m_Surface, shown);
+                m_Visibility.SetShown(m_Arrow?.Entity, shown);
+                if (!shown)
+                    return;
+                const float around = 3;
+                m_Visibility.Place(m_Surface, new Vector2(x - around, y - 1), new Vector2(width + 2 * around, height + 2));
+                m_Visibility.Place(m_Arrow?.Entity, new Vector2(x + arrowX, y + arrowY), new Vector2(ArrowSize, ArrowSize));
+            }
+        }
+
         public bool IsOpen { get; private set; }
         public PanelFrame Frame { get; }
 
@@ -36,7 +81,9 @@ namespace Kestrel.UI
             Frame = new PanelFrame(find, m_Visibility, "Season Panel");
             m_Title = Text("Title");
             m_Subtitle = Text("Subtitle");
-            m_Costs = Text("Costs");
+            m_NextTitle = Text("Next Title");
+            m_Help = Text("Help");
+            SetText(m_NextTitle, "Until next winter");
             m_Close = find("Season Close");
             m_CloseClick = new ButtonClick(m_Close);
             m_CloseIcon = find("Season Close Icon")?.GetComponent<UIImageComponent>();
@@ -46,12 +93,20 @@ namespace Kestrel.UI
             {
                 m_FigureName[i] = Text($"Figure Name {i}");
                 m_Figure[i] = Text($"Figure {i}");
+                m_FigureOpens[i] = new OpeningLine(find, m_Visibility, $"Figure Line {i}");
                 SetText(m_FigureName[i], s_Figures[i]);
             }
             for (int i = 0; i < Rows; ++i)
             {
                 m_Name[i] = Text($"Name {i}");
                 m_Text[i] = Text($"Text {i}");
+                m_RowOpens[i] = new OpeningLine(find, m_Visibility, $"Line {i}");
+            }
+            for (int i = 0; i < NextRows; ++i)
+            {
+                m_NextName[i] = Text($"Next Name {i}");
+                m_NextText[i] = Text($"Next Text {i}");
+                m_NextOpens[i] = new OpeningLine(find, m_Visibility, $"Next Line {i}");
             }
             for (int i = 0; i < Ways; ++i)
             {
@@ -123,6 +178,11 @@ namespace Kestrel.UI
                 else
                     Close();
             }
+            m_Asked = SeasonDetail.None;
+            foreach (OpeningLine[] lines in new[] { m_FigureOpens, m_RowOpens, m_NextOpens })
+                foreach (OpeningLine line in lines)
+                    if (line.Poll() is SeasonDetail detail && detail != SeasonDetail.None && IsOpen)
+                        m_Asked = detail;
             if (m_CloseClick.Poll())
                 Close();
             Frame.Update();
@@ -130,6 +190,14 @@ namespace Kestrel.UI
                 Close();
             Refresh(view);
             return target;
+        }
+
+        /// <summary>What the player wants to see more of, once.</summary>
+        public SeasonDetail TakeDetail()
+        {
+            SeasonDetail asked = m_Asked;
+            m_Asked = SeasonDetail.None;
+            return asked;
         }
 
         public void ApplyStyle()
@@ -151,15 +219,33 @@ namespace Kestrel.UI
                 KestrelChrome.Body(m_Name[i], muted: true);
                 KestrelChrome.Body(m_Text[i]);
             }
-            KestrelChrome.Body(m_Costs);
+            KestrelChrome.Strong(m_NextTitle);
+            KestrelChrome.Body(m_Help);
+            for (int i = 0; i < NextRows; ++i)
+            {
+                KestrelChrome.Body(m_NextName[i], muted: true);
+                KestrelChrome.Body(m_NextText[i]);
+            }
+            foreach (OpeningLine[] lines in new[] { m_FigureOpens, m_RowOpens, m_NextOpens })
+                foreach (OpeningLine line in lines)
+                    line.ApplyStyle();
+            StyleWays(true);
+            m_Shown = default;
+        }
+
+        // The first way is the strong one, unless the money is not enough: then none is recommended.
+        private void StyleWays(bool recommended)
+        {
             for (int i = 0; i < Ways; ++i)
             {
-                KestrelChrome.Part(m_Way[i]?.GetComponent<UIButtonComponent>(), m_WayLabel[i], UiPart.Button, i == 0 && !KestrelChrome.HasForm, i == 0 ? UiPaint.Go : UiPaint.Plain);
+                bool strong = i == 0 && recommended;
+                KestrelChrome.Part(m_Way[i]?.GetComponent<UIButtonComponent>(), m_WayLabel[i], UiPart.Button, strong && !KestrelChrome.HasForm, strong ? UiPaint.Go : UiPaint.Plain);
                 if (m_WayLabel[i] != null)
                     m_WayLabel[i].FontSize = KestrelChrome.BodyType;
             }
-            m_Shown = default;
         }
+
+        private static Vector4 Warning => KestrelChrome.InkOver(KestrelStyle.StateClosedText, KestrelStyle.Surface);
 
         private void Present(IResortStateView view, ResortCalendar calendar)
         {
@@ -188,18 +274,19 @@ namespace Kestrel.UI
                 tall = Math.Max(tall, UiText.Line(m_Figure[i]));
             }
             if (m_Figure[2] != null)
-                m_Figure[2].Color = m_Report.Result < 0 ? KestrelChrome.InkOver(KestrelStyle.StateClosedText, KestrelStyle.Surface) : KestrelStyle.Text;
+                m_Figure[2].Color = m_Report.Result < 0 ? Warning : KestrelStyle.Text;
             for (int i = 0; i < Figures; ++i)
             {
                 float x = pad + i * (cell + gap);
                 m_Visibility.Place(m_FigureName[i]?.Entity, new Vector2(x, y), new Vector2(cell, names));
                 m_Visibility.Place(m_Figure[i]?.Entity, new Vector2(x, y + names), new Vector2(cell, tall));
+                m_FigureOpens[i].Place(SeasonDetail.Results, x, y, cell, names + tall, UiText.Width(m_FigureName[i]) + 3, (names - OpeningLine.ArrowSize) * 0.5f);
             }
             y += names + tall + gap;
             m_Visibility.Place(m_Rule, new Vector2(pad, y), new Vector2(inner, KestrelChrome.RuleHeight));
             y += KestrelChrome.RuleHeight + gap;
 
-            List<(string Name, string Text)> lines = m_Report.Lines(calendar);
+            List<SeasonLine> lines = m_Report.Lines(calendar);
             float left = 0;
             for (int i = 0; i < Rows; ++i)
             {
@@ -207,7 +294,10 @@ namespace Kestrel.UI
                 m_Visibility.SetShown(m_Name[i]?.Entity, shown);
                 m_Visibility.SetShown(m_Text[i]?.Entity, shown);
                 if (!shown)
+                {
+                    m_RowOpens[i].Place(SeasonDetail.None, 0, 0, 0, 0, 0, 0);
                     continue;
+                }
                 SetText(m_Name[i], lines[i].Name);
                 SetText(m_Text[i], lines[i].Text);
                 left = Math.Max(left, UiText.Width(m_Name[i]));
@@ -215,24 +305,66 @@ namespace Kestrel.UI
             left += KestrelChrome.Px(18);
             for (int i = 0; i < Math.Min(Rows, lines.Count); ++i)
             {
-                float text = UiText.Wrap(m_Text[i], inner - left), line = UiText.Line(m_Name[i]);
+                float arrow = OpeningLine.ArrowSize, text = UiText.Wrap(m_Text[i], inner - left - arrow), line = UiText.Line(m_Name[i]);
                 m_Visibility.Place(m_Name[i]?.Entity, new Vector2(pad, y), new Vector2(left, line));
-                m_Visibility.Place(m_Text[i]?.Entity, new Vector2(pad + left, y), new Vector2(inner - left, text));
+                m_Visibility.Place(m_Text[i]?.Entity, new Vector2(pad + left, y), new Vector2(inner - left - arrow, text));
+                m_RowOpens[i].Place(lines[i].Opens, pad, y, inner, Math.Max(text, line), inner - arrow, (line - arrow) * 0.5f);
                 y += Math.Max(text, line) + KestrelChrome.Px(4);
             }
 
-            // What the months until then cost stands over the buttons that skip them, and both stay in view.
+            // What is left until then, over the buttons that skip it. With large text it scrolls with the rest; the
+            // buttons, and what helps when the money is not enough, stay in view.
+            string helps = null;
+            List<SeasonLine> next = m_CanSkip ? m_Report.UntilNextWinter(calendar, view.Money, out helps) : new List<SeasonLine>();
             m_Visibility.SetShown(m_FootRule, m_CanSkip);
-            m_Visibility.SetShown(m_Costs?.Entity, m_CanSkip);
-            float foot = gap, words = 0;
+            m_Visibility.SetShown(m_NextTitle?.Entity, m_CanSkip);
+            m_Visibility.SetShown(m_Help?.Entity, helps != null);
+            float titled = UiText.Line(m_NextTitle), words = 0, row = UiText.Line(m_NextName[0]) + KestrelChrome.Px(3), nextLeft = 0, nextRight = 0;
+            for (int i = 0; i < NextRows; ++i)
+            {
+                bool shown = i < next.Count;
+                m_Visibility.SetShown(m_NextName[i]?.Entity, shown);
+                m_Visibility.SetShown(m_NextText[i]?.Entity, shown);
+                if (!shown)
+                    continue;
+                SetText(m_NextName[i], next[i].Name);
+                SetText(m_NextText[i], next[i].Text);
+                if (m_NextText[i] != null)
+                    m_NextText[i].Color = helps != null && i == next.Count - 1 ? Warning : KestrelStyle.Text;
+                nextLeft = Math.Max(nextLeft, UiText.Width(m_NextName[i]));
+                nextRight = Math.Max(nextRight, UiText.Width(m_NextText[i]));
+            }
             if (m_CanSkip)
             {
-                SetText(m_Costs, m_Report.CostsUntilThen(calendar, view.Money, out bool worry));
-                if (m_Costs != null)
-                    m_Costs.Color = worry ? KestrelChrome.InkOver(KestrelStyle.StateClosedText, KestrelStyle.Surface) : KestrelStyle.Text;
-                words = UiText.Wrap(m_Costs, inner);
-                foot += KestrelChrome.RuleHeight + gap + words + gap;
+                y += KestrelChrome.Px(6);
+                m_Visibility.Place(m_FootRule, new Vector2(pad, y), new Vector2(inner, KestrelChrome.RuleHeight));
+                y += KestrelChrome.RuleHeight + gap;
+                m_Visibility.Place(m_NextTitle?.Entity, new Vector2(pad, y), new Vector2(inner, titled));
+                y += titled;
             }
+            float column = nextLeft + KestrelChrome.Px(18);
+            for (int i = 0; i < NextRows; ++i)
+            {
+                if (i >= next.Count)
+                {
+                    m_NextOpens[i].Place(SeasonDetail.None, 0, 0, 0, 0, 0, 0);
+                    continue;
+                }
+                float line = UiText.Line(m_NextName[i]), arrow = OpeningLine.ArrowSize;
+                m_Visibility.Place(m_NextName[i]?.Entity, new Vector2(pad, y), new Vector2(nextLeft, line));
+                m_Visibility.Place(m_NextText[i]?.Entity, new Vector2(pad + column, y), new Vector2(nextRight, line));
+                m_NextOpens[i].Place(next[i].Opens, pad, y, inner, line, inner - arrow, (line - arrow) * 0.5f);
+                y += row;
+            }
+            float foot = gap;
+            if (helps != null)
+            {
+                SetText(m_Help, helps);
+                m_Help.Color = Warning;
+                words = UiText.Wrap(m_Help, inner);
+                foot += words + gap;
+            }
+            StyleWays(helps == null);
             SetText(m_WayLabel[2], m_CanSkip ? "Go on without advancing" : "Close");
             float act = Math.Max(24, UiText.Line(m_WayLabel[0]) + (form ? KestrelChrome.Px(17) : 9)), between = KestrelChrome.Px(8);
             bool autumn = m_CanSkip && calendar.NextMorningOf(ResortCalendar.AutumnMonth, 1, view.Now) < calendar.NextMorningOf(calendar.SeasonOpenMonth, calendar.SeasonOpenDay, view.Now);
@@ -250,11 +382,9 @@ namespace Kestrel.UI
             // Under the speeds, and under the readouts where large text brings it below them.
             float top = from < HudLayout.BarRight + KestrelStyle.PanelGap ? Math.Max(HudLayout.RightTop, HudLayout.BarBottom + KestrelStyle.PanelGap) : HudLayout.RightTop;
             float at = Frame.Fit(head, y, foot, HudLayout.RoomAt(top, from)) + gap;
-            if (m_CanSkip)
+            if (helps != null)
             {
-                m_Visibility.Place(m_FootRule, new Vector2(pad, at), new Vector2(inner, KestrelChrome.RuleHeight));
-                at += KestrelChrome.RuleHeight + gap;
-                m_Visibility.Place(m_Costs?.Entity, new Vector2(pad, at), new Vector2(inner, words));
+                m_Visibility.Place(m_Help?.Entity, new Vector2(pad, at), new Vector2(inner, words));
                 at += words + gap;
             }
             for (int i = 0; i < Ways; ++i)

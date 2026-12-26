@@ -4,6 +4,32 @@ using OloEngine;
 
 namespace Kestrel.UI
 {
+    /// <summary>What a line of the season's page opens: a panel the game has already.</summary>
+    internal enum SeasonDetail
+    {
+        None,
+        /// <summary>Finance: income by source and costs by kind.</summary>
+        Results,
+        /// <summary>Finance: what is owed, and new loans.</summary>
+        Loans,
+        /// <summary>The rating: its categories and what costs the most stars.</summary>
+        Rating
+    }
+
+    /// <summary>A line of the page: a name, what there is to say, and what it opens.</summary>
+    internal readonly struct SeasonLine
+    {
+        public readonly string Name, Text;
+        public readonly SeasonDetail Opens;
+
+        public SeasonLine(string name, string text, SeasonDetail opens = SeasonDetail.None)
+        {
+            Name = name;
+            Text = text;
+            Opens = opens;
+        }
+    }
+
     /// <summary>How the last season went (#2179): the one row of Kestrel.SeasonSummary, every figure native. Money in the
     /// ledger's hundredths, days as simulated seconds of their midnight, ratings in stars.</summary>
     internal sealed class SeasonReport
@@ -17,8 +43,8 @@ namespace Kestrel.UI
         public float RatingBefore;
         public float? Rating;
         public long Lifts, Pistes, Buildings, BuildingCost;
-        /// <summary>What loans take until 1 November (0 once that is past) and until the season opens.</summary>
-        public long LoansUntilAutumn, LoansUntilOpening;
+        /// <summary>What loans take until the next season opens.</summary>
+        public long LoansUntilOpening;
         public bool SnowWork;
 
         /// <summary>The row, or null before the first season is over.</summary>
@@ -53,7 +79,6 @@ namespace Kestrel.UI
                 Pistes = At("Pistes"),
                 Buildings = At("Buildings"),
                 BuildingCost = At("BuildingCost"),
-                LoansUntilAutumn = At("LoansUntilAutumn"),
                 LoansUntilOpening = At("LoansUntilOpening"),
                 SnowWork = At("SnowWork") != 0
             };
@@ -81,19 +106,19 @@ namespace Kestrel.UI
         private static string Count(long number, string one, string many) => $"{HudFormat.Number(number)} {(number == 1 ? one : many)}";
 
         /// <summary>The smaller lines: a name and what there is to say. What the game does not know has no line.</summary>
-        public List<(string Name, string Text)> Lines(ResortCalendar calendar)
+        public List<SeasonLine> Lines(ResortCalendar calendar)
         {
-            var lines = new List<(string, string)> { ("Guests", HudFormat.Number(Guests)) };
+            var lines = new List<SeasonLine> { new SeasonLine("Guests", HudFormat.Number(Guests)) };
             if (Days > 1)
             {
-                lines.Add(("Best day", $"{Signed(BestResult)} on {HudFormat.LongDay(calendar.DateOf(BestDay))}"));
-                lines.Add(("Worst day", $"{Signed(WorstResult)} on {HudFormat.LongDay(calendar.DateOf(WorstDay))}"));
+                lines.Add(new SeasonLine("Best day", $"{Signed(BestResult)} on {HudFormat.LongDay(calendar.DateOf(BestDay))}"));
+                lines.Add(new SeasonLine("Worst day", $"{Signed(WorstResult)} on {HudFormat.LongDay(calendar.DateOf(WorstDay))}"));
             }
             if (Rating is float rating)
             {
                 string before = FirstRating == 1 ? $" ({ReputationText.Stars(RatingBefore)} before the season)"
                               : FirstRating == 2 ? $" (first rating {ReputationText.Stars(RatingBefore)} on {HudFormat.LongDay(calendar.DateOf(FirstRatingDay))})" : "";
-                lines.Add(("Rating", ReputationText.Stars(rating) + before));
+                lines.Add(new SeasonLine("Rating", ReputationText.Stars(rating) + before, SeasonDetail.Rating));
             }
             var built = new List<string>();
             if (Lifts > 0)
@@ -102,25 +127,33 @@ namespace Kestrel.UI
                 built.Add(Count(Pistes, "piste", "pistes"));
             if (Buildings > 0)
                 built.Add(Count(Buildings, "building", "buildings"));
-            lines.Add(("Built", built.Count == 0 ? "Nothing new" : $"{string.Join(", ", built)} for {KestrelMoney.FormatMoney(BuildingCost)}"));
+            lines.Add(new SeasonLine("Built", built.Count == 0 ? "Nothing new" : $"{string.Join(", ", built)} for {KestrelMoney.FormatMoney(BuildingCost)}"));
             return lines;
         }
 
-        /// <summary>What the months until the next season cost, before the player skips them. <paramref name="worry"/>: the
-        /// money is not enough for it.</summary>
-        public string CostsUntilThen(ResortCalendar calendar, long? money, out bool worry)
+        /// <summary>What is left once the months until the next winter have taken what they take, in figures (the owner,
+        /// 2026-12-26). Wages and lift costs rest until then, so that is the loans. Snow guns and groomers are named where
+        /// there are any: they work whenever the weather lets them. <paramref name="helps"/>: what helps when the money
+        /// is not enough, or null.</summary>
+        public List<SeasonLine> UntilNextWinter(ResortCalendar calendar, long? money, out string helps)
         {
+            helps = null;
             string opening = HudFormat.LongDay(new ResortDate(1950, calendar.SeasonOpenMonth, calendar.SeasonOpenDay, 0));
-            string line = $"No wages and no lift costs until {opening}.";
+            var lines = new List<SeasonLine>
+            {
+                new SeasonLine("Money now", money is long cash ? KestrelMoney.FormatMoney(cash) : "unavailable"),
+                new SeasonLine($"Loan until {opening}", LoansUntilOpening == 0 ? "none" : KestrelMoney.FormatMoney(-LoansUntilOpening), SeasonDetail.Loans)
+            };
             if (SnowWork)
-                line += " Snow guns and groomers cost money when they work.";
-            worry = LoansUntilOpening > 0 && money is long cash && cash < LoansUntilOpening;
-            if (LoansUntilOpening == 0)
-                return line;
-            string autumn = $"{KestrelMoney.FormatMoney(LoansUntilAutumn)} due before 1 {HudFormat.MonthName(ResortCalendar.AutumnMonth)}";
-            string later = $"{KestrelMoney.FormatMoney(LoansUntilOpening)} before {opening}";
-            line += LoansUntilAutumn == LoansUntilOpening ? $" Loan: {autumn}." : LoansUntilAutumn == 0 ? $" Loan: {later}." : $" Loan: {autumn}, {later}.";
-            return worry ? $"{line} You have {KestrelMoney.FormatMoney(money ?? 0)}: that is not enough." : line;
+                lines.Add(new SeasonLine("Snow guns and groomers", "when they work"));
+            if (!(money is long now))
+                return lines;
+            long left = now - LoansUntilOpening;
+            lines.Add(new SeasonLine("Left for building", KestrelMoney.FormatMoney(left)));
+            // Demolishing pays nothing back, so there is only this.
+            if (left < 0)
+                helps = "Helps: a new loan before you advance.";
+            return lines;
         }
 
         /// <summary>A season for the pictures and the layout test: a good one, or one that ends with a loan it cannot pay.</summary>
@@ -135,7 +168,7 @@ namespace Kestrel.UI
                 BestDay = On(year + 1, 2, 17), BestResult = poor ? 21_000 : 131_200, WorstDay = On(year + 1, 1, 9), WorstResult = poor ? -33_600 : -41_800,
                 FirstRating = poor ? 1 : 2, FirstRatingDay = On(year, 12, 20), RatingBefore = 2.9f, Rating = poor ? 2.1f : 3.4f,
                 Lifts = 2, Pistes = poor ? 0 : 3, Buildings = 1, BuildingCost = 8_405_000,
-                LoansUntilAutumn = poor ? 2_124_000 : 124_000, LoansUntilOpening = poor ? 2_124_000 : 156_000, SnowWork = poor
+                LoansUntilOpening = poor ? 2_124_000 : 156_000, SnowWork = poor
             };
         }
     }

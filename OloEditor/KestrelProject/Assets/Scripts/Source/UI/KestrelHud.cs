@@ -61,6 +61,8 @@ namespace Kestrel.UI
         private SeasonPanel m_Season; // #2179
         private ulong m_SeasonShownAt = ulong.MaxValue;
         private bool m_SeasonByItself;
+        // The player has opened Finance or the rating from the page: closing it leads back.
+        private bool m_SeasonBack;
         private GoalsCard m_Goals; // #2285
         // What an evidence stage shows instead of the game's own goals.
         private GoalsState? m_StagedGoals;
@@ -1044,16 +1046,33 @@ namespace Kestrel.UI
                 m_Advance.Go(m_View, m_Commands, target);
             else if (m_SeasonByItself && m_Season.IsOpen && !stands)
                 m_Season.Close();
+            SeasonDetail detail = m_Season.TakeDetail();
+            if (detail != SeasonDetail.None)
+            {
+                CloseAllBut(detail == SeasonDetail.Rating ? m_Reputation : (object)m_Finance);
+                if (detail == SeasonDetail.Rating)
+                    m_Reputation.Open();
+                else
+                    m_Finance.Open(detail == SeasonDetail.Loans ? FinancePanel.Tab.Loans : FinancePanel.Tab.Results);
+                m_PanelIsNewer = true;
+                m_SeasonBack = true;
+            }
+            bool back = m_SeasonBack && !m_Finance.IsOpen && !m_Reputation.IsOpen;
+            if (back || (m_SeasonByItself && !stands))
+                m_SeasonBack = false;
+            // Not over something else the player has opened meanwhile.
+            back &= m_Dock?.IsMenuOpen != true && !m_Research.IsOpen && !m_ResortPanel.IsOpen && !m_Problems.IsOpen && !m_Advance.IsOpen && m_SelectedLift < 0 && m_SelectedBuilding == 0;
             bool atTheEnd = stands && m_View.StoppedBy == ClockEvent.SkiSeasonClose;
             // Once the clock is anywhere else the page may open again, also at the same end of an earlier save.
             if (!atTheEnd)
                 m_SeasonShownAt = ulong.MaxValue;
             bool asked = m_ResortPanel.TakeSeasonClick(), ended = atTheEnd && m_SeasonShownAt != m_View.Now;
-            if (!asked && !ended)
+            if (!asked && !ended && !back)
                 return false;
             if (!m_Season.Open(m_View))
                 return false;
-            m_SeasonByItself = !asked;
+            if (!back)
+                m_SeasonByItself = !asked;
             if (ended)
                 m_SeasonShownAt = m_View.Now;
             CloseAllBut(m_Season);
