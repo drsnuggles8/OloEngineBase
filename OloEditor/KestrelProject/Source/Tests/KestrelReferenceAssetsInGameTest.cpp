@@ -800,7 +800,7 @@ namespace Kestrel::Tests
 
                 struct Thing
                 {
-                    const Spot& On;
+                    Spot On;
                     const char* Model;
                     f32 X, Z, Yaw;
                     bool Tilted = false;
