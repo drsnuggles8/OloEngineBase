@@ -45,6 +45,10 @@ namespace OloEngine::FoliagePlacement
         TArray<f32> Ground;
         u32 GroundResolution = 0;
         TArray<ForestCorridor> Clearings;
+        // Terrain-local XZ of the corner of the heights: zero for the terrain itself, a tile's own
+        // corner for a tile around it. The forest, its clearings and the clumps are read there, so
+        // they go on across the border. The plants' positions count from the corner.
+        glm::vec2 Origin{ 0.0f };
     };
 
     [[nodiscard]] MaskSnapshot SnapshotMasks(const TerrainMaterial* material, const TerrainData* terrain = nullptr);

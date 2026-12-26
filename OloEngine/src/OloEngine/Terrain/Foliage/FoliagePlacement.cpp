@@ -477,6 +477,7 @@ namespace OloEngine::FoliagePlacement
         sources.m_Forest = masks.Forest && layer.FollowsForest ? &*masks.Forest : nullptr;
         sources.m_Ground = { .Heights = { masks.Ground.GetData(), static_cast<sizet>(masks.Ground.Num()) },
                              .Resolution = masks.GroundResolution,
+                             .Origin = masks.Origin,
                              .Size = { worldSizeX, worldSizeZ, heightScale } };
         sources.m_Clearings = { masks.Clearings.GetData(), static_cast<sizet>(masks.Clearings.Num()) };
         sources.m_KeepCleared = keepCleared;
@@ -582,7 +583,7 @@ namespace OloEngine::FoliagePlacement
                 if (suitability <= 0.0f)
                     return;
 
-                const glm::vec2 root{ worldX, worldZ };
+                const glm::vec2 root = sources.m_Ground.Origin + glm::vec2(worldX, worldZ);
                 // This mask takes the habitat in: it breaks the forest into groups
                 // where the habitat runs out.
                 if (followsTerrain)
@@ -616,7 +617,7 @@ namespace OloEngine::FoliagePlacement
                 f32 clump = 1.0f;
                 if (rules.m_ClumpStrength > 0.0f || rules.m_ClumpScaleInfluence > 0.0f)
                 {
-                    clump = std::pow(ClumpField(worldX, worldZ, rules.m_ClumpScale, rules.m_ClumpSeed),
+                    clump = std::pow(ClumpField(root.x, root.y, rules.m_ClumpScale, rules.m_ClumpSeed),
                                      rules.m_ClumpFalloff);
                     if (rules.m_ClumpStrength > 0.0f)
                     {

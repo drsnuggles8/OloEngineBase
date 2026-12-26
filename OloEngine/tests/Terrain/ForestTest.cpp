@@ -7,6 +7,7 @@
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/Foliage/ForestCanopy.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Terrain/TerrainTile.h"
 #include "TestPaths.h"
 
 #include <glm/gtc/constants.hpp>
@@ -918,6 +919,129 @@ namespace OloEngine::Tests
         EXPECT_GT(tiltedYaw.z, 0.4f);
         EXPECT_NEAR(tiltedYaw.z, -tiltedId.x, 1e-5f);
         EXPECT_NEAR(glm::distance(tiltedYawScale, tiltedYaw), 0.0f, 1e-5f);
+    }
+
+    // #2265: the tiles around the play area were painted from the habitat alone, at a sixteenth of its
+    // resolution. From above, the forest changed along a straight line where the play area ends.
+    TEST(Forest, TheForestGoesOnAcrossTheBorderOfThePlayArea)
+    {
+        constexpr f32 kSide = 1200.0f;
+        constexpr glm::vec3 kDimensions{ kSide, kSide, 300.0f };
+        const auto dir = TempDir("forest-across-the-border");
+        // A slope along the border, one grey a post, so both sides stand on the same ground.
+        TArray<u8> pixels;
+        TArray<f32> heights;
+        for (u32 z = 0; z < 257u; ++z)
+            for (u32 x = 0; x < 257u; ++x)
+            {
+                pixels.Add(static_cast<u8>(std::min(z, 255u)));
+                heights.Add(static_cast<f32>(std::min(z, 255u)) / 255.0f);
+            }
+        ASSERT_NE(stbi_write_png((dir / "centre.png").string().c_str(), 257, 257, 1, pixels.GetData(), 257), 0);
+        const auto path = dir / "local.terrain.json";
+        // One opening on the border and one in the tile.
+        std::ofstream(path) << R"({"Terrain":{"Heightmap":"centre.png","Forest":{"PatchMetres":0,"Seed":7,"CasterDistance":68,"Openings":[[1200,600,150],[1700,1000,60]]}}})";
+        const auto centre = TerrainData::LoadResident(path);
+        ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
+        const auto tile = Ref<TerrainTile>::Create();
+        tile->WorldOrigin = { kSide, 0.0f, 0.0f };
+        tile->SetTerrainData(TerrainData::FromCPUHeights(257u, std::move(heights)));
+        // A trail that leaves the play area.
+        const std::array cut{ ForestCorridor{ { 1100.0f, 1150.0f }, { 1300.0f, 1150.0f }, 30.0f } };
+        ASSERT_TRUE(centre->SetForestClearings(cut));
+
+        TArray<FoliageLayer> layers{ Species() };
+        layers[0].Density = 0.02f;
+        layers[0].BaseColor = { 0.3f, 0.6f, 0.4f };
+        ForestPlacements trees;
+        trees.SetNum(1);
+        FoliagePlacement::GenerateLayer(layers[0], 0, centre->GetHeightData(), centre->GetResolution(),
+                                        FoliagePlacement::SnapshotMasks(nullptr, centre.get()), kSide, kSide, kDimensions.z, trees[0]);
+        const TArray<Ref<TerrainTile>> tiles{ tile };
+        const ForestLand land(*centre, kDimensions, layers, trees, tiles);
+        ASSERT_EQ(land.SquareOf(*tile), glm::ivec2(1, 0));
+        const ForestImage inside = land.Bake({ 0, 0 });
+        const ForestImage outside = land.Bake({ 1, 0 });
+        ASSERT_EQ(inside.Size, ForestLand::MapSize({ 0, 0 }));
+        ASSERT_EQ(outside.Size, ForestLand::MapSize({ 1, 0 }));
+
+        struct Look
+        {
+            f64 Cover = 0.0;  // mean share of the ground
+            f64 Green = 0.0;  // mean colour of the crowns
+            f64 Detail = 0.0; // how much 1.2 m squares differ from each other
+        };
+        // A piece of a map, in metres from its corner.
+        const auto look = [](const ForestImage& image, glm::vec2 low, glm::vec2 high)
+        {
+            constexpr u32 kSquares = 1024u;
+            const u32 texels = image.Size / kSquares;
+            const f32 square = kSide / kSquares;
+            f64 cover = 0.0;
+            f64 green = 0.0;
+            f64 squared = 0.0;
+            u64 count = 0;
+            for (u32 z = static_cast<u32>(low.y / square); z < static_cast<u32>(high.y / square); ++z)
+                for (u32 x = static_cast<u32>(low.x / square); x < static_cast<u32>(high.x / square); ++x)
+                {
+                    f64 here = 0.0;
+                    for (u32 i = 0; i < std::max(texels, 1u) * std::max(texels, 1u); ++i)
+                    {
+                        // A map coarser than the squares answers with the texel around them.
+                        const u32 u = texels > 0u ? x * texels + i % texels : x * image.Size / kSquares;
+                        const u32 v = texels > 0u ? z * texels + i / texels : z * image.Size / kSquares;
+                        const u8* pixel = image.Pixels.GetData() + (static_cast<sizet>(v) * image.Size + u) * 4u;
+                        here += pixel[3] / 255.0;
+                        green += pixel[1] / 255.0 / (std::max(texels, 1u) * std::max(texels, 1u));
+                    }
+                    here /= std::max(texels, 1u) * std::max(texels, 1u);
+                    cover += here;
+                    squared += here * here;
+                    ++count;
+                }
+            const f64 n = static_cast<f64>(count);
+            return Look{ cover / n, green / std::max(cover, 1e-6), std::sqrt(std::max(squared / n - cover * cover / (n * n), 0.0)) };
+        };
+        const Look in = look(inside, { 900.0f, 0.0f }, { 1200.0f, 400.0f });
+        const Look out = look(outside, { 0.0f, 0.0f }, { 300.0f, 400.0f });
+        ASSERT_GT(in.Cover, 0.3);
+        EXPECT_NEAR(out.Cover / in.Cover, 1.0, 0.05);
+        EXPECT_NEAR(out.Green / in.Green, 1.0, 0.05);
+        EXPECT_NEAR(out.Detail / in.Detail, 1.0, 0.10);
+
+        // No seam either: the crowns that stand on one side reach over to the other.
+        const auto line = [&](const ForestImage& west, const ForestImage& east)
+        {
+            const Look before = look(west, { kSide - 2.4f, 0.0f }, { kSide, 400.0f });
+            const Look after = look(east, { 0.0f, 0.0f }, { 2.4f, 400.0f });
+            return 0.5 * (before.Cover + after.Cover) / (0.5 * (in.Cover + out.Cover));
+        };
+        EXPECT_NEAR(line(inside, outside), 1.0, 0.12);
+
+        // The openings and the trail are where they were drawn, on both sides.
+        EXPECT_LT(look(inside, { 1120.0f, 560.0f }, { 1200.0f, 640.0f }).Cover, 0.001);
+        EXPECT_LT(look(outside, { 0.0f, 560.0f }, { 80.0f, 640.0f }).Cover, 0.001);
+        EXPECT_LT(look(outside, { 480.0f, 980.0f }, { 520.0f, 1020.0f }).Cover, 0.001);
+        EXPECT_LT(look(inside, { 1110.0f, 1140.0f }, { 1200.0f, 1160.0f }).Cover, 0.001);
+        EXPECT_LT(look(outside, { 0.0f, 1140.0f }, { 90.0f, 1160.0f }).Cover, 0.001);
+
+        // The controls: what was drawn before fails each of the three.
+        const ForestImage habitat = ForestImage::FromHabitat(256u, *tile->GetTerrainData(), { kSide, 0.0f }, kDimensions, layers,
+                                                             *centre->GetRecipe()->Forest, centre->GetForestClearings());
+        const Look old = look(habitat, { 0.0f, 0.0f }, { 300.0f, 400.0f });
+        EXPECT_GT(std::abs(old.Cover / in.Cover - 1.0), 0.05);
+        EXPECT_LT(old.Detail / in.Detail, 0.3);
+        const TArray<Ref<TerrainTile>> none;
+        const ForestImage alone = ForestLand(*centre, kDimensions, layers, trees, none).Bake({ 0, 0 });
+        EXPECT_LT(line(alone, outside), line(inside, outside) - 0.05);
+
+        // Farther out the maps get coarser, never finer.
+        for (i32 ring = 1; ring <= 4; ++ring)
+            EXPECT_LE(ForestLand::MapSize({ ring, 0 }), ForestLand::MapSize({ 0, ring - 1 })) << ring;
+        // The terrain shader measures a map against the play area's.
+        std::ifstream in2(std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "assets/shaders/include/TerrainLayerSampling.glsl");
+        const std::string shader((std::istreambuf_iterator<char>(in2)), std::istreambuf_iterator<char>());
+        EXPECT_NE(shader.find("OLO_FOREST_MAP_SIZE = " + std::to_string(ForestLand::MapSize({ 0, 0 })) + ".0;"), std::string::npos);
     }
 
     TEST(Forest, CanopyRejectsMaterialAndTexturePathsOutsideModelFolder)
