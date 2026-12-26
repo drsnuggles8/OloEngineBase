@@ -461,14 +461,14 @@ def link(b: Builder, x: float, a: tuple[float, float], c: tuple[float, float], p
     b.tube((x - gap - 0.022, pivot[1], pivot[0]), (x + gap + 0.022, pivot[1], pivot[0]), 0.024, ZINC, sides=8)
 
 
-def rope_catcher(b: Builder, x: float, rope_y: float, axle: float, mid: float, out: float, reach: float, half: float):
-    """The bent bar outside a sheave train that holds a rope which jumps the flange."""
+def rope_catcher(b: Builder, x: float, rope_y: float, axle: float, mid: float, out: float, reach: float, half: float, drop: float = 0.075):
+    """The bent bar outside a sheave train that holds a rope which jumps the flange, `drop` under the rope. A carrier's arm that leaves its grip low has to pass over it."""
     px = x + out * reach
-    b.pipe([(x + out * 0.065, axle - 0.02, mid - 0.06), (px, axle - 0.02, mid - 0.06), (px, rope_y - 0.075, mid - half * 0.55), (px, rope_y - 0.075, mid + half * 0.55), (px, axle - 0.02, mid + 0.06), (x + out * 0.065, axle - 0.02, mid + 0.06)], 0.010, ZINC, sides=5, bend=0.04, steps=1)
+    b.pipe([(x + out * 0.065, axle - 0.02, mid - 0.06), (px, axle - 0.02, mid - 0.06), (px, rope_y - drop, mid - half * 0.55), (px, rope_y - drop, mid + half * 0.55), (px, axle - 0.02, mid + 0.06), (x + out * 0.065, axle - 0.02, mid + 0.06)], 0.010, ZINC, sides=5, bend=0.04, steps=1)
 
 
-def six_sheave_train(b: Builder, x: float, rope_y: float, pin_y: float, pitch: float = 0.50, radius: float = 0.205, material: str = GREEN):
-    """Six sheaves: a bogie and a single wheel share each half, and one main beam joins the halves."""
+def six_sheave_train(b: Builder, x: float, rope_y: float, pin_y: float, pitch: float = 0.50, radius: float = 0.205, material: str = GREEN, drop: float = 0.075):
+    """Six sheaves: a bogie and a single wheel share each half, and one main beam joins the halves. `drop`: how far under the rope the rope catchers lie."""
     axle = rope_y - radius
     out = math.copysign(1, x)
     bogie, half = axle - 0.105, axle - 0.215
@@ -480,7 +480,7 @@ def six_sheave_train(b: Builder, x: float, rope_y: float, pin_y: float, pitch: f
         link(b, x, *ends, (sz * 2.0 * pitch, bogie), 0.060, material)
         ends = sorted(((sz * 0.5 * pitch, axle), (sz * 2.0 * pitch, bogie)))
         link(b, x, *ends, (sz * 1.5 * pitch, half), 0.082, material)
-        rope_catcher(b, x, rope_y, axle, sz * 1.5 * pitch, out, 0.145, 2.2 * pitch)
+        rope_catcher(b, x, rope_y, axle, sz * 1.5 * pitch, out, 0.145, 2.2 * pitch, drop)
     link(b, x, (-1.5 * pitch, half), (1.5 * pitch, half), (0.0, pin_y), 0.104, material)
 
 

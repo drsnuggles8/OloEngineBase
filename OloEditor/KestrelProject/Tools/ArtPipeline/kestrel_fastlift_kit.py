@@ -281,7 +281,7 @@ def tower(b: Builder, snow: float = 0.0):
             for z in (-0.13, 0.13):
                 lift.bolt(b, (sx * (reach + 0.011), pin + y, z), (sx, 0, 0), 0.018)
         b.tube((sx * (reach - 0.05), pin, 0), (sx * (h + 0.14), pin, 0), 0.042, lift.STEEL, sides=12)
-        lift.six_sheave_train(b, sx * h, rope, pin, material=ZINC)
+        lift.six_sheave_train(b, sx * h, rope, pin, material=ZINC, drop=0.195)  # the chair's arm goes out 0.12 m under the rope: it passes 3 cm over the catchers
         # The lifting frame and the grating.
         foot, head = (sx * 1.05, pin + 0.12, 0), (sx * 1.78, rope + 0.95, 0)
         b.section(foot, head, lift.i_beam(0.14, 0.12, 0.008, 0.010), ZINC, up=(0, 0, 1))
