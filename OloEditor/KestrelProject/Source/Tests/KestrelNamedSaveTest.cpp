@@ -782,6 +782,12 @@ namespace Kestrel::Tests
             m_Menu.SceneStarted(*m_Scene, /*onShell=*/false, /*onGame=*/true);
             m_Menu.SetAutosaveOnLeave(true);
         }
+        // Counted from the end, where it stands before Quit to desktop: new entries come above it.
+        void FocusReturnToMainMenu()
+        {
+            Press(Key::Up);
+            Press(Key::Up);
+        }
         [[nodiscard]] static std::vector<std::string> Autosaves()
         {
             std::vector<std::string> slots;
@@ -863,8 +869,7 @@ namespace Kestrel::Tests
         Frame();
         ASSERT_TRUE(m_Menu.IsPaused());
         Frame();
-        for (int i = 0; i < 5; ++i)
-            Press(Key::Down);
+        FocusReturnToMainMenu();
         // A save that cannot end yet: until the game thread's queue runs, which the menu's own
         // frame does not do. Its end is refused, as in a broken folder.
         BreakTheFolder();
@@ -898,8 +903,7 @@ namespace Kestrel::Tests
         Frame();
         ASSERT_TRUE(m_Menu.IsPaused());
         Frame();
-        for (int i = 0; i < 5; ++i) // Resume, Save, Settings, Keys and mouse, Return to main menu.
-            Press(Key::Down);
+        FocusReturnToMainMenu();
         Press(Key::Enter);
         WaitForTheSave();
         ASSERT_EQ(Autosaves(), std::vector<std::string>{ "autosave_resort-1_0" });
