@@ -4,9 +4,8 @@ Author grass with stiffness and zero branch/leaf weights; author woody plants
 with stiffness, branch movement, and leaf flutter. All three weights are in
 [0, 1]. There is one wind model (#1502): every layer, whatever its weights and
 representation, takes the same trunk, per-plant modulation and clock. Zero
-weights only switch off the branch and leaf modes, keep the authored normal
-(unless an interaction bends the plant), and sample an impostor card's rigid
-sway at 0.15 of its height instead of 0.5.
+weights only switch off the branch and leaf modes and keep the authored normal
+(unless an interaction bends the plant).
 
 `WindStrength` controls displacement in terrain-local metres. `WindStiffness`
 progressively replaces linear tip influence with a quadratic bend and reduces
@@ -22,11 +21,16 @@ phase uses absolute world roots, independent of camera-relative rebasing.
 Fine motion uses a phase hashed from the canonical instance ID and local vertex
 position, so regeneration and row ordering do not rephase surviving plants.
 
-With a wind field, the trunk follows its gusting velocity, capped to length 20
+With a wind field, the trunk follows its gusting velocity
+([wind-field.md](wind-field.md)), capped to length 20
 before the layer strength applies. With none, each layer sways in still air on
 its own `WindSpeed`. Registry instance, spatial-group, and layer bounds include
-`abs(strength) * (2 + .35 * branch + .15 * leaf)` on each axis. This covers the trunk
-cap and the maximum lengths of both independent fine modes. Impostor card bounds
+`abs(strength) * (2 * tip + .35 * branch + .15 * leaf)` on each axis, where `tip` is
+the bend at the plant's top, `mix(1, 1 / (1 + 4 * stiffness), stiffness)`. This covers the trunk
+cap and the maximum lengths of both independent fine modes. The bound also decides which shadow
+cascades redraw foliage every frame, so a stiff layer may take a larger strength at the same cost.
+A plant stops evaluating the wind where its sway is below half a pixel
+([where the trees stop](wind-field.md#where-the-trees-stop)). Impostor card bounds
 also include `sqrt(2) * atlas radius`, covering square-card corners at oblique
 angles. Vulkan RT is a separate consumer (#1240); this
 change provides the raster deformation contract and conservative instance data.
@@ -43,8 +47,10 @@ Mesh/card LOD uses the existing complementary partition: a dither, or a line tha
 plant on a layer with `LodSolidFade`. Each draw
 reprojects its own stable representation; it never interprets a mesh vertex as
 a previous impostor vertex. Editing LOD configuration regenerates instances
-and resets wind history once. Far impostors retain coherent trunk/branch sway
-through the same producer, sampled at representative canopy height; detailed
+and resets wind history once. Far impostors lean through the same producer: the
+card's foot stands, its tip moves as far as the mesh's, and between them it is a
+straight line where the mesh bends (`FoliageImpostorVertexStage.glsl`; the baked
+pictures are looked up at the card's rest position). Detailed
 leaf flutter is omitted from the baked atlas. Their depth shader uses the same
 card placement, main-view atlas selection, and cutout as colour.
 
@@ -64,7 +70,7 @@ and velocity remain active in this view.
 Open `FoliageHierarchicalWind.olo` for grass, woody plants, shadows, and a far
 impostor. `FoliageWindContract`, `FoliageWindShader`, and `FoliageWindSaveLoad`
 pin bounds, anchoring, phase, previous positions, pause/reset, and persistence.
-`FoliageWindEvidenceTest` captures the real OpenGL pipeline in each rendering
+`FoliageWindEvidenceTest` captures the real pipeline of either backend in each rendering
 path, including deferred MSAA, two views, wind on/off, motion, and pause.
 
 `FoliageWindPerf.HierarchicalColourAndShadowBudget` records actual foliage and

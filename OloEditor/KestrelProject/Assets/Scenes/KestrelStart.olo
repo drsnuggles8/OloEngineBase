@@ -353,7 +353,7 @@ Entities:
           UseAuthoredMesh: true
           MeshViewDistance: 120
           MeshFadeStartDistance: 85
-          WindStrength: 0.12
+          WindStrength: 2.1
           WindStiffness: 0.85
           BaseColor: [0.64, 0.84, 0.70]
           Roughness: 1.0
@@ -400,7 +400,7 @@ Entities:
           UseAuthoredMesh: true
           MeshViewDistance: 120
           MeshFadeStartDistance: 85
-          WindStrength: 0.12
+          WindStrength: 2.625
           WindStiffness: 0.85
           BaseColor: [0.64, 0.84, 0.70]
           Roughness: 1.0
@@ -447,7 +447,7 @@ Entities:
           UseAuthoredMesh: true
           MeshViewDistance: 120
           MeshFadeStartDistance: 85
-          WindStrength: 0.12
+          WindStrength: 0.875
           WindStiffness: 0.85
           BaseColor: [0.64, 0.84, 0.70]
           Roughness: 1.0
@@ -494,7 +494,7 @@ Entities:
           UseAuthoredMesh: true
           MeshViewDistance: 120
           MeshFadeStartDistance: 85
-          WindStrength: 0.12
+          WindStrength: 0.875
           WindStiffness: 0.85
           BaseColor: [0.64, 0.84, 0.70]
           Roughness: 1.0

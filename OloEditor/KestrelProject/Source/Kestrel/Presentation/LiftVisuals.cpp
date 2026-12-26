@@ -21,7 +21,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
-#include "OloEngine/Wind/WindSystem.h"
+#include "OloEngine/Wind/WindField.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -40,6 +40,10 @@ namespace Kestrel::LiftVisuals
     {
         constexpr glm::vec3 kUp(0, 1, 0);
         constexpr glm::vec4 kCable(0.055f, 0.045f, 0.04f, 1);
+        // Radians a hanging part leans per m/s of crosswind. A chair is heavy
+        // for its size; the bare cable gives way to the same gust further.
+        constexpr f32 kChairLean = 0.004f;
+        constexpr f32 kCableLean = 0.012f;
         // The rope tow's return passes this far above the rope going up, on every post.
         constexpr f64 kReturnRise = 1.25;
         constexpr f32 kSeatDrop = 2.40f;
@@ -207,7 +211,8 @@ namespace Kestrel::LiftVisuals
             // Include the exact stored contact on each train. In between, use
             // the same loaded catenary the crossing and clearance checks used.
             const auto& layout = line.Layout;
-            const LiftLine::Layout hung = HungFromGuideWheels(scene, line, geometry);
+            line.Hung = HungFromGuideWheels(scene, line, geometry);
+            const auto& hung = line.Hung;
             TArray<glm::dvec3> centres;
             TArray<f64> rise; // of the tow's return: none at the wheels, all of it on the posts
             const i32 last = layout.Supports.Num() - 1;
@@ -281,6 +286,55 @@ namespace Kestrel::LiftVisuals
             const auto part = static_cast<f32>(index - i);
             return glm::mix(glm::mix(line.Ground[i], line.Ground[i + 1], part),
                             glm::mix(line.ReturnGround[i], line.ReturnGround[i + 1], part), back);
+        }
+
+        // The side the uphill rope runs on.
+        glm::dvec3 Across(const Line& line)
+        {
+            const auto dir = line.Layout.Direction();
+            return { dir.y, 0.0, -dir.x };
+        }
+
+        // A haul rope of 28 mm, a tow's of 22.
+        f32 CableThickness(const Line& line)
+        {
+            return line.Tow ? 0.022f : 0.028f;
+        }
+
+        // The support that ends the span a point of the cable hangs in, or 0
+        // at a station, where the wheel and its guide wheels hold the cable.
+        i32 SpanAt(const Line& line, const glm::dvec3& position)
+        {
+            const auto& supports = line.Hung.Supports;
+            const f64 along = glm::dot(glm::dvec2(position.x, position.z) - line.Layout.Bottom, line.Layout.Direction());
+            if (along <= supports[0].Distance || along >= supports.Last().Distance)
+                return 0;
+            i32 span = 1;
+            while (span + 1 < supports.Num() && along > supports[span].Distance)
+                ++span;
+            return span;
+        }
+
+        // The swayed span: every point moves aside by its depth below the
+        // straight line between its two supports, so the whole sag leans as one
+        // and the cable stays on the sheaves. For positions relative to anchor.
+        glm::dmat4 SwayedSpan(const Line& line, i32 span, const glm::dvec3& anchor)
+        {
+            glm::dmat4 shear(1.0);
+            if (span == 0 || span >= line.Sway.Num())
+                return shear;
+            const auto& a = line.Hung.Supports[span - 1];
+            const auto& b = line.Hung.Supports[span];
+            const auto dir = line.Layout.Direction();
+            const auto foot = line.Layout.PointAt(a.Distance);
+            const f64 top = a.Ground + a.Height;
+            const f64 slope = (b.Ground + b.Height - top) / (b.Distance - a.Distance);
+            const glm::dvec3 depth(slope * dir.x, -1.0, slope * dir.y);
+            const glm::dvec3 aside = Across(line) * static_cast<f64>(line.Sway[span]);
+            for (i32 axis = 0; axis < 3; ++axis)
+                shear[axis] += glm::dvec4(aside * depth[axis], 0.0);
+            shear[3] -= glm::dvec4(aside * glm::dot(depth, glm::dvec3(foot.x, top, foot.y) - anchor), 0.0);
+            return shear;
         }
 
         glm::mat4 SupportFrame(const Line& line, const LiftLine::Support& support)
@@ -691,15 +745,19 @@ namespace Kestrel::LiftVisuals
         void CreateOwners(Scene& scene, Line& line, bool loadModels)
         {
             const auto anchor = glm::vec3(line.Rope.Points()[0].Position);
-            // A haul rope of 28 mm, a tow's of 22.
-            const f32 thickness = line.Tow ? 0.022f : 0.028f;
-            // Keep a single linked record for both runs. The active view
+            const f32 thickness = CableThickness(line);
+            // One linked record for both runs of a span. The active view
             // widens subpixel chords in the opaque vertex programs.
-            const auto mesh = loadModels ? line.Rope.BakeStrands(*MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource(),
-                                                                 anchor, thickness)
-                                         : Ref<MeshSource>{};
-            auto& strand = Batch(scene, line.Owners, "Lift rope", { mesh, {} });
-            strand.Instances.Add(MakeStrandInstance(scene.AbsoluteToRebased(anchor), thickness, kCable));
+            const auto pieces = loadModels ? CablePieces(line) : TArray<TArray<InstanceData>>{};
+            for (i32 piece = 0; piece < line.Cables; ++piece)
+            {
+                Ref<MeshSource> mesh;
+                if (loadModels)
+                    mesh = BakeStrandMesh(*MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource(),
+                                          { pieces[piece].GetData(), static_cast<sizet>(pieces[piece].Num()) }, anchor);
+                auto& strand = Batch(scene, line.Owners, "Lift rope", { mesh, {} });
+                strand.Instances.Add(MakeStrandInstance(glm::translate(glm::mat4(1), scene.AbsoluteToRebased(anchor)), thickness, kCable));
+            }
             if (loadModels)
             {
                 auto symbol = Owner(scene, line.Owners, "Lift station sign");
@@ -736,9 +794,12 @@ namespace Kestrel::LiftVisuals
         {
             if (line.Owners.IsEmpty())
                 return false;
-            const auto rope = scene.TryGetEntityWithUUID(UUID(line.Owners[0]));
-            if (!rope || !rope->HasComponent<InstancedMeshComponent>())
-                return false;
+            for (i32 i = 0; i < line.Cables; ++i)
+            {
+                const auto rope = scene.TryGetEntityWithUUID(UUID(line.Owners[i]));
+                if (!rope || !rope->HasComponent<InstancedMeshComponent>())
+                    return false;
+            }
             if (!line.Symbol)
                 return true;
             const auto symbol = scene.TryGetEntityWithUUID(UUID(line.Symbol));
@@ -841,12 +902,14 @@ namespace Kestrel::LiftVisuals
             }
         }
 
-        // Sample at the grip, including when a frame steps over deck contact.
-        f32 GripRoll(const Line& line, i32 id, const glm::mat4& frame, f64 displayed, const WindSettings& wind)
+        // The start swing is on the drive's clock, `displayed`. The wind is the
+        // scene's, on the scene's clock: a chair answers the gust that bends the
+        // trees below it, at every game speed.
+        f32 GripRoll(const Line& line, i32 id, const glm::mat4& frame, f64 displayed, const WindField& wind)
         {
             const f32 t = static_cast<f32>(std::max(0.0, displayed - line.Started));
-            const auto velocity = WindSystem::GetWindAtPoint(wind, glm::vec3(frame[3]), static_cast<f32>(std::fmod(displayed, 86400.0)));
-            const f32 lateral = glm::dot(velocity, glm::vec3(frame[0])) * 0.004f;
+            const auto velocity = wind.VelocityAt(glm::vec3(frame[3]));
+            const f32 lateral = glm::dot(velocity, glm::vec3(frame[0])) * kChairLean;
             const f32 start = 0.04f * std::sin(3.0f * t) * std::exp(-0.7f * t);
             const f32 bound = std::min(line.SwingLimit, 0.1f);
             const f32 target = std::clamp(lateral + start, -bound, bound);
@@ -857,9 +920,31 @@ namespace Kestrel::LiftVisuals
                        : target;
         }
 
+        // The cable answers the gust in the middle of each span. It eases out of
+        // the pose it was held in as its chairs do.
+        void SwayCable(Line& line, f64 displayed, bool stopped, const WindField& wind)
+        {
+            const auto& supports = line.Hung.Supports;
+            const f32 t = static_cast<f32>(std::max(0.0, displayed - line.Started));
+            const glm::vec3 across(Across(line));
+            line.Sway.SetNumZeroed(supports.Num());
+            for (i32 span = 1; span < supports.Num(); ++span)
+            {
+                const auto& a = supports[span - 1];
+                const auto& b = supports[span];
+                const auto middle = line.Layout.PointAt(0.5 * (a.Distance + b.Distance));
+                const glm::vec3 position(middle.x, 0.5 * (a.Ground + a.Height + b.Ground + b.Height), middle.y);
+                const f32 lean = glm::dot(wind.VelocityAt(position), across) * kCableLean;
+                f32 sway = stopped ? 0.0f : std::tan(std::clamp(lean, -line.SwingLimit, line.SwingLimit));
+                if (!stopped && t < 1.0f && !line.HeldSway.IsEmpty())
+                    sway = glm::mix(line.HeldSway[span], sway, glm::smoothstep(0.0f, 1.0f, t));
+                line.Sway[span] = sway;
+            }
+        }
+
         // Reconstruct the nearest dispatch epoch from the saved millisecond
         // remainder. The simulation deliberately stores no revolution count.
-        void Advance(Line& line, const Lifts::Lift* lift, f64 now, f64 displayed, f64 testStart, const WindSettings& wind)
+        void Advance(Line& line, const Lifts::Lift* lift, f64 now, f64 displayed, f64 testStart, const WindField& wind)
         {
             const auto& machine = line.Machine;
             const f64 speed = machine.RopeSpeedMm * 0.001;
@@ -893,13 +978,17 @@ namespace Kestrel::LiftVisuals
             // A newly built or restored stopped line shows upright grips.
             // Its first start must ease from that pose even in crosswind.
             if (stopped && reset && line.SwingLimit > 0.0f)
+            {
                 line.HeldRoll.SetNumZeroed(grips.Count());
+                line.HeldSway.SetNumZeroed(line.Layout.Supports.Num());
+            }
             else if (stopped && line.Started >= 0.0 && line.SwingLimit > 0.0f)
             {
                 line.HeldRoll.Reset();
                 line.HeldRoll.Reserve(line.Grips.Num());
                 for (const auto& grip : line.Grips)
                     line.HeldRoll.Add(std::atan2(grip[0].y, grip[1].y));
+                line.HeldSway = line.Sway;
             }
             if (stopped)
                 line.Started = -1.0;
@@ -910,6 +999,8 @@ namespace Kestrel::LiftVisuals
             // still needs to reconstruct the grips from the saved phase.
             if (stopped && !reset)
                 return;
+            if (line.SwingLimit > 0.0f)
+                SwayCable(line, displayed, stopped, wind);
             line.Grips.SetNum(grips.Count());
             line.Arcs.SetNum(grips.Count());
             for (i32 id = 0; id < grips.Count(); ++id)
@@ -921,7 +1012,10 @@ namespace Kestrel::LiftVisuals
                 // ambient crosswind. Never decide to close the lift here.
                 if (line.SwingLimit > 0.0f && !stopped)
                 {
+                    const glm::dvec3 rest(frame[3]);
                     frame = glm::rotate(frame, GripRoll(line, id, frame, displayed, wind), glm::vec3(0, 0, 1));
+                    // The chair hangs from the cable where the wind holds it.
+                    frame[3] = glm::vec4(glm::vec3(SwayedSpan(line, SpanAt(line, rest), rest)[3]) + glm::vec3(rest), 1.0f);
                 }
                 line.Grips[id] = frame;
             }
@@ -1155,6 +1249,15 @@ namespace Kestrel::LiftVisuals
                 auto& list = batch.Instances;
                 list[index] = MakeRopeInstance(static_cast<u64>(index + 1), transform, tint);
             };
+            const auto& anchor = line.Rope.Points()[0].Position;
+            for (i32 span = 1; span < line.Cables; ++span)
+            {
+                auto& cable = scene.TryGetEntityWithUUID(UUID(line.Owners[span]))->GetComponent<InstancedMeshComponent>();
+                const auto rest = glm::translate(glm::mat4(1), scene.AbsoluteToRebased(glm::vec3(anchor)));
+                // Read from the list itself every frame: the one member keeps its
+                // ID, so there is no cache to invalidate.
+                cable.Instances[0] = MakeStrandInstance(rest * glm::mat4(SwayedSpan(line, span, anchor)), CableThickness(line), kCable);
+            }
             const auto state = line.Status.State;
             const bool stopped = state == Lifts::LiftState::Stopped;
             const bool testing = state == Lifts::LiftState::TestRun;
@@ -1448,6 +1551,9 @@ namespace Kestrel::LiftVisuals
         const auto* lifts = Lifts::Find(scene);
         const auto content = Content::ForScene(scene);
         const auto now = static_cast<f64>(Clock::Now(scene));
+        // Lift geometry is in absolute coordinates.
+        auto wind = scene.GetWindField();
+        wind.Origin = scene.RebasedToAbsolute(glm::vec3(0.0f));
         std::erase_if(world.Seats, [&](const auto& entry)
                       { return entry.second.Delivery + static_cast<f64>(kSeatKnownSeconds) < displayed; });
         std::unordered_map<u64, const Lifts::Lift*> operated;
@@ -1489,6 +1595,7 @@ namespace Kestrel::LiftVisuals
                     line.Gauge = PartsFor(*machine).Gauge;
                     line.Tow = !machine->Aerial && machine->CarrierCapacity == 1;
                     line.SwingLimit = static_cast<f32>(geometry->SwingRadians);
+                    line.Cables = line.SwingLimit > 0.0f ? line.Layout.Supports.Num() : 1;
                     line.Fingerprint = key;
                     line.Lift = lift ? lift->Id : 0;
                     if (!BuildPath(scene, line, *geometry))
@@ -1521,7 +1628,7 @@ namespace Kestrel::LiftVisuals
                 present.insert(record.Id);
                 line.Status = lift ? Lifts::StatusOf(scene, *lift) : Lifts::Status{ Lifts::LiftState::Stopped, Lifts::StopCause::NotInNetwork };
                 line.WaitSeconds = lift ? Lifts::QueueWaitSeconds(scene, *lift, line.Status.State) : 0;
-                Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, scene.GetWindSettings());
+                Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, wind);
                 // As far behind the valley station as the queue reaches, in steps that double.
                 std::span<const LiftBoarding::Joiner> joining;
                 if (lift && world.Joining)
@@ -1596,6 +1703,15 @@ namespace Kestrel::LiftVisuals
         for (auto& entry : world.Lines)
             Publish(scene, entry.second);
         PlaceSymbols(scene, world);
+    }
+
+    TArray<TArray<InstanceData>> CablePieces(const Line& line)
+    {
+        TArray<TArray<InstanceData>> pieces;
+        pieces.SetNum(line.Cables);
+        for (const auto& chord : line.Rope.Strands(CableThickness(line), glm::vec4(1)))
+            pieces[line.Cables > 1 ? SpanAt(line, glm::dvec3(chord.Transform[3])) : 0].Add(chord);
+        return pieces;
     }
 
     Attention AttentionOf(const Line& line)
