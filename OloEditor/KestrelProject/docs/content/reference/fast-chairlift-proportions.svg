@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1840 1640" font-family="Segoe UI, Arial, sans-serif"><rect width="1840" height="1640" fill="#fff"/><text x="100.0" y="45.0" font-size="17" text-anchor="start" fill="#222" font-weight="bold">Station from the side</text>
+<polyline points="67.8,370.0 1222.4,370.0" fill="none" stroke="#999" stroke-width="1.2" />
+<polygon points="113.8,211.8 1084.4,211.8 1084.4,161.2 1061.4,127.1 155.2,127.1 113.8,161.2" fill="#f3e6d8" stroke="#222" stroke-width="1.6" />
+<polyline points="113.8,161.2 1084.4,161.2" fill="none" stroke="#222" stroke-width="1.0" />
+<polyline points="124.4,370.0 124.4,211.8 156.6,211.8 156.6,370.0" fill="#dde3e6" stroke="#222" stroke-width="1.6" />
+<polyline points="465.7,370.0 465.7,211.8 497.9,211.8 497.9,370.0" fill="#dde3e6" stroke="#222" stroke-width="1.6" />
+<polyline points="732.5,370.0 732.5,211.8 764.7,211.8 764.7,370.0" fill="#dde3e6" stroke="#222" stroke-width="1.6" />
+<polyline points="999.3,370.0 999.3,211.8 1031.5,211.8 1031.5,370.0" fill="#dde3e6" stroke="#222" stroke-width="1.6" />
+<polyline points="113.8,212.7 1222.4,205.8" fill="none" stroke="#335" stroke-width="1.2" stroke-dasharray="6 4"/>
+<circle cx="571.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="594.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="617.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="640.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="663.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="686.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="709.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="732.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="755.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="778.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="801.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="824.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="847.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="870.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="893.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="916.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="939.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="962.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="985.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<circle cx="1008.5" cy="198.7" r="9.7" fill="none" stroke="#555" stroke-width="1.0"/>
+<polyline points="357.6,212.7 357.6,264.2 373.7,348.4 348.4,348.4" fill="none" stroke="#c2571a" stroke-width="2.0" />
+<polyline points="633.6,212.7 633.6,264.2 649.7,348.4 624.4,348.4" fill="none" stroke="#c2571a" stroke-width="2.0" />
+<polyline points="974.0,212.7 974.0,264.2 990.1,348.4 964.8,348.4" fill="none" stroke="#c2571a" stroke-width="2.0" />
+<circle cx="417.4" cy="295.0" r="5.5" fill="none" stroke="#888" stroke-width="1.0"/>
+<polygon points="408.2,370.0 408.2,304.2 426.6,304.2 426.6,370.0" fill="none" stroke="#888" stroke-width="1.0" />
+<polyline points="113.8,390.7 1084.4,390.7" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="113.8,394.8 113.8,386.6" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="1084.4,394.8 1084.4,386.6" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<text x="599.1" y="385.2" font-size="11" text-anchor="middle" fill="#b0402a" >21.1 m</text>
+<polyline points="560.0,105.5 1020.0,105.5" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="560.0,109.6 560.0,101.4" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="1020.0,109.6 1020.0,101.4" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<text x="790.0" y="100.0" font-size="11" text-anchor="middle" fill="#b0402a" >tyres 10 m: 5 to 1 m/s</text>
+<polyline points="219.6,105.5 560.0,105.5" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="219.6,109.6 219.6,101.4" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="560.0,109.6 560.0,101.4" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<text x="389.8" y="100.0" font-size="11" text-anchor="middle" fill="#b0402a" >chain: 1 m/s</text>
+<polyline points="1020.0,105.5 1084.4,105.5" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="1020.0,109.6 1020.0,101.4" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="1084.4,109.6 1084.4,101.4" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<text x="1052.2" y="100.0" font-size="11" text-anchor="middle" fill="#b0402a" >grip</text>
+<polyline points="81.6,370.0 81.6,212.7" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="77.5,370.0 85.7,370.0" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="77.5,212.7 85.7,212.7" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<text x="87.1" y="291.3" font-size="11" text-anchor="start" fill="#b0402a" >3.42</text>
+<polyline points="35.6,370.0 35.6,127.1" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="31.5,370.0 39.7,370.0" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="31.5,127.1 39.7,127.1" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<text x="41.1" y="248.6" font-size="11" text-anchor="start" fill="#b0402a" >5.28</text>
+<text x="100.0" y="450.0" font-size="17" text-anchor="start" fill="#222" font-weight="bold">Station from above (guests' side below)</text>
+<polygon points="113.8,797.3 1084.4,797.3 1084.4,482.7 113.8,482.7" fill="#f8f2ea" stroke="#222" stroke-width="1.6" />
+<polyline points="1181.0,529.6 330.0,529.6 321.3,529.9 312.7,531.0 304.2,532.7 295.9,535.0 287.8,538.0 279.9,541.6 272.3,545.9 265.1,550.7 258.3,556.1 251.9,561.9 246.1,568.3 240.7,575.1 235.9,582.3 231.6,589.9 228.0,597.8 225.0,605.9 222.7,614.2 221.0,622.7 219.9,631.3 219.6,640.0 219.9,648.7 221.0,657.3 222.7,665.8 225.0,674.1 228.0,682.2 231.6,690.1 235.9,697.7 240.7,704.9 246.1,711.7 251.9,718.1 258.3,723.9 265.1,729.3 272.3,734.1 279.9,738.4 287.8,742.0 295.9,745.0 304.2,747.3 312.7,749.0 321.3,750.1 330.0,750.4 1181.0,750.4" fill="none" stroke="#335" stroke-width="1.4" />
+<circle cx="330.0" cy="640.0" r="110.4" fill="none" stroke="#aaa" stroke-width="1.0"/>
+<circle cx="140.5" cy="640.0" r="16.1" fill="#dde3e6" stroke="#222" stroke-width="1.6"/>
+<circle cx="481.8" cy="640.0" r="16.1" fill="#dde3e6" stroke="#222" stroke-width="1.6"/>
+<circle cx="748.6" cy="640.0" r="16.1" fill="#dde3e6" stroke="#222" stroke-width="1.6"/>
+<circle cx="1015.4" cy="640.0" r="16.1" fill="#dde3e6" stroke="#222" stroke-width="1.6"/>
+<polygon points="346.1,579.3 373.7,579.3 373.7,479.9 346.1,479.9" fill="#f0c9a8" stroke="#c2571a" stroke-width="1.6" />
+<polygon points="622.1,579.3 649.7,579.3 649.7,479.9 622.1,479.9" fill="#f0c9a8" stroke="#c2571a" stroke-width="1.6" />
+<polygon points="962.5,579.3 990.1,579.3 990.1,479.9 962.5,479.9" fill="#f0c9a8" stroke="#c2571a" stroke-width="1.6" />
+<polygon points="346.1,800.1 373.7,800.1 373.7,700.7 346.1,700.7" fill="#f0c9a8" stroke="#c2571a" stroke-width="1.6" />
+<polygon points="622.1,800.1 649.7,800.1 649.7,700.7 622.1,700.7" fill="#f0c9a8" stroke="#c2571a" stroke-width="1.6" />
+<polygon points="962.5,800.1 990.1,800.1 990.1,700.7 962.5,700.7" fill="#f0c9a8" stroke="#c2571a" stroke-width="1.6" />
+<polyline points="173.6,1008.0 242.6,879.2 339.2,840.1 426.6,750.4" fill="none" stroke="#2a7a3a" stroke-width="2.0" stroke-dasharray="7 4"/>
+<circle cx="426.6" cy="750.4" r="5.5" fill="#2a7a3a" stroke="#2a7a3a" stroke-width="2.0"/>
+<text x="182.8" y="1028.7" font-size="12" text-anchor="start" fill="#2a7a3a" >guests, four abreast</text>
+<text x="445.0" y="817.1" font-size="12" text-anchor="start" fill="#2a7a3a" >boarding</text>
+<polygon points="527.8,847.0 629.0,847.0 629.0,943.6 527.8,943.6" fill="#eee" stroke="#222" stroke-width="1.6" />
+<text x="578.4" y="897.6" font-size="11" text-anchor="middle" fill="#222" >attendant</text>
+<polyline points="1153.4,750.4 1153.4,529.6" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="1149.3,750.4 1157.5,750.4" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="1149.3,529.6 1157.5,529.6" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<text x="1158.9" y="640.0" font-size="11" text-anchor="start" fill="#b0402a" >4.80</text>
+<text x="1330.0" y="45.0" font-size="17" text-anchor="start" fill="#222" font-weight="bold">Tower</text>
+<polyline points="1376.0,770.0 1744.0,770.0" fill="none" stroke="#999" stroke-width="1.2" />
+<polygon points="1541.6,760.8 1547.6,252.5 1572.4,252.5 1578.4,760.8" fill="#dde3e6" stroke="#222" stroke-width="1.6" />
+<polygon points="1518.6,760.8 1601.4,760.8 1601.4,793.0 1518.6,793.0" fill="#ddd" stroke="#222" stroke-width="1.6" />
+<polygon points="1449.6,246.5 1670.4,246.5 1670.4,258.5 1449.6,258.5" fill="#dde3e6" stroke="#222" stroke-width="1.6" />
+<circle cx="1449.6" cy="218.0" r="1.8" fill="#222" stroke="#222" stroke-width="1.6"/>
+<polyline points="1511.7,246.5 1479.5,174.3" fill="none" stroke="#222" stroke-width="2.4" />
+<polygon points="1499.3,353.7 1499.3,269.5 1399.9,269.5 1399.9,353.7" fill="none" stroke="#c2571a" stroke-width="1.6" />
+<circle cx="1670.4" cy="218.0" r="1.8" fill="#222" stroke="#222" stroke-width="1.6"/>
+<polyline points="1608.3,246.5 1640.5,174.3" fill="none" stroke="#222" stroke-width="2.4" />
+<polygon points="1620.7,353.7 1620.7,269.5 1720.1,269.5 1720.1,353.7" fill="none" stroke="#c2571a" stroke-width="1.6" />
+<polyline points="1479.5,174.3 1640.5,174.3" fill="none" stroke="#222" stroke-width="2.4" />
+<circle cx="1707.2" cy="695.0" r="5.5" fill="none" stroke="#888" stroke-width="1.0"/>
+<polygon points="1698.0,770.0 1698.0,704.2 1716.4,704.2 1716.4,770.0" fill="none" stroke="#888" stroke-width="1.0" />
+<polyline points="1449.6,155.9 1670.4,155.9" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="1449.6,160.0 1449.6,151.8" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="1670.4,160.0 1670.4,151.8" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<text x="1560.0" y="150.4" font-size="11" text-anchor="middle" fill="#b0402a" >4.80</text>
+<polyline points="1380.6,770.0 1380.6,218.0" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="1376.5,770.0 1384.7,770.0" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="1376.5,218.0 1384.7,218.0" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<text x="1386.1" y="494.0" font-size="11" text-anchor="start" fill="#b0402a" >12, 8 to 18</text>
+<text x="100.0" y="1145.0" font-size="17" text-anchor="start" fill="#222" font-weight="bold">Chair from the front</text>
+<circle cx="330.0" cy="1190.0" r="2.5" fill="#222" stroke="#222" stroke-width="1.6"/>
+<polyline points="330.0,1196.6 286.9,1199.9 278.7,1219.0 296.9,1252.1 330.0,1282.7" fill="none" stroke="#222" stroke-width="4" />
+<polyline points="240.6,1438.4 240.6,1311.7 265.4,1282.7 394.6,1282.7 419.4,1311.7 419.4,1438.4" fill="none" stroke="#222" stroke-width="2.6" />
+<polygon points="249.7,1434.3 249.7,1396.2 288.6,1396.2 288.6,1434.3" fill="#f0c9a8" stroke="#c2571a" stroke-width="1.6" />
+<circle cx="269.1" cy="1368.0" r="9.9" fill="none" stroke="#888" stroke-width="1.0"/>
+<polygon points="252.6,1434.3 252.6,1384.6 285.7,1384.6 285.7,1434.3" fill="none" stroke="#888" stroke-width="1.0" />
+<polygon points="290.3,1434.3 290.3,1396.2 329.2,1396.2 329.2,1434.3" fill="#f0c9a8" stroke="#c2571a" stroke-width="1.6" />
+<circle cx="309.7" cy="1368.0" r="9.9" fill="none" stroke="#888" stroke-width="1.0"/>
+<polygon points="293.2,1434.3 293.2,1384.6 326.3,1384.6 326.3,1434.3" fill="none" stroke="#888" stroke-width="1.0" />
+<polygon points="330.8,1434.3 330.8,1396.2 369.7,1396.2 369.7,1434.3" fill="#f0c9a8" stroke="#c2571a" stroke-width="1.6" />
+<circle cx="350.3" cy="1368.0" r="9.9" fill="none" stroke="#888" stroke-width="1.0"/>
+<polygon points="333.7,1434.3 333.7,1384.6 366.8,1384.6 366.8,1434.3" fill="none" stroke="#888" stroke-width="1.0" />
+<polygon points="371.4,1434.3 371.4,1396.2 410.3,1396.2 410.3,1434.3" fill="#f0c9a8" stroke="#c2571a" stroke-width="1.6" />
+<circle cx="390.9" cy="1368.0" r="9.9" fill="none" stroke="#888" stroke-width="1.0"/>
+<polygon points="374.3,1434.3 374.3,1384.6 407.4,1384.6 407.4,1434.3" fill="none" stroke="#888" stroke-width="1.0" />
+<polyline points="240.6,1368.8 245.5,1401.1 414.5,1401.1 419.4,1368.8" fill="none" stroke="#444" stroke-width="2.0" />
+<polyline points="240.6,1496.4 419.4,1496.4" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="240.6,1503.8 240.6,1488.9" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="419.4,1503.8 419.4,1488.9" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<text x="330.0" y="1486.4" font-size="11" text-anchor="middle" fill="#b0402a" >2.16</text>
+<polyline points="448.4,1190.0 448.4,1434.3" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="441.0,1190.0 455.9,1190.0" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="441.0,1434.3 455.9,1434.3" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<text x="458.3" y="1312.1" font-size="11" text-anchor="start" fill="#b0402a" >2.95</text>
+<polyline points="350.3,1467.4 390.9,1467.4" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="350.3,1474.8 350.3,1459.9" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<polyline points="390.9,1474.8 390.9,1459.9" fill="none" stroke="#b0402a" stroke-width="1.0" />
+<text x="370.6" y="1457.4" font-size="11" text-anchor="middle" fill="#b0402a" >0.50</text>
+<text x="640.0" y="1145.0" font-size="17" text-anchor="start" fill="#222" font-weight="bold">Chair from the side</text>
+<circle cx="870.0" cy="1190.0" r="2.5" fill="#222" stroke="#222" stroke-width="1.6"/>
+<polyline points="870.0,1196.6 874.1,1282.7 904.8,1320.0 907.3,1438.4 860.1,1438.4" fill="none" stroke="#222" stroke-width="2.6" />
+<polyline points="904.8,1395.3 899.8,1432.6 861.7,1431.8" fill="none" stroke="#c2571a" stroke-width="4" />
+<polyline points="899.8,1368.8 848.5,1401.1 835.2,1471.5" fill="none" stroke="#444" stroke-width="2.0" />
+<polyline points="891.5,1378.8 835.3,1421.9 835.1,1412.6 836.0,1403.9 836.9,1396.3 837.4,1389.5 838.0,1383.2 839.0,1377.1 839.5,1371.1 840.6,1365.1 842.4,1359.4 845.2,1354.0 849.0,1349.4 853.5,1345.5 858.6,1342.5 863.9,1340.2 869.3,1338.9 874.7,1338.0 879.7,1337.4 884.6,1337.1 889.5,1337.0 894.3,1337.0 899.1,1337.1 904.1,1337.5 909.1,1338.3 914.2,1339.5 891.5,1378.8" fill="none" stroke="#2b6f9a" stroke-width="2.4" />
+<polyline points="891.5,1378.8 883.5,1308.4 891.6,1313.0 898.6,1318.3 904.6,1322.9 910.2,1326.9 915.3,1330.7 920.1,1334.6 924.9,1338.2 929.4,1342.2 933.5,1346.7 936.6,1351.8 938.7,1357.5 939.7,1363.4 939.6,1369.3 938.8,1375.0 937.2,1380.3 935.1,1385.3 933.1,1390.0 930.8,1394.4 928.4,1398.6 926.0,1402.7 923.4,1406.8 920.5,1410.8 917.2,1414.6 913.5,1418.5 891.5,1378.8" fill="none" stroke="#2b6f9a" stroke-width="1.4" stroke-dasharray="5 4"/>
+<circle cx="891.5" cy="1378.8" r="4.1" fill="none" stroke="#2b6f9a" stroke-width="2"/>
+<text x="799.6" y="1416.0" font-size="11" text-anchor="end" fill="#2b6f9a" >hood shut</text>
+<text x="979.3" y="1341.5" font-size="11" text-anchor="start" fill="#2b6f9a" >open</text>
+<polyline points="795.5,1190.0 944.5,1190.0" fill="none" stroke="#335" stroke-width="1.4" />
+<text x="807.9" y="1180.1" font-size="11" text-anchor="middle" fill="#222" >travel</text>
+<polyline points="824.5,1185.0 787.2,1185.0 795.5,1180.1" fill="none" stroke="#335" stroke-width="1.2" />
+<text x="1080" y="1240" font-size="13" fill="#222">A chair every 6 s (2,400 guests an hour): 30 m apart on the rope, 6 m on the chain.</text>
+<text x="1080" y="1264" font-size="13" fill="#222">The tyres slow it by 1.2 m/s² for 3.3 s; it stays 18 s on the chain and gets 3.3 s to be fast again.</text>
+<text x="1080" y="1288" font-size="13" fill="#222">Red: metres. Orange: chairs. Green: the guests' way. Drawn from fast_quad_numbers.py, so it is what the generator builds.</text></svg>

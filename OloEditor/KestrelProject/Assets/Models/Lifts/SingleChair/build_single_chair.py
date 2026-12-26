@@ -25,6 +25,7 @@ HALF = 0.36  # the mast's half width
 WHEEL_HEIGHT = 3.2  # bullwheel plane above station ground
 GUIDE = 1.42  # the guide wheels stand this far before the axle (0.35 m more at the top, where the wheel moves on its carriage)
 WHEEL_RADIUS = GAUGE / 2
+DECK = 0.62  # what the guests stand on: packed snow, 5 cm over the planks
 DEEP = lift.STATION_FOUNDATION
 
 
@@ -115,16 +116,16 @@ def valley(snow: float = 0.0) -> art.Builder:
         b.lathe((x, slab + 0.27, 0), (1, 0, 0), [(0.045, -0.06), (0.105, -0.05), (0.105, -0.012), (0.115, -0.012), (0.115, 0.012), (0.105, 0.012), (0.105, 0.05), (0.045, 0.06)], lift.GREY, segments=14)
     for x in (-0.95, -1.75):
         b.box((x, slab + 0.13, 0), (0.05, 0.26, 0.16), lift.GREEN, bevel=0.006)
-    # Loading: riders step on from the front edge as the chair comes round.
-    lift.deck(b, 0.10, 2.30, 1.65, 4.15, 0.62, 15, kit.GREY + ("TrimTimber:brown0",))
-    for k, h in enumerate((0.42, 0.21)):
-        b.box((1.2, h - 0.03, 4.32 + k * 0.30), (1.5, 0.05, 0.29), kit.GREY[k % 2], bevel=0.007)
-        for x in (0.55, 1.85):
-            b.box((x, (h - 0.05 - DEEP) / 2, 4.32 + k * 0.30), (0.06, h - 0.05 + DEEP, 0.26), "TrimTimber:hewn")
-    lift.railing(b, [(2.24, 0.62, 1.75), (2.24, 0.62, 2.95), (2.24, 0.62, 4.08)])
+    # Loading: guests come on their skis (#2332), up a ramp of packed snow to the deck's front edge and over packed snow to the mark.
+    way = st.WAYS["SingleChairValley"]["in"]
+    level = st.heights_of(way)
+    lift.deck(b, 0.10, 2.30, 1.65, 4.15, DECK - 0.05, 15, kit.GREY + ("TrimTimber:brown0",))
+    st.trodden_floor(b, (0.12, 1.68, 2.27, 4.12), lambda x, z: level(x, z)[0] + (DECK - level(x, z)[0]) * kit.smooth01((4.12 - z) / 0.5), 5.0, rims=(1, 1, 1, 0), step=0.16)
+    st.snow_ramp(b, way, (-0.7, 4.12, 4.6, 7.4), 0.66, 6.0, step=0.165)
+    lift.railing(b, [(2.24, DECK - 0.05, 1.75), (2.24, DECK - 0.05, 2.95), (2.24, DECK - 0.05, 4.08)])
     lift.railing(b, [(-1.72, slab, 1.50), (-0.45, slab, 1.50), (0.02, slab, 1.50)])
     lift.railing(b, [(1.75, slab, 1.45), (1.75, slab, -0.4), (1.75, slab, -2.2), (0.2, slab, -2.2), (-1.45, slab, -2.2)])
-    lift.signal_post(b, 2.02, 0.62, 1.95)
+    lift.signal_post(b, 2.02, DECK - 0.05, 1.95)
     with b.push((-4.45, 0, -0.45)):
         walls, roof = hut(b, rng, 3.3, 4.3, 2.55, 4.35, 0.52, [("right", 0.85, 1.45, 1.25, 0.95), ("left", 1.6, 1.45, 0.9, 0.95), ("back", 1.15, 1.45, 1.0, 0.9)], ("front", 1.95, 0.35, 0.95, 2.0), snow=snow * 0.72, seed=24.0, limit=(-3.0, -3.6, 2.35, 3.1), clear=(1.4, 3.3), melt=((-0.7, -1.2, 0.22),))
         with walls["front"]:
@@ -144,9 +145,9 @@ def valley(snow: float = 0.0) -> art.Builder:
         slope.snow_line(b, (-WHEEL_RADIUS + 0.20, WHEEL_HEIGHT + st.PIN_OFF + 0.080, GUIDE - 0.085), (WHEEL_RADIUS - 0.05, WHEEL_HEIGHT + st.PIN_OFF + 0.080, GUIDE - 0.085), 0.050, 0.035, 5.0)
         for k, (x0, x1, z0, z1, deep) in enumerate(((-1.80, -1.05, -2.25, -1.30, 0.13), (-1.80, -1.25, 0.90, 1.55, 0.10), (0.95, 1.80, -2.25, -1.55, 0.12), (-0.50, 0.70, -2.28, -1.75, 0.09))):
             slope.snow_pad(b, x0, x1, z0, z1, slab, deep, 10.0 + k)
-        for k, (x0, x1, z0, z1, y, deep) in enumerate(((1.80, 2.29, 1.70, 2.60, 0.622, 0.07), (0.12, 0.42, 1.68, 2.70, 0.622, 0.06), (0.46, 0.80, 4.20, 4.44, 0.415, 0.05), (1.55, 1.94, 4.50, 4.74, 0.205, 0.06))):
+        for k, (x0, x1, z0, z1, y, deep) in enumerate(((2.08, 2.29, 2.05, 2.90, 0.595, 0.07), (0.12, 0.42, 1.68, 2.70, 0.595, 0.06))):
             slope.snow_pad(b, x0, x1, z0, z1, y, deep, 20.0 + k)
-        for k, (a, c) in enumerate((((2.24, 1.623, 1.80), (2.24, 1.623, 2.90)), ((1.75, 1.373, 1.40), (1.75, 1.373, -0.30)), ((1.75, 1.373, -0.60), (1.75, 1.373, -2.10)), ((-1.40, 1.373, -2.2), (0.10, 1.373, -2.2)))):
+        for k, (a, c) in enumerate((((2.24, 1.573, 1.80), (2.24, 1.573, 2.90)), ((1.75, 1.373, 1.40), (1.75, 1.373, -0.30)), ((1.75, 1.373, -0.60), (1.75, 1.373, -2.10)), ((-1.40, 1.373, -2.2), (0.10, 1.373, -2.2)))):
             slope.snow_line(b, a, c, 0.036, 0.022, 30.0 + k)
         slope.snow_bank(b, (-1.86, -2.31, 1.86, 1.61), (-2.9, -3.5, 3.0, 2.0), lambda side, x: 0.05 if side == "front" else 0.20, 7.0, step=0.26, rows=11, below=1.4)
         slope.snow_heap(b, -0.1, -4.15, 1.45, 0.60, 0.50, 15.0, yaw=5.0, below=1.2, rings=14, sides=36)  # thrown off the slab's back: the queue waits on the other sides
@@ -197,19 +198,23 @@ def top(snow: float = 0.0) -> art.Builder:
     b.pipe([(0, 5.10, z - 0.02), (0, 1.02, 1.05)], 0.013, "TrimLift:rope", sides=6, caps=False)
     lift.sheave(b, (0, 0.98, 1.22), 0.17, spokes=4, segments=16)
     # Unloading: a deck the skis touch down on and a ramp that carries the rider away to the side.
-    lift.deck(b, 0.55, 2.55, -4.30, -1.95, 0.62, 14, kit.GREY)
+    lift.deck(b, 0.55, 2.55, -4.30, -1.95, DECK - 0.05, 14, kit.GREY)
     ramp = kit.GREY + ("TrimTimber:brown0",)
     n = 11
     for k in range(n):
         x = 2.55 + 0.19 * (k + 0.5)
-        with b.push((x, 0.60 * (1 - (k + 0.5) / n) + 0.005, -3.12)):
+        with b.push((x, 0.60 * (1 - (k + 0.5) / n) - 0.045, -3.12)):
             b.beam((0, 0, -1.15), (0, 0, 1.15), 0.040, 0.182, ramp[k % 3], up=(0.30, 1, 0), bevel=0.005)
     for zr in (-4.1, -2.15):
-        b.beam((2.5, 0.50, zr), (4.62, -0.06, zr), 0.12, 0.09, "TrimTimber:hewn", bevel=0.007)
+        b.beam((2.5, 0.45, zr), (4.62, -0.11, zr), 0.12, 0.09, "TrimTimber:hewn", bevel=0.007)
         for x in (3.3, 4.45):
             b.box((x, (0.24 - 0.26 * (x - 3.3) - DEEP) / 2, zr), (0.11, 0.24 - 0.26 * (x - 3.3) + DEEP, 0.09), "TrimTimber:hewn")
-    lift.railing(b, [(0.62, 0.62, -4.24), (0.62, 0.62, -3.1), (0.62, 0.62, -2.02)])
-    lift.signal_post(b, 0.80, 0.62, -1.98)
+    # Packed snow over both, for the skis that touch down and slide out.
+    way = lambda x, z: DECK if x < 2.7 else DECK * (4.7 - x) / 2.0 if x < 4.7 else 0.0  # noqa: E731
+    st.trodden_floor(b, (0.57, -4.28, 2.70, -1.97), way, 8.0, rims=(1, 1, 0, 1))
+    st.trodden_floor(b, (2.70, -4.25, 5.10, -1.99), way, 8.0, rims=(0, 1, 1, 1))
+    lift.railing(b, [(0.62, DECK - 0.05, -4.24), (0.62, DECK - 0.05, -3.1), (0.62, DECK - 0.05, -2.02)])
+    lift.signal_post(b, 0.80, DECK - 0.05, -1.98)
     with b.push((3.35, 0, 0.55), 180):
         hut(b, rng, 2.2, 2.5, 2.2, 3.35, 0.38, [("right", 0.75, 1.30, 0.9, 0.8), ("back", 0.65, 1.30, 0.9, 0.8)], ("front", 0.30, 0.30, 0.85, 1.92), storey=0.0, plinth=0.30, snow=snow * 0.72, seed=29.0, limit=(-1.75, -2.2, 2.2, 2.1), clear=(0.1, 1.4))
     if snow:
@@ -222,8 +227,8 @@ def top(snow: float = 0.0) -> art.Builder:
         slope.snow_pad(b, -0.47, 0.47, 3.05 - 0.29, 3.05 + 0.29, 1.15 + 4 * 0.30 - 0.008, 0.11, 17.0)
         slope.snow_mound(b, 0.0, 3.05, 1.15, 0.95, 0.34, 6.0, below=1.2)
         for k, (x0, x1, z0, z1, deep) in enumerate(((0.58, 0.95, -4.26, -3.20, 0.08), (2.05, 2.52, -2.11, -1.97, 0.05), (0.60, 0.86, -2.60, -2.00, 0.06))):
-            slope.snow_pad(b, x0, x1, z0, z1, 0.622, deep, 40.0 + k)
-        slope.snow_line(b, (0.62, 1.643, -4.15), (0.62, 1.643, -2.15), 0.036, 0.022, 50.0)
+            slope.snow_pad(b, x0, x1, z0, z1, 0.595, deep, 40.0 + k)
+        slope.snow_line(b, (0.62, 1.593, -4.15), (0.62, 1.593, -2.15), 0.036, 0.022, 50.0)
         slope.snow_heap(b, 3.5, -4.75, 1.35, 0.50, 0.42, 19.0, yaw=6.0, below=1.2)
         for cx, cz, spread, count, size in ((3.4, -4.6, 1.2, 13, 0.075), (-1.9, -1.0, 0.8, 7, 0.055)):
             slope.snow_clods(b, rng, cx, cz, spread, count, size)

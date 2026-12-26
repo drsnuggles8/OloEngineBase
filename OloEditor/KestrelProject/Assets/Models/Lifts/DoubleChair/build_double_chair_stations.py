@@ -26,18 +26,25 @@ GUIDE = 2.70  # the guide wheels stand this far before the axle: up to there the
 DECK = 1.06  # the boarding deck: the seat is then 0.62 m above it
 
 
-def steps(b: art.Builder, x: float, z: float, width: float, top: float, count: int, along=(1, 0), tread: float = 0.30, tones=kit.GREY, deep: float = st.DEEP):
-    """Plank steps going down from `top` in the direction `along`, on two strings that reach the ground anywhere."""
-    dx, dz = along
-    rise = top / (count + 1)
-    for k in range(count):
-        y = top - rise * (k + 1)
-        cx, cz = x + dx * tread * (k + 0.5), z + dz * tread * (k + 0.5)
-        size = (tread - 0.012, 0.05, width) if dx else (width, 0.05, tread - 0.012)
-        b.box((cx, y - 0.025, cz), size, tones[k % len(tones)], bevel=0.007)
-        for side in (-1, 1):
-            off = side * (width / 2 - 0.10)
-            b.box((cx + (0 if dx else off), (y - 0.05 - deep) / 2, cz + (off if dx else 0)), (tread - 0.03, y - 0.05 + deep, 0.07) if dx else (0.07, y - 0.05 + deep, tread - 0.03), kit.HEWN)
+EDGE = 1.80  # where the ramp ends and the deck begins
+CRIB = 1.72  # the boards that hold the ramp towards the wheel
+
+
+def crib(b: art.Builder, level, tones):
+    """The boards that hold the ramp's snow inside the hall: three courses on edge, nailed to stakes, their upper one following the slope."""
+    for (xa, za), (xc, zc) in (((HALF - 0.12, 0.05), (CRIB - 0.03, 0.05)), ((CRIB - 0.03, 0.05), (CRIB - 0.03, EDGE + 0.05))):
+        ya, yc = level(xa, za) + 0.05, level(xc, zc) + 0.05
+        along = zc == za
+        n = 3
+        for k in range(n):  # the courses share the height at each end, so none of them shows a wedge
+            fa, fc = FLOOR + 0.03 + (ya - FLOOR - 0.03) * (k + 0.5) / n, FLOOR + 0.03 + (yc - FLOOR - 0.03) * (k + 0.5) / n
+            ha = (min(ya, yc) - FLOOR - 0.03) / n
+            b.beam((xa, fa, za), (xc, fc, zc), max(ha, 0.09), 0.032, tones[k % len(tones)], up=(0, 1, 0), bevel=0.006)
+        for f in (0.06, 0.52, 0.95):
+            x, z = xa + (xc - xa) * f, za + (zc - za) * f
+            y = ya + (yc - ya) * f + 0.03
+            off = (0.0, -0.045) if along else (-0.045, 0.0)
+            b.box((x + off[0], (FLOOR + 0.03 + y) / 2, z + off[1]), (0.07, y - FLOOR - 0.03, 0.055) if along else (0.055, y - FLOOR - 0.03, 0.07), kit.HEWN, bevel=0.006)
 
 
 def valley(snow: float = 0.0) -> art.Builder:
@@ -70,25 +77,28 @@ def valley(snow: float = 0.0) -> art.Builder:
     b.box((0, y + 0.53, -1.12), (0.50, 0.035, 0.05), lift.GREEN, bevel=0.005)
     st.motor(b, (0, y + 0.36, -1.22), length=0.78, radius=0.27, axis=(0, 0, -1), box_side=(1, 0, 0))
     b.box((0, y + 0.055, -1.58), (0.56, 0.11, 0.62), lift.GREEN, bevel=0.008)
-    # Boarding: three steps up from the floor to the deck, a rail between the guests and the wheel.
+    # Boarding: guests stay on their skis (#2332). A ramp of packed snow comes in at the side door, over the sill and up to the deck, between boards; the
+    # deck lies under packed snow as well. The heights are the way's, in station_ways.json.
     grey = kit.GREY + ("TrimTimber:brown0",)
-    lift.deck(b, 1.02, 3.22, 1.42, 3.62, DECK, 9, grey, ground=-FLOOR)
-    for k in range(2):
-        top = FLOOR + (DECK - FLOOR) * (k + 1) / 3
-        z = 1.42 - 0.30 * (1.5 - k)
-        b.box((2.55, top - 0.025, z), (1.25, 0.05, 0.29), grey[k], bevel=0.007)
-        for x in (2.02, 3.08):
-            b.box((x, (top - 0.05 + FLOOR) / 2, z), (0.07, top - 0.05 - FLOOR, 0.26), kit.HEWN)
+    way = st.WAYS["DoubleChairValley"]["in"]
+    inside, outside = st.heights_of(way), st.heights_of(way[:5])  # behind the wall the deck stands higher than the ramp beside it
+
+    def level(x: float, z: float) -> float:
+        a, c = inside(x, z)[0], outside(x, z)[0]
+        return a + (c - a) * kit.smooth01((x - 2.75) / 0.60) * kit.smooth01((1.75 - z) / 0.4)
+
+    lift.deck(b, 1.02, 3.22, EDGE, 3.62, DECK - 0.05, 8, grey, ground=-FLOOR)
+    st.trodden_floor(b, (1.04, EDGE - 0.02, 3.20, 3.60), lambda x, z: level(x, z) + (DECK - level(x, z)) * kit.smooth01((z - EDGE) / 0.5), 5.0, rims=(1, 0, 1, 1))
+    st.trodden_floor(b, (CRIB, 0.075, HALF + 0.12, EDGE), level, 5.0, rims=(0, 0, 0, 0))
+    crib(b, level, grey)
+    st.snow_ramp(b, way[:5], (HALF + 0.12, -1.75, 6.3, 2.75), 0.66, 6.0)
     lift.railing(b, [(1.50, FLOOR + 0.03, 0.42), (1.50, FLOOR + 0.03, 1.30)])
-    lift.railing(b, [(3.12, DECK, 1.60), (3.12, DECK, 3.50)])
-    lift.railing(b, [(-1.45, FLOOR + 0.03, 1.42), (-0.2, FLOOR + 0.03, 1.42), (1.0, FLOOR + 0.03, 1.42)])
-    lift.signal_post(b, 2.92, DECK, 1.72)
-    # The way in: stone steps, a lamp, the sign, and a notice for the queue.
+    lift.railing(b, [(3.12, DECK - 0.05, EDGE + 0.08), (3.12, DECK - 0.05, 3.50)])
+    lift.railing(b, [(-1.45, FLOOR + 0.03, 1.42), (-0.2, FLOOR + 0.03, 1.42), (0.92, FLOOR + 0.03, 1.42)])
+    lift.signal_post(b, 1.13, DECK - 0.05, 3.46)  # beside the attendant, out of the guests' way
+    # The way in: a lamp, the sign, and a notice for the queue.
     with walls["right"]:
         cx = 2.70
-        for k in range(2):
-            top = FLOOR - 0.02 - 0.20 * k
-            kit.dressed(b, (cx, (top - st.DEEP) / 2, 0.30 + 0.32 * k), (1.50, top + st.DEEP, 0.36), 2 + k, uneven=0.008)
         b.box((cx, 3.02, 0.0), (1.62, 0.18, 0.17), kit.HEWN, bevel=0.010)
         b.picture(cx - 0.80, 3.24, 1.60, 0.32, 0.075, 0.030, "TrimSigns:doppellift", "TrimJoinery:stain", margin=0.035)
         kit.lamp(b, cx, 3.78, reach=0.40)
@@ -163,19 +173,23 @@ def top(snow: float = 0.0) -> art.Builder:
         b.box((0.84, (y - st.DEEP) / 2, z), (0.08, y + st.DEEP, 0.08), kit.HEWN, bevel=0.006)
     # Unloading: a deck where the skis touch down and a ramp out through the open bay.
     planks = kit.GREY * 2 + ("TrimTimber:brown0",)
-    lift.deck(b, 1.02, 3.40, -3.52, -1.05, DECK, 10, planks, ground=-FLOOR)
+    lift.deck(b, 1.02, 3.40, -3.52, -1.05, DECK - 0.05, 10, planks, ground=-FLOOR)
     n = 13
     for k in range(n):
         x = 3.42 + 0.19 * (k + 0.5)
-        with b.push((x, (DECK - 0.03) * (1 - (k + 0.5) / n) + 0.005, -2.08)):
+        with b.push((x, (DECK - 0.03) * (1 - (k + 0.5) / n) - 0.045, -2.08)):
             b.beam((0, 0, -1.02), (0, 0, 1.02), 0.040, 0.182, planks[(k * 3) % 5], up=(0.42, 1, 0), bevel=0.005)
     for z in (-2.98, -1.18):
-        b.beam((3.40, DECK - 0.13, z), (5.90, -0.07, z), 0.13, 0.09, kit.HEWN, up=(0.4, 1, 0), bevel=0.007)
+        b.beam((3.40, DECK - 0.18, z), (5.90, -0.12, z), 0.13, 0.09, kit.HEWN, up=(0.4, 1, 0), bevel=0.007)
         for x in (4.05, 4.95):
             y = (DECK - 0.13) - 0.41 * (x - 3.40)
             b.box((x, (y - st.DEEP) / 2, z), (0.11, y + st.DEEP, 0.09), kit.HEWN)
-    lift.railing(b, [(1.10, DECK, -3.42), (1.10, DECK, -2.3), (1.10, DECK, -1.15)])
-    lift.signal_post(b, 1.28, DECK, -1.22)
+    # Packed snow over both, for the skis that touch down and slide out; it runs on over the ramp's foot.
+    way = lambda x, z: DECK if x < 3.5 else DECK * (5.95 - x) / 2.45 if x < 5.95 else 0.0  # noqa: E731
+    st.trodden_floor(b, (1.04, -3.50, 3.50, -1.07), way, 8.0, rims=(1, 1, 0, 1))
+    st.trodden_floor(b, (3.50, -3.08, 6.35, -1.08), way, 8.0, rims=(0, 1, 1, 1))
+    lift.railing(b, [(1.10, DECK - 0.05, -3.42), (1.10, DECK - 0.05, -2.3), (1.10, DECK - 0.05, -1.15)])
+    lift.signal_post(b, 1.28, DECK - 0.05, -1.22)
     with walls["right"]:
         kit.bench(b, 0.45, 0.0, 0.07, 1.40, rng, below=st.DEEP)
     with walls["back"]:  # it faces the arriving chairs

@@ -1,7 +1,9 @@
 # KESTREL 1950s lifts
 
 Production art for the slice's lifts (#1930): [SingleChair](SingleChair/README.md),
-[DoubleChair](DoubleChair/README.md), [TBar](TBar/README.md) and [RopeTow](RopeTow/README.md).
+[DoubleChair](DoubleChair/README.md), [TBar](TBar/README.md) and [RopeTow](RopeTow/README.md);
+and the [platter lift](Platter/README.md) (#2147), whose rope and wheel differ from what is written here and which the game does not know yet.
+The [fast chairlift for four](FastQuad/README.md) of 1981 (#2353) is the first of the later decades; the game does not know it yet either.
 Each is a set of static parts; placing them along a line and running the rope and carriers is
 #1744 (functional lift visuals) and #1741 (the lift tool). This is the interface they consume.
 
@@ -28,6 +30,7 @@ Each is a set of static parts; placing them along a line and running the rope an
 | SingleChair | 2.4 m | 8.91 m | 3.2 m | 1.2 m | 1.42 / 1.77 m |
 | DoubleChair | 4.2 m | 10.91 m | 3.6 m | 2.1 m | 2.70 / 2.70 m |
 | TBar | 3.0 m | 7.41 m | 5.0 m | 1.5 m | 2.05 / 2.05 m |
+| FastQuad | 4.8 m | 12.00 m | 3.42 m | 2.4 m | 17.00 / 17.00 m |
 | RopeTow | 1.8 m | 1.12 m (uphill), 2.37 m (return) | 1.0 m, both ropes | 0.90 m | 1.35 / 1.35 m |
 
 **Level up to:** every big wheel lies level, and small guide wheels stand this far before its axle, on the side of the line. Between
@@ -62,8 +65,13 @@ with snow higher than 6 cm in one of them is not exported. A change of a way has
 | station | way in, and where the guest waits | where the guest gets off, and the way out |
 |---|---|---|
 | T-bar | from behind on the +x side, past the hut's door and between wheel and leg; waits at (1.5, 2.2). Clear: x 0.9 to 2.3 at z = 0 | lets go before the notice at z = -3.1, leaves to +x under the brace by (2.6, 0.85) to (4.7, 1.1). Clear: 1.0 m to each side and 1.3 m round the end, up to 2.2 m |
-| Double chair | the side door, the steps, the deck; waits at (2.1, 2.3) | on the deck at the front, then down the ramp on +x |
-| Single chair | up the front steps; waits at (1.2, 2.6) | the deck behind the wheel |
+| Double chair | a snow ramp from (5.05, -0.55) in at the side door and up to the deck, about 1 in 4; waits at (2.1, 2.3) | on the deck at the front, then down the ramp on +x |
+| Single chair | a snow ramp round to the deck's front edge, about 1 in 4; waits at (1.2, 2.6) | the deck behind the wheel |
 | Rope tow | between the wheel and the plank fence at x = 1.3; waits at (1.19, 2.0) | lets go at z = -5.1, turns out in front of the notice by (1.19, -3.7), (3.0, -3.0), (3.9, -0.8). Clear: 1.0 m to each side |
+
+**Nobody climbs a step or stands on wood with skis on** (#2332). Ramps, decks and what leads off them carry packed snow, 5 cm over the planks, in the plain
+models as well, because the game shows those in winter too. `snow_ramp` and `trodden_floor` in `kestrel_station_kit.py` take their heights from the way
+in `station_ways.json`, so people's skis and the snow's surface cannot part. T-bar, rope tow and platter lift were looked at: their ways lie on the ground,
+with no step and no planks. Gondola and cable car are another matter: there guests take their skis off first.
 
 Every part has a `.oloassetspec`; see [the pipeline guide](../../../../../docs/guides/kestrel-art-pipeline.md).

@@ -187,7 +187,8 @@ class HiddenDesktop(unittest.TestCase):
     def test_a_program_that_never_ends_is_ended_with_its_children(self) -> None:
         child = "import subprocess, sys, time; print(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']).pid, flush=True); time.sleep(60)"
         with tempfile.TemporaryDirectory() as folder:
-            code, _, log = self.start(folder, child, "--timeout", "4")
+            # Long enough for the program to start and print on a PC full of builds: with 4 s the log was empty once.
+            code, _, log = self.start(folder, child, "--timeout", "15")
         self.assertEqual(code, 91)
         # int(): without the child's number tasklist would find nothing and prove nothing.
         listed = subprocess.run(["tasklist", "/FI", f"PID eq {int(log)}", "/NH"], check=True, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)

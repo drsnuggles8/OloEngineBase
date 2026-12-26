@@ -335,6 +335,12 @@ Assets:
   - {Path: Materials/Library/TrimBoardsNormal.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimBoardsORM.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimBoardsORM.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
+  - {Path: Materials/Library/TrimModernColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimModernColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimModernNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimModernNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimModernORM.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimModernORM.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/TrimPropsColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimPropsColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimPropsNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
@@ -463,6 +469,10 @@ Assets:
     Licence: CC0-1.0
     Notice: Models/Conifers/Spruce/NOTICE.txt
   - Path: Models/Lifts/DoubleChair/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Lifts/FastQuad/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Lifts/Platter/
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/README.md
     Licence: KESTREL-Proprietary
