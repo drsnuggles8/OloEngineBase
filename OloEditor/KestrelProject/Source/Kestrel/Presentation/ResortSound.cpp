@@ -136,7 +136,10 @@ namespace Kestrel::ResortSound
         std::optional<Lifts::Machine> MachineFor(const Ref<ContentDatabase>& content, const Lifts::Lift& lift)
         {
             const ContentDefinition* type = content ? content->Find(lift.Type.ToView()) : nullptr;
-            return type ? Lifts::MachineOf(*type) : std::nullopt;
+            auto machine = type ? Lifts::MachineOf(*type) : std::nullopt;
+            if (machine)
+                machine = Lifts::AtSpeed(*machine, lift.SpeedPercent);
+            return machine;
         }
 
         void HearWeather(const Scene& scene, const Memory& memory, const Audio::AmbientListener& listener, Mix& mix)

@@ -833,6 +833,12 @@ namespace Kestrel::LiftVisuals
             }
         }
 
+        // Metres of rope between two carriers: the same at every speed, and so is their number.
+        f64 PitchOf(const Line& line)
+        {
+            return line.Drive.RopeSpeedMm * 0.001 * line.Drive.IntervalMs * 0.001;
+        }
+
         // Sample at the grip, including when a frame steps over deck contact.
         f32 GripRoll(const Line& line, i32 id, const glm::mat4& frame, f64 displayed, const WindSettings& wind)
         {
@@ -855,7 +861,7 @@ namespace Kestrel::LiftVisuals
         {
             const auto& machine = line.Machine;
             const f64 speed = machine.RopeSpeedMm * 0.001;
-            const f64 pitch = speed * machine.IntervalMs * 0.001;
+            const f64 pitch = PitchOf(line);
             const CarrierInstances grips(line.Rope, pitch * line.ArcScale);
             const bool stopped = line.Status.State == Lifts::LiftState::Stopped;
             const bool testing = line.Status.State == Lifts::LiftState::TestRun;
@@ -924,7 +930,7 @@ namespace Kestrel::LiftVisuals
         void PlaceRider(World& world, Line& line, const Lifts::Rider& rider, f64 age, u32 seat, f64 delivery, const Construction::GroundHeightQuery& ground)
         {
             const f64 speed = line.Machine.RopeSpeedMm * 0.001;
-            const f64 pitch = speed * line.Machine.IntervalMs * 0.001;
+            const f64 pitch = PitchOf(line);
             const i32 count = line.Grips.Num();
             if (count == 0)
                 return;
@@ -1475,7 +1481,7 @@ namespace Kestrel::LiftVisuals
                     if (!geometry || !machine || !layout)
                         continue;
                     line.Layout = std::move(*layout);
-                    line.Machine = *machine;
+                    line.Drive = line.Machine = *machine;
                     line.Gauge = PartsFor(*machine).Gauge;
                     line.Tow = !machine->Aerial && machine->CarrierCapacity == 1;
                     line.SwingLimit = static_cast<f32>(geometry->SwingRadians);
@@ -1510,7 +1516,23 @@ namespace Kestrel::LiftVisuals
                 }
                 present.insert(record.Id);
                 line.Status = lift ? Lifts::StatusOf(scene, *lift) : Lifts::Status{ Lifts::LiftState::Stopped, Lifts::StopCause::NotInNetwork };
-                line.WaitSeconds = lift ? Lifts::QueueWaitSeconds(scene, *lift, line.Status.State) : 0;
+                // Slower in the wind, or stopping (#1864), from the tick that has begun on.
+                const auto ahead = lift ? Lifts::InWindFrom(scene, *lift, line.Status, static_cast<u64>(now)) : std::nullopt;
+                if (ahead)
+                    lift = &*ahead;
+                // People meet a slow carrier elsewhere than a fast one.
+                if (const u32 speed = lift ? lift->SpeedPercent : 100; speed != line.SpeedPercent)
+                {
+                    line.SpeedPercent = speed;
+                    line.Machine = Lifts::AtSpeed(line.Drive, speed);
+                    PlanStations(line);
+                    line.GroundRevision = ~0ull;
+                    // Whoever is on it arrives at another second now: what was known by the old one is over.
+                    line.Delayed.clear();
+                    std::erase_if(world.Seats, [&](const auto& seat)
+                                  { return seat.second.Lift == line.Lift && seat.second.Delivery > now; });
+                }
+                line.WaitSeconds = lift ? Lifts::QueueWaitSeconds(scene, *lift, line.Status) : 0;
                 Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, scene.GetWindSettings());
                 // As far behind the valley station as the queue reaches, in steps that double.
                 std::span<const LiftBoarding::Joiner> joining;
@@ -1594,6 +1616,8 @@ namespace Kestrel::LiftVisuals
         {
             case Lifts::LiftState::Running:
             case Lifts::LiftState::Closing:
+                if (line.Status.Cause == Lifts::StopCause::Wind)
+                    return Attention::Closed; // its last riders go up, and nobody follows them
                 return line.WaitSeconds > Guests::Tuning::kToleratedWaitSeconds ? Attention::Queue : Attention::None;
             case Lifts::LiftState::TestRun:
                 return Attention::None; // the player is testing it, and its panel counts the test down
@@ -1610,6 +1634,7 @@ namespace Kestrel::LiftVisuals
                 return Attention::None;
             case Lifts::StopCause::UnderConstruction:
             case Lifts::StopCause::TemporaryClosure:
+            case Lifts::StopCause::Wind:
                 return Attention::Closed;
             case Lifts::StopCause::NotInNetwork:
             case Lifts::StopCause::NotBuilt:

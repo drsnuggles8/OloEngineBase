@@ -16,6 +16,9 @@ namespace Kestrel
                                                                 out ulong terrainSource, out ulong forestSource);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern int Construction_GetLiftGuestsADay(ulong type, float lengthMetres);
+        // Days a winter on which the wind would stop it, or -1 where there is no weather.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern float Construction_GetLiftWindDays(ulong type, float bottomX, float bottomZ, float topX, float topZ);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern bool Construction_GetLiftPreviewSupport(int index, out Vector3 pivot, out float height, out float heading);
     }
@@ -90,7 +93,7 @@ namespace Kestrel
         {
             public string Refusal;
             public long Cost, Earthworks, Clearing;
-            public float HalfWidth, Length, Rise, Least;
+            public float HalfWidth, Length, Rise, Least, WindDays;
             public int Capacity, Towers, Kind;
             public ulong Terrain, Forest;
         }
@@ -297,11 +300,23 @@ namespace Kestrel
                            // On a line of its own: with the earthworks and the clearing it is as long as the rest.
                            (engineered && cost > 0 ? ConstructionCommands.PriceText(cost, quote.Earthworks, quote.Clearing) : "Cost -");
             string walk = ValleyWalk.Note(m_Bottom.X, m_Bottom.Z);
-            if (walk.Length > 0)
-                stats += $"\n{walk}";
+            string wind = WindNote(quote.WindDays);
+            if (walk.Length > 0 || wind.Length > 0)
+                stats += $"\n{walk}{(walk.Length > 0 && wind.Length > 0 ? "   ·   " : "")}{wind}";
             if (refusal == null)
                 return $"{stats}\nClick to build it for {KestrelMoney.FormatMoney(cost)}   ·   {length:0} m, {rise:0} m up, {capacity}/h";
             return $"{stats}\n{refusal}";
+        }
+
+        /// <summary>How exposed the line is (#1864), from many winters of this climate; empty for none.</summary>
+        internal static string WindNote(float days)
+        {
+            if (days < 0)
+                return "";
+            if (days < 0.5f)
+                return "Sheltered: the wind hardly ever stops it";
+            int whole = (int)Math.Round(days);
+            return $"The wind stops it on about {whole} {(whole == 1 ? "day" : "days")} a winter";
         }
 
         private Quote QuoteLine(LiftTypeDefinition type, Vector3 top, Vector3 worldOrigin, bool fresh)
@@ -317,6 +332,7 @@ namespace Kestrel
                                                                     pins[2], pins[3], m_Pins.Count, out quote.Cost, out quote.Earthworks, out quote.Clearing, out quote.HalfWidth,
                                                                     out quote.Length, out quote.Rise, out quote.Capacity, out quote.Towers,
                                                                     out quote.Least, out quote.Kind, out quote.Terrain, out quote.Forest);
+            quote.WindDays = InternalCalls.Construction_GetLiftWindDays(type.Reference, m_Bottom.X, m_Bottom.Z, top.X, top.Z);
             m_Quote = quote;
             m_QuotedFor = key;
             m_FramesSinceQuote = 0;

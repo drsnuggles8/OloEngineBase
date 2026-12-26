@@ -84,7 +84,8 @@ rain at the valley and snow at the summit on the same simulated day. The local p
 preset also changes cloud and fog appearance. Solar time, the geographic frame, the regional
 wind provided to physics and the valley forecast stay fixed while orbiting on that day. The
 [snowpack](../gameplay/snowpack.md) uses the same hourly weather, sharing the solar direction
-and temperature wave across cells. Lift wind holds remain separate (#1864). At every speed the sun shows the
+and temperature wave across cells. [Lifts](../gameplay/lifts.md#wind) slow and stop for the
+day's gusts, which they let grow and drop over the hours (#1864); the weather shown stays the day's. At every speed the sun shows the
 calendar's own solar hour, except while it catches up after an as-fast-as-possible advance, and
 the sky and its ambient light change without steps
 ([simulation clock](simulation-clock.md#presentation)).

@@ -6,6 +6,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Lifts/KestrelLiftWind.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Simulation/FirstDescent.h"
@@ -120,7 +121,8 @@ namespace Kestrel::Guests
                 if (!lift || !Lifts::RideSecondsOf(scene, *lift))
                     return false;
                 const Lifts::StopCause cause = Lifts::StatusAt(scene, *lift, now).Cause;
-                return cause == Lifts::StopCause::None || cause == Lifts::StopCause::AfterHours || cause == Lifts::StopCause::OutOfSeason;
+                return cause == Lifts::StopCause::None || cause == Lifts::StopCause::AfterHours || cause == Lifts::StopCause::OutOfSeason ||
+                       cause == Lifts::StopCause::Wind;
             };
             // Every node a guest can come to the stop from, or go to from it.
             const auto reach = [&](bool onward)
@@ -754,6 +756,7 @@ namespace Kestrel::Guests
         // Runs that opened or closed for snow since.
         Mix(liftKey, Snow::RunCoverKey(scene));
         const auto* clock = Clock::Find(scene);
+        cache.WindStep = at / LiftWind::kStepSeconds;
         cache.Phase = static_cast<u8>(Calendar::PhaseAt(at, clock ? Clock::ConfigOf(*clock) : CalendarConfig{}));
         if (cache.Valid && cache.NetworkRevision == network && cache.ConstructionRevision == construction && cache.Content == fingerprint &&
             cache.LiftKey == liftKey)

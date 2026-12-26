@@ -1543,6 +1543,14 @@ namespace Kestrel.UI
             ExpectEqual(LiftStatus.Stopped, LiftCauses.Status(LiftOperation.TestRun, LiftCause.TestRun), "a test run carries no public riders");
             ExpectEqual(LiftStatus.Stopped, LiftCauses.Status(LiftOperation.Stopped, LiftCause.NoOperators), "no operators stops it");
             ExpectEqual(LiftStatus.Closed, LiftCauses.Status(LiftOperation.Stopped, LiftCause.AfterHours), "after hours it is closed");
+            ExpectEqual(LiftStatus.Stopped, LiftCauses.Status(LiftOperation.Stopped, LiftCause.Wind), "strong wind stops it");
+            ExpectEqual("Wind 72 km/h across the line.", LiftCauses.Describe(LiftOperation.Stopped, LiftCause.Wind, 72), "and it says how strong");
+            ExpectEqual("Slower in wind of 55 km/h across the line.", LiftCauses.Describe(LiftOperation.Running, LiftCause.None, 55), "less wind slows it");
+            Expect(LiftCauses.Describe(LiftOperation.Running, LiftCause.None) == null, "and a lift in no wind says nothing");
+            ExpectEqual("", LiftTool.WindNote(-1), "no weather, no words about it");
+            ExpectEqual("Sheltered: the wind hardly ever stops it", LiftTool.WindNote(0.4f), "a sheltered line");
+            ExpectEqual("The wind stops it on about 1 day a winter", LiftTool.WindNote(1.2f), "one day");
+            ExpectEqual("The wind stops it on about 12 days a winter", LiftTool.WindNote(11.6f), "an open ridge");
             ExpectEqual("No lifts built yet", HudFormat.LiftOperations(new List<ILiftView>()), "an empty lift list is a fact, not unavailable");
 
             var resort = new PlaceholderResort(() => 0);

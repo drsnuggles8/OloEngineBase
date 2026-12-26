@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Lifts/KestrelLiftWind.h"
 
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
@@ -324,6 +325,16 @@ namespace Kestrel::LiftTool
             return static_cast<i32>(Guests::GuestsADay(*machine, length, Economy::AbilityShares(Content::ForScene(*scene).get())));
         }
 
+        // On about how many days a winter the wind would stop a lift of this type between these two
+        // absolute X/Z points (LiftWind::EstimateStopDays); -1 in a world without weather.
+        f32 GetLiftWindDays(u64 type, f32 bottomX, f32 bottomZ, f32 topX, f32 topZ)
+        {
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            const ContentDefinition* definition = scene ? TypeOf(*scene, ContentRef{ type }) : nullptr;
+            const auto machine = definition ? Lifts::MachineOf(*definition) : std::nullopt;
+            return machine ? LiftWind::EstimateStopDays(*scene, { bottomX, bottomZ }, { topX, topZ }, machine->StopWind).value_or(-1.0f) : -1.0f;
+        }
+
         // One support of the last preview's line: its pivot (absolute world
         // position of the ground under it), the rope's height above it and the
         // heading up the line. False past the last support or without a line.
@@ -353,6 +364,7 @@ namespace Kestrel::LiftTool
 #if OLO_ENABLE_CSHARP_SCRIPTING
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetLiftQuote", reinterpret_cast<const void*>(&GetLiftQuote));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetLiftGuestsADay", reinterpret_cast<const void*>(&GetLiftGuestsADay));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetLiftWindDays", reinterpret_cast<const void*>(&GetLiftWindDays));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetLiftPreviewSupport", reinterpret_cast<const void*>(&GetLiftPreviewSupport));
 #endif
     }

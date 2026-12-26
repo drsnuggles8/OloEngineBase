@@ -245,6 +245,8 @@ namespace Kestrel::Guests
         // The operating phase of the instant it was last refreshed at: a decision
         // in another phase (the lifts opened or closed within a tick) refreshes it.
         u8 Phase = 0xFF;
+        // And the ten minutes, by which the wind changes what lifts run (LiftWind::kStepSeconds).
+        u64 WindStep = ~0ull;
 
         OloEngine::TArray<u64> NodeIds;  // sorted; a node's dense index is its position
         OloEngine::TArray<u32> OutStart; // CSR of outgoing segments, NodeIds.Num() + 1 entries

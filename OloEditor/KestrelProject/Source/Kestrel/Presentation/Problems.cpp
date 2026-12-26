@@ -66,6 +66,8 @@ namespace Kestrel::Problems
                 case Cause::NoOperator:
                 case Cause::OutOfHours:
                     return { "does not run", "do not run" };
+                case Cause::WindStop:
+                    return { "stands still in the wind", "stand still in the wind" };
                 case Cause::LongQueue:
                     return { "has a long queue", "have a long queue" };
                 case Cause::NoAccess:
@@ -732,11 +734,23 @@ namespace Kestrel::Problems
             // Every thin run has its own depth and date: one row for all of them (Join).
             if (a.Cause == Cause::NoSnow && b.Cause == Cause::NoSnow)
                 return a.Level == b.Level;
+            // The same for lifts in the wind: each line has its own.
+            if (a.Cause == Cause::WindStop && b.Cause == Cause::WindStop)
+                return a.Level == b.Level;
             return a.Cause == b.Cause && a.Level == b.Level && a.Why == b.Why && a.Helps == b.Helps && a.Outlook == b.Outlook && a.Cause != Cause::LongQueue && a.Cause != Cause::SkierHurt;
         }
 
         void Join(Problem& row, const Problem& other, u64 record, bool guns)
         {
+            if (row.Cause == Cause::WindStop)
+            {
+                if (row.Why != other.Why)
+                    row.Why = FString("Too much wind across their lines.");
+                row.Outlook = FString("They start again by themselves when the wind drops.");
+                row.Things.Add(record);
+                row.Weight = std::max(row.Weight, other.Weight);
+                return;
+            }
             if (row.Why != other.Why)
                 row.Why = FString("There is less packed snow than a piste needs.");
             if (row.Helps != other.Helps || row.Outlook != other.Outlook)
@@ -804,6 +818,8 @@ namespace Kestrel::Problems
                 return Make(Cause::OutOfHours, Level::Expected, why, {});
             case Lifts::StopCause::UnknownType:
                 return Make(Cause::UnknownType, Level::Serious, why, "Demolish it and build a lift from the menu.");
+            case Lifts::StopCause::Wind:
+                return MakePassing(Cause::WindStop, Level::Warning, why, "It starts again by itself when the wind drops.");
             case Lifts::StopCause::Count:
                 break;
         }
@@ -1100,7 +1116,7 @@ namespace Kestrel::Problems
                       static_cast<u32>(Cause::OutOfHours) == 6 && static_cast<u32>(Cause::NoAccess) == 8 && static_cast<u32>(Cause::NoReturn) == 9 && static_cast<u32>(Cause::ReturnClosed) == 10 && static_cast<u32>(Cause::LiftStopped) == 11 && static_cast<u32>(Cause::LongQueue) == 7 &&
                       static_cast<u32>(Cause::SweepPending) == 12 && static_cast<u32>(Cause::Unswept) == 13 && static_cast<u32>(Cause::SkierHurt) == 14 && static_cast<u32>(Cause::NoSnow) == 15 &&
                       static_cast<u32>(Cause::NotGroomed) == 16 && static_cast<u32>(Cause::NoSnowMade) == 17 && static_cast<u32>(Cause::GuestTrouble) == 21 && static_cast<u32>(Cause::Debt) == 22 &&
-                      static_cast<u32>(Cause::MoneyRunsOut) == 23 && static_cast<u32>(Cause::GuestsHungry) == 24 && static_cast<u32>(Cause::GuestsCold) == 25 && static_cast<u32>(Cause::WayHeld) == 26);
+                      static_cast<u32>(Cause::MoneyRunsOut) == 23 && static_cast<u32>(Cause::GuestsHungry) == 24 && static_cast<u32>(Cause::GuestsCold) == 25 && static_cast<u32>(Cause::WayHeld) == 26 && static_cast<u32>(Cause::WindStop) == 27);
 
         // One line a problem: "level\tcause\tlift\tthings\tweight\twhat\twhy\thelps\toutlook\tdaily event", the things
         // separated by spaces. ProblemList.Parse reads it.
@@ -1135,7 +1151,7 @@ namespace Kestrel::Problems
         // Mirrored by ProblemText in Assets/Scripts/Source/UI/ProblemList.cs.
         enum class Text : u32
         {
-            Lift, // Lifts::StopCause
+            Lift, // Lifts::StopCause, with the wind in km/h in place of the metres
             LiftClosing,
             Snow,       // Snow::Outcome
             School,     // SkiSchool::Status
@@ -1150,7 +1166,11 @@ namespace Kestrel::Problems
             switch (static_cast<Text>(text))
             {
                 case Text::Lift:
-                    return ScriptText::ToMono(Lifts::Describe(static_cast<Lifts::StopCause>(value)));
+                {
+                    const auto cause = static_cast<Lifts::StopCause>(value);
+                    const u32 wind = std::isfinite(metres) && metres > 0.0f ? static_cast<u32>(std::min(metres, 1'000.0f)) : 0;
+                    return ScriptText::ToMono(Lifts::Describe({ cause == Lifts::StopCause::None ? Lifts::LiftState::Running : Lifts::LiftState::Stopped, cause, wind }, 0));
+                }
                 case Text::LiftClosing:
                     return ScriptText::ToMono(Lifts::Describe({ Lifts::LiftState::Closing, static_cast<Lifts::StopCause>(value) }, 0));
                 case Text::Snow:

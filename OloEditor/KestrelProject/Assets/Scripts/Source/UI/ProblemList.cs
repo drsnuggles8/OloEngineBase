@@ -181,7 +181,7 @@ namespace Kestrel.UI
         // Kestrel::Problems::Cause, those the HUD treats in a way of their own: what the panel words in another place, the first and
         // the last of those that keep a lift standing and of those that cut a piste off, a piste behind one the patrol keeps shut, and what a message is about.
         internal const uint NotOpen = 0, TestRun = 1, NoLine = 3, NoOperator = 5, OutOfHours = 6, LongQueue = 7, NoAccess = 8, NoReturn = 9, ReturnClosed = 10, LiftStopped = 11, SweepPending = 12, Unswept = 13, SkierHurt = 14, NoSnow = 15, NotGroomed = 16, NoSnowMade = 17,
-                            GuestTrouble = 21, Debt = 22, MoneyRunsOut = 23, GuestsHungry = 24, GuestsCold = 25, WayHeld = 26;
+                            GuestTrouble = 21, Debt = 22, MoneyRunsOut = 23, GuestsHungry = 24, GuestsCold = 25, WayHeld = 26, WindStop = 27;
         // A panel is about its thing, not a list of everything.
         private const int PanelProblems = 2;
 
@@ -252,7 +252,7 @@ namespace Kestrel.UI
         internal static ResortProblem? Stopped(IReadOnlyList<ResortProblem> about)
         {
             foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
-                if (problem.Cause >= NoLine && problem.Cause < OutOfHours)
+                if ((problem.Cause >= NoLine && problem.Cause < OutOfHours) || problem.Cause == WindStop)
                     return problem;
             return null;
         }

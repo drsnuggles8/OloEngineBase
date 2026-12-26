@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Lifts/KestrelLiftWind.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
@@ -45,18 +46,21 @@ namespace Kestrel::Lifts
         // 1: lifts, queues, riders on the line, the day's figures (#1743).
         // 2: operator contracts and payroll (#1750).
         // 3: the seat the front of the queue missed (#2191).
-        constexpr u32 kSaveVersion = 3;
+        // 4: a lift's speed, and when each rider on the line got on (#1864).
+        constexpr u32 kSaveVersion = 4;
         // A queue or a line longer than this is a malformed save, not a busy lift:
         // above kMaxQueue, and above the riders the fastest demand puts on the
         // longest line (100 000 an hour for its ride of up to 56 hours).
         constexpr u32 kMaxRiders = 1u << 24;
         // The longest carrier interval the schema allows: 1000 m at 0.1 m/s.
         constexpr u32 kMaxIntervalMs = 10'000'000;
+        // The slowest a lift runs in wind, in percent of its speed (the schema's least WindSlowPercent).
+        constexpr u32 kLeastSpeedPercent = 10;
         constexpr u32 kMaxRecentMinutes = 60;
         constexpr u32 kMaxDemandPerHour = 100'000;
         // Fixed-width fields of one rider, and the minimum of one lift record.
         constexpr u32 kRiderBytes = 8 + 8 + 1;
-        constexpr u32 kMinLiftBytes = 8 + 4 + 8 + 4 + 4 + 8 + 4 + 4 + 4 + 3 * 8 + 4 + 4 + 8 + 4 + 4 + 4 + 8 + 8 + 6 * 8 + 8 + 4;
+        constexpr u32 kMinLiftBytes = 8 + 4 + 8 + 4 + 4 + 8 + 4 + 4 + 4 + 3 * 8 + 4 + 4 + 4 + 8 + 4 + 4 + 4 + 8 + 8 + 6 * 8 + 8 + 4;
 
         constexpr u64 kSecondsPerHour = 3'600;
         // DemandCredit units per rider: 3 600 seconds x 100 percent.
@@ -75,6 +79,9 @@ namespace Kestrel::Lifts
         constexpr std::string_view kPowerKilowatts = "PowerKilowatts";
         constexpr std::string_view kEnergyCost = "EnergyCostPerHour";
         constexpr std::string_view kMaintenanceCost = "MaintenanceCostPerHour";
+        constexpr std::string_view kWindSlow = "WindSlowKmh";
+        constexpr std::string_view kWindStop = "WindStopKmh";
+        constexpr std::string_view kWindSlowPercent = "WindSlowPercent";
 
         Component* FindWritable(Scene& scene)
         {
@@ -191,23 +198,29 @@ namespace Kestrel::Lifts
             }
         }
 
-        Status Evaluate(const Scene& scene, const Component& lifts, const Lift& lift, bool typeKnown, OperatingPhase phase)
+        // The gates at simulated second `at`, which lies in `phase`.
+        Status Evaluate(const Scene& scene, const Component& lifts, const Lift& lift, const std::optional<Machine>& machine, OperatingPhase phase, u64 at)
         {
-            const Status eligible = Eligibility(scene, lift, typeKnown);
+            const Status eligible = Eligibility(scene, lift, machine.has_value());
             if (eligible.Cause != StopCause::None)
                 return eligible;
             auto stopped = [](StopCause cause)
             { return Status{ LiftState::Stopped, cause }; };
             if (lifts.Staffing == StaffingPolicy::Required && lift.OperatorSlot == 0)
                 return stopped(StopCause::NoOperators);
-            if (phase == OperatingPhase::LiftsOpen)
-                return { LiftState::Running, StopCause::None };
             // The season is over: like any other shut gate, nobody stays.
             if (phase == OperatingPhase::OffSeason)
                 return stopped(StopCause::OutOfSeason);
+            const u32 gust = LiftWind::GustAt(scene, lift, at);
+            const u32 shown = gust >= machine->SlowWind ? LiftWind::KilometresPerHour(gust) : 0;
+            // Too much wind (#1864): nobody boards, and it stands still once the last rider is up.
+            if (gust >= machine->StopWind && (phase == OperatingPhase::LiftsOpen || lift.OnLine() > 0))
+                return { lift.OnLine() > 0 ? LiftState::Closing : LiftState::Stopped, StopCause::Wind, shown };
+            if (phase == OperatingPhase::LiftsOpen)
+                return { LiftState::Running, StopCause::None, shown };
             // The day is over: the queue closes, and the riders already in it ride.
-            if (lift.QueueLength() > 0 || lift.OnLine() > 0)
-                return { LiftState::Closing, StopCause::AfterHours };
+            if ((lift.QueueLength() > 0 && gust < machine->StopWind) || lift.OnLine() > 0)
+                return { LiftState::Closing, StopCause::AfterHours, shown };
             return stopped(StopCause::AfterHours);
         }
 
@@ -234,10 +247,10 @@ namespace Kestrel::Lifts
         }
 
         // A guest rider (kGuestRiderBit) goes back to the guests (#1745).
-        void HandBack(TArray<Handoff>& handoffs, const Lift& lift, u64 rider, u64 at, HandoffKind kind, u64 scheduledArrival = 0)
+        void HandBack(TArray<Handoff>& handoffs, const Lift& lift, u64 rider, u64 at, HandoffKind kind, u64 boarded = 0)
         {
             if ((rider & kGuestRiderBit) != 0)
-                handoffs.Add(Handoff{ rider, lift.Id, at, kind, scheduledArrival });
+                handoffs.Add(Handoff{ rider, lift.Id, at, kind, boarded });
         }
 
         // Whoever is in front now has been offered no seat yet.
@@ -279,11 +292,29 @@ namespace Kestrel::Lifts
             for (u32 i = lift.LineHead; i < static_cast<u32>(lift.Line.Num()); ++i)
             {
                 const auto& rider = lift.Line[static_cast<i32>(i)];
-                HandBack(handoffs, lift, rider.Id, at, HandoffKind::Delivered, rider.Since);
+                HandBack(handoffs, lift, rider.Id, at, HandoffKind::Delivered, rider.Boarded);
             }
             lift.DeliveredToday += lift.OnLine();
             lift.Line.Reset();
             lift.LineHead = 0;
+        }
+
+        // The lift's speed from `at` on. Everything on the rope keeps its place: what is left of
+        // the way, for a carrier and for a rider, takes as much longer or shorter as the speed says.
+        void SetSpeed(Lift& lift, const Machine& nominal, u32 percent, u64 at)
+        {
+            if (lift.SpeedPercent == percent)
+                return;
+            const u64 before = AtSpeed(nominal, lift.SpeedPercent).IntervalMs;
+            const u64 after = AtSpeed(nominal, percent).IntervalMs;
+            lift.CarrierPhaseMs = static_cast<u32>(std::min(lift.CarrierPhaseMs % before * after / before, after - 1));
+            for (u32 i = lift.LineHead; i < static_cast<u32>(lift.Line.Num()); ++i)
+            {
+                u64& arrives = lift.Line[static_cast<i32>(i)].Since;
+                if (arrives > at)
+                    arrives = at + std::max<u64>(1, ((arrives - at) * lift.SpeedPercent + percent / 2) / percent);
+            }
+            lift.SpeedPercent = percent;
         }
 
         // The test rider source: whole riders of each skill owed for the tick join
@@ -370,7 +401,7 @@ namespace Kestrel::Lifts
                     // FIFO by arrival: a machine that changed with the content (a
                     // shorter unload, a faster rope) never lets a rider overtake.
                     const u64 arrives = std::max(passesAt + ride, lift.OnLine() > 0 ? lift.Line.Last().Since : 0);
-                    lift.Line.Add(Rider{ front.Id, arrives, front.Level });
+                    lift.Line.Add(Rider{ front.Id, arrives, front.Level, passesAt });
                     --lift.Queued[static_cast<u32>(front.Level)];
                     ++lift.QueueHead;
                     NewFront(lift);
@@ -393,7 +424,7 @@ namespace Kestrel::Lifts
             {
                 const Rider& rider = lift.Line[static_cast<i32>(lift.LineHead)];
                 lift.LastArrival = rider.Since;
-                HandBack(handoffs, lift, rider.Id, rider.Since, HandoffKind::Delivered);
+                HandBack(handoffs, lift, rider.Id, rider.Since, HandoffKind::Delivered, rider.Boarded);
                 ++lift.LineHead;
                 ++lift.DeliveredToday;
             }
@@ -446,8 +477,9 @@ namespace Kestrel::Lifts
             u64 next = Clock::kNever;
             for (const Lift& lift : lifts->Operated)
             {
-                const Status status = Evaluate(scene, *lifts, lift, MachineFor(content.Raw(), lift).has_value(), phase);
-                if (status.State == LiftState::Running || status.State == LiftState::Closing || lift.QueueLength() > 0 || lift.OnLine() > 0)
+                const Status status = Evaluate(scene, *lifts, lift, MachineFor(content.Raw(), lift), phase, from);
+                // One the wind holds is asked again every tick: it starts by itself.
+                if (status.State == LiftState::Running || status.State == LiftState::Closing || status.Cause == StopCause::Wind || lift.QueueLength() > 0 || lift.OnLine() > 0)
                     return from;
                 // Waiting only on the hours: the tick that holds the next opening,
                 // which the clock's own opening event, delivered on the grid, would
@@ -478,6 +510,16 @@ namespace Kestrel::Lifts
             return day + kSecondsPerDay;
         }
 
+        // Whether the wind changes the speed of any lift today.
+        bool IsWindy(const Scene& scene, const Component& lifts, const ContentDatabase* content, u64 at)
+        {
+            return std::ranges::any_of(lifts.Operated, [&](const Lift& lift)
+                                       {
+                const auto& machine = MachineFor(content, lift);
+                (void)LiftWind::GustAt(scene, lift, at);
+                return machine && lift.Wind && lift.Wind->Strongest >= machine->SlowWind; });
+        }
+
         // Hours need not lie on the tick grid: each part of the tick runs in its own
         // phase (one part on the default 60 s grid). The part that begins at `start`:
         // the gates are read there and hold until its end.
@@ -486,11 +528,15 @@ namespace Kestrel::Lifts
             TickRun& tick = lifts.Tick;
             tick.At = tick.PartStart = start;
             tick.PartEnd = std::min(tick.End, NextPhaseBoundary(start, config));
+            // The wind changes on its own grid, which a tick of more than ten minutes goes past.
+            if (const u64 gusts = start - start % LiftWind::kStepSeconds + LiftWind::kStepSeconds; gusts < tick.PartEnd && IsWindy(scene, lifts, content, start))
+                tick.PartEnd = gusts;
             tick.Serving = 0;
             const OperatingPhase phase = Calendar::PhaseAt(start, config);
             for (Lift& lift : lifts.Operated)
             {
-                const Status status = Evaluate(scene, lifts, lift, MachineFor(content, lift).has_value(), phase);
+                const auto& machine = MachineFor(content, lift);
+                const Status status = Evaluate(scene, lifts, lift, machine, phase, start);
                 lift.Serving = ServesQueue(status.State);
                 lift.Finishing = status.State == LiftState::Closing;
                 lift.LastArrival = start;
@@ -501,8 +547,13 @@ namespace Kestrel::Lifts
                     // construction test expense (#1850).
                     TurnAway(lifts.GuestHandoffs, lift, start);
                     UnloadAll(lifts.GuestHandoffs, lift, start);
+                    if (machine)
+                        SetSpeed(lift, *machine, 100, start);
                     continue;
                 }
+                SetSpeed(lift, *machine, status.WindKmh > 0 ? machine->SlowPercent : 100u, start);
+                if (status.Cause == StopCause::Wind)
+                    TurnAway(lifts.GuestHandoffs, lift, start); // its last riders go up, and nobody follows them
                 ++tick.Serving;
                 if (!lift.Finishing)
                     GenerateDemand(lifts, lift, start, static_cast<u32>(tick.PartEnd - start));
@@ -624,7 +675,7 @@ namespace Kestrel::Lifts
 
         // ── Save ────────────────────────────────────────────────────────────
 
-        void SerializeRiders(FArchive& ar, TArray<Rider>& riders, u32& head)
+        void SerializeRiders(FArchive& ar, TArray<Rider>& riders, u32& head, bool line)
         {
             u32 count = static_cast<u32>(riders.Num()) - head;
             ar << count;
@@ -643,6 +694,8 @@ namespace Kestrel::Lifts
                 Rider& rider = riders[static_cast<i32>(i)];
                 u8 level = static_cast<u8>(rider.Level);
                 ar << rider.Id << rider.Since << level;
+                if (line)
+                    ar << rider.Boarded;
                 if (ar.IsLoading())
                 {
                     if (level >= kSkillCount)
@@ -660,11 +713,11 @@ namespace Kestrel::Lifts
             ar << lift.DemandPerHour << lift.BeginnerPercent << lift.IntermediatePercent;
             for (u64& credit : lift.DemandCredit)
                 ar << credit;
-            ar << lift.CarrierPhaseMs << lift.LoadCredit << lift.FrontOfferedMs << lift.FrontOfferedSeat;
-            SerializeRiders(ar, lift.Queue, lift.QueueHead);
+            ar << lift.SpeedPercent << lift.CarrierPhaseMs << lift.LoadCredit << lift.FrontOfferedMs << lift.FrontOfferedSeat;
+            SerializeRiders(ar, lift.Queue, lift.QueueHead, false);
             if (ar.IsError())
                 return;
-            SerializeRiders(ar, lift.Line, lift.LineHead);
+            SerializeRiders(ar, lift.Line, lift.LineHead, true);
             if (ar.IsError())
                 return;
             ar << lift.EnergyRemainder << lift.MaintenanceRemainder;
@@ -696,11 +749,16 @@ namespace Kestrel::Lifts
                 return "a lift's length or rise is out of range";
             if (lift.DemandPerHour > kMaxDemandPerHour || static_cast<u64>(lift.BeginnerPercent) + lift.IntermediatePercent > 100)
                 return "a lift's demand is out of range";
+            if (lift.SpeedPercent < kLeastSpeedPercent || lift.SpeedPercent > 100)
+                return "a lift's speed is out of range";
             if (std::ranges::any_of(lift.DemandCredit, [](u64 credit)
                                     { return credit >= kDemandUnitsPerRider; }) ||
-                lift.LoadCredit >= 100 || lift.CarrierPhaseMs >= kMaxIntervalMs || lift.EnergyRemainder >= kSecondsPerHour ||
+                lift.LoadCredit >= 100 || lift.CarrierPhaseMs >= static_cast<u64>(kMaxIntervalMs) * 100 / lift.SpeedPercent || lift.EnergyRemainder >= kSecondsPerHour ||
                 lift.MaintenanceRemainder >= kSecondsPerHour)
                 return "a lift's accumulators are out of range";
+            if (std::ranges::any_of(lift.Line, [](const Rider& rider)
+                                    { return rider.Boarded > rider.Since; }))
+                return "a rider reaches the top before it got on";
             if (lift.FrontOfferedMs == 0 ? lift.FrontOfferedSeat != 0 : lift.QueueLength() == 0 || lift.LoadCredit == 0)
                 return "a lift's missed seat has nobody waiting for the next one";
             for (i32 i = 1; i < lift.Line.Num(); ++i)
@@ -850,11 +908,12 @@ namespace Kestrel::Lifts
         }
 
         // QueueWaitSeconds, with the machine at hand.
-        u32 ShownWaitSeconds(const Lift& lift, const Machine& machine, bool disruption, LiftState state)
+        u32 ShownWaitSeconds(const Lift& lift, const Machine& machine, bool disruption, const Status& status)
         {
-            if (state == LiftState::Running)
+            if (status.State == LiftState::Running)
                 return ExpectedWaitSeconds(lift, lift.Queued, machine, disruption);
-            if (state != LiftState::Closing || lift.QueueLength() == 0)
+            // Closing for the wind, it serves nobody who still stands there.
+            if (status.State != LiftState::Closing || status.Cause == StopCause::Wind || lift.QueueLength() == 0)
                 return 0;
             // Nobody joins behind the last rider, so its wait is the longest.
             auto ahead = lift.Queued;
@@ -928,12 +987,13 @@ namespace Kestrel::Lifts
             const auto staff = rows.Column<u32>("Staff");
             const auto power = rows.Column<u32>("PowerWatts");
             const auto guestsADay = rows.Column<u32>("GuestsADay");
+            const auto wind = rows.Column<u32>("WindKmh");
             const auto shares = Economy::AbilityShares(content.Raw());
             for (i32 row = 0; row < lifts->Operated.Num(); ++row)
             {
                 const Lift& lift = lifts->Operated[row];
                 const auto& machine = MachineFor(content.Raw(), lift);
-                const Status status = Evaluate(scene, *lifts, lift, machine.has_value(), phase);
+                const Status status = Evaluate(scene, *lifts, lift, machine, phase, now);
                 staff[row] = lift.OperatorSlot != 0 ? 1u : 0u;
                 if (status.State == LiftState::Running || status.State == LiftState::Closing)
                     onDuty += staff[row];
@@ -946,17 +1006,18 @@ namespace Kestrel::Lifts
                 kinds[row] = machine && machine->Aerial ? 1u : 0u;
                 states[row] = static_cast<u32>(status.State);
                 causes[row] = static_cast<u32>(status.Cause);
+                wind[row] = status.WindKmh;
                 rated[row] = machine ? machine->RatedPerHour : 0;
                 actual[row] = ActualPerHour(lift, now);
                 queue[row] = lift.QueueLength();
                 beginners[row] = lift.Queued[static_cast<u32>(Skill::Beginner)];
                 intermediates[row] = lift.Queued[static_cast<u32>(Skill::Intermediate)];
                 // A wait only while somebody boards.
-                wait[row] = machine ? ShownWaitSeconds(lift, *machine, lifts->LoadingDisruption, status.State) : 0;
+                wait[row] = machine ? ShownWaitSeconds(lift, AtSpeed(*machine, lift.SpeedPercent), lifts->LoadingDisruption, status) : 0;
                 onLine[row] = lift.OnLine();
                 length[row] = lift.LengthMetres;
                 rise[row] = lift.RiseMetres;
-                ride[row] = machine ? RideSeconds(*machine, lift.LengthMetres) : 0;
+                ride[row] = machine ? RideSeconds(AtSpeed(*machine, lift.SpeedPercent), lift.LengthMetres) : 0;
                 boarded[row] = lift.BoardedToday;
                 turnedAway[row] = lift.TurnedAwayToday;
                 offered[row] = lift.SeatsOfferedToday;
@@ -983,7 +1044,7 @@ namespace Kestrel::Lifts
             lifts->PublishedPhase = static_cast<u8>(phase);
         }
 
-        void DigestRiders(CanonicalHasher& hasher, const TArray<Rider>& riders, u32 head)
+        void DigestRiders(CanonicalHasher& hasher, const TArray<Rider>& riders, u32 head, bool line)
         {
             hasher.WriteU64(static_cast<u64>(riders.Num()) - head);
             for (u32 i = head; i < static_cast<u32>(riders.Num()); ++i)
@@ -992,6 +1053,8 @@ namespace Kestrel::Lifts
                 hasher.WriteU64(rider.Id);
                 hasher.WriteU64(rider.Since);
                 hasher.WriteU8(static_cast<u8>(rider.Level));
+                if (line)
+                    hasher.WriteU64(rider.Boarded);
             }
         }
     } // namespace
@@ -1022,6 +1085,8 @@ namespace Kestrel::Lifts
                 return "Its lift type is not in this world's content.";
             case StopCause::LineRebound:
                 return "Its line belongs to another construction now.";
+            case StopCause::Wind:
+                return "Too much wind across its line.";
             case StopCause::Count:
                 break;
         }
@@ -1031,7 +1096,11 @@ namespace Kestrel::Lifts
     std::string Describe(const Status& status, u32 closures)
     {
         if (status.State == LiftState::Closing)
-            return "Closing: it serves this queue, then stops.";
+            return status.Cause == StopCause::Wind ? "Too much wind: it stops when its last rider is up." : "Closing: it serves this queue, then stops.";
+        if (status.Cause == StopCause::Wind && status.WindKmh > 0)
+            return std::format("Wind {} km/h across the line.", status.WindKmh);
+        if (status.State == LiftState::Running && status.WindKmh > 0)
+            return std::format("Slower in wind of {} km/h across the line.", status.WindKmh);
         if (status.Cause == StopCause::TemporaryClosure && closures != 0)
             return Construction::DescribeClosures(closures);
         return std::string(Describe(status.Cause));
@@ -1050,9 +1119,13 @@ namespace Kestrel::Lifts
         const auto maintenance = type.GetInteger(kMaintenanceCost);
         const auto unload = type.GetInteger(kUnloadSeconds);
         const auto power = type.GetNumber(kPowerKilowatts);
+        const auto windSlow = type.GetInteger(kWindSlow);
+        const auto windStop = type.GetInteger(kWindStop);
+        const auto slowPercent = type.GetInteger(kWindSlowPercent);
         if (!kind || !capacity || !speed || !spacing || !rated || !energy || !maintenance || !unload || !power || !std::isfinite(*speed) ||
             !std::isfinite(*spacing) || !std::isfinite(*power) || *speed <= 0.0 || *spacing <= 0.0 || *power <= 0.0 || *unload < 0 ||
-            *unload > 120 || *capacity < 1 || *rated < 1 || *energy < 0 || *maintenance < 0)
+            *unload > 120 || *capacity < 1 || *rated < 1 || *energy < 0 || *maintenance < 0 ||
+            !windSlow || !windStop || !slowPercent || *windSlow < 1 || *windStop < *windSlow || *windStop > 1'000 || *slowPercent < kLeastSpeedPercent || *slowPercent > 100)
             return std::nullopt;
         Machine machine;
         machine.Aerial = *kind == "Aerial";
@@ -1072,6 +1145,19 @@ namespace Kestrel::Lifts
         machine.PowerWatts = static_cast<u32>(std::llround(*power * 1'000.0));
         machine.EnergyPerHour = *energy;
         machine.MaintenancePerHour = *maintenance;
+        machine.SlowWind = LiftWind::MillimetresPerSecond(static_cast<u32>(*windSlow));
+        machine.StopWind = LiftWind::MillimetresPerSecond(static_cast<u32>(*windStop));
+        machine.SlowPercent = static_cast<u32>(*slowPercent);
+        return machine;
+    }
+
+    Machine AtSpeed(Machine machine, u32 percent)
+    {
+        if (percent >= 100 || percent == 0)
+            return machine;
+        machine.RopeSpeedMm = std::max(1u, static_cast<u32>(static_cast<u64>(machine.RopeSpeedMm) * percent / 100));
+        machine.IntervalMs = static_cast<u32>(static_cast<u64>(machine.IntervalMs) * 100 / percent);
+        machine.UnloadSeconds = (machine.UnloadSeconds * 100 + percent - 1) / percent;
         return machine;
     }
 
@@ -1137,7 +1223,29 @@ namespace Kestrel::Lifts
         const Component empty;
         if (lifts)
             Reconcile(scene, *lifts, content.Raw());
-        return Evaluate(scene, lifts ? *lifts : empty, lift, MachineFor(content.Raw(), lift).has_value(), PhaseAt(scene, at));
+        return Evaluate(scene, lifts ? *lifts : empty, lift, MachineFor(content.Raw(), lift), PhaseAt(scene, at), at);
+    }
+
+    std::optional<Lift> InWindFrom(const Scene& scene, const Lift& lift, const Status& status, u64 at)
+    {
+        if (!ServesQueue(status.State))
+            return std::nullopt;
+        const auto content = Content::ForScene(scene);
+        const auto& machine = MachineFor(content.Raw(), lift);
+        if (!machine)
+            return std::nullopt;
+        const u32 percent = status.WindKmh > 0 ? machine->SlowPercent : 100u;
+        const bool stops = status.Cause == StopCause::Wind && lift.QueueLength() > 0;
+        if (percent == lift.SpeedPercent && !stops)
+            return std::nullopt;
+        Lift ahead = lift;
+        SetSpeed(ahead, *machine, percent, at);
+        if (stops)
+        {
+            TArray<Handoff> nobody;
+            TurnAway(nobody, ahead, at);
+        }
+        return ahead;
     }
 
     bool Release(Scene& scene, u64 liftId, u64 rider)
@@ -1187,7 +1295,7 @@ namespace Kestrel::Lifts
                     if (!lift.Serving)
                         continue;
                     // Read from the content when the part began.
-                    Dispatch(lifts, lift, *lift.CachedMachine, lifts.LoadingDisruption, tick.At, to, tick.PartEnd, waits);
+                    Dispatch(lifts, lift, AtSpeed(*lift.CachedMachine, lift.SpeedPercent), lifts.LoadingDisruption, tick.At, to, tick.PartEnd, waits);
                     Deliver(lifts.GuestHandoffs, lift, to);
                 }
             }
@@ -1233,7 +1341,7 @@ namespace Kestrel::Lifts
         }
         const auto content = Content::ForScene(scene);
         Reconcile(scene, *lifts, content.Raw());
-        const Status status = Evaluate(scene, *lifts, *lift, MachineFor(content.Raw(), *lift).has_value(), PhaseAt(scene, at));
+        const Status status = Evaluate(scene, *lifts, *lift, MachineFor(content.Raw(), *lift), PhaseAt(scene, at), at);
         if (status.State != LiftState::Running)
         {
             if (outReason)
@@ -1279,15 +1387,15 @@ namespace Kestrel::Lifts
         const Component* lifts = Find(scene);
         const auto content = Content::ForScene(scene);
         const auto& machine = MachineFor(content.Raw(), lift);
-        return machine ? ExpectedWaitSeconds(lift, lift.Queued, *machine, !lifts || lifts->LoadingDisruption) : 0;
+        return machine ? ExpectedWaitSeconds(lift, lift.Queued, AtSpeed(*machine, lift.SpeedPercent), !lifts || lifts->LoadingDisruption) : 0;
     }
 
-    u32 QueueWaitSeconds(const Scene& scene, const Lift& lift, LiftState state)
+    u32 QueueWaitSeconds(const Scene& scene, const Lift& lift, const Status& status)
     {
         const Component* lifts = Find(scene);
         const auto content = Content::ForScene(scene);
         const auto& machine = MachineFor(content.Raw(), lift);
-        return machine ? ShownWaitSeconds(lift, *machine, !lifts || lifts->LoadingDisruption, state) : 0;
+        return machine ? ShownWaitSeconds(lift, AtSpeed(*machine, lift.SpeedPercent), !lifts || lifts->LoadingDisruption, status) : 0;
     }
 
     u32 QueueMissedPercent(const Scene& scene, const Lift& lift)
@@ -1317,7 +1425,7 @@ namespace Kestrel::Lifts
     {
         const auto content = Content::ForScene(scene);
         const auto& machine = MachineFor(content.Raw(), lift);
-        return machine ? std::optional<u32>(RideSeconds(*machine, lift.LengthMetres)) : std::nullopt;
+        return machine ? std::optional<u32>(RideSeconds(AtSpeed(*machine, lift.SpeedPercent), lift.LengthMetres)) : std::nullopt;
     }
 
     GameCommandVerdict Validate(const Scene& scene, const RegisterLiftCommand& command)
@@ -1419,12 +1527,13 @@ namespace Kestrel::Lifts
             hasher.WriteU32(lift.IntermediatePercent);
             for (const u64 credit : lift.DemandCredit)
                 hasher.WriteU64(credit);
+            hasher.WriteU32(lift.SpeedPercent);
             hasher.WriteU32(lift.CarrierPhaseMs);
             hasher.WriteU32(lift.LoadCredit);
             hasher.WriteU64(lift.FrontOfferedMs);
             hasher.WriteU32(lift.FrontOfferedSeat);
-            DigestRiders(hasher, lift.Queue, lift.QueueHead);
-            DigestRiders(hasher, lift.Line, lift.LineHead);
+            DigestRiders(hasher, lift.Queue, lift.QueueHead, false);
+            DigestRiders(hasher, lift.Line, lift.LineHead, true);
             hasher.WriteU64(lift.EnergyRemainder);
             hasher.WriteU64(lift.MaintenanceRemainder);
             hasher.WriteU64(lift.BoardedToday);
@@ -1550,7 +1659,8 @@ namespace Kestrel::Lifts
                                   { "CostPerHour", GameViewColumnType::I64 },
                                   { "Staff", GameViewColumnType::U32 },
                                   { "PowerWatts", GameViewColumnType::U32 },
-                                  { "GuestsADay", GameViewColumnType::U32 } } });
+                                  { "GuestsADay", GameViewColumnType::U32 },
+                                  { "WindKmh", GameViewColumnType::U32 } } });
         registry.AddStateView({ std::string(kPolicyView),
                                 { { "Staffing", GameViewColumnType::U32 },
                                   { "LoadingDisruption", GameViewColumnType::U32 },

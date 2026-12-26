@@ -42,6 +42,7 @@ namespace Kestrel::Lifts
         u64 Id = 0;
         u64 Since = 0;
         Skill Level = Skill::Expert;
+        u64 Boarded = 0; // on the line: the second its carrier passed the loading point
     };
 
     // A rider whose ID has this bit set is a guest (#1745): the lift hands it back
@@ -67,7 +68,7 @@ namespace Kestrel::Lifts
         u64 Lift = 0;
         u64 At = 0;
         HandoffKind Kind = HandoffKind::Delivered;
-        u64 ScheduledArrival = 0; // original top time when a gate unloads the line early
+        u64 Boarded = 0; // Delivered: when it got on, so its wait ends there whatever became of the ride
     };
 
     // A LiftType's machine, derived from its definition (Lifts::MachineOf).
@@ -83,6 +84,30 @@ namespace Kestrel::Lifts
         u32 RopeSpeedMm = 1'000;    // millimetres per second
         u32 UnloadSeconds = 0;      // to get clear of the top station
         u32 PowerWatts = 0;         // the drive's electrical power
+        // Gusts across the line, in millimetres a second, from which it runs slower and
+        // from which it stops (#1864), and its speed in between in percent.
+        u32 SlowWind = ~0u;
+        u32 StopWind = ~0u;
+        u32 SlowPercent = 100;
+    };
+
+    // The strongest gust of one day across a lift's line, and what it was worked out from
+    // (LiftWind::GustAt).
+    struct WindToday
+    {
+        u64 DayStart = 0;
+        u64 Network = 0;
+        u64 Terrain = 0;
+        u32 ValleyGust = 0; // the floats' bits
+        u32 SummitGust = 0;
+        u8 Direction = 0;
+        u32 Strongest = 0; // millimetres a second
+
+        [[nodiscard]] bool SameDay(const WindToday& other) const
+        {
+            return DayStart == other.DayStart && Network == other.Network && Terrain == other.Terrain && ValleyGust == other.ValleyGust &&
+                   SummitGust == other.SummitGust && Direction == other.Direction;
+        }
     };
 
     // Riders boarded in one simulated minute: the actual-throughput window.
@@ -121,6 +146,9 @@ namespace Kestrel::Lifts
         // (3 600 seconds x 100 percent), so demand never drifts.
         std::array<u64, kSkillCount> DemandCredit{};
 
+        // Its speed in percent of the type's: less in strong wind (#1864). Carriers and
+        // riders' arrivals are already at this speed.
+        u32 SpeedPercent = 100;
         // Milliseconds since the last carrier passed the loading point.
         u32 CarrierPhaseMs = 0;
         // The lift's loading credit in percent of a seat (G-07): each offered seat
@@ -168,6 +196,7 @@ namespace Kestrel::Lifts
         mutable u32 OperatorSlot = 0; // one-based in the resort pool, zero if uncovered
         mutable std::optional<Machine> CachedMachine;
         mutable std::optional<u64> CachedContent;
+        mutable std::optional<WindToday> Wind;
         // Seconds this lift has cost its rate since the world was made, for the First
         // Business audit: a count the ledger never sees. A load starts it at zero, and
         // the audit's runs load nothing.

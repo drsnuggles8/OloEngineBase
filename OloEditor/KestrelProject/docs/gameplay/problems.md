@@ -45,14 +45,15 @@ panel.
 |---|---|---|
 | Expected | as the player left it, or as the hour or the season wants it | at the thing only |
 | Note | it will not fix itself: built and never opened, tested and never opened, not groomed to the end; or a piste that waits for its sweep while the lifts run | in the list |
-| Warning | it costs guests' patience or money now: a long queue, a piste shut for want of snow or without a patrol, a building nobody gets to | in the list |
+| Warning | it costs guests' patience or money now: a long queue, a piste shut for want of snow or without a patrol, a building nobody gets to, a lift the wind stopped | in the list |
 | Serious | it does not work at all: a lift that does not run or has no way back, debt; and a hurt skier | in the list |
 
 Red means Serious and nothing else. The number on the problems sign has the colour of the worst row: red, amber for a
 warning, plain when there are only notes.
 
 The list has the worst first. Problems with the same cause, sentence and remedy are one row: `Lift #1, Lift #4 and 3
-more do not run`. Pistes without snow share a row too, though each has its own depth and date. A queue and a hurt skier keep their own row, because their sentences hold their own numbers. **Show**
+more do not run`. Pistes without snow share a row too, though each has its own depth and date, and so do lifts
+that stand still in the wind. A queue and a hurt skier keep their own row, because their sentences hold their own numbers. **Show**
 goes to the first thing of a row.
 
 A warning or something serious that begins is also a [message](../../../../docs/guides/kestrel-game-ui.md#messages),

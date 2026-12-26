@@ -270,6 +270,9 @@ namespace Kestrel::Tests
         }
         // A closing lift stops for the night too, and says it serves its queue first.
         EXPECT_EQ(L::Describe({ L::LiftState::Closing, L::StopCause::AfterHours }, 0), "Closing: it serves this queue, then stops.");
+        // The wind says how strong it is (#1864), and the player only waits.
+        EXPECT_EQ(L::Describe({ L::LiftState::Stopped, L::StopCause::Wind, 72 }, 0), "Wind 72 km/h across the line.");
+        EXPECT_EQ(Problems::Of(L::StopCause::Wind)->Outlook.ToView(), "It starts again by itself when the wind drops.");
     }
 
     TEST(KestrelProblemStates, EveryLifecycleAndClosureIsNamed)

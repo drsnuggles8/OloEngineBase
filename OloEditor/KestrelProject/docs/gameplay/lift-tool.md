@@ -6,7 +6,7 @@ Status: technical contract of the native module (#1741), implemented 2026-12-13.
 [AUD-01](construction.md#aud-01) and [D-7](construction.md#d-7) through the
 [construction transactions](construction-transactions.md) (#1850, #1990), and registers stations in the
 [piste network](piste-network.md) (#1845) and the lift with [operated lifts](lifts.md) (#1743). It is not a
-design decision. Every number is a `LiftType` tunable (schema 5,
+design decision. Every number is a `LiftType` tunable (schema 6,
 [content definitions](../validation/content-definitions.md#lifttype)); the clearances are game tuning, not
 engineering certification. Nothing here is human-playtested.
 Code: `Source/Kestrel/Lifts/KestrelLiftLine.h` (the engineering), `KestrelLiftTool.h` (the command),
@@ -207,6 +207,10 @@ In the start valley guests come by coach and walk to the bottom station of any l
 means (`ValleyWalk.cs`): the minutes on foot while the bottom station is placed; then, as long as no lift brings guests up,
 that nobody will come, behind the price and in the message once the lift is built. Until then a bus floats over the
 coach stop while the tool is open (`ArrivalMarker.cs`); out of the picture it waits at the edge and an arrow points the way.
+
+The same line of the panel says how exposed the lift is (#1864): `The wind stops it on about 12 days a winter`, or
+`Sheltered: the wind hardly ever stops it` below half a day. [Wind](lifts.md#wind) has the rules. Which stretch of the
+line is to blame is not said.
 
 ## Built lines on screen
 

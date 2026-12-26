@@ -64,8 +64,8 @@ namespace Kestrel::Content
             // skill and running cost. 4: the line's engineering (#1741): gradient,
             // spans, towers, rope clearance and sag, the carrier envelope a
             // crossing is checked against, and the price of a tower. 5: the level
-            // pad under each station and the slope it takes (#2157).
-            schema.Version = 5;
+            // pad under each station and the slope it takes (#2157). 6: the wind it takes (#1864).
+            schema.Version = 6;
             schema.IdPrefix = "kestrel.lift.";
             schema.Fields.Add(F::String("Name").Presentation());
             schema.Fields.Add(F::Enum("Kind", { "Surface", "Aerial" }));
@@ -91,6 +91,11 @@ namespace Kestrel::Content
             constexpr i64 maxHourly = kMaxHourlyLiftCost / Ledger::kMinorUnitsPerWhole;
             schema.Fields.Add(Price("EnergyCostPerHour", maxHourly));
             schema.Fields.Add(Price("MaintenanceCostPerHour", maxHourly));
+            // Gusts across the line, in km/h, from which it runs at WindSlowPercent of its speed and
+            // from which it stops (#1864, Lifts/KestrelLiftWind.h).
+            schema.Fields.Add(F::Integer("WindSlowKmh").Range(i64{ 1 }, i64{ 300 }));
+            schema.Fields.Add(F::Integer("WindStopKmh").Range(i64{ 1 }, i64{ 300 }));
+            schema.Fields.Add(F::Integer("WindSlowPercent").Range(i64{ 10 }, i64{ 100 }));
             schema.Fields.Add(Price("BaseCost"));
             schema.Fields.Add(Price("CostPerMetre"));
             // The line's engineering (#1741, Lifts/KestrelLiftLine.h): what the
