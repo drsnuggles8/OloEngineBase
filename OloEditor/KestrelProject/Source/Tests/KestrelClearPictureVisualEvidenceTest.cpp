@@ -12,7 +12,8 @@
 //             "Before" is the build of the owner's playtest: Ultra with depth of field, motion blur and
 //             colour fringes, flakes on the lens, the dithered tree fade.
 //   trees     a camera that backs away from 60 m to past the trees' view distance, over every distance a
-//             tree fades at, as numbered frames of the middle 1920x1080 pixels, both ways. Join them with
+//             tree fades at, as numbered frames of the middle 1920x1080 pixels, both ways. Over bare
+//             ground: against snow every outline is single-pixel grain to the hole count. Join them with
 //             ffmpeg -framerate 30 -i KestrelClearPicture_OpenGL_Trees_After_%04d.png trees.mp4
 //   blotches  the place of the playtest's pictures through a January day, and then every suspect
 //             switched off in turn at OLO_KESTREL_CLEAR_PICTURE_HOUR (15.75): shadows, soft shadows,
@@ -273,6 +274,7 @@ namespace Kestrel::Tests
         };
         // The game module's frame hook puts the snowpack on the ground; it needs a running application, which a
         // test has not, so every rendered frame presents it here. Without it the winter was drawn as bare grass.
+        bool presentWinter = true;
         // Between pictures the clock stands still so that the hour holds. A standing clock holds the weather too
         // (#2281), and the pictures are of a game that runs: the snow falls and lands on the lens as it does there.
         // At the slowest speed a minute of the day goes by in a second of pictures.
@@ -283,7 +285,8 @@ namespace Kestrel::Tests
             for (u32 i = 0; i < frames; ++i)
                 device.Frame([&]
                              {
-                                 Kestrel::WinterLook::Present(*scene, 1.0f / 60.0f);
+                                 if (presentWinter)
+                                     Kestrel::WinterLook::Present(*scene, 1.0f / 60.0f);
                                  tick(1); });
             clock->Pacing.Speed = 0;
             scene->SetRenderingEnabled(false);
@@ -473,6 +476,12 @@ namespace Kestrel::Tests
         if (wants("trees"))
         {
             applyPreset(QualityPreset::High, true);
+            // Holes are counted over bare ground. Against snow every outline of a tree and every gap between
+            // two is a step of more than the count's threshold, so the count rose from 0.02 % to 0.3 % of the
+            // pixels in both fades alike and measured the snow instead of the fade.
+            presentWinter = false;
+            const Ref<SnowSurfaceMap> snowCover = scene->GetSnowSurface();
+            scene->SetSnowSurface(nullptr);
             constexpr u32 kFrames = 240;
             // Every distance comes from the scene's own trees, so the film follows them when they change.
             const auto tree = foliage.m_Layers[treeLayers.front()];
@@ -537,6 +546,8 @@ namespace Kestrel::Tests
                     EXPECT_LT(after, 0.6 * before) << range.Name << ": the trees are still see-through";
             }
             setClear(true);
+            scene->SetSnowSurface(snowCover);
+            presentWinter = true;
         }
 
         if (!wants("blotches"))
