@@ -129,7 +129,7 @@ namespace Kestrel::Tests
                 for (i32 i = 0; i < record.Shape.Points.Num(); ++i)
                 {
                     const glm::dvec2 centimetres = glm::round(glm::dvec2(record.Shape.Points[i]) * 100.0);
-                    command.Points[static_cast<sizet>(i)] = { static_cast<i64>(centimetres.x), static_cast<i64>(centimetres.y) };
+                    command.Points[static_cast<sizet>(i)] = { static_cast<i32>(centimetres.x), static_cast<i32>(centimetres.y) };
                     command.WidthsCm[static_cast<sizet>(i)] = record.Trail.WidthsCm[i] + 100;
                 }
                 std::ranges::copy(name, command.Name.begin());
