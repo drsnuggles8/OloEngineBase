@@ -102,6 +102,7 @@ namespace OloEngine
             FogSettings SceneFog, Fog;
             PrecipitationSettings ScenePrecipitation, Precipitation;
             SnowAccumulationSettings SceneAccumulation, Accumulation;
+            f32 FogAirLeft = 1.0f;
         };
         std::optional<SkyBefore> Weather;
     };
@@ -144,6 +145,7 @@ namespace OloEngine
             Renderer3D::GetPrecipitationSettings(),
             scene.GetSnowAccumulationSettings(),
             Renderer3D::GetSnowAccumulationSettings(),
+            Renderer3D::GetFogAirLeft(),
         });
         const auto& sky = *presentation.Weather;
         WeatherPreset shown = WeatherSystem::PresetFor(weather, sky.State);
@@ -181,6 +183,7 @@ namespace OloEngine
             Renderer3D::GetFogSettings() = sky->Fog;
             Renderer3D::GetPrecipitationSettings() = sky->Precipitation;
             Renderer3D::GetSnowAccumulationSettings() = sky->Accumulation;
+            Renderer3D::SetFogAirLeft(sky->FogAirLeft);
         }
     }
 } // namespace OloEngine
