@@ -317,6 +317,8 @@ namespace Kestrel.UI
             Expect(PatrolView.NextCrew(watch, CrewStep.Fewer, out automatic, out crew) && !automatic && crew == 2, "one fewer");
             Expect(!PatrolView.NextCrew(watch, CrewStep.Automatic, out _, out _), "already automatic: nothing to send");
             Expect(!PatrolView.NextCrew(new PatrolView.Watch(), CrewStep.Fewer, out _, out _), "nobody left to take away");
+            Expect(PatrolView.HasRoom(watch) && PatrolView.HasRoom(new PatrolView.Watch { Patrollers = 255 }) && !PatrolView.HasRoom(new PatrolView.Watch { Patrollers = 256 }),
+                   "one more can be hired up to the most");
         }
 
         // The list of problems (#2177): the module's rows as they come, words and order untouched.
@@ -1669,17 +1671,20 @@ namespace Kestrel.UI
             ExpectEqual("rarely this season, it needs 14 cm more snow", Note(AdvanceTarget.FirstRun, days: null), "or that it seldom happens");
             ExpectEqual("Build a piste and open it first", Note(AdvanceTarget.FirstRun, opened: false), "what is missing");
             Expect(!AdvanceDialog.IsPossible(AdvanceTarget.FirstRun, new AdvanceOutlook(false, false, null, null, null), false), "and then it cannot be chosen");
+            ExpectEqual("around 15 Dec, when the season starts", Note(AdvanceTarget.FirstRun, snow: true), "with the snow there it waits for the opening day");
+            Expect(AdvanceDialog.IsPossible(AdvanceTarget.FirstRun, new AdvanceOutlook(true, true, null, null, null), false), "and can be chosen");
             ExpectEqual(2_000_000L, dialog.Goal, "a round amount above the funds is offered");
             ExpectEqual("first income after 15 Dec", Note(AdvanceTarget.Money), "before the season");
 
             view.InSkiSeason = true;
             view.NowSeconds = 60 * day + 10 * 3600; // 31 December
+            ExpectEqual("One has enough snow already", Note(AdvanceTarget.FirstRun, snow: true), "in the season there is nothing to wait for");
             dialog.SetGoal(2_500_000);
             ExpectEqual(AdvanceTarget.Money, dialog.Target, "typing an amount chooses it");
             ExpectEqual("probably around 6 Jan", Note(AdvanceTarget.Money, daily: 106_000), "six days at what the last ones brought");
             ExpectEqual("probably not: the last days brought no money", Note(AdvanceTarget.Money, daily: -500), "said before it starts");
             ExpectEqual("probably not before the season ends", Note(AdvanceTarget.Money, daily: 1_000), "nor in time");
-            ExpectEqual("nobody can say when before the first day is over", Note(AdvanceTarget.Money), "nothing is known yet");
+            ExpectEqual("a date can be guessed after your first open day", Note(AdvanceTarget.Money), "nothing is known yet");
             view.NowSeconds = 60 * day + 6 * 3600;
             ExpectEqual("This morning", AdvanceDialog.TargetLabel(AdvanceTarget.NextMorning, view), "before the lifts open it is today's");
             view.NowSeconds = 44 * day + 6 * 3600; // 15 December, before the lifts open: the season has begun at midnight

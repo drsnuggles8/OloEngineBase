@@ -294,17 +294,19 @@ namespace Kestrel.UI
         }
 
         /// <summary>Shows and places the row; returns its height.</summary>
-        public float Place(string name, string note, bool automatic, bool canBeFewer, float x, float y, float width)
+        public float Place(string name, string note, bool automatic, bool canBeFewer, bool canBeMore, float x, float y, float width)
         {
             m_IsAutomatic = automatic;
             Show(true);
             SetText(m_Name, name);
             SetText(m_Note, note);
-            var fewer = m_Fewer?.GetComponent<UIButtonComponent>();
-            if (fewer != null && fewer.Interactable != canBeFewer)
+            foreach (var (entity, can) in new[] { (m_Fewer, canBeFewer), (m_More, canBeMore) })
             {
-                fewer.Interactable = canBeFewer;
-                KestrelChrome.IconButton(fewer);
+                var button = entity?.GetComponent<UIButtonComponent>();
+                if (button == null || button.Interactable == can)
+                    continue;
+                button.Interactable = can;
+                KestrelChrome.IconButton(button);
             }
             float side = KestrelChrome.Px(38) * UiText.Growth, gap = KestrelChrome.Px(8), icon = side * 0.5f;
             float room = width - 2 * side - 2 * gap, head = UiText.Wrap(m_Name, room), words = UiText.Wrap(m_Note, room), height = Math.Max(side, head + words);

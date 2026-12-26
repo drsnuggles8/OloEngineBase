@@ -601,8 +601,9 @@ namespace Kestrel.UI
                 case AdvanceTarget.FirstRun:
                     if (!outlook.PisteOpened)
                         return "Build a piste and open it first";
+                    // Before the season it is the opening day that is missing, not snow (IsPossible).
                     if (outlook.PisteHasSnow)
-                        return "One has enough snow already";
+                        return view.InSkiSeason ? "One has enough snow already" : $"around {HudFormat.DayAndMonth(calendar.DateOf(OpeningAfter(calendar, view)))}, when the season starts";
                     string lacks = outlook.PisteLacks is int cm ? $"it needs {cm} cm more snow" : "its snow is not measured yet";
                     return outlook.PisteDays is int days ? $"around {HudFormat.DayAndMonth(calendar.DateOf(view.Now + (ulong)days * ResortCalendar.SecondsPerDay))}, {lacks}"
                          : outlook.PisteLacks.HasValue ? $"rarely this season, {lacks}" : lacks;
@@ -623,7 +624,7 @@ namespace Kestrel.UI
             if (!view.InSkiSeason)
                 return $"first income after {HudFormat.DayAndMonth(calendar.DateOf(OpeningAfter(calendar, view)))}";
             if (!(daily is long result))
-                return "nobody can say when before the first day is over";
+                return "a date can be guessed after your first open day";
             if (result <= 0)
                 return "probably not: the last days brought no money";
             ulong days = (ulong)((Goal - money + result - 1) / result);

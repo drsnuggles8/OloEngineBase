@@ -105,7 +105,7 @@ namespace Kestrel.UI
             KestrelChrome.Small(m_Status, muted: false);
             KestrelChrome.Control(m_Cancel?.GetComponent<UIButtonComponent>());
             KestrelChrome.Strong(m_CancelLabel);
-            KestrelChrome.Part(m_Go?.GetComponent<UIButtonComponent>(), m_GoLabel, UiPart.Button, true);
+            KestrelChrome.Part(m_Go?.GetComponent<UIButtonComponent>(), m_GoLabel, UiPart.Button, !KestrelChrome.HasForm, UiPaint.Go);
             if (m_GoLabel != null)
                 m_GoLabel.FontSize = KestrelChrome.BodyType;
         }
@@ -227,7 +227,7 @@ namespace Kestrel.UI
             float foot = 6 + words + act * (stacked ? 2 : 1) + (stacked ? 5 : 0) + (form ? KestrelChrome.Px(22) : 10);
             // In a form, or with large text, it stands at the right edge, where the selection's panel does; else left of
             // the status column, further left as it grows.
-            float right = atRight ? HudLayout.Margin : Math.Min(444, Math.Max(HudLayout.Margin, HudLayout.Canvas.X - HudLayout.RailRight - HudLayout.Margin - width));
+            float right = atRight ? HudLayout.Margin + (form ? KestrelChrome.Px(14) : 0) : Math.Min(444, Math.Max(HudLayout.Margin, HudLayout.Canvas.X - HudLayout.RailRight - HudLayout.Margin - width));
             float upper = atRight ? HudLayout.TopAtRight(width) : HudLayout.RightTop, top = form ? upper : Math.Max(48, upper - 4);
             float at = atRight ? Frame.FitAtRight(head, y, foot, top) : Frame.Fit(head, y, foot, HudLayout.RoomAt(top, HudLayout.Canvas.X - right - width));
             m_Visibility.Place(m_Status?.Entity, new Vector2(pad, at + 6), new Vector2(inner, Math.Max(0.1f, words - 5)));

@@ -397,10 +397,10 @@ namespace Kestrel
             float top = HudLayout.StripTop, right = HudLayout.StripRight;
             if (shown)
             {
-                float pad = KestrelChrome.HasForm ? 14 : 12, bottom = HudLayout.CornerBand;
+                float pad = KestrelChrome.HasForm ? 18 : 12, rim = KestrelChrome.HasForm ? KestrelChrome.Px(8) : 0, bottom = HudLayout.CornerBand;
                 float left = System.Math.Max(HudLayout.StripRight, HudLayout.RailRight) + KestrelStyle.PanelGap;
                 float width = System.Math.Max(120, System.Math.Min(UiText.Width(m_Status) + 2 * pad, HudLayout.FreeRight - left));
-                float words = UiText.Wrap(m_Status, width - 2 * pad), height = System.Math.Max(KestrelStyle.UndoButton * UiText.Growth, words + 8);
+                float words = UiText.Wrap(m_Status, width - 2 * pad), height = System.Math.Max(KestrelStyle.UndoButton * UiText.Growth, words + 8 + rim);
                 m_Visibility.Place(m_Readout?.Entity, new Vector2(left, -bottom), new Vector2(width, height));
                 m_Visibility.Place(m_Status?.Entity, new Vector2(left + pad, -bottom - 4), new Vector2(width - 2 * pad, height - 8));
                 top = System.Math.Min(top, HudLayout.Canvas.Y - bottom - height);

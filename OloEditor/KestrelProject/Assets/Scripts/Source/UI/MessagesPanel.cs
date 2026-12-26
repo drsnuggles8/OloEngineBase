@@ -388,6 +388,10 @@ namespace Kestrel.UI
                 m_Visibility.Place(m_ShowLabel[i]?.Entity, Vector2.Zero, new Vector2(show, showHeight));
                 height += showHeight + KestrelChrome.Px(2);
             }
+            else if (open)
+            {
+                height += KestrelChrome.Px(7); // the words keep clear of the rim
+            }
             height += padY;
             m_Visibility.Place(m_Row[i], new Vector2(0, y), new Vector2(width, height));
             return height;

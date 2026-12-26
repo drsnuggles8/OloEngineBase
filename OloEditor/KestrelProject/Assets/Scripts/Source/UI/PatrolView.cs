@@ -156,6 +156,9 @@ namespace Kestrel.UI
         public bool IsAutomatic => m_Watch.Automatic;
         /// <summary>Patrollers the resort has, or wants.</summary>
         public uint Crew => m_Watch.Automatic ? m_Watch.Hired : m_Watch.Patrollers;
+        /// <summary>Whether one more can be hired: a step at the most changes nothing.</summary>
+        public bool CanHire => HasRoom(m_Watch);
+        internal static bool HasRoom(Watch watch) => (watch.Automatic ? watch.Hired : watch.Patrollers) < MaxPatrollers;
         public string CrewNote => CrewWords(m_Watch);
 
         internal static string CrewWords(Watch watch) =>

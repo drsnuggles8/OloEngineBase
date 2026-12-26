@@ -592,14 +592,15 @@ namespace Kestrel::Tests
         std::string reason;
         ASSERT_TRUE(Overlays::Describe(*m_Scene, Overlays::Kind::Slope, legend, reason, run.Advertised.Value)) << reason;
         EXPECT_EQ(legend.Legend.Classes.Num(), 4);
-        EXPECT_NE(legend.Legend.Title.ToView().find("European"), std::string_view::npos);
+        EXPECT_EQ(legend.Legend.Title, "Steepness");
+        EXPECT_NE(legend.Legend.Classes[1].Label.ToView().find("Red"), std::string_view::npos) << "the grades of the region the run is signed in";
         run.Advertised = ContentRef::FromId("kestrel.piste_rule.double");
         const auto square = C::GetTrailPreview(*m_Scene, run);
         ASSERT_TRUE(square.Verdict.Accepted) << square.Verdict.Reason;
         EXPECT_EQ(square.Assessed, "Square");
         ASSERT_TRUE(Overlays::Describe(*m_Scene, Overlays::Kind::Slope, legend, reason, run.Advertised.Value)) << reason;
         EXPECT_EQ(legend.Legend.Classes.Num(), 3);
-        EXPECT_NE(legend.Legend.Title.ToView().find("Diamond"), std::string_view::npos);
+        EXPECT_NE(legend.Legend.Classes[0].Label.ToView().find("Square"), std::string_view::npos);
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
         EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().at(1).Assessed.ToView(), "kestrel.piste_rule.square");
     }

@@ -446,7 +446,7 @@ namespace Kestrel.UI
             if (sweep.HasValue)
             {
                 float icon = KestrelChrome.Px(32) * UiText.Growth + KestrelChrome.Px(13);
-                y += m_Crew.Place("Ski patrol, for all pistes", view.Patrol.CrewNote, view.Patrol.IsAutomatic, view.Patrol.Crew > 0, pad + icon, y, width - icon) + KestrelChrome.Px(8);
+                y += m_Crew.Place("Ski patrol, for all pistes", view.Patrol.CrewNote, view.Patrol.IsAutomatic, view.Patrol.Crew > 0, view.Patrol.CanHire, pad + icon, y, width - icon) + KestrelChrome.Px(8);
             }
             else
                 m_Crew.Show(false);
@@ -584,7 +584,7 @@ namespace Kestrel.UI
             }
             if (view.Service is PisteService service)
             {
-                facts.Add(("Grooming", service.Cost > 0 ? KestrelMoney.FormatMoney(service.Cost) : "nothing", "last night"));
+                facts.Add(("Grooming", service.Cost > 0 ? KestrelMoney.FormatMoney(service.Cost) : view.Surface?.Groomed == true ? "groomed" : "not groomed", "last night"));
                 facts.Add(("Opens with", $"{service.OpensAt / 10} cm", "of packed snow"));
             }
             facts.Add(("Building cost", KestrelMoney.FormatMoney(view.Row.BuildCost), ""));

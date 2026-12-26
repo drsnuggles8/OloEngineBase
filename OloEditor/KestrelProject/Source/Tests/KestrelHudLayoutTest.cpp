@@ -405,6 +405,50 @@ namespace Kestrel::Tests
             }
         }
 
+        // Where the speeds stand under the readouts, the messages start below them: the game can be paused at any text size.
+        TEST_F(KestrelHudLayout, AtTheLargestTextTheMessagesLeaveTheSpeedsFree)
+        {
+            SetTextSize(3.0f);
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const i32 stage : { 15, 24 })
+                {
+                    SCOPED_TRACE(std::format("theme {}, stage {}", theme, stage));
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, stage));
+                    ASSERT_TRUE(BoxOf("Feed Row 0"));
+                    for (const char* row : { "Feed Row 0", "Feed Row 1", "Feed Row 2", "Feed Row 3", "Feed Bell" })
+                    {
+                        const auto message = BoxOf(row);
+                        if (!message)
+                            continue;
+                        ExpectOnScreen(*message);
+                        for (const char* control : { "Speed Button 0", "Speed Button 1", "Speed Button 2", "Speed Button 3", "Speed Button 4", "Speed Button 5", "Speed Button 6", "Advance Button", "Problems Button" })
+                        {
+                            const auto button = BoxOf(control);
+                            ASSERT_TRUE(button) << control;
+                            ExpectApart(*message, *button);
+                        }
+                    }
+                }
+            }
+        }
+
+        // A button that would change nothing cannot be pressed: while the resort hires as many operators as it needs,
+        // there is no more to ask for, only fewer.
+        TEST_F(KestrelHudLayout, OneMoreOperatorCannotBeAskedForWhileAllThatAreNeededCome)
+        {
+            ASSERT_NO_FATAL_FAILURE(Show(1, 19)); // the lift with its details
+            ASSERT_TRUE(BoxOf("Lift Crew More"));
+            EXPECT_FALSE(BoxOf("Lift Crew Automatic")) << "as many as needed is on";
+            const auto usable = [this](const char* name)
+            { return m_Scene->FindEntityByName(name).GetComponent<UIButtonComponent>().m_Interactable; };
+            EXPECT_FALSE(usable("Lift Crew More"));
+            EXPECT_TRUE(usable("Lift Crew Fewer"));
+            ASSERT_NO_FATAL_FAILURE(Click("Lift Crew Fewer"));
+            EXPECT_TRUE(BoxOf("Lift Crew Automatic")) << "a limit is set now";
+            EXPECT_TRUE(usable("Lift Crew More")) << "and can be raised";
+        }
+
         // The card at the pointer says why a thing does not work (#2177): whole and on the screen.
         TEST_F(KestrelHudLayout, TheCardAtThePointerShowsAllOfItsWords)
         {

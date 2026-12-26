@@ -288,7 +288,7 @@ namespace Kestrel
             m_Visibility.SetShown(m_Left?.Entity, available);
             if (m_GoButton != null)
                 m_GoButton.Interactable = affordable && m_Pending == 0;
-            KestrelChrome.Part(m_GoButton, m_GoLabel, UiPart.Button, true);
+            KestrelChrome.Part(m_GoButton, m_GoLabel, UiPart.Button, !form, UiPaint.Go);
             if (m_GoLabel != null)
             {
                 m_GoLabel.FontSize = KestrelChrome.BodyType;

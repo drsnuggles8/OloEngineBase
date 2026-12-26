@@ -150,7 +150,7 @@ namespace Kestrel.UI
                 var staff = (IOperatorCoverage)line;
                 bool automatic = staff.OperatorLimit == NativeLifts.Automatic;
                 y += m_LiftCrew.Place("Operators, for all lifts", $"{HudFormat.Number(staff.Hired)} hired, {HudFormat.Number(staff.OnDuty)} on duty{(automatic ? ", as many as needed" : $", at most {HudFormat.Number(staff.OperatorLimit)}")}",
-                                      automatic, automatic ? staff.Hired > 0 : staff.OperatorLimit > 0, pad, y, width) + KestrelChrome.Px(10);
+                                      automatic, automatic ? staff.Hired > 0 : staff.OperatorLimit > 0, KestrelHud.NextOperators(staff, CrewStep.More) != staff.OperatorLimit, pad, y, width) + KestrelChrome.Px(10);
             }
             if (m_ShowDetail)
             {

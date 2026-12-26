@@ -1203,17 +1203,23 @@ namespace Kestrel.UI
             if (!(lift is IOperatorCoverage staff) || staff.FixtureStaffing)
                 return false;
 
+            uint next = NextOperators(staff, step);
+            return next != staff.OperatorLimit && NativeLifts.SetOperatorLimit(next).Accepted;
+        }
+
+        /// <summary>The limit a step asks for; the present one where the step does nothing.</summary>
+        internal static uint NextOperators(IOperatorCoverage staff, CrewStep step)
+        {
             // From automatic, one step down should affect the current pool even
             // on a one-lift mountain. The simulation owns the resulting assignments.
             uint limit = staff.OperatorLimit;
-            uint next = step switch
+            return step switch
             {
                 CrewStep.Automatic => NativeLifts.Automatic,
                 CrewStep.Fewer => Math.Max(1u, limit == NativeLifts.Automatic ? staff.Hired : limit) - 1,
                 CrewStep.More when limit < NativeLifts.Automatic => limit + 1,
                 _ => limit
             };
-            return next != limit && NativeLifts.SetOperatorLimit(next).Accepted;
         }
 
         private void HandlePanelInput(float dt, bool liftShortcutPressed)
@@ -1565,6 +1571,10 @@ namespace Kestrel.UI
             foreach (PanelFrame frame in new[] { m_LiftFrame, m_Problems.Frame, AdvanceFrame })
                 if (frame != null && frame.Box is Vector4 box && box.Z > 0)
                     right = Math.Min(right, box.X - beside);
+            // At the largest text the speeds stand under the readouts: where the messages reach them, below those.
+            float end = Math.Min(right, left + HudLayout.Grow(KestrelChrome.Px(340), 0.4f));
+            if (end + KestrelStyle.PanelGap > m_SpeedControls.Left)
+                top = Math.Max(top, HudLayout.RightTop);
             // Over a tool's line, and over the legend where they reach it.
             float bottom = HudLayout.ReadoutTop - KestrelStyle.PanelGap;
             if (HudLayout.LegendLeast > 0 && left + HudLayout.Grow(KestrelChrome.Px(340), 0.4f) > HudLayout.LegendLeft)

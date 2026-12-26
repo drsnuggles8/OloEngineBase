@@ -3863,7 +3863,7 @@ Entities:
       Interactable: true
   - Entity: 186600000001006
     TagComponent:
-      Tag: Finance Close Label
+      Tag: Finance Close Icon
     RelationshipComponent:
       ParentHandle: 186600000001005
       Children: []
@@ -3873,11 +3873,9 @@ Entities:
       AnchoredPosition: [0, 0]
       SizeDelta: [76, 22]
       Pivot: [0, 0]
-    UITextComponent:
-      Text: "Close"
-      FontSize: 12
-      Color: [1, 1, 1, 1]
-      Alignment: 4
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
   - Entity: 186600000001007
     TagComponent:
       Tag: Finance Tab 0
