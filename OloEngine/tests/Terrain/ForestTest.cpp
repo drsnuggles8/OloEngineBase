@@ -940,9 +940,13 @@ namespace OloEngine::Tests
         ASSERT_NE(stbi_write_png((dir / "centre.png").string().c_str(), 257, 257, 1, pixels.GetData(), 257), 0);
         const auto path = dir / "local.terrain.json";
         // One opening on the border and one in the tile.
-        std::ofstream(path) << R"({"Terrain":{"Heightmap":"centre.png","Forest":{"PatchMetres":0,"Seed":7,"CasterDistance":68,"Openings":[[1200,600,150],[1700,1000,60]]}}})";
+        std::ofstream(path) << R"({"Terrain":{"Heightmap":"centre.png","Forest":{"PatchMetres":340,"Seed":7,"CasterDistance":68,"Openings":[[1200,600,150],[1700,1000,60]]}}})";
         auto centre = TerrainData::LoadResident(path);
         ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
+        // The same forest everywhere, so that a difference between the sides is the maps' own.
+        ForestMask even = *centre->GetRecipe()->Forest;
+        even.PatchMetres = 0.0f;
+        ASSERT_TRUE(centre->SetForestMask(even));
         auto tile = Ref<TerrainTile>::Create();
         tile->WorldOrigin = { kSide, 0.0f, 0.0f };
         tile->SetTerrainData(TerrainData::FromCPUHeights(257u, std::move(heights)));
