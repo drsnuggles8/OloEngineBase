@@ -106,10 +106,12 @@ namespace Kestrel.UI
     {
         /// <summary>Guests do not get there or back yet.</summary>
         Snow = 0,
+        /// <summary>It is swept, and guests get there or back only over a piste that is not (#2352).</summary>
+        WayHeld = 1,
         /// <summary>The patrol keeps guests off until it has swept it (Patrol::HoldsRun).</summary>
-        Held = 1,
+        Held = 2,
         /// <summary>Guests can ski on it.</summary>
-        Open = 2
+        Open = 3
     }
 
     /// <summary>The advance dialog's state: the target, the chosen date and the
@@ -520,6 +522,7 @@ namespace Kestrel.UI
         {
             FirstRun.Open => "A run has enough snow and is open",
             FirstRun.Held => "A run has enough snow: it opens once the patrol has swept it",
+            FirstRun.WayHeld => "A run has enough snow: guests can use it once the patrol has swept the way there and back",
             _ => "A run has enough snow" // the list of problems says what it still lacks
         };
 

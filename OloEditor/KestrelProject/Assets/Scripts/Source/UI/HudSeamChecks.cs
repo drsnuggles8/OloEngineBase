@@ -1482,6 +1482,12 @@ namespace Kestrel.UI
             Expect(AdvanceDialog.FirstRunNews(FirstRun.Held).EndsWith("once the patrol has swept it") && AdvanceDialog.FirstRunNews(FirstRun.Open).EndsWith("and is open") &&
                    AdvanceDialog.FirstRunNews(FirstRun.Snow).EndsWith("enough snow"),
                    "the feed calls no run open that the patrol still keeps shut");
+            // A swept run behind another one that waits is not the one to be swept (#2352).
+            FirstRun With(params uint[] causes) => NativeResort.StateOf(Array.ConvertAll(causes, cause => new ResortProblem(ProblemLevel.Expected, "", "", "", -1, 7, 0, cause, new[] { 7UL })));
+            Expect(With() == FirstRun.Open && With(ProblemList.SweepPending) == FirstRun.Held && With(ProblemList.WayHeld) == FirstRun.WayHeld && With(ProblemList.NoReturn, ProblemList.WayHeld) == FirstRun.Snow,
+                   "each state of a run with snow");
+            Expect(FirstRun.Open > FirstRun.Held && FirstRun.Held > FirstRun.WayHeld && FirstRun.WayHeld > FirstRun.Snow, "the best one is told");
+            ExpectEqual("A run has enough snow: guests can use it once the patrol has swept the way there and back", AdvanceDialog.FirstRunNews(FirstRun.WayHeld), "and what is really missing");
             ExpectEqual("a run has enough snow", ClockEvents.Cause((uint)ClockEvent.Alert, ClockEvents.FirstRunOpen), "and says why");
 
             // The box as it stood when the search began decides, not one changed since without a new Go.
