@@ -75,6 +75,7 @@ namespace Kestrel::Picture
         i32 Brightness = 0; // -10 to 10, a third of a stop each
         bool Blur = false;
         i32 BlurStrength = 4; // 1 to 10
+        bool PisteLines = true; // the built pistes' marks on the snow
         bool OwnTime = false;
         i32 QuarterHour = 48; // of the day, 0 to 95
         Weather Sky = Weather::AsItIs;

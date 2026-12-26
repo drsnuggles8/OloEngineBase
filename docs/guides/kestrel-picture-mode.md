@@ -17,7 +17,8 @@ no simulation state, no save, no state digest.
 
 The panel has four tabs.
 
-- **Picture**: field of view, tilt, blur with a focus distance, and the size: the screen's, twice or
+- **Picture**: field of view, tilt, blur with a focus distance, *Piste lines* (the built pistes' marks
+  on the snow, on by default), and the size: the screen's, twice or
   four times that. *Open the folder* shows the pictures: `KESTREL-0001.png` and so on, in a `KESTREL`
   folder in the player's own Pictures. The file holds the picture and nothing else, and its name says
   nothing about the player, the resort or the day.
@@ -71,7 +72,7 @@ Rules for a change here:
   the picture looks.
 - **A build tool's drawing on the mountain is named in `kNotInThePicture`** (`PictureMode.cpp`). What a
   script draws on the ground has a name of its own (`kScriptGroundMarkName`) and is out already; the marks
-  of built pistes stay in.
+  of built pistes (`PisteMarks::kMarkName`) stay in unless *Piste lines* is off.
 - **Creating and releasing the picture's view happens between frames** (`Mode::BetweenFrames`, from a
   game-thread task), never while a scene draws.
 - **A picture has the exposure the player sees, and no vignette or chromatic aberration.** The capture

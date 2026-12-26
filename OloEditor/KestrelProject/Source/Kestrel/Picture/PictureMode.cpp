@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/PisteMarks.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -41,7 +42,7 @@ namespace Kestrel::Picture
         // What the game puts on the mountain to work with, by the names it gives them: the map
         // overlay, what the piste tool draws on the ground (TrailDrawing.cs) and the build tools'
         // boxes (LiftTool.cs, StrategyBuildMode.cs, PadOutline.cs, SignTool.cs). The marks and signs
-        // of built pistes are the mountain's and stay.
+        // of built pistes are the mountain's and stay, unless the player turns "Piste lines" off.
         const std::array<std::string_view, 6> kNotInThePicture{ kTerrainOverlayEntityName, kScriptGroundMarkName, "Lift preview", "Placement preview",
                                                                 "Level ground preview", "Sign in hand" };
 
@@ -312,6 +313,8 @@ namespace Kestrel::Picture
         look.HiddenEntities.Reserve(static_cast<i32>(kNotInThePicture.size()));
         for (const std::string_view name : kNotInThePicture)
             look.HiddenEntities.Add(FString(name));
+        if (!m_Choices.PisteLines)
+            look.HiddenEntities.Add(FString(PisteMarks::kMarkName));
         return look;
     }
 

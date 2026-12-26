@@ -14,6 +14,7 @@
 #include "Kestrel/Picture/PictureFiles.h"
 #include "Kestrel/Picture/PictureMode.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/PisteMarks.h"
 #include "Kestrel/Presentation/ShownView.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -491,7 +492,13 @@ namespace Kestrel::Tests
                                             { return entry.ToView() == name; }); };
         EXPECT_TRUE(isHidden(kScriptGroundMarkName)) << "the piste tool's drawing";
         EXPECT_TRUE(isHidden(kTerrainOverlayEntityName));
-        EXPECT_FALSE(isHidden(kGroundMarkName)) << "a built piste's marks are the mountain's";
+        EXPECT_FALSE(isHidden(kGroundMarkName));
+        EXPECT_FALSE(isHidden(Kestrel::PisteMarks::kMarkName)) << "a built piste's marks are the mountain's";
+        // ...unless the player turns them off for the picture.
+        mode.Choices().PisteLines = false;
+        EXPECT_TRUE(mode.Look().HiddenEntities.ContainsByPredicate([](const FString& entry)
+                                                                   { return entry.ToView() == Kestrel::PisteMarks::kMarkName; }));
+        mode.Choices().PisteLines = true;
         const std::regex box("CreateBuildBox\\(\\s*(\"([^\"]*)\")?");
         u32 found = 0;
         for (const auto& file : std::filesystem::recursive_directory_iterator(ProjectDirectory() / "Assets" / "Scripts" / "Source"))

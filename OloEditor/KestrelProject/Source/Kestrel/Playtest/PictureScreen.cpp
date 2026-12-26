@@ -258,6 +258,7 @@ namespace Kestrel
         }
         if (ui.Button("Focus on the middle (F)"))
             m_Mode.FocusOnMiddle();
+        ui.Toggle("Piste lines", choices.PisteLines);
 
         const auto at = std::ranges::find(kScales, choices.Scale);
         const sizet index = at == kScales.end() ? 0 : static_cast<sizet>(at - kScales.begin());
