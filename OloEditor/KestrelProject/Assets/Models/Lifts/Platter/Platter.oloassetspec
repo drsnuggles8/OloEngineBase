@@ -20,8 +20,8 @@ AssetSpec:
         Made in: &made about an hour and a half of agent session for all seven parts, research, kit and preview scene included.
     - Mesh: PlatterTowerSnow.gltf
       Kind: LiftTower
-      Size: [3.1, 6.21, 3.1]
-      Footprint: [-1.7, -1.7, 1.7, 1.7]
+      Size: [3.0, 6.21, 2.98]
+      Footprint: [-1.6, -1.6, 1.6, 1.6]
       CloseUps: *tower_shots
       Notes:
         Good: Snow on both brackets and the mast's head, a drift over the block.

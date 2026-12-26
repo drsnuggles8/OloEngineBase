@@ -5,6 +5,7 @@
 See README.md beside this file for the attachment points and the photographs.
 """
 
+import math
 import sys
 from pathlib import Path
 
@@ -14,9 +15,34 @@ import kestrel_art as art  # noqa: E402
 import kestrel_lift_kit as lift  # noqa: E402
 import kestrel_platter_kit as platter  # noqa: E402
 import kestrel_slope_kit as slope  # noqa: E402
+from kestrel_snow import smooth01, wild  # noqa: E402
 
 MAST = 0.125
 HEAD = platter.BACK - platter.PULLEY + 0.10
+
+
+def drift(b: art.Builder):
+    """The snow over the block, one sheet from the mast outwards: a shallow hollow at the steel, flat over the block so that its corners stay
+    covered, a long tail on the lee side. Past its rim it runs on below the ground for a slope."""
+    rows = (0.10, 0.16, 0.26, 0.40, 0.53, 0.66, 0.82, 1.00, 1.20, 1.38, 1.46, 1.50)
+    lee = math.radians(-35)
+
+    def point(u: float, v: float):
+        a, k = math.tau * u, round(v * (len(rows) - 1))
+        c, s, r = math.cos(a), math.sin(a), rows[k]
+        blunt = 1.0 / (abs(c) ** 4 + abs(s) ** 4) ** 0.25  # as far out at the block's corners as its corners are
+        near = min(1.0, max(0.0, (r - 0.30) / 0.23))
+        x, z = c * r * (1 + (blunt - 1) * near * (1 if r < 0.7 else max(0.0, 1.40 - r) / 0.70)), s * r * (1 + (blunt - 1) * near * (1 if r < 0.7 else max(0.0, 1.40 - r) / 0.70))
+        if k >= len(rows) - 2:
+            return (x, -0.12 if k == len(rows) - 2 else -0.95, z)
+        side = math.cos(a - lee)
+        end = 1.12 + 0.22 * side + 0.16 * wild(c * 1.3, s * 1.3, 4.0)
+        t = 1.0 - smooth01((r - 0.50) / (end - 0.50))
+        top = 0.345 + 0.045 * side + 0.050 * wild(x * 2.2, z * 2.2, 5.0)
+        y = top * t ** 1.15 * (1 + 0.12 * wild(x * 6.0, z * 6.0, 6.0)) - 0.05 * math.exp(-((r - 0.10) / 0.09) ** 2) - 0.03 * smooth01((r - 0.9) / 0.4)
+        return (x, y, z)
+
+    b.sheet(point, 30, len(rows) - 1, slope.SNOW, facing=(0, 1, 0))
 
 
 def tower(snow: float = 0.0) -> art.Builder:
@@ -51,7 +77,7 @@ def tower(snow: float = 0.0) -> art.Builder:
             b.box((0, up, -0.023), (0.20, 0.022, 0.022), lift.ZINC)
     if snow:
         slope.snow_ball(b, 0, HEAD + 0.030, 0, MAST + 0.014, 0.15, 4)
-        slope.snow_mound(b, 0, 0, 1.10, 1.10, 1.45, 5.0, below=0.95, rings=11, sides=28)
+        drift(b)
         slope.snow_line(b, (-0.17, 1.697, -MAST - 0.029), (0.17, 1.697, -MAST - 0.029), 0.030, 0.030, 6.0)
     return b
 
