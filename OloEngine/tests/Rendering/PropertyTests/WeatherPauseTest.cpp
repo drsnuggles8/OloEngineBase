@@ -44,6 +44,8 @@ namespace OloEngine::Tests
         void TearDown() override
         {
             Time::ClearMockTime();
+            SnowAccumulationSystem::Reset();
+            WaterDisturbanceSystem::Reset();
             RendererAttachedTest::TearDown();
         }
 
@@ -246,6 +248,15 @@ namespace OloEngine::Tests
         GetScene().GetPrecipitationSettings().Intensity = 0.8f;
         Frames(1);
         EXPECT_GT(InTheAir(), 0u);
+
+        // Nor is one that faded before the pause and whose last flakes are still falling.
+        GetScene().SetWeatherPaused(false);
+        GetScene().GetPrecipitationSettings().Intensity = 0.0f;
+        Frames(30);
+        ASSERT_GT(InTheAir(), 0u) << "control: flakes outlive the shower";
+        GetScene().SetWeatherPaused(true);
+        Frames(1);
+        EXPECT_EQ(InTheAir(), 0u);
     }
 
     TEST_F(WeatherPauseTest, TheSnowCoverAndAWakeStandToo)
@@ -286,7 +297,7 @@ namespace OloEngine::Tests
         after(1, depth, wake);
         EXPECT_GT(depth, depthThen);
         EXPECT_LT(depth - depthThen, 2.0f * kFrame * cover.AccumulationRate) << "the pause is not owed afterwards";
-        SnowAccumulationSystem::Reset();
-        WaterDisturbanceSystem::Reset();
+        EXPECT_LT(wake, wakeThen);
+        EXPECT_GT(wake, wakeThen * WaterDisturbance::DecayFactor(6.0f, 2.0f * kFrame));
     }
 } // namespace OloEngine::Tests

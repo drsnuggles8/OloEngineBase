@@ -333,6 +333,11 @@ namespace OloEngine
         f32 lerpFactor = std::clamp(settings.TransitionSpeed * deltaTime, 0.0f, 1.0f);
         s_Data.m_CurrentIntensity = std::lerp(s_Data.m_CurrentIntensity, s_Data.m_TargetIntensity, lerpFactor);
 
+        // What was emitted lives on after the intensity has faded: a pause has to know of it.
+        s_Data.m_DrainTimeRemaining = s_Data.m_CurrentIntensity > 0.001f
+                                          ? std::max(settings.NearFieldLifetime, settings.FarFieldLifetime) * 1.2f
+                                          : std::max(s_Data.m_DrainTimeRemaining - deltaTime, 0.0f);
+
         // 2. Apply emission reduction factor from frame budget
         f32 effectiveIntensity = s_Data.m_CurrentIntensity * s_Data.m_EmissionReductionFactor;
 
