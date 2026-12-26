@@ -465,16 +465,31 @@ Beds:
         self.assertIn("ExpectedaversionedKESTREL", self.check(self.BEDS, ("WindRecorded.wav", "Rain.wav")))
         self.assertIn("Assets/Audio/Beds/WindRecorded.wav", self.check(self.BEDS, ("Wind.wav", "Rain.wav")))
         self.assertIn("Assets/Audio/Beds/Rain.wav", self.check(self.BEDS, ("WindRecorded.wav",)))
-        # What the game's YAML reader takes as the name: quoted values, comments after a value, a comma in block style.
+        # What the game's YAML reader takes as the name: quoted values, comments, braces over several lines.
         for value, clip in (
             ('{Name: Wind, Clip: "Audio/Beds/Rain#1, new.wav", GainDb: -4}', "Rain#1, new.wav"),
-            ("{Name: Wind, Clip: 'Audio/Beds/Ole''s rain.wav'}  # Clip: Audio/Beds/Old.wav", "Ole's rain.wav"),
+            ("{Name: Wind, Clip: 'Audio/Beds/Valley''s rain.wav'}  # Clip: Audio/Beds/Old.wav", "Valley's rain.wav"),
             ("{Clip: Audio/Beds/Rain#2.wav, Name: Wind}", "Rain#2.wav"),
             ("Name: Wind\n    Clip: Audio/Beds/Rain, new.wav  # Name: old", "Rain, new.wav"),
+            ('{"Name":"Wind","Clip" : "Audio/Beds/Rain5.wav"}', "Rain5.wav"),
+            ("{\n      Name: Wind,\n      Clip: Audio/Beds/Rain4.wav,\n      GainDb: -4\n    }", "Rain4.wav"),
         ):
             with self.subTest(value):
-                self.assertIn("ExpectedaversionedKESTREL", self.check(f"Beds:\n  - {value}\n", (clip,)))
-                self.assertIn(squeezed(f"Missing or empty package file: Assets/Audio/Beds/{clip}"), self.check(f"Beds:\n  - {value}\n", ()))
+                beds = f"Beds:\n  - {value}\n"
+                self.assertIn("ExpectedaversionedKESTREL", self.check(beds, (clip,)))
+                self.assertIn(squeezed(f"Missing or empty package file: Assets/Audio/Beds/{clip}"), self.check(beds, ()))
+        # Names that no file can have on Windows, or that are spelled differently: the message shows what was read.
+        for value, read in (
+            (r'{Name: Wind, Clip: "Audio\\Beds\\Rain3.wav"}', r"Assets/Audio\Beds\Rain3.wav"),
+            ('{Name: "Wind, Clip: Fake.wav", Clip: "Audio/Beds/Rain, Name: 2.wav"}', "Assets/Audio/Beds/Rain, Name: 2.wav"),
+        ):
+            with self.subTest(value):
+                self.assertIn(squeezed(f"Missing or empty package file: {read}"), self.check(f"Beds:\n  - {value}\n", ()))
+        # YAML the check does not read: it must say so, not pass with a wrong name.
+        for value in ("&c Audio/Beds/Wind.wav", "|\n      Audio/Beds/Wind.wav", '"Audio/Beds/Wind.wav" extra', "Audio/Beds/Wind.wav\n      more", "[Audio/Beds/Wind.wav]"):
+            with self.subTest(value):
+                said = self.check(f"Beds:\n  - Name: Wind\n    Clip: {value}\n", ("Wind.wav",))
+                self.assertIn("ResortSound.yaml:thischeck", said)
         self.assertIn("names1clips", self.check("Beds:\n  - {Name: Wind, Clip: Audio/Beds/Wind.wav}\n  - {Name: Rain}\n", ("Wind.wav",)))
 
 
