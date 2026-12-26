@@ -180,6 +180,16 @@ namespace OloEngine::Tests::Film
         EXPECT_TRUE(Says(Refusal([](Json& d)
                                  { d["id"] = "../out"; }),
                          "id"));
+        // A picture without the interface (#2183) hides all of it, so naming some is a mistake.
+        EXPECT_EQ(Refusal([](Json& d)
+                          { d["interface"] = false; }),
+                  "");
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["interface"] = false; d["hide"] = { "Kestrel HUD" }; }),
+                         "hide"));
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["interface"] = "off"; }),
+                         "interface"));
     }
 
     TEST(FilmPlan, PicturesAreStepsApartAndTheLastStepIsThePictureThatEndsTheFilm)

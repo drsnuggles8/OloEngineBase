@@ -445,7 +445,7 @@ namespace OloEngine::Tests::Film
         const Block block(document, "the document",
                           { "schema_version", "id", "note", "project", "input", "start_instant", "pace_level", "step_seconds", "pictures",
                             "steps_per_picture", "warmup_frames", "picture", "camera", "ground_clearance", "may_be_inside", "entities", "hide",
-                            "views" });
+                            "interface", "views" });
         if (block.Count("schema_version", 0, 1'000'000) != kPlanSchemaVersion)
             Refuse("schema_version", std::format("must be {}", kPlanSchemaVersion));
         Plan plan;
@@ -472,6 +472,9 @@ namespace OloEngine::Tests::Film
         plan.MayBeInside = block.Texts("may_be_inside");
         plan.Entities = block.Texts("entities");
         plan.Hide = block.Texts("hide");
+        plan.Interface = block.Flag("interface", true);
+        if (!plan.Interface && !plan.Hide.empty())
+            Refuse("hide", "names nothing when interface is false: none of the interface is drawn");
         if (block.Has("views"))
         {
             const auto& views = block.At("views");

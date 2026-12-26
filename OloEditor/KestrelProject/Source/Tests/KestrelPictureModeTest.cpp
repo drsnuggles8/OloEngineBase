@@ -20,10 +20,13 @@
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Project/GameModule/GameFixture.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Scene/ScenePresentationOverride.h"
+#include "OloEngine/UI/UIDataLayer.h"
 #include "OloEngine/Terrain/GroundMark.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
 
@@ -41,6 +44,7 @@
 #include <optional>
 #include <random>
 #include <regex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -105,6 +109,33 @@ namespace Kestrel::Tests
             Clock::Find(*scene)->StepBudgetMicroseconds = 0;
             while (Clock::Now(*scene) < 10 * 3'600 + 1'800)
                 scene->OnUpdateRuntimeFixed(Timestep{ kFrame }, kFrame);
+            return scene;
+        }
+
+        // The film's valley (scripts/film/plans/kestrel-picture-flight.json): the start scene with
+        // its first lift, guests queueing at it, and everything the game draws over it each frame.
+        Ref<Scene> PresentedValley()
+        {
+            nlohmann::json configuration;
+            for (const auto& entry : LoadDocument("cp1-first-descent-speeds.json").at("configurations"))
+                if (entry.value("id", "") == "first-descent-speed1")
+                    configuration = entry;
+            EXPECT_FALSE(configuration.is_null()) << "first-descent-speed1 is not in the fixture";
+            auto scene = PrepareGameFixtureScene(LoadDocument("cp1-first-descent.json"), configuration, 42);
+            scene->OnViewportResize(1920, 1080);
+            Clock::Find(*scene)->StepBudgetMicroseconds = 0;
+            const auto* module = GameModuleHost::GetActive();
+            EXPECT_NE(module, nullptr);
+            // As a film presents it: without a window, by the step.
+            const GameModuleHost::ScopedFixedHostTime fixedTime;
+            for (u32 i = 0; i < 360; ++i)
+            {
+                scene->OnUpdateRuntimeFixed(Timestep{ kFrame }, kFrame);
+                if (module)
+                    module->PresentFrame(*scene, kFrame);
+            }
+            // With the models, as a window shows it: the lifts' signs come with them.
+            GuestCrowd::Present(*scene, kFrame, true);
             return scene;
         }
 
@@ -511,6 +542,60 @@ namespace Kestrel::Tests
                 EXPECT_TRUE((*match)[1].matched && isHidden((*match)[2].str())) << file.path().filename().string() << ": " << match->str();
         }
         EXPECT_GE(found, 4u) << "the control: the build tools' boxes were found at all";
+        mode.Leave();
+    }
+
+    // No sign of the game is in a picture: every kind of entity in a busy resort is either the
+    // mountain's, or left out of the picture. A kind added later is in neither list and fails
+    // here until someone decides which it is. The piste lines alone are the player's choice.
+    TEST(KestrelPictureMode, NoSignOfTheGameIsInAPicture)
+    {
+        auto scene = PresentedValley();
+        P::Mode mode;
+        ASSERT_TRUE(mode.Enter(*scene, TestFolders("PictureSigns")));
+        const auto look = mode.Look();
+        ASSERT_TRUE(look.HideUI) << "the scene's own interface draws the signs over lifts, the names and the panels";
+        const auto hidden = [&look](const std::string_view name)
+        { return look.HiddenEntities.ContainsByPredicate([name](const FString& entry)
+                                                         { return entry.ToView() == name; }); };
+        // What a picture may show, by the names its entities have (or begin with): the mountain,
+        // what is built on it and who is on it. The piste signs and poles are the player's, put up
+        // on the mountain as a resort puts them up. Then what draws nothing: the game's state, the
+        // camera, the sun, scripts and resources.
+        constexpr std::array<std::string_view, 18> kTheMountains{
+            "Prototype Massif", "Lift carriers", "Lift rope", "Lift station", "Lift tower", "Rope bindings",
+            "Kestrel Guest Crowd", "Piste markers", "Signposts", "Signpost boards", "Sign texts",
+            "KESTREL Simulation", "Resort Economy", "Construction Site", "Strategy Camera", "Sun", "Startup Smoke", "UI Materials"
+        };
+        const auto mountains = [&kTheMountains](const std::string_view name)
+        { return std::ranges::any_of(kTheMountains, [name](const std::string_view kind)
+                                     { return name.starts_with(kind); }); };
+
+        u32 signs = 0;
+        std::set<std::string> unknown;
+        for (const auto entity : scene->GetAllEntitiesWith<TagComponent>())
+        {
+            const Entity e{ entity, scene.Raw() };
+            const std::string& name = e.GetComponent<TagComponent>().Tag;
+            // Interface: none of it is drawn while the mode is on.
+            if (e.HasComponent<UICanvasComponent>() || e.HasComponent<UIRectTransformComponent>() || e.HasComponent<UIWorldAnchorComponent>())
+            {
+                signs += e.HasComponent<UIWorldAnchorComponent>() ? 1u : 0u;
+                continue;
+            }
+            if (!hidden(name) && !mountains(name) && name != Kestrel::PisteMarks::kMarkName)
+                unknown.insert(name);
+        }
+        for (const auto& name : unknown)
+            ADD_FAILURE() << "'" << name << "' is in no list: is it the mountain's, or a sign of the game to leave out of a picture?";
+        EXPECT_GE(signs, 1u) << "the control: the lifts' signs over their stations were found at all";
+
+        // And the interface is off for every picture the mode draws.
+        {
+            ScopedScenePresentation presenting(*scene, look, 1080);
+            EXPECT_FALSE(scene->GetUIData().Enabled);
+        }
+        EXPECT_TRUE(scene->GetUIData().Enabled) << "the game's interface comes back between pictures";
         mode.Leave();
     }
 
