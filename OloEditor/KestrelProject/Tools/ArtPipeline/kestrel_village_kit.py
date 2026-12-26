@@ -1090,7 +1090,7 @@ def nailed_door(b: Builder, x: float, y: float, width: float, height: float, rng
         with b.part(kit.HALL):  # the bolted leaf: behind its joints, and its inner side
             b.poly([(x, y, d - 0.015), (m, y, d - 0.015), (m, y + height, d - 0.015), (x, y + height, d - 0.015)], kit.DARK[2])
             b.poly([(m, y, d - 0.021), (x, y, d - 0.021), (x, y + height, d - 0.021), (m, y + height, d - 0.021)], dark)
-        b.mark(opens, (x + width, y, back))
+        b.mark(opens, (x + width - 0.009, y + 0.010, back + 0.004))
         kit.hall(b, x, x + width, y, y + height, d - 0.02)
 
 

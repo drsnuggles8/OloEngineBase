@@ -5,121 +5,121 @@
       "house": "FarmhouseLog",
       "open": "FarmhouseLogOpen",
       "leaf": "FarmhouseLogDoor",
-      "hinge": [3.995, 0.799, 2.573],
+      "hinge": [3.999, 0.803, 2.566],
       "outward": [1, 0, 0],
       "angle": 85,
       "width": 0.789,
-      "height": 2.139,
-      "threshold": [3.995, 0.799, 2.178],
-      "inside": [2.795, 0.799, 2.178]
+      "height": 2.135,
+      "threshold": [3.999, 0.803, 2.171],
+      "inside": [2.799, 0.803, 2.171]
     },
     {
       "house": "FarmhouseRendered",
       "open": "FarmhouseRenderedOpen",
       "leaf": "FarmhouseRenderedDoor",
-      "hinge": [-3.276, 0.318, 4.283],
+      "hinge": [-3.269, 0.322, 4.287],
       "outward": [0, 0, 1],
       "angle": 100,
       "width": 0.894,
-      "height": 2.13,
-      "threshold": [-2.829, 0.318, 4.283],
-      "inside": [-2.829, 0.318, 3.083]
+      "height": 2.126,
+      "threshold": [-2.822, 0.322, 4.287],
+      "inside": [-2.822, 0.322, 3.087]
     },
     {
       "house": "FarmhouseBarn",
       "open": "FarmhouseBarnOpen",
       "leaf": "FarmhouseBarnDoor",
-      "hinge": [-1.874, 0.299, 6.332],
+      "hinge": [-1.867, 0.303, 6.336],
       "outward": [0, 0, 1],
       "angle": 100,
       "width": 0.84,
-      "height": 2.016,
-      "threshold": [-1.454, 0.299, 6.332],
-      "inside": [-1.454, 0.299, 5.132]
+      "height": 2.012,
+      "threshold": [-1.447, 0.303, 6.336],
+      "inside": [-1.447, 0.303, 5.136]
     },
     {
       "house": "Gasthof",
       "open": "GasthofOpen",
       "leaf": "GasthofDoor",
-      "hinge": [0.936, 0.382, 4.729],
+      "hinge": [0.927, 0.392, 4.733],
       "outward": [0, 0, 1],
       "angle": -85,
       "width": 0.933,
-      "height": 1.833,
-      "threshold": [0.469, 0.382, 4.729],
-      "inside": [0.469, 0.382, 3.529]
+      "height": 1.823,
+      "threshold": [0.46, 0.392, 4.733],
+      "inside": [0.46, 0.392, 3.533]
     },
     {
       "house": "Hut",
       "open": "HutOpen",
       "leaf": "HutDoor",
-      "hinge": [-1.857, 0.454, 2.075],
+      "hinge": [-1.85, 0.458, 2.079],
       "outward": [0, 0, 1],
       "angle": 100,
       "width": 0.766,
-      "height": 1.856,
-      "threshold": [-1.474, 0.454, 2.075],
-      "inside": [-1.474, 0.454, 0.875]
+      "height": 1.852,
+      "threshold": [-1.467, 0.458, 2.079],
+      "inside": [-1.467, 0.458, 0.879]
     },
     {
       "house": "HutStone",
       "open": "HutStoneOpen",
       "leaf": "HutStoneDoor",
-      "hinge": [-1.859, 0.454, 1.978],
+      "hinge": [-1.852, 0.458, 1.982],
       "outward": [0, 0, 1],
       "angle": 100,
       "width": 0.756,
-      "height": 1.857,
-      "threshold": [-1.481, 0.454, 1.978],
-      "inside": [-1.481, 0.454, 0.778]
+      "height": 1.853,
+      "threshold": [-1.474, 0.458, 1.982],
+      "inside": [-1.474, 0.458, 0.782]
     },
     {
       "house": "Restaurant",
       "open": "RestaurantOpen",
       "leaf": "RestaurantDoor",
-      "hinge": [-4.075, 0.6, 1.232],
+      "hinge": [-4.068, 0.604, 1.236],
       "outward": [0, 0, 1],
       "angle": 100,
       "width": 0.948,
-      "height": 2.105,
-      "threshold": [-3.601, 0.6, 1.232],
-      "inside": [-3.601, 0.6, 0.032]
+      "height": 2.101,
+      "threshold": [-3.594, 0.604, 1.236],
+      "inside": [-3.594, 0.604, 0.036]
     },
     {
       "house": "SkiSchool",
       "open": "SkiSchoolOpen",
       "leaf": "SkiSchoolDoor",
-      "hinge": [-4.272, 0.449, 3.413],
+      "hinge": [-4.265, 0.453, 3.417],
       "outward": [0, 0, 1],
       "angle": 100,
       "width": 0.896,
-      "height": 1.999,
-      "threshold": [-3.824, 0.449, 3.413],
-      "inside": [-3.824, 0.449, 2.213]
+      "height": 1.995,
+      "threshold": [-3.817, 0.453, 3.417],
+      "inside": [-3.817, 0.453, 2.217]
     },
     {
       "house": "TicketOffice",
       "open": "TicketOfficeOpen",
       "leaf": "TicketOfficeDoor",
-      "hinge": [-3.302, 0.449, 2.231],
+      "hinge": [-3.295, 0.453, 2.235],
       "outward": [0, 0, 1],
       "angle": 100,
       "width": 0.852,
-      "height": 1.976,
-      "threshold": [-2.876, 0.449, 2.231],
-      "inside": [-2.876, 0.449, 1.031]
+      "height": 1.972,
+      "threshold": [-2.869, 0.453, 2.235],
+      "inside": [-2.869, 0.453, 1.035]
     },
     {
       "house": "FirstAidHut",
       "open": "FirstAidHutOpen",
       "leaf": "FirstAidHutDoor",
-      "hinge": [-0.453, 0.398, 1.651],
+      "hinge": [-0.446, 0.402, 1.655],
       "outward": [0, 0, 1],
       "angle": 100,
       "width": 0.855,
-      "height": 1.947,
-      "threshold": [-0.025, 0.398, 1.651],
-      "inside": [-0.025, 0.398, 0.451]
+      "height": 1.943,
+      "threshold": [-0.018, 0.402, 1.655],
+      "inside": [-0.018, 0.402, 0.455]
     }
   ]
 }

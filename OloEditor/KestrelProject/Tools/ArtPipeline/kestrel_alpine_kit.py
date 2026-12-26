@@ -539,7 +539,7 @@ def plank_door(b: Builder, x: float, y: float, width: float, height: float, rng:
     if opens:
         x0, x1, zb = x + f + 0.002, x + width - f - 0.002, d + 0.012
         leaf_back(b, x0, x1, y + 0.004, y + height - f - 0.002, zb, d + 0.050, (f"{paint}0", f"{paint}1"), (x + f + w, light[0], x + width - f - w, light[1]) if glazed else None)
-        b.mark(opens, (x + f, y, zb))
+        b.mark(opens, (x + f + 0.007, y + 0.004, zb + 0.004))  # a little inside the leaf, wherever the house settles to
         hall(b, x + f, x + width - f, y, y + height, d, sill=reveal + 0.03)
 
 
