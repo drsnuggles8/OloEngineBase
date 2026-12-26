@@ -137,7 +137,7 @@ namespace Kestrel.UI
         // left out and a selection survives refreshes.
         private readonly Dictionary<ulong, int> m_HudIds = new Dictionary<ulong, int>();
         private ulong m_ContentRevision = ulong.MaxValue;
-        private ulong m_Version;
+        private ulong m_Version, m_GivenNames;
         private ResortCalendar? m_Calendar;
 
         public List<ILiftView> Rows { get; } = new List<ILiftView>();
@@ -150,11 +150,12 @@ namespace Kestrel.UI
         /// <returns>True when the rows changed.</returns>
         public bool Refresh(ResortCalendar? calendar)
         {
-            ulong version = GameState.GetVersion(View);
+            ulong version = GameState.GetVersion(View), given = GivenNames.Revision;
             bool calendarChanged = !Nullable.Equals(calendar, m_Calendar);
-            if (version == m_Version && !calendarChanged && GameContent.Revision == m_ContentRevision)
+            if (version == m_Version && given == m_GivenNames && !calendarChanged && GameContent.Revision == m_ContentRevision)
                 return false;
             m_Version = version;
+            m_GivenNames = given;
             m_Calendar = calendar;
             RefreshTypeNames();
             Rows.Clear();
@@ -212,7 +213,7 @@ namespace Kestrel.UI
                     TypeName = typeName,
                     // As the construction panel and the map name it; by type and line for a lift
                     // registered without a construction record.
-                    Name = m_Objects[i] != 0 ? $"Lift #{m_Objects[i]}" : $"{typeName ?? "Lift"} {m_Ids[i]}",
+                    Name = m_Objects[i] != 0 ? GivenNames.Of(m_Objects[i], $"Lift #{m_Objects[i]}") : $"{typeName ?? "Lift"} {m_Ids[i]}",
                     Kind = m_Kinds[i] == 1 ? LiftKind.Chairlift : LiftKind.SurfaceLift,
                     CapacityPerHour = (int)m_Rated[i],
                     LengthM = (int)m_Length[i],

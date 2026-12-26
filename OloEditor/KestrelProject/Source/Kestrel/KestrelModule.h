@@ -44,5 +44,7 @@ namespace Kestrel
     // 17: snowpack 4 (whether each run has the snow it needs, #2169).
     // 19: goals 1 (how far a new game's goals are, #2285), and slower speeds in the clock's
     //     block (#2283). 18 is #2209's.
-    inline constexpr u32 kSaveVersion = 19;
+    // 25: names 1 (the player's names for lifts, pistes and buildings, #2286). 20 to 24 are
+    //     other branches'.
+    inline constexpr u32 kSaveVersion = 25;
 } // namespace Kestrel

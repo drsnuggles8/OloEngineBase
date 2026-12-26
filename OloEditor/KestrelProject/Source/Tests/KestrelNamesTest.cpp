@@ -1,0 +1,549 @@
+// OLO_TEST_LAYER: Functional
+
+// The player's names for lifts, pistes and buildings (#2286): that a new one stands wherever
+// the old one did and changes nothing else, that undo, redo and a save keep up with it, and
+// that no shortcut of the game reacts while one is typed.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelConstructionTestSupport.h"
+#include "KestrelSceneSession.h"
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Names/KestrelNames.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Presentation/KestrelOverlays.h"
+#include "Kestrel/Presentation/Problems.h"
+#include "Kestrel/Signs/SignLayout.h"
+#include "Kestrel/Simulation/FirstDescentLab.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+
+#include "OloEngine/Core/Input.h"
+#include "OloEngine/Core/SyntheticInput.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Serialization/Archive.h"
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+#include "OloEngine/Scripting/C#/ScriptEngine.h"
+#endif
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <format>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    using namespace ConstructionFixture;
+
+    namespace
+    {
+        Ref<Scene> StartScene()
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            EXPECT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+            scene->PinGameContent();
+            return scene;
+        }
+
+        Names::RenameCommand Rename(u64 record, std::string_view name)
+        {
+            Names::RenameCommand command;
+            command.Record = record;
+            std::ranges::copy(name.substr(0, command.Name.size()), command.Name.begin());
+            return command;
+        }
+
+        // A lift, its piste and a restaurant, in the start scene without its scripts.
+        class KestrelNames : public ::testing::Test
+        {
+          protected:
+            void SetUp() override
+            {
+                ResetWaterSystems();
+                m_Scene = StartScene();
+                m_Scene->PrepareNewGameWorld({});
+                GameModuleHost::GetActive()->StartWorld(*m_Scene);
+                Clock::Ensure(*m_Scene).StepBudgetMicroseconds = 0;
+                m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+                ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, LiftTool::kBuildCommand, FirstDescent::Tow(*m_Scene)));
+                m_Lift = Last();
+                const auto built = LiftTool::FindBuilt(*m_Scene, m_Lift);
+                ASSERT_TRUE(built);
+                ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, PisteNetwork::kBuildTrail, FirstDescent::Run(*m_Scene, *built)));
+                m_Piste = Last();
+                ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kPlace, FirstDescent::Restaurant(*m_Scene)));
+                m_Kitchen = Last();
+            }
+
+            [[nodiscard]] u64 Last() const
+            {
+                return C::Find(*m_Scene)->Records.Last().Id;
+            }
+
+            [[nodiscard]] bool Stands(u64 record) const
+            {
+                return C::QueryAvailability(*m_Scene, record).has_value();
+            }
+
+            // What Ctrl+Z and Ctrl+Y send (StrategyBuildMode.UndoStep and RedoStep).
+            void Undo(u64 selected = 0)
+            {
+                if (const u64 renamed = Names::NextUndo(*m_Scene, selected))
+                    Apply(*m_Scene, Names::kUndoCommand, Names::HistoryCommand{ renamed });
+                else
+                    Apply(*m_Scene, C::kUndo, C::ObjectCommand{ selected });
+            }
+
+            void Redo()
+            {
+                if (const u64 renamed = Names::NextRedo(*m_Scene))
+                    Apply(*m_Scene, Names::kRedoCommand, Names::HistoryCommand{ renamed });
+                else
+                    Apply(*m_Scene, C::kRedo, C::ObjectCommand{});
+            }
+
+            Ref<Scene> m_Scene;
+            u64 m_Lift = 0, m_Piste = 0, m_Kitchen = 0;
+        };
+
+        bool Says(const TArray<Problems::Problem>& problems, std::string_view words)
+        {
+            return std::ranges::any_of(problems, [&](const auto& problem)
+                                       { return problem.What.ToView().contains(words); });
+        }
+
+        std::vector<std::string> BoardsAndMarkers(const Scene& scene)
+        {
+            std::vector<std::string> words;
+            Signs::Layout signs;
+            EXPECT_TRUE(Signs::BuildLayout(scene, signs));
+            for (const auto& post : signs.Posts)
+            {
+                for (const auto& board : post.Boards)
+                    words.push_back(board.Text.ToStdString());
+            }
+            for (const auto& marker : signs.Markers)
+                words.push_back(marker.Name.ToStdString());
+            return words;
+        }
+    } // namespace
+
+    TEST_F(KestrelNames, ANewNameStandsWhereTheOldOneDidAndChangesNothingElse)
+    {
+        const std::string lift = std::format("Lift #{}", m_Lift);
+        EXPECT_EQ(Names::Of(*m_Scene, m_Lift), lift);
+        EXPECT_EQ(Names::Of(*m_Scene, m_Piste), "Larch Meadow");
+        const std::string kitchen = Names::Of(*m_Scene, m_Kitchen);
+        ASSERT_FALSE(kitchen.empty());
+        ASSERT_TRUE(Says(Problems::About(*m_Scene, m_Lift), lift)) << "a lift that is not open yet";
+        const auto signs = Signs::SourceKey(*m_Scene);
+        const auto grades = Overlays::Revision(*m_Scene, Overlays::Kind::RunDifficulty);
+        const auto digest = StateDigest::Compute(*m_Scene);
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Lift, "Bärenlift Süd")));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Piste, "Großer Bär")));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Kitchen, "Zur schönen Aussicht")));
+
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), digest) << "a name is only a label";
+        EXPECT_NE(Signs::SourceKey(*m_Scene), signs) << "the signs are painted again";
+        EXPECT_NE(Overlays::Revision(*m_Scene, Overlays::Kind::RunDifficulty), grades) << "and the map's notes written again";
+        EXPECT_EQ(Names::Of(*m_Scene, m_Kitchen), "Zur schönen Aussicht");
+        EXPECT_TRUE(Says(Problems::About(*m_Scene, m_Lift), "Bärenlift Süd"));
+        EXPECT_TRUE(Says(Problems::Collect(*m_Scene), "Bärenlift Süd"));
+        EXPECT_FALSE(Says(Problems::Collect(*m_Scene), lift));
+        EXPECT_FALSE(Says(Problems::Collect(*m_Scene), "Larch Meadow"));
+        const auto words = BoardsAndMarkers(*m_Scene);
+        EXPECT_TRUE(std::ranges::contains(words, "Großer Bär"));
+        EXPECT_FALSE(std::ranges::contains(words, "Larch Meadow"));
+        EXPECT_FALSE(std::ranges::contains(words, lift));
+
+        // The game's own name typed again is its own name again.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Lift, lift)));
+        EXPECT_TRUE(Names::GivenTo(*m_Scene, m_Lift).empty());
+        EXPECT_EQ(Names::Of(*m_Scene, m_Lift), lift);
+    }
+
+    TEST_F(KestrelNames, OnlySomethingToReadIsAName)
+    {
+        const auto refused = [&](u64 record, std::string_view name)
+        {
+            const auto receipt = Submit(*m_Scene, Names::kRenameCommand, Rename(record, name));
+            EXPECT_FALSE(receipt.Accepted) << name;
+            EXPECT_FALSE(receipt.Reason.empty());
+        };
+        refused(m_Lift, "");
+        refused(m_Lift, "   ");
+        refused(m_Lift, "two\nlines");
+        refused(m_Lift, "\xC3"); // half of an umlaut
+        refused(m_Lift, "\xED\xA0\x80"); // half of a surrogate pair
+        refused(m_Lift, std::string(Names::kNameStorage, 'x')); // no room for its end
+        refused(m_Lift, std::format("Lift #{}", m_Lift));
+        refused(0, "Nothing");
+        refused(m_Kitchen + 1, "Not built yet");
+        EXPECT_EQ(Names::Revision(*m_Scene), 0u);
+    }
+
+    TEST_F(KestrelNames, UndoTakesTheNewestStepWhicheverItWas)
+    {
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Lift, "First")));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Lift, "Second")));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Kitchen, "Kitchen")));
+        ASSERT_NO_FATAL_FAILURE(Undo());
+        EXPECT_TRUE(Names::GivenTo(*m_Scene, m_Kitchen).empty());
+        EXPECT_TRUE(Stands(m_Kitchen)) << "the name goes, not the building";
+        ASSERT_NO_FATAL_FAILURE(Redo());
+        EXPECT_EQ(Names::Of(*m_Scene, m_Kitchen), "Kitchen");
+
+        // With the lift selected, its own steps go back, whatever was done elsewhere since.
+        ASSERT_NO_FATAL_FAILURE(Undo(m_Lift));
+        EXPECT_EQ(Names::Of(*m_Scene, m_Lift), "First");
+        ASSERT_NO_FATAL_FAILURE(Undo(m_Lift));
+        EXPECT_EQ(Names::Of(*m_Scene, m_Lift), std::format("Lift #{}", m_Lift));
+        EXPECT_EQ(Names::NextUndo(*m_Scene, m_Lift), 0u);
+        ASSERT_NO_FATAL_FAILURE(Redo());
+        ASSERT_NO_FATAL_FAILURE(Redo());
+        EXPECT_EQ(Names::Of(*m_Scene, m_Lift), "Second");
+
+        // The names go back first, then the building they came after. It comes back before they do.
+        ASSERT_NO_FATAL_FAILURE(Undo(m_Kitchen));
+        ASSERT_NO_FATAL_FAILURE(Undo());
+        ASSERT_NO_FATAL_FAILURE(Undo());
+        EXPECT_TRUE(Stands(m_Kitchen));
+        ASSERT_NO_FATAL_FAILURE(Undo());
+        EXPECT_FALSE(Stands(m_Kitchen));
+        ASSERT_NO_FATAL_FAILURE(Redo());
+        EXPECT_TRUE(Stands(m_Kitchen));
+        EXPECT_TRUE(Names::GivenTo(*m_Scene, m_Lift).empty());
+        ASSERT_NO_FATAL_FAILURE(Redo());
+        EXPECT_EQ(Names::Of(*m_Scene, m_Lift), "First");
+
+        // What was built after a name goes before it, and with it what could have come back.
+        ASSERT_NO_FATAL_FAILURE(Undo());
+        ASSERT_NE(Names::NextRedo(*m_Scene), 0u);
+        ASSERT_NO_FATAL_FAILURE(Undo());
+        ASSERT_FALSE(Stands(m_Kitchen));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Lift, "Third")));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kPlace, FirstDescent::Restaurant(*m_Scene)));
+        const u64 second = Last();
+        EXPECT_NE(second, m_Kitchen);
+        EXPECT_EQ(Names::NextRedo(*m_Scene), 0u);
+        EXPECT_EQ(Names::NextUndo(*m_Scene), 0u) << "the restaurant is newer";
+        ASSERT_NO_FATAL_FAILURE(Undo());
+        EXPECT_FALSE(Stands(second));
+        EXPECT_EQ(Names::NextUndo(*m_Scene), m_Lift);
+        ASSERT_NO_FATAL_FAILURE(Undo());
+        EXPECT_TRUE(Names::GivenTo(*m_Scene, m_Lift).empty());
+        EXPECT_TRUE(Stands(m_Lift));
+    }
+
+    TEST_F(KestrelNames, ARenamedPisteKeepsItsNameWhenItIsEdited)
+    {
+        const auto trailName = [&]()
+        { return C::Find(*m_Scene)->Records[1].Trail.Name.ToStdString(); };
+        const auto edit = [&](std::string_view name)
+        {
+            const auto built = LiftTool::FindBuilt(*m_Scene, m_Lift);
+            auto command = FirstDescent::Run(*m_Scene, *built);
+            command.Edit = m_Piste;
+            command.Name = {};
+            std::ranges::copy(name, command.Name.begin());
+            command.WidthsCm.fill(0);
+            std::fill_n(command.WidthsCm.begin(), command.Count, 1'300u);
+            const auto quote = C::GetTrailPreview(*m_Scene, command);
+            EXPECT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+            command.QuotedCost = quote.Cost;
+            command.TerrainSource = quote.Required.TerrainSource;
+            command.ForestSource = quote.Required.ForestSource;
+            return command;
+        };
+        ASSERT_EQ(C::Find(*m_Scene)->Records[1].Id, m_Piste);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Piste, "Bärenpiste")));
+
+        // The sketch opens with the name the player sees, and sends it back.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, PisteNetwork::kBuildTrail, edit("Bärenpiste")));
+        EXPECT_EQ(Names::Of(*m_Scene, m_Piste), "Bärenpiste");
+        EXPECT_EQ(trailName(), "Larch Meadow") << "the piste is built as it would be without the label";
+
+        // F2 in the sketch is another way to name it.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, PisteNetwork::kBuildTrail, edit("Sonnenhang")));
+        EXPECT_EQ(Names::Of(*m_Scene, m_Piste), "Sonnenhang");
+        EXPECT_EQ(trailName(), "Sonnenhang");
+        EXPECT_EQ(Names::NextUndo(*m_Scene, m_Piste), 0u);
+    }
+
+    TEST_F(KestrelNames, ASaveKeepsTheNamesAndTheirSteps)
+    {
+        const auto loaded = [](const std::vector<u8>& save)
+        {
+            auto scene = StartScene();
+            EXPECT_TRUE(SaveGameSerializer::RestoreSceneState(*scene, save));
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            return scene;
+        };
+        // One without any: everything has the game's own name.
+        const auto without = loaded(SaveGameSerializer::CaptureSceneState(*m_Scene));
+        EXPECT_EQ(Names::Of(*without, m_Lift), std::format("Lift #{}", m_Lift));
+        EXPECT_EQ(Names::Of(*without, m_Piste), "Larch Meadow");
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Lift, "Älplerlift")));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Piste, "Großer Bär")));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Kitchen, "Stüberl")));
+        ASSERT_NO_FATAL_FAILURE(Undo());
+        const auto original = m_Scene;
+        m_Scene = loaded(SaveGameSerializer::CaptureSceneState(*original));
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), StateDigest::Compute(*original));
+        EXPECT_EQ(Names::Of(*m_Scene, m_Lift), "Älplerlift");
+        EXPECT_EQ(Names::Of(*m_Scene, m_Piste), "Großer Bär");
+        EXPECT_NE(Names::Revision(*m_Scene), 0u);
+        ASSERT_NO_FATAL_FAILURE(Redo());
+        EXPECT_EQ(Names::Of(*m_Scene, m_Kitchen), "Stüberl");
+        ASSERT_NO_FATAL_FAILURE(Undo());
+        ASSERT_NO_FATAL_FAILURE(Undo());
+        EXPECT_EQ(Names::Of(*m_Scene, m_Piste), "Larch Meadow");
+    }
+
+    TEST(KestrelNamesSave, ADamagedListIsRefused)
+    {
+        const auto& components = GameModuleHost::GetActiveComponents();
+        const auto info = std::ranges::find(components, "KestrelNamesComponent", &GameComponentInfo::Name);
+        ASSERT_NE(info, components.end());
+        const auto reads = [&](KestrelNamesComponent names)
+        {
+            std::vector<u8> bytes;
+            FMemoryWriter writer(bytes);
+            writer.ArIsSaveGame = true;
+            info->SerializeSaveGame(writer, &names);
+            KestrelNamesComponent read;
+            FMemoryReader reader(bytes);
+            reader.ArIsSaveGame = true;
+            info->SerializeSaveGame(reader, &read);
+            return !reader.IsError() && read.Given.Num() == names.Given.Num() && read.Undo.Num() == names.Undo.Num();
+        };
+        KestrelNamesComponent names;
+        names.Given.Add({ 3, "Älpler" });
+        names.Given.Add({ 5, "Bär" });
+        names.Undo.Add({ 3, "", "Älpler", 1, 4 });
+        EXPECT_TRUE(reads(names));
+        auto unordered = names;
+        unordered.Given[1].Record = 3;
+        EXPECT_FALSE(reads(unordered));
+        auto broken = names;
+        broken.Given[0].Name = "\xC3";
+        EXPECT_FALSE(reads(broken));
+        auto empty = names;
+        empty.Given[0].Name = "";
+        EXPECT_FALSE(reads(empty));
+    }
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+    // The panel of a running game: the title takes the keyboard, and nothing else hears it.
+    class KestrelNamesHud : public ::testing::Test
+    {
+      protected:
+        void SetUp() override
+        {
+            ASSERT_TRUE(StartScriptRuntimeOnce());
+            ResetWaterSystems();
+            m_Scene = StartScene();
+            m_Scene->PrepareNewGameWorld({});
+            m_Scene->OnViewportResize(1280, 720);
+            m_Session.emplace(*m_Scene);
+            Input::Update();
+            Input::EndScriptTick();
+            Frames(5);
+            ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, LiftTool::kBuildCommand, FirstDescent::Tow(*m_Scene)));
+            m_Lift = C::Find(*m_Scene)->Records.Last().Id;
+            const auto built = LiftTool::FindBuilt(*m_Scene, m_Lift);
+            ASSERT_TRUE(built);
+            ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, PisteNetwork::kBuildTrail, FirstDescent::Run(*m_Scene, *built)));
+            m_Piste = C::Find(*m_Scene)->Records.Last().Id;
+            ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kPlace, FirstDescent::Restaurant(*m_Scene)));
+            m_Kitchen = C::Find(*m_Scene)->Records.Last().Id;
+            Frames(3);
+        }
+
+        void TearDown() override
+        {
+            if (m_Session)
+                Select(0, 0, 14);
+            m_Session.reset();
+            m_Scene.Reset();
+            SyntheticInput::Reset();
+            Input::DiscardPendingKeyPresses();
+        }
+
+        void Frames(u32 count)
+        {
+            for (u32 i = 0; i < count; ++i)
+                m_Scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+        }
+
+        void Select(u64 record, i32 theme, i32 stage = 4)
+        {
+            ScriptClass checks("Kestrel.UI", "ThemeChecks");
+            MonoMethod* prepare = checks.GetMethod("PrepareVisualStage", 3);
+            ASSERT_NE(prepare, nullptr);
+            void* args[3] = { &record, &theme, &stage };
+            bool threw = false;
+            (void)checks.InvokeMethod(nullptr, prepare, args, &threw);
+            ASSERT_FALSE(threw);
+            Frames(3);
+        }
+
+        void Click(const char* name)
+        {
+            for (const auto state : { UIButtonState::Pressed, UIButtonState::Hovered, UIButtonState::Normal })
+            {
+                m_Scene->FindEntityByName(name).GetComponent<UIButtonComponent>().m_State = state;
+                Frames(1);
+            }
+        }
+
+        // A key as the window reports it, with the letter it types; one frame each.
+        void Tap(KeyCode key, u32 letter = 0)
+        {
+            SyntheticInput::SetKey(key, true);
+            Input::OnKeyAction(key, true);
+            if (letter != 0)
+                Input::OnCharTyped(letter);
+            Input::Update();
+            Frames(1);
+            SyntheticInput::SetKey(key, false);
+            Input::OnKeyAction(key, false);
+            Input::Update();
+            Frames(1);
+        }
+
+        void Type(std::u32string_view text)
+        {
+            for (const char32_t letter : text)
+                Input::OnCharTyped(static_cast<u32>(letter));
+            Frames(1);
+        }
+
+        [[nodiscard]] std::string Title() const
+        {
+            return m_Scene->FindEntityByName("Lift Title").GetComponent<UITextComponent>().m_Text;
+        }
+
+        [[nodiscard]] bool Shown(const char* name) const
+        {
+            return m_Scene->FindEntityByName(name).GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x < 50'000.0f;
+        }
+
+        Ref<Scene> m_Scene;
+        std::optional<SceneSession> m_Session;
+        u64 m_Lift = 0, m_Piste = 0, m_Kitchen = 0;
+    };
+
+    TEST_F(KestrelNamesHud, EveryPanelTakesANameInAllFourLooks)
+    {
+        for (i32 theme = 0; theme < 4; ++theme)
+        {
+            for (const u64 thing : { m_Lift, m_Piste, m_Kitchen })
+            {
+                SCOPED_TRACE(std::format("theme {}, record {}", theme, thing));
+                ASSERT_NO_FATAL_FAILURE(Select(thing, theme));
+                const std::string old = Names::Of(*m_Scene, thing);
+                EXPECT_EQ(Title(), old);
+                ASSERT_TRUE(Shown("Lift Rename"));
+                EXPECT_TRUE(Shown("Lift Rename Icon"));
+
+                Click("Lift Rename");
+                EXPECT_FALSE(Shown("Lift Rename Icon"));
+                EXPECT_EQ(Title(), old) << "the old name stands there until something is typed";
+                Type(U"Bär ");
+                EXPECT_EQ(Title(), "Bär _");
+                Type(U"7");
+                Input::OnKeyAction(Key::Enter, true);
+                Input::OnKeyAction(Key::Enter, false);
+                Frames(1);
+                EXPECT_EQ(Title(), "Bär 7") << "at once";
+                Frames(3);
+                EXPECT_EQ(Names::Of(*m_Scene, thing), "Bär 7");
+                EXPECT_EQ(Title(), "Bär 7");
+
+                // Nothing typed, and only spaces: the old name.
+                for (const std::u32string_view typed : { std::u32string_view{}, std::u32string_view(U"   ") })
+                {
+                    Click("Lift Rename");
+                    Type(typed);
+                    Tap(Key::Enter);
+                    Frames(2);
+                    EXPECT_EQ(Names::Of(*m_Scene, thing), "Bär 7");
+                }
+
+                Click("Undo Button");
+                Frames(3);
+                EXPECT_EQ(Names::Of(*m_Scene, thing), old);
+                EXPECT_EQ(Title(), old);
+            }
+        }
+    }
+
+    TEST_F(KestrelNamesHud, NoShortcutReactsWhileANameIsTyped)
+    {
+        ASSERT_NO_FATAL_FAILURE(Select(m_Lift, 0));
+        const u32 speed = Clock::Ensure(*m_Scene).Pacing.Speed;
+        const auto digest = StateDigest::Compute(*m_Scene);
+        const auto camera = m_Scene->GetPrimaryCameraEntity().GetComponent<TransformComponent>().Translation;
+        Click("Lift Rename");
+        Tap(Key::D1, '1');
+        Tap(Key::T, 't');
+        Tap(Key::L, 'l');
+        Tap(Key::N, 'n');
+        Tap(Key::W, 'w');
+        Tap(Key::Space, ' ');
+        Tap(Key::Minus, '-');
+        Tap(Key::Equal, '=');
+        EXPECT_EQ(Title(), "1tlnw -=_");
+        EXPECT_EQ(Clock::Ensure(*m_Scene).Pacing.Speed, speed);
+        EXPECT_FALSE(Shown("Build Readout")) << "no build tool";
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), digest);
+        EXPECT_EQ(m_Scene->GetPrimaryCameraEntity().GetComponent<TransformComponent>().Translation, camera);
+
+        // Esc keeps the old name and the panel, and the pause menu does not hear it either.
+        Input::OnKeyAction(Key::Escape, true);
+        Input::OnKeyAction(Key::Escape, false);
+        Input::Update();
+        Frames(1);
+        EXPECT_FALSE(Input::TakeUnconsumedTickPress(Key::Escape));
+        Frames(3);
+        EXPECT_EQ(Title(), std::format("Lift #{}", m_Lift));
+        EXPECT_TRUE(Shown("Lift Panel"));
+        EXPECT_EQ(Names::Revision(*m_Scene), 0u);
+
+        // Afterwards the keys are the game's again: Space changes the speed.
+        Tap(Key::Space, ' ');
+        Frames(3);
+        EXPECT_NE(Clock::Ensure(*m_Scene).Pacing.Speed, speed);
+        Tap(Key::Escape);
+        Frames(2);
+        EXPECT_FALSE(Shown("Lift Panel"));
+    }
+
+    TEST_F(KestrelNamesHud, BackspaceTakesTheOldNameUp)
+    {
+        ASSERT_NO_FATAL_FAILURE(Select(m_Kitchen, 0));
+        const std::string old = Names::Of(*m_Scene, m_Kitchen);
+        Click("Lift Rename");
+        Tap(Key::Backspace);
+        EXPECT_EQ(Title(), old.substr(0, old.size() - 1) + "_");
+        Type(U"X");
+        Tap(Key::Enter);
+        Frames(3);
+        EXPECT_EQ(Names::Of(*m_Scene, m_Kitchen), old.substr(0, old.size() - 1) + "X");
+    }
+#endif
+} // namespace Kestrel::Tests

@@ -21,7 +21,7 @@ namespace Kestrel.UI
         // The problems of the last look: one that is still there has been told, however far the clock jumped.
         private HashSet<(ProblemLevel, uint, ulong)> m_Standing = new HashSet<(ProblemLevel, uint, ulong)>(), m_Looked = new HashSet<(ProblemLevel, uint, ulong)>();
         private readonly Dictionary<uint, int> m_LastOf = new Dictionary<uint, int>(); // a daily entry's ID by its cause
-        private readonly HashSet<ulong> m_Buildings = new HashSet<ulong>();
+        private readonly Dictionary<ulong, string> m_Buildings = new Dictionary<ulong, string>(); // with the name it had at the last look
         private readonly HashSet<int> m_Seen = new HashSet<int>();
         private string m_SpeedRefusal, m_AdvanceRefusal;
         private ulong m_Now;
@@ -59,8 +59,14 @@ namespace Kestrel.UI
             int appeared = 0;
             foreach (IBuildingView building in view.Buildings ?? Array.Empty<IBuildingView>())
             {
-                if (!m_Buildings.Add(building.Id))
+                if (m_Buildings.TryGetValue(building.Id, out string known))
+                {
+                    if (known != building.Name)
+                        Renamed(building.Id, known, building.Name);
+                    m_Buildings[building.Id] = building.Name;
                     continue;
+                }
+                m_Buildings.Add(building.Id, building.Name);
                 added = building;
                 ++appeared;
             }
@@ -114,7 +120,7 @@ namespace Kestrel.UI
                         forecast.Length > 0 ? $"{problem.What}. {forecast}" : problem.What,
                         // A click goes to the one it is about, which need not be the first of its row.
                         which == 0 || which == problem.Building ? problem.Lift : -1, which != 0 ? which : problem.Building, passes: forecast.Length > 0, others: others,
-                        topic: MessageText.TopicOf(problem, view), more: problem.Advice.Length > 0 ? $"{problem.Why}\n{problem.Advice}" : problem.Why);
+                        named: problem.Things, topic: MessageText.TopicOf(problem, view), more: problem.Advice.Length > 0 ? $"{problem.Why}\n{problem.Advice}" : problem.Why);
                 }
             }
             if (ForgottenThings.InSeason(view, problems) is (string text, ulong forgotten) && Raise(ProblemLevel.Note, ForgottenThings.Cause, 0, false, view.Now) && !loading)
@@ -141,6 +147,19 @@ namespace Kestrel.UI
             return !quiet;
         }
 
+        // The messages about a thing call it what it is called now.
+        private void Renamed(ulong building, string from, string to)
+        {
+            for (int i = 0; i < m_All.Count; ++i)
+            {
+                bool names = m_All[i].SubjectBuilding == building;
+                foreach (ulong thing in m_All[i].Named)
+                    names |= thing == building;
+                if (names)
+                    m_All[i] = m_All[i].Renamed(from, to);
+            }
+        }
+
         // The only building of a loaded game was built at its own time.
         private static bool IsNew(IResortStateView view, IBuildingView building)
         {
@@ -158,9 +177,9 @@ namespace Kestrel.UI
         }
 
         public void Add(ResortDate when, NotificationKind kind, string text, int lift = -1, ulong building = 0, bool passes = false,
-                        MessageTopic topic = MessageTopic.Lift, string more = null, IReadOnlyList<ulong> others = null)
+                        MessageTopic topic = MessageTopic.Lift, string more = null, IReadOnlyList<ulong> others = null, IReadOnlyList<ulong> named = null)
         {
-            m_All.Add(new ResortNotification(m_NextId++, kind, text, when, lift, building, topic, more) { Passes = passes, Others = others ?? Array.Empty<ulong>() });
+            m_All.Add(new ResortNotification(m_NextId++, kind, text, when, lift, building, topic, more) { Passes = passes, Others = others ?? Array.Empty<ulong>(), Named = named ?? Array.Empty<ulong>() });
             if (m_All.Count > Kept)
                 m_All.RemoveRange(0, m_All.Count - Kept);
         }

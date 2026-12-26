@@ -75,6 +75,9 @@ olo_add_game_module(Kestrel
         Kestrel/Lifts/KestrelLifts.cpp
         Kestrel/Lifts/KestrelLifts.h
         Kestrel/Lifts/KestrelLiftsComponent.h
+        Kestrel/Names/KestrelNames.cpp
+        Kestrel/Names/KestrelNames.h
+        Kestrel/Names/KestrelNamesComponent.h
         Kestrel/Network/KestrelPisteGeometry.cpp
         Kestrel/Network/KestrelPisteNetwork.cpp
         Kestrel/Network/KestrelPisteNetwork.h
@@ -225,6 +228,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelGuestFlowTest.cpp
         Tests/KestrelGuestFlowTestSupport.h
         Tests/KestrelGoalsTest.cpp
+        Tests/KestrelNamesTest.cpp
         Tests/KestrelGuestFlowCostTest.cpp
         Tests/KestrelGuestFlowVisualEvidenceTest.cpp
         Tests/LiftBoardingTest.cpp

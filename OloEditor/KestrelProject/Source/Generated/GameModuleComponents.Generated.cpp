@@ -38,6 +38,7 @@
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Lifts/KestrelLiftsComponent.h"
+#include "Kestrel/Names/KestrelNamesComponent.h"
 #include "Kestrel/Network/KestrelPisteNetworkComponent.h"
 #include "Kestrel/Patrol/KestrelPatrolComponent.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
@@ -118,6 +119,14 @@ namespace OloEngine
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelLiftsComponent>(Entity, ::Kestrel::KestrelLiftsComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelNamesComponent>(Entity, ::Kestrel::KestrelNamesComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelNamesComponent>(Entity, ::Kestrel::KestrelNamesComponent&)
     {
     }
     template<>
@@ -470,6 +479,25 @@ namespace OloEngine
             if (auto node = entity["KestrelLiftsComponent"]; node)
             {
                 deserializedEntity.AddComponent<::Kestrel::KestrelLiftsComponent>();
+            }
+        }
+
+        // ── KestrelNamesComponent ──
+
+        void SerializeYaml_KestrelNamesComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelNamesComponent>())
+                return;
+            out << YAML::Key << "KestrelNamesComponent";
+            out << YAML::BeginMap; // KestrelNamesComponent
+            out << YAML::EndMap; // KestrelNamesComponent
+        }
+
+        void DeserializeYaml_KestrelNamesComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelNamesComponent"]; node)
+            {
+                deserializedEntity.AddComponent<::Kestrel::KestrelNamesComponent>();
             }
         }
 
@@ -1252,6 +1280,13 @@ namespace OloEngine
             info.ManagedNamespace = "Kestrel";
             info.SerializeYaml = &SerializeYaml_KestrelLiftsComponent;
             info.DeserializeYaml = &DeserializeYaml_KestrelLiftsComponent;
+            registry.AddComponent(std::move(info));
+        }
+        {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelNamesComponent>("KestrelNamesComponent", "Kestrel Names");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelNamesComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelNamesComponent;
             registry.AddComponent(std::move(info));
         }
         {

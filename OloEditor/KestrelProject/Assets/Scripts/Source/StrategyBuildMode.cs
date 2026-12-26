@@ -85,7 +85,7 @@ namespace Kestrel
         private bool m_NameInputAtStart;
         // The HUD may poll either side of our update. Keep ownership on
         // the closing tick even after Enter or Escape clears the field.
-        internal bool NamingOwnsTick(int tick) => AmountField.HasKeyboard || (UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming : m_Trail.WantsKeyboard);
+        internal bool NamingOwnsTick(int tick) => HudKeyboard.IsTaken || (UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming : m_Trail.WantsKeyboard);
         internal ulong TrailRating => m_Trail.Rating;
         internal bool DrawingTrail => m_Trail.Active;
         /// <summary>The numbers of the piste being drawn and what is wrong with it, for the card on the map, and the
@@ -450,12 +450,20 @@ namespace Kestrel
             if (m_Request.IsPending)
                 return;
             ulong selected = IsToolActive ? 0 : m_Hud?.SelectedBuildingId ?? 0;
-            Track(ConstructionCommands.Undo(selected), "Construction undone", selected);
+            // A name given since the last thing was built is the newer step.
+            if (InternalCalls.Names_GetUndo(selected) is ulong renamed && renamed != 0)
+                Track(GivenNames.Undo(renamed), "Old name restored", renamed);
+            else
+                Track(ConstructionCommands.Undo(selected), "Construction undone", selected);
         }
 
         internal void RedoStep()
         {
-            if (!m_Request.IsPending)
+            if (m_Request.IsPending)
+                return;
+            if (InternalCalls.Names_GetRedo() is ulong renamed && renamed != 0)
+                Track(GivenNames.Redo(renamed), "New name restored", renamed);
+            else
                 Track(ConstructionCommands.Redo(), "Construction redone at current price");
         }
 
@@ -474,7 +482,7 @@ namespace Kestrel
             RefreshBuildingsWhenContentChanges(dt);
             m_Construction.Refresh(m_Catalog);
             ToolActiveBeforeInput = IsToolActive;
-            m_NameInputAtStart = m_Trail.WantsKeyboard || AmountField.HasKeyboard;
+            m_NameInputAtStart = m_Trail.WantsKeyboard || HudKeyboard.IsTaken;
             // An Escape a tool or the piste name field takes is not the pause menu's (#1759).
             if ((ToolActiveBeforeInput || m_NameInputAtStart) && Input.IsKeyJustPressed(KeyCode.Escape))
                 Input.ConsumeKeyPress(KeyCode.Escape);

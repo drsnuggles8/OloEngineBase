@@ -42,6 +42,10 @@ namespace Kestrel
 	{
 	}
 
+	public partial class KestrelNamesComponent : OloEngine.Component
+	{
+	}
+
 	public partial class KestrelPatrolComponent : OloEngine.Component
 	{
 		public bool AutomaticCrew => InternalCalls.KestrelPatrolComponent_GetAutomaticCrew(Entity.ID);

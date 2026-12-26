@@ -2284,6 +2284,7 @@ namespace Kestrel::Tests
         // v16 gives construction 9 its level pads (#2157).
         // v17 adds each run's snow to snowpack 4 (#2169).
         // v19 adds goals 1 (#2285); v18 is #2209's.
+        // v25 adds names 1 (#2286); 20 to 24 are other branches'.
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 9 },
@@ -2293,6 +2294,7 @@ namespace Kestrel::Tests
             { "KestrelGuestsComponent", 2 },
             { "KestrelLedgerComponent", 4 },
             { "KestrelLiftsComponent", 3 },
+            { "KestrelNamesComponent", 1 },
             { "KestrelPatrolComponent", 1 },
             { "KestrelPisteNetworkComponent", 2 },
             { "KestrelProbeComponent", 2 },
@@ -2304,7 +2306,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 4 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 19u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 25u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

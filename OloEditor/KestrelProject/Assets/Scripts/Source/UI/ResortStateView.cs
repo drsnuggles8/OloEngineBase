@@ -354,6 +354,15 @@ namespace Kestrel.UI
         /// <summary>The other placed things that began with it: one row, and each click goes to the next of them.</summary>
         internal IReadOnlyList<ulong> Others { get; set; } = Array.Empty<ulong>();
         private int m_Visited;
+        /// <summary>Every placed thing its words name.</summary>
+        internal IReadOnlyList<ulong> Named { get; set; } = Array.Empty<ulong>();
+
+        /// <summary>The same message after one of the things it names was given another name (#2286).</summary>
+        internal ResortNotification Renamed(string from, string to) =>
+            new ResortNotification(Id, Kind, MessageText.Renamed(Text, from, to), When, SubjectLiftId, SubjectBuilding, Topic, MessageText.Renamed(More, from, to))
+            {
+                Passes = Passes, Others = Others, Named = Named, m_Visited = m_Visited
+            };
 
         /// <summary>Where this click goes: to the subject, then to each of <see cref="Others"/>.</summary>
         /// <param name="last">Nothing is left to show: the row can go.</param>

@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Signs/SignEdits.h"
@@ -400,7 +401,7 @@ namespace Kestrel::Signs
                     // when another is removed.
                     run.Number = byKey ? static_cast<u32>(key) : rank;
                     run.Colour = StyleOf(m_Content, piste.Advertised.ToView());
-                    run.Name = piste.Name.IsEmpty() ? std::format("Run {}", key) : piste.Name.ToStdString();
+                    run.Name = Names::Of(m_Scene, piste);
                     for (const Net::Id segment : piste.Segments)
                     {
                         const auto it = m_Plan.Ways.find(segment);
@@ -679,7 +680,8 @@ namespace Kestrel::Signs
                         board.To = Board::Leads::Lift;
                         board.Target = lift->Segment;
                         // As its panel and its station name it.
-                        board.Text = FString(segment.ConstructionObject ? std::format("Lift #{}", segment.ConstructionObject) : std::format("Lift {}", lift->Segment));
+                        const std::string name = Names::Of(m_Scene, segment.ConstructionObject);
+                        board.Text = FString(!name.empty() ? name : std::format("Lift {}", lift->Segment));
                         add(std::move(board), lift->First ? HeadingFrom(m_Plan.Ways.at(lift->First), centre) : Unit(centre - post).value_or(approach));
                     }
                     for (const auto kinds : { std::span<const std::string_view>(kFood), std::span<const std::string_view>(kWayOut) })
@@ -691,7 +693,7 @@ namespace Kestrel::Signs
                         Board board;
                         board.To = Board::Leads::Building;
                         board.Target = building->Id;
-                        board.Text = FString(std::string(definition->GetString("Name").value_or(definition->Id.ToView())));
+                        board.Text = FString(Names::Of(m_Scene, *building));
                         add(std::move(board), Unit(glm::dvec2(building->Center.x, building->Center.z) - post).value_or(approach));
                     }
                     if (!sign.Boards.IsEmpty())
@@ -948,6 +950,7 @@ namespace Kestrel::Signs
         hash.WriteU64(Snow::RunCoverKey(scene));
         hash.WriteU64(site ? Construction::ReadHeightFingerprint(scene, *site) : 0);
         hash.WriteU64(EditRevision(scene));
+        hash.WriteU64(Names::Revision(scene));
         const auto content = Content::ForScene(scene);
         hash.WriteU64(content ? content->GetFingerprint().Value : 0);
         return hash.Finish();
