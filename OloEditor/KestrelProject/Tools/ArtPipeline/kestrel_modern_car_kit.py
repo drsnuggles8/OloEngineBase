@@ -1,7 +1,7 @@
 """What cars after 1965 have that those of the 1950s have not (#2353): lamps as panes of the body, bumpers of plastic, wheel trims, belts and head rests.
 
-The body itself is kestrel_shell's and kestrel_vehicle_kit's. Importing this module adds four materials without maps, so they cost no texture memory, and their tokens for
-`BodyShell.seed`, `Leg` and the small faces: "plastic", "lampred", "lampamber", "alloy".
+The body itself is kestrel_shell's and kestrel_vehicle_kit's. Importing this module adds five materials without maps, so they cost no texture memory, and their tokens for
+`BodyShell.seed`, `Leg` and the small faces: "plastic", "lampred", "lampamber", "alloy", "darkglass".
 """
 
 from __future__ import annotations
