@@ -43,7 +43,7 @@ AssetSpec:
       Size: [5.14, 12.45, 3.95]
       Footprint: [-0.7, -0.7, 0.7, 0.7]
       CloseUps:
-        - [7, 2.2, -9, 0, 6.2, 0, 62]
+        - [5.74, 2.92, -7.38, 0, 6.2, 0, 62]
         - [3.6, 12.4, -4.6, 0.4, 10.6, 0, 46]
       Notes:
         Good: >-
@@ -55,7 +55,7 @@ AssetSpec:
       Size: [5.14, 12.45, 3.95]
       Footprint: [-1.95, -1.8, 1.95, 1.8]
       CloseUps:
-        - [7, 2.2, -9, 0, 6.2, 0, 62]
+        - [5.74, 2.92, -7.38, 0, 6.2, 0, 62]
       Notes:
         Good: >-
           Snow on beam and gratings and round the foot.
