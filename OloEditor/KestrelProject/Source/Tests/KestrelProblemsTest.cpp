@@ -725,15 +725,18 @@ namespace Kestrel::Tests
     {
         Scene& scene = *m_Scene;
         ASSERT_NO_FATAL_FAILURE(StartWorld(scene, FirstDescent::kParcel));
-        const u64 first = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 50.0f), second = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 100.0f);
+        const u64 first = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 50.0f), second = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 100.0f), third = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 250.0f);
         const auto base = FirstDescent::kBase;
         ApplyNow(scene, N::kEditNode, N::Node{ 10, base, N::NodeKind::LiftStation, first });
         ApplyNow(scene, N::kEditNode, N::Node{ 11, { base.X, base.Z - 60'000 }, N::NodeKind::LiftStation, first });
         ApplyNow(scene, N::kEditNode, N::Node{ 30, { base.X + 3'000, base.Z }, N::NodeKind::LiftStation, second });
         ApplyNow(scene, N::kEditNode, N::Node{ 31, { base.X + 3'000, base.Z - 60'000 }, N::NodeKind::LiftStation, second });
+        ApplyNow(scene, N::kEditNode, N::Node{ 50, { base.X - 3'000, base.Z }, N::NodeKind::LiftStation, third });
+        ApplyNow(scene, N::kEditNode, N::Node{ 51, { base.X - 3'000, base.Z - 60'000 }, N::NodeKind::LiftStation, third });
         ApplyNow(scene, N::kEditLift, N::Link{ 101, 10, 11, 300, 200, first });
         ApplyNow(scene, N::kEditLift, N::Link{ 102, 30, 31, 300, 200, second });
-        for (const u64 lift : { first, second })
+        ApplyNow(scene, N::kEditLift, N::Link{ 103, 50, 51, 300, 200, third });
+        for (const u64 lift : { first, second, third })
             ApplyNow(scene, C::kTest, C::ObjectCommand{ lift });
         RunUntil(scene, At(9));
         const auto piste = [&](f32 x, N::Id id, N::Id from, N::Id to)
@@ -743,7 +746,7 @@ namespace Kestrel::Tests
             ApplyNow(scene, C::kOpen, C::ObjectCommand{ record });
             return record;
         };
-        for (const u64 lift : { first, second })
+        for (const u64 lift : { first, second, third })
             ApplyNow(scene, C::kOpen, C::ObjectCommand{ lift });
         const u64 run = piste(125.0f, 201, 11, 30), back = piste(150.0f, 202, 31, 10);
         const auto operate = [&](N::Id line, u64 record)
@@ -802,6 +805,18 @@ namespace Kestrel::Tests
         sweep(0);
         for (const u64 thing : { run, back, direct, across, home })
             expect(thing, Cause::WayHeld, "");
+
+        // The third lift stands still. Its piste is cut off with it, until a round over the two that run takes it in.
+        ApplyNow(scene, C::kClose, C::ObjectCommand{ across });
+        const u64 own = piste(275.0f, 206, 51, 50);
+        RunUntil(scene, At(9, 2)); // the patrol takes note of it
+        sweep(0);
+        expect(own, Cause::LiftStopped, "Its lift does not run.");
+        (void)piste(300.0f, 207, 31, 51);
+        (void)piste(325.0f, 208, 50, 10);
+        RunUntil(scene, At(9, 3));
+        sweep(0);
+        expect(own, Cause::LiftStopped, "");
     }
 
     // Without snow and out of reach it says both: snow alone brings nobody there.
