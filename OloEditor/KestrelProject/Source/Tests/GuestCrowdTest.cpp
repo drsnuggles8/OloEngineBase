@@ -1903,7 +1903,7 @@ namespace Kestrel::Tests
                 world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 0, 1'000.0 };
                 const glm::vec3 right = start(4);
                 const glm::vec3 left = start(6);
-                EXPECT_NEAR(glm::distance(right, left), 0.56f, 0.03f);
+                EXPECT_NEAR(glm::distance(right, left), 0.92f, 0.03f);
                 const auto own = line.Stations[1].PointAt(LiftBoarding::ClearPlace(line.Top, 2, 1), line.Yaw);
                 EXPECT_LT(glm::distance(right, own), 0.05f) << "where the lift's way out left it";
 
@@ -1920,13 +1920,13 @@ namespace Kestrel::Tests
                 guests.Present[1].Recent = { 9, 0 };
                 world.Cableways.Seats.clear();
                 GC::RecallSeats(guests, 1'000, world);
-                EXPECT_NEAR(glm::distance(start(4), start(6)), 0.56f, 0.03f);
+                EXPECT_NEAR(glm::distance(start(4), start(6)), 0.92f, 0.03f);
                 EXPECT_FALSE(world.Cableways.Seats.contains(Lifts::kGuestRiderBit | 5)) << "it came off no lift just now";
                 // A seat from an earlier ride on the same lift says nothing about this one.
                 world.Cableways.Seats.clear();
                 world.Cableways.Seats[Lifts::kGuestRiderBit | 6] = { 9, 1, 800.0 };
                 GC::RecallSeats(guests, 1'000, world);
-                EXPECT_NEAR(glm::distance(start(4), start(6)), 0.56f, 0.03f);
+                EXPECT_NEAR(glm::distance(start(4), start(6)), 0.92f, 0.03f);
                 EXPECT_NEAR(world.Cableways.Seats.at(Lifts::kGuestRiderBit | 6).Delivery, 1'000.0, 1e-6) << "it got one of this ride";
                 // One seat is known: the other gets the one that is left.
                 world.Cableways.Seats.clear();

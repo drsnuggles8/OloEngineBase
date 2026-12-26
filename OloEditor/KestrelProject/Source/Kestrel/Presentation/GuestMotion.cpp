@@ -67,6 +67,8 @@ namespace Kestrel::GuestMotion
             "RestOnBack",
             "StepBackIn",
             "SideStep",
+            "AttendantHelp",
+            "AttendantBar",
             "OnSled",
             "Sled",
             "Walk",
