@@ -146,6 +146,8 @@
 //                function (Terrain, Foliage, Water) write a literal 0.0 lane,
 //                whose slot field reads as 0, and gating every read on the kind
 //                is what stops that being mistaken for "profile 0".
+//   bits 7..10 - WHAT A WET SURFACE SOAKS UP (issue #2266), for every kind:
+//                include/WetShine.glsl encodes and decodes it. 0 = sealed.
 // AVERAGE-SAFETY (issue #996). The lane is a bitfield, so it must never be
 // averaged. In the resolved-MSAA deferred mode (MSAA > 1 with per-sample
 // lighting off) `GBuffer::Resolve()` average-blits every colour attachment and

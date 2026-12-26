@@ -27,6 +27,8 @@
 #ifndef ATMOSPHERE_SHADING_GLSL
 #define ATMOSPHERE_SHADING_GLSL
 
+#include "WetShine.glsl"
+
 // Cascade indices into the arrays below (and into the z-stacked volume at
 // TEX_VOLUMETRIC_SHADOW). Mirrors AtmosphereShadingUBO::kVsmCascades == 2.
 #define VSM_CASCADE_CLOUD 0
@@ -133,7 +135,8 @@ float atmosphereSunVisibility(vec3 worldPos)
 // Surface wetness response: darker, glossier up-facing surfaces while the
 // weather director's wetness signal is high (rain-soaked look). Vertical
 // surfaces shed water — the effect scales with how up-facing the normal is.
-void atmosphereApplyWetness(inout vec3 albedo, inout float roughness, vec3 worldNormal)
+// `shine` is how much of the gloss this surface can take: include/WetShine.glsl.
+void atmosphereApplyWetness(inout vec3 albedo, inout float roughness, vec3 worldNormal, float shine)
 {
     float wetness = clamp(u_AtmoParams0.x, 0.0, 1.0);
     if (wetness <= 1.0e-3)
@@ -141,7 +144,7 @@ void atmosphereApplyWetness(inout vec3 albedo, inout float roughness, vec3 world
     float upFacing = clamp(worldNormal.y, 0.0, 1.0);
     float w = wetness * mix(0.25, 1.0, upFacing);
     albedo *= mix(1.0, 0.72, w);
-    roughness = mix(roughness, 0.08, w * 0.85);
+    roughness = mix(roughness, 0.08, w * 0.85 * clamp(shine, 0.0, 1.0));
 }
 
 #endif // ATMOSPHERE_SHADING_GLSL

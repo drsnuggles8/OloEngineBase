@@ -1131,6 +1131,7 @@ add_executable(OloEngine-Tests
 		# #1565: the brush and snow-clipmap lanes the terrain colour programs now
 		# take as flat varyings, each A/B'd on Forward, Forward+ and Deferred.
 		Rendering/PropertyTests/TerrainColourConstantsEvidenceTest.cpp
+		Rendering/PropertyTests/WetGroundEvidenceTest.cpp
 		Rendering/PropertyTests/AssetPreviewRendererTest.cpp
 		Rendering/PropertyTests/MaterialAssetRoundTripTest.cpp
 		Rendering/PropertyTests/RendererAttachedTest.cpp

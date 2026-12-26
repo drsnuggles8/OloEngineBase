@@ -566,7 +566,7 @@ void main()
     // Weather response (issue #633): rain-wet surfaces darken and gloss up
     // before any lighting reads albedo/roughness.
     float snowRoughness = roughness; // what decides the glints, before the rain
-    atmosphereApplyWetness(albedo, roughness, N);
+    atmosphereApplyWetness(albedo, roughness, N, oloWetShineUnderSnow(OLO_WET_SHINE_SEALED, snowWeight));
 
     // THE VARIANCE FILTER (issue #1243). HERE, and the position is load-bearing
     // in both directions: AFTER the normal map and the detail band, because the

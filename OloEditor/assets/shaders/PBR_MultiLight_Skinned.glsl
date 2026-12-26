@@ -512,7 +512,7 @@ void main()
     // PBR_MultiLight.glsl: wetness before any lighting reads
     // albedo/roughness; cloud shadow applied per directional light below.
     float snowRoughness = roughness; // what decides the glints, before the rain
-    atmosphereApplyWetness(albedo, roughness, N);
+    atmosphereApplyWetness(albedo, roughness, N, oloWetShineUnderSnow(OLO_WET_SHINE_SEALED, snowWeight));
 
     // THE VARIANCE FILTER (issue #1243). HERE, and the position is load-bearing
     // in both directions: AFTER the normal map and the detail band, because the

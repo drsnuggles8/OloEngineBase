@@ -309,6 +309,7 @@ layout(location = 5) out vec4 o_GBufferBakedGI;
 
 // The G-Buffer normal encoder, shared by every writer (issue #1874).
 #include "include/GBufferNormalEncode.glsl"
+#include "include/WetShine.glsl"
 
 void main()
 {
@@ -447,7 +448,8 @@ void main()
 
     o_GBufferAlbedo   = vec4(albedo, metallic);
     o_GBufferNormal   = vec4(octEncodeGB(N), roughness, ao);
-    o_GBufferEmissive = vec4(emissive, oloEncodeGBufferPbrFlagsEx(u_MaterialKind, u_SkinProfileSlot)); // flag-lane layout: see oloEncodeGBufferPbrFlagsEx (#975, #1231)
+    o_GBufferEmissive = vec4(emissive, oloEncodeGBufferPbrFlagsEx(u_MaterialKind, u_SkinProfileSlot) +
+                                       oloEncodeGBufferWetShine(oloWetShineUnderSnow(OLO_WET_SHINE_SEALED, snowWeight))); // flag-lane layout: see oloEncodeGBufferPbrFlagsEx (#975, #1231)
     // .a: the material profile (#1256) is the snow weight (issue #1451).
     o_GBufferVelocity = vec4(velocity, 1.0, snowWeight);
     o_GBufferEntityID = instances[v_InstanceIndex].EntityID;
