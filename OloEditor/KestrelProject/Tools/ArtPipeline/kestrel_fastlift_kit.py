@@ -1,6 +1,6 @@
 """The fast chairlift for four of about 1981 (#2353): chair with bar and hood, tower, and the coupling station with its rail, tyres and chain.
 
-All measures are fast_quad_numbers.py's; how the real thing works and where that is shown: docs/content/reference/fast-chairlift-1981.md. The design is our
+All measures are fast_quad_numbers.py's; how the real thing works and where that is shown: OloEditor/KestrelProject/docs/content/reference/fast-chairlift-1981.md. The design is our
 own: seats, hood, colours and lettering follow no maker (D-009). Frames: Assets/Models/Lifts/README.md. A station is built with its line towards +Z.
 """
 
