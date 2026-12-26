@@ -159,7 +159,12 @@ namespace Kestrel::Tests
             for (f32 at = 0.0f; at <= valley.Path.Length(); at += 0.2f)
                 covers(0, { valley.Path.At(at).At.x, valley.Path.At(at).At.z }, 0.3f, "the way in");
             for (f32 at = 0.0f; at <= summit.Path.Length(); at += 0.2f)
-                covers(1, { summit.Path.At(at).At.x, summit.Path.At(at).At.z }, 0.3f, "the way out");
+            {
+                // Until they turn aside they are on the lift's own track, where they were towed (its corridor).
+                const auto place = summit.Path.At(at).At;
+                if (summit.Type != LB::Kind::RopeTow || place.x > 1.7f)
+                    covers(1, { place.x, place.z }, 0.3f, "the way out");
+            }
             covers(1, { summit.Clear.x, summit.Clear.z }, 1.0f, "where that ends");
             // At the fastest rope the type may have, a rider is on its carrier this far past the mark.
             LB::Valley fast = valley;
@@ -889,18 +894,22 @@ namespace Kestrel::Tests
         auto tow = Machine(LB::Kind::RopeTow, 1);
         tow.RopeSpeedMm = 2'500;
         const auto summit = LB::PlanSummit(tow, 0.9f);
-        constexpr f32 wheel = 0.99f, cord = -0.80f, tips = 1.1f, tails = -0.85f; // build_rope_tow.py; the skis from the boots
+        EXPECT_LT(summit.Release, *summit.Notice - 1.9f) << "1 m cannot be seen (#2284)";
+        constexpr f32 wheel = 0.99f, tips = 1.1f, tails = -0.85f;       // build_rope_tow.py; the skis from the boots
+        constexpr glm::vec2 cord(1.72f, -0.80f), board(1.625f, 2.375f); // the cord's outer post; the notice from side to side
         for (f32 since = 0.0f; since < summit.ExitSeconds() + 1.0f; since += 0.02f)
         {
             const auto place = LB::Leaving(summit, 1, 0, since).Place;
             for (f32 along = tails; along <= tips; along += 0.05f)
             {
                 const glm::vec2 ski(place.At.x + along * std::sin(place.Yaw), place.At.z + along * std::cos(place.Yaw));
-                ASSERT_GT(glm::length(ski), wheel + 0.5f) << since << " s after letting go";
-                ASSERT_LT(ski.y, cord - 0.35f) << since << " s after letting go, at x " << ski.x;
+                ASSERT_GT(glm::length(ski), wheel + 1.5f) << since << " s after letting go";
+                ASSERT_TRUE(ski.y < cord.y - 0.35f || ski.x > cord.x + 0.35f) << "in the cord " << since << " s after letting go, at x " << ski.x;
+                // The notice's post stands in the snow in the middle of its board.
+                ASSERT_GT(glm::distance(ski, glm::vec2(0.5f * (board.x + board.y), *summit.Notice)), 0.3f) << "a ski at the notice's post";
             }
-            // The board hangs at the height of the head, beside the track.
-            EXPECT_GT(glm::distance(glm::vec2(place.At.x, place.At.z), glm::vec2(1.61f, *summit.Notice)), 0.33f) << "a shoulder in the notice";
+            // The board hangs at the height of the head.
+            EXPECT_GT(glm::distance(glm::vec2(place.At.x, place.At.z), glm::vec2(std::clamp(place.At.x, board.x, board.y), *summit.Notice)), 0.4f) << "a shoulder in the notice";
         }
     }
 

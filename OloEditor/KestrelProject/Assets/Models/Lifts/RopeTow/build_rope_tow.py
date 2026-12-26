@@ -24,7 +24,7 @@ UPHILL, RETURN = 1.12, 2.37  # where the ropes rest on a post
 HUB = 1.0  # at a station both ropes and the wheel lie at this height
 RADIUS = HALF  # to the middle of the rope in its groove
 GUIDE = 1.35  # the guide wheels stand this far before the axle: up to there both ropes run level
-STOP, NOTICE = -0.80, -2.45  # the return's stop cord and its notice: riders let go before the notice, at z = -3.55, and leave to +x round its post
+STOP, NOTICE = -0.80, -2.45  # the return's stop cord and its notice: riders let go two metres before the notice, at z = -4.55, and leave to +x in front of it
 WOOD, OLD, HEWN = kit.GREY[0], kit.GREY[1], kit.HEWN
 BARK = "TrimTimber:brown0"
 
