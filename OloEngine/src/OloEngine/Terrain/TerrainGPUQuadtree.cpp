@@ -121,29 +121,7 @@ namespace OloEngine
                 }
             }
 
-            TArray<u32> indices;
-            indices.Reserve(static_cast<sizet>(K) * K * 6);
-            for (u32 z = 0; z < K; ++z)
-            {
-                for (u32 x = 0; x < K; ++x)
-                {
-                    const u32 topLeft = z * vertsPerSide + x;
-                    const u32 topRight = topLeft + 1;
-                    const u32 bottomLeft = (z + 1) * vertsPerSide + x;
-                    const u32 bottomRight = bottomLeft + 1;
-
-                    // Same winding as TerrainChunk::BuildGeometry — the tess_eval
-                    // stage declares `ccw`, so a flipped patch here would be
-                    // back-face culled and the terrain would vanish.
-                    indices.Add(topLeft);
-                    indices.Add(bottomLeft);
-                    indices.Add(topRight);
-
-                    indices.Add(topRight);
-                    indices.Add(bottomLeft);
-                    indices.Add(bottomRight);
-                }
-            }
+            TArray<u32> indices = TerrainGPUQuadtree::PatchIndices();
 
             s_PatchMesh = VertexArray::Create();
             auto vbo = VertexBuffer::Create(vertices.GetData(), static_cast<u32>(vertices.Num() * sizeof(TerrainVertex)));
@@ -190,6 +168,37 @@ namespace OloEngine
     u32 TerrainGPUQuadtree::PackNode(u32 level, u32 nx, u32 ny)
     {
         return (level << 28u) | ((ny & 0x3FFFu) << 14u) | (nx & 0x3FFFu);
+    }
+
+    TArray<u32> TerrainGPUQuadtree::PatchIndices()
+    {
+        constexpr u32 K = kPatchGridResolution;
+        constexpr u32 vertsPerSide = K + 1;
+
+        TArray<u32> indices;
+        indices.Reserve(static_cast<sizet>(K) * K * 6);
+        for (u32 z = 0; z < K; ++z)
+        {
+            for (u32 x = 0; x < K; ++x)
+            {
+                const u32 topLeft = z * vertsPerSide + x;
+                const u32 topRight = topLeft + 1;
+                const u32 bottomLeft = (z + 1) * vertsPerSide + x;
+                const u32 bottomRight = bottomLeft + 1;
+
+                // Same winding as TerrainChunk::BuildGeometry — the tess_eval
+                // stage declares `ccw`, so a flipped patch here would be
+                // back-face culled and the terrain would vanish.
+                indices.Add(topLeft);
+                indices.Add(bottomLeft);
+                indices.Add(topRight);
+
+                indices.Add(topRight);
+                indices.Add(bottomLeft);
+                indices.Add(bottomRight);
+            }
+        }
+        return indices;
     }
 
     const Ref<VertexArray>& TerrainGPUQuadtree::GetSharedPatchMesh()

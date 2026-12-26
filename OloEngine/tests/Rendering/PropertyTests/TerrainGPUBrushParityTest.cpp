@@ -29,6 +29,7 @@
 #include "RendererAttachedTest.h"
 #include "Panels/TerrainEditorPanel.h"
 #include "UndoRedo/EditorCommand.h"
+#include "UndoRedo/SpecializedCommands.h"
 
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
@@ -845,6 +846,70 @@ TEST(TerrainDataSyncPoint, UploadingTheMirrorDischargesThePendingSync)
     // read would clobber the write. Both orderings look fine in a screenshot.
     terrain->UploadToGPU();
     EXPECT_FALSE(terrain->IsCPUMirrorStale());
+}
+
+// Weights that were derived from edited heights do not fit the ground Play builds
+// from its source, so every writer has to say where it wrote (#2193).
+TEST(TerrainDataSyncPoint, EveryHeightWriterRecordsWhereItWrote)
+{
+    OLO_ENSURE_GPU_OR_SKIP();
+
+    TerrainBrushSettings settings;
+    settings.Tool = TerrainBrushTool::Raise;
+    settings.Radius = 20.0f;
+    settings.Strength = 1.0f;
+    const glm::vec3 centre{ kWorldSizeX * 0.5f, 0.0f, kWorldSizeZ * 0.5f };
+    const auto corners = [](const TerrainBrush::DirtyRegion& dirty)
+    { return glm::uvec4(dirty.X, dirty.Y, dirty.X + dirty.Width, dirty.Y + dirty.Height); };
+
+    {
+        SCOPED_TRACE("CPU brush and its undo");
+        Ref<TerrainData> terrain = MakeTerrain();
+        EXPECT_FALSE(terrain->GetReplacedRegion());
+        const auto dirty = TerrainBrush::Apply(*terrain, settings, centre, kWorldSizeX, kWorldSizeZ, kHeightScale, 1.0f / 30.0f);
+        ASSERT_GT(dirty.Width, 0u);
+        terrain->UploadRegionToGPU(dirty.X, dirty.Y, dirty.Width, dirty.Height);
+        EXPECT_TRUE(terrain->GetReplacedRegion() == corners(dirty));
+
+        Ref<TerrainData> undone = MakeTerrain();
+        TArray<f32> old;
+        old.Init(0.5f, 4);
+        TerrainSculptCommand command(undone, nullptr, kWorldSizeX, kWorldSizeZ, kHeightScale, 6, 9, 2, 2, old, old);
+        command.Undo();
+        EXPECT_TRUE(undone->GetReplacedRegion() == glm::uvec4(6, 9, 8, 11));
+    }
+
+    TerrainGPUBrush gpuBrush;
+    if (!gpuBrush.IsSculptReady())
+    {
+        GTEST_SKIP() << "Terrain_SculptBrush.comp did not compile in this environment";
+    }
+    {
+        SCOPED_TRACE("GPU brush and its undo");
+        Ref<TerrainData> terrain = MakeTerrain();
+        const auto dirty = gpuBrush.ApplySculpt(*terrain, settings, centre, kWorldSizeX, kWorldSizeZ, kHeightScale, 1.0f / 30.0f, 0.0f);
+        ASSERT_GT(dirty.Width, 0u);
+        EXPECT_TRUE(terrain->GetReplacedRegion() == corners(dirty));
+
+        Ref<TerrainData> undone = MakeTerrain();
+        auto stack = Ref<TerrainTextureUndoStack>::Create();
+        const auto before = stack->Capture(undone->GetGPUHeightmap(), 6, 9, 2, 2);
+        const auto after = stack->Capture(undone->GetGPUHeightmap(), 6, 9, 2, 2);
+        TerrainGPUSculptCommand command(undone, nullptr, stack, kWorldSizeX, kWorldSizeZ, kHeightScale, 6, 9, 2, 2, before, after);
+        command.Undo();
+        EXPECT_TRUE(undone->GetReplacedRegion() == glm::uvec4(6, 9, 8, 11));
+    }
+
+    TerrainErosion erosion;
+    if (!erosion.IsReady())
+    {
+        GTEST_SKIP() << "the erosion shader did not compile in this environment";
+    }
+    Ref<TerrainData> terrain = MakeTerrain();
+    ErosionSettings droplets;
+    droplets.DropletCount = 256;
+    erosion.Apply(*terrain, droplets);
+    EXPECT_TRUE(terrain->GetReplacedRegion() == glm::uvec4(0, 0, kResolution, kResolution));
 }
 
 // -----------------------------------------------------------------------------

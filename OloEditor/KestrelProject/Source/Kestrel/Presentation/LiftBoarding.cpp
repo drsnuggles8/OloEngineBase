@@ -833,23 +833,26 @@ namespace Kestrel::LiftBoarding
         switch (plan.Type)
         {
             case Kind::TBar:
-                // Under the notice, then out between the portals.
-                plan.Release = -1.2f;
+                // Let go before the notice (#2284), under it, then out between the portals.
+                plan.Notice = -1.52f;
+                plan.Release = -3.1f;
                 plan.Path.Add(Snow(g, plan.Release));
                 plan.Path.Add(Snow(g, 0.2f));
                 plan.Path.Add(Snow(g + 1.1f, 0.85f));
                 plan.Path.Add(Snow(g + 3.2f, 1.1f));
-                plan.Straight = 1.0f;
+                plan.Straight = 2.9f;
                 plan.Footprint = { -3.2f, -3.4f, 3.2f, 4.5f };
                 break;
             case Kind::RopeTow:
-                // Past the notice, out before the cord that stops the engine.
-                plan.Release = -3.2f;
+                // Let go well before the notice, turn out in front of it once the hand is open and glide past it
+                // to the machine's side (#2284): between the notice and the wheel it looked too late.
+                plan.Notice = -2.53f;
+                plan.Release = -5.1f;
                 plan.Path.Add(Snow(g + 0.29f, plan.Release));
-                plan.Path.Add(Snow(g + 0.29f, -2.2f));
-                plan.Path.Add(Snow(g + 1.0f, -1.55f));
-                plan.Path.Add(Snow(g + 3.0f, -1.3f));
-                plan.Straight = 0.7f;
+                plan.Path.Add(Snow(g + 0.29f, -3.7f));
+                plan.Path.Add(Snow(g + 2.1f, -3.0f));
+                plan.Path.Add(Snow(g + 3.0f, -0.8f));
+                plan.Straight = 1.35f;
                 plan.Footprint = { -1.8f, -2.8f, 2.4f, 4.1f };
                 break;
             case Kind::Chair:
@@ -1038,8 +1041,9 @@ namespace Kestrel::LiftBoarding
         const f32 g = plan.HalfGauge;
         areas.Add({ origin, forward, { plan.Footprint.x - room, plan.Footprint.y - room, plan.Footprint.z + room, plan.Footprint.w + room } });
         areas.Add({ origin, forward, { -g - 1.0f, -40.0f, g + 1.0f, 0.0f } });
-        // Where the next riders come out.
-        areas.Add({ origin, forward, { plan.Clear.x - 1.3f, plan.Clear.z - 1.3f, plan.Clear.x + 1.3f, plan.Clear.z + 1.3f } });
+        // Where the next riders come out: along the last piece of their way, and round its end.
+        const glm::vec3& turn = plan.Path.Points[plan.Path.Count - 2].At;
+        areas.Add({ origin, forward, { std::min(turn.x, plan.Clear.x - 1.3f), std::min(turn.z, plan.Clear.z - 1.3f), plan.Clear.x + 1.3f, std::max(turn.z, plan.Clear.z + 1.3f) } });
     }
 
     Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas)

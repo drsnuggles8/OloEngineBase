@@ -13,11 +13,14 @@
 
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Playtest/FrameRateCounter.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Project/GameModule/GameFixture.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/UI/UILayoutSystem.h"
@@ -31,6 +34,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <format>
 #include <fstream>
@@ -349,8 +353,84 @@ namespace Kestrel::Tests
             }
         }
 
+        // The card at the pointer says why a thing does not work (#2177): whole and on the screen.
+        TEST_F(KestrelHudLayout, TheCardAtThePointerShowsAllOfItsWords)
+        {
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const f32 scale : { 1.0f, 2.0f, 3.0f })
+                {
+                    SCOPED_TRACE(std::format("theme {} at {} %", theme, static_cast<int>(scale * 100)));
+                    SetTextSize(scale);
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 25));
+                    const auto card = BoxOf("Run Hover");
+                    ASSERT_TRUE(card);
+                    ExpectOnScreen(*card);
+                    const auto& text = m_Scene->FindEntityByName("Run Hover Text").GetComponent<UITextComponent>();
+                    const auto& room = m_Scene->FindEntityByName("Run Hover Text").GetComponent<UIResolvedRectComponent>();
+                    EXPECT_NE(text.m_Text.find('\n'), std::string::npos) << "its name, then what it does: " << text.m_Text;
+                    const glm::vec2 need = UITextLayout::Measure(text, text.m_WordWrap ? room.m_Size.x : 0.0f);
+                    EXPECT_LE(need.x, room.m_Size.x + 1.5f) << text.m_Text;
+                    EXPECT_LE(need.y, room.m_Size.y + 1.5f) << text.m_Text;
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 14));
+                    EXPECT_FALSE(BoxOf("Run Hover")) << "gone with the pointer";
+                }
+            }
+        }
+
         // Advance stands where the selection's panel does in a theme with a form, so opening it lets go of
         // the selection; in Glacier Instrument at 100 % the two stand side by side.
+        // A serious problem on top of the list, in every theme. Drawing its sign threw in the one a new game has, and
+        // the rows below kept the words of the list before.
+        TEST_F(KestrelHudLayout, TheRowsBelowASeriousProblemSayWhatIsWrongNow)
+        {
+            auto& ledger = *Ledger::Find(*m_Scene);
+            const auto date = Calendar::DateOf(Clock::Now(*m_Scene), Clock::ConfigOf(*Clock::Find(*m_Scene)));
+            const Ledger::Money cash = Ledger::Balance(*Ledger::FindBook(ledger, Construction::kBook), Ledger::Account::Cash);
+            ASSERT_EQ(Ledger::RecordExpense(ledger, Construction::kBook, { date.Year, date.Month }, Ledger::ExpenseCategory::Administration, cash + Ledger::ToMinorUnits(5'000)),
+                      Ledger::PostingError::None);
+            const auto& records = Construction::Find(*m_Scene)->Records;
+            const auto lift = std::ranges::find(records, Construction::Kind::Lift, &Construction::Record::Kind);
+            const auto trail = std::ranges::find(records, Construction::Kind::Trail, &Construction::Record::Kind);
+            ASSERT_TRUE(lift != records.end() && trail != records.end());
+            const std::array<std::pair<u64, std::string>, 2> things{ { { lift->Id, std::format("Lift #{}", lift->Id) }, { trail->Id, std::string(trail->Trail.Name.ToView()) } } };
+            const auto close = [&](u64 id, u32 mask)
+            {
+                auto& queue = m_Scene->GetGameState().Commands;
+                const auto receipt = queue.Submit(*m_Scene, Construction::kSetClosures, Construction::ClosuresCommand{ id, mask });
+                ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+                Steps(1);
+                ASSERT_EQ(queue.GetOutcome(receipt.Id).Status, GameCommandStatus::Applied);
+            };
+            const auto rows = [&]
+            {
+                std::vector<std::string> words;
+                for (i32 i = 0; Entity row = m_Scene->FindEntityByName(std::format("Problem What {}", i)); ++i)
+                {
+                    if (row.GetComponent<UIResolvedRectComponent>().IsVisible())
+                        words.push_back(row.GetComponent<UITextComponent>().m_Text);
+                }
+                return words;
+            };
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const sizet closed : { sizet{ 0 }, sizet{ 1 } })
+                {
+                    SCOPED_TRACE(std::format("theme {}, {} is closed", theme, things[closed].second));
+                    ASSERT_NO_FATAL_FAILURE(close(things[closed].first, 2)); // for the weather
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 13));
+                    const auto words = rows();
+                    ASSERT_GE(words.size(), 2u);
+                    EXPECT_EQ(std::ranges::count(words, "The resort owes money"), 1);
+                    // The other one can have a row for what this closure does to it, but not the one it had before.
+                    EXPECT_EQ(std::ranges::count(words, things[closed].second + " is closed for now"), 1);
+                    EXPECT_EQ(std::ranges::count(words, things[1 - closed].second + " is closed for now"), 0) << "a row of the list before";
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 14));
+                    ASSERT_NO_FATAL_FAILURE(close(things[closed].first, 0));
+                }
+            }
+        }
+
         TEST_F(KestrelHudLayout, OfTwoPanelsInOnePlaceTheOneOpenedLastStays)
         {
             for (i32 theme = 0; theme < 4; ++theme)

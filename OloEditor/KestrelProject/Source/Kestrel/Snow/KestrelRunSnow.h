@@ -58,6 +58,12 @@ namespace Kestrel::Snow
                                                     const OloEngine::Snowpack::Column& now, const RunNeed& need,
                                                     const CalendarDate& today, const CalendarConfig& config);
 
+    // Raised on ClockEventClass::Alert when a run gets its snow while the lifts are open and no other
+    // run is open. Its lift can still be closed, and the patrol sweeps it first. Its payload is the run's construction object.
+    inline constexpr u32 kFirstRunOpenAlertCode = 2169;
+    // A run the player has opened that also has its snow, the first by construction ID; 0 without one.
+    [[nodiscard]] u64 AnyOpenRun(const OloEngine::Scene& scene);
+
     // Whether the construction object is a run that is closed, or not yet measured,
     // for want of snow. Never on a flat fixture without a snow field.
     [[nodiscard]] bool IsRunClosedForSnow(const OloEngine::Scene& scene, u64 constructionObject);

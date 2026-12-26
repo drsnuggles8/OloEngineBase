@@ -4,6 +4,7 @@
 #include "OloEngine/Renderer/Passes/CommandBufferRenderPass.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
 #include "OloEngine/Renderer/Shader.h"
+#include "OloEngine/Renderer/Texture.h"
 
 #include <functional>
 #include <utility>
@@ -87,6 +88,9 @@ namespace OloEngine
         RGFramebufferHandle m_SelectedOITFramebuffer;
         RGTextureHandle m_SelectedSceneDepthTexture;
         RGTextureHandle m_SelectedSceneEntityTexture{};
+
+        // One texel of -1 (nobody), for a frame in which no decal asks for the entity IDs.
+        Ref<Texture2D> m_NoEntities;
 
         Ref<Shader> m_OITShader;
         bool m_OITEnabled = false;

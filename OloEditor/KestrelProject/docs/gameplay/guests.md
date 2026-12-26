@@ -274,7 +274,7 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 | going to the carrier | 8 to 13 s before it: past the wheel (up a ramp or steps to a chair's deck) to a place beside the boarding mark, and onto the mark once the riders before have gone |
 | a missed seat (G-07) | the guest is beside the mark, its carrier goes by without it, and it waits there for the next one. An empty T-bar stays wound in, so it shows on the line too |
 | getting on | knees bent, looking back; the carrier comes up from behind and they meet at the rope's speed |
-| getting off | under the notice of the station (T-bar, rope tow) or on the deck (chairs): up while they go straight on for a metre, then out to one side on bent knees, slower, upright at the end, and over to its own place once the lift has handed it back |
+| getting off | shortly before the notice of the station (T-bar, rope tow), so that the hand is open where the notice stands (`Summit::Notice`), or as soon as the deck is under the skis (chairs, which have no notice): up while they go straight on, then out to one side, at the rope tow in front of the notice, well away from the wheel, on bent knees, slower, upright at the end, and over to its own place once the lift has handed it back |
 | the attendant | beside the mark; helps with each carrier somebody boards. A T-bar is taken by its end out of the air, drawn down behind the two riders and let go of. In between four short scenes on one leg or the other: along the queue, up the line, a mitten pulled up, back to the wheel. The last one before a carrier lasts until it comes, so the attendant never stands frozen (`AttendantDuty`) |
 
 ### At the watch speed
@@ -299,7 +299,7 @@ Guests who stand about elsewhere stay longer in such a pose, and do not talk, as
 queue a scene lasts 3 s: the forecast of the row knows 5 s ahead, and it forgets who has boarded at the next tick
 (`ForgottenAfterSeconds`). At the watch speed nobody begins a scene before they came or that they could not finish before they go.
 
-Within 130 m of the camera people stand on the ground as it is under the tips, the boots and the tails of their skis (`FollowGround`); further away on the runs' and stations' heights, which are known every few metres. At the watch speed nobody is seen to ski a run of 2 s or less beside a station (`LookAhead::Trail`): whoever comes off a lift stands at the end of its way out until it is over, and whoever is to queue stops where the last real run ends and walks from there. Whoever walks to the queue goes to where its place will be when it gets there.
+Within 130 m of the camera people stand on the ground as it is under the tips, the boots and the tails of their skis (`FollowGround`); further away on the runs' and stations' heights, which are known every few metres. "As it is" means as it is drawn (#2241): the renderer makes two flat triangles of a cell of the height map, 9.8 m wide, and the ground the rules read bends through its four corners, up to a metre away from them. Guests, their skis, the ski patrol and its sled, the ski school's class, riders on a surface lift, queues and the slopes' signs stand on the triangles (`Construction::ReadDrawnHeight`). Runs, prices, lift engineering, the state digest and saves keep `ReadGroundHeight`. The triangles are drawn like that for more than a kilometre from the camera at 1080 lines (`TerrainGPUQuadtree`'s finest level), so everywhere `FollowGround` works; only rock faces are cut finer. At the watch speed nobody is seen to ski a run of 2 s or less beside a station (`LookAhead::Trail`): whoever comes off a lift stands at the end of its way out until it is over, and whoever is to queue stops where the last real run ends and walks from there. Whoever walks to the queue goes to where its place will be when it gets there.
 
 Between two scenes everybody stands in a way of their own: `Moment::Way` is a phase of the clip `AtEase`, which has six of them (`kWays`), another one after each scene, and as `Queue` whenever anything else begins or ends. Whoever walks takes long sliding steps of 0.9 m, two or three a second at most (`kStride`, `Steadily`).
 
@@ -309,7 +309,7 @@ renderer does not blend two clips of a member. The crowd bakes a clip for a body
 
 Beyond 400 m from the camera a guest stands in its place in the queue until its carrier has it; nothing else changes.
 
-`KestrelLiftFilm.*` in `Kestrel-Tests` (opt-in) films one station of one lift type at eye height, at the watch speed; `OLO_LIFT_FILM_OF=attendant` films who works there from close by. A film needs more than 20 GB of memory that can still be reserved.
+`KestrelLiftFilm.*` in `Kestrel-Tests` (opt-in) films one station of one lift type at eye height, at the watch speed; `OLO_LIFT_FILM_OF=attendant` films who works there from close by, `OLO_LIFT_FILM_CLIP=20` only so many seconds of the station, at 30 pictures a second. A film needs more than 20 GB of memory that can still be reserved.
 `KestrelRunFilm.*` (opt-in) films skiers of every ability on a gentle and a steep run: steep, flat, a bend, a junction
 and the end at the lift, and one skier from the top to the lift, from close, normal and far.
 `LiftVisualBenchmark.TwentyThousandGuestsAtBuiltStations` (opt-in) measures what all this costs. `LiftBoarding.*` and `KestrelLiftTool.*` check the motion by numbers.

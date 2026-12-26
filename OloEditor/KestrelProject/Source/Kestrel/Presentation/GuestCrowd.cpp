@@ -104,7 +104,7 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kWidestTurns = 1.1f;
         // Pressed flatter than this share of its clip's line, the skier would lean for a bend that is not there.
         constexpr f32 kFlattestTurns = 0.6f;
-        // Up to this far from the camera people stand on the ground as it is, and from there on fades
+        // Up to this far from the camera people stand on the ground as it is drawn, and from there on fades
         // to the runs' and stations' own heights.
         constexpr f32 kGroundNear = 130.0f;
         constexpr f32 kGroundFades = 30.0f;
@@ -1986,21 +1986,21 @@ namespace Kestrel::GuestCrowd
             }
         }
 
-        // Once per displayed frame (GameModuleRegistry::SetFramePresentation, which
-        // takes one callback per module: this is the whole module's).
-        void PresentFrame(Scene& scene, f32 frameSeconds)
-        {
-            // The module's one frame hook, so what the camera must not enter goes out from here too.
-            CameraObstacles::Present(scene);
-            const Application* app = Application::TryGet();
-            if (!app || app->IsHeadless())
-                return;
-            WinterLook::Present(scene, frameSeconds);
-            OLO_PERF_SCOPE_AUTO("Kestrel.GuestCrowd");
-            if (!Stress::Preview(scene, frameSeconds))
-                Present(scene, -1.0f, true);
-        }
     } // namespace
+
+    // Once per displayed frame (called from KestrelModule's GameModuleRegistry::SetFramePresentation).
+    void PresentFrame(Scene& scene, f32 frameSeconds)
+    {
+        // The module's one frame hook, so what the camera must not enter goes out from here too.
+        CameraObstacles::Present(scene);
+        const Application* app = Application::TryGet();
+        if (!app || app->IsHeadless())
+            return;
+        WinterLook::Present(scene, frameSeconds);
+        OLO_PERF_SCOPE_AUTO("Kestrel.GuestCrowd");
+        if (!Stress::Preview(scene, frameSeconds))
+            Present(scene, -1.0f, true);
+    }
 
     u32 BodyCount()
     {
@@ -2160,11 +2160,11 @@ namespace Kestrel::GuestCrowd
                                 continue;
                             const glm::vec2 side = glm::vec2(along.y, -along.x) / glm::length(along); // the skier's +X
                             const glm::vec3& at = path.Points[i];
-                            const auto centre = Construction::ReadGroundHeight(scene, *site, { at.x, at.z });
+                            const auto centre = Construction::ReadDrawnHeight(scene, *site, { at.x, at.z });
                             if (!centre || std::abs(*centre - at.y) > kStationAgreement)
                                 continue;
-                            const auto left = Construction::ReadGroundHeight(scene, *site, glm::vec2(at.x, at.z) - side * kCrossProbeMetres);
-                            const auto right = Construction::ReadGroundHeight(scene, *site, glm::vec2(at.x, at.z) + side * kCrossProbeMetres);
+                            const auto left = Construction::ReadDrawnHeight(scene, *site, glm::vec2(at.x, at.z) - side * kCrossProbeMetres);
+                            const auto right = Construction::ReadDrawnHeight(scene, *site, glm::vec2(at.x, at.z) + side * kCrossProbeMetres);
                             if (left && right)
                                 path.CrossGrade[i] = (*right - *left) / (2.0f * kCrossProbeMetres);
                         }
@@ -2175,7 +2175,7 @@ namespace Kestrel::GuestCrowd
                     f32 height = 0.0f;
                     if (const auto it = heights.find(id); it != heights.end())
                         height = static_cast<f32>(it->second.first / it->second.second) * 0.01f;
-                    else if (const auto ground = site ? Construction::ReadGroundHeight(scene, *site, { node.Position.X * 0.01f, node.Position.Z * 0.01f })
+                    else if (const auto ground = site ? Construction::ReadDrawnHeight(scene, *site, { node.Position.X * 0.01f, node.Position.Z * 0.01f })
                                                       : std::nullopt)
                         height = *ground;
                     world.Nodes.emplace(id, Metres(node.Position, height));
@@ -2191,7 +2191,7 @@ namespace Kestrel::GuestCrowd
                     for (i32 i = 0; i < grid.Heights.Num() && all; ++i)
                     {
                         const glm::vec2 offset = grid.First + grid.Step * glm::vec2(static_cast<f32>(i % grid.Across), static_cast<f32>(i / grid.Across));
-                        const auto ground = Construction::ReadGroundHeight(scene, *site, glm::vec2(node.Position.X, node.Position.Z) * 0.01f + offset);
+                        const auto ground = Construction::ReadDrawnHeight(scene, *site, glm::vec2(node.Position.X, node.Position.Z) * 0.01f + offset);
                         all = ground.has_value();
                         if (ground)
                             grid.Heights[i] = *ground;
@@ -2266,7 +2266,7 @@ namespace Kestrel::GuestCrowd
                     // with both stations (the runs that meet them were sampled
                     // from it); otherwise the straight line between the stations.
                     const auto groundAt = [&](const glm::vec3& at)
-                    { return site ? Construction::ReadGroundHeight(scene, *site, { at.x, at.z }) : std::nullopt; };
+                    { return site ? Construction::ReadDrawnHeight(scene, *site, { at.x, at.z }) : std::nullopt; };
                     const auto bottomGround = groundAt(line.Bottom);
                     const auto topGround = groundAt(line.Top);
                     const bool terrain = bottomGround && topGround && std::abs(*bottomGround - line.Bottom.y) <= kStationAgreement &&
@@ -2879,14 +2879,12 @@ namespace Kestrel::GuestCrowd
         bool read = false;
         if (const auto* site = Construction::Find(scene))
         {
-            (void)Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
-                                                  [&](const Construction::GroundHeightQuery& query, const Construction::GroundCellCrossings&, const LiftLine::BandCeiling&)
-                                                  {
-                                                      ground = &query;
-                                                      read = true;
-                                                      everybody();
-                                                      ground = nullptr;
-                                                  });
+            (void)Construction::WithDrawnHeights(scene, *site, [&](const Construction::GroundHeightQuery& query)
+                                                 {
+                                                     ground = &query;
+                                                     read = true;
+                                                     everybody();
+                                                     ground = nullptr; });
         }
         if (!read)
             everybody();
@@ -3038,6 +3036,25 @@ namespace Kestrel::GuestCrowd
         return &roots.get<CrowdState>(*roots.begin()).World.Cableways;
     }
 
+    const Guests::Guest* GuestShown(const Scene& scene, u64 id)
+    {
+        const auto* guests = Guests::Find(scene);
+        const auto* shown = guests ? Guests::FindGuest(*guests, id) : nullptr;
+        const auto roots = scene.GetAllEntitiesWith<CrowdState>();
+        if (roots.begin() == roots.end())
+            return shown;
+        const auto& state = roots.get<CrowdState>(*roots.begin());
+        if (!state.World.Watching)
+            return shown;
+        // As BuildMembers chooses it: the last act that has happened by the instant shown.
+        const auto known = state.World.Ahead.Known();
+        for (auto act = std::ranges::lower_bound(known, id, {}, [](const LookAhead::Act& each)
+                                                 { return each.After.Id; });
+             act != known.end() && act->After.Id == id && static_cast<f64>(act->At) <= state.Displayed; ++act)
+            shown = &act->After;
+        return shown;
+    }
+
     const Signs::World* SignFrame(const Scene& scene)
     {
         const auto roots = scene.GetAllEntitiesWith<CrowdState>();
@@ -3071,7 +3088,6 @@ namespace Kestrel::GuestCrowd
 
     void Register(GameModuleRegistry& registry)
     {
-        registry.SetFramePresentation(&PresentFrame);
         // No scene names the bodies: the module opens them, so Build Game ships them.
         // It follows the list to its sets and from there to the bodies.
         registry.AddPackagedContent(std::string(GuestMotion::kListPath));
