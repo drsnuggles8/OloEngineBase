@@ -306,14 +306,13 @@ namespace Kestrel.UI
         internal const uint TooFarForGuests = 2;
 
         /// <param name="about">What the lift or piste does not do now, in the module's words (#2177).</param>
-        internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, IReadOnlyList<ResortProblem> about, ulong remaining, long testCost, ILiftView line)
+        /// <param name="slower">Why a lift that runs goes slower than it could (#1864), or null.</param>
+        internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, IReadOnlyList<ResortProblem> about, ulong remaining, long testCost, ILiftView line, string slower = null)
         {
             StatusBadge badge = RouteBadge(row, about, lift ? "Open, but stopped" : null);
             string state = row.Lifecycle == BuildingLifecycle.TestRun ? TestStatus(remaining) : badge.Label;
             string action = row.Lifecycle == BuildingLifecycle.Closed ? $"A test costs {KestrelMoney.FormatMoney(testCost)}"
                 : row.Lifecycle == BuildingLifecycle.TestRun ? "It takes no guests during the test" : null;
-            // A lift at work says so where the wind slows it (#1864).
-            string slower = line != null && line.Status == LiftStatus.Running && !string.IsNullOrEmpty(line.StatusCause) ? line.StatusCause : null;
             string service = ProblemList.PanelCause(about) ?? slower ?? (lift ? "Guests can ride it and get back" : "Guests can ski on it and get back");
             string queue = line == null ? null : $"{HudFormat.Number(line.QueueLength)} waiting, {line.WaitMinutes} min   {line.RidersPerHour} of {line.CapacityPerHour} riders an hour";
             string summary = ProblemList.PanelSummary($"{state}\n{service}", about, queue == null ? action : action == null ? queue : queue + "\n" + action);

@@ -382,8 +382,8 @@ namespace Kestrel.UI
             ExpectEqual("Closed\nIt has 0 of 20 cm.\nIt usually opens in about 20 days.\nMore", ProblemList.PanelSummary("Closed", new[] { bareRun }, "More"), "what comes by itself is not called help");
             Expect(InfoPanel.ForRoute(row, true, new[] { queue }, 0, 1_000, null).Summary.Contains("Guests can ride it"), "a queue is told by its own card");
             Expect(InfoPanel.ForRoute(row, true, null, 0, 1_000, null).Summary.Contains("Guests can ride it"), "a lift without a problem runs");
-            var slowed = new ProblemLift { Status = LiftStatus.Running, StatusCause = "Slower in gusts of 55 km/h across the line." };
-            Expect(InfoPanel.ForRoute(row, true, null, 0, 1_000, slowed).Summary.Contains(slowed.StatusCause), "one the wind slows says so");
+            const string slower = "Slower in gusts of 55 km/h across the line.";
+            Expect(InfoPanel.ForRoute(row, true, null, 0, 1_000, null, slower).Summary.Contains(slower), "one the wind slows says so, in the small panel too");
             var good = new StatusBadge(">", "Open", BadgeTone.Good);
             ExpectEqual(BadgeTone.Alert, ProblemList.PanelBadge(good, new[] { queue, noOperator }).Tone, "an open lift that does not run is not shown as well");
             ExpectEqual("Open", ProblemList.PanelBadge(good, new[] { noOperator }).Label, "and it is still open");
