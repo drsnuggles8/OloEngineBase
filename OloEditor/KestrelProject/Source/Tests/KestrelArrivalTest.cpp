@@ -1090,7 +1090,7 @@ namespace Kestrel::Tests
             {
                 for (const bool leaves : { true, false })
                 {
-                    for (u64 serial = 1; serial <= 6; ++serial)
+                    for (u64 serial = 1; serial <= 10; ++serial)
                     {
                         SCOPED_TRACE(std::format("{} {}, {} {}, guest {}", stands[house]->Name, house, leaves ? "leaves for" : "comes from", other == lift ? "the lift" : "the stop", serial));
                         G::Guest guest;
