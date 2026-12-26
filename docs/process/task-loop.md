@@ -178,6 +178,8 @@ names a PR the fleet view does not have open (a view read before the PR opened),
 than the one the view shows for the branch (a replacement PR), is reported, not decided on that view:
 
 - a CodeRabbit review on the PR while threads are open;
+- architecture findings in the text of a CodeRabbit review: they open no thread, so look for them in the review
+  bodies and answer them in one PR comment;
 - a CodeRabbit answer that leaves its thread open: it has the last word on an unresolved thread,
   after someone else's reply, since the newest `review` or `reply` round started. A hand-run
   `--event` round does not move that floor, since its goal may be about something else. These

@@ -162,6 +162,9 @@ the exclusions are partial).
   worker reads the same line, so relay times with both. A push does not start a review once a
   refusal has happened. Ignore billing lines in CodeRabbit's comments: "subscription is cancelled"
   was false here (2026-11-30).
+  "No open threads" is not "nothing open": its **Architecture Findings** stand only in the text of the review and open no
+  thread. About 40 went unanswered on PRs merged on 24 and 25 December 2026. Before a round, read the review bodies
+  too (`gh api repos/<owner>/<repo>/pulls/N/reviews`); each gets an answer in one PR comment.
   Once a week, `fleet.py coderabbit findings --days 7` counts the resolved findings of merged PRs
   by CodeRabbit's category and code area. Exit 3 with `INCOMPLETE` lines means some PRs could not
   be read: the count is partial, say so in the notification. Each `PROPOSE` line (a category recurring on 3+ PRs in
