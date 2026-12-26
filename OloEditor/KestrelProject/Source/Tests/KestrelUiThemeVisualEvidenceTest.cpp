@@ -4,7 +4,7 @@
 // Run in its own process with OLO_KESTREL_THEME_VISUAL=gl or OLO_KESTREL_THEME_VISUAL=vulkan.
 // OLO_KESTREL_THEME_4K=1 writes them at 3840x2160 instead (a "_4K" in the name).
 // OLO_KESTREL_THEME_ARRIVAL=1 stops after the pictures of a first lift being planned (#2209); "snow" takes them in
-// midwinter (a "_Snow" in the name).
+// midwinter (a "_Snow" in the name); "play" takes the panels on a sunny day with snow and guests.
 // OLO_KESTREL_THEME_PROBLEMS=1 takes only the pictures of what does not work, in two themes (#2177).
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/: fifteen stages per theme
 // (the normal view, the list of problems, the mockup view with the Build menu and a testing lift, Research with an overlay
@@ -27,12 +27,14 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Core/Environment.h"
@@ -179,7 +181,8 @@ namespace Kestrel::Tests
             Renderer3D::OnWindowResize(width, height);
             scene->PinGameContent();
             const auto arrival = Env::Get("OLO_KESTREL_THEME_ARRIVAL");
-            const bool onSnow = arrival == "snow";
+            // "play": the panels as a player sees them, on a sunny winter day with guests on an open piste.
+            const bool inPlay = arrival == "play", onSnow = arrival == "snow" || inPlay;
             scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : BareJanuary());
             scene->OnRuntimeStart();
             // A fatal assertion returns early: stop Play while the scene and the device are alive, so
@@ -280,11 +283,13 @@ namespace Kestrel::Tests
                 }
 
                 scene->SetRenderingEnabled(true);
-                for (int warmup = 0; warmup < (onSnow ? 30 : 2); ++warmup)
+                for (int warmup = 0; warmup < (inPlay ? 90 : onSnow ? 30 : 2); ++warmup)
                 {
                     device.Frame([&]()
                                  {
                                      // The running game does this for every frame: the snow comes from the simulation.
+                                     if (inPlay)
+                                         GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
                                      if (onSnow)
                                          WinterLook::Present(*scene, 1.0f / 60.0f);
                                      scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
@@ -303,12 +308,12 @@ namespace Kestrel::Tests
 
             const bool problemsOnly = Env::Get("OLO_KESTREL_THEME_PROBLEMS") == "1";
             // Before anything stands: the first lift is planned 200 m from where guests arrive (#2209).
-            for (const ThemeCase& themeCase : problemsOnly ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
+            for (const ThemeCase& themeCase : problemsOnly || inPlay ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
                 for (const f32 textScale : { 1.0f, 2.0f })
                     for (const StageCase& stage : { StageCase{ 21, "FirstLift" }, StageCase{ 22, "FirstLiftPrice" }, StageCase{ 23, "FirstLiftElsewhere" } })
                         (void)capture(themeCase, stage, 0, textScale);
             ASSERT_FALSE(::testing::Test::HasFailure());
-            if (arrival)
+            if (arrival && !inPlay)
                 return;
 
             const auto towCmd = FirstDescent::Tow(*scene);
@@ -341,6 +346,52 @@ namespace Kestrel::Tests
             ASSERT_TRUE(open.Accepted) << open.Reason;
             scene->OnUpdateRuntime(Timestep{ 0.0f });
             ASSERT_EQ(scene->GetGameState().Commands.GetOutcome(open.Id).Status, GameCommandStatus::Applied);
+
+            if (inPlay)
+            {
+                World::OpenResort(*scene);
+                const auto submit = [&](std::string_view name, const auto& command)
+                {
+                    const auto receipt = scene->GetGameState().Commands.Submit(*scene, name, command);
+                    ASSERT_TRUE(receipt.Accepted) << name << ": " << receipt.Reason;
+                    for (int frame = 0; frame < 2; ++frame)
+                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                };
+                const auto advanceTo = [&](u64 target)
+                {
+                    submit(Clock::kAdvanceToCommand, AdvanceToCommand{ target, 0, 0 });
+                    for (int frame = 0; frame < 20'000 && Clock::Now(*scene) < target; ++frame)
+                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                    ASSERT_EQ(Clock::Now(*scene), target);
+                };
+                ASSERT_NO_FATAL_FAILURE(advanceTo((Clock::Now(*scene) / 60 + 1) * 60 + Construction::Find(*scene)->TestDurationSeconds));
+                ASSERT_NO_FATAL_FAILURE(submit(Construction::kOpen, Construction::ObjectCommand{ liftId }));
+                // The first day at half past eleven with a clear sky and guests on the snow, after a week that filled the rating.
+                const auto skiers = [&]
+                {
+                    const auto* guests = Guests::Find(*scene);
+                    return guests ? guests->ArrivedToday : u64{ 0 };
+                };
+                bool sunny = false;
+                for (u64 day = 7; day < 45 && !sunny; ++day)
+                {
+                    ASSERT_NO_FATAL_FAILURE(advanceTo(day * kSecondsPerDay + 11 * 3'600 + 1'800));
+                    const auto weather = Weather::Sample(*scene, { 0.0f, 800.0f, 0.0f });
+                    ASSERT_TRUE(weather);
+                    sunny = weather->CloudFraction < 0.25f && weather->PrecipitationMm < 0.01f && skiers() > 50;
+                }
+                ASSERT_TRUE(sunny) << "no clear day with guests in the winter";
+                std::cout << "[KestrelUiTheme] in play on day " << Clock::Now(*scene) / kSecondsPerDay << " with " << skiers() << " guests\n";
+                for (const ThemeCase& themeCase : kThemes)
+                {
+                    // The camera of stage 20 stays: it looks at the lift from the opening distance.
+                    (void)capture(themeCase, { 20, "LiftInPlay" }, liftId);
+                    for (const StageCase& stage : { StageCase{ 4, "PisteToday" }, StageCase{ 26, "PisteFacts" }, StageCase{ 15, "Events" }, StageCase{ 3, "AdvanceDialog" },
+                                                    StageCase{ 1, "ResearchAndLegend" }, StageCase{ 5, "FinanceResults" }, StageCase{ 18, "Rating" } })
+                        (void)capture(themeCase, stage, stage.Id == 4 || stage.Id == 26 ? pisteId : liftId);
+                }
+                return;
+            }
 
             for (sizet i = 0; i < kThemes.size() && !problemsOnly; ++i)
             {
