@@ -243,6 +243,7 @@ namespace Kestrel::GuestCrowd
     // rescuers by call.
     inline constexpr u64 kAttendantIds = 1ull << 62;
     inline constexpr u64 kInstructorIds = kAttendantIds | (1ull << 60);
+    inline constexpr u64 kStaffSerial = kInstructorIds - kAttendantIds - 1; // of a lift, or a school's group, below those bits
     inline constexpr u64 kPatrolMember = kAttendantIds | (1ull << 61);
     inline constexpr u64 kRescuerMember = kPatrolMember | (1ull << 60);
     inline constexpr u64 kHelperMember = kRescuerMember | (1ull << 59); // | the serial of the guest on the sled

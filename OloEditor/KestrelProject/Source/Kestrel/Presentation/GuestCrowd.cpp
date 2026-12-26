@@ -3079,7 +3079,7 @@ namespace Kestrel::GuestCrowd
                                                                                                              : Clip::AttendantBar;
                 proxy.Hold = std::clamp(attendant.Doing.Share, 0.0f, kLastPhase);
                 proxy.Body = static_cast<u8>(attendantBody);
-                const u64 stable = kAttendantIds | (attendant.Lift & ((1ull << 60) - 1)); // below the instructors'
+                const u64 stable = kAttendantIds | (attendant.Lift & kStaffSerial);
                 const glm::mat4* last = nullptr;
                 for (i32 i = before.Num() - 1; i >= 0 && before[i].StableID >= kAttendantIds; --i) // the patrol's too
                 {
@@ -3095,7 +3095,7 @@ namespace Kestrel::GuestCrowd
             for (const auto& teaching : world.Classes.Instructors)
             {
                 if (MapInstructor(teaching, world, animation, proxy))
-                    place(kInstructorIds | ((teaching.School * (SkiSchool::kMaxPlaces / SkiClass::kLanes + 1) + teaching.Group) & ((1ull << 60) - 1)));
+                    place(kInstructorIds | ((teaching.School * (SkiSchool::kMaxPlaces / SkiClass::kLanes + 1) + teaching.Group) & kStaffSerial));
             }
             if (patrol)
             {
