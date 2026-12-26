@@ -875,7 +875,7 @@ def film_walk(scene, camera, bodies, fps):
         return (lambda t: skier_pose(motion.clip_style(clip, (begins + t / seconds) % 1))), straight_on(length / seconds)
 
     lanes = [Lane("Easy", *walks("WalkShoes", WALK_LENGTH, 1.0, 0), bare=True), Lane("In a hurry", *walks("WalkShoes", WALK_LENGTH, 1.22, .3), bare=True, body="Garnet"),
-             Lane("On the shoulder", *walks("Walk", SKIS_LENGTH, 1.0, .5)), Lane("Under the arm", *walks("WalkUnderArm", SKIS_LENGTH, 1.06, .15)), Lane("Upright", *walks("WalkUpright", SKIS_LENGTH, .94, .7))]
+             Lane("On the shoulder", *walks("Walk", SKIS_LENGTH, 1.0, .5)), Lane("Under the arm", *walks("WalkUnderArm", SKIS_LENGTH, 1.06, .15)), Lane("In the hand", *walks("WalkInHand", SKIS_LENGTH, .94, .7))]
     return side_by_side(scene, camera, bodies, lanes, 0, 2.0, ((3.6, 8, 5), (4.4, 58, 7), (3.6, 172, 8)), fps)
 
 

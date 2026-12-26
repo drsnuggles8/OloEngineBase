@@ -203,8 +203,7 @@ namespace OloEngine
         // every receiver mirrored about the horizontal on Vulkan, so a proxy
         // darkened the pixels at its vertically mirrored screen position.
         const glm::mat4 reconstruction = RHI::AdjustProjectionForShaderReconstruction(m_Projection);
-        const f32 projScale00 = reconstruction[0][0];
-        const f32 projScale11 = reconstruction[1][1];
+        const RHI::ScreenToView toView = RHI::ScreenToViewOf(reconstruction);
 
         // GL convention on both axes, matching GTAO.comp's unpack: the depth and
         // normals this pass fetches are the same GL-convention textures, and
@@ -214,8 +213,8 @@ namespace OloEngine
         // corner of these display-sized targets: dividing Mul by the bounds
         // unprojects that corner as the whole frame (GTAORenderPass's rule).
         const glm::vec2 renderBounds = RenderViewportBounds(m_Width, m_Height);
-        m_GPUData.NDCToViewMul = glm::vec2(2.0f / projScale00, 2.0f / projScale11) / renderBounds;
-        m_GPUData.NDCToViewAdd = glm::vec2(-1.0f / projScale00, -1.0f / projScale11);
+        m_GPUData.NDCToViewMul = toView.Mul / renderBounds;
+        m_GPUData.NDCToViewAdd = toView.Add;
 
         m_GPUData.ScreenWidth = static_cast<i32>(m_Width);
         m_GPUData.ScreenHeight = static_cast<i32>(m_Height);

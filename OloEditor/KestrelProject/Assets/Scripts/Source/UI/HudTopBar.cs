@@ -36,6 +36,8 @@ namespace Kestrel.UI
         private readonly Entity m_Face, m_Hours, m_Minutes, m_Hub;
         private readonly Entity[] m_Ticks = new Entity[ClockTicks];
         private readonly Entity m_Stars;
+        // Today's result so far, beside the funds (#2288).
+        private readonly UITextComponent m_Trend;
         // A thermometer from -20 to 20 °C, where a theme has instruments.
         private readonly Entity m_Gauge, m_GaugeHand, m_GaugeHub;
         private readonly Entity[] m_GaugeTicks = new Entity[GaugeTicks];
@@ -72,6 +74,7 @@ namespace Kestrel.UI
             for (int i = 0; i < ClockTicks; ++i)
                 m_Ticks[i] = find($"HUD Clock Tick {i}");
             m_Stars = find("HUD Rating Stars");
+            m_Trend = Text("HUD Trend");
             m_Year = Text("HUD Year");
             m_Scale = find("HUD Scale");
             m_ScaleMarks = find("HUD Scale Marks");
@@ -125,6 +128,9 @@ namespace Kestrel.UI
                 KestrelChrome.Value(m_Values[0]);
                 KestrelChrome.Value(m_Values[1]);
                 KestrelChrome.Small(m_Values[2], muted: true);
+                KestrelChrome.Strong(m_Trend);
+                if (m_Trend != null)
+                    m_Trend.WordWrap = false;
                 foreach (var line in new[] { m_Date, m_Time, m_Weather, m_Captions[0], m_Captions[1], m_Captions[2], m_Values[0], m_Values[1], m_Values[2] })
                     if (line != null)
                         line.WordWrap = false;
@@ -152,6 +158,7 @@ namespace Kestrel.UI
             }
             foreach (var caption in m_Captions)
                 KestrelChrome.Caps(caption, accent: true);
+            KestrelChrome.Strong(m_Trend);
             foreach (var value in m_Values)
             {
                 KestrelChrome.Value(value);
@@ -259,12 +266,23 @@ namespace Kestrel.UI
             for (int i = 0; i < captions.Length; ++i)
                 SetText(m_Captions[i], form ? captions[i] : captions[i].ToUpperInvariant());
             SetText(m_Values[0], view.Money is long funds ? KestrelMoney.FormatMoney(funds) : "unavailable");
+            PresentTrend((view as IBusinessToday)?.BusinessToday, view.Money.HasValue && (shown & HudIndicators.Money) != 0);
             SetText(m_Values[1], view.Guests is int count ? HudFormat.Number(count) : "unavailable");
             SetText(m_Values[2], HudFormat.RatingValue(view));
             KestrelChrome.Icon(m_WeatherIcon?.GetComponent<UIImageComponent>(), form ? WeatherIcon(view.Weather) : "snow",
                                form ? KestrelChrome.Paint(UiPart.Station, UiPaint.Title).Ink : KestrelStyle.TextMuted);
 
+            m_ShowsTrend = m_HasTrend;
             Vector2 size = form ? PresentPlates(view, shown, clock) : PresentCard(shown, clock);
+            // At the largest text the readouts already take a third of the screen: then today's result is
+            // under the pointer and in Finance only, if that saves a row.
+            if (m_ShowsTrend && size.Y > 0.3f * HudLayout.Canvas.Y)
+            {
+                m_ShowsTrend = false;
+                m_MaxWidth = Math.Max(MinWidth, maxWidth);
+                m_Visibility.SetShown(m_Trend.Entity, false);
+                size = form ? PresentPlates(view, shown, clock) : PresentCard(shown, clock);
+            }
             var barRect = m_Bar.GetComponent<UIRectTransformComponent>();
             // A beam starts beyond the window's edge, as if it came out of a wall; the map lies in the corner.
             bool map = KestrelChrome.IsNotebook;
@@ -307,6 +325,15 @@ namespace Kestrel.UI
                 int captionRow = m_Row;
                 float start = x - UiText.Width(m_Captions[i]);
                 x = Place(m_Values[i]?.Entity, on, x, UiText.FigureWidth(m_Values[i]) + 1, ref right, gap: CaptionGap);
+                if (i == 0)
+                {
+                    // The value's row; today's result too, unless it had to start the next one.
+                    int fundsRow = m_Row;
+                    float funds = Math.Max(Inset, captionRow == m_Row ? start : x - UiText.FigureWidth(m_Values[i])), fundsEnd = x;
+                    x = Place(m_Trend?.Entity, on && m_ShowsTrend, x, UiText.FigureWidth(m_Trend) + 1, ref right, gap: 6);
+                    FundsPosition = new Vector2(funds, fundsRow * m_RowHeight);
+                    FundsSize = on ? new Vector2((m_Row == fundsRow ? x : fundsEnd) - funds, m_RowHeight) : Vector2.Zero;
+                }
                 if (s_Figures[i] != HudIndicators.Rating || !on)
                     continue;
                 // Around the caption and its value, or the value alone when it wrapped to the next row.
@@ -399,8 +426,10 @@ namespace Kestrel.UI
                 float caption = UiText.Line(m_Captions[i]), value = UiText.Line(m_Values[i]);
                 float captionWidth = UiText.Width(m_Captions[i]), valueWidth = UiText.FigureWidth(m_Values[i]);
                 float star = stars ? KestrelChrome.Px(20) * UiText.Growth : 0;
+                // Behind the funds, on their line; on a beam past the counter's window.
+                float trend = i == 0 && m_ShowsTrend ? UiText.FigureWidth(m_Trend) : 0, trendGap = trend > 0 ? KestrelChrome.Px(9) + (beam ? padX : 0) : 0;
                 // The rating stands beside its caption, over the stars.
-                float inner = stars ? Math.Max(captionWidth + KestrelChrome.Px(6) + valueWidth, 5 * star + KestrelChrome.Px(8)) : Math.Max(captionWidth, valueWidth);
+                float inner = stars ? Math.Max(captionWidth + KestrelChrome.Px(6) + valueWidth, 5 * star + KestrelChrome.Px(8)) : Math.Max(captionWidth, valueWidth + trendGap + trend);
                 float width = beam ? inner + 2 * padX : Math.Max(KestrelChrome.Px(104), inner + 2 * padX);
                 float height = caption + (stars ? star + KestrelChrome.Px(5) : value) + 2 * padY;
                 float from = right > 0 ? x + gap : 0;
@@ -422,6 +451,17 @@ namespace Kestrel.UI
                     RatingPosition = new Vector2(from, top);
                     RatingSize = new Vector2(width, height);
                 }
+                if (i == 0)
+                {
+                    FundsPosition = new Vector2(from, top);
+                    FundsSize = new Vector2(width, height);
+                    if (trend > 0)
+                    {
+                        // Its feet on the line of the larger figure's.
+                        float line = UiText.Line(m_Trend);
+                        m_Visibility.Place(m_Trend.Entity, new Vector2(from + padX + valueWidth + trendGap, top + padY + caption + (value - line) * 0.72f), new Vector2(trend, line));
+                    }
+                }
                 m_Visibility.Place(m_Captions[i]?.Entity, new Vector2(from + padX, top + padY), new Vector2(captionWidth, caption));
                 if (stars)
                 {
@@ -442,6 +482,7 @@ namespace Kestrel.UI
                 return new Vector2(right, y + row);
             float above = map ? KestrelChrome.Px(9) : KestrelChrome.Px(4);
             RatingPosition = new Vector2(RatingPosition.X + edge, RatingPosition.Y + above); // it moves in with the readouts
+            FundsPosition = new Vector2(FundsPosition.X + edge, FundsPosition.Y + above);
             Vector2 size = MoveIn(edge, right + tail, y + row, above, map ? KestrelChrome.Px(20) : KestrelChrome.Px(4));
             if (map)
             {
@@ -523,6 +564,7 @@ namespace Kestrel.UI
                 parts.Add(text?.Entity);
             foreach (var text in m_Values)
                 parts.Add(text?.Entity);
+            parts.Add(m_Trend?.Entity);
             foreach (Entity part in parts)
             {
                 // What is hidden was not placed this time, so moving it would add up.
@@ -593,6 +635,39 @@ namespace Kestrel.UI
             if (panel != null)
                 panel.OutlineAngles = new Vector2(degrees % 360, tail);
         }
+
+        // Whether there is a result, and whether it has room.
+        private bool m_HasTrend, m_ShowsTrend;
+
+        // Green or red, and always with its sign.
+        private void PresentTrend(BusinessDay? today, bool shown)
+        {
+            m_HasTrend = shown && today.HasValue && m_Trend != null;
+            m_Visibility.SetShown(m_Trend?.Entity, m_HasTrend);
+            if (!m_HasTrend)
+                return;
+            string words = FinanceText.Trend(today.Value);
+            SetText(m_Trend, words);
+            // On a beam it stands on the wood beside the counter's window.
+            Vector4 plate = !KestrelChrome.HasForm ? KestrelStyle.Surface
+                          : KestrelStyle.Form == KestrelForm.Boards ? KestrelChrome.Paint(UiPart.Beam, UiPaint.Title).Fill : KestrelChrome.Paint(UiPart.Figure, UiPaint.Plain).Fill;
+            m_Trend.Color = words[0] == '-' ? KestrelChrome.InkOver(KestrelStyle.StateClosedText, plate)
+                          : words[0] == '+' ? KestrelChrome.InkOver(KestrelStyle.StateOpenText, plate) : KestrelChrome.InkOver(KestrelStyle.TextMuted, plate);
+        }
+
+        /// <summary>Whether the pointer is on the funds.</summary>
+        public bool IsOverFunds(Vector2 cursor, Vector2 viewport)
+        {
+            var rect = m_Bar?.GetComponent<UIRectTransformComponent>();
+            if (rect == null || !m_HasTrend || viewport.X <= 0 || viewport.Y <= 0)
+                return false;
+            float scale = CanvasRect.Scale(viewport, KestrelStyle.CanvasSize), x = cursor.X / scale - rect.AnchoredPosition.X - FundsPosition.X, y = cursor.Y / scale - rect.AnchoredPosition.Y - FundsPosition.Y;
+            return x >= 0 && y >= 0 && x < FundsSize.X && y < FundsSize.Y;
+        }
+
+        /// <summary>Where the funds stand, in the bar's own units.</summary>
+        public Vector2 FundsPosition { get; private set; }
+        public Vector2 FundsSize { get; private set; }
 
         /// <summary>Where the rating stands, in the bar's own units, for the button around it (#1860).</summary>
         public Vector2 RatingPosition { get; private set; }

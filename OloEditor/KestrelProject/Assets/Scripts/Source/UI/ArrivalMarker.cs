@@ -4,8 +4,8 @@ using OloEngine;
 namespace Kestrel.UI
 {
     /// <summary>
-    /// A bus over the one place where guests arrive, until they arrive by road (#2209). It is there while the lift
-    /// tool is open and no lift starts there yet. Out of the picture it waits at the edge, with an arrow that points
+    /// A bus over the stop where guests get off the coach (#2209). It is there while the lift tool is open and
+    /// no lift starts yet where they can walk to. Out of the picture it waits at the edge, with an arrow that points
     /// the way. The owner chose it: no plate, no words, the same in every theme.
     /// </summary>
     internal sealed class ArrivalMarker

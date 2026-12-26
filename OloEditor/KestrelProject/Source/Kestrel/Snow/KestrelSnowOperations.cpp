@@ -623,15 +623,24 @@ namespace Kestrel::Snow
         return {};
     }
 
-    std::string DescribeOpening(i32 days, bool guns)
+    std::string DescribeOpening(i32 days, const CalendarDate& today)
     {
         if (days <= 0)
-            return guns ? "It rarely opens this season without snow guns." : "It rarely opens this season.";
-        const std::string_view sooner = guns ? ", or sooner with snow guns" : "";
+            return "It rarely opens this season.";
         if (days <= 3)
-            return std::format("It usually opens in a few days{}.", sooner);
-        // An estimate from average weather: beyond ten days to the nearest five.
-        return std::format("It usually opens in about {} days{}.", days <= 10 ? days : (days + 2) / 5 * 5, sooner);
+            return "It usually opens in a few days.";
+        // An estimate from average weather, so no more than a third of a month is said.
+        const CalendarConfig from{ .StartYear = today.Year, .StartMonth = today.Month, .StartDay = today.Day };
+        const auto date = Calendar::DateOf(static_cast<u64>(days) * kSecondsPerDay, from);
+        if ((date.Month == 12 && date.Day >= 28) || (date.Month == 1 && date.Day <= 4))
+            return "It usually opens around New Year.";
+        if (date.Month == 12 && date.Day >= 21)
+            return "It usually opens around Christmas.";
+        static constexpr std::array<std::string_view, 12> kMonths{ "January", "February", "March", "April", "May", "June",
+                                                                   "July", "August", "September", "October", "November", "December" };
+        const std::string_view third = date.Day <= 10 ? "early " : date.Day <= 20 ? "mid-"
+                                                                                  : "late ";
+        return std::format("It usually opens in {}{}.", third, kMonths[date.Month - 1]);
     }
 
     bool HasGunResearch(const Scene& scene)

@@ -19,7 +19,27 @@ namespace Kestrel::Guests
         WithLift, // queuing for or riding the lift Where (the lift holds it)
         Resting,  // sheltered at node Where until WakeAt
         Learning, // in a ski school lesson at node Where until WakeAt (#1859)
-        Departed, // gone home; its record is dropped at the next compaction
+        // On the way in or out, in the start valley (Arrival, #2209). Where and Destination
+        // are places there (Arrival::Pack), not nodes; the Errand says what it is about.
+        Travelling, // in the coach that stops at second Where, over the edge of the map at Since or WakeAt
+        Walking,    // from Where to Destination, skis on the shoulder
+        Waiting,    // at the place Where until WakeAt
+        Brought,    // on a rescue sled from Where to Destination
+        Departed,   // gone home; its record is dropped at the next compaction
+    };
+
+    // What a guest on its way in or out is about: what the end of it means.
+    enum class Errand : u8
+    {
+        None,    // on the mountain
+        Skis,    // in the coach, then taking the skis off its roof
+        Office,  // walking to the ticket office
+        Paying,  // in front of it
+        Station, // walking to its valley station
+        Opening, // there before the lifts open
+        Home,    // walking home to the village, or to the coach stop
+        Coach,   // waiting for the coach that stops at second Destination, then in it
+        Count
     };
 
     // Why a guest is leaving (or left). None during recreation and breaks.
@@ -32,9 +52,21 @@ namespace Kestrel::Guests
         NoTerrain, // nothing it can and wants to ride is open
         Recovered, // stranded with no ordinary way home: staff brought it back (G-14)
         Injured,   // taken away after an injury: by the ski patrol (#1857), or abstractly without one
+        Queue,     // the queue was longer than it waits, and still was after its breaks (#2293)
         Count,
     };
     inline constexpr u32 kDepartureCount = static_cast<u32>(Departure::Count);
+
+    // Why a guest stands about where it is (Deciding, until WakeAt), or sits inside (Resting):
+    // what its panel says (#2293). Experience::QueueLift names the lift of a queue.
+    enum class Halt : u8
+    {
+        None,
+        OffLift, // has just come off a lift, and may stop there before it goes on
+        Looking, // stops at the top: gets its breath back, looks round, waits for friends
+        Queue,   // takes a break until the queue is shorter
+        Count
+    };
 
     // A bit per complaint. The resort counts distinct visitors per cause,
     // including guests who have already left.
@@ -71,6 +103,8 @@ namespace Kestrel::Guests
         u16 Complaints = 0;
         u8 Ate = 0;
         u8 Injured = 0; // 0, or one of the three above while on the run
+        Halt Standing = Halt::None;
+        u8 QueueBreaks = 0; // breaks taken today because of a queue
     };
 
     struct DayReport
@@ -112,7 +146,21 @@ namespace Kestrel::Guests
         // 1 once it diverted from a queue: it joins its next target's queue as it
         // finds it, until it has ridden (a guest hops queues at most once).
         u8 Committed = 0;
+        Errand About = Errand::None;
+        u8 FromVillage = 0; // 1: it comes on foot from the village, 0: by coach
+        u8 HoldsPass = 0;   // 1: a season pass, so it passes the ticket office by
+        u64 Spot = 0;       // the place it was at last, for staff to fetch it from even when its node is gone
         Experience Day;
+    };
+
+    // The coaches of one run (Arrival::Run), once a guest has to do with them. A run
+    // nobody has to do with is one coach.
+    struct CoachRun
+    {
+        u64 At = 0;      // the second it stops
+        u32 In = 0;      // who comes with it
+        u32 Out = 0;     // who goes with it
+        u32 Coaches = 0; // decided when it comes over the edge of the map, 0 before
     };
 
     // A guest's record as it left it at a second it acted (KestrelGuestsComponent::Acts).
@@ -204,6 +252,9 @@ namespace Kestrel::Guests
         OloEngine::TArray<RoutingSegment> Segments; // open segments only, by Id
         OloEngine::TArray<RoutingLift> Lifts;       // running lifts only, by Id
         OloEngine::TArray<u32> Homes;               // access nodes, dense indices ascending
+        // In the start valley every station guests walk to is a way home, whichever they came
+        // by (#2209): the home tables have one row for all of them. Elsewhere, a row each.
+        bool SharedHome = false;
 
         // [tier][lift][node]: seconds of skiing from the node to the lift's bottom
         // on runs the tier may ski, kUnreachable when none.
@@ -218,7 +269,7 @@ namespace Kestrel::Guests
         // into Lifts), for the candidates of a choice.
         OloEngine::TArray<u32> ReachStart;
         OloEngine::TArray<u32> ReachLifts;
-        // [tier][home][node]: seconds home by skiing only, and with the running lifts.
+        // [tier][home row][node]: seconds home by skiing only, and with the running lifts.
         OloEngine::TArray<u32> HomeSki;
         OloEngine::TArray<u32> HomeAny;
         // [tier][home][node]: the latest moment to leave the node and still get
@@ -263,6 +314,10 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         Guests::DayReport Day;
 
+        // The runs of the valley's coaches that guests come or go with, in the order they stop.
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<Guests::CoachRun> Coaches;
+
         // Since 00:00 today (reset by the Day event).
         OLO_SERIALIZE(Skip)
         u64 ArrivedToday = 0;
@@ -281,6 +336,8 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         u64 TurnedAwayToday = 0; // a lift turned its queue away
         OLO_SERIALIZE(Skip)
+        u64 QueueBreaksToday = 0; // breaks taken because a queue was too long (#2293)
+        OLO_SERIALIZE(Skip)
         i64 RevenueToday = 0;
         OLO_SERIALIZE(Skip)
         u32 PeakToday = 0;
@@ -292,7 +349,7 @@ namespace Kestrel
         // ── Derived (rebuilt on load, never saved or digested) ───────────────
 
         // Departed records still in Present, the guests out by activity
-        // (Deciding, Skiing, WithLift, Resting, Learning) and the sum of their moods: kept as guests
+        // (every one before Departed) and the sum of their moods: kept as guests
         // change, so the view needs no scan (Guests::Recount rebuilds them).
         OLO_SERIALIZE(Skip)
         u32 Departed = 0;
@@ -308,7 +365,7 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<u8> ScratchArrived;
 
-        // Deciding, Skiing, Resting and Learning guests by (WakeAt, Id): a min-heap.
+        // Every guest but those with a lift by (WakeAt, Id): a min-heap.
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<Guests::Wake> Wakes;
         // Skiers on each ski segment, for congestion (G-07).

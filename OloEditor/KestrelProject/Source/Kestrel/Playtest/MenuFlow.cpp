@@ -183,6 +183,9 @@ namespace Kestrel
             case PauseAction::Settings:
                 settings.Open();
                 break;
+            case PauseAction::Picture:
+                step.OpenPictureMode = true;
+                break;
             case PauseAction::MainMenu:
                 // A save still being written ends first, so that what changed after it is
                 // autosaved too: the choice stands, and is taken again on the next frame.
@@ -293,6 +296,8 @@ namespace Kestrel
             m_Requested = PauseAction::OpenSave;
         if (ui.Button("Settings"))
             m_Requested = PauseAction::Settings;
+        if (ui.Button("Picture mode (F9)"))
+            m_Requested = PauseAction::Picture;
         if (ui.Button("Keys and mouse"))
             m_Page = Page::Keys;
         if (ui.Button("Return to main menu"))

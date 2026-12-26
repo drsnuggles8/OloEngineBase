@@ -12,6 +12,7 @@
 #include "KestrelGuestFlowTestSupport.h"
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
@@ -32,6 +33,7 @@
 #include <format>
 #include <iostream>
 #include <map>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -106,6 +108,17 @@ namespace Kestrel::Tests
                 }
             }
             return places;
+        }
+
+        // A guest's record, for a failure.
+        std::string DoesWhat(const Scene& scene, u64 serial)
+        {
+            const auto* guest = Guests::FindGuest(*Guests::Find(scene), Lifts::kGuestRiderBit | serial);
+            if (!guest)
+                return std::format("guest {} is not there at {}", serial, Clock::Now(scene));
+            return std::format("guest {} at {}: act {} errand {} stands {} leaving {} from {} to {} since {} until {} runs {} rides {} cold {} queue breaks {}", serial, Clock::Now(scene),
+                               static_cast<u32>(guest->Act), static_cast<u32>(guest->About), static_cast<u32>(guest->Day.Standing), static_cast<u32>(guest->Leaving), guest->Where,
+                               guest->Destination, guest->Since, guest->WakeAt, guest->Runs, guest->Rides, guest->Day.Cold, guest->Day.QueueBreaks);
         }
 
         auto Summary(const Guests::Guest& guest)
@@ -258,7 +271,8 @@ namespace Kestrel::Tests
             EXPECT_LT(widest, GC::kWatchMetresPerSecond * kFrame) << "slower than anybody is ever held back to";
             EXPECT_GT(onward, 5u);
             EXPECT_EQ(stopped, 0u) << "of " << onward << " who ski on";
-            EXPECT_GT(boarded, 5u);
+            // Fewer come by in the quiet minutes since guests stop at the top (#2293).
+            EXPECT_GT(boarded, when == kQuiet ? 2u : 5u);
         }
     }
 
@@ -454,8 +468,22 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(run(1));
         EXPECT_EQ(Clock::Now(scene), instant) << "still inside the same tick";
         EXPECT_EQ(GC::LookAheadRuns(scene), looked + 1);
-        EXPECT_EQ(drawn(before), 0) << "turned away where they came in, they go home: at once, not at the end of the minute";
-        ASSERT_NO_FATAL_FAILURE(run(2 * 60 * 60));
+        EXPECT_EQ(drawn(before), std::ssize(waiting)) << "turned away, they set off home on foot: nobody vanishes (#2209)";
+        ASSERT_NO_FATAL_FAILURE(run(50));
+        EXPECT_EQ(Clock::Now(scene), instant);
+        // Not by how far they went: each takes the skis off first, and some stood beside the place for that.
+        for (const u64 id : waiting)
+        {
+            const auto* shown = GC::GuestShown(scene, Lifts::kGuestRiderBit | id);
+            EXPECT_TRUE(shown && shown->Act == Guests::Activity::Walking && shown->About == Guests::Errand::Home)
+                << "on the way home at once, not at the end of the minute: " << DoesWhat(scene, id);
+        }
+        ASSERT_NO_FATAL_FAILURE(run(2 * 60 * 60 - 50));
+        for (const u64 id : waiting)
+        {
+            const auto* guest = Guests::FindGuest(*Guests::Find(scene), Lifts::kGuestRiderBit | id);
+            EXPECT_TRUE(!guest || (guest->Act != Guests::Activity::WithLift && guest->Leaving != Guests::Departure::None)) << "guest " << id;
+        }
 
         ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*unseen.World, instant));
         ASSERT_NO_FATAL_FAILURE(ApplyNow(*unseen.World, Construction::kSetClosures, Construction::ClosuresCommand{ unseen.Record, Construction::Safety }));
@@ -540,7 +568,12 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kSetClosures, Construction::ClosuresCommand{ resort.Record, Construction::Safety }));
         ASSERT_NO_FATAL_FAILURE(run(60, still));
         EXPECT_EQ(GC::LookAheadRuns(scene), looked + 1) << "the order was seen";
-        EXPECT_FALSE(Places(scene, GC::Members(scene)).contains(astray)) << "and turned the queue away";
+        EXPECT_TRUE(Places(scene, GC::Members(scene)).contains(astray)) << "turned away, it sets off on foot when the clock runs (#2209)";
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, pause(false)));
+        ASSERT_NO_FATAL_FAILURE(run(120, [](u32) {}));
+        const auto after = Places(scene, GC::Members(scene));
+        ASSERT_TRUE(after.contains(astray));
+        EXPECT_GT(glm::distance(after.at(astray), held.at(astray)), 1.0f) << "and does";
     }
 
     // A standing clock looks ahead once and never again, however many frames pass: the ticks
@@ -603,13 +636,28 @@ namespace Kestrel::Tests
         const auto there = Places(*restored, GC::Members(*restored));
         ASSERT_EQ(here.size(), there.size());
         ASSERT_GT(here.size(), 100u);
-        u32 apart = 0;
+        u32 apart = 0, atTheStop = 0;
         for (const auto& [id, at] : here)
         {
             ASSERT_TRUE(there.contains(id));
-            apart += glm::distance(at, there.at(id)) > 0.05f;
+            // Places at the coach stop are given out in the order people were seen to come (#2209), which no save
+            // knows: after a load they stand elsewhere at the stop.
+            const auto* guest = Guests::FindGuest(*Guests::Find(scene), Lifts::kGuestRiderBit | id);
+            if (guest && (guest->About == Guests::Errand::Home || guest->About == Guests::Errand::Coach))
+            {
+                ++atTheStop;
+                EXPECT_LT(glm::distance(at, there.at(id)), 2.0f * Arrival::kStopReach) << DoesWhat(scene, id);
+                continue;
+            }
+            if (glm::distance(at, there.at(id)) > 0.05f)
+            {
+                ++apart;
+                const glm::vec3& now = there.at(id);
+                ADD_FAILURE() << std::format("at {:.1f} {:.1f} {:.1f}, after the load {:.1f} {:.1f} {:.1f}: ", at.x, at.y, at.z, now.x, now.y, now.z) << DoesWhat(scene, id);
+            }
         }
         EXPECT_EQ(apart, 0u) << "of " << here.size();
+        EXPECT_LT(atTheStop, here.size() / 10) << "control: nearly everybody is compared";
     }
 
     // Day visitors who come in at the end of a tick are still on their way to the queue when
@@ -617,7 +665,8 @@ namespace Kestrel::Tests
     TEST(KestrelWatchSpeed, WhoHasJustArrivedIsStillOnItsWayToTheQueueAfterALoad)
     {
         Resort resort;
-        ASSERT_NO_FATAL_FAILURE(resort.Open(kBusy));
+        // While newcomers still join the queue: later it is longer than most of them wait (#2293).
+        ASSERT_NO_FATAL_FAILURE(resort.Open(kQuiet + 10 * 60));
         auto& scene = *resort.World;
         ASSERT_NO_FATAL_FAILURE(resort.Watch());
         u32 arrivals = 0, onTheirWay = 0;

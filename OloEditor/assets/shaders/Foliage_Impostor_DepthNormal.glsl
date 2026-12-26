@@ -46,6 +46,7 @@ layout(location = 6) in vec3 v_PrevCardWorld;
 layout(location = 7) in float v_Radius;
 layout(location = 8) in float v_WindDisplacement;
 layout(location = 9) in vec3 v_InstanceTint;
+layout(location = 10) in vec3 v_CardSway;
 
 #include "include/CameraCommon.glsl"
 // The main view's dither moves with the frame under a temporal resolve

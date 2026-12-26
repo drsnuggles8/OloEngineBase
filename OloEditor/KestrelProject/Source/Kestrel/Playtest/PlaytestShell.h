@@ -342,6 +342,7 @@ namespace Kestrel
         std::string m_WinterText;
         bool m_WinterSelected = false;
         bool m_WinterInvalid = false;
+        bool m_WinterGood = false; // the offered number, not what was typed since
         bool m_LoadError = false;
         bool m_LoadErrorFromSave = false;
         BenchmarkResult m_BenchmarkResult = BenchmarkResult::Idle;

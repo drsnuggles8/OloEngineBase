@@ -9,6 +9,7 @@
 #include "Kestrel/Playtest/MenuFlow.h"
 #include "Kestrel/Playtest/MenuGamepad.h"
 #include "Kestrel/Playtest/NewGameMorning.h"
+#include "Kestrel/Playtest/PictureScreen.h"
 #include "Kestrel/Playtest/StyledMenu.h"
 #include "Kestrel/Presentation/PointerShapes.h"
 
@@ -614,7 +615,7 @@ namespace Kestrel
         start |= ui.TextField("Winter", m_WinterText, m_WinterSelected, WinterNumber::kMaxDigits);
         if (m_WinterInvalid)
             ui.Warning("Type a number, for example 1950.");
-        ui.Note("The offered number starts with a snowy winter, any other is left to chance. The same number always brings the same weather.");
+        ui.Note(WinterNumber::Describe(m_WinterGood));
         ui.Spacing(20.0f);
         ui.Note("You start on 1 November 1950, in an empty valley. The lifts open on 15 December, and a run opens when it has enough snow. "
                 "In the game, F5 makes a quick save and Esc opens the menu.");
@@ -713,10 +714,12 @@ namespace Kestrel
         if (!normals)
             OLO_CORE_ERROR("[Playtest] The climate content is not loaded: the offered winter is any winter, not a good one");
         const auto need = Snow::NeedOf(database, "kestrel.piste_rule.eu_blue");
-        m_WinterText = std::to_string(WinterNumber::Offer([&device]() -> u32
-                                                          { return device(); },
-                                                          [&](u64 number)
-                                                          { return !normals || Snow::IsGoodFirstWinter(*normals, number, FirstDescent::kBaseAltitudeMetres, need); }));
+        const auto offered = WinterNumber::Offer([&device]() -> u32
+                                                 { return device(); },
+                                                 [&](u64 number)
+                                                 { return normals && Snow::IsGoodFirstWinter(*normals, number, FirstDescent::kBaseAltitudeMetres, need); });
+        m_WinterText = std::to_string(offered.Number);
+        m_WinterGood = offered.Good;
         m_WinterSelected = true;
         m_WinterInvalid = false;
         m_ShowNewGame = true;
@@ -1020,6 +1023,8 @@ namespace Kestrel
             std::optional<BenchmarkWindow> PreviousWindow;
             std::optional<BenchmarkSettings> PreviousSettings;
             std::unique_ptr<FeedbackPanel> Feedback;
+            // Picture mode (#2183), over the running or the paused game.
+            PictureScreen Pictures;
             // Whose slots F5 saves to, and what it did (#2163).
             ResortSaves::CurrentResort Resort;
             ResortSaves::Notice SaveNotice;
@@ -1168,6 +1173,8 @@ namespace Kestrel
                 return;
             s_Session->Opening = false;
             s_Session->Shell.SceneStarted(started, IsScene(scene, PlaytestShell::GameScene));
+            if (started)
+                s_Session->Pictures.SceneEnded();
             if (!started)
             {
                 // Only a scene the launcher asked for is reported refused.
@@ -1229,7 +1236,8 @@ namespace Kestrel
             if (session.OnShell && std::exchange(session.SavesSeen, session.SaveNotice.Finished()) != session.SaveNotice.Finished())
                 session.Shell.SavesChanged();
             auto choice = std::exchange(session.LastChoice, Choice::None);
-            // The benchmark's runs are not the player's. The autosave's minutes run in a pause too, as
+            // The benchmark's runs are not the player's, and neither is the time in the pause menu or
+            // with the mountain stopped for a picture. The autosave's minutes run in those stops too, as
             // many build while paused, but only a world that changed since its last save is saved.
             session.AutoSaves.SetMinutes(UserSettings::Get().Interface.AutosaveMinutes);
             const bool benchmarking = session.Benchmark || session.Shell.BenchmarkActive();
@@ -1237,7 +1245,8 @@ namespace Kestrel
             if (session.OnGame && !benchmarking)
             {
                 const f64 played = std::min(session.Shell.FrameSeconds(), kLongestPlayedFrame);
-                if (!session.Menu.IsPaused())
+                const bool stopped = session.Menu.IsPaused() || (session.Pictures.IsActive() && !session.Pictures.Mode().IsRunning());
+                if (!stopped)
                     session.Resort.AddPlayed(played);
                 // Never while a scene opens, nor in a scripted check, which counts its own saves.
                 if (session.AutoSaves.Due(played, session.Resort.ChangedSinceSave(running)) && !session.Opening && !session.Menu.IsScripted() &&
@@ -1293,10 +1302,32 @@ namespace Kestrel
                 session.Opening = true;
                 return GameAppShellRequest::Open(PlaytestShell::ShellScene);
             }
+            // Picture mode has the game to itself: the pause menu under it waits.
+            if (session.Pictures.IsActive())
+            {
+                session.Pictures.Frame();
+                // The picture's own view comes and goes between frames, outside Vulkan's command
+                // recording for the current scene.
+                if (session.Pictures.Mode().NeedsBetweenFrames())
+                {
+                    Tasks::EnqueueGameThreadTask([]
+                                                 {
+                        if (s_Session)
+                            s_Session->Pictures.Mode().BetweenFrames(); },
+                                                 "KestrelPicture");
+                }
+                return {};
+            }
             // The pause menu, and the scripted menu checks, which choose like a click would.
             const auto menu = session.Menu.Frame(running, session.OnShell, session.OnGame, session.Shell.Settings());
             if (menu.Request)
                 return *menu.Request;
+            if (menu.OpenPictureMode)
+            {
+                if (!session.NewGame.IsPending())
+                    (void)session.Pictures.Enter(running);
+                return {};
+            }
             if (menu.Choose == MenuFlow::Choice::NewGame)
                 choice = Choice::NewGame;
             else if (menu.Choose == MenuFlow::Choice::Continue)
@@ -1375,6 +1406,8 @@ namespace Kestrel
         // player meant to keep.
         [[nodiscard]] bool MayClose(PlaytestSession& session)
         {
+            // What the player may have to read or answer is on the menus, not on a picture.
+            session.Pictures.Leave();
             const auto answer = session.Menu.AskToClose(session.Screens, session.OnGame, session.Shell.Settings());
             if (answer == MenuFlow::CloseAnswer::Stay)
             {
@@ -1434,6 +1467,11 @@ namespace Kestrel
                 session.Shell.DrawProgress(session.Screens);
                 return;
             }
+            if (session.Pictures.IsActive())
+            {
+                session.Pictures.Draw(session.Screens);
+                return;
+            }
             if (!session.OnShell)
             {
                 if (session.OnGame && session.SmokeDescent)
@@ -1484,37 +1522,45 @@ namespace Kestrel
             // Every frame, with or without a screen, so a mouse button held before a screen opened
             // never reads as a click on it. The feedback form (ImGui) keeps the mouse while open.
             const bool input = !session.Feedback->IsOpen();
+            // No notice over a picture or a film: it counts as unread and shows again afterwards.
+            const bool picture = session.Pictures.IsActive();
+            // While the mouse turns the picture mode's camera it points at nothing.
+            const glm::vec2 cursor = session.Pictures.IsLooking() ? glm::vec2(-1.0f) : CursorPosition();
             // The main menu has its own style and the evening behind it; Settings and Credits stand on
             // the same evening in the player's theme.
             const bool launcher = session.OnShell && !session.Shell.BenchmarkActive();
             const auto& chosen = Kestrel::Menu::ThemeFor(UserSettings::Get().Interface.Theme);
             const auto& theme = launcher && session.Shell.IsOnFrontPage() ? Kestrel::Menu::FrontTheme() : chosen;
-            session.Screens.Begin(window.GetFramebufferWidth(), window.GetFramebufferHeight(), theme, input, CursorPosition());
+            session.Screens.Begin(window.GetFramebufferWidth(), window.GetFramebufferHeight(), theme, input, cursor);
             if (launcher)
                 session.Evening.Draw(session.Screens, std::chrono::duration<f64>(std::chrono::steady_clock::now() - session.Opened).count());
             // KESTREL's own pointer in the player's theme (#2205). In the game the build mode says
-            // which one fits; on a menu it selects.
+            // which one fits; on a menu and on the picture mode's panel it selects.
             Pointers::Follow(chosen);
-            if (session.Screens.WantsInput() || session.OnShell || !input)
+            if (session.Screens.WantsInput() || session.OnShell || !input || picture)
                 GamePointer::Show(static_cast<u32>(Pointers::Shape::Select));
             DrawScreens(session);
-            if (session.Menu.ClosesAfterSave())
-                session.Screens.Toast("Saving... KESTREL closes when the save is written.", false);
-            else
-                session.Screens.Toast(session.SaveNotice.Text(), session.SaveNotice.Failed());
+            if (!picture)
+            {
+                if (session.Menu.ClosesAfterSave())
+                    session.Screens.Toast("Saving... KESTREL closes when the save is written.", false);
+                else
+                    session.Screens.Toast(session.SaveNotice.Text(), session.SaveNotice.Failed());
+            }
             // The feedback form can cover the notice, so what is shown under it counts as unread.
-            if (session.Feedback->IsOpen())
+            if (session.Feedback->IsOpen() || picture)
                 session.SaveNotice.Covered();
             else
                 session.SaveNotice.Drawn();
-            // Not in a benchmark, whose report and pictures are its own.
+            // Not in a benchmark, whose report and pictures are its own, nor over a picture or a film.
             session.FrameRate.Add(session.Shell.FrameMs());
-            if (!session.Shell.BenchmarkActive())
+            if (!session.Shell.BenchmarkActive() && !picture)
                 session.Screens.Corner(session.FrameRate.Text(FrameRateCounter::Shown(UserSettings::Get().Interface.FrameRate)));
             session.Screens.End();
             // Held while a screen with controls is up, the feedback form open over it included: a
-            // gap when the form closes would let the wheel reach the camera.
-            if (session.Screens.WantsInput())
+            // gap when the form closes would let the wheel reach the camera. Picture mode holds it
+            // with its panel hidden too: its keys must not build a lift.
+            if (session.Screens.WantsInput() || session.Pictures.IsActive())
             {
                 if (!session.ScreenCapture)
                     session.ScreenCapture.emplace();
@@ -1535,6 +1581,20 @@ namespace Kestrel
             const bool owned = screens.WantsInput() && !session.Feedback->IsOpen();
             bool handled = false;
             EventDispatcher dispatcher(event);
+            if (session.Pictures.IsActive())
+            {
+                // Beside the panel the wheel is the lens.
+                dispatcher.Dispatch<MouseScrolledEvent>([&](const MouseScrolledEvent& e)
+                                                        {
+                    if (session.Pictures.IsLooking() || !screens.IsOverWindow(CursorPosition()))
+                    {
+                        session.Pictures.Zoom(e.GetYOffset());
+                        handled = true;
+                    }
+                    return handled; });
+                if (handled)
+                    return true;
+            }
             dispatcher.Dispatch<MouseButtonPressedEvent>([&](const MouseButtonPressedEvent& e)
                                                          {
                 if (owned && e.GetMouseButton() == Mouse::ButtonLeft)
@@ -1578,6 +1638,11 @@ namespace Kestrel
         {
             if (s_Session && (s_Session->Shell.BenchmarkActive() || s_Session->Opening || s_Session->ReturnToLauncher))
                 return true;
+            if (s_Session && s_Session->Pictures.IsActive())
+            {
+                s_Session->Pictures.KeyPressed(key, s_Session->Screens);
+                return true;
+            }
             // The engine's rebind panel edits input actions, which KESTREL does not read until
             // #2083: opening it would offer keys that change nothing.
             if (s_Session && key == Key::F1)
@@ -1589,6 +1654,13 @@ namespace Kestrel
             }
             if (s_Session && s_Session->Feedback->IsOpen())
                 return true;
+            if (s_Session && key == Key::F9 && s_Session->OnGame)
+            {
+                // Not in the first frames of a new game, while its night is still being run.
+                if (!s_Session->NewGame.IsPending())
+                    (void)s_Session->Pictures.Enter(running);
+                return true;
+            }
             if (s_Session && key == Key::F3)
             {
                 auto choice = UserSettings::Get().Interface;
@@ -1623,6 +1695,7 @@ namespace Kestrel
             if (!s_Session)
                 return;
             s_Session->ScreenCapture.reset();
+            s_Session->Pictures.SceneEnded();
             Pointers::Clear();
             if (!s_Session->Benchmark)
                 s_Session->Shell.Finish();

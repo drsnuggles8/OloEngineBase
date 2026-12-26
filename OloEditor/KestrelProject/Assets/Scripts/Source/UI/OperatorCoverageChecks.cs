@@ -28,19 +28,18 @@ namespace Kestrel.UI
                     return;
             if (Step == 0 && lift.Staff == 1 && policy.OnDuty == 1 && policy.Hired == 1 &&
                 policy.OperatorLimit == NativeLifts.Automatic && policy.HourlyWage == Paid &&
-                detail.Contains("Staff 1") && detail.Contains("Resort limit auto") &&
-                detail.Contains($"Wage {KestrelMoney.FormatMoney(Paid)}/hour") &&
-                !KestrelHud.ApplyOperatorKey(lift, KeyCode.PageUp) &&
-                KestrelHud.ApplyOperatorKey(lift, KeyCode.PageDown))
+                detail.Contains("Staff 1") && !detail.Contains("PgUp") &&
+                detail.Contains($"earns {KestrelMoney.FormatMoney(Paid)} an hour") &&
+                !KestrelHud.StepOperators(lift, CrewStep.More) &&
+                KestrelHud.StepOperators(lift, CrewStep.Fewer))
                 Step = 1;
             else if (Step == 1 && policy.OperatorLimit == 0 && lift.Staff == 0 && policy.OnDuty == 0 &&
                      lift.Status == LiftStatus.Stopped && lift.StatusCause == LiftCauses.Describe(LiftCause.NoOperators) &&
-                     detail.Contains("Resort limit 0") && detail.Contains("Home auto") &&
-                     !KestrelHud.ApplyOperatorKey(lift, KeyCode.PageDown) &&
-                     KestrelHud.ApplyOperatorKey(lift, KeyCode.PageUp))
+                     !KestrelHud.StepOperators(lift, CrewStep.Fewer) &&
+                     KestrelHud.StepOperators(lift, CrewStep.More))
                 Step = 2;
             else if (Step == 2 && policy.OperatorLimit == 1 && lift.Staff == 1 && policy.OnDuty == 1 &&
-                     KestrelHud.ApplyOperatorKey(lift, KeyCode.Home))
+                     KestrelHud.StepOperators(lift, CrewStep.Automatic))
                 Step = 3;
             else if (Step == 3 && policy.OperatorLimit == NativeLifts.Automatic && lift.Staff == 1 && policy.OnDuty == 1)
                 Step = 4;

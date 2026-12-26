@@ -608,12 +608,12 @@ namespace OloEngine
         // (a 45-degree floor read 0.22 live). GTAO.comp takes +omega's view
         // direction from sign(u_NDCToViewMul) for the same reason.
         const glm::mat4 reconstruction = RHI::AdjustProjectionForShaderReconstruction(m_Projection);
-        f32 projScale00 = reconstruction[0][0];
-        f32 projScale11 = reconstruction[1][1];
 
         // NDCToView: unproject from normalized screen [0,1] to view-space XY.
         //
-        // GL convention on BOTH axes: (2u - 1) / proj00 and (2v - 1) / proj11.
+        // GL convention on BOTH axes: (2u - 1) / proj00 and (2v - 1) / proj11,
+        // with the projection's own offset where its middle is not the camera's axis
+        // (a tile of a large picture): RHI::ScreenToView.
         // The XeGTAO reference negates the Y pair (-2/proj11, +1/proj11)
         // because D3D texture coordinates put v = 0 at the TOP row; this port
         // consumes GL-convention inputs everywhere (the compute's pixCoord
@@ -633,9 +633,10 @@ namespace OloEngine
         // corner as the whole frame, and the pixel radius (1 / Mul.x) shrinks
         // with it. Add is unchanged (the corner starts at 0).
         const glm::vec2 renderBounds = RenderViewportBounds(m_Width, m_Height);
-        data.NDCToViewMul = glm::vec2(2.0f / projScale00, 2.0f / projScale11) / renderBounds;
+        const RHI::ScreenToView toView = RHI::ScreenToViewOf(reconstruction);
+        data.NDCToViewMul = toView.Mul / renderBounds;
         data.RenderBounds = glm::vec4(renderBounds, 0.0f, 0.0f);
-        data.NDCToViewAdd = glm::vec2(-1.0f / projScale00, -1.0f / projScale11);
+        data.NDCToViewAdd = toView.Add;
 
         f32 pixelSizeX = 1.0f / static_cast<f32>(m_Width);
         f32 pixelSizeY = 1.0f / static_cast<f32>(m_Height);

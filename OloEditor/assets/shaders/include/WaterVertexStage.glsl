@@ -238,7 +238,9 @@ vec3 waterProjectGridVertex(vec2 ndc, vec3 planePoint, vec3 planeNormal, float r
     // way, so y / P11 is the same view-space direction on both backends. The
     // seam's z remap touches P22/P32 only, which this never reads.
     const float EPS = 1e-6;
-    vec3 dirView = vec3(ndc.x / u_Projection[0][0], ndc.y / u_Projection[1][1], -1.0);
+    // The projection's third column is its offset: zero for an ordinary view, not for one tile
+    // of a large picture, whose middle is not the camera's axis.
+    vec3 dirView = vec3((ndc.x + u_Projection[2][0]) / u_Projection[0][0], (ndc.y + u_Projection[2][1]) / u_Projection[1][1], -1.0);
     vec3 rayDir = normalize(inverse(mat3(u_View)) * dirView);
     vec3 rayOrigin = u_CameraPosition;
 

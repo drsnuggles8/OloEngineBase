@@ -1,0 +1,274 @@
+// OLO_TEST_LAYER: Functional
+//
+// How many guests come to a new resort, and what they do about a queue (#2293): the balance
+// the owner asked for on the first days, held over several of the winters a new game offers.
+// Demand has no limit by what the lifts carry. What keeps the first day small is that few
+// know the resort yet; what the guests tell at home decides how that goes on.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelOpeningResort.h"
+#include "KestrelSceneSession.h"
+
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <iostream>
+#include <map>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    namespace G = Guests;
+
+    namespace
+    {
+        constexpr sizet kWinters = 5;
+        constexpr i64 kPlenty = 4'000'000; // money for everything these resorts build
+
+        template<typename T>
+        T Median(std::vector<T> values)
+        {
+            std::ranges::sort(values);
+            return values.empty() ? T{} : values[values.size() / 2];
+        }
+
+        struct DayAtTheTow
+        {
+            u64 Visitors = 0;
+            f64 NoonMinutes = 0.0;
+        };
+
+        // From where the resort stands on to the next day `wanted` takes, that day lived through to the evening.
+        template<typename Wanted>
+        DayAtTheTow LiveUntil(OpeningResort& resort, Wanted&& wanted)
+        {
+            while (!wanted(resort.Weekday()))
+                ++resort.Day;
+            resort.AdvanceToHour(12);
+            DayAtTheTow day{ 0, resort.LongestWait() / 60.0 };
+            resort.AdvanceToHour(18);
+            day.Visitors = resort.Business().VisitingToday;
+            ++resort.Day;
+            return day;
+        }
+
+        constexpr auto kWorkday = [](u32 day)
+        { return day >= 1 && day <= 5; };
+        constexpr auto kSaturday = [](u32 day)
+        { return day == 6; };
+    } // namespace
+
+    // The first open weekday and the first Saturday, with one tow and with two.
+    TEST(KestrelGuestNumbers, TheFirstDaysHaveAQueueAndNoChaosAndASecondTowShortensIt)
+    {
+        std::map<u32, std::vector<f64>> workdays, saturdays;
+        std::map<u32, std::vector<u64>> came, cameOnSaturday;
+        for (const u64 winter : OfferedWinters(kWinters))
+        {
+            for (const u32 lifts : { 1u, 2u })
+            {
+                SCOPED_TRACE(testing::Message() << "winter " << winter << ", tows " << lifts);
+                OpeningResort resort(winter, lifts, lifts > 1 ? kPlenty : 0);
+                resort.AdvanceToFirstOpenDay();
+                const auto workday = LiveUntil(resort, kWorkday);
+                const auto saturday = LiveUntil(resort, kSaturday);
+                std::cout << "[Guest numbers] winter " << winter << ", tows " << lifts << ": weekday " << workday.Visitors << " guests, " << workday.NoonMinutes
+                          << " min at noon; Saturday " << saturday.Visitors << ", " << saturday.NoonMinutes << " min\n";
+                workdays[lifts].push_back(workday.NoonMinutes);
+                saturdays[lifts].push_back(saturday.NoonMinutes);
+                came[lifts].push_back(workday.Visitors);
+                cameOnSaturday[lifts].push_back(saturday.Visitors);
+            }
+        }
+        EXPECT_GE(Median(workdays[1]), 8.0);
+        EXPECT_LE(Median(workdays[1]), 12.0);
+        EXPECT_GE(Median(saturdays[1]), 15.0);
+        EXPECT_LE(Median(saturdays[1]), 20.0);
+        // The waits above say how much busier it feels. How many come varies more from winter to winter.
+        EXPECT_GE(Median(cameOnSaturday[1]) * 10, Median(came[1]) * 12) << "a weekend is clearly busier";
+        EXPECT_GT(Median(came[2]), Median(came[1])) << "a second tow brings more guests";
+        EXPECT_LT(Median(workdays[2]), Median(workdays[1])) << "and a shorter queue";
+        EXPECT_LT(Median(saturdays[2]), Median(saturdays[1]));
+    }
+
+    // The owner's pace: about one good week from the first guests to the next small lift.
+    TEST(KestrelGuestNumbers, TheNextTowIsPaidForAfterAboutOneGoodWeek)
+    {
+        std::vector<u32> days;
+        for (const u64 winter : OfferedWinters(kWinters))
+        {
+            SCOPED_TRACE(winter);
+            OpeningResort resort(winter);
+            resort.AdvanceToFirstOpenDay();
+            const auto price = resort.SecondTow().QuotedCost;
+            ASSERT_GT(price, 0);
+            EXPECT_GT(resort.Cash(), 0) << "the opening money lasts until the first guests";
+            u32 open = 0;
+            for (; open < 40 && resort.Cash() < price; ++resort.Day)
+            {
+                ++open;
+                resort.AdvanceToHour(18);
+            }
+            std::cout << "[Guest numbers] winter " << winter << ": a tow for " << price << " after " << open << " open days\n";
+            days.push_back(open);
+        }
+        EXPECT_GE(Median(days), 5u);
+        EXPECT_LE(Median(days), 9u);
+    }
+
+    // No cap (owner, 2026-12-25): everybody knows this resort, and far more come than its one
+    // tow keeps moving. They look at the queue before they join it, and the evening is no worse for the
+    // lift than the most patient guest puts up with. If nothing is built, word gets round.
+    TEST(KestrelGuestNumbers, AFamousResortDrawsMoreThanItsTowCarriesAndLosesItsNameIfNothingIsBuilt)
+    {
+        std::vector<u32> known;
+        u32 named = 0;
+        for (const u64 winter : OfferedWinters(3))
+        {
+            SCOPED_TRACE(winter);
+            OpeningResort resort(winter);
+            resort.Business().KnownBasisPoints = 10'000;
+            resort.AdvanceToFirstOpenDay();
+            while (resort.Weekday() != 6)
+                ++resort.Day;
+            u32 longest = 0;
+            for (u64 hour = 9; hour <= 16; ++hour)
+            {
+                resort.AdvanceToHour(hour);
+                longest = std::max(longest, resort.LongestWait());
+            }
+            const auto& guests = resort.Visitors();
+            const auto places = resort.Business().Ahead.GuestsADay;
+            ASSERT_GT(places, 0u);
+            EXPECT_GT(resort.Business().VisitingToday, 3 * places) << "nothing holds them back but the way and the price";
+            EXPECT_LE(longest, G::Tuning::kQueueLimitMax + 60) << "nobody joins a longer queue";
+            EXPECT_GT(guests.QueueBreaksToday, 0u);
+            EXPECT_GT(guests.LeftToday[static_cast<sizet>(G::Departure::Queue)], 0u);
+            // The lift is named as the bottleneck once its average wait is one that guests mind: in a storm many leave early.
+            const auto& tow = Lifts::Find(*resort.Valley)->Operated[0];
+            const bool minded = Lifts::AverageWaitSecondsToday(tow) > G::Tuning::kToleratedWaitSeconds;
+            EXPECT_EQ(resort.Business().Ahead.BottleneckLift, minded ? tow.Id : 0u);
+            named += minded ? 1u : 0u;
+            // Whoever waits for the queue to get shorter says so.
+            EXPECT_TRUE(std::ranges::all_of(guests.Present, [](const G::Guest& guest)
+                                            { return guest.Day.Standing != G::Halt::Queue || guest.Day.QueueLift != 0; }));
+
+            for (u32 week = 1; week <= 6; ++week)
+            {
+                resort.Day += 7;
+                resort.AdvanceToHour(18);
+                std::cout << "[Guest numbers] winter " << winter << ", week " << week << ": known " << resort.Business().KnownBasisPoints << ", came "
+                          << resort.Business().VisitingToday << "\n";
+            }
+            known.push_back(resort.Business().KnownBasisPoints);
+            EXPECT_GT(resort.Business().VisitingToday, 50u) << "never for good";
+        }
+        EXPECT_LT(Median(known), 8'000u);
+        EXPECT_GT(named, 0u);
+    }
+
+    // A resort with a bad name, whatever gave it that, wins it back when its guests are content.
+    TEST(KestrelGuestNumbers, ABadNameIsWonBackByContentGuests)
+    {
+        for (const u64 winter : OfferedWinters(2))
+        {
+            SCOPED_TRACE(winter);
+            OpeningResort resort(winter, 2, kPlenty);
+            resort.OpenRestaurant();
+            resort.Business().KnownBasisPoints = 1'500;
+            resort.AdvanceToFirstOpenDay();
+            const u32 before = resort.Business().KnownBasisPoints;
+            resort.AdvanceToHour(18);
+            const u64 first = resort.Business().VisitingToday;
+            EXPECT_GT(first, 0u);
+            resort.Day += 28; // the same day of the week
+            resort.AdvanceToHour(18);
+            std::cout << "[Guest numbers] winter " << winter << ": known " << before << " to " << resort.Business().KnownBasisPoints << ", came " << first << ", then "
+                      << resort.Business().VisitingToday << "\n";
+            EXPECT_GT(resort.Business().KnownBasisPoints, before + 1'000);
+            EXPECT_GT(resort.Business().VisitingToday, first);
+        }
+    }
+
+    // Left alone for a whole season, word of mouth settles between its ends.
+    TEST(KestrelGuestNumbers, AWholeSeasonSettlesNeitherAtNothingNorAtEverybody)
+    {
+        for (const u64 winter : OfferedWinters(3))
+        {
+            SCOPED_TRACE(winter);
+            OpeningResort resort(winter);
+            resort.AdvanceToFirstOpenDay();
+            u32 least = 10'000, most = 0;
+            for (const u64 last = 44 + 106; resort.Day < last; resort.Day += 7) // to the end of March
+            {
+                resort.AdvanceToHour(18);
+                const u32 known = resort.Business().KnownBasisPoints;
+                least = std::min(least, known);
+                most = std::max(most, known);
+            }
+            std::cout << "[Guest numbers] winter " << winter << ": known between " << least << " and " << most << ", at the end " << resort.Business().KnownBasisPoints << "\n";
+            EXPECT_GT(least, 2'000u);
+            EXPECT_LT(most, 9'500u);
+        }
+    }
+
+    // What the game says of tomorrow in the evening holds on most days.
+    TEST(KestrelGuestNumbers, TomorrowsGuestsLieInTheRangeOnMostDays)
+    {
+        u32 days = 0, held = 0;
+        for (const u64 winter : OfferedWinters(3))
+        {
+            SCOPED_TRACE(winter);
+            OpeningResort resort(winter);
+            resort.AdvanceToFirstOpenDay();
+            for (u32 i = 0; i < 14; ++i)
+            {
+                resort.AdvanceToHour(18);
+                const auto expected = resort.Business().Ahead.Tomorrow;
+                EXPECT_LT(expected.Low, expected.High);
+                ++resort.Day;
+                resort.AdvanceToHour(18);
+                const u64 came = resort.Business().VisitingToday;
+                ++days;
+                held += came >= expected.Low && came <= expected.High ? 1u : 0u;
+                std::cout << "[Guest numbers] winter " << winter << ": expected " << expected.Low << " to " << expected.High << ", came " << came << "\n";
+            }
+        }
+        EXPECT_GE(held * 10, days * 8) << held << " of " << days;
+    }
+
+    // Saved while some look round, wait for a queue to get shorter or sit it out, a day goes on as it would have.
+    TEST(KestrelGuestNumbers, ASaveInTheMiddleOfABusyDayGoesOnTheSame)
+    {
+        OpeningResort resort(OfferedWinters(1).at(0));
+        resort.Business().KnownBasisPoints = 10'000;
+        resort.AdvanceToFirstOpenDay();
+        resort.AdvanceToHour(13);
+        const auto standing = [&](G::Halt why)
+        { return std::ranges::count_if(resort.Visitors().Present, [&](const G::Guest& guest)
+                                       { return guest.Act != G::Activity::Departed && guest.Day.Standing == why; }); };
+        EXPECT_GT(standing(G::Halt::Looking), 0);
+        EXPECT_GT(standing(G::Halt::Queue), 0);
+        const auto digest = StateDigest::Compute(*resort.Valley);
+        const auto save = SaveGameSerializer::CaptureSceneState(*resort.Valley);
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(loaded).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+        loaded->PinGameContent();
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, save));
+        const SceneSession session(*loaded);
+        ASSERT_EQ(StateDigest::Compute(*loaded), digest);
+        const u64 evening = resort.Day * kSecondsPerDay + 17 * 3'600;
+        resort.AdvanceTo(evening);
+        ASSERT_TRUE(loaded->GetGameState().Commands.Submit(*loaded, Clock::kAdvanceToCommand, AdvanceToCommand{ evening, 0, 0 }).Accepted);
+        for (u32 i = 0; i < 10'000 && Clock::Now(*loaded) < evening; ++i)
+            loaded->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+        EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*resort.Valley));
+    }
+} // namespace Kestrel::Tests

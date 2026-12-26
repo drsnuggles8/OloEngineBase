@@ -514,7 +514,8 @@ namespace Kestrel::Tests
             check(extra);
         for (const char* path : { "Benchmarks/stress-guests.json", "Benchmarks/stress-speeds.json",
                                   "Terrain/SliceValley/SliceValley_Height.png", "Models/Conifers/Larch.obj",
-                                  "Models/Lifts/DoubleChair/DoubleChairCarrier.bin", "Models/Buildings/Hut/Hut.bin" })
+                                  "Models/Lifts/DoubleChair/DoubleChairCarrier.bin", "Models/Buildings/Hut/Hut.bin",
+                                  "Audio/Beds/Wind.wav", "Audio/Beds/Groomer.wav" }) // named by Audio/ResortSound.yaml
             check(path);
     }
 

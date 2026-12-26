@@ -10,6 +10,7 @@
 
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
@@ -93,12 +94,17 @@ namespace Kestrel::Tests
             u64 Longest = 0;
             glm::vec3 Where{ 0.0f };
             std::string Words;
+            std::string Said; // why it stands here, by its own words, since when and for how long
+            u64 Asked = 0;
+            u64 Explained = 0;
         };
         std::map<u64, Watched> seen;
         const auto& node = PisteNetwork::Find(*scene)->GetNodes().at(built->Top).Position;
         const glm::vec2 top{ static_cast<f32>(node.X) / 100.0f, static_cast<f32>(node.Z) / 100.0f };
         const u64 end = Clock::Now(*scene) + 4 * 3'600;
         bool pointed = false;
+        u32 explained = 0;
+        f32 farthest = 0.0f;
         while (Clock::Now(*scene) < end)
         {
             ASSERT_NO_FATAL_FAILURE(runUntil(Clock::Now(*scene) / 60 * 60 + 60));
@@ -115,6 +121,24 @@ namespace Kestrel::Tests
                     {
                         person.Anchor = at;
                         person.Since = now;
+                        person.Said.clear();
+                        continue;
+                    }
+                    // Whoever stops at the top or waits for a queue to get shorter says so (#2293): that is no
+                    // standing about without a reason, for as long as it can take: one stop, or a day's breaks in a row.
+                    if (const auto says = PeopleAt::Describe(*scene, member.StableID);
+                        says.ends_with("\nCatches their breath and looks around") || says.ends_with("\nWaits for the queue to get shorter"))
+                    {
+                        const bool looks = says.ends_with("around");
+                        if (looks)
+                            farthest = std::max(farthest, glm::distance(glm::vec2(at.x, at.z), top));
+                        person.Explained = person.Said == says ? person.Explained + (now - person.Asked) : 0;
+                        person.Said = says;
+                        person.Asked = now;
+                        EXPECT_LE(person.Explained, looks ? 2 * Guests::Tuning::kLookMax : Guests::Tuning::kQueueBreaks * Guests::Tuning::kQueueBreakMax)
+                            << "guest " << member.StableID << ": " << says;
+                        person.Since = now;
+                        ++explained;
                         continue;
                     }
                     if (now - person.Since <= person.Longest)
@@ -195,8 +219,9 @@ namespace Kestrel::Tests
             std::cout << "[Standing about] " << (id < GuestCrowd::kAttendantIds ? "guest " : "staff ") << std::hex << id << std::dec << ": "
                       << person.Longest / 60 << " min, " << away << " m from the lift's top: " << person.Words.substr(0, person.Words.find('\n')) << " / "
                       << person.Words.substr(person.Words.find('\n') + 1) << '\n';
-            // Whoever is hurt lies on the piste until the patrol has treated them.
-            if (id < GuestCrowd::kAttendantIds && person.Words.find("\nHurt, ") == std::string::npos)
+            // Whoever is hurt lies on the piste until the patrol has treated them. Coaches come every 20 minutes (#2209).
+            const bool coach = person.Words.ends_with("\nWaits for the coach") && person.Longest <= Arrival::Tuning::kEverySeconds;
+            if (id < GuestCrowd::kAttendantIds && !coach && person.Words.find("\nHurt, ") == std::string::npos)
                 ADD_FAILURE() << "a guest stood still for " << person.Longest / 60 << " minutes";
             else if ((id & GuestCrowd::kRescuerMember) == GuestCrowd::kPatrolMember)
             {
@@ -207,6 +232,8 @@ namespace Kestrel::Tests
         }
         EXPECT_GT(guests, 40u) << "control: there were guests to watch";
         EXPECT_GE(guards, 1u) << "the one the owner saw";
+        EXPECT_GT(explained, 20u) << "control: some stopped at the top, and said why";
+        EXPECT_GT(farthest, 8.0f) << "each at their own place, not all in one ring round the lift";
         EXPECT_TRUE(pointed);
     }
 } // namespace Kestrel::Tests

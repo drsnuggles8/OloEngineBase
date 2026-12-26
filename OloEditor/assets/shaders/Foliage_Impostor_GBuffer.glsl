@@ -54,6 +54,7 @@ layout(location = 5) in float v_Rotation;
 layout(location = 6) in vec3 v_PrevCardWorld;
 layout(location = 8) in float v_WindDisplacement;
 layout(location = 9) in vec3 v_InstanceTint;
+layout(location = 10) in vec3 v_CardSway;
 layout(location = 7) in float v_Radius;
 layout(location = 2) in float v_MeshCoverage;
 layout(location = 3) in vec2 v_LodSeedFade; // (instance draw, thinning fade) — issue #1237 // WORLD-space card radius
@@ -137,10 +138,10 @@ void main()
     {
         float snowLoad = oloFoliageSnowLoad(v_PivotWorld.xz + u_WindFlags.xz);
         float snowCover = oloFoliageSnowCoverSpread(snowLoad, worldN, card.NormalLength, V,
-                                              v_CardWorld - v_PivotWorld);
+                                              oloImpostorRestPoint() - v_PivotWorld);
         vec2 foot = v_PivotWorld.xz + u_WindFlags.xz;
         if (!oloFoliageSnowOnStone())
-            snowCover = oloImpostorCrownSnow(snowCover, oloFoliageSnowLump(v_CardWorld - v_PivotWorld, foot),
+            snowCover = oloImpostorCrownSnow(snowCover, oloFoliageSnowLump(oloImpostorRestPoint() - v_PivotWorld, foot),
                                          oloFoliageSnowNoise(vec3(foot.x, 3.7, foot.y) * 0.9));
         oloFoliageSnowApply(snowCover, snowLoad, card.Albedo, worldN, roughness, leafThickness);
         if (!oloFoliageSnowOnStone())

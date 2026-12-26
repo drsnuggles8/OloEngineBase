@@ -22,9 +22,9 @@ namespace OloEngine
         // ray direction, exactly like Skybox.glsl. Mirrors the single-mip path
         // of IBLPrecompute::RenderToCubemap.
         //
-        // Shared by ProceduralSky::Generate (Preetham analytic sky) and
-        // StarNestSky::Generate (Star Nest raymarched nebula) — they differ only
-        // in which shader + sky UBO contents they hand in. Returns false on
+        // Shared by AtmosphereSky (day and night) and StarNestSky::Generate (Star
+        // Nest raymarched nebula) — they differ only in which shader + sky UBO
+        // contents they hand in. Returns false on
         // framebuffer / mesh allocation failure (the bake is a no-op then).
         //
         // The Refs are taken by value (a cheap refcount bump): Bind()/SetData()
@@ -51,5 +51,15 @@ namespace OloEngine
                                               Ref<UniformBuffer> cameraUBO,
                                               Ref<UniformBuffer> skyUBO,
                                               RenderTargets& targets);
+
+        // Only some faces of it, for a bake spread over several frames
+        // (TimeOfDaySky, issue #2190). `buildMips` with the last ones: until then the
+        // cube map must not be sampled.
+        [[nodiscard]] bool RenderSkyFaces(Ref<TextureCubemap> cubemap,
+                                          Ref<Shader> shader,
+                                          Ref<UniformBuffer> cameraUBO,
+                                          Ref<UniformBuffer> skyUBO,
+                                          RenderTargets& targets,
+                                          u32 firstFace, u32 faceCount, bool buildMips);
     } // namespace SkyBake
 } // namespace OloEngine

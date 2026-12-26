@@ -4,8 +4,8 @@
 //
 // Pins the simplified sun/moon ephemeris (OloEngine/Atmosphere/Ephemeris.{h,cpp})
 // that drives the time-of-day system (issue #633, Pillar B). Pure CPU math —
-// no GPU context — mirroring how ProceduralSkyMathTest pins the Preetham
-// model these directions ultimately feed.
+// no GPU context — mirroring how ClearAirTest pins the light these directions
+// ultimately feed.
 //
 // What gets pinned:
 //   - Solar declination hits the solstice/equinox reference values (Cooper's
@@ -16,8 +16,8 @@
 //   - Polar summer produces a midnight sun; mid-latitude midnight is night.
 //   - The full moon opposes the sun (up at midnight, down at noon); the
 //     synodic illumination curve is 0 at new, 1 at full.
-//   - The lighting-drive curves (intensity ramp, night blend, sun colour)
-//     are bounded, finite, and monotonic where the design says they are.
+//   - The night blend is bounded and monotonic, and the eye's adaptation to a
+//     low sun is the power of the lost light it says it is.
 //   - Adversarial inputs (NaN/inf/huge) are sanitized to finite unit vectors.
 // =============================================================================
 
@@ -25,6 +25,7 @@
 
 #include <gtest/gtest.h>
 
+#include "OloEngine/Atmosphere/ClearAir.h"
 #include "OloEngine/Atmosphere/Ephemeris.h"
 
 #include <glm/glm.hpp>
@@ -226,24 +227,35 @@ namespace OloEngine::Tests
 
     // ---------- Lighting-drive curves ----------
 
-    // Issue #1993: the fog's daylight colour falls to the night's through
-    // twilight, on the same curve as the sky's night blend.
-    TEST(EphemerisMath, FogLightFactorIsDayByDayAndTheNightFloorAtNight)
+    // The factor is the 0.4th power of what the light loses below 25 degrees, for
+    // clear air at 1500 m over snow. Computed here again from the air itself.
+    TEST(EphemerisMath, TheEyeOpensByTheFourTenthsPowerOfTheLightLost)
     {
-        const f32 noMoon = glm::radians(-30.0f);
-        EXPECT_FLOAT_EQ(Ephemeris::FogLightFactor(glm::radians(20.0f), noMoon, 1.0f), 1.0f);
-        EXPECT_FLOAT_EQ(Ephemeris::FogLightFactor(glm::radians(-20.0f), noMoon, 1.0f), Ephemeris::kFogNightLevel);
-        EXPECT_NEAR(Ephemeris::FogLightFactor(glm::radians(-20.0f), glm::radians(40.0f), 1.0f),
-                    Ephemeris::kFogNightLevel + Ephemeris::kFogMoonlitLevel, 1e-6f);
-        f32 previous = 2.0f;
-        for (f32 elevation = 4.0f; elevation >= -12.0f; elevation -= 0.5f)
+        const auto onLevelGround = [](f32 degrees)
         {
-            const f32 level = Ephemeris::FogLightFactor(glm::radians(elevation), noMoon, 0.0f);
-            EXPECT_LE(level, previous) << elevation << " deg";
-            previous = level;
+            const ClearAir::Air air{ .Haze = 20.4f, .HeightKm = 1.5f, .GroundBrightness = 0.6f };
+            const f32 elevation = glm::radians(degrees);
+            return glm::dot(ClearAir::Sunlight(air, elevation) * std::max(std::sin(elevation), 0.0f) + ClearAir::MixSkyTable(air, elevation).LevelLight,
+                            glm::vec3(0.2126f, 0.7152f, 0.0722f));
+        };
+        const f32 reference = onLevelGround(25.0f);
+        for (const f32 degrees : { 20.0f, 12.0f, 8.0f, 5.0f, 2.0f, 0.0f, -2.0f, -4.0f, -6.0f })
+        {
+            const f32 expected = std::pow(reference / onLevelGround(degrees), 0.4f);
+            EXPECT_NEAR(Ephemeris::EyeAdaptation(glm::radians(degrees)), expected, 0.12f * expected) << degrees << " degrees";
         }
-        EXPECT_TRUE(std::isfinite(Ephemeris::FogLightFactor(std::numeric_limits<f32>::quiet_NaN(),
-                                                            std::numeric_limits<f32>::infinity(), -1.0f)));
+        EXPECT_FLOAT_EQ(Ephemeris::EyeAdaptation(glm::radians(40.0f)), 1.0f);
+        EXPECT_FLOAT_EQ(Ephemeris::EyeAdaptation(glm::radians(-60.0f)), Ephemeris::EyeAdaptation(glm::radians(-8.0f)));
+        EXPECT_FLOAT_EQ(Ephemeris::EyeAdaptation(std::numeric_limits<f32>::quiet_NaN()), 1.0f);
+
+        // Evenings darken all the way down: the eye never outruns the light.
+        f32 brighter = std::numeric_limits<f32>::max();
+        for (f32 degrees = 30.0f; degrees >= -7.0f; degrees -= 0.25f)
+        {
+            const f32 seen = onLevelGround(degrees) * Ephemeris::EyeAdaptation(glm::radians(degrees));
+            EXPECT_LT(seen, brighter) << degrees << " degrees";
+            brighter = seen;
+        }
     }
 
     // Issue #2173: the haze thickens as the sun sinks, and stays thick through the night.
@@ -262,21 +274,6 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(Ephemeris::LowSunShare(std::numeric_limits<f32>::quiet_NaN()), 0.0f);
     }
 
-    TEST(EphemerisMath, SunIntensityFactorRampsMonotonicallyAndIsBounded)
-    {
-        f32 prev = -1.0f;
-        for (f32 deg = -10.0f; deg <= 90.0f; deg += 2.0f)
-        {
-            const f32 f = Ephemeris::SunIntensityFactor(deg * kDegToRad);
-            EXPECT_GE(f, 0.0f);
-            EXPECT_LE(f, 1.0f);
-            EXPECT_GE(f, prev - 1e-5f) << "intensity must not decrease with elevation (deg " << deg << ")";
-            prev = f;
-        }
-        EXPECT_FLOAT_EQ(Ephemeris::SunIntensityFactor(-10.0f * kDegToRad), 0.0f);
-        EXPECT_GT(Ephemeris::SunIntensityFactor(90.0f * kDegToRad), 0.95f);
-    }
-
     TEST(EphemerisMath, NightBlendIsZeroByDayOneByNightAndMonotonic)
     {
         EXPECT_FLOAT_EQ(Ephemeris::NightBlend(30.0f * kDegToRad), 0.0f);
@@ -289,24 +286,6 @@ namespace OloEngine::Tests
             EXPECT_GE(blend, 0.0f);
             EXPECT_LE(blend, 1.0f);
             prev = blend;
-        }
-    }
-
-    TEST(EphemerisMath, SunColorIsWarmerAtTheHorizonThanAtNoon)
-    {
-        const glm::vec3 horizon = Ephemeris::SunColorForElevation(2.0f * kDegToRad);
-        const glm::vec3 noon = Ephemeris::SunColorForElevation(60.0f * kDegToRad);
-        // Warmth = blue deficit relative to red. The horizon sun must be
-        // markedly warmer; noon must be near-white.
-        EXPECT_LT(horizon.b / horizon.r, noon.b / noon.r);
-        EXPECT_GT(noon.b, 0.9f);
-        EXPECT_LT(horizon.b, 0.5f);
-        for (int i = 0; i < 3; ++i)
-        {
-            EXPECT_TRUE(std::isfinite(horizon[i]));
-            EXPECT_TRUE(std::isfinite(noon[i]));
-            EXPECT_GE(horizon[i], 0.0f);
-            EXPECT_LE(noon[i], 1.0f);
         }
     }
 

@@ -2,6 +2,7 @@
 
 #include "Kestrel/Presentation/Problems.h"
 
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
@@ -99,10 +100,12 @@ namespace Kestrel::Problems
                     return { "The resort owes money", "The resort owes money" };
                 case Cause::MoneyRunsOut:
                     return { "Money runs out", "Money runs out" };
-                case Cause::GuestsHungry: // OfGoneHome puts their number before it
-                    return { "guests went home hungry", "guests went home hungry" };
+                case Cause::GuestsHungry: // OfGoingHome puts their number before it
+                    return { "guests go home hungry", "guests go home hungry" };
                 case Cause::GuestsCold:
-                    return { "guests went home cold", "guests went home cold" };
+                    return { "guests go home cold", "guests go home cold" };
+                case Cause::WayHeld:
+                    return { "cannot be reached before the patrol's sweep", "cannot be reached before the patrol's sweep" };
                 case Cause::Count:
                     break;
             }
@@ -142,7 +145,7 @@ namespace Kestrel::Problems
             return problem;
         }
 
-        // The feed's words for guests who went home hungry or cold, without a number: said once a day.
+        // The feed's words for guests who go home hungry or cold, without a number: said once a day.
         std::string DailyEventOf(Reputation::Cause cause)
         {
             const std::string_view how = cause == Reputation::Cause::Hunger ? "hungry" : "cold";
@@ -182,10 +185,12 @@ namespace Kestrel::Problems
             Built,  // open or not
             Opened, // what the player has opened, with or without snow
             Usable, // open, with the snow it needs
+            Moving, // and only by lifts that run now
+            Swept,  // and off the pistes the patrol still keeps guests from: what a guest can take now
             Count
         };
 
-        // The nodes that guests who came in by one station get to over lifts and pistes, and those they get home from.
+        // The nodes that guests get to over lifts and pistes, and those they get home from.
         struct Station
         {
             std::set<PisteNetwork::Id> There;
@@ -197,6 +202,7 @@ namespace Kestrel::Problems
             const Scene& World;
             u64 Now = 0;
             OperatingPhase Phase = OperatingPhase::Night;
+            CalendarDate Today;
             const KestrelConstructionComponent* Site = nullptr;
             const KestrelLiftsComponent* Machines = nullptr;
             const PisteNetwork::Network* Ways = nullptr;
@@ -213,7 +219,9 @@ namespace Kestrel::Problems
                   Guns(Snow::HasGunResearch(scene))
             {
                 const auto* clock = Clock::Find(scene);
-                Phase = Calendar::PhaseAt(Now, clock ? Clock::ConfigOf(*clock) : CalendarConfig{});
+                const CalendarConfig calendar = clock ? Clock::ConfigOf(*clock) : CalendarConfig{};
+                Phase = Calendar::PhaseAt(Now, calendar);
+                Today = Calendar::DateOf(Now, calendar);
             }
 
             mutable std::optional<PisteNetwork::AvailabilityProvider> Availability;
@@ -276,8 +284,8 @@ namespace Kestrel::Problems
             return record.Status == Construction::Lifecycle::Green && record.Closures == 0;
         }
 
-        // The stations where guests arrive, with the ways from and to them. That a lift does not run right
-        // now is no matter: it says so itself.
+        // The stations guests walk to from the coach stop, with the ways from and to them, as one: they come in by
+        // any of them and go home from any of them (Arrival, #2209).
         const std::map<PisteNetwork::Id, Station>& StationsOf(const Reading& reading, Through through)
         {
             auto& stations = reading.Stations[static_cast<sizet>(through)];
@@ -288,6 +296,7 @@ namespace Kestrel::Problems
                 return *stations;
             const auto& graph = reading.Ways->GetGraph();
             const auto& nodes = reading.Ways->GetNodes();
+            const auto* valley = Arrival::Of(reading.World);
             std::map<u64, bool> known;
             const auto usable = [&](u64 owner)
             {
@@ -303,11 +312,20 @@ namespace Kestrel::Problems
                 }
                 return entry->second;
             };
-            const auto walk = [&](PisteNetwork::Id station, bool onward)
+            const auto passable = [&](PisteNetwork::Id id, const PisteNetwork::Segment& segment)
             {
-                TArray<PisteNetwork::Id> pending;
-                pending.Add(station);
-                std::set<PisteNetwork::Id> seen{ station };
+                if (through != Through::Moving && through != Through::Swept)
+                    return true;
+                if (segment.Kind == PisteNetwork::SegmentKind::Ski)
+                    return through == Through::Moving || !reading.Watch || !Patrol::HoldsRun(*reading.Watch, id);
+                const auto* lift = reading.Machines ? Lifts::FindLift(*reading.Machines, id) : nullptr;
+                return lift && Lifts::StatusAt(reading.World, *lift, reading.Now).Cause == Lifts::StopCause::None;
+            };
+            TArray<PisteNetwork::Id> arrivals;
+            const auto walk = [&](bool onward)
+            {
+                TArray<PisteNetwork::Id> pending = arrivals;
+                std::set<PisteNetwork::Id> seen(arrivals.begin(), arrivals.end());
                 for (i32 i = 0; i < pending.Num(); ++i)
                 {
                     const auto& edges = graph.Nodes.at(pending[i]);
@@ -316,7 +334,7 @@ namespace Kestrel::Problems
                         const auto& segment = graph.Segments.at(id);
                         const PisteNetwork::Id next = onward ? segment.To : segment.From;
                         // A piste to a closed station is closed to guests too.
-                        if (usable(segment.ConstructionObject) && usable(nodes.at(next).ConstructionObject) && seen.insert(next).second)
+                        if (passable(id, segment) && usable(segment.ConstructionObject) && usable(nodes.at(next).ConstructionObject) && seen.insert(next).second)
                             pending.Add(next);
                     }
                 }
@@ -324,13 +342,15 @@ namespace Kestrel::Problems
             };
             for (const auto& [id, node] : nodes)
             {
-                if (FirstDescent::HasAccess(*reading.Ways, node) && usable(node.ConstructionObject))
-                    stations->emplace(id, Station{ walk(id, true), walk(id, false) });
+                if (valley && FirstDescent::IsValleyStation(*reading.Ways, node) && Arrival::OnFoot(*valley, *reading.Ways, node) && usable(node.ConstructionObject))
+                    arrivals.Add(id);
             }
+            if (!arrivals.IsEmpty())
+                stations->emplace(arrivals[0], Station{ walk(true), walk(false) });
             return *stations;
         }
 
-        // Whether guests get to a part of a lift or piste, and with `home` from there back to the station they came in by.
+        // Whether guests get to a part of a lift or piste, and with `home` from there back to a station they walk home from.
         bool IsServed(const Reading& reading, u64 record, Through through, bool home)
         {
             const auto& stations = StationsOf(reading, through);
@@ -348,7 +368,7 @@ namespace Kestrel::Problems
             bool Shut = false; // it is all built, and part of it is closed
         };
 
-        // It has to be on a round: guests get to it, and from it home to the station they came in by, as their
+        // It has to be on a round: guests get to it, and from it home to a station they walk home from, as their
         // routing has it, over any lifts and pistes. It need not have a way back of its own.
         Place PlaceOf(const Reading& reading, const Record& record, const std::optional<World::ReturnStatus>& link)
         {
@@ -444,7 +464,7 @@ namespace Kestrel::Problems
             const bool crewless = !patrol.AutomaticCrew && patrol.Patrollers == 0;
             Problem problem = Make(Cause::SkierHurt, Level::Serious,
                                    std::format("{} there in {} min.", next.Outside ? "The valley rescue is" : "The patrol is", minutes),
-                                   crewless ? "Hire a ski patrol: Page Up in a piste's details." : "Hire more patrollers, they get there sooner.");
+                                   crewless ? "Hire a ski patrol in the panel of a piste." : "Hire more patrollers, they get there sooner.");
             problem.Weight = 1'000;
             out.Add(std::move(problem));
         }
@@ -491,7 +511,7 @@ namespace Kestrel::Problems
         {
             const auto link = World::ReturnOf(reading.World, run, reading.Now);
             auto lacks = PlaceOf(reading, run, link).Lacks;
-            const bool noReturn = lacks && lacks->Cause == Cause::NoReturn;
+            const bool noReturn = lacks && lacks->Cause == Cause::NoReturn, noAccess = lacks && lacks->Cause == Cause::NoAccess;
             if (run.Status != Construction::Lifecycle::Green)
             {
                 if (noReturn)
@@ -511,19 +531,27 @@ namespace Kestrel::Problems
                 // The snow keeps it shut (#2169), so its lift, its sweep and its shift can wait. Before
                 // the season that is as it should be.
                 const i32 openMm = Snow::NeedOf(reading.Definitions.Raw(), run.Trail.Advertised.ToView()).OpenMm;
-                auto thin = OfCover(shift->Cover, shift->SnowMm, openMm, shift->OpensInDays, reading.Guns);
+                auto thin = OfCover(shift->Cover, shift->SnowMm, openMm, shift->OpensInDays, reading.Guns, reading.Today);
                 Add(out, reading.Phase == OperatingPhase::OffSeason ? Quietly(std::move(thin)) : std::move(thin));
                 if (noReturn)
                     Add(out, std::move(lacks));
+                else if (noAccess) // snow alone brings nobody there (NobodyComes)
+                    Add(out, Quietly(std::move(lacks)));
                 OfCasualties(reading, run, out);
                 return;
             }
+            // Built and open is not enough: some way there and home has to work now. The lift that stands still
+            // and the piste that is not swept are in the list themselves.
+            const bool connected = link && !lacks;
+            const bool stopped = connected && !IsServed(reading, run.Id, Through::Moving, true);
             if (lacks)
                 Add(out, std::move(lacks));
-            else if (link && link->Cause != Lifts::StopCause::None)
-                out.Add(Make(Cause::LiftStopped, Level::Expected, "Its lift does not run.", {}));
+            else if (stopped)
+                out.Add(Make(Cause::LiftStopped, Level::Expected, link->State == World::Link::Connected ? "Its lift does not run." : "A lift on the way does not run.", {}));
             OfCasualties(reading, run, out);
             OfSweep(reading, run, out);
+            if (connected && !stopped && std::ranges::find(out, Cause::SweepPending, &Problem::Cause) == out.end() && !IsServed(reading, run.Id, Through::Swept, true))
+                out.Add(Make(Cause::WayHeld, Level::Expected, "A piste on the way waits for the patrol's sweep.", {}));
             if (shift && reading.Phase != OperatingPhase::OffSeason)
                 Add(out, Of(shift->Result, true));
         }
@@ -622,7 +650,7 @@ namespace Kestrel::Problems
             for (const auto cause : { Reputation::Cause::Hunger, Reputation::Cause::Cold })
             {
                 const auto i = static_cast<sizet>(cause);
-                Add(out, OfGoneHome(cause, today.Causes[i], today.Guests, served));
+                Add(out, OfGoingHome(cause, today.Causes[i], today.Guests, served));
             }
             Reputation::Evidence day;
             Reputation::Remember(day, today);
@@ -635,7 +663,7 @@ namespace Kestrel::Problems
                     continue;
                 const auto cause = static_cast<Reputation::Cause>(i);
                 if (cause == Reputation::Cause::Hunger || cause == Reputation::Cause::Cold)
-                    continue; // OfGoneHome decides when they are many
+                    continue; // OfGoingHome decides when they are many
                 const auto words = Reputation::Describe(cause, reading.Guns);
                 const u32 percent = std::max(1u, (effect.SharePerMillion + 5'000) / 10'000);
                 const u32 tenths = (effect.RatingHundredths + Tuning::kStarHundredths / 20) / (Tuning::kStarHundredths / 10);
@@ -712,7 +740,10 @@ namespace Kestrel::Problems
             if (row.Why != other.Why)
                 row.Why = FString("There is less packed snow than a piste needs.");
             if (row.Helps != other.Helps || row.Outlook != other.Outlook)
-                Advise(row, guns ? "Make snow with guns beside them, or wait until it snows." : "Wait until it snows.", guns);
+            {
+                row.Outlook = "They open one after another as it snows.";
+                row.Helps = FString(guns ? "Snow guns beside them, once it is cold enough." : "");
+            }
             row.Things.Add(record);
             row.Weight = std::max(row.Weight, other.Weight);
         }
@@ -767,7 +798,7 @@ namespace Kestrel::Problems
             case Lifts::StopCause::TemporaryClosure:
                 return MakePassing(Cause::ClosedForNow, Level::Warning, why, "It opens again when the closure ends.");
             case Lifts::StopCause::NoOperators:
-                return Make(Cause::NoOperator, Level::Serious, why, "Raise the operator limit in its details, or set it to auto.");
+                return Make(Cause::NoOperator, Level::Serious, why, "Hire more operators in its details, or as many as needed.");
             case Lifts::StopCause::OutOfSeason:
             case Lifts::StopCause::AfterHours:
                 return Make(Cause::OutOfHours, Level::Expected, why, {});
@@ -790,8 +821,8 @@ namespace Kestrel::Problems
                             : Make(Cause::NoReturn, Level::Warning, "No lift takes guests down this piste and back up.", "Start it at a lift's top station, and end it at the bottom one.");
             case World::Link::NoAccess:
                 // It can still be a transfer lift, or a piste of one.
-                return Make(Cause::NoAccess, lift ? Level::Note : Level::Expected, lift ? "It is too far from where guests arrive." : "Its lift is too far from where guests arrive.",
-                            std::format("Start a lift where guests arrive: they walk at most {} m.", FirstDescent::kRadius / 100));
+                return Make(Cause::NoAccess, lift ? Level::Note : Level::Expected, lift ? "It is too far to walk from the coach stop." : "Its lift is too far to walk to from the coach stop.",
+                            std::format("Start a lift nearer to the stop: guests walk at most {} minutes.", Arrival::Tuning::kWalkLimitSeconds / 60));
             case World::Link::Closed:
                 // The piste that lacks it is in the list itself.
                 if (lacksSnow)
@@ -831,7 +862,7 @@ namespace Kestrel::Problems
         return Unnamed();
     }
 
-    std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays, bool guns)
+    std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays, bool guns, const CalendarDate& today)
     {
         const std::string why = Snow::DescribeCover(cover, snowMm, openMm);
         switch (cover)
@@ -843,7 +874,9 @@ namespace Kestrel::Problems
             case Snow::RunCover::Thin:
             {
                 Problem thin = Make(Cause::NoSnow, Level::Warning, why, {});
-                Advise(thin, Snow::DescribeOpening(opensInDays, guns), guns);
+                // When it opens by itself, and what is faster once the player can build it.
+                thin.Outlook = FString(Snow::DescribeOpening(opensInDays, today));
+                thin.Helps = FString(guns ? "Snow guns beside it, once it is cold enough." : "");
                 const u64 need = static_cast<u64>(std::max(1, openMm));
                 thin.Weight = 500 - 500 * std::min(need, static_cast<u64>(std::max(0, snowMm))) / need;
                 return thin;
@@ -854,7 +887,7 @@ namespace Kestrel::Problems
         return Unnamed();
     }
 
-    std::optional<Problem> OfGoneHome(Reputation::Cause cause, u64 count, u64 arrived, bool served)
+    std::optional<Problem> OfGoingHome(Reputation::Cause cause, u64 count, u64 arrived, bool served)
     {
         const bool hungry = cause == Reputation::Cause::Hunger;
         if ((!hungry && cause != Reputation::Cause::Cold) || count < Tuning::kManyGuests || count * Tuning::kOneInMany < arrived)
@@ -974,7 +1007,7 @@ namespace Kestrel::Problems
                 if (!held)
                     return std::nullopt;
                 // Before the lifts open nobody misses it; after that the crew still gets there by itself.
-                return Make(Cause::SweepPending, liftsOpen ? Level::Note : Level::Expected, why, "Sweep it first, or hire another patroller.");
+                return Make(Cause::SweepPending, liftsOpen ? Level::Note : Level::Expected, why, "Let it be checked first, or hire another patroller.");
             case Patrol::SweepState::Count:
                 break;
         }
@@ -1063,9 +1096,11 @@ namespace Kestrel::Problems
     namespace
     {
         // The causes ProblemList.cs asks for by number.
-        static_assert(static_cast<u32>(Cause::NotOpen) == 0 && static_cast<u32>(Cause::TestRun) == 1 && static_cast<u32>(Cause::NoLine) == 3 &&
+        static_assert(static_cast<u32>(Cause::NotOpen) == 0 && static_cast<u32>(Cause::TestRun) == 1 && static_cast<u32>(Cause::NoLine) == 3 && static_cast<u32>(Cause::NoOperator) == 5 &&
                       static_cast<u32>(Cause::OutOfHours) == 6 && static_cast<u32>(Cause::NoAccess) == 8 && static_cast<u32>(Cause::NoReturn) == 9 && static_cast<u32>(Cause::ReturnClosed) == 10 && static_cast<u32>(Cause::LiftStopped) == 11 && static_cast<u32>(Cause::LongQueue) == 7 &&
-                      static_cast<u32>(Cause::SweepPending) == 12 && static_cast<u32>(Cause::NoSnow) == 15 && static_cast<u32>(Cause::GuestTrouble) == 21);
+                      static_cast<u32>(Cause::SweepPending) == 12 && static_cast<u32>(Cause::Unswept) == 13 && static_cast<u32>(Cause::SkierHurt) == 14 && static_cast<u32>(Cause::NoSnow) == 15 &&
+                      static_cast<u32>(Cause::NotGroomed) == 16 && static_cast<u32>(Cause::NoSnowMade) == 17 && static_cast<u32>(Cause::GuestTrouble) == 21 && static_cast<u32>(Cause::Debt) == 22 &&
+                      static_cast<u32>(Cause::MoneyRunsOut) == 23 && static_cast<u32>(Cause::GuestsHungry) == 24 && static_cast<u32>(Cause::GuestsCold) == 25 && static_cast<u32>(Cause::WayHeld) == 26);
 
         // One line a problem: "level\tcause\tlift\tthings\tweight\twhat\twhy\thelps\toutlook\tdaily event", the things
         // separated by spaces. ProblemList.Parse reads it.

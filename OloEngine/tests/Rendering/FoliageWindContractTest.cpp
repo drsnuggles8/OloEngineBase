@@ -1,6 +1,7 @@
 // OLO_TEST_LAYER: L1
 #include "OloEnginePCH.h"
 #include "OloEngine/Terrain/Foliage/FoliageWind.h"
+#include "OloEngine/Terrain/Foliage/FoliageWindUniforms.h"
 #include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
 #include <gtest/gtest.h>
 #include <glm/gtx/component_wise.hpp>
@@ -21,7 +22,9 @@ namespace OloEngine::Tests
                     profile.m_WindDisplacement = FoliageWindMaximumDisplacement(strength, weights);
                     const auto box = FoliageInstanceBounds({ 10.0f, 2.0f, -3.0f }, 2.0f, 4.0f, profile);
                     // Triangle inequality for independent, adversarial phases.
-                    const f32 extent = strength * (2.0f + std::sqrt(1.25f) * (0.3f * branch + 0.13f * leaf));
+                    // The trunk's bend at the tip (h = 1) of a plant half stiff:
+                    // mix(1, 1 / (1 + 4 * 0.5), 0.5).
+                    const f32 extent = strength * (2.0f * (2.0f / 3.0f) + std::sqrt(1.25f) * (0.3f * branch + 0.13f * leaf));
                     EXPECT_LE(10.0f + 1.0f + extent, box.Max.x + 1e-5f);
                     EXPECT_GE(2.0f - extent, box.Min.y - 1e-5f);
                     EXPECT_LE(10.0f + extent, box.Max.y + 1e-5f);
@@ -52,6 +55,46 @@ namespace OloEngine::Tests
         }
         // One model (#1502): a flat layer's trunk is bounded like any other.
         EXPECT_FLOAT_EQ(FoliageWindMaximumDisplacement(1.0f, glm::vec4(0)), 2.0f);
+    }
+
+    // The bound must hold along the whole plant for every stiffness, or a
+    // swaying plant leaves the box that decides whether it is drawn.
+    TEST(FoliageWindContract, TheTipBendIsTheLargestAlongThePlant)
+    {
+        f32 previous = 2.0f;
+        for (f32 stiffness = 0.0f; stiffness <= 1.0f; stiffness += 0.05f)
+        {
+            const f32 tip = FoliageWindTipBend(stiffness);
+            for (f32 h = 0.0f; h <= 1.0f; h += 0.05f)
+                EXPECT_LE(glm::mix(h, h * h / (1.0f + 4.0f * stiffness), stiffness), tip + 1e-6f) << stiffness << " at " << h;
+            EXPECT_LT(tip, previous) << "a stiffer plant bends less";
+            previous = tip;
+        }
+    }
+
+    // Far plants stop evaluating the wind (#2094), but only where nobody can
+    // see it: the sway that is dropped covers half a pixel at most.
+    TEST(FoliageWindContract, TheWindStopsWhereItsLargestSwayIsBelowHalfAPixel)
+    {
+        const auto weights = SanitizeFoliageWind(0.85f, 0.0f, 0.0f);
+        const f32 pixelsPerMetre = 0.5f * 1080.0f / std::tan(glm::radians(22.5f));
+        for (const f32 peak : { 0.5f, 8.0f, 60.0f })
+        {
+            const f32 displacement = FoliageWindCurrentDisplacement(0.35f, weights, true, peak);
+            const f32 reach = ComputeFoliageWindReach(displacement, pixelsPerMetre);
+            ASSERT_GT(reach, 0.0f);
+            EXPECT_NEAR(displacement * pixelsPerMetre / reach, kFoliageWindInvisiblePixels, 1e-4f);
+            EXPECT_LE(displacement, FoliageWindMaximumDisplacement(0.35f, weights) + 1e-6f);
+            // Zooming in carries the reach out with it.
+            EXPECT_NEAR(ComputeFoliageWindReach(displacement, 2.0f * pixelsPerMetre), 2.0f * reach, 1e-2f);
+        }
+        // No distance shrinks a plant in an orthographic view, so none stops.
+        EXPECT_FLOAT_EQ(ComputeFoliageWindReach(0.1f, 0.0f), 0.0f);
+        // A layer that does not sway stops everywhere; 0 would mean never.
+        EXPECT_GT(ComputeFoliageWindReach(0.0f, pixelsPerMetre), 0.0f);
+        EXPECT_LT(ComputeFoliageWindReach(0.0f, pixelsPerMetre), 0.01f);
+        // Still air sways too.
+        EXPECT_GT(FoliageWindCurrentDisplacement(0.35f, weights, false, 0.0f), 0.0f);
     }
 
     TEST(FoliageWindContract, WindEditsPublishUpdatedBoundsWithoutRephasingIdentity)
@@ -130,5 +173,25 @@ namespace OloEngine::Tests
             EXPECT_FLOAT_EQ(sanitized.y, 0.0f);
             EXPECT_FLOAT_EQ(sanitized.z, 0.0f);
         }
+    }
+
+    // The previous eye shares its vector with the layer's ViewDistance (#2204).
+    // At 0 the solid fade would shrink every plant to nothing.
+    TEST(FoliageWindContract, TheReachLeavesTheLanesOfTheFarFadeAlone)
+    {
+        ShaderBindingLayout::FoliageUBO ubo{};
+        ubo.WindStrength = 0.35f;
+        ubo.WindDirection = { 1.0f, 0.0f, 0.0f, 6.0f };
+        ubo.WindGust = { 1.5f, 0.13f, -1.0f, -1.0f };
+        ubo.WindFlags.w = 1.0f;
+        ubo.MeshViewPos.w = 2200.0f;
+        ubo.PrevMeshViewPos.w = 3000.0f;
+        ApplyFoliageWindReach(ubo, glm::mat4(1.0f));
+        EXPECT_GE(ubo.WindGust.z, 0.0f) << "no reach was written, so this shows nothing";
+        EXPECT_GE(ubo.WindGust.w, 0.0f);
+        EXPECT_FLOAT_EQ(ubo.WindGust.x, 1.5f);
+        EXPECT_FLOAT_EQ(ubo.WindGust.y, 0.13f);
+        EXPECT_FLOAT_EQ(ubo.MeshViewPos.w, 2200.0f);
+        EXPECT_FLOAT_EQ(ubo.PrevMeshViewPos.w, 3000.0f);
     }
 } // namespace OloEngine::Tests

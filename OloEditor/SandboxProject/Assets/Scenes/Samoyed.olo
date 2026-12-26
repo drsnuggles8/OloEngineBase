@@ -1,5 +1,5 @@
 Scene: Samoyed
-Version: 2
+Version: 3
 PostProcessSettings:
   TonemapOperator: 2
   Exposure: 1
@@ -370,7 +370,7 @@ Entities:
     ProceduralSkyComponent:
       SunDirection: [0.6717826, 0.5715166, 0.4712505]
       Turbidity: 3
-      Exposure: 0.1
+      SunStrength: 11
       SunIntensity: 1
       SunDiskSize: 1
       ShowSunDisk: true
