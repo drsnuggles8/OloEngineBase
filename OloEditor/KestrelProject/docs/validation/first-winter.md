@@ -63,10 +63,10 @@ restaurant does:
 | One tow | No food | A hut |
 |---|---|---|
 | Guests who go home hungry or cold, first three days | nearly all | about 5 in 100 |
-| Word of mouth after four weeks | about 46 % | about 69 % |
+| Word of mouth after four weeks | about 47 % | about 68 % |
 | Guests inside at once, first three days | none | 20 to 35 |
 
-Over a whole season with one tow and no food word of mouth settles at about 41 % of the region. A resort known to everybody that builds nothing
+Over a whole season with one tow and no food word of mouth settles at about 43 % of the region. A resort known to everybody that builds nothing
 falls to about half in six weeks, while 200 to 380 guests a day still come; one with a bad name (15 %), two tows and a restaurant is back at
 45 % after four weeks.
 

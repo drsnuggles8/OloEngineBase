@@ -352,6 +352,9 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 Presentation only (#2209). Code: `Source/Kestrel/Presentation/ValleyVisuals.h`. It shows the road, the coach stop, the
 village (the models of #2147), the coaches on the map and everybody between them and the lifts.
 
+Whoever waits at the coach stop has a place of their own there, given out in the order people come. A save does not
+hold that order, so after a load they stand elsewhere at the stop.
+
 **Nobody and nothing appears or disappears in the open.** A coach comes out of a gallery at the edge of the map whose
 far end is closed, and goes back into it. People step out of its door or out of a house, and leave through one. The coaches
 of a run drive 11 m apart; at most 12 are drawn, and their passengers share them.

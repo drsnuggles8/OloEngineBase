@@ -63,6 +63,6 @@ namespace Kestrel::FirstDescent
                 return command;
             }
         }
-        throw std::runtime_error("First Business: no ground near the bottom station takes a restaurant.");
+        throw std::runtime_error("First Business: no ground near the bottom station takes the building, or there is no money for it.");
     }
 } // namespace Kestrel::FirstDescent
