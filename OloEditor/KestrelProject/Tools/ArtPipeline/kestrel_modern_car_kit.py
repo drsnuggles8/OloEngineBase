@@ -53,9 +53,9 @@ def step(high: float, token: str = "plastic") -> tuple[list[Leg], tuple[float, f
             Leg((0.0020, high - 0.0050), (0.0080, high), token, (-1, 0.1), (0, 1))], (-0.0060, 0.0080)
 
 
-def cap(shell, name: str, high: float, low: float, stop: float, ahead: bool, proud: float, corner: float = 0.022):
+def cap(shell, name: str, high: float, low: float, stop: float, ahead: bool, proud: float, corner: float = 0.022, token: str = "plastic"):
     """A plastic bumper that is part of the body's skin, `proud` metres before it: from the height `high` down to `low`, from the middle round to z = `stop` before the wheel.
-    `high` may be a function of the way round, 0 in the middle to 1 at the stop. Seed the piece with "plastic" at `proud`."""
+    `high` may be a function of the way round, 0 in the middle to 1 at the stop. Seed the piece with `token` at `proud`."""
     height = high if callable(high) else (lambda t: high)
     middle = shell.ends[1 if ahead else 0]
     top = shell.around(shell.lift("side", [(stop, height(1.0))])[0])
@@ -64,7 +64,7 @@ def cap(shell, name: str, high: float, low: float, stop: float, ahead: bool, pro
     upper = shell.chart(shell.lift("around", np.stack([middle + (top - middle) * t, [height(k) for k in t]], -1)))
     lower = shell.chart(shell.lift("around", np.stack([foot + (middle - foot) * t, np.full_like(t, low)], -1)))
     ring = [*(tuple(c) for c in upper[:-1]), (*upper[-1], corner), (*lower[0], corner), *(tuple(c) for c in lower[1:])]
-    legs, at = step(proud)
+    legs, at = step(proud, token)
     return shell.curve(name, shell.from_chart(rounded(ring, closed=False)), legs, *at, closed=False, inside=(0.5, (height(0.5) + low) / 2, 2.1 if ahead else -2.1), chord=0.0012)
 
 

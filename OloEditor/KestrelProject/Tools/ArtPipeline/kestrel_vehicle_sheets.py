@@ -85,18 +85,19 @@ COLOURS = {**PAINTS, **{name: livery for name, (livery, _) in WORK.items()}}
 CELLS = {**{name: tuple((text, BLACK, WHITE) for text in numbers) for name, numbers in PLATES.items()}, **{name: cells for name, (_, cells) in WORK.items()}}
 
 # The cars after 1965 (#2353), one paint for each year they stand for; plates in the order of MODERN_SHAPES, black on white from 1990 on.
+# SquareHatchback wears the first, SmoothSaloon the third.
 MODERN = {
     "Mandarin": ((0.820, 0.330, 0.060), (0.820, 0.330, 0.060), (0.225, 0.150, 0.100)),
     "Marine": ((0.075, 0.120, 0.225), (0.075, 0.120, 0.225), (0.250, 0.265, 0.290)),
     "Silver": ((0.640, 0.655, 0.665), (0.640, 0.655, 0.665), (0.085, 0.085, 0.090)),
 }
-MODERN_SHAPES = ("Angular", "Wedge", "Tall")
+MODERN_SHAPES = ("Angular", "Wedge", "Tall", "Slant")
 _INK, _FIELD = (0.030, 0.031, 0.034), (0.860, 0.860, 0.845)
 COLOURS.update(MODERN)
 CELLS.update({
-    "Mandarin": (("R 31.482", BLACK, WHITE), ("TAL 904 C", _FIELD, _INK), ("TAL 118 FB", _FIELD, _INK), ("", BLACK, WHITE)),
-    "Marine": (("R 28.067", BLACK, WHITE), ("TAL 263 A", _FIELD, _INK), ("TAL 541 GS", _FIELD, _INK), ("", BLACK, WHITE)),
-    "Silver": (("R 35.719", BLACK, WHITE), ("TAL 387 B", _FIELD, _INK), ("TAL 692 KM", _FIELD, _INK), ("", BLACK, WHITE)),
+    "Mandarin": (("R 31.482", BLACK, WHITE), ("TAL 904 C", _FIELD, _INK), ("TAL 118 FB", _FIELD, _INK), ("R 44.106", BLACK, WHITE)),
+    "Marine": (("R 28.067", BLACK, WHITE), ("TAL 263 A", _FIELD, _INK), ("TAL 541 GS", _FIELD, _INK), ("R 41.958", BLACK, WHITE)),
+    "Silver": (("R 35.719", BLACK, WHITE), ("TAL 387 B", _FIELD, _INK), ("TAL 692 KM", _FIELD, _INK), ("R 38.274", BLACK, WHITE)),
 })
 
 scans.TRIMS.update(TRIMS)
@@ -163,7 +164,7 @@ def painted_body(colour, film, rng, height: int, width: int, salted: bool = Fals
     s.color *= (0.985 + 0.03 * noise(height, width, 4, rng, 3))[..., None]
     # The film is thin: on a pale car it darkens a little, on a dark one it greys a lot.
     thin = 0.80 - 0.30 * float(np.dot(colour, (0.2126, 0.7152, 0.0722)))
-    dry = (dust, (0.735, 0.745, 0.760), min(0.92, thin + 0.24)) if salted else (dust, (0.500, 0.498, 0.490), thin)
+    dry = (dust, (0.735, 0.745, 0.760), min(0.84, thin + 0.18)) if salted else (dust, (0.500, 0.498, 0.490), thin)
     if salted:  # it covers where the wheels throw it and hardly tints the rest: half a film of grey over orange is brown
         dry = (dust**1.7, *dry[1:])
     for mask, tone, strength in (dry, (drops, (0.520, 0.515, 0.505), 0.28 * thin), (salt, (0.700, 0.705, 0.705), 0.34)):
