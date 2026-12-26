@@ -90,7 +90,10 @@ float linearizeDepth(float d)
     return (2.0 * u_Near * u_Far) / (u_Far + u_Near - z * (u_Far - u_Near));
 }
 
-#define DOF_SAMPLES 16
+// The disc needs samples in proportion to its area, or a wide blur breaks up into dots: a game's
+// small radius keeps 16, a picture taken with a strong blur or at a large size gets more.
+#define DOF_MIN_SAMPLES 16
+#define DOF_MAX_SAMPLES 128
 // Golden angle spiral for disc sampling
 const float GOLDEN_ANGLE = 2.39996323;
 
@@ -118,10 +121,12 @@ void main()
     vec3 result = vec3(0.0);
     float totalWeight = 0.0;
 
-    for (int i = 0; i < DOF_SAMPLES; i++)
+    // 16 up to a radius of 5.6 pixels, 128 from 16 pixels on.
+    int samples = clamp(int(blurRadius * blurRadius * 0.5), DOF_MIN_SAMPLES, DOF_MAX_SAMPLES);
+    for (int i = 0; i < samples; i++)
     {
         float angle = float(i) * GOLDEN_ANGLE;
-        float r = sqrt(float(i) + 0.5) / sqrt(float(DOF_SAMPLES));
+        float r = sqrt(float(i) + 0.5) / sqrt(float(samples));
 
         vec2 offset = vec2(cos(angle), sin(angle)) * r * blurRadius * texelSize;
         vec2 sampleUV = v_TexCoord + offset;

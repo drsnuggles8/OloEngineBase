@@ -183,6 +183,15 @@ namespace Kestrel
             Require(catalog.Revision == 1 && catalog.Generation != generation,
                     "an unlock alone (content unchanged) still moves the generation, so cached names rebuild");
 
+            var waits = new BuildToolCatalog(() => 1, () => (new[] { buildings[0], new BuildingDefinition("building.waits", "Waits", new Vector3(1), 1, 99, offered: false) }, null), locks);
+            waits.Load();
+            Require(waits.Buildings.Length == 1 && !waits.Select("building.waits") && waits.Defined.Length == 2, "one without an effect is not offered, but keeps its name");
+            locks.Locked = "building.0";
+            waits = new BuildToolCatalog(() => 1, () => (new[] { new BuildingDefinition("building.waits", "Waits", new Vector3(1), 1, 99, offered: false), buildings[0] }, null), locks);
+            waits.Load();
+            Require(waits.AllLocked && waits.Problem.Contains("Needs research"), "and it is not the one that says why nothing is unlocked");
+            locks.Locked = null;
+
             BuildMenuRow[] rows = BuildMenuModel.Buildings(catalog, 100);
             Require(rows.Length == 12 && Array.TrueForAll(rows, r => !r.Enabled && r.Reason == "Needs 2, funds 1" && r.Detail == "2" && r.Glyph == "$"),
                     $"an unaffordable building is greyed out with the reason in words: {rows[0].Reason}");
@@ -603,10 +612,11 @@ namespace Kestrel
             Require(sketch.SubmittedSubject == id && request.Poll(), "a delayed edit outcome belongs to the edited piste");
             sketch.Outcome(request);
             Require(sketch.Refusal == "Payment failed", "the edited piste keeps the execution refusal");
-            var panel = InfoPanel.ForTrail(resort.FindBuilding(id));
-            Require(panel.Title == "New piste" && panel.Subtitle == "Piste" && panel.Summary.Contains("Build cost 300") &&
-                    !panel.Summary.Contains("hours") && panel.Detail.Contains("Ctrl+G") && !panel.Detail.Contains("Ctrl+T") && !panel.Detail.Contains("Footprint"),
-                    "the selected piste shows its price and lifecycle without a building footprint");
+            PisteShape shape = PisteShape.Read(id);
+            Require(shape != null && shape.Length > 0 && shape.Widest > 0 && shape.Signed.Length > 0 && shape.Measured.Length > 0 && shape.Heights[0] >= shape.Heights[PisteShape.Points - 1] - 0.5f,
+                    "the selected piste has its facts from the network");
+            Require(resort.FindBuilding(id)?.Name == "New piste" && resort.FindBuilding(id).BuildCost == 30_000 && PisteSurface.Read(id) != null && PisteShape.Read(id + 1000) == null,
+                    "and its price and name from its record");
         }
 
         public static void SubmitHut()

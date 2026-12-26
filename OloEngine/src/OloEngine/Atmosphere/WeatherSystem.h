@@ -35,10 +35,20 @@ namespace OloEngine
         // (editor preview after an inspector edit, play-start coherence).
         static void ApplyImmediate(Scene& scene);
 
+        // The director Tick drives, for everyone who reads its weather: the first
+        // enabled one. Null without one, and before its first update has blended.
+        [[nodiscard]] static const WeatherStateComponent* FindActive(Scene& scene);
+
         // Retarget an in-flight or settled director, including when a caller
         // edits the values of the same named target. Keep the current blend
         // as the origin so it stays continuous.
         static void RestartTransition(WeatherStateComponent& component);
+
+        // Show `preset` at once: write it into the component's blend and apply it to the scene
+        // and the renderer. The component's own states and transition are left alone, so the
+        // next Tick or ApplyImmediate shows its weather again. ScopedScenePresentation uses it
+        // for a picture's weather and puts everything it wrote back.
+        static void ApplyPreset(Scene& scene, WeatherStateComponent& component, const WeatherPreset& preset);
 
         // ── Pure helpers (unit-tested by WeatherBlendTest.cpp) ──
 

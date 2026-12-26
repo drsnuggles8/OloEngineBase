@@ -33,10 +33,10 @@ longer than a line of the panel (56 characters), or without a remedy or an outlo
 
 **Advice the player can follow.** Snow guns, and making snow, are named only once their research is done
 (`Snow::HasGunResearch`). Before that nothing the player can do brings snow: the panel and the list then give the outlook
-("It usually opens in about 20 days."), without the word *Helps*.
+("It usually opens around New Year."), without the word *Helps*. A time of the year and never a number of days: a message keeps its words.
 
-**The same order everywhere.** The panel gives the state, the reason, what helps, and the shortcuts last. The text under
-the pointer starts with the name and the state (`Larch Meadow   Closed for now`), then the reason. An open piste that lacks snow, or that the patrol has not swept yet, is `Closed for now` in both. An open lift that stands still is `Stopped` under the pointer and `Open, but stopped` in its
+**The same order everywhere.** The panel gives the state, the reason, what comes by itself and what helps. Keys stand in the tooltips of the buttons. A piste's panel words its state in `PisteStatus` (`Waits for snow`), from the same rows. The text under
+the pointer starts with the name and the state (`Larch Meadow   Closed for now`), then the reason. An open piste that lacks snow, or that the patrol has not swept yet, is `Closed for now` there, and `Waits for snow` or `Waits for the patrol` in its panel. An open lift that stands still is `Stopped` under the pointer and `Open, but stopped` in its
 panel.
 
 ## How bad
@@ -55,7 +55,7 @@ The list has the worst first. Problems with the same cause, sentence and remedy 
 more do not run`. Pistes without snow share a row too, though each has its own depth and date. A queue and a hurt skier keep their own row, because their sentences hold their own numbers. **Show**
 goes to the first thing of a row.
 
-A warning or something serious that begins is also an event in the [feed](../../../../docs/guides/kestrel-game-ui.md#the-event-feed),
+A warning or something serious that begins is also a [message](../../../../docs/guides/kestrel-game-ui.md#messages),
 except what costs today's rating.
 
 ## What is checked
@@ -63,11 +63,12 @@ except what costs today's rating.
 - **Lifts**: closed, testing, closed for now, no operator, no line, unknown type, out of hours; in the slice valley also
   no way back down, a closed way back, and a bottom station guests can neither walk to nor reach by other lifts; a queue
   the module has a remedy for. A lift or piste that is part of a longer round needs no way back of its own: guests have
-  to get to it and from it to the station they came in by, over any lifts and pistes. No way home, a closed
-  one, or a closed way there is said at each of them.
+  to get to it and from it to a station they walk to from the coach stop, over any lifts and pistes. No way home, a closed
+  one, or a closed way there is said at each of them. A piste is also asked whether that round works now: when it needs a lift
+  that stands still, or crosses a piste that waits for its sweep, the piste says so, unless another round serves it.
 - **Pistes**: closed, closed for now, no lift, a closed way on, waiting for the opening sweep, never checked, a hurt
   skier, too little snow to open ([#2169](snowpack.md)), and what the last night shift left undone. Before the season thin
-  snow is said at the piste only. A lift whose way down lacks snow says so at the lift; the piste has the row.
+  snow is said at the piste only. A piste without snow that nobody can reach says both. A lift whose way down lacks snow says so at the lift; the piste has the row.
 - **Buildings**: closed, testing, closed for now; a kitchen or ski school no guest gets to; a school without
   instructors, snow or places; a gun without a piste, water, money or research.
 - **The resort**: a day in the season on which 20 people or more thought of coming and nobody did (`NobodyComes` in the scripts): it
@@ -75,8 +76,8 @@ except what costs today's rating.
   open while guests set out. It is serious, except when only snow is missing: then it is a warning and stands for the
   snow's own row; cash below zero, an overdue loan, frozen credit; cash that lasts less than 14 days at the average loss
   of the last seven closed days; the three troubles that cost today's rating the most, from 20 guests on, when they cost
-  a tenth of a star or more. Guests who went home hungry, and guests who went home cold, have a row each, from 20 of them
-  and one in twenty of the day's on.
+  a tenth of a star or more. Guests who go home hungry, and guests who go home cold, have a row each, from 20 of them
+  and one in twenty of the day's on. They count from the moment they give up, so some of them are still on the way.
 
 A refused command gives its reason where it was given: in the tool's line, on the notice, in the Built tab and in the
 Finance panel. It is not a problem of the resort and is not in the list.

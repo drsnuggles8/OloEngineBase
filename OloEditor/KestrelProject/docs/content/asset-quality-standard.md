@@ -54,7 +54,8 @@ Look at the contact sheet, close-ups first. Each test is yes or no; one "no" mea
 8. **It still reads from the lift.** At 50 m the silhouette and two or three tones say what it is; at 250 m it is
    not noise. No level of detail pops or changes the asset's colour.
 
-Also fixed for every asset: 1950 to about 1965 only (no cross-head screws, no plastic, no reflective film); no real
+Also fixed for every asset: it fits the years it is used in. The assets so far are of 1950 to about 1965 (no cross-head
+screws, no plastic, no reflective film); later ones follow their own year ([D-37](../gameplay/time-and-history.md#d-37)). No real
 maker's name, badge, protected body shape or emblem; lettering is generated, in German as a valley there would have it
 (**P**: the owner decides whether signs are ever translated); no prices or other tunable numbers painted into a texture.
 

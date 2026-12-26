@@ -74,9 +74,8 @@ void main()
     vec3 local = foliageInstanceLocalPos(vertex, scale, height, uniformScale);
     vec3 rest = rotationMatrix * local;
     bool impostor = u_MeshParams.z > 0.5;
-    float influence = dot(u_WindWeights.xyz, vec3(1.0)) > 0.0 ? 0.5 : 0.15;
     // The snapshot has one transform: this frame's is also the previous one.
-    vec3 deformed = foliageDeform(rest, impostor ? vec3(0.0, influence, 0.0) : vertex, pivot, phase,
+    vec3 deformed = foliageDeform(rest, vertex, pivot, phase,
                                   p.Model, p.Model).Current;
     vec3 point = pivot + deformed;
     vec3 dimensions = uniformScale ? vec3(height * scale) : vec3(scale, height * scale, scale);

@@ -14,6 +14,8 @@
 #include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Economy/KestrelEconomyComponent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -34,6 +36,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <iostream>
 #include <map>
 #include <string>
 #include <vector>
@@ -246,6 +249,54 @@ namespace Kestrel::Tests
 
     // The first picture of a new game, before anything is built: road, coaches and village are
     // there, and no tree stands on them.
+    // A hut's corner is as much in the way as its middle.
+    TEST(KestrelArrival, NothingIsBuiltIntoTheCoachStopNotEvenWithACorner)
+    {
+        EXPECT_TRUE(A::Blocks({ 3'625.0f, -2'853.0f }, { 7.0f, 7.0f })) << "its corner is 24.8 m from the stop";
+        EXPECT_FALSE(A::Blocks({ 3'545.0f, -3'050.0f }, { 7.0f, 7.0f })) << "control: up on the slope";
+    }
+
+    // The ways on foot come from the mountain as it was before anybody built: the same before and after a load.
+    // And a read that is refused once is asked for again.
+    TEST(KestrelArrival, TheWalkingGroundIsTheUntouchedMountainAndIsAskedForAgain)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        auto& site = *const_cast<KestrelConstructionComponent*>(Construction::Find(std::as_const(scene)));
+        const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
+        const auto around = [&](const Construction::GroundHeightQuery& height)
+        {
+            std::vector<f32> heights;
+            for (f32 x = -14.0f; x <= 14.0f; x += 1.0f)
+                for (f32 z = -14.0f; z <= 14.0f; z += 1.0f)
+                    heights.push_back(height({ static_cast<f32>(station.X) * 0.01f + x, static_cast<f32>(station.Z) * 0.01f + z }).value_or(0.0f));
+            return heights;
+        };
+        std::vector<f32> authored, built;
+        ASSERT_TRUE(Construction::WithGroundHeights(scene, site, Construction::TerrainRead::VerifySource, [&](const Construction::GroundHeightQuery& height, const auto&, const auto&)
+                                                    { built = around(height); })
+                        .Accepted);
+        ASSERT_TRUE(Construction::WithAuthoredHeights(scene, site, [&](const Construction::GroundHeightQuery& height)
+                                                      { authored = around(height); })
+                        .Accepted);
+        f32 moved = 0.0f;
+        for (sizet i = 0; i < authored.size(); ++i)
+            moved = std::max(moved, std::abs(authored[i] - built[i]));
+        EXPECT_GT(moved, 0.02f) << "the station stands on ground that was levelled for it";
+
+        ASSERT_TRUE(A::Of(std::as_const(scene)));
+        const auto known = site.TerrainFingerprint;
+        ASSERT_TRUE(known);
+        site.Walks.reset();
+        site.TerrainFingerprint = *known ^ 1;
+        A::Prepare(scene);
+        EXPECT_FALSE(A::Of(std::as_const(scene))) << "control: another terrain is refused";
+        site.TerrainFingerprint = known;
+        A::Prepare(scene);
+        EXPECT_TRUE(A::Of(std::as_const(scene))) << "and read when it can be";
+    }
+
     TEST(KestrelArrival, TheRoadIsThereBeforeAnythingIsBuilt)
     {
         ResetWaterSystems();
@@ -331,6 +382,7 @@ namespace Kestrel::Tests
         auto& scene = *resort.World;
         auto& guests = G::Ensure(scene);
         guests.RecordActs = true;
+        Economy::Find(scene)->MarketPercent = 300; // enough people for several coaches at once
         const CalendarConfig config = Clock::ConfigOf(*Clock::Find(scene));
         const u64 stop = A::Pack(A::Places::kStop);
         const u64 station = A::Pack(PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position);
@@ -857,6 +909,122 @@ namespace Kestrel::Tests
         G::Guest leaves = guest;
         leaves.Since = run->At;
         EXPECT_EQ(looks(leaves, std::nullopt), (std::vector{ Look::Carry, Look::Walk, Look::TakeSkis, Look::OnFoot }));
+    }
+
+    // On a quiet day nobody waits at the lift: whoever walks up to it takes the next carrier from the place where the
+    // skis were put on, and does not jump part of the way there.
+    TEST(KestrelArrival, WhoeverWalksUpToAnEmptyLiftSkisOnToTheCarrier)
+    {
+        constexpr f32 kStep = 0.1f;
+        u32 watched = 0;
+        f32 unseen = 0.0f; // control: the longest step of somebody the picture takes for new at the lift
+        // Who would jump depends on when the next carrier comes: watched until one would have, three at least.
+        const auto enough = [&]
+        { return watched >= 12 || (watched >= 3 && unseen > GC::kWatchMetresPerSecond * kStep); };
+        // The dearer the pass, the fewer come: about 90 on this day. Two prices, should the demand change a little.
+        for (const i64 price : { 1'700, 1'850 })
+        {
+            if (enough())
+                break;
+            SCOPED_TRACE(std::format("day pass {}", price));
+            Resort resort;
+            ASSERT_NO_FATAL_FAILURE(resort.Open());
+            auto& scene = *resort.World;
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Economy::kSetPassPriceCommand, Economy::SetPassPriceCommand{ ContentRef::FromId("kestrel.pass.day_pass"), price }));
+            // Somebody who gets there within the next minute, with nobody at the lift.
+            const auto next = [&]() -> const G::Guest*
+            {
+                // Looked up each time: the scene moves its components.
+                const auto* lifts = Lifts::Find(std::as_const(scene));
+                const auto* guests = G::Find(std::as_const(scene));
+                if (!guests || !lifts || lifts->Operated.IsEmpty() || lifts->Operated[0].QueueLength() != 0)
+                    return nullptr;
+                for (const auto& guest : guests->Present)
+                {
+                    if (guest.Act == G::Activity::Walking && guest.About == G::Errand::Station && guest.WakeAt > Clock::Now(scene) + 5 && guest.WakeAt <= Clock::Now(scene) + 65)
+                        return &guest;
+                }
+                return nullptr;
+            };
+            for (u64 when = At(9, 1); !enough() && when < At(16); when = Clock::Now(scene) / 60 * 60 + 60)
+            {
+                ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, when));
+                const auto* found = next();
+                if (!found)
+                    continue;
+                const u64 id = found->Id, arrives = found->WakeAt;
+                SCOPED_TRACE(std::format("guest {} at {}", id & ~Lifts::kGuestRiderBit, arrives));
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
+                GC::ProxyWorld world;
+                world.Watching = true;
+                world.Cableways.Joining = &world.Ahead.Joining;
+                world.Cableways.ForecastSeconds = 20.0;
+                std::array<GC::BodyClips, GC::kMaxBodies> clips{};
+                for (auto& body : clips)
+                    body.Duration.fill(1.0f);
+                GC::Frame previous, frame, previousNew, asNew;
+                std::optional<glm::vec3> before, beforeNew;
+                bool queued = false;
+                f32 longest = 0.0f;
+                for (u32 i = 0; i < 4'000 && GC::PresentationSeconds(scene) < static_cast<f64>(arrives + 100); ++i) // past the end of its tick
+                {
+                    scene.OnUpdateRuntime(Timestep{ kStep });
+                    const f64 now = GC::PresentationSeconds(scene);
+                    LookAhead::Refresh(scene, world.Ahead);
+                    LiftVisuals::Present(scene, world.Cableways, now, false);
+                    GC::Refresh(scene, world);
+                    (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
+                    const auto placeIn = [&](const GC::Frame& shown) -> std::optional<glm::vec3>
+                    {
+                        for (const auto& body : shown.Members)
+                        {
+                            for (const auto& member : body)
+                            {
+                                if (member.StableID == (id & ~Lifts::kGuestRiderBit))
+                                    return scene.RebasedToAbsolute(glm::vec3(member.Transform[3]));
+                            }
+                        }
+                        return std::nullopt;
+                    };
+                    const auto at = placeIn(frame);
+                    // The same instant once more, as it was before Came::Walked.
+                    std::vector<LookAhead::Came*> walked;
+                    if (const auto arrival = world.Ahead.Arrivals.find(id); arrival != world.Ahead.Arrivals.end() && arrival->second.From == LookAhead::Came::Walked)
+                        walked.push_back(&arrival->second.From);
+                    for (auto& act : world.Ahead.Acts)
+                    {
+                        if (act.After.Id == id && act.From == LookAhead::Came::Walked)
+                            walked.push_back(&act.From);
+                    }
+                    for (auto* came : walked)
+                        *came = LookAhead::Came::Other;
+                    (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previousNew, asNew);
+                    for (auto* came : walked)
+                        *came = LookAhead::Came::Walked;
+                    const auto there = placeIn(asNew);
+                    if (there && beforeNew)
+                        longest = std::max(longest, glm::distance(*there, *beforeNew));
+                    beforeNew = there;
+                    std::swap(previousNew, asNew);
+                    ASSERT_TRUE(at) << "gone at " << now;
+                    if (before)
+                        ASSERT_LT(glm::distance(*at, *before), GC::kWatchMetresPerSecond * kStep) << "jumps at " << now << DoesWhat(scene, world, id & ~Lifts::kGuestRiderBit);
+                    before = at;
+                    const auto* guest = Known(scene, id);
+                    queued |= guest && guest->Act == G::Activity::WithLift;
+                    std::swap(previous, frame);
+                }
+                EXPECT_TRUE(queued) << "control: it took the lift";
+                ++watched;
+                unseen = std::max(unseen, longest);
+                std::cout << "[Arrival] guest " << (id & ~Lifts::kGuestRiderBit) << " at " << arrives << ": taken for new, a step of " << longest << " m\n";
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 }));
+            }
+            const auto* came = G::Find(std::as_const(scene));
+            std::cout << "[Arrival] day pass " << price << ": " << (came ? came->Present.Num() : 0) << " guests, " << watched << " watched at an empty lift\n";
+        }
+        EXPECT_GE(watched, 3u) << "control: somebody walked up to an empty lift";
+        EXPECT_GT(unseen, GC::kWatchMetresPerSecond * kStep) << "control: they jump when the picture takes them for new";
     }
 
     // Acceptance: never on or off the screen in one frame. At the watch speed, over the

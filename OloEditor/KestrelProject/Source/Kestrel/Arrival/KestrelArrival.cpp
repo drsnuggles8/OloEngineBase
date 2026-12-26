@@ -181,7 +181,8 @@ namespace Kestrel::Arrival
     struct Valley
     {
         bool Readable = false;
-        TArray<i32> Heights; // centimetres; kNoGround off the parcel
+        bool Refused = false; // not readable when it was asked for: asked again
+        TArray<i32> Heights;  // centimetres; kNoGround off the parcel
         TArray<u8> Road;
 
         // A function of the ground and the place alone: which world asked first does not matter.
@@ -336,19 +337,22 @@ namespace Kestrel::Arrival
         // `again`: somebody asks once more if it cannot be read now.
         void Read(const Scene& scene, KestrelConstructionComponent& site, bool again)
         {
-            if (site.Walks || site.Parcel != FirstDescent::kParcel || !site.TerrainFingerprint)
+            if ((site.Walks && !site.Walks->Refused) || site.Parcel != FirstDescent::kParcel || !site.TerrainFingerprint)
                 return;
             std::shared_ptr<const Valley> read;
             const auto verdict = Construction::WithAuthoredHeights(scene, site, [&](const Construction::GroundHeightQuery& height)
                                                                    { read = ReadValley(height); });
-            if (!read && again)
+            // Said once.
+            if (!read && (again || site.Walks))
                 return;
             if (!read)
             {
                 OLO_ERROR("[Kestrel.Arrival] The valley's ground cannot be read ({}): no guests can walk to a lift.",
                           verdict.Accepted ? "there is none at the coach stop" : verdict.Reason);
-                // Said once: an unreadable valley stays without guests until the next world.
-                read = std::make_shared<Valley>();
+                // Without ground at the stop it stays without guests. A read that was refused can go well later.
+                auto none = std::make_shared<Valley>();
+                none->Refused = !verdict.Accepted;
+                read = std::move(none);
             }
             site.Walks = std::move(read);
         }
@@ -497,7 +501,7 @@ namespace Kestrel::Arrival
 
     bool Blocks(glm::vec2 center, glm::vec2 size)
     {
-        const f32 half = 0.5f * std::max(size.x, size.y);
+        const f32 half = 0.5f * glm::length(size); // its corners too
         const Point at{ static_cast<i32>(std::lround(center.x * 100.0f)), static_cast<i32>(std::lround(center.y * 100.0f)) };
         const auto within = [&](f64 squared, f32 reach)
         { return squared < static_cast<f64>((half + reach) * 100.0f) * ((half + reach) * 100.0f); };

@@ -5,7 +5,7 @@
 // RenderPathDrift.EveryMeshSubmissionPathUsesTheSharedMaterialResolver.
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/DebugLevers.h"
-#include "OloEngine/Wind/WindSystem.h"
+#include "OloEngine/Terrain/Foliage/FoliageWindUniforms.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/PlantEntityID.h"
 #include "OloEngine/Renderer/Commands/CommandDispatchRecordingState.h"
@@ -3862,22 +3862,14 @@ namespace OloEngine
         if (auto foliageUBO = Renderer3D::GetFoliageUBO(); foliageUBO)
         {
             ShaderBindingLayout::FoliageUBO foliageData{};
-            foliageData.Time = cmd->time;
-            foliageData.WindStrength = cmd->windStrength;
-            foliageData.WindSpeed = cmd->windSpeed;
-            foliageData.WindWeights = cmd->windWeights;
-            const auto wind = WindSystem::GetGPUData();
-            foliageData.WindDirection = wind.DirectionAndSpeed;
-            foliageData.WindGust = wind.GustAndTurbulence;
+            ApplyFoliageWind(foliageData, cmd->windStrength, cmd->windSpeed, cmd->windWeights, cmd->time, cmd->prevTime);
+            ApplyFoliageWindReach(foliageData, cmd->modelTransform);
             // The two view positions' w lanes carry the layer's far fade to the
             // vertex stages (issue #2204): ViewDistance here, FadeStart below.
-            foliageData.PrevMeshViewPos = glm::vec4(MakePositionRelative(Renderer3D::GetPreviousViewPosition(), Renderer3D::GetRenderOrigin()), cmd->viewDistance);
-            foliageData.WindFlags = glm::vec4(Renderer3D::GetRenderOrigin(), wind.TimeAndFlags.y);
-            foliageData.WindHistoryValid = WindSystem::HasStableParameters() ? 1.0f : 0.0f;
+            foliageData.PrevMeshViewPos.w = cmd->viewDistance;
             foliageData.ViewDistance = cmd->viewDistance;
             foliageData.FadeStart = cmd->fadeStart;
             foliageData.AlphaCutoff = cmd->alphaCutoff;
-            foliageData.PrevTime = cmd->prevTime;
             // The dither's frame rides BaseColor.w (#1533): it advances only while
             // a temporal resolve accumulates the foliage dither, and the main-view
             // programs fold it into their keep/discard pattern, so a half-faded

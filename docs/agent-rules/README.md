@@ -234,6 +234,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [foliage-impostor-card-rendering.md](foliage-impostor-card-rendering.md): separate the three ways impostor cards go missing by reading PNGs from several azimuths.
 - [vegetation-asset-import.md](vegetation-asset-import.md): modelled foliage cannot be decimated, so bake its cards out of the scan.
 - [foliage-lod-transition-coverage.md](foliage-lod-transition-coverage.md): put a thinning fade band above the keep threshold, compensate the effective keep fraction, and give a layer drawn without a temporal resolve the solid fade.
+- [wind-field.md](../guides/wind-field.md): sway anything drawn with `Scene::GetWindField()` or its GLSL twin, never a second formula or clock.
 - [foliage-hierarchical-wind.md](../guides/foliage-hierarchical-wind.md): share deformation across raster passes, bound square impostor corners.
 - [foliage-interaction-bending.md](../guides/foliage-interaction-bending.md): express a recovery in seconds and integrate the spring analytically, and make an empty influence set contribute exactly zero.
 - [procedural-scatter-hash-and-habitat-rules.md](procedural-scatter-hash-and-habitat-rules.md): judge a placement hash by its distinct-offset count, and default every new scatter rule to the multiplicative identity.

@@ -140,6 +140,50 @@ namespace Kestrel::Tests
             }
             return result;
         }
+
+        glm::vec2 NearestOnRun(glm::vec2 at)
+        {
+            glm::vec2 nearest = FirstDescent::Metres(FirstDescent::kRun[0]);
+            for (sizet i = 0; i + 1 < FirstDescent::kRun.size(); ++i)
+            {
+                const glm::vec2 from = FirstDescent::Metres(FirstDescent::kRun[i]);
+                const glm::vec2 along = FirstDescent::Metres(FirstDescent::kRun[i + 1]) - from;
+                const glm::vec2 point = from + along * std::clamp(glm::dot(at - from, along) / std::max(glm::dot(along, along), 1.0f), 0.0f, 1.0f);
+                if (glm::distance(at, point) < glm::distance(at, nearest))
+                    nearest = point;
+            }
+            return nearest;
+        }
+
+        // Where the forest comes closest to the run within 150 m of `focus`: its nearest tree with at least
+        // eight others within 15 m. Looked for, because the forest changes from version to version.
+        std::optional<glm::vec2> FindForestEdge(const Scene& scene, const FoliageRenderer& forest, glm::vec2 focus)
+        {
+            struct Tree
+            {
+                glm::vec2 At;
+                f32 ToRun;
+            };
+            std::vector<Tree> trees;
+            const auto& registry = forest.GetInstanceRegistry();
+            for (const auto& plant : registry.GetRecords())
+            {
+                if (plant.m_LocalBounds.Max.y - plant.m_LocalBounds.Min.y < 6.0f)
+                    continue; // a shrub or a sapling
+                const glm::vec3 position = scene.RebasedToAbsolute(glm::vec3(registry.GetTerrainTransform() * glm::vec4(plant.m_Position, 1.0f)));
+                const glm::vec2 at(position.x, position.z);
+                if (glm::distance(at, focus) < 150.0f)
+                    trees.push_back({ at, glm::distance(at, NearestOnRun(at)) });
+            }
+            std::ranges::sort(trees, {}, &Tree::ToRun);
+            for (const Tree& tree : trees)
+            {
+                if (std::ranges::count_if(trees, [&](const Tree& other)
+                                          { return glm::distance(other.At, tree.At) < 15.0f; }) > 8)
+                    return tree.At;
+            }
+            return std::nullopt;
+        }
     } // namespace
 
     TEST(KestrelOverlayTreesVisualEvidence, TreesKeepTheirPictureUnderEveryOverlay)
@@ -349,11 +393,14 @@ namespace Kestrel::Tests
             result.TreesUnsteady = Compare(off, still, ids, terrainId).TreesChanged;
             return result;
         };
-        const auto expectTreesUntouched = [&](const Changed& changed, const OverlayCase& overlay, const std::string& view)
+        const auto expectTreesUntouched = [&](const Changed& changed, const OverlayCase& overlay, const std::string& view, u64 leastTrees = 50'000)
         {
             std::cout << std::format("[OverlayTrees] {} {} {}: {} of {} tree pixels changed ({} without any overlay), {} of {} ground pixels\n", backend, overlay.Name, view,
                                      changed.TreesChanged, changed.Trees, changed.TreesUnsteady, changed.GroundChanged, changed.Ground);
-            ASSERT_GT(changed.Trees, 50'000u) << "no forest in the frame, or its pixels do not say whose they are";
+            // Not fatal: the other views still say whether an overlay paints their trees.
+            EXPECT_GT(changed.Trees, leastTrees) << overlay.Name << " " << view << ": no forest in the frame, or its pixels do not say whose they are";
+            if (changed.Trees <= leastTrees)
+                return;
             if (overlay.CoversEverything)
             {
                 EXPECT_GT(changed.GroundChanged, changed.Ground * 8 / 10) << "control: the overlay is on the ground";
@@ -382,18 +429,28 @@ namespace Kestrel::Tests
         }
         ASSERT_FALSE(foliage.m_NeedsRebuild || foliage.m_Renderer->IsRebuilding()) << "the forest never settled";
 
+        // Close up a fixed point may show no tree at all, so the near view goes to the edge of the forest. A
+        // third of the way back to the run keeps the run in the picture, for the overlays that colour only runs.
+        const auto edge = FindForestEdge(*scene, *foliage.m_Renderer, focus);
+        EXPECT_TRUE(edge) << "no group of trees within 150 m of the first run";
+        const glm::vec2 nearFocus = edge ? glm::mix(*edge, NearestOnRun(*edge), 0.33f) : focus;
+        std::cout << std::format("[OverlayTrees] near view at {:.0f}, {:.0f}; the forest stands {:.0f} m from the run\n", nearFocus.x, nearFocus.y,
+                                 edge ? glm::distance(*edge, NearestOnRun(*edge)) : -1.0f);
+
         struct View
         {
             const char* Name;
             f32 Metres;
+            glm::vec2 Focus;
+            u64 LeastTrees; // pixels; one fir fills about 40,000 of them close up
         };
-        constexpr std::array<View, 3> kViews{ { { "Near", 90.0f }, { "Middle", 250.0f }, { "Strategy", 600.0f } } };
-        for (const auto& view : kViews)
+        const std::array<View, 3> views{ { { "Near", 90.0f, nearFocus, 10'000 }, { "Middle", 250.0f, focus, 50'000 }, { "Strategy", 600.0f, focus, 50'000 } } };
+        for (const auto& view : views)
         {
-            look(focus, view.Metres);
+            look(view.Focus, view.Metres);
             render(30); // the terrain's tiles and textures for this view
             for (const auto& overlay : kOverlays)
-                ASSERT_NO_FATAL_FAILURE(expectTreesUntouched(measure(overlay, std::format("{}_{}", overlay.Name, view.Name), true), overlay, view.Name));
+                ASSERT_NO_FATAL_FAILURE(expectTreesUntouched(measure(overlay, std::format("{}_{}", overlay.Name, view.Name), true), overlay, view.Name, view.LeastTrees));
         }
 
         // A camera that moves, with the wind: every step is a new set of leaves under each pixel.

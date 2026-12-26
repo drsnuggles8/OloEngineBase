@@ -37,8 +37,8 @@ AssetSpec:
           part of the same 20 minutes.
     - Mesh: DoubleChairValleyStation.gltf
       Kind: LiftStation
-      Size: [8.27, 6.36, 7.8]
-      Footprint: [-3.8, -3.8, 4.3, 3.8]
+      Size: [10.3, 6.36, 7.8]
+      Footprint: [-3.8, -3.8, 6.35, 3.8]
       CloseUps:
         - [5.6, 1.9, 6.6, 0.6, 2.4, 0.4, 48]
         - [2.9, 2.6, 3.9, -0.3, 1.5, -0.9, 58]
@@ -48,15 +48,15 @@ AssetSpec:
       MoreReferences: [docs/content/reference/chairlift-top-station-niederhorn-1977.jpg]
       Notes:
         Good: >-
-          A boarded timber hall round the bullwheel, open to the line like the 1965 station: a way in at the side, steps up to the boarding deck, rails, and the whole drive in view.
+          A boarded timber hall round the bullwheel, open to the line like the 1965 station: a ramp of packed snow in at the side and up to the boarding deck, so that guests keep their skis on (#2332), rails, and the whole drive in view.
         Not there yet: >-
           The hall's outside is not in the photograph; its carpentry follows the shared Alpine kit. The wheel is not a moving part; no lit windows.
         Made in: >-
           part of the four stations' session, about 75 minutes with their kit and sheets.
     - Mesh: DoubleChairValleyStationSnow.gltf
       Kind: LiftStation
-      Size: [11.06, 6.65, 9.68]
-      Footprint: [-5.4, -5.35, 5.7, 4.35]
+      Size: [11.69, 6.65, 9.68]
+      Footprint: [-5.4, -5.35, 6.35, 4.35]
       CloseUps:
         - [5.6, 1.9, 6.6, 0.6, 2.4, 0.4, 48]
         - [8.2, 1.8, 2.6, 3.4, 2.0, 0.4, 42]
@@ -64,15 +64,15 @@ AssetSpec:
       Reference: docs/content/reference/lift-queue-axamer-lizum-1965.jpg
       Notes:
         Good: >-
-          Snow on roof, sills, parapet and bench; the steps are kept clear and the drift ends at the open front.
+          Snow on roof, sills, parapet and bench; the ramp is kept clear and the drift ends at the open front.
         Not there yet: >-
           The game cannot switch to a snow variant yet.
         Made in: >-
           part of the four stations' session, about 75 minutes with their kit and sheets.
     - Mesh: DoubleChairTopStation.gltf
       Kind: LiftStation
-      Size: [9.92, 6.36, 8.67]
-      Footprint: [-3.8, -3.55, 5.95, 5.0]
+      Size: [10.35, 6.36, 8.67]
+      Footprint: [-3.8, -3.55, 6.35, 5]
       CloseUps:
         - [-1.2, 2.0, -9.0, 0.4, 2.6, 0, 46]
         - [2.2, 2.7, -4.6, -0.3, 1.8, 1.2, 60]
@@ -82,15 +82,15 @@ AssetSpec:
       MoreReferences: [docs/content/reference/lift-top-station-axamer-lizum-1963.jpg]
       Notes:
         Good: >-
-          A weathered hall open to the arriving chairs, a deck and a ramp out to the side, the wheel on its tension carriage and the weight in a boarded shaft you can look into.
+          A weathered hall open to the arriving chairs, a deck and a ramp out to the side under packed snow, the wheel on its tension carriage and the weight in a boarded shaft you can look into.
         Not there yet: >-
           The Niederhorn photograph shows the boarded house but not the machinery inside, which is reasoned.
         Made in: >-
           part of the four stations' session, about 75 minutes with their kit and sheets.
     - Mesh: DoubleChairTopStationSnow.gltf
       Kind: LiftStation
-      Size: [11.57, 6.64, 11.03]
-      Footprint: [-5.4, -4.95, 6.2, 6.1]
+      Size: [11.74, 6.64, 11.03]
+      Footprint: [-5.4, -4.95, 6.35, 6.1]
       CloseUps:
         - [-1.2, 2.0, -9.0, 0.4, 2.6, 0, 46]
         - [7.6, 2.4, -5.4, 3.6, 1.4, -1.6, 44]

@@ -20,6 +20,10 @@
 //   safety bound: a guest never chooses a run rated above what its skill allows
 //     (G-02, G-06), so its choices are probabilistic only among safe runs.
 //
+// After a ride a guest may stop at the top for a while (Halt::Looking), longer
+// the less stamina and the more patience it has. A queue longer than it waits it
+// does not join: it takes another lift, a break, or goes home (#2293).
+//
 // A guest standing at its target lift sees the real queue and may choose
 // another lift (a diversion); a closed run or lift changes the routing tables,
 // and the next choice routes around it. Every number below is an EXP-05
@@ -87,6 +91,7 @@ namespace Kestrel::Guests
     //   Resting u32, Learning u32 (in a ski lesson, #1859), MealsToday u64, FoodRevenueToday i64, UnpostedFood i64,
     //   CrashesToday u64, InjuriesRecoveredToday u64, Satisfaction u32,
     //   <reason>Complaints u64 (distinct visitors today, departed included),
+    //   LeftQueueToday u64 (went home because of a queue), QueueBreaksToday u64,
     //   OnTheWay u32 (of Present: in a coach, on foot, waiting or on a sled, #2209).
     inline constexpr std::string_view kView = "Kestrel.Guests";
 
@@ -125,6 +130,25 @@ namespace Kestrel::Guests
         // Diversion: at its target's bottom station a guest chooses again only when
         // the queue it sees is this much longer than the wait the lift posts.
         inline constexpr u32 kSurpriseSeconds = 5 * 60;
+        // A stop at the top after a ride: its mean lies between these, by how little stamina and how
+        // much patience the guest has, and each is drawn from nothing to twice that. One shorter
+        // than the last is none.
+        inline constexpr u32 kLookMin = 2 * 60;
+        inline constexpr u32 kLookMax = 7 * 60;
+        inline constexpr u32 kLookLeast = 20;
+        // The longest queue a guest joins: the most impatient's and the most patient's.
+        inline constexpr u32 kQueueLimitMin = 16 * 60;
+        inline constexpr u32 kQueueLimitMax = 34 * 60;
+        // A break because of a queue lasts this long outdoors (inside, kBreak). After so many the
+        // guest goes home. Mood lost by a break, and by going.
+        inline constexpr u32 kQueueBreakMin = 10 * 60;
+        inline constexpr u32 kQueueBreakMax = 20 * 60;
+        inline constexpr u32 kQueueBreaks = 2;
+        inline constexpr i32 kQueueBreakMood = 30;
+        inline constexpr i32 kQueueLeaveMood = 200;
+        // What GuestsADay calls no long queue, and the metres of lift line a guest skis down a second.
+        inline constexpr u32 kShortQueueSeconds = 2 * 60;
+        inline constexpr u32 kLineMetresPerSecond = 5;
         // A guest plans to be home this long before the lifts close when a lift
         // is on its way home (queues on the way are not foreseen).
         inline constexpr u32 kReturnMarginSeconds = 10 * 60;
@@ -144,6 +168,9 @@ namespace Kestrel::Guests
         // guest wants adds at least 0, a harder one at least kRunMisery.
         inline constexpr i32 kRunJoy = 6;
         inline constexpr i32 kRunMisery = -12;
+        // The first runs of a day count most: after so many a run moves the mood half as far, after
+        // three times as many a quarter. What a day does to a guest does not grow with every run (#2293).
+        inline constexpr i32 kRunsToGetUsed = 8;
         // A queue: mood lost per 10 minutes of wait past kToleratedWaitSeconds, times patience / 2.
         inline constexpr u32 kToleratedWaitSeconds = 10 * 60;
         // A turned-away queue costs this much mood.
@@ -241,6 +268,15 @@ namespace Kestrel::Guests
     [[nodiscard]] Lifts::Skill LiftSkillOf(u32 skill);
     // Utility points of a run of `rank` for a guest (0 at a perfect fit, negative otherwise).
     [[nodiscard]] i32 FitPoints(const Guest& guest, u32 rank);
+
+    // The mean stop of this guest at the top after a ride, and the longest queue it joins, in seconds.
+    [[nodiscard]] u32 MeanLookSeconds(const Guest& guest);
+    [[nodiscard]] u32 QueueLimitSeconds(const Guest& guest);
+    // About how many guests a lift of this machine and length keeps moving in a day without a long
+    // queue: the riders it carries of the given beginner, intermediate and expert shares (percent),
+    // times what a round takes them: a short wait, the ride, the stop at the top and the way down.
+    [[nodiscard]] u32 GuestsADay(const Lifts::Machine& machine, u32 lengthMetres, const std::array<u32, 3>& sharesPercent);
+
     // How far down its run, per mille, an injured guest falls.
     [[nodiscard]] u32 FallPermille(const Guest& guest);
     // The ski patrol (#1857) has brought an injured guest (kDown) down, who lay

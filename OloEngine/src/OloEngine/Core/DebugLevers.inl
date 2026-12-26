@@ -226,6 +226,9 @@ OLO_LEVER_EXACT(FaultCsmMovingTargetLost, "OLO_FAULT_CSM_MOVING_TARGET_LOST",
                 "reports its depth layer as not selected, as a failed Vulkan attachment view does. The cascade must "
                 "then be invalidated and rebuilt on the next frame, hold frame or not; CachedShadowCascadeEvidenceTest's "
                 "lost-moving-target case checks it.")
+OLO_LEVER_EXACT(ShadowCasterFullDetail, "OLO_SHADOW_CASTER_FULL_DETAIL",
+                "Cast every rigid mesh's directional shadow with its closest level of detail in every cascade, as "
+                "before #2196. The A/B control for the caster levels SelectShadowCasterLevels picks per cascade.")
 OLO_LEVER_EXACT(NoShadowPassBrackets, "OLO_NO_SHADOWPASS_BRACKETS",
                 "Open no ShadowPass family or caster-class GPU bracket (ShadowBrackets::Scope, #1590); the pass's "
                 "own bracket stays. The A/B lever for what the brackets cost: a VSM frame opens a class bracket "

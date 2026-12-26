@@ -85,7 +85,7 @@ namespace Kestrel
         private bool m_NameInputAtStart;
         // The HUD may poll either side of our update. Keep ownership on
         // the closing tick even after Enter or Escape clears the field.
-        internal bool NamingOwnsTick(int tick) => UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming : m_Trail.WantsKeyboard;
+        internal bool NamingOwnsTick(int tick) => AmountField.HasKeyboard || (UpdateCount == tick ? m_NameInputAtStart || m_Trail.Naming : m_Trail.WantsKeyboard);
         internal ulong TrailRating => m_Trail.Rating;
         internal bool DrawingTrail => m_Trail.Active;
         /// <summary>The numbers of the piste being drawn and what is wrong with it, for the card on the map, and the
@@ -115,10 +115,6 @@ namespace Kestrel
                 return;
             switch (action)
             {
-                case "Groom":
-                    if (m_Construction.Snow.HasOrder(id))
-                        Track(m_Construction.Snow.Cycle(id), "Grooming priority changed", id);
-                    break;
                 case "LessonPrice":
                     if (m_Construction.SkiSchool.Has(id))
                         Track(m_Construction.SkiSchool.StepPrice(), "Lesson price changed", id);
@@ -412,10 +408,10 @@ namespace Kestrel
             float top = HudLayout.StripTop, right = HudLayout.StripRight;
             if (shown)
             {
-                float pad = KestrelChrome.HasForm ? 14 : 12, bottom = HudLayout.CornerBand;
+                float pad = KestrelChrome.HasForm ? 18 : 12, rim = KestrelChrome.HasForm ? KestrelChrome.Px(8) : 0, bottom = HudLayout.CornerBand;
                 float left = System.Math.Max(HudLayout.StripRight, HudLayout.RailRight) + KestrelStyle.PanelGap;
                 float width = System.Math.Max(120, System.Math.Min(UiText.Width(m_Status) + 2 * pad, HudLayout.FreeRight - left));
-                float words = UiText.Wrap(m_Status, width - 2 * pad), height = System.Math.Max(KestrelStyle.UndoButton * UiText.Growth, words + 8);
+                float words = UiText.Wrap(m_Status, width - 2 * pad), height = System.Math.Max(KestrelStyle.UndoButton * UiText.Growth, words + 8 + rim);
                 m_Visibility.Place(m_Readout?.Entity, new Vector2(left, -bottom), new Vector2(width, height));
                 m_Visibility.Place(m_Status?.Entity, new Vector2(left + pad, -bottom - 4), new Vector2(width - 2 * pad, height - 8));
                 top = System.Math.Min(top, HudLayout.Canvas.Y - bottom - height);
@@ -478,7 +474,7 @@ namespace Kestrel
             RefreshBuildingsWhenContentChanges(dt);
             m_Construction.Refresh(m_Catalog);
             ToolActiveBeforeInput = IsToolActive;
-            m_NameInputAtStart = m_Trail.WantsKeyboard;
+            m_NameInputAtStart = m_Trail.WantsKeyboard || AmountField.HasKeyboard;
             // An Escape a tool or the piste name field takes is not the pause menu's (#1759).
             if ((ToolActiveBeforeInput || m_NameInputAtStart) && Input.IsKeyJustPressed(KeyCode.Escape))
                 Input.ConsumeKeyPress(KeyCode.Escape);

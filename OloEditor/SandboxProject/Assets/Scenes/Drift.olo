@@ -1,5 +1,5 @@
 Scene: Drift.olo
-Version: 2
+Version: 3
 PostProcessSettings:
   TonemapOperator: 1
   Exposure: 1
@@ -443,7 +443,7 @@ Entities:
       # a hazy inland one.
       SunDirection: [0.3, 0.7, 0.4]
       Turbidity: 2.6
-      Exposure: 0.1
+      SunStrength: 3
       SunIntensity: 1
       SunDiskSize: 1.1
       ShowSunDisk: true
@@ -490,12 +490,11 @@ Entities:
       # as a silhouette against it, and the sea turns gold. Established by
       # sweeping 0 / -60 / -90 / -120 / 180 live and looking at the frames.
       NorthOffsetDegrees: -60
-      SunIntensityMax: 3.6
+      SunIntensityMax: 8
       # Up from the 0.12 default. The night leg has to be sailable, and the only
       # thing lighting the sea is the moon.
       MoonIntensityMax: 0.22
       MoonPhase: 0.5
-      SkyExposureDay: 0.1
       SkyExposureNight: 0.35
       StarIntensity: 1.2
       # A large moon is a cheap, honest way to give the night leg a specular
@@ -597,7 +596,7 @@ Entities:
         PrecipitationIntensity: 0
         SnowAccumulationEnabled: false
         SnowAccumulationRate: 0
-        SunDimming: 0.4
+        SunDimming: 0.8
         WetnessTarget: 0.15
       PresetStorm:
         CloudCoverage: 0.97
@@ -622,7 +621,7 @@ Entities:
         PrecipitationIntensity: 1
         SnowAccumulationEnabled: false
         SnowAccumulationRate: 0
-        SunDimming: 0.75
+        SunDimming: 0.97
         WetnessTarget: 1
     CloudscapeComponent:
       Enabled: true

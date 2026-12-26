@@ -23,6 +23,7 @@
 #include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Project/GameModule/GameCommands.h"
 
+#include <array>
 #include <optional>
 #include <string_view>
 
@@ -59,6 +60,12 @@ namespace Kestrel::Economy
     inline constexpr std::string_view kPassProductsView = "Kestrel.PassProducts";
     inline constexpr std::string_view kDemandView = "Kestrel.Demand";
     inline constexpr std::string_view kLoansView = "Kestrel.Loans";
+    // One row (#2293): TomorrowLow, TomorrowHigh, SaturdayLow, SaturdayHigh, GuestsADay,
+    // BottleneckLift u64, BottleneckWaitSeconds u32 (the Outlook), and word of mouth:
+    // KnownBasisPoints, ToldBasisPoints u32 and KnownChange i32 (KestrelEconomyComponent),
+    // TopComplaint u32 (as in a business day), TopComplaintGuests and GuestsWhoTold u64: what
+    // bothered most of the last day's guests, and how many guests that day had.
+    inline constexpr std::string_view kOutlookView = "Kestrel.GuestOutlook";
     // One row per day, oldest first: the last kPublishedBusinessDays closed days,
     // then the day in progress (Closed 0). Every figure is native; a reader adds
     // nothing up.
@@ -123,6 +130,17 @@ namespace Kestrel::Economy
     // Choice share in basis points (0..10 000) for visiting vs the G-03 no-visit
     // alternative, using the module's integer 8-point-halving utility weight curve.
     [[nodiscard]] u32 VisitShareBasisPoints(i32 visitUtility, i32 noVisitUtility) noexcept;
+
+    // The beginners, intermediates and experts among the guests this content describes, in percent:
+    // what Guests::GuestsADay asks for.
+    [[nodiscard]] std::array<u32, 3> AbilityShares(const OloEngine::ContentDatabase* content);
+
+    // Roughly how many guests to expect on the day that begins at `dayStart`, with the lifts and
+    // runs that are open now: the least in bad weather, the most in good, each wider by
+    // kForecastSpreadPercent and rounded outwards. Research may narrow it later. `scratch` keeps
+    // that morning's routing tables between calls.
+    inline constexpr u32 kForecastSpreadPercent = 10;
+    [[nodiscard]] GuestForecast ForecastGuests(const OloEngine::Scene& scene, u64 dayStart, Guests::RoutingCache& scratch, u64* guestsADay = nullptr);
 
     // The resort book's operating accounts, each as its running total.
     [[nodiscard]] Ledger::OperatingLines OperatingTotals(const Ledger::BookRecord& book);

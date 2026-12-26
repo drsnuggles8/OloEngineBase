@@ -2,6 +2,7 @@
 
 #include "Kestrel/Signs/PisteSigns.h"
 
+#include "Kestrel/Presentation/ShownView.h"
 #include "Kestrel/Signs/SignEdits.h"
 
 #include "OloEngine/Asset/AssetManager.h"
@@ -421,17 +422,6 @@ namespace Kestrel::Signs
             return upright * lean;
         }
 
-        std::optional<glm::vec3> CameraPosition(const Scene& scene)
-        {
-            const Entity camera = scene.GetPrimaryCameraEntity();
-            if (!camera)
-                return {};
-            const glm::vec3 at(scene.GetWorldTransform(static_cast<entt::entity>(camera))[3]);
-            if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z))
-                return {};
-            return scene.RebasedToAbsolute(at);
-        }
-
         // Hands the signs near the camera to the renderer (all of them without one). False
         // when a batch's entity is gone.
         bool Select(Scene& scene, World& world, const std::optional<glm::vec3>& camera)
@@ -487,7 +477,7 @@ namespace Kestrel::Signs
                 world.RetryIn = kRetryFrames;
         }
         world.WithModels = loadModels;
-        const auto camera = CameraPosition(scene);
+        const auto camera = ShownView::Eye(scene);
         if (remake)
             MakeBatches(scene, world);
         if (!Select(scene, world, camera))

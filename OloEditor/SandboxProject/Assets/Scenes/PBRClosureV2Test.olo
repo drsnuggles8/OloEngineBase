@@ -2,7 +2,7 @@
 # directional light with IBL disabled. From left to right: mirror metal, rough
 # metal, mid-roughness metal, mirror dielectric and rough dielectric.
 Scene: PBRClosureV2Test.olo
-Version: 2
+Version: 3
 Entities:
   - Entity: 975000000000001
     TagComponent:

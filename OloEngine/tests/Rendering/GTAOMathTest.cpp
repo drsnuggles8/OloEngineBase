@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "TestPaths.h"
+#include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include <gtest/gtest.h>
 
 #include <glm/glm.hpp>
@@ -723,15 +724,29 @@ TEST(GTAOMath, NDCToViewConstantsUseGLConventionOnBothAxes)
     // sample position: horizon angles reflected about the horizontal plane,
     // invisible looking straight down, a full-frame visibility collapse to
     // the 0.03 floor at grazing views (the sea/quay "goosebumps" weave).
-    const std::string src = ReadRepoFile(std::filesystem::path{ ".." } / "OloEngine" / "src" / "OloEngine" / "Renderer" / "Passes" / "GTAORenderPass.cpp");
-    ASSERT_FALSE(src.empty());
+    //
+    // The constants come from RHI::ScreenToViewOf, which also carries an off-centre
+    // projection's offset (one tile of a large picture). Both AO passes must take it.
+    for (const char* pass : { "GTAORenderPass.cpp", "SphereProxyAORenderPass.cpp" })
+    {
+        SCOPED_TRACE(pass);
+        const std::string src = ReadRepoFile(std::filesystem::path{ ".." } / "OloEngine" / "src" / "OloEngine" / "Renderer" / "Passes" / pass);
+        ASSERT_FALSE(src.empty());
+        EXPECT_NE(src.find("RHI::ScreenToViewOf(reconstruction)"), std::string::npos)
+            << pass << " builds its NDCToView constants by hand again";
+        EXPECT_EQ(src.find("-2.0f / proj"), std::string::npos)
+            << pass << ": the D3D top-down Y flip is back — grazing views will collapse to black again";
+    }
 
-    EXPECT_NE(src.find("glm::vec2(2.0f / projScale00, 2.0f / projScale11)"), std::string::npos)
-        << "NDCToViewMul lost its GL-convention positive Y term";
-    EXPECT_NE(src.find("glm::vec2(-1.0f / projScale00, -1.0f / projScale11)"), std::string::npos)
-        << "NDCToViewAdd lost its GL-convention negative Y term";
-    EXPECT_EQ(src.find("-2.0f / projScale11"), std::string::npos)
-        << "the D3D top-down Y flip is back in NDCToViewMul — grazing views will collapse to black again";
+    // The seam itself, by value: GL convention on both axes, (2u - 1) / proj00 and (2v - 1) / proj11. An off-centre
+    // projection's offset, in both row orders, is held by PictureTiles.AmbientOcclusionFindsATilesViewPositions.
+    const glm::mat4 projection = glm::perspective(0.8f, 16.0f / 9.0f, 0.5f, 500.0f);
+    const RHI::ScreenToView toView = RHI::ScreenToViewOf(projection);
+    EXPECT_GT(toView.Mul.y, 0.0f) << "NDCToViewMul lost its GL-convention positive Y term";
+    EXPECT_NEAR(toView.Mul.y, 2.0f / projection[1][1], 1.0e-6f);
+    EXPECT_NEAR(toView.Add.y, -1.0f / projection[1][1], 1.0e-6f) << "NDCToViewAdd lost its GL-convention negative Y term";
+    EXPECT_NEAR(toView.Mul.x, 2.0f / projection[0][0], 1.0e-6f);
+    EXPECT_NEAR(toView.Add.x, -1.0f / projection[0][0], 1.0e-6f);
 }
 
 // ...and the scale comes from the seam's RECONSTRUCTION projection, which is

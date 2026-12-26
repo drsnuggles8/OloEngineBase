@@ -506,6 +506,13 @@ class SkierAuthoringTest(unittest.TestCase):
                     x, y, z = rotate(inverse(turned), sub(hand, ski))
                     self.assertLess(sqrt(max(abs(x) - .042, 0) ** 2 + max(abs(y) - .03, 0) ** 2), .11, (k, side, "lost"))
 
+    def test_who_lies_in_the_snow_leaves_room_for_the_rescuer(self):
+        # GuestCrowd's kBesideMetres, 2.6 m to the left, less half a skier with poles.
+        for k in range(97):
+            joints = pose("Lie", k / 96)
+            for side, _ in SIDES:
+                self.assertLess(max(pole_point(joints, side)[0], joints[side + "Hand"][0][0]), 2.0, (k, side))
+
     def test_nobody_sees_skis_with_who_has_none(self):
         for name, whole in (("OnFoot", "WalkShoes"), ("StandOnFoot", "Stand")):
             for k in range(9):

@@ -13,6 +13,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -100,6 +101,8 @@ namespace Kestrel::Menu
         {
             return m_WasInteractive;
         }
+        // Whether a window of the last ended frame covers `at` (framebuffer pixels).
+        [[nodiscard]] bool IsOverWindow(glm::vec2 at) const;
 
         [[nodiscard]] f32 Scale() const
         {
@@ -110,10 +113,17 @@ namespace Kestrel::Menu
             return *m_Theme;
         }
 
-        // A card centred on the screen, `width` units wide (at most the screen). Its height fits
+        // Where a card stands: in the middle, or at the top right, where it leaves the scene it is
+        // about in view (the picture mode).
+        enum class Place : u8
+        {
+            Centre,
+            TopRight,
+        };
+        // A card, `width` units wide (at most the screen). Its height fits
         // its content as the previous frame measured it, at most the screen's; `fillHeight` uses
         // the screen's height. `dim` darkens the scene behind it (the pause menu).
-        void BeginWindow(std::string_view id, f32 width, bool fillHeight = false, bool dim = false);
+        void BeginWindow(std::string_view id, f32 width, bool fillHeight = false, bool dim = false, Place place = Place::Centre);
         // A window without a card, for the main menu (#2208): its content stands on the picture behind
         // it. `at` is its upper left corner in units from the screen's; a negative y puts its lower edge
         // that far above the screen's instead. EndWindow ends it.
@@ -177,6 +187,9 @@ namespace Kestrel::Menu
         bool Toggle(std::string_view label, bool& value, bool enabled = true);
         // A segmented track from `min` to `max`; click or drag to set. True when it changed.
         bool Slider(std::string_view label, i32& value, i32 min, i32 max, std::string_view suffix);
+        // The same for a value that is no whole number: `shown` is its text (a time, a distance),
+        // and `widest` the longest text it can have, which the track leaves room for.
+        bool Slider(std::string_view label, i32& value, i32 min, i32 max, std::string_view shown, std::string_view widest);
         // A line of text the player edits, at most `maxCharacters` long. It takes the focus when
         // its screen opens. While `selected`, the text is replaced by the first character typed
         // (Backspace clears it), as a selected default is in any other form. Only characters the
@@ -307,6 +320,9 @@ namespace Kestrel::Menu
         [[nodiscard]] Interaction Interact(u64 id, const Rect& area, bool enabled, bool focusable = true);
         [[nodiscard]] u64 NextId(std::string_view label);
 
+        // Both Sliders; `text` is the readout of a value.
+        bool DrawSlider(std::string_view label, i32& value, i32 min, i32 max, std::string_view widest, const std::function<std::string(i32)>& text);
+
         // The next cell of the current line: the whole content width, or a row's column.
         [[nodiscard]] Rect Allocate(f32 heightUnits);
         void Advance(f32 heightPixels);
@@ -392,6 +408,9 @@ namespace Kestrel::Menu
         OloEngine::TArray<Rect> m_ClipStack;
         bool m_InWindow = false;
         Window m_Window;
+        // The windows this frame drew, and the last ended one.
+        OloEngine::TArray<Rect> m_Windows;
+        OloEngine::TArray<Rect> m_LastWindows;
         bool m_InScroll = false;
         ScrollFrame m_Scroll;
         u32 m_RowColumns = 0;

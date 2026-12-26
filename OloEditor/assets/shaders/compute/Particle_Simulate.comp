@@ -70,7 +70,7 @@ layout(std140, binding = 61) uniform ParticleSimParams
     float u_WindDriftLimit;        // 108
 };
 
-// --- Wind field sampling (shared include provides WindUBO + sampler) ---
+// --- The shared wind (WindUBO, the gust formula and the turbulence volume) ---
 #include "../include/WindSampling.glsl"
 
 // ============================================================================
@@ -140,10 +140,10 @@ void main()
         vel *= exp(-u_DragCoefficient * u_DeltaTime);
     }
 
-    // Apply wind field influence
+    // Apply wind influence
     if (u_EnableWind != 0)
     {
-        vec3 windVel = sampleWindField(pos);
+        vec3 windVel = windAt(pos);
         // Never carried faster than the limit, however hard it blows; above 0 only.
         if (u_WindDriftLimit > 0.0)
             windVel *= u_WindDriftLimit / (u_WindDriftLimit + length(windVel));

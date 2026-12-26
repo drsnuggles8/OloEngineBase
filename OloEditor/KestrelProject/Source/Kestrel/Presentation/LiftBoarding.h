@@ -46,14 +46,15 @@ namespace Kestrel::LiftBoarding
     {
         glm::vec3 At{ 0.0f };
         f32 Floor = 0.0f;
-        f32 Yaw = 0.0f; // from the station's +Z towards its +X
+        f32 Yaw = 0.0f;          // from the station's +Z towards its +X
+        glm::vec2 Slope{ 0.0f }; // how the way itself climbs, along the station's x and z: a ramp's, on top of the snow's
     };
 
     // A polyline whose corners are rounded and whose ends are exact.
     struct Way
     {
-        std::array<Waypoint, 8> Points{};
-        std::array<f32, 8> Along{};
+        std::array<Waypoint, 10> Points{};
+        std::array<f32, 10> Along{};
         u32 Count = 0;
 
         void Add(const Waypoint& point);
@@ -83,6 +84,7 @@ namespace Kestrel::LiftBoarding
         f32 AttendantFloor = 0.0f;
         f32 AttendantYaw = 0.0f;
         glm::vec4 Footprint{ 0.0f }; // x0, z0, x1, z1 of what is built
+        glm::vec4 Ramp{ 0.0f };      // the same of the snow heaped up for the way in, where it stands out of that; empty without one
 
         // Metres the rope runs while a rider gets up to its speed, halved.
         [[nodiscard]] f32 TakeReach() const
@@ -308,7 +310,7 @@ namespace Kestrel::LiftBoarding
     void AddAreas(const Summit& plan, glm::vec2 origin, glm::vec2 forward, OloEngine::TArray<Area>& areas);
 
     // The way over the snow from a place by a valley station to one in its queue (x, z in the
-    // station's frame), round what is built there: behind it, where the queue is, rather than
+    // station's frame), round what is built there and its snow ramp: behind it, where the queue is, rather than
     // in front, under the ropes. A queue's head can lie beside the wheel, within the station:
     // there the way goes along the queue.
     [[nodiscard]] Way WayToQueue(const Valley& plan, glm::vec2 from, glm::vec2 to);
