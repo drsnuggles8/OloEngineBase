@@ -1322,7 +1322,11 @@ namespace Kestrel::Tests
         Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 120, 60, 0, 0 });
         RunUntil(*m_Scene, At(9, 30));
 
-        m_Scene->CreateEntity("Strategy Camera").AddComponent<CameraComponent>();
+        // The build mode tells a lift from any other building.
+        Entity camera = m_Scene->CreateEntity("Strategy Camera");
+        camera.AddComponent<CameraComponent>().Primary = true;
+        camera.AddComponent<ScriptComponent>().ClassName = "Kestrel.StrategyBuildMode";
+        ScriptEngine::OnCreateEntity(camera);
         m_Scene->CreateEntity("Lift Queue").AddComponent<UIPanelComponent>();
         Entity why = m_Scene->CreateEntity("Lift Queue Why");
         why.AddComponent<UITextComponent>();
