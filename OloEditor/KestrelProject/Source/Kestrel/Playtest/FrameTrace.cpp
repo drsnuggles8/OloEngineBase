@@ -11,12 +11,13 @@
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Gameplay/Strategy/StrategyCameraDriver.h"
-#include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Scene/Scene.h"
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
+#include "OloEngine/Scripting/C#/ScriptEngine.h"
+
 #include <mono/metadata/object.h>
 #endif
 
@@ -151,12 +152,29 @@ namespace Kestrel
         return slow;
     }
 
-    namespace
+    std::string WhatIsOpen()
     {
-        // Set by the native side, read by the build mode, and the other way round. Game thread only.
-        bool s_AsksWhatIsOpen = false;
-        std::string s_WhatIsOpen;
-    } // namespace
+#if OLO_ENABLE_CSHARP_SCRIPTING
+        Ref<ScriptClass> buildMode = ScriptEngine::GetEntityClass("Kestrel.StrategyBuildMode");
+        MonoMethod* method = buildMode ? buildMode->GetMethod("WhatIsOpen", 0) : nullptr;
+        if (!method)
+            return {};
+        for (const UUID id : ScriptEngine::GetEntityInstanceIDs())
+        {
+            Ref<ScriptInstance> instance = ScriptEngine::GetEntityScriptInstance(id);
+            if (!instance || instance->GetScriptClass() != buildMode)
+                continue;
+            bool threw = false;
+            MonoObject* said = buildMode->InvokeMethod(instance->GetManagedObject(), method, nullptr, &threw);
+            char* utf8 = said && !threw ? mono_string_to_utf8(reinterpret_cast<MonoString*>(said)) : nullptr;
+            std::string text = utf8 ? utf8 : "";
+            if (utf8)
+                mono_free(utf8);
+            return text;
+        }
+#endif
+        return {};
+    }
 
     std::string SlowStretch::Text() const
     {
@@ -212,8 +230,6 @@ namespace Kestrel
         {
             m_Slow.emplace();
             m_Slow->At = m_Played - second.Seconds;
-            s_WhatIsOpen.clear();
-            s_AsksWhatIsOpen = true;
         }
         SlowStretch& all = *m_Slow;
         all.Seconds += second.Seconds;
@@ -230,6 +246,7 @@ namespace Kestrel
         const auto& falling = scene.GetPrecipitationSettings();
         const auto& fog = scene.GetFogSettings();
         all.State = SpeedState(*clock);
+        all.Doing = WhatIsOpen();
         all.CameraDistance = driver ? driver->GetRig().GetDistance() : 0.0f;
         all.Snowfall = falling.Enabled ? falling.Intensity : 0.0f;
         all.FogDensity = fog.Enabled ? fog.Density : 0.0f;
@@ -238,31 +255,14 @@ namespace Kestrel
 
     void SlowFrames::Close()
     {
-        s_AsksWhatIsOpen = false;
         if (!m_Slow)
             return;
-        m_Slow->Doing = std::exchange(s_WhatIsOpen, {});
         if (m_Found.size() < kMost)
         {
             OLO_CORE_WARN("[Playtest] Slow: {}", m_Slow->Text());
             m_Found.push_back(std::move(*m_Slow));
         }
         m_Slow.reset();
-    }
-
-    void RegisterSlowFrames([[maybe_unused]] GameModuleRegistry& registry)
-    {
-#if OLO_ENABLE_CSHARP_SCRIPTING
-        registry.AddScriptBinding("Kestrel.InternalCalls::Playtest_AsksWhatIsOpen", reinterpret_cast<const void*>(+[]() -> bool
-                                                                                                                     { return s_AsksWhatIsOpen; }));
-        registry.AddScriptBinding("Kestrel.InternalCalls::Playtest_WhatIsOpen", reinterpret_cast<const void*>(+[](MonoString* text)
-                                                                                                                 {
-                if (char* utf8 = text ? mono_string_to_utf8(text) : nullptr)
-                {
-                    s_WhatIsOpen = utf8;
-                    mono_free(utf8);
-                } }));
-#endif
     }
 
     std::vector<SpeedTour::Leg> SpeedTour::Plan(const KestrelClockComponent& clock)

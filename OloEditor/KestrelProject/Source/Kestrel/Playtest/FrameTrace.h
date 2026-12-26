@@ -13,7 +13,6 @@
 
 namespace OloEngine
 {
-    class GameModuleRegistry;
     class Scene;
 } // namespace OloEngine
 
@@ -88,6 +87,10 @@ namespace Kestrel
         [[nodiscard]] std::string Text() const;
     };
 
+    // The open tool, panels and overlay, as the build mode's script names them; empty where there is none.
+    // Asked for, never told: scripts have getters only (KestrelBoundaryTest).
+    [[nodiscard]] std::string WhatIsOpen();
+
     // Finds them while the game runs: each is one line in the log and one entry in the session report.
     class SlowFrames
     {
@@ -105,14 +108,11 @@ namespace Kestrel
 
       private:
         SlowSeconds m_Seconds;
-        SlowStretch m_Second;                // the second that goes on
-        std::optional<SlowStretch> m_Slow;   // the stretch that goes on
+        SlowStretch m_Second;              // the second that goes on
+        std::optional<SlowStretch> m_Slow; // the stretch that goes on
         std::vector<SlowStretch> m_Found;
         f64 m_Played = 0.0;
     };
-
-    // The build mode's part: it is asked what the player does only while the game is slow.
-    void RegisterSlowFrames(OloEngine::GameModuleRegistry& registry);
 
     // Goes through the speed states on its own.
     class SpeedTour

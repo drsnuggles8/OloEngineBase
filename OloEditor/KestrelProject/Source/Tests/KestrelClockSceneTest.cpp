@@ -15,6 +15,7 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Playtest/FrameTrace.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
@@ -987,6 +988,21 @@ namespace Kestrel::Tests
         bool threw = false;
         (void)checks.InvokeMethod(nullptr, run, nullptr, &threw);
         EXPECT_FALSE(threw) << "HudSeamChecks.Run logs the failed expectations";
+    }
+
+    // The module calls the build mode's method by its name: a renamed one would leave every slow
+    // stretch in a playtest's report without the tool that was open (#2281).
+    TEST_F(KestrelHudScript, TheBuildModeSaysWhatIsOpen)
+    {
+        EXPECT_EQ(WhatIsOpen(), "") << "no build mode in this scene";
+        Entity camera = m_Scene->CreateEntity("Strategy Camera");
+        camera.AddComponent<CameraComponent>().Primary = true;
+        camera.AddComponent<ScriptComponent>().ClassName = "Kestrel.StrategyBuildMode";
+        ASSERT_TRUE(StartScript(camera.GetUUID()));
+        RunFrames(1);
+        const std::string open = WhatIsOpen();
+        EXPECT_NE(open.find("tool=none"), std::string::npos) << open;
+        EXPECT_NE(open.find("pointer-on-ground="), std::string::npos) << open;
     }
 
     TEST_F(KestrelHudScript, DisplaysPublishedClockAndUnavailableFieldsAndSubmitsSpeedCommands)
