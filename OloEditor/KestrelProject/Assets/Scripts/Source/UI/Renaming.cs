@@ -219,12 +219,14 @@ namespace Kestrel.UI
             Vector2 at = rect.AnchoredPosition, size = rect.SizeDelta;
             float side = Side(title), edge = Edge, words = Math.Min(size.X, UiText.Measure(title, size.X).X), line = Math.Min(size.Y, UiText.Line(title));
             float width = IsTyping ? size.X + Reserve(subject, title) - edge : words + Gap + side;
-            m_Visibility.Place(m_Entity, new Vector2(at.X - edge, at.Y - edge * 0.5f), new Vector2(width + 2 * edge, size.Y + edge));
+            m_Visibility.Place(m_Entity, new Vector2(at.X - edge, at.Y), new Vector2(width + 2 * edge, size.Y));
             m_Visibility.SetShown(m_Pencil?.Entity, !IsTyping);
-            m_Visibility.Place(m_Pencil?.Entity, new Vector2(edge + words + Gap, edge * 0.5f + (line - side) * 0.5f), new Vector2(side, side));
+            m_Visibility.Place(m_Pencil?.Entity, new Vector2(edge + words + Gap, (line - side) * 0.5f), new Vector2(side, side));
             if (IsTyping)
             {
                 KestrelChrome.Field(m_Button, null, typing: true);
+                // Lines stand close above and below the title: a thinner frame, within the height of its words.
+                m_Button.BorderWidth = KestrelChrome.Px(2);
                 Vector4 ink = KestrelChrome.InkOver(KestrelStyle.Text, m_Button.NormalColor);
                 title.Color = m_Input.Length > 0 ? ink : new Vector4(ink.X, ink.Y, ink.Z, 0.5f);
                 return;
