@@ -542,6 +542,28 @@ namespace Kestrel::Tests
             }
         }
 
+        // Where an overlay's legend leaves the goals too little room only their title is there. That is not the
+        // player's choice, so there is no sign to click: a click would save them as folded up (#2285). The legend
+        // has no rows in this world, so the stage says how much room it leaves.
+        TEST_F(KestrelHudLayout, GoalsFoldedForALegendCannotBeClicked)
+        {
+            const auto interactable = [&]
+            { return m_Scene->FindEntityByName("Goals Button").GetComponent<UIButtonComponent>().m_Interactable; };
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                SCOPED_TRACE(std::format("theme {}", theme));
+                ASSERT_NO_FATAL_FAILURE(Show(theme, 40));
+                EXPECT_TRUE(BoxOf("HUD Goals")) << "the title stays";
+                EXPECT_FALSE(BoxOf("Goal Text 0"));
+                EXPECT_FALSE(BoxOf("Goals Fold"));
+                EXPECT_FALSE(interactable());
+                ASSERT_NO_FATAL_FAILURE(Show(theme, 31));
+                EXPECT_TRUE(BoxOf("Goal Text 0")) << "the goals are back with the room";
+                EXPECT_TRUE(BoxOf("Goals Fold"));
+                EXPECT_TRUE(interactable());
+            }
+        }
+
         // The engine's largest minimum font size draws the words nine times as large at 100 % scale. No
         // layout shows all of that, but the readouts and the speeds still stand clear of each other.
         TEST_F(KestrelHudLayout, TheLargestMinimumFontSizeKeepsTheSpeedsOffTheReadouts)

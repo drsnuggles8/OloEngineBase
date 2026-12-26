@@ -75,6 +75,7 @@ namespace Kestrel.UI
         private GoalsCard m_Goals; // #2285
         // What an evidence stage shows instead of the game's own goals.
         private GoalsState? m_StagedGoals;
+        private float? m_StagedLegendTop;
         private ProblemsPanel m_Problems; // #2095, #2177
         private ReputationPanel m_Reputation; // #1860
         // The player's theme setting as last seen: Settings can change it while the game is paused (#1759).
@@ -687,7 +688,8 @@ namespace Kestrel.UI
         /// (#2209), 22 its top station and price, 23 the same place out of the picture, 24 a busy, frosty first day in the feed,
         /// 25 the card at the pointer over the selected building (#2177),
         /// 30 to 33 the goals of a new game step by step (#2285), 34 the same folded up, 35 beside events and a tool, 36 beside the build menu,
-        /// 37 over the selected lift's panel, 38 over the list of problems, 39 the last goal.
+        /// 37 over the selected lift's panel, 38 over the list of problems, 39 the last goal,
+        /// 40 two goals where an overlay's legend leaves them no room.
         /// The pause menu is the app shell's (#1759). Presentation only.</summary>
         internal void SetVisualStage(int stage, ulong liftConstruction)
         {
@@ -706,6 +708,7 @@ namespace Kestrel.UI
             m_BuildMode?.CancelTools();
             m_Events.Clear();
             m_StagedGoals = null;
+            m_StagedLegendTop = null;
             if (m_StagedHover != 0)
                 m_Visibility.SetShown(m_Hover, false);
             m_StagedHover = stage == 25 ? liftConstruction : 0;
@@ -806,6 +809,10 @@ namespace Kestrel.UI
                     m_StagedGoals = new GoalsState(GoalStep.OpenLiftAndPiste);
                     m_Dock?.SelectTab(BuildMenuTab.Lifts);
                     m_Dock?.SetMenuOpen(true);
+                    break;
+                case 40:
+                    m_StagedGoals = new GoalsState(GoalStep.OpenLiftAndPiste);
+                    m_StagedLegendTop = 0;
                     break;
                 case 39:
                     m_StagedGoals = new GoalsState(GoalStep.FeedGuests);
@@ -1696,7 +1703,7 @@ namespace Kestrel.UI
         {
             GoalsState goals = m_StagedGoals ?? m_Resort.Goals;
             bool panel = m_SelectedLift >= 0 || m_SelectedBuilding != 0 || m_Problems.IsOpen || (m_Advance.IsOpen && AdvanceAtRight);
-            float legend = m_Dock?.LegendFrame?.Box is Vector4 box && box.Z > 0 ? box.Y - KestrelStyle.PanelGap : HudLayout.Canvas.Y - HudLayout.Margin;
+            float legend = m_StagedLegendTop ?? (m_Dock?.LegendFrame?.Box is Vector4 box && box.Z > 0 ? box.Y - KestrelStyle.PanelGap : HudLayout.Canvas.Y - HudLayout.Margin);
             var key = (goals, panel, legend, KestrelStyle.Version, HudLayout.Revision);
             if (key.Equals(m_LaidGoals))
                 return;

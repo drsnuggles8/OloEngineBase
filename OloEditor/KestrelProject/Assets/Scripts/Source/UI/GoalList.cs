@@ -168,8 +168,14 @@ namespace Kestrel.UI
         public void Set(GoalsState state, bool makeRoom)
         {
             m_Goals = state.Goals;
+            Fold(state.Folded || makeRoom, makeRoom);
+        }
+
+        // Folded up to make room is not the player's choice, so the title cannot be clicked meanwhile.
+        private void Fold(bool folded, bool makeRoom)
+        {
+            m_Folded = folded;
             m_MadeRoom = makeRoom;
-            m_Folded = state.Folded || makeRoom;
             if (m_Button?.GetComponent<UIButtonComponent>() is UIButtonComponent button)
                 button.Interactable = !makeRoom;
             Present();
@@ -234,8 +240,7 @@ namespace Kestrel.UI
             float height = Fill();
             if (height > room && !m_Folded)
             {
-                m_Folded = true;
-                Present();
+                Fold(true, makeRoom: true);
                 height = Fill();
             }
             float width = Want;
