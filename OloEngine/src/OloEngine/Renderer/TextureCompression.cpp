@@ -8,6 +8,7 @@
 #include "OloEngine/Renderer/ColorTransfer.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Renderer/TextureImportSettings.h"
+#include "OloEngine/Task/ParallelFor.h"
 
 // Vendored encoders/decoders (bc7enc_rdo, MIT / public domain). Only this TU pulls
 // them in, keeping the header renderer-agnostic. bc7enc: BC7 encode; rgbcx: BC5
@@ -296,6 +297,150 @@ namespace OloEngine
                 }
             }
             return best;
+        }
+
+        // One block in mode 6: a line through RGBA with sixteen steps. bc7enc picks that mode for
+        // every block with alpha too, after a search this leaves out.
+        void EncodeBC7BlockQuick(u8* out, const u8* texels)
+        {
+            using Colour = std::array<f32, 4>;
+            using Bits = std::array<i32, 4>;
+            Colour mean{};
+            Colour low{};
+            Colour high{};
+            std::array<Colour, 16> c{};
+            bool empty = true;
+            for (i32 i = 0; i < 16; ++i)
+                for (i32 k = 0; k < 4; ++k)
+                {
+                    c[i][k] = texels[i * 4 + k];
+                    mean[k] += c[i][k] * 0.0625f;
+                    empty = empty && texels[i * 4 + k] == 0;
+                }
+            if (empty)
+            {
+                std::memset(out, 0, 16);
+                out[0] = 0x40;
+                return;
+            }
+            // The line through the mean that the texels lie along: the farthest from the mean gives the start, two rounds of the
+            // covariance straighten it.
+            Colour axis{};
+            f32 farthest = -1.0f;
+            for (const auto& p : c)
+            {
+                f32 d2 = 0.0f;
+                for (i32 k = 0; k < 4; ++k)
+                    d2 += (p[k] - mean[k]) * (p[k] - mean[k]);
+                if (d2 > farthest)
+                {
+                    farthest = d2;
+                    for (i32 k = 0; k < 4; ++k)
+                        axis[k] = p[k] - mean[k];
+                }
+            }
+            for (i32 round = 0; round < 2; ++round)
+            {
+                Colour next{};
+                for (const auto& p : c)
+                {
+                    f32 t = 0.0f;
+                    for (i32 k = 0; k < 4; ++k)
+                        t += (p[k] - mean[k]) * axis[k];
+                    for (i32 k = 0; k < 4; ++k)
+                        next[k] += (p[k] - mean[k]) * t;
+                }
+                const f32 length = std::sqrt(next[0] * next[0] + next[1] * next[1] + next[2] * next[2] + next[3] * next[3]);
+                for (i32 k = 0; k < 4; ++k)
+                    axis[k] = length > 0.0f ? next[k] / length : 0.0f;
+            }
+            f32 from = 0.0f;
+            f32 to = 0.0f;
+            for (const auto& p : c)
+            {
+                f32 t = 0.0f;
+                for (i32 k = 0; k < 4; ++k)
+                    t += (p[k] - mean[k]) * axis[k];
+                from = std::min(from, t);
+                to = std::max(to, t);
+            }
+            for (i32 k = 0; k < 4; ++k)
+            {
+                low[k] = mean[k] + axis[k] * from;
+                high[k] = mean[k] + axis[k] * to;
+            }
+            // Seven bits a channel and one more that all four share.
+            const auto quantise = [](const Colour& value, Bits& bits, i32& shared)
+            {
+                f32 least = std::numeric_limits<f32>::max();
+                for (i32 p = 0; p < 2; ++p)
+                {
+                    Bits trial{};
+                    f32 error = 0.0f;
+                    for (i32 k = 0; k < 4; ++k)
+                    {
+                        trial[k] = std::clamp(static_cast<i32>((value[k] - static_cast<f32>(p)) * 0.5f + 0.5f), 0, 127);
+                        const f32 off = static_cast<f32>(trial[k] * 2 + p) - value[k];
+                        error += off * off;
+                    }
+                    if (error < least)
+                    {
+                        least = error;
+                        shared = p;
+                        bits = trial;
+                    }
+                }
+            };
+            std::array<Bits, 2> ends{};
+            std::array<i32, 2> shared{};
+            quantise(low, ends[0], shared[0]);
+            quantise(high, ends[1], shared[1]);
+            Colour along{};
+            Colour first{};
+            f32 length2 = 0.0f;
+            for (i32 k = 0; k < 4; ++k)
+            {
+                first[k] = static_cast<f32>(ends[0][k] * 2 + shared[0]);
+                along[k] = static_cast<f32>(ends[1][k] * 2 + shared[1]) - first[k];
+                length2 += along[k] * along[k];
+            }
+            std::array<i32, 16> index{};
+            for (i32 i = 0; i < 16; ++i)
+            {
+                f32 t = 0.0f;
+                for (i32 k = 0; k < 4; ++k)
+                    t += (c[i][k] - first[k]) * along[k];
+                index[i] = length2 > 0.0f ? std::clamp(static_cast<i32>(t / length2 * 15.0f + 0.5f), 0, 15) : 0;
+            }
+            // The first texel's top bit is not stored.
+            if (index[0] > 7)
+            {
+                std::swap(ends[0], ends[1]);
+                std::swap(shared[0], shared[1]);
+                for (i32& i : index)
+                    i = 15 - i;
+            }
+            std::array<u64, 2> word{};
+            u32 at = 0;
+            const auto put = [&word, &at](u64 value, u32 bits)
+            {
+                word[at >> 6] |= value << (at & 63);
+                if ((at & 63) + bits > 64)
+                    word[1] |= value >> (64 - (at & 63));
+                at += bits;
+            };
+            put(0x40, 7);
+            for (i32 k = 0; k < 4; ++k)
+            {
+                put(static_cast<u64>(ends[0][k]), 7);
+                put(static_cast<u64>(ends[1][k]), 7);
+            }
+            put(static_cast<u64>(shared[0]), 1);
+            put(static_cast<u64>(shared[1]), 1);
+            put(static_cast<u64>(index[0]), 3);
+            for (i32 i = 1; i < 16; ++i)
+                put(static_cast<u64>(index[i]), 4);
+            std::memcpy(out, word.data(), 16);
         }
 
         // Build a compressed mip chain from a level-0 pixel buffer. `encodeLevel(level, w, h)`
@@ -593,6 +738,41 @@ namespace OloEngine
                 { return EncodeLevel(lvl, w, h, encodeBlock); },
                 [srgb](const TArray64<u8>& s, u32 w, u32 h, u32& ow, u32& oh)
                 { return DownsampleRGBA8(s, w, h, srgb, ow, oh); });
+            return image;
+        }
+
+        CompressedTextureImage EncodeBC7Quick(TArray64<u8> rgba, u32 width, u32 height, bool generateMips)
+        {
+            OLO_PROFILE_FUNCTION();
+
+            CompressedTextureImage image;
+            if (width == 0 || height == 0 || rgba.Num() != static_cast<i64>(width) * height * 4)
+            {
+                OLO_CORE_ERROR("TextureCompression::EncodeBC7Quick - {} bytes are no {}x{} RGBA8 image", rgba.Num(), width, height);
+                return image;
+            }
+            image.Format = TextureCompressionFormat::BC7;
+            image.Width = width;
+            image.Height = height;
+            image.HasAlpha = true;
+            image.Mips = BuildMipChain<u8>(
+                std::move(rgba), width, height, generateMips,
+                [](const TArray64<u8>& level, u32 w, u32 h)
+                {
+                    const u32 across = BlockCount(w);
+                    TArray64<u8> blocks(static_cast<sizet>(across) * BlockCount(h) * 16u);
+                    ParallelFor("BC7Quick", static_cast<i32>(BlockCount(h)), 16, [&](i32 row)
+                                {
+                        std::array<u8, 64> block{};
+                        for (u32 x = 0; x < across; ++x)
+                        {
+                            GatherBlockRGBA(level, w, h, x, static_cast<u32>(row), block);
+                            EncodeBC7BlockQuick(blocks.GetData() + (static_cast<sizet>(row) * across + x) * 16u, block.data());
+                        } });
+                    return blocks;
+                },
+                [](const TArray64<u8>& s, u32 w, u32 h, u32& ow, u32& oh)
+                { return DownsampleRGBA8(s, w, h, /*srgb*/ false, ow, oh); });
             return image;
         }
 

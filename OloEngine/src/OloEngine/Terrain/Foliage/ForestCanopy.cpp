@@ -9,6 +9,7 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/ModelTexturePath.h"
 #include "OloEngine/Renderer/RenderCommand.h"
+#include "OloEngine/Renderer/TextureCompression.h"
 #include "OloEngine/Terrain/Foliage/FoliageKinds.h"
 #include "OloEngine/Terrain/Foliage/FoliageLodTransition.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
@@ -784,6 +785,23 @@ namespace OloEngine
             RenderCommand::SetTextureWrap(texture->GetRHIHandle(), RHI::AddressMode::ClampToEdge);
             return texture;
         }
+
+        // The map of a tile around the terrain. Nothing paints in it later, so it can be packed:
+        // a quarter of the memory.
+        Ref<Texture2D> Upload(const CompressedTextureImage& image)
+        {
+            if (!image.IsValid())
+                return {};
+            auto texture = Texture2D::Create(image);
+            if (!texture || !texture->IsLoaded())
+            {
+                OLO_CORE_ERROR("Packed canopy texture upload failed at {} x {}", image.Width, image.Height);
+                return {};
+            }
+            RenderCommand::SetTextureWrap(texture->GetRHIHandle(), RHI::AddressMode::ClampToEdge);
+            return texture;
+        }
+
         // Paints the texels of `rect` (first, then one past the last) of a size x size map into
         // `pixels`, which holds just them. A tree outside the rectangle paints the part of its
         // crown that is in it. `beyond` holds more trees, parallel to the layers.
@@ -1001,8 +1019,8 @@ namespace OloEngine
                         if (standCount == 0)
                         {
                             // A forest that follows the terrain has edges finer than
-                            // a texel: average four places in it.
-                            standCount = mask.FollowsTerrain ? 4 : 1;
+                            // a wide texel: average four places in it.
+                            standCount = mask.FollowsTerrain && dimensions.x > 25.0f * static_cast<f32>(size) ? 4 : 1;
                             for (i32 i = 0; i < standCount; ++i)
                             {
                                 const glm::vec2 inTexel = standCount == 1 ? glm::vec2(0.0f) : glm::vec2(i & 1, i >> 1) * 0.5f - 0.25f;
@@ -1569,15 +1587,20 @@ namespace OloEngine
             const auto data = tile ? tile->GetTerrainData() : nullptr;
             if (data && !m_Maps.contains(data->GetRuntimeId()))
             {
+                CompressedTextureImage packed;
                 RunForestPreparation([&]()
-                                     { image = land.Bake(land.SquareOf(*tile), m_ResolvedCrownColors); });
-                auto map = Upload(std::move(image));
+                                     {
+                    const ForestImage around = land.Bake(land.SquareOf(*tile), m_ResolvedCrownColors);
+                    TArray64<u8> texels;
+                    texels.Append(around.Pixels.GetData(), around.Pixels.Num());
+                    packed = TextureCompression::EncodeBC7Quick(std::move(texels), around.Size, around.Size, /*generateMips*/ true); });
+                auto map = Upload(packed);
                 if (!map)
                     return false;
                 m_Maps.emplace(data->GetRuntimeId(), std::move(map));
                 m_TileStamps.insert_or_assign(data->GetRuntimeId(), land.StampOf(*tile));
                 ++painted;
-                bytes += static_cast<u64>(ForestLand::MapSize(land.SquareOf(*tile))) * ForestLand::MapSize(land.SquareOf(*tile)) * 16u / 3u;
+                bytes += static_cast<u64>(packed.Width) * packed.Height * 4u / 3u;
             }
         }
         if (painted > 0)
