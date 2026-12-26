@@ -163,8 +163,7 @@ namespace OloEngine
                             d[c] = static_cast<u8>((sum + 2) / 4);
                         }
                     }
-                }
-            });
+                } });
             return dst;
         }
 
