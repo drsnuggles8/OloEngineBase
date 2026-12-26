@@ -105,12 +105,12 @@ A guest named in a rescue must be down (`Guests::kDown`) on a run, and goes home
 ## On screen
 
 A hurt skier nobody has reached is a serious problem: the list names the run and the minutes until help and can show the
-place, and the feed says it once ([problems](../../../../docs/guides/kestrel-game-ui.md)). While no patroller is on the way,
+place, and a message says it once ([messages](../../../../docs/guides/kestrel-game-ui.md#messages)). While no patroller is on the way,
 the minutes are those until the mountain rescue comes (`Valley rescue in 38 min.`), so they count down from the fall. Late in
 the evening they are the minutes until midnight, when everybody still out is taken home. The resort's panel has the patrol at
-its work: the runs still to be swept, else the day's average. A piste's details say whether it is swept and when it opens, and how soon help
-reaches its middle. There, **O** steps the sweep order, **Page Up / Page Down** change the crew and **Home** returns
-it to automatic.
+its work: the runs still to be swept, else the day's average. A piste's panel says whether it is checked, when it opens and how soon help
+reaches its middle (`PatrolView.Details`). Its switch **Patrol checks it first** lets it wait or not, the box under it puts it before the other
+pistes, and **-**, **+** and **As many as needed** set the crew of the whole resort. For the player a sweep is a *check*.
 
 Patrollers stand by all day, six metres from the lift's top. The owner took one for a stuck guest (#2284), so the
 pointer over a patroller says who it is and what they do there (`PeopleAt`).

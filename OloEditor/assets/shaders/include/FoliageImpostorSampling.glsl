@@ -2,7 +2,7 @@
 // impostor card (issue #433), shared by Foliage_Impostor.glsl (forward) and
 // Foliage_Impostor_GBuffer.glsl (deferred, #1225). Included by the FRAGMENT
 // stage after it has declared: the CameraMatrices and FoliageParams UBO blocks
-// and the varyings v_CardWorld, v_PivotWorld, v_AlphaCutoff, v_Rotation,
+// and the varyings v_CardWorld, v_CardSway, v_PivotWorld, v_AlphaCutoff, v_Rotation,
 // v_Radius, v_MeshCoverage, v_LodSeedFade. Declares the two atlas samplers itself.
 //
 // SampleImpostorCard() also owns the DISCARD RULE, on purpose. The two paths
@@ -60,19 +60,25 @@ struct ImpostorSample
     float DistFade;    // 1 at FadeStart, 0 at ViewDistance (> 0 here, or we discarded)
 };
 
+// Where this point of the card stands without wind. The pictures were baked of a plant at rest.
+vec3 oloImpostorRestPoint()
+{
+    return v_CardWorld - v_CardSway;
+}
+
 // The light a crown keeps from its own lower half, and its neighbours from it. A far
 // impostor is lit as one open surface and gets no shadow finer than a tree, so a stand
 // without this is one flat colour. The sun goes first and the sky last, so what is
 // left is blue; it shows on snow. Fades in where the real shadows blur out.
 // x: 0 at height 0 on the stem to 1 near the top of the plant's sphere. y: how far the fade has come.
-// `middle`: the height in metres at v_PivotWorld, which is the MIDDLE of the plant and not its foot.
+// `middle`: the height in metres at v_PivotWorld, which is the MIDDLE of the plant at rest and not its foot.
 vec2 oloImpostorCrownHeight(float middle)
 {
-    vec3 eye = u_CameraPosition - v_CardWorld;
+    vec3 eye = u_CameraPosition - oloImpostorRestPoint();
     float dist = length(eye);
     vec3 V = eye / max(dist, 1e-3);
     vec3 up = vec3(0.0, 1.0, 0.0) - V * V.y; // the stem's direction on the card
-    float along = middle + dot(v_CardWorld - v_PivotWorld, up) / max(dot(up, up), 0.04); // height on the stem
+    float along = middle + dot(oloImpostorRestPoint() - v_PivotWorld, up) / max(dot(up, up), 0.04); // height on the stem
     return vec2(smoothstep(0.10, 0.80, along / max(2.0 * v_Radius, 1e-3)), smoothstep(100.0, 320.0, dist));
 }
 
@@ -133,7 +139,7 @@ ImpostorSample SampleImpostorCard()
     float maxTileMip = float(max(textureQueryLevels(u_AlbedoAtlas) - 1, 0));
 
     vec3 pivotToCam = u_CameraPosition - v_PivotWorld;
-    vec3 vertexToCam = u_CameraPosition - v_CardWorld;
+    vec3 vertexToCam = u_CameraPosition - oloImpostorRestPoint();
 
     vec3 accAlbedo = vec3(0.0);
     vec3 accNormalEnc = vec3(0.0);

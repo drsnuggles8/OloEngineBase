@@ -15,6 +15,8 @@ namespace Kestrel
                                                                 out int towers, out float leastClearance, out int refusal,
                                                                 out ulong terrainSource, out ulong forestSource);
         [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern int Construction_GetLiftGuestsADay(ulong type, float lengthMetres);
+        [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern bool Construction_GetLiftPreviewSupport(int index, out Vector3 pivot, out float height, out float heading);
     }
 

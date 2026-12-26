@@ -78,7 +78,7 @@ def vec(v):
 
 HEADER = """\
 Scene: Courtyard.olo
-Version: 2
+Version: 3
 RenderingPath: Deferred
 # ─────────────────────────────────────────────────────────────────────────────
 # DENSE ARCHITECTURAL / FOLIAGE benchmark scene (issue #974).

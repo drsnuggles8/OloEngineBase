@@ -93,6 +93,7 @@ namespace OloEngine
 
         // Lighting / surface.
         blended.SunDimming = Lerp(from.SunDimming, to.SunDimming, t);
+        blended.Haze = Lerp(from.Haze, to.Haze, t);
         blended.WetnessTarget = Lerp(from.WetnessTarget, to.WetnessTarget, t);
 
         return blended;
@@ -192,6 +193,17 @@ namespace OloEngine
         weather.m_PrevTargetSeen = weather.m_TargetState;
     }
 
+    const WeatherStateComponent* WeatherSystem::FindActive(Scene& scene)
+    {
+        auto view = scene.GetAllEntitiesWith<WeatherStateComponent>();
+        for (auto entity : view)
+        {
+            if (const auto& weather = view.get<WeatherStateComponent>(entity); weather.m_Enabled)
+                return weather.m_BlendedValid ? &weather : nullptr;
+        }
+        return nullptr;
+    }
+
     void WeatherSystem::Tick(Scene& scene, Timestep ts)
     {
         OLO_PROFILE_FUNCTION();
@@ -236,6 +248,12 @@ namespace OloEngine
             ApplyBlended(scene, weather);
             return;
         }
+    }
+
+    void WeatherSystem::ApplyPreset(Scene& scene, WeatherStateComponent& component, const WeatherPreset& preset)
+    {
+        component.m_Blended = preset;
+        ApplyBlended(scene, component);
     }
 
     f32 WeatherSystem::CleanAirLeft(const WeatherPreset& clear, f32 density)

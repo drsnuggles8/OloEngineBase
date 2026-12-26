@@ -204,15 +204,17 @@ namespace OloEngine::Tests
             return executable;
         }
 
-        // `python -X pycache_prefix=<prefix> -m py_compile <script>`.
-        int CompileWithoutShell(const fs::path& python, const fs::path& prefix, const fs::path& script)
+        // py_compile of <script> into the file <bytecode>, named by the caller. Not
+        // `-X pycache_prefix=`: that mirrors the script's absolute path under the
+        // prefix, and a long worktree name under %TEMP% ran past MAX_PATH (Errno 2
+        // on Windows for the two deepest scripts in C:/repos/<long name>/).
+        int CompileWithoutShell(const fs::path& python, const fs::path& script, const fs::path& bytecode)
         {
             std::vector<fs::path::string_type> argv{ python.native() };
-            argv.push_back(fs::path{ "-X" }.native());
-            argv.push_back(fs::path{ "pycache_prefix=" }.native() + prefix.native());
-            argv.push_back(fs::path{ "-m" }.native());
-            argv.push_back(fs::path{ "py_compile" }.native());
+            argv.push_back(fs::path{ "-c" }.native());
+            argv.push_back(fs::path{ "import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)" }.native());
             argv.push_back(script.native());
+            argv.push_back(bytecode.native());
             return RunWithoutShell(argv);
         }
 
@@ -292,12 +294,14 @@ namespace OloEngine::Tests
         // scripts/__pycache__: three test processes compiling the same script
         // at once replaced the same .pyc and one py_compile failed in each
         // (#2102's concurrent prefix runs).
+        // One short file per script, whatever the script's own path.
         const fs::path bytecode = TempDir("pycache");
+        sizet number = 0;
         for (const auto& path : scripts)
         {
             // py_compile parses to bytecode without execution. Returns
             // 0 on success, non-zero on syntax error.
-            const int rc = CompileWithoutShell(executable, bytecode, path);
+            const int rc = CompileWithoutShell(executable, path, bytecode / (std::to_string(number++) + ".pyc"));
             if (rc != 0)
                 failures.push_back({ path.generic_string(), rc });
         }
@@ -320,11 +324,10 @@ namespace OloEngine::Tests
 
     // The compile hands its paths to Python without a shell. A shell expands a
     // set variable's name in cmd.exe (`%VAR%`, even inside double quotes) and
-    // POSIX (`$VAR`) syntax, which sent the pycache prefix outside TempDir().
+    // POSIX (`$VAR`) syntax, which once sent the bytecode outside TempDir().
     // Python creates the directory its argv[1] names, so the literal name must
-    // appear and no expanded sibling. (A real py_compile here would mirror the
-    // script's absolute path under the prefix and run past MAX_PATH; the compile
-    // itself is EveryToolingPythonScriptCompiles above, on the same RunWithoutShell.)
+    // appear and no expanded sibling. (The compile itself is
+    // EveryToolingPythonScriptCompiles above, on the same RunWithoutShell.)
     TEST(PreCommitToolingSmoke, PythonArgumentsAreNotShellExpanded)
     {
         const std::string python = FindPythonInterpreter(std::system);

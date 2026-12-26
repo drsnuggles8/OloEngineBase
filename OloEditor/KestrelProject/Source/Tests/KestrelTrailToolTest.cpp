@@ -6,6 +6,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
+#include "Kestrel/Presentation/PisteReport.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
@@ -137,6 +138,30 @@ namespace Kestrel::Tests
         EXPECT_TRUE(C::Find(*copy)->Records[0].EverOpened);
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ run.Edit }));
         EXPECT_TRUE(Trails::Find(*m_Scene)->GetPistes().empty());
+    }
+
+    // The facts in the piste's panel (#2288) are the numbers the tool quoted when it was built.
+    TEST_F(KestrelTrails, ThePanelsFactsAreTheOnesItWasBuiltWith)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        const auto run = DrawRun(*m_Scene);
+        const auto quote = C::GetTrailPreview(*m_Scene, run);
+        EXPECT_FALSE(PisteReport::ShapeOf(*m_Scene, 1)) << "nothing is there yet";
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
+        const auto shape = PisteReport::ShapeOf(*m_Scene, site.Records[0].Id);
+        ASSERT_TRUE(shape);
+        EXPECT_NEAR(shape->Length, quote.Length, 0.5);
+        EXPECT_NEAR(shape->Top - shape->Bottom, quote.Drop, 0.1);
+        EXPECT_NEAR(shape->Steepest, quote.Gradient, 0.5);
+        EXPECT_FLOAT_EQ(shape->Narrowest, 6.0f);
+        EXPECT_FLOAT_EQ(shape->Widest, 16.0f);
+        EXPECT_EQ(shape->Signed, "Red");
+        EXPECT_EQ(shape->Measured, "Blue");
+        ASSERT_EQ(shape->Heights.Num(), PisteReport::kProfilePoints);
+        EXPECT_FLOAT_EQ(shape->Heights[0], shape->Top);
+        EXPECT_NEAR(shape->Heights.Last(), shape->Bottom, 0.01f);
+        EXPECT_GE(shape->SteepestAt, 0.0f);
+        EXPECT_LE(shape->SteepestAt, 1.0f);
     }
 
     TEST_F(KestrelTrails, OnlyTrailChangesInvalidateTheProjectedMaskOnTheSameRenderer)
@@ -567,14 +592,15 @@ namespace Kestrel::Tests
         std::string reason;
         ASSERT_TRUE(Overlays::Describe(*m_Scene, Overlays::Kind::Slope, legend, reason, run.Advertised.Value)) << reason;
         EXPECT_EQ(legend.Legend.Classes.Num(), 4);
-        EXPECT_NE(legend.Legend.Title.ToView().find("European"), std::string_view::npos);
+        EXPECT_EQ(legend.Legend.Title, "Steepness");
+        EXPECT_NE(legend.Legend.Classes[1].Label.ToView().find("Red"), std::string_view::npos) << "the grades of the region the run is signed in";
         run.Advertised = ContentRef::FromId("kestrel.piste_rule.double");
         const auto square = C::GetTrailPreview(*m_Scene, run);
         ASSERT_TRUE(square.Verdict.Accepted) << square.Verdict.Reason;
         EXPECT_EQ(square.Assessed, "Square");
         ASSERT_TRUE(Overlays::Describe(*m_Scene, Overlays::Kind::Slope, legend, reason, run.Advertised.Value)) << reason;
         EXPECT_EQ(legend.Legend.Classes.Num(), 3);
-        EXPECT_NE(legend.Legend.Title.ToView().find("Diamond"), std::string_view::npos);
+        EXPECT_NE(legend.Legend.Classes[0].Label.ToView().find("Square"), std::string_view::npos);
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
         EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().at(1).Assessed.ToView(), "kestrel.piste_rule.square");
     }

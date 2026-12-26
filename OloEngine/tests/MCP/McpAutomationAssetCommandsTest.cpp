@@ -109,7 +109,7 @@ namespace OloEngine::Automation::Tests
             std::filesystem::create_directories(m_Project / "Assets" / "Textures", ec);
 
             Write(TexturePath(), "not-really-a-png");
-            Write(ScenePath(), "Scene: Test\nVersion: 2\n"
+            Write(ScenePath(), "Scene: Test\nVersion: 3\n"
                                "Entities:\n"
                                "  - Entity: 900001\n"
                                "    TagComponent:\n"

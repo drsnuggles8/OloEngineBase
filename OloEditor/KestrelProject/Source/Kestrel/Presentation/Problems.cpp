@@ -202,6 +202,7 @@ namespace Kestrel::Problems
             const Scene& World;
             u64 Now = 0;
             OperatingPhase Phase = OperatingPhase::Night;
+            CalendarDate Today;
             const KestrelConstructionComponent* Site = nullptr;
             const KestrelLiftsComponent* Machines = nullptr;
             const PisteNetwork::Network* Ways = nullptr;
@@ -218,7 +219,9 @@ namespace Kestrel::Problems
                   Guns(Snow::HasGunResearch(scene))
             {
                 const auto* clock = Clock::Find(scene);
-                Phase = Calendar::PhaseAt(Now, clock ? Clock::ConfigOf(*clock) : CalendarConfig{});
+                const CalendarConfig calendar = clock ? Clock::ConfigOf(*clock) : CalendarConfig{};
+                Phase = Calendar::PhaseAt(Now, calendar);
+                Today = Calendar::DateOf(Now, calendar);
             }
 
             mutable std::optional<PisteNetwork::AvailabilityProvider> Availability;
@@ -461,7 +464,7 @@ namespace Kestrel::Problems
             const bool crewless = !patrol.AutomaticCrew && patrol.Patrollers == 0;
             Problem problem = Make(Cause::SkierHurt, Level::Serious,
                                    std::format("{} there in {} min.", next.Outside ? "The valley rescue is" : "The patrol is", minutes),
-                                   crewless ? "Hire a ski patrol: Page Up in a piste's details." : "Hire more patrollers, they get there sooner.");
+                                   crewless ? "Hire a ski patrol in the panel of a piste." : "Hire more patrollers, they get there sooner.");
             problem.Weight = 1'000;
             out.Add(std::move(problem));
         }
@@ -528,7 +531,7 @@ namespace Kestrel::Problems
                 // The snow keeps it shut (#2169), so its lift, its sweep and its shift can wait. Before
                 // the season that is as it should be.
                 const i32 openMm = Snow::NeedOf(reading.Definitions.Raw(), run.Trail.Advertised.ToView()).OpenMm;
-                auto thin = OfCover(shift->Cover, shift->SnowMm, openMm, shift->OpensInDays, reading.Guns);
+                auto thin = OfCover(shift->Cover, shift->SnowMm, openMm, shift->OpensInDays, reading.Guns, reading.Today);
                 Add(out, reading.Phase == OperatingPhase::OffSeason ? Quietly(std::move(thin)) : std::move(thin));
                 if (noReturn)
                     Add(out, std::move(lacks));
@@ -737,7 +740,10 @@ namespace Kestrel::Problems
             if (row.Why != other.Why)
                 row.Why = FString("There is less packed snow than a piste needs.");
             if (row.Helps != other.Helps || row.Outlook != other.Outlook)
-                Advise(row, guns ? "Make snow with guns beside them, or wait until it snows." : "Wait until it snows.", guns);
+            {
+                row.Outlook = "They open one after another as it snows.";
+                row.Helps = FString(guns ? "Snow guns beside them, once it is cold enough." : "");
+            }
             row.Things.Add(record);
             row.Weight = std::max(row.Weight, other.Weight);
         }
@@ -792,7 +798,7 @@ namespace Kestrel::Problems
             case Lifts::StopCause::TemporaryClosure:
                 return MakePassing(Cause::ClosedForNow, Level::Warning, why, "It opens again when the closure ends.");
             case Lifts::StopCause::NoOperators:
-                return Make(Cause::NoOperator, Level::Serious, why, "Raise the operator limit in its details, or set it to auto.");
+                return Make(Cause::NoOperator, Level::Serious, why, "Hire more operators in its details, or as many as needed.");
             case Lifts::StopCause::OutOfSeason:
             case Lifts::StopCause::AfterHours:
                 return Make(Cause::OutOfHours, Level::Expected, why, {});
@@ -856,7 +862,7 @@ namespace Kestrel::Problems
         return Unnamed();
     }
 
-    std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays, bool guns)
+    std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays, bool guns, const CalendarDate& today)
     {
         const std::string why = Snow::DescribeCover(cover, snowMm, openMm);
         switch (cover)
@@ -868,7 +874,9 @@ namespace Kestrel::Problems
             case Snow::RunCover::Thin:
             {
                 Problem thin = Make(Cause::NoSnow, Level::Warning, why, {});
-                Advise(thin, Snow::DescribeOpening(opensInDays, guns), guns);
+                // When it opens by itself, and what is faster once the player can build it.
+                thin.Outlook = FString(Snow::DescribeOpening(opensInDays, today));
+                thin.Helps = FString(guns ? "Snow guns beside it, once it is cold enough." : "");
                 const u64 need = static_cast<u64>(std::max(1, openMm));
                 thin.Weight = 500 - 500 * std::min(need, static_cast<u64>(std::max(0, snowMm))) / need;
                 return thin;
@@ -999,7 +1007,7 @@ namespace Kestrel::Problems
                 if (!held)
                     return std::nullopt;
                 // Before the lifts open nobody misses it; after that the crew still gets there by itself.
-                return Make(Cause::SweepPending, liftsOpen ? Level::Note : Level::Expected, why, "Sweep it first, or hire another patroller.");
+                return Make(Cause::SweepPending, liftsOpen ? Level::Note : Level::Expected, why, "Let it be checked first, or hire another patroller.");
             case Patrol::SweepState::Count:
                 break;
         }
@@ -1088,9 +1096,11 @@ namespace Kestrel::Problems
     namespace
     {
         // The causes ProblemList.cs asks for by number.
-        static_assert(static_cast<u32>(Cause::NotOpen) == 0 && static_cast<u32>(Cause::TestRun) == 1 && static_cast<u32>(Cause::NoLine) == 3 &&
+        static_assert(static_cast<u32>(Cause::NotOpen) == 0 && static_cast<u32>(Cause::TestRun) == 1 && static_cast<u32>(Cause::NoLine) == 3 && static_cast<u32>(Cause::NoOperator) == 5 &&
                       static_cast<u32>(Cause::OutOfHours) == 6 && static_cast<u32>(Cause::NoAccess) == 8 && static_cast<u32>(Cause::NoReturn) == 9 && static_cast<u32>(Cause::ReturnClosed) == 10 && static_cast<u32>(Cause::LiftStopped) == 11 && static_cast<u32>(Cause::LongQueue) == 7 &&
-                      static_cast<u32>(Cause::SweepPending) == 12 && static_cast<u32>(Cause::NoSnow) == 15 && static_cast<u32>(Cause::GuestTrouble) == 21 && static_cast<u32>(Cause::WayHeld) == 26);
+                      static_cast<u32>(Cause::SweepPending) == 12 && static_cast<u32>(Cause::Unswept) == 13 && static_cast<u32>(Cause::SkierHurt) == 14 && static_cast<u32>(Cause::NoSnow) == 15 &&
+                      static_cast<u32>(Cause::NotGroomed) == 16 && static_cast<u32>(Cause::NoSnowMade) == 17 && static_cast<u32>(Cause::GuestTrouble) == 21 && static_cast<u32>(Cause::Debt) == 22 &&
+                      static_cast<u32>(Cause::MoneyRunsOut) == 23 && static_cast<u32>(Cause::GuestsHungry) == 24 && static_cast<u32>(Cause::GuestsCold) == 25 && static_cast<u32>(Cause::WayHeld) == 26);
 
         // One line a problem: "level\tcause\tlift\tthings\tweight\twhat\twhy\thelps\toutlook\tdaily event", the things
         // separated by spaces. ProblemList.Parse reads it.

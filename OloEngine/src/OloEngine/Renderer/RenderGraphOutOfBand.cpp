@@ -112,8 +112,10 @@ namespace OloEngine
                               "Renderer3D::SubmitGPUCulledInstanced -> GPUFrustumCuller::Cull / CullTwoPhasePhase1",
                               "ScenePass / GPUDrivenOcclusionPass draw packets",
                               "Dispatched at submission time; reads the retained OcclusionHZB (declared on that boundary)." },
-            RGFramePhaseWork{ "WindField", RGFramePhase::Prologue, "RenderPipeline::UploadExecutionState -> WindSystem",
-                              "foliage, snow and water shading (bound globally)", "A per-frame simulation input." },
+            RGFramePhaseWork{ "WindField", RGFramePhase::Prologue, "Scene::BeginDisplayedFrame -> Renderer3D::PublishWind; "
+                                                                   "GPUParticleSystem::Simulate -> WindSystem::PrepareTurbulence",
+                              "foliage (through its own UBO), GPU particles",
+                              "One snapshot per frame; the turbulence volume only when a particle system reads it." },
             RGFramePhaseWork{ "SnowAccumulation", RGFramePhase::Prologue,
                               "RenderPipeline::UploadExecutionState -> SnowAccumulationSystem; Scene::UpdateSnowDeformers",
                               "mesh shading via CommandDispatch::SetSnowDepthTexture", "A per-frame simulation input." },

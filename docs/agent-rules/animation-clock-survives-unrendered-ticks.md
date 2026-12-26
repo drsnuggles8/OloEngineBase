@@ -28,7 +28,7 @@ first hit.
 ## The rule, applied
 
 - The animation clock advances only on rendered frames, by at most 0.1 s a frame
-  (`ProcessScene3DSharedLogic`). A resumed frame's step is therefore bounded, and the
+  (`Scene::StepDisplayedInstant`). A resumed frame's step is therefore bounded, and the
   rendering-disabled resets were never needed. They are gone. The 2D-mode resets stay: a mode switch
   is rare and does break continuity.
 - `AnimationClockThrottleTest.AnUnrenderedTickKeepsThePreviousAnimationTime` renders, runs

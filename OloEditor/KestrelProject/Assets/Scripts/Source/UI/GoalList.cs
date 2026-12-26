@@ -108,6 +108,8 @@ namespace Kestrel.UI
         private bool m_Folded, m_MadeRoom;
 
         public bool IsShown => m_Visibility.IsShown(m_Card);
+        /// <summary>Its left edge as last laid out.</summary>
+        public float Left { get; private set; }
 
         public GoalsCard(Func<string, Entity> find, WidgetVisibility visibility)
         {
@@ -244,7 +246,8 @@ namespace Kestrel.UI
                 height = Fill();
             }
             float width = Want;
-            m_Visibility.Place(m_Card, new Vector2(right - width, top), new Vector2(width, height));
+            Left = right - width;
+            m_Visibility.Place(m_Card, new Vector2(Left, top), new Vector2(width, height));
             m_Visibility.SetShown(m_Card, true);
             if (KestrelChrome.HasForm)
                 KestrelChrome.FitOutline(m_Card?.GetComponent<UIPanelComponent>(), UiPart.Station, height);
