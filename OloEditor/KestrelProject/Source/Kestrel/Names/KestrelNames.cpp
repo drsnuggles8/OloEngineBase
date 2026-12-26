@@ -453,6 +453,32 @@ namespace Kestrel::Names
         Give(*names, record, {});
     }
 
+    void Follow(Scene& scene, SiteStep step)
+    {
+        auto* names = FindIn<Component>(scene);
+        const auto* site = Construction::Find(scene);
+        if (!names || !site)
+            return;
+        // Entries that left the stack since a renaming would let this one pass for an older step.
+        const auto placeBefore = [](TArray<Change>& changes, i32 entries)
+        {
+            for (Change& change : changes)
+                change.Depth = std::min(change.Depth, static_cast<u32>(std::max(entries - 1, 0)));
+        };
+        switch (step)
+        {
+            case SiteStep::Built:
+                names->Redo.Reset();
+                break;
+            case SiteStep::Undone:
+                placeBefore(names->Redo, site->Redo.Num());
+                break;
+            case SiteStep::Redone:
+                placeBefore(names->Undo, site->Undo.Num());
+                break;
+        }
+    }
+
     void Register(GameModuleRegistry& registry)
     {
         registry.SetSaveGameSerializer<Component>(&SerializeSave);

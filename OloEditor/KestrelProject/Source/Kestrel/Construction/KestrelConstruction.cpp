@@ -1303,6 +1303,7 @@ namespace Kestrel::Construction
             DropRedo(transaction.Draft);
             transaction.Around = std::move(quote.Around);
             transaction.Commit();
+            Names::Follow(scene, Names::SiteStep::Built);
             return Verdict::Accept();
         }
 
@@ -1469,6 +1470,8 @@ namespace Kestrel::Construction
                 PisteNetwork::CommitTrail(scene, std::move(network->State));
             }
             transaction.Commit();
+            if (action == Action::Undo || action == Action::Redo)
+                Names::Follow(scene, action == Action::Undo ? Names::SiteStep::Undone : Names::SiteStep::Redone);
             return Verdict::Accept();
         }
 
@@ -2064,6 +2067,7 @@ namespace Kestrel::Construction
         transaction.Draft.Records.Add(std::move(record));
         transaction.Around = std::move(quote.Around);
         transaction.Commit();
+        Names::Follow(scene, Names::SiteStep::Built);
         return Verdict::Accept();
     }
 
@@ -2213,6 +2217,7 @@ namespace Kestrel::Construction
             transaction.Draft.ProjectedTrails = {};
             PisteNetwork::CommitTrail(scene, std::move(draft.Network.State));
             transaction.Commit();
+            Names::Follow(scene, Names::SiteStep::Built);
             // Named again in its sketch: that name takes the place of the one from the panel.
             if (const auto given = command.Edit ? Names::GivenTo(scene, command.Edit) : std::string_view{}; !given.empty() && given != std::string_view(command.Name.data()))
                 Names::Forget(scene, command.Edit);

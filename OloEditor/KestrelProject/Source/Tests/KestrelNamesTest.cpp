@@ -10,6 +10,7 @@
 #include "KestrelSceneSession.h"
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Construction/KestrelTrailLine.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -111,6 +112,33 @@ namespace Kestrel::Tests
                     Apply(*m_Scene, Names::kRedoCommand, Names::HistoryCommand{ renamed });
                 else
                     Apply(*m_Scene, C::kRedo, C::ObjectCommand{});
+            }
+
+            // The piste drawn again, a little wider, as its sketch sends it.
+            [[nodiscard]] PisteNetwork::TrailCommand EditedRun(std::string_view name) const
+            {
+                PisteNetwork::TrailCommand command;
+                const auto& record = *std::ranges::find(C::Find(*m_Scene)->Records, m_Piste, &C::Record::Id);
+                command.Edit = m_Piste;
+                command.Work = ContentRef::FromId(record.Definition.ToView());
+                command.Advertised = ContentRef::FromId(record.Trail.Advertised.ToView());
+                command.From = record.Trail.From;
+                command.To = record.Trail.To;
+                command.Flags = C::IsSmoothTrail(record) ? PisteNetwork::kSmoothTrail : 0u;
+                command.Count = static_cast<u32>(record.Shape.Points.Num());
+                for (i32 i = 0; i < record.Shape.Points.Num(); ++i)
+                {
+                    const glm::dvec2 centimetres = glm::round(glm::dvec2(record.Shape.Points[i]) * 100.0);
+                    command.Points[static_cast<sizet>(i)] = { static_cast<i64>(centimetres.x), static_cast<i64>(centimetres.y) };
+                    command.WidthsCm[static_cast<sizet>(i)] = record.Trail.WidthsCm[i] + 100;
+                }
+                std::ranges::copy(name, command.Name.begin());
+                const auto quote = C::GetTrailPreview(*m_Scene, command);
+                EXPECT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+                command.QuotedCost = quote.Cost;
+                command.TerrainSource = quote.Required.TerrainSource;
+                command.ForestSource = quote.Required.ForestSource;
+                return command;
             }
 
             Ref<Scene> m_Scene;
@@ -247,36 +275,41 @@ namespace Kestrel::Tests
         EXPECT_TRUE(Stands(m_Lift));
     }
 
+    // Found in review: an entry that leaves the site's stack and comes back is the newest again.
+    TEST_F(KestrelNames, WhatTheSiteDoesAgainIsNewerThanAName)
+    {
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Lift, "Alpha")));
+        ASSERT_NO_FATAL_FAILURE(Undo(m_Kitchen));
+        ASSERT_FALSE(Stands(m_Kitchen));
+        ASSERT_NO_FATAL_FAILURE(Redo());
+        ASSERT_TRUE(Stands(m_Kitchen));
+        EXPECT_EQ(Names::NextUndo(*m_Scene), 0u) << "the restaurant came back after the name";
+        ASSERT_NO_FATAL_FAILURE(Undo());
+        EXPECT_FALSE(Stands(m_Kitchen));
+        EXPECT_EQ(Names::NextUndo(*m_Scene), m_Lift);
+
+        // A name taken back does not return after something else was changed.
+        ASSERT_NO_FATAL_FAILURE(Undo());
+        ASSERT_EQ(Names::NextRedo(*m_Scene), m_Lift);
+        auto command = EditedRun("Larch Meadow");
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, PisteNetwork::kBuildTrail, command));
+        EXPECT_EQ(Names::NextRedo(*m_Scene), 0u);
+    }
+
     TEST_F(KestrelNames, ARenamedPisteKeepsItsNameWhenItIsEdited)
     {
         const auto trailName = [&]()
         { return C::Find(*m_Scene)->Records[1].Trail.Name.ToStdString(); };
-        const auto edit = [&](std::string_view name)
-        {
-            const auto built = LiftTool::FindBuilt(*m_Scene, m_Lift);
-            auto command = FirstDescent::Run(*m_Scene, *built);
-            command.Edit = m_Piste;
-            command.Name = {};
-            std::ranges::copy(name, command.Name.begin());
-            command.WidthsCm.fill(0);
-            std::fill_n(command.WidthsCm.begin(), command.Count, 1'300u);
-            const auto quote = C::GetTrailPreview(*m_Scene, command);
-            EXPECT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
-            command.QuotedCost = quote.Cost;
-            command.TerrainSource = quote.Required.TerrainSource;
-            command.ForestSource = quote.Required.ForestSource;
-            return command;
-        };
         ASSERT_EQ(C::Find(*m_Scene)->Records[1].Id, m_Piste);
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Piste, "Bärenpiste")));
 
         // The sketch opens with the name the player sees, and sends it back.
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, PisteNetwork::kBuildTrail, edit("Bärenpiste")));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, PisteNetwork::kBuildTrail, EditedRun("Bärenpiste")));
         EXPECT_EQ(Names::Of(*m_Scene, m_Piste), "Bärenpiste");
         EXPECT_EQ(trailName(), "Larch Meadow") << "the piste is built as it would be without the label";
 
         // F2 in the sketch is another way to name it.
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, PisteNetwork::kBuildTrail, edit("Sonnenhang")));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, PisteNetwork::kBuildTrail, EditedRun("Sonnenhang")));
         EXPECT_EQ(Names::Of(*m_Scene, m_Piste), "Sonnenhang");
         EXPECT_EQ(trailName(), "Sonnenhang");
         EXPECT_EQ(Names::NextUndo(*m_Scene, m_Piste), 0u);

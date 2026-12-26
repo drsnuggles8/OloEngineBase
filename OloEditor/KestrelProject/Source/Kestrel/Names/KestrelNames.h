@@ -69,5 +69,15 @@ namespace Kestrel::Names
     // Its own name replaces the given one: a piste that was named again while it was edited.
     void Forget(OloEngine::Scene& scene, u64 record);
 
+    // What the construction site just did to its own history.
+    enum class SiteStep : u8
+    {
+        Built,  // something new: what could have come back is dropped
+        Undone, // the last entry of its redo stack is new
+        Redone, // the last entry of its undo stack is
+    };
+    // Keeps the order of the two histories. The site calls it after such a step.
+    void Follow(OloEngine::Scene& scene, SiteStep step);
+
     void Register(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::Names
