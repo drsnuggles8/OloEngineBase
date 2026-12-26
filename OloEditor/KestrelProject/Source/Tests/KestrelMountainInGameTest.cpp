@@ -13,7 +13,9 @@
 // The horizon's heights and mesh are the same in both: for those, compare with a build from before #2173.
 // The eyes are those of tools/kestrel-terrain/preview_form.py.
 // OLO_KESTREL_MOUNTAIN_DAY=70 shows it in January. OLO_KESTREL_MOUNTAIN_SHOTS=9_6km_Noon_Rain,9_6km_Noon_Snowfall
-// takes these pictures alone.
+// takes these pictures alone. OLO_KESTREL_MOUNTAIN_PATH=Forward, ForwardPlus or Deferred draws them on another
+// render path than the project's.
+// The day of rain also shows what is sealed (#2266): an asphalt road, a car park and a roof.
 // Run in its own process with OLO_KESTREL_MOUNTAIN=vulkan or gl. Writes PNGs into git-ignored
 // OloEditor/assets/tests/visual/mountain/.
 
@@ -27,6 +29,9 @@
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Renderer/Material.h"
+#include "OloEngine/Renderer/Mesh.h"
+#include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Scene/Components.h"
@@ -82,6 +87,36 @@ namespace Kestrel::Tests
             // The tow of the first descent from 6 km, 55 degrees down: the last picture of the film plan kestrel-zoom.
             { "9_6km", { 3545.0f, 5658.0f, 637.0f }, { 3545.0f, 743.0f, -2805.0f } },
         };
+
+        // On the valley floor, out of every other view. Heights are over the ground.
+        constexpr glm::vec2 kRoad{ 363.0f, -1774.0f };
+        const View kSealedViews[] = {
+            { "10_Road", { kRoad.x - 3.0f, 7.0f, kRoad.y - 34.0f }, { kRoad.x, 0.0f, kRoad.y } },
+            { "11_Roof", { kRoad.x - 2.0f, 12.0f, kRoad.y - 6.0f }, { kRoad.x + 15.0f, 3.0f, kRoad.y + 12.0f } },
+        };
+
+        // A level strip of asphalt with a ticket office and the car park beside it.
+        void BuildSealedGround(Scene& scene, EditorAssetManager& assets)
+        {
+            const auto at = [&](f32 x, f32 z)
+            {
+                const auto height = C::GroundHeight(scene, { kRoad.x + x, kRoad.y + z });
+                EXPECT_TRUE(height);
+                return glm::vec3(kRoad.x + x, height.value_or(0.0f), kRoad.y + z);
+            };
+            const std::string buildings = "Assets/Models/Buildings/";
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(scene, assets, buildings + "TicketOffice/TicketOffice.gltf", at(15.0f, 12.0f), 0.0f));
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(scene, assets, buildings + "Parking/Parking.gltf", at(-24.0f, 6.0f), 0.0f));
+            auto road = scene.CreateEntity("Asphalt");
+            auto& transform = road.GetComponent<TransformComponent>();
+            transform.Translation = scene.AbsoluteToRebased(at(0.0f, 0.0f) + glm::vec3(0.0f, 0.1f, 0.0f));
+            transform.Scale = { 6.0f, 1.0f, 70.0f };
+            road.AddComponent<MeshComponent>(MeshPrimitives::CreateCube()->GetMeshSource());
+            auto& material = road.AddComponent<MaterialComponent>().m_Material;
+            material.SetBaseColorFactor({ 0.055f, 0.055f, 0.058f, 1.0f });
+            material.SetRoughnessFactor(0.9f);
+            material.SetMetallicFactor(0.0f);
+        }
 
         struct Hour
         {
@@ -153,7 +188,7 @@ namespace Kestrel::Tests
                 AdvanceTo(*scene, to, 0);
                 scene->SetRenderingEnabled(true);
             };
-            const std::string season = day == 6 ? "" : "_Day" + std::to_string(day);
+            std::string season = day == 6 ? "" : "_Day" + std::to_string(day);
             for (u64 passed = 1; passed <= day; ++passed)
                 ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, passed * kDay, 0));
 
@@ -167,6 +202,14 @@ namespace Kestrel::Tests
             // project's quality tier.
             SceneTransition::ApplySceneRenderSettings(*scene);
             scene->SetRenderingEnabled(true);
+            if (const auto wanted = Env::Get("OLO_KESTREL_MOUNTAIN_PATH"); wanted && !wanted->empty())
+            {
+                const auto path = TryParseRenderingPath(*wanted);
+                ASSERT_TRUE(path) << *wanted;
+                Renderer3D::GetRendererSettings().Path = *path;
+                Renderer3D::ApplyRendererSettings();
+                season += "_" + *wanted;
+            }
             std::cout << "[Mountain] preset=" << QualityPresetToString(Project::GetActive()->GetConfig().QualityTiering.Preset)
                       << " path=" << ToToken(Renderer3D::GetRendererSettings().Path) << " day=" << day << '\n';
 
@@ -187,6 +230,8 @@ namespace Kestrel::Tests
                 if (later > 0)
                     ASSERT_NO_FATAL_FAILURE(advance((day + later) * kDay));
                 const bool rain = days[later].front() == "Rain";
+                if (rain)
+                    ASSERT_NO_FATAL_FAILURE(BuildSealedGround(*scene, *device.Assets));
                 const bool falls = rain || days[later].front() == "Snowfall";
                 const bool overcast = falls || days[later].front() == "Overcast";
                 auto& today = Weather::Find(*scene)->Today;
@@ -208,7 +253,8 @@ namespace Kestrel::Tests
                     const auto isWantedNow = [&](const View& view)
                     { return std::ranges::any_of(days[later], [&](std::string_view stage)
                                                  { return isWanted(view, hour, stage); }); };
-                    if (std::ranges::none_of(kViews, isWantedNow) && std::ranges::none_of(kGameViews, isWantedNow))
+                    if (std::ranges::none_of(kViews, isWantedNow) && std::ranges::none_of(kGameViews, isWantedNow) &&
+                        !(rain && std::ranges::any_of(kSealedViews, isWantedNow)))
                         continue;
                     const u64 time = (day + later) * kDay + hour.Time;
                     ASSERT_NO_FATAL_FAILURE(advance(time));
@@ -225,6 +271,8 @@ namespace Kestrel::Tests
                         std::vector<View> views(std::begin(kViews), std::end(kViews));
                         if (stage != "NoShade" && stage != "Bare" && stage != "NoForm")
                             views.insert(views.end(), std::begin(kGameViews), std::end(kGameViews));
+                        if (rain)
+                            views.insert(views.end(), std::begin(kSealedViews), std::end(kSealedViews));
                         for (const View& view : views)
                         {
                             if (!isWanted(view, hour, stage))
@@ -233,10 +281,12 @@ namespace Kestrel::Tests
                             glm::vec3 eye = view.Eye;
                             const auto floor = C::GroundHeight(*scene, glm::vec2(eye.x, eye.z));
                             ASSERT_TRUE(floor) << view.Name;
-                            eye.y = std::max(eye.y, *floor + kClearance);
+                            const bool sealed = std::ranges::any_of(kSealedViews, [&](const View& other)
+                                                                    { return std::string_view(other.Name) == view.Name; });
+                            eye.y = sealed ? *floor + eye.y : std::max(eye.y, *floor + kClearance);
                             glm::vec3 target = view.Target;
-                            if (const auto aim = C::GroundHeight(*scene, glm::vec2(target.x, target.z)); aim && target.y < 1.0f)
-                                target.y = *aim;
+                            if (const auto aim = C::GroundHeight(*scene, glm::vec2(target.x, target.z)); aim && (sealed || target.y < 1.0f))
+                                target.y = *aim + (sealed ? target.y : 0.0f);
                             for (int i = 0; i < kWarmupFrames; ++i)
                             {
                                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
