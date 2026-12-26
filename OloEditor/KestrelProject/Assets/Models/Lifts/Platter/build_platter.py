@@ -15,6 +15,7 @@ import kestrel_art as art  # noqa: E402
 import kestrel_lift_kit as lift  # noqa: E402
 import kestrel_platter_kit as platter  # noqa: E402
 import kestrel_slope_kit as slope  # noqa: E402
+from kestrel_alpine_kit import run_out  # noqa: E402
 from kestrel_snow import smooth01, wild  # noqa: E402
 
 MAST = 0.125
@@ -22,27 +23,35 @@ HEAD = platter.BACK - platter.PULLEY + 0.10
 
 
 def drift(b: art.Builder):
-    """The snow over the block, one sheet from the mast outwards: a shallow hollow at the steel, flat over the block so that its corners stay
-    covered, a long tail on the lee side. Past its rim it runs on below the ground for a slope."""
-    rows = (0.10, 0.16, 0.26, 0.40, 0.53, 0.66, 0.82, 1.00, 1.20, 1.38, 1.46, 1.50)
-    lee = math.radians(-35)
+    """The snow over the block, one sheet from the mast outwards: a shallow hollow at the steel, just over the block's corners, then a long run-out
+    that meets the ground level, as at the huts. Short on the riders' side, whose skis keep the track open. Its rim lies under the snow of
+    the ground and runs on below it for a slope."""
+    shares = (0.10, 0.22, 0.34, 0.46, 0.59, 0.73, 0.87, 1.0)  # of the way from the block to the rim
+    inside = (0.10, 0.17, 0.30, 0.44)
 
     def point(u: float, v: float):
-        a, k = math.tau * u, round(v * (len(rows) - 1))
-        c, s, r = math.cos(a), math.sin(a), rows[k]
-        blunt = 1.0 / (abs(c) ** 4 + abs(s) ** 4) ** 0.25  # as far out at the block's corners as its corners are
-        near = min(1.0, max(0.0, (r - 0.30) / 0.23))
-        x, z = c * r * (1 + (blunt - 1) * near * (1 if r < 0.7 else max(0.0, 1.40 - r) / 0.70)), s * r * (1 + (blunt - 1) * near * (1 if r < 0.7 else max(0.0, 1.40 - r) / 0.70))
-        if k >= len(rows) - 2:
-            return (x, -0.12 if k == len(rows) - 2 else -0.95, z)
-        side = math.cos(a - lee)
-        end = 1.12 + 0.22 * side + 0.16 * wild(c * 1.3, s * 1.3, 4.0)
-        t = 1.0 - smooth01((r - 0.50) / (end - 0.50))
-        top = 0.345 + 0.045 * side + 0.050 * wild(x * 2.2, z * 2.2, 5.0)
-        y = top * t ** 1.15 * (1 + 0.12 * wild(x * 6.0, z * 6.0, 6.0)) - 0.05 * math.exp(-((r - 0.10) / 0.09) ** 2) - 0.03 * smooth01((r - 0.9) / 0.4)
-        return (x, y, z)
+        a, k = math.tau * u, round(v * 14)
+        c, s = math.cos(a), math.sin(a)
+        corner = 1.0 / (abs(c) ** 6 + abs(s) ** 6) ** (1 / 6)  # the block is square: the flat part reaches as far out at its corners
+        # Metres from the mast to the rim: long down the wind, short where people ski past at x = 1.2.
+        reach = 2.15 + 0.22 * math.cos(a - 2.6) + 0.26 * wild(c * 1.4, s * 1.4, 4.0) - 1.05 * smooth01((c - 0.05) / 0.75)
+        if k < len(inside):
+            r = inside[k] * (corner if k > 1 else 1.0)
+            q = 0.0
+        else:
+            q = shares[min(k - len(inside), len(shares) - 1)]
+            r = 0.47 * corner + (reach - 0.47 * corner) * q
+        x, z = c * r, s * r
+        if k == 14:  # deep down it is round the mast again: the part's middle has to be its pivot
+            return (c * 2.50, -0.95, s * 2.50)
+        if k in (12, 13):  # past the rim it bends down gently, for ground that falls away
+            far = r + (0.22 if k == 12 else 0.50) * min(1.0, reach / 1.8)
+            return (c * far, -0.085 if k == 12 else -0.24, s * far)
+        crest = 0.300 + 0.030 * wild(x * 2.0, z * 2.0, 5.0)
+        y = crest * run_out(q) * (1 + 0.16 * wild(x * 3.1, z * 3.1, 6.0) * min(1.0, 4 * q)) - 0.022 * q * q
+        return (x, y - 0.045 * math.exp(-((math.hypot(x, z) - 0.10) / 0.09) ** 2), z)
 
-    b.sheet(point, 30, len(rows) - 1, slope.SNOW, facing=(0, 1, 0))
+    b.sheet(point, 32, 14, slope.SNOW, facing=(0, 1, 0))
 
 
 def tower(snow: float = 0.0) -> art.Builder:

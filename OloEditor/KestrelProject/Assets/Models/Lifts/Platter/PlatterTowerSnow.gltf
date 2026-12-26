@@ -135,35 +135,35 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 1613,
+   "count": 1753,
    "max": [
-    1.5,
+    2.5,
     5.849971294403076,
-    1.491782784461975
+    2.846567153930664
    ],
    "min": [
-    -1.5,
+    -2.8448305130004883,
     -0.949999988079071,
-    -1.491782784461975
+    -2.5940613746643066
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 1613,
+   "count": 1753,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 1613,
+   "count": 1753,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 5730,
+   "count": 6438,
    "type": "SCALAR"
   }
  ],
@@ -194,32 +194,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 19356,
+   "byteLength": 21036,
    "byteOffset": 482704,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 19356,
-   "byteOffset": 502060,
+   "byteLength": 21036,
+   "byteOffset": 503740,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 12904,
-   "byteOffset": 521416,
+   "byteLength": 14024,
+   "byteOffset": 524776,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 11460,
-   "byteOffset": 534320,
+   "byteLength": 12876,
+   "byteOffset": 538800,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 545780,
+   "byteLength": 551676,
    "uri": "PlatterTowerSnow.bin"
   }
  ],

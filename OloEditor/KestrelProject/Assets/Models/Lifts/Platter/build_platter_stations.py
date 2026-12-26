@@ -27,18 +27,6 @@ FRONT = 4.75  # the pulley at the track's end, from which the rope climbs to the
 RETURN = 5.20  # the wheel at the top
 MAST_FOOT, MAST_HEAD = 3.20, 4.72  # the raking mast behind it
 
-# Where people walk and ski; kestrel_station_kit.keep_clear holds the snow to it. Not in station_ways.json: the game has no platter lift yet.
-st.WAYS["PlatterValley"] = {
-    "in": [[2.45, 0.0, -1.2], [2.35, 0.0, 2.4], [1.45, 0.0, 4.1]],
-    "queue": [[2.45, 0.0, -1.2], [2.7, 0.0, -2.8], [3.4, 0.0, -6.5]],
-    "track": [[1.3, 0.0, 4.4], [1.3, 0.0, 9.0]],
-}
-st.WAYS["PlatterTop"] = {
-    "track": [[1.3, 0.0, -9.0], [1.3, 0.0, -3.4]],
-    "out": [[1.3, 0.0, -3.4], [1.5, 0.0, -2.6], [2.4, 0.0, -1.9], [4.6, 0.0, -1.5]],
-}
-
-
 def on_rope(z: float, up: float = 0.0):
     """A point `z` down the valley station's track, `up` above the rope (square to it), as (y, z) of the station."""
     a = math.radians(FALL)

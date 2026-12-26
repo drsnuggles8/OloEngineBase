@@ -20,6 +20,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kestrel_materials import LIBRARY  # noqa: E402
 from kestrel_process import stay_in_background  # noqa: E402
 
 stay_in_background()
@@ -112,25 +113,36 @@ def mesh_grid(name, xs, zs, height, material):
 
 
 def snow_material():
+    """The library's own settled snow, as on the models: with another white under it every drift would show an outline that is not there."""
     made = bpy.data.materials.new("ground snow")
     made.use_nodes = True
     nodes, links = made.node_tree.nodes, made.node_tree.links
     s = nodes["Principled BSDF"]
-    s.inputs["Base Color"].default_value, s.inputs["Roughness"].default_value = (0.86, 0.885, 0.915, 1), 0.55
-    at, bump = nodes.new("ShaderNodeTexCoord"), nodes.new("ShaderNodeBump")
-    total = None
-    for scale, detail, gain in ((420, 2, 0.6), (60, 4, 1.0), (9, 4, 2.6)):
-        n, g = nodes.new("ShaderNodeTexNoise"), nodes.new("ShaderNodeMath")
-        n.inputs["Scale"].default_value, n.inputs["Detail"].default_value = scale, detail
-        g.operation, g.inputs[1].default_value, g.inputs[2].default_value = "MULTIPLY_ADD", gain, 0.0
-        links.new(at.outputs["Object"], n.inputs["Vector"])
-        links.new(n.outputs["Fac"], g.inputs[0])
-        if total:
-            links.new(total, g.inputs[2])
-        total = g.outputs[0]
-    bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = 0.6, 0.004
-    links.new(total, bump.inputs["Height"])
-    links.new(bump.outputs["Normal"], s.inputs["Normal"])
+    at, size = nodes.new("ShaderNodeTexCoord"), nodes.new("ShaderNodeVectorMath")
+    size.operation = "SCALE"
+    size.inputs[3].default_value = 1.0 / LIBRARY["SnowSettled"].repeat
+    links.new(at.outputs["Object"], size.inputs[0])
+    maps = MODELS.parent / "Materials" / "Library"
+    for name, socket in (("Color", "Base Color"), ("ORM", None), ("Normal", None)):
+        picture = nodes.new("ShaderNodeTexImage")
+        picture.image = bpy.data.images.load(str(maps / f"SnowSettled{name}.png"), check_existing=True)
+        links.new(size.outputs[0], picture.inputs["Vector"])
+        if name == "Color":
+            tint = nodes.new("ShaderNodeMix")
+            tint.data_type, tint.blend_type = "RGBA", "MULTIPLY"
+            tint.inputs[0].default_value, tint.inputs[7].default_value = 1.0, (*LIBRARY["SnowSettled"].color, 1)
+            links.new(picture.outputs["Color"], tint.inputs[6])
+            links.new(tint.outputs[2], s.inputs[socket])
+            continue
+        picture.image.colorspace_settings.name = "Non-Color"
+        if name == "ORM":
+            split = nodes.new("ShaderNodeSeparateColor")
+            links.new(picture.outputs["Color"], split.inputs[0])
+            links.new(split.outputs[1], s.inputs["Roughness"])
+        else:
+            bend = nodes.new("ShaderNodeNormalMap")
+            links.new(picture.outputs["Color"], bend.inputs["Color"])
+            links.new(bend.outputs["Normal"], s.inputs["Normal"])
     return made
 
 
@@ -152,7 +164,7 @@ ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = 0.7
 ramp.color_ramp.elements[0].color, ramp.color_ramp.elements[1].color = (0.30, 0.34, 0.41, 1), (0.80, 0.84, 0.90, 1)
 links.new(geo.outputs["Normal"], steep.inputs[0])
 links.new(steep.outputs["Z"], ramp.inputs[0])
-links.new(ramp.outputs[0], nodes["Principled BSDF"].inputs["Base Color"])
+links.new(ramp.outputs[0], nodes["Principled BSDF"].inputs["Base Color"])  # far away the tile would show: plain colours
 mesh_grid("far", np.arange(-1700, 1701, 9.0), np.arange(-1700, 1701, 9.0), lambda x, z: np.where((np.abs(x) < 60) & (z > -50) & (z < line["top"] + 80), -30.0, mountains(x, z)), rock)
 
 

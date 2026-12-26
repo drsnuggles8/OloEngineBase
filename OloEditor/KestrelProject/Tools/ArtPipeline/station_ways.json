@@ -1,5 +1,5 @@
 {
-  "about": "Where people walk and ski at a lift's stations, in the station's own space: [x, height of what they stand on, z] in metres. 'in' is the walk to the mark, 'queue' where people wait, 'track' the line under the rope, 'out' where riders leave. The same as LiftBoarding::PlanValley and PlanSummit (Source/Kestrel/Presentation/LiftBoarding.cpp); kestrel_station_kit.py refuses a station whose snow lies in one of them.",
+  "about": "Where people walk and ski at a lift's stations, in the station's own space: [x, height of what they stand on, z] in metres. 'in' is the walk to the mark, 'queue' where people wait, 'track' the line under the rope, 'out' where riders leave. The same as LiftBoarding::PlanValley and PlanSummit (Source/Kestrel/Presentation/LiftBoarding.cpp); kestrel_station_kit.py refuses a station whose snow lies in one of them. The game has no platter lift yet: its two stations stand here for whoever adds it.",
   "stations": {
     "TBarValley": {
       "in": [[1.75, 0.0, -1.2], [1.7, 0.0, 0.6], [2.35, 0.0, 2.1]],
@@ -32,6 +32,15 @@
     },
     "DoubleChairTop": {
       "out": [[2.1, 1.06, -3.4], [2.1, 1.06, -2.4], [2.32, 1.06, -1.95], [2.8, 1.06, -1.7], [3.5, 1.06, -1.65], [5.95, 0.0, -1.65], [7.4, 0.0, -1.65]]
+    },
+    "PlatterValley": {
+      "in": [[2.45, 0.0, -1.2], [2.35, 0.0, 2.4], [1.45, 0.0, 4.1]],
+      "queue": [[2.45, 0.0, -1.2], [2.7, 0.0, -2.8], [3.4, 0.0, -6.5]],
+      "track": [[1.3, 0.0, 4.4], [1.3, 0.0, 9.0]]
+    },
+    "PlatterTop": {
+      "track": [[1.3, 0.0, -9.0], [1.3, 0.0, -3.4]],
+      "out": [[1.3, 0.0, -3.4], [1.5, 0.0, -2.6], [2.4, 0.0, -1.9], [4.6, 0.0, -1.5]]
     }
   }
 }

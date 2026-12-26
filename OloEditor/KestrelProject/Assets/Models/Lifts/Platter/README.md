@@ -22,10 +22,25 @@ The shared interface (pivots, line axis): [../README.md](../README.md). The part
 | Rope at the valley station, going up | (1.2, 5.00, 0) to (1.2, 4.42, 4.71) under the end pulley (radius 0.46), then up to the first tower |
 | Rope at the valley station, coming down | under the small pulley (radius 0.34) at (-1.2, 4.85, 1.23), then to the wheel |
 | Top wheel | level, 5.20 m, radius 1.2 m |
-| Pole | travels towards -Z, hangs on -X, the side away from the towers; 3.92 m long as modelled |
-| Where the pole lengthens | between y = -1.40 and -1.44 (`COLLAR`, `HEAD` in the kit): only the rod crosses there. What lies below follows the rider |
+| Pole | travels towards -Z, hangs on -X, the side away from the towers |
 | Row in the station | part of the model; the poles on the line are the carrier |
-| Get on | (1.3, 0, 4.4), queue along x = 2.45 from behind. Let go at the notice, (1.3, 0, -3.4), leave to +x |
+| Get on | the guest stands at (1.3, 0, 4.4) and takes the first pole of the row: its grip is at (1.2, 4.50, 4.06), its disc hangs 0.7 m over the snow |
+| Let go | under the notice at (1.3, 0, -3.4), then out to +x; an empty pole clears the snow by 1.3 m there |
+| Ways and queue | `PlatterValley` and `PlatterTop` in [station_ways.json](../../../../Tools/ArtPipeline/station_ways.json); the models keep them free of their snow |
+
+**The pole's length**, from the grip to the middle of the disc:
+
+| | |
+|---|---|
+| at rest, as modelled | 3.80 m |
+| where it lengthens | between y = -1.40 and -1.44 (`COLLAR`, `HEAD` in the kit): only the rod crosses there, all below follows the rider |
+| pulling a rider | 4.3 to 4.9 m: the disc 0.75 m over the snow and 0.15 m behind the heels, the pole leaning back 25 to 35 degrees |
+| at most | 5.7 m, 1.9 m more than at rest; the tube is 2.4 m long and has room for that much rod |
+
+The lengths while pulling are reckoned from the rope's height and that lean, not measured on a real lift.
+
+**Simpler versions** are made by the engine from these files. Its own check gives 7 to 9 levels a part (26 December, run with a test binary of another
+branch): tower 9,832, 4,916, 2,900, 1,470 triangles and on; valley station under snow 47,651, 23,968, 13,358, 5,913 and on.
 
 The other lifts have level wheels and one rope height, and the game draws their ropes so. This one needs a rope that falls inside the station and two
 heights on a tower. `Tools/ArtPipeline/preview_line.py` draws the whole lift with its ropes and shows how the numbers fit together.
