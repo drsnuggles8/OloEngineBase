@@ -19,6 +19,7 @@ import kestrel_alpine_kit as kit
 import kestrel_lift_kit as lift
 from kestrel_art import Builder
 from kestrel_slope_kit import hang, plank_fence, snow_bank, snow_line, snow_mound, snow_pad
+from kestrel_snow import smooth01, wild
 
 DEEP = lift.STATION_FOUNDATION
 GREEN, GREY, ZINC, STEEL, RUBBER, CONCRETE, WHITE = lift.GREEN, lift.GREY, lift.ZINC, lift.STEEL, lift.RUBBER, lift.CONCRETE, lift.WHITE
@@ -111,8 +112,6 @@ def spoked_wheel(b: Builder, height: float, radius: float, spokes: int = 10, hub
 
 def rime(b: Builder, y: float, radius: float, top: float = 0.060, wide: float = 0.095, seed: float = 1.0):
     """What a wheel out in the snow carries: a crust blown on the rim's upper face, scraped off in places. `top` is that face above the wheel's plane."""
-    from kestrel_snow import smooth01, wild
-
     r0, r1 = radius + 0.028 - wide, radius + 0.028
     for part in range(4):
         a0 = math.tau * (part / 4 + 0.02 + 0.03 * wild(part, seed, 1.0))
@@ -157,6 +156,8 @@ def blocked(b: Builder, station: str) -> list[str]:
     snowy = {i for i, name in enumerate(b.materials) if "Snow" in name}
     faces = [np.array([tuple(from_blender(v.co)) for v in f.verts]) for f in b.bm.faces if f.material_index in snowy]
     found = []
+    way_in = WAYS[station].get("in", [])
+    ramp = heights_of(way_in) if any(y > 0 for _, y, _ in way_in) else None
     for kind, way in WAYS[station].items():
         worst, wide = None, queue_room(2 if station.startswith(("TBar", "Double")) else 1) if kind == "queue" else ([0.0], [ROOM[kind]])
         reach = max(*wide[1], ROOM_AT_END if kind == "out" else 0.0)
@@ -178,6 +179,8 @@ def blocked(b: Builder, station: str) -> list[str]:
             inside = near < np.interp(gone, *wide)
             if kind == "out":
                 inside |= np.linalg.norm(points[:, [0, 2]] - w[-1][[0, 2]], axis=1) < ROOM_AT_END
+            if kind != "track" and ramp:  # the ramp under the way in: its inner bend stands above the nearest point of the line, its foot beside the queue's head
+                inside &= ~np.array([d < 1.4 and y < h + RAISED for (h, d), y in ((ramp(x, z), y) for x, y, z in points)])
             up = np.where(inside & (points[:, 1] - floor < KNEE), points[:, 1] - floor, -1.0)
             k = int(up.argmax())
             if up[k] > RAISED and (worst is None or up[k] > worst[0]):
@@ -186,6 +189,87 @@ def blocked(b: Builder, station: str) -> list[str]:
             (x, y, z) = worst[1]
             found.append(f"{station}, {kind}: snow {worst[0]:.2f} m high at x {x:.2f}, z {z:.2f}, {worst[2]:.2f} m from the line")
     return found
+
+
+def heights_of(way):
+    """The height of a way's snow at any (x, z), and the distance from its line. Away from the line the heights of all its parts run into each other, so that
+    no edge lies across the inner side of a bend."""
+    dense = [tuple(p + (q - p) * i / 24 for p, q in zip(a, c)) for a, c in zip(way, way[1:]) for i in range(24)] + [tuple(way[-1])]
+
+    def height(x: float, z: float) -> tuple[float, float]:
+        near, total, level = 99.0, 0.0, 0.0
+        for px, py, pz in dense:
+            d2 = (x - px) ** 2 + (z - pz) ** 2
+            w = 1.0 / (d2 + 0.006) ** 3
+            near, total, level = min(near, d2), total + w, level + w * py
+        return level / total, math.sqrt(near)
+
+    return height
+
+
+def _snow_field(b: Builder, x0: float, x1: float, z0: float, z1: float, surface, step: float):
+    """A sheet of trodden snow over a rectangle; `surface(x, z)` is its height, or None where there is none."""
+    from kestrel_art import to_blender
+
+    nx, nz = max(2, round((x1 - x0) / step)), max(2, round((z1 - z0) / step))
+    grid = {}
+    for i in range(nx + 1):
+        for j in range(nz + 1):
+            x, z = x0 + (x1 - x0) * i / nx, z0 + (z1 - z0) * j / nz
+            y = surface(x, z)
+            if y is not None:
+                grid[i, j] = b.bm.verts.new(to_blender(b.world((x, y, z))))
+    faces = []
+    for i in range(nx):
+        for j in range(nz):
+            ring = [grid.get(k) for k in ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))]
+            if None not in ring:
+                faces.append(b.bm.faces.new(ring))
+    b._paint(faces, TRODDEN, True)
+    for v in grid.values():
+        if not v.link_faces:
+            b.bm.verts.remove(v)
+
+
+TRODDEN = "SnowPacked"
+
+
+def _lumps(x: float, z: float, seed: float) -> float:
+    """What skis and boots leave: a few millimetres up and down."""
+    return 0.012 * wild(x / 0.55, z / 0.45, seed) + 0.007 * wild(x / 0.19, z / 0.17, seed + 1)
+
+
+def snow_ramp(b: Builder, way, rect, half: float, seed: float, below: float = 1.2, step: float = 0.115):
+    """A ramp of packed snow out of doors, under a way whose heights rise: level across for `half` to either side, then a bank down to the ground.
+    `rect` (x0, z0, x1, z1) cuts it off where a wall or a deck takes over. Guests come on their skis, so there are no steps."""
+    height = heights_of(way)
+
+    def surface(x: float, z: float):
+        h, d = height(x, z)
+        d *= 1 + 0.10 * wild(x / 0.7, z / 0.7, seed + 3)
+        reach = 0.30 + 1.45 * h
+        q = (d - half) / reach
+        if q <= 0:
+            return max(h + _lumps(x, z, seed) - 0.004, 0.009)
+        if q <= 1:
+            return h * (1 - q**3 * (10 - 15 * q + 6 * q * q)) * (1 + 0.16 * wild(x / 0.4, z / 0.4, seed + 5) * min(1.0, 3 * q)) - 0.007 * q + 0.009 * (1 - q) * (h < 0.05) + _lumps(x, z, seed) * (1 - q) * (h > 0.05)
+        past = (q - 1) * reach
+        return None if past > 1.0 else -0.007 - 0.12 * past - (below - 0.13) * past**3
+
+    _snow_field(b, rect[0], rect[2], rect[1], rect[3], surface, step)
+
+
+def trodden_floor(b: Builder, rect, height, seed: float, rims=(1, 1, 1, 1), step: float = 0.115, thick: float = 0.05):
+    """Packed snow on boards, `height(x, z)` high, so that nobody stands on wood with skis on. `rims` (x0, z0, x1, z1): 1 where it thins out before the
+    boards' edge and lets them show, 0 where a board, a wall or more snow holds it."""
+    x0, z0, x1, z1 = rect
+
+    def surface(x: float, z: float):
+        rim = min(d for d, open_ in zip((x - x0, z - z0, x1 - x, z1 - z), rims) if open_) if any(rims) else 9.0
+        ragged = 0.05 + 0.16 * max(0.0, 0.5 + wild(x / 0.33, z / 0.33, seed + 4))
+        return height(x, z) + _lumps(x, z, seed) - 0.004 - (thick + 0.012) * (1 - smooth01(rim / ragged))
+
+    _snow_field(b, x0, x1, z0, z1, surface, step)
 
 
 def keep_clear(b: Builder, station: str) -> Builder:
