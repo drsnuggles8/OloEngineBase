@@ -172,7 +172,8 @@ namespace Kestrel.UI
                 Input.GetTypedText(); // what was typed before belongs to nobody
                 return null;
             }
-            if (!IsTyping)
+            // Nobody sees what they would type (#2347): the field waits as it is.
+            if (!IsTyping || InterfaceState.Hidden)
                 return null;
             m_Input = Apply(m_Input, Input.GetTypedText(), out char finish);
             bool elsewhere = Input.IsMouseButtonDown(0) && m_Button != null && m_Button.State != 1 && m_Button.State != 2;

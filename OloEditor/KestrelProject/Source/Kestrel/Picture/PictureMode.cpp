@@ -130,6 +130,11 @@ namespace Kestrel::Picture
         }
     } // namespace
 
+    std::span<const std::string_view> WorkingMarks()
+    {
+        return kNotInThePicture;
+    }
+
     const char* WeatherLabel(const Weather weather)
     {
         return weather < Weather::Count ? kWeather[static_cast<sizet>(weather)].Label : "";
@@ -209,7 +214,12 @@ namespace Kestrel::Picture
         m_Camera = PictureCamera([&scene](const f32 x, const f32 z) -> std::optional<f32>
                                  {
             const auto* land = Construction::Find(scene);
-            return land ? Construction::ReadGroundHeight(scene, *land, { x, z }) : std::nullopt; });
+            return land ? Construction::ReadGroundHeight(scene, *land, { x, z }) : std::nullopt; },
+                                 [&scene](const glm::dvec2 from, const glm::dvec2 to, TArray<f64>& metres)
+                                 {
+            if (const auto* land = Construction::Find(scene))
+                (void)Construction::WithGroundHeights(scene, *land, Construction::TerrainRead::Preview, [&](const auto&, const auto& cells, const auto&)
+                                                      { cells(from, to, metres); }); });
         const auto& lens = eye.GetComponent<CameraComponent>().Camera;
         const glm::mat4 world = scene.ComputeWorldTransform(eye);
         const glm::vec3 from = scene.RebasedToAbsolute(glm::vec3(world[3]));
@@ -220,30 +230,17 @@ namespace Kestrel::Picture
         m_FarClip = lens.GetPerspectiveFarClip();
         m_Camera.Place(start);
 
-        m_Places.Reset();
-        if (std::error_code error; !m_Folders.Places.empty() && std::filesystem::is_regular_file(m_Folders.Places, error))
+        if (std::exchange(m_UnwrittenFor, m_Folders.Places) != m_Folders.Places)
+            m_UnwrittenEdits.Reset();
+        u32 skipped = 0;
+        (void)ReadPlacesFile(m_Places, skipped);
+        if (skipped > 0)
         {
-            u32 skipped = 0;
-            if (!ReadPlaces(FileSystem::ReadFileText(m_Folders.Places), m_Places, skipped))
-            {
-                // Kept beside the new one, and beside an earlier one: saving a place must not wipe
-                // what a person could repair.
-                auto aside = m_Folders.Places;
-                aside.replace_extension(".unreadable.json");
-                for (u32 copy = 2; std::filesystem::exists(aside, error); ++copy)
-                    aside = m_Folders.Places.parent_path() / std::format("{}.unreadable-{}.json", m_Folders.Places.stem().string(), copy);
-                std::filesystem::rename(m_Folders.Places, aside, error);
-                OLO_CORE_ERROR("[Picture] The saved places could not be read; the file was {}", error ? "left as it is" : "set aside as *.unreadable.json");
-                if (error)
-                    m_Folders.Places.clear(); // and nothing is written over it
-                Say("Your saved places could not be read. OloEngine.log says more.", true);
-            }
-            else if (skipped > 0)
-            {
-                OLO_CORE_WARN("[Picture] {} saved places could not be used and were left out", skipped);
-                Say(std::format("{} of your saved places could not be used.", skipped), true);
-            }
+            OLO_CORE_WARN("[Picture] {} saved places could not be used and were left out", skipped);
+            Say(std::format("{} of your saved places could not be used.", skipped), true);
         }
+        // Saved in an earlier visit, and kept as promised until KESTREL closes.
+        (void)ApplyEdits(m_Places, m_UnwrittenEdits);
 
         s_Active = this;
         scene.SetPaused(true);
@@ -348,19 +345,22 @@ namespace Kestrel::Picture
             return;
         }
 
+        const f32 moved = std::min(seconds, kLongestMove);
         m_ShotSeconds += seconds;
         switch (m_Shot)
         {
             case Shot::None:
             case Shot::Follow:
-                m_Camera.Step(input, seconds);
+                m_Camera.Step(input, moved);
                 break;
             case Shot::Turn:
             {
                 const f32 rate = 360.0f / static_cast<f32>(std::clamp(m_Choices.TurnSeconds, 20, 180));
                 const f32 begun = std::clamp((m_ShotSeconds - kHoldSeconds) / kTurnEaseSeconds, 0.0f, 1.0f);
                 m_Camera.SetTurning((m_Choices.TurnLeft ? -rate : rate) * begun);
-                m_Camera.Step(input, seconds);
+                m_Camera.Step(input, moved);
+                // The turn itself is the film's, and takes the time the player set.
+                m_Camera.Step({}, seconds - moved);
                 break;
             }
             case Shot::Flight:
@@ -454,18 +454,20 @@ namespace Kestrel::Picture
 
     void Mode::WriteFinishedPicture()
     {
-        const auto file = NextPictureFile(m_Folders.Pictures);
+        auto file = NextPictureFile(m_Folders.Pictures);
         m_Writing = std::make_shared<Writing>();
         m_Writing->Name = FString(file.filename().string());
         m_Writing->Reduced = m_Capture.WasReduced();
         Say(std::format("Saving {}...", m_Writing->Name.ToView()));
         m_WriteTask = Tasks::Launch(
-            "KestrelPicture", [file, width = m_Capture.Tiles().Width, height = m_Capture.Tiles().Height, pixels = m_Capture.Take(), state = m_Writing]
+            "KestrelPicture", [file = std::move(file), width = m_Capture.Tiles().Width, height = m_Capture.Tiles().Height, pixels = m_Capture.Take(), state = m_Writing]() mutable
             {
                 // The reason names the file's whole path, which can hold the player's name: it
                 // goes to the log, not to a screen that may be recorded.
                 std::string reason;
-                const bool written = WritePng(file, width, height, std::span<const u8>(pixels.GetData(), static_cast<sizet>(pixels.Num())), reason);
+                const bool written = WriteNewPicture(file, width, height, std::span<const u8>(pixels.GetData(), static_cast<sizet>(pixels.Num())), reason);
+                // Read again only once Done says so.
+                state->Name = FString(file.filename().string());
                 if (!written)
                     OLO_CORE_ERROR("[Picture] {} could not be saved: {}", state->Name.ToView(), reason);
                 state->Failed = !written;
@@ -548,8 +550,19 @@ namespace Kestrel::Picture
         if (!m_Scene || IsTakingPicture() || m_Flight.Num() < 2)
             return false;
         StopShot();
-        m_Path = CameraPath::Flight({ m_Flight.GetData(), static_cast<sizet>(m_Flight.Num()) }, [this](const f32 x, const f32 z)
-                                    { return m_Camera.Ground(x, z); }, PictureCamera::kClearanceMetres);
+        const auto* land = Construction::Find(*m_Scene);
+        if (!land)
+            return false;
+        // Under one read of the mountain: a long flight asks for many heights.
+        const auto read = Construction::WithGroundHeights(*m_Scene, *land, Construction::TerrainRead::Preview, [this](const auto& heights, const auto& cells, const auto&)
+                                                          { m_Path = CameraPath::Flight({ m_Flight.GetData(), static_cast<sizet>(m_Flight.Num()) }, [&heights](const f32 x, const f32 z)
+                                                                                        { return heights({ x, z }); }, PictureCamera::kClearanceMetres, cells); });
+        if (!read.Accepted)
+        {
+            OLO_CORE_ERROR("[Picture] No flight: the mountain cannot be read: {}", read.Reason);
+            Say("The flight cannot start: the mountain's ground could not be read. OloEngine.log says more.", true);
+            return false;
+        }
         if (m_Path.IsEmpty())
             return false;
         m_BeforeShot = m_Camera.Get();
@@ -673,14 +686,7 @@ namespace Kestrel::Picture
     {
         if (!m_Scene)
             return false;
-        if (m_Places.Num() >= static_cast<i32>(kMaxSavedPlaces))
-        {
-            Say(std::format("{} places are saved already. Delete one first.", kMaxSavedPlaces), true);
-            return false;
-        }
-        m_Places.Add({ m_Map, m_Camera.Get() });
-        WritePlacesFile();
-        return true;
+        return EditPlaces({ { m_Map, m_Camera.Get() } });
     }
 
     void Mode::GoToPlace(const i32 index)
@@ -699,17 +705,63 @@ namespace Kestrel::Picture
         const auto here = PlacesOfThisMap();
         if (index < 0 || index >= here.Num())
             return;
-        m_Places.RemoveAt(here[index]);
-        WritePlacesFile();
+        (void)EditPlaces({ m_Places[here[index]], /*Deleted=*/true });
     }
 
-    void Mode::WritePlacesFile()
+    bool Mode::ReadPlacesFile(TArray<SavedPlace>& out, u32& outSkipped)
     {
+        out.Reset();
+        outSkipped = 0;
+        std::error_code error;
+        if (m_Folders.Places.empty() || !std::filesystem::is_regular_file(m_Folders.Places, error))
+            return false;
+        if (ReadPlaces(FileSystem::ReadFileText(m_Folders.Places), out, outSkipped))
+            return true;
+        // Kept beside the new one, and beside an earlier one: saving a place must not wipe what a
+        // person could repair.
+        auto aside = m_Folders.Places;
+        aside.replace_extension(".unreadable.json");
+        for (u32 copy = 2; std::filesystem::exists(aside, error); ++copy)
+            aside = m_Folders.Places.parent_path() / std::format("{}.unreadable-{}.json", m_Folders.Places.stem().string(), copy);
+        std::filesystem::rename(m_Folders.Places, aside, error);
+        OLO_CORE_ERROR("[Picture] The saved places could not be read; the file was {}", error ? "left as it is" : "set aside as *.unreadable.json");
+        if (error)
+            m_Folders.Places.clear(); // and nothing is written over it
+        Say("Your saved places could not be read. OloEngine.log says more.", true);
+        return false;
+    }
+
+    bool Mode::EditPlaces(const PlaceEdit& edit)
+    {
+        // Into the file as it is now: another KESTREL may have saved or deleted a place since this
+        // one read it. Without a file, into what this one knows.
+        TArray<SavedPlace> places;
+        u32 skipped = 0;
+        u32 leftOut = 0;
+        if (ReadPlacesFile(places, skipped))
+        {
+            leftOut = ApplyEdits(places, m_UnwrittenEdits);
+            m_Places = std::move(places);
+        }
+        if (ApplyEdits(m_Places, { edit }) > 0)
+        {
+            Say(std::format("{} places are saved already. Delete one first.", kMaxSavedPlaces), true);
+            return false;
+        }
+        m_UnwrittenEdits.Add(edit);
+
         AtomicWriteOptions options;
         options.CreateParentDirectories = true;
         // The write logs why it failed.
-        if (m_Folders.Places.empty() || !FileSystem::WriteFileAtomically(m_Folders.Places, WritePlaces(m_Places), options))
+        if (!m_Folders.Places.empty() && FileSystem::WriteFileAtomically(m_Folders.Places, WritePlaces(m_Places), options))
+        {
+            m_UnwrittenEdits.Reset();
+            if (leftOut > 0)
+                Say(std::format("{} places saved earlier found no room in the file and are gone.", leftOut), true);
+        }
+        else
             Say("Your places are kept only until you close KESTREL: their file could not be written.", true);
+        return true;
     }
 
     // ── The mountain's speed ────────────────────────────────────────────────
@@ -732,9 +784,9 @@ namespace Kestrel::Picture
         return clock && !clock->Pacing.Advancing;
     }
 
-    bool Mode::SubmitSpeed(const u32 speed) const
+    bool Mode::BorrowSpeed(const u32 speed) const
     {
-        return m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, 0 }).Accepted;
+        return m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, /*Borrowed=*/1 }).Accepted;
     }
 
     void Mode::SetRunning(const bool run)
@@ -745,10 +797,10 @@ namespace Kestrel::Picture
         {
             const auto& pacing = Clock::Find(*m_Scene)->Pacing;
             m_SpeedBefore = pacing.Speed;
-            m_LastRunningBefore = pacing.LastRunningSpeed;
+            m_StopBefore = pacing.LastStop;
             m_SpeedChanged = true;
             // The pace of life (#2182): people and lifts move as they would.
-            if (!SubmitSpeed(Clock::kWatchSpeed))
+            if (!BorrowSpeed(Clock::kWatchSpeed))
                 OLO_CORE_ERROR("[Picture] The watch speed was refused; the mountain runs at speed {}", m_SpeedBefore);
         }
         m_Running = run;
@@ -760,9 +812,12 @@ namespace Kestrel::Picture
         m_Running = false;
         if (!std::exchange(m_SpeedChanged, false))
             return;
-        // The speed Space resumes at is the player's too, and only choosing it sets it.
-        if (m_LastRunningBefore != 0)
-            (void)SubmitSpeed(m_LastRunningBefore);
-        (void)SubmitSpeed(m_SpeedBefore);
+        // The clock stopped by itself meanwhile (a month that could not be closed): it stands, and
+        // the game says why. The old speed would run past that. A stop from before the picture is
+        // no reason: the borrowed speed may not have reached the clock yet.
+        if (const auto* clock = Clock::Find(*m_Scene); clock && clock->Pacing.Speed == 0 && clock->Pacing.LastStop.Reason != ClockStopReason::None && !(clock->Pacing.LastStop == m_StopBefore))
+            return;
+        if (!BorrowSpeed(m_SpeedBefore))
+            OLO_CORE_ERROR("[Picture] The player's speed {} was refused; the mountain stays at the watch speed", m_SpeedBefore);
     }
 } // namespace Kestrel::Picture

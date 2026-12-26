@@ -171,10 +171,12 @@ namespace Kestrel
 
     // Payload of Kestrel.SetSimulationSpeed: 0 pauses, 1..5 and kWatchSpeed run. Choosing a speed
     // ends an advance-to-target in progress (reported as Cancelled).
+    // Borrowed 1 is for a mode that runs the mountain for a while and then gives the speed back
+    // (picture mode, #2183): the speed a pause resumes at (LastRunningSpeed) stays the player's.
     struct SetSimulationSpeedCommand
     {
         u32 Speed = 0;
-        u32 Reserved = 0;
+        u32 Borrowed = 0;
     };
     static_assert(sizeof(SetSimulationSpeedCommand) == 8);
 

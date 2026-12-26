@@ -4,6 +4,8 @@
 player a free camera** (issue #2183), for pictures and films to share. It changes nothing in the game:
 no simulation state, no save, no state digest.
 
+To record the running game with another program, use [**F10**](#recording-the-running-game) instead.
+
 ## For the player
 
 | | |
@@ -13,7 +15,7 @@ no simulation state, no save, no state digest.
 | `P` | Take the picture |
 | `F` | Focus on the middle of the view. On the sky nothing is blurred |
 | `H` | Hide or show the panel, and the pointer with it: a clean view for a recording program |
-| `Esc` | End the film; then show the panel; then leave. `F9` leaves at once |
+| `Esc`, or B on a gamepad | End the film; then show the panel; then leave. `F9` leaves at once |
 
 The panel has four tabs.
 
@@ -30,6 +32,29 @@ The panel has four tabs.
   still for three seconds first, so a recording begins cleanly. The game records no video itself: any
   recording program does, and the screen holds nothing but the mountain.
 - **Places**: views to come back to, kept for the next time and for every resort on the same mountain.
+  Two KESTRELs open at once share them: each saves or deletes its own place in the file as it is then.
+
+## Recording the running game
+
+**F10, or *Hide the interface* in the pause menu, takes away everything the game draws over the mountain
+while the game goes on** (issue #2347): panels, messages, signs, name labels, map overlays, piste lines, the
+marks of a tool in hand, the frame rate and the pointer. The signposts at the pistes stay: they stand there.
+
+| | |
+| --- | --- |
+| Camera, `Space`, `-` and `=` | Work as always |
+| `F5` | Makes a quick save. It says nothing unless it fails |
+| `F10` or `Esc`, B on a gamepad | Brings everything back as it was, and does nothing else |
+| `F8`, `F9` | Bring everything back, then open the feedback form or picture mode |
+| Clicks and all other keys | Do nothing |
+
+The first time after the game is started, a line names the key for two seconds. A save that failed, and a
+clock that stopped by itself, bring the interface back, so that the player sees why.
+
+`Source/Kestrel/Playtest/HiddenInterface` does it with the same override as picture mode, without a view of
+its own (`ScenePresentationOverride::OwnView` off). The HUD's scripts run on and ask `InterfaceState.Hidden`:
+**a new key or click in the HUD or a build tool must do nothing while that is true.** What picture mode leaves
+out (`Picture::WorkingMarks`) goes here too.
 
 ## How it works
 
@@ -59,7 +84,9 @@ The engine's half is generic and knows no game:
   left an effect out of the picture, the player is told, also when memory was short before it began. A
   scene that stops drawing for 60 frames in a row ends the capture with a reason.
 - **`CameraPath`** (`Renderer/Camera/CameraPath.h`) is the flight: a curve through its points, travelled
-  at one speed, lifted over the ground and drawn in where it would swing out over the map's edge. The
+  at one speed, climbs included, lifted over the ground and drawn in where it would swing out over the map's
+  edge. The ground is looked at cell by cell (`GroundLines`), not at fixed distances, so no narrow ridge is
+  missed; the look for the ground in the middle of the view does the same. The
   play-and-film check has the same flight as its [`flight` move](play-and-film.md#a-plan), so one can be
   filmed again without a window.
 
@@ -82,10 +109,19 @@ Rules for a change here:
   reads what the window's view has measured and fixes it for every tile. A view of its own would keep what
   its first frame measured, because time stands still, and each tile another value. The two effects are
   measured from the middle of a frame, which a tile does not have.
+- **A picture is composed for SDR, whatever the window shows** (`PostProcessSettings::ComposeForSdr`). Read
+  back from an HDR window's composition, every highlight over UI white would be the same white.
+- **A film goes by real seconds, the keys by a tenth of a second a frame at most** (`Mode::kLongestMove`): a
+  slow computer films a flight of 20 seconds in 20 seconds.
+- **Borrow the clock's speed** (`SetSimulationSpeedCommand::Borrowed`): the speed a pause resumes at is the
+  player's. When the clock stopped by itself during the picture, it stays stopped and keeps its reason.
 - **No path on the screen.** The player may be recording, and a path can hold their name. Reasons that
   name a file go to `OloEngine.log`.
 
 ## Checking it
+
+`KestrelHiddenInterface` and `KestrelHiddenHud` cover F10, the second with the real HUD. For its look, run
+`KestrelUiThemeVisualEvidence` with `OLO_KESTREL_THEME_VISUAL=gl` or `vulkan` and `OLO_KESTREL_THEME_HIDDEN=1`.
 
 `KestrelPictureCamera`, `KestrelPictureFiles` and `KestrelPictureMode` (`Kestrel-Tests`) need no GPU; the
 last one holds the state digest and the bytes of a save after a long use of everything against a game

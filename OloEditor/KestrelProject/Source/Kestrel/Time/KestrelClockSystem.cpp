@@ -516,6 +516,8 @@ namespace Kestrel
             if (!Clock::IsPlayerSpeed(command.Speed))
                 return GameCommandVerdict::Refuse(std::format("the speed is 0 (paused) to {}, or {} to watch, and {} is not", Clock::kMaxSpeed,
                                                               Clock::kWatchSpeed, command.Speed));
+            if (command.Borrowed > 1)
+                return GameCommandVerdict::Refuse(std::format("a speed is borrowed (1) or not (0), and {} is neither", command.Borrowed));
             return GameCommandVerdict::Accept();
         }
 
@@ -527,7 +529,7 @@ namespace Kestrel
             else if (command.Speed != 0 || clock.Pacing.LastStop.Reason != ClockStopReason::MonthCloseFailed)
                 clock.Pacing.LastStop = {};
             clock.Pacing.Speed = command.Speed;
-            if (command.Speed != 0)
+            if (command.Speed != 0 && command.Borrowed == 0)
                 clock.Pacing.LastRunningSpeed = command.Speed;
             ResetRateWindow(clock.Rate);
         }
