@@ -2981,8 +2981,8 @@ namespace Kestrel::GuestCrowd
         const f64 passed = state.Displayed < 0.0 ? 0.0 : displayed - state.Displayed;
         state.Displayed = displayed;
 
-        // At the watch speed nobody waits for the end of a tick (#2182).
-        state.World.Watching = clock && Clock::IsWatching(*clock);
+        // Where a tick takes seconds nobody waits for its end (#2182, #2283).
+        state.World.Watching = clock && Clock::LooksAhead(*clock);
         if (state.World.Watching)
             LookAhead::Refresh(scene, state.World.Ahead);
         else

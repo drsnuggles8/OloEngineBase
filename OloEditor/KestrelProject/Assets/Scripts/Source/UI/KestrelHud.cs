@@ -72,6 +72,10 @@ namespace Kestrel.UI
         private ResearchPanel m_Research; // #1752
         private FinancePanel m_Finance; // #1866
         private ResortPanel m_ResortPanel; // #2207
+        private GoalsCard m_Goals; // #2285
+        // What an evidence stage shows instead of the game's own goals.
+        private GoalsState? m_StagedGoals;
+        private float? m_StagedLegendTop;
         private ProblemsPanel m_Problems; // #2095, #2177
         private ReputationPanel m_Reputation; // #1860
         // The player's theme setting as last seen: Settings can change it while the game is paused (#1759).
@@ -690,6 +694,8 @@ namespace Kestrel.UI
             m_Reputation = new ReputationPanel(FindEntityByName, m_Resort.Reputation, () => m_Dock?.ActiveOverlay ?? MapOverlay.None,
                                                map => m_Dock?.SetOverlay(map));
 
+            m_Goals = new GoalsCard(FindEntityByName, m_Visibility);
+
             BindActions();
             ApplyStyle();
             m_Visibility.SetShown(m_LiftPanel, false);
@@ -704,9 +710,12 @@ namespace Kestrel.UI
         /// list of problems (#2095), 14 the normal view with nothing open, 15 the feed with an event of each
         /// kind and 16 the same while a piste is drawn (#2207), 17 the snow depth map with its legend,
         /// 18 the rating panel (#1860), 19 the selected building's card with the camera close to the base area (#1859), 20 the same
-        /// from its opening distance, 21 a first lift being planned away from where guests arrive, with the first hint
-        /// (#2209), 22 its top station and price, 23 the same place out of the picture,
-        /// 24 a busy, frosty first day in the feed, 25 the card at the pointer over the selected building (#2177).
+        /// from its opening distance, 21 a first lift being planned away from where guests arrive
+        /// (#2209), 22 its top station and price, 23 the same place out of the picture, 24 a busy, frosty first day in the feed,
+        /// 25 the card at the pointer over the selected building (#2177),
+        /// 30 to 33 the goals of a new game step by step (#2285), 34 the same folded up, 35 beside events and a tool, 36 beside the build menu,
+        /// 37 over the selected lift's panel, 38 over the list of problems, 39 the last goal,
+        /// 40 two goals where an overlay's legend leaves them no room.
         /// The pause menu is the app shell's (#1759). Presentation only.</summary>
         internal void SetVisualStage(int stage, ulong liftConstruction)
         {
@@ -724,6 +733,8 @@ namespace Kestrel.UI
             Select(-1, 0);
             m_BuildMode?.CancelTools();
             m_Events.Clear();
+            m_StagedGoals = null;
+            m_StagedLegendTop = null;
             if (m_StagedHover != 0)
                 m_Visibility.SetShown(m_Hover, false);
             m_StagedHover = stage == 25 ? liftConstruction : 0;
@@ -791,8 +802,7 @@ namespace Kestrel.UI
                     m_ShowDetail = stage == 19;
                     break;
                 case 24:
-                    // A busy, frosty first day without a restaurant: all of it at once, beside the first hint.
-                    m_Events.Add(m_View.Date, NotificationKind.Hint, ResortEvents.FirstSteps);
+                    // A busy, frosty first day without a restaurant: all of it at once.
                     m_Events.Add(m_View.Date, NotificationKind.Warning, $"Lift #{liftConstruction}: 317 waiting, 38 min", building: liftConstruction);
                     m_Events.Add(m_View.Date, NotificationKind.Warning, ProblemList.Describe(ProblemText.DailyEvent, (uint)ReputationCause.Hunger), passes: true);
                     m_Events.Add(m_View.Date, NotificationKind.Warning, ProblemList.Describe(ProblemText.DailyEvent, (uint)ReputationCause.Cold), passes: true);
@@ -802,9 +812,44 @@ namespace Kestrel.UI
                 case 23:
                     m_BuildMode?.ViewFrom(StrategyBuildMode.OpeningDistance);
                     m_BuildMode?.PlanLift("kestrel.lift.rope_tow", new Vector2(-170, -120), stage == 22 ? new Vector2(-170, -300) : (Vector2?)null);
-                    m_Events.Add(m_View.Date, NotificationKind.Hint, ResortEvents.FirstSteps);
+                    m_StagedGoals = new GoalsState(GoalStep.BuildLift);
                     if (stage == 23)
                         m_BuildMode?.LookBeside(900);
+                    break;
+                case 30:
+                case 31:
+                case 32:
+                case 33:
+                    m_StagedGoals = new GoalsState((GoalStep)(stage - 30), pisteOpen: true);
+                    break;
+                case 34:
+                    m_StagedGoals = new GoalsState(GoalStep.OpenLiftAndPiste, pisteOpen: true, folded: true);
+                    break;
+                case 35:
+                    m_StagedGoals = new GoalsState(GoalStep.OpenLiftAndPiste);
+                    m_Events.Add(m_View.Date, NotificationKind.Info, $"Lift #{liftConstruction} passed its test", building: liftConstruction);
+                    m_Events.Add(m_View.Date, NotificationKind.Warning, $"Lift #{liftConstruction}: 48 waiting, 14 min", building: liftConstruction);
+                    m_BuildMode?.SelectTrail();
+                    break;
+                case 36:
+                    m_StagedGoals = new GoalsState(GoalStep.OpenLiftAndPiste);
+                    m_Dock?.SelectTab(BuildMenuTab.Lifts);
+                    m_Dock?.SetMenuOpen(true);
+                    break;
+                case 40:
+                    m_StagedGoals = new GoalsState(GoalStep.OpenLiftAndPiste);
+                    m_StagedLegendTop = 0;
+                    break;
+                case 39:
+                    m_StagedGoals = new GoalsState(GoalStep.FeedGuests);
+                    break;
+                case 37:
+                case 38:
+                    m_StagedGoals = new GoalsState(GoalStep.OpenLiftAndPiste, pisteOpen: true);
+                    if (stage == 37)
+                        Select(-1, liftConstruction);
+                    else
+                        m_Problems.SetOpen(true);
                     break;
             }
             // The panels were opened here, not by a click: do not let the next tick treat them as new.
@@ -981,11 +1026,15 @@ namespace Kestrel.UI
             }
             HandleSpeedInput();
             HandleUndo();
+            if (m_Goals.Clicked())
+                m_Resort.FoldGoals(!m_Resort.Goals.Folded);
             HandleWorldClick(cursor, viewport);
             HandlePanelInput(PollLiftShortcut(cursor, viewport));
             m_LiftFrame.Update();
             m_AdvanceFrame.Update();
             HudLayout.Set(canvas: HudLayout.CanvasOf(viewport), text: UiText.Drawn);
+
+            LayGoals();
 
             // Rebuild the strings only when the view or the UI's own state changed:
             // formatting every tick allocated a dozen strings per tick for nothing.
@@ -1072,6 +1121,8 @@ namespace Kestrel.UI
                 return true;
             if (m_LiftPanel != null && m_Visibility.IsShown(m_LiftPanel) &&
                 CanvasRect.Contains(m_LiftPanel, cursor, viewport, s_Reference))
+                return true;
+            if (m_Goals != null && m_Goals.Contains(cursor, viewport))
                 return true;
             return m_ShownFeedRows > 0 &&
                    CanvasRect.Contains(m_FeedRoot, cursor, viewport, s_Reference) &&
@@ -1682,6 +1733,24 @@ namespace Kestrel.UI
             HudLayout.Set(feedTop: top, feedLeft: left, feedRight: left + width);
         }
 
+        // The one place that says where the goals stand (#2285): at the right edge, under the speeds and the
+        // problems sign. A panel that opens there starts below their title, and they fold up to it meanwhile.
+        private void LayGoals()
+        {
+            GoalsState goals = m_StagedGoals ?? m_Resort.Goals;
+            bool panel = m_SelectedLift >= 0 || m_SelectedBuilding != 0 || m_Problems.IsOpen || (m_Advance.IsOpen && AdvanceAtRight);
+            float legend = m_StagedLegendTop ?? (m_Dock?.LegendFrame?.Box is Vector4 box && box.Z > 0 ? box.Y - KestrelStyle.PanelGap : HudLayout.Canvas.Y - HudLayout.Margin);
+            var key = (goals, panel, legend, KestrelStyle.Version, HudLayout.Revision);
+            if (key.Equals(m_LaidGoals))
+                return;
+            m_Goals.Set(goals, panel);
+            float top = HudLayout.UnderSpeeds(m_Goals.Want), bottom = m_Goals.Lay(HudLayout.Canvas.X - HudLayout.Margin, top, legend - top);
+            HudLayout.Set(goalsLine: goals.Goals.Count > 0 ? m_Goals.LineHeight + KestrelStyle.PanelGap : 0, goalsBottom: m_Goals.IsShown ? bottom : 0);
+            m_LaidGoals = (goals, panel, legend, KestrelStyle.Version, HudLayout.Revision);
+        }
+
+        private (GoalsState Goals, bool Panel, float Legend, int Style, int Layout) m_LaidGoals;
+
         private bool LeftPanelOpen() => m_Dock?.IsMenuOpen == true || m_Research.IsOpen || m_Finance.IsOpen || m_ResortPanel.IsOpen || m_Reputation.IsOpen;
 
         // Whether the selection's panel or the one beside it was opened last.
@@ -1818,6 +1887,7 @@ namespace Kestrel.UI
                 KestrelChrome.Card(m_Bar?.GetComponent<UIPanelComponent>());
             KestrelStyle.NumericLabel(m_Indicators);
             StyleInfoPanel();
+            m_Goals.ApplyStyle();
             for (int i = 0; i < FeedRows; ++i)
             {
                 KestrelChrome.Control(m_FeedRows[i]?.GetComponent<UIButtonComponent>());

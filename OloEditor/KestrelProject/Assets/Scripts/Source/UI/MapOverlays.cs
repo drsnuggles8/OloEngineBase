@@ -277,7 +277,7 @@ namespace Kestrel.UI
     {
         private const float RevisionCheckSeconds = 1.0f;
         // On a busy mountain some run or queue changes class every simulated minute, a second at
-        // speed 1. The picture of a crowd keeps this long; its numbers are read again meanwhile.
+        // speed 3. The picture of a crowd keeps this long; its numbers are read again meanwhile.
         internal const float GuestsPictureSeconds = 4.0f;
         private float m_SinceShow;
         private readonly IMapOverlaySource m_Source;

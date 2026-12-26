@@ -357,6 +357,16 @@ namespace Kestrel::Tests
         EXPECT_EQ(m_Scene->GetAllEntitiesWith<KestrelClockComponent>().size(), 1u);
     }
 
+    // The owner's speeds of 2026-12-25 (#2283), beside the watch speed's 1.
+    TEST(KestrelClockSpeeds, TheRatesAreTheOwners)
+    {
+        const KestrelClockComponent clock;
+        constexpr std::array<u64, 5> rates{ 10, 30, 60, 600, 3600 };
+        for (u32 speed = 1; speed <= Clock::kMaxSpeed; ++speed)
+            EXPECT_EQ(Clock::RateOf(clock, speed), rates[speed - 1]) << "speed " << speed;
+        EXPECT_EQ(Clock::RateOf(clock, Clock::kWatchSpeed), 1u);
+    }
+
     // T-01: each speed is a rate of simulated seconds per real second, and nothing
     // else. The clock keeps exact count of the real time fed in.
     TEST_F(KestrelClockScene, EachSpeedRunsAtItsRateAndReportsTheRateItAchieved)
@@ -373,7 +383,7 @@ namespace Kestrel::Tests
             const u64 rate = Clock::RateOf(clock, speed);
             const u64 realMicros = static_cast<u64>(std::llround(static_cast<f64>(k60Hz) * 1e6));
             const u64 tickMicros = 60ull * 1'000'000ull;
-            // NewScene's first step ran at the start speed (1, 60 s per s) and left its
+            // NewScene's first step ran at the start speed (1) and left its
             // owed time; every step after it ran at `speed`.
             const u64 owed = realMicros * Clock::RateOf(clock, 1) + kFrames * realMicros * rate;
             EXPECT_EQ(clock.State.Now, owed / tickMicros * 60ull) << "speed " << speed;
@@ -410,8 +420,8 @@ namespace Kestrel::Tests
             f32 Dt;
             u32 PausedFrames;
         };
-        for (const Variant& v : { Variant{ "speed 1 at 30 Hz", 1, 1.0f / 30.0f, 0 }, Variant{ "speed 2", 2, k60Hz, 0 },
-                                  Variant{ "speed 3 at 144 Hz", 3, 1.0f / 144.0f, 0 }, Variant{ "speed 3 at 30 Hz", 3, 1.0f / 30.0f, 0 },
+        for (const Variant& v : { Variant{ "speed 1 at 5 Hz", 1, 0.2f, 0 }, Variant{ "speed 2 at 10 Hz", 2, 0.1f, 0 },
+                                  Variant{ "speed 4 at 144 Hz", 4, 1.0f / 144.0f, 0 }, Variant{ "speed 3 at 15 Hz", 3, 1.0f / 15.0f, 0 },
                                   Variant{ "speed 4 with pauses", 4, k60Hz, 90 }, Variant{ "as fast as possible", 0, k60Hz, 0 } })
         {
             const Snapshot other = PlayThePlan(v.Speed, v.Dt, v.PausedFrames);
@@ -584,14 +594,16 @@ namespace Kestrel::Tests
         KestrelClockComponent& clock = *Clock::Find(*scene);
         clock.MaxInstantsPerStep = 2;
         clock.ElementaryTicks = true;
+        clock.Speed5Rate = 21'600;
         scheduleEvents(*scene);
         ScopedLogCapture log;
         Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
         for (u32 i = 0; i < 3 * 60; ++i)
             scene->OnUpdateRuntime(Timestep{ k60Hz });
 
-        // Speed 5 asks 21 600 simulated s per real s, 6 ticks per step; 2 instants
-        // per step give 2 ticks: 7 200 s per real s.
+        // The clock's own speed 5 is one tick a step, less than the 2 instants a step it
+        // may take here: this one asks 21 600 simulated s per real s, 6 ticks per step,
+        // and gets 2 ticks: 7 200 s per real s.
         EXPECT_TRUE(clock.Rate.Saturated);
         EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewSaturated), 1u);
         const f32 achieved = ViewValue<f32>(*scene, Clock::kViewAchievedRate);
@@ -1326,7 +1338,7 @@ namespace Kestrel::Tests
             Ref<Scene> headless = NewScene();
             Submit(*headless, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 });
             headless->OnUpdateRuntime(Timestep{ k60Hz });
-            AdvanceTo(*headless, kHudAdvanceTarget, speed, k60Hz, kHudAdvanceStopMask);
+            AdvanceTo(*headless, kHudAdvanceTarget, speed, 0.1f, kHudAdvanceStopMask); // at speed 1 a day is hours of real time
             const ClockStopReport& stop = Clock::Find(*headless)->Pacing.LastStop;
             EXPECT_EQ(stop.Reason, hud.Reason);
             EXPECT_EQ(stop.EventClass, hud.EventClass);
@@ -1478,16 +1490,16 @@ namespace Kestrel::Tests
                     Fn();
             }
         } restore{ [&]
-                   { setTheme(0); } };
+                   { setTheme(1); } };
 
         Entity hudEntity = m_Scene->CreateEntity("Kestrel HUD");
         hudEntity.AddComponent<ScriptComponent>().ClassName = "Kestrel.UI.KestrelHud";
         ASSERT_TRUE(StartScript(hudEntity.GetUUID()));
-        // Force known default regardless of any local developer preference file on disk.
+        // Force a known theme regardless of any local developer preference file on disk.
         setTheme(0);
         RunFrames(1);
 
-        // Direction 3 — Glacier Instrument (default)
+        // Direction 3 — Glacier Instrument
         const glm::vec4 glacierBg = bar.GetComponent<UIPanelComponent>().m_BackgroundColor;
         const glm::vec4 glacierText = indicators.GetComponent<UITextComponent>().m_Color;
         const glm::vec4 glacierAccent = speedMarker.GetComponent<UIPanelComponent>().m_BackgroundColor;
@@ -1636,7 +1648,7 @@ namespace Kestrel::Tests
                     Fn();
             }
         } restore{ [&]
-                   { setTheme(0); } };
+                   { setTheme(1); } };
 
         setTheme(0);
         ASSERT_TRUE(StartScript(dock.GetUUID()));
