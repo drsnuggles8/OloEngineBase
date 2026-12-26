@@ -34,10 +34,26 @@ The shared interface (pivots, line axis): [../README.md](../README.md). The part
 |---|---|
 | at rest, as modelled | 3.80 m |
 | where it lengthens | between y = -1.40 and -1.44 (`COLLAR`, `HEAD` in the kit): only the rod crosses there, all below follows the rider |
-| pulling a rider | 4.3 to 4.9 m: the disc 0.75 m over the snow and 0.15 m behind the heels, the pole leaning back 25 to 35 degrees |
+| pulling a rider | 4.3 to 4.9 m: the disc 0.74 m over the snow and 0.15 m behind the middle of the boots, the pole leaning back 25 to 35 degrees |
 | at most | 5.7 m, 1.9 m more than at rest; the tube is 2.4 m long and has room for that much rod |
 
 The lengths while pulling are reckoned from the rope's height and that lean, not measured on a real lift.
+
+## How a guest uses it
+
+Told by the owner on 26 December 2026, for the riding pose and the clips that come later. **The platter goes between the legs, from the front to the back.**
+`ride_platter` in [preview_line.py](../../../../Tools/ArtPipeline/preview_line.py) sets the still pose of the pictures and holds the numbers below.
+
+- **Riding.** The pole comes down from the rope in front of the guest, passes between the thighs, and the disc lies behind, upright against the seat. The disc
+  pulls; nobody sits down on it, because the pole gives and the guest would fall. Skis parallel, 0.33 m apart from middle to middle, so that the tube has
+  room; knees soft, back straight. The right hand holds the tube in front of the chest, 1.25 m over the snow; both ski poles are in the left hand, their tips to the back.
+  The disc's middle is 0.74 m over the snow and 0.15 m behind the middle of the boots. The tube's curve is made for this: from the disc it runs forward under
+  the crotch, then up.
+- **Getting on.** Both ski poles go into the left hand while the guest waits. The guest slides to the mark, skis pointing up the line, takes the first pole
+  of the row with the right hand at chest height, pulls it down and forward past the hip, and passes the disc between the legs from the front to the
+  back until it lies against the seat. The guest stays standing; the grip closes, the rod runs out for two or three metres and the guest glides off.
+- **Getting off.** At the notice the guest pulls on the tube, so that the disc comes away from the seat, bends the knees a little, takes the disc out **to the
+  front** between the legs, lets the tube go straight ahead and skis away to +x. The empty pole swings and winds itself up.
 
 **Simpler versions** are made by the engine from these files. Its own check gives 7 to 9 levels a part (26 December, run with a test binary of another
 branch): tower 9,832, 4,916, 2,900, 1,470 triangles and on; valley station under snow 47,651, 23,968, 13,358, 5,913 and on.

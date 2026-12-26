@@ -3,7 +3,7 @@
     blender -b --factory-startup --offline-mode -t 4 --python preview_line.py -- job.json
 
 job: {"lift": "Platter", "snow": false, "out": folder, "samples": 48, "size": [1600, 1000], "sun": [elevation, azimuth], "trees": 60,
-      "shots": [{"name": ..., "eye": [x, y, z], "target": [x, y, z], "fov": 30, "from": "valley" | "tower2" | "top", "sun": [e, a]}]}
+      "shots": [{"name": ..., "eye": [x, y, z], "target": [x, y, z], "fov": 30, "from": "valley" | "tower2" | "rider0" | "top", "sun": [e, a]}]}
 
 A shot's `from` names the part whose own frame its numbers are in (metres, +Y up, +Z up the line). Which parts a lift has, where its ropes run and how
 its carriers hang stands in LINES below; a new lift adds its entry.
@@ -35,7 +35,7 @@ LINES = {
     "Platter": {
         "folder": "Lifts/Platter", "towers": [17.0, 44.0, 72.0], "top": 101.0, "gauge": 2.4, "up": 4.75, "back": 5.95,
         "valley": 5.00, "tilt": FALL, "pulleys": {"up": (4.75, 0.46), "back": (1.24, 0.34)}, "summit": 5.20,
-        "carrier": "PlatterPole.gltf", "cut": 1.42, "out": 0.105, "reach": 3.72, "riders": [26.0, 37.5, 52.0, 63.0, 80.0], "empty": [9.0, 22.0, 35.0, 50.0, 65.0, 83.0, 94.0],
+        "carrier": "PlatterPole.gltf", "cut": 1.42, "out": 0.105, "disc": (3.80, 0.085), "curve": [(0.10, 0.012), (0.25, 0.078), (0.42, 0.072), (0.60, 0.022), (0.78, 0.0)], "riders": [26.0, 37.5, 52.0, 63.0, 80.0], "empty": [9.0, 22.0, 35.0, 50.0, 65.0, 83.0, 94.0],
     },
 }
 line = LINES[job["lift"]]
@@ -278,33 +278,124 @@ for z in line["empty"]:
 people = [("LodenRust", 0.2), ("GarnetIvory", 0.5), ("LodenSand", 0.8), ("SlateGrey", 0.3), ("LodenGentian", 0.6)]
 known = {p.name[: -len("LOD0.gltf")] for p in (MODELS / "People").glob("*LOD0.gltf")}
 people = [(n if n in known else sorted(known)[k * 3 % len(known)], t) for k, (n, t) in enumerate(people)]
-for (who, moment), z in zip(people, line["riders"] if job.get("people", True) else []):
+
+
+def swing(rig, bone, joint, towards):
+    """Turns a bone about its own head, by the shortest way, until `joint` (a bone further down) lies in the direction of the point `towards`."""
+    head = rig.matrix_world @ rig.pose.bones[bone].head
+    turn = (rig.matrix_world @ rig.pose.bones[joint].head - head).rotation_difference(towards - head).to_matrix().to_4x4()
+    move(rig, bone, Matrix.Translation(head) @ turn @ Matrix.Translation(-head))
+
+
+def move(rig, bone, change):
+    rig.pose.bones[bone].matrix = rig.matrix_world.inverted() @ change @ rig.matrix_world @ rig.pose.bones[bone].matrix
+    bpy.context.view_layer.update()
+
+
+def reach_for(rig, upper, lower, end, target, bend):
+    """Two bones, shoulder or hip to hand or foot: the middle joint moves to the side of `bend`."""
+    a, m, e = (rig.matrix_world @ rig.pose.bones[n].head for n in (upper, lower, end))
+    one, two, far = (m - a).length, (e - m).length, target - a
+    d = min(far.length, (one + two) * 0.999)
+    along = (one * one - two * two + d * d) / (2 * d)
+    side = (bend - far.normalized() * bend.dot(far.normalized())).normalized()
+    swing(rig, upper, lower, a + far.normalized() * along + side * math.sqrt(max(0.0, one * one - along * along)))
+    swing(rig, lower, end, a + far.normalized() * d)
+
+
+def shaft_of(rig, body, bone):
+    """The ski pole's direction, grip to tip, in the frame of its bone as it stands now."""
+    group = body.vertex_groups[bone].index
+    points = [v.co.copy() for v in body.data.vertices if any(g.group == group and g.weight > 0.9 for g in v.groups)]
+    rest = rig.data.bones[bone].matrix_local.inverted()
+    return max((rest @ body.matrix_local @ p for p in points), key=lambda p: p.length).normalized()
+
+
+def ride_platter(rig, body, foot, seat, tube):
+    """The still pose of a guest pulled by a platter (README of the lift: Riding). Skis apart and parallel, knees soft, the body upright; the tube comes
+    down in front, passes between the thighs, and the disc lies behind, against the seat. The right hand holds the tube, the left both ski poles.
+
+    `foot` is the ground between the feet, `seat` the disc's middle, `tube` a function: height above the ground -> the point of the tube there."""
+    up, on = Vector((0, 0, 1)), Vector((0, -1, 0))
+    left = Vector((1, 0, 0))
+    skis = {side: rig.matrix_world @ rig.pose.bones[f"{side}Foot"].matrix for side in ("Left", "Right")}
+    hips = rig.matrix_world @ rig.pose.bones["Hips"].head
+    move(rig, "Hips", Matrix.Translation(foot + up * 0.925 - on * 0.045 - hips))
+    here = lambda n: rig.matrix_world @ rig.pose.bones[n].head  # noqa: E731
+    swing(rig, "Hips", "Spine", here("Hips") + up - on * 0.10)
+    swing(rig, "Spine", "Chest", here("Spine") + up - on * 0.06)
+    swing(rig, "Chest", "Neck", here("Chest") + up + on * 0.02)
+    swing(rig, "Neck", "Head", here("Neck") + up + on * 0.10)
+    for side, sx, ahead in (("Left", 1, 0.04), ("Right", -1, -0.04)):
+        ankle = skis[side].copy()
+        ankle.translation += left * (foot.x + sx * 0.165 - ankle.translation.x) + (rig.matrix_world.to_3x3() @ on) * (0.02 + ahead + (ankle.translation - foot).dot(-on))
+        reach_for(rig, f"{side}UpLeg", f"{side}Leg", f"{side}Foot", ankle.translation, on + left * sx * 0.25)
+        rig.pose.bones[f"{side}Foot"].matrix = rig.matrix_world.inverted() @ ankle
+        bpy.context.view_layer.update()
+    # The right fist closes round the tube: its hollow is where the ski pole was.
+    way = (tube(1.17) - tube(1.33)).normalized()
+    hold = tube(1.25)
+    shaft = {side: shaft_of(rig, body, f"{side}Pole") for side in ("Left", "Right")}
+    for _ in range(6):
+        reach_for(rig, "RightArm", "RightForeArm", "RightHand", hold - (here("RightPole") - here("RightHand")), -up - left * 0.7 - on * 0.2)
+        now = (rig.matrix_world @ rig.pose.bones["RightPole"].matrix).to_3x3() @ shaft["Right"]
+        about = here("RightPole")
+        move(rig, "RightHand", Matrix.Translation(about) @ now.rotation_difference(way).to_matrix().to_4x4() @ Matrix.Translation(-about))
+    hand = foot + up * 0.98 + left * 0.30 + on * 0.22
+    for _ in range(4):
+        reach_for(rig, "LeftArm", "LeftForeArm", "LeftHand", hand, -up * 0.6 - on + left * 0.5)
+        now, about = (rig.matrix_world @ rig.pose.bones["LeftPole"].matrix).to_3x3() @ shaft["Left"], here("LeftPole")
+        want = (-up * 0.80 - on * 0.60 + left * 0.10).normalized()
+        move(rig, "LeftHand", Matrix.Translation(about) @ now.rotation_difference(want).to_matrix().to_4x4() @ Matrix.Translation(-about))
+    twin = rig.matrix_world @ rig.pose.bones["LeftPole"].matrix
+    twin = Matrix.Translation(left * 0.022 + up * 0.03) @ twin @ shaft["Right"].rotation_difference(shaft["Left"]).to_matrix().to_4x4()
+    rig.pose.bones["RightPole"].matrix = rig.matrix_world.inverted() @ twin
+    bpy.context.view_layer.update()
+
+
+for k, ((who, _), z) in enumerate(zip(people, line["riders"] if job.get("people", True) else [])):
+    foot = float(level(half, z)) - 0.045
+    base[f"rider{k}"] = (half + line["out"], foot, z)
+    # The pole hangs from the rope well ahead of the rider; its rod grows until the disc lies behind the seat.
+    seat, ahead = (foot + 0.735, z - 0.150), 2.35
+    grip = (rope_at("up", z + ahead), z + ahead)
+    down, behind = line["disc"]
+    far = math.hypot(grip[0] - seat[0], grip[1] - seat[1])
+    long = math.sqrt(far * far - behind * behind)
+    lean = math.atan2(grip[1] - seat[1], grip[0] - seat[0]) - math.atan2(behind, long)
+    put(None, at(half, grip[0], grip[1], math.pi) @ Matrix.Rotation(-lean, 4, "X"), longer(max(0.0, long - down)))
+
+    def tube(high, foot=foot, grip=grip, lean=lean, long=long):
+        s, c = (grip[0] - foot - high) / math.cos(lean), 0.0
+        for _ in range(4):  # the tube bends forward above the disc: `curve` is how far, at a distance above the disc's middle
+            c = float(np.interp(long - s, *zip(*line["curve"])))
+            s = (grip[0] - foot - high + c * math.sin(lean)) / math.cos(lean)
+        return engine((half + line["out"], foot + high, grip[1] - s * math.sin(lean) + c * math.cos(lean)))
+
     before, actions = set(bpy.data.objects), set(bpy.data.actions)
     bpy.ops.import_scene.gltf(filepath=str(MODELS / "People" / f"{who}LOD0.gltf"))
     new = [o for o in bpy.data.objects if o not in before]
     rig = next(o for o in new if o.type == "ARMATURE")
-    action = next(q for q in bpy.data.actions if q not in actions and q.name.split("_")[0].split(".")[0] == job.get("clip", "TBar"))
+    body = next(o for o in new if o.type == "MESH" and not o.name.startswith("Icosphere"))
+    action = next(q for q in bpy.data.actions if q not in actions and q.name.split("_")[0].split(".")[0] == "Straight")
     rig.animation_data_clear()
     rig.animation_data_create().action = action
     if getattr(action, "slots", None):
         rig.animation_data.action_slot = action.slots[0]
-    scene.frame_set(int(action.frame_range[0] + moment * (action.frame_range[1] - action.frame_range[0])))
+    scene.frame_set(0)
+    held = {bone.name: bone.matrix_basis.copy() for bone in rig.pose.bones}
+    rig.animation_data_clear()
+    for name_, basis in held.items():
+        rig.pose.bones[name_].matrix_basis = basis
+    slope = math.atan(float(level(half, z + 0.8) - level(half, z - 0.8)) / 1.6)
+    rig.matrix_world = at(half + line["out"], foot, z) @ Matrix.Rotation(slope, 4, "X").inverted()
     bpy.context.view_layer.update()
+    ride_platter(rig, body, engine((half + line["out"], foot, z)), engine((half + line["out"], *seat)), tube)
     graph = bpy.context.evaluated_depsgraph_get()
-    shapes = [(bpy.data.meshes.new_from_object(o.evaluated_get(graph)), o.matrix_world.copy()) for o in new if o.type == "MESH" and not o.name.startswith("Icosphere")]
+    shapes = [(bpy.data.meshes.new_from_object(body.evaluated_get(graph)), body.matrix_world.copy())]
     for o in new:
         bpy.data.objects.remove(o)
-    rise = float(level(half, z + 0.8) - level(half, z - 0.8)) / 1.6
-    tilt = math.atan(rise)
-    foot = float(level(half, z)) - 0.045
-    put(None, at(half + line["out"], foot, z) @ Matrix.Rotation(-tilt, 4, "X").inverted(), shapes)
-    # The pole goes from the rope ahead of the rider to behind the thighs; its spring gives until it does.
-    seat = (foot + 0.66, z - 0.15)
-    ahead = 2.35
-    grip = (rope_at("up", z + ahead), z + ahead)
-    want = math.hypot(grip[0] - seat[0], grip[1] - seat[1])
-    lean = math.atan2(grip[1] - seat[1], grip[0] - seat[0])
-    put(None, at(half, grip[0], grip[1], math.pi) @ Matrix.Rotation(-lean, 4, "X"), longer(max(0.0, want - line["reach"])))
+    put(None, Matrix.Identity(4), shapes)
 
 # --- trees ---------------------------------------------------------------------------------------
 rng = random.Random(7)
