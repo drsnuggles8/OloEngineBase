@@ -10,6 +10,7 @@
 
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Core/UTF8.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Task/NamedThreads.h"
 #include "Platform/Windows/WindowsHWrapper.h"
@@ -203,7 +204,7 @@ namespace Kestrel::ResortSaves
 
     std::string IdOf(const std::string_view slot)
     {
-        std::string id = SaveGameManager::QuickSaveGroupOf(slot);
+        std::string id = SaveGameManager::RotatingSaveGroupOf(slot);
         if (IsNamed(slot))
         {
             const std::string_view rest = slot.substr(kNamed.size());
@@ -386,10 +387,10 @@ namespace Kestrel::ResortSaves
             return row;
         }
         // Another file in the folder is named by its slot.
-        const bool quick = slot.starts_with("quicksave_");
-        row.Label = std::format("{}, {}", quick ? "Quick save" : IsNamed(slot) ? "Named save"
-                                                                               : slot,
-                                time);
+        const char* kind = slot.starts_with("quicksave_") ? "Quick save" : slot.starts_with("autosave_") ? "Autosave"
+                                                                       : IsNamed(slot)                ? "Named save"
+                                                                                                      : nullptr;
+        row.Label = std::format("{}, {}", kind ? std::string(kind) : slot, time);
         row.Detail = std::move(caption.State);
         return row;
     }
@@ -494,10 +495,26 @@ namespace Kestrel::ResortSaves
         return false;
     }
 
-    SaveLoadCompletionCallback CurrentResort::WhenEnded(SaveLoadCompletionCallback then)
+    CurrentResort::WorldMark CurrentResort::MarkOf(Scene& scene)
     {
-        return [then = std::move(then), held = m_Held, id = std::exchange(m_IdMarker, {}), slot = std::exchange(m_SlotMarker, {})](
-                   const SaveLoadResult result, const std::string& name)
+        const auto& commands = scene.GetGameState().Commands;
+        return { Clock::Find(scene) ? Clock::Now(scene) : 0, commands.GetAppliedCount(), commands.GetWorldEpoch() };
+    }
+
+    bool CurrentResort::ChangedSinceSave(Scene& scene) const
+    {
+        return !*m_Saved || **m_Saved != MarkOf(scene);
+    }
+
+    void CurrentResort::Loaded(Scene& scene)
+    {
+        *m_Saved = MarkOf(scene);
+    }
+
+    SaveLoadCompletionCallback CurrentResort::WhenEnded(Scene& scene, SaveLoadCompletionCallback then)
+    {
+        return [then = std::move(then), held = m_Held, id = std::exchange(m_IdMarker, {}), slot = std::exchange(m_SlotMarker, {}),
+                saved = m_Saved, mark = MarkOf(scene)](const SaveLoadResult result, const std::string& name)
         {
             // The save's own file holds the slot now, or nothing needs it.
             RemoveMarker(slot);
@@ -506,6 +523,8 @@ namespace Kestrel::ResortSaves
                 RemoveMarker(id);
                 *held = false;
             }
+            if (result == SaveLoadResult::Success)
+                *saved = mark;
             if (then)
                 then(result, name);
         };
@@ -516,11 +535,11 @@ namespace Kestrel::ResortSaves
         return m_Name.empty() ? DefaultName("quicksave_" + Id() + "_0") : m_Name;
     }
 
-    std::optional<QuickSaveOptions> CurrentResort::QuickSave(const Scene& scene)
+    std::optional<RotatingSaveOptions> CurrentResort::RotatingSave(const Scene& scene)
     {
         if (!ReserveId())
             return std::nullopt;
-        return QuickSaveOptions{ Id(), ToDisplayName({ Name(), Progress(scene), {} }), PlayedSeconds() };
+        return RotatingSaveOptions{ Id(), ToDisplayName({ Name(), Progress(scene), {} }), PlayedSeconds() };
     }
 
     std::string CurrentResort::OfferedSaveName(const Scene& scene)
@@ -594,18 +613,33 @@ namespace Kestrel::ResortSaves
                                      "ResortSaveRefused");
     }
 
+    namespace
+    {
+        void SaveRotating(Scene& scene, CurrentResort& resort, Notice& notice, const bool automatic)
+        {
+            const auto options = resort.RotatingSave(scene);
+            if (!options)
+            {
+                Refuse(resort.WhenEnded(scene, notice.Begin({}, automatic)));
+                return;
+            }
+            auto ended = resort.WhenEnded(scene, notice.Begin(resort.Name(), automatic));
+            // Every refusal reaches the callback too, so the notice always ends with a result.
+            const auto queued = automatic ? SaveGameManager::AutoSave(scene, {}, std::move(ended), *options)
+                                          : SaveGameManager::QuickSave(scene, {}, std::move(ended), *options);
+            if (queued != SaveLoadResult::Pending)
+                OLO_CORE_WARN("[Playtest] Could not queue {} ({})", automatic ? "autosave" : "quick save", ToString(queued));
+        }
+    } // namespace
+
     void QuickSave(Scene& scene, CurrentResort& resort, Notice& notice)
     {
-        const auto options = resort.QuickSave(scene);
-        if (!options)
-        {
-            Refuse(resort.WhenEnded(notice.Begin({})));
-            return;
-        }
-        auto ended = resort.WhenEnded(notice.Begin(resort.Name()));
-        // Every refusal reaches the callback too, so the notice always ends with a result.
-        if (const auto queued = SaveGameManager::QuickSave(scene, {}, std::move(ended), *options); queued != SaveLoadResult::Pending)
-            OLO_CORE_WARN("[Playtest] Could not queue quick save ({})", ToString(queued));
+        SaveRotating(scene, resort, notice, false);
+    }
+
+    void AutoSave(Scene& scene, CurrentResort& resort, Notice& notice)
+    {
+        SaveRotating(scene, resort, notice, true);
     }
 
     std::string ResultText(const SaveLoadResult result, const std::string_view subject)
@@ -631,19 +665,21 @@ namespace Kestrel::ResortSaves
         constexpr std::chrono::milliseconds kLongestFrame{ 250 };
     } // namespace
 
-    SaveLoadCompletionCallback Notice::Begin(std::string subject)
+    SaveLoadCompletionCallback Notice::Begin(std::string subject, const bool automatic)
     {
-        m_State->Text = "Saving...";
+        m_State->Text = automatic ? "Autosaving..." : "Saving...";
         m_State->Failed = false;
         m_State->FailureDrawn.reset();
         m_State->FailureSeen = {};
         m_State->Saving = true;
         // Until the result replaces it, however slow the disk is. Every save reports one.
         m_State->Until = Clock::time_point::max();
-        return [state = m_State, subject = std::move(subject)](const SaveLoadResult result, const std::string& slot)
+        return [state = m_State, subject = std::move(subject), automatic](const SaveLoadResult result, const std::string& slot)
         {
             const bool failed = result != SaveLoadResult::Success;
-            state->Text = ResultText(result, subject);
+            state->Text = failed       ? (automatic ? "Autosave failed. " : "") + ResultText(result, subject)
+                          : automatic ? std::string("Autosaved.")
+                                      : ResultText(result, subject);
             state->Failed = failed;
             state->Saving = false;
             ++state->Finished;

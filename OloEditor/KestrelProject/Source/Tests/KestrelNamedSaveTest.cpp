@@ -268,7 +268,7 @@ namespace Kestrel::Tests
         EXPECT_FLOAT_EQ(continued.PlayedSeconds(), 185.0f);
         const std::string slot = continued.NewNamedSlot(); // Before WhenEnded, which settles its reservation.
         (void)SaveGameManager::Save(*m_Scene, slot, continued.NamedSaveText(*m_Scene, "Opening day"), {},
-                                    continued.WhenEnded(m_Notice.Begin("Opening day")), continued.PlayedSeconds());
+                                    continued.WhenEnded(*m_Scene, m_Notice.Begin("Opening day")), continued.PlayedSeconds());
         WaitForTheSave();
         m_Shell.SavesChanged();
         ASSERT_EQ(m_Shell.Resorts().size(), 1u) << "a named save of the resort is listed under another one";
@@ -772,6 +772,80 @@ namespace Kestrel::Tests
         EXPECT_TRUE(m_Notice.Text(std::chrono::steady_clock::now() + 1h).empty());
     }
 
+    // Autosaves on leaving (#2164): the game started as the shell starts it, with autosaves on.
+    class KestrelLeaveAutosave : public KestrelCloseGame
+    {
+      protected:
+        void SetUp() override
+        {
+            KestrelCloseGame::SetUp();
+            m_Menu.SceneStarted(*m_Scene, /*onShell=*/false, /*onGame=*/true);
+            m_Menu.SetAutosaveOnLeave(true);
+        }
+        [[nodiscard]] static std::vector<std::string> Autosaves()
+        {
+            std::vector<std::string> slots;
+            for (const auto& save : Saves())
+                if (save.Metadata.SlotType == SaveSlotType::AutoSave)
+                    slots.push_back(save.FilePath.stem().string());
+            return slots;
+        }
+    };
+
+    TEST_F(KestrelLeaveAutosave, ClosingAnUnsavedGameAutosavesItFirst)
+    {
+        SetMarker(4.0f);
+        EXPECT_EQ(Ask(), Answer::Wait);
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        EXPECT_TRUE(m_Closed);
+        ASSERT_EQ(Autosaves(), std::vector<std::string>{ "autosave_resort-1_0" });
+        EXPECT_FLOAT_EQ(LoadedMarker("autosave_resort-1_0"), 4.0f);
+        EXPECT_TRUE(ResortSaves::Describe(Saves()[0]).Label.starts_with("Autosave, "));
+    }
+
+    TEST_F(KestrelLeaveAutosave, AGameSavedSinceItLastChangedClosesAtOnce)
+    {
+        QuickSave();
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        EXPECT_EQ(Ask(), Answer::Close);
+        EXPECT_TRUE(Autosaves().empty());
+    }
+
+    TEST_F(KestrelLeaveAutosave, AFailedAutosaveKeepsTheGameOpenAndSaysSo)
+    {
+        BreakTheFolder();
+        EXPECT_EQ(Ask(), Answer::Wait);
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        EXPECT_FALSE(m_Closed) << "the player never saw that their game was not saved";
+        EXPECT_TRUE(m_Notice.Text().starts_with("Autosave failed. ")) << m_Notice.Text();
+        DrawUntilItWasSeen();
+        EXPECT_EQ(Ask(), Answer::Close) << "once seen, the player may leave without another try";
+    }
+
+    TEST_F(KestrelLeaveAutosave, ReturningToTheMainMenuAutosavesTheGameItLeaves)
+    {
+        SetMarker(9.0f);
+        Input::OnKeyAction(Key::Escape, true);
+        m_Scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+        Input::OnKeyAction(Key::Escape, false);
+        Frame();
+        ASSERT_TRUE(m_Menu.IsPaused());
+        Frame();
+        for (int i = 0; i < 5; ++i) // Resume, Save, Settings, Keys and mouse, Return to main menu.
+            Press(Key::Down);
+        Press(Key::Enter);
+        WaitForTheSave();
+        ASSERT_EQ(Autosaves(), std::vector<std::string>{ "autosave_resort-1_0" });
+        EXPECT_FLOAT_EQ(LoadedMarker("autosave_resort-1_0"), 9.0f);
+    }
+
+    TEST_F(KestrelLeaveAutosave, WithAutosavesOffNothingIsSavedOnLeaving)
+    {
+        m_Menu.SetAutosaveOnLeave(false);
+        EXPECT_EQ(Ask(), Answer::Close);
+        EXPECT_TRUE(Autosaves().empty());
+    }
+
     TEST_F(KestrelCloseGame, ASaveClickedJustBeforeIsWrittenFirst)
     {
         SetMarker(5.0f);
@@ -983,7 +1057,7 @@ namespace Kestrel::Tests
         other.StartNew();
         const std::string slot = other.NewNamedSlot();
         ASSERT_EQ(slot, "save_resort-1_1");
-        (void)SaveGameManager::Save(*m_Scene, slot, "Opening day", {}, other.WhenEnded(m_Notice.Begin("the other game's")));
+        (void)SaveGameManager::Save(*m_Scene, slot, "Opening day", {}, other.WhenEnded(*m_Scene, m_Notice.Begin("the other game's")));
         WaitForTheSave();
 
         SetMarker(1.0f);

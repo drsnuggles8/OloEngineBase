@@ -92,6 +92,8 @@ namespace Kestrel
         // A scene starts unpaused, and keys pressed in the scene before it are not its own.
         m_Paused = false;
         m_PausedScene = nullptr;
+        m_GameScene = onGame ? &started : nullptr;
+        m_LeaveAutosaveTried = false;
         m_Page = Page::Menu;
         m_Requested = PauseAction::None;
         m_PausedFrames = 0;
@@ -183,6 +185,8 @@ namespace Kestrel
                 break;
             case PauseAction::MainMenu:
                 settings.Close();
+                // The world is captured now, on this frame; the file is written after the game is gone.
+                AutosaveBeforeLeaving(running);
                 OLO_CORE_INFO("[Menu] Returning to the main menu");
                 m_Returning = true;
                 m_ReturnError.clear();
@@ -386,7 +390,7 @@ namespace Kestrel
         const std::string slot = m_Replacing ? m_Replacing->FilePath.stem().string() : m_Resort->NewNamedSlot();
         m_Replacing.reset();
         m_Page = Page::Menu;
-        auto ended = m_Resort->WhenEnded(m_Notice->Begin(m_Name));
+        auto ended = m_Resort->WhenEnded(running, m_Notice->Begin(m_Name));
         if (slot.empty())
         {
             ResortSaves::Refuse(std::move(ended));
@@ -426,10 +430,23 @@ namespace Kestrel
             if (m_AnswerFramesOwed > 0 && m_Page != Page::Menu && !m_Notice->Saving())
                 return CloseAnswer::Stay;
         }
+        if (onGame && !m_Returning && m_GameScene)
+            AutosaveBeforeLeaving(*m_GameScene);
         m_ClosesAfterSave = m_Notice->Saving();
         if (m_ClosesAfterSave)
             return CloseAnswer::Wait;
         return m_Notice->ShowUnseenFailure(now) ? CloseAnswer::Stay : CloseAnswer::Close;
+    }
+
+    void MenuFlow::AutosaveBeforeLeaving(Scene& running)
+    {
+        if (!m_AutosaveOnLeave || IsScripted() || !m_Resort || !m_Notice || m_Notice->Saving() || m_LeaveAutosaveTried)
+            return;
+        if (!m_Resort->ChangedSinceSave(running))
+            return;
+        m_LeaveAutosaveTried = true;
+        OLO_CORE_INFO("[Menu] Autosaving before leaving the game");
+        ResortSaves::AutoSave(running, *m_Resort, *m_Notice);
     }
 
     bool MenuFlow::KeyPressed(const KeyCode key, Scene& running, const bool onGame, SettingsScreen& settings)
@@ -572,7 +589,7 @@ namespace Kestrel
         {
             Pause(running);
             m_SaveOutcome = std::make_shared<SaveOutcome>();
-            const auto options = m_Resort ? m_Resort->QuickSave(running) : std::optional<QuickSaveOptions>(std::in_place);
+            const auto options = m_Resort ? m_Resort->RotatingSave(running) : std::optional<RotatingSaveOptions>(std::in_place);
             if (!options)
             {
                 step.Request = GameAppShellRequest::Fail("[Menu] No resort number could be reserved for the quick save");
@@ -585,7 +602,7 @@ namespace Kestrel
                 outcome->Done = true;
             };
             if (m_Resort)
-                done = m_Resort->WhenEnded(std::move(done));
+                done = m_Resort->WhenEnded(running, std::move(done));
             const auto queued = SaveGameManager::QuickSave(running, {}, std::move(done), *options);
             m_SaveQueued = true;
             if (queued != SaveLoadResult::Pending)

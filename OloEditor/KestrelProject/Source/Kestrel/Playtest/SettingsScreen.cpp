@@ -399,5 +399,15 @@ namespace Kestrel
         if (const i32 step = ui.Stepper("Frame rate", FrameRateCounter::Label(shown), at > 0, at + 1 < displays.size()); step != 0)
             m_Edit.Interface.FrameRate = displays[static_cast<sizet>(static_cast<i32>(at) + step)];
         ui.Note("Shown in the lower left corner. F3 switches it while you play.");
+
+        // #2164: the minutes of play between two autosaves, and Off.
+        constexpr auto& choices = UserInterfaceSettings::kAutosaveChoices;
+        const auto chosen = std::ranges::find(choices, m_Edit.Interface.AutosaveMinutes);
+        const auto autosaveAt = static_cast<sizet>(chosen == choices.end() ? std::ranges::find(choices, UserInterfaceSettings{}.AutosaveMinutes) - choices.begin()
+                                                                      : chosen - choices.begin());
+        const std::string label = choices[autosaveAt] == 0 ? std::string("Off") : std::format("Every {} minutes", choices[autosaveAt]);
+        if (const i32 step = ui.Stepper("Autosave", label, autosaveAt > 0, autosaveAt + 1 < choices.size()); step != 0)
+            m_Edit.Interface.AutosaveMinutes = choices[static_cast<sizet>(static_cast<i32>(autosaveAt) + step)];
+        ui.Note("Three autosaves per resort, the oldest replaced. Also when you leave the game. Not while paused.");
     }
 } // namespace Kestrel

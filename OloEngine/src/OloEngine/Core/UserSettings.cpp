@@ -320,6 +320,7 @@ namespace OloEngine
         out << YAML::Key << "Interface" << YAML::Value << YAML::BeginMap;
         out << YAML::Key << "Theme" << YAML::Value << settings.Interface.Theme;
         out << YAML::Key << "FrameRate" << YAML::Value << std::string(ToString(settings.Interface.FrameRate));
+        out << YAML::Key << "AutosaveMinutes" << YAML::Value << settings.Interface.AutosaveMinutes;
         out << YAML::EndMap;
 
         out << YAML::EndMap << YAML::EndMap;
@@ -427,6 +428,8 @@ namespace OloEngine
             if (!frameRate.IsScalar() || !TryParseFrameRateDisplay(frameRate.Scalar(), settings.Interface.FrameRate))
                 ui.Report("FrameRate", "Default, Off, Fps or FpsAndTime");
         }
+        ui.Read("AutosaveMinutes", settings.Interface.AutosaveMinutes, [](u32 v)
+                { return std::ranges::contains(UserInterfaceSettings::kAutosaveChoices, v); }, "0, 5, 10 or 20");
         return result;
     }
 
@@ -718,6 +721,7 @@ namespace OloEngine
                 root["Interface"]["Theme"] = ui.Theme;
                 if (ui.FrameRate != FrameRateDisplay::GameDefault || root["Interface"]["FrameRate"].IsDefined())
                     root["Interface"]["FrameRate"] = std::string(ToString(ui.FrameRate));
+                root["Interface"]["AutosaveMinutes"] = ui.AutosaveMinutes;
                 YAML::Emitter out;
                 out << document;
                 if (!out.good())
