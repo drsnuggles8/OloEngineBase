@@ -393,24 +393,64 @@ namespace OloEngine
             };
             std::array<Bits, 2> ends{};
             std::array<i32, 2> shared{};
-            quantise(low, ends[0], shared[0]);
-            quantise(high, ends[1], shared[1]);
-            Colour along{};
-            Colour first{};
-            f32 length2 = 0.0f;
-            for (i32 k = 0; k < 4; ++k)
-            {
-                first[k] = static_cast<f32>(ends[0][k] * 2 + shared[0]);
-                along[k] = static_cast<f32>(ends[1][k] * 2 + shared[1]) - first[k];
-                length2 += along[k] * along[k];
-            }
             std::array<i32, 16> index{};
-            for (i32 i = 0; i < 16; ++i)
+            f32 closest = std::numeric_limits<f32>::max();
+            // The second round moves the ends to where the first round's steps fit best.
+            for (i32 round = 0; round < 2; ++round)
             {
-                f32 t = 0.0f;
+                std::array<Bits, 2> bits{};
+                std::array<i32, 2> last{};
+                quantise(low, bits[0], last[0]);
+                quantise(high, bits[1], last[1]);
+                Colour along{};
+                Colour first{};
+                f32 length2 = 0.0f;
                 for (i32 k = 0; k < 4; ++k)
-                    t += (c[i][k] - first[k]) * along[k];
-                index[i] = length2 > 0.0f ? std::clamp(static_cast<i32>(t / length2 * 15.0f + 0.5f), 0, 15) : 0;
+                {
+                    first[k] = static_cast<f32>(bits[0][k] * 2 + last[0]);
+                    along[k] = static_cast<f32>(bits[1][k] * 2 + last[1]) - first[k];
+                    length2 += along[k] * along[k];
+                }
+                std::array<i32, 16> steps{};
+                f32 error = 0.0f;
+                f32 aa = 0.0f;
+                f32 ab = 0.0f;
+                f32 bb = 0.0f;
+                Colour a{};
+                Colour b{};
+                for (i32 i = 0; i < 16; ++i)
+                {
+                    f32 t = 0.0f;
+                    for (i32 k = 0; k < 4; ++k)
+                        t += (c[i][k] - first[k]) * along[k];
+                    steps[i] = length2 > 0.0f ? std::clamp(static_cast<i32>(t / length2 * 15.0f + 0.5f), 0, 15) : 0;
+                    const f32 w = static_cast<f32>(steps[i]) / 15.0f;
+                    aa += (1.0f - w) * (1.0f - w);
+                    ab += (1.0f - w) * w;
+                    bb += w * w;
+                    for (i32 k = 0; k < 4; ++k)
+                    {
+                        const f32 off = first[k] + along[k] * w - c[i][k];
+                        error += off * off;
+                        a[k] += (1.0f - w) * c[i][k];
+                        b[k] += w * c[i][k];
+                    }
+                }
+                if (error < closest)
+                {
+                    closest = error;
+                    ends = bits;
+                    shared = last;
+                    index = steps;
+                }
+                const f32 determinant = aa * bb - ab * ab;
+                if (!(determinant > 1.0e-4f))
+                    break;
+                for (i32 k = 0; k < 4; ++k)
+                {
+                    low[k] = std::clamp((a[k] * bb - b[k] * ab) / determinant, 0.0f, 255.0f);
+                    high[k] = std::clamp((b[k] * aa - a[k] * ab) / determinant, 0.0f, 255.0f);
+                }
             }
             // The first texel's top bit is not stored.
             if (index[0] > 7)
