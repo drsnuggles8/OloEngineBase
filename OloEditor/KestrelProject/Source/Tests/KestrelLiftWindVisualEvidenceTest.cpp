@@ -37,6 +37,7 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <string_view>
 
 namespace Kestrel::Tests
 {
@@ -111,10 +112,12 @@ namespace Kestrel::Tests
         };
 
         frame();
-        const auto* chairlift = GameModuleHost::GetActiveContent()->Database->Find("kestrel.tech.chairlift");
-        ASSERT_NE(chairlift, nullptr);
-        ASSERT_NO_FATAL_FAILURE(apply(Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(chairlift->Id.ToView()),
-                                                                                             chairlift->GetInteger("ResearchCost").value_or(0) }));
+        for (const std::string_view tech : { "kestrel.tech.t_bar", "kestrel.tech.chairlift" })
+        {
+            const auto* definition = GameModuleHost::GetActiveContent()->Database->Find(tech);
+            ASSERT_NE(definition, nullptr) << tech;
+            ASSERT_NO_FATAL_FAILURE(apply(Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId(tech), definition->GetInteger("ResearchCost").value_or(0) }));
+        }
         ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
         const u64 liftId = Construction::Find(*scene)->Records[0].Id;
         const auto built = LiftTool::FindBuilt(*scene, liftId);
