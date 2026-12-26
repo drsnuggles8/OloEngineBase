@@ -40,6 +40,8 @@ HOOD_FROM, HOOD_TO, HOOD_TURN = -37.5, 120.0, 121.0
 HOOD_OUTLINE = ((-37.5, 0.856), (-20.0, 0.705), (0.0, 0.638), (12.0, 0.636), (25.0, 0.637), (38.0, 0.618), (52.0, 0.580), (70.0, 0.527), (90.0, 0.505), (110.0, 0.526), (120.0, 0.548))
 RAIL_OUT = 0.165  # the grip's rollers: outside the rope
 RAIL_TOP = -0.022
+PLATE_OUT = 0.118  # its middle, outside the rope: whatever stands higher than 2 cm over the rope keeps 5.5 cm away from it, or it would hit the wheels that
+# press the rope down before a station (found on the gondola of 1986)
 PLATE = 0.095  # the friction plate the tyres press on: over the rope. The validator lets nothing of a hanging part stand more than 0.1 m over its pivot
 
 TOWER_ROPE = 12.0

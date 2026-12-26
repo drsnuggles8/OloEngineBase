@@ -26,6 +26,7 @@ A chair's way through a station is the four's, stretch by stretch ([table](../Fa
 | A chair every | 7.2 s for 3,000 guests an hour: 36 m apart on the rope, 7.2 m on the chain; the chain takes 19.6 s |
 | Seats | y = -3.08 under the rope, 0.47 m over the ground in the station; x = ±0.255, ±0.765, ±1.275; the hips about 0.22 m behind the rope |
 | Bar | turns about (y -2.29, z 0.36), 99 degrees; down it lies 0.40 m over the seat; it always comes **from above**; tested in six positions, it touches nothing |
+| Grip | nothing of it that stands more than 2 cm over the rope comes nearer to it than 5.5 cm, and the wheels that press the rope down before a station hang from their inner side: so it passes under them. Tested every 5 cm |
 | Number | the plate under the joint is **blank on purpose**: no two chairs may carry the same number. Its two faces are 0.17 m square, flat, at z = 0.038 and 0.062, middle at (0, -1.415) |
 | Past a tower | free hanging plumb and swinging 10 degrees away from the tower, tested every 5 cm; up to 2 degrees towards it, **not** 3: wind must not swing a chair further in while it passes the wheels |
 | Guests' pose | **needs one of its own.** The clip `Sit` was made for a chair without a closed back: in the middle third of it the guests' forearms go through this backrest (checked in nine frames, three guests), and their elbows reach 0.41 m to each side, into the neighbours. Hands belong in the lap or on the bar |

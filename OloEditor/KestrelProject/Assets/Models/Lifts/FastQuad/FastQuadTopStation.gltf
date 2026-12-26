@@ -125,14 +125,14 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 5398,
+   "count": 5026,
    "max": [
     6.880000114440918,
     4.264999866485596,
     4.869999885559082
    ],
    "min": [
-    -2.5349950790405273,
+    -2.4749999046325684,
     -2.0999999046325684,
     -17.441999435424805
    ],
@@ -141,19 +141,19 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 5398,
+   "count": 5026,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 5398,
+   "count": 5026,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 12162,
+   "count": 11394,
    "type": "SCALAR"
   },
   {
@@ -228,80 +228,80 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 64776,
+   "byteLength": 60312,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 64776,
-   "byteOffset": 64776,
+   "byteLength": 60312,
+   "byteOffset": 60312,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 43184,
-   "byteOffset": 129552,
+   "byteLength": 40208,
+   "byteOffset": 120624,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 24324,
-   "byteOffset": 172736,
+   "byteLength": 22788,
+   "byteOffset": 160832,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 482484,
-   "byteOffset": 197060,
+   "byteOffset": 183620,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 482484,
-   "byteOffset": 679544,
+   "byteOffset": 666104,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 321656,
-   "byteOffset": 1162028,
+   "byteOffset": 1148588,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 179160,
-   "byteOffset": 1483684,
+   "byteOffset": 1470244,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 288,
-   "byteOffset": 1662844,
+   "byteOffset": 1649404,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 288,
-   "byteOffset": 1663132,
+   "byteOffset": 1649692,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 192,
-   "byteOffset": 1663420,
+   "byteOffset": 1649980,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 72,
-   "byteOffset": 1663612,
+   "byteOffset": 1650172,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1663684,
+   "byteLength": 1650244,
    "uri": "FastQuadTopStation.bin"
   }
  ],

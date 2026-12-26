@@ -451,14 +451,14 @@ def tapered_mast(b: Builder, wide: float, narrow: float, foot: float, top: float
                         b.plate([(x - 0.085, y1 - 0.13, h1 + 0.002), (x + 0.085, y1 - 0.13, h1 + 0.002), (x + 0.085, y1 + 0.06, h1 + 0.002), (x - 0.085, y1 + 0.06, h1 + 0.002)], (0, 0, 1), 0.008, material)
 
 
-def link(b: Builder, x: float, a: tuple[float, float], c: tuple[float, float], pivot: tuple[float, float], gap: float, material: str = GREEN):
-    """`rocker` between two pins at different heights: each point is (z, y), a before c along the line."""
-    for side in (-1, 1):
+def link(b: Builder, x: float, a: tuple[float, float], c: tuple[float, float], pivot: tuple[float, float], gap: float, material: str = GREEN, sides=(-1, 1)):
+    """`rocker` between two pins at different heights: each point is (z, y), a before c along the line. `sides`: on which sides of the wheels it has a plate."""
+    for side in sides:
         px = x + side * gap
         outline = [(a[1] - 0.045, a[0] - 0.03), (a[1] - 0.045, a[0] + 0.045), (pivot[1] - 0.055, pivot[0] - 0.06), (pivot[1] - 0.055, pivot[0] + 0.06), (c[1] - 0.045, c[0] - 0.045), (c[1] - 0.045, c[0] + 0.03),
                    (c[1] + 0.045, c[0] + 0.05), (max(a[1], c[1], pivot[1]) + 0.05, pivot[0]), (a[1] + 0.045, a[0] - 0.05)]
         b.plate([(px, y, z) for y, z in outline], (side, 0, 0), 0.010, material)
-    b.tube((x - gap - 0.022, pivot[1], pivot[0]), (x + gap + 0.022, pivot[1], pivot[0]), 0.024, ZINC, sides=8)
+    b.tube((x + min(sides[0] * (gap + 0.022), 0.0), pivot[1], pivot[0]), (x + max(sides[-1] * (gap + 0.022), 0.0), pivot[1], pivot[0]), 0.024, ZINC, sides=8)
 
 
 def rope_catcher(b: Builder, x: float, rope_y: float, axle: float, mid: float, out: float, reach: float, half: float, drop: float = 0.075):
@@ -484,13 +484,14 @@ def six_sheave_train(b: Builder, x: float, rope_y: float, pin_y: float, pitch: f
     link(b, x, (-1.5 * pitch, half), (1.5 * pitch, half), (0.0, pin_y), 0.104, material)
 
 
-def two_sheave_train(b: Builder, x: float, rope_y: float, pin_y: float, pitch: float = 0.46, radius: float = 0.19, material: str = GREEN):
-    """Two sheaves on one rocker: a T-bar's rope is light and its towers stand close."""
+def two_sheave_train(b: Builder, x: float, rope_y: float, pin_y: float, pitch: float = 0.46, radius: float = 0.19, material: str = GREEN, inner: bool = False):
+    """Two sheaves on one rocker: a T-bar's rope is light and its towers stand close. `inner`: nothing of it stands outside the wheels, neither plate nor catcher."""
     axle = rope_y - radius
     for k in (-0.5, 0.5):
         sheave(b, (x, axle, k * pitch), radius)
-    link(b, x, (-pitch / 2, axle), (pitch / 2, axle), (0.0, pin_y), 0.060, material)
-    rope_catcher(b, x, rope_y, axle, 0.0, math.copysign(1, x), 0.125, pitch)
+    link(b, x, (-pitch / 2, axle), (pitch / 2, axle), (0.0, pin_y), 0.060, material, (-math.copysign(1, x),) if inner else (-1, 1))
+    if not inner:
+        rope_catcher(b, x, rope_y, axle, 0.0, math.copysign(1, x), 0.125, pitch)
 
 
 def tower_head(b: Builder, half: float, gauge: float, rope_y: float, pin_y: float, train, depth: float, drop: float, shoulder: float, line_x: float, material: str = GREEN):

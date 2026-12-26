@@ -79,7 +79,7 @@ def frame(b: Builder):
     for yaw in (0, 180):
         with b.push((0, top - 0.195, 0.050), yaw):
             b.picture(-0.085, -0.085, 0.170, 0.170, 0.012, 0.010, "TrimModern:chairNumber", GALV, margin=0.005, chamfer=0.002)
-    b.box((0, top - 0.082, 0.050), (0.05, 0.060, 0.012), GALV)
+    b.box((0, top - 0.079, 0.050), (0.05, 0.053, 0.012), GALV)
 
 
 def bar(b: Builder, up: float = 0.0):

@@ -505,7 +505,7 @@ def machine_house(b: Builder, rng, z0: float, z1: float, snow: float = 0.0, wide
             for z in eyes:
                 with kit.Wall(b, (sx * half, 0, z), 90 * sx, 0.0):
                     kit.glazing(b, -r, cy - r, r, cy + r, -0.012, "glassDark", 1, 1, backing=True)
-                    b.lathe((0, cy, 0), (0, 0, 1), [(0.392, 0.004), (0.392, 0.036), (0.352, 0.058), (0.278, 0.062), (0.262, 0.052), (0.262, -0.024)], WHITE_SHEET, segments=28)
+                    b.lathe((0, cy, 0), (0, 0, 1), [(0.392, 0.004), (0.392, 0.036), (0.352, 0.058), (0.278, 0.062), (0.262, 0.052), (0.262, 0.004)], WHITE_SHEET, segments=28)
                     for k in range(8):
                         a = math.tau * (k + 0.5) / 8
                         b.tube((0.318 * math.cos(a), cy + 0.318 * math.sin(a), 0.055), (0.318 * math.cos(a), cy + 0.318 * math.sin(a), 0.067), 0.011, ZINC, sides=6)
@@ -524,7 +524,7 @@ def machine_house(b: Builder, rng, z0: float, z1: float, snow: float = 0.0, wide
     with kit.Wall(b, (half, 0, z0), 180, long):  # the way in: a door with a round-cornered light, a landing, a ladder up to it
         b.box((1.10, y0 + 0.79, 0.030), (0.82, 1.38, 0.060), GREEN, bevel=0.014)
         b.box((1.10, y0 + 1.14, 0.062), (0.44, 0.34, 0.012), ZINC, bevel=0.005)
-        kit.glazing(b, 0.91, y0 + 1.00, 1.29, y0 + 1.28, 0.0790, "glassDark", 1, 1)
+        kit.glazing(b, 0.91, y0 + 1.00, 1.29, y0 + 1.28, 0.0890, "glassDark", 1, 1)
         b.tube((0.80, y0 + 0.80, 0.06), (0.80, y0 + 0.80, 0.12), 0.011, ZINC, sides=8)
         b.tube((0.79, y0 + 0.80, 0.115), (0.91, y0 + 0.80, 0.115), 0.010, ZINC, sides=8)
         b.box((1.10, y0 + 0.030, 0.42), (1.10, 0.040, 0.74), ZINC, bevel=0.006)

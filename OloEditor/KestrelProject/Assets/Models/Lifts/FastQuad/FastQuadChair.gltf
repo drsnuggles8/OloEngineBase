@@ -66,10 +66,10 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 4372,
+   "count": 4468,
    "max": [
     1.1124000549316406,
-    0.0949999988079071,
+    0.09600000083446503,
     0.4727588891983032
    ],
    "min": [
@@ -82,51 +82,51 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 4372,
+   "count": 4468,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 4372,
+   "count": 4468,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 12456,
+   "count": 12588,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 52464,
+   "byteLength": 53616,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 52464,
-   "byteOffset": 52464,
+   "byteLength": 53616,
+   "byteOffset": 53616,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 34976,
-   "byteOffset": 104928,
+   "byteLength": 35744,
+   "byteOffset": 107232,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 24912,
-   "byteOffset": 139904,
+   "byteLength": 25176,
+   "byteOffset": 142976,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 164816,
+   "byteLength": 168152,
    "uri": "FastQuadChair.bin"
   }
  ],

@@ -3,7 +3,7 @@ AssetSpec:
   Parts:
     - Mesh: FastQuadChair.gltf
       Kind: LargeCarrier
-      Size: [2.22, 3.5, 0.89]
+      Size: [2.22, 3.51, 0.89]
       CloseUps:
         - [-2.4, -1.6, -3.4, 0, -1.9, 0, 46]
         - [2.6, -1.2, 3.0, 0, -1.7, 0.1, 44]
@@ -37,7 +37,7 @@ AssetSpec:
           Only with the bar up.
     - Mesh: FastQuadHoodChair.gltf
       Kind: LargeCarrier
-      Size: [2.28, 3.5, 0.98]
+      Size: [2.28, 3.51, 0.98]
       CloseUps:
         - [-2.4, -1.6, -3.4, 0, -1.9, 0, 46]
         - [2.6, -1.2, 3.0, 0, -1.7, 0.1, 44]

@@ -299,13 +299,14 @@ def snow_shovel(b: Builder, foot, head):
 PIN_OFF = 0.36  # from the rope to the pin of a guide train
 
 
-def guide_train(b: Builder, x: float, rope: float, z: float, above: bool):
-    """Two small wheels on one rocker, on the rope's back (`above`) or under it: they bend the rope so that it runs level into the big wheel."""
+def guide_train(b: Builder, x: float, rope: float, z: float, above: bool, inner: bool = False):
+    """Two small wheels on one rocker, on the rope's back (`above`) or under it: they bend the rope so that it runs level into the big wheel.
+    `inner`: hung from the inner side only, so that a grip that lets go, with its plate and rollers over the rope outside, passes under wheels that press it down."""
     if above:  # the same train as on a tower, turned over
         b.push_axes((0, 2 * rope, z), (1, 0, 0), (0, -1, 0))
     else:
         b.push((0, 0, z))
-    lift.two_sheave_train(b, x, rope, rope - PIN_OFF)
+    lift.two_sheave_train(b, x, rope, rope - PIN_OFF, inner=inner)
     b.pop()
 
 

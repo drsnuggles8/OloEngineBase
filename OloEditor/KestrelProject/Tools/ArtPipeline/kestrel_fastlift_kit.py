@@ -55,14 +55,15 @@ def turned(point, pivot, degrees: float):
 
 def grip(b: Builder):
     """The grip that lets go: jaws on the rope, two rollers for the station's rail, a flat plate on top for the tyres, a lever with its own roller."""
-    b.box((-0.095, 0.010, 0), (0.110, 0.110, 0.26), CAST, bevel=0.016)
+    b.box((-0.080, -0.018, 0), (0.080, 0.066, 0.26), CAST, bevel=0.014)
+    b.box((-0.110, 0.035, 0), (0.090, 0.070, 0.26), CAST, bevel=0.014)
     b.box((-0.008, -0.012, 0), (0.060, 0.074, 0.20), CAST, bevel=0.014)
     for sz in (-1, 1):  # tongues, so that the wheels of a tower run up on the grip without a knock
         b.beam((0, 0.0, sz * 0.09), (0, 0.004, sz * 0.20), 0.056, 0.044, CAST, bevel=0.011)
-    b.box((-0.060, q.PLATE - 0.007, 0), (0.115, 0.014, 0.50), GALV, bevel=0.003)
+    b.box((-q.PLATE_OUT, q.PLATE - 0.007, 0), (0.115, 0.014, 0.50), GALV, bevel=0.003)
     for sz in (-1, 1):
-        b.beam((-0.060, q.PLATE - 0.007, sz * 0.245), (-0.060, q.PLATE - 0.035, sz * 0.330), 0.014, 0.115, GALV, up=(0, 1, 0))
-        b.box((-0.075, 0.070, sz * 0.085), (0.026, 0.040, 0.034), CAST)
+        b.beam((-q.PLATE_OUT, q.PLATE - 0.007, sz * 0.245), (-q.PLATE_OUT, q.PLATE - 0.035, sz * 0.330), 0.014, 0.115, GALV, up=(0, 1, 0))
+        b.box((-q.PLATE_OUT, 0.076, sz * 0.085), (0.026, 0.040, 0.034), CAST)
     y = q.RAIL_TOP + 0.055
     for z in (-0.155, 0.155):
         b.tube((-0.100, y, z), (-q.RAIL_OUT - 0.030, y, z), 0.013, GALV, sides=8)
@@ -504,7 +505,7 @@ def tyres(b: Builder):
     y, r = ROPE + q.PLATE + 0.213, 0.215
     count = round((q.TYRES_TO - q.SLOW_TO) / q.PITCH)
     for sx in (-1, 1):
-        x = sx * (q.HALF + 0.060)
+        x = sx * (q.HALF + q.PLATE_OUT)
         inner = sx * (q.HALF - 0.170)
         b.section((inner, y, q.SLOW_TO - 0.1), (inner, y, q.TYRES_TO + 0.1), lift.channel(0.16, 0.060, 0.008, flip=sx > 0), GALV)
         for k in range(count):
@@ -594,7 +595,7 @@ def guides(b: Builder, above: bool):
     for sx in (-1, 1):
         b.box((sx * 0.55, (beam - 0.17 + arm) / 2, z), (0.15, beam - 0.17 - arm + 0.10, 0.15), GALV, bevel=0.006)
         b.beam((sx * 0.62, max(arm, beam - 0.25), z), (sx * (q.HALF - 0.85), arm + (0.02 if above else 0.06), z), 0.09, 0.07, GALV)
-        st.guide_train(b, sx * q.HALF, ROPE, z, above)
+        st.guide_train(b, sx * q.HALF, ROPE, z, above, inner=True)
 
 
 def booth(b: Builder, x: float, z: float, facing: float, rng: random.Random, snow: float = 0.0):
