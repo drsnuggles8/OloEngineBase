@@ -165,6 +165,32 @@ namespace OloEngine::Tests
         EXPECT_NEAR(scene.GetWindField().Time, m_Now, 1e-4f);
     }
 
+    // A picture is taken from a camera of its own (#2183). The turbulence round the flakes
+    // it shows is centred there, not on the game's camera, and the instant is still one.
+    TEST_F(WindFrameOrderTest, APicturesOwnCameraHasTheWindAroundIt)
+    {
+        auto& scene = GetScene();
+        scene.GetWindSettings().Enabled = true;
+        const auto centre = []
+        {
+            const auto published = WindSystem::GetGPUData();
+            return glm::vec3(published.GridMinAndSize) + 0.5f * published.GridMinAndSize.w;
+        };
+        Frame();
+        const glm::vec3 game = scene.GetPrimaryCameraEntity().GetComponent<TransformComponent>().Translation;
+        EXPECT_LT(glm::distance(centre(), game), 1e-3f);
+        ScenePresentationOverride picture;
+        picture.Position = { 400.0f, 60.0f, -250.0f };
+        ASSERT_TRUE(scene.SetPresentationOverride(picture));
+        const auto steps = Renderer3D::GetSceneAdvanceCounters().SceneClockSteps;
+        Frame();
+        EXPECT_LT(glm::distance(centre(), picture.Position), 1e-3f);
+        EXPECT_EQ(Renderer3D::GetSceneAdvanceCounters().SceneClockSteps, steps + 1);
+        ASSERT_TRUE(scene.SetPresentationOverride(std::nullopt));
+        Frame();
+        EXPECT_LT(glm::distance(centre(), game), 1e-3f);
+    }
+
     // Foliage places its previous position by the previous eye. A reset of the
     // motion history has to forget that eye with the camera matrices.
     TEST_F(WindFrameOrderTest, AMotionHistoryResetForgetsThePreviousEye)

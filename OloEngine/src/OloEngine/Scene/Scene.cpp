@@ -4480,8 +4480,8 @@ namespace OloEngine
 
         // After the origin rebase in there, before the first tick.
         UpdateStreaming();
-        if (GetPrimaryCameraEntity())
-            BeginDisplayedFrame(PrimaryCameraPosition());
+        if (const auto eye = DisplayedEye())
+            BeginDisplayedFrame(*eye);
 
         // Advance the gameplay simulation by exactly `ts`. This single-step
         // contract is relied on by the Functional-test harness, the headless
@@ -4559,8 +4559,8 @@ namespace OloEngine
 
         // After the origin rebase in there, before the first tick.
         UpdateStreaming();
-        if (GetPrimaryCameraEntity())
-            BeginDisplayedFrame(PrimaryCameraPosition());
+        if (const auto eye = DisplayedEye())
+            BeginDisplayedFrame(*eye);
 
         // Sanitize the incoming frame delta before it ever reaches the
         // accumulator. A non-finite (NaN/Inf) or negative value must not get in:
@@ -4746,6 +4746,15 @@ namespace OloEngine
     {
         const Entity camera = GetPrimaryCameraEntity();
         return camera ? glm::vec3(GetWorldTransform(static_cast<entt::entity>(camera))[3]) : glm::vec3(0.0f);
+    }
+
+    std::optional<glm::vec3> Scene::DisplayedEye() const
+    {
+        if (m_PresentationOverride && m_ViewportWidth > 0 && m_ViewportHeight > 0)
+            return glm::vec3(m_PresentationOverride->CameraTransform(*this)[3]);
+        if (!GetPrimaryCameraEntity())
+            return std::nullopt;
+        return PrimaryCameraPosition();
     }
 
     void Scene::BeginDisplayedFrame(const glm::vec3& eye)
