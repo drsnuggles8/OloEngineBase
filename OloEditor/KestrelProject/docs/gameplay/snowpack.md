@@ -153,7 +153,7 @@ enough snow closes by itself, says why, and opens again by itself. `KestrelRunSn
 - **Closes at any hour** below 3 cm, so guests never ski on grass.
 - **The player's own open or closed state does not change.** Routes, demand and guests treat the run as closed
   (`Snow::IsRunClosedForSnow` in `PisteNetwork::MakeAvailabilitySnapshot`), and grooming and snow guns go on working on it.
-- **The estimate** on the run's panel ("Usually opens in about 3 weeks") comes from the region's average weather at the
+- **The estimate** on the run's panel ("Usually opens in about 20 days") comes from the region's average weather at the
   thinnest cell's altitude. It draws from no random stream and does not know the coming weather.
 
 A scene without a snow field, such as a flat fixture, has no such closures. The view publishes `Cover`, `SnowMm`,
@@ -163,7 +163,8 @@ A scene without a snow field, such as a flat fixture, has no such closures. The 
 
 The simulated depth is the only source of snow in the picture (#2165). Ground materials carry no
 white, the procedural height-and-slope cover and the camera's accumulation clipmap stay off in the start
-scene, and a zero depth means zero snow weight. Never combine another mask with the simulated cover by
+scene, and a zero depth means zero snow weight, except
+where snow [passes over from the next tile](../experience/winter-look.md#between-the-tiles). Never combine another mask with the simulated cover by
 its maximum. How a column becomes a look: [Winter look](../experience/winter-look.md). The two inspection maps
 are independent of it.
 

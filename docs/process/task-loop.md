@@ -33,7 +33,7 @@ every few minutes, and that starts the next session when its event happens.
 | stage | starts from | model | ends when (its goal's exit condition) |
 |---|---|---|---|
 | **A** implement + verify | `HANDOVER.md` | HANDOVER's bold model line | committed, not pushed; build and suite green; every matrix cell run or owed with a fact; `STATE.md` written |
-| **B** review | `HANDOVER.md`, `STATE.md`, the branch diff | **another provider than A** (Claude work → agy, else Codex; Codex or agy work → Claude; the engine foundation work → Codex by hand, `fleet.py launch <slug> --stage B --provider codex`), read-only; when every other one is over its line or not installed, a **fresh session on A's provider** (owner, 2026-12-18), never the implementer's | its answer, the findings file, is in `FINDINGS.md`; a same-provider review opens it with the line that says so (fleet.py adds the line when the reviewer left it out, and holds the review back from FINDINGS.md and C until it can) |
+| **B** review | `HANDOVER.md`, `STATE.md`, the branch diff | **another provider than A** (Claude work → agy; Codex or agy work → Claude; Codex reviews nothing until the owner renews its subscription, 2026-12-25; the engine foundation work → Codex by hand, `fleet.py launch <slug> --stage B --provider codex`), read-only; when every other one is over its line or not installed, a **fresh session on A's provider** (owner, 2026-12-18), never the implementer's | its answer, the findings file, is in `FINDINGS.md`; a same-provider review opens it with the line that says so (fleet.py adds the line when the reviewer left it out, and holds the review back from FINDINGS.md and C until it can) |
 | **C** fix + open the PR | `STATE.md`, `FINDINGS.md` | a **fresh** session, never a resumed A; A's provider and model | findings fixed or dismissed, the touched tests green, the fix diff reviewed before the push (5c), pushed, PR open with the full body |
 | **D** one event | `STATE.md` + the event in its goal | short; the provider `STATE.md`'s `provider:` names, else the last hand `launch --provider` of A, C or D, else A's; A's while the named one is over its quota line or not installed | Handle the event and review any fix diff yourself and with another model (5c). For a GPU round before the PR exists, commit without pushing. Otherwise push fixes once and keep the PR body current. |
 
@@ -398,6 +398,10 @@ table says so above itself.
 
 CPU or contract tests are not sufficient for a visual change. Capture from several angles and **look
 at the images**: an assertion that passes on an empty frame is the normal failure here.
+
+**A new look goes to the owner before the full tests.** As soon as the change can be seen, take a first
+picture or short film, save it where the owner looks at pictures, and tell the orchestrator or the owner.
+Go on working, but run the long suites and the full matrix after that first look: a rejected look makes them worthless.
 
 The `run-oloengine` skill's `attach` action starts the editor with the MCP server; `olo_screenshot`,
 `olo_camera_*`, `olo_render_capture_target` and `olo_shader_errors` inspect the real frame. Write
@@ -857,7 +861,7 @@ C, every D, and a whole-loop session answering CodeRabbit) reviews only its own 
    `<dir>/<name>.goal.txt` and run `fleet.py fix-reviewer --author <provider> [--model <agy model>]
    --prompt <file>` in the worktree (`--model` is required with `--author agy`: agy runs both
    Claude and Gemini). It picks another family (an Opus fix, Claude Code or agy's
-   Opus pool, goes to agy's Neon, else to Codex; a Codex or Gemini fix to Claude, which runs with read
+   Opus pool, goes to agy's Neon; a Codex or Gemini fix to Claude, which runs with read
    tools only), never a pool at or over its quota line (owner, 2026-12-19) or whose meter has no
    reading (one with neither window read counts as none: an empty Codex meter once passed as
    under its line while Codex stood at 100 %), and with every one
@@ -981,7 +985,9 @@ Do **not** submit a formal approval (`gh pr review --approve`): it can satisfy b
 2. **Capture any reusable lesson, repo first.** Repo lessons belong in the PR (Phase 4); if one
    only surfaces now, it goes back through commit, push and the exit gate. A non-obvious engine gotcha goes to
    `docs/agent-rules/`: a failure story as its own postmortem file, an incremental fact appended to
-   the relevant `notes-*.md`. Link a new file from both parts of
+   the relevant `notes-*.md`. A fix for an owner's playtest finding says in its PR body
+   [what should have caught it](../../OloEditor/KestrelProject/docs/validation/player-stories.md#after-every-playtest):
+   a test, a player story, or only a person. Link a new file from both parts of
    [agent-rules/README.md](../agent-rules/README.md) (subsystem index and failure-mode table). Rule
    first, story second, under about 10 KB. `CLAUDE.md` gets nothing.
 

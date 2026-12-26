@@ -143,6 +143,20 @@ namespace OloEngine
         void SetDirection(const glm::vec3& forward) const;
         void SetVelocity(const glm::vec3& velocity) const;
 
+        /// Plays the source around the listener instead of at a point in the world: a bed.
+        /// `direction` is in listener space (+X right, +Y up, -Z ahead). `focus` runs from
+        /// 0, the same level from every speaker, to 1, a point in that direction. Once a
+        /// change has settled the summed power is the same for every direction and focus, on any
+        /// speaker layout; a jump from side to side dips a little on the way. Distance no longer
+        /// attenuates, nor does a listener's cone: the caller's volume is the level.
+        void SetListenerRelative(const glm::vec3& direction, f32 focus) const;
+
+        /// False when the clip failed to load; such a source never makes a sound.
+        [[nodiscard]] bool IsLoaded() const
+        {
+            return m_SoundInitialized;
+        }
+
         // DSP controls
         void SetLowPassCutoff(f32 normalizedCutoff);
         void SetHighPassCutoff(f32 normalizedCutoff);
@@ -188,6 +202,8 @@ namespace OloEngine
         /// Last position pushed through SetPosition — the spatial input the score needs.
         /// miniaudio has no getter that survives a stopped/virtual voice, so mirror it.
         mutable glm::vec3 m_Position{ 0.0f };
+        /// Set by SetListenerRelative: a bed has no distance, so its score has none either.
+        mutable bool m_ListenerRelative = false;
         /// Last config applied via SetConfig, kept so a voice can be re-scored without the
         /// owning component (the budget outlives any single frame's component access).
         mutable AudioSourceConfig m_Config;
