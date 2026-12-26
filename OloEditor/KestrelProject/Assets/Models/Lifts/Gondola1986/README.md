@@ -41,7 +41,7 @@ A cabin's way through a station, in the station's own frame (at the top z and x 
 A cabin was sent through the station every 1.4 m with `touching.py` (`cabins(s)` in the stations' script): it touches nothing but the rail it rolls on.
 Past a tower it is free hanging plumb and swung 6 degrees inwards (`past_tower(z, swing)` in the cabin's script); at 11 degrees the arm meets the wheels' rockers, so the game must not swing it further than 6.
 
-**What moves and is still part of the model:** door leaves with their ski boxes, wheel, tyres, chain. The cabin has four materials (two sheets, glass, snow); the game draws carriers in batches of one, as the
+**What moves and is still part of the model:** door leaves with their ski boxes, wheel, tyres, chain. The cabin has six materials (two sheets, glass, and three plain colours without maps: red, white, seat cloth), seven under snow; the game draws carriers in batches of one, as the
 hooded chair of 1981 already asks it to change.
 
 ## Own design and what is reasoned
