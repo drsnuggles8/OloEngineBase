@@ -733,7 +733,7 @@ namespace Kestrel::Tests
 
     // ── The picture ─────────────────────────────────────────────────────────
 
-    // Two coaches full of people stand so far apart that the skis on their shoulders do not cross, nobody in the
+    // Two coaches full of people stand about in pairs, in threes and alone, and no skis on their shoulders cross; nobody in the
     // sign or the coaches' way, and nobody moves when others come and go. Twelve full coaches still find room.
     TEST(KestrelArrival, EverybodyAtTheStopHasRoomForTheSkis)
     {
@@ -761,23 +761,41 @@ namespace Kestrel::Tests
         const auto stand = [&]
         {
             ValleyVisuals::GiveSpots(world.Valley, &guests);
-            std::map<u64, glm::vec3> places;
+            std::map<u64, ValleyVisuals::Spot> places;
             for (const auto& guest : guests.Present)
             {
                 const auto figure = ValleyVisuals::Person(world.Valley, guest, static_cast<f64>(At(16, 10)), { .From = static_cast<f64>(guest.Since), .AtOnce = true, .Calendar = config });
                 if (figure)
-                    places.emplace(guest.Id, figure->At.Position);
+                    places.emplace(guest.Id, figure->At);
             }
             return places;
         };
-        const auto closest = [&](const std::map<u64, glm::vec3>& places)
+        // How near two of them stand, and how near anybody's skis come to another's: on the right shoulder, 1.2 m back and
+        // 0.7 m ahead (StandWithSkis). Sampled every 5 cm.
+        const auto closest = [&](const std::map<u64, ValleyVisuals::Spot>& places)
         {
-            f32 least = std::numeric_limits<f32>::max();
+            const auto along = [](const ValleyVisuals::Spot& spot)
+            {
+                std::vector<glm::vec2> points;
+                const glm::vec2 at(spot.Position.x, spot.Position.z), ahead(std::sin(spot.Yaw), std::cos(spot.Yaw)), right(-ahead.y, ahead.x);
+                for (f32 z = -1.2f; z <= 0.71f; z += 0.05f)
+                    points.push_back(at + 0.22f * right + z * ahead);
+                return points;
+            };
+            std::pair least{ std::numeric_limits<f32>::max(), std::numeric_limits<f32>::max() };
             for (auto a = places.begin(); a != places.end(); ++a)
             {
-                EXPECT_GT(glm::distance(glm::vec2(a->second.x, a->second.z), glm::vec2(world.Valley.Circle.x, world.Valley.Circle.z)), 14.0f);
+                EXPECT_GT(glm::distance(glm::vec2(a->second.Position.x, a->second.Position.z), glm::vec2(world.Valley.Circle.x, world.Valley.Circle.z)), 14.0f);
                 for (auto b = std::next(a); b != places.end(); ++b)
-                    least = std::min(least, glm::distance(a->second, b->second));
+                {
+                    const f32 away = glm::distance(a->second.Position, b->second.Position);
+                    least.first = std::min(least.first, away);
+                    if (away > 3.5f)
+                        continue;
+                    for (const glm::vec2 one : along(a->second))
+                        for (const glm::vec2 other : along(b->second))
+                            least.second = std::min(least.second, glm::distance(one, other));
+                }
             }
             return least;
         };
@@ -785,24 +803,55 @@ namespace Kestrel::Tests
         come(5'003, 29, 251);
         const auto first = stand();
         ASSERT_EQ(first.size(), 58u);
-        EXPECT_GT(closest(first), 1.95f);
+        EXPECT_GT(closest(first).first, 1.5f);
+        EXPECT_GT(closest(first).second, 0.35f) << "no skis cross";
+        // They stand as people do who wait: some turned to each other, the others mostly to the coach, no rows.
+        u32 talk = 0, look = 0, alone = 0;
+        std::vector<f32> nearest;
+        for (const auto& [id, spot] : first)
+        {
+            f32 least = std::numeric_limits<f32>::max();
+            bool faced = false;
+            for (const auto& [other, there] : first)
+            {
+                if (other == id)
+                    continue;
+                const glm::vec3 to = there.Position - spot.Position;
+                least = std::min(least, glm::length(to));
+                faced |= glm::length(to) < 1.8f && std::cos(std::atan2(to.x, to.z) - spot.Yaw) > 0.8f;
+            }
+            nearest.push_back(least);
+            talk += faced ? 1 : 0;
+            if (faced)
+                continue;
+            ++alone;
+            const glm::vec3 to = world.Valley.Circle - spot.Position;
+            look += std::cos(std::atan2(to.x, to.z) - spot.Yaw) > 0.3f ? 1 : 0;
+        }
+        EXPECT_GE(talk, 12u) << "pairs and threes";
+        EXPECT_GE(alone, 12u);
+        EXPECT_GT(2 * look, alone) << "most of the others look to the coach";
+        std::ranges::sort(nearest);
+        EXPECT_GT(nearest[nearest.size() * 9 / 10] - nearest[nearest.size() / 10], 0.6f) << "not all as far apart";
 
         while (guests.Present.Num() > 40)
             guests.Present.RemoveAt(0);
         come(90'000, 30, 7);
         const auto then = stand();
         ASSERT_EQ(then.size(), 70u);
-        EXPECT_GT(closest(then), 1.95f);
+        EXPECT_GT(closest(then).first, 1.5f);
+        EXPECT_GT(closest(then).second, 0.35f);
         for (const auto& [id, place] : then)
         {
             if (const auto before = first.find(id); before != first.end())
-                EXPECT_LT(glm::distance(before->second, place), 0.001f);
+                EXPECT_LT(glm::distance(before->second.Position, place.Position), 0.001f);
         }
 
         come(200'000, 278, 3);
         const auto many = stand();
         ASSERT_EQ(many.size(), 348u);
-        EXPECT_GT(closest(many), 0.8f);
+        EXPECT_GT(closest(many).first, 0.85f);
+        EXPECT_GT(closest(many).second, 0.05f);
 
         // Who left with a coach, or is still on the road in one, has none; the records stay for the day.
         for (i32 i = 0; i < guests.Present.Num(); ++i)

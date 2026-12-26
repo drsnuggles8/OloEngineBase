@@ -114,7 +114,14 @@ namespace Kestrel::ValleyVisuals
             f32 Steps = 0.0f;            // metres from the wall to the foot of its steps
         };
         OloEngine::TArray<Entrance> Doors;
-        OloEngine::TArray<glm::vec3> Spots; // where people can stand there; the first WideSpots with room for skis
+        // A place to stand there: alone, or with one or two others who turn to each other (the same Group).
+        struct Standing
+        {
+            glm::vec3 At{ 0.0f };
+            f32 Yaw = 0.0f;
+            i32 Group = 0;
+        };
+        OloEngine::TArray<Standing> Spots; // where people can stand there; the first WideSpots with room for skis
         i32 WideSpots = 0;
         std::map<u64, i32> StandsOn; // who has which of them (GiveSpots)
         std::vector<u64> Here;       // its scratch
