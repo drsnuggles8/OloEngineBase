@@ -115,13 +115,13 @@
    "count": 830,
    "max": [
     0.10750000178813934,
-    0.35199999809265137,
-    0.35199999809265137
+    0.37700000405311584,
+    0.37700000405311584
    ],
    "min": [
     -0.10750000178813934,
-    -0.35199999809265137,
-    -0.35199999809265137
+    -0.37700000405311584,
+    -0.37700000405311584
    ],
    "type": "VEC3"
   },
@@ -146,29 +146,29 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 713,
+   "count": 699,
    "max": [
     0.08815000206232071,
-    0.24699999392032623,
-    0.24699999392032623
+    0.26499998569488525,
+    0.26499998569488525
    ],
    "min": [
     -0.032249998301267624,
-    -0.24699999392032623,
-    -0.24699999392032623
+    -0.26499998569488525,
+    -0.26499998569488525
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 713,
+   "count": 699,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 713,
+   "count": 699,
    "type": "VEC2"
   },
   {
@@ -239,56 +239,56 @@
   },
   {
    "buffer": 0,
-   "byteLength": 8556,
+   "byteLength": 8388,
    "byteOffset": 33592,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 8556,
-   "byteOffset": 42148,
+   "byteLength": 8388,
+   "byteOffset": 41980,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5704,
-   "byteOffset": 50704,
+   "byteLength": 5592,
+   "byteOffset": 50368,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 4920,
-   "byteOffset": 56408,
+   "byteOffset": 55960,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 744,
-   "byteOffset": 61328,
+   "byteOffset": 60880,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 744,
-   "byteOffset": 62072,
+   "byteOffset": 61624,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 496,
-   "byteOffset": 62816,
+   "byteOffset": 62368,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 360,
-   "byteOffset": 63312,
+   "byteOffset": 62864,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 63672,
+   "byteLength": 63224,
    "uri": "TallTourerWheel.bin"
   }
  ],

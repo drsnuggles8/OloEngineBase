@@ -154,15 +154,19 @@ def road_film(rng, height: int, width: int) -> tuple[np.ndarray, np.ndarray, np.
     return np.clip(dust, 0, 1), salt, drops
 
 
-def painted_body(colour, film, rng, height: int, width: int) -> Surface:
-    """Two coats of enamel, waxed once a year: colour, and the road's film on its lower part."""
+def painted_body(colour, film, rng, height: int, width: int, salted: bool = False) -> Surface:
+    """Two coats of enamel, waxed once a year: colour, and the road's film on its lower part. `salted`: a road strewn with salt, as since about 1965, dries pale grey;
+    a grey as dark as the grit of the 1950s looks like rust on an orange car. Only the colour differs, so all paints still share their relief."""
     clean = round(height * CLEAN_ROW / 600)
     dust, salt, drops = (np.concatenate([np.zeros((clean, width), np.float32), f]) for f in film)
     s = blank(height, width, colour, 0.065)
     s.color *= (0.985 + 0.03 * noise(height, width, 4, rng, 3))[..., None]
     # The film is thin: on a pale car it darkens a little, on a dark one it greys a lot.
     thin = 0.80 - 0.30 * float(np.dot(colour, (0.2126, 0.7152, 0.0722)))
-    for mask, tone, strength in ((dust, (0.500, 0.498, 0.490), thin), (drops, (0.520, 0.515, 0.505), 0.28 * thin), (salt, (0.700, 0.705, 0.705), 0.34)):
+    dry = (dust, (0.735, 0.745, 0.760), min(0.92, thin + 0.24)) if salted else (dust, (0.500, 0.498, 0.490), thin)
+    if salted:  # it covers where the wheels throw it and hardly tints the rest: half a film of grey over orange is brown
+        dry = (dust**1.7, *dry[1:])
+    for mask, tone, strength in (dry, (drops, (0.520, 0.515, 0.505), 0.28 * thin), (salt, (0.700, 0.705, 0.705), 0.34)):
         k = (mask * strength)[..., None]
         s.color = s.color * (1 - k) + np.asarray(tone, np.float32) * k
     cover = np.clip(dust * 0.95 + 0.6 * drops + 0.7 * salt, 0, 1)
@@ -215,7 +219,7 @@ def paint_map(name: str) -> Surface:
     k = 2  # painted at twice the size
     rows = 600 * k
     film = road_film(rng, rows - round(rows * CLEAN_ROW / 600), SHEET * k)
-    out.paste(painted_body(body, film, rng, rows, SHEET * k).resized(600, SHEET), 0)
+    out.paste(painted_body(body, film, rng, rows, SHEET * k, name in MODERN).resized(600, SHEET), 0)
     zero = tuple(np.zeros((96 * k - round(96 * k * CLEAN_ROW / 600), SHEET * k), np.float32) for _ in range(3))
     out.paste(painted_body(second, zero, rng, 96 * k, SHEET * k).resized(96, SHEET), 600)
     out.paste(upholstery(seat, rng, 96 * k, SHEET * k).resized(96, SHEET), 696)
