@@ -25,6 +25,13 @@ namespace OloEngine
             return std::isfinite(v) ? std::clamp(v, lo, hi) : fallback;
         }
 
+        [[nodiscard("pure computation; discarding the result makes the call a no-op")]] glm::vec3 SanitizeDirection(const glm::vec3& v, const glm::vec3& fallback)
+        {
+            const bool finite = std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+            const f32 length = finite ? glm::length(v) : 0.0f;
+            return length > 1e-4f && std::isfinite(length) ? v / length : fallback;
+        }
+
         // ── CPU mirrors of the AtmosphereSky.glsl night-layer helpers ──
         // Keep BOTH sides in sync — the shader names each mirrored function.
         //
@@ -110,6 +117,26 @@ namespace OloEngine
             return star * intensity * 60.0f;
         }
 
+        [[nodiscard("pure computation; discarding the result makes the call a no-op")]] f32 Luma(const glm::vec3& c)
+        {
+            return glm::dot(c, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+        }
+
+        // A disc's brightness from its rim (0) to its centre (1), without a hard edge.
+        [[nodiscard("pure computation; discarding the result makes the call a no-op")]] f32 DiskShape(f32 cosAngle, f32 cosRadius)
+        {
+            return SmoothStepF(0.0f, 1.0f, (cosAngle - cosRadius) / std::max(1.0f - cosRadius, 1e-7f));
+        }
+
+        // The night sky without its lights: the horizon slightly brighter than the
+        // zenith (airglow); moonlight lifts the whole dome with its illuminated
+        // fraction. Mirrors nightGradient() in AtmosphereSky.glsl.
+        [[nodiscard("pure computation; discarding the result makes the call a no-op")]] glm::vec3 NightGradient(f32 up, const AtmosphereSkyUBO& ubo)
+        {
+            const glm::vec3 night = glm::mix(glm::vec3(0.035f, 0.045f, 0.085f), glm::vec3(0.010f, 0.013f, 0.026f), std::clamp(up, 0.0f, 1.0f));
+            return night * (1.0f + 1.5f * ubo.NightParams2.y * std::min(ubo.NightParams.z, 1.0f));
+        }
+
         // Mirrors nightLayer() in AtmosphereSky.glsl: base gradient + moon
         // glow + moon disk + stars, all scaled by the night brightness lane.
         [[nodiscard("pure computation; discarding the result makes the call a no-op")]] glm::vec3 NightLayer(const glm::vec3& dir, const AtmosphereSkyUBO& ubo)
@@ -119,30 +146,18 @@ namespace OloEngine
             const f32 moonIntensity = ubo.NightParams.z;
             const f32 nightBrightness = ubo.NightParams.w;
             const f32 starRotation = ubo.NightParams2.x;
-            const f32 moonIllum = ubo.NightParams2.y;
 
-            const f32 up = std::clamp(dir.y, 0.0f, 1.0f);
-            // Horizon slightly brighter than the zenith (airglow); moonlight
-            // lifts the whole dome with its illuminated fraction.
-            glm::vec3 night = glm::mix(glm::vec3(0.035f, 0.045f, 0.085f),
-                                       glm::vec3(0.010f, 0.013f, 0.026f), up);
-            night *= 1.0f + 1.5f * moonIllum * std::min(moonIntensity, 1.0f);
+            glm::vec3 night = NightGradient(dir.y, ubo);
 
             // Broad moon halo.
             const f32 cosGamma = std::clamp(glm::dot(dir, moonDir), -1.0f, 1.0f);
             night += glm::vec3(0.28f, 0.33f, 0.42f) *
                      (std::pow(std::max(cosGamma, 0.0f), 24.0f) * 0.6f * moonIntensity);
 
-            // Moon disk (uniform shading scaled by illumination — the
-            // crescent terminator is a future nicety, documented in the .h).
+            // Moon disk, evenly lit: ComputeUBO scales it by the illuminated fraction,
+            // a crescent's edge is not drawn.
             if (cosGamma > ubo.MoonDirection.w)
-            {
-                const f32 t = std::clamp((cosGamma - ubo.MoonDirection.w) /
-                                             std::max(1.0f - ubo.MoonDirection.w, 1e-6f),
-                                         0.0f, 1.0f);
-                night += glm::vec3(0.95f, 0.93f, 0.88f) *
-                         (4.0f * moonIntensity * (0.2f + 0.8f * moonIllum) * SmoothStepF(0.0f, 1.0f, t));
-            }
+                night += glm::vec3(0.95f, 0.93f, 0.88f) * (ubo.MeanLight.w * DiskShape(cosGamma, ubo.MoonDirection.w));
 
             // Stars fade near the horizon (atmospheric extinction).
             night += glm::vec3(0.9f, 0.95f, 1.0f) *
@@ -185,23 +200,94 @@ namespace OloEngine
         }
     } // namespace
 
-    AtmosphereSkyUBO AtmosphereSky::ComputeUBO(const AtmosphereSkyParameters& params)
+    f32 AtmosphereSky::DrawnDiskRadius(f32 radians, u32 resolution)
+    {
+        // A texel in the middle of a face covers 2 / resolution radians, the others less.
+        const f32 texel = 2.0f / static_cast<f32>(std::max(resolution, 1u));
+        return std::max(radians, 2.0f * texel);
+    }
+
+    f32 AtmosphereSky::DrawnDiskBrightness(f32 radians, u32 resolution)
+    {
+        const f32 texel = 2.0f / static_cast<f32>(std::max(resolution, 1u));
+        const f32 share = std::max(radians, 0.75f * texel) / DrawnDiskRadius(radians, resolution);
+        return share * share;
+    }
+
+    f32 AtmosphereSky::SunShare(const AtmosphereSkyParameters& params, f32 authoredStrength)
+    {
+        const f32 strength = SanitizeClamped(params.SunStrength, 0.0f, 10000.0f, 3.0f);
+        const f32 authored = SanitizeClamped(authoredStrength, 0.0f, 10000.0f, strength);
+        if (authored <= 0.0f)
+            return 0.0f;
+        const glm::vec3 sunDir = SanitizeDirection(params.SunDirection, glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::vec3 arrives = ClearAir::Sunlight(params.Air, std::asin(std::clamp(sunDir.y, -1.0f, 1.0f)));
+        // 0.8 of its light arrives from a high sun through clear air.
+        const f32 share = Luma(arrives) * (strength / authored) * (1.0f - SanitizeClamped(params.CloudCover, 0.0f, 1.0f, 0.0f)) / 0.8f;
+        return std::clamp(share, 0.0f, 1.0f);
+    }
+
+    AtmosphereSkyUBO AtmosphereSky::ComputeUBO(const AtmosphereSkyParameters& params, u32 resolution)
     {
         OLO_PROFILE_FUNCTION();
 
         AtmosphereSkyUBO ubo{};
-        ubo.Day = ProceduralSky::ComputeCoefficients(params.Day);
 
-        // Moon direction: normalize defensively; a zero/NaN vector points down
-        // (moon absent) rather than poisoning the bake.
-        glm::vec3 moonDir = params.MoonDirection;
-        const bool moonFinite = std::isfinite(moonDir.x) && std::isfinite(moonDir.y) &&
-                                std::isfinite(moonDir.z);
-        const f32 moonLen = moonFinite ? glm::length(moonDir) : 0.0f;
-        moonDir = (moonLen > 1e-4f) ? moonDir / moonLen : glm::vec3(0.0f, -1.0f, 0.0f);
+        // ── Day ──
+        const glm::vec3 sunDir = SanitizeDirection(params.SunDirection, glm::vec3(0.0f, 1.0f, 0.0f));
+        const f32 sunElevation = std::asin(std::clamp(sunDir.y, -1.0f, 1.0f));
+        const ClearAir::Air air = ClearAir::Sanitize(params.Air);
+        const f32 strength = SanitizeClamped(params.SunStrength, 0.0f, 10000.0f, 3.0f);
+        const f32 cover = SanitizeClamped(params.CloudCover, 0.0f, 1.0f, 0.0f);
+        const f32 wetness = SanitizeClamped(params.CloudWetness, 0.0f, 1.0f, 0.0f);
 
-        const f32 diskSize = SanitizeClamped(params.MoonDiskSize, 0.1f, 10.0f, 1.0f);
-        ubo.MoonDirection = glm::vec4(moonDir, std::cos(MoonNominalAngularRadius * diskSize));
+        const ClearAir::SkyTable table = ClearAir::MixSkyTable(air, sunElevation);
+        for (u32 i = 0; i < ClearAir::SkyTable::kTexels; ++i)
+        {
+            ubo.SkyAir[i] = table.Air[i] * strength;
+            ubo.SkyHaze[i] = table.Haze[i] * strength;
+            ubo.SkyEven[i] = table.Even[i] * strength;
+        }
+
+        const glm::vec3 sunlight = ClearAir::Sunlight(air, sunElevation) * strength;
+        const f32 sunRadius = NominalDiskRadius * SanitizeClamped(params.SunDiskSize, 0.1f, 10.0f, 1.0f);
+        ubo.SunDirection = glm::vec4(sunDir, std::cos(DrawnDiskRadius(sunRadius, resolution)));
+        // The real disc is ten thousand times as bright as the light it sends. Eight
+        // is enough to bloom and too little to count as a second sun in the ambient light;
+        // in a coarse picture it is spread over a wider disc.
+        const f32 diskLight = params.ShowSunDisk ? 8.0f * SanitizeClamped(params.SunDiskLight, 0.0f, 100.0f, 1.0f) * (1.0f - cover) *
+                                                       DrawnDiskBrightness(sunRadius, resolution)
+                                                 : 0.0f;
+        ubo.SunDisk = glm::vec4(sunlight * diskLight, table.Horizon);
+
+        // A closed cover takes the whole light of the sun and the sky and lets a
+        // third of it through, a quarter when it is full of water (Kasten and Czeplak
+        // 1980 measured that on the mean overcast day). It is three times as
+        // bright overhead as at the horizon: the CIE standard overcast sky, whose
+        // light on level ground is 7 pi / 9 of its radiance overhead. What the land throws
+        // back meets the cloud's underside, which returns three fifths of it from everywhere
+        // alike: over snow an overcast day is brighter, and nearly as bright at the horizon.
+        constexpr f32 kPi = glm::pi<f32>();
+        const f32 wetDarkens = 1.0f - 0.3f * wetness;
+        const glm::vec3 above = sunlight * std::max(sunDir.y, 0.0f) + table.LevelLight * strength;
+        const f32 through = 0.35f * wetDarkens;
+        const f32 bounce = air.GroundBrightness * 0.6f;
+        const f32 onGround = through / (1.0f - bounce);
+        const f32 fromAbove = through * 9.0f / (7.0f * kPi);
+        const f32 returned = onGround * bounce / kPi;
+        const glm::vec3 overhead = above * (fromAbove + returned);
+        const f32 horizonOverOverhead = (fromAbove / 3.0f + returned) / (fromAbove + returned);
+        const f32 groundOverOverhead = onGround * air.GroundBrightness / kPi / (fromAbove + returned);
+        ubo.CloudCover = glm::vec4(overhead, cover);
+        ubo.CloudTint = glm::vec4(above * (0.7f * wetDarkens / kPi), groundOverOverhead);
+        // The cover's own mean: half way between horizon and overhead above, the ground's below.
+        const glm::vec3 dayMean = glm::mix(table.MeanLight * strength, overhead * (0.5f * (0.5f * (1.0f + horizonOverOverhead) + groundOverOverhead)), cover);
+
+        // ── Night ──
+        // A zero or NaN vector points down (moon absent) rather than poisoning the bake.
+        const glm::vec3 moonDir = SanitizeDirection(params.MoonDirection, glm::vec3(0.0f, -1.0f, 0.0f));
+        const f32 moonRadius = NominalDiskRadius * SanitizeClamped(params.MoonDiskSize, 0.1f, 10.0f, 1.0f);
+        ubo.MoonDirection = glm::vec4(moonDir, std::cos(DrawnDiskRadius(moonRadius, resolution)));
 
         ubo.NightParams = glm::vec4(SanitizeClamped(params.NightBlendFactor, 0.0f, 1.0f, 0.0f),
                                     SanitizeClamped(params.StarIntensity, 0.0f, 8.0f, 1.0f),
@@ -210,44 +296,192 @@ namespace OloEngine
         ubo.NightParams2 = glm::vec4(std::isfinite(params.StarRotationRadians) ? params.StarRotationRadians : 0.0f,
                                      SanitizeClamped(params.MoonIlluminatedFraction, 0.0f, 1.0f, 0.5f),
                                      SanitizeClamped(params.CloudCoverage, 0.0f, 1.0f, 0.0f),
-                                     SanitizeClamped(params.CloudWetness, 0.0f, 1.0f, 0.0f));
+                                     horizonOverOverhead);
+
+        // The night's mean, for the clouds: the gradient (a quarter of the way up
+        // stands for the whole sphere), the moon's halo (cos^24 averages 1/50) and the
+        // stars. The disc is too small to count.
+        const glm::vec3 nightMean = NightGradient(0.25f, ubo) + glm::vec3(0.28f, 0.33f, 0.42f) * (0.6f / 50.0f * ubo.NightParams.z) +
+                                    glm::vec3(0.9f, 0.95f, 1.0f) * (0.008f * ubo.NightParams.y);
+        const f32 moonLight = 4.0f * ubo.NightParams.z * (0.2f + 0.8f * ubo.NightParams2.y) * DrawnDiskBrightness(moonRadius, resolution);
+        ubo.MeanLight = glm::vec4(glm::mix(dayMean, nightMean * ubo.NightParams.w, ubo.NightParams.x), moonLight);
         return ubo;
+    }
+
+    glm::vec4 AtmosphereSky::ClosedCover(const AtmosphereSkyUBO& ubo)
+    {
+        // Single clouds in a blue sky are lit by the sun; a deck that keeps most of it
+        // from the ground is lit from above and passes on what comes through. By night
+        // it has the night sky's own light, spread evenly.
+        const f32 closed = glm::smoothstep(0.2f, 0.8f, ubo.CloudCover.w);
+        return { glm::mix(glm::vec3(ubo.CloudCover), glm::vec3(ubo.MeanLight), ubo.NightParams.x), closed };
     }
 
     u64 AtmosphereSky::HashParameters(const AtmosphereSkyParameters& params, u32 resolution)
     {
         OLO_PROFILE_FUNCTION();
 
-        constexpr u64 kFnvPrime = 1099511628211ull;
-
-        auto mix = [](u64 h, u32 v) noexcept
+        u64 hash = 1469598103934665603ull;
+        const auto mix = [&hash](u32 v) noexcept
         {
-            h ^= static_cast<u64>(v);
-            h *= kFnvPrime;
-            return h;
+            hash ^= static_cast<u64>(v);
+            hash *= 1099511628211ull;
         };
-        const auto bitsOf = [](f32 v) noexcept
+        const auto mixFloat = [&mix](f32 v) noexcept
         {
             u32 bits;
             std::memcpy(&bits, &v, sizeof(bits));
-            return bits;
+            mix(bits);
         };
-
-        // Start from the day half's own hash so every Preetham field counts.
-        u64 hash = ProceduralSky::HashParameters(params.Day, resolution);
-        hash = mix(hash, bitsOf(params.MoonDirection.x));
-        hash = mix(hash, bitsOf(params.MoonDirection.y));
-        hash = mix(hash, bitsOf(params.MoonDirection.z));
-        hash = mix(hash, bitsOf(params.MoonDiskSize));
-        hash = mix(hash, bitsOf(params.MoonIlluminatedFraction));
-        hash = mix(hash, bitsOf(params.MoonIntensity));
-        hash = mix(hash, bitsOf(params.StarIntensity));
-        hash = mix(hash, bitsOf(params.NightBlendFactor));
-        hash = mix(hash, bitsOf(params.NightBrightness));
-        hash = mix(hash, bitsOf(params.StarRotationRadians));
-        hash = mix(hash, bitsOf(params.CloudCoverage));
-        hash = mix(hash, bitsOf(params.CloudWetness));
+        for (const glm::vec3& v : { params.SunDirection, params.MoonDirection })
+        {
+            mixFloat(v.x);
+            mixFloat(v.y);
+            mixFloat(v.z);
+        }
+        for (const f32 v : { params.Air.Haze, params.Air.HeightKm, params.Air.GroundBrightness, params.SunStrength, params.SunDiskLight,
+                             params.SunDiskSize, params.MoonDiskSize, params.MoonIlluminatedFraction, params.MoonIntensity, params.StarIntensity,
+                             params.NightBlendFactor, params.NightBrightness, params.StarRotationRadians, params.CloudCover,
+                             params.CloudCoverage, params.CloudWetness })
+            mixFloat(v);
+        mix(params.ShowSunDisk ? 1u : 0u);
+        mix(resolution);
         return hash;
+    }
+
+    glm::vec3 AtmosphereSky::DaylightAtDirection(const AtmosphereSkyUBO& ubo, const glm::vec3& viewDir)
+    {
+        const f32 horizon = ubo.SunDisk.w;
+        const f32 elevation = std::asin(std::clamp(viewDir.y, -1.0f, 1.0f));
+        // Mirrors daylight() in AtmosphereSky.glsl.
+        const auto light = [&ubo, horizon](const glm::vec3& direction, bool sky)
+        {
+            const glm::vec3 clear = ClearAir::SkyRadiance(ubo.SkyAir, ubo.SkyHaze, ubo.SkyEven, horizon, direction, glm::vec3(ubo.SunDirection));
+            const glm::vec3 cover = glm::vec3(ubo.CloudCover) * (sky ? glm::mix(ubo.NightParams2.w, 1.0f, std::max(direction.y, 0.0f)) : ubo.CloudTint.w);
+            return glm::mix(clear, cover, ubo.CloudCover.w);
+        };
+        const glm::vec3 seen = light(viewDir, elevation >= horizon);
+        const f32 below = (horizon - elevation) / kLandFadesIn;
+        if (below <= 0.0f || below >= 1.0f)
+            return seen;
+        const f32 up = horizon + 1.0e-3f; // in the sky for certain, whatever asin rounds to
+        const f32 level = std::cos(up) / std::max(std::cos(elevation), 1.0e-4f);
+        const glm::vec3 edge = light(glm::vec3(viewDir.x * level, std::sin(up), viewDir.z * level), true);
+        return glm::mix(edge, seen, below * below * (3.0f - 2.0f * below));
+    }
+
+    std::array<glm::vec3, AtmosphereSky::kFogLightSteps> AtmosphereSky::FogLight(const AtmosphereSkyUBO& ubo)
+    {
+        constexpr f32 kPi = glm::pi<f32>();
+        const f32 up = std::sin(glm::radians(4.0f));
+        const f32 level = std::sqrt(1.0f - up * up);
+        const f32 sunUp = std::clamp(ubo.SunDirection.y, -1.0f, 1.0f);
+        const f32 sunLevel = std::sqrt(std::max(1.0f - sunUp * sunUp, 0.0f));
+        // The sun's compass direction, or any when it stands overhead.
+        const glm::vec2 compass = sunLevel > 1.0e-4f ? glm::vec2(ubo.SunDirection.x, ubo.SunDirection.z) / sunLevel : glm::vec2(1.0f, 0.0f);
+        const glm::vec2 aside(-compass.y, compass.x);
+
+        const f32 nightBlend = ubo.NightParams.x;
+        const glm::vec3 night = nightBlend > 0.0f ? NightGradient(up, ubo) * ubo.NightParams.w : glm::vec3(0.0f);
+
+        // Under a closed cover fog and falling snow are lit from all round, by the clouds
+        // and by the land, and not by the strip of sky behind them.
+        const f32 coverAround = 0.5f * (0.5f * (1.0f + ubo.NightParams2.w) + ubo.CloudTint.w);
+        const glm::vec3 around = glm::vec3(ubo.CloudCover) * ((coverAround - glm::mix(ubo.NightParams2.w, 1.0f, up)) * ubo.CloudCover.w);
+
+        std::array<glm::vec3, kFogLightSteps> light{};
+        for (u32 i = 0; i < kFogLightSteps; ++i)
+        {
+            const f32 share = static_cast<f32>(i) / static_cast<f32>(kFogLightSteps - 1);
+            const f32 cosAngle = std::cos(kPi * share * share);
+            // Where the circle at this angle round the sun crosses four degrees; the
+            // nearest place on that height where it does not reach it.
+            const f32 cosTurn = std::clamp((cosAngle - up * sunUp) / std::max(level * sunLevel, 1.0e-4f), -1.0f, 1.0f);
+            const f32 sinTurn = std::sqrt(std::max(1.0f - cosTurn * cosTurn, 0.0f));
+            const glm::vec2 toward = (compass * cosTurn + aside * sinTurn) * level;
+            const glm::vec3 day = nightBlend < 1.0f ? DaylightAtDirection(ubo, glm::vec3(toward.x, up, toward.y)) + around : glm::vec3(0.0f);
+            light[i] = glm::max(glm::mix(day, night, nightBlend), glm::vec3(0.0f));
+        }
+        return light;
+    }
+
+    SkyLook AtmosphereSky::LookOf(const AtmosphereSkyUBO& ubo)
+    {
+        // Heights and turns from the sun's compass direction, in degrees: the zenith,
+        // the horizon band all round, the blue in between, and the ground.
+        struct Probe
+        {
+            f32 Height;
+            f32 Turn;
+        };
+        constexpr std::array<Probe, SkyLook::kProbes> kProbes = { { { 90.0f, 0.0f },
+                                                                    { 4.0f, 10.0f },
+                                                                    { 4.0f, 60.0f },
+                                                                    { 4.0f, 120.0f },
+                                                                    { 4.0f, 180.0f },
+                                                                    { 25.0f, 20.0f },
+                                                                    { 25.0f, 90.0f },
+                                                                    { 25.0f, 180.0f },
+                                                                    { 55.0f, 90.0f },
+                                                                    { -15.0f, 0.0f },
+                                                                    { -15.0f, 120.0f } } };
+        const f32 sunTurn = std::atan2(ubo.SunDirection.z, ubo.SunDirection.x);
+        const f32 nightBlend = ubo.NightParams.x;
+        // How much of the sky the cloud pattern hides on average: single clouds appear
+        // from a coverage of about 0.3 on (EvaluateAtDirection).
+        const f32 coverage = ubo.NightParams2.z;
+        const f32 hidden = std::clamp((coverage - 0.3f) / 0.7f, 0.0f, 1.0f) * (0.25f + 0.45f * coverage);
+
+        SkyLook look;
+        f32 brightest = 0.0f; // of the whole light
+        f32 clearDay = 0.0f;  // of the day's own light between its clouds
+        for (u32 i = 0; i < SkyLook::kProbes; ++i)
+        {
+            const f32 height = glm::radians(kProbes[i].Height);
+            const f32 turn = sunTurn + glm::radians(kProbes[i].Turn);
+            const glm::vec3 direction(std::cos(height) * std::cos(turn), std::sin(height), std::cos(height) * std::sin(turn));
+            glm::vec3 light(0.0f);
+            if (nightBlend < 1.0f)
+            {
+                light += DaylightAtDirection(ubo, direction) * (1.0f - nightBlend);
+                clearDay = std::max(clearDay, Luma(light) * (1.0f - ubo.CloudCover.w));
+            }
+            if (nightBlend > 0.0f)
+                light += NightGradient(direction.y, ubo) * (ubo.NightParams.w * nightBlend);
+            if (direction.y > 0.12f)
+                light = glm::mix(light, glm::vec3(ubo.CloudTint) * (1.0f - nightBlend), hidden);
+            look.Light[i] = light;
+            brightest = std::max(brightest, Luma(light));
+        }
+
+        look.SunDirection = glm::vec3(ubo.SunDirection);
+        look.MoonDirection = glm::vec3(ubo.MoonDirection);
+        look.StarTurn = ubo.NightParams2.x;
+        // A disc may move an eighth of its radius: its rim is soft (DiskShape), so
+        // that is a gentle change of every texel under it. The glow round the sun and
+        // the moon's halo may turn a quarter of a degree, also when the disc is hidden
+        // or below the horizon. A star is 0.17 degrees across its soft edge and has no
+        // texel to spare: a fifth of that.
+        constexpr f32 kDiskShare = 1.0f / 8.0f;
+        constexpr f32 kGlowStep = 0.0044f;
+        constexpr f32 kStarStep = 0.0006f;
+        // What is not in the picture may move as it likes: a sun without strength or
+        // behind a closed cover, a moon in daylight. Seen is what has a fiftieth of the
+        // brightest light.
+        const auto isSeen = [brightest](f32 light)
+        { return light > 0.02f * brightest; };
+        if (isSeen(Luma(glm::vec3(ubo.SunDisk)) * (1.0f - nightBlend)))
+            look.SunStep = std::min(std::acos(ubo.SunDirection.w) * kDiskShare, kGlowStep);
+        else if (isSeen(clearDay))
+            look.SunStep = kGlowStep;
+        const f32 nightLight = nightBlend * ubo.NightParams.w;
+        if (ubo.MoonDirection.y > -0.1f && isSeen(0.93f * ubo.MeanLight.w * nightLight))
+            look.MoonStep = std::min(std::acos(ubo.MoonDirection.w) * kDiskShare, kGlowStep);
+        else if (isSeen(0.2f * ubo.NightParams.z * nightLight)) // the halo's peak
+            look.MoonStep = kGlowStep;
+        if (isSeen(ubo.NightParams.y * nightLight))
+            look.StarStep = kStarStep;
+        return look;
     }
 
     glm::vec3 AtmosphereSky::EvaluateAtDirection(const AtmosphereSkyUBO& ubo, const glm::vec3& viewDir)
@@ -255,33 +489,33 @@ namespace OloEngine
         const glm::vec3 dir = glm::normalize(viewDir);
         const f32 nightBlend = std::clamp(ubo.NightParams.x, 0.0f, 1.0f);
 
-        // Day half — the Preetham evaluator this mirrors byte-for-byte.
         glm::vec3 day(0.0f);
         if (nightBlend < 1.0f)
-            day = ProceduralSky::EvaluateAtDirection(ubo.Day, dir);
+        {
+            day = DaylightAtDirection(ubo, dir);
+            const f32 cosAngle = glm::dot(dir, glm::vec3(ubo.SunDirection));
+            if (cosAngle > ubo.SunDirection.w && std::asin(std::clamp(dir.y, -1.0f, 1.0f)) >= ubo.SunDisk.w)
+                day += glm::vec3(ubo.SunDisk) * DiskShape(cosAngle, ubo.SunDirection.w);
+        }
 
-        // Night half.
         glm::vec3 night(0.0f);
         if (nightBlend > 0.0f)
             night = NightLayer(dir, ubo);
 
         glm::vec3 sky = glm::mix(day, night, nightBlend);
 
-        // Bake-time cloud tint (mirrors the shader's cloud block).
+        // The pattern of single clouds (mirrors the shader's cloud block).
         const f32 coverage = ubo.NightParams2.z;
         if (coverage > 0.0f && dir.y > 0.02f)
         {
             const glm::vec2 uv = glm::vec2(dir.x, dir.z) / (dir.y + 0.18f) * 0.55f;
             const f32 fbm = CloudFBM(uv);
-            // Damped to a TINT (mirrors AtmosphereSky.glsl — see the shader
-            // comment; tuned live against the AtmosphereTest scene).
+            // Damped to a TINT (mirrors AtmosphereSky.glsl; see the shader comment).
             const f32 cloud = SmoothStepF(1.05f - coverage, 1.25f - coverage, fbm) *
                               SmoothStepF(0.02f, 0.12f, dir.y) *
                               (0.25f + 0.45f * coverage);
-            const f32 wetnessDarken = 1.0f - 0.55f * ubo.NightParams2.w;
-            const glm::vec3 dayCloud = glm::vec3(0.82f, 0.83f, 0.86f) * wetnessDarken;
             const glm::vec3 nightCloud = glm::vec3(0.05f, 0.06f, 0.08f) * ubo.NightParams.w;
-            sky = glm::mix(sky, glm::mix(dayCloud, nightCloud, nightBlend), cloud);
+            sky = glm::mix(sky, glm::mix(glm::vec3(ubo.CloudTint), nightCloud, nightBlend), cloud);
         }
 
         return glm::max(sky, glm::vec3(0.0f));
@@ -340,7 +574,7 @@ namespace OloEngine
             return nullptr;
         }
 
-        const auto ubo = ComputeUBO(params);
+        const auto ubo = ComputeUBO(params, resolution);
         auto skyUBO = UniformBuffer::Create(sizeof(AtmosphereSkyUBO),
                                             ShaderBindingLayout::UBO_ATMOSPHERE_SKY);
         if (!skyUBO)
@@ -356,9 +590,9 @@ namespace OloEngine
             return nullptr;
         }
 
-        // Same IBL handoff as the other procedural skies; disk cache must
-        // stay off (constant "Generated Cubemap" debug path — see
-        // ProceduralSky::Generate for the full rationale).
+        // The disk cache must stay off: a generated cube map's path is a constant
+        // debug name ("Generated Cubemap"), so the cache key cannot tell two skies
+        // apart and would serve the ambient light of another one.
         IBLConfiguration iblConfig = requestedIblConfig;
         iblConfig.UseDiskCache = false;
         return EnvironmentMap::CreateFromCubemap(cubemap, iblConfig);

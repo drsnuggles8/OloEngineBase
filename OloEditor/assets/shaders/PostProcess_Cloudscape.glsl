@@ -187,6 +187,10 @@ void main()
     float phase = cloudPhase(cosTheta, u_CloudMap.w);
     // Rain-laden clouds scatter less light (darker bases).
     float wetnessDarken = 1.0 - 0.5 * u_CloudField.w;
+    // Seen from below, a closed deck shines with the light it sends down: the same that
+    // AtmosphereSky.glsl paints into the sky (closedCover) and that lights the ground.
+    vec3 underside = u_CloudCover.rgb * (mix(u_CloudAmbient.w, 1.0, max(rayDir.y, 0.0)) * kExtinction);
+    float fromBelow = u_CloudCover.w * (1.0 - cloudHeightFraction(cameraPos.y));
 
     vec3 inscatter = vec3(0.0);
     float transmittance = 1.0;
@@ -228,7 +232,10 @@ void main()
             vec3 ambient = u_CloudAmbient.rgb * (u_CloudLight.y * mix(0.25, 0.75, heightFrac));
 
             // Energy-conserving step integration (Hillaire).
-            vec3 stepScatter = (sunLight + ambient) * (density * wetnessDarken);
+            vec3 light = (sunLight + ambient) * wetnessDarken;
+            // Thin places show more of the bright upper part, thick ones less.
+            light = mix(light, underside * min(0.8 + 1.5 * heightFrac, 1.4), fromBelow);
+            vec3 stepScatter = light * density;
             inscatter += transmittance * stepScatter * ((1.0 - stepTrans) / max(extinction, 1.0e-5));
 
             transmittance *= stepTrans;

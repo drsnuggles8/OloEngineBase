@@ -1,5 +1,5 @@
 Scene: AtmosphereTest.olo
-Version: 2
+Version: 3
 PostProcessSettings:
   TonemapOperator: 1
   Exposure: 1
@@ -141,7 +141,7 @@ Entities:
     ProceduralSkyComponent:
       SunDirection: [0.3, 0.7, 0.4]
       Turbidity: 2.5
-      Exposure: 0.1
+      SunStrength: 3
       SunIntensity: 1
       SunDiskSize: 1
       ShowSunDisk: true
@@ -159,10 +159,9 @@ Entities:
       Paused: true
       AdvanceInEditMode: false
       NorthOffsetDegrees: 0
-      SunIntensityMax: 3
+      SunIntensityMax: 5
       MoonIntensityMax: 0.12
       MoonPhase: 0.5
-      SkyExposureDay: 0.1
       SkyExposureNight: 0.35
       StarIntensity: 1
       MoonDiskSize: 1

@@ -2611,7 +2611,8 @@ namespace OloEngine
             glm::vec4 Misc = glm::vec4(0.0f);                                    // temporal blend, frame index, shadow strength, enabled
             glm::vec4 SunDirection = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);          // xyz toward active body, w = night blend
             glm::vec4 SunColor = glm::vec4(1.0f, 1.0f, 1.0f, 0.0f);              // rgb = colour * intensity, w = ground fade [0,1] (#2151)
-            glm::vec4 Ambient = glm::vec4(0.4f, 0.5f, 0.7f, 0.0f);               // rgb = sky ambient estimate
+            glm::vec4 Ambient = glm::vec4(0.4f, 0.5f, 0.7f, 1.0f);               // rgb = sky ambient estimate, w = a closed cover at the horizon over overhead
+            glm::vec4 Cover = glm::vec4(0.0f);                                   // rgb = what a closed cover sends down, overhead; w = how closed it is [0,1]
 
             static constexpr u32 GetSize()
             {
@@ -2620,7 +2621,7 @@ namespace OloEngine
         };
 
         static_assert(sizeof(CloudscapeUBO) % 16 == 0, "CloudscapeUBO must be 16-byte aligned for std140");
-        static_assert(sizeof(CloudscapeUBO) == 144, "CloudscapeUBO std140 size drifted from GLSL expectation (144 B)");
+        static_assert(sizeof(CloudscapeUBO) == 160, "CloudscapeUBO std140 size drifted from GLSL expectation (160 B)");
 
         // @brief The shared MEDIA-OCCLUSION block (issues #633, #723), uploaded
         // once per frame at UBO_ATMOSPHERE_SHADING and consumed by the PBR
@@ -3272,32 +3273,32 @@ namespace OloEngine
         static constexpr u32 UBO_DRS = 33;                  // Dynamic Resolution Scaling bounds
         static constexpr u32 UBO_PREVIEW = 34;              // Content-browser asset thumbnail preview (matrices + material factors)
         static constexpr u32 UBO_SH_COEFFICIENTS = 35;      // L2 spherical-harmonics coefficients (9 vec4) for SH-based IBL irradiance
-        static constexpr u32 UBO_PROCEDURAL_SKY = 36;       // Preetham analytic sky model coefficients (PreethamCoefficientsUBO, 8 vec4)
-        static constexpr u32 UBO_UNDERWATER = 37;           // Underwater fog parameters (camera-below-water tint, water-ocean.md §7.2)
-        static constexpr u32 UBO_SSR = 38;                  // Screen-space reflections parameters (camera matrices + ray-march settings)
-        static constexpr u32 UBO_STAR_NEST_SKY = 39;        // Star Nest raymarched nebula sky parameters (StarNestSkyUBO, 4 vec4)
-        static constexpr u32 UBO_SSGI = 40;                 // Screen-space global illumination parameters (camera matrices + hemisphere ray-march settings)
-        static constexpr u32 UBO_CONTACT_SHADOW = 41;       // Screen-space contact shadows parameters (camera matrices + toward-light dir + ray-march settings)
-        static constexpr u32 UBO_MOTION_BLUR_PARAMS = 42;   // Motion-blur per-pass flags (hasVelocity gate: per-pixel velocity vs camera-only reconstruction)
-        static constexpr u32 UBO_PLANAR_REFLECTION = 43;    // Planar-reflection mirror view-projection + plane/enable params (sampled by Water.glsl)
-        static constexpr u32 UBO_UPSCALER = 44;             // Spatial upscaler / CAS·RCAS sharpening params (sharpness + texel size) — PostProcess_CAS.glsl / PostProcess_RCAS.glsl
-        static constexpr u32 UBO_EASU = 45;                 // FSR1 EASU upscale constants (input/output size + tap texel + DRS bounds) — PostProcess_EASU.glsl
-        static constexpr u32 UBO_FROXEL_FOG = 46;           // Froxel volumetric fog params (volume dims, depth slicing, temporal reprojection — issue #435)
-        static constexpr u32 UBO_FLUID = 47;                // GPU fluid solver params (PBF kernels, grid dims, Jolt coupling — issue #630)
-        static constexpr u32 UBO_FLUID_RENDER = 48;         // Screen-space fluid rendering params (tint, absorption, foam, smoothing — issue #630)
-        static constexpr u32 UBO_VIRTUAL_DRAW = 49;         // Virtualized-geometry per-MDI-call draw info: instance index + command segment base (issue #629)
-        static constexpr u32 UBO_VIRTUAL_DEBUG = 50;        // Virtualized-geometry debug-visualization mode (cluster/LOD/overdraw) — issue #629
-        static constexpr u32 UBO_DDGI = 51;                 // Realtime DDGI probe volume params (bounds, grid, hysteresis, hybrid blend — issue #632)
-        static constexpr u32 UBO_ATMOSPHERE_SKY = 52;       // Combined day/night atmosphere sky bake params (AtmosphereSkyUBO, 11 vec4 — issue #633)
-        static constexpr u32 UBO_CLOUDSCAPE = 53;           // Volumetric cloudscape raymarch params (CloudscapeUBO — issue #633)
-        static constexpr u32 UBO_ATMOSPHERE_SHADING = 54;   // Surface weather response: wetness + cloud-shadow map transform + enables (AtmosphereShadingUBO — issue #633)
-        static constexpr u32 UBO_IMPOSTOR_BAKE = 55;        // Octahedral impostor atlas bake params (view-proj + center/radius/cutoff/tint — issue #433)
-        static constexpr u32 UBO_AUTO_EXPOSURE = 72;        // (was 58 until the #705 reflection-probe
-                                                            // block claimed 58 on master — moved on merge;
-                                                            // GLSL twins in the two AutoExposure*.comp files
-                                                            // move with it)        // Auto-exposure metering/adaptation params (AutoExposureUBO — issue #691: the histogram/average computes' former bare uniforms, which the Vulkan SPIR-V route cannot express)
-        static constexpr u32 UBO_HZB = 59;                  // HZB downsample-batch params (HZBParamsUBO — issue #691: HZB.comp's former "push-constant-style" bare uniforms; refilled per 4-mip batch)
-        static constexpr u32 UBO_GTAO_DENOISE = 60;         // GTAO denoise direction (GTAODenoiseUBO — issue #691: the per-ping-pong-pass blur axis; NOT folded into UBO_GTAO 28, whose GLSL block is declared at two different lengths across GTAO.comp / GTAO_Denoise.comp)
+        // 36 is free: the Preetham sky had it until #2190.
+        static constexpr u32 UBO_UNDERWATER = 37;         // Underwater fog parameters (camera-below-water tint, water-ocean.md §7.2)
+        static constexpr u32 UBO_SSR = 38;                // Screen-space reflections parameters (camera matrices + ray-march settings)
+        static constexpr u32 UBO_STAR_NEST_SKY = 39;      // Star Nest raymarched nebula sky parameters (StarNestSkyUBO, 4 vec4)
+        static constexpr u32 UBO_SSGI = 40;               // Screen-space global illumination parameters (camera matrices + hemisphere ray-march settings)
+        static constexpr u32 UBO_CONTACT_SHADOW = 41;     // Screen-space contact shadows parameters (camera matrices + toward-light dir + ray-march settings)
+        static constexpr u32 UBO_MOTION_BLUR_PARAMS = 42; // Motion-blur per-pass flags (hasVelocity gate: per-pixel velocity vs camera-only reconstruction)
+        static constexpr u32 UBO_PLANAR_REFLECTION = 43;  // Planar-reflection mirror view-projection + plane/enable params (sampled by Water.glsl)
+        static constexpr u32 UBO_UPSCALER = 44;           // Spatial upscaler / CAS·RCAS sharpening params (sharpness + texel size) — PostProcess_CAS.glsl / PostProcess_RCAS.glsl
+        static constexpr u32 UBO_EASU = 45;               // FSR1 EASU upscale constants (input/output size + tap texel + DRS bounds) — PostProcess_EASU.glsl
+        static constexpr u32 UBO_FROXEL_FOG = 46;         // Froxel volumetric fog params (volume dims, depth slicing, temporal reprojection — issue #435)
+        static constexpr u32 UBO_FLUID = 47;              // GPU fluid solver params (PBF kernels, grid dims, Jolt coupling — issue #630)
+        static constexpr u32 UBO_FLUID_RENDER = 48;       // Screen-space fluid rendering params (tint, absorption, foam, smoothing — issue #630)
+        static constexpr u32 UBO_VIRTUAL_DRAW = 49;       // Virtualized-geometry per-MDI-call draw info: instance index + command segment base (issue #629)
+        static constexpr u32 UBO_VIRTUAL_DEBUG = 50;      // Virtualized-geometry debug-visualization mode (cluster/LOD/overdraw) — issue #629
+        static constexpr u32 UBO_DDGI = 51;               // Realtime DDGI probe volume params (bounds, grid, hysteresis, hybrid blend — issue #632)
+        static constexpr u32 UBO_ATMOSPHERE_SKY = 52;     // The computed sky, day and night (AtmosphereSkyUBO, 872 vec4 — issues #633, #2190)
+        static constexpr u32 UBO_CLOUDSCAPE = 53;         // Volumetric cloudscape raymarch params (CloudscapeUBO — issue #633)
+        static constexpr u32 UBO_ATMOSPHERE_SHADING = 54; // Surface weather response: wetness + cloud-shadow map transform + enables (AtmosphereShadingUBO — issue #633)
+        static constexpr u32 UBO_IMPOSTOR_BAKE = 55;      // Octahedral impostor atlas bake params (view-proj + center/radius/cutoff/tint — issue #433)
+        static constexpr u32 UBO_AUTO_EXPOSURE = 72;      // (was 58 until the #705 reflection-probe
+                                                          // block claimed 58 on master — moved on merge;
+                                                          // GLSL twins in the two AutoExposure*.comp files
+                                                          // move with it)        // Auto-exposure metering/adaptation params (AutoExposureUBO — issue #691: the histogram/average computes' former bare uniforms, which the Vulkan SPIR-V route cannot express)
+        static constexpr u32 UBO_HZB = 59;                // HZB downsample-batch params (HZBParamsUBO — issue #691: HZB.comp's former "push-constant-style" bare uniforms; refilled per 4-mip batch)
+        static constexpr u32 UBO_GTAO_DENOISE = 60;       // GTAO denoise direction (GTAODenoiseUBO — issue #691: the per-ping-pong-pass blur axis; NOT folded into UBO_GTAO 28, whose GLSL block is declared at two different lengths across GTAO.comp / GTAO_Denoise.comp)
         // The compute bare-uniform sweep (issue #691). Every one of
         // these replaces a set of default-block `uniform` declarations that the
         // Vulkan SPIR-V route rejects outright and whose ComputeShader::Set*
@@ -4572,9 +4573,6 @@ namespace OloEngine
                 case UBO_SH_COEFFICIENTS:
                     return name.contains("SHCoefficient") || name.contains("shCoefficient") ||
                            name.contains("SHCoeff") || name.contains("shCoeff");
-                case UBO_PROCEDURAL_SKY:
-                    return name.contains("ProceduralSky") || name.contains("proceduralSky") ||
-                           name.contains("Preetham") || name.contains("preetham");
                 case UBO_UNDERWATER:
                     return name.contains("Underwater") || name.contains("underwater");
                 case UBO_SSR:

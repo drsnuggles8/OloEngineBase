@@ -144,7 +144,7 @@ namespace OloEngine::Tests
         // [rowBegin, rowEnd) of a TOP-DOWN RGBA8 buffer. The standard deviation
         // is what contract 5 reads: it is a measure of STRUCTURE, so a frame
         // that merely got darker or bluer cannot satisfy it.
-        [[nodiscard]] BandStats MeanBand(const std::vector<u8>& pixels, u32 rowBegin, u32 rowEnd)
+        [[nodiscard]] BandStats MeanBand(const std::vector<u8>& pixels, u32 rowBegin, u32 rowEnd, u32 columnBegin = 0, u32 columnEnd = kWidth)
         {
             BandStats s;
             f64 lumaSum = 0.0;
@@ -153,7 +153,7 @@ namespace OloEngine::Tests
             for (u32 y = rowBegin; y < rowEnd; ++y)
             {
                 const u8* row = pixels.data() + static_cast<std::size_t>(y) * kWidth * 4u;
-                for (u32 x = 0; x < kWidth; ++x)
+                for (u32 x = columnBegin; x < columnEnd; ++x)
                 {
                     const f64 r = row[x * 4 + 0];
                     const f64 g = row[x * 4 + 1];
@@ -378,7 +378,7 @@ namespace OloEngine::Tests
                 // for the water to reflect — which is exactly how the first
                 // bake of this golden set came out.
                 tod.m_NorthOffsetDegrees = 120.0f;
-                tod.m_SunIntensityMax = 3.6f;
+                tod.m_SunIntensityMax = 8.0f;
                 tod.m_MoonIntensityMax = 0.22f;
                 tod.m_MoonPhase = 0.5f;
                 tod.m_MoonDiskSize = 1.4f;
@@ -562,6 +562,7 @@ namespace OloEngine::Tests
             m_Sky[name] = MeanBand(pixels, 0, kHeight * 20u / 100u);
             m_Horizon[name] = MeanBand(pixels, kHeight * 42u / 100u, kHeight * 50u / 100u);
             m_SeaBand[name] = MeanBand(pixels, kHeight * 60u / 100u, kHeight);
+            m_Deck[name] = MeanBand(pixels, 560u, 572u, 300u, 360u); // of 1280x720: the top of the hull before the mast
 
             const fs::path dir = GoldenBaselineDir();
             const std::string path = (dir / ("Drift_" + name + ".png")).string();
@@ -600,6 +601,7 @@ namespace OloEngine::Tests
         std::map<std::string, BandStats> m_Sky;
         std::map<std::string, BandStats> m_Horizon;
         std::map<std::string, BandStats> m_SeaBand;
+        std::map<std::string, BandStats> m_Deck;
 
         FogSettings m_SavedFog;
         WindSettings m_SavedWind;
@@ -695,8 +697,8 @@ namespace OloEngine::Tests
         // The SEA ratio is deliberately looser, and the reason is not slack: at
         // this grazing angle the water is mostly a mirror, so the night sea's
         // brightness is set by the night SKY — which TimeOfDayComponent
-        // brightens on purpose (m_SkyExposureNight 0.35 against
-        // m_SkyExposureDay 0.1) so that stars read at all. A sea that mirrors a
+        // brightens on purpose (m_SkyExposureNight, far above a real night) so
+        // that stars read at all. A sea that mirrors a
         // deliberately-lifted night sky lands around half of noon, not a fifth,
         // so 0.4 was simply the wrong number for water and failed on a correct
         // frame.
@@ -710,12 +712,9 @@ namespace OloEngine::Tests
         // 0.65 would fail on it. This is a re-derivation forced by a changed
         // input, not a bar lowered to accommodate a regression.
         //
-        // Measured on this machine at the values above: night 84.69, noon
-        // 125.34, ratio 0.676 — about 11% of headroom under the bound, which is
-        // the margin left for GPU/vendor variation. A regression that stops
-        // night being a distinct time of day has to brighten the night sea by
-        // more than a tenth to pass, and the failure message prints all three
-        // numbers so the next person re-derives rather than guesses.
+        // Under the computed sky (#2190): night 85.2, noon 120.1, ratio 0.709, about 5% of
+        // headroom under the bound for GPU/vendor variation. The failure message prints all
+        // three numbers so the next person re-derives rather than guesses.
         constexpr f64 kNightSeaRatio = 0.75;
         EXPECT_LT(m_SeaBand["NightClear"].Luma(), m_SeaBand["NoonClear"].Luma() * kNightSeaRatio)
             << "the night sea must be clearly darker than the noon sea; night "
@@ -724,9 +723,18 @@ namespace OloEngine::Tests
             << (m_SeaBand["NightClear"].Luma() / m_SeaBand["NoonClear"].Luma())
             << ", bound " << kNightSeaRatio << ")";
 
-        // 3. Storm darkens the noon sea.
-        EXPECT_LT(m_SeaBand["NoonStorm"].Luma(), m_SeaBand["NoonClear"].Luma())
-            << "a storm must darken the sea at noon";
+        // 3. A storm takes light from what lies under it: read on the boat's deck, which
+        // the noon sun lights (173 to 128). The sky itself is no measure of that: a closed
+        // grey cover is brighter than the dark blue away from the sun, and the sea, a mirror
+        // at this angle, shows it (120 to 136 with its whitecaps). It may not light up more.
+        EXPECT_LT(m_Deck["NoonStorm"].Luma(), m_Deck["NoonClear"].Luma() * 0.85)
+            << "a storm must darken what the noon sun lights";
+        EXPECT_LT(m_SeaBand["NoonStorm"].Luma(), m_SeaBand["NoonClear"].Luma() * 1.2)
+            << "whitecaps and grey cloud must not light the sea up";
+        // By night the clouds have no light but the night sky's average, the moon's share
+        // included: 56 against 51 of this part of the clear sky. It was 62 when they glowed.
+        EXPECT_LT(m_Sky["NightStorm"].Luma(), m_Sky["NightClear"].Luma() * 1.15)
+            << "storm clouds that glow in the night";
 
         // 4. Dusk horizon is warmer than noon horizon.
         const f64 duskWarmth = m_Horizon["DuskClear"].R / std::max(m_Horizon["DuskClear"].B, 1.0);

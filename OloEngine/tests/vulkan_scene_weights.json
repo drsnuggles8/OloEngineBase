@@ -7,6 +7,7 @@
     "The first suite of a shard's process also pays the renderer's cold start and the first shader compiles, tens of seconds on a slow runner.",
     "`shardOverheadSeconds`: the non-scene test steps of a shard's job. Shard 1 runs the L7 Vulkan suites and the raster-fallback step: the median of the same seven runs.",
     "WeatherPauseTest (#2281) is an estimate until the gate measures it: 65.7 s for its four cases on local Windows lavapipe 26.2.0 beside AllPaths/TimeOfDaySkyEvidence at 83.4 s in the same run (weight 36).",
+    "AllPaths/ClearAirSkyEvidence and ComputedSkyScene (#2190) are estimates until the gate measures them.",
     "`together`: suites that must share a shard, as one unbroken run of the listing in this order. ShadowAtlasVisualEvidenceTest renders a Forward and a clustered (Forward+) case, and the groom suite measures the light after that and its own Deferred case (#1666)."
   ],
   "shardOverheadSeconds": {
@@ -20,6 +21,7 @@
     ]
   ],
   "secondsPerSuite": {
+    "AllPaths/ClearAirSkyEvidence": 50,
     "AllPaths/CloudGroundFadeEvidence": 28,
     "AllPaths/DynamicRenderScaleEvidenceTest": 14,
     "AllPaths/FluidPoolEvidenceTest": 10,
@@ -54,6 +56,7 @@
     "AllRowsAllArms/CrossPathLightingMatrix": 30,
     "BothShaders/VoxelLayerTilingEvidence": 11,
     "CachedShadowCascadeEvidenceTest": 127,
+    "ComputedSkyScene": 5,
     "CrossPathMatrixArms": 0,
     "CrowdCullTest": 1,
     "CrowdUploadEvidence": 3,
