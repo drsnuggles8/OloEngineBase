@@ -33,10 +33,12 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <iostream>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -1025,6 +1027,154 @@ namespace Kestrel::Tests
         EXPECT_GT(unseen, GC::kWatchMetresPerSecond * kStep) << "control: they jump when the picture takes them for new";
     }
 
+    // Whoever lives in the village goes in and out by the door of their house, in the morning and in the evening:
+    // not through a wall, not over the bench before it, nor through a neighbour's house.
+    TEST(KestrelArrival, EverybodyUsesTheDoorOfTheirHouse)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        GC::ProxyWorld world;
+        GC::Refresh(scene, world);
+        ASSERT_EQ(world.Valley.Doors.Num(), static_cast<i32>(A::Places::kHouses.size()));
+        const CalendarConfig config = Clock::ConfigOf(*Clock::Find(scene));
+        // Walls and benches by the models' builders (build_farmhouse.py, build_gasthof.py), told apart by how the door
+        // stands to the house: X to the house's left, Z ahead.
+        struct Box
+        {
+            glm::vec2 Low{ 0.0f }, High{ 0.0f };
+            [[nodiscard]] bool Has(glm::vec2 at) const
+            {
+                return at.x > Low.x && at.x < High.x && at.y > Low.y && at.y < High.y;
+            }
+        };
+        struct Model
+        {
+            const char* Name;
+            glm::vec2 Door;
+            Box Walls;
+            std::vector<Box> Before; // benches and the garden's fence
+        };
+        const std::array<Model, 4> models{ {
+            { "log house", { 4.10f, 2.19f }, { { -4.1f, -3.9f }, { 4.1f, 3.7f } }, { { { 4.1f, -2.65f }, { 4.6f, -0.65f } } } },
+            { "rendered house", { -2.84f, 4.40f }, { { -4.5f, -5.8f }, { 4.5f, 4.4f } }, { { { -1.78f, 4.4f }, { -0.03f, 4.9f } }, { { 0.45f, 4.4f }, { 4.75f, 6.3f } } } },
+            { "house with barn", { -1.46f, 6.45f }, { { -4.3f, -7.15f }, { 4.3f, 6.45f } }, { { { -0.3f, 6.45f }, { 1.7f, 6.95f } } } },
+            { "inn", { 0.0f, 4.95f }, { { -7.2f, -6.05f }, { 7.2f, 4.95f } }, { { { -5.25f, 4.95f }, { -3.05f, 5.5f } }, { { 2.95f, 4.95f }, { 5.15f, 5.5f } } } },
+        } };
+        const auto own = [&](sizet house, const glm::vec3& at)
+        {
+            const auto& place = A::Places::kHouses[house];
+            const f32 yaw = static_cast<f32>(place.Yaw) * 0.001f;
+            const glm::vec2 off = glm::vec2(at.x, at.z) - glm::vec2(static_cast<f32>(place.At.X), static_cast<f32>(place.At.Z)) * 0.01f;
+            return glm::vec2(glm::dot(off, glm::vec2(std::cos(yaw), -std::sin(yaw))), glm::dot(off, glm::vec2(std::sin(yaw), std::cos(yaw))));
+        };
+        std::array<const Model*, A::Places::kHouses.size()> stands{};
+        std::set<std::string_view> seen;
+        for (sizet i = 0; i < stands.size(); ++i)
+        {
+            const glm::vec2 door = own(i, world.Valley.Doors[static_cast<i32>(i)].Threshold);
+            const auto found = std::ranges::find_if(models, [&](const Model& model)
+                                                    { return glm::distance(model.Door, door) < 0.02f; });
+            ASSERT_NE(found, models.end()) << "house " << i << " has its door at " << door.x << ", " << door.y;
+            stands[i] = &*found;
+            seen.insert(found->Name);
+        }
+        EXPECT_EQ(seen.size(), models.size()) << "control: every model stands in the village";
+
+        const u64 stop = A::Pack(A::Places::kStop), lift = A::Pack(PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position);
+        for (sizet house = 0; house < stands.size(); ++house)
+        {
+            const u64 home = A::Pack(A::Places::kHouses[house].At);
+            const auto& door = world.Valley.Doors[static_cast<i32>(house)];
+            for (const u64 other : { lift, stop })
+            {
+                for (const bool leaves : { true, false })
+                {
+                    for (u64 serial = 1; serial <= 6; ++serial)
+                    {
+                        SCOPED_TRACE(std::format("{} {}, {} {}, guest {}", stands[house]->Name, house, leaves ? "leaves for" : "comes from", other == lift ? "the lift" : "the stop", serial));
+                        G::Guest guest;
+                        guest.Id = Lifts::kGuestRiderBit | (serial * 77);
+                        guest.Act = G::Activity::Walking;
+                        guest.About = leaves ? G::Errand::Station : G::Errand::Home;
+                        guest.Where = leaves ? home : other;
+                        guest.Destination = leaves ? other : home;
+                        guest.Since = 1'000;
+                        const auto takes = A::WalkSeconds(*world.Valley.Valley, A::Unpack(guest.Where), A::Unpack(guest.Destination));
+                        ASSERT_TRUE(takes);
+                        guest.WakeAt = guest.Since + *takes;
+                        ValleyVisuals::LayWay(scene, world.Valley, guest);
+                        std::optional<glm::vec3> first, last;
+                        f32 longest = 0.0f;
+                        for (f64 now = 1'000.0; now <= static_cast<f64>(guest.WakeAt); now += 0.05)
+                        {
+                            const auto figure = ValleyVisuals::Person(world.Valley, guest, now, { .From = 1'000.0, .AtOnce = true, .Calendar = config });
+                            if (!figure)
+                                continue;
+                            const glm::vec3& at = figure->At.Position;
+                            if (last)
+                                longest = std::max(longest, glm::distance(at, *last));
+                            if (!first)
+                                first = at;
+                            last = at;
+                            const bool inDoor = glm::distance(glm::vec2(at.x, at.z), glm::vec2(door.Threshold.x, door.Threshold.z)) < 0.6f;
+                            for (sizet each = 0; each < stands.size(); ++each)
+                            {
+                                const glm::vec2 there = own(each, at);
+                                ASSERT_FALSE(stands[each]->Walls.Has(there) && !(each == house && inDoor)) << "in the walls of house " << each << " at " << there.x << ", " << there.y;
+                                for (const Box& box : stands[each]->Before)
+                                    ASSERT_FALSE(box.Has(there)) << "over a bench or a fence of house " << each << " at " << there.x << ", " << there.y;
+                            }
+                        }
+                        ASSERT_TRUE(first && last);
+                        EXPECT_LT(glm::distance(leaves ? *first : *last, door.Threshold), 0.4f) << "at the door";
+                        EXPECT_LT(longest, 0.3f) << "in a twentieth of a second";
+                    }
+                }
+            }
+        }
+    }
+
+    // The skis are on the roof when they have been put up there: at the coach that stands five minutes and at the last
+    // ones of the evening, which wait for forty.
+    TEST(KestrelArrival, TheRoofFillsWhilePeopleGetIn)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        GC::ProxyWorld world;
+        GC::Refresh(*resort.World, world);
+        const CalendarConfig config = Clock::ConfigOf(*Clock::Find(*resort.World));
+        u64 longest = 0;
+        for (const u64 at : { At(14, 35), At(16, 35) })
+        {
+            SCOPED_TRACE(at);
+            const auto run = A::RunAt(at, config);
+            ASSERT_TRUE(run);
+            longest = std::max(longest, run->Leaves - run->At);
+            KestrelGuestsComponent guests;
+            guests.Coaches.Add(G::CoachRun{ run->At, 0, 58, 2 });
+            const auto load = [&](f64 now)
+            {
+                TArray<ValleyVisuals::Coach> coaches;
+                ValleyVisuals::PlaceCoaches(world.Valley, &guests, config, now, coaches);
+                const auto found = std::ranges::find(coaches, run->At, &ValleyVisuals::Coach::Run);
+                return found != coaches.end() ? found->Load : -1.0f;
+            };
+            const auto from = static_cast<f64>(run->At);
+            EXPECT_LE(std::abs(load(from + 70.0)), 0.0f) << "nobody gets in yet";
+            EXPECT_GT(load(from + 115.0), 0.12f) << "the first skis are up";
+            EXPECT_GT(load(from + 210.0), 0.69f) << "most people are in";
+            EXPECT_GT(load(static_cast<f64>(run->Leaves) - 20.0), 0.99f) << "it leaves with a full roof";
+            f32 before = 0.0f;
+            for (f64 now = from + 70.0; now < static_cast<f64>(run->Leaves); now += 5.0)
+            {
+                EXPECT_GE(load(now), before - 1e-5f);
+                before = load(now);
+            }
+        }
+        EXPECT_GE(longest, 30u * 60) << "control: one of them is the evening's";
+    }
+
     // Acceptance: never on or off the screen in one frame. At the watch speed, over the
     // coach in the morning and one in the afternoon, whoever is drawn for the first time or the last is at
     // a coach's door, in a house or in a hut, and nobody jumps in between.
@@ -1078,9 +1228,9 @@ namespace Kestrel::Tests
                         if (glm::distance(at, coach.At.Position) < 5.0f)
                             return true;
                     }
-                    for (const auto& house : A::Places::kHouses)
+                    for (const auto& door : world.Valley.Doors)
                     {
-                        if (glm::distance(glm::vec2(at.x, at.z), glm::vec2(static_cast<f32>(house.At.X), static_cast<f32>(house.At.Z)) * 0.01f) < 6.0f)
+                        if (glm::distance(at, door.Threshold) < 1.2f)
                             return true;
                     }
                     return false;
