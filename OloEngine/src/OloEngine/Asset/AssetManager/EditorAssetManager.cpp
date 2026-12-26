@@ -489,7 +489,9 @@ namespace OloEngine
             if (placeholderAsset)
             {
                 // The manager shares one placeholder per type. Keep the requested
-                // handle in the cache key and leave the shared object unchanged.
+                // handle in the cache key and leave the shared object unchanged. Not one
+                // made without a graphics device: it would stay empty once one is there.
+                if (PlaceholderAssetManager::MayKeepPlaceholder(type))
                 {
                     TUniqueLock<FSharedMutex> lock(m_AssetsMutex);
                     m_LoadedAssets[assetHandle] = placeholderAsset;

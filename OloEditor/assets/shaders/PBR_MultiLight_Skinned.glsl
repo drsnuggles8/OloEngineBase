@@ -590,7 +590,7 @@ void main()
     // The coat widened by the pixel's normal spread (#1533), for every light
     // and the environment below, and for the clustered loop it is passed to.
     skinOralLane.y = oloSkinWidenedRoughness(skinOralLane.y, skinVarianceKernel);
-    float cloudShadow = atmosphereCloudShadow(v_WorldPos);
+    float sunVisibility = atmosphereSunVisibility(v_WorldPos);
 
     // ---- THIN-REGION TRANSMISSION SETUP (issue #1242) -------------------
     //
@@ -716,7 +716,7 @@ void main()
 
         if (lightType == DIRECTIONAL_LIGHT)
         {
-            lightVisibility *= cloudShadow;
+            lightVisibility *= sunVisibility;
         }
         // The cascades (and VSM's clip map) are the FIRST directional light's:
         // Scene.cpp builds them for UBO index 0 only. A second directional light

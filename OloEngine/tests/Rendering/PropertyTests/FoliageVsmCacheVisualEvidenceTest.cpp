@@ -261,14 +261,11 @@ namespace OloEngine::Tests
                 ReadSceneColor(out.CachedBeauty);
                 if (auto* plants = Foliage())
                 {
-                    for (u32 layer = 0; layer < plants->GetLayerCount(); ++layer)
+                    FoliageGPUCuller::Readback readback;
+                    if (plants->ReadbackCull(FoliageGPUCuller::ViewSlot::Shadow, readback))
                     {
-                        FoliageGPUCuller::Readback readback;
-                        if (plants->ReadbackCull(layer, FoliageGPUCuller::ViewSlot::Shadow, readback))
-                        {
-                            out.LastLevelGroups += readback.GroupsVisible;
-                            out.LastLevelPlants += readback.Submitted;
-                        }
+                        out.LastLevelGroups = readback.ChunksVisible;
+                        out.LastLevelPlants = readback.PlantsVisible;
                     }
                 }
                 SetDebugMode(7);

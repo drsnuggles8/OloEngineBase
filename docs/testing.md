@@ -1176,7 +1176,9 @@ python OloEngine/tests/scripts/generate_test_catalogue.py --durations run.xml
 **A crashing test program opens no window (Windows).** `CrashDialogGuard.cpp` is compiled into every
 test executable and installs itself before the static initialisers. `abort()`, a failed CRT assert, a
 CRT error, an exception out of a thread and a fault each print one line to stderr, write
-`<exe>.<pid>.dmp` and end the process with a failure code. The dump goes to
+`<exe>.<pid>.dmp` and end the process with a failure code; a dump that could not be written is a
+line too. Every thread keeps 64 KiB of stack back for that (`KeepStackForCrashHandler`), or a stack
+overflow would sometimes end the process without either (#2255). The dump goes to
 `--olo-crash-dump-dir=<dir>`, else to `%LOCALAPPDATA%\CrashDumps`. A new test executable adds that
 file to its sources and `CrashDialogGuardTest.cpp` with it. What libFuzzer or AddressSanitizer
 catches is reported by them instead, without a dump. Under a debugger a CRT assert still

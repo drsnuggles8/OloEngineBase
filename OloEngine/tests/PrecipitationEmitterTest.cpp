@@ -259,3 +259,65 @@ TEST(PrecipitationEmitter, AllTypesGenerateValidParticles)
         }
     }
 }
+
+// Weather that is first seen while it stands still (#2281) is all in the air at once: as many
+// particles as had long been falling, none past its life, all inside the box they wrap round in.
+TEST(PrecipitationEmitter, StandingWeatherFillsTheAirAtEveryAge)
+{
+    const glm::vec3 camera(100.0f, 900.0f, -40.0f);
+    const glm::vec3 wind(0.6f, 0.0f, 0.8f);
+    for (const auto type : { PrecipitationType::Snow, PrecipitationType::Rain })
+    {
+        const auto settings = PrecipitationSettings::GetDefaultsForType(type);
+        for (const auto layer : { PrecipitationLayer::NearField, PrecipitationLayer::FarField })
+        {
+            const bool nearField = layer == PrecipitationLayer::NearField;
+            const auto particles = PrecipitationEmitter::GenerateStanding(camera, settings, 1.0f, layer, wind, 6.0f);
+            const f32 lifetime = nearField ? settings.NearFieldLifetime : settings.FarFieldLifetime;
+            const f32 expected = static_cast<f32>(settings.BaseEmissionRate) * (nearField ? 0.4f : 0.6f) * lifetime;
+            EXPECT_NEAR(static_cast<f32>(particles.size()), expected, 1.0f);
+
+            const auto [low, high] = PrecipitationEmitter::ComputeOccupiedVolume(camera, settings, layer, wind, 6.0f);
+            u32 young = 0;
+            u32 old = 0;
+            for (const auto& p : particles)
+            {
+                const glm::vec3 at(p.PositionLifetime);
+                ASSERT_TRUE(glm::all(glm::greaterThanEqual(at, low)) && glm::all(glm::lessThanEqual(at, high)));
+                ASSERT_GT(p.PositionLifetime.w, 0.0f);
+                ASSERT_LT(p.VelocityMaxLifetime.y, 0.0f) << "it goes on falling when time does";
+                const f32 left = p.PositionLifetime.w / p.VelocityMaxLifetime.w;
+                young += left > 0.75f ? 1u : 0u;
+                old += left < 0.25f ? 1u : 0u;
+            }
+            EXPECT_GT(young, particles.size() / 5);
+            EXPECT_GT(old, particles.size() / 5);
+        }
+    }
+    EXPECT_TRUE(PrecipitationEmitter::GenerateStanding(camera, PrecipitationSettings{}, 0.0f, PrecipitationLayer::NearField, wind, 6.0f).empty());
+}
+
+// A camera that looks down sees a flake climb the screen when it is carried away faster than it falls
+// times the cotangent of the angle it is seen at. The limit keeps it below that at any wind, down to
+// the lower edge of a 45 degree view tilted by 55 (#2281).
+TEST(PrecipitationEmitter, ALimitedDriftNeverCarriesSnowUpTheScreen)
+{
+    auto settings = PrecipitationSettings::GetDefaultsForType(PrecipitationType::Snow);
+    const glm::vec3 away(1.0f, 0.0f, 0.0f);
+    const f32 steepest = std::tan(glm::radians(55.0f + 22.5f));
+    const auto climbs = [&](f32 wind)
+    {
+        const glm::vec3 velocity = PrecipitationEmitter::SteadyVelocity(settings, away, wind);
+        return velocity.x * steepest > -velocity.y;
+    };
+    EXPECT_TRUE(climbs(5.0f)) << "control: without a limit an ordinary wind does it";
+    settings.WindDriftLimit = 1.5f;
+    f32 last = 0.0f;
+    for (f32 wind = 0.0f; wind <= 60.0f; wind += 1.0f)
+    {
+        EXPECT_FALSE(climbs(wind)) << wind << " m/s";
+        const f32 drift = PrecipitationEmitter::SteadyVelocity(settings, away, wind).x;
+        EXPECT_GE(drift, last) << "a harder wind still carries it further";
+        last = drift;
+    }
+}

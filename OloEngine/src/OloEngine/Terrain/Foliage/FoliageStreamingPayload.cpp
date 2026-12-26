@@ -207,9 +207,11 @@ namespace OloEngine
 
     u64 FFoliageStreamingPayload::GetCpuBytes() const noexcept
     {
-        u64 bytes = sizeof(*this) + Vertices.GetAllocatedSize() + Indices.GetAllocatedSize() + Parts.GetAllocatedSize();
-        for (const auto& part : Parts)
-            bytes += part.AlbedoPath.GetAllocatedSize();
+        u64 bytes = sizeof(*this) + Vertices.GetAllocatedSize() + Indices.GetAllocatedSize() + Parts.GetAllocatedSize() +
+                    MiddleParts.GetAllocatedSize();
+        for (const auto* parts : { &Parts, &MiddleParts })
+            for (const auto& part : *parts)
+                bytes += part.AlbedoPath.GetAllocatedSize();
         return bytes;
     }
 
@@ -217,18 +219,21 @@ namespace OloEngine
     {
         // Reserve allocation alignment in addition to the logical streams.
         u64 bytes = static_cast<u64>(Vertices.Num()) * sizeof(Vertex) + static_cast<u64>(Indices.Num()) * sizeof(u32) + 8192u;
-        // Each draw part owns its texture, including duplicate paths. Count what
-        // Upload actually allocates, rather than assuming an unimplemented cache.
-        for (const auto& part : Parts)
-            bytes += part.AlbedoGpuBytes;
+        // Each near part owns its texture, including duplicate paths, and a middle
+        // part that shares one carries zero bytes. Count what Upload allocates.
+        for (const auto* parts : { &Parts, &MiddleParts })
+            for (const auto& part : *parts)
+                bytes += part.AlbedoGpuBytes;
         return bytes;
     }
 
     u64 FFoliageStreamingPayload::GetUploadBytes(f32 alphaCutoff) const noexcept
     {
         u64 bytes = static_cast<u64>(Vertices.Num()) * sizeof(Vertex) + static_cast<u64>(Indices.Num()) * sizeof(u32);
-        for (const auto& part : Parts)
+        const auto countPart = [&bytes, alphaCutoff](const FFoliageStreamingPart& part)
         {
+            if (part.SharesNearAlbedo)
+                return;
             bytes += part.AlbedoUploadBytes;
             if (AlphaCoverageMips::SanitizeCutoff(alphaCutoff) > 0.0f && part.AlbedoWidth && part.AlbedoHeight)
             {
@@ -245,130 +250,174 @@ namespace OloEngine
                     height = std::max(height / 2u, 1u);
                 }
             }
-        }
+        };
+        for (const auto* parts : { &Parts, &MiddleParts })
+            for (const auto& part : *parts)
+                countPart(part);
         return bytes;
     }
 
-    Ref<FFoliageStreamingPayload> LoadFoliageStreamingPayload(const std::filesystem::path& absolutePath)
+    namespace
     {
-        FRepresentationIOStats ioStats;
-        Assimp::Importer importer;
-        importer.SetIOHandler(new FMeasuredAssimpIO(ioStats));
-        importer.SetPropertyFloat(AI_CONFIG_PP_GSN_MAX_SMOOTHING_ANGLE, 66.0f);
-        importer.SetPropertyBool(AI_CONFIG_PP_PTV_KEEP_HIERARCHY, true);
-        importer.SetPropertyInteger(AI_CONFIG_PP_SBP_REMOVE, aiPrimitiveType_POINT | aiPrimitiveType_LINE);
-        constexpr u32 flags = aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_CalcTangentSpace |
-                              aiProcess_JoinIdenticalVertices | aiProcess_ValidateDataStructure | aiProcess_FindInvalidData |
-                              aiProcess_SortByPType | aiProcess_PreTransformVertices;
-        const aiScene* scene = ReadSceneWithSmoothNormals(importer, absolutePath, flags);
-        if (!scene || !scene->HasMeshes())
-            return {};
-
-        auto payload = Ref<FFoliageStreamingPayload>::Create();
-        payload->Bounds = { glm::vec3(std::numeric_limits<f32>::max()), glm::vec3(std::numeric_limits<f32>::lowest()) };
-        std::string extension = absolutePath.extension().string();
-        std::ranges::transform(extension, extension.begin(), [](unsigned char c)
-                               { return static_cast<char>(std::tolower(c)); });
-        const bool flipUV = extension == ".obj"; // Model's authored OBJ convention (#1399).
-        for (u32 meshIndex = 0; meshIndex < scene->mNumMeshes; ++meshIndex)
+        // Reads one plant file behind whatever the payload already holds. False when it holds
+        // nothing drawable or breaks a rule; the payload's arrays are then unusable.
+        bool AppendPlantFile(FFoliageStreamingPayload& payload, const std::filesystem::path& absolutePath,
+                             TArray<FFoliageStreamingPart>& parts, BoundingBox& bounds, FRepresentationIOStats& ioStats)
         {
-            const aiMesh* mesh = scene->mMeshes[meshIndex];
-            if (!mesh || mesh->mNumVertices == 0 || (mesh->mPrimitiveTypes & aiPrimitiveType_TRIANGLE) == 0)
-                continue;
-            if (static_cast<u64>(payload->Vertices.Num()) + mesh->mNumVertices > static_cast<u64>(std::numeric_limits<i32>::max()))
-                return {};
-            const u32 firstVertex = static_cast<u32>(payload->Vertices.Num());
-            for (u32 i = 0; i < mesh->mNumVertices; ++i)
+            Assimp::Importer importer;
+            importer.SetIOHandler(new FMeasuredAssimpIO(ioStats));
+            importer.SetPropertyFloat(AI_CONFIG_PP_GSN_MAX_SMOOTHING_ANGLE, 66.0f);
+            importer.SetPropertyBool(AI_CONFIG_PP_PTV_KEEP_HIERARCHY, true);
+            importer.SetPropertyInteger(AI_CONFIG_PP_SBP_REMOVE, aiPrimitiveType_POINT | aiPrimitiveType_LINE);
+            constexpr u32 flags = aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_CalcTangentSpace |
+                                  aiProcess_JoinIdenticalVertices | aiProcess_ValidateDataStructure | aiProcess_FindInvalidData |
+                                  aiProcess_SortByPType | aiProcess_PreTransformVertices;
+            const aiScene* scene = ReadSceneWithSmoothNormals(importer, absolutePath, flags);
+            if (!scene || !scene->HasMeshes())
+                return false;
+
+            const i32 vertexCountBefore = payload.Vertices.Num();
+            const i32 indexCountBefore = payload.Indices.Num();
+            bounds = { glm::vec3(std::numeric_limits<f32>::max()), glm::vec3(std::numeric_limits<f32>::lowest()) };
+            std::string extension = absolutePath.extension().string();
+            std::ranges::transform(extension, extension.begin(), [](unsigned char c)
+                                   { return static_cast<char>(std::tolower(c)); });
+            const bool flipUV = extension == ".obj"; // Model's authored OBJ convention (#1399).
+            for (u32 meshIndex = 0; meshIndex < scene->mNumMeshes; ++meshIndex)
             {
-                const aiVector3D& p = mesh->mVertices[i];
-                const aiVector3D normal = mesh->HasNormals() ? mesh->mNormals[i] : aiVector3D(0.0f, 1.0f, 0.0f);
-                const aiVector3D uv = mesh->HasTextureCoords(0) ? mesh->mTextureCoords[0][i] : aiVector3D{};
-                const glm::vec3 position(p.x, p.y, p.z);
-                if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
-                    !std::isfinite(normal.x) || !std::isfinite(normal.y) || !std::isfinite(normal.z) ||
-                    !std::isfinite(uv.x) || !std::isfinite(uv.y))
-                    return {};
-                payload->Vertices.Emplace(position, glm::vec3(normal.x, normal.y, normal.z),
-                                          glm::vec2(uv.x, flipUV ? 1.0f - uv.y : uv.y));
-                payload->Bounds.Min = glm::min(payload->Bounds.Min, position);
-                payload->Bounds.Max = glm::max(payload->Bounds.Max, position);
-            }
-            FFoliageStreamingPart part;
-            part.BaseIndex = static_cast<u32>(payload->Indices.Num());
-            for (u32 i = 0; i < mesh->mNumFaces; ++i)
-            {
-                const aiFace& face = mesh->mFaces[i];
-                if (face.mNumIndices != 3)
+                const aiMesh* mesh = scene->mMeshes[meshIndex];
+                if (!mesh || mesh->mNumVertices == 0 || (mesh->mPrimitiveTypes & aiPrimitiveType_TRIANGLE) == 0)
                     continue;
-                if (payload->Indices.Num() > std::numeric_limits<i32>::max() - 3)
-                    return {};
-                for (u32 corner = 0; corner < 3; ++corner)
+                if (static_cast<u64>(payload.Vertices.Num()) + mesh->mNumVertices > static_cast<u64>(std::numeric_limits<i32>::max()))
+                    return false;
+                const u32 firstVertex = static_cast<u32>(payload.Vertices.Num());
+                for (u32 i = 0; i < mesh->mNumVertices; ++i)
                 {
-                    if (face.mIndices[corner] >= mesh->mNumVertices)
-                        return {};
-                    payload->Indices.Add(firstVertex + face.mIndices[corner]);
+                    const aiVector3D& p = mesh->mVertices[i];
+                    const aiVector3D normal = mesh->HasNormals() ? mesh->mNormals[i] : aiVector3D(0.0f, 1.0f, 0.0f);
+                    const aiVector3D uv = mesh->HasTextureCoords(0) ? mesh->mTextureCoords[0][i] : aiVector3D{};
+                    const glm::vec3 position(p.x, p.y, p.z);
+                    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
+                        !std::isfinite(normal.x) || !std::isfinite(normal.y) || !std::isfinite(normal.z) ||
+                        !std::isfinite(uv.x) || !std::isfinite(uv.y))
+                        return false;
+                    payload.Vertices.Emplace(position, glm::vec3(normal.x, normal.y, normal.z),
+                                             glm::vec2(uv.x, flipUV ? 1.0f - uv.y : uv.y));
+                    bounds.Min = glm::min(bounds.Min, position);
+                    bounds.Max = glm::max(bounds.Max, position);
                 }
-            }
-            part.IndexCount = static_cast<u32>(payload->Indices.Num()) - part.BaseIndex;
-            if (part.IndexCount == 0)
-                continue;
-            if (mesh->mMaterialIndex < scene->mNumMaterials)
-            {
-                const aiMaterial* material = scene->mMaterials[mesh->mMaterialIndex];
-                aiString materialName;
-                (void)material->Get(AI_MATKEY_NAME, materialName);
-                aiString texture;
-                if (material->GetTexture(aiTextureType_DIFFUSE, 0, &texture) != AI_SUCCESS)
-                    (void)material->GetTexture(aiTextureType_BASE_COLOR, 0, &texture);
-                if (texture.length > 0)
+                FFoliageStreamingPart part;
+                part.BaseIndex = static_cast<u32>(payload.Indices.Num());
+                for (u32 i = 0; i < mesh->mNumFaces; ++i)
                 {
-                    // Embedded textures need a separate cooked descriptor. Refuse
-                    // this optional tier instead of losing the pinned plant card.
-                    if (texture.C_Str()[0] == '*')
-                        return {};
-                    std::string textureName = texture.C_Str();
-                    std::ranges::replace(textureName, '\\', '/');
-                    const std::filesystem::path relativeTexture(textureName);
-                    // Preserve Model's material-path containment rule when
-                    // preparing through this CPU-only importer.
-                    if (relativeTexture.is_absolute() ||
-                        std::ranges::any_of(relativeTexture, [](const auto& component)
-                                            { return component == ".."; }))
-                        return {};
-                    const auto texturePath = (absolutePath.parent_path() / relativeTexture).lexically_normal();
-                    int width = 0, height = 0, channels = 0;
-                    if (ProbeImage(texturePath, width, height, channels, ioStats) && width > 0 && height > 0)
+                    const aiFace& face = mesh->mFaces[i];
+                    if (face.mNumIndices != 3)
+                        continue;
+                    if (payload.Indices.Num() > std::numeric_limits<i32>::max() - 3)
+                        return false;
+                    for (u32 corner = 0; corner < 3; ++corner)
                     {
-                        std::error_code error;
-                        const u64 sourceBytes = std::filesystem::file_size(texturePath, error);
-                        const u64 imageBytes = static_cast<u64>(width) * static_cast<u64>(height) * 4u;
-                        if (error || sourceBytes == 0 || sourceBytes > static_cast<u64>(std::numeric_limits<i32>::max()) ||
-                            imageBytes > static_cast<u64>(std::numeric_limits<i32>::max()))
-                            return {};
-                        part.AlbedoPath = texturePath.generic_string();
-                        part.IsBark = ForestCanopy::IsBarkMaterial(materialName.C_Str(), textureName);
-                        // RGB may be padded by a backend; RGBA with a full mip
-                        // chain plus alignment is a conservative admission size.
-                        // Initial full-chain backing and replacement coverage
-                        // backing coexist until retirement; include both plus
-                        // backend alignment before any GPU creation.
-                        part.AlbedoGpuBytes = static_cast<u64>(width) * static_cast<u64>(height) * 16u + 8192u;
-                        part.AlbedoUploadBytes = imageBytes;
-                        part.AlbedoSourceBytes = sourceBytes;
-                        // Output RGBA + decoder/filter/16-bit/HDR conversion
-                        // scratch, plus bounded immutable compressed bytes.
-                        part.AlbedoDecodeBytes = imageBytes * 8u + sourceBytes * 2u + 65536u;
-                        part.AlbedoWidth = static_cast<u32>(width);
-                        part.AlbedoHeight = static_cast<u32>(height);
+                        if (face.mIndices[corner] >= mesh->mNumVertices)
+                            return false;
+                        payload.Indices.Add(firstVertex + face.mIndices[corner]);
                     }
                 }
+                part.IndexCount = static_cast<u32>(payload.Indices.Num()) - part.BaseIndex;
+                if (part.IndexCount == 0)
+                    continue;
+                if (mesh->mMaterialIndex < scene->mNumMaterials)
+                {
+                    const aiMaterial* material = scene->mMaterials[mesh->mMaterialIndex];
+                    aiString materialName;
+                    (void)material->Get(AI_MATKEY_NAME, materialName);
+                    aiString texture;
+                    if (material->GetTexture(aiTextureType_DIFFUSE, 0, &texture) != AI_SUCCESS)
+                        (void)material->GetTexture(aiTextureType_BASE_COLOR, 0, &texture);
+                    if (texture.length > 0)
+                    {
+                        // Embedded textures need a separate cooked descriptor. Refuse
+                        // this optional tier instead of losing the pinned plant card.
+                        if (texture.C_Str()[0] == '*')
+                            return false;
+                        std::string textureName = texture.C_Str();
+                        std::ranges::replace(textureName, '\\', '/');
+                        const std::filesystem::path relativeTexture(textureName);
+                        // Preserve Model's material-path containment rule when
+                        // preparing through this CPU-only importer.
+                        if (relativeTexture.is_absolute() ||
+                            std::ranges::any_of(relativeTexture, [](const auto& component)
+                                                { return component == ".."; }))
+                            return false;
+                        const auto texturePath = (absolutePath.parent_path() / relativeTexture).lexically_normal();
+                        int width = 0, height = 0, channels = 0;
+                        if (ProbeImage(texturePath, width, height, channels, ioStats) && width > 0 && height > 0)
+                        {
+                            std::error_code error;
+                            const u64 sourceBytes = std::filesystem::file_size(texturePath, error);
+                            const u64 imageBytes = static_cast<u64>(width) * static_cast<u64>(height) * 4u;
+                            if (error || sourceBytes == 0 || sourceBytes > static_cast<u64>(std::numeric_limits<i32>::max()) ||
+                                imageBytes > static_cast<u64>(std::numeric_limits<i32>::max()))
+                                return false;
+                            part.AlbedoPath = texturePath.generic_string();
+                            part.IsBark = ForestCanopy::IsBarkMaterial(materialName.C_Str(), textureName);
+                            // RGB may be padded by a backend; RGBA with a full mip
+                            // chain plus alignment is a conservative admission size.
+                            // Initial full-chain backing and replacement coverage
+                            // backing coexist until retirement; include both plus
+                            // backend alignment before any GPU creation.
+                            part.AlbedoGpuBytes = static_cast<u64>(width) * static_cast<u64>(height) * 16u + 8192u;
+                            part.AlbedoUploadBytes = imageBytes;
+                            part.AlbedoSourceBytes = sourceBytes;
+                            // Output RGBA + decoder/filter/16-bit/HDR conversion
+                            // scratch, plus bounded immutable compressed bytes.
+                            part.AlbedoDecodeBytes = imageBytes * 8u + sourceBytes * 2u + 65536u;
+                            part.AlbedoWidth = static_cast<u32>(width);
+                            part.AlbedoHeight = static_cast<u32>(height);
+                        }
+                    }
+                }
+                parts.Add(std::move(part));
             }
-            payload->Parts.Add(std::move(part));
+            return payload.Vertices.Num() > vertexCountBefore && payload.Indices.Num() > indexCountBefore && !parts.IsEmpty() &&
+                   static_cast<u64>(payload.Vertices.Num()) * sizeof(Vertex) <= std::numeric_limits<u32>::max() &&
+                   static_cast<u64>(payload.Indices.Num()) * sizeof(u32) <= std::numeric_limits<u32>::max();
         }
-        if (payload->Vertices.IsEmpty() || payload->Indices.IsEmpty() || payload->Parts.IsEmpty() ||
-            static_cast<u64>(payload->Vertices.Num()) * sizeof(Vertex) > std::numeric_limits<u32>::max() ||
-            static_cast<u64>(payload->Indices.Num()) * sizeof(u32) > std::numeric_limits<u32>::max())
+    } // namespace
+
+    Ref<FFoliageStreamingPayload> LoadFoliageStreamingPayload(const std::filesystem::path& absolutePath,
+                                                              const std::filesystem::path& middlePath)
+    {
+        FRepresentationIOStats ioStats;
+        auto payload = Ref<FFoliageStreamingPayload>::Create();
+        if (!AppendPlantFile(*payload, absolutePath, payload->Parts, payload->Bounds, ioStats))
             return {};
+        payload->NearVertexCount = static_cast<u32>(payload->Vertices.Num());
+        payload->NearIndexCount = static_cast<u32>(payload->Indices.Num());
+        if (!middlePath.empty())
+        {
+            if (AppendPlantFile(*payload, middlePath, payload->MiddleParts, payload->MiddleBounds, ioStats))
+            {
+                for (auto& part : payload->MiddleParts)
+                {
+                    if (part.AlbedoPath.IsEmpty() ||
+                        std::ranges::none_of(payload->Parts, [&part](const auto& nearPart)
+                                             { return nearPart.AlbedoPath == part.AlbedoPath; }))
+                        continue;
+                    part.SharesNearAlbedo = true;
+                    part.AlbedoGpuBytes = part.AlbedoUploadBytes = part.AlbedoSourceBytes = part.AlbedoDecodeBytes = 0;
+                }
+            }
+            else
+            {
+                OLO_CORE_ERROR("Foliage streaming: middle mesh '{}' did not load; the near mesh is drawn up to the far "
+                               "hand-over instead, at its full triangle count.",
+                               middlePath.generic_string());
+                payload->Vertices.SetNum(static_cast<i32>(payload->NearVertexCount), EAllowShrinking::No);
+                payload->Indices.SetNum(static_cast<i32>(payload->NearIndexCount), EAllowShrinking::No);
+                payload->MiddleParts.Reset();
+                payload->MiddleBounds = {};
+            }
+        }
         payload->IOStats = ioStats;
         return payload;
     }

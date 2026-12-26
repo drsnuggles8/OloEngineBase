@@ -3,6 +3,7 @@
 #include "PlaytestShell.h"
 #include "PlaytestFeedback.h"
 #include "Kestrel/Playtest/FrameRateCounter.h"
+#include "Kestrel/Playtest/FrameTrace.h"
 #include "Kestrel/Playtest/MenuBackdrop.h"
 #include "Kestrel/Playtest/MenuFiles.h"
 #include "Kestrel/Playtest/MenuFlow.h"
@@ -55,6 +56,7 @@
 #endif
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <format>
 #include <numeric>
@@ -375,6 +377,10 @@ namespace Kestrel
                 report.update(FrameSummary({ m_SessionSamples.GetData(), static_cast<sizet>(m_SessionSamples.Num()) },
                                            std::chrono::duration<f64>(Clock::now() - m_Start).count(),
                                            RendererMemoryTracker::GetInstance().BuildReport().Gpu.PeakBytes, m_SimulationSpeed));
+                m_SlowFrames.Close();
+                auto& slow = report["slowStretches"] = nlohmann::json::array();
+                for (const SlowStretch& stretch : m_SlowFrames.Found())
+                    slow.push_back(stretch.Text());
             }
             const auto json = report.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + '\n';
             AtomicWriteOptions options;
@@ -670,8 +676,9 @@ namespace Kestrel
             choice = Choice::Quit;
         ui.EndWindow();
 
-        // The playtest's own tools, small in the lower right corner. The column grows upwards.
-        ui.BeginColumn("Tools", { 1330.0f, -22.0f }, 540.0f);
+        // The playtest's own tools, small under the menu, where the picture is dark, and over the frame rate's
+        // corner. The column grows upwards.
+        ui.BeginColumn("Tools", { kMenuCorner.x, -44.0f }, 540.0f);
         if (m_BenchmarkResult == BenchmarkResult::Completed)
         {
             ui.Note("Benchmark finished. Report saved to:");
@@ -1017,6 +1024,9 @@ namespace Kestrel
             ResortSaves::CurrentResort Resort;
             ResortSaves::Notice SaveNotice;
             FrameRateCounter FrameRate;
+            // --playtest-frame-trace and --playtest-speed-tour (#2281).
+            std::optional<FrameTrace> Trace;
+            std::optional<SpeedTour> Tour;
             // How many saves had ended when the launcher last read them.
             u32 SavesSeen = 0;
             // The scene being opened restores a save.
@@ -1110,6 +1120,28 @@ namespace Kestrel
             // menu is MenuFlow's (--playtest-page=pause).
             for (const auto argument : launch.Arguments)
             {
+                constexpr std::string_view trace = "--playtest-frame-trace=";
+                constexpr std::string_view tour = "--playtest-speed-tour=";
+                if (argument.starts_with(trace))
+                {
+                    if (!session.Trace.emplace().Open(std::filesystem::path(argument.substr(trace.size()))))
+                    {
+                        outReason = "[Playtest] The frame trace cannot be written.";
+                        return GameAppShellStart::Refused;
+                    }
+                }
+                else if (argument.starts_with(tour))
+                {
+                    const auto text = argument.substr(tour.size());
+                    f32 seconds = 0.0f;
+                    if (const auto read = std::from_chars(text.data(), text.data() + text.size(), seconds);
+                        read.ec != std::errc{} || read.ptr != text.data() + text.size() || !std::isfinite(seconds) || seconds <= 0.0f)
+                    {
+                        outReason = "[Playtest] --playtest-speed-tour needs the seconds each speed is shown.";
+                        return GameAppShellStart::Refused;
+                    }
+                    session.Tour.emplace(seconds);
+                }
                 constexpr std::string_view prefix = "--playtest-page=";
                 if (!argument.starts_with(prefix))
                     continue;
@@ -1176,6 +1208,10 @@ namespace Kestrel
         {
             auto& session = *s_Session;
             session.Shell.OnFrame(running);
+            if (session.OnGame && !session.Opening && !session.Shell.BenchmarkActive())
+                session.Shell.WatchFrame(running);
+            if (session.Trace && session.OnGame && !session.Opening)
+                session.Trace->Write(running, session.Shell.FrameMs());
             using Choice = PlaytestShell::Choice;
             using Result = PlaytestShell::BenchmarkResult;
             // A save the player did not wait for can end after the launcher opened.
@@ -1263,6 +1299,11 @@ namespace Kestrel
             }
             if (session.OnGame && !session.NewGame.Frame(running))
                 return GameAppShellRequest::Fail("[Playtest] The new game could not start in the morning.");
+            if (session.Tour && session.LoadFailed)
+                return GameAppShellRequest::Fail("[Playtest] The speed tour's game could not load.");
+            if (session.OnGame && session.Tour && !session.NewGame.IsPending() &&
+                session.Tour->Frame(running, session.Shell.FrameMs() / 1000.0f))
+                return GameAppShellRequest::Quit();
             if (session.OnGame && session.SmokeDescent)
             {
                 const auto* site = Construction::Find(running);
@@ -1384,6 +1425,8 @@ namespace Kestrel
             ++session.LauncherFrames;
             if (session.LauncherFrames == SmokeTestTickCount && session.SmokeDescent)
                 session.LastChoice = PlaytestShell::Choice::NewGame;
+            else if (session.LauncherFrames == SmokeTestTickCount && session.Tour)
+                session.LastChoice = session.Shell.SelectNewestSave() ? PlaytestShell::Choice::Continue : PlaytestShell::Choice::NewGame;
             else if (session.LauncherFrames == SmokeTestTickCount && session.Smoke)
             {
                 OLO_CORE_INFO("[Playtest] Launcher rendered and exiting");

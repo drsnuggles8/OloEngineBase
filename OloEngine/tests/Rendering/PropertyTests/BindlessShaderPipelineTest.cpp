@@ -268,6 +268,7 @@ void main()
                 // include/AtmosphereShading.glsl, read by PBR_MultiLight (bindless)
                 // and Terrain_PBR / DeferredLightingShared (slot-based).
                 binding == ShaderBindingLayout::TEX_CLOUD_SHADOW ||
+                binding == ShaderBindingLayout::TEX_MOUNTAIN_SHADE ||
                 // include/CloudscapeCommon.glsl; published in RenderPipeline.cpp.
                 binding == ShaderBindingLayout::TEX_CLOUD_BASE_NOISE ||
                 binding == ShaderBindingLayout::TEX_CLOUD_DETAIL_NOISE ||
@@ -1624,7 +1625,7 @@ void main()
             // (compute/Particle_Simulate.comp), so for that one the original
             // argument also still applies literally.
             { "include/AtmosphereShading.glsl",
-              "shared header; TEX_CLOUD_SHADOW is published+bound in BindShadowTextures" },
+              "shared header; TEX_CLOUD_SHADOW and TEX_MOUNTAIN_SHADE are published+bound in BindShadowTextures" },
             { "include/CloudscapeCommon.glsl",
               "shared header; the three cloud-noise slots are published+bound in RenderPipeline" },
             { "include/VolumetricShadowCommon.glsl",

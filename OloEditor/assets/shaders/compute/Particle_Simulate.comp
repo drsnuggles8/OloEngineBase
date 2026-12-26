@@ -64,6 +64,10 @@ layout(std140, binding = 61) uniform ParticleSimParams
     float u_CollisionBounce;       // 64
     float u_CollisionFriction;     // 68
     vec2  _particlePad0;           // 72
+    vec3  u_WrapMin;               // 80
+    int   u_EnableWrap;            // 92
+    vec3  u_WrapSize;              // 96
+    float u_WindDriftLimit;        // 108
 };
 
 // --- The shared wind (WindUBO, the gust formula and the turbulence volume) ---
@@ -140,6 +144,9 @@ void main()
     if (u_EnableWind != 0)
     {
         vec3 windVel = windAt(pos);
+        // Never carried faster than the limit, however hard it blows; above 0 only.
+        if (u_WindDriftLimit > 0.0)
+            windVel *= u_WindDriftLimit / (u_WindDriftLimit + length(windVel));
         // Wind acts as an acceleration toward the wind velocity
         vel += (windVel - vel) * u_WindInfluence * u_DeltaTime;
     }
@@ -153,6 +160,16 @@ void main()
 
     // Integrate position
     pos += vel * u_DeltaTime;
+
+    // Leaving the volume on one side is coming in on the other. Whole periods only, so a particle
+    // inside does not move by a rounding error; the previous position goes along, or the particle
+    // would streak across the volume for one frame.
+    if (u_EnableWrap != 0)
+    {
+        vec3 shift = u_WrapSize * floor((pos - u_WrapMin) / u_WrapSize);
+        pos -= shift;
+        prevData[idx].Position.xyz -= shift;
+    }
 
     // Ground collision
     if (u_EnableGroundCollision != 0 && pos.y < u_GroundY)

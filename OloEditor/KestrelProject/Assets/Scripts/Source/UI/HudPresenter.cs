@@ -145,6 +145,11 @@ namespace Kestrel.UI
             return string.IsNullOrEmpty(view.StopReason) ? "Paused" : $"Stopped: {view.StopReason}";
         }
 
+        /// <summary>Whether the buttons cannot tell the clock's state: they show the running speed and a pause, but
+        /// not why the game stopped by itself, nor an advance.</summary>
+        public static bool ClockStateIsNews(IResortStateView view) =>
+            !view.ClockAvailable || view.Advancing || (view.Speed == SimSpeed.Paused && !string.IsNullOrEmpty(view.StopReason));
+
         public static string SpeedRefusal(IResortStateView view) =>
             string.IsNullOrEmpty(view.SpeedRefusal) ? null : $"Speed refused: {view.SpeedRefusal}";
 
@@ -193,7 +198,6 @@ namespace Kestrel.UI
         {
             NotificationKind.Problem => new StatusBadge("!", "Problem", BadgeTone.Alert),
             NotificationKind.Warning => new StatusBadge("?", "Warning", BadgeTone.Caution),
-            NotificationKind.Hint => new StatusBadge(">", "Next", BadgeTone.Good),
             _ => new StatusBadge("i", "Info", BadgeTone.Neutral)
         };
 
@@ -221,16 +225,21 @@ namespace Kestrel.UI
             return text.ToString();
         }
 
-        /// <summary>A lift under the pointer, on two lines: its name and state, then who waits and rides or why
-        /// it stands still.</summary>
-        public static string LiftHover(ILiftView lift)
+        /// <summary>A lift under the pointer: its name and state, then who waits and rides or why it stands
+        /// still. A running one adds what else is wrong with it (<paramref name="trouble"/>, #2177).</summary>
+        public static string LiftHover(ILiftView lift, string trouble = null)
         {
             string head = $"{lift.Name}   {LiftBadge(lift.Status).Label}";
             if (lift.Status == LiftStatus.Running || lift.QueueLength > 0)
-                return $"{head}\n{Number(lift.QueueLength)} waiting, {Number(lift.WaitMinutes)} min   {Number(lift.RidersPerHour)} riders/h";
-            string cause = lift.StatusCause;
-            return string.IsNullOrEmpty(cause) ? head : $"{head}\n{char.ToUpperInvariant(cause[0])}{cause.Substring(1)}";
+                return $"{head}\n{Number(lift.QueueLength)} waiting, {Number(lift.WaitMinutes)} min   {Number(lift.RidersPerHour)} riders/h" +
+                       (string.IsNullOrEmpty(trouble) ? "" : "\n" + trouble);
+            string cause = string.IsNullOrEmpty(lift.StatusCause) ? trouble : lift.StatusCause;
+            return string.IsNullOrEmpty(cause) ? head : $"{head}\n{cause}";
         }
+
+        /// <summary>A piste's or building's name and state, as the first line of <see cref="LiftHover"/>.</summary>
+        public static string ThingHead(IBuildingView row, IReadOnlyList<ResortProblem> about, bool closedForSnow, bool lift = false) =>
+            $"{row.Name}   {(closedForSnow ? InfoPanel.ClosedForNow : InfoPanel.RouteBadge(row, about, lift ? LiftBadge(LiftStatus.Stopped).Label : null).Label)}";
 
         /// <summary>Operational and financial detail, shown on demand (U-05, U-09).</summary>
         public static string LiftDetail(ILiftView lift)
@@ -305,43 +314,23 @@ namespace Kestrel.UI
         /// <summary>What Construction_GetOperation answers for a bottom station guests cannot walk to.</summary>
         internal const uint TooFarForGuests = 2;
 
-        internal static string Connection(uint link, LiftCause cause)
+        /// <param name="about">What the lift or piste does not do now, in the module's words (#2177).</param>
+        internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, IReadOnlyList<ResortProblem> about, ulong remaining, bool committed, long testCost, ILiftView line)
         {
-            if (link == TooFarForGuests)
-                return "Too far from where guests arrive";
-            if (link == 1)
-                return "Missing piste from top to base";
-            if (cause == LiftCause.NoOperators)
-                return "NoOperators   No lift staff";
-            if (cause == LiftCause.TestRun)
-                return "Lift testing   No public riders";
-            if (cause == LiftCause.UnderConstruction)
-                return "Lift closed";
-            if (cause == LiftCause.AfterHours)
-                return "Lift outside operating hours";
-            if (cause == LiftCause.LineRebound)
-                return "Lift bound to another line";
-            if (cause != LiftCause.None)
-                return LiftCauses.Describe(cause);
-            return link == 3 ? "Return piste closed" : "Connected   Morning arrivals";
-        }
-
-        internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, uint link, ulong remaining, LiftCause cause, bool committed, long testCost, ILiftView line)
-        {
-            StatusBadge badge = BuildingBadge(row.Lifecycle, row.Closures);
+            StatusBadge badge = RouteBadge(row, about, lift ? "Open, but stopped" : null);
             string state = row.Lifecycle == BuildingLifecycle.TestRun ? TestStatus(remaining) : badge.Label;
             string correction = committed ? "Ctrl+Del remove" : "Ctrl+Z undo";
             string action = row.Lifecycle == BuildingLifecycle.Closed
                 ? lift ? $"Test {KestrelMoney.FormatMoney(testCost)} before opening   {correction}" : $"Open directly   {correction}"
                 : row.Lifecycle == BuildingLifecycle.TestRun ? "No guests during testing" : "Ctrl+L close   Ctrl+Del remove";
-            string summary = $"{state}\n{Connection(link, cause)}\n{action}";
+            string service = ProblemList.PanelCause(about) ?? "Connected   Morning arrivals";
+            // Four summary lines and seven detail lines fit above the build dock. The shortcuts are the last one.
+            string queue = line == null ? "" : $"Queue {HudFormat.Number(line.QueueLength)}, {line.WaitMinutes} min   {line.RidersPerHour}/{line.CapacityPerHour} riders/h\n";
+            string summary = ProblemList.PanelSummary($"{state}\n{service}", about, queue + action);
+            badge = ProblemList.PanelBadge(badge, about);
             string cost = $"Build cost {KestrelMoney.FormatMoney(row.BuildCost)}";
             if (line != null)
-            {
-                // Four summary lines and seven detail lines fit above the build dock.
-                summary += $"\nQueue {HudFormat.Number(line.QueueLength)}, {line.WaitMinutes} min   {line.RidersPerHour}/{line.CapacityPerHour} riders/h";
                 return new InfoPanelContent(row.Name, $"Valley lift   {cost}", badge, summary, HudFormat.LiftDetail(line));
-            }
             string detail = lift ? $"{cost}\nTest fees stay paid after undo.\nFirst opening ends the refund."
                                  : $"{cost}\nClose to edit. Open without testing.\nFirst opening ends the refund.";
             return new InfoPanelContent(row.Name, lift ? "Valley lift" : "Piste", badge, summary, detail);
@@ -369,8 +358,19 @@ namespace Kestrel.UI
             return new InfoPanelContent(building.Name, "Building", badge, summary, detail);
         }
 
-        /// <summary>The lifecycle (AUD-01) in words, and why an open building is
-        /// closed for now. Never colour alone (U-21).</summary>
+        internal const string ClosedForNow = "Closed for now";
+
+        /// <summary>The badge of a lift or piste: an open piste that still waits for its opening sweep is
+        /// closed for now, too.</summary>
+        /// <param name="stopped">What an open lift that stands still is called; null for anything but a lift.</param>
+        internal static StatusBadge RouteBadge(IBuildingView row, IReadOnlyList<ResortProblem> about, string stopped)
+        {
+            StatusBadge badge = BuildingBadge(row.Lifecycle, row.Lifecycle == BuildingLifecycle.Open && ProblemList.IsHeld(about) ? row.Closures | BuildingClosures.Safety : row.Closures);
+            return stopped != null && badge.Tone == BadgeTone.Good && ProblemList.StandsStill(about) ? new StatusBadge(badge.Glyph, stopped, badge.Tone) : badge;
+        }
+
+        /// <summary>The lifecycle (AUD-01) in words, never colour alone (U-21). Why an open one is closed
+        /// for now is the module's sentence (Construction::DescribeClosures).</summary>
         public static StatusBadge BuildingBadge(BuildingLifecycle? lifecycle, BuildingClosures closures)
         {
             switch (lifecycle)
@@ -378,7 +378,7 @@ namespace Kestrel.UI
                 case BuildingLifecycle.Open when closures == BuildingClosures.None:
                     return new StatusBadge(">", "Open", BadgeTone.Good);
                 case BuildingLifecycle.Open:
-                    return new StatusBadge("=", $"Closed for now: {ClosureCauses(closures)}", BadgeTone.Caution);
+                    return new StatusBadge("=", ClosedForNow, BadgeTone.Caution);
                 case BuildingLifecycle.TestRun:
                     return new StatusBadge("~", "Test run", BadgeTone.Caution);
                 case BuildingLifecycle.Closed:
@@ -386,18 +386,6 @@ namespace Kestrel.UI
                 default:
                     return new StatusBadge("?", "Status unavailable", BadgeTone.Neutral);
             }
-        }
-
-        private static string ClosureCauses(BuildingClosures closures)
-        {
-            var causes = new List<string>(3);
-            if ((closures & BuildingClosures.Daily) != 0)
-                causes.Add("for the day");
-            if ((closures & BuildingClosures.Weather) != 0)
-                causes.Add("weather");
-            if ((closures & BuildingClosures.Safety) != 0)
-                causes.Add("safety");
-            return causes.Count == 0 ? "closure" : string.Join(", ", causes);
         }
     }
 

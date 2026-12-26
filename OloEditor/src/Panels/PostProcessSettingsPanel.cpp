@@ -2142,6 +2142,7 @@ namespace OloEngine
                 ImGui::SeparatorText("Physics");
                 ImGui::DragFloat("Gravity Scale##Precip", &settings.GravityScale, 0.01f, 0.0f, 5.0f, "%.2f");
                 ImGui::DragFloat("Wind Influence##Precip", &settings.WindInfluence, 0.01f, 0.0f, 2.0f, "%.2f");
+                ImGui::DragFloat("Wind Drift Limit (m/s, 0 = none)##Precip", &settings.WindDriftLimit, 0.05f, 0.0f, 20.0f, "%.2f");
                 ImGui::DragFloat("Drag##Precip", &settings.DragCoefficient, 0.1f, 0.0f, 10.0f, "%.1f");
                 ImGui::DragFloat("Turbulence##Precip", &settings.TurbulenceStrength, 0.01f, 0.0f, 5.0f, "%.2f");
                 ImGui::DragFloat("Turbulence Freq##Precip", &settings.TurbulenceFrequency, 0.1f, 0.0f, 20.0f, "%.1f");
@@ -2228,13 +2229,19 @@ namespace OloEngine
                 }
                 else
                 {
-                    ImGui::SliderFloat("Density", &fog.Density, 0.0f, 0.5f, "%.4f");
+                    ImGui::SliderFloat("Density", &fog.Density, 0.0f, 0.5f, "%.7f", ImGuiSliderFlags_Logarithmic);
                 }
+                ImGui::SliderFloat("Clean Air", &fog.AirShare, 0.0f, 1.0f, "%.2f");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("How blue the distance turns. 0 = mist: every colour fades alike.\nNo effect with volumetric fog.");
+                ImGui::SliderFloat("Low Sun Density", &fog.LowSunDensity, 0.0f, 5.0f, "%.2f");
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Times the density in the morning, evening and night. Needs a Time of Day component.");
 
                 ImGui::Separator();
                 ImGui::Text("Height Fog");
-                ImGui::SliderFloat("Height Falloff", &fog.HeightFalloff, 0.001f, 1.0f, "%.3f");
-                ImGui::DragFloat("Height Offset", &fog.HeightOffset, 0.5f, -500.0f, 500.0f, "%.1f");
+                ImGui::SliderFloat("Height Falloff", &fog.HeightFalloff, 0.0001f, 1.0f, "%.4f", ImGuiSliderFlags_Logarithmic);
+                ImGui::DragFloat("Height Offset", &fog.HeightOffset, 0.5f, -10000.0f, 10000.0f, "%.1f");
 
                 ImGui::Separator();
                 ImGui::SliderFloat("Max Opacity", &fog.MaxOpacity, 0.0f, 1.0f, "%.2f");

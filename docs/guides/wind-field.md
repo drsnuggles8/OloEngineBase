@@ -27,8 +27,9 @@ chairs on game time, so one gust was three.
   gusts. It never reverses the wind.
 - Positions are scene world positions. A caller with absolute ones sets `Origin` to
   `Scene::RebasedToAbsolute(vec3(0))`.
-- The clock is the scene's animation clock. It stops while the scene is paused and does not follow a
-  game's own speed.
+- The clock is the scene's animation clock. It stops while the scene is paused or its weather is
+  (`Scene::SetWeatherPaused`), and does not follow a game's own speed. The wind is still published
+  then, at the instant it stopped, so what leans in it goes on leaning and nothing has a velocity.
 
 ## One snapshot a frame
 
@@ -61,6 +62,10 @@ no GPU time on wind. `WindSystem::GetTurbulenceGenerations()` counts the dispatc
 list one as `WindTurbulence` when precipitation made it; a GPU emitter simulates before the frame's
 timers open, so a volume it made is not in the list.
 
+`PrecipitationSettings::WindDriftLimit` caps what the wind adds to a flake
+(`wind * limit / (limit + |wind|)`, 0 = no cap), so snow can drift gently on a day whose gusts bend
+the trees. It applies to the whole wind, gust and turbulence included.
+
 ## Where the trees stop
 
 A plant stops evaluating the wind where its largest sway covers less than half a pixel. The distance
@@ -81,6 +86,8 @@ Ray-traced vegetation does not use the reach: its snapshots already refresh by t
 - `WindFrameOrderTest.cpp`: a frame's presentation, foliage and particles take one wind of that
   frame, an edit of either settings copy reaches all of them, and an emitter and the snow share
   one volume.
+- `WeatherPauseTest.cpp`: the published wind and `Scene::GetWindField()` stand while the weather is
+  paused, by the scene's pause and by a game's, and go on without a jump.
 - `FoliageWindShaderTest.cpp`: the GLSL and C++ formulas agree, the volume is made only for its
   readers, a 64-voxel grid holds the same turbulence as a 128-voxel one, a plant past the reach
   keeps its rest position and normal, and each frame's fade comes from that frame's view.

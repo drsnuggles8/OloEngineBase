@@ -193,7 +193,13 @@ namespace OloEngine::Tests
         // --olo-capture-out=<dir> : override the manifest capture's result
         // directory (default: assets/benchmark/captures/<manifest Id>/).
         std::string CaptureOutDir;
-        bool MountainZoom = false;
+        // --olo-film=<plan.json> : play and film this plan instead of the normal
+        // suite (issue #2161, Rendering/Film/, docs/guides/play-and-film.md).
+        // --olo-film-out=<dir> : where its rows and pictures go; required with it.
+        // --olo-film-dry-run : play and check it with rendering off, without a GPU.
+        std::string FilmPlan;
+        std::string FilmOut;
+        bool FilmDryRun = false;
         // The renderer state-machine harness (issue #1349,
         // Rendering/StateMachine/). All four are for running it OUTSIDE the
         // ordinary suite; with none of them the suite runs its fixed smoke

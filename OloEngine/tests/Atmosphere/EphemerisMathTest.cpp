@@ -246,6 +246,22 @@ namespace OloEngine::Tests
                                                             std::numeric_limits<f32>::infinity(), -1.0f)));
     }
 
+    // Issue #2173: the haze thickens as the sun sinks, and stays thick through the night.
+    TEST(EphemerisMath, LowSunShareIsNoneAtNoonAndWholeFromDuskToDawn)
+    {
+        EXPECT_FLOAT_EQ(Ephemeris::LowSunShare(glm::radians(30.0f)), 0.0f);
+        EXPECT_FLOAT_EQ(Ephemeris::LowSunShare(glm::radians(3.0f)), 1.0f);
+        EXPECT_FLOAT_EQ(Ephemeris::LowSunShare(glm::radians(-40.0f)), 1.0f);
+        f32 previous = 0.0f;
+        for (f32 elevation = 30.0f; elevation >= -5.0f; elevation -= 1.0f)
+        {
+            const f32 share = Ephemeris::LowSunShare(glm::radians(elevation));
+            EXPECT_GE(share, previous) << elevation << " deg";
+            previous = share;
+        }
+        EXPECT_FLOAT_EQ(Ephemeris::LowSunShare(std::numeric_limits<f32>::quiet_NaN()), 0.0f);
+    }
+
     TEST(EphemerisMath, SunIntensityFactorRampsMonotonicallyAndIsBounded)
     {
         f32 prev = -1.0f;

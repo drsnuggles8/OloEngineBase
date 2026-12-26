@@ -191,6 +191,11 @@ namespace Kestrel
     };
     [[nodiscard]] const char* AdvanceStopName(AdvanceStop stop) noexcept;
 
+    // The wall clock the budget reads, in microseconds; null is the steady clock. Tests only: a test
+    // that must see the budget cut a call short cannot rely on how fast the machine runs.
+    using WallClockMicroseconds = u64 (*)();
+    void SetWallClockForTesting(WallClockMicroseconds clock);
+
     struct AdvanceRequest
     {
         static constexpr u64 kUnlimited = std::numeric_limits<u64>::max();

@@ -7,6 +7,7 @@
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Terrain/Foliage/FoliageWindUniforms.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
+#include "OloEngine/Renderer/PlantEntityID.h"
 #include "OloEngine/Renderer/Commands/CommandDispatchRecordingState.h"
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/MaterialFiltering.h"
@@ -94,6 +95,8 @@ namespace OloEngine
 
         // Cloud shadow transmittance map (set per-frame, issue #633)
         RHI::ResourceHandle CloudShadowTexture{};
+        // Shade between mountains (set per-frame, issue #2173)
+        RHI::ResourceHandle MountainShadeTexture{};
 
         // Screen-space AO for the forward ambient term (issue #1452): the
         // camera-UBO lane and the two textures BindSceneResources publishes.
@@ -1407,6 +1410,13 @@ namespace OloEngine
                                                      s_FrameData.CloudShadowTexture,
                                                      RHI::HeapSlotLifetime::Persistent);
         }
+        // The shade between mountains (issue #2173), for the same readers and the same reasons.
+        if (s_FrameData.MountainShadeTexture.IsValid())
+        {
+            HeapBinding::PublishTextureOffsetAndBind(ShaderBindingLayout::TEX_MOUNTAIN_SHADE,
+                                                     s_FrameData.MountainShadeTexture,
+                                                     RHI::HeapSlotLifetime::Persistent);
+        }
     }
 
     // Helper: resolve the program to bind for a mesh draw during the depth
@@ -2008,6 +2018,7 @@ namespace OloEngine
         s_FrameData.SnowRunTexture = {};
         s_FrameData.SnowReliefTexture = {};
         s_FrameData.CloudShadowTexture = {};
+        s_FrameData.MountainShadeTexture = {};
         s_FrameData.ForwardScreenSpaceAOParams = glm::vec4(0.0f);
         s_FrameData.ForwardScreenSpaceAOTexture = {};
         s_FrameData.ForwardScreenSpaceAODepth = {};
@@ -2320,6 +2331,12 @@ namespace OloEngine
     {
         OLO_CORE_ASSERT(!s_RecordingData, "Frame state is frozen during recording");
         s_FrameData.CloudShadowTexture = texture;
+    }
+
+    void CommandDispatch::SetMountainShadeTexture(RHI::ResourceHandle texture)
+    {
+        OLO_CORE_ASSERT(!s_RecordingData, "Frame state is frozen during recording");
+        s_FrameData.MountainShadeTexture = texture;
     }
 
     CommandDispatch::Statistics& CommandDispatch::GetStatistics()
@@ -3467,6 +3484,14 @@ namespace OloEngine
         BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_AMBIENT, s_FrameData.SnowRunTexture);
         BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_EMISSIVE, s_FrameData.SnowReliefTexture, {},
                                RHI::NullSamplerKind::Texture2DArray);
+        // The form's maps (issue #2173) ride four more material slots, tracked for the
+        // same reason. TEX_HEIGHT to TEX_EMISSIVE are the snow surface's (#2165).
+        BindTrackedTexture(api, cmd->form.Shares, ShaderBindingLayout::TEX_SPECULAR);
+        BindTrackedTexture(api, cmd->form.Relief, ShaderBindingLayout::TEX_NORMAL);
+        BindTrackedTexture(api, cmd->form.Cover, ShaderBindingLayout::TEX_ROUGHNESS);
+        // An array, like the snow's relief above.
+        BindTrackedTextureUnit(api, ShaderBindingLayout::TEX_METALLIC, cmd->form.GroundDetail, {},
+                               RHI::NullSamplerKind::Texture2DArray);
 
         // Terrain virtual texturing (issue #715). Persistent lifetime, like the
         // splat/layer textures above: both resources are owned by the terrain's
@@ -3704,6 +3729,7 @@ namespace OloEngine
             decalData.DecalColor = cmd->decalColor;
             decalData.DecalParams = params;
             decalData.DecalReceiver.x = cmd->receiverEntityID;
+            decalData.DecalReceiver.y = PlantEntityID(cmd->plantFreeTerrainID);
             decalUBO->SetData(&decalData, ShaderBindingLayout::DecalUBO::GetSize());
             api.BindUniformBuffer(ShaderBindingLayout::UBO_DECAL, decalUBO->GetRHIHandle());
         };
@@ -3827,7 +3853,7 @@ namespace OloEngine
             ShaderBindingLayout::ModelUBO modelData{};
             modelData.Model = cmd->modelTransform;
             modelData.Normal = cmd->normalMatrix;
-            modelData.EntityID = cmd->entityID;
+            modelData.EntityID = PlantEntityID(cmd->entityID);
             modelData.PrevModel = cmd->modelTransform; // foliage: no per-instance prev history — alias current for zero motion
             UploadModelInstance(modelData, Data().Uploads.ModelInstanceBuffer);
         }
@@ -3861,13 +3887,15 @@ namespace OloEngine
             foliageData.ImpostorParams1 = glm::vec4(cmd->impostorEnabled, cmd->impostorRadius, cmd->impostorParallaxScale,
                                                     selfPrepassMode);
             foliageData.ImpostorAnchor = glm::vec4(cmd->impostorCenter, cmd->snowBySlope ? 1.0f : 0.0f);
+            foliageData.MiddleBand = glm::vec4(cmd->middleHandoverStart, cmd->middleHandoverEnd, 0.0f, 0.0f);
             // Authored plant mesh near field (issue #1233). The view position
             // rides the foliage UBO rather than being read from the camera one,
             // because the shadow pass's camera is the LIGHT — see
             // ShaderBindingLayout::FoliageUBO::MeshViewPos. Same expression the
             // camera UBO uses for its own Position, so the two agree exactly.
             foliageData.MeshParams =
-                glm::vec4(cmd->isAuthoredMesh, cmd->meshHandoverStart, cmd->meshHandoverEnd, cmd->cardNormalLane);
+                glm::vec4(cmd->meshLevel, cmd->meshHandoverStart, cmd->meshHandoverEnd,
+                          cmd->impostorEnabled > 0.5f ? cmd->impostorHalfWidth : cmd->cardNormalLane);
             foliageData.MeshViewPos =
                 glm::vec4(MakePositionRelative(Data().View.ViewPosition, Data().View.RenderOrigin), cmd->fadeStart);
             // LOD transition + coverage-preserving density (issue #1237).
@@ -3884,6 +3912,7 @@ namespace OloEngine
             // field ticked would otherwise bend this layer against last frame's
             // influences while the shadow pass used this frame's.
             ApplyFoliageInteraction(foliageData, cmd->interactionResponse);
+            foliageData.InteractionParams.w = cmd->screenReach;
 
             // ── Leaf material (issue #1234) ─────────────────────────────────
             // The map bitfield is derived from the HANDLES, not from the

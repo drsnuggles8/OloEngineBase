@@ -100,6 +100,16 @@ namespace Kestrel::Reputation
         { Category::Safety, Base::Guests, 10'000 }, // Stranded
     } };
 
+    // What happened to the guests and what helps, in words: what the rating panel and the list
+    // of problems (Problems.h) both show. Empty for no cause.
+    struct Words
+    {
+        std::string_view What;
+        std::string_view Helps;
+    };
+    // `guns`: Snow::HasGunResearch, whether making snow is advice.
+    [[nodiscard]] Words Describe(Cause cause, bool guns);
+
     // 1000 is five stars.
     inline constexpr u32 kFullScore = 1'000;
     inline constexpr u32 kPerMillion = 1'000'000;

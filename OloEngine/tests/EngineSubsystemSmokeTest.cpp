@@ -151,6 +151,10 @@ namespace OloEngine::Tests
             cfg.AssetDirectory = "Assets";
             ASSERT_TRUE(Project::SaveActive(projectFile))
                 << "Project::SaveActive failed for " << projectFile.string();
+
+            // A write that fails is a failed save: the project keeps naming the file it has.
+            EXPECT_FALSE(Project::SaveActive(tempDir / "missing-folder" / "Lost.oloproj"));
+            EXPECT_EQ(Project::GetProjectFile(), projectFile);
         }
 
         // 2. Load it back. The freshly-loaded project must match the

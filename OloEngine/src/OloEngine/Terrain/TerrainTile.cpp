@@ -35,6 +35,17 @@ namespace OloEngine
         return true;
     }
 
+    bool TerrainTile::LoadHorizonForm(const std::string& shares, const std::string& cover)
+    {
+        if (!m_TerrainData)
+            return false;
+        auto form = TerrainForm::Load({}, shares, cover);
+        if (!form)
+            return false;
+        m_TerrainData->SetForm(std::move(form));
+        return true;
+    }
+
     bool TerrainTile::MatchCentreBorder(const TerrainData& centre)
     {
         if (!m_TerrainData || !centre.HasCurrentCPUHeights() || centre.GetResolution() < 2 ||
@@ -80,6 +91,8 @@ namespace OloEngine
     {
         m_Material = nullptr; // recompute the weight maps from the edited border
         m_TerrainData->UploadToGPU();
+        if (auto form = m_TerrainData->GetForm(); form && !form->UploadToGPU())
+            m_TerrainData->SetForm(nullptr);
         m_ChunkManager = Ref<TerrainChunkManager>::Create();
         m_ChunkManager->GenerateHorizonChunk(*m_TerrainData, { WorldSizeX, WorldSizeZ }, HeightScale,
                                              { GridX, GridZ }, CentreEdgeMetres());

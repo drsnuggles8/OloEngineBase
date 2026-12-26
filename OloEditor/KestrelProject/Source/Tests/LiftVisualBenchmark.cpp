@@ -1513,7 +1513,7 @@ namespace Kestrel::Tests
                     const std::string name = std::string(speed == 1 ? "speed 1, " : "watched, ") + (closeBy ? "near" : "far");
                     std::cout << "[StationCost] " << name << " drawn=" << drawn << " leaving=" << worked << '\n';
                     ASSERT_NO_FATAL_FAILURE(report(name, frames));
-                    EXPECT_EQ(looks.empty(), speed == 1) << "the watch speed looks ahead at every tick";
+                    EXPECT_TRUE(!looks.empty() || speed == 1) << "the watch speed looks ahead at every tick; speed 1 too, but not in every span of frames";
                     if (!looks.empty())
                         ASSERT_NO_FATAL_FAILURE(report(name + ", frames that look ahead", looks));
                 }
@@ -1978,11 +1978,8 @@ namespace Kestrel::Tests
             ASSERT_TRUE(world.Lines.contains(recordId));
             const auto& line = world.Lines.at(recordId);
             const auto& bot = line.Layout.Supports[0];
-            const auto& top = line.Layout.Supports.Last();
             const auto botPt = line.Layout.PointAt(bot.Distance);
-            const auto topPt = line.Layout.PointAt(top.Distance);
             const glm::vec3 botWorld(static_cast<f32>(botPt.x), static_cast<f32>(bot.Ground + bot.Height), static_cast<f32>(botPt.y));
-            const glm::vec3 topWorld(static_cast<f32>(topPt.x), static_cast<f32>(top.Ground + top.Height), static_cast<f32>(topPt.y));
             const glm::vec3 botHubWorld = botWorld; // the wheel lies level at the rope
             const f32 wheelRadius = line.Gauge * 0.5f;
 
@@ -2085,51 +2082,30 @@ namespace Kestrel::Tests
                 return effectiveSamples;
             };
 
-            // 1. High & Low station close-ups (Bottom + Top) on Deferred.
-            for (const QualityPreset preset : { QualityPreset::High, QualityPreset::Low })
-            {
-                const std::string tag = *backend + "_Deferred_" + std::string(QualityPresetToString(preset));
-                configure(RenderingPath::Deferred, preset, UpscaleMode::Off, 1u);
-                cam.Focus(botWorld + glm::vec3(0.0f, 0.7f, 0.0f), 6.5f, 0.55f, 0.35f);
-                presentAt(t0, cam);
-                presentAt(t0, cam);
-                const auto gripsT0 = snapshotGrips();
-                const auto pxT0 = readPixels();
-                ASSERT_NO_FATAL_FAILURE(savePixels(directory / ("Tow_" + tag + "_Bottom_t0.png"), pxT0));
-
-                presentAt(t0 + 2.0, cam);
-                presentAt(t0 + 2.0, cam);
-                const auto gripsT2 = snapshotGrips();
-                const auto pxT2 = readPixels();
-                ASSERT_NO_FATAL_FAILURE(savePixels(directory / ("Tow_" + tag + "_Bottom_t2.png"), pxT2));
-                ASSERT_NO_FATAL_FAILURE(checkCarrierMotion(tag, pxT0, pxT2, gripsT0, gripsT2, cam));
-
-                cam.Focus(topWorld + glm::vec3(0.0f, 0.7f, 0.0f), 6.5f, 2.55f, 0.35f);
-                presentAt(t0 + 2.0, cam);
-                presentAt(t0 + 2.0, cam);
-                ASSERT_NO_FATAL_FAILURE(Capture(directory / ("Tow_" + tag + "_Top_t2.png")));
-            }
-
-            // 2. Test-run carrier motion (matching t0/t2 captures) + StartView across
-            // Forward, Forward+, Deferred (1x & 4x MSAA), and Deferred UltraPerformance.
+            // Test-run carrier motion (matching t0/t2 captures) + StartView labels across
+            // Forward, Forward+, Deferred (High and Low, 1x & 4x MSAA), and Deferred
+            // UltraPerformance. The stations in motion, to look at, are the film
+            // scripts/film/plans/kestrel-tow-stations.json (docs/guides/play-and-film.md).
             struct MatrixCase
             {
                 RenderingPath Path;
+                QualityPreset Preset;
                 UpscaleMode Upscale;
                 u32 MSAASamples;
                 const char* Suffix;
             };
-            constexpr std::array<MatrixCase, 5> kCases{ {
-                { RenderingPath::Forward, UpscaleMode::Off, 1u, "Forward_Native" },
-                { RenderingPath::ForwardPlus, UpscaleMode::Off, 1u, "ForwardPlus_Native" },
-                { RenderingPath::Deferred, UpscaleMode::Off, 1u, "Deferred_Native" },
-                { RenderingPath::Deferred, UpscaleMode::Off, 4u, "Deferred_MSAA4x" },
-                { RenderingPath::Deferred, UpscaleMode::UltraPerformance, 1u, "Deferred_UltraPerf" },
+            constexpr std::array<MatrixCase, 6> kCases{ {
+                { RenderingPath::Forward, QualityPreset::High, UpscaleMode::Off, 1u, "Forward_Native" },
+                { RenderingPath::ForwardPlus, QualityPreset::High, UpscaleMode::Off, 1u, "ForwardPlus_Native" },
+                { RenderingPath::Deferred, QualityPreset::High, UpscaleMode::Off, 1u, "Deferred_Native" },
+                { RenderingPath::Deferred, QualityPreset::Low, UpscaleMode::Off, 1u, "Deferred_Low" },
+                { RenderingPath::Deferred, QualityPreset::High, UpscaleMode::Off, 4u, "Deferred_MSAA4x" },
+                { RenderingPath::Deferred, QualityPreset::High, UpscaleMode::UltraPerformance, 1u, "Deferred_UltraPerf" },
             } };
             for (const auto& mc : kCases)
             {
                 const std::string tag = *backend + "_" + mc.Suffix;
-                const u32 activeSamples = configure(mc.Path, QualityPreset::High, mc.Upscale, mc.MSAASamples);
+                const u32 activeSamples = configure(mc.Path, mc.Preset, mc.Upscale, mc.MSAASamples);
                 ASSERT_EQ(activeSamples, mc.MSAASamples) << tag << " (hardware/settings MSAA limit below requested)";
 
                 cam.Focus(botWorld + glm::vec3(0.0f, 0.7f, 0.0f), 6.5f, 0.55f, 0.35f);

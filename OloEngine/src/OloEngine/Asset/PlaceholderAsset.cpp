@@ -2,6 +2,7 @@
 #include "PlaceholderAsset.h"
 
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/Mesh.h"
@@ -113,6 +114,11 @@ namespace OloEngine
 
     void PlaceholderMaterial::CreatePlaceholderMaterial()
     {
+        // A material needs a compiled shader, and a host with no graphics device
+        // has none: the placeholder then stays empty, like the texture one.
+        if (!RenderCommand::IsDeviceAvailable())
+            return;
+
         m_Material = Ref<MaterialAsset>::Create();
 
         // Set distinctive placeholder material properties
@@ -121,13 +127,8 @@ namespace OloEngine
         m_Material->SetRoughness(0.8f);
         m_Material->SetEmission(0.1f); // Slight glow to make it obvious
 
-        // Use placeholder texture if available
-        auto placeholderTexture = PlaceholderAssetManager::GetPlaceholderAsset(AssetType::Texture2D);
-        if (auto texPlaceholder = placeholderTexture.As<PlaceholderTexture>())
-        {
-            // Note: SetAlbedoMap may need AssetHandle instead of Ref<Texture2D>
-            // m_Material->SetAlbedoMap(texPlaceholder->GetTexture());
-        }
+        // No lookup of another placeholder here: GetPlaceholderAsset holds its
+        // mutex while it constructs this one, and the mutex is not recursive.
 
         OLO_CORE_TRACE("PlaceholderMaterial: Created placeholder material with magenta color");
     }
@@ -272,7 +273,7 @@ namespace OloEngine
 
         // Create new placeholder
         Ref<Asset> placeholder = CreatePlaceholderAsset(type);
-        if (placeholder)
+        if (placeholder && MayKeepPlaceholder(type))
         {
             Placeholders()[type] = placeholder;
             OLO_CORE_TRACE("PlaceholderAssetManager: Created new placeholder for asset type {}",
@@ -280,6 +281,22 @@ namespace OloEngine
         }
 
         return placeholder;
+    }
+
+    bool PlaceholderAssetManager::MayKeepPlaceholder(AssetType type)
+    {
+        switch (type)
+        {
+            case AssetType::Texture2D:
+            case AssetType::TextureCube:
+            case AssetType::Material:
+            case AssetType::Mesh:
+            case AssetType::StaticMesh:
+            case AssetType::MeshSource:
+                return RenderCommand::IsDeviceAvailable();
+            default:
+                return true;
+        }
     }
 
     bool PlaceholderAssetManager::IsPlaceholderAsset(const Ref<Asset>& asset)

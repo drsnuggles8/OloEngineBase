@@ -10,6 +10,7 @@
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/GuestFlow.h"
 #include "Kestrel/Presentation/OverlayPlacement.h"
+#include "Kestrel/Presentation/ScriptText.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
@@ -41,6 +42,10 @@
 namespace Kestrel::Overlays
 {
     using namespace OloEngine;
+#if OLO_ENABLE_CSHARP_SCRIPTING
+    using ScriptText::Escape;
+    using ScriptText::ToMono;
+#endif
 
     namespace
     {
@@ -539,39 +544,6 @@ namespace Kestrel::Overlays
         }
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
-        MonoString* ToMono(std::string_view text)
-        {
-            return ScriptEngine::CreateString(std::string(text).c_str());
-        }
-
-        // A label or note goes on one tab-separated line: escape what would split it
-        // (OverlayDescription.Unescape in C# reverses this).
-        std::string Escape(std::string_view text)
-        {
-            std::string out;
-            out.reserve(text.size());
-            for (const char c : text)
-            {
-                switch (c)
-                {
-                    case '\\':
-                        out += "\\\\";
-                        break;
-                    case '\t':
-                        out += "\\t";
-                        break;
-                    case '\n':
-                        out += "\\n";
-                        break;
-                    case '\r':
-                        break;
-                    default:
-                        out += c;
-                }
-            }
-            return out;
-        }
-
         bool ValidKind(u32 kind)
         {
             return kind < static_cast<u32>(Kind::Count);

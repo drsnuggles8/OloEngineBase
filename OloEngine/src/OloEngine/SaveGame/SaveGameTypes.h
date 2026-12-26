@@ -89,7 +89,9 @@ namespace OloEngine
     // v67 (#2166): FoliageLayer::FaceDownhill and FollowsForest.
     // v68 (#2193): the quest journal's item counts, stats, player class and
     //     faction, LocalizedTextComponent and AudioSoundGraphComponent.
-    static constexpr u32 kSaveGameFormatVersion = 68;
+    // v70 (#2092, #2093): FoliageLayer middle mesh, tree kinds, forest edge width and least height on the screen
+    //     (69 belongs to an open branch, #2190).
+    static constexpr u32 kSaveGameFormatVersion = 70;
     static constexpr u32 kSaveGameHeaderSize = 128;
 
     // Compression flags (stored in Header.Flags)
