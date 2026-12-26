@@ -2568,8 +2568,8 @@ gtest_discover_tests(OloEngine-Tests
 )
 # Suites that import every committed KESTREL model and build its levels, so they grow with
 # the art. They stay per suite, split finer: per case, a test has only the job's
-# `ctest --timeout` (600 s in the sanitizer jobs), and the longest single case
-# took 444 s there; an entry of this pass brings its own 1800 s.
+# `ctest --timeout` (600 s in the Linux sanitizer jobs, 120 s in the Windows one), and the
+# longest single case took 444 s under TSan; an entry of this pass brings its own 1800 s.
 set(OLO_LONG_SUITES "KestrelArtPipeline:KestrelArtPipeline/KestrelArtSpec")
 # The light majority, one ctest entry per SUITE. Wired the way gtest_discover_tests
 # wires POST_BUILD discovery: a -P script runs after every link of the target and
