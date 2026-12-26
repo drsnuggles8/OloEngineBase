@@ -53,6 +53,9 @@ namespace Kestrel::Tests
             auto scene = Scene::Create();
             scene->SetRenderingEnabled(false);
             EXPECT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+            // Enough for a lift, a piste and a restaurant, whatever they cost: these tests are about names.
+            for (const auto entity : scene->GetAllEntitiesWith<KestrelConstructionComponent>())
+                Entity{ entity, scene.Raw() }.GetComponent<KestrelConstructionComponent>().OpeningCapital = 100'000;
             scene->PinGameContent();
             return scene;
         }

@@ -186,6 +186,13 @@ namespace Kestrel::Tests
             scene->OnViewportResize(width, height);
             Renderer3D::OnWindowResize(width, height);
             scene->PinGameContent();
+            // What the pictures of names show costs more than a new game has.
+            const bool namesOnly = Env::Get("OLO_KESTREL_THEME_NAMES") == "1";
+            if (namesOnly)
+            {
+                for (const auto entity : scene->GetAllEntitiesWith<KestrelConstructionComponent>())
+                    Entity{ entity, scene.Raw() }.GetComponent<KestrelConstructionComponent>().OpeningCapital = 100'000;
+            }
             const auto arrival = Env::Get("OLO_KESTREL_THEME_ARRIVAL");
             // "play": the panels as a player sees them, on a sunny winter day with guests on an open piste.
             const bool inPlay = arrival == "play", onSnow = arrival == "snow" || inPlay;
@@ -336,7 +343,7 @@ namespace Kestrel::Tests
                     if (!goalsBrief || themeCase.Id == 1)
                         (void)capture(themeCase, { 14, "NewGame" }, 0);
             }
-            const bool problemsOnly = Env::Get("OLO_KESTREL_THEME_PROBLEMS") == "1", namesOnly = Env::Get("OLO_KESTREL_THEME_NAMES") == "1";
+            const bool problemsOnly = Env::Get("OLO_KESTREL_THEME_PROBLEMS") == "1";
             // Before anything stands: the first lift is planned 200 m from where guests arrive (#2209).
             for (const ThemeCase& themeCase : problemsOnly || namesOnly || goalsOnly || inPlay ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
                 for (const f32 textScale : { 1.0f, 2.0f })

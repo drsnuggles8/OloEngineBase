@@ -50,6 +50,7 @@ namespace Kestrel::FirstDescent
     inline Construction::PlacementCommand Restaurant(const OloEngine::Scene& scene, std::string_view building = "kestrel.building.restaurant")
     {
         const auto definition = OloEngine::ContentRef::FromId(building);
+        std::string reason;
         for (const f32 z : { 0.0f, 15.0f, -15.0f, 30.0f, -30.0f, 45.0f })
         {
             for (const f32 x : { -30.0f, -40.0f, -50.0f, -60.0f, 60.0f, 70.0f })
@@ -57,12 +58,15 @@ namespace Kestrel::FirstDescent
                 auto command = Construction::BuildingAt(definition, 0, Metres(kBase).x + x, Metres(kBase).y + z);
                 const auto quote = Construction::QuotePlacement(scene, command);
                 if (!quote.Verdict.Accepted)
+                {
+                    reason = quote.Verdict.Reason;
                     continue;
+                }
                 command.QuotedCost = quote.Cost;
                 command.Uses = quote.Required;
                 return command;
             }
         }
-        throw std::runtime_error("First Business: no ground near the bottom station takes the building, or there is no money for it.");
+        throw std::runtime_error("First Business: no ground near the bottom station takes the building, or there is no money for it. At the last place: " + reason);
     }
 } // namespace Kestrel::FirstDescent
