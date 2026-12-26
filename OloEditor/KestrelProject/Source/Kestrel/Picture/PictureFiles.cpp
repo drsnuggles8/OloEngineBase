@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -58,6 +59,18 @@ namespace Kestrel::Picture
                 return std::nullopt;
             const f64 value = found->get<f64>();
             return std::isfinite(value) && value >= low && value <= high ? std::optional(static_cast<f32>(value)) : std::nullopt;
+        }
+
+        // The same bits: a number comes back from the file as it was written.
+        [[nodiscard]] bool IsSamePlace(const SavedPlace& a, const SavedPlace& b)
+        {
+            const auto bits = [](const SavedPlace& place)
+            {
+                const auto& [at, fov, focus] = place.View;
+                return std::bit_cast<std::array<u32, 8>>(std::array<f32, 8>{ at.Position.x, at.Position.y, at.Position.z, at.YawDegrees,
+                                                                             at.PitchDegrees, at.RollDegrees, fov, focus });
+            };
+            return a.Map == b.Map && bits(a) == bits(b);
         }
     } // namespace
 
@@ -110,6 +123,26 @@ namespace Kestrel::Picture
         const auto profile = Env::Get("HOME");
 #endif
         return profile && !profile->empty() ? std::filesystem::path(*profile) / "KESTREL" / "PictureMode.json" : std::filesystem::path{};
+    }
+
+    u32 ApplyEdits(TArray<SavedPlace>& places, const TArray<PlaceEdit>& edits)
+    {
+        u32 noRoom = 0;
+        for (const PlaceEdit& edit : edits)
+        {
+            if (edit.Deleted)
+            {
+                if (const i32 found = places.IndexOfByPredicate([&edit](const SavedPlace& place)
+                                                                { return IsSamePlace(place, edit.Place); });
+                    found >= 0)
+                    places.RemoveAt(found);
+            }
+            else if (places.Num() < static_cast<i32>(kMaxSavedPlaces))
+                places.Add(edit.Place);
+            else
+                ++noRoom;
+        }
+        return noRoom;
     }
 
     std::string WritePlaces(const TArray<SavedPlace>& places)

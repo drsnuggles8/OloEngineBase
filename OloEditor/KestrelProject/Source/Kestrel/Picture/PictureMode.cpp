@@ -220,30 +220,17 @@ namespace Kestrel::Picture
         m_FarClip = lens.GetPerspectiveFarClip();
         m_Camera.Place(start);
 
-        m_Places.Reset();
-        if (std::error_code error; !m_Folders.Places.empty() && std::filesystem::is_regular_file(m_Folders.Places, error))
+        if (std::exchange(m_UnwrittenFor, m_Folders.Places) != m_Folders.Places)
+            m_UnwrittenEdits.Reset();
+        u32 skipped = 0;
+        (void)ReadPlacesFile(m_Places, skipped);
+        if (skipped > 0)
         {
-            u32 skipped = 0;
-            if (!ReadPlaces(FileSystem::ReadFileText(m_Folders.Places), m_Places, skipped))
-            {
-                // Kept beside the new one, and beside an earlier one: saving a place must not wipe
-                // what a person could repair.
-                auto aside = m_Folders.Places;
-                aside.replace_extension(".unreadable.json");
-                for (u32 copy = 2; std::filesystem::exists(aside, error); ++copy)
-                    aside = m_Folders.Places.parent_path() / std::format("{}.unreadable-{}.json", m_Folders.Places.stem().string(), copy);
-                std::filesystem::rename(m_Folders.Places, aside, error);
-                OLO_CORE_ERROR("[Picture] The saved places could not be read; the file was {}", error ? "left as it is" : "set aside as *.unreadable.json");
-                if (error)
-                    m_Folders.Places.clear(); // and nothing is written over it
-                Say("Your saved places could not be read. OloEngine.log says more.", true);
-            }
-            else if (skipped > 0)
-            {
-                OLO_CORE_WARN("[Picture] {} saved places could not be used and were left out", skipped);
-                Say(std::format("{} of your saved places could not be used.", skipped), true);
-            }
+            OLO_CORE_WARN("[Picture] {} saved places could not be used and were left out", skipped);
+            Say(std::format("{} of your saved places could not be used.", skipped), true);
         }
+        // Saved in an earlier visit, and kept as promised until KESTREL closes.
+        (void)ApplyEdits(m_Places, m_UnwrittenEdits);
 
         s_Active = this;
         scene.SetPaused(true);
@@ -676,14 +663,7 @@ namespace Kestrel::Picture
     {
         if (!m_Scene)
             return false;
-        if (m_Places.Num() >= static_cast<i32>(kMaxSavedPlaces))
-        {
-            Say(std::format("{} places are saved already. Delete one first.", kMaxSavedPlaces), true);
-            return false;
-        }
-        m_Places.Add({ m_Map, m_Camera.Get() });
-        WritePlacesFile();
-        return true;
+        return EditPlaces({ { m_Map, m_Camera.Get() } });
     }
 
     void Mode::GoToPlace(const i32 index)
@@ -702,17 +682,63 @@ namespace Kestrel::Picture
         const auto here = PlacesOfThisMap();
         if (index < 0 || index >= here.Num())
             return;
-        m_Places.RemoveAt(here[index]);
-        WritePlacesFile();
+        (void)EditPlaces({ m_Places[here[index]], /*Deleted=*/true });
     }
 
-    void Mode::WritePlacesFile()
+    bool Mode::ReadPlacesFile(TArray<SavedPlace>& out, u32& outSkipped)
     {
+        out.Reset();
+        outSkipped = 0;
+        std::error_code error;
+        if (m_Folders.Places.empty() || !std::filesystem::is_regular_file(m_Folders.Places, error))
+            return false;
+        if (ReadPlaces(FileSystem::ReadFileText(m_Folders.Places), out, outSkipped))
+            return true;
+        // Kept beside the new one, and beside an earlier one: saving a place must not wipe what a
+        // person could repair.
+        auto aside = m_Folders.Places;
+        aside.replace_extension(".unreadable.json");
+        for (u32 copy = 2; std::filesystem::exists(aside, error); ++copy)
+            aside = m_Folders.Places.parent_path() / std::format("{}.unreadable-{}.json", m_Folders.Places.stem().string(), copy);
+        std::filesystem::rename(m_Folders.Places, aside, error);
+        OLO_CORE_ERROR("[Picture] The saved places could not be read; the file was {}", error ? "left as it is" : "set aside as *.unreadable.json");
+        if (error)
+            m_Folders.Places.clear(); // and nothing is written over it
+        Say("Your saved places could not be read. OloEngine.log says more.", true);
+        return false;
+    }
+
+    bool Mode::EditPlaces(const PlaceEdit& edit)
+    {
+        // Into the file as it is now: another KESTREL may have saved or deleted a place since this
+        // one read it. Without a file, into what this one knows.
+        TArray<SavedPlace> places;
+        u32 skipped = 0;
+        u32 leftOut = 0;
+        if (ReadPlacesFile(places, skipped))
+        {
+            leftOut = ApplyEdits(places, m_UnwrittenEdits);
+            m_Places = std::move(places);
+        }
+        if (ApplyEdits(m_Places, { edit }) > 0)
+        {
+            Say(std::format("{} places are saved already. Delete one first.", kMaxSavedPlaces), true);
+            return false;
+        }
+        m_UnwrittenEdits.Add(edit);
+
         AtomicWriteOptions options;
         options.CreateParentDirectories = true;
         // The write logs why it failed.
-        if (m_Folders.Places.empty() || !FileSystem::WriteFileAtomically(m_Folders.Places, WritePlaces(m_Places), options))
+        if (!m_Folders.Places.empty() && FileSystem::WriteFileAtomically(m_Folders.Places, WritePlaces(m_Places), options))
+        {
+            m_UnwrittenEdits.Reset();
+            if (leftOut > 0)
+                Say(std::format("{} places saved earlier found no room in the file and are gone.", leftOut), true);
+        }
+        else
             Say("Your places are kept only until you close KESTREL: their file could not be written.", true);
+        return true;
     }
 
     // ── The mountain's speed ────────────────────────────────────────────────

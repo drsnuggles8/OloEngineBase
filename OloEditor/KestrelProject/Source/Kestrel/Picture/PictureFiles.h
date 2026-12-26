@@ -30,6 +30,16 @@ namespace Kestrel::Picture
 
     inline constexpr u32 kMaxSavedPlaces = 200;
 
+    // One saving or deleting of a place, to be made in the file as it is by then.
+    struct PlaceEdit
+    {
+        SavedPlace Place;
+        bool Deleted = false;
+    };
+    // Makes the edits in `places`, in their order. A place that is gone already is no error.
+    // Returns how many new ones found no room (kMaxSavedPlaces).
+    u32 ApplyEdits(OloEngine::TArray<SavedPlace>& places, const OloEngine::TArray<PlaceEdit>& edits);
+
     // "%LOCALAPPDATA%/KESTREL/PictureMode.json"; empty when there is no such folder.
     [[nodiscard]] std::filesystem::path PlacesFile();
     // The places as the file's text, and back. Reading skips what is not a usable place and says

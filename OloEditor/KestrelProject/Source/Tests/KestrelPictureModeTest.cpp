@@ -744,6 +744,101 @@ namespace Kestrel::Tests
         EXPECT_EQ(kept("PictureMode.unreadable-2.json"), "{ broken again");
     }
 
+    TEST(KestrelPictureMode, PlacesThatCouldNotBeWrittenAreKeptUntilTheyCan)
+    {
+        auto scene = BusyResort();
+        const auto root = FreshTempDir("PicturePlacesLater");
+        // Where the folder should be there is a file, so nothing can be written.
+        std::ofstream(root / "KESTREL") << "x";
+        const P::Mode::Folders folders{ root / "Pictures", root / "KESTREL" / "PictureMode.json" };
+        P::Mode mode;
+        ASSERT_TRUE(mode.Enter(*scene, folders));
+        ASSERT_TRUE(mode.SavePlace());
+        ASSERT_TRUE(mode.LastMessage().Caution) << "the player is told that it is not in the file";
+        mode.View().SetFov(20.0f);
+        ASSERT_TRUE(mode.SavePlace());
+        mode.DeletePlace(0);
+        mode.Leave();
+
+        // Another profile's file has nothing to do with them.
+        ASSERT_TRUE(mode.Enter(*scene, { root / "Pictures", root / "Other" / "PictureMode.json" }));
+        EXPECT_EQ(mode.PlaceCount(), 0);
+        mode.Leave();
+        ASSERT_TRUE(mode.Enter(*scene, folders));
+        EXPECT_EQ(mode.PlaceCount(), 0) << "and going there gave them up";
+        ASSERT_TRUE(mode.SavePlace());
+        mode.View().SetFov(30.0f);
+        ASSERT_TRUE(mode.SavePlace());
+        mode.DeletePlace(0);
+        mode.Leave();
+
+        ASSERT_TRUE(mode.Enter(*scene, folders));
+        ASSERT_EQ(mode.PlaceCount(), 1) << "kept until KESTREL closes, as it said";
+        mode.GoToPlace(0);
+        EXPECT_NEAR(mode.View().Get().FovDegrees, 30.0f, 1.0e-3f);
+        std::filesystem::remove(root / "KESTREL");
+        ASSERT_TRUE(mode.SavePlace());
+        mode.Leave();
+        P::Mode later;
+        ASSERT_TRUE(later.Enter(*scene, folders));
+        EXPECT_EQ(later.PlaceCount(), 2) << "the next one that can be written takes them along";
+        later.Leave();
+    }
+
+    TEST(KestrelPictureMode, PlacesAnotherKestrelSavedMeanwhileStay)
+    {
+        auto scene = BusyResort();
+        const auto folders = TestFolders("PicturePlacesTwoGames");
+        P::Mode mode;
+        ASSERT_TRUE(mode.Enter(*scene, folders));
+        for (const f32 fov : { 20.0f, 30.0f })
+        {
+            mode.View().SetFov(fov);
+            ASSERT_TRUE(mode.SavePlace());
+        }
+        const auto inFile = [&folders]
+        {
+            std::ifstream file(folders.Places);
+            TArray<P::SavedPlace> places;
+            u32 skipped = 0;
+            EXPECT_TRUE(P::ReadPlaces(std::string(std::istreambuf_iterator<char>(file), {}), places, skipped));
+            return places;
+        };
+        // The other game deletes the first place and saves one of another mountain.
+        auto theirs = inFile();
+        ASSERT_EQ(theirs.Num(), 2);
+        theirs.RemoveAt(0);
+        theirs.Add({ 7, theirs[0].View });
+        std::ofstream(folders.Places, std::ios::trunc) << P::WritePlaces(theirs);
+
+        mode.View().SetFov(40.0f);
+        ASSERT_TRUE(mode.SavePlace());
+        auto now = inFile();
+        ASSERT_EQ(now.Num(), 3) << "the deleted one is not back, and theirs is not gone";
+        EXPECT_NEAR(now[0].View.FovDegrees, 30.0f, 1.0e-3f);
+        EXPECT_EQ(now[1].Map, 7u);
+        EXPECT_NEAR(now[2].View.FovDegrees, 40.0f, 1.0e-3f);
+        ASSERT_EQ(mode.PlaceCount(), 2) << "the panel shows what the file has";
+        mode.DeletePlace(0);
+        now = inFile();
+        ASSERT_EQ(now.Num(), 2);
+        EXPECT_EQ(now[0].Map, 7u);
+
+        // How much room there is, is the file's to say as well, both ways.
+        const auto view = now[0].View;
+        while (now.Num() < static_cast<i32>(P::kMaxSavedPlaces))
+            now.Add({ 7, view });
+        std::ofstream(folders.Places, std::ios::trunc) << P::WritePlaces(now);
+        EXPECT_FALSE(mode.SavePlace());
+        EXPECT_TRUE(mode.LastMessage().Caution);
+        EXPECT_EQ(inFile().Num(), static_cast<i32>(P::kMaxSavedPlaces));
+        now.Pop();
+        std::ofstream(folders.Places, std::ios::trunc) << P::WritePlaces(now);
+        EXPECT_TRUE(mode.SavePlace());
+        EXPECT_EQ(mode.PlaceCount(), 2) << "the refused one did not come along";
+        mode.Leave();
+    }
+
     // The host drops the scene it runs before it says that another one does.
     TEST(KestrelPictureMode, ASceneTheHostHasDroppedIsStillThereToLeave)
     {

@@ -30,6 +30,7 @@ The panel has four tabs.
   still for three seconds first, so a recording begins cleanly. The game records no video itself: any
   recording program does, and the screen holds nothing but the mountain.
 - **Places**: views to come back to, kept for the next time and for every resort on the same mountain.
+  Two KESTRELs open at once share them: each saves or deletes its own place in the file as it is then.
 
 ## How it works
 

@@ -239,7 +239,11 @@ namespace Kestrel::Picture
         void PollWriting();
         [[nodiscard]] bool SubmitSpeed(u32 speed) const;
         void RestoreSpeed();
-        void WritePlacesFile();
+        // The places in the file. False when there are none: no file, or one that cannot be read,
+        // which is set aside.
+        [[nodiscard]] bool ReadPlacesFile(OloEngine::TArray<SavedPlace>& out, u32& outSkipped);
+        // False when a new place found no room.
+        bool EditPlaces(const PlaceEdit& edit);
         [[nodiscard]] OloEngine::TArray<i32> PlacesOfThisMap() const;
 
         OloEngine::Scene* m_Scene = nullptr;
@@ -276,5 +280,8 @@ namespace Kestrel::Picture
         OloEngine::Tasks::TTask<void> m_WriteTask;
 
         OloEngine::TArray<SavedPlace> m_Places; // of every map
+        // What is not in the file yet, because it could not be written, and the file it is for.
+        OloEngine::TArray<PlaceEdit> m_UnwrittenEdits;
+        std::filesystem::path m_UnwrittenFor;
     };
 } // namespace Kestrel::Picture
