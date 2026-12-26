@@ -292,6 +292,8 @@ namespace OloEngine::Functional
         Renderer3D::GetPostProcessSettings().DOFEnabled = true;
         Entity button = scene.CreateEntity("Button");
         button.AddComponent<UIButtonComponent>().m_State = UIButtonState::Pressed;
+        Entity slider = scene.CreateEntity("Slider");
+        slider.AddComponent<UISliderComponent>().m_IsDragging = true;
         const glm::mat4 before = scene.GetCameraViewProjection();
 
         auto look = Everything();
@@ -299,6 +301,7 @@ namespace OloEngine::Functional
         look.Position.y = std::numeric_limits<f32>::quiet_NaN(); // not read
         ASSERT_TRUE(scene.SetPresentationOverride(look));
         EXPECT_EQ(button.GetComponent<UIButtonComponent>().m_State, UIButtonState::Normal) << "its click would complete when it is back";
+        EXPECT_FALSE(slider.GetComponent<UISliderComponent>().m_IsDragging) << "it would follow the pointer without a press";
         {
             const ScopedScenePresentation shown(scene, look, 1080);
             const auto& post = Renderer3D::GetPostProcessSettings();

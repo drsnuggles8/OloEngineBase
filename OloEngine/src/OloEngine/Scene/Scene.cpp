@@ -4371,18 +4371,20 @@ namespace OloEngine
             // states the paused frames left are reset here, not only held from the next input.
             // The click detection's last-frame snapshot is reset with them: a Pressed left there
             // would read the first Hovered after the hold as a click.
-            LetGoOfUIButtons();
+            LetGoOfWidgets();
         }
         m_IsPaused = paused;
     }
 
-    void Scene::LetGoOfUIButtons()
+    void Scene::LetGoOfWidgets()
     {
         for (const auto view = GetAllEntitiesWith<UIButtonComponent>(); const auto entity : view)
         {
             if (auto& button = view.get<UIButtonComponent>(entity); button.m_Interactable)
                 button.m_State = UIButtonState::Normal;
         }
+        for (const auto view = GetAllEntitiesWith<UISliderComponent>(); const auto entity : view)
+            view.get<UISliderComponent>(entity).m_IsDragging = false;
         m_UINavigation->ForgetButtonPresses();
         m_UIButtonHold = UIButtonHold::UntilStepAndMouseUp;
     }
@@ -4400,7 +4402,7 @@ namespace OloEngine
         const bool cut = ownView(presentation) != ownView(m_PresentationOverride);
         // A button held down while the interface goes would complete its click when it is back.
         if (presentation && presentation->HideUI && !(m_PresentationOverride && m_PresentationOverride->HideUI))
-            LetGoOfUIButtons();
+            LetGoOfWidgets();
         m_PresentationOverride = std::move(presentation);
         if (cut)
             Renderer3D::ResetFrameCamera();
@@ -4760,7 +4762,7 @@ namespace OloEngine
 
     std::optional<glm::vec3> Scene::DisplayedEye() const
     {
-        if (m_PresentationOverride && m_ViewportWidth > 0 && m_ViewportHeight > 0)
+        if (m_PresentationOverride && m_PresentationOverride->OwnView && m_ViewportWidth > 0 && m_ViewportHeight > 0)
             return glm::vec3(m_PresentationOverride->CameraTransform(*this)[3]);
         if (!GetPrimaryCameraEntity())
             return std::nullopt;
