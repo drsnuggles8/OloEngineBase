@@ -404,7 +404,7 @@ namespace Kestrel
         constexpr auto& choices = UserInterfaceSettings::kAutosaveChoices;
         const auto chosen = std::ranges::find(choices, m_Edit.Interface.AutosaveMinutes);
         const auto autosaveAt = static_cast<sizet>(chosen == choices.end() ? std::ranges::find(choices, UserInterfaceSettings{}.AutosaveMinutes) - choices.begin()
-                                                                      : chosen - choices.begin());
+                                                                           : chosen - choices.begin());
         const std::string label = choices[autosaveAt] == 0 ? std::string("Off") : std::format("Every {} minutes", choices[autosaveAt]);
         if (const i32 step = ui.Stepper("Autosave", label, autosaveAt > 0, autosaveAt + 1 < choices.size()); step != 0)
             m_Edit.Interface.AutosaveMinutes = choices[static_cast<sizet>(static_cast<i32>(autosaveAt) + step)];

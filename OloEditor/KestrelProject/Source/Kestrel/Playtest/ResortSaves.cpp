@@ -391,8 +391,8 @@ namespace Kestrel::ResortSaves
         }
         // Another file in the folder is named by its slot.
         const char* kind = slot.starts_with("quicksave_") ? "Quick save" : slot.starts_with("autosave_") ? "Autosave"
-                                                                       : IsNamed(slot)                ? "Named save"
-                                                                                                      : nullptr;
+                                                                       : IsNamed(slot)                   ? "Named save"
+                                                                                                         : nullptr;
         row.Label = std::format("{}, {}", kind ? std::string(kind) : slot, time);
         row.Detail = std::move(caption.State);
         return row;
@@ -682,7 +682,7 @@ namespace Kestrel::ResortSaves
         return [state = m_State, subject = std::move(subject), automatic](const SaveLoadResult result, const std::string& slot)
         {
             const bool failed = result != SaveLoadResult::Success;
-            state->Text = failed       ? (automatic ? "Autosave failed. " : "") + ResultText(result, subject)
+            state->Text = failed      ? (automatic ? "Autosave failed. " : "") + ResultText(result, subject)
                           : automatic ? std::string("Autosaved.")
                                       : ResultText(result, subject);
             state->Failed = failed;

@@ -2082,7 +2082,7 @@ namespace Kestrel::Tests
         const auto fixture = FoundationFixture();
         const auto configuration = FoundationConfiguration();
         std::array<Ref<Scene>, 2> worlds{ PrepareGameFixtureScene(fixture, configuration, kSeed),
-                                                PrepareGameFixtureScene(fixture, configuration, kSeed) };
+                                          PrepareGameFixtureScene(fixture, configuration, kSeed) };
         Scene& saved = *worlds[0];
         Scene& unsaved = *worlds[1];
         u32 frame = 0;
