@@ -1,4 +1,4 @@
-# Asset catalogue: what the slice needs through about 1965
+# Asset catalogue: what the game needs from 1950 to about 1965
 
 Status: 2026-12-22 (#2147). The owner approved hut, first-aid hut, ski school and restaurant that evening, with the new stone foot, once the ski school's sign stood clear of its door.
 The owner then asked for more finish on every asset. All buildings have been reworked since. The owner has been sent pictures of that version for the
@@ -10,11 +10,15 @@ catalogue and need the owner's yes before anyone makes them. A row that says *ap
 [art pipeline](../../../../docs/guides/kestrel-art-pipeline.md).
 
 
+**This is the first part only.** The version for mid-2027 covers 1950 to 2027 ([D-37](../gameplay/time-and-history.md#d-37)). The lists below
+end at about 1965; what the years after that need is planned in #2340 and comes as further parts.
+
 ## How to read the tables
 
 - **From**: the year an asset is first needed. A year after 1950 is the `Year` of the technology that unlocks it in
   [TechTree.olocontent](../../Assets/Content/TechTree.olocontent), whose years are still placeholders; 1950 means from the
-  first day. Every asset stays in use to the end of the slice (about 1965).
+  first day. Every asset stays in use at least to about 1965, the end of this part; a resort may
+  keep it longer.
   [What each era adds](#what-each-era-adds) sums this up.
 - **Prio**: P0 the checkpoint fails without it; P1 the slice looks unfinished without it; P2 variety; P3 later.
 - **Needed by**: the [checkpoint](../validation/production-checkpoints.md) that first shows it (CP1 to CP6).
@@ -50,7 +54,7 @@ the rope tow and the T-bar therefore come before the double chair. CP1 asks for 
 needed before CP3.
 
 Props, vehicles, vegetation and people have no technology: they are needed from 1950. Their fashion changes slowly
-enough that one set serves to 1965; the outfits' variants carry the later look.
+enough that one set serves to about 1965; later years need sets of their own (#2340); the outfits' variants carry the later look.
 
 ## Buildings
 
