@@ -3,9 +3,18 @@
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 
+#include <optional>
+#include <string>
+#include <string_view>
+
 namespace Kestrel
 {
     struct CalendarConfig;
+}
+
+namespace Kestrel::Construction
+{
+    struct Record;
 }
 
 namespace Kestrel::Snow
@@ -20,6 +29,19 @@ namespace Kestrel::Snow
         u32 Reserved = 0;
     };
     static_assert(sizeof(GroomingCommand) == 16);
+
+    // What came of a service's last shift or hour, one short sentence: why, where it did nothing.
+    [[nodiscard]] std::string_view Describe(Outcome outcome);
+    // Why the snow keeps a run closed, one short sentence; empty for one with enough. `openMm` is
+    // RunNeed::OpenMm.
+    [[nodiscard]] std::string DescribeCover(RunCover cover, i32 snowMm, i32 openMm);
+    // When such a run opens (Operation::OpensInDays) and what helps. `guns`: HasGunResearch.
+    [[nodiscard]] std::string DescribeOpening(i32 days, bool guns);
+    // Whether the player can build snow guns: only then is making snow advice.
+    [[nodiscard]] bool HasGunResearch(const OloEngine::Scene& scene);
+    // The service of a construction record as Kestrel.SnowOperations publishes it: a piste's last
+    // shift, a building's state now. Empty for a record that is none.
+    [[nodiscard]] std::optional<Operation> OperationOf(const Field& field, const Construction::Record& record);
 
     [[nodiscard]] i32 OutputPermille(f32 wetBulbC);
     void Groom(OloEngine::Scene& scene, Field& field, const CalendarConfig& config, u64 close);

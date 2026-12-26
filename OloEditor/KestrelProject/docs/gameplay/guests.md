@@ -279,20 +279,21 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 
 ### At the watch speed
 
-At the watch speed (#2182) a tick takes a real minute, so nobody may wait for its end. `LookAhead` copies the module's
+At the watch speed (#2182) a tick takes a real minute and at speed 1 six real seconds (#2283), so nobody may wait for its end
+(`Clock::LooksAhead`). What follows holds for both. `LookAhead` copies the module's
 components, runs the next two ticks on the copy and notes every guest's record at each second it acts; `GuestCrowd` shows
 those acts at their seconds. Who joins a lift ahead is boarded ahead: `LiftBoarding::Forecast` and the seats drawn between
 ticks take those who are known to join behind the queue there is. The world is only read. A command, or the next tick, makes it run again, so an order shows in
 the next frame. A guest skis on from run to run without a stop, ends its run in the queue (or walks to the back of a long
 one) and sets off from where the lift's way out ends. Nobody moves faster than 17.4 m a second (0.29 m in a frame of
 1/60 s): that only holds back guests whom an order has just moved. It is measured on the shown time, so in a pause nobody
-moves or changes pose, whatever is ordered in it. Choosing or leaving the watch speed is a cut. A save does not record how a guest came to where it is: who is not cold at all has just arrived or comes out of a building, who is where the lift it rode last ends came up with that, and everybody else is taken to have skied there (wrong only for the seconds after a lift has turned somebody away).
+moves or changes pose, whatever is ordered in it. Changing between these two speeds and the faster ones is a cut. A save does not record how a guest came to where it is: who is not cold at all has just arrived or comes out of a building, who is where the lift it rode last ends came up with that, and everybody else is taken to have skied there (wrong only for the seconds after a lift has turned somebody away).
 
 At a lift with nobody waiting the next carrier is the guest's own and can come within a second. A guest who skis up to it
 ends its run on the way to the mark, as far along as it has to be. One who has just arrived, or comes out of a building,
 comes into the picture as near as it has to be. One who gets off another lift there hurries over.
 
-Left for #1928: speeds 1 to 5, which still show a guest standing until its tick ends.
+Left for #1928: speeds 2 to 5, which still show a guest standing until its tick ends, up to two real seconds at speed 2.
 A picture mode (#2183) can use `Clock::IsWatching` and the watch speed as they are.
 
 Guests who stand about elsewhere stay longer in such a pose, and do not talk, as nobody is known to stand beside them. In the
@@ -316,8 +317,8 @@ and the end at the lift, and one skier from the top to the lift, from close, nor
 
 What this cannot show: the clock moves in ticks of 60 s, and a guest's choice inside one is known at its end. A guest who
 reaches a lift with nobody waiting joins and boards inside one tick and is first seen on its carrier. #1928's
-interpolation between two ticks is where that ends. At speed 1 a second of the lift is a sixtieth of a second on screen,
-so a boarding is over in about a tenth of a second.
+interpolation between two ticks is where that ends. At speed 1 a second of the lift is a tenth of a second on screen,
+so a boarding is over in less than a second.
 
 **Invariance.** `KestrelInvariance` replays every scenario with the crowd presenting before each step, with the
 camera still and moving (`*_GuestCrowd`, `*_GuestCrowdMovingCamera`), to the recorded digest. `GuestCrowd.*` in

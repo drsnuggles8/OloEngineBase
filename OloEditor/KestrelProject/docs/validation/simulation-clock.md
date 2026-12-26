@@ -71,11 +71,17 @@ The numbered speeds:
 
 | speed | rate | one operating day (8 h) | one year |
 |---|---|---|---|
-| 1 | 60 | 8 min | 146 h |
-| 2 | 180 | 2 min 40 s | 49 h |
-| 3 | 600 | 48 s | 14.6 h |
-| 4 | 3 600 | 8 s | 2.4 h |
-| 5 | 21 600 | 1.3 s | 24 min |
+| 1 | 10 | 48 min | 876 h |
+| 2 | 30 | 16 min | 292 h |
+| 3 | 60 | 8 min | 146 h |
+| 4 | 600 | 48 s | 14.6 h |
+| 5 | 3 600 | 8 s | 2.4 h |
+
+Rates of 1 and 3 by the owner on 2026-12-25, after a playtest in which speed 1 ran at 60 ("The difference between watch
+speed and 1 is massive"); 2, 4 and 5 are first guesses ([#2283](https://github.com/drsnuggles8/OloEngineBase/issues/2283)).
+A longer way is what an advance is for. At speed 1 a tick takes six real seconds, so what the game shows only at the end of a tick can
+wait that long: numbers and the clock. People do not: they are shown from the [look ahead](../gameplay/guests.md#at-the-watch-speed)
+at speed 1 too.
 
 The rates, the start speed, the tick and the step budgets are developer configuration on `KestrelClockComponent` (T-10). The player chooses only a speed, with the command `Kestrel.SetSimulationSpeed` (`Speed` 0 to 5). One real hour per simulated year ([T-02](../gameplay/time-and-history.md#t-02)) remains a playtest hypothesis, not a pacing decision. What is measured is throughput: with 20 000 synthetic agents waking every 1 to 31 minutes, the clock and its scheduler sustained about 300 000 simulated seconds per real second (Release, i7-14700KF, 2026-12-06, [#1960](https://github.com/drsnuggles8/OloEngineBase/pull/1960)). One hour per year needs 8 760. That figure is the scheduler alone: the systems that will run on it (skiers, lifts) are not in it.
 
@@ -105,7 +111,7 @@ midnight, and from there to the first morning. **First run opens** stops on ever
 player has opened [has enough snow](../gameplay/snowpack.md#runs-need-snow), and at once when a run gets it during the
 day: the snow raises an alert (`Snow::kFirstRunOpenAlertCode`) when no other run is open. The dialog sends the next command when the
 clock stops for the event it asked for (`AdvanceDialog.Follow`); any other stop, or the player's pause, ends the way
-there. Before a season the dialog offers its opening first, and a new game says once what to build until then.
+there. Before a season the dialog offers its opening first, and a new game's [goals](../experience/advisors-and-onboarding.md#the-goals-of-a-new-game) say what to build until then.
 `KestrelNovemberStart.WhatIsBuiltInNovemberIsOpenOnTheOpeningDayAFewSecondsLater` measures how long that takes.
 
 ## Achieved rate and saturation
@@ -135,7 +141,7 @@ The fixture runner and every report record the pacing configuration (`runs[].pac
 
 ## Presentation
 
-`Kestrel.ClockPresentation` publishes the `Kestrel.Clock` state view (one row with date, phase, speed, advance, last stop and rates, plus the calendar's origin `StartYear`, `StartMonth`, `StartDay` and `LiftsOpenSecond`, so a reader converts any simulated second to a date and back) before scripts read it in the same step. The HUD's advance dialog uses it to build `Kestrel.AdvanceTo` targets: next morning, a week on, a chosen date (each at lifts-open), or the ski season's opening event ([kestrel-game-ui.md](../../../../docs/guides/kestrel-game-ui.md)). If the calendar becomes unusable, it publishes zero rows. When `DriveTimeOfDay` is set, it writes the time of day and day of year into the scene's first enabled `TimeOfDayComponent` and pauses that component's own clock. Turning `DriveTimeOfDay` off hands it back. The sun shows the calendar's own hour at every numbered speed, night included (D-13), and includes the part of a tick owed but still waiting to run, so it moves smoothly between ticks. An advance as fast as possible runs whole days in one frame, so there the sun runs through day and night at speed 5's tempo instead, and afterwards catches up with the calendar's hour, always forward, at least six game hours per real second and twice the clock's own rate. The day of year it writes is the one that goes with the shown hour, so a catch-up crosses midnight like a running clock and meets the calendar's date when the sun does. The engine paints the sky again when it has changed visibly and blends its ambient light between keyframe bakes, so day and night pass without lighting steps at any speed ([time-of-day sky](../../../../docs/guides/time-of-day-sky.md)). The scene's rebake quantum is 10 game minutes. Nothing the presentation writes is read by the simulation.
+`Kestrel.ClockPresentation` publishes the `Kestrel.Clock` state view (one row with date, phase, speed, advance, last stop and rates, plus the calendar's origin `StartYear`, `StartMonth`, `StartDay` and `LiftsOpenSecond`, so a reader converts any simulated second to a date and back) before scripts read it in the same step. The HUD's advance dialog uses it to build `Kestrel.AdvanceTo` targets: next morning, a week on, a chosen date (each at lifts-open), or the ski season's opening event ([kestrel-game-ui.md](../../../../docs/guides/kestrel-game-ui.md)). If the calendar becomes unusable, it publishes zero rows. When `DriveTimeOfDay` is set, it writes the time of day and day of year into the scene's first enabled `TimeOfDayComponent` and pauses that component's own clock. Turning `DriveTimeOfDay` off hands it back. The sun shows the calendar's own hour at every numbered speed, night included (D-13), and includes the part of a tick owed but still waiting to run, so it moves smoothly between ticks. An advance as fast as possible runs whole days in one frame, so there the sun runs through day and night at six game hours per real second instead, and afterwards catches up with the calendar's hour, always forward, at least six game hours per real second and twice the clock's own rate. The day of year it writes is the one that goes with the shown hour, so a catch-up crosses midnight like a running clock and meets the calendar's date when the sun does. The engine paints the sky again when it has changed visibly and blends its ambient light between keyframe bakes, so day and night pass without lighting steps at any speed ([time-of-day sky](../../../../docs/guides/time-of-day-sky.md)). The scene's rebake quantum is 10 game minutes. Nothing the presentation writes is read by the simulation.
 
 ## Saving and the digest
 

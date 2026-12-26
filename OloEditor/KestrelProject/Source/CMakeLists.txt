@@ -55,6 +55,9 @@ olo_add_game_module(Kestrel
         Kestrel/Economy/KestrelEconomy.cpp
         Kestrel/Economy/KestrelEconomy.h
         Kestrel/Economy/KestrelEconomyComponent.h
+        Kestrel/Goals/KestrelGoals.cpp
+        Kestrel/Goals/KestrelGoals.h
+        Kestrel/Goals/KestrelGoalsComponent.h
         Kestrel/Guests/KestrelGuestRouting.cpp
         Kestrel/Guests/KestrelGuests.cpp
         Kestrel/Guests/KestrelGuests.h
@@ -130,6 +133,9 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/WinterLook.h
         Kestrel/Presentation/OverlayPlacement.cpp
         Kestrel/Presentation/OverlayPlacement.h
+        Kestrel/Presentation/Problems.cpp
+        Kestrel/Presentation/Problems.h
+        Kestrel/Presentation/ScriptText.h
         Kestrel/Probe/KestrelProbeComponent.h
         Kestrel/Probe/KestrelProbeSystem.cpp
         Kestrel/Probe/KestrelProbeSystem.h
@@ -214,6 +220,7 @@ olo_add_game_module(Kestrel
         Tests/GuestCrowdTest.cpp
         Tests/KestrelGuestFlowTest.cpp
         Tests/KestrelGuestFlowTestSupport.h
+        Tests/KestrelGoalsTest.cpp
         Tests/KestrelGuestFlowCostTest.cpp
         Tests/KestrelGuestFlowVisualEvidenceTest.cpp
         Tests/LiftBoardingTest.cpp
@@ -234,6 +241,7 @@ olo_add_game_module(Kestrel
         Tests/PisteSignsTest.cpp
         Tests/PisteSignsVisualEvidenceTest.cpp
         Tests/KestrelOverlaysTest.cpp
+        Tests/KestrelProblemsTest.cpp
         Tests/ResortSoundTest.cpp
         Tests/WinterLookTest.cpp
         Tests/WinterLookVisualEvidenceTest.cpp
