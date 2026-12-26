@@ -1173,9 +1173,13 @@ namespace OloEngine
             masks.Ground = ground.GetHeightData();
             masks.GroundResolution = ground.GetResolution();
         }
-        const auto clearings = m_Terrain.GetForestClearings();
-        masks.Clearings.Append(clearings.data(), static_cast<i32>(clearings.size()));
         masks.Origin = glm::vec2(square) * glm::vec2(m_Dimensions);
+        // Every tree and every texel asks each of these, and a resort has hundreds. Only one that
+        // comes as near as a crown is long can cut anything here: outside, usually none.
+        const glm::vec2 half = 0.5f * glm::vec2(m_Dimensions);
+        for (const auto& cut : m_Terrain.GetForestClearings())
+            if (MayReach(cut, masks.Origin + half, std::max(half.x, half.y) + m_Reach))
+                masks.Clearings.Add(cut);
         // An opening reaches one and a half times its radius (ForestMask::ApplyOpenings), and most
         // are kilometres away. Each tree would ask every one of them.
         masks.Forest->Openings.RemoveAll([&](const glm::vec3& disk)
@@ -1266,7 +1270,8 @@ namespace OloEngine
                 continue;
             auto masks = MasksOf(square, *ground);
             if (!ShowsCrowns(square))
-                return BakeHabitat(size, *ground, masks.Origin, m_Dimensions, m_Layers, colors, *masks.Forest, m_Terrain.GetForestClearings());
+                return BakeHabitat(size, *ground, masks.Origin, m_Dimensions, m_Layers, colors, *masks.Forest,
+                                   { masks.Clearings.GetData(), static_cast<sizet>(masks.Clearings.Num()) });
             // A post every 20 m on a 10 km tile. The field takes the slope over 60 m to each side.
             masks.Broad = ForestBroadField::Sample(m_Mask,
                                                    { .Heights = { masks.Ground.GetData(), static_cast<sizet>(masks.Ground.Num()) },
@@ -1638,6 +1643,7 @@ namespace OloEngine
         u64 completed = 0;
         u32 painted = 0;
         u64 bytes = 0;
+        std::chrono::steady_clock::duration paintTime{};
         TArray<Ref<TerrainTile>> missing;
         for (const auto& tile : tiles)
             if (const auto data = tile ? tile->GetTerrainData() : nullptr; data && !m_Maps.contains(data->GetRuntimeId()))
@@ -1654,8 +1660,10 @@ namespace OloEngine
             for (i32 i = 0; i < count; ++i)
                 squares.Add(land.SquareOf(*missing[first + i]));
             TArray<CompressedTextureImage> packed;
+            const auto painting = std::chrono::steady_clock::now();
             RunForestPreparation([&]()
                                  { packed = land.Pack({ squares.GetData(), static_cast<sizet>(count) }, m_ResolvedCrownColors); });
+            paintTime += std::chrono::steady_clock::now() - painting;
             for (i32 i = 0; i < count; ++i, ++completed)
             {
                 const auto& tile = missing[first + i];
@@ -1674,8 +1682,9 @@ namespace OloEngine
             }
         }
         if (painted > 0)
-            OLO_CORE_INFO("Forest canopy: painted {} maps around the terrain in {} ms, {} MB with mips", painted,
-                          std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count(), bytes >> 20u);
+            OLO_CORE_INFO("Forest canopy: painted {} maps around the terrain in {} ms, {} of them for the upload, {} MB with mips", painted,
+                          std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count(),
+                          std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started - paintTime).count(), bytes >> 20u);
         return true;
     }
 
