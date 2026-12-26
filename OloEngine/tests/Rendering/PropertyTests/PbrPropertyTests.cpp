@@ -1470,7 +1470,7 @@ namespace OloEngine::Tests
         PbrProbeHarness harness(kWidth, 2, "assets/shaders/tests/ShaderUnit_WetSurface.glsl");
         UBOStructures::AtmosphereShadingUBO rain{};
         rain.Params0.x = 1.0f;
-        const auto block = UniformBuffer::Create(UBOStructures::AtmosphereShadingUBO::GetSize(), ShaderBindingLayout::UBO_ATMOSPHERE_SHADING);
+        auto block = UniformBuffer::Create(UBOStructures::AtmosphereShadingUBO::GetSize(), ShaderBindingLayout::UBO_ATMOSPHERE_SHADING);
         block->SetData(&rain, UBOStructures::AtmosphereShadingUBO::GetSize());
         block->Bind();
         harness.Draw();
