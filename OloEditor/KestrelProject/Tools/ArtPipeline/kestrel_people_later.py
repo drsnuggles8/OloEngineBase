@@ -45,6 +45,21 @@ def over_boots(trousers: Garment, year: int, gap: float = 0.005) -> Garment:
     return Garment(points, trousers.faces, trousers.weights, wear.to_bind(points, trousers.weights), trousers.fields)
 
 
+def straight(model: wear.Model, widths, top) -> list:
+    """The room a jacket needs to be as wide from the front as `widths` says: (height, metres from side to side), below the chest; `top` is the table above it.
+
+    With the same room at every height a jacket copies the body, and a woman's gets the waist and hips of an hourglass. Padded jackets hang from shoulder and
+    chest and hardly draw in. The room is the same in front as at the sides, so a wide waist also gets deep: look at it from the side."""
+    r = model.rest
+    trunk = r.bind[r.group(*wear.ARMS) < 0.3]
+    out = []
+    for y in np.arange(widths[0][0], widths[-1][0] + 1e-6, 0.02).tolist():  # the hips slope: coarser steps leave bumps
+        wide = float(np.interp(y, *zip(*widths)))
+        body = np.abs(trunk[np.abs(trunk[:, 1] - y) < 0.012, 0]).max()
+        out.append((round(y, 3), round(max(wide / 2 - float(body), 0.010), 4)))
+    return out + list(top)
+
+
 def turned_in(g: Garment, near: float, deep: float = 0.016, down: float = 0.006) -> Garment:
     """Trousers whose hems at the height `near` are turned in, so that one never looks up a trouser leg: over the edge, in to the boot, and up inside."""
     bind, faces, weights = [g.bind], list(g.faces), [g.weights]
@@ -513,7 +528,10 @@ def nineties_cut(f: Figurine) -> tuple[Garment, Garment]:
                 [(0.228, 1), (0.34, 1), (0.45, 0.8), (0.55, 0.9), (0.70, 0.55), (0.85, 0.45), (1.0, 0.1)], foot=foot, bend=1.1)
     tr = turned_in(over_boots(tr, 1990), foot)
     f.say("trousers draped")
-    ja = draped(wear.jacket, m, [(0.84, 0.036), (0.90, 0.036), (0.96, 0.038), (1.00, 0.028), (1.03, 0.022), (1.065, 0.040), (1.13, 0.056), (1.28, 0.054), (1.38, 0.044), (1.44, 0.028), (1.48, 0.016)],
+    room = [(0.84, 0.036), (0.90, 0.036), (0.96, 0.038), (1.00, 0.028), (1.03, 0.022), (1.065, 0.040), (1.13, 0.056), (1.28, 0.054), (1.38, 0.044), (1.44, 0.028), (1.48, 0.016)]
+    if m.person.sex < 0.5:  # wide and boxy: hardly narrower at the belt than above and below it
+        room = straight(m, [(0.86, 0.425), (0.94, 0.425), (0.99, 0.400), (1.03, 0.375), (1.07, 0.385), (1.14, 0.390), (1.22, 0.395), (1.30, 0.400)], [(1.38, 0.046), (1.44, 0.028), (1.48, 0.016)])
+    ja = draped(wear.jacket, m, room,
                 [(0.87, 0.011), (0.90, 0.012), (0.925, 0.034), (1.00, 0.046), (1.12, 0.048), (1.32, 0.052), (1.40, 0.046), (1.44, 0.036)],
                 [(0.88, 0.05), (0.97, 0.07), (1.03, 0.05), (1.08, 0.22), (1.18, 0.20), (1.30, 0.12), (1.42, 0.06)], 0.22, hem=0.885, waist=1.03, hem_hold=0.5, bend=0.8, under=[(tr.points, tr.tris)])
     ja = wear.easy(ja)
@@ -603,7 +621,10 @@ def seventies_cut(f: Figurine, wide: float = 0.0) -> tuple[Garment, Garment]:
                 [(0.15, 0.3), (0.30, 0.3), (0.45, 0.4), (0.55, 0.6), (0.70, 0.3), (0.85, 0.25), (1.0, 0.1)], foot=foot, bend=2.0)
     tr = turned_in(over_boots(tr, 1975, 0.004), foot)
     f.say("trousers draped")
-    ja = draped(wear.jacket, m, [(0.88, 0.016), (0.93, 0.018), (0.97, 0.026), (1.03, 0.024 + wide), (1.09, 0.020 + wide), (1.18, 0.026 + wide), (1.32, 0.028), (1.42, 0.022), (1.48, 0.013)], [(0.87, 0.007), (0.90, 0.009), (0.93, 0.024), (1.12, 0.027), (1.35, 0.028), (1.42, 0.023)],
+    room = [(0.88, 0.016), (0.93, 0.018), (0.97, 0.026), (1.03, 0.024 + wide), (1.09, 0.020 + wide), (1.18, 0.026 + wide), (1.32, 0.028), (1.42, 0.022), (1.48, 0.013)]
+    if m.person.sex < 0.5:  # slim, but nearly straight from the chest to the waistband on the hip
+        room = straight(m, [(0.88, 0.383), (0.94, 0.392), (0.99, 0.380), (1.04, 0.355), (1.10, 0.332), (1.16, 0.325), (1.24, 0.332), (1.30, 0.338)], [(1.42, 0.023), (1.48, 0.013)])
+    ja = draped(wear.jacket, m, room, [(0.87, 0.007), (0.90, 0.009), (0.93, 0.024), (1.12, 0.027), (1.35, 0.028), (1.42, 0.023)],
                 [(0.91, 0.02), (1.0, 0.07), (1.2, 0.05), (1.4, 0.03)], 0.09, hem=0.905, waist=None, hem_hold=0.8, bend=2.2, under=[(tr.points, tr.tris)])
     ja = wear.easy(ja)
     f.say("jacket draped")
@@ -665,14 +686,17 @@ def rally() -> Figurine:
     return f
 
 
-def teens_cut(f: Figurine, slim: float = 0.0) -> tuple[Garment, Garment]:
+def teens_cut(f: Figurine) -> tuple[Garment, Garment]:
     """A smooth jacket down over the seat and straight trousers that fall over the boot to the instep."""
     m, foot = f.model, 0.135
     tr = draped(wear.trousers, m, [(0.10, 0.048), (0.16, 0.050), (0.24, 0.048), (0.34, 0.040), (0.55, 0.030), (0.75, 0.030), (0.92, 0.026), (1.02, 0.014), (1.10, 0.010)],
                 [(0.14, 0.4), (0.30, 0.6), (0.45, 0.6), (0.55, 0.8), (0.70, 0.45), (0.85, 0.35), (1.0, 0.1)], foot=foot, bend=2.6)
     tr = turned_in(over_boots(tr, 2015, 0.004), foot)
     f.say("trousers draped")
-    ja = draped(wear.jacket, m, [(0.80, 0.036), (0.90, 0.036), (0.97, 0.034), (1.03, 0.034 - slim), (1.09, 0.032 - slim), (1.18, 0.036 - 0.5 * slim), (1.32, 0.034), (1.42, 0.022), (1.48, 0.013)], [(0.87, 0.012), (0.90, 0.016), (0.93, 0.026), (1.12, 0.032), (1.35, 0.032), (1.42, 0.025)],
+    room = [(0.80, 0.036), (0.90, 0.036), (0.97, 0.034), (1.03, 0.034), (1.09, 0.032), (1.18, 0.036), (1.32, 0.034), (1.42, 0.022), (1.48, 0.013)]
+    if m.person.sex < 0.5:  # straight, a hand's breadth narrower at the waist than at the hem
+        room = straight(m, [(0.82, 0.420), (0.94, 0.420), (0.99, 0.405), (1.04, 0.385), (1.10, 0.365), (1.16, 0.355), (1.24, 0.358), (1.30, 0.362)], [(1.42, 0.024), (1.48, 0.013)])
+    ja = draped(wear.jacket, m, room, [(0.87, 0.012), (0.90, 0.016), (0.93, 0.026), (1.12, 0.032), (1.35, 0.032), (1.42, 0.025)],
                 [(0.84, 0.03), (1.0, 0.06), (1.2, 0.06), (1.4, 0.03)], 0.11, hem=0.830, waist=None, bend=3.0, under=[(tr.points, tr.tris)])
     ja = wear.easy(ja)
     f.say("jacket draped")
@@ -713,7 +737,7 @@ def frost() -> Figurine:
     base = dict(eyes=srgb("#4d6f86"), hair=srgb("#a88250"), stubble=0.0, lines=0.10, freckles=0.25, tan_line=0.30, cold=0.90, skin_tint=np.array([0.78, 0.62, 0.51]),
                 lips=np.array([0.86, 0.54, 0.54]), lip_calm=0.24, brow=0.92, brow_width=0.0044, brow_lift=0.0)
     f = dressed("Frost", woman, base, FROST, TEENS)
-    tr, ja = teens_cut(f, 0.008)
+    tr, ja = teens_cut(f)
     put_on(f, tr, ja, shell_jacket, shell_trousers, cut=0.900, hidden=(0.815, 0.860))
     f.lips = 0.80
     teens_head(f, ja, "third", True)
