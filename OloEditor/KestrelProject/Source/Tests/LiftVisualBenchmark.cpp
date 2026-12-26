@@ -1687,9 +1687,6 @@ namespace Kestrel::Tests
             // no tree between it and the chairs, and the forest behind them.
             const ForestCorridor slope{ { focus.x - 70.0f, kFront + 23.0f }, { focus.x + 70.0f, kFront + 23.0f }, 54.0f };
             {
-                auto& ground = scene->TryGetEntityWithUUID(OloEngine::UUID(kTerrainId))->GetComponent<TerrainComponent>();
-                ASSERT_TRUE(ground.m_TerrainData);
-                ASSERT_TRUE(ground.m_TerrainData->SetForestClearings({ &slope, 1 }));
                 // KestrelStart.olo's spruce, on flat ground.
                 auto& foliage = scene->TryGetEntityWithUUID(OloEngine::UUID(kTerrainId))->AddComponent<FoliageComponent>();
                 foliage.m_Enabled = true;
@@ -1755,6 +1752,15 @@ namespace Kestrel::Tests
             run.Length = 200.0f;
             run.Configure(RenderingPath::Deferred);
             run.Camera.Focus(focus, 42.0f, 0.45f, 0.10f);
+            // The first frame makes the terrain, which holds the cut; the forest grows round it.
+            ASSERT_NO_FATAL_FAILURE(step(run));
+            {
+                auto terrain = scene->TryGetEntityWithUUID(OloEngine::UUID(kTerrainId));
+                auto& ground = terrain->GetComponent<TerrainComponent>().m_TerrainData;
+                ASSERT_TRUE(ground);
+                ASSERT_TRUE(ground->SetForestClearings({ &slope, 1 }));
+                terrain->GetComponent<FoliageComponent>().m_NeedsRebuild = true;
+            }
             // Trees generated, snow in the air, the start swing over.
             for (u32 i = 0; i < 300; ++i)
                 ASSERT_NO_FATAL_FAILURE(step(run));
