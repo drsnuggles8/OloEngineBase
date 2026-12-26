@@ -21,7 +21,7 @@ These are the closest level's figures.
 
 `<Shape><State><Paint>`, for example `RoundSaloonSnowWine`. Coach, lorry and tractor have one livery each, so their names end with the state.
 
-- **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs), `Body` (without its wheels; the coach also without its door).
+- **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs, three on the cars of 1975, 1990 and 2015), `Body` (without its wheels; the coach also without its door).
 - **Load:** `PostCoachLoad` and `DeliveryLorryLoad` are what the vehicle carries, by itself. The place on the vehicle is in its README.
 - **Paint:** `Dove`, `Ivory`, `Wine`, `Reed`, `Fawn`, `Night`. Dove, Reed and Fawn have a roof in a second colour. The three cars after 1965 have
   paints of their own: `Mandarin`, `Marine`, `Silver`.
@@ -47,7 +47,7 @@ A parked vehicle is one model with its wheels on. One that drives is `Body` plus
 - **Pivot:** the ground under the middle of the vehicle, which drives to **+Z**. Its left side, with the steering wheel, is +X.
 - **Ground:** the tyres are pressed flat at the foot and stand 1.5 cm deep, as in trodden snow. A vehicle has to stand on level ground: nothing
   reaches further down. Tracks and crumbs of snow belong to the ground, not to the model.
-- **Number plates** are invented: white on black as in Austria until 1989, with the letter R, which no province had. Each paint
+- **Number plates** are invented: white on black as in Austria until 1989, with the letter R, which no province had; black on white with "TAL" on the cars of 1990 and 2015. Each paint
   of each shape has its own number.
 - `Body` models are not in the specs: they float by design, and the validator has no pivot rule for that yet.
 
@@ -61,7 +61,7 @@ Few, so that 200 cars need few draw calls:
 - `CarLens`: the ribbed glass of the headlamps, see-through, on TrimVehicle's maps. Behind it are a bowl and a bulb.
 - `CarPlastic`, `LampRed`, `LampAmber`, `CarAlloy`, `CarGlassDark`: plain colours without maps, on the three cars after 1965 only (`kestrel_modern_car_kit.py`). `CarGlassDark` is
   the tinted glass behind the front doors of the car of 2015.
-- `SnowSettled` or `TrimSki` for the two states. The coach's and the lorry's wings and bumpers wear `CarPaintNight`.
+- `SnowSettled` or `TrimSki` for the two states (the skis of the cars of 1975, 1990 and 2015 are plain colours and need no `TrimSki`). The coach's and the lorry's wings and bumpers wear `CarPaintNight`.
 
 They are painted by `Tools/ArtPipeline/kestrel_vehicle_sheets.py`; rebuild them with `build_vehicle_sheets.py` (`--check` compares).
 

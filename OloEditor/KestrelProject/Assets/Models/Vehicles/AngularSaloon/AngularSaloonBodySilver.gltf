@@ -21,7 +21,7 @@
  "materials": [
   {
    "doubleSided": true,
-   "name": "CarPaintMandarin",
+   "name": "CarPaintSilver",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -116,7 +116,7 @@
   },
   {
    "doubleSided": true,
-   "name": "CarPaintSilver",
+   "name": "CarPaintNight",
    "pbrMetallicRoughness": {
     "metallicFactor": 1.0,
     "roughnessFactor": 1.0,
@@ -737,7 +737,7 @@
  ],
  "images": [
   {
-   "uri": "../../../Materials/Library/CarPaintMandarinColor.png"
+   "uri": "../../../Materials/Library/CarPaintSilverColor.png"
   },
   {
    "uri": "../../../Materials/Library/CarPaintORM.png"
@@ -755,7 +755,7 @@
    "uri": "../../../Materials/Library/TrimVehicleNormal.png"
   },
   {
-   "uri": "../../../Materials/Library/CarPaintSilverColor.png"
+   "uri": "../../../Materials/Library/CarPaintNightColor.png"
   },
   {
    "uri": "../../../Materials/Library/CarPaintORM.png"

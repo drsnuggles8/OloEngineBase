@@ -200,7 +200,7 @@ ArtPipeline:
     # first pictures (2026-12-22: "a bit more quality"; up to about 30,000 for a bare car, snow or skis come on top). The second level
     # has half of that and begins at 55 to 110 m (1080 lines, 60 degrees), the third a quarter, from 180 to 320 m. That is late for a full
     # car park: the engine charges every changed patch of colour as a square (see Models/Vehicles/README.md, Levels of detail).
-    # Shadows always draw the closest level. No vehicle has a map of its own: ten paints and TrimVehicle are 26 MiB of the library.
+    # Shadows always draw the closest level. No vehicle has a map of its own: twelve paints and TrimVehicle are 26 MiB of the library.
     - Kind: Car
       MaxTriangles: 36000
       MaxTextureSize: 1024

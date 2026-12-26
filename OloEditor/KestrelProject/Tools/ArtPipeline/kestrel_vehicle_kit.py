@@ -1095,8 +1095,12 @@ class VehicleBuilder(art.Builder):
         super().__init__(finish=True)
         self._exact = self.bm.loops.layers.float_vector.new("ExactNormal")
         self._points: dict = {}
+        self.paint = ""  # the vehicle's own; parts may wear others, such as a wing in "night"
 
     def put(self, faces: Faces, paint: str) -> None:
+        if self.paint not in ("", paint):
+            raise ValueError(f"one vehicle, two paints: {self.paint} and {paint}")
+        self.paint = paint
         for points, normals, uvs, token in zip(faces.points, faces.normals, faces.uvs, faces.materials):
             verts = []
             for p in points:
@@ -1145,11 +1149,12 @@ def bind(descriptor: Path) -> None:
     descriptor.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
-def repaint(descriptor: Path, paint: str, name: str) -> Path:
-    """The same model in another paint: a descriptor of a few kilobytes on the same buffer."""
+def repaint(descriptor: Path, worn: str, paint: str, name: str) -> Path:
+    """The same model in `paint` instead of `worn`: a descriptor of a few kilobytes on the same buffer. Parts in a third paint keep theirs."""
     text = descriptor.read_text(encoding="utf-8")
-    first = next(p for p in sheets.COLOURS if f'"CarPaint{p}"' in text)
-    text = text.replace(f"CarPaint{first}", f"CarPaint{paint}")
+    if f'"CarPaint{worn}"' not in text:
+        raise ValueError(f"{descriptor.name} has no CarPaint{worn} to replace")
+    text = text.replace(f"CarPaint{worn}", f"CarPaint{paint}")
     out = descriptor.with_name(f"{name}.gltf")
     out.write_text(text, encoding="utf-8", newline="\n")
     return out
@@ -1178,7 +1183,7 @@ def run(generator: str, parts: dict[str, VehicleBuilder], paints: dict[str, dict
             tris = builder.triangles()
             path = art.export(builder.to_object(name), stage, destination, True)
             bind(path)
-            files = [path] + [repaint(path, paint, other) for other, paint in paints.get(name, {}).items()]
+            files = [path] + [repaint(path, builder.paint, paint, other) for other, paint in paints.get(name, {}).items()]
             for f in files:
                 (stage / (f.name + ".oloimport")).write_text(import_settings(f.stem), encoding="utf-8", newline="\n")
                 names += [f.name, f.name + ".oloimport"]
