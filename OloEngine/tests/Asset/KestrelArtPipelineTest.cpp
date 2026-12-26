@@ -2,6 +2,7 @@
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
 
+#include "../TestStagedFiles.h"
 #include "../TestTempDir.h"
 
 #include "OloEngine/Asset/AssetRegistry.h"
@@ -46,17 +47,15 @@ namespace
         return fs::path{ OLO_TEST_EDITOR_ROOT } / "KestrelProject";
     }
 
-    // The parts of Assets/ a spec can reference: models, the material library and the register.
+    // The parts of Assets/ a spec can reference: models, the material library and the register. The staged
+    // files are shared between the cases: write them through WriteText or WriteJson, which unshare them.
     fs::path StageProject(std::string_view label)
     {
         const fs::path dir = OloEngine::Tests::TempDir(label);
-        OloEngine::Tests::RemoveAtTestEnd(dir); // about 0.4 GB a copy, and there are about a hundred cases
+        OloEngine::Tests::RemoveAtTestEnd(dir);
         const fs::path project = dir / "KestrelProject";
         for (const char* sub : { "Models", "Materials", "Credits" })
-        {
-            fs::create_directories(project / "Assets" / sub);
-            fs::copy(ProjectDir() / "Assets" / sub, project / "Assets" / sub, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
-        }
+            OloEngine::Tests::StageFiles(ProjectDir() / "Assets" / sub, project / "Assets" / sub);
         fs::create_directories(project / "Tools" / "ArtPipeline");
         fs::copy_file(ProjectDir() / "Tools" / "ArtPipeline" / "ArtPipeline.yaml", project / "Tools" / "ArtPipeline" / "ArtPipeline.yaml",
                       fs::copy_options::overwrite_existing);
@@ -519,6 +518,7 @@ namespace
 
     void WriteJson(const fs::path& path, const nlohmann::json& doc)
     {
+        OloEngine::Tests::Unshare(path);
         std::ofstream(path) << doc.dump(1);
     }
 
@@ -530,6 +530,7 @@ namespace
 
     void WriteText(const fs::path& path, const std::string& text)
     {
+        OloEngine::Tests::Unshare(path);
         std::ofstream(path, std::ios::binary) << text;
     }
 
@@ -646,7 +647,7 @@ namespace
                 kept.push_back(entry);
         }
         root["Assets"] = kept;
-        std::ofstream(registerFile) << YAML::Dump(root);
+        WriteText(registerFile, YAML::Dump(root));
         const Report report = ValidateFile(project / "Assets" / GetParam().Spec, Config(project));
         EXPECT_FALSE(report.Passed()) << report.Describe().ToView();
         EXPECT_TRUE(Fails(report, "has no licence register entry")) << report.Describe().ToView();
@@ -722,7 +723,7 @@ namespace
             if (entry["Path"].as<std::string>() == kPilots[0].Entry)
                 entry["Licence"] = "CC-BY-NC-4.0";
         }
-        std::ofstream(registerFile) << YAML::Dump(root);
+        WriteText(registerFile, YAML::Dump(root));
         const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "which is not on the allowlist")) << report.Describe().ToView();
@@ -749,7 +750,7 @@ namespace
             if (licence["Id"].as<std::string>() == "KESTREL-Proprietary")
                 licence["Commercial"] = false;
         }
-        std::ofstream(registerFile) << YAML::Dump(root);
+        WriteText(registerFile, YAML::Dump(root));
         const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "is under licence KESTREL-Proprietary, which is not on the allowlist")) << report.Describe().ToView();
@@ -774,7 +775,7 @@ namespace
             if (entry["Path"].as<std::string>() == kPilots[0].Entry)
                 entry["Licence"] = "CC-BY-NC-4.0";
         }
-        std::ofstream(registerFile) << YAML::Dump(root);
+        WriteText(registerFile, YAML::Dump(root));
         const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "is under licence CC-BY-NC-4.0, which is not on the allowlist")) << report.Describe().ToView();
@@ -798,7 +799,7 @@ namespace
         catchAll["Path"] = "Models/";
         catchAll["Licence"] = "KESTREL-Proprietary";
         root["Assets"].push_back(catchAll);
-        std::ofstream(registerFile) << YAML::Dump(root);
+        WriteText(registerFile, YAML::Dump(root));
         const Report report = ValidateFile(unregistered / "Hut.oloassetspec", Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "Assets/Models/Props/Unregistered/Hut.gltf is covered only by the register entry Models/")) << report.Describe().ToView();
@@ -825,7 +826,7 @@ namespace
         folder["Path"] = "Materials/Library/";
         folder["Licence"] = "KESTREL-Proprietary";
         root["Assets"].push_back(folder);
-        std::ofstream(registerFile) << YAML::Dump(root);
+        WriteText(registerFile, YAML::Dump(root));
         const Report report = ValidateFile(project / "Assets" / kPilots[0].Spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "Assets/Materials/Library/Downloaded.png is covered only by the register entry Materials/Library/; a file under Materials/ needs an entry naming it"))
@@ -910,7 +911,7 @@ namespace
         const fs::path spec = project / "Assets" / kPilots[0].Spec;
         YAML::Node root = YAML::LoadFile(spec.string());
         root["AssetSpec"]["Parts"][0]["Footprint"] = YAML::Load("[-0.1, -0.1, 0.1, 0.1]");
-        std::ofstream(spec) << YAML::Dump(root);
+        WriteText(spec, YAML::Dump(root));
         const Report report = ValidateFile(spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "outside its declared Footprint")) << report.Describe().ToView();
@@ -922,7 +923,7 @@ namespace
         const fs::path spec = project / "Assets" / kPilots[1].Spec;
         YAML::Node root = YAML::LoadFile(spec.string());
         root["AssetSpec"]["Parts"][0].remove("Footprint");
-        std::ofstream(spec) << YAML::Dump(root);
+        WriteText(spec, YAML::Dump(root));
         const Report report = ValidateFile(spec, Config(project));
         EXPECT_FALSE(report.Passed());
         EXPECT_TRUE(Fails(report, "declares no Footprint, which every Building needs")) << report.Describe().ToView();

@@ -13,6 +13,7 @@
 
 #include "RendererAttachedTest.h"
 #include "TestRenderBackend.h"
+#include "TestStagedFiles.h"
 #include "TestTempDir.h"
 
 #include "OloEngine/Asset/AssetManager.h"
@@ -187,12 +188,11 @@ namespace OloEngine::Tests
         void BuildScene() override
         {
             // A temporary project holding the models and the material library they share.
-            m_Root = TempDir("kestrel-art") / "KestrelProject";
+            const fs::path dir = TempDir("kestrel-art");
+            RemoveAtTestEnd(dir);
+            m_Root = dir / "KestrelProject";
             for (const char* sub : { "Models", "Materials" })
-            {
-                fs::create_directories(m_Root / "Assets" / sub);
-                fs::copy(KestrelDir() / "Assets" / sub, m_Root / "Assets" / sub, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
-            }
+                StageFiles(KestrelDir() / "Assets" / sub, m_Root / "Assets" / sub);
             m_PreviousProject = Project::GetActive();
             m_PreviousManager = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
             ProjectConfig config;

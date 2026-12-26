@@ -46,7 +46,7 @@ namespace OloEngine::Tests
         // later GPU test in the shared process-wide context (issue #485 / #505):
         //   1. Surface any GL error already pending BEFORE the tick — a
         //      setup / test-body leak the per-tick drain must not silently mask.
-        //   2. Run `tick` inside a GLStateGuard(Restore) so global fixed-function
+        //   2. Run `tick` inside a GLStateGuard(RestoreQuiet) so global fixed-function
         //      / binding state (blend / stencil / viewport / program / VAO / FBO)
         //      is contained. Per-slot texture / UBO bindings are intentionally
         //      NOT restored by GLStateGuard (see its class comment).
@@ -83,7 +83,9 @@ namespace OloEngine::Tests
                               << GLErrorState::GlErrorString(preErr);
 
             {
-                GLStateGuard guard(label, GLStateGuard::Policy::Restore);
+                // Quiet: the restore is the contract here. Restore's trace of every field was over a third of
+                // the AMD nightly's nearly five million log lines (#2106).
+                GLStateGuard guard(label, GLStateGuard::Policy::RestoreQuiet);
                 tick();
             }
 

@@ -62,6 +62,8 @@ add_executable(OloEngine-Tests
 		# docs/agent-rules/shared-temp-dir-test-isolation.md (issue #789).
 		TestTempDir.cpp
 		TestTempDirTest.cpp
+		# Large source assets staged per case as hard links to one copy per process.
+		TestStagedFiles.cpp
 		# The absolute paths of the asset root and the binaries tests launch; the one
 		# file compiled with paths that name this worktree.
 		TestPaths.cpp
