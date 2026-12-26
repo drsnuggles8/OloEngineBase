@@ -941,6 +941,7 @@ Entities:
         - 173000000001002
         - 173000000001004
         - 173000000001020
+        - 228500000000001
         - 173000000001200
         - 186600000001000
         - 173000000001300
@@ -2360,6 +2361,225 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
+  - Entity: 228500000000001
+    TagComponent:
+      Tag: HUD Goals
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 228500000000002
+        - 228500000000003
+        - 228500000000004
+        - 228500000000005
+        - 228500000000011
+        - 228500000000013
+        - 228500000000014
+        - 228500000000021
+        - 228500000000023
+        - 228500000000024
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [220, 60]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 228500000000002
+    TagComponent:
+      Tag: Goals Button
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [220, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0, 0, 0, 0]
+      HoveredColor: [0.18, 0.22, 0.25, 0.5]
+      PressedColor: [0.26, 0.32, 0.36, 0.7]
+      DisabledColor: [0, 0, 0, 0]
+      Interactable: true
+  - Entity: 228500000000003
+    TagComponent:
+      Tag: Goals Title
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [80, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228500000000004
+    TagComponent:
+      Tag: Goals Share
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [30, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 228500000000005
+    TagComponent:
+      Tag: Goals Fold
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228500000000011
+    TagComponent:
+      Tag: Goal Mark 0
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children:
+        - 228500000000012
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [14, 14]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 228500000000012
+    TagComponent:
+      Tag: Goal Check 0
+    RelationshipComponent:
+      ParentHandle: 228500000000011
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [9, 9]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228500000000013
+    TagComponent:
+      Tag: Goal Text 0
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [160, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228500000000014
+    TagComponent:
+      Tag: Goal Count 0
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [30, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 5
+  - Entity: 228500000000021
+    TagComponent:
+      Tag: Goal Mark 1
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children:
+        - 228500000000022
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [14, 14]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 228500000000022
+    TagComponent:
+      Tag: Goal Check 1
+    RelationshipComponent:
+      ParentHandle: 228500000000021
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [9, 9]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 228500000000023
+    TagComponent:
+      Tag: Goal Text 1
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [160, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228500000000024
+    TagComponent:
+      Tag: Goal Count 1
+    RelationshipComponent:
+      ParentHandle: 228500000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [30, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 5
   - Entity: 173000000001020
     TagComponent:
       Tag: HUD Feed

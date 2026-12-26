@@ -848,6 +848,10 @@ namespace OloEngine
         {
             m_RenderingEnabled = enabled;
         }
+        [[nodiscard]] bool IsRenderingEnabled() const
+        {
+            return m_RenderingEnabled;
+        }
         /// The animation time the last rendered frame used; -1 before the
         /// first one. An unrendered (throttled) tick leaves it alone.
         [[nodiscard]] f32 GetLastAnimationTime() const

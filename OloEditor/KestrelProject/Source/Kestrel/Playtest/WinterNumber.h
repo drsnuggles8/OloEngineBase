@@ -17,7 +17,7 @@ namespace Kestrel::WinterNumber
     inline constexpr u32 kMaxDigits = 20;
 
     // A random number whose first winter `isGood` accepts (Snow::IsGoodFirstWinter). About
-    // three numbers in ten pass; after kMostRolls misses the last one is offered as it is.
+    // two numbers in ten pass; after kMostRolls misses the last one is offered as it is.
     inline constexpr u32 kMostRolls = 64;
     [[nodiscard]] u64 Offer(const std::function<u32()>& roll, const std::function<bool(u64)>& isGood);
     // A typed number: digits, with spaces around or between them. Empty for anything else.

@@ -172,8 +172,20 @@ class RosterValidationTest(unittest.TestCase):
         data["review"]["claude_weekly_max"] = 170
         text = self.parse_problems(data)
         self.assertIn("codex gpt-6.3-astra is listed twice", text)
-        self.assertIn("review.order.codex must list the other two providers", text)
+        self.assertIn("review.order.codex must list one or both of the other providers, each once", text)
         self.assertIn("review.claude_weekly_max must be a percentage", text)
+
+    def test_a_provider_without_a_subscription_can_be_left_out_of_the_reviews(self):
+        data = copy.deepcopy(REAL)
+        data["review"]["order"].update(claude=["agy"], agy=["claude"])
+        with with_roster(data):
+            for author, reviewer in (("claude", "agy"), ("agy", "claude")):
+                self.assertEqual(st.review_choice(author, {}, {"claude", "codex", "agy"}).provider, reviewer)
+            choice = st.review_choice("claude", {}, {"claude", "codex"})  # agy cannot: never Codex instead
+            self.assertEqual((choice.provider, choice.same_provider), ("claude", True))
+        for bad in ([], ["claude"], ["agy", "agy"]):
+            data["review"]["order"]["claude"] = bad
+            self.assertIn("review.order.claude must list one or both", self.parse_problems(data))
 
     def test_an_unreadable_file_is_a_roster_error(self):
         with tempfile.TemporaryDirectory() as tmp:

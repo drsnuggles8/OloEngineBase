@@ -497,6 +497,12 @@ namespace OloEngine
 
         std::ofstream fout(filepath);
         fout << out.c_str();
+        fout.close();
+        if (!fout)
+        {
+            OLO_CORE_ERROR("ProjectSerializer: could not write the project file '{}'", filepath.string());
+            return false;
+        }
 
         return true;
     }

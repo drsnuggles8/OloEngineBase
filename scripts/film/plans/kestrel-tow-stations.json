@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "id": "kestrel-tow-stations",
+  "note": "The rope tow's two stations close up while it runs: handles on both strands, the wheels, the guests boarding. Bottom, then top.",
+  "project": "KestrelProject/Kestrel.oloproj",
+  "input": {
+    "fixture": "KestrelProject/Fixtures/cp1-first-descent.json",
+    "configuration": "KestrelProject/Fixtures/cp1-first-descent-speeds.json",
+    "configuration_id": "first-descent-speed1",
+    "seed": 42
+  },
+  "pictures": 16,
+  "steps_per_picture": 1,
+  "warmup_frames": 180,
+  "picture": {
+    "exposure": 1.3,
+    "taa": false
+  },
+  "camera": {
+    "fov": 45,
+    "near": 0.2,
+    "far": 5000,
+    "path": [
+      {
+        "at": 0,
+        "position_above_ground": [
+          3540.2,
+          2.8,
+          -2811.2
+        ],
+        "look_at_above_ground": [
+          3545,
+          1.2,
+          -2805
+        ]
+      },
+      {
+        "at": 0.5,
+        "position_above_ground": [
+          3541.8,
+          3.6,
+          -3064.2
+        ],
+        "look_at_above_ground": [
+          3545,
+          1.8,
+          -3059
+        ],
+        "cut": true
+      }
+    ]
+  },
+  "hide": [
+    "Kestrel HUD",
+    "Build HUD"
+  ]
+}

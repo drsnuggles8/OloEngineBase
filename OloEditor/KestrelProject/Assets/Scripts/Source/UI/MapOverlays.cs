@@ -33,6 +33,10 @@ namespace Kestrel
         // before `farthest`, and how far along; or 0. Absolute metres.
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern ulong Lift_GetAlong(ref Vector3 origin, ref Vector3 direction, float farthest, uint rope, out float distance);
+        // Who the ray meets first before `farthest`, a guest or somebody at work, and on a second line what they are
+        // doing or waiting for; or null. Only near the camera. Absolute metres.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern string People_GetTextAlong(ref Vector3 origin, ref Vector3 direction, float farthest);
     }
 }
 
@@ -273,7 +277,7 @@ namespace Kestrel.UI
     {
         private const float RevisionCheckSeconds = 1.0f;
         // On a busy mountain some run or queue changes class every simulated minute, a second at
-        // speed 1. The picture of a crowd keeps this long; its numbers are read again meanwhile.
+        // speed 3. The picture of a crowd keeps this long; its numbers are read again meanwhile.
         internal const float GuestsPictureSeconds = 4.0f;
         private float m_SinceShow;
         private readonly IMapOverlaySource m_Source;

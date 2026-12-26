@@ -203,7 +203,7 @@ namespace Kestrel::Tests::Film
     }
 
     // What the game shows in a frame, `seconds` after the last one: the snow, then everybody on it. The module's own
-    // frame hook needs a running application, which a test has not.
+    // frame hook does the same in a host with an application or a fixed time (GameModuleHost::IsHostTimeFixed).
     inline void Show(Scene& scene, f32 seconds)
     {
         WinterLook::Present(scene, seconds);
