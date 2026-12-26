@@ -244,7 +244,7 @@ namespace OloEngine
         // model it spawns): project-asset-relative or "Assets/..." paths. Build
         // Game stages each like a scene reference, with the buffers, images and
         // licence notices it brings; one that resolves to no file is reported. A
-        // .json file's own strings are followed the same way.
+        // .json or .yaml file's own strings are followed the same way.
         void AddPackagedContent(std::string path);
         [[nodiscard]] std::span<const std::string> GetPackagedContent() const
         {

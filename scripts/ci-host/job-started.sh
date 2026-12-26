@@ -21,6 +21,10 @@
 # under XDG_RUNTIME_DIR so the JOB_COMPLETED hook -- and a later JOB_STARTED, if
 # a runner crash skipped the completed hook -- can find it.
 
+# Clear what killed test runs left in /tmp, so this job starts with the space. First, because the
+# inhibitor code below returns early.
+bash "$(dirname "${BASH_SOURCE[0]}")/sweep-test-temp.sh" || true
+
 runner="${RUNNER_NAME:-unknown-runner}"
 why="GitHub Actions job is executing on ${runner}: ${GITHUB_REPOSITORY:-?} run ${GITHUB_RUN_ID:-?}"
 pidfile="${XDG_RUNTIME_DIR:-/tmp}/olo-runner-inhibit-${runner}.pid"

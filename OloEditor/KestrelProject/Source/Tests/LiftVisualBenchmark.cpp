@@ -41,6 +41,8 @@
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Task/Scheduler.h"
+#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
+#include "OloEngine/Utils/PlatformUtils.h"
 
 #include <glad/gl.h>
 #include <GLFW/glfw3.h>
@@ -60,6 +62,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -362,10 +365,13 @@ namespace Kestrel::Tests
             for (const auto& [part, count] : counts)
                 std::cout << "[LiftLayout] " << part << " batches=" << count.first << " instances=" << count.second << '\n';
             i32 carriers = 0;
+            i32 cables = 0;            // of a line: the piece round its wheels, then one a span
             std::map<f64, i32> towers; // by height: each is a mesh of its own
             for (const auto& [id, line] : world.Lines)
             {
                 carriers += line.Grips.Num();
+                EXPECT_EQ(line.Cables, line.Layout.Supports.Num());
+                cables += line.Layout.Supports.Num();
                 for (i32 i = 1; i + 1 < line.Layout.Supports.Num(); ++i)
                     ++towers[line.Layout.Supports[i].Height];
             }
@@ -376,7 +382,7 @@ namespace Kestrel::Tests
             // Without meshes every station is one piece and one wheel, two kinds of station in all.
             EXPECT_EQ(counts["Lift station"], std::make_pair(2, 20));
             EXPECT_EQ(counts["Lift station wheel"], std::make_pair(2, 20));
-            EXPECT_EQ(counts["Lift rope"], std::make_pair(10, 10));
+            EXPECT_EQ(counts["Lift rope"], std::make_pair(cables, cables));
             const auto owners = world.SharedOwners;
             ASSERT_FALSE(owners.IsEmpty());
             const auto carrier = scene->TryGetEntityWithUUID(OloEngine::UUID(world.Lines.begin()->second.Moving));
@@ -551,8 +557,10 @@ namespace Kestrel::Tests
                     // One batch a mesh, however many lines: a tower height, a material of a station.
                     std::set<f64> heights;
                     std::set<u64> wheels;
+                    sizet cables = 0;
                     for (const auto& [id, line] : world.Lines)
                     {
+                        cables += static_cast<sizet>(line.Layout.Supports.Num());
                         for (i32 i = 1; i + 1 < line.Layout.Supports.Num(); ++i)
                             heights.insert(line.Layout.Supports[i].Height);
                         for (const auto& station : line.Stations)
@@ -562,7 +570,7 @@ namespace Kestrel::Tests
                                 wheels.insert(wheel.Owner);
                         }
                     }
-                    ASSERT_EQ(groups["Lift rope"], kLines);
+                    ASSERT_EQ(groups["Lift rope"], cables);
                     ASSERT_EQ(groups["Lift carriers"], 1u);
                     ASSERT_EQ(groups["Lift tower"], heights.size());
                     ASSERT_EQ(groups["Lift station wheel"], wheels.size());
@@ -1653,6 +1661,199 @@ namespace Kestrel::Tests
                 }
                 Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = 1u;
                 Renderer3D::ApplyRendererSettings();
+            }
+        }
+
+        // One gust crosses a lift that stands in trees while it snows (#2094):
+        // eight pictures over one gust, for a person to look at, with the wind,
+        // the chairs' lean and the cable's sway printed beside each. A mocked clock steps it, so
+        // both backends show the same instants. The last lines time the
+        // turbulence volume at the grid it had before and the one it has now.
+        TEST(LiftVisualBenchmark, AGustBendsTreesSnowAndChairsTogether)
+        {
+            const auto backend = Env::Get("OLO_LIFT_BENCH");
+            if (!backend)
+                GTEST_SKIP() << "Opt in on a reserved GPU with OLO_LIFT_BENCH=gl or vulkan";
+            ASSERT_TRUE(*backend == "gl" || *backend == "vulkan");
+            const auto directory = EvidenceDirectory(Env::Get("OLO_LIFT_OUTPUT"), false);
+            std::filesystem::create_directories(directory);
+
+            Device gpu;
+            ASSERT_NO_FATAL_FAILURE(gpu.Start(*backend == "vulkan"));
+            auto scene = Scene::Create();
+            ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, 200.0f, false, kSingleChair, kSingleChairCorridor));
+            const glm::vec3 focus{ kLeft + 90.0f, 7.0f, kFront };
+            // A run cut round the front lift: the camera stands on it with no tree before the
+            // chairs, and the forest begins behind the lift.
+            const ForestCorridor slope{ { focus.x - 70.0f, kFront + 8.0f }, { focus.x + 70.0f, kFront + 8.0f }, 60.0f };
+            {
+                // KestrelStart.olo's spruce, on flat ground.
+                auto& foliage = scene->TryGetEntityWithUUID(OloEngine::UUID(kTerrainId))->AddComponent<FoliageComponent>();
+                foliage.m_Enabled = true;
+                FoliageLayer spruce;
+                spruce.Name = "SpruceStand";
+                spruce.MeshPath = "Assets/Models/Conifers/Spruce/SpruceStand.gltf";
+                spruce.NormalMapPath = "Assets/Models/Conifers/Spruce/SpruceAtlasNormal.png";
+                spruce.ThicknessMapPath = "Assets/Models/Conifers/Spruce/SpruceAtlasThickness.png";
+                spruce.AlphaCutoff = 0.5f;
+                spruce.BaseColor = { 0.64f, 0.84f, 0.70f };
+                spruce.Roughness = 1.0f;
+                spruce.Density = 0.0095f;
+                spruce.SplatmapChannel = -1;
+                spruce.MinHeight = 20.0f;
+                spruce.MaxHeight = 27.0f;
+                spruce.LodSolidFade = true;
+                spruce.ViewDistance = 1400.0f;
+                spruce.FadeStartDistance = 900.0f;
+                spruce.UseAuthoredMesh = true;
+                spruce.MeshViewDistance = 120.0f;
+                spruce.MeshFadeStartDistance = 85.0f;
+                spruce.WindStrength = 2.1f;
+                spruce.WindStiffness = 0.85f;
+                foliage.m_Layers.Add(spruce);
+                foliage.m_NeedsRebuild = true;
+            }
+            EnableView(*scene);
+
+            WindSettings wind;
+            wind.Enabled = true;
+            wind.Direction = glm::normalize(glm::vec3(0.5f, 0.0f, 0.87f));
+            wind.Speed = 3.0f;
+            wind.GustStrength = 2.3f;
+            wind.GustFrequency = WindField::FrequencyForFrontSpeed(wind.Speed * (1.0f + wind.GustStrength));
+            PrecipitationSettings snow = PrecipitationSettings::GetDefaultsForType(PrecipitationType::Snow);
+            snow.Intensity = 0.8f;
+            const auto publish = [&]
+            {
+                // The scene's copy alone, as a script or the weather sets it.
+                scene->GetWindSettings() = wind;
+                scene->GetPrecipitationSettings() = snow;
+                Renderer3D::GetPrecipitationSettings() = snow;
+            };
+            publish();
+
+            struct RestoreClock
+            {
+                ~RestoreClock()
+                {
+                    Time::ClearMockTime();
+                }
+            } restoreClock;
+            constexpr f64 kFrame = 1.0 / 30.0;
+            f64 elapsed = 0.0;
+            const auto step = [&](LiftRun& run)
+            {
+                elapsed += kFrame;
+                Time::SetMockTime(static_cast<f32>(elapsed));
+                run.Show(elapsed);
+            };
+
+            LiftRun run{ gpu, *scene };
+            run.Length = 200.0f;
+            run.Configure(RenderingPath::Deferred);
+            // From below the chairs, so that they hang against the sky.
+            run.Camera.Focus(focus, 25.0f, 0.45f, -0.12f);
+            // The lifts were built with the game's clock standing, which holds the weather too.
+            scene->SetWeatherPaused(false);
+            // The first frame makes the terrain, which holds the cut; the forest grows round it.
+            ASSERT_NO_FATAL_FAILURE(step(run));
+            {
+                auto terrain = scene->TryGetEntityWithUUID(OloEngine::UUID(kTerrainId));
+                auto& ground = terrain->GetComponent<TerrainComponent>().m_TerrainData;
+                ASSERT_TRUE(ground);
+                ASSERT_TRUE(ground->SetForestClearings({ &slope, 1 }));
+                terrain->GetComponent<FoliageComponent>().m_NeedsRebuild = true;
+            }
+            // Trees generated, snow in the air, the start swing over.
+            for (u32 i = 0; i < 300; ++i)
+                ASSERT_NO_FATAL_FAILURE(step(run));
+            const auto& foliage = scene->TryGetEntityWithUUID(OloEngine::UUID(kTerrainId))->GetComponent<FoliageComponent>();
+            ASSERT_TRUE(foliage.m_Renderer);
+            ASSERT_GT(foliage.m_Renderer->GetTotalInstanceCount(), 100u);
+            const glm::vec3 eye = run.Camera.GetPosition();
+            ASSERT_TRUE(slope.Contains({ eye.x, eye.z }));
+            for (const auto& tree : foliage.m_Renderer->GetInstanceRegistry().GetRecords())
+                ASSERT_FALSE(slope.Contains({ tree.m_Position.x, tree.m_Position.z })) << "a tree can stand before the lift";
+
+            constexpr u32 kPictures = 8;
+            const auto framesBetween = static_cast<u32>(std::lround(1.0 / (wind.GustFrequency * kPictures * kFrame)));
+            std::vector<u8> calmest, strongest;
+            f32 least = std::numeric_limits<f32>::max();
+            f32 most = 0.0f;
+            f32 calmestSway = 0.0f;
+            f32 strongestSway = 0.0f;
+            for (u32 picture = 0; picture < kPictures; ++picture)
+            {
+                for (u32 i = 0; i < framesBetween; ++i)
+                    ASSERT_NO_FATAL_FAILURE(step(run));
+                // Show places the lift before the frame's wind is published.
+                // The same instant once more gives it the wind of the picture.
+                ASSERT_NO_FATAL_FAILURE(run.Show(elapsed));
+                std::vector<u8> pixels;
+                ASSERT_NO_FATAL_FAILURE(ReadPixels(pixels));
+                const f32 speed = glm::length(scene->GetWindField().VelocityAt(focus));
+                f32 lean = 0.0f;
+                f32 nearest = std::numeric_limits<f32>::max();
+                f32 sway = 0.0f;
+                for (const auto& [id, line] : run.World.Lines)
+                {
+                    f32 lineSway = 0.0f;
+                    bool holdsNearest = false;
+                    for (i32 i = 0; i < line.Grips.Num(); ++i)
+                    {
+                        const auto& grip = line.Grips[i];
+                        lineSway = std::max(lineSway, glm::distance(glm::vec3(grip[3]), glm::vec3(line.Rope.Grip(line.Arcs[i])[3])));
+                        const f32 distance = glm::distance(glm::vec3(grip[3]), focus);
+                        if (distance >= nearest)
+                            continue;
+                        nearest = distance;
+                        holdsNearest = true;
+                        lean = glm::degrees(std::atan2(grip[0].y, grip[1].y));
+                    }
+                    if (holdsNearest)
+                        sway = lineSway;
+                }
+                std::cout << "[Gust] " << *backend << " picture " << picture << " wind " << speed << " m/s, nearest chair leans " << lean << " degrees, its cable hangs "
+                          << sway << " m aside\n";
+                ASSERT_NO_FATAL_FAILURE(SavePixels(directory / ("Gust_" + *backend + "_" + std::to_string(picture) + ".png"), pixels));
+                if (speed < least)
+                {
+                    least = speed;
+                    calmest = pixels;
+                    calmestSway = sway;
+                }
+                if (speed > most)
+                {
+                    most = speed;
+                    strongest = std::move(pixels);
+                    strongestSway = sway;
+                }
+            }
+            EXPECT_LT(least, 1.0f) << "the pictures miss the lull";
+            EXPECT_GT(most, 8.0f) << "the pictures miss the gust";
+            EXPECT_GT(ChangedPixels(calmest, strongest), 2000u);
+            EXPECT_GT(strongestSway, calmestSway + 0.05f) << "the cable stands still in the gust";
+
+            for (const u32 resolution : { 128u, 64u })
+            {
+                wind.GridResolution = resolution;
+                publish();
+                std::vector<f64> samples;
+                for (u32 i = 0; i < 60; ++i)
+                {
+                    ASSERT_NO_FATAL_FAILURE(step(run));
+                    const auto timings = GPUPassTimerPool::GetInstance().GetLastFrameTimings();
+                    for (const auto& pass : timings.Passes)
+                    {
+                        // The first frames still report the grid before.
+                        if (i >= 10 && pass.Name == "WindTurbulence" && pass.IsValid())
+                            samples.push_back(pass.Sample.ValueOr(0.0));
+                    }
+                }
+                ASSERT_FALSE(samples.empty()) << "snow fell without the wind's volume";
+                std::ranges::nth_element(samples, samples.begin() + static_cast<std::ptrdiff_t>(samples.size() / 2));
+                std::cout << "[Gust] " << *backend << " turbulence volume " << resolution << "^3 median " << samples[samples.size() / 2]
+                          << " ms of " << samples.size() << " frames\n";
             }
         }
 

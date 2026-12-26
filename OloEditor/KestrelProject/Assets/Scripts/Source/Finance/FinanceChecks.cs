@@ -37,6 +37,15 @@ namespace Kestrel
                     FinanceText.YearName(1999) == "Season 1999/00", "months and seasons are named, not numbered");
             Require(FinanceText.Cost(76_000) == "-760" && FinanceText.Cost(0) == "0" && FinanceText.Cost(20) == "0", "a cost carries its minus sign, never -0");
 
+            // Beside the funds stands the Result of the table's row "Today", to the last digit (#2288).
+            foreach (var (result, trend) in new[] { (134_000L, "+1,340 today"), (-4_000L, "-40 today"), (0L, "0 today"), (40L, "0 today"), (-40L, "0 today") })
+            {
+                var today = new BusinessDay(false, 0, 90, 40, 50, 12, 700, GuestComplaint.None, 0, 500, 200_000, 200_000 - result, result);
+                Require(FinanceText.Trend(today) == trend, $"'{FinanceText.Trend(today)}' is not '{trend}'");
+                Require(FinanceText.Trend(today).TrimStart('+').StartsWith(FinanceText.DayCell(today, default, 6, null).Replace("-0", "0")), "the same number as in Finance");
+                Require(FinanceText.TrendDetail(today).Contains("Income " + FinanceText.DayCell(today, default, 4, null)), "and its income");
+            }
+
             // Why the month went well, badly, or turned on something outside running the resort.
             string good = FinanceText.Headline(Month(2_000, 100, 50, 60), "January 1950 so far");
             Require(good.StartsWith("January 1950 so far: running the resort made 1,990.") && good.Contains("Ski passes brought 2,000 of the 2,100 income.") &&
@@ -77,7 +86,13 @@ namespace Kestrel
             Require(FinanceText.PriceAsked(Demand(0, 0), Pass(800, 500), earlier) == 800, "before anyone decides, the price in force is the one that waits for them");
             Require(FinanceText.PriceAsked(Demand(1, 1, asked: 2), Pass(800, 500), earlier) == 500, "a new price is no reason for those who decided before it");
             Require(FinanceText.PriceAsked(Demand(1, 1), Pass(800, 500), earlier) == null, "season-pass holders were asked nothing");
+            string stranded = FinanceText.Demand(Demand(0, 40, weekday: 16_500), 800, 500, nobodyReaches: true);
+            Require(stranded.Contains("coach stop") && !stranded.Contains("Against"), "a lift nobody gets to is the reason, not the weekday or the price");
             Require(FinanceText.Demand(null, null, null).Contains("unavailable"), "a world without an economy is said");
+            Require(FinanceText.WordOfMouth(4_520, -80, 200, GuestComplaint.Queue, 90) ==
+                    "Word of mouth is falling: 45 % of the region think of coming. The last guests complained most about queues.", "where word of mouth goes, and why");
+            Require(FinanceText.WordOfMouth(4_520, 80, 200, GuestComplaint.Queue, 9) == "Word of mouth is rising: 45 % of the region think of coming.", "a few complaints are no reason");
+            Require(!FinanceText.WordOfMouth(4_500, 0, 0, GuestComplaint.None, 0).Contains("holds"), "nobody has told anything before the first guests");
             Require(FinanceText.PassNote(Pass(300, 500)).StartsWith("Below the usual 5: more buy\nSold today 12, 36"), FinanceText.PassNote(Pass(300, 500)));
 
             var date = new ResortDate(1950, 1, 14, 0);

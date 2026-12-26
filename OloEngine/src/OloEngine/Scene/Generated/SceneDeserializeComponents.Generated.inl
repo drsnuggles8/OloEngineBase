@@ -1378,8 +1378,6 @@ if (auto node = entity["TimeOfDayComponent"]; node)
         comp.m_MoonIntensityMax = std::clamp(v, static_cast<f32>(0.0f), static_cast<f32>(10.0f));
     if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["MoonPhase"], v))
         comp.m_MoonPhase = std::clamp(v, static_cast<f32>(0.0f), static_cast<f32>(1.0f));
-    if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["SkyExposureDay"], v))
-        comp.m_SkyExposureDay = std::clamp(v, static_cast<f32>(0.0f), static_cast<f32>(10.0f));
     if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["SkyExposureNight"], v))
         comp.m_SkyExposureNight = std::clamp(v, static_cast<f32>(0.0f), static_cast<f32>(10.0f));
     if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["StarIntensity"], v))
@@ -1782,6 +1780,8 @@ if (auto node = entity["WeatherStateComponent"]; node)
             comp.m_PresetClear.SnowAccumulationRate = v;
         if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["SunDimming"], v))
             comp.m_PresetClear.SunDimming = v;
+        if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["Haze"], v))
+            comp.m_PresetClear.Haze = v;
         if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["WetnessTarget"], v))
             comp.m_PresetClear.WetnessTarget = v;
         comp.m_PresetClear.FogEnabled = sub0["FogEnabled"].as<bool>(comp.m_PresetClear.FogEnabled);
@@ -1818,6 +1818,8 @@ if (auto node = entity["WeatherStateComponent"]; node)
             comp.m_PresetOvercast.SnowAccumulationRate = v;
         if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["SunDimming"], v))
             comp.m_PresetOvercast.SunDimming = v;
+        if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["Haze"], v))
+            comp.m_PresetOvercast.Haze = v;
         if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["WetnessTarget"], v))
             comp.m_PresetOvercast.WetnessTarget = v;
         comp.m_PresetOvercast.FogEnabled = sub0["FogEnabled"].as<bool>(comp.m_PresetOvercast.FogEnabled);
@@ -1854,6 +1856,8 @@ if (auto node = entity["WeatherStateComponent"]; node)
             comp.m_PresetRain.SnowAccumulationRate = v;
         if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["SunDimming"], v))
             comp.m_PresetRain.SunDimming = v;
+        if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["Haze"], v))
+            comp.m_PresetRain.Haze = v;
         if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["WetnessTarget"], v))
             comp.m_PresetRain.WetnessTarget = v;
         comp.m_PresetRain.FogEnabled = sub0["FogEnabled"].as<bool>(comp.m_PresetRain.FogEnabled);
@@ -1890,6 +1894,8 @@ if (auto node = entity["WeatherStateComponent"]; node)
             comp.m_PresetStorm.SnowAccumulationRate = v;
         if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["SunDimming"], v))
             comp.m_PresetStorm.SunDimming = v;
+        if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["Haze"], v))
+            comp.m_PresetStorm.Haze = v;
         if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["WetnessTarget"], v))
             comp.m_PresetStorm.WetnessTarget = v;
         comp.m_PresetStorm.FogEnabled = sub0["FogEnabled"].as<bool>(comp.m_PresetStorm.FogEnabled);
@@ -1926,6 +1932,8 @@ if (auto node = entity["WeatherStateComponent"]; node)
             comp.m_PresetSnow.SnowAccumulationRate = v;
         if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["SunDimming"], v))
             comp.m_PresetSnow.SunDimming = v;
+        if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["Haze"], v))
+            comp.m_PresetSnow.Haze = v;
         if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["WetnessTarget"], v))
             comp.m_PresetSnow.WetnessTarget = v;
         comp.m_PresetSnow.FogEnabled = sub0["FogEnabled"].as<bool>(comp.m_PresetSnow.FogEnabled);
@@ -1962,6 +1970,8 @@ if (auto node = entity["WeatherStateComponent"]; node)
             comp.m_PresetFogBank.SnowAccumulationRate = v;
         if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["SunDimming"], v))
             comp.m_PresetFogBank.SunDimming = v;
+        if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["Haze"], v))
+            comp.m_PresetFogBank.Haze = v;
         if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(sub0["WetnessTarget"], v))
             comp.m_PresetFogBank.WetnessTarget = v;
         comp.m_PresetFogBank.FogEnabled = sub0["FogEnabled"].as<bool>(comp.m_PresetFogBank.FogEnabled);

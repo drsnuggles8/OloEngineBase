@@ -57,6 +57,7 @@ layout(location = 5) in float v_Rotation;
 layout(location = 6) in vec3 v_PrevCardWorld;
 layout(location = 8) in float v_WindDisplacement;
 layout(location = 9) in vec3 v_InstanceTint;
+layout(location = 10) in vec3 v_CardSway;
 layout(location = 7) in float v_Radius;
 layout(location = 2) in float v_MeshCoverage;
 layout(location = 3) in vec2 v_LodSeedFade; // (instance draw, thinning fade) — issue #1237 // WORLD-space card radius
@@ -189,10 +190,10 @@ void main()
     // Neither snow nor shade while the wind is shown as a colour, as in the G-Buffer twin.
     bool windShown = u_WindWeights.w > 0.5;
     float snowLoad = windShown ? 0.0 : oloFoliageSnowLoad(v_PivotWorld.xz + u_WindFlags.xz);
-    float snowCover = oloFoliageSnowCoverSpread(snowLoad, N, card.NormalLength, V, v_CardWorld - v_PivotWorld);
+    float snowCover = oloFoliageSnowCoverSpread(snowLoad, N, card.NormalLength, V, oloImpostorRestPoint() - v_PivotWorld);
     vec2 foot = v_PivotWorld.xz + u_WindFlags.xz;
     if (!oloFoliageSnowOnStone())
-        snowCover = oloImpostorCrownSnow(snowCover, oloFoliageSnowLump(v_CardWorld - v_PivotWorld, foot),
+        snowCover = oloImpostorCrownSnow(snowCover, oloFoliageSnowLump(oloImpostorRestPoint() - v_PivotWorld, foot),
                                      oloFoliageSnowNoise(vec3(foot.x, 3.7, foot.y) * 0.9));
     if (!windShown)
     {

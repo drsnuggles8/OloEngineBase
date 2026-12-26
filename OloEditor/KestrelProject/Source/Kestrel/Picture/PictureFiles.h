@@ -1,0 +1,39 @@
+#pragma once
+
+// Where KESTREL's picture mode keeps things (issue #2183): the pictures, numbered, in a folder
+// of the player's own Pictures, and the saved places in one file beside KESTREL's other user
+// data. Neither is part of a resort's save. No name of a file says who made it, on which
+// computer, of which resort, or when.
+
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Core/Base.h"
+#include "OloEngine/Renderer/Camera/CameraPath.h"
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+
+namespace Kestrel::Picture
+{
+    // "<Pictures>/KESTREL"; empty when this computer names no such folder.
+    [[nodiscard]] std::filesystem::path PicturesFolder();
+    // "KESTREL-0001.png": one more than the highest number in `folder`, and never a file that is
+    // there, whatever the case of its name. Does not create anything.
+    [[nodiscard]] std::filesystem::path NextPictureFile(const std::filesystem::path& folder);
+
+    // A place the player saved to come back to, on one map (the construction parcel's ID).
+    struct SavedPlace
+    {
+        u64 Map = 0;
+        OloEngine::CameraPath::Point View;
+    };
+
+    inline constexpr u32 kMaxSavedPlaces = 200;
+
+    // "%LOCALAPPDATA%/KESTREL/PictureMode.json"; empty when there is no such folder.
+    [[nodiscard]] std::filesystem::path PlacesFile();
+    // The places as the file's text, and back. Reading skips what is not a usable place and says
+    // how many in `outSkipped`; false when the text is no such file at all.
+    [[nodiscard]] std::string WritePlaces(const OloEngine::TArray<SavedPlace>& places);
+    [[nodiscard]] bool ReadPlaces(std::string_view text, OloEngine::TArray<SavedPlace>& out, u32& outSkipped);
+} // namespace Kestrel::Picture

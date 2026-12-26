@@ -252,7 +252,10 @@ namespace OloEngine::Tests
         ASSERT_NE(timeline, nullptr);
         const f64 realSeconds = kFrames * static_cast<f64>(kFrameSeconds);
         EXPECT_LE(static_cast<f64>(timeline->GetBakeCount()), realSeconds / SkyKeyframeSchedule::kMinRealSecondsBetweenBakes + 3.0);
-        EXPECT_GE(timeline->GetBlendCount(), kFrames / 2u) << "the frames between keyframes were not blended";
+        EXPECT_GE(timeline->GetBlendCount(), kFrames / 3u) << "the frames between keyframes were not blended";
+        // A quarter of a degree of sun a frame is more than an eye overlooks: every
+        // frame shows its own sky (issue #2190).
+        EXPECT_GE(timeline->GetPictureCount(), kFrames * 9u / 10u) << "the picture fell behind the clock";
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, TimeOfDaySkyEvidence,

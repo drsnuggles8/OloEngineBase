@@ -406,18 +406,24 @@ namespace Kestrel::Tests
         u32 next = 0;
         const auto roll = [&next]
         { return next++; };
-        EXPECT_EQ(WinterNumber::Offer(roll, [](u64 number)
-                                      { return number % 10 == 0; }),
-                  10u);
+        const auto tenth = WinterNumber::Offer(roll, [](u64 number)
+                                               { return number % 10 == 0; });
+        EXPECT_EQ(tenth.Number, 10u);
+        EXPECT_TRUE(tenth.Good);
         EXPECT_EQ(WinterNumber::Offer([]
                                       { return ~0u; }, [](u64)
-                                      { return true; }),
+                                      { return true; })
+                      .Number,
                   1 + ~0u % WinterNumber::kLargestOffered);
         next = 0;
-        EXPECT_EQ(WinterNumber::Offer(roll, [](u64)
-                                      { return false; }),
-                  WinterNumber::kMostRolls)
-            << "it gives up and still offers a number";
+        const auto any = WinterNumber::Offer(roll, [](u64)
+                                             { return false; });
+        EXPECT_EQ(any.Number, WinterNumber::kMostRolls) << "it gives up and still offers a number";
+        // The New game page promises snow only when a check has confirmed it.
+        EXPECT_FALSE(any.Good);
+        EXPECT_TRUE(WinterNumber::Describe(tenth.Good).contains("snowy"));
+        EXPECT_FALSE(WinterNumber::Describe(any.Good).contains("snowy"));
+        EXPECT_FALSE(WinterNumber::Describe(any.Good).empty());
     }
 
     TEST(KestrelWinterNumber, ATypedNumberIsDigitsOnly)

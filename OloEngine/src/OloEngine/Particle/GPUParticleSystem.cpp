@@ -5,6 +5,7 @@
 #include "OloEngine/Renderer/RendererAPI.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Renderer/MemoryBarrierFlags.h"
+#include "OloEngine/Wind/WindSystem.h"
 
 #include <atomic>
 
@@ -357,6 +358,10 @@ namespace OloEngine
         {
             return;
         }
+
+        // Before this dispatch's own bindings: it may dispatch the volume.
+        if (params.EnableWind != 0)
+            WindSystem::PrepareTurbulence();
 
         // Bind SSBOs
         m_ParticleSSBO->Bind();

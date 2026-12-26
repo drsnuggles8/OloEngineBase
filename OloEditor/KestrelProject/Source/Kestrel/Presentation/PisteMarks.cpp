@@ -6,6 +6,7 @@
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Presentation/ShownView.h"
 #include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
@@ -194,17 +195,6 @@ namespace Kestrel::PisteMarks
                 if (auto mark = scene.TryGetEntityWithUUID(id))
                     scene.DestroyEntity(*mark);
             }
-        }
-
-        std::optional<glm::vec3> CameraPosition(const Scene& scene)
-        {
-            const Entity camera = scene.GetPrimaryCameraEntity();
-            if (!camera)
-                return {};
-            const glm::vec3 at(scene.GetWorldTransform(static_cast<entt::entity>(camera))[3]);
-            if (!std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z))
-                return {};
-            return scene.RebasedToAbsolute(at);
         }
 
         f32 DistanceTo(const Band& band, const glm::vec3& camera)
@@ -436,7 +426,7 @@ namespace Kestrel::PisteMarks
             return;
 
         // Marks fade by their own distance, so one long view shows all three details at once.
-        const auto camera = CameraPosition(scene);
+        const auto camera = ShownView::Eye(scene);
         struct Missing
         {
             f32 Distance;
@@ -483,7 +473,7 @@ namespace Kestrel::PisteMarks
             placement.Opacity = next.Opacity;
             marks.Opacity[next.Detail] = next.Opacity;
             marks.Images[next.Detail] =
-                texture && SetGroundMark(scene, marks.Ids[next.Detail], texture, placement) ? World::Image::Drawn : World::Image::Failed;
+                texture && SetGroundMark(scene, marks.Ids[next.Detail], texture, placement, kMarkName) ? World::Image::Drawn : World::Image::Failed;
             if (marks.Images[next.Detail] == World::Image::Failed)
                 OLO_CORE_ERROR("[Kestrel] The piste stretch {} is not marked on the snow: {}", band.Segment, reason);
         }

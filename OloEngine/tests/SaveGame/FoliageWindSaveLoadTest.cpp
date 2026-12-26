@@ -182,7 +182,7 @@ namespace OloEngine::Tests
     TEST(FoliageWindSaveLoad, PriorSceneLoadsLegacyDefaults)
     {
         const std::string yaml = R"(Scene: PriorWind
-Version: 2
+Version: 3
 Entities:
   - Entity: 1236
     TagComponent:

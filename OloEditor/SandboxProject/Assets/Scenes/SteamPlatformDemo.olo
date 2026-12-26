@@ -1,5 +1,5 @@
 Scene: SteamPlatformDemo.olo
-Version: 2
+Version: 3
 Entities:
   - Entity: 6440000000000000001
     TagComponent:

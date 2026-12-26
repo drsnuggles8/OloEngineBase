@@ -1,8 +1,8 @@
 # Research and the 1950s tech tree: statuses, command, views and save
 
 Status: technical contract of the native module (#1752), implemented 2026-12-10. It applies
-[P-11](progression-and-research.md#p-11) as the slice's rule only (year-gated unlocks, about 1950 to 1965;
-the full game's era locking stays open, EXP-20), [AUD-09](progression-and-research.md#aud-09) (research
+[P-11](progression-and-research.md#p-11) as year-gated unlocks: each technology has its own
+year, and there are no eras ([D-37](time-and-history.md#d-37), #2340), [AUD-09](progression-and-research.md#aud-09) (research
 unlocks capabilities, never basic usability), [T-06](time-and-history.md#t-06) (historical availability
 mixed with player research) and [P-04](progression-and-research.md#p-04) (interconnected branches). The
 tree's years and costs, and research paid from cash rather than from research points, are **defaults
@@ -27,7 +27,7 @@ The slice tree, with placeholder costs:
 | Lifts | Rope tows (1950, free) → T-bar lifts (1950, 5,000) → Single chairlifts (1955, 15,000) → Double chairlifts (1958, 25,000) | the lift type of the same name |
 | Grooming | Boot packing (1950, free) → Snow rollers (1952, 3,000) → Machine grooming (1962, 20,000) | one boot crew, faster and steeper passes, depots from rollers onward ([#1738](snowpack.md#night-shifts-and-snow-guns)) |
 | Snowmaking | Snow guns (1963, 30,000), after Snow rollers | reservoirs and snow guns |
-| Services | Ski school (1950, 1,500); Mountain first aid (1950, 800) | the Ski school and First-aid hut buildings |
+| Services | Ski school (1950, 1,500); Mountain first aid (1950, 800) | the Ski school and First-aid hut buildings. The hut has no effect in the simulation yet, so neither it nor its technology is shown (`Offered: false` in the content) |
 
 ## Statuses
 
@@ -89,12 +89,15 @@ writes the same three fields per record; a world without the component digests a
 
 ## The panel
 
-The HUD's **Research** button (top edge) opens a contextual panel: one row per node with a glyph and a
-word for its status (`+` Researched or Known, `o` Available, `x` From a year or Needs a technology),
-its year and its cost, twelve rows to a page (`<` and `>` page through a longer tree), and below the list why the selected node is or is not available and what it unlocks. The
-button under the list researches it for the cost it names. Opening it closes the advance dialog, and the
-reverse. Its look is a first pass in `KestrelStyle`; the owner's "Quiet edges" setup is the general
-approach only.
+The HUD's **Research** button opens the page (#2288, sketch 9 of 2026-12-25, approved as a starting point): a row for
+each `Branch` of the content, the years from left to right with the year now as a red line, and each technology where it
+can first be had. Under its name stands `known`, its price, `from 1958` or `needs Snow rollers`; lines lead from what it
+needs to itself. Below, the chosen one: its `About`, what can then be built, the button with its price, and what is left
+of the funds after that or how much is missing. The page starts with the first technology the player can research.
+
+Where the years have no room side by side (large text), the technologies of a row follow each other under its name.
+`ResearchPanel.MostNodes` and `MostRows` are what the scene has widgets for; `ResearchChecks.BeforeResearch` fails when the content outgrows
+them. Opening the page closes the other panels, and the reverse.
 
 ## Open and not built
 
@@ -102,4 +105,5 @@ approach only.
   ([P-05](progression-and-research.md#p-05), EXP-08) wait for staff (#1750) and the owner's pacing call.
 - **Pacing and costs**: every year and cost above is a placeholder for the owner's balancing pass.
 - **Manufacturer partnerships and early adoption** ([P-06](progression-and-research.md#p-06)).
-- **Era locking beyond the slice** (EXP-20).
+- **The years after 1963.** The mid-2027 version covers 1950 to 2027 ([D-37](time-and-history.md#d-37)); the tree's last node is of
+  1963. What comes later, with a source for every year, and a start in a later year are #2340.

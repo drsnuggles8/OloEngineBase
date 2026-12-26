@@ -22,7 +22,9 @@
 #include "OloEngine/Scene/GameplayChannels.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Serialization/Archive.h"
+#include "OloEngine/Wind/WindField.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <format>
@@ -131,6 +133,14 @@ namespace Kestrel::Weather
             }
         }
 
+        // The sky is seen through the air above the resort, not above the sea.
+        void ApplySkyAltitude(Scene& scene, const GeoReference::Frame& geo)
+        {
+            auto skies = scene.GetAllEntitiesWith<ProceduralSkyComponent>();
+            for (const auto entity : skies)
+                skies.get<ProceduralSkyComponent>(entity).m_AltitudeMetres = geo.AbsoluteYToAltitude(0.0f);
+        }
+
         Climate::Conditions PresentationSample(Scene& scene, const KestrelWeatherComponent& weather, const GeoReference::Frame& geo,
                                                const Climate::Conditions& valley)
         {
@@ -139,6 +149,8 @@ namespace Kestrel::Weather
             const Entity camera = scene.GetPrimaryCameraEntity();
             if (!camera)
                 return valley;
+            // The game's camera even while picture mode draws from its own: this sets the
+            // director's target and presets, which a save holds.
             const glm::mat4 pose = scene.ComputeWorldTransform(camera);
             const auto hit = ViewGround(*weather.Microclimate, scene.RebasedToAbsolute(glm::vec3(pose[3])), -glm::vec3(pose[2]));
             if (!hit)
@@ -162,6 +174,20 @@ namespace Kestrel::Weather
             return Climate::Kind(base) == Climate::Precipitation::Snow ? director.m_PresetSnow : director.m_PresetRain;
         }
 
+        // The drawn wind is the simulated one: the same direction, sustained
+        // speed and strongest gust. Its fronts cross the resort at the gust's
+        // own speed, within a pace a player can watch.
+        void DriveWind(WindSettings& settings, const LocalWind& wind)
+        {
+            constexpr f32 kSlowestGustHz = 0.04f;
+            constexpr f32 kFastestGustHz = 0.4f;
+            settings.Enabled = wind.Speed > 1.0e-2f;
+            settings.Speed = wind.Speed;
+            settings.Direction = { wind.Direction.x, 0.0f, wind.Direction.y };
+            settings.GustStrength = settings.Enabled ? std::max(wind.Gust / wind.Speed - 1.0f, 0.0f) : 0.0f;
+            settings.GustFrequency = std::clamp(WindField::FrequencyForFrontSpeed(wind.Gust), kSlowestGustHz, kFastestGustHz);
+        }
+
         void PresentWeather(Scene& scene, Timestep)
         {
             auto& views = scene.GetGameState().Views;
@@ -169,7 +195,10 @@ namespace Kestrel::Weather
             const KestrelClockComponent* clock = Clock::Find(scene);
             const auto geo = GeoReference::Find(scene);
             if (geo)
+            {
                 ApplyCloudDeck(scene, *geo);
+                ApplySkyAltitude(scene, *geo);
+            }
             if (!weather || !clock || !geo || !weather->Normals || weather->DayStart == kNoWeatherDay)
             {
                 if (views.GetRowCount(kView) != 0)
@@ -239,15 +268,10 @@ namespace Kestrel::Weather
                 auto& director = directors.get<WeatherStateComponent>(entity);
                 if (!director.m_Enabled)
                     continue;
-                const glm::vec3 direction{ worldWind.x, 0.0f, worldWind.y };
                 auto& windSettings = scene.GetWindSettings();
                 director.m_DriveWorldWind = false;
-                windSettings.Enabled = base.WindMetresPerSecond > 1.0e-2f;
-                windSettings.Speed = base.WindMetresPerSecond;
-                windSettings.Direction = direction;
-                const auto& regionalPreset = RegionalWindPreset(director, base);
-                windSettings.GustStrength = std::clamp(regionalPreset.WindGustStrength, 0.0f, 1.0f);
-                windSettings.TurbulenceIntensity = std::max(regionalPreset.WindTurbulence, 0.0f);
+                DriveWind(windSettings, { worldWind, base.WindMetresPerSecond, base.GustMetresPerSecond });
+                windSettings.TurbulenceIntensity = std::max(RegionalWindPreset(director, base).WindTurbulence, 0.0f);
                 const bool changed = Climate::SetPresentationTarget(director, PresentationSample(scene, *weather, *geo, base));
                 if (changed)
                     WeatherSystem::ApplyImmediate(scene);
@@ -459,6 +483,17 @@ namespace Kestrel::Weather
         return std::nullopt;
     }
 
+    std::optional<LocalWind> WindAt(const Scene& scene, glm::vec3 worldPosition)
+    {
+        const KestrelWeatherComponent* weather = Find(scene);
+        const auto geo = GeoReference::Find(scene);
+        const auto conditions = Sample(scene, worldPosition);
+        if (!weather || !geo || !conditions)
+            return std::nullopt;
+        return LocalWind{ geo->CompassToWorld(Climate::WindDirection(conditions->WindDirection)),
+                          conditions->WindMetresPerSecond, conditions->GustMetresPerSecond };
+    }
+
     std::optional<Climate::Hour> AtHour(const Scene& scene, glm::vec3 worldPosition, u32 hour)
     {
         const auto* weather = Find(scene);
@@ -491,7 +526,10 @@ namespace Kestrel::Weather
     void RefreshCloudDeck(Scene& scene)
     {
         if (const auto geo = GeoReference::Find(scene))
+        {
             ApplyCloudDeck(scene, *geo);
+            ApplySkyAltitude(scene, *geo);
+        }
     }
 
     Clock::SceneListener ClockListener()

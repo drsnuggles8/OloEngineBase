@@ -27,12 +27,12 @@ namespace OloEngine
 
     void Renderer3D::AddMeshShadowCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                                          RHI::ResourceHandle shadowVaoID, const BoundingBox& worldBounds, bool twoSided,
-                                         u8 cascadeMask, bool deforming, u32 drawLink)
+                                         u8 cascadeMask, bool deforming, u32 drawLink, bool cascadesOnly)
     {
         if (auto shadowPass = s_Data.Pipeline->FrameCorePasses.Shadow; shadowPass)
         {
             shadowPass->AddMeshCaster(vaoID, indexCount, baseIndex, transform, shadowVaoID, worldBounds, twoSided, cascadeMask,
-                                      deforming, drawLink);
+                                      deforming, drawLink, cascadesOnly);
         }
     }
 
@@ -205,6 +205,12 @@ namespace OloEngine
     RayTracedReflectionPass* Renderer3D::GetRayTracedReflectionPass()
     {
         return s_Data.Pipeline ? s_Data.Pipeline->PostProcessPasses.RayTracedReflection.Raw() : nullptr;
+    }
+
+    std::optional<f32> Renderer3D::ReadAdaptedLuminance()
+    {
+        const auto toneMap = s_Data.Pipeline ? s_Data.Pipeline->PostProcessPasses.ToneMap : nullptr;
+        return toneMap ? toneMap->ReadAdaptedLuminance() : std::nullopt;
     }
 
     GpuPathTracerPass* Renderer3D::GetGpuPathTracerPass()

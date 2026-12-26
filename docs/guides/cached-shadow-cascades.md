@@ -57,15 +57,22 @@ redraws the cascade: a sun step, a camera move of one cell, a changed FOV, near 
 
 | caster family | static when | otherwise |
 |---|---|---|
-| mesh | its geometry, index range, two-sidedness, cascade mask (#2086) and transform have been submitted `StaticAfterFrames` frames running, and no morph target set deforms it (the morph pass rewrites its vertex buffer under the same identity) | drawn every frame |
+| mesh | a cached cascade draws it, its geometry, index range, two-sidedness, cached cascades of its mask (#2086) and transform have been submitted `StaticAfterFrames` frames running, and no morph target set deforms it (the morph pass rewrites its vertex buffer under the same identity) | drawn every frame |
 | skinned, groom | never | drawn every frame. A skinned caster's bounds hold its posed mesh, not its rest pose (`SkinnedPoseBounds`: the rest box under every bone of the palette), so the texels a restore copies back cover every pose it drew. A mesh a morph target set deforms pads its rest box by the set's `GetMaxDisplacement` first (`MorphPaddedBounds`), rigid ones too |
 | crowd (#2085) | never | drawn every frame with the moving casters; the static rebuild culls none of it. Its guests' envelope, under the crowd's cascade mask, joins the texels a restore copies back |
 | terrain, voxel | not deforming by the VSM family rule (snow accumulation on, no bounds, an unversioned instanced voxel mesh) | drawn every frame |
 | foliage | the cascade's texel is at least the layer's declared wind displacement (plus the interaction push while an influence is live), the #1580 bound applied per cascade | drawn every frame in the finer cascades |
 | virtual geometry | always | — |
 
+A mesh with a generated LOD chain is one caster per level its cascades use (#2196,
+[pixel-error-mesh-lod-details.md §9](../agent-rules/pixel-error-mesh-lod-details.md#9-shadow-casters)).
+The level follows from the cascade's texel size, so it changes only in a frame in which a cascade changes size:
+a zoom, a new shadow distance, or a height step of an authored first cascade (#2215). A static mesh that
+changes its level in that frame stays static, and the cached cascades it meets are redrawn once, in that frame.
+
 A moved mesh caster is a new identity, so it draws with the moving casters until it has rested
-`StaticAfterFrames` frames. Changing `StaticAfterFrames` forgets every caster's age and redraws
+`StaticAfterFrames` frames. The one exception is a frame in which a cached cascade changes size: a caster new in exactly
+the bounds of a static one counts as its other level and is static at once, even if it is another mesh. Changing `StaticAfterFrames` forgets every caster's age and redraws
 every static layer: the old ages counted towards the old threshold.
 
 ## What redraws a static layer
