@@ -17,6 +17,7 @@
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
+#include "Kestrel/Presentation/PeopleAt.h"
 #include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Presentation/ResortSound.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
@@ -74,6 +75,7 @@ namespace OloEngine
         // What does not work, why and what helps (#2177): the same, for the HUD.
         Kestrel::Problems::Register(registry);
         Kestrel::GuestCrowd::Register(registry);
+        Kestrel::PeopleAt::Register(registry);
         Kestrel::LiftVisuals::Register(registry);
         Kestrel::Signs::Register(registry);
         Kestrel::ResortSound::Register(registry);

@@ -300,6 +300,10 @@ namespace Kestrel::GuestCrowd
     // The crowd members the owners hold now, per body (0 before the first Present).
     [[nodiscard]] std::array<std::span<const OloEngine::InstanceData>, kMaxBodies> Members(const OloEngine::Scene& scene);
 
+    // The record a guest is drawn from now, or null: the simulation's, or at the watch speed the one
+    // foreseen for the instant shown, which is ahead of it. Valid until the next Present or step.
+    [[nodiscard]] const Guests::Guest* GuestShown(const OloEngine::Scene& scene, u64 id);
+
     // Once per displayed frame (GameModuleRegistry::SetFramePresentation).
     void PresentFrame(OloEngine::Scene& scene, f32 frameSeconds);
 
