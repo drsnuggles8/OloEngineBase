@@ -309,14 +309,17 @@ def rider_cut(f: Figurine, year: int):
                       [(0.14, 0.6), (0.30, 1.0), (0.45, 0.9), (0.55, 1.0), (0.70, 0.6), (0.85, 0.4), (1.0, 0.1)], foot=foot, bend=1.6)
     upper = soft_boot(year)["upper"]
     boots = [(g.points, g.tris) for g in (upper, wear.mirrored(upper))]
+    tr = later.stuffed(tr, m, [(0.135, 0.046), (0.24, 0.050), (0.45, 0.046), (0.75, 0.038), (0.90, 0.026), (1.00, 0.008)], rolls=0.15)
     points = tr.points
     for _ in range(3):
-        points = wear.push_out(points, wear.normals(points, tr.tris), boots, 0.004)
-    tr = later.turned_in(Garment(points, tr.faces, tr.weights, wear.to_bind(points, tr.weights), tr.fields), foot)
+        points = wear.push_out(points, wear.normals(points, tr.tris), boots, 0.009)
+    tr = later.turned_in(later.soft_joints(Garment(points, tr.faces, tr.weights, wear.to_bind(points, tr.weights), tr.fields)), foot)
     f.say("trousers draped")
     ja = later.draped(wear.jacket, m, [(0.76, 0.044), (0.90, 0.044), (1.03, 0.044), (1.18, 0.048), (1.32, 0.044), (1.42, 0.026), (1.48, 0.014)], [(0.87, 0.012), (0.90, 0.018), (0.93, 0.036), (1.12, 0.042), (1.35, 0.042), (1.42, 0.032)],
                       [(0.80, 0.05), (1.0, 0.10), (1.2, 0.10), (1.4, 0.04)], 0.17, hem=hem, waist=None, bend=1.6, under=[(tr.points, tr.tris)])
-    ja = wear.easy(ja)
+    ja = later.stuffed(ja, m, [(0.78, 0.030), (0.95, 0.032), (1.18, 0.036), (1.32, 0.032), (1.42, 0.022)], [(0.885, 0.010), (0.93, 0.028), (1.12, 0.035), (1.35, 0.035), (1.42, 0.027)], rolls=0.14)
+    ja = later.hangs_free(ja, hem + 0.030, 1.350)
+    ja = later.soft_joints(wear.easy(ja))
     f.say("jacket draped")
     return tr, ja
 

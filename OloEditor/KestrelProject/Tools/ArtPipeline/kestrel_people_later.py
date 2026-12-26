@@ -26,6 +26,11 @@ from kestrel_people_paint import Coat, ridge, seam, srgb, step
 from kestrel_people_wear import Garment, _rims, _round, outward, rings, soft_step
 
 
+def shins(b):
+    """More of the triangles below the knee, where padded trousers bunch, and where the legs part."""
+    return np.maximum(crotch(b), 0.42 * soft_step(0.56, 0.48, b[:, 1]))
+
+
 def collar_faces(c, n, part):
     """A standing collar's outer side and its lining."""
     return np.where((n * (c * [1, 0, 1] - [0, 0, 0.004])).sum(1) > 0, 0, 1)
@@ -61,12 +66,13 @@ def straight(model: wear.Model, widths, top) -> list:
     return out + list(top)
 
 
-def stuffed(g: Garment, model: wear.Model, trunk, arm=None, rolls: float = 0.0, roll: float = 0.088, hang: tuple = ()) -> Garment:
+def stuffed(g: Garment, model: wear.Model, trunk, arm=None, rolls: float = 0.0, roll: float = 0.088, hang: tuple = (), most: float = 0.0) -> Garment:
     """The same garment with wadding in it: nowhere closer to the body than `trunk` and `arm` say, tables of (height, metres) in the bind pose.
 
     The cloth solver knows cloth and body and nothing between them, so padded clothes sink onto the limbs. `rolls` lets the wadding bulge in rings
     round sleeves and shins, `roll` metres apart, by that share of its thickness. `hang` lets it sag over what holds it: (on the arm or not, height,
-    how far up it reaches, metres down)."""
+    how far up it reaches, metres down).
+    `most` brings cloth on the legs in that hangs further off than so many times the wadding: a skier's seat drops it straight down behind the calf."""
     f = model.fit
     y = f.bind[:, 1]
     on_arm = f.group(*wear.ARMS)
@@ -84,7 +90,10 @@ def stuffed(g: Garment, model: wear.Model, trunk, arm=None, rolls: float = 0.0, 
             m = f.normal[f.tris[face]].mean(0)
             m /= max(np.linalg.norm(m), 1e-9)
             if float(m @ n[i]) > 0.1:
-                move[i] = m * max(float(room[f.tris[face]].mean()) * bulge[i] - float((q - np.array(at)) @ m), 0.0)
+                want, have = float(room[f.tris[face]].mean()) * bulge[i], float((q - np.array(at)) @ m)
+                move[i] = m * max(want - have, 0.0)
+                if most and sleeve[i] < 0.3 and have > most * want + 0.004:
+                    move[i] = m * (most * want + 0.004 - have) * float(soft_step(0.80, 0.62, h[i]))
         points = points + wear.smooth_field(move, e, 5)
     points = wear.smooth_field(points, e, 1)
     bind = wear.to_bind(points, g.weights)
@@ -186,7 +195,7 @@ def consistent(faces: list) -> list:
     return out
 
 
-def open_collar(under: Garment, high: float = 0.066, gap: float = 0.34, spread: float = 0.030, thick: float = 0.0110) -> Garment:
+def open_collar(under: Garment, high: float = 0.066, gap: float = 0.44, spread: float = 0.042, thick: float = 0.0110) -> Garment:
     """The stand-up collar of a padded jacket with its zip open at the throat: it stands off the neck, and its two front corners lean away from each other.
 
     Fields: `inside` is 1 on the lining, `level` runs from the seam (0) to the edge (1)."""
@@ -372,7 +381,7 @@ def colour_block_jacket(tx, look, hem=0.945, waist=1.020, cuff=0.885):
         color = color * (1 - pull)[:, None] + look["third"] * pull[:, None]
     zh, zt, flap = _zip_line(x, y, front, 1.440, hem + 0.004)
     h, tone = h + zh, tone * zt
-    snap = front * sum(step(0.0068, 0.0056, np.hypot(x - 0.004, y - at)) for at in (0.905, 1.400))
+    snap = front * sum(step(0.0068, 0.0056, np.hypot(x - 0.004, y - at)) for at in (0.960,))
     color = color * (1 - snap)[:, None] + srgb("#d9d9d4") * snap[:, None]
     h = h + 0.0009 * snap
     tone = tone * (1 - 0.10 * trunk * step(hem + 0.05, hem, y))
@@ -385,7 +394,7 @@ def collar_nylon(tx, look):
     h, tone, rough = nylon(tx.cloth, b, 421)
     neck = b * [1, 0, 1] - [0, 0, 0.004]
     away = (f["bind_normal"] * neck).sum(1) / np.maximum(np.linalg.norm(neck, axis=1), 1e-6)
-    inside = (step(0.4, 0.6, f["inside"]) * step(0.15, -0.15, away) * step(0.64, 0.74, np.abs(np.arctan2(b[:, 2] - 0.004, b[:, 0]) - math.pi / 2)))[:, None]  # not round the corner of its front edge
+    inside = (step(0.4, 0.6, f["inside"]) * step(0.15, -0.15, away) * step(0.74, 0.84, np.abs(np.arctan2(b[:, 2] - 0.004, b[:, 0]) - math.pi / 2)))[:, None]  # not round the corner of its front edge
     row = ridge(f["level"] - 0.80, 0.022)
     color = look["jacket"] * (1 - inside) + look["second"] * inside
     return Coat(color * (tone * (1 - 0.22 * row))[:, None], rough + 0.12 * inside[:, 0], h - 0.0009 * row)
@@ -398,14 +407,15 @@ def padded_trousers(tx, look, foot=0.228, waist=1.055):
     h, tone, rough = nylon(c, b, 431)
     n = f["bind_normal"]
     outer = n[:, 0] * np.sign(x)
-    stripe = step(0.70, 0.78, outer) * step(foot + 0.10, foot + 0.12, y)
+    beside = np.abs(np.arctan2(z - np.interp(y, [0.24, 0.55, 0.80, 1.05], [-0.010, 0.0, 0.004, 0.012]), np.abs(x) - 0.095))  # by where it is on the leg: by where the cloth looks, every fold behind is streaked
+    stripe = step(0.62, 0.56, beside) * step(foot + 0.10, foot + 0.12, y)
     front = step(-0.01, 0.02, n[:, 2])
     leg = np.abs(x) - 0.1
     knee = front * step(0.0012, -0.0012, np.maximum(np.abs(leg + 0.026 + 0.12 * (y - 0.56)) - 0.046 - 0.16 * (y - 0.56), np.abs(y - 0.560 - 0.25 * leg) - 0.072))
-    knee = knee * (1 - stripe)
+    knee = knee * (1 - stripe) * step(0.030, 0.036, np.abs(x))  # not where the other leg begins
     color = look["trousers"] * (1 - stripe)[:, None] + look["stripe"] * stripe[:, None]
     color = color * (1 - knee)[:, None] + look["second"] * knee[:, None]
-    border = ridge(outer - 0.74, 0.030) * step(foot + 0.10, foot + 0.12, y)
+    border = ridge(beside - 0.59, 0.035) * step(foot + 0.10, foot + 0.12, y)
     rim = front * ridge(np.maximum(np.abs(leg + 0.026 + 0.12 * (y - 0.56)) - 0.046 - 0.16 * (y - 0.56), np.abs(y - 0.560 - 0.25 * leg) - 0.072), 0.0020)
     h = h - 0.0009 * border - 0.0011 * rim
     tone = tone * (1 - 0.22 * border - 0.30 * rim)
@@ -421,7 +431,7 @@ def padded_trousers(tx, look, foot=0.228, waist=1.055):
     row = ridge(y - foot - 0.018, 0.0016)
     h, tone = h - 0.0006 * row, tone * (1 - 0.18 * row)
     snow = step(0.60, 0.84, paint.grain(b, 0.013, 443) + 0.55 * step(foot + 0.06, foot, y) - 0.10) * step(foot + 0.12, foot + 0.01, y)
-    color = color * tone[:, None] * (1 - 0.45 * snow)[:, None] + srgb("#e4e9f0") * (0.45 * snow)[:, None]
+    color = color * tone[:, None] * (1 - 0.12 * snow)[:, None] + srgb("#e4e9f0") * (0.12 * snow)[:, None]
     return Coat(color, rough + 0.25 * snow, h)
 
 
@@ -507,7 +517,7 @@ def tube_jacket(tx, look, hem=0.905, cuff=0.885, pitch=0.052):
     """The fitted padded jacket of 1975: stitched across in tubes, a plain yoke, a zip, and a striped knitted band at waist and wrist."""
     b, f = tx.bind, tx.fields
     x, y, z = b.T
-    arm = f["arm"]
+    arm = f.get("sleeve", f["arm"])
     front = (1 - step(0.3, 0.6, arm)) * step(-0.01, 0.015, f["bind_normal"][:, 2])
     trunk = 1 - step(0.35, 0.6, arm)
     h, tone, rough = nylon(tx.cloth, b, 501)
@@ -557,7 +567,7 @@ def shell_jacket(tx, look, hem=0.830, cuff=0.885):
     """The matt waterproof jacket of 2015: hardly a seam, taped zips in a second colour, yoke or lower half in a third if the look has one."""
     b, f = tx.bind, tx.fields
     x, y, z = b.T
-    arm = f["arm"]
+    arm = f.get("sleeve", f["arm"])
     front = (1 - step(0.3, 0.6, arm)) * step(-0.01, 0.015, f["bind_normal"][:, 2])
     trunk = 1 - step(0.35, 0.6, arm)
     even = np.stack([np.abs(x), y, z], 1)
@@ -624,7 +634,7 @@ def permed(m):
     off, below = np.abs(up), soft_step(-1.0, -1.7, up) * soft_step(-3.9, -2.9, up)  # fullest at the ears' height, in again at its ends
     behind = soft_step(0.045, -0.025, away[:, 2])
     loose = soft_step(0.95, 1.55, off) * (0.25 + 0.75 * behind)  # not below the band, not at the temples
-    lumps = 0.0085 * wear.ripple(hair.bind, 31, 0.026) + 0.0055 * wear.ripple(hair.bind, 32, 0.013) + 0.0310 * behind * below - 0.0060 * soft_step(1.2, 2.0, up)
+    lumps = 0.0085 * wear.ripple(hair.bind, 31, 0.026) + 0.0055 * wear.ripple(hair.bind, 32, 0.013) + 0.0430 * behind * below + 0.0030 * soft_step(1.2, 2.0, up)
     p = hair.bind + away / far * (loose * lumps)[:, None]
     hair = wear.rigid(p, hair.faces, "Head", hair.fields)
     s = strands.Strips(wear.Dome(m, [hair], tuck=True), 6, hair)
@@ -645,19 +655,19 @@ def permed(m):
 def nineties_cut(f: Figurine) -> tuple[Garment, Garment]:
     """Padded trousers bunched above the boot, and a jacket wide at shoulder and sleeve, drawn in at the waist so that the cloth hangs over it."""
     m, foot = f.model, 0.228
-    tr = draped(wear.trousers, m, [(0.16, 0.022), (0.228, 0.026), (0.27, 0.042), (0.34, 0.050), (0.55, 0.045), (0.75, 0.042), (0.92, 0.036), (1.02, 0.020), (1.10, 0.012)],
+    tr = draped(wear.trousers, m, [(0.16, 0.017), (0.228, 0.018), (0.27, 0.038), (0.34, 0.050), (0.55, 0.045), (0.75, 0.042), (0.92, 0.036), (1.02, 0.020), (1.10, 0.012)],
                 [(0.228, 1), (0.34, 1), (0.45, 0.8), (0.55, 0.9), (0.70, 0.55), (0.85, 0.45), (1.0, 0.1)], foot=foot, bend=1.1)
-    tr = stuffed(tr, m, [(0.228, 0.016), (0.262, 0.046), (0.34, 0.060), (0.45, 0.060), (0.58, 0.056), (0.75, 0.048), (0.86, 0.034), (0.94, 0.014), (1.00, 0.008)], rolls=0.17, hang=((False, 0.232, 0.11, 0.018),))
-    tr = turned_in(soft_joints(over_boots(tr, 1990, 0.011)), foot)
+    tr = stuffed(tr, m, [(0.228, 0.010), (0.250, 0.022), (0.285, 0.046), (0.36, 0.054), (0.58, 0.053), (0.75, 0.048), (0.86, 0.034), (0.94, 0.014), (1.00, 0.008)], rolls=0.30, roll=0.072, hang=((False, 0.232, 0.10, 0.022),), most=1.25)
+    tr = turned_in(soft_joints(over_boots(tr, 1990, 0.007)), foot)
     f.say("trousers draped")
     room = [(0.84, 0.036), (0.90, 0.036), (0.96, 0.038), (1.00, 0.028), (1.03, 0.022), (1.065, 0.040), (1.13, 0.056), (1.28, 0.054), (1.38, 0.044), (1.44, 0.028), (1.48, 0.016)]
     if m.person.sex < 0.5:  # wide and boxy: hardly narrower at the belt than above and below it
-        room = straight(m, [(0.90, 0.392), (0.95, 0.392), (0.99, 0.372), (1.02, 0.358), (1.06, 0.400), (1.14, 0.405), (1.22, 0.395), (1.30, 0.400)], [(1.38, 0.046), (1.44, 0.028), (1.48, 0.016)])
+        room = straight(m, [(0.90, 0.392), (0.95, 0.392), (0.99, 0.372), (1.02, 0.358), (1.06, 0.415), (1.14, 0.425), (1.22, 0.395), (1.30, 0.400)], [(1.38, 0.046), (1.44, 0.028), (1.48, 0.016)])
     ja = draped(wear.jacket, m, room,
                 [(0.87, 0.009), (0.918, 0.010), (0.946, 0.036), (1.00, 0.046), (1.12, 0.048), (1.32, 0.052), (1.40, 0.046), (1.44, 0.036)],
-                [(0.88, 0.05), (0.97, 0.07), (1.03, 0.05), (1.08, 0.22), (1.18, 0.20), (1.30, 0.12), (1.42, 0.06)], 0.22, hem=0.945, waist=1.02, hem_hold=0.8, bend=0.8, under=[(tr.points, tr.tris)])
-    ja = stuffed(ja, m, [(h, k * float(np.interp(h, [1.03, 1.05, 1.16, 1.22, 1.32, 1.40], [0.55, 0.90, 0.90, 0.45, 0.45, 0.90]))) for h, k in room], [(0.885, 0.004), (0.922, 0.008), (0.948, 0.044), (1.00, 0.056), (1.12, 0.058), (1.30, 0.056), (1.40, 0.044), (1.45, 0.026)], rolls=0.17,
-                 hang=((False, 1.022, 0.13, 0.034), (True, 0.935, 0.09, 0.010)))
+                [(0.88, 0.05), (0.97, 0.07), (1.03, 0.05), (1.08, 0.22), (1.18, 0.20), (1.30, 0.12), (1.42, 0.06)], 0.22, hem=0.945, waist=1.02, hem_hold=1.0, bend=0.8, under=[(tr.points, tr.tris)])
+    ja = stuffed(ja, m, [(h, k * float(np.interp(h, [1.03, 1.05, 1.16, 1.22, 1.32, 1.40], [0.55, 0.90, 0.90, 0.45, 0.45, 0.90]))) for h, k in room], [(0.885, 0.004), (0.922, 0.008), (0.948, 0.038), (1.00, 0.046), (1.12, 0.045), (1.30, 0.052), (1.40, 0.046), (1.45, 0.026)], rolls=0.17,
+                 hang=((False, 1.022, 0.14, 0.046), (True, 0.935, 0.09, 0.010)))
     ja = hangs_free(ja, 1.045, 1.360)
     ja = soft_joints(wear.easy(ja))
     f.say("jacket draped")
@@ -676,14 +686,14 @@ def calypso() -> Figurine:
     m = f.model
     tr, ja = nineties_cut(f)
     folds = dict(bend=1.30, fold=0.18, seams=0.022)
-    f.add(Part("jacket", "Outfit", ja, (1470, 740, 370), jacket_panels, colour_block_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
+    f.add(Part("jacket", "Outfit", ja, (1410, 720, 365), jacket_panels, colour_block_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
     f.add(Part("collar", "Outfit", open_collar(ja), (300, 110, 44), collar_faces, collar_nylon, reach=0.010))
     roll = wear.roll_neck(m, low=1.440, high=1.530)
     f.add(Part("roll", "Outfit", roll, (120, 58, 32), front_back, paint.roll_collar, fields=neck_axis))
     waist = wear.belt(m, ja, height=1.016, wide=0.032)
     f.add(Part("belt", "Outfit", waist["belt"], (140, 68, 34), front_back, webbing, share={"all": 0.8}, reach=0.010))
     f.add(Part("clip", "Outfit", waist["buckle"], (40, 20, 12), all_one, black_clip, share={"all": 1.0}, reach=0.006, subdivide=0))
-    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.990, lambda p: 0.020 * step(0.920, 0.958, p[:, 1])), (860, 440, 220), legs, padded_trousers, both_sides=(0, 1), keep=crotch, **folds))
+    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.990, lambda p: 0.010 * step(0.930, 0.958, p[:, 1])), (980, 480, 230), legs, padded_trousers, both_sides=(0, 1), keep=shins, **folds))
     hair, band, f.strips = permed(m)
     f.add(Part("hairband", "Outfit", band, (320, 110, 44), quarters((0, 1.66, 0), (0, 0.95, -0.31)), fleece_band, fields=around_head(BAND[0])))
     f.add(Part("hair", "Head", hair, (820, 350, 150), quarters((0, 1.655, -0.006)), permed_hair, share={"all": 0.66}, reach=0.014, fold=0.35))
@@ -744,14 +754,17 @@ def seventies_cut(f: Figurine, wide: float = 0.0) -> tuple[Garment, Garment]:
     m, foot = f.model, 0.150
     tr = draped(wear.trousers, m, [(0.10, 0.058), (0.15, 0.060), (0.24, 0.054), (0.32, 0.044), (0.45, 0.024), (0.55, 0.015), (0.75, 0.012), (0.92, 0.012), (1.02, 0.010), (1.10, 0.008)],
                 [(0.15, 0.3), (0.30, 0.3), (0.45, 0.4), (0.55, 0.6), (0.70, 0.3), (0.85, 0.25), (1.0, 0.1)], foot=foot, bend=2.0)
-    tr = turned_in(over_boots(tr, 1975, 0.004), foot)
+    tr = stuffed(tr, m, [(0.15, 0.046), (0.24, 0.044), (0.32, 0.034), (0.45, 0.019), (0.55, 0.013), (0.75, 0.011), (0.92, 0.010), (1.00, 0.006)])
+    tr = turned_in(soft_joints(over_boots(tr, 1975, 0.009)), foot)
     f.say("trousers draped")
     room = [(0.88, 0.016), (0.93, 0.018), (0.97, 0.026), (1.03, 0.024 + wide), (1.09, 0.020 + wide), (1.18, 0.026 + wide), (1.32, 0.028), (1.42, 0.022), (1.48, 0.013)]
     if m.person.sex < 0.5:  # slim, but nearly straight from the chest to the waistband on the hip
         room = straight(m, [(0.88, 0.383), (0.94, 0.392), (0.99, 0.380), (1.04, 0.355), (1.10, 0.332), (1.16, 0.325), (1.24, 0.332), (1.30, 0.338)], [(1.42, 0.023), (1.48, 0.013)])
     ja = draped(wear.jacket, m, room, [(0.87, 0.007), (0.90, 0.009), (0.93, 0.024), (1.12, 0.027), (1.35, 0.028), (1.42, 0.023)],
                 [(0.91, 0.02), (1.0, 0.07), (1.2, 0.05), (1.4, 0.03)], 0.09, hem=0.905, waist=None, hem_hold=0.8, bend=2.2, under=[(tr.points, tr.tris)])
-    ja = wear.easy(ja)
+    ja = stuffed(ja, m, [(h, 0.75 * k) for h, k in room], [(0.885, 0.004), (0.918, 0.007), (0.945, 0.020), (1.12, 0.025), (1.35, 0.026), (1.42, 0.021)], rolls=0.10, roll=0.052, hang=((False, 0.955, 0.09, 0.012),))
+    ja = hangs_free(ja, 0.985, 1.350)
+    ja = soft_joints(wear.easy(ja))
     f.say("jacket draped")
     return tr, ja
 
@@ -816,14 +829,17 @@ def teens_cut(f: Figurine) -> tuple[Garment, Garment]:
     m, foot = f.model, 0.135
     tr = draped(wear.trousers, m, [(0.10, 0.048), (0.16, 0.050), (0.24, 0.048), (0.34, 0.040), (0.55, 0.030), (0.75, 0.030), (0.92, 0.026), (1.02, 0.014), (1.10, 0.010)],
                 [(0.14, 0.4), (0.30, 0.6), (0.45, 0.6), (0.55, 0.8), (0.70, 0.45), (0.85, 0.35), (1.0, 0.1)], foot=foot, bend=2.6)
-    tr = turned_in(over_boots(tr, 2015, 0.004), foot)
+    tr = stuffed(tr, m, [(0.135, 0.040), (0.24, 0.040), (0.34, 0.032), (0.55, 0.024), (0.75, 0.024), (0.92, 0.018), (1.00, 0.008)], rolls=0.12)
+    tr = turned_in(soft_joints(over_boots(tr, 2015, 0.009)), foot)
     f.say("trousers draped")
     room = [(0.80, 0.036), (0.90, 0.036), (0.97, 0.034), (1.03, 0.034), (1.09, 0.032), (1.18, 0.036), (1.32, 0.034), (1.42, 0.022), (1.48, 0.013)]
     if m.person.sex < 0.5:  # straight, a hand's breadth narrower at the waist than at the hem
         room = straight(m, [(0.82, 0.420), (0.94, 0.420), (0.99, 0.405), (1.04, 0.385), (1.10, 0.365), (1.16, 0.355), (1.24, 0.358), (1.30, 0.362)], [(1.42, 0.024), (1.48, 0.013)])
     ja = draped(wear.jacket, m, room, [(0.87, 0.012), (0.90, 0.016), (0.93, 0.026), (1.12, 0.032), (1.35, 0.032), (1.42, 0.025)],
                 [(0.84, 0.03), (1.0, 0.06), (1.2, 0.06), (1.4, 0.03)], 0.11, hem=0.830, waist=None, bend=3.0, under=[(tr.points, tr.tris)])
-    ja = wear.easy(ja)
+    ja = stuffed(ja, m, [(h, 0.75 * k) for h, k in room], [(0.885, 0.010), (0.93, 0.020), (1.12, 0.026), (1.35, 0.027), (1.42, 0.021)], rolls=0.10)
+    ja = hangs_free(ja, 0.860, 1.350)
+    ja = soft_joints(wear.easy(ja))
     f.say("jacket draped")
     return tr, ja
 

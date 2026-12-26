@@ -194,7 +194,7 @@ def cuff_paint(tx, look):
         color = color * (1 - disc)[:, None] + srgb("#a3a6aa") * disc[:, None]
         return Coat(color, rough, h + 0.0010 * disc, 0.8 * disc)
     ahead = z - np.interp(y, [0.12, 0.18, 0.30], [0.022, 0.006, 0.014])
-    front = step(-0.0012, 0.0012, ahead)
+    front = step(-0.0012, 0.0012, ahead) * step(-0.0012, 0.0012, y - 0.172 - 0.10 * z)  # below it the shell's colour goes on: dark down to the instep, it reads as a sock
     color, rough, h = _plastic(b, 311, look["shell"] * (1 - front)[:, None] + look["front"] * front[:, None])
     h = h + 0.0018 * front - 0.0010 * paint.ridge(ahead, 0.0016)
     color = color * (1 - 0.45 * paint.ridge(ahead, 0.0018))[:, None]
