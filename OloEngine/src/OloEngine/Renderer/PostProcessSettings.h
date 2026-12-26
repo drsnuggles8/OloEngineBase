@@ -1599,6 +1599,8 @@ namespace OloEngine
         FogMode Mode = FogMode::ExponentialSquared;
 
         // Base fog
+        // The colour in a scene without a computed sky. With one the fog takes the
+        // sky's (SkyLightState), and this stands aside.
         glm::vec3 Color = glm::vec3(0.5f, 0.6f, 0.7f);
         f32 Density = 0.02f; // For Exponential / Exponential² modes
         f32 Start = 10.0f;   // For Linear mode (near plane)
@@ -1672,6 +1674,24 @@ namespace OloEngine
         bool operator==(const FogSettings&) const = default;
     };
 
+    // What a computed sky (Atmosphere/ClearAir.h) sheds on the things that are lit
+    // by it without its cube map: fog, distant haze and clouds.
+    struct SkyLightState
+    {
+        // AtmosphereSky::kFogLightSteps: the sky four degrees up, by the angle to the sun.
+        static constexpr u32 kFogSteps = 16;
+
+        bool Active = false; // false: no computed sky, everything keeps its authored colour
+        std::array<glm::vec3, kFogSteps> Fog{};
+        glm::vec3 TowardSun = glm::vec3(0.0f, 1.0f, 0.0f); // the angle's zero; at night the directional light is the moon
+        glm::vec3 MeanLight = glm::vec3(0.0f);             // the radiance averaged over all directions, by day and by night
+        glm::vec4 Cover = glm::vec4(0.0f);                 // rgb = what a closed cloud cover sends down, overhead; w = how closed it is
+        f32 CoverAtHorizon = 1.0f;                         // the same at the horizon, over overhead
+        // The sun's light at the ground over what a high sun in clear air gives: what
+        // the authored glow of the sun in fog (FogSettings::SunIntensity) goes with.
+        f32 SunShare = 1.0f;
+    };
+
     // GPU-side UBO layout for fog parameters (std140, binding 17)
     struct FogUBOData
     {
@@ -1691,8 +1711,41 @@ namespace OloEngine
         glm::vec4 NoiseParams = glm::vec4(0.01f, 0.1f, 0.3f, 0.0f);
         // vec4(VolumetricSamples, AbsorptionCoeff, LightShaftIntensity, LightShaftsEnabled)
         glm::vec4 VolumetricParams = glm::vec4(32.0f, 0.02f, 1.0f, 0.0f);
+        // rgb = what ColorAndDensity.rgb is multiplied by, by the angle to the sun
+        // (fogColorToward() in FogCommon.glsl). All 1 without a computed sky; the sky's
+        // light under one, and the colour above is white. The w of the first three is
+        // the direction toward the sun.
+        std::array<glm::vec4, SkyLightState::kFogSteps> SkyLight = []()
+        {
+            std::array<glm::vec4, SkyLightState::kFogSteps> white{};
+            white.fill(glm::vec4(1.0f, 1.0f, 1.0f, 0.0f));
+            white[1].w = 1.0f;
+            return white;
+        }();
+
         // vec4(density of red, green and blue over Density, 1 if they differ)
         glm::vec4 AirParams = glm::vec4(1.0f, 1.0f, 1.0f, 0.0f);
+
+        // Colour, density and the sun's authored glow, from the settings and the light
+        // of a computed sky. Under one the sky says what the fog looks like from here
+        // to the horizon, its glow round the sun included; the authored glow is left
+        // only to the froxel path, which shadows it, over the sky's light from aside.
+        // `lowSun` is RendererSceneState::FogLowSun.
+        void PackColour(const FogSettings& fog, const SkyLightState& sky, f32 lowSun = 0.0f)
+        {
+            const bool authoredGlow = fog.EnableScattering && (!sky.Active || fog.EnableVolumetric);
+            ColorAndDensity = glm::vec4(sky.Active ? glm::vec3(1.0f) : fog.Color,
+                                        fog.Density * glm::mix(1.0f, fog.LowSunDensity, lowSun));
+            ScatterParams = glm::vec4(fog.RayleighStrength, fog.MieStrength, fog.MieDirectionality,
+                                      fog.SunIntensity * (sky.Active ? sky.SunShare : 1.0f));
+            Flags.z = authoredGlow ? 1.0f : 0.0f;
+            // Step 11 of 15 is a hundred degrees from the sun: no glow of its own.
+            constexpr u32 kAside = 11;
+            for (u32 i = 0; i < SkyLightState::kFogSteps; ++i)
+                SkyLight[i] = glm::vec4(sky.Active ? sky.Fog[authoredGlow ? kAside : i] : glm::vec3(1.0f), 0.0f);
+            for (glm::length_t i = 0; i < 3; ++i)
+                SkyLight[static_cast<sizet>(i)].w = sky.TowardSun[i];
+        }
 
         static constexpr u32 GetSize()
         {
@@ -2038,6 +2091,8 @@ namespace OloEngine
         glm::vec3 SunDirection = glm::vec3(0.0f, 1.0f, 0.0f); // toward sun/moon
         glm::vec3 SunColor = glm::vec3(1.0f);                 // colour * intensity
         glm::vec3 AmbientColor = glm::vec3(0.4f, 0.5f, 0.7f);
+        glm::vec4 Cover = glm::vec4(0.0f); // SkyLightState::Cover: the underside of a closed deck takes this light
+        f32 CoverAtHorizon = 1.0f;
         f32 NightBlend = 0.0f;
 
         // Surface weather response (applies with or without clouds)

@@ -206,8 +206,8 @@ measured one.
   animated entity's level once per frame and treats a switch as a deformation-history
   discontinuity. See
   [morph-and-lod-in-the-animated-surface.md](morph-and-lod-in-the-animated-surface.md).
-- **Shadow casters always draw LOD 0.** `SubmitMeshSourceClassic` adds the caster from the
-  unselected submesh, so the depth pass keeps full density. Correct but not free.
+- ~~**Shadow casters always draw LOD 0.**~~ Lifted for the directional cascades by #2196; see
+  [§9](#9-shadow-casters).
 - **No cross-entity sharing.** Two entities importing the same model each generate and own their
   own chain, and a scene load regenerates one per entity. The editor's "Generate LODs" button has
   always behaved this way; import-time generation and regenerate-on-load make it more visible. A
@@ -338,17 +338,77 @@ binding, so wedges bound to different bones keep their own bone (builder version
 
 ### A level's error covers the colour it loses
 
-The step error is geometric, so it does not see a texture region disappear. An atlas model paints
-its windshield and headlights as UV islands on a flat body, and collapsing an island along its seam
-costs almost no geometry: the sedan lost its windshield from LOD 3 at an error a few pixels hide.
-`BuildAutoLODChain` therefore charges each level its colour-island error against LOD 0. An island
-is a set of triangles joined through shared welded vertices, so it is one region of the texture.
-The charge is the largest change in any island's share of the surface, taken as the linear size of
-that patch, `sqrt(|share change| x total area) / extent`. Comparing shares, not areas, leaves out
-the uniform shrinkage of a coarser tessellation. The stored error is the larger of that and the
-accumulated step error, so selection uses the level only once the lost patch is below the pixel
-threshold. Pinned by `MultiSubmeshLODScene.AnAtlasModelsLevelErrorCoversTheColourItLoses` on the
-shipped Kenney sedan: every island larger than twice a level's error keeps at least half its share.
+The step error is meshoptimizer's: a mean deviation of the vertices one step moves. Three changes
+that show on screen cost almost nothing in it:
+
+- **A texture region disappears.** An atlas model paints its windshield and headlights as UV islands
+  on a flat body, and collapsing an island along its seam costs almost no geometry: the sedan lost
+  its windshield from LOD 3 at an error a few pixels hide (#1927).
+- **Small parts go together.** With `PruneIslands`, each shingle and board of KESTREL's church goes
+  at its own small error. The first level kept 24 of 44 square metres of shingles at the foot of the
+  spire, a hole of about four metres stored as 0.38 m.
+- **Shading turns.** A few large triangles interpolate normals no vertex had there. The post coach's
+  third level stored 0.28 m and changed 15 % of the coach's pixels at the switch.
+
+`LODVisibleError` measures the level's surface against LOD 0's (#2196) and returns two lengths:
+
+- **`ColourWidth`**: the distance from every vertex on a UV island's border in LOD 0 to what is left
+  of that island, never more than the island's own width. An island is a set of triangles joined
+  through shared welded vertices, so it is one region of the texture.
+- **`LostSurface`**: the side of the largest cube that is a third full of LOD 0 surface with no
+  counterpart: none of the same part, within 45 degrees of its facing, within half that side. The
+  search starts at twice the error already charged. Started lower, it charged the ordinary spread of
+  a coarser surface a second time, on single samples, and the same mesh at 100 times the size stored
+  40 % less.
+
+The stored error is the largest of these two, the sum of the step errors and the parent level's
+stored error. The two are measured against LOD 0, so adding them into the sum would count them again
+at each level. `AutoLODChainEntry::StepErrorSum` keeps the sum on its own.
+
+**The charge was an area before, and an area cannot answer the question.** The first version (#1927)
+charged `sqrt(|change of the island's share| x total area)`, the side of a square. It is right for a
+lost windshield and wrong for a border: a millimetre along a panel of five metres counted as seven
+centimetres, so KESTREL's saloon (34,748 triangles) kept LOD 0 to 83 m and LOD 1 to 211 m. The first
+proposal for #2196 divided the changed area by the island's longest side. That is right for the border
+and wrong for a loss in one place: a square of 30 cm at the end of a five-metre stripe counted as
+under 2 cm. Neither saw the church's hole. With the two measures the round saloon changes at 8 m and 56 m, the family
+saloon at 19 m and 61 m, the post coach at 31 m and 129 m, and the church, whose first level does have
+a hole, at 4,037 m (3,644 m before).
+
+What it does not see:
+
+- **A cluster of differently coloured small islands within one material.** Each is charged with its
+  own width. The geometry cannot say whether the neighbour that grows over a patch has another
+  colour, and charging every cluster would keep detailed models at LOD 0 again: their small parts
+  are clustered and of one material.
+- **Surface a level adds**, such as a triangle across a gap. The step error covers its position.
+- **Alpha cut-outs**, except that a card that goes is a lost island. The mask is texture, and what it
+  cuts away counts as surface.
+- **A texture that slides inside an island**, and the relief of a normal map with it. A level keeps
+  the texture coordinates of the vertices it keeps. Where they were spread unevenly between those, the larger
+  triangle spreads them evenly, and the picture on it moves while border, surface and vertex normals
+  stay. Both measures report 0 (`LODVisibleError.ATextureThatSlidesInsideAnIslandIsNotMeasured`).
+  Only the simplifier's step error charges it, through its texture coordinate weight
+  (`MeshOptimization.AutoLODChainChargesATextureThatSlidesInsideAnIsland`), and that is a mean, not a
+  bound.
+
+The slide was measured with a scratch copy of the chain at 1,500 points per model, levels 1 to 4 (#2196).
+On the church, the first-aid hut, the valley station, the restaurant, a crag and a flagpole at most
+0.1 % of the points slide further than the stored error, which holes and lost parts dominate there. On two smooth
+car bodies (#2147) 1 to 6 % do and up to 2.3 % by more than three times, so at the switch a small part of their
+texture can move by a few pixels. A third measure for it would move the levels of every model again. It
+was not added: look at a smooth model with a strong normal map or lettering before trusting its levels.
+
+**Time a change to these measures under TSan, in a Debug build.** `KestrelArtPipeline.*` builds the levels of a
+lift some thirty times and has 1,800 s there. The simplifier comes from vcpkg and is not
+instrumented, so in a Windows Debug build it hides the measures' cost: the chair lift was cheaper than before #2196
+on Windows and twice as slow under TSan. Copies of a part in one place are the worst case (`RejectsOverBudgetTriangles`
+stacks 61 towers): a search there meets thousands of triangles that face the wrong way, which is why the tree of
+the level's surface groups them by facing.
+
+The search takes samples from LOD 0 (one per triangle) and a tree over each level, about 0.4 s for a
+35,000-triangle car next to 0.6 s for its simplification, once per generated chain (a scratch build
+of the same code on a busy machine).
 
 ## 8. Merged far-field geometry
 
@@ -409,3 +469,62 @@ two GL passes. A high count of sub-pixel triangles alone cannot attribute a pass
 
 Use distinct resolved GPU frame IDs for both frame and pass summaries. Reading the latest
 timer result once per tick can count an old sample twice, particularly on Vulkan.
+
+## 9. Shadow casters
+
+A rigid mesh with a generated chain casts into each directional cascade with the coarsest level whose
+error is under half a texel of that cascade (`SelectShadowCasterLevels`, `kShadowCasterErrorTexels`,
+#2196). Before, every cascade drew LOD 0: a car park of 200 cars was seven million triangles in each
+cascade that held it, however coarse its texels.
+
+**Why LOD 0 at first.** No reason was recorded beyond "correct but not free" (#711): the caster was added
+from the mesh and not from the level the camera had chosen. Casting with the *camera's* level would
+have been wrong, for three reasons:
+
+- **Shadows jump.** The camera's level changes with its distance, so a shadow edge would move when the
+  camera walks, with nothing else in the picture moving.
+- **Cached cascades are redrawn.** A static layer identifies a caster by its geometry (#2091). A new
+  level is a new caster: each switch redraws every cached cascade the caster meets, and then draws
+  the caster with the moving ones for 100 frames.
+- **Casters off screen have no level.** A tree behind the camera casts into the picture.
+
+The texel of a cascade depends on `MaxShadowDistance`, the split, the resolution and the field of view,
+never on the distance to a caster. With an authored first cascade (#2215) it also depends on the
+camera's **height over the terrain**: the first cascade grows in steps of √2, and the two after it with it.
+So a level can change while the camera climbs or zooms, but only in a frame in which its cascade
+changes size. That frame moves every shadow edge by up to a texel and redraws a cached cascade anyway.
+A caster that takes another level then stays static (`StaticCasterTracker::BeginFrame`,
+`levelsMayChange`): it takes over from the caster that filled the same bounds the frame before. As a
+new caster it was drawn with the moving ones for 100 frames, and the layers were redrawn a second time when it
+aged in. A cached cascade that kept its size is redrawn once too, when a caster it holds is regrouped.
+Pinned by `CascadeShadowCacheTest.ACasterThatChangesItsLevelInPlaceStaysStatic` and
+`ShadowCasterLODScene.TheCachedCascadesHoldTheLevelsAndRedrawOnceWhenACascadeGrows`.
+
+**A caster's size is its longest side times `MaxStretch`,** not times the longest column of its matrix. A child turned
+by 45 degrees under a parent scaled (10, 1, 1) has columns of about 7 and stretches by 10, so a level 0.7 texels
+off passed as under half of one (`ShadowCasterLevelsTest.AShearedCasterCountsWithItsWholeStretch`).
+
+**Why half a texel is safe.** The depth bias is two texels and the shadow filter spreads an edge over
+more than one. A caster's surface may lie half a texel in front of the one the camera sees without
+shadowing it, and its lower edge half a texel higher without showing light below it, which the bias
+does by more. This holds only if a level's error is true. Before `LODVisibleError` it was not: the
+church's first level stored 0.38 m with a hole of four metres in the roof, and light would have come
+through.
+
+**How it is submitted.** One caster per distinct level, each with the mask of its cascades, plus the
+mesh itself for the rest. The coarser ones are `cascadesOnly`: the local-light atlas ignores cascade
+masks and must draw one caster per mesh. Cached and uncached cascades never share an entry. The
+uncached cascade's texel follows the field of view, and a zoom that changes its level would otherwise
+redraw the cached cascades. For the same reason a caster in no cached cascade is not tracked as static,
+and one in some is identified by its cached cascades only.
+
+**What still casts with LOD 0:**
+
+- **Local lights.** A perspective tile's texel grows with the distance from the light, so one level
+  per tile is not enough. These casters are near and few.
+- **The virtual shadow map.** Its invalidation compares a caster with the one at the same place in last
+  frame's list by transform only, and one record serves all sixteen clip levels.
+- **Skinned and morphed meshes**, whose drawn surface already is a level (#1227), instanced meshes and
+  model components, which have no LOD group, and authored levels, whose deviation nobody measured.
+
+`OLO_SHADOW_CASTER_FULL_DETAIL=1` casts with LOD 0 everywhere: the A/B control.

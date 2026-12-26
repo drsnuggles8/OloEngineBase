@@ -475,6 +475,7 @@ namespace Kestrel.UI
             }
             switch (paint)
             {
+                case UiPaint.Go when part == UiPart.Button: // what starts something
                 case UiPaint.Main when part != UiPart.Row: // polished brass
                     return new PartPaint(Rgb(0xE8C97C), Rgb(0xF6DB96), Rgb(0xC9A04E), Rgb(0x3D2B0C), brassLine, soot, Rgb(0xB98F42));
                 case UiPaint.Main:

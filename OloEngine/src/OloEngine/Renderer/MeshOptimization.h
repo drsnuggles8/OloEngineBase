@@ -149,7 +149,8 @@ namespace OloEngine
             // SimplifyPrune), with the removal counted in the step's error. A model built
             // from many closed pieces (a building's logs, stones and shutters, a lattice
             // tower's members) cannot halve by edge collapse alone: without this its chain
-            // stops after a level or two. Off by default so no existing chain moves; a
+            // stops after a level or two. Used at every step where it costs less error than
+            // edge collapse alone. Off by default so no existing chain moves; a
             // model opts in through its MeshImportSettings sidecar (#1930).
             bool PruneIslands = false;
         };
@@ -160,7 +161,11 @@ namespace OloEngine
         {
             Ref<MeshSource> Source; // null for entry 0 — that IS the source mesh
             u32 TriangleCount = 0;
-            f32 Error = 0.0f; // accumulated, relative to the model extent
+            // What selection reads, relative to the model extent: the largest of the step sum
+            // below, what the level visibly lost against LOD 0 (LODVisibleError) and the
+            // parent level's error.
+            f32 Error = 0.0f;
+            f32 StepErrorSum = 0.0f; // the simplification steps' own errors, added up
         };
 
     } // namespace MeshOptimization
@@ -171,7 +176,8 @@ namespace OloEngine
     {
         static constexpr bool Value = TIsTriviallyRelocatable<decltype(MeshOptimization::AutoLODChainEntry::Source)>::Value &&
                                       TIsTriviallyRelocatable<decltype(MeshOptimization::AutoLODChainEntry::TriangleCount)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(MeshOptimization::AutoLODChainEntry::Error)>::Value;
+                                      TIsTriviallyRelocatable<decltype(MeshOptimization::AutoLODChainEntry::Error)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(MeshOptimization::AutoLODChainEntry::StepErrorSum)>::Value;
     };
 
     namespace MeshOptimization

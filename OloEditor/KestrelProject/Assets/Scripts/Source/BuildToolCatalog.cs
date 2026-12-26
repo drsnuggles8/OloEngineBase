@@ -13,7 +13,7 @@ namespace Kestrel
         private ulong m_AvailabilityRevision;
 
         /// <summary>The buildable ones, in key order: MenuOrder, then ID. A definition the
-        /// availability locks is left out, so neither a key nor the menu reaches it.</summary>
+        /// availability locks, or one that has no effect in the game yet, is left out, so neither a key nor the menu reaches it.</summary>
         public BuildingDefinition[] Buildings { get; private set; } = Array.Empty<BuildingDefinition>();
 
         /// <summary>Why there are no buildings, or null.</summary>
@@ -60,11 +60,11 @@ namespace Kestrel
             (BuildingDefinition[] buildings, string problem) = m_Load();
             ++Generation;
             Defined = buildings ?? Array.Empty<BuildingDefinition>();
-            Buildings = Array.FindAll(buildings ?? Array.Empty<BuildingDefinition>(),
-                                      building => m_Availability.LockedReason(building.Id) == null);
-            AllLocked = problem == null && buildings != null && buildings.Length > 0 && Buildings.Length == 0;
-            Problem = problem ?? (buildings == null || buildings.Length == 0 ? "the content defines no buildings"
-                                  : AllLocked ? $"no building is unlocked yet ({m_Availability.LockedReason(buildings[0].Id)})" : null);
+            BuildingDefinition[] offered = Array.FindAll(Defined, building => building.Offered);
+            Buildings = Array.FindAll(offered, building => m_Availability.LockedReason(building.Id) == null);
+            AllLocked = problem == null && offered.Length > 0 && Buildings.Length == 0;
+            Problem = problem ?? (offered.Length == 0 ? "the content defines no buildings"
+                                  : AllLocked ? $"no building is unlocked yet ({m_Availability.LockedReason(offered[0].Id)})" : null);
             if (Problem != null)
             {
                 Buildings = Array.Empty<BuildingDefinition>();

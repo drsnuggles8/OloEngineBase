@@ -44,6 +44,7 @@ namespace Kestrel
         private readonly Func<(ulong Resort, ulong Owner)?> m_Book;
 
         private readonly PanelFrame m_Frame;
+        private readonly UIImageComponent m_CloseIcon;
         private readonly Entity m_Panel, m_OpenButton, m_CloseEntity, m_TableCard, m_Chart, m_TabRule;
         private readonly string[,] m_Plain = new string[Rows, DayColumns];
         private int m_LaidLayout;
@@ -52,7 +53,7 @@ namespace Kestrel
         private readonly ButtonClick[] m_TabClicks = new ButtonClick[Tabs];
         private readonly Entity[] m_TabEntities = new Entity[Tabs];
         private readonly UITextComponent[] m_TabLabels = new UITextComponent[Tabs];
-        private readonly UITextComponent m_OpenLabel, m_CloseLabel, m_Title, m_Subtitle, m_Headline, m_Note, m_ChartLabel;
+        private readonly UITextComponent m_OpenLabel, m_Title, m_Subtitle, m_Headline, m_Note, m_ChartLabel;
         private readonly Entity[] m_Strips = new Entity[Totals];
         private readonly UITextComponent[,] m_Cells = new UITextComponent[Rows, DayColumns];
         private readonly Entity[] m_PassCards = new Entity[Passes];
@@ -112,7 +113,7 @@ namespace Kestrel
             m_TabRule = find("Finance Tab Rule");
             m_CloseEntity = find("Finance Close");
             m_Close = new ButtonClick(m_CloseEntity);
-            m_CloseLabel = Text("Finance Close Label");
+            m_CloseIcon = find("Finance Close Icon")?.GetComponent<UIImageComponent>();
             m_Title = Text("Finance Title");
             m_Subtitle = Text("Finance Subtitle");
             m_Headline = Text("Finance Headline");
@@ -161,7 +162,6 @@ namespace Kestrel
             SetText(Text("Finance Loans Previous Label"), "<");
             SetText(Text("Finance Loans Next Label"), ">");
             SetText(m_OpenLabel, "Finance");
-            SetText(m_CloseLabel, "Close");
             SetText(m_Title, "Finance");
             SetText(m_ChartLabel, "RESULT PER DAY");
             m_FindText = Text;
@@ -181,8 +181,8 @@ namespace Kestrel
         {
             m_Frame.ApplyStyle(UiPart.Title);
             KestrelChrome.Rule(m_TabRule?.GetComponent<UIPanelComponent>());
-            KestrelChrome.Control(m_CloseEntity?.GetComponent<UIButtonComponent>());
-            KestrelChrome.Small(m_CloseLabel, muted: false);
+            KestrelChrome.IconButton(m_CloseEntity?.GetComponent<UIButtonComponent>());
+            KestrelChrome.Icon(m_CloseIcon, "close", KestrelChrome.KnobInk);
             KestrelChrome.PlateTitle(m_Title);
             KestrelChrome.PlateSmall(m_Subtitle);
             KestrelChrome.Body(m_Headline);
@@ -564,9 +564,8 @@ namespace Kestrel
             float g = UiText.Growth, left = form ? HudLayout.RailRight + KestrelChrome.Px(24) : Math.Max(HudLayout.RailRight + KestrelStyle.PanelGap, 0);
             float widest = HudLayout.Canvas.X - left - HudLayout.Margin - (form ? KestrelChrome.Px(14) : 0);
             float width = Math.Min((form ? 700 : Width) * g, widest), pad = form ? PanelFrame.Pad : 12, full = width - 2 * pad;
-            float button = Math.Max(22, UiText.Line(m_CloseLabel) + (form ? KestrelChrome.Px(14) : 6)), close = Math.Max(76, UiText.Width(m_CloseLabel) + 24);
-            float y = m_Frame.Head(width, null, m_Title, m_Subtitle, m_CloseEntity, new Vector2(close / g, button / g), "funds");
-            m_Visibility.Place(m_CloseLabel?.Entity, Vector2.Zero, new Vector2(close, button));
+            float y = m_Frame.Head(width, null, m_Title, m_Subtitle, m_CloseEntity, KestrelChrome.CloseSize, "funds");
+            KestrelChrome.FitIcon(m_CloseIcon, KestrelChrome.CloseSize, g);
             y += LayTabs(pad, y, full, form) + (form ? KestrelChrome.Px(12) : 6);
 
             foreach (Entity part in m_PassCards)

@@ -98,6 +98,10 @@ namespace OloEngine
         // Index only until extraction commits. Keep transform in world space
         // for cache invalidation and casters without an extractable record.
         u32 drawLink = GPUSceneDrawLinkNone;
+        // A coarser level that stands in for the closest one in the cascades of
+        // its mask (#2196). The local-light atlas ignores masks and draws the
+        // closest level's own caster, so it must skip this one.
+        bool cascadesOnly = false;
     };
 
     struct ShadowSkinnedCaster
@@ -333,7 +337,8 @@ namespace OloEngine
         // Leave as NoBounds when no tight bounds are available (foliage, terrain, etc.).
         void AddMeshCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                            RHI::ResourceHandle shadowVaoID = {}, const BoundingBox& worldBounds = NoBounds,
-                           bool twoSided = false, u8 cascadeMask = 0xFFu, bool deforming = false, u32 drawLink = GPUSceneDrawLinkNone);
+                           bool twoSided = false, u8 cascadeMask = 0xFFu, bool deforming = false, u32 drawLink = GPUSceneDrawLinkNone,
+                           bool cascadesOnly = false);
         void AddSkinnedCaster(RHI::ResourceHandle vaoID, u32 indexCount, u32 baseIndex, const glm::mat4& transform,
                               u32 boneBufferOffset, u32 boneCount, const BoundingBox& worldBounds = NoBounds,
                               u8 cascadeMask = 0xFFu, u32 drawLink = GPUSceneDrawLinkNone);
@@ -748,6 +753,9 @@ namespace OloEngine
         TArray64<BoundingBox> m_CsmTerrainInvalidations;
         bool m_CsmInvalidateAll = false;
         CascadeShadowCache::StaticCasterTracker m_StaticMeshTracker;
+        // The cached cascades' texel sizes (0: not cached) the last classified
+        // casters took their levels from (#2196).
+        std::array<f32, ShadowMap::MAX_CSM_CASCADES> m_CsmLevelTexels{};
         // Terrain, voxels and virtual geometry, as the static layers last saw them.
         std::array<ShadowFamilyCache, 3> m_CsmFamilyCaches;
         // The virtual geometry's page uploads and evictions when last seen.

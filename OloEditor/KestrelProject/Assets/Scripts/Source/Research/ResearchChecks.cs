@@ -32,24 +32,25 @@ namespace Kestrel
             Require(Marshal.SizeOf<ResearchCommands.ResearchPayload>() == 16, "native research payload size");
             var waiting = new ResearchNode("kestrel.tech.x", 1, "Double chairlifts", 1958, 2_500_000, ResearchStatus.NeedsYear, 0,
                                            new[] { "Single chairlifts" }, null, new[] { "Double chairlift" });
-            Require(ResearchText.Status(waiting) == "From 1958", ResearchText.Status(waiting));
-            Require(ResearchText.Glyph(waiting.Status) == "x" && ResearchText.Glyph(ResearchStatus.NeedsPrerequisite) == "x", "a locked node is marked x");
-            Require(ResearchText.Detail(waiting, 1957) == "Double chairlifts becomes available in 1958; it is 1957. Unlocks: Double chairlift.",
-                    ResearchText.Detail(waiting, 1957));
+            Require(ResearchText.Status(waiting) == "from 1958", ResearchText.Status(waiting));
+            Require(ResearchText.Detail(waiting, 1957) == "You can then build: Double chairlift. It can be researched from 1958, now it is 1957.", ResearchText.Detail(waiting, 1957));
             Require(ResearchText.Requirement(waiting) == "Double chairlifts (available from 1958)", ResearchText.Requirement(waiting));
             var blocked = new ResearchNode("kestrel.tech.y", 2, "Single chairlifts", 1955, 1_500_000, ResearchStatus.NeedsPrerequisite, 0,
                                            new[] { "T-bar lifts" }, "T-bar lifts", null);
-            Require(ResearchText.Status(blocked) == "Needs T-bar lifts", ResearchText.Status(blocked));
-            var known = new ResearchNode("kestrel.tech.z", 3, "Rope tows", 1950, 0, ResearchStatus.Unlocked, 0, null, null, null);
-            Require(ResearchText.Status(known) == "Known" && ResearchText.Glyph(known.Status) == "+", "a free node is known, marked +");
+            Require(ResearchText.Status(blocked) == "needs T-bar lifts" && ResearchText.Detail(blocked, 1956) == "First research T-bar lifts.", ResearchText.Detail(blocked, 1956));
+            var known = new ResearchNode("kestrel.tech.z", 3, "Rope tows", 1950, 0, ResearchStatus.Unlocked, 0, null, null, null, null, "Lifts", "A rope that pulls guests up.");
+            Require(ResearchText.Status(known) == "known" && ResearchText.Detail(known, 1950) == "A rope that pulls guests up.\nEvery resort knows it.", ResearchText.Detail(known, 1950));
             var open = new ResearchNode("kestrel.tech.w", 4, "T-bar lifts", 1950, 500_000, ResearchStatus.Available, 0, null, null, null);
-            Require(ResearchText.Row(open) == "o  T-bar lifts   1950   5,000   Available", ResearchText.Row(open));
-            Require(ResearchText.Action(open) == "Research for 5,000", ResearchText.Action(open));
+            Require(ResearchText.Status(open) == "5,000" && ResearchText.Action(open) == "Research for 5,000", ResearchText.Action(open));
+            Require(ResearchText.Left(open, 1_864_000) == "13,640 left after that" && ResearchText.Left(open, 200_000) == "3,000 too little", ResearchText.Left(open, 200_000));
             Require(ResearchText.Wrap("aaa bbb ccc", 7) == "aaa bbb\nccc", "wrap breaks at a space");
-            // A tree longer than the panel's rows pages, so a data-only edit never hides a node.
-            Require(ResearchPanel.PagesFor(0) == 1 && ResearchPanel.PagesFor(12) == 1 && ResearchPanel.PagesFor(13) == 2,
-                    "twelve rows a page, at least one page");
-            Require(ResearchPanel.IndexAt(1, 0) == 12, "the thirteenth node is the first row of page two");
+            // The page starts with something the player can do, and nothing on it covers its neighbour.
+            Require(ResearchPanel.FirstChoice(new[] { known, waiting, open }) == open && ResearchPanel.FirstChoice(new[] { known, waiting }) == known && ResearchPanel.FirstChoice(new ResearchNode[0]) == null,
+                    "the first thing to research is chosen");
+            float[] places = ResearchPanel.Spread(new[] { 100f, 120f, 400f }, 90, 10, 600);
+            Require(places[0] == 100 && places[1] == 200 && places[2] == 400, "two of neighbouring years stand beside each other");
+            places = ResearchPanel.Spread(new[] { 540f, 560f }, 90, 10, 600);
+            Require(places[1] <= 555 && places[1] - places[0] >= 100, "also at the right edge");
         }
 
         /// <summary>Before the world has published its research (build mode loads its tools in
@@ -84,8 +85,11 @@ namespace Kestrel
             var view = new ResearchView();
             view.Refresh();
             Require(view.Problem == null, "research view: " + view.Problem);
+            Require(view.Nodes.Count <= ResearchPanel.MostNodes && view.Nodes.Select(node => node.Branch).Distinct().Count() <= ResearchPanel.MostRows, "the page has room for the whole tree");
+            Require(view.Find("kestrel.tech.first_aid") == null && BuildingCatalog.Load(out _).Count(building => !building.Offered && building.Name == "First-aid hut") == 1,
+                    "what has no effect yet is offered nowhere, and one that stands in an older game keeps its name");
             ResearchNode rope = view.Find("kestrel.tech.rope_tow");
-            Require(rope != null && rope.Status == ResearchStatus.Unlocked && ResearchText.Status(rope) == "Known", "rope tows are known");
+            Require(rope != null && rope.Status == ResearchStatus.Unlocked && ResearchText.Status(rope) == "known" && rope.Branch == "Lifts" && rope.About.Length > 0, "rope tows are known");
             ResearchNode t = view.Find("kestrel.tech.t_bar");
             Require(t != null && t.Status == ResearchStatus.Available && t.Cost == 500_000 && t.Unlocks.Contains("T-bar"),
                     "the T-bar node is available, costs 5,000 and unlocks the T-bar");
@@ -112,8 +116,8 @@ namespace Kestrel
             var view = new ResearchView();
             view.Refresh();
             ResearchNode t = view.Find("kestrel.tech.t_bar");
-            Require(t != null && t.Status == ResearchStatus.Unlocked && ResearchText.Status(t) == "Researched",
-                    "the T-bar shows as researched");
+            Require(t != null && t.Status == ResearchStatus.Unlocked && ResearchText.Status(t) == "known",
+                    "the T-bar shows as known");
             ResearchNode chair = view.Find("kestrel.tech.chairlift");
             Require(chair != null && chair.Status == ResearchStatus.NeedsYear, "chairlifts still wait for 1955");
         }

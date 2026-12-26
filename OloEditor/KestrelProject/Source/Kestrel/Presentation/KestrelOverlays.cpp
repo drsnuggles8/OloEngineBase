@@ -481,7 +481,7 @@ namespace Kestrel::Overlays
         bool DescribeSlope(const ContentDatabase& content, Description& out, u64 rating)
         {
             const auto grades = SlopeGrades(content, rating);
-            out.Legend.Title = grades.IsEmpty() ? FString("Slope") : FString(std::format("Slope ({})", grades[0].Convention));
+            out.Legend.Title = "Steepness";
             f32 last = 0.0f;
             u32 band = 0;
             for (const Grade& grade : grades)
@@ -498,7 +498,6 @@ namespace Kestrel::Overlays
                                      kInvalidPattern });
             out.Notes.Add(FString(std::format("Buildings need ground of {:g} degrees ({:.0f} %) or less.", Construction::kMaximumBuildableSlopeDegrees,
                                               100.0 * std::tan(Construction::kMaximumBuildableSlopeDegrees * 3.14159265358979 / 180.0))));
-            out.Notes.Add("Gradients come from the construction terrain's height field, interpolated between its samples.");
             NoteSharedPatterns(out.Legend, out.Notes);
             return true;
         }

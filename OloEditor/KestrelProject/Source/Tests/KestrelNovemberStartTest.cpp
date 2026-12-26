@@ -681,7 +681,7 @@ namespace Kestrel::Tests
         ScriptClass checks("Kestrel.UI", "ThemeChecks");
         MonoMethod* advance = checks.GetMethod("AdvanceHud", 1);
         ASSERT_NE(advance, nullptr);
-        i32 firstRun = 3; // AdvanceTarget.FirstRun
+        i32 firstRun = 2; // AdvanceTarget.FirstRun
         void* arguments[] = { &firstRun };
         bool threw = false;
         (void)checks.InvokeMethod(nullptr, advance, arguments, &threw);

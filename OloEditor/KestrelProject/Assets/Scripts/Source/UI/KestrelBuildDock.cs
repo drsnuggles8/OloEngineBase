@@ -113,8 +113,7 @@ namespace Kestrel.UI
             Button("Dock Depth", out m_DepthClick);
             Button("Dock Quality", out m_QualityClick);
             Button("Dock Guests", out m_GuestsClick);
-            foreach (string key in new[] { "Build", "Slope", "Runs", "Depth", "Quality", "Guests" })
-                SetText(Text($"Dock {key} Label"), key);
+            SetText(Text("Dock Build Label"), "Build");
 
             m_Menu = FindEntityByName("Build Menu");
             m_MenuFrame = new PanelFrame(FindEntityByName, m_Visibility, "Build Menu");
@@ -291,9 +290,6 @@ namespace Kestrel.UI
                    (m_MenuOpen && CanvasRect.Contains(m_Menu, cursor, viewport, s_Reference)) ||
                    (IsLegendShown && m_LegendFits && CanvasRect.Contains(m_Legend, cursor, viewport, s_Reference));
         }
-
-        /// <summary>Where the menu ends at its least height: it cannot give way to the feed beyond that.</summary>
-        internal float MenuLeastBottom { get; private set; }
 
         /// <summary>Where the panel above the legend ends, in canvas units, or 0 without one. The
         /// legend's notes take the room that is left; the More button turns their pages. Where less than its
@@ -500,7 +496,6 @@ namespace Kestrel.UI
                 at = form ? KestrelChrome.Px(20) : 37;
 
             float footer = UiText.Wrap(m_MenuFooter, inner, 18), foot = 5 + footer + (form ? KestrelChrome.Px(20) : 4);
-            MenuLeastBottom = HudLayout.LeftTop + PanelFrame.LeastHeight(y, at, foot);
             float end = m_MenuFrame.Fit(y, at, foot, HudLayout.RoomBelow(HudLayout.LeftTop));
             Entity footerRule = FindEntityByName("Build Menu Footer Rule");
             m_Visibility.SetShown(footerRule, !form);
@@ -752,7 +747,7 @@ namespace Kestrel.UI
                 OverlayLegendEntry entry = description.Legend[i];
                 KestrelChrome.Inset(m_LegendSwatch[i], entry.Color, KestrelStyle.BorderSubtle);
                 KestrelChrome.Icon(m_LegendPattern[i], entry.Icon, entry.Icon.Length > 0 ? entry.MarkColor : Vector4.Zero);
-                SetText(m_LegendLabel[i], $"{entry.Label}   ({entry.Pattern})");
+                SetText(m_LegendLabel[i], entry.Label);
             }
             var notes = new List<string>();
             if (m_Overlays.Problem != null)
@@ -851,9 +846,14 @@ namespace Kestrel.UI
             float least = PanelFrame.LeastHeight(m_LegendHead, content, foot);
             m_LegendFits = !m_LegendCovered && (m_PanelBottom <= 0 || room >= least - 0.5f);
             m_Visibility.SetShown(m_Legend, m_LegendFits);
-            HudLayout.Set(legendLeast: least, legendLeft: HudLayout.Canvas.X - HudLayout.Margin - width);
+            // A form's title plate stands out at the sides: room for it, as at the other panels of the right edge.
+            float right = HudLayout.Margin + (form ? KestrelChrome.Px(14) : 0);
+            HudLayout.Set(legendLeast: least, legendLeft: HudLayout.Canvas.X - right - width);
             var rect = m_Legend?.GetComponent<UIRectTransformComponent>();
             LegendInset = Vector2.Zero;
+            // A hidden one is parked away from the canvas and stays there.
+            if (rect != null && m_LegendFits && Math.Abs(rect.AnchoredPosition.X + right) > 0.25f)
+                rect.AnchoredPosition = new Vector2(-right, rect.AnchoredPosition.Y);
             if (rect != null && m_LegendFits)
                 LegendInset = new Vector2(rect.SizeDelta.X - rect.AnchoredPosition.X, rect.SizeDelta.Y - rect.AnchoredPosition.Y);
         }

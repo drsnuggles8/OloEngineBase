@@ -129,6 +129,11 @@ namespace Kestrel
         inline constexpr std::string_view kViewStartMonth = "StartMonth";           // u32
         inline constexpr std::string_view kViewStartDay = "StartDay";               // u32
         inline constexpr std::string_view kViewLiftsOpenSecond = "LiftsOpenSecond"; // u32 second of the day
+        // The first day of the ski season and the first day after it, of every year.
+        inline constexpr std::string_view kViewSeasonOpenMonth = "SeasonOpenMonth";   // u32
+        inline constexpr std::string_view kViewSeasonOpenDay = "SeasonOpenDay";       // u32
+        inline constexpr std::string_view kViewSeasonCloseMonth = "SeasonCloseMonth"; // u32
+        inline constexpr std::string_view kViewSeasonCloseDay = "SeasonCloseDay";     // u32
 
         // A save holds at most this many queued events; more is a malformed save.
         inline constexpr u32 kMaxSavedEvents = 1u << 24u;
