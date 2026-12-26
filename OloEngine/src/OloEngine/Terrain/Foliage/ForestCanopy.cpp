@@ -1305,6 +1305,19 @@ namespace OloEngine
         return {};
     }
 
+    TArray<CompressedTextureImage> ForestLand::Pack(std::span<const glm::ivec2> squares, const TArray<glm::vec4>& crownColors) const
+    {
+        TArray<CompressedTextureImage> packed;
+        packed.SetNum(static_cast<i32>(squares.size()));
+        ParallelFor("ForestTiles", packed.Num(), 1, [&](i32 i)
+                    {
+            const ForestImage image = Bake(squares[static_cast<sizet>(i)], crownColors);
+            TArray64<u8> texels;
+            texels.Append(image.Pixels.GetData(), image.Pixels.Num());
+            packed[i] = TextureCompression::EncodeBC7Quick(std::move(texels), image.Size, image.Size, /*generateMips*/ true); });
+        return packed;
+    }
+
     bool ForestCanopy::IsBarkMaterial(std::string_view materialName, std::string_view texturePath)
     {
         const std::string lowerMat = LowerAscii(materialName);
@@ -1624,29 +1637,39 @@ namespace OloEngine
         u64 completed = 0;
         u32 painted = 0;
         u64 bytes = 0;
+        TArray<Ref<TerrainTile>> missing;
         for (const auto& tile : tiles)
+            if (const auto data = tile ? tile->GetTerrainData() : nullptr; data && !m_Maps.contains(data->GetRuntimeId()))
+                missing.Add(tile);
+        // The tiles with crowns first: they take the most and there are eight, one group.
+        std::stable_sort(missing.begin(), missing.end(), [&land](const auto& a, const auto& b)
+                         { return ForestLand::MapSize(land.SquareOf(*a)) > ForestLand::MapSize(land.SquareOf(*b)); });
+        constexpr i32 kTogether = 8;
+        for (i32 first = 0; first < missing.Num(); first += kTogether)
         {
-            LaunchProgressChannel::Report({ "Painting distant forests", completed++, static_cast<u64>(tiles.Num()) });
-            const auto data = tile ? tile->GetTerrainData() : nullptr;
-            if (data && !m_Maps.contains(data->GetRuntimeId()))
+            LaunchProgressChannel::Report({ "Painting distant forests", completed, static_cast<u64>(missing.Num()) });
+            const i32 count = std::min(kTogether, missing.Num() - first);
+            TArray<glm::ivec2> squares;
+            for (i32 i = 0; i < count; ++i)
+                squares.Add(land.SquareOf(*missing[first + i]));
+            TArray<CompressedTextureImage> packed;
+            RunForestPreparation([&]()
+                                 { packed = land.Pack({ squares.GetData(), static_cast<sizet>(count) }, m_ResolvedCrownColors); });
+            for (i32 i = 0; i < count; ++i, ++completed)
             {
-                CompressedTextureImage packed;
-                RunForestPreparation([&]()
-                                     {
-                    image = land.Bake(land.SquareOf(*tile), m_ResolvedCrownColors);
-                    TArray64<u8> texels;
-                    texels.Append(image.Pixels.GetData(), image.Pixels.Num());
-                    packed = TextureCompression::EncodeBC7Quick(std::move(texels), image.Size, image.Size, /*generateMips*/ true); });
-                auto map = Upload(packed);
+                const auto& tile = missing[first + i];
+                const u64 id = tile->GetTerrainData()->GetRuntimeId();
+                auto map = Upload(packed[i]);
                 const u64 texelBytes = map ? 1u : 4u;
                 if (!map)
-                    map = Upload(std::move(image));
+                    map = Upload(land.Bake(squares[i], m_ResolvedCrownColors));
                 if (!map)
                     return false;
-                m_Maps.emplace(data->GetRuntimeId(), std::move(map));
-                m_TileStamps.insert_or_assign(data->GetRuntimeId(), land.StampOf(*tile));
+                bytes += static_cast<u64>(packed[i].Width) * packed[i].Height * texelBytes * 4u / 3u;
+                packed[i] = {};
+                m_Maps.insert_or_assign(id, std::move(map));
+                m_TileStamps.insert_or_assign(id, land.StampOf(*tile));
                 ++painted;
-                bytes += static_cast<u64>(packed.Width) * packed.Height * texelBytes * 4u / 3u;
             }
         }
         if (painted > 0)

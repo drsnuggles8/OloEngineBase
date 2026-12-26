@@ -3,6 +3,7 @@
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/Texture.h"
+#include "OloEngine/Renderer/TextureCompression.h"
 #include "OloEngine/Terrain/Foliage/Forest.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 
@@ -66,6 +67,9 @@ namespace OloEngine
         // The map of a square. `crownColors` is parallel to the layers; without it the layers'
         // textures are read from disk.
         [[nodiscard]] ForestImage Bake(glm::ivec2 square, const TArray<glm::vec4>& crownColors = {}) const;
+        // The maps of several tiles, packed as BC7 with their mips. They are made side by side, so
+        // one tile's slowest part does not hold up the next. Each takes about 40 MiB while it is made.
+        [[nodiscard]] TArray<CompressedTextureImage> Pack(std::span<const glm::ivec2> squares, const TArray<glm::vec4>& crownColors) const;
 
       private:
         [[nodiscard]] FoliagePlacement::MaskSnapshot MasksOf(glm::ivec2 square, const TerrainData& ground) const;
