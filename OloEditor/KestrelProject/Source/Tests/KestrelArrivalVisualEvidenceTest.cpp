@@ -376,6 +376,19 @@ namespace Kestrel::Tests
             return;
         }
 
+        // Only the people who wait in the evening, from above and from the ground, and the yard at the village road's end.
+        if (Env::Get("OLO_KESTREL_ARRIVAL_ONLY").value_or("") == "waiting")
+        {
+            ASSERT_NO_FATAL_FAILURE(advance(today + (16 * 60 + 36) * 60));
+            const glm::vec3 waiting = onGround(Metres(A::Places::kStop) + 1.9f * kDoorsFrom);
+            ASSERT_NO_FATAL_FAILURE(shoot(strategy("Waiting_Above", onGround(Metres(A::Places::kStop) + kDoorsFrom), 25.0f), ""));
+            ASSERT_NO_FATAL_FAILURE(shoot(standing("Waiting_EyeHeight", waiting, { -1.0f, 0.5f }, 17.0f), ""));
+            const auto& street = A::Places::kRoad;
+            const glm::vec3 yard = onGround(Metres(street.back()));
+            ASSERT_NO_FATAL_FAILURE(shoot(strategy("Yard_Above", yard, 24.0f), ""));
+            ASSERT_NO_FATAL_FAILURE(shoot(standing("Yard_EyeHeight", yard, Metres(street[street.size() - 4]) - Metres(street.back()), 14.0f), ""));
+            return;
+        }
         ASSERT_NO_FATAL_FAILURE(advance(today + (11 * 60 + 17) * 60));
         std::vector<View> views;
         views.push_back({ "Opening", FirstDescent::kOverlook, FirstDescent::OverlookTarget() });
