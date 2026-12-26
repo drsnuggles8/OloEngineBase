@@ -114,6 +114,8 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/LookAhead.h
         Kestrel/Presentation/PointerShapes.cpp
         Kestrel/Presentation/PointerShapes.h
+        Kestrel/Presentation/PeopleAt.cpp
+        Kestrel/Presentation/PeopleAt.h
         Kestrel/Presentation/PisteMarks.cpp
         Kestrel/Presentation/PisteMarks.h
         Kestrel/Presentation/ResortSound.cpp
@@ -286,6 +288,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelGuestsTest.cpp
         Tests/KestrelGuestsScaleTest.cpp
         Tests/KestrelPatrolTest.cpp
+        Tests/KestrelStandingAboutTest.cpp
         Tests/KestrelPatrolVisualEvidenceTest.cpp
         Tests/KestrelLiftsTest.cpp
         Tests/KestrelSkiSchoolTest.cpp

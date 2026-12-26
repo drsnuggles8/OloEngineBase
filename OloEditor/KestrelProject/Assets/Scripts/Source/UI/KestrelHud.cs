@@ -467,8 +467,9 @@ namespace Kestrel.UI
         // The thing an evidence stage points at, as if the pointer were over it in the middle of the picture.
         private ulong m_StagedHover;
 
-        // A lift's name, queue and state, and why anything else does not work (#2177), where no overlay
-        // speaks for the place. Ten times a second: the pointer's ray is tried against everything built.
+        // Who somebody is and what they are doing (#2284); else a lift's name, queue and state, and why anything else
+        // does not work (#2177), where no overlay speaks for the place. Ten times a second: the pointer's ray is tried
+        // against everybody and everything built.
         private void UpdateLiftHover(float dt, Vector2 cursor, Vector2 viewport)
         {
             m_LiftHoverAge += dt;
@@ -479,8 +480,14 @@ namespace Kestrel.UI
             {
                 m_LiftHoverAge = 0;
                 ulong lift = 0;
-                if (free && viewport.X > 0 && viewport.Y > 0 && StrategyCamera.IsOverViewport(cursor, viewport) && !IsPointerOverHud(cursor, viewport) &&
-                    ThingAt(cursor, viewport) is ulong picked && HoverOf(picked) is string words)
+                bool onMountain = free && viewport.X > 0 && viewport.Y > 0 && StrategyCamera.IsOverViewport(cursor, viewport) && !IsPointerOverHud(cursor, viewport);
+                if (onMountain && PersonAt(cursor, viewport) is string person)
+                {
+                    lift = PersonHover;
+                    if (m_HoverText?.Text != person)
+                        SetText(m_HoverText, person);
+                }
+                else if (onMountain && ThingAt(cursor, viewport) is ulong picked && HoverOf(picked) is string words)
                 {
                     lift = picked;
                     if (m_HoverText?.Text != words)
@@ -492,6 +499,25 @@ namespace Kestrel.UI
             }
             if (m_HoverLift != 0)
                 PlaceHover(cursor, viewport, KestrelStyle.HoverHeightTwoLines);
+        }
+
+        // In m_HoverLift's place while the card is about a person: no record has this number.
+        private const ulong PersonHover = ulong.MaxValue;
+
+        // Who is under the cursor, in front of the terrain and of every house, or null. A lift's symbol is drawn over
+        // everybody.
+        private string PersonAt(Vector2 cursor, Vector2 viewport)
+        {
+            if (InternalCalls.Lift_GetSymbolAt(cursor.X / viewport.X, cursor.Y / viewport.Y) != 0)
+                return null;
+            var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
+            if (!Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction))
+                return null;
+            // The ray may meet the snow at their feet a little before it passes them.
+            float farthest = Physics.Raycast(origin, direction, 40000, out RaycastHit hit) ? hit.Distance + 1 : float.MaxValue;
+            Vector3 absoluteOrigin = origin + ConstructionCommands.WorldOrigin;
+            HouseAlong(absoluteOrigin, direction, ref farthest, out _);
+            return InternalCalls.People_GetTextAlong(ref absoluteOrigin, ref direction, farthest);
         }
 
         // What a click would select, or null: a placed thing, else the piste on the ground there.
@@ -1412,9 +1438,23 @@ namespace Kestrel.UI
             float terrainDistance = onTerrain ? hit.Distance : float.MaxValue;
             // What hides something comes first, the nearest of it: houses, stations and towers. Then a rope, which
             // one sees through, then what lies on the ground.
-            ulong solid = 0, ground = 0;
-            float solidAt = terrainDistance, groundAt = terrainDistance;
+            float solidAt = terrainDistance;
             Vector3 absoluteOrigin = origin + ConstructionCommands.WorldOrigin;
+            ulong solid = HouseAlong(absoluteOrigin, direction, ref solidAt, out ulong ground);
+            ulong lift = InternalCalls.Lift_GetAlong(ref absoluteOrigin, ref direction, solidAt, 0, out _);
+            if (lift == 0 && solid == 0)
+                lift = InternalCalls.Lift_GetAlong(ref absoluteOrigin, ref direction, terrainDistance, 1, out _);
+            ulong best = lift != 0 ? lift : solid != 0 ? solid : ground;
+            return best != 0 ? best : (ulong?)null;
+        }
+
+        // The nearest house the ray meets before `solidAt`, which becomes where, or 0; and the nearest earthworks
+        // before it. Absolute metres.
+        private ulong HouseAlong(Vector3 absoluteOrigin, Vector3 direction, ref float solidAt, out ulong ground)
+        {
+            ulong solid = 0;
+            ground = 0;
+            float groundAt = solidAt;
             foreach (IBuildingView building in m_View.Buildings)
             {
                 // The published extents of a lift or a trail go round its whole line, across everything beside it.
@@ -1430,11 +1470,7 @@ namespace Kestrel.UI
                 else if (distance < solidAt)
                     (solid, solidAt) = (building.Id, distance);
             }
-            ulong lift = InternalCalls.Lift_GetAlong(ref absoluteOrigin, ref direction, solidAt, 0, out _);
-            if (lift == 0 && solid == 0)
-                lift = InternalCalls.Lift_GetAlong(ref absoluteOrigin, ref direction, terrainDistance, 1, out _);
-            ulong best = lift != 0 ? lift : solid != 0 ? solid : ground;
-            return best != 0 ? best : (ulong?)null;
+            return solid;
         }
 
         private static bool RayBox(Vector3 origin, Vector3 direction, Vector3 center, Vector3 size, out float distance)
