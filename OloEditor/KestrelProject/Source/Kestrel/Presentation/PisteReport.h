@@ -48,9 +48,9 @@ namespace Kestrel::PisteReport
         f32 SteepestAt = 0.0f;
         // Metres above the sea at even steps along the line, kProfilePoints of them.
         OloEngine::TArray<f32> Heights;
-        std::string Signed;   // the difficulty on its signs, by name
+        std::string Signed;       // the difficulty on its signs, by name
         glm::vec3 Colour{ 0.5f }; // of those signs
-        std::string Measured; // the one its steepest stretch calls for
+        std::string Measured;     // the one its steepest stretch calls for
     };
 
     // Both are empty for a record that is no named piste. The surface has no cells before the snow is

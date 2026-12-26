@@ -333,8 +333,7 @@ namespace Kestrel::Tests
         // The owner's playtest of 2026-12-25: a message of 1 November and the list of 15 December spoke of the same day, "in
         // about 60 days" and "in about 20 days".
         EXPECT_EQ(Snow::DescribeOpening(60, { 1950, 11, 1, 305, 0 }), Snow::DescribeOpening(16, kDecember)) << "the same day, whenever it is said";
-        for (const auto& [days, words] : { std::pair{ 6, "around Christmas" }, { 13, "around New Year" }, { 20, "around New Year" }, { 21, "in early January" },
-                                           { 27, "in mid-January" }, { 37, "in late January" }, { 48, "in early February" } })
+        for (const auto& [days, words] : { std::pair{ 6, "around Christmas" }, { 13, "around New Year" }, { 20, "around New Year" }, { 21, "in early January" }, { 27, "in mid-January" }, { 37, "in late January" }, { 48, "in early February" } })
             EXPECT_EQ(Snow::DescribeOpening(days, kDecember), std::format("It usually opens {}.", words)) << days << " days after 15 December";
     }
 

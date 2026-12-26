@@ -638,7 +638,8 @@ namespace Kestrel::Snow
             return "It usually opens around Christmas.";
         static constexpr std::array<std::string_view, 12> kMonths{ "January", "February", "March", "April", "May", "June",
                                                                    "July", "August", "September", "October", "November", "December" };
-        const std::string_view third = date.Day <= 10 ? "early " : date.Day <= 20 ? "mid-" : "late ";
+        const std::string_view third = date.Day <= 10 ? "early " : date.Day <= 20 ? "mid-"
+                                                                                  : "late ";
         return std::format("It usually opens in {}{}.", third, kMonths[date.Month - 1]);
     }
 
