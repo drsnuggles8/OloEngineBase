@@ -1,5 +1,5 @@
 Scene: ClothWindTest
-Version: 2
+Version: 3
 WindSettings:
   Enabled: true
   Direction: [1, 0, 0.2]

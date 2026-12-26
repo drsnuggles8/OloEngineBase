@@ -32,7 +32,8 @@ layout(std140, binding = 53) uniform CloudscapeData {
     vec4 u_CloudMisc;       // x = temporal blend, y = frame index, z = shadow strength, w = enabled
     vec4 u_CloudSunDir;     // xyz = toward the active directional body (sun/moon), w = night blend
     vec4 u_CloudSunColor;   // rgb = directional colour * intensity, w = ground fade [0,1] (#2151)
-    vec4 u_CloudAmbient;    // rgb = ambient (sky) colour estimate, w = unused
+    vec4 u_CloudAmbient;    // rgb = ambient (sky) colour estimate, w = a closed cover at the horizon over overhead
+    vec4 u_CloudCover;      // rgb = what a closed cover sends down, overhead; w = how closed it is [0,1]
 };
 
 // sigma_t per unit density — the one extinction scale every consumer of the

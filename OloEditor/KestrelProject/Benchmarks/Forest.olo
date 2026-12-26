@@ -1,5 +1,5 @@
 Scene: Mountain
-Version: 2
+Version: 3
 Entities:
   - Entity: 173300000000001
     TagComponent:
@@ -18,6 +18,9 @@ Entities:
       ShadowNormalBias: 0.1
       CascadeSplitLambda: 0.8
     ProceduralSkyComponent:
+      SunStrength: 2.8
+      GroundBrightness: 0.6
+      AltitudeMetres: 800
       EnableSkybox: true
       EnableIBL: true
       CubemapResolution: 128

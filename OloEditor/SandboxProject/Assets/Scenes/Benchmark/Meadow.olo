@@ -1,5 +1,5 @@
 Scene: Meadow.olo
-Version: 2
+Version: 3
 # ─────────────────────────────────────────────────────────────────────────────
 # MEADOW vegetation fixture (issue #1239).
 #
@@ -136,7 +136,7 @@ Entities:
     ProceduralSkyComponent:
       SunDirection: [0.62, 0.42, 0.66]
       Turbidity: 2.4
-      Exposure: 0.1
+      SunStrength: 9.8
       SunIntensity: 1
       SunDiskSize: 1
       ShowSunDisk: true
