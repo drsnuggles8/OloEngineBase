@@ -283,6 +283,7 @@ namespace OloEngine::FoliagePlacement
             SplatSource m_RuntimeExclusion; // what was built, on the exclusion's channel
             const ForestMask* m_Forest = nullptr;
             ForestGround m_Ground;
+            const ForestBroadField* m_Broad = nullptr;
             std::span<const ForestCorridor> m_Clearings;
             bool m_KeepCleared = false;
         };
@@ -479,6 +480,7 @@ namespace OloEngine::FoliagePlacement
                              .Resolution = masks.GroundResolution,
                              .Origin = masks.Origin,
                              .Size = { worldSizeX, worldSizeZ, heightScale } };
+        sources.m_Broad = masks.Broad.IsEmpty() ? nullptr : &masks.Broad;
         sources.m_Clearings = { masks.Clearings.GetData(), static_cast<sizet>(masks.Clearings.Num()) };
         sources.m_KeepCleared = keepCleared;
 
@@ -588,7 +590,7 @@ namespace OloEngine::FoliagePlacement
                 // where the habitat runs out.
                 if (followsTerrain)
                 {
-                    suitability = sources.m_Forest->At(root, sources.m_Ground).Share(suitability);
+                    suitability = (sources.m_Broad ? sources.m_Forest->At(root, *sources.m_Broad) : sources.m_Forest->At(root, sources.m_Ground)).Share(suitability);
                     if (suitability <= 0.0f)
                         return;
                 }

@@ -897,6 +897,10 @@ namespace OloEngine
                                 const f32 dist = glm::length(delta);
                                 if (dist > reach)
                                     continue;
+                                // Not even its longest lobe covers more than what is there: in a
+                                // closed forest that is most texels, and the outline is the dear part.
+                                if ((1.0f - glm::smoothstep(kCrownSmoothStart, 1.0f, dist / (radius * (kCrownMaxStarFactor + 0.001f)))) * 255.0f <= pixel[3])
+                                    continue;
                                 const f32 angle = std::atan2(delta.y, delta.x) - yaw;
                                 // Scalloped 5-lobe conifer whorl outline rather than a flat polka dot.
                                 const f32 star = 1.0f + kCrownLobe5Amp * std::cos(5.0f * angle) +
@@ -988,6 +992,7 @@ namespace OloEngine
                                        .Resolution = resolution,
                                        .Origin = origin,
                                        .Size = dimensions };
+            const ForestBroadField broad = ForestBroadField::Sample(mask, ground, 257u);
             // The habitat image has no overlapping crowns to blend. Keep
             // layer order within a pixel, and fill independent rows together.
             ParallelFor("ForestHabitatRows", static_cast<i32>(size), 16, [&](i32 row)
@@ -1024,7 +1029,7 @@ namespace OloEngine
                             for (i32 i = 0; i < standCount; ++i)
                             {
                                 const glm::vec2 inTexel = standCount == 1 ? glm::vec2(0.0f) : glm::vec2(i & 1, i >> 1) * 0.5f - 0.25f;
-                                stands[static_cast<sizet>(i)] = mask.At(point + inTexel * glm::vec2(dimensions) / static_cast<f32>(size), ground);
+                                stands[static_cast<sizet>(i)] = broad.IsEmpty() ? mask.At(point) : mask.At(point + inTexel * glm::vec2(dimensions) / static_cast<f32>(size), broad);
                             }
                         }
                         f32 share = 0.0f;
@@ -1241,7 +1246,14 @@ namespace OloEngine
             if (!ShowsCrowns(square))
                 return BakeHabitat(size, *ground, glm::vec2(tile->WorldOrigin.x, tile->WorldOrigin.z), m_Dimensions, m_Layers, colors,
                                    m_Mask, m_Terrain.GetForestClearings());
-            const auto masks = MasksOf(square, *ground);
+            auto masks = MasksOf(square, *ground);
+            // A post every 20 m on a 10 km tile. The field takes the slope over 60 m to each side.
+            masks.Broad = ForestBroadField::Sample(m_Mask,
+                                                   { .Heights = { masks.Ground.GetData(), static_cast<sizet>(masks.Ground.Num()) },
+                                                     .Resolution = masks.GroundResolution,
+                                                     .Origin = masks.Origin,
+                                                     .Size = m_Dimensions },
+                                                   513u);
             // The map shows no rock and no grass, so do not place them.
             TArray<FoliageLayer> forest = m_Layers;
             for (auto& layer : forest)

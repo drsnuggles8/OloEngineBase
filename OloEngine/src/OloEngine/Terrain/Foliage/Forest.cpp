@@ -2,6 +2,7 @@
 #include "Forest.h"
 
 #include "OloEngine/Math/Math.h"
+#include "OloEngine/Task/ParallelFor.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/TerrainHeightSampling.h"
 
@@ -26,7 +27,10 @@ namespace OloEngine
         constexpr f32 kRibReach = 70.0f;   // metres to each side, across it
         constexpr f32 kRibHeight = 7.0f;   // a rib this high counts whole
 
-        f32 TerrainField(glm::vec2 point, f32 patch, u32 seed, const ForestGround& ground)
+        constexpr f32 kRagged = 0.22f;
+
+        // Without the ragged edge.
+        f32 BroadField(glm::vec2 point, f32 patch, u32 seed, const ForestGround& ground)
         {
             const glm::vec2 slope{ ground.SlopeAlong(point, { 1.0f, 0.0f }, kSlopeReach),
                                    ground.SlopeAlong(point, { 0.0f, 1.0f }, kSlopeReach) };
@@ -46,14 +50,17 @@ namespace OloEngine
                 field += kTaps[static_cast<sizet>(tap)] / 4.4f * FoliagePlacement::ClumpField(at.x, at.y, patch, seed);
             }
 
-            // A ragged edge: groups of trees down to a few metres.
-            const f32 coarse = FoliagePlacement::ClumpField(point.x, point.y, patch / 5.3f, seed ^ 0x3C6EF372u);
-            const f32 fine = FoliagePlacement::ClumpField(point.x, point.y, patch / 28.0f, seed ^ 0x1B873593u);
-            field += 0.22f * (0.65f * coarse + 0.35f * fine - 0.5f);
-
             // Snow slides down the gullies and leaves the ribs their trees.
             const f32 rib = ground.RiseAcross(point, { -fall.y, fall.x }, kRibReach);
             return field + 0.10f * steep * std::clamp(rib / kRibHeight, -1.0f, 1.0f);
+        }
+
+        // A ragged edge: groups of trees down to a few metres. Within half of kRagged to both sides.
+        f32 RaggedEdge(glm::vec2 point, f32 patch, u32 seed)
+        {
+            const f32 coarse = FoliagePlacement::ClumpField(point.x, point.y, patch / 5.3f, seed ^ 0x3C6EF372u);
+            const f32 fine = FoliagePlacement::ClumpField(point.x, point.y, patch / 28.0f, seed ^ 0x1B873593u);
+            return kRagged * (0.65f * coarse + 0.35f * fine - 0.5f);
         }
     } // namespace
 
@@ -117,13 +124,30 @@ namespace OloEngine
         ForestStand stand{ .FollowsTerrain = FollowsTerrain };
         if (FollowsTerrain)
         {
-            stand.Field = TerrainField(point, PatchMetres, Seed, ground);
+            stand.Field = BroadField(point, PatchMetres, Seed, ground) + RaggedEdge(point, PatchMetres, Seed);
         }
         else if (PatchMetres > 0.0f)
         {
             const f32 noise = FoliagePlacement::ClumpField(point.x, point.y, PatchMetres, Seed);
             stand.Field = glm::smoothstep(0.26f, 0.54f, noise);
         }
+        ApplyOpenings(point, stand);
+        return stand;
+    }
+
+    ForestStand ForestMask::At(glm::vec2 point, const ForestBroadField& broad) const
+    {
+        if (broad.IsEmpty())
+            return At(point);
+        ForestStand stand{ .Field = broad.At(point), .FollowsTerrain = true };
+        if (stand.Field > kOpenField - 0.5f * kRagged && stand.Field < kClosedField + kHabitatShift + 0.5f * kRagged)
+            stand.Field += RaggedEdge(point, PatchMetres, Seed);
+        ApplyOpenings(point, stand);
+        return stand;
+    }
+
+    void ForestMask::ApplyOpenings(glm::vec2 point, ForestStand& stand) const
+    {
         for (const auto& brush : Openings)
         {
             f32 distance = glm::distance(point, glm::vec2(brush));
@@ -133,7 +157,30 @@ namespace OloEngine
             // The round patches thin as one number; a group is cut, not thinned.
             (FollowsTerrain ? stand.Open : stand.Field) *= glm::smoothstep(brush.z * 0.8f, brush.z, distance);
         }
-        return stand;
+    }
+
+    ForestBroadField ForestBroadField::Sample(const ForestMask& mask, const ForestGround& ground, u32 posts)
+    {
+        ForestBroadField out;
+        if (!mask.FollowsTerrain || posts < 2u)
+            return out;
+        out.Posts = posts;
+        out.Origin = ground.Origin;
+        out.Size = glm::vec2(ground.Size);
+        out.Values.SetNumUninitialized(static_cast<i32>(posts * posts));
+        const glm::vec2 step = out.Size / static_cast<f32>(posts - 1u);
+        ParallelFor("ForestBroadField", static_cast<i32>(posts), 8, [&](i32 z)
+                    {
+            for (u32 x = 0; x < posts; ++x)
+                out.Values[z * static_cast<i32>(posts) + static_cast<i32>(x)] =
+                    BroadField(out.Origin + glm::vec2(x, z) * step, mask.PatchMetres, mask.Seed, ground); });
+        return out;
+    }
+
+    f32 ForestBroadField::At(glm::vec2 point) const
+    {
+        const glm::vec2 uv = (point - Origin) / glm::max(Size, glm::vec2(1.0e-3f));
+        return SampleTerrainHeight({ Values.GetData(), static_cast<sizet>(Values.Num()) }, Posts, uv.x, uv.y);
     }
 
     f32 ForestMask::Weight(glm::vec2 point, const ForestGround& ground) const
