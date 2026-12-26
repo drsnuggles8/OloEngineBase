@@ -75,7 +75,8 @@ namespace Kestrel
             Working,
             Closed,
             Locked,
-            Deep
+            Deep,
+            Count
         };
 
         // Whether a run has the snow it needs (KestrelRunSnow.h). A run is measured
@@ -84,7 +85,8 @@ namespace Kestrel
         {
             Unmeasured,
             Open,
-            Thin
+            Thin,
+            Count
         };
 
         // One order/report per construction object. A replacement has a new

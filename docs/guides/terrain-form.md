@@ -122,7 +122,7 @@ shine from 0 to 1, and `include/WetShine.glsl` holds the values:
   asphalt soaks like turf. Lay a road as a mesh.
 - On the deferred path the shine travels in the G-Buffer's flags lane, so the lighting pass, SSGI and the ray tiers see the same one.
 - Tests: `WetSurfaceTest.*` on the function, `AllPaths/WetGroundEvidence.*` on turf, asphalt and snow. KESTREL's rain:
-  `KestrelMountainInGame.*` with `OLO_KESTREL_MOUNTAIN_SHOTS=5_FirstView_Noon_Rain,10_Road_Noon_Rain,11_Roof_Noon_Rain`.
+  `KestrelMountainInGame.*` with `OLO_KESTREL_MOUNTAIN_SHOTS=5_FirstView_Noon_Rain,12_Road_Noon_Rain,13_Roof_Noon_Rain`.
 
 ## Haze over kilometres
 

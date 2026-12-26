@@ -13,8 +13,8 @@
 // The horizon's heights and mesh are the same in both: for those, compare with a build from before #2173.
 // The eyes are those of tools/kestrel-terrain/preview_form.py.
 // OLO_KESTREL_MOUNTAIN_DAY=70 shows it in January. OLO_KESTREL_MOUNTAIN_SHOTS=9_6km_Noon_Rain,9_6km_Noon_Snowfall
-// takes these pictures alone. OLO_KESTREL_MOUNTAIN_PATH=Forward, ForwardPlus or Deferred draws them on another
-// render path than the project's.
+// takes these pictures alone. OLO_KESTREL_MOUNTAIN_SCENE=<file> takes them of a changed copy of KestrelStart.olo.
+// OLO_KESTREL_MOUNTAIN_PATH=Forward, ForwardPlus or Deferred draws them on another render path than the project's.
 // The day of rain also shows what is sealed (#2266): an asphalt road, a car park and a roof.
 // Run in its own process with OLO_KESTREL_MOUNTAIN=vulkan or gl. Writes PNGs into git-ignored
 // OloEditor/assets/tests/visual/mountain/.
@@ -70,6 +70,7 @@ namespace Kestrel::Tests
             const char* Name;
             glm::vec3 Eye;
             glm::vec3 Target;
+            bool EyeFromTarget = false; // Eye is the way from the target, which stands on the ground
         };
         constexpr f32 kClearance = 12.0f; // an eye below this over the ground is lifted to it
         const View kViews[] = {
@@ -88,11 +89,12 @@ namespace Kestrel::Tests
             { "9_6km", { 3545.0f, 5658.0f, 637.0f }, { 3545.0f, 743.0f, -2805.0f } },
         };
 
-        // On the valley floor, out of every other view. Heights are over the ground.
+        // takes these pictures alone. OLO_KESTREL_MOUNTAIN_SCENE=<file> takes them of a changed copy of KestrelStart.olo.
+        // On the valley floor, out of every other view, on the day of rain.
         constexpr glm::vec2 kRoad{ 363.0f, -1774.0f };
         const View kSealedViews[] = {
-            { "10_Road", { kRoad.x - 3.0f, 7.0f, kRoad.y - 34.0f }, { kRoad.x, 0.0f, kRoad.y } },
-            { "11_Roof", { kRoad.x - 2.0f, 12.0f, kRoad.y - 6.0f }, { kRoad.x + 15.0f, 3.0f, kRoad.y + 12.0f } },
+            { "12_Road", { -3.0f, 7.0f, -34.0f }, { kRoad.x, 0.0f, kRoad.y }, true },
+            { "13_Roof", { -17.0f, 14.0f, -18.0f }, { kRoad.x + 15.0f, 0.0f, kRoad.y + 12.0f }, true },
         };
 
         // A level strip of asphalt with a ticket office and the car park beside it.
@@ -123,7 +125,7 @@ namespace Kestrel::Tests
             const char* Name;
             u64 Time;
         };
-        constexpr Hour kHours[] = { { "Morning", 9 * kHour }, { "Noon", 12 * kHour }, { "Evening", 16 * kHour } };
+        constexpr Hour kHours[] = { { "Morning", 9 * kHour }, { "HalfPastTen", 10 * kHour + kHour / 2 }, { "Noon", 12 * kHour }, { "Evening", 16 * kHour } };
 
         void DropForm(TerrainComponent& terrain)
         {
@@ -149,7 +151,8 @@ namespace Kestrel::Tests
 
             auto scene = Scene::Create();
             scene->SetRenderingEnabled(false);
-            ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+            const auto start = ProjectDirectory() / "Assets/Scenes/KestrelStart.olo";
+            ASSERT_TRUE(SceneSerializer(scene).Deserialize(Env::Get("OLO_KESTREL_MOUNTAIN_SCENE").value_or(start.string())));
             // The HUD's scripts do not run here, so its canvases would only show placeholders.
             TArray<Entity> canvases;
             for (const auto entity : scene->GetAllEntitiesWith<UICanvasComponent>())
@@ -179,7 +182,12 @@ namespace Kestrel::Tests
             const auto nameOf = [](const View& view, const Hour& hour, std::string_view stage)
             { return std::string(view.Name) + "_" + hour.Name + "_" + std::string(stage); };
             const auto isWanted = [&](const View& view, const Hour& hour, std::string_view stage)
-            { return shots.empty() || shots.contains(nameOf(view, hour, stage)); };
+            {
+                const bool onlyByName = std::string_view(hour.Name) == "HalfPastTen" ||
+                                        std::ranges::any_of(kNamedViews, [&view](const View& named)
+                                                            { return std::string_view(named.Name) == view.Name; });
+                return (shots.empty() && !onlyByName) || shots.contains(nameOf(view, hour, stage));
+            };
             // Time passes undrawn: these steps are outside a device frame, where Vulkan drops every upload and
             // dispatch. The trees near the camera and half of the snow map were missing for it.
             const auto advance = [&scene](u64 to)
@@ -253,7 +261,7 @@ namespace Kestrel::Tests
                     const auto isWantedNow = [&](const View& view)
                     { return std::ranges::any_of(days[later], [&](std::string_view stage)
                                                  { return isWanted(view, hour, stage); }); };
-                    if (std::ranges::none_of(kViews, isWantedNow) && std::ranges::none_of(kGameViews, isWantedNow) &&
+                    if (std::ranges::none_of(kViews, isWantedNow) && std::ranges::none_of(kGameViews, isWantedNow) && std::ranges::none_of(kNamedViews, isWantedNow) &&
                         !(rain && std::ranges::any_of(kSealedViews, isWantedNow)))
                         continue;
                     const u64 time = (day + later) * kDay + hour.Time;
@@ -269,6 +277,7 @@ namespace Kestrel::Tests
                     {
                         Renderer3D::GetRendererSettings().MountainShade = stage == "NoShade" ? MountainShadeQuality::Off : shade;
                         std::vector<View> views(std::begin(kViews), std::end(kViews));
+                        views.insert(views.end(), std::begin(kNamedViews), std::end(kNamedViews));
                         if (stage != "NoShade" && stage != "Bare" && stage != "NoForm")
                             views.insert(views.end(), std::begin(kGameViews), std::end(kGameViews));
                         if (rain)
@@ -278,15 +287,13 @@ namespace Kestrel::Tests
                             if (!isWanted(view, hour, stage))
                                 continue;
                             missing.erase(nameOf(view, hour, stage));
-                            glm::vec3 eye = view.Eye;
+                            glm::vec3 target = view.Target;
+                            if (const auto aim = C::GroundHeight(*scene, glm::vec2(target.x, target.z)); aim && target.y < 1.0f)
+                                target.y = *aim;
+                            glm::vec3 eye = view.EyeFromTarget ? target + view.Eye : view.Eye;
                             const auto floor = C::GroundHeight(*scene, glm::vec2(eye.x, eye.z));
                             ASSERT_TRUE(floor) << view.Name;
-                            const bool sealed = std::ranges::any_of(kSealedViews, [&](const View& other)
-                                                                    { return std::string_view(other.Name) == view.Name; });
-                            eye.y = sealed ? *floor + eye.y : std::max(eye.y, *floor + kClearance);
-                            glm::vec3 target = view.Target;
-                            if (const auto aim = C::GroundHeight(*scene, glm::vec2(target.x, target.z)); aim && (sealed || target.y < 1.0f))
-                                target.y = *aim + (sealed ? target.y : 0.0f);
+                            eye.y = std::max(eye.y, *floor + kClearance);
                             for (int i = 0; i < kWarmupFrames; ++i)
                             {
                                 ASSERT_NO_FATAL_FAILURE(device.Frame([&]()

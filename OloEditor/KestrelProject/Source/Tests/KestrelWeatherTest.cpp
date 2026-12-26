@@ -964,7 +964,7 @@ namespace Kestrel::Tests
             const auto& fog = each->GetFogSettings();
             EXPECT_EQ(fog.Mode, FogMode::Linear);
             EXPECT_GT(fog.Start, 60'000.0f) << "haze by distance alone hides the valley from high above";
-            EXPECT_NEAR(fog.AirShare, 0.55f, 1e-6f);
+            EXPECT_NEAR(fog.AirShare, 0.35f, 1e-6f);
             EXPECT_NEAR(fog.HeightOffset, 700.0f, 1e-3f);
             // Half of what they first had (owner, 2026-12-25).
             EXPECT_NEAR(weatherOf(each).m_PresetOvercast.FogDensity, 0.000035f, 1e-9f);

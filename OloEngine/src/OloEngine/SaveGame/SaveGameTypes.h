@@ -89,7 +89,8 @@ namespace OloEngine
     // v67 (#2166): FoliageLayer::FaceDownhill and FollowsForest.
     // v68 (#2193): the quest journal's item counts, stats, player class and
     //     faction, LocalizedTextComponent and AudioSoundGraphComponent.
-    // v71 (#2190; 70 is the forest, #2304): the sky computed from the air: ProceduralSkyComponent's sun
+    // v70 (#2092, #2093): FoliageLayer middle mesh, tree kinds, forest edge width and least height on the screen.
+    // v71 (#2190): the sky computed from the air: ProceduralSkyComponent's sun
     //      strength, ground and altitude instead of an exposure, no
     //      TimeOfDayComponent::m_SkyExposureDay, WeatherPreset::Haze; and the
     //      weather director's blend, so a transition goes on where it was.

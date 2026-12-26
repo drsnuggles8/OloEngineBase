@@ -30,7 +30,7 @@ namespace Kestrel.UI
         private int[] m_Units, m_Wet;
         private long[] m_Cost;
         private uint[] m_Cover;
-        private int[] m_Snow, m_OpensAt, m_OpensIn;
+        private int[] m_Snow, m_OpensAt;
         private int m_Count;
         public ulong Version { get; private set; }
 
@@ -51,12 +51,11 @@ namespace Kestrel.UI
             m_Count = Math.Min(m_Count, GameState.ReadColumn(View, "Cover", ref m_Cover));
             m_Count = Math.Min(m_Count, GameState.ReadColumn(View, "SnowMm", ref m_Snow));
             m_Count = Math.Min(m_Count, GameState.ReadColumn(View, "OpensAtMm", ref m_OpensAt));
-            m_Count = Math.Min(m_Count, GameState.ReadColumn(View, "OpensInDays", ref m_OpensIn));
             return true;
         }
 
-        /// <summary>Whether the player has opened a piste, and whether guests can ski on one of those: it has the snow it
-        /// needs and is not closed for now, as Snow::AnyOpenRun has it.</summary>
+        /// <summary>Whether the player has opened a piste, and whether one of those has the snow it
+        /// needs and is not closed for now, as Snow::AnyOpenRun has it. The patrol can still hold it.</summary>
         public (bool Opened, bool Snow) Runs(System.Collections.Generic.IReadOnlyList<IBuildingView> rows)
         {
             bool opened = false, snow = false;
@@ -66,17 +65,22 @@ namespace Kestrel.UI
                 if (row < 0 || (Service)m_Kind[row] != Service.Piste)
                     continue;
                 opened = true;
-                snow |= (Cover)m_Cover[row] == Cover.Open && rows[i].Closures == BuildingClosures.None;
+                snow |= HasOpenRun(rows[i]);
             }
             return (opened, snow);
         }
 
-        /// <summary>What a run the snow keeps closed is short of; null for one that is open or not measured yet.</summary>
-        internal SnowNeed? Need(ulong id)
-        {
-            int i = Row(id);
-            return i >= 0 && (Service)m_Kind[i] == Service.Piste && (Cover)m_Cover[i] == Cover.Thin ? new SnowNeed(m_Snow[i], m_OpensAt[i], m_OpensIn[i]) : (SnowNeed?)null;
-        }
+        /// <summary>Whether this is a piste the player has opened, with the snow it needs and not closed for now.</summary>
+        public bool HasOpenRun(IBuildingView row) =>
+            row.Lifecycle == BuildingLifecycle.Open && row.Closures == BuildingClosures.None &&
+            Row(row.Id) is var i && i >= 0 && (Service)m_Kind[i] == Service.Piste && (Cover)m_Cover[i] == Cover.Open;
+
+        /// <summary>Whether the player has opened this piste and the snow keeps it shut.</summary>
+        public bool IsClosedForSnow(IBuildingView row) =>
+            Row(row.Id) is var i && i >= 0 && (Service)m_Kind[i] == Service.Piste && IsClosedForSnow(row.Lifecycle, row.Closures, m_Cover[i]);
+
+        private static bool IsClosedForSnow(BuildingLifecycle? lifecycle, BuildingClosures closures, uint cover) =>
+            lifecycle == BuildingLifecycle.Open && closures == BuildingClosures.None && (Cover)cover == Cover.Thin;
 
         private int Row(ulong id) => m_Count == 0 ? -1 : Array.BinarySearch(m_Ids, 0, m_Count, id);
         private Service Kind(ulong id)
@@ -102,43 +106,28 @@ namespace Kestrel.UI
         public CommandReceipt Cycle(ulong id) => GameCommands.Submit("Kestrel.SetGrooming",
             new GroomingCommand { Id = id, Priority = (m_Order[Row(id)] + 1) % 3, Reserved = 0 });
 
-        private static string Result(Outcome outcome) => outcome switch
-        {
-            Outcome.Packed => "Packed",
-            Outcome.Natural => "Left natural",
-            Outcome.Steep => "Steep cells skipped",
-            Outcome.NoShift => "Shift exhausted",
-            Outcome.NoSnow => "No dry snow to pack",
-            Outcome.NoFunds => "Payment refused",
-            Outcome.Warm => "Too warm or humid",
-            Outcome.NoRun => "No open piste in reach",
-            Outcome.NoCoverage => "No open reservoir in reach",
-            Outcome.Dry => "Not enough stored water",
-            Outcome.Producing => "Making snow",
-            Outcome.Stocked => "Collecting runoff",
-            Outcome.Working => "Crew dispatched",
-            Outcome.Closed => "Out of service",
-            Outcome.Locked => "Research needed",
-            Outcome.Deep => "Base deep enough",
-            _ => "Awaiting shift"
-        };
-
-        // A run's panel says how deep the snow is at the thinnest place. A run the
-        // player opened but the snow closed says so first, then what it needs and when
-        // the usual weather brings that. Four lines fit.
+        // A run's panel says how deep the snow is at the thinnest place. A run the player opened but
+        // the snow closed says so first; what it needs and when the usual weather brings that is in the
+        // summary already, in the module's words (Snow::DescribeCover, DescribeOpening).
         internal static InfoPanelContent WithSnow(InfoPanelContent panel, BuildingLifecycle? lifecycle, BuildingClosures closures,
-                                                  uint cover, int millimetres, int opensAt, int opensIn)
+                                                  uint cover, int millimetres, int opensAt)
         {
-            bool thin = (Cover)cover == Cover.Thin;
-            var need = new SnowNeed(millimetres, opensAt, opensIn);
-            string depth = (Cover)cover == Cover.Unmeasured ? "Snow not measured yet" :
-                thin ? need.Depth :
+            var state = (Cover)cover;
+            bool open = lifecycle == BuildingLifecycle.Open && closures == BuildingClosures.None;
+            if (open && state == Cover.Unmeasured)
+                return panel;
+            if (IsClosedForSnow(lifecycle, closures, cover))
+            {
+                var badge = new StatusBadge("=", InfoPanel.ClosedForNow + ": not enough snow", BadgeTone.Caution);
+                int first = panel.Summary.IndexOf('\n');
+                string summary = first < 0 ? badge.Label : badge.Label + panel.Summary.Substring(first);
+                return new InfoPanelContent(panel.Title, panel.Subtitle, badge, summary, panel.Detail);
+            }
+            string depth = state == Cover.Unmeasured ? "Snow not measured yet" :
+                state == Cover.Thin ? $"{millimetres / 10} of {opensAt / 10} cm of packed snow at the thinnest place" :
                 $"{millimetres / 10} cm of packed snow at the thinnest place";
-            if (!thin || lifecycle != BuildingLifecycle.Open || closures != BuildingClosures.None)
-                return new InfoPanelContent(panel.Title, panel.Subtitle, panel.Badge, $"{panel.Summary}\n{depth}", panel.Detail);
-            var badge = new StatusBadge("=", "Closed for now: not enough snow", BadgeTone.Caution);
-            string action = panel.Summary.Substring(panel.Summary.LastIndexOf('\n') + 1);
-            return new InfoPanelContent(panel.Title, panel.Subtitle, badge, $"{badge.Label}\n{depth}\n{need.Usually}\n{action}", panel.Detail);
+            // Before the last line, the shortcuts.
+            return new InfoPanelContent(panel.Title, panel.Subtitle, panel.Badge, panel.Summary.Insert(panel.Summary.LastIndexOf('\n') + 1, depth + "\n"), panel.Detail);
         }
 
         public InfoPanelContent Describe(IBuildingView row, InfoPanelContent original)
@@ -148,13 +137,13 @@ namespace Kestrel.UI
                 return original;
             var kind = (Service)m_Kind[i];
             var outcome = (Outcome)m_Result[i];
-            string result = Result(outcome);
+            string result = ProblemList.Describe(ProblemText.Snow, (uint)outcome);
             string cost = KestrelMoney.FormatMoney(m_Cost[i]);
             if (kind == Service.Piste)
             {
                 string last = $"Last night   {result}\n{m_Units[i]} cells   {cost}";
                 var panel = new InfoPanelContent(row.Name, original.Subtitle, original.Badge, original.Summary, $"{last}\n{original.Detail}");
-                return WithSnow(panel, row.Lifecycle, row.Closures, m_Cover[i], m_Snow[i], m_OpensAt[i], m_OpensIn[i]);
+                return WithSnow(panel, row.Lifecycle, row.Closures, m_Cover[i], m_Snow[i], m_OpensAt[i]);
             }
 
             InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out _, out _, out long testCost);

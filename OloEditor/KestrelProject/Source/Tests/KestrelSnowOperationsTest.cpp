@@ -3,6 +3,7 @@
 
 #include "KestrelConstructionTestSupport.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
@@ -19,10 +20,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -137,6 +140,50 @@ namespace Kestrel::Tests
 
     using KestrelSnowOperations = KestrelSceneTest;
 
+    // The pistes and their row of the list name snow guns from the day they are researched (#2177).
+    TEST_F(KestrelSnowOperations, SnowGunsAreAdviceOnceTheyAreResearched)
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        StartMountain(*scene, 1963);
+        CoverWithSnow(*scene, 140);
+        Trail(*scene, 1, 60);
+        Trail(*scene, 2, 100);
+        const auto said = [&]
+        {
+            // Two pistes with their own dates: the row says it for both.
+            auto& runs = Snow::Find(*scene)->Operations;
+            EXPECT_EQ(runs.Num(), 2);
+            runs[1].OpensInDays = runs[0].OpensInDays + 30;
+            std::vector<std::string> helps;
+            for (const u64 run : { 1u, 2u })
+                for (const auto& problem : Problems::About(*scene, run))
+                    if (problem.Cause == Problems::Cause::NoSnow)
+                    {
+                        EXPECT_EQ(problem.Helps.IsEmpty(), !Snow::HasGunResearch(*scene)) << "waiting is no help";
+                        EXPECT_NE(problem.Helps.IsEmpty(), problem.Outlook.IsEmpty());
+                        helps.push_back(problem.Helps.ToStdString() + problem.Outlook.ToStdString());
+                    }
+            for (const auto& problem : Problems::Collect(*scene))
+                if (problem.Cause == Problems::Cause::NoSnow)
+                {
+                    EXPECT_EQ(problem.Helps.IsEmpty(), !Snow::HasGunResearch(*scene)) << "waiting is no help";
+                    EXPECT_NE(problem.Helps.IsEmpty(), problem.Outlook.IsEmpty());
+                    helps.push_back(problem.Helps.ToStdString() + problem.Outlook.ToStdString());
+                }
+            EXPECT_EQ(helps.size(), 3u);
+            return helps;
+        };
+        EXPECT_FALSE(Snow::HasGunResearch(*scene));
+        for (const auto& helps : said())
+            EXPECT_FALSE(helps.contains("guns")) << helps;
+        ResearchNode(*scene, "kestrel.tech.roller_packing");
+        ResearchNode(*scene, "kestrel.tech.snow_guns");
+        EXPECT_TRUE(Snow::HasGunResearch(*scene));
+        for (const auto& helps : said())
+            EXPECT_TRUE(helps.contains("guns")) << helps;
+    }
+
     TEST(KestrelSnowGun, OutputFollowsWetBulbNotDryBulb)
     {
         Climate::Conditions air;
@@ -198,6 +245,19 @@ namespace Kestrel::Tests
         EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::NoShift);
         EXPECT_EQ(field.Operations[1].Units, 16);
         EXPECT_EQ(field.Operations[2].Result, Snow::Outcome::Natural);
+        // The piste and the list say what the shift did not do, and nothing about an order kept (#2177).
+        // These have too little snow to be open (#2169), which would be all they say.
+        for (auto& run : field.Operations)
+            run.Cover = Snow::RunCover::Open;
+        const auto told = [&](u64 piste)
+        {
+            const auto about = Problems::About(scene, piste);
+            const auto found = std::ranges::find(about, Problems::Cause::NotGroomed, &Problems::Problem::Cause);
+            return found != about.end() ? std::string(found->Why.ToView()) : std::string();
+        };
+        EXPECT_EQ(told(1), Snow::Describe(Snow::Outcome::NoShift));
+        EXPECT_EQ(told(2), Snow::Describe(Snow::Outcome::NoShift)) << "the crew spent all of its shift here, and more was left";
+        EXPECT_EQ(told(3), "");
         EXPECT_EQ(QualityAt(scene, Address(scene, 60, 30)), Snow::Quality::Packed);
         EXPECT_EQ(QualityAt(scene, Address(scene, 30, 30)), Snow::Quality::Crud);
         EXPECT_EQ(QualityAt(scene, Address(scene, 90, 30)), Snow::Quality::Crud);
@@ -595,9 +655,11 @@ namespace Kestrel::Tests
         const auto reads = [&](u32 opened, u32 snow)
         {
             ScriptClass checks("Kestrel.UI", "HudSeamChecks");
-            auto* method = checks.GetMethod("CheckRuns", 2);
+            auto* method = checks.GetMethod("CheckRuns", 3);
             ASSERT_NE(method, nullptr);
-            void* parameters[] = { &opened, &snow };
+            // No patrol and no network here: a run with snow is open.
+            u32 best = snow != 0 ? 2u : 0u;
+            void* parameters[] = { &opened, &snow, &best };
             bool threw = false;
             (void)checks.InvokeMethod(nullptr, method, parameters, &threw);
             EXPECT_FALSE(threw) << "opened " << opened << ", snow " << snow;

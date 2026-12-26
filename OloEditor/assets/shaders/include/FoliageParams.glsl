@@ -1,6 +1,6 @@
 #ifndef OLO_FOLIAGE_PARAMS_GLSL
 #define OLO_FOLIAGE_PARAMS_GLSL
-// ShaderBindingLayout::FoliageUBO, 1392 bytes. One declaration for every stage,
+// ShaderBindingLayout::FoliageUBO, 1408 bytes. One declaration for every stage,
 // including depth and impostors, prevents cross-stage block-link mismatches.
 layout(std140, binding = 12) uniform FoliageParams
 {
@@ -18,8 +18,8 @@ layout(std140, binding = 12) uniform FoliageParams
     // OLO_FOLIAGE_DITHER_FRAME (include/FoliageInstanceGeometry.glsl).
     float u_FoliageDitherFrame;
     vec4 u_ImpostorParams0;
-    vec4 u_ImpostorParams1;
-    vec4 u_MeshParams;
+    vec4 u_ImpostorParams1; // on (2 = with the far level, #2093), radius, parallax, prepass
+    vec4 u_MeshParams;  // level (0 picture, 1 near mesh, 2 middle mesh), mesh band start and end, card normal lane (impostor: half width of the plant in the card, #2093)
     vec4 u_MeshViewPos; // xyz = the main view, w = the layer's own FadeStart (issue #2204)
     vec4 u_LeafSurface;
     vec4 u_LeafTransmit;
@@ -40,7 +40,8 @@ layout(std140, binding = 12) uniform FoliageParams
     //   x = active influence count, y = this layer's response scale (0 = the
     //   layer does not react at all), z = the summed-push ceiling in world
     //   units — the same number FoliageInteractionMaximumDisplacement pads the
-    //   instance AABB by, which is what makes a bent plant uncullable.
+    //   instance AABB by, which is what makes a bent plant uncullable,
+    //   w = how far away a plant one metre tall is still drawn (#2093, foliageScreenSizeAlpha), 0 = no limit.
     vec4 u_InteractionParams;
     // OLO_FOLIAGE_INTERACTION_SLOTS influences, four vec4 each, laid out
     // exactly as FoliageInteractionSlot: Center/radius, Push/falloff,
@@ -54,5 +55,7 @@ layout(std140, binding = 12) uniform FoliageParams
     vec4 u_FoliageSnowTree;
     // xyz = the impostor's middle in the mesh's unit-height space, w = 1 on stone.
     vec4 u_ImpostorAnchor;
+    // The near-to-middle hand-over (#2093): x = start, y = end, 0 = no middle mesh.
+    vec4 u_MiddleBand;
 };
 #endif

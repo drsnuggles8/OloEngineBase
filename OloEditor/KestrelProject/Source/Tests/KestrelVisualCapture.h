@@ -254,4 +254,20 @@ namespace Kestrel::Tests
         entity.AddComponent<OloEngine::MeshComponent>(model);
         (void)OloEngine::ModelImporter::EnsureAutoLODGroup(entity);
     }
+
+    // Where a place on the mountain is in the picture, from the rays the picture is drawn with.
+    inline std::optional<glm::vec2> PixelOf(const OloEngine::Scene& scene, const glm::vec3& absolute)
+    {
+        glm::vec3 eye{ 0.0f }, other{ 0.0f }, ahead{ 0.0f }, right{ 0.0f }, up{ 0.0f };
+        if (!scene.RenderedCameraScreenToWorldRay({ 0.5f, 0.5f }, eye, ahead) || !scene.RenderedCameraScreenToWorldRay({ 1.0f, 0.5f }, other, right) ||
+            !scene.RenderedCameraScreenToWorldRay({ 0.5f, 1.0f }, other, up))
+            return {};
+        const glm::vec3 to = scene.AbsoluteToRebased(absolute) - eye;
+        const f32 depth = glm::dot(to, ahead);
+        if (depth < 1.0f)
+            return {};
+        const glm::vec3 x = right / glm::dot(right, ahead) - ahead, y = up / glm::dot(up, ahead) - ahead, offset = to / depth - ahead;
+        const glm::vec2 uv(0.5f + 0.5f * glm::dot(offset, x) / glm::dot(x, x), 0.5f + 0.5f * glm::dot(offset, y) / glm::dot(y, y));
+        return glm::vec2(uv.x * static_cast<f32>(kCaptureWidth), (1.0f - uv.y) * static_cast<f32>(kCaptureHeight));
+    }
 } // namespace Kestrel::Tests

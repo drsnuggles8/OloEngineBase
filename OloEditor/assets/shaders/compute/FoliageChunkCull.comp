@@ -1,0 +1,15 @@
+#version 450 core
+
+// Pass 1 of the foliage cull: one thread per CHUNK (issues #1235, #2092).
+//
+// A chunk is a square of up to 64 plants of one layer. Its box holds everything its plants
+// can draw, the sway and the density growth included (FoliageBoundsProfile), so
+// it never rejects a plant whose own test would have kept it. From a strategy camera nine
+// chunks in ten fall here, and none of their plants is read.
+//
+// The body is shared with FoliageChunkCullVsm.comp, which adds the virtual
+// shadow map's dirty-page test (#1580).
+
+layout(local_size_x = 64) in;
+
+#include "../include/FoliageChunkCullKernel.glsl"

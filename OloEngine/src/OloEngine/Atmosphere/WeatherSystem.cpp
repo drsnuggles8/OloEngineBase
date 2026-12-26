@@ -300,6 +300,8 @@ namespace OloEngine
             // switch both back on (#2204).
             defaults.ScreenStreaksEnabled = precip.ScreenStreaksEnabled;
             defaults.LensImpactsEnabled = precip.LensImpactsEnabled;
+            // So is how it is looked at: from above, wind must not carry flakes up the screen.
+            defaults.WindDriftLimit = precip.WindDriftLimit;
             precip = defaults;
         }
         precip.Enabled = b.PrecipitationEnabled;

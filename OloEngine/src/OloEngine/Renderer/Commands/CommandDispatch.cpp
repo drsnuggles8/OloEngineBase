@@ -7,6 +7,7 @@
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Wind/WindSystem.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
+#include "OloEngine/Renderer/PlantEntityID.h"
 #include "OloEngine/Renderer/Commands/CommandDispatchRecordingState.h"
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/MaterialFiltering.h"
@@ -3729,6 +3730,7 @@ namespace OloEngine
             decalData.DecalColor = cmd->decalColor;
             decalData.DecalParams = params;
             decalData.DecalReceiver.x = cmd->receiverEntityID;
+            decalData.DecalReceiver.y = PlantEntityID(cmd->plantFreeTerrainID);
             decalUBO->SetData(&decalData, ShaderBindingLayout::DecalUBO::GetSize());
             api.BindUniformBuffer(ShaderBindingLayout::UBO_DECAL, decalUBO->GetRHIHandle());
         };
@@ -3852,7 +3854,7 @@ namespace OloEngine
             ShaderBindingLayout::ModelUBO modelData{};
             modelData.Model = cmd->modelTransform;
             modelData.Normal = cmd->normalMatrix;
-            modelData.EntityID = cmd->entityID;
+            modelData.EntityID = PlantEntityID(cmd->entityID);
             modelData.PrevModel = cmd->modelTransform; // foliage: no per-instance prev history — alias current for zero motion
             UploadModelInstance(modelData, Data().Uploads.ModelInstanceBuffer);
         }
@@ -3894,13 +3896,15 @@ namespace OloEngine
             foliageData.ImpostorParams1 = glm::vec4(cmd->impostorEnabled, cmd->impostorRadius, cmd->impostorParallaxScale,
                                                     selfPrepassMode);
             foliageData.ImpostorAnchor = glm::vec4(cmd->impostorCenter, cmd->snowBySlope ? 1.0f : 0.0f);
+            foliageData.MiddleBand = glm::vec4(cmd->middleHandoverStart, cmd->middleHandoverEnd, 0.0f, 0.0f);
             // Authored plant mesh near field (issue #1233). The view position
             // rides the foliage UBO rather than being read from the camera one,
             // because the shadow pass's camera is the LIGHT — see
             // ShaderBindingLayout::FoliageUBO::MeshViewPos. Same expression the
             // camera UBO uses for its own Position, so the two agree exactly.
             foliageData.MeshParams =
-                glm::vec4(cmd->isAuthoredMesh, cmd->meshHandoverStart, cmd->meshHandoverEnd, cmd->cardNormalLane);
+                glm::vec4(cmd->meshLevel, cmd->meshHandoverStart, cmd->meshHandoverEnd,
+                          cmd->impostorEnabled > 0.5f ? cmd->impostorHalfWidth : cmd->cardNormalLane);
             foliageData.MeshViewPos =
                 glm::vec4(MakePositionRelative(Data().View.ViewPosition, Data().View.RenderOrigin), cmd->fadeStart);
             // LOD transition + coverage-preserving density (issue #1237).
@@ -3917,6 +3921,7 @@ namespace OloEngine
             // field ticked would otherwise bend this layer against last frame's
             // influences while the shadow pass used this frame's.
             ApplyFoliageInteraction(foliageData, cmd->interactionResponse);
+            foliageData.InteractionParams.w = cmd->screenReach;
 
             // ── Leaf material (issue #1234) ─────────────────────────────────
             // The map bitfield is derived from the HANDLES, not from the

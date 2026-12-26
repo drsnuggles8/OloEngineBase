@@ -104,11 +104,11 @@ darker the darkest twelfth of the ground is than the sky above it. **Saturation*
 
 Now has half the haze of round one, as the owner asked. That is the clear end of the photographs, and past 16 km clearer than the
 clearest. The settings: 1.75 · 10⁻⁵ per metre at 1500 m, three times that on the valley floor, up to 2.2 times that with the sun
-below 25°, and 55 % of it clean air (`KestrelStart.olo`).
+below 25°, and 55 % of it clean air (`KestrelStart.olo`; 35 % since 2026-12-26, see below).
 
 **Changed since that table was measured**: the haze by distance alone is off. On 2026-12-24 the owner saw a haze by distance in the game and
 allowed at most 8 % of it, because more hid the valley from high above. What is left lies in the valleys. Share of the ground it covers in green light on
-a clear day (blue light: 1.6 times that):
+a clear day (blue light: 1.4 times that):
 
 | Sight line | Noon | Low sun |
 |---|---:|---:|
@@ -119,6 +119,9 @@ a clear day (blue light: 1.6 times that):
 
 The far ranges get less than the previews showed (30 % at 20 km). **Approved by the owner on 2026-12-25** from pictures of the game, with half the
 haze under cloud (3.5 · 10⁻⁵ per metre at 1500 m), in rain (7.5 · 10⁻⁵) and in snowfall (1.1 · 10⁻⁴), green far slopes, and rock where the survey found it.
+
+**Less blue since 2026-12-26** (owner: "halfway"): the sky computed from the air (#2190) lights the haze with its own blue, and with 55 % clean air the
+shaded mountains behind the first view were much bluer than in the pictures he had approved. At 35 % they are halfway back, and trees up to 700 m stay green.
 
 ## Sun and sky
 

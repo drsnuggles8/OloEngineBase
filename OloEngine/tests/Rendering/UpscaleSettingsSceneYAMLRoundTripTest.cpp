@@ -169,6 +169,26 @@ TEST(UpscaleSettingsSceneYAMLRoundTripTest, CloudGroundFadeIsAuthoredInTheSceneA
     EXPECT_FLOAT_EQ(restored->GetPostProcessSettings().CloudGroundFade, 0.625f);
 }
 
+TEST(UpscaleSettingsSceneYAMLRoundTripTest, TheWindDriftLimitIsReadBackAndNeverLeavesItsRange)
+{
+    const auto load = [](const std::string& value) -> f32
+    {
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        EXPECT_TRUE(SceneSerializer(scene).DeserializeFromYAML("Scene: Drift\nVersion: 3\nPrecipitationSettings: { WindDriftLimit: " + value + " }\nEntities: []\n")) << value;
+        Ref<Scene> reopened = Scene::Create();
+        reopened->SetRenderingEnabled(false);
+        EXPECT_TRUE(SceneSerializer(reopened).DeserializeFromYAML(SceneSerializer(scene).SerializeToYAML())) << value;
+        EXPECT_FLOAT_EQ(reopened->GetPrecipitationSettings().WindDriftLimit, scene->GetPrecipitationSettings().WindDriftLimit) << value;
+        return scene->GetPrecipitationSettings().WindDriftLimit;
+    };
+    EXPECT_FLOAT_EQ(load("1.5"), 1.5f);
+    EXPECT_FLOAT_EQ(load("50"), 20.0f);
+    EXPECT_FLOAT_EQ(load("-1"), 0.0f);
+    EXPECT_FLOAT_EQ(load(".nan"), 0.0f);
+    EXPECT_FLOAT_EQ(load(".inf"), 0.0f);
+}
+
 TEST(UpscaleSettingsSceneYAMLRoundTripTest, ExplicitNoAOSurvivesSaveReopenAndSceneCopy)
 {
     PostProcessSettings authored;
