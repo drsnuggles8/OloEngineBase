@@ -34,8 +34,10 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -217,8 +219,22 @@ namespace Kestrel::Tests
 
         plan(0, FirstDescent::Metres(FirstDescent::kBase) + glm::vec2(60.0f, 0.0f), FirstDescent::Metres(FirstDescent::kTowTop) + glm::vec2(60.0f, 0.0f));
         capture("PlacingFirstSlope");
-        const auto [foot, ridge] = OpenRidge(*Weather::Find(*scene)->Microclimate, *GeoReference::Find(*scene));
-        plan(1, foot, ridge);
+        // Up to the open ridge, or as near to it as the ground lets a chairlift be built.
+        const auto ridge = OpenRidge(*Weather::Find(*scene)->Microclimate, *GeoReference::Find(*scene)).second;
+        std::optional<std::array<glm::vec2, 2>> way;
+        for (f32 off = 0.0f; off <= 600.0f && !way; off += 100.0f)
+        {
+            for (u32 step = 0; step < 512 && !way; ++step)
+            {
+                const glm::vec2 top = ridge + off * Climate::WindDirection(static_cast<u8>(step % 8));
+                const glm::vec2 bottom = top + (250.0f + 50.0f * static_cast<f32>(step / 64)) * Climate::WindDirection(static_cast<u8>(step / 8 % 8));
+                const std::array line{ bottom, top };
+                if (Construction::QuotePlacement(*scene, Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId("kestrel.lift.single_chair"), 0, line, 3.0f)).Verdict.Accepted)
+                    way = line;
+            }
+        }
+        ASSERT_TRUE(way) << "no chairlift can stand near the ridge";
+        plan(1, (*way)[0], (*way)[1]);
         capture("PlacingOpenRidge");
 #else
         GTEST_SKIP() << "C# scripting disabled in this build";

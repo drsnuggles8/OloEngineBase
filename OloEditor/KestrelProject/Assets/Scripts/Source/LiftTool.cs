@@ -301,11 +301,12 @@ namespace Kestrel
                            (engineered && cost > 0 ? ConstructionCommands.PriceText(cost, quote.Earthworks, quote.Clearing) : "Cost -");
             string walk = ValleyWalk.Note(m_Bottom.X, m_Bottom.Z);
             string wind = WindNote(quote.WindDays, quote.WindMost);
-            if (walk.Length > 0 || wind.Length > 0)
-                stats += $"\n{walk}{(walk.Length > 0 && wind.Length > 0 ? "   ·   " : "")}{wind}";
+            if (walk.Length > 0)
+                stats += $"\n{walk}";
+            // The last line is the one that always shows; the rest is under the pointer.
             if (refusal == null)
-                return $"{stats}\nClick to build it for {KestrelMoney.FormatMoney(cost)}   ·   {length:0} m, {rise:0} m up, {capacity}/h";
-            return $"{stats}\n{refusal}";
+                return $"{stats}\nClick to build it for {KestrelMoney.FormatMoney(cost)}   ·   {length:0} m, {rise:0} m up, {capacity}/h{(wind.Length > 0 ? "   ·   " : "")}{wind}";
+            return $"{stats}{(wind.Length > 0 ? "\n" : "")}{wind}\n{refusal}";
         }
 
         /// <summary>How exposed the line is (#1864), from many winters of this climate; empty for none.</summary>
