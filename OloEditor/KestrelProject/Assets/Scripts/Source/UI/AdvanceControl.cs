@@ -202,6 +202,9 @@ namespace Kestrel.UI
         // The opening day and the first run with snow take more than one command (Follow).
         private const int MostFramesToStart = 120;
         private AdvanceTarget? m_UnderWay;
+        // The stop conditions it was sent with: the boxes may change before the next Go.
+        private uint m_StopsUnderWay;
+        private long m_GoalUnderWay, m_FloorUnderWay;
         private ulong m_SentAt;
         private bool m_Ran, m_Stopped;
         private int m_Waited;
@@ -350,7 +353,7 @@ namespace Kestrel.UI
                         ++Revision;
                         return null;
                     }
-                    mask = NextLookAtTheRuns;
+                    mask = NextLookAtTheRuns(StopMask);
                     target = 0;
                     break;
                 case AdvanceTarget.ChosenDate:
@@ -367,10 +370,10 @@ namespace Kestrel.UI
         }
 
         // To the next morning on which the lifts open, which only a day of the season has.
-        private uint MorningOfTheSeason => (StopMask & ~ClockEvents.Bit(ClockEvent.SkiSeasonOpen)) | ClockEvents.Bit(ClockEvent.LiftsOpen) | ClockEvents.Bit(ClockEvent.SkiSeasonClose);
+        private static uint MorningOfTheSeason(uint stops) => (stops & ~ClockEvents.Bit(ClockEvent.SkiSeasonOpen)) | ClockEvents.Bit(ClockEvent.LiftsOpen) | ClockEvents.Bit(ClockEvent.SkiSeasonClose);
 
         // A run that gets its snow at night is found in the morning; by day the snow raises an alert at once.
-        private uint NextLookAtTheRuns => MorningOfTheSeason | ClockEvents.Bit(ClockEvent.Alert);
+        private static uint NextLookAtTheRuns(uint stops) => MorningOfTheSeason(stops) | ClockEvents.Bit(ClockEvent.Alert);
 
         // The next evening after now.
         private static ulong EveningAfter(ulong now)
@@ -436,7 +439,7 @@ namespace Kestrel.UI
                 Ended = why;
                 m_EndedAt = view.Now;
                 ++Revision;
-                return target == AdvanceTarget.Money && view.Money >= Goal ? target : (AdvanceTarget?)null;
+                return target == AdvanceTarget.Money && view.Money >= m_GoalUnderWay ? target : (AdvanceTarget?)null;
             }
             if (target == AdvanceTarget.Money || target == AdvanceTarget.NextMorning || target == AdvanceTarget.ChosenDate)
             {
@@ -450,10 +453,10 @@ namespace Kestrel.UI
             // season. Another alert ends the way there for a player who stops for alerts.
             bool opened = target == AdvanceTarget.FirstRun && by == ClockEvent.Alert && view.StopCode == ClockEvents.FirstRunOpen;
             bool onwards = target == AdvanceTarget.SeasonOpening ? by == ClockEvent.SkiSeasonOpen
-                                                                 : (by == ClockEvent.LiftsOpen && !runHasSnow) || (by == ClockEvent.Alert && !opened && !IsStopTicked(ClockEvent.Alert));
+                                                                 : (by == ClockEvent.LiftsOpen && !runHasSnow) || (by == ClockEvent.Alert && !opened && (m_StopsUnderWay & ClockEvents.Bit(ClockEvent.Alert)) == 0);
             if (onwards)
             {
-                Send(view, commands, new AdvanceRequest(0, target == AdvanceTarget.FirstRun ? NextLookAtTheRuns : MorningOfTheSeason));
+                Send(view, commands, new AdvanceRequest(0, target == AdvanceTarget.FirstRun ? NextLookAtTheRuns(m_StopsUnderWay) : MorningOfTheSeason(m_StopsUnderWay)));
                 return null;
             }
             m_UnderWay = null;
@@ -464,10 +467,10 @@ namespace Kestrel.UI
         // The first thing that is worth stopping for this evening, or null to go on.
         private string WhyStopTonight(IResortStateView view, AdvanceTarget target)
         {
-            if (target == AdvanceTarget.Money && view.Money >= Goal)
-                return $"you have {KestrelMoney.FormatMoney(Goal)}";
-            if (m_WatchesFloor && view.Money < Floor)
-                return $"money fell below {KestrelMoney.FormatMoney(Floor)}";
+            if (target == AdvanceTarget.Money && view.Money >= m_GoalUnderWay)
+                return $"you have {KestrelMoney.FormatMoney(m_GoalUnderWay)}";
+            if (m_WatchesFloor && view.Money < m_FloorUnderWay)
+                return $"money fell below {KestrelMoney.FormatMoney(m_FloorUnderWay)}";
             if (!m_WatchesProblems)
                 return null;
             foreach (ResortProblem problem in m_ProblemsNow())
@@ -493,6 +496,8 @@ namespace Kestrel.UI
         private void Watch(IResortStateView view)
         {
             Ended = null;
+            m_GoalUnderWay = Goal;
+            m_FloorUnderWay = Floor;
             // It has to fall: funds that are below it from the start stop nothing.
             m_WatchesFloor = StopsAtFloor && view.Money >= Floor;
             m_WatchesProblems = IsTicked(AdvanceStop.Serious) && m_ProblemsNow != null;
@@ -526,6 +531,7 @@ namespace Kestrel.UI
                 return false;
             Watch(view);
             m_UnderWay = Target;
+            m_StopsUnderWay = StopMask;
             Send(view, commands, request.Value);
             // Nothing follows a single command.
             if (m_Evening == 0 && (Target == AdvanceTarget.NextMorning || Target == AdvanceTarget.ChosenDate))
