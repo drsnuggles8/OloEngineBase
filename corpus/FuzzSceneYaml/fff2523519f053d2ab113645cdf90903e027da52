@@ -1,0 +1,13 @@
+Scene: WindFuz'
+Version: 2
+Entities:
+  - Entity: 0617
+    IKTargetCompon^Entity: 1235
+    UISliderComponent:
+      Enabled: true
+    lShdoawFu///////leComCoverRadius UIDropdownComponaaaaaaaaaaaent:
+  - Entity: 1236
+    Tile///////leComponent:
+    UIDropdownComponent:
+  - Entity: 1236
+    TilemaTorNULLplin eC am

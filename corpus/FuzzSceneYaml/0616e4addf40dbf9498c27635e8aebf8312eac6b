@@ -1,0 +1,8 @@
+Scene: Widzz
+Version: 2
+Entities:
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: te
+      Layers:
+it S! tr2ue

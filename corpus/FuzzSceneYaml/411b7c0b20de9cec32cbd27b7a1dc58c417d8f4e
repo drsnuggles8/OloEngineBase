@@ -1,0 +1,11 @@
+Scene: WindFuzz
+Versi√n: 2
+Entiene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+ 
+    SpringBoneComponent:
+      Layertics:itLoydoliageComponent:
+      Enabled: true
+      LaynLayeTerrainACompëèent    WindStrength: ti.n

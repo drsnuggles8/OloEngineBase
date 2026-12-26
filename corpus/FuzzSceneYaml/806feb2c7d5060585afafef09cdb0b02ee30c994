@@ -1,0 +1,11 @@
+Scene: WindFuzz WindFuzz
+Version: 2
+Entities:
+  - En
+  - Entity: 1237
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          ViewDistance: . <true
+e

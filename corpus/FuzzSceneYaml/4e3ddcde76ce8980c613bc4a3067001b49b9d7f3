@@ -1,0 +1,10 @@
+Scene: WinFzduz
+Version: 2
+Entities:
+  - Entity: 1235
+    NYAML:
+  - Entity: 1235
+    VideoOverlayComponent:
+      E   :
+        - : Layers:
+        - )ame:

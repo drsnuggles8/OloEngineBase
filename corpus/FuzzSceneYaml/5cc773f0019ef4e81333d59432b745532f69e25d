@@ -1,0 +1,24 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemContainerComponentMaterL a  WindtyeC‘ omponent - Entity: 1236
+    CinematicComponent:
+      Enabled: true
+    : 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    FoliageCo          Lay     liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔFolia t:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››››››nt:LightProbeVolumeComponent - Entity: 0618
+    CinematicComponent:
+      En!bled: true
+    : 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    Fonent:
+    onent:
+      Enabled: tr‹£
+      Layers:
+    a    - Na|paScene: WindFuzz
+VeLsion: e2m

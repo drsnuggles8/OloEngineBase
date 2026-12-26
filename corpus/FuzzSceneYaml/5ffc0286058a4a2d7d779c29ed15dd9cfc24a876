@@ -1,0 +1,13 @@
+Scene: WindFuzz
+Version:Scene: WindFuzz
+Version: 2
+Entities:
+  - E- EntityÍ 2²36
+
+  - Entity: 1236
+    GroomCoatComponent:
+      Enabled: true
+      Layers:
+      Layers:
+         -  W     Wi   NULL   -  n t  :t: tru tre;
+e

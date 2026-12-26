@@ -1,0 +1,15 @@
+Scene: WindFuzz
+Versntitiescene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    RagÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿdollComponent:
+      Ena36
+    GroomCoatComponent:
+      Enleda   ElSize:
+      Enabled: true
+      ClumpCellSize:
+      Enabled: trDue
+      Layers:
+        -UIToggsion: 3
+Entities:n

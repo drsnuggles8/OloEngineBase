@@ -1,0 +1,29 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemContainer›››››››››››››››››››››omponent:
+      Enabled: true
+    : 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    WindDebugDisplacement:e:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wint:
+      Enabled: true
+    : 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    ndDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent    Enabled: true
+    : 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    WindEntity: 12;6
+    FoliageCo   ememponent:
+      : Layent:
+        - Name:

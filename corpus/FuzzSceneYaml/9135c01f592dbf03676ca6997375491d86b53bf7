@@ -1,0 +1,10 @@
+Scene: WandFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabl: 236
+      Layers:
+        - Na: -1
+          WindLeafWeight:  .inf
+          W

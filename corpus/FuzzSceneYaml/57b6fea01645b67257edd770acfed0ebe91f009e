@@ -1,0 +1,12 @@
+Scene: WinFzduz
+Version: 2
+Entities:
+  - EnleComponent:
+      Enablabled> true
+  
+  - Entity: 1235
+    UITextComponent: Null
+ 
+    UITmponent:
+     ºNabled:
+  - s:m

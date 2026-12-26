@@ -1,0 +1,33 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprntne:
+      E me  WindDebugdis&c|paememponent:
+      EnÄbled: true
+    E - Entity: 1235
+    UIWorldAnchorComponent:
+      E     Lay    ©ŸndDebugdisc|paememponent:
+        E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ      Enabled: True
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      +E     Lay   $WindDnent:
+      En  E   y   L a  WindDebugdis&c|paememponent:
+      EnÄbled: true
+    E - Entity: 1235
+    UIWorldAnchorComponent:
+      E     Lay    ©Ÿnd  EnÄbled: true
+    E  y   L a  Wonent:
+      Enabled: true
+    Entities:
+  - Entity: 4902
+    MaterialCont:
+      E     Lay    Winind     E me  WindDebugdis&c|paememponDeb|paememponent:
+      En  E   y   L a  WindDebugdis&c|paemt:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdis&c|paememponent:
+      EnÄbled: true
+    E - Entity: 1235
+    UIWorldAnchorComponent:
+      E    Lay    ©ŸndDebugdisc|paemempo- Name:

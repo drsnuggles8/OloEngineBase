@@ -1,0 +1,14 @@
+Scene: Winuz!
+Version: 2
+Entities:
+  - Entity: 1236
+    UIImageComponent:
+      Enabledayers:
+    WindStif   Layers:
+    s:
+      Layers:
+        - :   - Entity:1235
+    MaterialComponent:
+    Materionent:
+      Enabled: true
+    Entitnne: {ing}

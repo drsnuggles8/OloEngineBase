@@ -1,0 +1,12 @@
+Scene: WindFupz
+Version: 2
+Entities:
+  - Entity: 1235
+    :
+  - Entity: 1236
+    MaterialOverridesComponent:
+      Enabled: truClumpSluenceDebugdisperue
+    ConvexMeshCollider3DComponent:
+      Enabled: true
+      Lay    WindDebt: true
+nne: {ing}

@@ -1,0 +1,55 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTarg{ers:
+       1236
+    WaterComponent:
+     ent:
+      Enabl     Wintities:
+  - Entity: 1236
+    WaterComponent:
+      Enabled: true
+      SSREnabled:
+  - Entity: 1236
+    QuestGixerComponent:
+      Enabled: true
+      La{ers:
+        nntity: 126
+    TilemapCom - Entity: 1235
+    IKTarget'omponent:
+     es:
+  - WinFoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿntAnimalPathComponentgeComponent:
+            Wintities:
+  -  TielmapComponent:
+      Enabl     Wintisite:
+  - Entity: 1236
+    QuestGiverComponent:
+      EnablediageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿ eoliageComponeCoverRadius     Wintities:
+  - Entity: 1632
+    TielmapCompoÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: †Šš
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    pintities:
+  - Entity: 1236
+    F - Enoy: 1236
+    TielmapComponent:
+      Enabl     Wintisite:
+  - Entity: 1236
+    QuestGiverComponent:
+      Enabled: true
+      La{ers:
+       1236
+    WaterComponent:
+     ent:
+      Enabl     Wintities:
+  - Entity: 1236
+    WaterComponent:
+      Enabled: true
+      LWintibudispla*cememponent:
+      Enabled: tÿÿe
+      Layers:
+        - Nam

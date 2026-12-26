@@ -1,0 +1,15 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Layers:
+        - ClumpScale: .ÿinf
+        - Layers:
+        - ClumpScale: .ÿinf
+          WindStiffness: .(an
+%          Mi       MinMoisture: .nan
+         tyListance: true
+nne: {ing}

@@ -1,0 +1,53 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    ntity: 1236
+    NavMeshBoundsComponent:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ©©©©©©©©©©©©)©©©©©©©©©©©©©ÿÿÿÿÿ:
+      Enabled6
+    ntity: 1236
+    FoliageComponentÿÿÿÿzs:
+  - Enÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 2472
+    Fe{:
+  - Entity: 1236
+    TTilentÿÿÿÿÿs:
+  - Entity: 1235
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enebled: trte
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 8054
+    FenenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿFoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 9800
+    Fes:
+  - Entity: 1236
+    TTilemapCom - Entity: 1236
+    rs:
+        - Name: Wind
+          Wintities:
+  - Entity: 2471
+    Fes:
+  - Entity: 1236
+    TTileÿÿÿÿÿÿers:
+        - Name: Wind
+          Wintities:
+  - Entity: 5686
+    pint(ities:
+  - Entity: 1236
+    Fes:
+  - Entÿity: 1236
+    TTilemapCompooenterr

@@ -1,0 +1,14 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemContaiti,s:
+  - Entity: 1236
+    CinematicComponent:
+    Enabled: true
+    : 1236
+    AnimationGraphComponent:
+    Entity: 13;6
+    WindDebugDisplacement:en  ememponent:
+      : Layent:
+        - Name:

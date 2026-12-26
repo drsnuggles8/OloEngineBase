@@ -1,0 +1,6 @@
+Scene: Wizz
+Version: 2
+Entities:
+  - Entity: 1236236
+    Fe: 1236
+    ProgressionComponent

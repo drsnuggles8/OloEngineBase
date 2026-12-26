@@ -1,0 +1,96 @@
+Scene: WindFÿÿz
+Version: 2
+Entities:
+  - EntiRo0ughnessty: 1#236
+    FoliageComponent:
+            Wan   La////////////////////////////////////////////////////////////////////////////////'//leComponent:
+    PlayerRigCompon//////////////////////////ùùùùùùùùùùùùùùùùùùùùùù    Materúÿÿÿomponent:
+      E   EntityNamtÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled Layer: 3450
+    Gent:
+  - Entity››››››››››››››     ent:
+      E     Lay    WindDebug:}
+  - EntityNamty: 18
+    AudioListenerCompities:
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enabled:ÝtrWue{{ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿmponent:
+  - Entity››››››››››››››     E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 0054
+    Materúÿÿÿomponent:
+      E   EntityNamtÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled Layer: 3450
+    Gent:
+  - Entity››››››››››››››     ent:
+      E     Lay    WindDebug:}
+  - EntityNamty: 18
+    AudioListenerCompities:
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enabled:ÝtrWue{{ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled Layer: 3449
+    GroomSimulationComponent:
+      Enabled: true
+      Layÿÿÿÿ///////////////////0618///////nent:
+      Enabled: true
+      Layÿÿÿÿ///   Enabled: true
+    Entities:
+  - Entity: 0027
+    Materúÿÿÿomponent:
+      E   EntityNamtÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled Layer: 3449
+    GroomSimulationComponent:
+      Enabled: true
+      Layÿÿÿÿ///////leComponent:
+    PlayerRigComponent:
+  - Ed Layer: 3449
+    Gent:
+  - Entity››››››››››››››     ent:
+      E     Lay    WindDebug:}
+  - EntityNamty: 36
+    AudioListenerCompities:
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enabled:ÝtrWue{{ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled Layer: 3449
+    GroomSimulationComponent:
+      Enabled: true
+      Layÿÿÿÿ//////////////////////////nent:
+      Enabled: true
+      Layÿÿÿÿ//////////////////////////////////////////////////'//leComponent:
+    PlayerRigComponent:
+  - Entµity››››››››››››››     E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 0027
+    Materúÿÿÿomponent:
+      E   EntityNamtÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled Layer: 3449
+    GroomSimulationComponent:
+      Enabled: true
+      Layÿÿÿÿ///////leComponent:
+    PlayerRigComponent:
+  - Ed Layer: 3449
+    Gent:
+  - Entity››››››››››››››     ent:
+      E     Lay    WindDebug:}
+  - EntityNamty: 36
+    AudioListenerCompities:
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enabled:ÝtrWue{{ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled Layer: 3449
+    GroomSimulationComponent:
+      Enabled: true
+      Layÿÿÿÿ//////////////////////////////////////////////////'//leComponent:
+    PlayerRigComponent:
+  - Entitabled: true
+    Entities:
+  - Entity: 0i027
+    MaterialCndDebugdo

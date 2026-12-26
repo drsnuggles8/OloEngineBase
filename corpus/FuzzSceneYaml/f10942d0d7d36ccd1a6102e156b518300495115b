@@ -1,0 +1,8 @@
+Scene: Wzz
+Version: 2
+Entities:
+  - Entity: 1236
+    Vehicity: asComponet2236
+    GoapAgentComponent:
+      Enabled: true
+      ess:

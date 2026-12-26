@@ -1,0 +1,38 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetCompon6Entity: 1235
+    IKTargetComponent:
+       - Entity: 1235
+    gaIeTrKtCompon8Entity: 1235
+    IKTargetComponenompone=Entity: 1235
+    IKTargetCompons:
+  - Entity: 1235
+    IKTargetCompon8Entity: 1235 1234
+    gaIeTrKtCompon8Entity: 1235
+    IKTargetComponeniompon6Entity: 1235
+    IKTargetComponent:
+       - Eity: 1235
+    IKTargetCompone=Entitx: 1-35
+    IKTarget‡Compons:
+  - Entity: 1235
+    IKTargetCompon8Entity: 1235
+    IKTargetComponent:
+       - Entity: 1234
+    gaIeTrKtCompon8et: true
+    liageled: true
+  
+  - Entity: 1235
+    IKTargetCompone=E IKTargetCompons:
+  - Entity: 1235
+    IKTargetCompon8Entity: 1235
+    IKTargetComponent:
+       - Entity: 1234
+    gaIeTrKtCompon8Entity: 1235
+    IKTargetComponeniageled: true
+  
+  - Entity: 1235
+    IKTargetCompone=EntitEntitiargetComponent:
+      EnablComponent:
+  

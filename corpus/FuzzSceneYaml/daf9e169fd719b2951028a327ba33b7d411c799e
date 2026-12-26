@@ -1,0 +1,20 @@
+Scene: WAnimalompo;nentindFuzz
+Version: 2
+Entities:
+  - Entity: 7974
+    Tilemap   Foities:
+  - Entity: 1236
+    Foli: 12236
+    UIPanelComponent:
+      BackgroundTextureHandle: 12237
+    UIPanelComponen4:
+      SwColor:
+   
+  - Entity: 1236
+    UIPanelCompone1nt:
+      nabledÿÿmpknent:
+      Enabled::Scene: WindFuzz
+Version: 1
+Eîtities:
+  - Entity: 1236
+ 

@@ -1,0 +1,53 @@
+Scene: WinfFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoTerr:nâbdel: true
+    NoiseAnimationComponent:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTaoneEntity: 123  
+  - Entity: 1235
+    IKTar™™™™™™bdel: true
+    NoiseAnim:ty: 1236
+
+  - Entity: 1236
+    PhysicsJoint3DComponent:
+      En  E   y   L a  WindDebugdisc|paememponent:
+      Enabled: tr$ue
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay l: true
+    NoiseAnimationComponent:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™gepCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightCompontity: 1236
+    FoTerr:nâbdel: true
+    NoiseAnimationComponent:
+      œnabÌledt: rue
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™gepCompony:  1235
+    
+    IKTargetComponeEntit   IKTargetabmponeEntity: 123  
+  - Entity: 1235
+    IKTar™™™™™™bdel: true
+    NoiseAnimationComponent:
+      œnabÌleded:
+Entities:
+  - Entity: 1235
+    IKgTetorCannpE^motity: 1235eeeeeeeeeeeeeeeeeeeeeeeeeee
+    UISliderComponent:
+     6
+    TilemapComponent:
+    —————————————————————————  - Entity: 1235
+    IKTat:
+            nti true
+    DiscoveredSetComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››››

@@ -1,0 +1,148 @@
+Scene: WindFuzz
+Version: 2
+Entities:Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    RagRigidbody2 Layers:
+    :
+      Enabled‹‹‹: 1236
+
+  - Entity: 1236
+    Ter N- Entities:
+  - Entity: 1236
+    RagRigidbody2 Layers:
+    :
+      Enabled‹‹‹: 1236
+
+  - Entity: 1236
+    Ter N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ   Lgidbody2 Layers:
+    :
+      Enabled‹‹‹‹‹Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ   Lgidbody2 Layers:
+    :
+      Enabled‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹ L  - N- Entity: ÍÍ36
+
+  - Entity: 9217
+    InstancePortalComponent:
+    9  †º‘“ßÙ   L  - N- Entit}: 1236
+
+  - Entity: 1236
+    Ter N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ   L  - N L  - N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ  ayers:
+    :
+      Enabled‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹ L  - N- E‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹ L  - N- Entity: ÍÍ36
+
+  - Entity: 9217
+    InstancePortalComponent:
+    9  †º‘“ßÙ   L  - N- Entit}: 1236
+
+  - Entity: 1236
+    Ter N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ   L  - N L  - N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ  ayers:
+    :
+      Enabled‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹ L  - N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    9  †º‘ L  - N- Entity: 1236
+
+  -   - N L  - N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ  ayers:
+    :
+      Enabled‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹ L  - N- Entity: ÍÍ36
+
+  - Entity: 2136
+    Insty: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ   Lgidbody2 Layers:
+    :
+      Enabled‹‹‹‹‹Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ   Lgidbody2 Layers:
+    :
+      Enabled‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹ L  - N- Entity: ÍÍ36
+
+  - Entity: 9217
+    InstancePortalComponent:
+    9  †º‘“ßÙ   L  - N- Entit}: 1236
+
+  - Entity: 1236
+    Ter N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ   L  - N L  - N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ  ayers:
+    :
+      Enabled‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹ L  - N- E‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹ L  - N- Entity: ÍÍ36
+
+  - Entity: 9217
+    InstancePortalComponent:
+    9  †º‘“ßÙ   L  - N- Entit}: 1236
+
+  - Entity: 1236
+    Ter N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ   L  - N L  - N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ  ayers:
+    :
+      Enabled‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹ L  - N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    9  †º‘ L  - N- Entity: 1236
+
+  -   - N L  - N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    0  †º‘“ßÙ  ayers:
+    :
+      Enabled‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹ L  - N- Entity: ÍÍ36
+
+  - Entity: 2136
+    InstancePortalComponent:
+    9  †º‘ L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerStr- EntEnt:
+      Enabled: true
+      Layers:
+        - N-
