@@ -33,7 +33,8 @@ A cabin's way through a station, in the station's own frame (at the top z and x 
 | Get off | top, (3.1, 0.12, 2.05), on the arriving side |
 | Number | two **blank** plates 0.19 m square at the ends, y = -2.29, for the game to write on |
 
-With `dry/touching.py` a cabin was sent through the valley station every 0.6 m: only its rollers touch, on their rail. Past a tower it is free hanging plumb and swung 5 degrees inwards.
+With `dry/touching.py` a cabin was sent through the valley station every 0.6 m: only its rollers touch, on their rail, and under the
+wheels that press on the rope at z = 5.9 only the jaws pass; those wheels hang from the inner side, so nothing may be added to them outside. Past a tower it is free hanging plumb and swung 5 degrees inwards.
 
 **Paint is a setting:** `cabin(paint=…)` takes the colour below the waist. The exported cabin is ivory over a muted light blue.
 

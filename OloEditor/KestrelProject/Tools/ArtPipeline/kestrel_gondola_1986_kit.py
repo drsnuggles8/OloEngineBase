@@ -186,7 +186,8 @@ def pane(b: Builder, a: float, c: float, side: int, y0: float, y1: float, out: f
                     face = [body.at((side, m), h, off) for m, h in ring]
                     b.poly([(x + move[0], h, z + move[1]) for x, h, z in (face if way * up * turn > 0 else face[::-1])], (enamel or ENAMEL) if turn > 0 else VINYL)
         between = [m for _, m in cs[1:-1]] if across > 2 else []
-        ring = [body.at((side, d), y, out + 0.008) for d, y in (((a + c) / 2, y0 + g), *((m, y0 + g) for m in reversed(between) if m < (a + c) / 2 - 0.01), (a + g, y0 + g), *((a + g, y) for y in ys[1:-1]), (a + g, y1 - g), *((m, y1 - g) for m in between), (c - g, y1 - g), *((c - g, y) for y in reversed(ys[1:-1])), (c - g, y0 + g), *((m, y0 + g) for m in reversed(between) if m > (a + c) / 2 + 0.01), ((a + c) / 2, y0 + g))]
+        steps = [y for y in ys[1:-1] if y0 + 2 * round_ < y < y1 - 2 * round_] if levels else ys[1:-1]  # none so close to a corner that it could not be round
+        ring = [body.at((side, d), y, out + 0.008) for d, y in (((a + c) / 2, y0 + g), *((m, y0 + g) for m in reversed(between) if m < (a + c) / 2 - 0.01), (a + g, y0 + g), *((a + g, y) for y in steps), (a + g, y1 - g), *((m, y1 - g) for m in between), (c - g, y1 - g), *((c - g, y) for y in reversed(steps)), (c - g, y0 + g), *((m, y0 + g) for m in reversed(between) if m > (a + c) / 2 + 0.01), ((a + c) / 2, y0 + g))]
         b.pipe([(x + move[0], y, z + move[1]) for x, y, z in ring], 0.0125, VINYL, sides=4, bend=round_, steps=3 if round_ < 0.06 else 5, caps=False)
 
 
@@ -439,9 +440,9 @@ def grip(b: Builder):
         b.lathe((-q.RAIL_OUT, y, zz), (1, 0, 0), [(0.0, -0.026), (0.040, -0.026), (0.055, -0.022), (0.055, 0.022), (0.040, 0.026), (0.0, 0.026)], [CAST, TYRE, TYRE, TYRE, CAST], segments=14)
     b.box((-0.098, 0.005, 0), (0.080, 0.100, 0.30), CAST, bevel=0.010)
     b.box((-0.105, -0.055, 0), (0.084, 0.060, 0.150), CAST, bevel=0.008)  # the neck: everything below the rope stays outside the towers' wheels
-    b.box((-0.060, q.PLATE - 0.007, 0), (0.115, 0.014, 0.88), GALV)
+    b.box((-q.PLATE_OUT, q.PLATE - 0.007, 0), (0.115, 0.014, 0.88), GALV)  # outside the wheels that press on the rope before the station
     for s in (-1, 1):
-        b.beam((-0.060, q.PLATE - 0.007, s * 0.435), (-0.060, q.PLATE - 0.035, s * 0.520), 0.014, 0.115, GALV, up=(0, 1, 0))
+        b.beam((-q.PLATE_OUT, q.PLATE - 0.007, s * 0.435), (-q.PLATE_OUT, q.PLATE - 0.035, s * 0.520), 0.014, 0.115, GALV, up=(0, 1, 0))
     b.beam((-0.110, 0.045, 0.0), (-0.310, 0.042, 0.0), 0.036, 0.024, GALV, up=(0, 1, 0))
     b.lathe((-0.315, 0.044, 0.0), (0, 0, 1), [(0.0, -0.018), (0.034, -0.018), (0.040, -0.012), (0.040, 0.012), (0.034, 0.018), (0.0, 0.018)], TYRE, segments=12)
 
@@ -522,15 +523,17 @@ def disc_wheel(b: Builder, x: float, y: float, z: float, radius: float = 0.215, 
     b.lathe((x, y, z), (1, 0, 0), [(d, -o) for d, o in half] + [(d, o) for d, o in reversed(half)], [*names, lift.RUBBER, *reversed(names)], segments=segments)
 
 
-def rocker(b: Builder, x: float, a, c, pin, gap: float, deep: float):
-    """Two slender side plates that bend down to a pin, with a wheel's axle or a smaller rocker's pin at each end: points are (z, y)."""
+def rocker(b: Builder, x: float, a, c, pin, gap: float, deep: float, sides=(-1, 1), material: str = ZINC):
+    """Two slender side plates that bend down to a pin, with a wheel's axle or a smaller rocker's pin at each end: points are (z, y).
+    `sides`: only one plate where a grip has to pass on the other side."""
     e, f = min(0.046, deep * 0.52), 0.014  # the small ones stay low: a swung cabin's grip passes over them
-    for side in (-1, 1):
+    for side in sides:
         ring = [(pin[0] - 0.07, pin[1] + deep), (a[0] - f, a[1] + e), (a[0] - e, a[1] + f), (a[0] - e, a[1] - f), (a[0] - f, a[1] - e), (pin[0] - 0.07, pin[1] - deep), (pin[0] + 0.07, pin[1] - deep),
                 (c[0] + f, c[1] - e), (c[0] + e, c[1] - f), (c[0] + e, c[1] + f), (c[0] + f, c[1] + e), (pin[0] + 0.07, pin[1] + deep)]
-        b.plate([(x + side * gap + 0.007, y, z) for z, y in ring], (-1, 0, 0), 0.014, ZINC, bevel=0.004)
+        b.plate([(x + side * gap + 0.007, y, z) for z, y in ring], (-1, 0, 0), 0.014, material, bevel=0.004)
+    low, high = (gap + 0.026 if side in sides else 0.050 for side in (-1, 1))
     for z, y in (a, c, pin):
-        b.tube((x - gap - 0.026, y, z), (x + gap + 0.026, y, z), 0.021, lift.STEEL, sides=6)
+        b.tube((x - low, y, z), (x + high, y, z), 0.021, lift.STEEL, sides=6)
 
 
 def eight_wheels(b: Builder, x: float, rope_y: float, pin_y: float, pitch: float = 0.57, radius: float = 0.215):
@@ -685,7 +688,7 @@ def tyres(b: Builder):
     y, r, pitch = ROPE + q.PLATE + 0.233, 0.235, 0.54
     count = round((q.TYRES_TO - q.SLOW_TO) / pitch)
     for sx in (-1, 1):
-        x, inner = sx * (q.HALF + 0.060), sx * (q.HALF - 0.180)
+        x, inner = sx * (q.HALF + q.PLATE_OUT), sx * (q.HALF - 0.180)
         b.section((inner, y, q.SLOW_TO - 0.1), (inner, y, q.TYRES_TO + 0.1), lift.channel(0.18, 0.065, 0.008, flip=sx > 0), BLUE)
         for k in range(count):
             z = q.SLOW_TO + pitch * (k + 0.5)
@@ -784,7 +787,7 @@ def guides(b: Builder, above: bool):
             b.push((0, 0, z))
         for k in (-0.5, 0.5):
             disc_wheel(b, sx * q.HALF, ROPE - 0.215, k * 0.52, segments=14)
-        rocker(b, sx * q.HALF, (-0.26, ROPE - 0.215), (0.26, ROPE - 0.215), (0.0, ROPE - st.PIN_OFF), 0.062, 0.050)
+        rocker(b, sx * q.HALF, (-0.26, ROPE - 0.215), (0.26, ROPE - 0.215), (0.0, ROPE - st.PIN_OFF), 0.062, 0.050, sides=(-sx,) if above else (-1, 1))
         b.pop()
 
 

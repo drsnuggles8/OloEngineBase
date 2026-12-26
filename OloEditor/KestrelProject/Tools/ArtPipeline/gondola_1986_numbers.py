@@ -29,6 +29,7 @@ LEAF, OPENED = 0.560, 0.390  # a door leaf's width, and how far it slides: 0.78 
 PUSHED = 0.085  # and how far it comes out before it slides: past the fender
 SKI_TOP = 0.47  # the ski boxes' rim over the foot
 RAIL_OUT, RAIL_TOP, PLATE = 0.165, -0.022, 0.095  # the grip's rollers and friction plate, as on the fast chairlift
+PLATE_OUT = 0.118  # the friction plate's middle and the tyres': this far outside the rope, so that it passes beside the wheels that press on the rope
 
 # --- the station, in its own frame: the wheel's axis at z = 0, the line towards +Z (at the top: -Z) -----------------------------------------------------
 ROPE = 4.40  # over the ground

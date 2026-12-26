@@ -38,7 +38,8 @@ A cabin's way through a station, in the station's own frame (at the top z and x 
 | Number | two **blank** plates 0.23 m square at the ends, y = -3.92, for the game to write on: no two cabins carry the same number |
 | Ways | `Gondola1986Valley` and `Gondola1986Top` in [station_ways.json](../../../../Tools/ArtPipeline/station_ways.json) |
 
-A cabin was sent through the station every 1.4 m with `touching.py` (`cabins(s)` in the stations' script): it touches nothing but the rail it rolls on.
+A cabin was sent through the station every 1.4 m with `touching.py` (`cabins(s)` in the stations' script): it touches nothing but the rail it rolls on and
+the tyres on its friction plate. Under the wheels that press on the rope at z = 16.5 only the jaws pass; those wheels hang from the inner side, so nothing may be added to them outside.
 Past a tower it is free hanging plumb and swung 6 degrees inwards (`past_tower(z, swing)` in the cabin's script); at 11 degrees the arm meets the wheels' rockers, so the game must not swing it further than 6.
 
 **What moves and is still part of the model:** door leaves with their ski boxes, wheel, tyres, chain. The cabin has seven materials (two sheets, glass, and four plain colours without maps: red, white, grey, seat cloth), eight under snow; the game draws carriers in batches of one, as the
