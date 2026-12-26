@@ -282,6 +282,14 @@ namespace Kestrel
             }
         }
 
+        /// <summary>The same between two absolute places, seen from above.</summary>
+        internal void PlanLiftBetween(string type, Vector2 bottom, Vector2 top)
+        {
+            PlanLift(type, new Vector2(bottom.X - m_Base.X, bottom.Y - m_Base.Y), new Vector2(top.X - m_Base.X, top.Y - m_Base.Y));
+            if (m_PointAt is Vector3 end)
+                LookAt(end, 1500);
+        }
+
         /// <summary>Looks at the opening view's place from <paramref name="distance"/> metres.</summary>
         internal void ViewFrom(float distance) => ViewFrom(distance, m_Focus, m_Valley ? OpeningYaw : 0, m_Valley ? OpeningPitch : 1.0f);
 

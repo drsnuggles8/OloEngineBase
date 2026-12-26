@@ -311,6 +311,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelPatrolVisualEvidenceTest.cpp
         Tests/KestrelLiftsTest.cpp
         Tests/KestrelLiftWindTest.cpp
+        Tests/KestrelLiftWindTestSupport.h
+        Tests/KestrelLiftWindVisualEvidenceTest.cpp
         Tests/KestrelSkiSchoolTest.cpp
         Tests/KestrelSkiSchoolLabTest.cpp
         Tests/KestrelSkiSchoolVisualEvidenceTest.cpp

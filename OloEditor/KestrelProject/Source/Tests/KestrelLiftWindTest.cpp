@@ -7,6 +7,7 @@
 
 #include "OloEnginePCH.h"
 
+#include "KestrelLiftWindTestSupport.h"
 #include "KestrelOpeningResort.h"
 #include "KestrelTestSupport.h"
 
@@ -134,39 +135,9 @@ namespace Kestrel::Tests
         const auto& terrain = *weather->Microclimate;
         const CalendarConfig config = Clock::ConfigOf(*Clock::Find(*scene));
 
-        // The most open ridge a lift can reach, and the way up to it from the lowest ground 700 m away.
         const auto ground = [&](glm::vec2 at)
         { return Weather::SampleMicroclimate(terrain, at); };
-        glm::vec2 ridge{ 0.0f };
-        f32 best = -1.0f;
-        for (f32 x = -20'000.0f; x <= 20'000.0f; x += 200.0f)
-        {
-            for (f32 z = -20'000.0f; z <= 20'000.0f; z += 200.0f)
-            {
-                const auto there = ground({ x, z });
-                if (!there)
-                    continue;
-                const f32 altitude = geo->AbsoluteYToAltitude(there->GroundAbsoluteY);
-                const f32 open = there->Local.RidgeExposure + std::min(altitude, 1'900.0f) / 1'900.0f;
-                if (altitude < 2'100.0f && open > best)
-                {
-                    best = open;
-                    ridge = { x, z };
-                }
-            }
-        }
-        ASSERT_GT(best, 1.0f);
-        glm::vec2 foot = ridge;
-        f32 lowest = std::numeric_limits<f32>::max();
-        for (u8 direction = 0; direction < 8; ++direction)
-        {
-            const glm::vec2 at = ridge + 700.0f * Climate::WindDirection(direction);
-            if (const auto there = ground(at); there && there->GroundAbsoluteY < lowest)
-            {
-                lowest = there->GroundAbsoluteY;
-                foot = at;
-            }
-        }
+        const auto [foot, ridge] = OpenRidge(terrain, *geo);
 
         struct Case
         {
