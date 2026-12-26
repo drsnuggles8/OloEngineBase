@@ -1,0 +1,443 @@
+{
+ "asset": {
+  "generator": "Khronos glTF Blender I/O v5.3.43",
+  "version": "2.0"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "name": "Scene",
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "SkiBusDoorFrontB"
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "CarPaintSkibus",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "baseColorFactor": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "occlusionTexture": {
+    "index": 1
+   }
+  },
+  {
+   "doubleSided": true,
+   "name": "EnamelOrange",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.75,
+     0.066,
+     0.0025,
+     1.0
+    ],
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.16
+   }
+  },
+  {
+   "doubleSided": true,
+   "name": "CarGlass",
+   "pbrMetallicRoughness": {
+    "baseColorFactor": [
+     0.235,
+     0.25,
+     0.245,
+     0.38
+    ],
+    "roughnessFactor": 0.02,
+    "metallicFactor": 1.0
+   },
+   "alphaMode": "BLEND"
+  },
+  {
+   "doubleSided": true,
+   "name": "TrimVehicle",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "baseColorFactor": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicRoughnessTexture": {
+     "index": 4
+    }
+   },
+   "normalTexture": {
+    "index": 5
+   },
+   "occlusionTexture": {
+    "index": 4
+   }
+  }
+ ],
+ "meshes": [
+  {
+   "name": "SkiBusDoorFrontB.001",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    },
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 2
+    },
+    {
+     "attributes": {
+      "POSITION": 12,
+      "NORMAL": 13,
+      "TEXCOORD_0": 14
+     },
+     "indices": 15,
+     "material": 3
+    }
+   ]
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 209,
+   "max": [
+    0.0512123703956604,
+    1.9156526327133179,
+    0.49981558322906494
+   ],
+   "min": [
+    -0.01522730477154255,
+    0.0002888824965339154,
+    -0.012521444819867611
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 209,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 209,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 771,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 31,
+   "max": [
+    0.02696274407207966,
+    0.6997861862182617,
+    0.4998159110546112
+   ],
+   "min": [
+    -0.01523603592067957,
+    0.5680000185966492,
+    -0.012489409185945988
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 31,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 31,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5123,
+   "count": 99,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 43,
+   "max": [
+    0.023360079154372215,
+    1.8098243474960327,
+    0.43369871377944946
+   ],
+   "min": [
+    -0.0051071373745799065,
+    0.3418365716934204,
+    0.05527797341346741
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 43,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 43,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5123,
+   "count": 117,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 12,
+   "componentType": 5126,
+   "count": 340,
+   "max": [
+    0.0736621543765068,
+    1.9161036014556885,
+    0.5001022219657898
+   ],
+   "min": [
+    -0.022248759865760803,
+    -0.00010272570216329768,
+    -0.012100132182240486
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 13,
+   "componentType": 5126,
+   "count": 340,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 14,
+   "componentType": 5126,
+   "count": 340,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 15,
+   "componentType": 5123,
+   "count": 1005,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteLength": 2508,
+   "byteOffset": 0,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 2508,
+   "byteOffset": 2508,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 1672,
+   "byteOffset": 5016,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 1542,
+   "byteOffset": 6688,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 372,
+   "byteOffset": 8232,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 372,
+   "byteOffset": 8604,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 248,
+   "byteOffset": 8976,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 198,
+   "byteOffset": 9224,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 516,
+   "byteOffset": 9424,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 516,
+   "byteOffset": 9940,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 344,
+   "byteOffset": 10456,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 234,
+   "byteOffset": 10800,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteLength": 4080,
+   "byteOffset": 11036,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 4080,
+   "byteOffset": 15116,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 2720,
+   "byteOffset": 19196,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 2010,
+   "byteOffset": 21916,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 23928,
+   "uri": "SkiBusDoorFrontB.bin"
+  }
+ ],
+ "images": [
+  {
+   "uri": "../../../Materials/Library/CarPaintSkibusColor.png"
+  },
+  {
+   "uri": "../../../Materials/Library/CarPaintORM.png"
+  },
+  {
+   "uri": "../../../Materials/Library/CarPaintNormal.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimVehicleColor.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimVehicleORM.png"
+  },
+  {
+   "uri": "../../../Materials/Library/TrimVehicleNormal.png"
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  },
+  {
+   "source": 3,
+   "sampler": 0
+  },
+  {
+   "source": 4,
+   "sampler": 0
+  },
+  {
+   "source": 5,
+   "sampler": 0
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ]
+}

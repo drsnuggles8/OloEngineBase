@@ -105,6 +105,10 @@ def striped(faces: Faces) -> Faces:
     return out
 
 
+JAMB = [Leg((-0.0088, 0), (-0.0044, -0.0014), "paint", (0, 1), (0.58, 0.81)), Leg((-0.0044, -0.0014), (-0.0019, -0.0072), "paint", (0.58, 0.81), (1, 0.05)), Leg((-0.0019, -0.0072), (0.0010, -0.0600), "black", (1, 0), (1, 0))]
+LEAF = [Leg((0.0019, -0.0292), (0.0019, -0.0072), "paint", (-1, 0), (-1, 0.05)), Leg((0.0019, -0.0072), (0.0044, -0.0014), "paint", (-1, 0.05), (-0.58, 0.81)), Leg((0.0044, -0.0014), (0.0088, 0), "paint", (-0.58, 0.81), (0, 1))]
+
+
 def leaves(name: str) -> list[tuple[float, float]]:
     a, b = DOORS[name]
     m = (a + b) / 2
@@ -128,14 +132,15 @@ def openings(s: kit.BodyShell, way: str) -> dict:
     else:
         for k, (a, b) in enumerate(PANES[:4]):
             pane(f"window {k}", a, b if k < 3 else -3.035, SILL_GLASS, HEAD_GLASS)
-        for name in DOORS:
+        for name in DOORS if way == "right" else ():
             for k, (a, b) in enumerate(leaves(name)):
                 pane(f"{name} door glass {k}", a - 0.075, b + 0.075, 0.780, 2.235, 0.055)
     return out
 
 
 def skin(way: str) -> tuple[kit.BodyShell, Faces]:
-    """Half the body, drawn on the left: `way` "left" with the driver's window, "right" with the two doors, shut (to be mirrored)."""
+    """Half the body, drawn on the left: `way` "left" with the driver's window, "right" with the two doors, shut (to be mirrored),
+    "open" the same with two holes in their place."""
     s = kit.BodyShell(box(), chord=0.0018, sizes=(0.030, 0.360), turn=0.280, **CHART)
     s.wheels, s.splash = (FRONT, REAR), 0.42
     line = [(FRONT + ARCH + 0.30, SILL), (FRONT + ARCH + 0.006, SILL, 0.055), *arc((FRONT, HUB), ARCH, 8, 172), (FRONT - ARCH - 0.006, SILL, 0.055), (REAR + ARCH + 0.006, SILL, 0.055), *arc((REAR, HUB), ARCH, 8, 172), (REAR - ARCH - 0.006, TAIL_SILL, 0.055), (REAR - ARCH - 0.60, TAIL_SILL)]
@@ -146,7 +151,10 @@ def skin(way: str) -> tuple[kit.BodyShell, Faces]:
     s.curve("lower edge", np.concatenate([ahead, low, behind]), kit.EDGE, kit.EDGE_AT, closed=False, inside=(0.5, 0.1, 0), chord=0.0018)
     for name, (line, closed, inside, _) in openings(s, way).items():
         s.curve(name, line, kit.SEAL, *kit.SEAL_AT, closed=closed, inside=inside, chord=0.0012)
-    if way == "right":
+    if way == "open":
+        for name, (a, b) in DOORS.items():
+            s.curve(f"{name} door", s.side([(a, DOOR_FOOT, 0.030), (b, DOOR_FOOT, 0.030), (b, DOOR_HEAD, 0.045), (a, DOOR_HEAD, 0.045)]), JAMB, -0.0088)
+    elif way == "right":
         for name in DOORS:
             for k, (a, b) in enumerate(leaves(name)):
                 s.curve(f"{name} door {k}", s.side([(a, DOOR_FOOT, 0.030), (b, DOOR_FOOT, 0.030), (b, DOOR_HEAD, 0.045), (a, DOOR_HEAD, 0.045)]), kit.GAP, *kit.GAP_AT)
@@ -169,6 +177,42 @@ def skin(way: str) -> tuple[kit.BodyShell, Faces]:
     return s, striped(s.build())
 
 
+def without_doors(faces: Faces) -> Faces:
+    """The lining with the doorways cut out of it, right up to their frames."""
+    out = Faces()
+
+    def clip(c: np.ndarray, axis: int, bound: float, sign: int) -> np.ndarray:
+        kept = []
+        for p, q in zip(c, np.roll(c, -1, 0)):
+            da, db = sign * (p[axis] - bound), sign * (q[axis] - bound)
+            if da >= 0:
+                kept.append(p)
+            if (da > 0) != (db > 0) and da != 0 and db != 0:
+                kept.append(p + (q - p) * da / (da - db))
+        return np.array(kept) if len(kept) > 2 else np.empty((0, c.shape[1]))
+
+    for points, normals, uvs, token in zip(faces.points, faces.normals, faces.uvs, faces.materials):
+        rest, pieces = np.concatenate([np.asarray(points, float), np.asarray(normals, float), np.asarray(uvs, float)], -1), []
+        for a, b in DOORS.values():
+            if not len(rest):
+                break
+            pieces.append(clip(rest, 2, a, 1))
+            inside = clip(rest, 2, a, -1)
+            if len(inside):
+                doorway = clip(inside, 2, b, 1)
+                if len(doorway):
+                    pieces.append(clip(doorway, 1, DOOR_HEAD, 1))
+                rest = clip(inside, 2, b, -1)
+            else:
+                rest = inside
+        for c in (*pieces, rest):
+            for k in range(1, len(c) - 1):
+                if np.linalg.norm(np.cross(c[k, :3] - c[0, :3], c[k + 1, :3] - c[0, :3])) > 1e-7:
+                    tri = c[[0, k, k + 1]]
+                    out.add(tri[:, :3], unit(tri[:, 3:6]), tri[:, 6:8], token)
+    return out
+
+
 def lining(way: str) -> Faces:
     """Roof lining, posts and wall panels, seen from the seats."""
     s = kit.BodyShell(box().grown(-0.055), chord=0.008, sizes=(0.08, 0.60), **CHART)
@@ -187,7 +231,43 @@ def lining(way: str) -> Faces:
     corners = [(*c, *q[2:]) for c, q in zip(s.chart(side), between)]
     s.curve("tub", s.from_chart(rounded([*map(tuple, ahead), *corners, *map(tuple, behind)], closed=False)), [], 0.0, closed=False, inside=(0, 2.0, -0.3), chord=0.006)
     s.seed("top", (0.1, -0.3), "cloth", inwards=True)
-    return s.build()
+    return without_doors(s.build()) if way == "open" else s.build()
+
+
+def leaf(name: str, k: int) -> tuple[Faces, np.ndarray]:
+    """One leaf of a door by itself, drawn on the left: both faces, its pane, the rubber on its free edge. And its hinge, a little inside its outer edge."""
+    a, b = leaves(name)[k]
+    line = [(a, DOOR_FOOT, 0.030), (b, DOOR_FOOT, 0.030), (b, DOOR_HEAD, 0.045), (a, DOOR_HEAD, 0.045)]
+    pane = [(a - 0.075, 0.780, 0.055), (b + 0.075, 0.780, 0.055), (b + 0.075, 2.235, 0.055), (a - 0.075, 2.235, 0.055)]
+    z = (a + b) / 2
+    s = kit.BodyShell(box(), chord=0.0018, sizes=(0.030, 0.360), turn=0.280, **CHART)
+    s.wheels, s.splash = (FRONT, REAR), 0.42
+    s.curve("leaf", s.side(line), LEAF, 0.0019, 0.0088)
+    s.curve("pane", s.side(pane), kit.SEAL, *kit.SEAL_AT, chord=0.0012)
+    s.seed("side", (z, 0.62), "paint")
+    s.seed("side", (z, 1.5), "glass", kit.GLASS_IN)
+    out = striped(s.build())
+    t = kit.BodyShell(box().grown(-0.0295), chord=0.006, sizes=(0.06, 0.50), **CHART)
+    t.curve("leaf", t.side(line), [], 0.0019, chord=0.0020)
+    t.curve("pane", t.side(pane), [Leg((-0.006, 0), (0.012, 0.022), "cloth", (0.7, -0.7), (1, 0))], -0.006, chord=0.0025)
+    t.seed("side", (z, 0.62), "cloth", inwards=True)
+    t.seed("side", (z, 1.5), "glass", 0.0175, inwards=True)
+    out.extend(t.build())
+    grip = np.array([float(t.lift("side", [(z, 1.10)])[0][0]) - 0.045, 0.0, z])  # a bar across the pane to hold on to
+    ends = [np.array([float(t.lift("side", [(q, 1.10)])[0][0]) - 0.004, 1.10, q]) for q in (a - 0.045, b + 0.045)]
+    out.extend(kit.rod([ends[0], (grip[0], 1.10, ends[0][2] - 0.03), (grip[0], 1.10, ends[1][2] + 0.03), ends[1]], 0.0110, "chrome", 8))
+    if k == 0:
+        out.extend(door_rubber(s, name, 1))
+    edge, way = (a, -1) if k == 0 else (b, 1)
+    x = float(s.lift("side", [(edge + way * 0.014, 1.0)])[0][0]) - 0.015
+    return out, np.array([x, DOOR_FOOT + 0.002, edge + way * 0.014])
+
+
+def door_rubber(r: kit.BodyShell, name: str, shut: int = 0) -> Faces:
+    """The rubber where two leaves meet; it is fixed to the front one. `shut` 1: with its back, which shows once the door opens."""
+    z = sum(DOORS[name]) / 2
+    q = r.lift("side", [(z, y) for y in np.linspace(DOOR_FOOT + 0.004, DOOR_HEAD - 0.004, 9)])
+    return kit.swept(q, (0, 0, 1.0), np.array([1.0, 0, 0]), [(-0.019, -0.002), (-0.017, 0.010), (0.0, 0.013), (0.017, 0.010), (0.019, -0.002), (-0.019, -0.002)][:5 + shut][::-1], "rubber")
 
 
 def outside(s: kit.BodyShell, r: kit.BodyShell) -> tuple[Faces, Faces, Faces, Faces]:
@@ -265,10 +345,7 @@ def outside(s: kit.BodyShell, r: kit.BodyShell) -> tuple[Faces, Faces, Faces, Fa
         left.extend(kit.plate(q, "louvres", a))
     q = [s.lift("side", [(1.150 - 0.950 * u, 1.252 + 0.095 * v)])[0] + a * 0.0026 for u, v in ((0, 0), (0.44, 0), (0.44, 1), (0, 1))]
     left.extend(kit.plate(q, "plate1", a))
-    for name in DOORS:  # rubber where the leaves meet, a grip beside each door, a lamp over it
-        z = sum(DOORS[name]) / 2
-        q = r.lift("side", [(z, y) for y in np.linspace(DOOR_FOOT + 0.004, DOOR_HEAD - 0.004, 9)])
-        right.extend(kit.swept(q, (0, 0, 1.0), a, [(-0.019, -0.002), (-0.017, 0.010), (0.0, 0.013), (0.017, 0.010), (0.019, -0.002)][::-1], "rubber"))
+    for name in DOORS:  # hinges, a lamp over each door, the step's edge under it
         for z in (DOORS[name][0] - 0.030, DOORS[name][1] + 0.030):
             for y in (0.60, 2.20):
                 p, m = r.place("side", z + (0.028 if z > sum(DOORS[name]) / 2 else -0.028), y)
@@ -403,14 +480,14 @@ def saloon() -> tuple[Faces, Faces, Faces]:
     f0, f1 = DOORS["front"]
     r0, r1 = DOORS["rear"]
     once.extend(kit.sheet([(-0.40, FLOOR, 4.55), (w - 0.10, FLOOR, 4.55), (w, FLOOR, 4.20), (w, FLOOR, -4.70), (-0.40, FLOOR, -4.70)], "mat", (0, 1, 0)))
-    for z0, z1 in ((f1, r0), (r1, -4.70)):
+    for z0, z1 in ((f1 - 0.045, r0 + 0.022), (r1 - 0.045, -4.70)):
         once.extend(kit.sheet([(-w, FLOOR, z0), (-0.40, FLOOR, z0), (-0.40, FLOOR, z1), (-w, FLOOR, z1)], "mat", (0, 1, 0)))
-    for z0, z1 in ((f0 + 0.05, f1), (r0, r1)):  # the wells of the doors: one step inside
-        right.extend(kit.sheet([(0.78, 0.430, z0), (1.19, 0.430, z0), (1.19, 0.430, z1), (0.78, 0.430, z1)], "mat", (0, 1, 0)))
-        right.extend(kit.sheet([(0.40, FLOOR, z0), (0.78, FLOOR, z0), (0.78, FLOOR, z1), (0.40, FLOOR, z1)], "mat", (0, 1, 0)))
-        right.extend(kit.sheet([(0.78, 0.430, z0), (0.78, 0.430, z1), (0.78, FLOOR, z1), (0.78, FLOOR, z0)], "steel", (1, 0, 0)))
+    for z0, z1 in ((f0 + 0.05, f1 - 0.045), (r0 + 0.022, r1 - 0.045)):  # the wells of the doors: one step inside, as deep as an open leaf is wide
+        right.extend(kit.sheet([(0.655, 0.430, z0), (1.19, 0.430, z0), (1.19, 0.430, z1), (0.655, 0.430, z1)], "mat", (0, 1, 0)))
+        right.extend(kit.sheet([(0.40, FLOOR, z0), (0.655, FLOOR, z0), (0.655, FLOOR, z1), (0.40, FLOOR, z1)], "mat", (0, 1, 0)))
+        right.extend(kit.sheet([(0.655, 0.430, z0), (0.655, 0.430, z1), (0.655, FLOOR, z1), (0.655, FLOOR, z0)], "steel", (1, 0, 0)))
         for z, way in ((z0, -1), (z1, 1)):
-            right.extend(kit.sheet([(0.78, 0.430, z), (1.19, 0.430, z), (1.19, FLOOR, z), (0.78, FLOOR, z)], "cloth", (0, 0, way)))
+            right.extend(kit.sheet([(0.655, 0.430, z), (1.19, 0.430, z), (1.19, FLOOR, z), (0.655, FLOOR, z)], "cloth", (0, 0, way)))
     for z in (FRONT, REAR):  # the boxes over the wheels
         lo, hi, top = z - 0.700, z + 0.700, 1.200
         both.extend(kit.sheet([(0.58, FLOOR, hi), (0.58, FLOOR, lo), (0.58, top, lo), (0.58, top, hi)], "cloth", (-1, 0, 0)))
@@ -456,15 +533,20 @@ def saloon() -> tuple[Faces, Faces, Faces]:
     return both, once, right
 
 
-def body() -> tuple[kit.BodyShell, kit.BodyShell, Faces]:
-    """The whole bus without its wheels."""
+def body() -> tuple[kit.BodyShell, kit.BodyShell, Faces, Faces]:
+    """The bus without its wheels: with its doors shut, and without its doors."""
     s, near = skin("left")
     r, far = skin("right")
+    _, hole = skin("open")
     both, once, left, right = outside(s, r)
     seats, furniture, steps = saloon()
-    whole = Faces().extend(near).extend(lining("left")).extend(both).extend(left).extend(seats).extend(once).extend(furniture)
-    whole.extend(Faces().extend(far).extend(lining("right")).extend(both).extend(right).extend(seats).extend(steps).mirrored())
-    return s, r, whole
+    shared = Faces().extend(near).extend(lining("left")).extend(both).extend(left).extend(seats).extend(once).extend(furniture)
+    shared.extend(Faces().extend(both).extend(right).extend(seats).extend(steps).mirrored())
+    shut = Faces().extend(far).extend(lining("right"))
+    for name in DOORS:
+        shut.extend(door_rubber(r, name))
+    whole = Faces().extend(shared).extend(shut.mirrored())
+    return s, r, whole, Faces().extend(shared).extend(Faces().extend(hole).extend(lining("open")).mirrored())
 
 
 def of(*faces: Faces) -> kit.VehicleBuilder:
@@ -495,12 +577,18 @@ def night_of_snow(s: kit.BodyShell, r: kit.BodyShell) -> kit.Snow:
 
 
 def build() -> None:
-    s, r, whole = body()
+    s, r, whole, doorless = body()
+    doors = {}
+    for name in DOORS:
+        for k, which in enumerate("AB"):
+            faces, hinge = leaf(name, k)
+            doors[f"SkiBusDoor{name.title()}{which}"] = of(faces.moved(-hinge).mirrored())
+            print(f"{name} door, leaf {which}: hinge at", ", ".join(f"{v:.3f}" for v in hinge * (-1, 1, 1)))
     one, two, rolling = wheels()
     roof = night_of_snow(s, r)
     print("triangles: body", whole.triangles(), "wheels", rolling.triangles(), "snow", roof.triangles())
     kit.run(__file__, {
-        "SkiBus": of(whole, rolling), "SkiBusSnow": of(whole, rolling, roof), "SkiBusLoad": rack_load(r), "SkiBusBody": of(whole), "SkiBusWheelFront": of(one), "SkiBusWheelRear": of(two)}, {})
+        "SkiBus": of(whole, rolling), "SkiBusSnow": of(whole, rolling, roof), "SkiBusLoad": rack_load(r), "SkiBusBody": of(doorless), **doors, "SkiBusWheelFront": of(one), "SkiBusWheelRear": of(two)}, {})
 
 
 if __name__ == "__main__":

@@ -19,11 +19,27 @@ proportions follow the German-speaking countries' standard buses of the 1970s; p
 |---|---|
 | `SkiBus`, `SkiBusSnow` | the parked bus, whole, its doors shut and its rack empty; after a night's snow |
 | `SkiBusLoad` | what stands in the rack when it is full: 21 pairs of skis of the 1970s with their poles, leaning as they were put in, two places left. Its place on `SkiBus` and on `SkiBusBody`: x 0, y 0.429, z 0 |
-| `SkiBusBody` | without wheels, for a bus that drives |
+| `SkiBusBody` | without wheels and without doors, for a bus that drives and stops: it always needs its four leaves |
+| `SkiBusDoorFrontA`, `…FrontB`, `…RearA`, `…RearB` | the leaves, both faces, with pane and grip; A is the front one of each pair and carries the rubber between them |
 | `SkiBusWheelFront` | axle z 2.550, half track 1.030, height 0.472 |
 | `SkiBusWheelRear` | twin tyres; axle z -2.450, half track 1.010, height 0.472 |
 
-The doors, right side: front from z 4.42 to 3.36, rear from z -3.18 to -4.24, each of two leaves that meet in the middle. They do not open yet. Whoever
+### The doors
+
+Two on the right side, front from z 4.42 to 3.36 and rear from z -3.18 to -4.24, each of two leaves that turn inwards, away from each other, as on the
+buses of the time. A leaf's pivot is its hinge; it turns about +Y by the angle given and then stands along the side of the step.
+
+| Leaf | Its place in `SkiBus` and `SkiBusBody` | Open |
+|---|---|---:|
+| `SkiBusDoorFrontA` | -1.178, 0.432, 4.406 | -88° |
+| `SkiBusDoorFrontB` | -1.231, 0.432, 3.374 | +88° |
+| `SkiBusDoorRearA` | -1.249, 0.432, -3.194 | -88° |
+| `SkiBusDoorRearB` | -1.228, 0.432, -4.226 | +88° |
+
+Both leaves of a door move together, in about 1.2 s (**reasoned**). Open, about 0.95 m are free between them; one step inside at y 0.44, the floor at 0.74.
+`SkiBus` and `SkiBusSnow` are whole, their doors shut: change to the body, its wheels and its leaves before the first door moves.
+
+Whoever
 puts skis in stands at x -1.95, z between 1.7 and -1.6, and looks to +X.
 
 Rebuild from this directory (Blender 5.3), then validate:
