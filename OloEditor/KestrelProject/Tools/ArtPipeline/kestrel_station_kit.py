@@ -239,9 +239,27 @@ def _lumps(x: float, z: float, seed: float) -> float:
     return 0.012 * wild(x / 0.55, z / 0.45, seed) + 0.007 * wild(x / 0.19, z / 0.17, seed + 1)
 
 
-def snow_ramp(b: Builder, way, rect, half: float, seed: float, below: float = 1.2, step: float = 0.115):
+def lane_of(queue, half: float):
+    """0 where the skis of a queue lie, up to a ski's length before its head, 1 beside them: thrown-up snow keeps out of there."""
+    (ax, _, az), (bx, _, bz) = queue[0], queue[1]
+    run = math.dist((ax, az), (bx, bz))
+    points = [(ax + (ax - bx) / run * 0.80, az + (az - bz) / run * 0.80), *((x, z) for x, _, z in queue)]
+
+    def free(x: float, z: float) -> float:
+        near = 99.0
+        for (px, pz), (qx, qz) in zip(points, points[1:]):
+            dx, dz = qx - px, qz - pz
+            s = min(1.0, max(0.0, ((x - px) * dx + (z - pz) * dz) / (dx * dx + dz * dz)))
+            near = min(near, math.dist((x, z), (px + dx * s, pz + dz * s)))
+        return smooth01((near - half) / 0.30)
+
+    return free
+
+
+def snow_ramp(b: Builder, way, rect, half: float, seed: float, below: float = 1.2, step: float = 0.115, lane=None):
     """A ramp of packed snow out of doors, under a way whose heights rise: level across for `half` to either side, then a bank down to the ground.
-    `rect` (x0, z0, x1, z1) cuts it off where a wall or a deck takes over. Guests come on their skis, so there are no steps."""
+    `rect` (x0, z0, x1, z1) cuts it off where a wall or a deck takes over. Guests come on their skis, so there are no steps.
+    `lane` (lane_of) is the queue beside it, which keeps the level snow."""
     height = heights_of(way)
 
     def surface(x: float, z: float):
@@ -256,7 +274,19 @@ def snow_ramp(b: Builder, way, rect, half: float, seed: float, below: float = 1.
         past = (q - 1) * reach
         return None if past > 1.0 else -0.007 - 0.12 * past - (below - 0.13) * past**3
 
-    _snow_field(b, rect[0], rect[2], rect[1], rect[3], surface, step)
+    def beside(x: float, z: float):
+        y = surface(x, z)
+        if y is None:
+            return y
+        # Where it is hardly higher than the ground it goes under it: a sheet that lies almost flat on the snow shows as a jagged, darker patch.
+        h, d = height(x, z)
+        y -= 0.045 * (1 - smooth01(h / 0.10)) + 0.03 * smooth01((d - half) / (0.30 + 1.45 * h))
+        if lane is None:
+            return y
+        free = lane(x, z)
+        return y * free - 0.05 * (1 - free) if y > -0.05 else y
+
+    _snow_field(b, rect[0], rect[2], rect[1], rect[3], beside, step)
 
 
 def snow_seam(b: Builder, rect, high, low, seed: float):

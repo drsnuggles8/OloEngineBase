@@ -193,7 +193,7 @@ namespace Kestrel::LiftBoarding
 
     void Way::Add(const Waypoint& point)
     {
-        OLO_CORE_ASSERT(Count < Points.size(), "A way has at most eight points");
+        OLO_CORE_ASSERT(Count < Points.size(), "A way has at most ten points");
         if (Count >= Points.size())
             return;
         Along[Count] = Count ? Along[Count - 1] + glm::distance(Points[Count - 1].At, point.At) : 0.0f;
@@ -278,10 +278,11 @@ namespace Kestrel::LiftBoarding
                     // are no steps), out through the open front.
                     plan.Mark = { g, 1.06f, 2.3f };
                     plan.MarkFloor = 1.0f;
-                    plan.Queue.Add(Snow(5.05f, -0.55f)); // so far back that whoever leaves it to the left is past the next one's place
+                    // A ski's length before the ramp, or the tips of who waits there are in it.
                     plan.Queue.Add(Snow(5.3f, -1.6f));
                     plan.Queue.Add(Snow(6.4f, -5.0f));
                     plan.Queue.Add(Snow(6.4f, -400.0f));
+                    plan.Path.Add(Snow(5.3f, -1.6f));
                     plan.Path.Add(Snow(5.05f, -0.55f));
                     plan.Path.Add(Built(4.85f, 0.20f, 0.5f));
                     plan.Path.Add(Built(4.2f, 0.38f, 0.73f));
@@ -305,7 +306,8 @@ namespace Kestrel::LiftBoarding
                     plan.Queue.Add(Snow(4.4f, -3.0f));
                     plan.Queue.Add(Snow(4.4f, -400.0f));
                     plan.Path.Add(Snow(3.3f, 5.0f));
-                    plan.Path.Add(Built(1.9f, 0.33f, 5.2f));
+                    plan.Path.Add(Snow(2.8f, 5.07f)); // level as far as the skis of those in the queue reach
+                    plan.Path.Add(Built(1.9f, 0.30f, 5.2f));
                     plan.Path.Add(Built(1.75f, 0.60f, 4.1f));
                     plan.Path.Add(Built(1.85f, 0.62f, 2.7f));
                     plan.Attendant = { 0.45f, 0.62f, 3.3f };

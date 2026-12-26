@@ -81,7 +81,7 @@ def valley(snow: float = 0.0) -> art.Builder:
     # deck lies under packed snow as well. The heights are the way's, in station_ways.json.
     grey = kit.GREY + ("TrimTimber:brown0",)
     way = st.WAYS["DoubleChairValley"]["in"]
-    inside, outside = st.heights_of(way), st.heights_of(way[:5])  # behind the wall the deck stands higher than the ramp beside it
+    inside, outside = st.heights_of(way), st.heights_of(way[:6])  # behind the wall the deck stands higher than the ramp beside it
 
     def level(x: float, z: float) -> float:
         a, c = inside(x, z)[0], outside(x, z)[0]
@@ -91,7 +91,7 @@ def valley(snow: float = 0.0) -> art.Builder:
     st.trodden_floor(b, (1.04, EDGE - 0.02, 3.20, 3.60), lambda x, z: level(x, z) + (DECK - level(x, z)) * kit.smooth01((z - EDGE) / 0.5), 5.0, rims=(1, 0, 1, 1))
     st.trodden_floor(b, (CRIB, 0.075, HALF + 0.12, EDGE), level, 5.0, rims=(0, 0, 0, 0))
     crib(b, level, grey)
-    st.snow_ramp(b, way[:5], (HALF + 0.12, -1.75, 6.3, 2.75), 0.66, 6.0)
+    st.snow_ramp(b, way[:6], (HALF + 0.12, -1.75, 6.3, 2.75), 0.66, 6.0, lane=st.lane_of(st.WAYS["DoubleChairValley"]["queue"], 0.62))
     st.snow_seam(b, (HALF + 0.09, 0.075, HALF + 0.36, 1.42), level, lambda x, z: outside(x, z)[0], 5.0)  # the two meet in the doorway, which ends there
     lift.railing(b, [(1.50, FLOOR + 0.03, 0.42), (1.50, FLOOR + 0.03, 1.30)])
     lift.railing(b, [(3.12, DECK - 0.05, EDGE + 0.08), (3.12, DECK - 0.05, 3.50)])

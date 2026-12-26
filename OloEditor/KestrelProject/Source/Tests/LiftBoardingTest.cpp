@@ -220,11 +220,42 @@ namespace Kestrel::Tests
             for (i32 angle = 0; valley.Ramp.z > valley.Ramp.x && angle < 360; angle += 10)
             {
                 const glm::vec2 from = 9.0f * glm::vec2(std::sin(glm::radians(static_cast<f32>(angle))), std::cos(glm::radians(static_cast<f32>(angle))));
-                const auto& up = valley.Path.Points[1].At;
+                const auto& up = std::ranges::find_if(valley.Path.Points, [](const LB::Waypoint& point)
+                                                      { return point.Floor > 0.0f; })
+                                     ->At;
                 const auto way = LB::WayToQueue(valley, from, { up.x, up.z });
                 ASSERT_LT(Flat(way.At(way.Length()).At, up), 1e-3f);
                 for (f32 at = 0.0f; at < way.Length(); at += 0.1f)
                     ASSERT_FALSE(Inside(way.At(at).At, built)) << "to the ramp, angle " << angle << ", " << at << " m along";
+            }
+        }
+    }
+
+    // Whoever waits at the head stands on level snow, a ski's length of it before the ramp, or beside it
+    // by more than the 0.15 m the skis are wide (#2332).
+    TEST(LiftBoarding, NobodyInTheQueueHasTheirSkisInTheRamp)
+    {
+        for (const auto& [name, valley, summit] : Stations())
+        {
+            SCOPED_TRACE(name);
+            f32 level = 0.0f;
+            while (level < valley.Path.Length() && valley.Path.At(level).At.y < 0.01f)
+                level += 0.05f;
+            if (valley.Ramp.z <= valley.Ramp.x)
+            {
+                EXPECT_GE(level, valley.Path.Length()) << "control: no ramp";
+                continue;
+            }
+            const auto climbs = valley.Path.At(level).At;
+            for (u32 person = 0; person < 12; ++person)
+            {
+                const auto place = LB::QueuePlace(valley, person, static_cast<f32>(person), { LB::Unit(person, 21), LB::Unit(person, 22) });
+                for (const f32 along : { -0.9f, 0.0f, 1.0f })
+                {
+                    const glm::vec3 ski = place.At + along * glm::vec3(std::sin(place.Yaw), 0.0f, std::cos(place.Yaw));
+                    EXPECT_FALSE(Inside(ski, valley.Ramp)) << "person " << person << ", " << along;
+                    EXPECT_GT(Flat(ski, climbs), 0.25f) << "person " << person << ", " << along;
+                }
             }
         }
     }

@@ -40,13 +40,13 @@ def lifts():
                mark=(g, 0, g + .8, 0), forward=.12, take=1.2, helper=(g - .95, 0, g + .4, 0), release=-3.1, straight=2.9, out=[(g, 0, -3.1, 0), (g, 0, .2, 0), (g + 1.1, 0, .85, 0), (g + 3.2, 0, 1.1, 0)])
     g = 1.2
     one = dict(folder="SingleChair", names=("SingleChairValleyStation", "SingleChairTower", "SingleChairCarrier", "SingleChairTopStation"), g=g, seats=1, speed=2.0, spacing=15.0, rope=3.2, tower=8.91,
-               level=1.77, first=30.0, queue=[(3.3, 5.0), (3.6, 2.0), (4.4, -3.0), (4.4, -400)], path=[(3.3, 0, 5.0, 0), (1.9, .33, 5.2, 1), (1.75, .60, 4.1, 1), (1.85, .62, 2.7, 1)],
+               level=1.77, first=30.0, queue=[(3.3, 5.0), (3.6, 2.0), (4.4, -3.0), (4.4, -400)], path=[(3.3, 0, 5.0, 0), (2.8, 0, 5.07, 0), (1.9, .30, 5.2, 1), (1.75, .60, 4.1, 1), (1.85, .62, 2.7, 1)],
                mark=(g, .62, 2.5, 1), forward=-.42, take=.8, helper=(.45, .62, 3.3, 1), release=-4.1, straight=1.1,
                out=[(g, .62, -4.1, 1), (g, .62, -3.0, 1), (1.42, .62, -2.5, 1), (1.9, .62, -2.2, 1), (2.7, .62, -2.1, 1), (4.7, 0, -2.1, 0), (5.9, 0, -2.1, 0)])
     g = 2.1
     two = dict(folder="DoubleChair", names=("DoubleChairValleyStation", "DoubleChairTower", "DoubleChairCarrier", "DoubleChairTopStation"), g=g, seats=2, speed=2.2, spacing=18.0, rope=3.6, tower=10.91,
-               level=2.70, first=32.0, queue=[(5.05, -.55), (5.3, -1.6), (6.4, -5.0), (6.4, -400)],
-               path=[(5.05, 0, -.55, 0), (4.85, .20, .5, 1), (4.2, .38, .73, 1), (3.4, .59, .73, 1), (2.6, .80, .80, 1), (2.6, .99, 1.50, 1), (2.75, 1.06, 2.10, 1)],
+               level=2.70, first=32.0, queue=[(5.3, -1.6), (6.4, -5.0), (6.4, -400)],
+               path=[(5.3, 0, -1.6, 0), (5.05, 0, -.55, 0), (4.85, .20, .5, 1), (4.2, .38, .73, 1), (3.4, .59, .73, 1), (2.6, .80, .80, 1), (2.6, .99, 1.50, 1), (2.75, 1.06, 2.10, 1)],
                mark=(g, 1.06, 2.3, 1), forward=-.42, take=.8, helper=(1.25, 1.06, 3.0, 1), release=-3.4, straight=1.0,
                out=[(g, 1.06, -3.4, 1), (g, 1.06, -2.4, 1), (2.32, 1.06, -1.95, 1), (2.8, 1.06, -1.7, 1), (3.5, 1.06, -1.65, 1), (5.95, 0, -1.65, 0), (7.4, 0, -1.65, 0)])
     return {"rope-tow": tow, "t-bar": bar, "single-chair": one, "double-chair": two}

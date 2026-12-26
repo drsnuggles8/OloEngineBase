@@ -53,8 +53,8 @@ namespace Kestrel::LiftBoarding
     // A polyline whose corners are rounded and whose ends are exact.
     struct Way
     {
-        std::array<Waypoint, 8> Points{};
-        std::array<f32, 8> Along{};
+        std::array<Waypoint, 10> Points{};
+        std::array<f32, 10> Along{};
         u32 Count = 0;
 
         void Add(const Waypoint& point);

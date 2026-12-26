@@ -121,7 +121,7 @@ def valley(snow: float = 0.0) -> art.Builder:
     level = st.heights_of(way)
     lift.deck(b, 0.10, 2.30, 1.65, 4.15, DECK - 0.05, 15, kit.GREY + ("TrimTimber:brown0",))
     st.trodden_floor(b, (0.12, 1.68, 2.27, 4.12), lambda x, z: level(x, z)[0] + (DECK - level(x, z)[0]) * kit.smooth01((4.12 - z) / 0.5), 5.0, rims=(1, 1, 1, 0), step=0.16)
-    st.snow_ramp(b, way, (-0.7, 4.12, 4.6, 7.4), 0.66, 6.0, step=0.165)
+    st.snow_ramp(b, way, (-0.7, 4.12, 4.6, 7.4), 0.66, 6.0, step=0.165, lane=st.lane_of(st.WAYS["SingleChairValley"]["queue"], 0.30))
     lift.railing(b, [(2.24, DECK - 0.05, 1.75), (2.24, DECK - 0.05, 2.95), (2.24, DECK - 0.05, 4.08)])
     lift.railing(b, [(-1.72, slab, 1.50), (-0.45, slab, 1.50), (0.02, slab, 1.50)])
     lift.railing(b, [(1.75, slab, 1.45), (1.75, slab, -0.4), (1.75, slab, -2.2), (0.2, slab, -2.2), (-1.45, slab, -2.2)])
