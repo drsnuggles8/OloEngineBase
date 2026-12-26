@@ -264,6 +264,9 @@ namespace Kestrel.UI
             var way = new ResortProblem(ProblemLevel.Expected, "Larch Meadow cannot be reached before the patrol's sweep", "A piste on the way waits for the patrol's sweep.", "", -1, 7, 0, ProblemList.WayHeld, new[] { 7UL });
             PisteStatus behind = PisteStatus.Of(row, new[] { way }, 0, null);
             Expect(behind.Sign == PisteSign.Waits && behind.Topic == MessageTopic.Patrol && behind.Why == way.Why, "nobody can get to it yet, so it is not called open");
+            var early = new ResortProblem(ProblemLevel.Note, "Larch Meadow opened without a check", "It opened without a check.", "", -1, 7, 0, ProblemList.Unswept, new[] { 7UL });
+            Expect(PisteStatus.Of(row, new[] { early, way }, 0, null).Sign == PisteSign.Waits, "nor when something smaller stands before it in the list");
+            Expect(PisteStatus.Of(row, new[] { way, stuck }, 0, null).Sign == PisteSign.Trouble, "but a hurt skier comes first");
 
             row.Lifecycle = BuildingLifecycle.Closed;
             var never = new ResortProblem(ProblemLevel.Note, "Larch Meadow is not open", "It is not open.", "Open it: a piste needs no test.", -1, 7, 0, ProblemList.NotOpen, new[] { 7UL });
