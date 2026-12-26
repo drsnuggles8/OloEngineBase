@@ -1565,6 +1565,7 @@ set(SOURCES
 		"OloEngine/Renderer/VolumetricShadowMap.h"
 		"OloEngine/Renderer/VolumetricShadowMap.cpp"
 
+		"OloEngine/Wind/WindField.h"
 		"OloEngine/Wind/WindSystem.h"
 		"OloEngine/Wind/WindSystem.cpp"
 
@@ -1670,6 +1671,9 @@ set(SOURCES
 		"OloEngine/Terrain/Foliage/FoliagePlacement.cpp"
 		"OloEngine/Terrain/Foliage/FoliageInteraction.h"
 		"OloEngine/Terrain/Foliage/FoliageInteraction.cpp"
+		"OloEngine/Terrain/Foliage/FoliageWind.h"
+		"OloEngine/Terrain/Foliage/FoliageWindUniforms.h"
+		"OloEngine/Terrain/Foliage/FoliageWindUniforms.cpp"
 		"OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
 		"OloEngine/Terrain/Foliage/FoliageGPUCuller.cpp"
 		"OloEngine/Terrain/Foliage/FoliageAlphaCoverage.h"

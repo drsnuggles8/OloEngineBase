@@ -46,9 +46,10 @@ namespace Kestrel::FirstDescent
 
     // The First Business lab's investment (#1866): a restaurant a short walk from
     // the bottom station, on the first ground around it that takes the building.
-    inline Construction::PlacementCommand Restaurant(const OloEngine::Scene& scene)
+    // Or another building that serves food.
+    inline Construction::PlacementCommand Restaurant(const OloEngine::Scene& scene, std::string_view building = "kestrel.building.restaurant")
     {
-        const auto definition = OloEngine::ContentRef::FromId("kestrel.building.restaurant");
+        const auto definition = OloEngine::ContentRef::FromId(building);
         for (const f32 z : { 0.0f, 15.0f, -15.0f, 30.0f, -30.0f, 45.0f })
         {
             for (const f32 x : { -30.0f, -40.0f, -50.0f, -60.0f, 60.0f, 70.0f })
@@ -62,6 +63,6 @@ namespace Kestrel::FirstDescent
                 return command;
             }
         }
-        throw std::runtime_error("First Business: no ground near the bottom station takes a restaurant.");
+        throw std::runtime_error("First Business: no ground near the bottom station takes the building, or there is no money for it.");
     }
 } // namespace Kestrel::FirstDescent

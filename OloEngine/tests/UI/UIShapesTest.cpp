@@ -292,7 +292,7 @@ Styles:
                                   "save", "load", "left", "right", "down", "star", "figure", "coin",
                                   "clear", "cloudy", "rain", "fog", "storm", "chair", "tbar", "rope",
                                   "undo", "redo", "resort", "diagonal", "antidiagonal", "crosshatch", "dots", "horizontal",
-                                  "vertical" })
+                                  "vertical", "bell", "cross", "flag", "money", "groom", "pencil", "eye", "advance" })
         {
             const int tile = UIIconAtlas::Find(name);
             ASSERT_EQ(tile, expected) << name;

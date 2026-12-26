@@ -670,11 +670,11 @@ namespace OloEngine
         // start where seed 0 does, and the call asserts. The TAA jitter has
         // eight phases, so seeds 8..15 also shift it by a seed-dependent
         // toroidal offset: seed k and k+8 do not repeat each other's jitter.
-        // It also restarts the renderer's clocks (cloud advection, fog noise,
-        // wind gusts) and makes the next frame its own motion history: camera,
+        // It also restarts the renderer's clocks (cloud advection, fog noise)
+        // and makes the next frame its own motion history: camera,
         // entity and GPU Scene instance velocity are zero on it, as on a fresh
-        // renderer's first frame. Scene-held state (animation clocks, bone
-        // palettes, simulation) is the caller's to replay.
+        // renderer's first frame. Scene-held state (animation clocks, the wind's
+        // among them, bone palettes, simulation) is the caller's to replay.
         static constexpr u32 kSequenceSeedStride = 1u << 16u;
         static void ResetFrameSequences(u32 sequenceSeed = 0);
 
@@ -2369,10 +2369,20 @@ namespace OloEngine
             const BoundingBox& bounds,
             i32 entityID = -1);
 
-        static void SetWindPaused(bool paused)
-        {
-            s_Data.WindPaused = paused;
-        }
+        /// Publish the frame's one wind from GetWindSettings(), before anything
+        /// of the frame reads it: particle simulation, a game module's frame
+        /// presentation and the ray-traced foliage all run ahead of the render
+        /// graph. Scene::BeginDisplayedFrame calls it. `eye` centres the
+        /// turbulence volume; the instants are the scene's animation clock,
+        /// which stops while it is paused.
+        static void PublishWind(const glm::vec3& eye, f32 time, f32 previousTime);
+
+        /// Pixels one metre covers at one metre from the active view's eye, at
+        /// render resolution. 0 for an orthographic view, where a size on
+        /// screen does not depend on the distance, and before the first frame.
+        [[nodiscard]] static f32 GetViewPixelsPerMetre();
+        /// The same for the active view's previous frame.
+        [[nodiscard]] static f32 GetPreviousViewPixelsPerMetre();
 
         // Clouds, their shadows, drifting fog, precipitation, the snow cover, and wakes, foam and
         // spray stand still in the frames submitted from now on; the camera may still move
@@ -3088,6 +3098,7 @@ namespace OloEngine
             Frustum ViewFrustum;
             glm::vec3 ViewPos{ 0.0f };
             glm::vec3 PreviousViewPos{ 0.0f };
+            f32 PreviousPixelsPerMetre = 0.0f; // GetPreviousViewPixelsPerMetre
             bool HasPreviousViewPosition = false;
             f32 CameraNearClip = 0.1f;
             f32 CameraFarClip = 1000.0f;
@@ -3344,6 +3355,10 @@ namespace OloEngine
             f32 FogPrevTimeSeconds = 0.0f;
             f32 MountainShadePrevTimeSeconds = 0.0f;
             f32 WindPrevTimeSeconds = 0.0f;
+            // The instant of the last published wind, and whether it was
+            // published ahead of the frame now being built (PublishWind).
+            f32 WindTime = 0.0f;
+            bool WindPublished = false;
             f32 FogTime = 0.0f;
             // Previous Time::GetTime() sample for the wake field's dt — the same
             // mockable-clock trick CloudPrevTimeSeconds uses, so
@@ -3874,8 +3889,6 @@ namespace OloEngine
             // post-process stack is the view's configuration
             // (RendererViewResident).
             Ref<UniformBuffer> UnderwaterFogBuffer;
-            // The editor's wind pause toggle: the user's, not the scene's.
-            bool WindPaused = false;
             bool WeatherPaused = false;
 
             // Skin profile identity table (issue #1231).

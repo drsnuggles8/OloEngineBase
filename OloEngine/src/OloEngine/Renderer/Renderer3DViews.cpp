@@ -8,6 +8,7 @@
 #include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/Renderer3DInternal.h"
+#include "OloEngine/Wind/WindSystem.h"
 
 // Scene views and the physical frame (ADR 0026, issue #1352).
 //
@@ -412,6 +413,27 @@ namespace OloEngine
     bool Renderer3D::IsFrameOpen()
     {
         return s_Data.PhysicalFrame.Open;
+    }
+
+    f32 Renderer3D::GetViewPixelsPerMetre()
+    {
+        const glm::mat4& projection = s_Data.View.ProjectionMatrix;
+        // clip.w takes the view depth in a perspective projection only.
+        if (!s_Data.RGraph || std::abs(projection[2][3]) < 1e-6f)
+            return 0.0f;
+        return 0.5f * static_cast<f32>(s_Data.RGraph->GetRenderHeight()) * std::abs(projection[1][1]);
+    }
+
+    f32 Renderer3D::GetPreviousViewPixelsPerMetre()
+    {
+        return s_Data.View.HasPreviousViewPosition ? s_Data.View.PreviousPixelsPerMetre : GetViewPixelsPerMetre();
+    }
+
+    void Renderer3D::PublishWind(const glm::vec3& eye, f32 time, f32 previousTime)
+    {
+        s_Data.Clock.WindTime = time;
+        s_Data.Clock.WindPublished = true;
+        WindSystem::Update(s_Data.Scene.Wind, eye, time, previousTime);
     }
 
     u64 Renderer3D::GetPhysicalFrameSerial()

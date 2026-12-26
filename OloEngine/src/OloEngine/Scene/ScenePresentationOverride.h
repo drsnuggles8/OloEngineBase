@@ -69,8 +69,8 @@ namespace OloEngine
         // ── Light ───────────────────────────────────────────────────────
         // The sun's hour, 0 to 24, on the scene's own day of the year. Unset: the scene's.
         std::optional<f32> TimeOfDayHours;
-        // A sky of the picture's own, at once instead of blended in. The wind stays the world's
-        // when the game supplies it, and no snow is accumulated by it. Unset: the scene's
+        // A sky of the picture's own, at once instead of blended in. The wind that is
+        // drawn stays the world's, and no snow is accumulated by it. Unset: the scene's
         // weather. Needs a WeatherStateComponent.
         std::optional<PictureSky> Weather;
         // Brightness in stops over the scene's own exposure, automatic or fixed.

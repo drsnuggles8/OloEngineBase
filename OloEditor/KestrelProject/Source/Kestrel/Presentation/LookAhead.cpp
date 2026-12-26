@@ -67,6 +67,9 @@ namespace Kestrel::LookAhead
         {
             if (!before)
                 return Came::Other;
+            // It stood about first (#2293), so it sets off from its own place.
+            if (before->Act == Activity::Deciding && (before->Day.Standing == Guests::Halt::Looking || before->Day.Standing == Guests::Halt::Queue))
+                return Came::Stood;
             switch (before->Act)
             {
                 case Activity::Skiing:
@@ -76,8 +79,8 @@ namespace Kestrel::LookAhead
                     return after.Rides > before->Rides || before->Act == Activity::Deciding ? Came::Lift : Came::Other;
                 case Activity::Walking:
                 case Activity::Waiting:
+                case Activity::Resting: // back from the hut before the break is over
                     return Came::Walked;
-                case Activity::Resting:
                 case Activity::Learning:
                 case Activity::Travelling:
                 case Activity::Brought:

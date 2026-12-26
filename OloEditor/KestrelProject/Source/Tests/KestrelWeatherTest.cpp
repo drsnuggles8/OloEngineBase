@@ -283,7 +283,7 @@ namespace Kestrel::Tests
         ASSERT_NE(weather, nullptr);
         ASSERT_EQ(weather->DayStart, target);
         const auto digest = StateDigest::Compute(*m_Scene).ToString();
-        EXPECT_EQ(digest, "kestrel-state-v29@7318826925e8a99f:f762f421d484cd12");
+        EXPECT_EQ(digest, "kestrel-state-v31@eb549e539ba7fc77:3b7f271490018ab8");
         RecordProperty("weather_digest", digest);
     }
 
@@ -494,7 +494,22 @@ namespace Kestrel::Tests
         const f32 worldWind = m_Scene->GetWindSettings().Speed;
         const f32 worldGust = m_Scene->GetWindSettings().GustStrength;
         const f32 worldTurbulence = m_Scene->GetWindSettings().TurbulenceIntensity;
-        EXPECT_FLOAT_EQ(worldGust, director.m_PresetRain.WindGustStrength);
+        // The drawn wind is the simulated one (#2094): what a lift reads on the
+        // valley floor is what the trees there bend to, gusts included.
+        const auto frame = GeoReference::Find(*m_Scene);
+        ASSERT_TRUE(frame);
+        glm::vec3 valleyFloor = m_Scene->AbsoluteToRebased(glm::vec3(0.0f));
+        valleyFloor.y = frame->AltitudeToWorldY(Weather::kValleyFloorMetres);
+        const auto valleyWind = Weather::WindAt(*m_Scene, valleyFloor);
+        ASSERT_TRUE(valleyWind);
+        const auto drawn = m_Scene->GetWindField();
+        EXPECT_NEAR(drawn.Speed, valleyWind->Speed, 1e-4f);
+        EXPECT_NEAR(drawn.PeakSpeed(), valleyWind->Gust, 1e-3f);
+        EXPECT_GT(drawn.PeakSpeed(), 2.0f * drawn.Speed);
+        EXPECT_NEAR(glm::dot(glm::vec2(drawn.Direction.x, drawn.Direction.z), valleyWind->Direction), 1.0f, 1e-4f);
+        const auto ridgeWind = Weather::WindAt(*m_Scene, { valleyFloor.x, valleyFloor.y + 1000.0f, valleyFloor.z });
+        ASSERT_TRUE(ridgeWind);
+        EXPECT_GT(ridgeWind->Gust, valleyWind->Gust) << "a lift high up asks for its own wind";
         EXPECT_FLOAT_EQ(worldTurbulence, director.m_PresetRain.WindTurbulence);
         const auto beforeCameraMove = StateDigest::Compute(*m_Scene);
         {

@@ -322,7 +322,7 @@ namespace Kestrel::Tests
         [[nodiscard]] u32 Messages()
         {
             u32 shown = 0;
-            for (u32 row = 0; row < 4; ++row)
+            for (u32 row = 0; row < 5; ++row)
             {
                 // WidgetVisibility parks what it hides far to the right.
                 if (Entity entity = m_Scene->FindEntityByName(std::format("Feed Row {}", row)))
