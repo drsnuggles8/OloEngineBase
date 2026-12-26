@@ -138,7 +138,7 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
     int u_EnableLightProbes;
     float u_IBLIntensity;
     int u_AlphaMode;        // 0=Opaque, 1=Mask, 2=Blend
-    int u_SoaksRain; // 1: gravel, snow (include/WetShine.glsl)
+    int u_WetSurface; // OLO_WET_SURFACE_* (include/WetShine.glsl)
     // Physical transmission / IOR / volume (issue #970). MUST mirror the
     // matching scalars in PBRMaterialUBO, which sit BEFORE the heap-offset
     // lanes so those stay last. Declared unconditionally -- unlike the heap
@@ -449,7 +449,7 @@ void main()
     o_GBufferAlbedo   = vec4(albedo, metallic);
     o_GBufferNormal   = vec4(octEncodeGB(N), roughness, ao);
     o_GBufferEmissive = vec4(emissive, oloEncodeGBufferPbrFlagsEx(u_MaterialKind, u_SkinProfileSlot) +
-                                       oloEncodeGBufferWetShine(oloMeshWetShine(u_SoaksRain != 0, snowWeight))); // flag-lane layout: see oloEncodeGBufferPbrFlagsEx (#975, #1231)
+                                       oloEncodeGBufferWetShine(oloMeshWetShine(u_WetSurface, snowWeight))); // flag-lane layout: see oloEncodeGBufferPbrFlagsEx (#975, #1231)
     // .a: the material profile (#1256) is the snow weight (issue #1451).
     o_GBufferVelocity = vec4(velocity, 1.0, snowWeight);
     o_GBufferEntityID = instances[v_InstanceIndex].EntityID;

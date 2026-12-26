@@ -1246,7 +1246,7 @@ namespace OloEngine
             pbrMaterialData.ApplyGammaCorrection = 1;
             pbrMaterialData.AlphaCutoff = mat.alphaCutoff;
             pbrMaterialData.AlphaMode = mat.alphaMode;
-            pbrMaterialData.SoaksRain = mat.soaksRain ? 1 : 0;
+            pbrMaterialData.WetSurface = mat.wetSurface;
             // Physical transmission / IOR / volume (issue #970). Copied
             // straight through — every value was sanitized by Material's
             // setters and the extinction was derived at submission, so

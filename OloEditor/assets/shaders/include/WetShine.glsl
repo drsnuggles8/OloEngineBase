@@ -20,7 +20,7 @@
 #define WET_SHINE_GLSL
 
 #define OLO_WET_SHINE_SEALED 1.0
-#define OLO_WET_SHINE_ROCK 0.45   // and a mesh of gravel or snow
+#define OLO_WET_SHINE_ROCK 0.45   // and gravel
 #define OLO_WET_SHINE_SOAKED (1.0 / 15.0) // turf, forest floor, leaves, snow: one step of the lane
 
 #define OLO_WET_SOAK_LEVELS 15.0
@@ -43,10 +43,17 @@ float oloWetShineUnderSnow(float shine, float snowWeight)
     return mix(shine, OLO_WET_SHINE_SOAKED, clamp(snowWeight, 0.0, 1.0));
 }
 
-// A mesh's material: sealed, unless it says that it soaks (MaterialFlag::SoaksRain).
-float oloMeshWetShine(bool soaksRain, float snowWeight)
+// A mesh's material. C++ twin: WetSurface in Renderer/Material.h.
+#define OLO_WET_SURFACE_SEALED 0
+#define OLO_WET_SURFACE_STONY 1   // gravel
+#define OLO_WET_SURFACE_SOAKING 2 // snow
+
+float oloMeshWetShine(int wetSurface, float snowWeight)
 {
-    return oloWetShineUnderSnow(soaksRain ? OLO_WET_SHINE_ROCK : OLO_WET_SHINE_SEALED, snowWeight);
+    float shine = wetSurface == OLO_WET_SURFACE_SOAKING ? OLO_WET_SHINE_SOAKED
+                  : wetSurface == OLO_WET_SURFACE_STONY ? OLO_WET_SHINE_ROCK
+                                                        : OLO_WET_SHINE_SEALED;
+    return oloWetShineUnderSnow(shine, snowWeight);
 }
 
 // Rough ground whose pixel is `metres` wide. From some decimetres on it holds many

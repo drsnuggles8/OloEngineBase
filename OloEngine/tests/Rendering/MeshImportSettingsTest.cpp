@@ -29,7 +29,8 @@ namespace
         settings.PruneIslands = true;
         settings.MaxStepError = 0.25f;
         settings.MinTriangleCount = 64;
-        settings.SoakingMaterials.Add(FString("GravelYard"));
+        settings.SoakingMaterials.Add(FString("SnowSettled"));
+        settings.StonyMaterials.Add(FString("GravelYard"));
         MeshImportSettings parsed;
         ASSERT_TRUE(MeshImport::Parse(MeshImport::Emit(settings), parsed)) << MeshImport::Emit(settings);
         EXPECT_EQ(parsed.AutoLODEnabled, settings.AutoLODEnabled);
@@ -38,22 +39,27 @@ namespace
         EXPECT_FLOAT_EQ(*parsed.MaxStepError, 0.25f);
         EXPECT_EQ(parsed.MinTriangleCount, settings.MinTriangleCount);
         ASSERT_EQ(parsed.SoakingMaterials.Num(), 1);
-        EXPECT_EQ(parsed.SoakingMaterials[0].ToStdString(), "GravelYard");
+        EXPECT_EQ(parsed.SoakingMaterials[0].ToStdString(), "SnowSettled");
+        ASSERT_EQ(parsed.StonyMaterials.Num(), 1);
+        EXPECT_EQ(parsed.StonyMaterials[0].ToStdString(), "GravelYard");
     }
 
-    TEST(MeshImportSettings, MarksTheMaterialsThatSoakAndMissesNoName)
+    TEST(MeshImportSettings, MarksWhatRainDoesToTheMaterialsAndMissesNoName)
     {
-        std::array materials{ Ref<Material>::Create(), Ref<Material>::Create() };
+        std::array materials{ Ref<Material>::Create(), Ref<Material>::Create(), Ref<Material>::Create() };
         materials[0]->SetName("GravelYard");
         materials[1]->SetName("RubbleStone");
+        materials[2]->SetName("SnowSettled");
         MeshImportSettings settings;
-        settings.SoakingMaterials.Add(FString("GravelYard"));
-        EXPECT_TRUE(settings.MarkSoakingMaterials(materials));
-        EXPECT_TRUE(materials[0]->GetFlag(MaterialFlag::SoaksRain));
+        settings.StonyMaterials.Add(FString("GravelYard"));
+        settings.SoakingMaterials.Add(FString("SnowSettled"));
+        EXPECT_TRUE(settings.MarkWetSurfaces(materials));
+        EXPECT_EQ(materials[0]->GetWetSurface(), WetSurface::Stony);
+        EXPECT_EQ(materials[1]->GetWetSurface(), WetSurface::Sealed);
+        EXPECT_EQ(materials[2]->GetWetSurface(), WetSurface::Soaking);
         EXPECT_TRUE(materials[0]->GetFlag(MaterialFlag::DepthTest)) << "the other flags stay";
-        EXPECT_FALSE(materials[1]->GetFlag(MaterialFlag::SoaksRain));
         settings.SoakingMaterials.Add(FString("Gravel"));
-        EXPECT_FALSE(settings.MarkSoakingMaterials(materials)) << "a name the model does not have";
+        EXPECT_FALSE(settings.MarkWetSurfaces(materials)) << "a name the model does not have";
     }
 
     TEST(MeshImportSettings, AnOmittedFieldKeepsTheProcessWideValue)
@@ -75,7 +81,7 @@ namespace
         EXPECT_FALSE(MeshImport::Parse("MeshImportSettings:\n  Version: 2\n", parsed)) << "a future Version";
         EXPECT_FALSE(MeshImport::Parse("MeshImportSettings:\n  Version: 1\n  AutoLOD:\n    Prune: true\n", parsed)) << "a misspelt field";
         EXPECT_FALSE(MeshImport::Parse("MeshImportSettings:\n  Version: 1\n  AutoLOD:\n    MaxStepError: .nan\n", parsed)) << "a NaN";
-        EXPECT_FALSE(MeshImport::Parse("MeshImportSettings:\n  Version: 1\n  SoakingMaterials: GravelYard\n", parsed)) << "no list";
+        EXPECT_FALSE(MeshImport::Parse("MeshImportSettings:\n  Version: 1\n  StonyMaterials: GravelYard\n", parsed)) << "no list";
         EXPECT_FALSE(MeshImport::Parse("TextureImportSettings:\n  Version: 2\n", parsed)) << "a texture's sidecar";
     }
 

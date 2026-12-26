@@ -114,7 +114,8 @@ shine from 0 to 1, and `include/WetShine.glsl` holds the values:
 | Surface | Shine |
 |---|---|
 | meshes: roads, roofs, machines | 1 |
-| meshes of gravel or snow: a material the model's `.oloimport` lists under `SoakingMaterials` | 0.45 |
+| meshes of gravel: a material the model's `.oloimport` lists under `StonyMaterials` | 0.45 |
+| meshes of snow: one listed under `SoakingMaterials` | 0.07 |
 | rock: the shares' rock and half of their scree, voxel terrain, foliage layers that do not follow the forest | 0.45, falling to a third of that where a pixel is wider than some decimetres and holds many slopes |
 | turf, forest floor, plants, snow on anything | 0.07 |
 

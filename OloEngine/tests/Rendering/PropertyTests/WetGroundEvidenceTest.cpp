@@ -33,9 +33,11 @@
 #include <gtest/gtest.h>
 #include <stb_image/stb_image_write.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -49,25 +51,29 @@ namespace OloEngine::Tests
 
         // Mean Rec. 709 luma, 0..255, of the ground left (turf) and right (asphalt) of the
         // picture's middle, where the sun mirrors.
+        // The brightest are the glints of a rough film: a hundredth of the pixels is brighter still.
         struct Sides
         {
             f64 Turf = 0.0;
             f64 Asphalt = 0.0;
+            f64 TurfBrightest = 0.0;
+            f64 AsphaltBrightest = 0.0;
         };
 
-        [[nodiscard]] f64 MeanLuma(const std::vector<u8>& rgba, u32 x0, u32 x1)
+        void Measure(const std::vector<u8>& rgba, u32 x0, u32 x1, f64& mean, f64& brightest)
         {
-            f64 sum = 0.0;
-            u32 count = 0;
+            std::vector<f64> lumas;
             for (u32 y = kHeight / 2 - 30; y < kHeight / 2 + 30; ++y)
             {
-                for (u32 x = x0; x < x1; ++x, ++count)
+                for (u32 x = x0; x < x1; ++x)
                 {
                     const sizet i = (static_cast<sizet>(y) * kWidth + x) * 4;
-                    sum += 0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2];
+                    lumas.push_back(0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2]);
                 }
             }
-            return sum / count;
+            mean = std::accumulate(lumas.begin(), lumas.end(), 0.0) / static_cast<f64>(lumas.size());
+            std::ranges::sort(lumas);
+            brightest = lumas[lumas.size() * 99 / 100];
         }
     } // namespace
 
@@ -138,7 +144,7 @@ namespace OloEngine::Tests
             m_Camera.SetPose({ 0.0f, 6.0f, 14.0f }, 0.0f, kPitch); // along -Z
         }
 
-        [[nodiscard]] Sides Measure(const std::string& ground, bool wet, bool intoSun)
+        [[nodiscard]] Sides Capture(const std::string& ground, bool wet, bool intoSun)
         {
             m_Weather.GetComponent<WeatherStateComponent>().m_Wetness = wet ? 1.0f : 0.0f;
             m_Sun.GetComponent<DirectionalLightComponent>().m_Direction = { 0.0f, -std::sin(kPitch), std::cos(kPitch) * (intoSun ? 1.0f : -1.0f) };
@@ -160,8 +166,10 @@ namespace OloEngine::Tests
                                      pixels.data(), static_cast<int>(width * 4)),
                       0);
             stbi_flip_vertically_on_write(0);
-            const Sides sides{ MeanLuma(pixels, kWidth / 2 - 70, kWidth / 2 - 10), MeanLuma(pixels, kWidth / 2 + 10, kWidth / 2 + 70) };
-            std::cout << "[WetGround] " << name << " turf=" << sides.Turf << " asphalt=" << sides.Asphalt << '\n';
+            Sides sides;
+            Measure(pixels, kWidth / 2 - 70, kWidth / 2 - 10, sides.Turf, sides.TurfBrightest);
+            Measure(pixels, kWidth / 2 + 10, kWidth / 2 + 70, sides.Asphalt, sides.AsphaltBrightest);
+            std::cout << "[WetGround] " << name << " turf=" << sides.Turf << " asphalt=" << sides.Asphalt << " brightest=" << sides.TurfBrightest << '/' << sides.AsphaltBrightest << '\n';
             return sides;
         }
     };
@@ -169,15 +177,15 @@ namespace OloEngine::Tests
     TEST_P(WetGroundEvidence, AsphaltShinesAndTurfOnlyDarkens)
     {
         OLO_ENSURE_GPU_OR_SKIP();
-        const Sides dry = Measure("Bare", false, true);
-        const Sides wet = Measure("Bare", true, true);
+        const Sides dry = Capture("Bare", false, true);
+        const Sides wet = Capture("Bare", true, true);
         ASSERT_GT(dry.Turf, 5.0) << "nothing was drawn";
         ASSERT_GT(dry.Asphalt, 5.0) << "nothing was drawn";
         EXPECT_GT(wet.Asphalt, dry.Asphalt * 1.5) << "wet asphalt does not mirror the sun";
         EXPECT_LT(wet.Turf, dry.Turf * 1.05) << "wet turf shines";
 
-        const Sides dryBehind = Measure("Bare", false, false);
-        const Sides wetBehind = Measure("Bare", true, false);
+        const Sides dryBehind = Capture("Bare", false, false);
+        const Sides wetBehind = Capture("Bare", true, false);
         EXPECT_LT(wetBehind.Turf, dryBehind.Turf * 0.98) << "wet turf is as light as dry turf";
         EXPECT_LT(wetBehind.Asphalt, dryBehind.Asphalt * 0.95) << "wet asphalt is as light as dry asphalt";
     }
@@ -193,13 +201,13 @@ namespace OloEngine::Tests
         snow.HeightStart = -20.0f;
         snow.HeightFull = -10.0f;
         snow.SparkleIntensity = 0.0f;
-        const Sides dry = Measure("Snow", false, true);
-        const Sides wet = Measure("Snow", true, true);
+        const Sides dry = Capture("Snow", false, true);
+        const Sides wet = Capture("Snow", true, true);
         Renderer3D::GetSnowSettings() = saved;
         ASSERT_GT(dry.Turf, 60.0) << "no snow was drawn";
         ASSERT_GT(dry.Asphalt, 60.0) << "no snow was drawn";
-        EXPECT_LT(wet.Turf, dry.Turf * 1.05) << "wet snow on turf shines";
-        EXPECT_LT(wet.Asphalt, dry.Asphalt * 1.05) << "wet snow on asphalt shines";
+        EXPECT_LT(wet.TurfBrightest, dry.TurfBrightest * 1.15) << "wet snow on turf glitters";
+        EXPECT_LT(wet.AsphaltBrightest, dry.AsphaltBrightest * 1.15) << "wet snow on asphalt glitters";
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, WetGroundEvidence,

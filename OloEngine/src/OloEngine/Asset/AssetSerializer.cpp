@@ -3031,7 +3031,7 @@ namespace OloEngine
         if (MeshImportSettings saved; MeshImport::LoadForModel(path.generic_string(), saved))
         {
             meshSource->SetImportSettings(saved);
-            if (!saved.MarkSoakingMaterials(meshSource->GetImportedMaterials()))
+            if (!saved.MarkWetSurfaces(meshSource->GetImportedMaterials()))
                 OLO_CORE_ERROR("MeshSourceSerializer::TryLoadData - see the import settings of {}", path.string());
         }
 

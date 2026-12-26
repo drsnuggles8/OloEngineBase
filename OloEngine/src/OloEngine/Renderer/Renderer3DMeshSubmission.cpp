@@ -577,7 +577,7 @@ namespace OloEngine
         data.enableIBL = material.IsIBLEnabled();
         data.alphaMode = std::to_underlying(material.GetAlphaMode());
         data.alphaCutoff = material.GetAlphaCutoff();
-        data.soaksRain = material.GetFlag(MaterialFlag::SoaksRain);
+        data.wetSurface = std::to_underlying(material.GetWetSurface());
 
         // Material kind + skin profile (issue #1231). The KIND is the material's
         // own field; the PROFILE is RESOLVED here, once per submission, into the

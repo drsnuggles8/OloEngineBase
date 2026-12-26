@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <utility>
 
 namespace OloEngine
 {
@@ -22,25 +23,31 @@ namespace OloEngine
             settings.MinTriangleCount = *MinTriangleCount;
     }
 
-    bool MeshImportSettings::MarkSoakingMaterials(std::span<const Ref<Material>> materials) const
+    bool MeshImportSettings::MarkWetSurfaces(std::span<const Ref<Material>> materials) const
     {
-        bool allFound = true;
-        for (const FString& name : SoakingMaterials)
+        const auto mark = [&materials](const TArray<FString>& names, const char* field, MaterialFlag flag)
         {
-            bool found = false;
-            for (Ref<Material> material : materials)
+            bool allFound = true;
+            for (const FString& name : names)
             {
-                if (material && material->GetName() == name)
+                bool found = false;
+                for (Ref<Material> material : materials)
                 {
-                    material->SetFlag(MaterialFlag::SoaksRain, true);
-                    found = true;
+                    if (material && material->GetName() == name)
+                    {
+                        material->SetFlag(flag, true);
+                        found = true;
+                    }
                 }
+                if (!found)
+                    OLO_CORE_ERROR("MeshImportSettings - '{}' names '{}', which the model does not have", field, name.ToStdString());
+                allFound &= found;
             }
-            if (!found)
-                OLO_CORE_ERROR("MeshImportSettings - 'SoakingMaterials' names '{}', which the model does not have", name.ToStdString());
-            allFound &= found;
-        }
-        return allFound;
+            return allFound;
+        };
+        const bool soaking = mark(SoakingMaterials, "SoakingMaterials", MaterialFlag::SoaksRain);
+        const bool stony = mark(StonyMaterials, "StonyMaterials", MaterialFlag::StonyInRain);
+        return soaking && stony;
     }
 
     namespace MeshImport
@@ -70,7 +77,7 @@ namespace OloEngine
                 for (const auto& field : node)
                 {
                     const std::string key = field.first.as<std::string>();
-                    if (key != "Version" && key != "AutoLOD" && key != "SoakingMaterials")
+                    if (key != "Version" && key != "AutoLOD" && key != "SoakingMaterials" && key != "StonyMaterials")
                     {
                         OLO_CORE_ERROR("MeshImport::Parse - unknown field '{}'", key);
                         return false;
@@ -109,15 +116,18 @@ namespace OloEngine
                         }
                     }
                 }
-                if (const YAML::Node soaking = node["SoakingMaterials"]; soaking)
+                for (const auto& [key, names] : { std::pair{ "SoakingMaterials", &out.SoakingMaterials }, std::pair{ "StonyMaterials", &out.StonyMaterials } })
                 {
-                    if (!soaking.IsSequence())
+                    const YAML::Node list = node[key];
+                    if (!list)
+                        continue;
+                    if (!list.IsSequence())
                     {
-                        OLO_CORE_ERROR("MeshImport::Parse - 'SoakingMaterials' must be a list of material names");
+                        OLO_CORE_ERROR("MeshImport::Parse - '{}' must be a list of material names", key);
                         return false;
                     }
-                    for (const auto& name : soaking)
-                        out.SoakingMaterials.Add(FString(name.as<std::string>()));
+                    for (const auto& name : list)
+                        names->Add(FString(name.as<std::string>()));
                 }
                 return true;
             }
@@ -148,10 +158,12 @@ namespace OloEngine
                     emitter << YAML::Key << "MinTriangleCount" << YAML::Value << *settings.MinTriangleCount;
                 emitter << YAML::EndMap;
             }
-            if (!settings.SoakingMaterials.IsEmpty())
+            for (const auto& [key, names] : { std::pair{ "SoakingMaterials", &settings.SoakingMaterials }, std::pair{ "StonyMaterials", &settings.StonyMaterials } })
             {
-                emitter << YAML::Key << "SoakingMaterials" << YAML::Value << YAML::Flow << YAML::BeginSeq;
-                for (const FString& name : settings.SoakingMaterials)
+                if (names->IsEmpty())
+                    continue;
+                emitter << YAML::Key << key << YAML::Value << YAML::Flow << YAML::BeginSeq;
+                for (const FString& name : *names)
                     emitter << name.ToStdString();
                 emitter << YAML::EndSeq;
             }

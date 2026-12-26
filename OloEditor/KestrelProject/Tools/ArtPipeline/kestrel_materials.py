@@ -34,7 +34,7 @@ class Material:
     maps: str = ""  # texture set name; a tint shares its parent's maps
     snow: bool = False  # a snow-dusted variant
     scanned: bool = False  # built by build_scans.py from CC0 scans (kestrel_scans.SETS), not here
-    soaks: bool = False  # rain sinks in instead of leaving a film: MeshImportSettings.h, SoakingMaterials
+    rain: str = ""  # what rain leaves on it (MeshImportSettings.h): "" a film, "Stony" a little gloss, "Soaking" none
     sheet: bool = False  # a trim sheet: faces name a band of it, "<Material>:<band>" (kestrel_scans.TRIMS)
 
     @property
@@ -81,9 +81,9 @@ LIBRARY: dict[str, Material] = {
         _m("Concrete", "Bare concrete", color=(0.55, 0.545, 0.52), repeat=2.0, size=2048, maps="LimeRender", scanned=True),
         _m("ShingleRoof", "Split larch shingles in 20 cm courses", repeat=2.4, size=2048, maps="ShingleRoof", scanned=True),
         _m("BoardWall", "Upright larch boards, eight in 2 m; V spans one 3 m storey, foot to eaves", repeat=2.0, size=2048, maps="BoardWall", scanned=True),
-        _m("GravelYard", "Rolled gravel with earth in it", repeat=3.0, size=2048, maps="GravelYard", scanned=True, soaks=True),
-        _m("SnowSettled", "Settled snow", repeat=2.0, size=2048, maps="SnowSettled", scanned=True, soaks=True),
-        _m("SnowPacked", "Snow pressed by wheels and boots", color=(0.80, 0.80, 0.80), repeat=3.0, size=2048, maps="SnowSettled", scanned=True, soaks=True),
+        _m("GravelYard", "Rolled gravel with earth in it", repeat=3.0, size=2048, maps="GravelYard", scanned=True, rain="Stony"),
+        _m("SnowSettled", "Settled snow", repeat=2.0, size=2048, maps="SnowSettled", scanned=True, rain="Soaking"),
+        _m("SnowPacked", "Snow pressed by wheels and boots", color=(0.80, 0.80, 0.80), repeat=3.0, size=2048, maps="SnowSettled", scanned=True, rain="Soaking"),
         _m("TrimTimber", "Weathered boards, beams and end grain", repeat=2.0, size=2048, maps="TrimTimber", scanned=True, sheet=True),
         _m("TrimJoinery", "Painted joinery, ironwork, panes and signs", repeat=2.0, size=2048, maps="TrimJoinery", scanned=True, sheet=True),
         _m("TrimWindow", "Rooms and curtains behind windows, an inn's painted name and garland", repeat=2.0, size=2048, maps="TrimWindow", scanned=True, sheet=True),

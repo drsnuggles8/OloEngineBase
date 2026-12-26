@@ -1403,14 +1403,19 @@ namespace OloEngine::Automation
         {
             const auto value = [](const auto& field) -> Json
             { return field.has_value() ? Json(*field) : Json(nullptr); };
-            Json soaking = Json::array();
-            for (const FString& name : settings.SoakingMaterials)
-                soaking.push_back(name.ToStdString());
+            const auto names = [](const TArray<FString>& list)
+            {
+                Json array = Json::array();
+                for (const FString& name : list)
+                    array.push_back(name.ToStdString());
+                return array;
+            };
             return Json{ { "AutoLOD", value(settings.AutoLODEnabled) },
                          { "PruneIslands", value(settings.PruneIslands) },
                          { "MaxStepError", value(settings.MaxStepError) },
                          { "MinTriangleCount", value(settings.MinTriangleCount) },
-                         { "SoakingMaterials", std::move(soaking) } };
+                         { "SoakingMaterials", names(settings.SoakingMaterials) },
+                         { "StonyMaterials", names(settings.StonyMaterials) } };
         }
 
         std::string ApplyMeshImportField(MeshImportSettings& settings, const std::string& key, const Json& value)
@@ -1451,22 +1456,22 @@ namespace OloEngine::Automation
                     return "MinTriangleCount must be an integer from 0 to 4294967295, or null for the process default.";
                 return {};
             }
-            if (key == "SoakingMaterials")
+            if (key == "SoakingMaterials" || key == "StonyMaterials")
             {
                 if (!value.is_null() && !value.is_array())
-                    return "SoakingMaterials must be a list of the model's material names, or null for none.";
+                    return key + " must be a list of the model's material names, or null for none.";
                 TArray<FString> names;
                 for (const Json& name : value)
                 {
                     if (!name.is_string())
-                        return "SoakingMaterials must be a list of the model's material names, or null for none.";
+                        return key + " must be a list of the model's material names, or null for none.";
                     names.Add(FString(name.get<std::string>()));
                 }
-                settings.SoakingMaterials = std::move(names);
+                (key == "StonyMaterials" ? settings.StonyMaterials : settings.SoakingMaterials) = std::move(names);
                 return {};
             }
             return "Unknown import setting '" + key +
-                   "'. A model's settings are AutoLOD, PruneIslands, MaxStepError, MinTriangleCount and SoakingMaterials.";
+                   "'. A model's settings are AutoLOD, PruneIslands, MaxStepError, MinTriangleCount, SoakingMaterials and StonyMaterials.";
         }
 
         // A model's saved auto-LOD settings (#1930): the same read/merge contract as a texture's,
@@ -1910,7 +1915,8 @@ namespace OloEngine::Automation
                  "AutoLOD (true|false), PruneIslands (true|false: remove small disconnected parts first, for models "
                  "built from many closed pieces), MaxStepError (number), MinTriangleCount (integer); null means the "
                  "process default, and they apply when the model is next placed. SoakingMaterials (list of the "
-                 "model's material names: gravel, snow) stay matte in rain, from the model's next import. NOT undoable.",
+                 "model's material names: snow) stay matte in rain and StonyMaterials (gravel) shine a little, from the "
+                 "model's next import. NOT undoable.",
                  TargetSelector().Prop("settings", Schema::Object().Desc(
                                                        "Fields to merge into the sidecar. Omit to read. A null value "
                                                        "resets that field to Auto.")),
