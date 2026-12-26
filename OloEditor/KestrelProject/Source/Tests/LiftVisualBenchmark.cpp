@@ -1682,7 +1682,14 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(gpu.Start(*backend == "vulkan"));
             auto scene = Scene::Create();
             ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, 200.0f, false, kSingleChair, kSingleChairCorridor));
+            const glm::vec3 focus{ kLeft + 90.0f, 7.0f, kFront };
+            // A run cut before the front lift, wide enough for the camera to stand on:
+            // no tree between it and the chairs, and the forest behind them.
+            const ForestCorridor slope{ { focus.x - 70.0f, kFront + 23.0f }, { focus.x + 70.0f, kFront + 23.0f }, 54.0f };
             {
+                auto& ground = scene->TryGetEntityWithUUID(OloEngine::UUID(kTerrainId))->GetComponent<TerrainComponent>();
+                ASSERT_TRUE(ground.m_TerrainData);
+                ASSERT_TRUE(ground.m_TerrainData->SetForestClearings({ &slope, 1 }));
                 // KestrelStart.olo's spruce, on flat ground.
                 auto& foliage = scene->TryGetEntityWithUUID(OloEngine::UUID(kTerrainId))->AddComponent<FoliageComponent>();
                 foliage.m_Enabled = true;
@@ -1747,7 +1754,6 @@ namespace Kestrel::Tests
             LiftRun run{ gpu, *scene };
             run.Length = 200.0f;
             run.Configure(RenderingPath::Deferred);
-            const glm::vec3 focus{ kLeft + 90.0f, 7.0f, kFront };
             run.Camera.Focus(focus, 42.0f, 0.45f, 0.10f);
             // Trees generated, snow in the air, the start swing over.
             for (u32 i = 0; i < 300; ++i)
@@ -1755,6 +1761,10 @@ namespace Kestrel::Tests
             const auto& foliage = scene->TryGetEntityWithUUID(OloEngine::UUID(kTerrainId))->GetComponent<FoliageComponent>();
             ASSERT_TRUE(foliage.m_Renderer);
             ASSERT_GT(foliage.m_Renderer->GetTotalInstanceCount(), 100u);
+            const glm::vec3 eye = run.Camera.GetPosition();
+            ASSERT_TRUE(slope.Contains({ eye.x, eye.z }));
+            for (const auto& tree : foliage.m_Renderer->GetInstanceRegistry().GetRecords())
+                ASSERT_FALSE(slope.Contains({ tree.m_Position.x, tree.m_Position.z })) << "a tree can stand before the lift";
 
             constexpr u32 kPictures = 8;
             const auto framesBetween = static_cast<u32>(std::lround(1.0 / (wind.GustFrequency * kPictures * kFrame)));
