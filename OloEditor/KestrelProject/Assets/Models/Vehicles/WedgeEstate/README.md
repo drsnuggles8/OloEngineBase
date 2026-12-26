@@ -1,6 +1,6 @@
 # KESTREL estate of about 1990
 
-`WedgeEstate`: a five-door estate shaped like a wedge, 4.51 m long over its bumpers, 1.69 m wide, 1.45 m high, 1.49 m with its rails.
+`WedgeEstate`: a five-door estate shaped like a wedge, 4.49 m long over its bumpers, 1.69 m wide, 1.45 m high, 1.49 m with its rails.
 
 What makes it its own shape: a soft shoulder that runs from the lamps along the whole flank and climbs a little to the rear; upright square lamps with large indicators beside them; bumpers of black plastic with a broad rib and two thin ones, up to the lamps; a tailgate that is narrow between the upright lamps and wide above them; three windows in a row with equal pillars.
 

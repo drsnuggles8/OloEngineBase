@@ -11,9 +11,9 @@ that says what keeps the shape from being anybody's real vehicle.
 | [PostCoach](PostCoach/README.md) | `PostCoach`: bonneted mountain coach with a door of its own | 8.25 m | 57,500 |
 | [DeliveryLorry](DeliveryLorry/README.md) | `DeliveryLorry`: bonneted lorry with a timber platform | 6.10 m | 39,000 |
 | [FarmTractor](FarmTractor/README.md) | `FarmTractor`: small tractor in snow chains | 2.72 m | 39,800 |
-| [AngularSaloon](AngularSaloon/README.md) | `AngularSaloon`: two-door saloon of about 1975 | 4.25 m | 31,600 |
-| [WedgeEstate](WedgeEstate/README.md) | `WedgeEstate`: five-door estate of about 1990 | 4.51 m | 32,400 |
-| [TallTourer](TallTourer/README.md) | `TallTourer`: tall five-door car of about 2015 | 4.43 m | 30,600 |
+| [AngularSaloon](AngularSaloon/README.md) | `AngularSaloon`: two-door saloon of about 1975 | 4.25 m | 31,800 |
+| [WedgeEstate](WedgeEstate/README.md) | `WedgeEstate`: five-door estate of about 1990 | 4.49 m | 32,400 |
+| [TallTourer](TallTourer/README.md) | `TallTourer`: tall five-door car of about 2015 | 4.43 m | 30,700 |
 
 These are the closest level's figures.
 
