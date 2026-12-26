@@ -22,8 +22,8 @@ from kestrel_snow import wild
 
 LIBRARY["CabinIvory"] = _m("CabinIvory", "Gloss enamel of a small cabin, ivory", color=(0.640, 0.585, 0.430), metallic=0.0, roughness=0.26)
 LIBRARY["CabinSky"] = _m("CabinSky", "Gloss enamel of a small cabin, muted light blue", color=(0.085, 0.195, 0.275), metallic=0.0, roughness=0.24)
-LIBRARY["SkiCanvas"] = _m("SkiCanvas", "Weathered canvas of a ski pocket", color=(0.235, 0.180, 0.095), metallic=0.0, roughness=0.95)
-IVORY, SKY, CANVAS = "CabinIvory", "CabinSky", "SkiCanvas"
+IVORY, SKY, CANVAS = "CabinIvory", "CabinSky", "TrimSlope:tarp"
+HEM = "TrimTimber:dark0"
 ALU, RUBBER, STEEL, ZINC, SLAT = big.ALU, big.VINYL, lift.STEEL, lift.ZINC, "TrimTimber:brown0"
 GLASS = "CarGlass"
 FRAME, MAST = lift.GREY, lift.GREEN  # the cabin's rods; towers
@@ -128,24 +128,26 @@ def ski_pocket(b: Builder, z: float):
         def point(u: float, v: float):
             t = math.pi * u
             c, s = math.cos(t), math.sin(t)
-            size = 1.0 + 0.17 * math.sin(math.pi * v) ** 1.2 * (1.0 - 0.35 * v) - 0.20 * (1.0 - v) ** 5  # narrow at the foot, full below the middle, held by the ring
-            fold = 0.011 * math.cos(math.tau * 3.5 * u + 0.8 * math.sin(3.0 * v)) * math.sin(math.pi * min(1.0, v * 1.05)) ** 0.7 * abs(s) ** 0.5
-            out = deep * size * abs(s) ** 0.55 + fold - thin
-            y = y0 + (y1 - y0) * v - 0.030 * s * (1.0 - v) ** 2
-            return BODY.at((DOOR, z), y - FOOT, 0.004)[0] - max(0.0, out), y, z + (wide / 2 * min(1.10, size) - thin) * math.copysign(abs(c) ** 0.55, c)
+            size = 1.0 + 0.20 * math.sin(math.pi * v) ** 1.4 * (1.25 - v) - 0.22 * (1.0 - v) ** 4  # the weight of the skis' ends: full low down, pulled in under the ring
+            hang = math.sin(math.pi * min(1.0, 0.12 + 0.95 * v)) ** 0.6 * abs(s) ** 0.6
+            fold = 0.017 * math.cos(math.tau * (2.6 * u + 0.28 * v)) + 0.010 * math.cos(math.tau * (5.3 * u - 0.5 * v) + 1.0)  # long folds that wander, short ones between
+            crease = 0.009 * math.sin(math.tau * (2.7 * v + 0.5 * u)) * (1.0 - v)  # it buckles where it stands on its foot
+            out = deep * size * abs(s) ** 0.62 + (fold + crease) * hang - thin
+            y = y0 + (y1 - y0) * v - 0.050 * s * (1.0 - v) ** 2 + 0.014 * math.cos(math.tau * 1.5 * u + 0.6) * (1.0 - v) * s - 0.012 * v**6 * s * (0.5 + 0.5 * math.cos(math.tau * 3 * u))
+            return BODY.at((DOOR, z), y - FOOT, 0.004)[0] - max(0.0, out), y, z + (wide / 2 * min(1.12, size) - thin) * math.copysign(abs(c) ** 0.62, c) + 0.010 * math.sin(math.pi * v) * s
         return point
 
-    b.sheet(bag(0.0), 18, 7, CANVAS, facing=(-1, 0, 0))
-    b.sheet(bag(0.006), 18, 7, CANVAS, facing=(1, 0, 0))
+    u0, v0, u1, v1 = b._band_rect(CANVAS)
+    cloth = lambda u, v: (u0 + (u1 - u0) * (0.04 + 0.92 * u), v0 + (v1 - v0) * (0.04 + 0.92 * v))  # noqa: E731
+    b.sheet(bag(0.0), 24, 9, CANVAS, uv=cloth, facing=(-1, 0, 0))
+    b.sheet(bag(0.006), 24, 9, CANVAS, uv=cloth, facing=(1, 0, 0))
     foot = [bag(0.0)(k / 12, 0.0) for k in range(13)]
     for turn in (1, -1):
         big.turn_to(b, b.poly([(x, y + 0.003 * turn, zz) for x, y, zz in foot], CANVAS), (0, turn, 0))
-    rim = [bag(0.0)(k / 12, 1.0) for k in range(13)]
-    b.pipe(rim, 0.0075, ALU, sides=6)
-    for v, thick in ((0.93, 0.0045), (0.06, 0.0050)):  # hems
-        b.pipe([bag(-0.001)(k / 12, v) for k in range(13)], thick, CANVAS, sides=5)
-    for u in (0.32, 0.68):  # two straps that hold it to the ring
-        b.pipe([bag(-0.003)(u, v) for v in (0.04, 0.2, 0.4, 0.6, 0.8, 1.0)], 0.0085, RUBBER, sides=4)
+    b.pipe([(x, max(y, y1 - 0.002), zz) for x, y, zz in (bag(0.0)(k / 12, 1.0) for k in range(13))], 0.0070, ALU, sides=6)
+    b.pipe([bag(-0.001)(k / 14, 0.90) for k in range(15)], 0.0040, HEM, sides=4)  # the seam of its hem
+    for u in (0.24, 0.76):  # and one down each front edge
+        b.pipe([bag(-0.001)(u, v) for v in (0.02, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9)], 0.0040, HEM, sides=4)
     wide = 0.332  # the rack is wider than the window behind it, so that it stands on sheet
     y = FOOT + 1.20
     x = BODY.at((DOOR, z), 1.20, -0.002)[0]
@@ -490,6 +492,17 @@ def booth(b: Builder, rng: random.Random):
     b.lathe((x - 0.085, q.PLATFORM + 1.19, z + 0.22), (-1, 0, 0), [(0.0, 0.0), (0.030, 0.0), (0.030, 0.016), (0.022, 0.026), (0.0, 0.028)], "TrimLift:red", segments=14)
 
 
+def notice_board(b: Builder, x: float, w: float, h: float, low: float):
+    """A glazed box on the wall for timetable and piste map, under a little roof of its own."""
+    b.box((x, low + h / 2, 0.045), (w, h, 0.07), OAK, bevel=0.006)
+    b.box((x, low + h / 2, 0.084), (w - 0.12, h - 0.12, 0.010), "SeatCloth")
+    for dx, dy, pw, ph, turn in ((-0.18, 0.01, 0.28, 0.42, 1.5), (0.17, 0.12, 0.25, 0.19, -2.0), (0.18, -0.12, 0.23, 0.20, 1.0)):  # printed sheets
+        c, sn = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+        ring = [(x + dx + c * px - sn * py, low + h / 2 + dy + sn * px + c * py, 0.096) for px, py in ((-pw / 2, -ph / 2), (pw / 2, -ph / 2), (pw / 2, ph / 2), (-pw / 2, ph / 2))]
+        b.poly(ring, "CabinWhite")
+    b.beam((x - w / 2 - 0.06, low + h + 0.05, 0.10), (x + w / 2 + 0.06, low + h + 0.05, 0.10), 0.030, 0.22, OAK, bevel=0.005)
+
+
 def station(b: Builder, driven: bool, snow: float = 0.0):
     """The whole station with its line towards +Z. Cabins come in on -X, go round behind the wheel and leave on +X; attendants push them and open the doors."""
     rng = random.Random(1954 if driven else 1955)
@@ -510,6 +523,12 @@ def station(b: Builder, driven: bool, snow: float = 0.0):
             doorway(b, *door, high)
             for p in panes:
                 window(b, *p, snow)
+            kit.lean_to(b, door[0] - 0.40, door[1] + 0.40, high + 0.62, 1.15, 0.34, rng, snow=snow * 0.5, seed=21.0 + way)
+            m = (door[0] + door[1]) / 2
+            if way > 0:  # the side where guests come, in the valley, and leave, at the top
+                b.picture(m - 1.15, high + 0.86, 2.30, 0.424, 0.050, 0.046, "TrimRopeway:gondelbahn", OAK, margin=0.030, chamfer=0.006)
+                kit.bench(b, door[1] + 1.95, 0.0, 0.05, 1.70, rng, below=0.5)
+                notice_board(b, door[1] + 0.60, 0.84, 0.70, 1.22)
     back = [(1.1, 2.5), (6.1, 7.5)] + ([] if driven else [(3.6, 5.0)])
     with b.push((s, 0, z0), 180):
         wall(b, 2 * s, lambda x: gable(x - s), [(p, y0, m, y1) for p, m in back] + ([(3.45, -0.40, 5.15, high)] if driven else []), 7.0)
@@ -517,6 +536,8 @@ def station(b: Builder, driven: bool, snow: float = 0.0):
             window(b, p, m, snow)
         if driven:
             doorway(b, 3.45, 5.15, high)
+            kit.lean_to(b, 3.05, 5.55, high + 0.62, 1.15, 0.34, rng, snow=snow * 0.5, seed=25.0)
+            b.picture(4.30 - 0.52, high + 0.86, 1.04, 0.48, 0.050, 0.046, "TrimRopeway:kasse", OAK, margin=0.025, chamfer=0.006)
             lift.cast(b, (4.30, -0.27, 0.85), (1.9, 0.66, 1.70), 0.02)  # a landing before it, two fingers over the ground
     with b.push((0, 0, z1), 0):
         front(b, gable)

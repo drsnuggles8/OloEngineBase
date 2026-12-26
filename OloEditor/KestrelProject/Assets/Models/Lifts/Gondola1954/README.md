@@ -7,7 +7,7 @@ lift yet** (#2353). Sources, photographs and measures: [gondola-1954.md](../../.
 |---|---|
 | `Gondola1954Cabin`, `…Open`, `…Snow` | the cabin on four thin rods, its grip above: door shut; door open; snow on the roof |
 | `Gondola1954Tower`, `…Snow` | a lattice mast that narrows upwards, a head like a Y, six wheels a side, ladder and hoisting pole |
-| `Gondola1954ValleyStation`, `…Snow` | the drive: a low rendered hall with two openings towards the line, wheel with gearbox and motor on its stand, the rail round it, a doorway in each long wall and one behind |
+| `Gondola1954ValleyStation`, `…Snow` | the drive: a low rendered hall with two openings towards the line, wheel with gearbox and motor on its stand, the rail round it, a doorway in each long wall and one behind, each under a small shingled roof; on the guests' side a sign, a notice board and a bench |
 | `Gondola1954TopStation`, `…Snow` | the return: the same hall turned round, no drive, a window in place of the doorway behind |
 
 The shared interface (pivots, line axis): [../README.md](../README.md). The parts are `kestrel_gondola_1954_kit.py`'s, the numbers `gondola_1954_numbers.py`'s. The cabin's curved wall is cut
@@ -41,7 +41,7 @@ wheels that press on the rope at z = 5.9 only the jaws pass; those wheels hang f
 ## Own design and what is reasoned
 
 No maker's form, badge or name (D-009). From photographs: the cabin's upright walls between two slopes of bent sheet metal, the windows beside the door that reach into the upper one, the rods, the ski pocket, the lattice tower and its head, the low white hall with two
-openings that widen to the ground. **Reasoned**, no photograph shows it: everything inside the station, the platform, the doorways and windows of the long walls, how the top is tensioned
+openings that widen to the ground. **Reasoned**, no photograph shows it: everything inside the station, the platform, the doorways and windows of the long walls, their roofs, signs, bench and notice board, how the top is tensioned
 (nothing of it is modelled), all colours.
 
 ## Rebuild
