@@ -238,11 +238,12 @@ namespace Kestrel::GuestCrowd
     [[nodiscard]] bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out, const Patrol::Task* rescue,
                                 const Passage& passage = {});
 
-    // Every patroller wears this body, or the last one there is; the guests wear all of them.
-    inline constexpr u8 kPatrolBody = 1; // Garnet
-    // The people at work have IDs above every guest serial: the lifts' attendants, then the
-    // patrol's crew by place, then the rescuers by call.
+    // The people at work have IDs above every guest serial, and bodies no guest wears (GuestMotion::Library): the
+    // lifts' attendants, the ski schools' instructors by school and group, the patrol's crew by place, then the
+    // rescuers by call.
     inline constexpr u64 kAttendantIds = 1ull << 62;
+    inline constexpr u64 kInstructorIds = kAttendantIds | (1ull << 60);
+    inline constexpr u64 kStaffSerial = kInstructorIds - kAttendantIds - 1; // of a lift, or a school's group, below those bits
     inline constexpr u64 kPatrolMember = kAttendantIds | (1ull << 61);
     inline constexpr u64 kRescuerMember = kPatrolMember | (1ull << 60);
     inline constexpr u64 kHelperMember = kRescuerMember | (1ull << 59); // | the serial of the guest on the sled
@@ -254,6 +255,11 @@ namespace Kestrel::GuestCrowd
     // the run to where it lies (Proxy::Along, not the simulation's share of the run),
     // beside it while treating, then ahead of the sled. False before it is on that run.
     [[nodiscard]] bool MapRescuer(const Patrol::Task& task, const Guests::Guest& casualty, const ProxyWorld& world, f64 now, f32 animation, Proxy& out);
+
+    // ── The ski schools' instructors (#1748) ────────────────────────────────
+
+    // Beside the class: teaches (Clip::Instruct), then watches for a while. False once the school is gone.
+    [[nodiscard]] bool MapInstructor(const SkiClass::Teaching& teaching, const ProxyWorld& world, f32 animation, Proxy& out);
 
     // ── Crowd members ───────────────────────────────────────────────────────
 

@@ -1,0 +1,33 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2292).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: SkiRental.gltf
+      Kind: Building
+      Size: [10.08, 5.1, 7.89]
+      Footprint: [-5.05, -4.05, 5.05, 3.9]
+      CloseUps:
+        - [6.5, 2.2, 8.5, 0.3, 2.0, 0.5, 44]
+        - [2.4, 1.7, 5.2, 1.6, 1.3, 2.2, 48]
+        - [-5.5, 1.8, 6.5, 0, 1.7, 1.5, 46]
+      Reference: docs/content/reference/skis-at-a-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          The whole front lies under a canopy with a plank floor; skis for hire stand on pegs in the order of their length, one pair is out.
+        Not there yet: >-
+          No lit windows for the night; no definition in the game yet.
+    - Mesh: SkiRentalSnow.gltf
+      Kind: Building
+      Size: [10.24, 5.25, 8.38]
+      Footprint: [-5.15, -4.15, 5.15, 4.3]
+      CloseUps:
+        - [7.0, 3.2, 9.5, 0.3, 2.0, 0.5, 44]
+      Reference: docs/content/reference/ski-hut-engelberg-1961.jpg
+      Notes:
+        Good: >-
+          Deep snow on the roof and behind the shop, a dry floor under the canopy.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet; one fixed depth of snow.

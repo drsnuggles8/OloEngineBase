@@ -201,6 +201,14 @@ class Builder:
             a, c, e = (noise.noise(q + Vector((seed * 5.1 + k * 17.3, k * 3.7, seed))) for k in range(3))
             v.co = to_blender(p + Vector((a * amount, c * amount * 0.75, e * amount)) * (2.0 * up))
 
+    def move(self, by) -> None:
+        """Move all there is so far, with the ways `approach` keeps clear. For a finished part whose pivot is not in its middle: a frame
+        round everything would change what a place decides, such as the room a window shows."""
+        for v in self.bm.verts:
+            v.co += to_blender(by)
+        for _, _, origin, _, _ in self._approaches:
+            origin += Vector(by)
+
     def world(self, p) -> Vector:
         rot, origin = self._stack[-1]
         return origin + rot @ Vector(p)

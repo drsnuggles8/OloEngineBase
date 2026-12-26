@@ -67,6 +67,7 @@ namespace Kestrel::GuestMotion
             "RestOnBack",
             "StepBackIn",
             "SideStep",
+            "Instruct",
             "AttendantHelp",
             "AttendantBar",
             "OnSled",
@@ -146,14 +147,20 @@ namespace Kestrel::GuestMotion
                 library.Bodies.push_back({ body.at("name").get<std::string>(), body.at("model").get<std::string>(), index });
             if (library.Bodies.size() > kMostBodies)
                 throw std::runtime_error(std::format("more than {} bodies in all sets", kMostBodies));
-            // The first set's works at the lifts; later ones need none.
+            // Who does which work is the first set's to say; later ones need not.
             if (index == 0)
             {
-                const auto name = document.at("liftAttendant").get<std::string>();
-                const auto body = std::ranges::find(library.Bodies, name, &Body::Name);
-                if (body == library.Bodies.end())
-                    throw std::runtime_error(std::format("the lift attendant '{}' is none of its bodies", name));
-                library.LiftAttendant = static_cast<u32>(body - library.Bodies.begin());
+                const auto works = [&](const char* as) -> u32
+                {
+                    const auto name = document.at(as).get<std::string>();
+                    const auto body = std::ranges::find(library.Bodies, name, &Body::Name);
+                    if (body == library.Bodies.end())
+                        throw std::runtime_error(std::format("the {} '{}' is none of its bodies", as, name));
+                    return static_cast<u32>(body - library.Bodies.begin());
+                };
+                library.LiftAttendant = works("liftAttendant");
+                library.Patroller = works("patroller");
+                library.SkiInstructor = works("skiInstructor");
             }
             library.Sets.push_back(std::move(set));
         }

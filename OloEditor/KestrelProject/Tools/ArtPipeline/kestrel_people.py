@@ -62,6 +62,7 @@ class Part:
     crisp: float | None = 80.0  # degrees from which an edge is not smoothed over: smoothed, a thin hem or a lid that folds inwards shades black
     seams: float = 0.0  # metres over which folds run out toward a cut edge, so that both sides meet on one surface
     fold: float = 0.0  # how much darker hollows are than ridges
+    drawn: tuple | None = None  # the light mesh laid by hand, (points, faces) in the bind pose: even rings where a reduced one shows corners
     lights: list = field(default_factory=list)
 
 
@@ -228,6 +229,8 @@ class Figurine:
             p, tris = bake.compact(p, tris)
             p, tris = doubled(p, tris, g.points[np.unique(bake.boundary(t))])
             own = np.arange(len(tris)) < len(tris) // 2
+        elif part.drawn is not None:
+            p, tris = self.by_hand(part)
         else:
             p, tris = bake.decimate(g.points, t, part.counts[0], keep)
             p, tris = bake.compact(p, tris)
@@ -254,6 +257,13 @@ class Figurine:
             q, qt, h = bake.compact(p, tris[on], height)
             part.panels.append((k, on, bake.unwrap(q, qt, h, part.cut_side.get(k))))
         return part
+
+    def by_hand(self, part: Part):
+        """The light mesh of a part that was laid by hand, in the fitting pose."""
+        p, faces = part.drawn
+        shape = wear.Garment(p, faces, None, p)
+        (w,), _ = bake.carry(p, part.garment.bind, part.garment.tris, part.garment.weights)
+        return wear.skin(p, limit_weights(w), wear.FIT), shape.tris
 
     def fine(self, part: Part):
         """The mesh the maps are taken from: the garment, rounded by one or two subdivisions."""
@@ -391,6 +401,7 @@ class Figurine:
             if part.name in self.fitted:
                 centre, size = self.fitted[part.name]
                 b = centre + (b - centre) * size
+            b = people.finished(b, w, self.model.person)
             out.setdefault(part.sheet, []).append((b, bn, uv, w, t))
             if part.mirror:
                 swap = [INDEX[j.replace("Left", "Right") if j.startswith("Left") else j.replace("Right", "Left")] for j in JOINT_NAMES]
@@ -407,10 +418,10 @@ class Figurine:
             key = np.round(np.concatenate([p * 1e5, n * 200, uv * 65536], 1)).astype(np.int64)
             _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
             b = to_bind(p[first], w[first])
-            out.setdefault("Gear", []).append((b, normals_to_bind(n[first], w[first]), uv[first], w[first], inverse.reshape(-1, 3)))
+            out.setdefault("Gear", []).append((people.finished(b, w[first], self.model.person), normals_to_bind(n[first], w[first]), uv[first], w[first], inverse.reshape(-1, 3)))
         strands = self.strips.light((1.0, 0.5, 0.0)[min(k, 2)]) if self.strips else None
         if strands:
-            out["Hair"] = [(strands["b"], strands["n"], strands["uv"], strands["w"], strands["t"])]
+            out["Hair"] = [(people.finished(strands["b"], strands["w"], self.model.person), strands["n"], strands["uv"], strands["w"], strands["t"])]
         merged = {}
         for sheet, rows in out.items():
             base, tris = 0, []

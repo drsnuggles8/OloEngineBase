@@ -89,7 +89,7 @@ the sets. Another set is another folder with these fields:
 | `clips` | the set's own name for a clip, where it differs from the game's (`ClipNames()` in `GuestMotion.cpp`). The rare falls play the common ones here until the clip store of #1928 is in: every clip costs each body graphics memory. Empty `STAND_INS` in `build_skier.py` to see them in the game |
 | `fromSkill`, `steepGrade`, `turns` | the skill each of the four abilities begins at, the fall from which a run is steep, and length and width of the eight lines |
 | `staff` | bodies like those, for who works in the resort: no guest wears one. Optional |
-| `liftAttendant` | in the first set only: the body that works at the lifts |
+| `liftAttendant`, `patroller`, `skiInstructor` | in the first set only: which body does that work |
 
 **Every change of clip needs a pose both have**, because the crowd blends nothing. A turning
 clip is left and entered at `TURN_JOINT` (0.5), through `JoinGentle` or `JoinSteep`: at

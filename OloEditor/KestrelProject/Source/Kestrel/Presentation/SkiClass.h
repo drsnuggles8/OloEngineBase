@@ -8,7 +8,7 @@
 // patches of ground: they stand in a line across the slope, snowplough down one after
 // another, then side-step back up together. The place a pupil holds (Pupil::Place)
 // fixes its group and lane for the whole lesson, so nobody jumps when a class
-// around it changes.
+// around it changes. An instructor stands beside each class, skis across the slope (#1748).
 
 #include "Kestrel/SkiSchool/KestrelSkiSchoolComponent.h"
 
@@ -40,6 +40,7 @@ namespace Kestrel::SkiClass
     struct Meadow
     {
         OloEngine::TArray<Lane> Lanes;          // one per place
+        OloEngine::TArray<glm::vec3> Teachers;  // one per group: where its instructor stands
         glm::vec3 Downhill{ 0.0f, 0.0f, 1.0f }; // horizontal, unit
     };
 
@@ -61,6 +62,9 @@ namespace Kestrel::SkiClass
     // in `seconds`. Empty for a place the meadow does not have.
     [[nodiscard]] std::optional<Pose> At(const Meadow& meadow, u32 place, f32 seconds);
 
+    // Where the instructor of `group` stands, looking at the lanes. Empty for a group the meadow does not have.
+    [[nodiscard]] std::optional<Pose> TeacherAt(const Meadow& meadow, u32 group);
+
     // A pupil in class now.
     struct Attendance
     {
@@ -69,10 +73,19 @@ namespace Kestrel::SkiClass
         u32 Place = 0;
     };
 
+    // An instructor with a class now, and the group it stands beside.
+    struct Teaching
+    {
+        u64 School = 0;
+        u32 Group = 0;
+        auto operator<=>(const Teaching&) const = default;
+    };
+
     struct World
     {
         std::unordered_map<u64, Meadow> Meadows; // by school
         OloEngine::TArray<Attendance> Pupils;    // by Guest
+        OloEngine::TArray<Teaching> Instructors; // by School, then Group: one per class with pupils in it
         u64 GroundKey = ~0ull;
         u64 Content = ~0ull;
     };

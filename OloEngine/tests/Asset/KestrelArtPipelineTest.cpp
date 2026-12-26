@@ -246,6 +246,10 @@ namespace
         { "TrimBoards", "discBlue", { 0, 496 }, { 256, 752 } },
         { "TrimBoards", "discRed", { 256, 496 }, { 512, 752 } },
         { "TrimBoards", "discBlack", { 512, 496 }, { 768, 752 } },
+        { "TrimBoards", "signRental", { 0, 752 }, { 512, 848 } },
+        { "TrimBoards", "signWorkshop", { 512, 752 }, { 1024, 848 } },
+        { "TrimBoards", "signLookout", { 512, 848 }, { 1024, 936 } },
+        { "PisteMap", "picture", { 0, 0 }, { 1024, 1024 } },
         { "TrimMachine", "lamp", { 256, 864 }, { 416, 1024 } },
         { "TrimMachine", "dash", { 672, 864 }, { 896, 1024 } },
         { "TrimMachine", "tail", { 896, 864 }, { 1024, 1024 } },
@@ -351,6 +355,13 @@ namespace
             for (const PartSpec& part : LoadAssetSpec(project / "Assets" / spec).Parts)
             {
                 SCOPED_TRACE(part.Mesh.ToStdString());
+                // Importing takes nearly all the time, and most models name no material with a picture on it (no person does).
+                std::ifstream file(fs::path(part.Mesh.ToStdString()), std::ios::binary);
+                const std::string text{ std::istreambuf_iterator<char>(file), {} };
+                ASSERT_FALSE(text.empty());
+                if (std::ranges::none_of(kPictures, [&text](const Picture& picture)
+                                         { return text.contains(picture.Material); }))
+                    continue;
                 const MeshImportResult result = MeshImporterRegistry::Get().Import(fs::path(part.Mesh.ToStdString()));
                 ASSERT_TRUE(result.Succeeded()) << result.Error;
                 const auto& vertices = result.Source->GetVertices();
