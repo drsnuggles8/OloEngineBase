@@ -242,6 +242,21 @@ def _pierced(outer: float, inner: float, x_out: float, x_in: float, holes: int, 
     return out
 
 
+def seam(shell, line, width: float = 0.0045) -> Faces:
+    """A dark joint between two panels that only shows on the skin: `line` on the surface. For what never opens, such as a bumper against its wing."""
+    line = np.asarray(line, float)
+    n = shell.field.normal(line)
+    return kit.swept(line + n * 0.0006, unit(np.cross(n, unit(np.gradient(line, axis=0)))), n, [(width / 2, 0.0), (-width / 2, 0.0)], "gap", caps=False)
+
+
+def post(shell, a, c, wide: float, token: str = "plastic") -> Faces:
+    """The black foil on a pillar between two side windows, from (z, y) to (z, y), so that the glass reads as one band."""
+    t = np.linspace(0, 1, 9)
+    line = shell.lift("side", np.stack([a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t], -1))
+    n = shell.field.normal(line)
+    return kit.swept(line + n * 0.0012, unit(np.cross(n, unit(np.gradient(line, axis=0)))), n, [(wide / 2, 0.0), (-wide / 2, 0.0)], token, caps=False)
+
+
 def flap(shell, at, radius: float, side: int = 1, square: float = 5.0) -> Faces:
     """The filler's flap: a dark joint line in the shape of a soft square round the place (z, y) on the side."""
     t = np.linspace(0, math.tau, 41)

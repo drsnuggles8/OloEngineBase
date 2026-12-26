@@ -25,29 +25,29 @@ CHORD, TURN = 0.0015, 0.260
 CHART = dict(axis=(-1.35, 1.35), height=0.34, radius=0.70)
 NOSE = Spline((0.15, 1.930), (0.40, 2.010), (0.62, 2.045), (0.80, 2.035), (0.92, 1.970))  # leans forward to the bonnet's edge
 TAIL = Spline((0.15, -1.930), (0.40, -2.015), (0.65, -2.040), (0.82, -2.025), (0.95, -1.950))
-BELT = Spline((-2.0, 0.792), (-1.0, 0.824), (0.0, 0.834), (1.0, 0.818), (2.0, 0.748))  # one straight pressed line from lamp to lamp
+BELT = Spline((-2.0, 0.776), (-1.0, 0.794), (0.0, 0.800), (1.0, 0.788), (2.0, 0.738))  # one straight pressed line from lamp to lamp
 
 SKIS = ((-0.30, 1.95, (0.041, 0.034, 0.038), "lampred"), (-0.15, 1.90, (0.041, 0.034, 0.038), "lampred"), (0.20, 1.80, (0.041, 0.034, 0.038), "plastic"))  # pairs on the roof: (x, length, half widths at tip, waist and tail, colour)
 
 
 def body() -> Field:
     hull = Solid(
-        top=Spline((-2.10, 0.862), (-1.5, 0.895), (-1.0, 0.905), (0.0, 0.905), (0.8, 0.900), (1.4, 0.862), (2.10, 0.800)), waist=flat(0.62), base=flat(-0.25),
-        half=Spline((-2.10, 0.735), (-1.2, 0.782), (0.0, 0.798), (0.9, 0.790), (1.5, 0.772), (2.10, 0.735)), front=NOSE, back=TAIL,
-        side=5.2, up=7.5, down=3.0, nose=13.0, tail=13.0, tuck=0.05)
+        top=Spline((-2.10, 0.848), (-1.5, 0.868), (-1.0, 0.872), (0.0, 0.870), (0.8, 0.866), (1.4, 0.840), (2.10, 0.796)), waist=flat(0.62), base=flat(-0.25),
+        half=Spline((-2.10, 0.758), (-1.2, 0.782), (0.0, 0.798), (0.9, 0.790), (1.5, 0.778), (2.10, 0.762)), front=NOSE, back=TAIL,
+        side=7.0, up=11.0, down=3.0, nose=20.0, tail=20.0, tuck=0.05)
     cabin = Solid(
         top=Spline((-1.50, 1.290), (-0.9, 1.345), (-0.3, 1.372), (0.2, 1.370), (0.8, 1.325)), waist=flat(0.78), base=flat(0.1), half=Spline((-1.50, 0.640), (-0.8, 0.690), (-0.1, 0.708), (0.8, 0.672)),
         front=Spline((0.88, 1.075), (0.98, 0.915), (1.15, 0.670), (1.30, 0.455), (1.40, 0.330)), back=Spline((0.88, -1.640), (0.98, -1.500), (1.15, -1.285), (1.30, -1.095), (1.40, -0.980)),
-        middle=-0.25, side=5.5, up=5.5, nose=9.0, tail=9.0, taper=0.165, blend=0.030)
+        middle=-0.25, side=5.5, up=5.5, nose=9.0, tail=9.0, taper=0.165, blend=0.020)
     return Field(hull, cabin, creases=[kit.crest(BELT, 0.0055, 0.034, (-1.93, 1.93), 0.16), kit.arch_band(FRONT, AXLE + 0.012, ARCH + 0.040, 0.0070), kit.arch_band(REAR, AXLE + 0.012, ARCH + 0.040, 0.0070)])
 
 
 def windows(s: kit.BodyShell) -> dict:
     return {
-        "front glass": (s.side([(0.525, 0.962, 0.030), (-0.318, 0.960, 0.026), (-0.318, 1.282, 0.030), (0.200, 1.284, 0.060)]), True, None),
-        "rear glass": (s.side([(-0.420, 0.960, 0.026), (-1.135, 0.966, 0.040), (-0.905, 1.244, 0.090), (-0.420, 1.280, 0.030)]), True, None),
-        "screen": (s.pane("front", 0.992, 1.302, 0.612, 0.482, 0.050, (0.012, 0.018)), False, (0, 1.15, 0.6)),
-        "backlight": (s.pane("rear", 0.996, 1.268, 0.592, 0.486, 0.060, (0.010, 0.018)), False, (0, 1.13, -1.2)),
+        "front glass": (s.side([(0.585, 0.920, 0.030), (-0.405, 0.918, 0.026), (-0.405, 1.284, 0.030), (0.212, 1.286, 0.060)]), True, None),
+        "rear glass": (s.side([(-0.507, 0.918, 0.026), (-1.190, 0.924, 0.040), (-0.930, 1.246, 0.090), (-0.507, 1.282, 0.030)]), True, None),
+        "screen": (s.pane("front", 0.952, 1.302, 0.645, 0.508, 0.050, (0.012, 0.018)), False, (0, 1.15, 0.6)),
+        "backlight": (s.pane("rear", 0.956, 1.268, 0.606, 0.496, 0.060, (0.010, 0.018)), False, (0, 1.13, -1.2)),
     }
 
 
@@ -66,10 +66,10 @@ def skin() -> tuple[kit.BodyShell, Faces]:
     nose = s.lift("around", [(x, 0.250) for x in np.linspace(front, s.around(low[0]), 200)[:-1]])
     stern = s.lift("around", [(x, 0.253) for x in np.linspace(s.around(low[-1]), rear, 200)[1:]])
     s.curve("lower edge", np.concatenate([nose, low, stern]), kit.EDGE, kit.EDGE_AT, closed=False, inside=(0.5, 0.05, 0), chord=0.0015)
-    s.curve("door", s.side([(0.690, 0.280, 0.045), (-0.368, 0.280, 0.035), (-0.368, 1.322, 0.035), (0.206, 1.325, 0.080), (0.632, 0.930, 0.060)]), kit.GAP, *kit.GAP_AT)
+    s.curve("door", s.side([(0.690, 0.280, 0.045), (-0.456, 0.280, 0.035), (-0.456, 1.322, 0.035), (0.222, 1.326, 0.080), (0.682, 0.888, 0.060)]), kit.GAP, *kit.GAP_AT)
     glass = {name: s.curve(name, line, kit.SEAL, *kit.SEAL_AT, closed=closed, inside=inside, chord=0.0010) for name, (line, closed, inside) in windows(s).items()}
-    s.curve("bonnet", s.path(("near", 0, 0.825, 1.965), ("near", 0.560, 0.822, 1.960), ("near", 0.655, 0.826, 1.920, 0.045), ("near", 0.690, 0.862, 1.35), ("near", 0.688, 0.896, 1.02, 0.050), ("near", 0.40, 0.906, 1.030), ("near", 0, 0.908, 1.034)), kit.GAP, *kit.GAP_AT, closed=False, inside=(0, 0.9, 1.5), chord=0.0010)
-    s.curve("boot", s.path(("near", 0, 0.898, -1.665), ("near", 0.52, 0.896, -1.665), ("near", 0.640, 0.884, -1.700, 0.045), ("near", 0.648, 0.862, -1.935), ("near", 0.640, 0.775, -2.03, 0.030), ("near", 0.392, 0.762, -2.035, 0.020), ("near", 0.388, 0.590, -2.035, 0.030), ("near", 0, 0.585, -2.035)), kit.GAP, *kit.GAP_AT, closed=False, inside=(0, 0.8, -1.9), chord=0.0010)
+    s.curve("bonnet", s.path(("near", 0, 0.825, 1.965), ("near", 0.560, 0.822, 1.960), ("near", 0.690, 0.820, 1.920, 0.045), ("near", 0.712, 0.840, 1.35), ("near", 0.710, 0.864, 1.045, 0.040), ("near", 0.40, 0.870, 1.055), ("near", 0, 0.872, 1.058)), kit.GAP, *kit.GAP_AT, closed=False, inside=(0, 0.9, 1.5), chord=0.0010)
+    s.curve("boot", s.path(("near", 0, 0.868, -1.690), ("near", 0.52, 0.866, -1.690), ("near", 0.706, 0.860, -1.715, 0.040), ("near", 0.698, 0.850, -1.945), ("near", 0.690, 0.775, -2.03, 0.030), ("near", 0.392, 0.762, -2.035, 0.020), ("near", 0.388, 0.590, -2.035, 0.030), ("near", 0, 0.585, -2.035)), kit.GAP, *kit.GAP_AT, closed=False, inside=(0, 0.8, -1.9), chord=0.0010)
     s.curve("mouth", s.pane("front", 0.572, 0.774, 0.682, 0.682, 0.022), FRAME, FRAME[0].a[0], closed=False, inside=(0, 0.67, 2.0), chord=0.0008)
     s.curve("tail lamp", s.lift("rear", modern.outline(TAIL_LAMP)), FRAME, FRAME[0].a[0], 0.0010, chord=0.0008)
     s.curve("amber", s.lift("rear", modern.outline(AMBER)), [Leg((-0.0020, 0.0030), (0.0020, 0.0030), "gap", (0, 1), (0, 1))], -0.0020, 0.0020, chord=0.0008)
@@ -100,7 +100,7 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     left, once = Faces(), Faces()
     p, _ = s.place("front", 0.560, 0.780)
     face = float(p[2])  # the grille and the lamps stand in one plane, a hand's breadth behind the bonnet's edge
-    left.extend(kit.headlamp((LAMP[0], LAMP[1], face - 0.050), (0, 0, 1), 0.086, painted=False))
+    left.extend(kit.headlamp((LAMP[0], LAMP[1], face - 0.068), (0, 0, 1), 0.086, painted=False))
     once.extend(kit.plate([(-0.678, 0.570, face - 0.085), (0.678, 0.570, face - 0.085), (0.678, 0.776, face - 0.085), (-0.678, 0.776, face - 0.085)], "radiator", (0, 0, 1)))
     sides, box = modern.tray(s, 0.678, 0.574, 0.772, face - 0.088)
     left.extend(sides)
@@ -133,16 +133,16 @@ def fittings(s: kit.BodyShell) -> tuple[Faces, Faces]:
     once.extend(kit.lock(p, n))
     # A bright line along the pressed edge, one along the sill, one over the doors.
     zs = np.linspace(1.92, -1.92, 90)
-    left.extend(kit.flank_line(s, np.stack([zs, BELT(zs) - 0.040], -1), (0.690, -0.368), 0.012, 0.0055, tips=(0.03, 0.03)))
+    left.extend(kit.flank_line(s, np.stack([zs, BELT(zs) - 0.040], -1), (0.690, -0.456), 0.012, 0.0055, tips=(0.03, 0.03)))
     rail = s.path(("side", 0.330, 1.318), ("side", 0.150, 1.349), ("side", -0.45, 1.350), ("side", -0.88, 1.322), ("side", -1.02, 1.250))
     left.extend(s.strip(s.curve("rail", rail, kit.moulding(0.013, 0.010, "chrome"), 0, closed=False, cuts=False, inside=(0, 1.5, -0.4), chord=0.003)))
-    p, n = s.place("side", -0.255, 0.800)
+    p, n = s.place("side", -0.345, 0.838)
     left.extend(kit.door_handle(p, n, (0, 0, 1), length=0.125))
-    p, n = s.place("side", -0.255, 0.768)
+    p, n = s.place("side", -0.345, 0.806)
     left.extend(kit.lock(p, n))
-    once.extend(kit.wipers(s, (0.420, 0.972), (0.200, 1.030), (-0.040, 1.030)))
-    once.extend(kit.wipers(s, (-0.060, 0.976), (-0.280, 1.030), (-0.500, 1.022)))
-    once.extend(modern.door_mirror(s, 0.500, 0.930, (0.135, 0.090), 0.060, "chrome", 0.05))
+    once.extend(kit.wipers(s, (0.420, 0.932), (0.200, 0.992), (-0.040, 0.992)))
+    once.extend(kit.wipers(s, (-0.060, 0.936), (-0.280, 0.992), (-0.520, 0.984)))
+    once.extend(modern.door_mirror(s, 0.555, 0.890, (0.135, 0.090), 0.060, "chrome", 0.05))
     once.extend(kit.tail_pipe((-0.42, 0.212, -1.55), (-0.42, 0.205, -2.060), 0.018))
     p, n = s.place("side", -1.560, 0.742)
     once.extend(kit.filler_cap(p, n))
@@ -158,11 +158,11 @@ def cabin() -> tuple[Faces, Faces]:
     left, once = Faces(), Faces()
     once.extend(kit.sheet([(-0.65, 0.310, -1.05), (-0.65, 0.310, 0.68), (0.65, 0.310, 0.68), (0.65, 0.310, -1.05)], "mat", (0, 1, 0)))
     once.extend(kit.sheet([(-0.63, 0.310, 0.675), (0.63, 0.310, 0.675), (0.60, 0.80, 0.700), (-0.60, 0.80, 0.700)], "black", (0, 0, -1)))
-    once.extend(kit.dashboard(0.590, 0.640, 0.935, 0.170, 0.200, 0.52, 0.33, token="plastic"))
+    once.extend(kit.dashboard(0.610, 0.660, 0.925, 0.170, 0.260, 0.52, 0.33, token="plastic"))
     once.extend(kit.inside_mirror((0.0, 1.250, 0.400)))
     left.extend(kit.sun_visor((0.250, 1.285, 0.320), 0.30))
     once.extend(kit.steering_wheel((0.33, 0.870, 0.370), (0, 0.45, -0.89), 0.190))
-    left.extend(modern.seat(0.320, 0.060, 0.470, 0.500, 70, 0.56))
+    left.extend(modern.seat(0.320, 0.140, 0.470, 0.500, 70, 0.56))
     once.extend(kit.cushion((0, 0.480, -0.730), (1.16, 0.18, 0.48), "seat", 0.025))
     once.extend(kit.cushion((0, 0.755, -1.010), (1.10, 0.12, 0.52), "seat", 0.030, kit.pitched(70)))
     once.extend(kit.sheet([(-0.55, 0.925, -1.03), (0.55, 0.925, -1.03), (0.50, 0.935, -1.44), (-0.50, 0.935, -1.44)], "cloth", (0, 1, 0)))
