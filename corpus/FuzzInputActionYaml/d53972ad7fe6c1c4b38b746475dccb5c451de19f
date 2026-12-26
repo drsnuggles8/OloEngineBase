@@ -1,9 +1,0 @@
-InputActionContexts:
-  - s:
-  - Ccs:
-  - Context: Gameplay
-    Map:
-     Actions:
-     -    Name: !s:
-     - Name: !m:
-     -  Name: !
