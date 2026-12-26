@@ -92,6 +92,7 @@ def valley(snow: float = 0.0) -> art.Builder:
     st.trodden_floor(b, (CRIB, 0.075, HALF + 0.12, EDGE), level, 5.0, rims=(0, 0, 0, 0))
     crib(b, level, grey)
     st.snow_ramp(b, way[:5], (HALF + 0.12, -1.75, 6.3, 2.75), 0.66, 6.0)
+    st.snow_seam(b, (HALF + 0.09, 0.075, HALF + 0.36, 1.42), level, lambda x, z: outside(x, z)[0], 5.0)  # the two meet in the doorway, which ends there
     lift.railing(b, [(1.50, FLOOR + 0.03, 0.42), (1.50, FLOOR + 0.03, 1.30)])
     lift.railing(b, [(3.12, DECK - 0.05, EDGE + 0.08), (3.12, DECK - 0.05, 3.50)])
     lift.railing(b, [(-1.45, FLOOR + 0.03, 1.42), (-0.2, FLOOR + 0.03, 1.42), (0.92, FLOOR + 0.03, 1.42)])

@@ -259,6 +259,18 @@ def snow_ramp(b: Builder, way, rect, half: float, seed: float, below: float = 1.
     _snow_field(b, rect[0], rect[2], rect[1], rect[3], surface, step)
 
 
+def snow_seam(b: Builder, rect, high, low, seed: float):
+    """Trodden snow from the edge of a floor (`high`, a trodden_floor of that seed) down onto a ramp (`low`) outside it, along x. Two sheets that only lie
+    side by side show a dark crack and a step."""
+    x0, x1 = rect[0], rect[2]
+
+    def surface(x: float, z: float):
+        f = smooth01((x - x0 - 0.03) / (x1 - x0 - 0.03))
+        return (high(x0 + 0.03, z) + _lumps(x, z, seed) - 0.007) * (1 - f) + (low(x, z) - 0.025) * f
+
+    _snow_field(b, x0, x1, rect[1], rect[3], surface, 0.055)
+
+
 def trodden_floor(b: Builder, rect, height, seed: float, rims=(1, 1, 1, 1), step: float = 0.115, thick: float = 0.05):
     """Packed snow on boards, `height(x, z)` high, so that nobody stands on wood with skis on. `rims` (x0, z0, x1, z1): 1 where it thins out before the
     boards' edge and lets them show, 0 where a board, a wall or more snow holds it."""
