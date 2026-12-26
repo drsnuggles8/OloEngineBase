@@ -6,6 +6,7 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Economy/KestrelEconomyComponent.h"
+#include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/OverlayPlacement.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -265,21 +266,21 @@ namespace Kestrel::GuestFlow
 
         // As the lift panel and the feed name it: by construction number, or by type
         // and line for a lift registered without a construction record.
-        std::string LiftName(const ContentDatabase* content, const LiftFlow& lift)
+        std::string LiftName(const Scene& scene, const ContentDatabase* content, const LiftFlow& lift)
         {
-            if (lift.Construction != 0)
-                return std::format("Lift #{}", lift.Construction);
+            if (const auto name = Names::Of(scene, lift.Construction); !name.empty())
+                return name;
             const auto* type = content ? content->Find(ContentRef{ lift.Type }) : nullptr;
             const auto name = type ? type->GetString("Name") : std::nullopt;
             return std::format("{} {}", name ? std::string(*name) : std::string("Lift"), lift.Id);
         }
 
-        std::string RunName(const PisteNetwork::Network& network, u64 segment)
+        std::string RunName(const Scene& scene, const PisteNetwork::Network& network, u64 segment)
         {
             for (const auto& [key, piste] : network.GetPistes())
             {
                 if (std::ranges::find(piste.Segments, segment) != piste.Segments.end())
-                    return piste.Name.IsEmpty() ? std::format("Run {}", key) : std::string(std::string_view(piste.Name));
+                    return Names::Of(scene, piste);
             }
             return "Unnamed run";
         }
@@ -587,7 +588,7 @@ namespace Kestrel::GuestFlow
         for (i32 i = 0; i < std::min(queues.Num(), kNamed); ++i)
         {
             const LiftFlow& lift = queues[i];
-            std::string note = std::format("{}: {}. {}", LiftName(content.Raw(), lift), QueueLine(lift), DescribeQueue(lift));
+            std::string note = std::format("{}: {}. {}", LiftName(scene, content.Raw(), lift), QueueLine(lift), DescribeQueue(lift));
             // The longest wait first, and what helps only for it: the notes keep to one page.
             if (const std::string remedy = i == 0 ? DescribeRemedy(lift) : std::string(); !remedy.empty())
                 note += " Helps: " + remedy;
@@ -694,7 +695,7 @@ namespace Kestrel::GuestFlow
             if (!lift || !Stands(*lift))
                 return {};
             const auto content = Content::ForScene(scene);
-            const std::string first = std::format("{}: {}", LiftName(content.Raw(), *lift), QueueLine(*lift));
+            const std::string first = std::format("{}: {}", LiftName(scene, content.Raw(), *lift), QueueLine(*lift));
             if (!Lifts::ServesQueue(lift->State))
                 return first + '\n' + Lifts::Describe({ lift->State, lift->Cause }, lift->Closures);
             return std::format("{}\n{} of {} riders an hour up, {} on their way", first, lift->ActualPerHour, lift->RatedPerHour, lift->OnTheirWay);
@@ -705,7 +706,7 @@ namespace Kestrel::GuestFlow
             const auto run = std::ranges::find(now.Runs, drawn.Run->Segment, &RunFlow::Segment);
             if (run == now.Runs.end())
                 return {};
-            const std::string first = std::format("{}: {} {}", RunName(*PisteNetwork::Find(scene), run->Segment), run->Skiers, run->Skiers == 1 ? "skier" : "skiers");
+            const std::string first = std::format("{}: {} {}", RunName(scene, *PisteNetwork::Find(scene), run->Segment), run->Skiers, run->Skiers == 1 ? "skier" : "skiers");
             if (run->Capacity == 0)
                 return std::format("{}\n{} an hour down", first, run->PerHour);
             return std::format("{}\n{} % full, {} an hour down{}", first, 100ull * run->Skiers / run->Capacity, run->PerHour,

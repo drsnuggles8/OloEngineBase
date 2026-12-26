@@ -21,7 +21,7 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | Build menu, beside the rails | `CONSTRUCTION` over the **Build** title, the funds, a tab strip (**Lifts**, **Pistes**, **Buildings**, **Built**), then one card per row: an icon tile, the name (a `SELECTED` pill on the chosen tool), the price with its rates under it, and in the alert ink what an unaffordable row needs ([below](#build-menu-and-map-overlays)) | Click a tab; click a row to choose its tool, then click the map to place it; the close icon or Esc closes |
 | **Problems** sign and list | How many things in the resort do not work, on a sign: under the speeds in the themes with signs, under the maps in Glacier Instrument. The list says for each what, why and, where the game knows it, what helps, the worst first, with a triangle, a diamond or a disc and its word for how bad it is ([below](#what-does-not-work)) | Click the sign to open or close; **Show** selects the thing and turns the camera to it; **x** or Esc closes |
 | Overlay legend, bottom right | The active overlay's classes, each a swatch in its colour and pattern as the map draws them, its label and the pattern in words, and the overlay's notes, eleven lines a page: `More 1/3` steps through the pages, so every run's explanation stays readable. With a lift or building selected the notes take the room its panel leaves; the panel scrolls to leave it the least height, and where both cannot have theirs (large text) the legend waits until the panel closes | Shown while an overlay is on |
-| Info panel, top right | A small-caps kind line (`LIFT`, `PISTE`, `BUILDING`), the name and subtitle. A lift or building has **Closed**, **Test** and **Open** tiles under `OPERATING STATE`, each a lamp, the state word and its shortcut, the current state filled in its colour and an unavailable one dashed. A status card in the state's colour holds the lifecycle in words and, during a test run, a segmented progress bar. A lift's line adds **Riders**, **Queue** and **Line** cards and the [queue section](#the-lift-queue). The footer holds **Show details**, which expands the selection's details in place (it then reads **Hide details**), and **Demolish** (or **Undo build** before the first opening). Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
+| Info panel, top right | A small-caps kind line (`LIFT`, `PISTE`, `BUILDING`), the name and subtitle. A lift or building has **Closed**, **Test** and **Open** tiles under `OPERATING STATE`, each a lamp, the state word and its shortcut, the current state filled in its colour and an unavailable one dashed. A status card in the state's colour holds the lifecycle in words and, during a test run, a segmented progress bar. A lift's line adds **Riders**, **Queue** and **Line** cards and the [queue section](#the-lift-queue). The footer holds **Show details**, which expands the selection's details in place (it then reads **Hide details**), and **Demolish** (or **Undo build** before the first opening). Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. Click the name or its pencil to [give it another](#names). A click on bare ground, **x**, or Esc closes the panel |
 | Panel of a piste (#2288), same place | First its state in words with a sign: `Open` and how many ski there, `Waits for snow` with when it usually opens, how much it has and needs, and what helps, `Waits for the patrol`, or `Closed`. **Today**: the snow at the thinnest place, the guests there now, how much of the surface is smooth, bumpy, icy, wet or bare, and the switches for grooming and the patrol. **Facts**: the difficulty on the signs and the measured one, the piste from the side with its steepest part, length, height, width and costs (`PisteReport`, `PistePanel`) | **Open piste** / **Close piste**; the two tabs; the switches, their boxes *before the other pistes*, and the patrol's crew. **Edit piste** needs a closed one. **Demolish** is **Undo build** until it first opens |
 
 Choose a named run on **Built** to see its Piste panel. It shows the lifecycle, construction date, cost and commands. The first opening ends the refund period.
@@ -116,8 +116,23 @@ Esc is layered. A HUD panel or build tool that acts on Esc consumes the press
 (`Input.ConsumeKeyPress(KeyCode.Escape)`, [input-action-maps.md](input-action-maps.md)); the pause
 menu opens only on an Esc that nothing consumed. `KestrelHud` consumes it when it closes the build
 menu, research, the resort's panel, the rating, the advance dialog or the selection's panel, one per press, and `StrategyBuildMode`
-when a tool or the piste name field was active at the start of the step. A new panel that closes on
+when a tool or a field that takes typing was active at the start of the step. A new panel that closes on
 Esc must consume it too. The pause menu is the shell's alone; the HUD has none of its own.
+
+## Names
+
+The player names lifts, pistes and buildings in the title of the selection's panel (`NameField`, #2286). A click on
+the name or on its pencil takes the keyboard. Enter or a click elsewhere keeps what was typed, Esc the old name, and
+so does an empty field. The old name stays there, faint, until something is typed; Backspace takes it up to change it.
+A name has at most 32 characters. While one is typed no key means anything else (`HudKeyboard.IsTaken`): a new
+shortcut asks that first. While the interface is hidden (#2347) the field takes no key and no click, and what is half
+typed waits until it is seen again.
+
+`Kestrel.Rename` stores the name outside the state digest (`Kestrel/Names/KestrelNames.h`). Native code that shows a
+name asks `Names::Of`, scripts ask `GivenNames.Of`, and whatever caches one watches `Names::Revision`. Messages in the
+feed follow the new name. Ctrl+Z takes back a renaming that is newer than the last thing built, or the selected
+thing's own; Ctrl+Y gives it again. A piste that was renamed keeps its name when its line is edited, unless F2 in the
+sketch gives it another.
 
 ## The mouse pointer
 

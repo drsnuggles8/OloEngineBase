@@ -196,6 +196,8 @@ namespace Kestrel::Construction
     // The pads of the build tools' last preview, for the script to draw: one per
     // process, as there is one build tool.
     [[nodiscard]] OloEngine::TArray<GroundPad>& PreviewPads();
+    // The record kUndo takes back when it names none, or 0. It reads the ground: for a click, not for a frame.
+    [[nodiscard]] u64 NextUndoable(const OloEngine::Scene& scene);
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
     // Gives a drawn building the one LOD chain all buildings of its model share.
     void ShareLods(OloEngine::Scene& scene, OloEngine::Entity building, const OloEngine::Ref<OloEngine::MeshSource>& model);

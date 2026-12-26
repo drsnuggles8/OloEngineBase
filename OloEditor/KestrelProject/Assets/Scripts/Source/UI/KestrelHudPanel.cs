@@ -15,6 +15,27 @@ namespace Kestrel.UI
         private PanelFrame m_LiftFrame;
         private (int Lift, ulong Building) m_FramedSubject = (-1, 0);
         private UIImageComponent m_LiftCloseIcon;
+        private NameField m_Name;
+
+        /// <summary>The selected thing if the player can give it a name: a lift, a piste or a building.</summary>
+        private ulong NamedThing => m_SelectedBuilding != 0 && m_BuildMode?.Construction.HasActions(m_SelectedBuilding) == true ? m_SelectedBuilding : 0;
+
+        // Before anything else hears of a click: one beside the field keeps the name, then does what it does.
+        private void UpdateName()
+        {
+            ulong thing = NamedThing;
+            if (m_Name.Update(thing, m_View.FindBuilding(thing)?.Name) is string name)
+            {
+                CommandReceipt receipt = GivenNames.Rename(thing, name);
+                if (!receipt.Accepted)
+                {
+                    m_Name.Refused();
+                    Notice(receipt.Reason);
+                }
+            }
+            if (m_Name.TakeChange())
+                m_PresentedRevision = -1;
+        }
 
         private void PresentInfoPanel()
         {
@@ -65,7 +86,8 @@ namespace Kestrel.UI
                                                ProblemList.PanelSummary(content.Summary, about), content.Detail);
             }
             SetText(m_LiftEyebrow, plant ? "SNOW SERVICE" : food ? "FOOD AND SHELTER" : school ? "SKI SCHOOL" : PanelEyebrow(route, isLift, lift != null));
-            SetText(m_LiftTitle, content.Title);
+            ulong named = NamedThing;
+            SetText(m_LiftTitle, m_Name.Shown(named, content.Title));
             SetText(m_LiftSubtitle, content.Subtitle);
             SetText(m_LiftSummary, content.Summary);
             SetText(m_LiftGlyph, content.Badge.Glyph);
@@ -92,7 +114,8 @@ namespace Kestrel.UI
             float g = UiText.Growth, pad = PanelFrame.Pad;
             float panel = HudLayout.Grow(form ? 318 : KestrelStyle.LiftPanelWidth, 0.46f), width = panel - 2 * pad;
             string badge = isLift || line != null ? "lift" : route ? "piste" : plant ? "snow" : "building";
-            float head = m_LiftFrame.Head(panel, m_LiftEyebrow, m_LiftTitle, m_LiftSubtitle, m_LiftCloseEntity, KestrelChrome.CloseSize, badge);
+            float head = m_LiftFrame.Head(panel, m_LiftEyebrow, m_LiftTitle, m_LiftSubtitle, m_LiftCloseEntity, KestrelChrome.CloseSize, badge, m_Name.Reserve(named, m_LiftTitle));
+            m_Name.Place(named, m_LiftTitle);
             KestrelChrome.FitIcon(m_LiftCloseIcon, KestrelChrome.CloseSize, g);
             m_Visibility.SetShown(m_LiftRule, !form);
             m_Visibility.Place(m_LiftRule, new Vector2(0, head), new Vector2(panel, 1));
@@ -200,7 +223,7 @@ namespace Kestrel.UI
                 Patrol = m_Resort.Patrol, Demolish = GivesMoneyBack(row.Id) ? "Undo build" : "Demolish"
             };
             SetText(m_LiftEyebrow, PanelEyebrow(true, false, false));
-            SetText(m_LiftTitle, row.Name);
+            SetText(m_LiftTitle, m_Name.Shown(row.Id, row.Name));
             SetText(m_LiftSubtitle, row.Built is ResortDate built && built.Year != 0 ? $"Piste, built {built.Year}" : "Piste");
             if (m_FramedSubject != (m_SelectedLift, m_SelectedBuilding))
             {
@@ -209,7 +232,8 @@ namespace Kestrel.UI
             }
             bool form = KestrelChrome.HasForm;
             float pad = PanelFrame.Pad, panel = HudLayout.Grow(form ? 318 : KestrelStyle.LiftPanelWidth + 40, 0.46f), width = panel - 2 * pad;
-            float head = m_LiftFrame.Head(panel, m_LiftEyebrow, m_LiftTitle, m_LiftSubtitle, m_LiftCloseEntity, KestrelChrome.CloseSize, "flag");
+            float head = m_LiftFrame.Head(panel, m_LiftEyebrow, m_LiftTitle, m_LiftSubtitle, m_LiftCloseEntity, KestrelChrome.CloseSize, "flag", m_Name.Reserve(row.Id, m_LiftTitle));
+            m_Name.Place(row.Id, m_LiftTitle);
             KestrelChrome.FitIcon(m_LiftCloseIcon, KestrelChrome.CloseSize, UiText.Growth);
             m_Visibility.SetShown(m_LiftRule, !form);
             m_Visibility.Place(m_LiftRule, new Vector2(0, head), new Vector2(panel, 1));
